@@ -1,5 +1,7 @@
 # Phase 3 — Test Matrix
 
+> **Phase 3.1B update (2026-11-14, cloud-first; ADR-0014 accepted at the 3.1B closure, architecture only).** Cloud tests are added in [CLOUD_TEST_MATRIX](CLOUD_TEST_MATRIX.md). Test IDs here remain valid. Subphase numbers here refer to the Phase 3.1 plan; PHASE_3_REVISED_ROADMAP §2 maps them to the revised phases.
+
 - Status: **Phase 3.1 final review** (2026-11-14). Nothing below except the "Baseline" section
   exists yet. Every test ID is a Phase 3.2+ deliverable.
 - Rules: mocks and fixtures only in CI; no paid AI inference; no Binance credentials; no real

@@ -1,5 +1,7 @@
 # Phase 3 — Implementation Plan
 
+> **Phase 3.1B update (2026-11-14, cloud-first; ADR-0014 accepted at the 3.1B closure, architecture only).** The subphase structure below is **restructured** by [PHASE_3_REVISED_ROADMAP](PHASE_3_REVISED_ROADMAP.md) (3.2a/3.2b … 3.8; its §2 maps every step listed here to its new phase). The step content stays the reference for *what* to build. The KEK in step 5 becomes a file provider (D-31), and `keyring` is withdrawn (D-06 note).
+
 - Status: **Phase 3.1 final review, 2026-11-14.** No Phase 3.2+ code has been written. Nothing
   in this plan is executed until the operator approves the start of Phase 3.2.
 - Governance: work on `techi/development` only; no push, merge, PR or deploy without approval;
@@ -27,7 +29,7 @@ Rules: no paid inference, no login or logout, no change to or copy of existing
 authentication files, no change to the default CLI profiles. Never run bare `claude`,
 `claude -p`, `codex` (interactive) or `codex exec <prompt>`: those start sessions or
 inference. Each check states what it proves and what it does not. Record the full output
-(redact anything that looks like a token) in the 3.2 ADR-0014.
+(redact anything that looks like a token) in the 3.2 ADR-0014 (renumbered **ADR-0015** by Phase 3.1B; ADR-0014 is now the cloud-first deployment ADR).
 
 Run everything in a new PowerShell window, as **the same Windows user that runs the API**.
 

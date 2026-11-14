@@ -1,5 +1,7 @@
 # Phase 3 — Security and Risk Design
 
+> **Phase 3.1B update (2026-11-14, cloud-first; ADR-0014 accepted at the 3.1B closure, architecture only).** For the internet-facing deployment, [CLOUD_SECURITY](CLOUD_SECURITY.md) **extends** this document: TOTP, `__Host-` cookie, proxy trust and blockers B1–B7. §4.1–4.4 (KEK in the OS keyring) is **superseded for the cloud** by the file KEK provider (CLOUD_SECURITY §4, D-31). The envelope format, AAD, rotation, recovery and fail-closed rules are unchanged. §5, §6, §9 and §10 apply unchanged.
+
 - Status: **Phase 3.1 final review, 2026-11-14.** Q1, Q2, Q3, Q4 and Q6 approved (DECISIONS).
 - Scope: operator authentication and authorization, the credential store, CLI execution,
   secret hygiene, the threat model, execution safety, and spot risk rules.

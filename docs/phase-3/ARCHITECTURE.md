@@ -1,5 +1,7 @@
 # TECHI Agent Quant — Phase 3 Architecture
 
+> **Phase 3.1B update (2026-11-14, cloud-first; ADR-0014 accepted at the 3.1B closure, architecture only).** §6 (Windows single host, loopback only) is **superseded as the production target** by the cloud-first design in [CLOUD_ARCHITECTURE](CLOUD_ARCHITECTURE.md) (D-26, ADR-0014 *Accepted*). Principles, module layout, provider interfaces and the analysis pipeline (§2–5) still apply. The superseded/amended items are listed in CLOUD_ARCHITECTURE §6.
+
 - Status: **Phase 3.1 final review** (2026-11-14). Operator decisions Q1–Q4 and Q6 approved;
   Q5 (ADR-0013) pending, recommendation REVISE ([DECISIONS](DECISIONS.md#d-18)).
 - Date: 2026-11-14

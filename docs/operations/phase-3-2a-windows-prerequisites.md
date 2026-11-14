@@ -1,0 +1,261 @@
+# Phase 3.2a Windows prerequisites: P4 (database backup + census) and P7 (host checks 0, 6, 7)
+
+**Audience:** the operator, on the Windows machine that runs the TECHI dashboard API and the MT5
+gateway (the Phase 3.1 single-host setup, D-19).
+
+**What this is for.** Phase 3.2a cannot start until P4 and P7 are recorded
+(PHASE_3_REVISED_ROADMAP §4). Nothing here installs software, changes the database, logs in or
+out of anything, calls a paid AI provider or touches MT5 orders.
+
+**Sources.** P4 comes from CLOUD_DATABASE_MIGRATION §2 and §4 and DATABASE_DESIGN §2.1.
+P7 is copied verbatim from IMPLEMENTATION_PLAN §0.2; if the two ever differ, §0.2 wins.
+
+---
+
+## P4 — Consistent SQLite backup and read-only census
+
+### Rules
+
+- The live database is **only ever opened read-only** (`mode=ro`). The census runs on the
+  **backup copy**, never on the live file.
+- Do **not** run `maq-api db upgrade`, `maq-api ingest`, fixtures or any migration.
+- The backup stays on this Windows machine, outside the repository. Do not email it, upload it
+  to a cloud service or commit it. It is moved to the Mac only later, for the local rehearsal
+  (T-MIG-05), over a private channel.
+- The MT5 gateway may keep running: it never touches the dashboard database.
+
+### Step 1 — Find the database
+
+Open a new PowerShell window as the Windows user that runs the API, in the checkout that
+`Start-TechiDashboard.ps1` runs from (the script does `Set-Location` to its repository).
+
+```powershell
+$repo = "C:\path\to\techi-agent-quant"      # <- your checkout
+Set-Location $repo
+$url = $env:MAQ_API_DATABASE_URL
+if (-not $url) { $url = [Environment]::GetEnvironmentVariable("MAQ_API_DATABASE_URL", "User") }
+if ($url) { "MAQ_API_DATABASE_URL is set: " + ($url -replace '//[^@/]*@', '//***@') } else { "unset: default SQLite at $repo\logs\techi_dashboard.db" }
+```
+
+- **Unset** (the default, `docs/operations/dashboard.md`): the database is
+  `<checkout>\logs\techi_dashboard.db`. Continue.
+- **`sqlite:///…`**: use that path in step 4.
+- **`postgresql…`**: **stop here** and report it. This procedure covers SQLite only.
+
+### Step 2 — Stop the dashboard API (writers off)
+
+`Start-TechiDashboard.ps1` runs the API either in the same window (`-Built`: press **Ctrl+C**)
+or in a separate "maq-api" window (close that window). Then confirm nothing listens on port 8000:
+
+```powershell
+Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue
+# no output = the API is stopped
+```
+
+### Step 3 — Read-only inventory (no changes)
+
+```powershell
+Get-ChildItem -Force "$repo\logs" | Select-Object Name, Length, LastWriteTime | Format-Table -AutoSize
+Get-FileHash -Algorithm SHA256 "$repo\logs\techi_dashboard.db", "$repo\logs\events.db" -ErrorAction SilentlyContinue
+```
+
+Note whether `techi_dashboard.db-wal` / `-shm` exist. That is normal for SQLite in WAL mode;
+the backup in step 4 folds the WAL content into the copy.
+
+### Step 4 — Consistent backup (SQLite online-backup API, source opened read-only)
+
+```powershell
+$stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
+$out = Join-Path $env:USERPROFILE "techi-backups\p4-$stamp"
+$db  = "$repo\logs\techi_dashboard.db"          # or the path from step 1
+$py = @'
+import hashlib, json, pathlib, sqlite3, sys
+from datetime import datetime, timezone
+src = pathlib.Path(sys.argv[1]).resolve()
+out = pathlib.Path(sys.argv[2]).resolve(); out.mkdir(parents=True, exist_ok=False)
+dst = out / "techi_dashboard.backup.db"
+s = sqlite3.connect(src.as_uri() + "?mode=ro", uri=True)      # read-only: never writes the live DB
+d = sqlite3.connect(dst)
+s.backup(d)                                                    # consistent copy incl. WAL content
+d.execute("PRAGMA journal_mode=DELETE")                        # the COPY becomes one self-contained file
+d.close(); s.close()
+c = sqlite3.connect(dst.as_uri() + "?mode=ro", uri=True)
+sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+manifest = {
+    "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    "source": str(src), "source_sha256": sha(src),
+    "source_wal_present": src.with_name(src.name + "-wal").exists(),
+    "backup": str(dst), "backup_sha256": sha(dst), "backup_bytes": dst.stat().st_size,
+    "alembic_revision": [r[0] for r in c.execute("SELECT version_num FROM alembic_version")],
+    "integrity_check": [r[0] for r in c.execute("PRAGMA integrity_check")],
+    "foreign_key_violations": len(c.execute("PRAGMA foreign_key_check").fetchall()),
+}
+(out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+print(json.dumps(manifest, indent=2))
+'@
+$file = Join-Path $env:TEMP "techi_p4_backup.py"; Set-Content -Path $file -Value $py -Encoding UTF8
+uv run python $file $db $out; Remove-Item $file
+```
+
+Expected:
+- `integrity_check` is `["ok"]`, `foreign_key_violations` is `0`, and a revision such as `["0003"]`.
+- `source_sha256` **equals** the hash from step 3, which proves the live database content was
+  not changed.
+
+Opening a WAL-mode database read-only may create empty `-wal`/`-shm` companion files next to
+it. That is normal SQLite behaviour and does not change the database.
+
+Tested on 2026-11-14 against copies: a revision-0001 database, and a WAL-mode database with
+pages not yet checkpointed into the main file. Both gave identical source hashes before and after, and the
+second copy contained the WAL rows. If opening the source fails (for example a leftover `-wal` without `-shm`), **stop
+and report the message**. Do not retry with `immutable=1`: that ignores the WAL and gives an
+inconsistent copy.
+
+### Step 5 — Census on the copy (counts and categories only, no row content)
+
+```powershell
+$py = @'
+import json, pathlib, sqlite3, sys
+db = pathlib.Path(sys.argv[1]).resolve()
+c = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)
+tables = [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY 1")]
+cols = {t: [r[1] for r in c.execute(f'PRAGMA table_info("{t}")')] for t in tables}
+def q(sql): return [list(r) for r in c.execute(sql)]
+census = {"alembic_revision": q("SELECT version_num FROM alembic_version"), "tables": {}}
+for t in tables:
+    info = {"rows": q(f'SELECT COUNT(*) FROM "{t}"')[0][0]}
+    for tc in ("started_at", "created_at", "ts"):
+        if tc in cols[t]:
+            info[f"{tc}_min_max"] = q(f'SELECT MIN("{tc}"), MAX("{tc}") FROM "{t}"')[0]; break
+    census["tables"][t] = info
+def group(table, wanted):
+    if table not in cols: return f"table {table} not present at this revision"
+    present = [w for w in wanted if w in cols[table]]
+    if not present: return "none of the grouping columns present"
+    sel = ", ".join(f'COALESCE(CAST("{p}" AS TEXT), \'NULL\') AS "{p}"' for p in present)
+    rows = q(f'SELECT {sel}, COUNT(*) FROM "{table}" GROUP BY {", ".join(str(i+1) for i in range(len(present)))} ORDER BY COUNT(*) DESC')
+    return {"columns": present + ["n"], "rows": rows}
+census["analysis_runs_by_provenance"] = group("analysis_runs", ["source", "data_origin", "data_source", "mode", "simulated"])
+census["analysis_requests_by_mode"]  = group("analysis_requests", ["mode", "data_source"])
+census["market_snapshots_by_source"] = group("market_snapshots", ["source", "data_origin"])
+census["broker_status_by_venue"]     = group("broker_status", ["venue"])
+out = db.with_name("census.json"); out.write_text(json.dumps(census, indent=2), encoding="utf-8")
+print(json.dumps(census, indent=2))
+'@
+$file = Join-Path $env:TEMP "techi_p4_census.py"; Set-Content -Path $file -Value $py -Encoding UTF8
+uv run python $file (Join-Path $out "techi_dashboard.backup.db"); Remove-Item $file
+```
+
+The grouping columns are the ones that the engine-backfill rules use (DATABASE_DESIGN §2.1).
+The script checks which columns exist, because `mode` and `data_source` only exist from
+revision 0002 and `simulated` from 0003.
+
+### Step 6 — Restart and report
+
+- Restart the dashboard as usual (`Start-TechiDashboard.ps1`). Data written after the backup
+  is not in the copy, which is fine for the rehearsal. The real cutover takes a fresh backup
+  (CLOUD_DATABASE_MIGRATION §5.5).
+- Send back **`manifest.json` and `census.json`** from `%USERPROFILE%\techi-backups\p4-<stamp>\`.
+  They contain counts, categories, revision, hashes and paths, but no analysis content and no
+  secret. **Do not send the `.db` file** at this stage.
+
+**P4 passes when:** the manifest shows `integrity_check = ["ok"]` and 0 foreign-key
+violations, and the census is attached to the Phase 3.2a record.
+
+---
+
+## P7 — Windows host checks 0, 6 and 7 (verbatim from IMPLEMENTATION_PLAN §0.2)
+
+Rules: no paid inference, no login or logout, no change to or copy of existing
+authentication files, no change to the default CLI profiles. Never run bare `claude`,
+`claude -p`, `codex` (interactive) or `codex exec <prompt>`: those start sessions or
+inference. Each check states what it proves and what it does not. Record the full output
+(redact anything that looks like a token) in the Phase 3.2a report (it feeds ADR-0015, renumbered from the planned 0014 by Phase 3.1B).
+
+Run everything in a new PowerShell window, as **the same Windows user that runs the API**.
+
+**Check 0 — context**
+```powershell
+whoami
+Get-Command codex, claude -All -ErrorAction SilentlyContinue | Format-Table Name, CommandType, Source -AutoSize
+```
+Proves which files `codex` and `claude` resolve to (`.exe`, `.cmd` or `.ps1`), which decides
+the D-21 executable strategy.
+
+**Check 6 — argument arrays without a shell**
+```powershell
+$py = @'
+import shutil, subprocess
+for name in ("codex", "claude"):
+    path = shutil.which(name)
+    print(name, "->", path)
+    if path:
+        r = subprocess.run([path, "--version"], capture_output=True, text=True,
+                           shell=False, stdin=subprocess.DEVNULL, timeout=30)
+        print("  exit", r.returncode, "|", (r.stdout or r.stderr).strip()[:80])
+'@
+$file = Join-Path $env:TEMP "techi_argv_check.py"; Set-Content -Path $file -Value $py -Encoding UTF8
+uv run python $file; Remove-Item $file
+```
+If the resolved path is a `.cmd`, also run `Get-Content <path>` to see the shim's target (a
+`node.exe` script or a native binary). That decides whether D-21 runs the target directly.
+
+**Check 7 — process-tree termination on timeout** (harmless: uses `ping` against loopback)
+```powershell
+$py = @'
+import subprocess, time
+def pings():
+    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq PING.EXE", "/FO", "CSV", "/NH"],
+                         capture_output=True, text=True).stdout
+    return out.upper().count("PING.EXE")
+base = pings()
+t = time.monotonic()
+try:
+    subprocess.run("ping -n 20 127.0.0.1", shell=True, capture_output=True, text=True, timeout=3)
+except subprocess.TimeoutExpired:
+    pass
+print(f"A shell=True + run(timeout=3): returned after {time.monotonic() - t:.1f}s, leftover ping: {pings() - base}")
+t = time.monotonic()
+p = subprocess.Popen(["cmd.exe", "/c", "ping", "-n", "20", "127.0.0.1"], stdout=subprocess.PIPE,
+                     stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+try:
+    p.communicate(timeout=3)
+except subprocess.TimeoutExpired:
+    subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+    p.communicate()
+print(f"B Popen + taskkill /T /F:     returned after {time.monotonic() - t:.1f}s, leftover ping: {pings() - base}")
+'@
+$file = Join-Path $env:TEMP "techi_kill_check.py"; Set-Content -Path $file -Value $py -Encoding UTF8
+uv run python $file; Remove-Item $file
+```
+Expected if the D-21 analysis is right: **A** returns after about 19 s, not 3 s, which means
+the timeout was not enforced. **B** returns after about 3 s with no leftover `ping.exe`.
+
+### What to send back for P7
+
+- The full output of checks 0, 6 and 7, with anything that looks like a token redacted.
+- For check 6: if a path is a `.cmd`, also the `Get-Content` output of that shim.
+- Do **not** run checks 1–5 or 8 for P7. They are separate (sign-in status, CLI profile
+  relocation, model flags, MT5 metadata), and check 8 attaches to the running DEMO terminal.
+
+**P7 passes when** the outputs of checks 0, 6 and 7 are recorded. "Passes" means *recorded*,
+not "the result was good": check 7 is expected to show variant A **not** enforcing the
+timeout. That is the defect that D-21 fixes.
+
+---
+
+## Recorded results (operator-reported, 2026-11-14)
+
+Both prerequisites are recorded as **PASS**; details are in
+[PHASE_3_1B_CLOSURE_REPORT §3–4](../phase-3/PHASE_3_1B_CLOSURE_REPORT.md) (D-46, D-47).
+
+- **P4:**
+  - Backup `%USERPROFILE%\techi-backups\p4-20261114T233202Z\techi_dashboard.backup.db`.
+  - Integrity `ok`, 0 FK violations, revision `0003`, source hash unchanged.
+  - The backup had an empty WAL companion; it is checked at the rehearsal.
+- **P7:**
+  - Check 7: A 19.2 s, B 3.2 s, no leftover process (D-21 reproduced).
+  - Codex runs via `codex.CMD`, Claude via `claude.EXE`.
+  - Still to capture, read-only, at the start of 3.2a: the content of the `codex.cmd` shim.
+
+These procedures stay as written for future re-runs, for example the fresh backup at cutover.

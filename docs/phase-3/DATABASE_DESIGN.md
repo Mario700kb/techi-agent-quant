@@ -1,5 +1,7 @@
 # Phase 3 — Database Design and Migrations
 
+> **Phase 3.1B update (2026-11-14, cloud-first; ADR-0014 accepted at the 3.1B closure, architecture only).** PostgreSQL becomes the authoritative cloud database. The SQLite → PostgreSQL move, the cutover, and cloud changes to migrations 0004–0009 (TOTP columns, `kek_provider`, re-runnable engine backfill, exact cost columns) are in [CLOUD_DATABASE_MIGRATION](CLOUD_DATABASE_MIGRATION.md) (D-37). The schema and rules below still apply.
+
 - Status: **Phase 3.1 final review** (2026-11-14). **No migration has been written or applied.**
 - Database: the dashboard DB managed by `packages/maq-api/src/maq_api/db/` (SQLAlchemy 2.0 +
   Alembic; SQLite default `logs/techi_dashboard.db`, PostgreSQL optional).

@@ -7,6 +7,14 @@
 - ADRs to write: 0014 (operator auth, credential store, CLI execution) at the start of 3.2,
   0015 (dual engine, Binance read-only, engine-scoped market classification) at the start of
   3.3, and 0016 (spot paper engine) at the start of 3.4.
+  **Renumbered by Phase 3.1B:** 0014 is now the cloud-first deployment ADR (**Accepted** 2026-11-14), and
+  the three ADRs above become 0015, 0016 and 0017 (PHASE_3_REVISED_ROADMAP §5).
+- **Phase 3.1B update (2026-11-14):** the operator approved a cloud-first direction. The
+  cloud decisions are **D-26 … D-44** at the end of this log. Their architecture was accepted
+  with ADR-0014 at the Phase 3.1B closure, together with the operator's answers to OD-2, OD-4,
+  OD-5, OD-6 and OD-7; this is not implementation authorization. D-19 is superseded as the production target, and D-03, D-05, D-06 and D-07 are
+  amended. Each affected entry carries a "Phase 3.1B" note. The original text is kept
+  unchanged for traceability.
 - Format: decision · reason · alternatives · consequences.
 
 ---
@@ -50,6 +58,8 @@
   `client` / `make_client` fixtures (`conftest.py:42`, `:58`). Making those fixtures log in by
   default keeps the change local, and new tests cover the unauthenticated paths. The
   dashboard gets a login page.
+- **Phase 3.1B note:** kept and amended by D-36 (`__Host-` cookie with `Path=/`, `Secure`
+  always, client IP only from the trusted proxy, TOTP required before public exposure).
 
 ### D-04 · The first admin is created on the host, never from the UI
 - **Decision:** `maq-api admin create`. Until an admin exists, every non-public route answers
@@ -67,6 +77,9 @@
   host.
 - **Consequences:** the API must run as the OS user that owns the keyring entry. Backup
   needs the recovery export.
+- **Phase 3.1B note:** superseded for the cloud by D-31. Headless containers have no OS
+  keyring, so the KEK becomes a file provider (Compose secret). The envelope format, AAD,
+  rotation, recovery export, "no plaintext fallback" and fail-closed behaviour are kept.
 
 ### D-06 · New dependencies — ✅ **Q2 approved with conditions**
 | Package | Why | Subphase | Metadata checked 2026-11-14 (PyPI + OSV) |
@@ -85,6 +98,11 @@
   the Windows CI job and a Windows host smoke test (keyring backend = `WinVaultKeyring`);
   write the key lifecycle, backup/recovery and failure behaviour in the credential-store
   runbook. Nothing is installed in 3.1.
+- **Phase 3.1B note:** `keyring` (+ `pywin32-ctypes`) is **withdrawn**: the file KEK provider
+  (D-31) does not need it. `cryptography` and `argon2-cffi` stay, under the same conditions.
+  `websockets` moves with Binance to 3.4. Cloud tools needing approval: CLOUD_OPERATIONS §7.3.
+- **P3 note (2026-11-15):** the operator approved `cryptography` and `argon2-cffi` in principle
+  for 3.2a. Versions, compatibility, licences and advisories are in DEPENDENCY_REVIEW_3_2A (D-45).
 
 ### D-07 · CLI accounts: one sign-in per provider per OS user; no UI-started vendor login in 3.2
 - **Decision:** the dashboard detects and reports CLI sign-in state, and shows the exact
@@ -96,6 +114,8 @@
   signed-in profiles needs a login in a test profile, which is an authentication change and
   needs separate approval.
 - **Consequences:** multi-account for CLI providers stays off until it is proven.
+- **Phase 3.1B note:** this decision covers **local** CLI use only (Windows/macOS). The cloud
+  image ships no CLI, and cloud AI accounts are API-key accounts (D-33).
 
 ### D-08 · MT5: gateway token in the secret store; MT5 password and terminal stay on the gateway host
 - **Decision:** the Configuration Center manages the gateway URL, token, timeouts, instruments
@@ -260,6 +280,10 @@ operator approves the amended text. ADR-0013 itself is not edited in this commit
 - **Consequences:** the split topology (Mac API → Windows gateway) is not a Phase 3 target.
   The code keeps connection-scoped URLs and topology detection, so it is not ruled out
   (D-25).
+- **Phase 3.1B note:** **superseded as the production target** by D-26 (cloud-first,
+  accepted with ADR-0014 at the 3.1B closure). It remains the description of the current local/development setup and
+  the MT5 fallback until the cloud MT5 link is accepted. Its "refuse non-loopback bind" rule
+  is replaced by D-42.
 
 ### D-20 · Gemini and DeepSeek accounts are created disabled
 - Migrated as accounts with `enabled = false`, so they are visible and configurable but never
@@ -271,6 +295,8 @@ operator approves the amended text. ADR-0013 itself is not edited in this commit
   absolute trusted path. Validate every variable argument. Give the child an explicit
   environment. Kill the whole process tree on timeout. Map exit status and stderr to
   sanitized provider error categories. Details: SECURITY_AND_RISK §5.1.
+- **Phase 3.1B note (2026-11-15):** reproduced on the Windows host by check 7 (19.2 s for a
+  3 s timeout); see D-47.
 - **Reason (verified in code):** besides injection, `subprocess.run(..., shell=True,
   timeout=...)` on Windows kills only `cmd.exe` and then calls `communicate()` with no
   timeout (CPython `subprocess.run`). That waits until the CLI grandchild exits, so the
@@ -315,3 +341,321 @@ operator approves the amended text. ADR-0013 itself is not edited in this commit
   (5) a KEK backend for a headless service account (a service-user keyring, or a future
   vault/KMS adapter behind the same `KekProvider` interface); (6) the existing rule of no
   hard-coded machine roles. Phase 3 keeps every one of these seams. None is enabled.
+- **Phase 3.1B note:** promoted to the target design. The seams map to D-30 (proxy TLS),
+  D-36 (configurable Host/Origin), D-35 (tunnel per gateway), D-33 (no CLI sign-ins in the
+  cloud) and D-31 (file KEK provider).
+
+---
+
+# Phase 3.1B — Cloud-first decisions
+
+**Status: architecture accepted with [ADR-0014](../adr/0014-cloud-first-deployment.md) on
+2026-11-14 (Phase 3.1B closure).** That acceptance covers the *architecture*, not
+implementation, provisioning or deployment: each subphase still needs its own approval.
+
+**Operator approvals recorded at closure (2026-11-14):**
+
+| Open decision | Approved answer | Recorded in |
+|---|---|---|
+| OD-2 Region | **Frankfurt**; Binance reachability from the real VM is a mandatory, blocking test in 3.2b | D-27 |
+| OD-4 Dashboard access | **Public HTTPS** + operator auth + **mandatory TOTP** + **IP restrictions** (allowlist during the dark launch; an admin network for sensitive actions afterwards) | D-36, D-44 |
+| OD-5 KEK | **Protected host-file KEK** (not hardware-backed) | D-31 |
+| OD-6 Backups | **Encrypted off-site PostgreSQL backups plus Linode VM snapshots** | D-38 (amended) |
+| OD-7 Alert channel | **Email** | D-43 |
+
+Still open, not needed before 3.2a: OD-1 (CLI in the cloud, by 3.6), OD-3 (WireGuard or
+Tailscale, by 3.3), OD-8 (Windows PC or VPS, by 3.7), OD-9 (AI model and budget, by 3.6),
+OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
+
+<a id="d-26"></a>
+### D-26 · Cloud-first: one Linode VM, Docker Compose
+- **Decision:** the production deployment is one Akamai Linode Compute Instance running a
+  Docker Compose project. MT5 stays on a Windows host (D-34). There is no Kubernetes and no
+  managed database initially.
+- **Reason:** single operator, small load, a stateful single-process API. Managed DB and LKE
+  add cost and surface without a requirement (LINODE_DEPLOYMENT_DESIGN §1).
+- **Supersedes:** D-19 as the production target.
+
+<a id="d-27"></a>
+### D-27 · Region: EU, validated for Binance before use
+- **Decision:** Frankfurt is the first candidate, with Milan or Stockholm as alternates. No
+  US, Netherlands, UK or Toronto region until verified. The choice is final only after
+  T-BINR-01 (public REST + WS reachability from the VM) passes.
+- **Reason:** Binance's restricted-location list could not be verified during this review.
+  Community reports show HTTP 451 from US and some datacenter IPs.
+- **Consequence:** the operator's own account eligibility is a separate question that TECHI
+  cannot verify. If the account is ineligible, the private-account feature stays off.
+- **✅ Approved (OD-2, 2026-11-14): Frankfurt.** Binance access from Frankfurt is **not yet
+  proven**. T-BINR-01 (public, no-key REST + WS reachability from the actual VM) is
+  **mandatory in 3.2b** and runs before any work depends on the region. **A failure blocks
+  Binance activation** (no Binance connection can be enabled, and 3.4 does not start) and
+  triggers a region review: alternates Milan or Stockholm, decided by the operator. The VM is
+  not provisioned in 3.1B.
+
+<a id="d-28"></a>
+### D-28 · VM size: Shared 4 GB, then 8 GB at the 3.6 gate
+- **Decision:** Shared Linode 4 GB ($24/month) for 3.2–3.5. Resize to Shared 8 GB ($48)
+  at the 3.6 gate or when a trigger fires (memory > 70 % steady, any OOM kill, CPU steal
+  > 10 %, disk > 70 %).
+- **Reason:** the estimated steady state is ≈ 1.0–1.6 GB and the peak ≈ 2.5–2.8 GB.
+  Resizing up is easy; resizing down is not (LINODE_DEPLOYMENT_DESIGN §3–4).
+
+<a id="d-29"></a>
+### D-29 · Containers: proxy, api, postgres, one-shot migrate and backup
+- **Decision:** the SPA is built into the api image. Market data, paper trading and analysis
+  stay in the api process, which runs **one uvicorn worker**. There is no separate frontend,
+  worker, scheduler or queue until the split criteria in DOCKER_TOPOLOGY §1.2 are met.
+- **Reason:** the API's state is in-process, and containers created "for appearance" would
+  need IPC that does not exist.
+
+<a id="d-30"></a>
+### D-30 · Only the proxy is public
+- **Decision:** Caddy publishes 80/443 (automatic TLS, HSTS). No other service publishes a
+  port. The Cloud Firewall admits 443/80, 22 from operator IPs and 51820/udp. PostgreSQL runs
+  on an internal network.
+- **Alternatives:** Traefik (needs Docker-socket discovery: rejected); nginx + certbot (two
+  components for the same result).
+
+<a id="d-31"></a>
+### D-31 · KEK: host file through a Compose secret, behind a `KekProvider` interface
+- **Decision:** the KEK is a 32-byte file in `/etc/techi/secrets/`, readable only by the api
+  UID and mounted only into `api`. It never enters the DB, DB backups, images, env or logs.
+  Recovery uses a passphrase-wrapped offline export. Sealed mode (not chosen under OD-5) and
+  an external KMS remain possible later behind the same interface.
+- **Supersedes:** D-05 for the cloud (no OS keyring in headless containers).
+- **✅ Approved (OD-5, 2026-11-14): protected host-file KEK.** This is an approved initial
+  architecture and **not** hardware-backed key protection: root on the VM, or a VM snapshot
+  (D-38), can read it. Ownership, access, rotation, recovery, replacement and reboot
+  behaviour: CLOUD_SECURITY §4.3. Compose file-secret permission behaviour must be verified
+  **before** implementation relies on it (CLOUD_SECURITY §4.6, T-SEC-C02). Sealed mode stays a
+  possible later upgrade, not the initial design.
+
+<a id="d-32"></a>
+### D-32 · Secrets are files, never environment variables
+- **Decision:** `*_FILE` settings exist for every secret, and env carries only non-secret
+  configuration. A test asserts that `docker inspect` shows no secret value.
+- **Reason:** env is visible via `docker inspect`, `/proc/<pid>/environ` and child processes.
+
+<a id="d-33"></a>
+### D-33 · Cloud AI runtime: official APIs with API keys
+- **Decision:** Anthropic Messages API (official `anthropic` SDK, approval at 3.6), OpenAI
+  API (existing `openai` SDK) and the existing NVIDIA adapter. `max_retries=0`, one timeout,
+  usage and cost recorded, per-account budgets. Subscription-authenticated CLIs are **not**
+  used in the cloud, and no CLI credential is copied or collected. CLIs remain supported
+  locally (D-07, D-21).
+- **Reason:** both vendors document API keys as the default for automation. Anthropic's terms
+  direct products and services to API keys. Subscription sign-ins on a server cannot be
+  provisioned without copying sign-in state, and their spend is opaque (CLOUD_AI_RUNTIME §2–4).
+
+<a id="d-34"></a>
+### D-34 · MT5: existing Windows gateway (preferred), Wine PoC (experimental)
+- **Decision:** the production candidate is Option A (existing gateway + terminal on the
+  operator's Windows PC first, a Windows VPS if availability falls short). Option B1 (the
+  gateway under Wine) is a time-boxed PoC on a disposable VM with explicit acceptance
+  criteria. Option C (direct broker API) is not feasible for MetaQuotes-Demo.
+- **Consistent with:** ADR-0004.
+
+<a id="d-35"></a>
+### D-35 · MT5 link: host-level WireGuard
+- **Decision:** `10.77.0.0/24`, with the Windows peer initiating (no inbound port on
+  Windows). The gateway binds to its tunnel address, and the bearer token stays.
+  `endpoint.py` learns the tunnel CIDR. Tailscale is the alternative (OD-3). The
+  outbound-gateway WSS design is rejected (a large new code path and a new public endpoint).
+
+<a id="d-36"></a>
+### D-36 · Auth amendments for internet exposure
+- **Decision:**
+  - `__Host-techi_session` (`Secure; HttpOnly; SameSite=Strict; Path=/`).
+  - TOTP (RFC 6238, implemented with stdlib `hmac`; no new dependency) plus recovery codes,
+    required before 443 is opened to all addresses.
+  - Client IP only from the trusted proxy.
+  - Session list.
+  - Re-auth with password + TOTP for credential actions.
+  - Dark launch: 443 restricted to the operator's IPs until the security gate passes.
+- **Note:** a QR code for TOTP enrolment needs a library (approval) or is skipped; the
+  `otpauth://` URI and the base32 secret can be entered by hand.
+- **✅ Approved (OD-4, 2026-11-14): public HTTPS + operator auth + mandatory TOTP + IP
+  restrictions.** Required:
+  - HTTPS enforced; secure cookies; CSRF; Host/Origin validation; rate limiting.
+  - Restricted administrative access (D-44).
+  - IP allowlisting during the dark launch.
+  - No unauthenticated operational API.
+  - No public detailed health endpoint.
+  - No public Swagger UI.
+  - An explicit trusted reverse proxy.
+
+  Travel/network changes and the recovery procedure: CLOUD_SECURITY §2.8–2.10.
+
+<a id="d-37"></a>
+### D-37 · PostgreSQL is authoritative; one-time import at cutover
+- **Decision:**
+  - PostgreSQL is the cloud system of record; SQLite stays for dev/test.
+  - History moves once, with `maq-api db copy`, into an empty DB at the source revision, after
+    a local rehearsal, with full validation.
+  - The pre-cutover cloud DB is disposable staging.
+  - The engine backfill (D-22) runs after import, from evidence only.
+  - `events.db`, cycle files and paper state are archived, not migrated.
+  - No secret is exported from Windows.
+
+<a id="d-38"></a>
+### D-38 · Backups: age-encrypted `pg_dump` every 6 h to Object Storage
+- **Decision:**
+  - RPO 6 h, RTO 4 h (full VM loss) or 30 min (app error).
+  - age public key on the VM, private key offline. Retention 7 d / 35 d / 12 m.
+  - Heartbeat alert.
+  - Monthly restore drill.
+  - ~~Linode Backups off initially~~ (Phase 3.1B recommendation, superseded at closure).
+  - PITR (WAL archiving) later.
+- **✅ Amended by operator approval (OD-6, 2026-11-14): encrypted off-site backups PLUS
+  Linode VM snapshots.**
+  - The Linode Backups add-on is enabled in 3.2b as an **additional** layer. The age-encrypted
+    off-site dumps stay the **authoritative, independent** database recovery path.
+  - The earlier "off" recommendation is kept above for traceability. It is reconciled in
+    CLOUD_OPERATIONS §2.3: snapshots contain the database files **and** the KEK and other
+    host secrets together, and they are protected only by the Linode account.
+  - Linode snapshots are file-level, and Linode warns that database files can be captured in
+    an unclean state. A local pre-snapshot `pg_dump` is therefore taken before the backup
+    window, and snapshot recovery is not counted as a database recovery until a drill proves it.
+  - **No RPO/RTO is guaranteed before a restore drill passes.** Nothing is enabled in 3.1B.
+
+<a id="d-39"></a>
+### D-39 · CI builds and scans; deployment is manual
+- **Decision:**
+  - New CI jobs: PostgreSQL migration round-trip, image build with reproducibility, image
+    scan + SBOM, dependency audit, secret scan, compose/Caddy validation.
+  - Images are deployed by digest after operator approval.
+  - No auto-deploy and no Watchtower.
+  - `main` **must be** protected before any merge. Verified 2026-11-14: `main` was NOT
+    protected.
+  - **Update 2026-11-15:** GitHub ruleset **27285875** "Protect main (P6)" is active. It
+    targets exactly `refs/heads/main` with:
+    - PR required (0 approvals, so a sole maintainer is not locked out);
+    - the five CI checks required, with "up to date" enforced;
+    - deletion and force-push blocked;
+    - an empty bypass list (`current_user_can_bypass: never`).
+
+    `techi/development` is unaffected. Verified via the GitHub API (P6 PASS). Enforcement on
+    this private repository has **not yet been exercised** by a real protected-branch
+    operation.
+  - The default `require_extra_approval_for_unattributed_changes: true` has no effect at 0
+    required approvals, per GitHub docs. Analysis: PHASE_3_REVISED_ROADMAP §4.1.
+  - Nothing is pushed or merged in 3.1B.
+
+<a id="d-40"></a>
+### D-40 · Roadmap restructure
+- **Decision:** 3.1B → 3.2a (local foundation & security) → 3.2b (provisioning) → 3.3
+  (Configuration Center + **MT5 link** + cutover) → 3.4 Binance → 3.5 paper → 3.6 AI → 3.7
+  MT5 hardening + Wine PoC → 3.8 production readiness. Every subphase needs approval.
+- **Reorderings:**
+  - The MT5 link moves to 3.3, so the cutover does not remove MT5 analysis.
+  - The Binance region check moves to 3.2b.
+  - TOTP moves into 3.2a.
+  - The VM resize happens at 3.6.
+  - Details: PHASE_3_REVISED_ROADMAP.
+
+<a id="d-41"></a>
+### D-41 · The legacy loop stays Windows-local
+- **Decision:** `scripts/run_loop.py`, the legacy MT5 executor and the cycle-file writer
+  are not part of the cloud. The cloud api runs with cycle/paper-file ingest disabled. The
+  kill switch in the cloud is a file on the state volume and governs paper entries; broker
+  writes remain locked in code.
+
+<a id="d-42"></a>
+### D-42 · `maq-api serve` bind policy
+- **Decision:**
+  - Loopback by default.
+  - A non-loopback bind is allowed only with `--behind-proxy`, which refuses to start unless
+    an admin exists, `MAQ_API_ALLOWED_HOSTS` is set and `MAQ_API_TRUSTED_PROXIES` is
+    non-empty.
+  - Without the flag, a non-loopback bind is refused.
+  - `--workers > 1` is refused while state is in-process.
+- **Replaces:** the "refuse any non-loopback bind" rule of D-19 (a container must listen on
+  its network interface for the proxy to reach it).
+
+<a id="d-43"></a>
+### D-43 · Alert channel: email
+- **✅ Approved (OD-7, 2026-11-14).**
+- **Design** (CLOUD_OPERATIONS §5.1):
+  - A host-level alert agent (systemd timer, not a container, no Docker socket inside any
+    container).
+  - App alerts written by the api to an outbox on the state volume.
+  - Delivery through a transactional email provider's **HTTPS API**, because Linode restricts
+    outbound SMTP ports 25/465/587 on some new accounts until Support lifts the restriction.
+  - A send-only provider key as a host secret file.
+  - De-duplication and rate limits; a spool with retries for delivery failures.
+  - An external uptime monitor and Linode's own account emails as independent paths for
+    "the whole VM is down".
+- **Not done in 3.1B:** no provider account, no configuration, no email sent.
+
+<a id="d-44"></a>
+### D-44 · Administrative access restrictions and travel access
+- **Decision:**
+  - SSH is admitted by the Cloud Firewall only from allowlisted operator addresses, and is
+    always reachable through WireGuard.
+  - After the dark launch, `manage_credentials`, `manage_operators` and security settings
+    additionally require an **admin network**: a client IP in the allowlist file, or an
+    operator WireGuard peer (`10.77.0.0/24`).
+  - Travelling operators use their WireGuard peer (laptop/phone). Allowlist entries can carry
+    an expiry.
+  - Recovery never weakens authentication: no email reset, no "disable TOTP" switch, no
+    bypass variable. Resets need host access, which itself needs SSH keys + WireGuard, or
+    Linode Cloud Manager with Linode 2FA.
+- **Details:** CLOUD_SECURITY §2.8–2.10.
+
+<a id="d-45"></a>
+### D-45 · Phase 3.2a dependencies (P3)
+- **✅ P3 APPROVED / PASS (operator, 2026-11-15).** Runtime dependencies (approved in
+  principle the same day, then explicitly):
+  - `cryptography>=50.0.2` (≥ 50.0.0 is the security floor).
+  - `argon2-cffi>=25.1.0`.
+  - Transitive `argon2-cffi-bindings` locked at 26.1.0 while 26.2.0 is younger than 7 days.
+  - Added to `packages/maq-api` only, in 3.2a, with the lockfile regenerated then.
+- **Excluded:** `keyring` from the headless cloud deployment.
+- **CI/security tools: approved (operator, 2026-11-15),** as listed in
+  DEPENDENCY_REVIEW_3_2A §2:
+  - `pip-audit` in the dev group.
+  - The `gitleaks` binary with a verified checksum; not the action, which has a proprietary EULA.
+  - Grype via `anchore/scan-action` pinned by SHA. Trivy is not recommended after the March
+    2026 tag compromise, CVE-2026-33634.
+  - The built-in `docker buildx`.
+  - The `postgres` image pinned by digest.
+- **Not approved:** Trivy (not proposed).
+- **Conditions kept (DEPENDENCY_REVIEW_3_2A §2):** exact version constraints, actions pinned by
+  commit SHA, images by digest, binary checksums, compatibility and advisory re-checks, and the
+  7-day release-age rule, all before implementation. A failed check blocks the addition.
+- **Not done:** nothing installed; no dependency or lockfile changed. Phase 3.2a is not
+  authorized by this approval.
+
+<a id="d-46"></a>
+### D-46 · P4 evidence: Windows dashboard database backed up and censused
+- **Recorded (operator-reported, 2026-11-14):**
+  - Backup `p4-20261114T233202Z` (SHA-256 `de913c8c45e7005c2913c6505f93df51e14e1eb3fabf2c07e0a13c2291f3960f`).
+  - Source SHA-256 `8d150dfb9218e5450c3093c17f74edaa45426d71e5ed5ebb63032972d9737aaf`,
+    unchanged before and after.
+  - Integrity `ok`, 0 FK violations, revision `0003` (= code head).
+  - Census in PHASE_3_1B_CLOSURE_REPORT §3.
+- **Consequences:**
+  - All 3 analysis runs are offline simulations (`simulated = 1`) on `mt5-gateway` DEMO data.
+    They are never counted as real AI, and there is no trading history.
+  - The D-22 evidence rules cover every combination found: runs, snapshots and broker status
+    map to `mt5`; no `unrecorded` rows are expected.
+  - Provenance fields are carried unchanged through the PostgreSQL copy.
+  - The backup's reported empty WAL companion is checked during the T-MIG-05 rehearsal, on a
+    copy. No database file is deleted or rewritten.
+
+<a id="d-47"></a>
+### D-47 · P7 evidence: D-21 reproduced; per-CLI Windows handling required
+- **Recorded (operator-reported, 2026-11-14):**
+  - `shell=True` + `run(timeout=3)` returned after 19.2 s, i.e. the timeout was not enforced.
+    **D-21 is reproduced.**
+  - `Popen` + `taskkill /T /F` returned after 3.2 s with no leftover process.
+  - Codex resolves to the npm shim `codex.CMD` (the `.cmd` policy applies; PowerShell would
+    pick `codex.ps1`).
+  - Claude resolves to the native `claude.EXE`.
+- **Consequences for 3.2a (M2):**
+  - Remove `shell=True`.
+  - Resolve one explicit executable per CLI.
+  - Implement the Job Object kill, with the `taskkill /T /F` fallback proven here.
+  - Capture the `codex.cmd` shim content read-only before deciding between running its target
+    directly and the strict argument allowlist.
+  - A `--version` success is not evidence of model access.

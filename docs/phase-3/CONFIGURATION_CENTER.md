@@ -1,5 +1,7 @@
 # Phase 3 — Configuration Center
 
+> **Phase 3.1B update (2026-11-14, cloud-first; ADR-0014 accepted at the 3.1B closure, architecture only).** In the cloud, AI accounts are **API-key accounts** (D-33): §4.5–4.6 (CLI sign-ins per OS user) apply to local use only. The MT5 gateway URL in the cloud is the WireGuard address (D-35), not `127.0.0.1`. Runtime & Diagnostics reports the KEK provider (`file`) instead of a keyring backend. Credential and operator management additionally require the admin network (D-44). A Binance connection cannot be enabled until the region gate T-BINR-01 has passed (D-27). The section ships in revised phase 3.3.
+
 - Status: **Phase 3.1 final review** (2026-11-14); Q1, Q3, Q4, Q6 applied
 - UI location: **Settings → Configuration Center** (`/settings/config/<section>`)
 - Backend: `packages/maq-api/src/maq_api/config_center/` + `routes/config_center.py`

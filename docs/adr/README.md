@@ -17,6 +17,7 @@
 | [0011](0011-operator-confirmed-ai-analysis.md) | Operator-confirmed AI analysis with one call per agent | ✅ Accepted (2026-11-14) |
 | [0012](0012-demo-only-read-only-gateway-link.md) | DEMO-only, read-only gateway link over a private network | ✅ Accepted (2026-11-14) |
 | [0013](0013-freshness-simulation-integrity-provenance.md) | Explicit market-data freshness, simulation integrity and run provenance | 📝 Proposed (2026-11-14) |
+| [0014](0014-cloud-first-deployment.md) | Cloud-first deployment on one Linode VM with Docker Compose | ✅ Accepted (2026-11-14; architecture only, not implementation) |
 
 ## 怎么写一篇新的 ADR
 
