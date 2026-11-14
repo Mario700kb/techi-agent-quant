@@ -20,11 +20,18 @@
 .PARAMETER BindAddress
     127.0.0.1 (default: same machine / SSH tunnel), or this PC's Tailscale (100.x) or LAN address.
 
+.PARAMETER ServerOffsetHours
+    The trade server's zone minus UTC (MetaQuotes-Demo: 2 in winter, 3 in summer), or "auto"
+    (default) to infer it from live ticks at start-up. On a closed market "auto" cannot infer
+    it: the gateway then uses 0, reports it as unverified, and the dashboard flags quotes that
+    arrive from the future. Pass the number explicitly in that case.
+
 .PARAMETER CheckOnly
     Run every check, including the MT5 diagnostics, but do not start the gateway.
 
 .EXAMPLE
     .\scripts\windows\Start-TechiGateway.ps1 -CheckOnly
+    .\scripts\windows\Start-TechiGateway.ps1                       # offset auto-detected
     .\scripts\windows\Start-TechiGateway.ps1 -ServerOffsetHours 2
     .\scripts\windows\Start-TechiGateway.ps1 -BindAddress 100.101.102.103 -ServerOffsetHours 2
 #>
@@ -33,7 +40,7 @@ param(
     [string]$BindAddress = "127.0.0.1",
     [int]$Port = 8765,
     [string]$TerminalPath = $env:MAQ_TOOL__MT5__TERMINAL_PATH,
-    [double]$ServerOffsetHours = 0,
+    [string]$ServerOffsetHours = "auto",
     [string]$CertFile,
     [string]$KeyFile,
     [switch]$CheckOnly
@@ -41,6 +48,12 @@ param(
 
 $ErrorActionPreference = "Stop"
 $failures = New-Object System.Collections.Generic.List[string]
+
+$offsetValue = 0.0
+if ($ServerOffsetHours -ne "auto" -and -not [double]::TryParse($ServerOffsetHours, [System.Globalization.NumberStyles]::Float, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$offsetValue)) {
+    Write-Host "-ServerOffsetHours must be a number of hours (e.g. 2) or 'auto'." -ForegroundColor Red
+    exit 2
+}
 
 function Write-Check([string]$Name, [bool]$Ok, [string]$Detail) {
     $mark = if ($Ok) { "[ OK ]" } else { "[FAIL]" }

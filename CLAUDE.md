@@ -139,6 +139,21 @@ code reads, add it to the schema too.
   `RuntimeError` on use. `tests/test_without_metatrader5.py` checks this in a clean interpreter.
 - New non-GET API routes must be added to `maq_api.app.ALLOWED_WRITE_ROUTES` (and never reach a broker).
 
+### Phase 2.5 additions
+- Freshness: `maq_api.services.freshness.classify` is the only quote classifier (fresh / stale /
+  market_closed / unavailable, UTC). Only `fresh` is a price; research runs require it plus current
+  bars. Future-dated quotes mean a wrong gateway `--server-offset-hours` (`auto` supported).
+- `AnalysisRun.simulated` (migration 0003) decides "not real AI". Provider statistics, last
+  success and daily counts must filter `simulated = false`; never count simulated outputs.
+- Analysis pipeline: idempotent create (`Idempotency-Key`), atomic `queued -> running` claim,
+  per-provider timeout via `_call_once`, no retries, provenance on every run; requests left
+  `queued`/`running` become `interrupted` at start-up and are never resumed.
+- Provider readiness: `services.agent_probe` reports installed / authenticated / reachable /
+  model_accessible; what a free check cannot prove is `unverified`, never `yes`. Probes never
+  send a prompt.
+- Build metadata is captured at start-up (`services.runtime`); `/api/v1/runtime` reports the
+  detected topology. Do not hard-code machine roles (no "Mac backend") in code or UI.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

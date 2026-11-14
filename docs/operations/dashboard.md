@@ -1,11 +1,34 @@
-# TECHI Agent Quant dashboard: operator guide (Phase 2)
+# TECHI Agent Quant dashboard: operator guide (Phase 2.5)
 
 **Audience:** whoever runs the dashboard locally (macOS, Linux or Windows).
-**Phase 2:** monitoring, paper results and operator-controlled AI analysis. **Trading execution is DISABLED** and cannot be enabled from the dashboard, the API, config files or the CLI.
+**Phase 2.5:** monitoring, paper results and operator-controlled AI analysis. **Trading execution is DISABLED** and cannot be enabled from the dashboard, the API, config files or the CLI.
 
 Related guides: [Mac ↔ Windows connection](mac-windows-network.md), [AI analysis](ai-analysis.md), [Windows MT5 Demo procedure](windows-mt5-demo.md).
 
-## 1. Start it on a Mac
+## 1. Start it
+
+Two layouts are supported; the dashboard detects which one is running and draws it on
+*System Health → Connection map* (from `GET /api/v1/runtime`), instead of a fixed diagram.
+
+| Layout | Where things run | Gateway URL |
+|---|---|---|
+| **Single host** | MT5 terminal, gateway, API and dashboard on one Windows PC | `http://127.0.0.1:8765` |
+| **Split** | MT5 + gateway on Windows; API + dashboard on another machine (e.g. a Mac) | Tailscale / LAN-TLS address, or `127.0.0.1` through an SSH tunnel ([network guide](mac-windows-network.md)) |
+
+`MAQ_DEPLOYMENT_TOPOLOGY=single_host|split` overrides the detection (a contradiction with the
+evidence is shown as a warning).
+
+### 1a. Single host (everything on Windows)
+
+```powershell
+# Window 1: the read-only gateway (checks DEMO, the execution lock and the bind address)
+.\scripts\windows\Start-TechiGateway.ps1                 # server offset auto-detected
+# Window 2: API + dashboard on 127.0.0.1 (uses the local gateway; never enables paid analysis)
+.\scripts\windows\Start-TechiDashboard.ps1               # dev server on :5173
+.\scripts\windows\Start-TechiDashboard.ps1 -Built        # or: built dashboard served on :8000
+```
+
+### 1b. Backend on another machine (macOS / Linux)
 
 Prerequisites: [uv](https://docs.astral.sh/uv/) (`brew install uv`) and Node.js 20+ (`brew install node`).
 
@@ -28,7 +51,7 @@ cd dashboard && npm ci && npm run build && cd ..
 uv run maq-api serve
 ```
 
-No MT5 terminal is needed on the Mac. The broker shows `Not configured`, and market data, positions and account data show UNAVAILABLE.
+No MT5 terminal is needed on that machine. Without a gateway the broker shows `Not configured`, and market data, positions and account data show UNAVAILABLE.
 
 ### Data to look at
 
@@ -50,7 +73,11 @@ No MT5 terminal is needed on the Mac. The broker shows `Not configured`, and mar
 | `MAQ_API_INSTRUMENTS` | XAUUSD + 7 FX majors | Default instrument list (changeable in Settings) |
 | `MAQ_API_MARKET_POLL_SECONDS` | 10 | Gateway poll interval |
 | `MAQ_API_INGEST_POLL_SECONDS` | 30 | Cycle-file ingest interval |
-| `MAQ_API_STALE_SECONDS` | 120 | Quotes older than this are STALE |
+| `MAQ_API_STALE_SECONDS` | 120 | Base freshness limit, scaled per asset class: FX majors and metals ×1, FX crosses ×1.5, crypto and others ×2.5 |
+| `MAQ_API_STALE_SECONDS_MAP` | unset | Per-symbol limits, e.g. `XAUUSD=60,EURGBP=300` (wins over the class rule) |
+| `MAQ_API_PROVIDER_TIMEOUTS` | config CLI timeout; 180 s DeepSeek | Per-provider call timeout for operator runs, e.g. `claude=120,deepseek=90` |
+| `MAQ_DEPLOYMENT_TOPOLOGY` | detected | `single_host` or `split` |
+| `MAQ_BUILD_COMMIT` / `MAQ_BUILD_BRANCH` | unset | Build metadata for a copy without `.git`; otherwise read from git at start-up (UNKNOWN if neither) |
 | `MAQ_API_EVENT_RETENTION` / `MAQ_API_SNAPSHOT_RETENTION` | 20000 / 50000 | Row limits for event and snapshot history |
 | `MAQ_API_AUTO_MIGRATE` | 1 | Run `alembic upgrade head` at start-up |
 | `MAQ_KILL_SWITCH_FILE` | `<project>/logs/kill_switch.json` | The one kill switch shared by the CLI, loops and API |
@@ -82,15 +109,23 @@ uv run maq-api ingest         # one ingest pass, prints a JSON report
 | `connected` | The gateway answered on the last poll (DEMO account) |
 | `rejected` (broker) | The gateway reports a non-DEMO account: nothing from it is kept or shown |
 | `disconnected` | Configured, but not reachable; positions become *unknown* and kept quotes STALE |
-| `stale` | Connected, but every quote is older than `MAQ_API_STALE_SECONDS` (market closed or feed stalled) |
+| `stale` (broker) | Connected, but no monitored quote is current while the market should be open (feed stalled). A closed market keeps the link `connected` |
 | `error` | Reachable but refusing (for example a wrong token) |
 | `not_configured` | No gateway URL/token |
 | `ok` / `degraded` / `down` | Service state |
 | Agent **Enabled** | switched on in `config/model_config.yaml` / `deepseek_config.yaml` |
 | Agent **Configured** | CLI found on PATH / API-key variable set (presence only) |
-| Agent **Available** | `Yes`/`No` from the last connectivity check (`--version`, NVIDIA `/models`); `Not checked` until one is run — never assumed |
+| Quote `fresh` | Read while connected and younger than the symbol's limit. **The only state that is a current price** |
+| Quote `stale` | Older than the limit while the market should be open, or kept from before the link dropped |
+| Quote `market_closed` | Older than the limit and the calendar says closed (FX/metals weekend Fri 17:00 → Sun 17:00 New York, metals daily break, 25 Dec / 1 Jan). Shows when it reopens |
+| Quote `unavailable` | No quote, or a quote time in the future (the gateway's trade-server offset is wrong: its price is withheld) |
+| Readiness `yes` / `no` | A free check ran and proved / disproved it |
+| Readiness `unverified` | No free check can prove it (e.g. Claude Code / Gemini sign-in, NVIDIA key validity, model access). Never shown as yes |
+| Readiness `not_checked` | No check has run yet (*Check connectivity (free)*) |
+| Agent readiness dimensions | **Installed** (`--version`), **Signed in** (`codex login status`; others UNVERIFIED), **Reachable** (unauthenticated GET to the provider host), **Model** (NVIDIA catalogue: listed = UNVERIFIED, absent = no), **Enabled**, **Running**, **Last real success** |
+| `SIMULATED` | Produced by offline simulation agents: never real AI, never in provider statistics; confidence is a heuristic and agreement is not independent consensus |
 | Agent **Activity** | `Running` (in an operator run), `Idle`, or `Last run failed` |
-| Analysis request | `awaiting_confirmation` → `queued` → `running` → `completed` / `partial` / `failed`; or `discarded` / `expired` |
+| Analysis request | `awaiting_confirmation` → `queued` → `running` → `completed` / `partial` / `failed`; or `discarded` / `expired`; `interrupted` when the API stopped mid-run (never resumed) |
 | Run `completed` / `partial` / `failed` | All agents answered / some failed / no fusion decision |
 | Risk `approved` / `rejected` / `not_applicable` | The risk layer let BUY/SELL through / turned it into HOLD / the ensemble said HOLD |
 
@@ -114,3 +149,6 @@ Data-origin badges: **DEMO** (a broker account that reports itself as demo), **R
 | Configuration `degraded` | `uv run maq config validate` lists the problems |
 | No analysis runs | No cycle files yet in `logs/cycles/`, or *Re-read engine output* |
 | Agents `unavailable` | The CLI is not on PATH, or `NVIDIA_API_KEY` is not set in the API's environment |
+| Quotes `UNAVAILABLE` with "ahead of UTC" | Restart the gateway with `--server-offset-hours 2` (winter) / `3` (summer) for MetaQuotes-Demo, or `auto` while the market is open |
+| "Restart the API to run the checked-out code" | The checkout moved (e.g. `git pull`) after the API started; restart `maq-api serve` |
+| Build shows UNKNOWN | No `.git` in the project root (or git not on PATH): set `MAQ_BUILD_COMMIT` for a copied release |

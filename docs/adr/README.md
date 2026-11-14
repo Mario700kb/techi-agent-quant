@@ -16,6 +16,7 @@
 | [0010](0010-execution-authorization-boundary.md) | One execution authorization boundary, locked in code for Phase 1 | ✅ Accepted (2026-11-14) |
 | [0011](0011-operator-confirmed-ai-analysis.md) | Operator-confirmed AI analysis with one call per agent | ✅ Accepted (2026-11-14) |
 | [0012](0012-demo-only-read-only-gateway-link.md) | DEMO-only, read-only gateway link over a private network | ✅ Accepted (2026-11-14) |
+| [0013](0013-freshness-simulation-integrity-provenance.md) | Explicit market-data freshness, simulation integrity and run provenance | 📝 Proposed (2026-11-14) |
 
 ## 怎么写一篇新的 ADR
 

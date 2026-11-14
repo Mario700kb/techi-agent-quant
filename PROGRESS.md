@@ -930,3 +930,25 @@
   - Fix: the legacy stack could not import on macOS (MetaTrader5 at module level).
   - Windows: scripts/windows/Start-TechiGateway.ps1; runbooks updated.
 - Pending: real Windows MT5 Demo validation; a paid provider run (needs operator approval).
+
+## Checkpoint 0053 — TECHI Agent Quant Phase 2.5
+- Date: 2026-11-14
+- Scope: Stabilization and real-AI readiness (no paid call made; broker writes still locked)
+- Completed:
+  - Market data: one freshness classifier (fresh / stale / market_closed / unavailable, UTC),
+    FX/metals calendar, per-symbol thresholds, future timestamps flagged and withheld;
+    gateway trade-server clock report and `--server-offset-hours auto`; research requires
+    FRESH quotes and current bars.
+  - Simulation integrity: migration 0003 (`simulated`, provenance, idempotency key,
+    readiness), backfill of earlier simulations; real-only provider statistics and counts;
+    heuristic confidence / non-independent consensus labels; `execution_permitted: false`.
+  - Pipeline: idempotent create, atomic claim, per-provider timeouts, no retries, isolation,
+    fusion-failure tolerance, full provenance, `interrupted` recovery (never resumed).
+  - Provider readiness dimensions with UNVERIFIED; NVIDIA 200 no longer claimed as key check.
+  - Runtime: build metadata at start-up with restart drift, `/api/v1/runtime` topology.
+  - Dashboard: run detail (votes, fusion explanation, risk reasons, provenance), freshness,
+    readiness, topology map, build footer, filters, idempotency key.
+  - Windows: `Start-TechiDashboard.ps1` (single host); gateway script offset `auto`.
+  - Docs: ADR-0013 (proposed), operator guides updated.
+- Pending: Windows validation of the gateway offset detection during market hours; a paid
+  provider run (needs operator approval).

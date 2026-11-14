@@ -139,9 +139,18 @@ setx MAQ_GATEWAY_TOKEN ([Convert]::ToBase64String($bytes).TrimEnd("=").Replace("
 # open a NEW PowerShell window, cd into the repository, then:
 
 .\scripts\windows\Start-TechiGateway.ps1 -CheckOnly                      # all checks, no gateway
-.\scripts\windows\Start-TechiGateway.ps1 -ServerOffsetHours 2            # loopback (same machine / SSH tunnel)
+.\scripts\windows\Start-TechiGateway.ps1                                 # loopback; server offset auto-detected
+.\scripts\windows\Start-TechiGateway.ps1 -ServerOffsetHours 2            # explicit offset (MetaQuotes-Demo winter)
 .\scripts\windows\Start-TechiGateway.ps1 -BindAddress 100.x.y.z -ServerOffsetHours 2   # Tailscale address
 ```
+
+**Trade-server time (Phase 2.5).** MT5 reports times in the trade server's zone
+(MetaQuotes-Demo: UTC+2 in winter, UTC+3 in summer). The gateway converts them to UTC with
+`-ServerOffsetHours`. The default `auto` infers the offset from live ticks of EURUSD, GBPUSD,
+USDJPY and XAUUSD; on a **closed market (weekend) it cannot**, so it starts with 0 and reports
+the offset as *unverified*. In that case pass the number explicitly. With a wrong offset the
+dashboard shows quotes as **UNAVAILABLE ("ahead of UTC")**, withholds their prices and suggests
+the right value — they are never shown as fresh, and real AI analysis refuses them.
 
 If PowerShell blocks the script, unblock it for this session only: `powershell -ExecutionPolicy Bypass -File .\scripts\windows\Start-TechiGateway.ps1 -CheckOnly`.
 
@@ -158,7 +167,21 @@ curl.exe -s http://127.0.0.1:8765/status -H "Authorization: Bearer $env:MAQ_GATE
 
 Check in the MT5 terminal's **Journal** and **Experts** tabs that no trade request appears.
 
-## 9b. Connect the Mac
+## 9a. Everything on this Windows PC (single host)
+
+With the gateway running in its own window (loopback, the default):
+
+```powershell
+.\scripts\windows\Start-TechiDashboard.ps1          # API on 127.0.0.1:8000 + dashboard on 127.0.0.1:5173
+.\scripts\windows\Start-TechiDashboard.ps1 -Built   # or: build once, the API serves it on 127.0.0.1:8000
+```
+
+The script points the API at `http://127.0.0.1:8765` for its own process (unless
+`MAQ_GATEWAY_URL` is set), checks the token without printing it, upgrades the database and
+never enables paid analysis. **System Health → Connection map** should read *Everything on one
+machine*, with the backend and gateway both reported as Windows.
+
+## 9b. Or: connect a backend on another machine (e.g. a Mac)
 
 Pick one private connection: **Tailscale** (recommended), an **SSH tunnel**, or **LAN with TLS**. Each is set out step by step in [mac-windows-network.md](mac-windows-network.md). The token must be identical on both machines.
 
@@ -173,18 +196,19 @@ uv run maq-api serve                              # then: cd dashboard && npm ru
 Check the following in the dashboard:
 
 - **System Health → Run diagnostics**: every step OK. Account type: `DEMO`. Market data: `XAUUSD → <broker symbol>` with a fresh quote during market hours.
-- **System Health → Connection map**: terminal, gateway, backend and dashboard all green.
+- **System Health → Connection map**: terminal, gateway, backend and dashboard all green, and the subtitle reads *Backend and gateway on different machines*.
+- **System Health → Build**: the commit and branch the API is running (UNKNOWN only without git metadata).
 - **Trading Monitor**:
   - broker `Connected` and DEMO account metrics, each value labelled **DEMO**;
   - broker symbols and symbol specifications;
-  - quotes FRESH (market hours) or STALE (weekend).
+  - quotes FRESH (market hours) or MARKET CLOSED (weekend); STALE means the feed stalled while the market should be open; UNAVAILABLE "ahead of UTC" means a wrong server offset.
 - **Overview**: the DEMO account card, latest prices, and the top bar showing **TRADING EXECUTION: DISABLED** and **API CONNECTED**.
 - Stop the gateway (Ctrl+C). The broker becomes `Disconnected`, with the failure count and next-retry time shown. Positions become *unknown* (not empty), and quotes turn STALE. Start it again and it reconnects.
 
 ## 9c. Optional: AI analysis against the Demo data
 
-- **Free:** on the Mac, run **AI Agents → Operator analysis → Offline simulation**. With the gateway connected it uses live DEMO bars. No provider is called.
-- **Paid (needs explicit approval):** follow [ai-analysis.md](ai-analysis.md). Set `MAQ_API_ENABLE_PAID_ANALYSIS=1` on the Mac API, then confirm each run with its one-time code. Report it as *pending* until it has actually been run.
+- **Free:** run **AI Agents → Operator analysis → Offline simulation**. With the gateway connected it uses historical DEMO bars (labelled with their freshness); otherwise synthetic bars. No provider is called, and the result is labelled **SIMULATED** and kept out of provider statistics.
+- **Paid (needs explicit approval):** follow [ai-analysis.md](ai-analysis.md). Set `MAQ_API_ENABLE_PAID_ANALYSIS=1` on the machine running the API, then confirm each run with its one-time code. It needs FRESH quotes, so run it during market hours. Report it as *pending* until it has actually been run.
 
 ## 10. Optional: one dry-run analysis cycle (costs AI tokens)
 

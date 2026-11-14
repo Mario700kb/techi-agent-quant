@@ -162,3 +162,37 @@ class TestGatewayOperatorScript:
         for snippet in ("$b[0] -eq 10", "$b[1] -ge 16 -and $b[1] -le 31", "$b[0] -eq 192 -and $b[1] -eq 168",
                         "$b[1] -ge 64 -and $b[1] -le 127"):  # fmt: skip
             assert snippet in script
+
+    def test_server_offset_defaults_to_auto_and_is_validated(self, script: str) -> None:
+        assert '[string]$ServerOffsetHours = "auto"' in script
+        assert "must be a number of hours" in script
+        assert '"--server-offset-hours", "$ServerOffsetHours"' in script
+
+
+@pytest.fixture(scope="module")
+def dashboard_script() -> str:
+    return (REPO_ROOT / "scripts" / "windows" / "Start-TechiDashboard.ps1").read_text(
+        encoding="utf-8"
+    )
+
+
+class TestDashboardOperatorScript:
+    """scripts/windows/Start-TechiDashboard.ps1: the single-host (all on Windows) layout."""
+
+    def test_binds_loopback_only(self, dashboard_script: str) -> None:
+        assert '"--host", "127.0.0.1"' in dashboard_script
+        assert "--host 127.0.0.1" in dashboard_script
+        assert "0.0.0.0" not in dashboard_script
+
+    def test_never_enables_paid_analysis_or_trading(self, dashboard_script: str) -> None:
+        assert "$env:MAQ_API_ENABLE_PAID_ANALYSIS =" not in dashboard_script
+        assert "MAQ_API_ENABLE_PAID_ANALYSIS=1" not in dashboard_script.replace(" ", "")
+        for word in ("order_send", "--live", "/orders", "netsh", "new-netfirewallrule"):
+            assert word not in dashboard_script.lower()
+
+    def test_never_prints_the_token_and_defaults_to_the_local_gateway(
+        self, dashboard_script: str
+    ) -> None:
+        assert "value not shown" in dashboard_script
+        assert "Write-Host $env:MAQ_GATEWAY_TOKEN" not in dashboard_script
+        assert '"http://127.0.0.1:$GatewayPort"' in dashboard_script

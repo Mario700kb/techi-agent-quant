@@ -42,6 +42,7 @@ MT5 integration tests only run with `MT5_INTEGRATION=1` and a running terminal.
 
 ## Safety Rules
 
+- Phase 2.5: only FRESH quotes are prices (`services.freshness`); real analysis refuses anything else. Simulated runs (`simulated = true`) never count as real AI. No paid call is ever retried or resumed after a restart (`interrupted`). Readiness that cannot be proven for free is UNVERIFIED.
 - Phase 2: the gateway serves DEMO accounts only and never binds publicly; paid AI analysis needs the server switch plus a per-run confirmation, and calls each agent once (no retries).
 - Phase 1: every broker write is refused by `maq_core.safety` (`BROKER_WRITES_LOCKED` is a code constant); `run_loop.py --live` refuses to start. Never add a write path around `require_broker_write`, and keep `tests/test_execution_lockdown.py` passing without the `simulated_broker_writes` fixture.
 - Keep `enforcement.enabled: true` in `config/risk_config.yaml`; turning it off skips the drawdown hard stop and all daily/exposure limits.
