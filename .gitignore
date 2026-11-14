@@ -27,6 +27,7 @@ env/
 .env
 .env.*
 .env.local
+!.env.example
 
 # Logs and runtime data
 logs/
