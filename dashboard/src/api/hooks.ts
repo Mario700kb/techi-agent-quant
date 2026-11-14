@@ -1,0 +1,79 @@
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { usePreferences } from "../lib/preferences";
+import { API_BASE, api } from "./client";
+import type { SignalFilters } from "./types";
+
+/** Polling interval from the operator's preferences (ms). */
+export function useRefresh(): number {
+  return usePreferences().refresh_seconds * 1000;
+}
+
+export const useOverview = () => useQuery({ queryKey: ["overview"], queryFn: api.overview, refetchInterval: useRefresh() });
+export const useHealth = () => useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: useRefresh() });
+export const useAgents = () => useQuery({ queryKey: ["agents"], queryFn: api.agents, refetchInterval: useRefresh() });
+export const useAgent = (id: string | undefined) =>
+  useQuery({ queryKey: ["agent", id], queryFn: () => api.agent(id!), enabled: Boolean(id) });
+export const useRuns = (params: { instrument?: string; limit?: number; offset?: number }) =>
+  useQuery({ queryKey: ["runs", params], queryFn: () => api.runs(params), refetchInterval: useRefresh() });
+export const useRun = (id: string | undefined) =>
+  useQuery({ queryKey: ["run", id], queryFn: () => api.run(id!), enabled: Boolean(id) });
+export const useSignals = (filters: SignalFilters) =>
+  useQuery({ queryKey: ["signals", filters], queryFn: () => api.signals(filters), refetchInterval: useRefresh() });
+export const useSignal = (id: string | undefined) =>
+  useQuery({ queryKey: ["signal", id], queryFn: () => api.signal(id!), enabled: Boolean(id) });
+export const useFusion = (instrument?: string) =>
+  useQuery({ queryKey: ["fusion", instrument], queryFn: () => api.fusion({ instrument, limit: 30 }), refetchInterval: useRefresh() });
+export const useAnalysedInstruments = () =>
+  useQuery({ queryKey: ["analysed-instruments"], queryFn: api.analysedInstruments, staleTime: 60_000 });
+export const useRisk = () => useQuery({ queryKey: ["risk"], queryFn: api.risk, refetchInterval: useRefresh() });
+export const useBroker = () => useQuery({ queryKey: ["broker"], queryFn: api.broker, refetchInterval: useRefresh() });
+export const useMarket = () => useQuery({ queryKey: ["market"], queryFn: api.market, refetchInterval: useRefresh() });
+export const useMarketHistory = (instrument: string | undefined) =>
+  useQuery({
+    queryKey: ["market-history", instrument],
+    queryFn: () => api.marketHistory(instrument!),
+    enabled: Boolean(instrument),
+    refetchInterval: useRefresh(),
+  });
+export const usePositions = () => useQuery({ queryKey: ["positions"], queryFn: api.positions, refetchInterval: useRefresh() });
+export const useDeals = () => useQuery({ queryKey: ["deals"], queryFn: api.deals, refetchInterval: useRefresh() });
+export const usePaper = () => useQuery({ queryKey: ["paper"], queryFn: api.paper, refetchInterval: useRefresh() });
+export const useEvents = (params: { category?: string; severity?: string; limit?: number }) =>
+  useQuery({ queryKey: ["events", params], queryFn: () => api.events(params), refetchInterval: useRefresh() });
+export const useEngineEvents = () =>
+  useQuery({ queryKey: ["engine-events"], queryFn: () => api.engineEvents({ limit: 50 }), refetchInterval: useRefresh() });
+export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: api.settings });
+
+export type LiveState = "live" | "polling";
+
+/**
+ * Server-sent events from /api/v1/stream: when the API reports a change, every query is
+ * refetched. If the stream is unavailable the dashboard keeps polling on its interval.
+ */
+export function useLiveUpdates(): LiveState {
+  const client = useQueryClient();
+  const [state, setState] = useState<LiveState>("polling");
+  useEffect(() => {
+    if (typeof EventSource === "undefined") return;
+    const source = new EventSource(`${API_BASE}/stream`);
+    let last: number | null = null;
+    source.addEventListener("tick", (event) => {
+      setState("live");
+      try {
+        const data = JSON.parse((event as MessageEvent<string>).data) as { version: number };
+        if (last !== null && data.version !== last) void client.invalidateQueries();
+        last = data.version;
+      } catch {
+        /* ignore a malformed tick */
+      }
+    });
+    source.onerror = () => setState("polling");
+    return () => source.close();
+  }, [client]);
+  return state;
+}
+
+export function isLoadingFirst(query: UseQueryResult<unknown>): boolean {
+  return query.isPending && !query.isError;
+}

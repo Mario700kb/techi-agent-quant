@@ -1,0 +1,825 @@
+{
+  "agents": [
+    {
+      "configuration_detail": "API key variable NVIDIA_API_KEY is not set",
+      "configured": false,
+      "display_name": "DeepSeek (trading department)",
+      "enabled": true,
+      "id": "trading",
+      "last_error": null,
+      "last_latency_ms": null,
+      "last_run_at": null,
+      "last_status": null,
+      "model": "deepseek-ai/deepseek-v3.2",
+      "provider": "NVIDIA NIM (DeepSeek)",
+      "role": "trading",
+      "state": "unavailable",
+      "stats": {
+        "avg_latency_ms": null,
+        "cost_usd": null,
+        "failures": 0,
+        "outputs": 0,
+        "success_rate": null,
+        "successes": 0,
+        "tokens_in": null,
+        "tokens_out": null
+      },
+      "transport": "api"
+    },
+    {
+      "configuration_detail": "CLI `claude` not found on PATH",
+      "configured": false,
+      "display_name": "Claude",
+      "enabled": true,
+      "id": "claude",
+      "last_error": null,
+      "last_latency_ms": null,
+      "last_run_at": null,
+      "last_status": null,
+      "model": "claude",
+      "provider": "Anthropic (Claude Code CLI)",
+      "role": "research",
+      "state": "unavailable",
+      "stats": {
+        "avg_latency_ms": null,
+        "cost_usd": null,
+        "failures": 0,
+        "outputs": 0,
+        "success_rate": null,
+        "successes": 0,
+        "tokens_in": null,
+        "tokens_out": null
+      },
+      "transport": "cli"
+    },
+    {
+      "configuration_detail": "API key variable NVIDIA_API_KEY is not set",
+      "configured": false,
+      "display_name": "DeepSeek (research)",
+      "enabled": true,
+      "id": "deepseek",
+      "last_error": null,
+      "last_latency_ms": null,
+      "last_run_at": null,
+      "last_status": null,
+      "model": "deepseek-ai/deepseek-v3.2",
+      "provider": "NVIDIA NIM (DeepSeek)",
+      "role": "research",
+      "state": "unavailable",
+      "stats": {
+        "avg_latency_ms": null,
+        "cost_usd": null,
+        "failures": 0,
+        "outputs": 0,
+        "success_rate": null,
+        "successes": 0,
+        "tokens_in": null,
+        "tokens_out": null
+      },
+      "transport": "api"
+    },
+    {
+      "configuration_detail": "CLI `gemini` not found on PATH",
+      "configured": false,
+      "display_name": "Gemini",
+      "enabled": true,
+      "id": "gemini",
+      "last_error": null,
+      "last_latency_ms": null,
+      "last_run_at": null,
+      "last_status": null,
+      "model": "gemini",
+      "provider": "Google (Gemini CLI)",
+      "role": "research",
+      "state": "unavailable",
+      "stats": {
+        "avg_latency_ms": null,
+        "cost_usd": null,
+        "failures": 0,
+        "outputs": 0,
+        "success_rate": null,
+        "successes": 0,
+        "tokens_in": null,
+        "tokens_out": null
+      },
+      "transport": "cli"
+    },
+    {
+      "configuration_detail": "CLI `codex` not found on PATH",
+      "configured": false,
+      "display_name": "GPT / Codex",
+      "enabled": true,
+      "id": "gpt",
+      "last_error": null,
+      "last_latency_ms": null,
+      "last_run_at": null,
+      "last_status": null,
+      "model": "gpt",
+      "provider": "OpenAI (Codex CLI)",
+      "role": "research",
+      "state": "unavailable",
+      "stats": {
+        "avg_latency_ms": null,
+        "cost_usd": null,
+        "failures": 0,
+        "outputs": 0,
+        "success_rate": null,
+        "successes": 0,
+        "tokens_in": null,
+        "tokens_out": null
+      },
+      "transport": "cli"
+    }
+  ],
+  "agents/gpt": {
+    "agent": {
+      "configuration_detail": "CLI `codex` not found on PATH",
+      "configured": false,
+      "display_name": "GPT / Codex",
+      "enabled": true,
+      "id": "gpt",
+      "last_error": null,
+      "last_latency_ms": null,
+      "last_run_at": null,
+      "last_status": null,
+      "model": "gpt",
+      "provider": "OpenAI (Codex CLI)",
+      "role": "research",
+      "state": "unavailable",
+      "stats": {
+        "avg_latency_ms": null,
+        "cost_usd": null,
+        "failures": 0,
+        "outputs": 0,
+        "success_rate": null,
+        "successes": 0,
+        "tokens_in": null,
+        "tokens_out": null
+      },
+      "transport": "cli"
+    },
+    "recent_outputs": []
+  },
+  "analysis-runs": {
+    "items": [],
+    "limit": 50,
+    "offset": 0,
+    "total": 0
+  },
+  "broker": {
+    "account": null,
+    "checked_at": null,
+    "configured": false,
+    "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+    "execution": "DISABLED",
+    "gateway_execution": null,
+    "gateway_version": null,
+    "last_ok_at": null,
+    "latency_ms": null,
+    "state": "not_configured",
+    "venue": "mt5-gateway"
+  },
+  "events": [
+    {
+      "category": "system",
+      "code": "api_started",
+      "details": {
+        "database": "sqlite"
+      },
+      "id": 1,
+      "message": "maq-api 0.1.0 started (Phase 1: monitoring only, execution DISABLED)",
+      "severity": "info",
+      "source": "maq-api",
+      "ts": "2026-11-14T15:39:56.596063Z"
+    }
+  ],
+  "events/engine": {
+    "available": false,
+    "items": [],
+    "source": "events.db"
+  },
+  "fusion-decisions": [],
+  "health": {
+    "components": [
+      {
+        "checked_at": "2026-11-14T15:39:56.617128Z",
+        "detail": "maq-api, uptime 0s",
+        "latency_ms": null,
+        "name": "backend",
+        "state": "ok"
+      },
+      {
+        "checked_at": "2026-11-14T15:39:56.617128Z",
+        "detail": "sqlite",
+        "latency_ms": 0.11037499643862247,
+        "name": "database",
+        "state": "ok"
+      },
+      {
+        "checked_at": null,
+        "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+        "latency_ms": null,
+        "name": "mt5_gateway",
+        "state": "not_configured"
+      },
+      {
+        "checked_at": "2026-11-14T15:39:56.617128Z",
+        "detail": "config/ is valid",
+        "latency_ms": null,
+        "name": "configuration",
+        "state": "ok"
+      },
+      {
+        "checked_at": "2026-11-14T15:39:56.617128Z",
+        "detail": "DISABLED: broker writes are locked in code (Phase 1)",
+        "latency_ms": null,
+        "name": "execution",
+        "state": "ok"
+      }
+    ],
+    "database": "sqlite",
+    "execution": {
+      "allowed_account_kinds": [
+        "demo"
+      ],
+      "broker_writes_locked": true,
+      "broker_writes_permitted": false,
+      "label": "DISABLED",
+      "mode": "monitoring",
+      "phase": "phase-1",
+      "rules": [
+        "Phase 1 lock: every broker write is refused (code constant, not configuration)",
+        "only DEMO accounts; REAL, CONTEST and unknown account types are refused",
+        "orders need a positive stop loss and a positive volume",
+        "a failed or fallback position size never produces an order",
+        "position-read errors are errors, never an empty portfolio",
+        "paper simulation never calls the MT5 executor"
+      ]
+    },
+    "git_commit": null,
+    "last_ingest_at": null,
+    "last_successful_analysis_at": null,
+    "providers": [
+      {
+        "agent_id": "gpt",
+        "configured": false,
+        "detail": "CLI `codex` not found on PATH",
+        "enabled": true,
+        "provider": "OpenAI (Codex CLI)"
+      },
+      {
+        "agent_id": "claude",
+        "configured": false,
+        "detail": "CLI `claude` not found on PATH",
+        "enabled": true,
+        "provider": "Anthropic (Claude Code CLI)"
+      },
+      {
+        "agent_id": "gemini",
+        "configured": false,
+        "detail": "CLI `gemini` not found on PATH",
+        "enabled": true,
+        "provider": "Google (Gemini CLI)"
+      },
+      {
+        "agent_id": "deepseek",
+        "configured": false,
+        "detail": "API key variable NVIDIA_API_KEY is not set",
+        "enabled": true,
+        "provider": "NVIDIA NIM (DeepSeek)"
+      },
+      {
+        "agent_id": "trading",
+        "configured": false,
+        "detail": "API key variable NVIDIA_API_KEY is not set",
+        "enabled": true,
+        "provider": "NVIDIA NIM (DeepSeek)"
+      }
+    ],
+    "recent_errors": [],
+    "schema_head": "0001",
+    "schema_revision": "0001",
+    "started_at": "2026-11-14T15:39:56.555109Z",
+    "status": "ok",
+    "uptime_seconds": 0.062016,
+    "version": "0.1.0"
+  },
+  "instruments/analysed": [],
+  "market": {
+    "broker_state": "not_configured",
+    "instruments": [
+      {
+        "age_seconds": null,
+        "ask": null,
+        "bid": null,
+        "error": "not_configured",
+        "freshness": "unavailable",
+        "instrument": "XAUUSD",
+        "observed_at": null,
+        "origin": "unavailable",
+        "quote_time": null,
+        "spread": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "bid": null,
+        "error": "not_configured",
+        "freshness": "unavailable",
+        "instrument": "EURUSD",
+        "observed_at": null,
+        "origin": "unavailable",
+        "quote_time": null,
+        "spread": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "bid": null,
+        "error": "not_configured",
+        "freshness": "unavailable",
+        "instrument": "GBPUSD",
+        "observed_at": null,
+        "origin": "unavailable",
+        "quote_time": null,
+        "spread": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "bid": null,
+        "error": "not_configured",
+        "freshness": "unavailable",
+        "instrument": "USDJPY",
+        "observed_at": null,
+        "origin": "unavailable",
+        "quote_time": null,
+        "spread": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "bid": null,
+        "error": "not_configured",
+        "freshness": "unavailable",
+        "instrument": "USDCHF",
+        "observed_at": null,
+        "origin": "unavailable",
+        "quote_time": null,
+        "spread": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "bid": null,
+        "error": "not_configured",
+        "freshness": "unavailable",
+        "instrument": "AUDUSD",
+        "observed_at": null,
+        "origin": "unavailable",
+        "quote_time": null,
+        "spread": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "bid": null,
+        "error": "not_configured",
+        "freshness": "unavailable",
+        "instrument": "USDCAD",
+        "observed_at": null,
+        "origin": "unavailable",
+        "quote_time": null,
+        "spread": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "bid": null,
+        "error": "not_configured",
+        "freshness": "unavailable",
+        "instrument": "NZDUSD",
+        "observed_at": null,
+        "origin": "unavailable",
+        "quote_time": null,
+        "spread": null
+      }
+    ],
+    "stale_after_seconds": 120
+  },
+  "market/EURUSD/history": [],
+  "overview": {
+    "agents": {
+      "configured": 0,
+      "enabled": 5,
+      "failing": 0,
+      "never_run": 0,
+      "ok": 0,
+      "total": 5
+    },
+    "broker": {
+      "account": null,
+      "checked_at": null,
+      "configured": false,
+      "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+      "execution": "DISABLED",
+      "gateway_execution": null,
+      "gateway_version": null,
+      "last_ok_at": null,
+      "latency_ms": null,
+      "state": "not_configured",
+      "venue": "mt5-gateway"
+    },
+    "execution": {
+      "allowed_account_kinds": [
+        "demo"
+      ],
+      "broker_writes_locked": true,
+      "broker_writes_permitted": false,
+      "label": "DISABLED",
+      "mode": "monitoring",
+      "phase": "phase-1",
+      "rules": [
+        "Phase 1 lock: every broker write is refused (code constant, not configuration)",
+        "only DEMO accounts; REAL, CONTEST and unknown account types are refused",
+        "orders need a positive stop loss and a positive volume",
+        "a failed or fallback position size never produces an order",
+        "position-read errors are errors, never an empty portfolio",
+        "paper simulation never calls the MT5 executor"
+      ]
+    },
+    "generated_at": "2026-11-14T15:39:56.610404Z",
+    "kill_switch": {
+      "engaged": false,
+      "engaged_at": null,
+      "engaged_by": null,
+      "file": "kill_switch.json",
+      "mode": null,
+      "reason": null
+    },
+    "latest_fusion": null,
+    "latest_signal": null,
+    "paper": {
+      "available": false,
+      "balance": null,
+      "closed_trades": 0,
+      "equity": null,
+      "equity_curve": [],
+      "initial_balance": null,
+      "note": "No paper-trading results recorded yet (run scripts/run_paper_cycle.py).",
+      "open_orders": [],
+      "origin": "paper",
+      "realized_pnl": null,
+      "recent_closed": [],
+      "source": null,
+      "updated_at": null
+    },
+    "recent_activity": [
+      {
+        "category": "system",
+        "code": "api_started",
+        "details": {
+          "database": "sqlite"
+        },
+        "id": 1,
+        "message": "maq-api 0.1.0 started (Phase 1: monitoring only, execution DISABLED)",
+        "severity": "info",
+        "source": "maq-api",
+        "ts": "2026-11-14T15:39:56.596063Z"
+      }
+    ],
+    "risk_status": "enforced",
+    "services": [
+      {
+        "checked_at": "2026-11-14T15:39:56.609251Z",
+        "detail": "maq-api, uptime 0s",
+        "latency_ms": null,
+        "name": "backend",
+        "state": "ok"
+      },
+      {
+        "checked_at": "2026-11-14T15:39:56.609251Z",
+        "detail": "sqlite",
+        "latency_ms": 0.4915830213576555,
+        "name": "database",
+        "state": "ok"
+      },
+      {
+        "checked_at": null,
+        "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+        "latency_ms": null,
+        "name": "mt5_gateway",
+        "state": "not_configured"
+      },
+      {
+        "checked_at": "2026-11-14T15:39:56.609251Z",
+        "detail": "config/ is valid",
+        "latency_ms": null,
+        "name": "configuration",
+        "state": "ok"
+      },
+      {
+        "checked_at": "2026-11-14T15:39:56.609251Z",
+        "detail": "DISABLED: broker writes are locked in code (Phase 1)",
+        "latency_ms": null,
+        "name": "execution",
+        "state": "ok"
+      }
+    ],
+    "signals_today": {
+      "buy": 0,
+      "hold": 0,
+      "risk_rejected": 0,
+      "sell": 0,
+      "total": 0
+    },
+    "system_status": "ok"
+  },
+  "paper": {
+    "available": false,
+    "balance": null,
+    "closed_trades": 0,
+    "equity": null,
+    "equity_curve": [],
+    "initial_balance": null,
+    "note": "No paper-trading results recorded yet (run scripts/run_paper_cycle.py).",
+    "open_orders": [],
+    "origin": "paper",
+    "realized_pnl": null,
+    "recent_closed": [],
+    "source": null,
+    "updated_at": null
+  },
+  "risk": {
+    "account_state": null,
+    "breakers": {
+      "api_error_rate": 0.5,
+      "cooldown_minutes": 30,
+      "llm_daily_budget_usd": null,
+      "min_samples": 5,
+      "schema_failure_rate": 0.3,
+      "window": 20
+    },
+    "config_error": null,
+    "daily": null,
+    "decisions_today": {
+      "approved": 0,
+      "not_applicable": 0,
+      "rejected": 0
+    },
+    "enforcement_enabled": true,
+    "execution": {
+      "allowed_account_kinds": [
+        "demo"
+      ],
+      "broker_writes_locked": true,
+      "broker_writes_permitted": false,
+      "label": "DISABLED",
+      "mode": "monitoring",
+      "phase": "phase-1",
+      "rules": [
+        "Phase 1 lock: every broker write is refused (code constant, not configuration)",
+        "only DEMO accounts; REAL, CONTEST and unknown account types are refused",
+        "orders need a positive stop loss and a positive volume",
+        "a failed or fallback position size never produces an order",
+        "position-read errors are errors, never an empty portfolio",
+        "paper simulation never calls the MT5 executor"
+      ]
+    },
+    "exposure": {
+      "available": false,
+      "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+      "origin": "unavailable"
+    },
+    "hard_limits": {
+      "max_account_drawdown": 0.5,
+      "max_daily_loss_limit": 0.1,
+      "max_per_trade_risk": 0.02
+    },
+    "kill_switch": {
+      "engaged": false,
+      "engaged_at": null,
+      "engaged_by": null,
+      "file": "kill_switch.json",
+      "mode": null,
+      "reason": null
+    },
+    "limits": {
+      "account_level": {
+        "capital_preservation": {
+          "enabled": false,
+          "resume_drawdown": 0.3,
+          "trigger_drawdown": 0.5
+        },
+        "drawdown_throttle": {
+          "0.1": 0.75,
+          "0.25": 0.5,
+          "0.4": 0.25
+        },
+        "max_concurrent_positions": 5,
+        "max_correlation": 0.8,
+        "max_drawdown": 0.5,
+        "max_positions_per_symbol": 2,
+        "max_same_direction": 4
+      },
+      "daily_level": {
+        "daily_loss_limit": 0.03,
+        "daily_profit_target": null,
+        "max_daily_trades": 10,
+        "max_daily_volume": null
+      },
+      "trade_level": {
+        "per_trade_risk": 0.01,
+        "require_stop_loss": true
+      }
+    },
+    "recent_decisions": [],
+    "refused_executions": 0,
+    "safety_events": [],
+    "sizing": {
+      "default_volume": 0.01,
+      "per_trade_risk": 0.01,
+      "rule": "lot size from the risk budget and stop distance; an LLM volume can only shrink it; a failed size never falls back to a default lot",
+      "use_risk_sizing": true,
+      "use_signal_volume": false
+    }
+  },
+  "settings": {
+    "agents": [
+      {
+        "configured": false,
+        "display_name": "GPT / Codex",
+        "enabled": true,
+        "id": "gpt",
+        "model": "gpt",
+        "provider": "OpenAI (Codex CLI)",
+        "role": "research",
+        "transport": "cli"
+      },
+      {
+        "configured": false,
+        "display_name": "Claude",
+        "enabled": true,
+        "id": "claude",
+        "model": "claude",
+        "provider": "Anthropic (Claude Code CLI)",
+        "role": "research",
+        "transport": "cli"
+      },
+      {
+        "configured": false,
+        "display_name": "Gemini",
+        "enabled": true,
+        "id": "gemini",
+        "model": "gemini",
+        "provider": "Google (Gemini CLI)",
+        "role": "research",
+        "transport": "cli"
+      },
+      {
+        "configured": false,
+        "display_name": "DeepSeek (research)",
+        "enabled": true,
+        "id": "deepseek",
+        "model": "deepseek-ai/deepseek-v3.2",
+        "provider": "NVIDIA NIM (DeepSeek)",
+        "role": "research",
+        "transport": "api"
+      },
+      {
+        "configured": false,
+        "display_name": "DeepSeek (trading department)",
+        "enabled": true,
+        "id": "trading",
+        "model": "deepseek-ai/deepseek-v3.2",
+        "provider": "NVIDIA NIM (DeepSeek)",
+        "role": "trading",
+        "transport": "api"
+      }
+    ],
+    "config_error": null,
+    "execution": {
+      "allowed_account_kinds": [
+        "demo"
+      ],
+      "broker_writes_locked": true,
+      "broker_writes_permitted": false,
+      "label": "DISABLED",
+      "mode": "monitoring",
+      "phase": "phase-1",
+      "rules": [
+        "Phase 1 lock: every broker write is refused (code constant, not configuration)",
+        "only DEMO accounts; REAL, CONTEST and unknown account types are refused",
+        "orders need a positive stop loss and a positive volume",
+        "a failed or fallback position size never produces an order",
+        "position-read errors are errors, never an empty portfolio",
+        "paper simulation never calls the MT5 executor"
+      ]
+    },
+    "instruments": [
+      "XAUUSD",
+      "EURUSD",
+      "GBPUSD",
+      "USDJPY",
+      "USDCHF",
+      "AUDUSD",
+      "USDCAD",
+      "NZDUSD"
+    ],
+    "preferences": {
+      "instruments": [
+        "XAUUSD",
+        "EURUSD",
+        "GBPUSD",
+        "USDJPY",
+        "USDCHF",
+        "AUDUSD",
+        "USDCAD",
+        "NZDUSD"
+      ],
+      "price_colors": "green_up",
+      "refresh_seconds": 15,
+      "theme": "dark",
+      "timezone": "utc"
+    },
+    "read_only_notice": "Read-only in Phase 1. Risk parameters, agents and schedules are changed in config/*.yaml (validated; risk is capped by hard limits in code). Execution safety cannot be disabled from the dashboard. Only display preferences are stored here.",
+    "refresh": {
+      "dashboard_refresh_seconds": 15,
+      "ingest_poll_seconds": 30,
+      "market_poll_seconds": 10,
+      "stale_after_seconds": 120
+    },
+    "risk": {
+      "account_level": {
+        "capital_preservation": {
+          "enabled": false,
+          "resume_drawdown": 0.3,
+          "trigger_drawdown": 0.5
+        },
+        "drawdown_throttle": {
+          "0.1": 0.75,
+          "0.25": 0.5,
+          "0.4": 0.25
+        },
+        "max_concurrent_positions": 5,
+        "max_correlation": 0.8,
+        "max_drawdown": 0.5,
+        "max_positions_per_symbol": 2,
+        "max_same_direction": 4
+      },
+      "breakers": {
+        "api_error_rate": 0.5,
+        "cooldown_minutes": 30,
+        "llm_daily_budget_usd": null,
+        "min_samples": 5,
+        "schema_failure_rate": 0.3,
+        "window": 20
+      },
+      "daily_level": {
+        "daily_loss_limit": 0.03,
+        "daily_profit_target": null,
+        "max_daily_trades": 10,
+        "max_daily_volume": null
+      },
+      "enforcement": {
+        "enabled": true
+      },
+      "sizing": {
+        "commission_per_lot": 0.0,
+        "min_confidence": 0.5,
+        "min_confidence_multiplier": 0.5
+      },
+      "trade_level": {
+        "per_trade_risk": 0.01,
+        "require_stop_loss": true
+      }
+    },
+    "schedules": {
+      "automatic_analysis_from_dashboard": "disabled",
+      "how_analysis_runs": "scripts/run_loop.py / run_cycle.py, started by the operator",
+      "loop_interval_minutes_default": 15,
+      "manual_analysis_trigger": "disabled (Phase 1: the dashboard never calls an AI provider)",
+      "scan_interval_minutes": 15
+    }
+  },
+  "signals": {
+    "items": [],
+    "limit": 50,
+    "offset": 0,
+    "total": 0
+  },
+  "trading/deals": {
+    "available": false,
+    "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+    "items": [],
+    "origin": "unavailable",
+    "state": "not_configured"
+  },
+  "trading/positions": {
+    "available": false,
+    "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+    "items": [],
+    "origin": "unavailable",
+    "state": "not_configured"
+  }
+}

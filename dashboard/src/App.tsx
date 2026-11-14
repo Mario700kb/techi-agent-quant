@@ -1,0 +1,34 @@
+import { Route, Routes } from "react-router";
+import { Layout } from "./components/Layout";
+import { EmptyState } from "./components/ui";
+import { PreferencesProvider } from "./lib/preferences";
+import { AgentsPage } from "./pages/Agents";
+import { HealthPage } from "./pages/Health";
+import { OverviewPage } from "./pages/Overview";
+import { RiskPage } from "./pages/Risk";
+import { RunPage } from "./pages/Run";
+import { SettingsPage } from "./pages/Settings";
+import { SignalsPage } from "./pages/Signals";
+import { TradingPage } from "./pages/Trading";
+
+export function App() {
+  return (
+    <PreferencesProvider>
+      <Layout>
+        <Routes>
+          <Route path="/" element={<OverviewPage />} />
+          <Route path="/agents" element={<AgentsPage />} />
+          <Route path="/agents/:agentId" element={<AgentsPage />} />
+          <Route path="/runs/:runId" element={<RunPage />} />
+          <Route path="/signals" element={<SignalsPage />} />
+          <Route path="/signals/:signalId" element={<SignalsPage />} />
+          <Route path="/risk" element={<RiskPage />} />
+          <Route path="/trading" element={<TradingPage />} />
+          <Route path="/health" element={<HealthPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="*" element={<EmptyState title="Page not found" />} />
+        </Routes>
+      </Layout>
+    </PreferencesProvider>
+  );
+}

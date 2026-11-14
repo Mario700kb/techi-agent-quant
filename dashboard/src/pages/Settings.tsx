@@ -1,0 +1,139 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Lock } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { ApiError, api } from "../api/client";
+import { useSettings } from "../api/hooks";
+import type { Preferences, SettingsView } from "../api/types";
+import { Badge, Card, Grid, KeyValue, Notice, PageHeader, QueryView } from "../components/ui";
+import { DASH, formatPercent, titleCase } from "../lib/format";
+
+export function SettingsPage() {
+  const settings = useSettings();
+  return (
+    <>
+      <PageHeader title="Settings" description="Display preferences can be changed here. Everything else is shown read-only." />
+      <QueryView query={settings}>{(data) => <SettingsBody data={data} />}</QueryView>
+    </>
+  );
+}
+
+function SettingsBody({ data }: { data: SettingsView }) {
+  return (
+    <div className="space-y-4">
+      <Notice tone="info" title="Read-only configuration">{data.read_only_notice}</Notice>
+      {data.config_error && <Notice tone="bad" title="Configuration is invalid">{data.config_error}</Notice>}
+      <Grid className="lg:grid-cols-2">
+        <PreferencesForm preferences={data.preferences} />
+        <Card title="Execution safety" actions={<Lock className="size-4 text-rose-500" aria-hidden />}>
+          <KeyValue
+            items={[
+              ["Trading execution", <Badge key="e" tone="bad">DISABLED</Badge>],
+              ["Phase", data.execution.phase],
+              ["Broker writes locked", data.execution.broker_writes_locked ? "yes (in code)" : "no"],
+              ["Eligible account types", data.execution.allowed_account_kinds.map((k) => k.toUpperCase()).join(", ")],
+            ]}
+          />
+          <p className="mt-3 text-xs text-ink-3">These protections are mandatory and cannot be changed from the dashboard.</p>
+        </Card>
+      </Grid>
+      <Grid className="lg:grid-cols-3">
+        <Card title="AI agents">
+          <KeyValue
+            items={data.agents.map((a) => [
+              String(a.display_name),
+              <span key={String(a.id)} className="flex items-center justify-end gap-1">
+                <span className="font-mono text-xs text-ink-3">{String(a.model)}</span>
+                <Badge tone={a.enabled ? "ok" : "neutral"}>{a.enabled ? "ON" : "OFF"}</Badge>
+              </span>,
+            ])}
+          />
+          <p className="mt-3 text-xs text-ink-3">Change in config/model_config.yaml and config/deepseek_config.yaml.</p>
+        </Card>
+        <Card title="Analysis schedules">
+          <KeyValue items={Object.entries(data.schedules).map(([k, v]) => [titleCase(k), <span key={k} className="text-xs">{v === null ? DASH : String(v)}</span>])} />
+        </Card>
+        <Card title="Data refresh">
+          <KeyValue items={Object.entries(data.refresh).map(([k, v]) => [titleCase(k), <span key={k} className="num">{v}s</span>])} />
+        </Card>
+      </Grid>
+      <Card title="Risk parameters" subtitle="config/risk_config.yaml (validated; capped by the hard limits in code)">
+        {data.risk ? <RiskParams risk={data.risk} /> : <p className="text-sm text-ink-3">Not available.</p>}
+      </Card>
+    </div>
+  );
+}
+
+function RiskParams({ risk }: { risk: Record<string, unknown> }) {
+  return (
+    <Grid className="md:grid-cols-3">
+      {Object.entries(risk).map(([section, values]) => (
+        <div key={section}>
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{titleCase(section)}</div>
+          {values && typeof values === "object" ? (
+            <KeyValue
+              items={Object.entries(values as Record<string, unknown>)
+                .filter(([, v]) => typeof v !== "object" || v === null)
+                .map(([k, v]) => [titleCase(k), <span key={k} className="num text-xs">{v === null ? "not set" : typeof v === "number" && v > 0 && v < 1 ? formatPercent(v, 2) : String(v)}</span>])}
+            />
+          ) : (
+            <span>{String(values)}</span>
+          )}
+        </div>
+      ))}
+    </Grid>
+  );
+}
+
+function PreferencesForm({ preferences }: { preferences: Preferences }) {
+  const client = useQueryClient();
+  const [draft, setDraft] = useState(preferences);
+  const [instruments, setInstruments] = useState(preferences.instruments.join(", "));
+  useEffect(() => {
+    setDraft(preferences);
+    setInstruments(preferences.instruments.join(", "));
+  }, [preferences]);
+  const save = useMutation({
+    mutationFn: api.updatePreferences,
+    onSuccess: () => void client.invalidateQueries(),
+  });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    save.mutate({ ...draft, instruments: instruments.split(/[\s,]+/).filter(Boolean) });
+  };
+  const field = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
+  const error = save.error instanceof ApiError ? "The API rejected these values (check the instrument symbols and the refresh interval)." : save.error ? "Could not save." : null;
+  return (
+    <Card title="Display preferences">
+      <form onSubmit={submit} className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-label="Display preferences">
+        <label className="text-xs text-ink-3">Theme
+          <select className={field} value={draft.theme} onChange={(e) => setDraft({ ...draft, theme: e.target.value as Preferences["theme"] })}>
+            <option value="dark">Dark</option><option value="light">Light</option>
+          </select>
+        </label>
+        <label className="text-xs text-ink-3">Up / down colours
+          <select className={field} value={draft.price_colors} onChange={(e) => setDraft({ ...draft, price_colors: e.target.value as Preferences["price_colors"] })}>
+            <option value="green_up">Green up / red down</option><option value="red_up">Red up / green down</option><option value="colorblind">Colour-blind (blue / orange)</option>
+          </select>
+        </label>
+        <label className="text-xs text-ink-3">Time zone
+          <select className={field} value={draft.timezone} onChange={(e) => setDraft({ ...draft, timezone: e.target.value as Preferences["timezone"] })}>
+            <option value="utc">UTC</option><option value="local">Browser local time</option>
+          </select>
+        </label>
+        <label className="text-xs text-ink-3">Refresh interval (seconds, 5–300)
+          <input type="number" min={5} max={300} className={field} value={draft.refresh_seconds} onChange={(e) => setDraft({ ...draft, refresh_seconds: Number(e.target.value) })} />
+        </label>
+        <label className="text-xs text-ink-3 sm:col-span-2">Monitored instruments (comma-separated)
+          <input className={field} value={instruments} onChange={(e) => setInstruments(e.target.value)} placeholder="XAUUSD, EURUSD, GBPUSD" />
+        </label>
+        <div className="flex items-center gap-3 sm:col-span-2">
+          <button type="submit" disabled={save.isPending} className="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50">
+            Save preferences
+          </button>
+          {save.isSuccess && <span className="text-xs text-emerald-500">Saved.</span>}
+          {error && <span className="text-xs text-rose-500" role="alert">{error}</span>}
+        </div>
+      </form>
+    </Card>
+  );
+}

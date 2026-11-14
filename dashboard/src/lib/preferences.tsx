@@ -1,0 +1,38 @@
+import { useQuery } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { api } from "../api/client";
+import type { Preferences } from "../api/types";
+
+export const DEFAULT_PREFERENCES: Preferences = {
+  theme: "dark",
+  price_colors: "green_up",
+  refresh_seconds: 15,
+  instruments: [],
+  timezone: "utc",
+};
+
+const PreferencesContext = createContext<Preferences>(DEFAULT_PREFERENCES);
+
+export function PreferencesProvider({ children }: { children: ReactNode }) {
+  const { data } = useQuery({ queryKey: ["settings"], queryFn: api.settings, staleTime: 60_000 });
+  const preferences = data?.preferences ?? DEFAULT_PREFERENCES;
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", preferences.theme === "dark");
+  }, [preferences.theme]);
+  return <PreferencesContext.Provider value={preferences}>{children}</PreferencesContext.Provider>;
+}
+
+export function usePreferences(): Preferences {
+  return useContext(PreferencesContext);
+}
+
+/** Text colour classes for BUY / SELL under the chosen convention. */
+export function actionTone(action: string | null | undefined, scheme: Preferences["price_colors"]): string {
+  if (action === "HOLD" || !action) return "text-ink-2";
+  const up = action === "BUY";
+  if (scheme === "colorblind") return up ? "text-sky-500 dark:text-sky-400" : "text-orange-500 dark:text-orange-400";
+  const green = "text-emerald-600 dark:text-emerald-400";
+  const red = "text-rose-600 dark:text-rose-400";
+  if (scheme === "red_up") return up ? red : green;
+  return up ? green : red;
+}

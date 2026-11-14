@@ -1,0 +1,77 @@
+// Formatting helpers. `null`/`undefined` always render as an em dash: unknown is never zero.
+
+export const DASH = "—";
+
+const PRICE_DIGITS: Record<string, number> = { XAUUSD: 2, XAGUSD: 3, USDJPY: 3, EURJPY: 3, GBPJPY: 3 };
+
+export function priceDigits(instrument: string): number {
+  return PRICE_DIGITS[instrument.toUpperCase()] ?? (instrument.toUpperCase().endsWith("JPY") ? 3 : 5);
+}
+
+export function formatPrice(value: number | null | undefined, instrument: string): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
+  const digits = priceDigits(instrument);
+  return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+export function formatNumber(value: number | null | undefined, digits = 2): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
+  return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+export function formatMoney(value: number | null | undefined, currency: string | null = "USD"): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
+  const amount = value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return currency ? `${amount} ${currency}` : amount;
+}
+
+export function formatSigned(value: number | null | undefined, digits = 2): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
+  const text = Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return value > 0 ? `+${text}` : value < 0 ? `−${text}` : text;
+}
+
+export function formatPercent(value: number | null | undefined, digits = 0): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
+  return `${(value * 100).toFixed(digits)}%`;
+}
+
+export function formatLatency(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms)) return DASH;
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+}
+
+export function formatDuration(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return DASH;
+  const s = Math.max(0, Math.round(seconds));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+  return `${Math.floor(s / 86400)}d ${Math.floor((s % 86400) / 3600)}h`;
+}
+
+export function relativeTime(iso: string | null | undefined, now: number = Date.now()): string {
+  if (!iso) return DASH;
+  const then = Date.parse(iso);
+  if (Number.isNaN(then)) return DASH;
+  const seconds = Math.round((now - then) / 1000);
+  if (Math.abs(seconds) < 5) return "just now";
+  const past = seconds >= 0;
+  const text = formatDuration(Math.abs(seconds)).split(" ")[0];
+  return past ? `${text} ago` : `in ${text}`;
+}
+
+export function formatTimestamp(iso: string | null | undefined, zone: "utc" | "local" = "utc"): string {
+  if (!iso) return DASH;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return DASH;
+  if (zone === "local") {
+    return date.toLocaleString(undefined, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  }
+  return `${date.toISOString().slice(0, 19).replace("T", " ")} UTC`;
+}
+
+export function titleCase(text: string | null | undefined): string {
+  if (!text) return DASH;
+  return text.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}

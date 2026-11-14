@@ -1,0 +1,115 @@
+"""Contract between the API and the dashboard.
+
+The dashboard's tests render against JSON captured from this API in two
+scenarios (``dashboard/src/test/fixtures/{empty,loaded}.json``). This test
+rebuilds both scenarios and fails if the *shape* of any response (its keys,
+recursively) no longer matches the committed fixtures, so the TypeScript types
+and the UI tests cannot silently drift from the backend.
+
+Regenerate after an intentional API change::
+
+    UPDATE_DASHBOARD_FIXTURES=1 uv run pytest packages/maq-api/tests/test_api_contract.py
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from maq_brokers.mt5 import Mt5Broker
+from maq_core.clock import ManualClock
+from tests.fakes.mt5_server import SimulatedTerminal
+
+FIXTURES = Path(__file__).resolve().parents[3] / "dashboard" / "src" / "test" / "fixtures"
+UPDATE = os.environ.get("UPDATE_DASHBOARD_FIXTURES") == "1"
+ROUTES = [
+    "overview", "health", "agents", "analysis-runs", "signals", "fusion-decisions",
+    "instruments/analysed", "risk", "broker", "market", "market/EURUSD/history",
+    "trading/positions", "trading/deals", "paper", "events", "events/engine", "settings",
+]  # fmt: skip
+
+
+def capture(client: TestClient) -> dict[str, Any]:
+    out: dict[str, Any] = {path: client.get(f"/api/v1/{path}").json() for path in ROUTES}
+    out["agents/gpt"] = client.get("/api/v1/agents/gpt").json()
+    runs = out["analysis-runs"]["items"]
+    signals = out["signals"]["items"]
+    if runs:
+        out["analysis-runs/:id"] = client.get(f"/api/v1/analysis-runs/{runs[0]['id']}").json()
+    if signals:
+        out["signals/:id"] = client.get(f"/api/v1/signals/{signals[0]['id']}").json()
+    return out
+
+
+def shape(value: Any) -> Any:
+    if isinstance(value, dict):
+        # Maps keyed by data (instrument -> lots, ...) have no fixed keys.
+        if value and all(isinstance(k, str) and k.isupper() for k in value):
+            return "map"
+        return {k: shape(v) for k, v in sorted(value.items())}
+    if isinstance(value, list):
+        return [shape(value[0])] if value and isinstance(value[0], dict) else "list"
+    return "value"
+
+
+def check(name: str, data: dict[str, Any]) -> None:
+    path = FIXTURES / f"{name}.json"
+    if UPDATE:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        return
+    if not path.exists():
+        pytest.fail(f"{path} is missing: run with UPDATE_DASHBOARD_FIXTURES=1")
+    committed = json.loads(path.read_text(encoding="utf-8"))
+    assert set(committed) == set(data), "a captured route was added or removed"
+    for route in data:
+        assert shape(data[route]) == shape(committed[route]), (
+            f"response shape of /api/v1/{route} changed: update dashboard/src/api/types.ts "
+            "and regenerate the fixtures"
+        )
+
+
+def test_empty_install_contract(client: TestClient) -> None:
+    check("empty", capture(client))
+
+
+def test_loaded_contract(
+    make_client: Callable[..., TestClient], samples: Any, project: Path
+) -> None:
+    now = datetime.now(UTC).replace(microsecond=0)
+    samples.write_cycle(
+        f"{now:%Y%m%dT%H%M%SZ}_EURUSD.json", samples.run_loop_cycle("EURUSD", now.isoformat())
+    )
+    held = samples.run_loop_cycle("XAUUSD", (now - timedelta(minutes=15)).isoformat())
+    held["final_signal"] = {"action": "HOLD"}
+    held["risk_notes"] = ["daily_loss_limit_reached"]
+    samples.write_cycle(f"{now - timedelta(minutes=15):%Y%m%dT%H%M%SZ}_XAUUSD.json", held)
+    (project / "logs" / "paper_state.json").write_text(json.dumps({
+        "initial_balance": 10000.0, "balance": 10012.5, "equity": 10020.0,
+        "timestamp": now.isoformat(), "next_id": 3,
+        "open_positions": [{"id": 2, "symbol": "EURUSD", "direction": "BUY", "volume": 0.1,
+                            "entry_price": 1.08, "entry_time": now.isoformat(),
+                            "stop_loss": 1.078, "take_profit": 1.084}],
+        "trades": [{"id": 1, "symbol": "XAUUSD", "direction": "SELL", "volume": 0.01,
+                    "entry_price": 2650.0, "exit_price": 2637.5, "profit": 12.5,
+                    "entry_time": now.isoformat(), "exit_time": now.isoformat(),
+                    "reason": "take_profit"}],
+    }))  # fmt: skip
+    terminal = SimulatedTerminal(now=now)
+    terminal.add_symbol("EURUSD", bid=1.08500, ask=1.08512)
+    terminal.add_symbol("XAUUSD", bid=2650.10, ask=2650.45, digits=2, point=0.01)
+    client = make_client(broker_factory=lambda: Mt5Broker(terminal, clock=ManualClock(now)))
+    client.post("/api/v1/ingest")
+    asyncio.run(client.app.state.context.monitor.poll_once())  # type: ignore[attr-defined]
+    data = capture(client)
+    assert data["broker"]["state"] == "connected"
+    assert data["signals"]["total"] == 2
+    check("loaded", data)
