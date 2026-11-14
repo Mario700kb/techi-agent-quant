@@ -892,3 +892,24 @@
   - PROGRESS.md
 - Next:
   - Re-run run_loop and confirm USDJPY order uses supported filling mode.
+
+## Checkpoint 0051 — TECHI Agent Quant Phase 1
+- Date: 2026-11-14
+- Scope: Safety lockdown, read-only backend API, monitoring dashboard, Windows MT5 Demo preparation
+  (branch `techi/development`, based on audited commit `c794ff5`)
+- Completed:
+  - One execution authorization boundary (`maq_core.safety`), locked in code; every broker write
+    path refuses (legacy executor, run_loop/run_cycle/run_portfolio/run_paper_cycle, Mt5Broker,
+    gateway client and routes, OrderManager, kill-switch flatten). REAL/CONTEST/unknown accounts,
+    missing stops and fallback sizing are refused too. Refusal matrix: `tests/test_execution_lockdown.py`.
+  - Position-read errors are errors, not empty portfolios; one canonical kill-switch file.
+  - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, 13 tables, ingest of cycle files and paper
+    state, read-only MT5 gateway monitor, SSE, no order endpoints, redaction.
+  - `dashboard/`: React + TS + Vite + Tailwind; Overview, AI Agents, Signals & Fusion, Risk Center,
+    Trading Monitor, System Health, Settings.
+  - Cycle files now record per-agent timing (`agent_runs`) and the account type (`account_kind`).
+  - Windows: `scripts/mt5_diagnostics.py`, `scripts/version_alignment.py`,
+    `docs/operations/windows-mt5-demo.md`.
+- Next:
+  - Run the Windows MT5 Demo procedure and send back the reports.
+  - Phase 2 proposal: see the Phase 1 delivery notes.

@@ -1,4 +1,34 @@
-# Multi-Agent LLM Quantitative Trading System
+# TECHI Agent Quant
+
+> **Phase 1 — monitoring and paper only. Trading execution is DISABLED.**
+> Every broker write (order, close, modify, cancel, flatten) is refused by one authorization
+> boundary that is locked in code ([ADR-0010](docs/adr/0010-execution-authorization-boundary.md)).
+> `run_loop.py --live` refuses to start. Nothing in this repository sends orders in Phase 1.
+
+TECHI Agent Quant builds on [multi-agent-quant](https://github.com/Caesarcph/multi-agent-quant)
+(MIT, © 2026 Peihao Chen): four LLM research analysts, ensemble fusion, deterministic risk guards
+and MetaTrader 5 connectivity. Phase 1 adds the safety lockdown, a read-only backend API
+(`packages/maq-api`) and a professional web dashboard (`dashboard/`).
+
+| | |
+|---|---|
+| Architecture | [docs/architecture/phase1.md](docs/architecture/phase1.md) |
+| Run the dashboard | [docs/operations/dashboard.md](docs/operations/dashboard.md) |
+| Windows MT5 Demo test procedure | [docs/operations/windows-mt5-demo.md](docs/operations/windows-mt5-demo.md) |
+| Environment variables | [.env.example](.env.example) |
+
+### Quick start (macOS, no MT5 needed)
+
+```bash
+uv sync
+uv run pytest                                  # Python suite (MT5 and LLMs are faked)
+uv run maq-api serve                           # API on http://127.0.0.1:8000
+cd dashboard && npm ci && npm run dev          # dashboard on http://127.0.0.1:5173
+```
+
+---
+
+# Multi-Agent LLM Quantitative Trading System (upstream description)
 
 A multi-agent quantitative trading system that uses four independent Large Language Models (GPT, Claude, Gemini, DeepSeek) as research analysts, fuses their signals via weighted ensemble voting, and executes trades on a MetaTrader 5 demo account through a dedicated trading department.
 
@@ -130,11 +160,10 @@ Make sure your MT5 terminal is running and logged into a demo account before sta
 ### Run the Full Trading Loop
 
 ```bash
-# Dry run (default): the full pipeline runs, but no order is sent to MT5
+# Dry run: the full pipeline runs, but no order is sent to MT5
 .\.venv\Scripts\python scripts\run_loop.py
 
-# Send real orders to the demo account
-.\.venv\Scripts\python scripts\run_loop.py --live
+# Phase 1 (TECHI): --live is disabled; the loop refuses to start with it.
 ```
 
 This starts a continuous loop that:
@@ -142,7 +171,7 @@ This starts a continuous loop that:
 2. Dispatches each symbol to all 4 research agents
 3. Fuses signals via weighted voting
 4. Sends actionable signals to the trading department
-5. Executes approved orders on MT5
+5. Records the order it would send (Phase 1: every broker write is refused)
 6. Repeats on a configurable interval
 
 ### Options

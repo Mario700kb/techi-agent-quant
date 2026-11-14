@@ -16,7 +16,8 @@ Multi-agent LLM trading system: four research agents (GPT/Codex, Claude, Gemini,
 - `packages/maq-risk` – deterministic risk kernel, circuit breakers, kill switch, mandate.
 - `packages/maq-engine` – hash-chained event log, order manager, execution pipeline.
 - `packages/maq-cli` – the `maq` command (`doctor`, `config`, `kill-switch`, `audit`).
-- `services/mt5-gateway` – HTTP service that owns one MT5 terminal on Windows.
+- `services/mt5-gateway` – HTTP service that owns one MT5 terminal on Windows (write routes locked in Phase 1).
+- `packages/maq-api` – read-only dashboard API; `dashboard/` – React dashboard (TECHI Agent Quant Phase 1).
 - `config/*.yaml` – all runtime configuration. `tests/` – pytest suite; `tests/fakes/` has a fake MT5 terminal and a fake OpenAI-compatible server.
 - `docs/roadmap/` – the upgrade plan; `docs/adr/` – architecture decisions.
 
@@ -34,14 +35,14 @@ uv run maq config validate                      # config/*.yaml + MAQ_* override
 uv run maq kill-switch engage -r "reason"       # stop new positions (--mode flatten closes ours)
 uv run maq audit verify                         # check the event log's hash chain
 uv run python scripts/run_loop.py --max-cycles 1   # one dry-run cycle
-uv run python scripts/run_loop.py --live           # send orders to the demo account
+uv run maq-api serve                               # dashboard API (read-only); UI: cd dashboard && npm run dev
 ```
 
 MT5 integration tests only run with `MT5_INTEGRATION=1` and a running terminal.
 
 ## Safety Rules
 
-- `scripts/run_loop.py` never sends orders without `--live`. Do not reintroduce a hard-coded `dry_run = False`.
+- Phase 1: every broker write is refused by `maq_core.safety` (`BROKER_WRITES_LOCKED` is a code constant); `run_loop.py --live` refuses to start. Never add a write path around `require_broker_write`, and keep `tests/test_execution_lockdown.py` passing without the `simulated_broker_writes` fixture.
 - Keep `enforcement.enabled: true` in `config/risk_config.yaml`; turning it off skips the drawdown hard stop and all daily/exposure limits.
 - Lot size comes from the risk budget (`use_risk_sizing: true`). An LLM-proposed volume may only shrink it (`risk/position_sizer.py::size_order`); do not switch on `use_signal_volume`.
 - Act on `decision_signal(fused)`, never on `fused["representative_signal"]` directly: the representative can be BUY/SELL when the ensemble decided HOLD.

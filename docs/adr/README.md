@@ -12,6 +12,8 @@
 | [0006](0006-defer-domain-models.md) | 领域模型推迟到阶段 2，和 Broker 接口一起设计 | ✅ 已采纳（2026-11-03） |
 | [0007](0007-gateway-and-testing-without-windows.md) | MT5 Gateway 用 REST + 长轮询；没有 Windows 时用模拟交易服务器验证 | ✅ 已采纳（2026-11-03） |
 | [0008](0008-risk-kernel-rules.md) | 风控内核的几条硬规则（止损必填、低于最小手数不做、按 min(余额, 净值) 定手数……） | ✅ 已采纳（2026-11-03） |
+| [0009](0009-phase1-dashboard-stack.md) | TECHI Phase 1 dashboard: React + Vite SPA served by FastAPI (amends 0003) | ✅ Accepted (2026-11-14) |
+| [0010](0010-execution-authorization-boundary.md) | One execution authorization boundary, locked in code for Phase 1 | ✅ Accepted (2026-11-14) |
 
 ## 怎么写一篇新的 ADR
 

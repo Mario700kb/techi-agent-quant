@@ -34,7 +34,7 @@ uv run python scripts/mt5_smoke.py --count 5
 
 # === MAIN ENTRY POINT: Full Hedge Fund Loop ===
 uv run python scripts/run_loop.py --max-cycles 1    # dry run: nothing is sent to MT5
-uv run python scripts/run_loop.py --live            # real orders to the (demo) account
+uv run python scripts/run_loop.py --live            # Phase 1: refuses to start (exit 2)
 uv run python scripts/run_loop.py --interval 5      # change interval (default 15 min)
 
 # === Legacy/Testing Scripts ===
@@ -118,16 +118,29 @@ environment variable `MAQ_<FILE>__<KEY>__<SUBKEY>`, e.g. `MAQ_RISK__TRADE_LEVEL_
 `tools/config_loader.load_yaml` applies the same validation for legacy code. When you add a key that
 code reads, add it to the schema too.
 
-### Enabling Live Demo Execution
-- `scripts/run_loop.py`: pass `--live`. Without it every order is a dry run, whatever the config says.
-- `scripts/run_cycle.py` / `orchestrator/cycle.py`: set `enabled: true` and `dry_run: false` in `config/execution_config.yaml`.
-- Ensure MT5 terminal is running and logged into demo account.
+### Execution is locked (TECHI Agent Quant Phase 1)
+- Every broker write goes through `maq_core.safety.require_broker_write` and is refused while
+  `BROKER_WRITES_LOCKED` is `True` (a code constant, not config). See ADR-0010.
+- `run_loop.py --live` refuses to start; `run_once` forces dry runs; `run_paper_cycle.py` never calls
+  the executor; the gateway's write routes answer 403; `maq-api` holds only a `ReadOnlyBroker`.
+- Do not add write paths that bypass the boundary, and do not flip the constant without review.
+- Tests that need writes against *simulated* terminals use the `simulated_broker_writes` fixture;
+  `tests/test_execution_lockdown.py` must keep passing without it.
+
+### Dashboard (Phase 1)
+- `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
+  `logs/cycles/*.json` and the paper state; never calls an AI provider.
+- `dashboard/`: React + TS + Vite + Tailwind (`npm run dev|build|test|typecheck`).
+- After an API response change: update `dashboard/src/api/types.ts` and run
+  `UPDATE_DASHBOARD_FIXTURES=1 uv run pytest packages/maq-api/tests/test_api_contract.py`.
 
 ### Safety defaults (do not loosen casually)
 - `risk_config.yaml` `enforcement.enabled: true` -- with it off, the 50% drawdown stop, daily limits and exposure limits are skipped.
 - `execution_config.yaml` `use_signal_volume: false`, `use_risk_sizing: true` -- lot size comes from the risk budget and stop distance; an LLM-proposed volume can only shrink it (`risk/position_sizer.py::size_order`).
 - Downstream code must act on `fusion.fusion_engine.decision_signal(fused)`, not `fused["representative_signal"]`: the representative is one model's raw signal and can be BUY/SELL when the ensemble decided HOLD.
-- `run_loop.py --live` refuses to start when `maq_core.config.live_trading_issues()` reports anything.
+- `run_loop.py --live` refuses to start (Phase 1 lock; also when `live_trading_issues()` reports anything).
+- Position-read errors raise `PortfolioUnavailableError`; never treat "could not read" as "no positions".
+- A failed or fallback position size (`SIZING_FALLBACK_NOTES`) or a missing/wrong-side stop never produces an order.
 - The trading department may only EXECUTE/MODIFY the researched symbol and direction (`TradingAgent._validate_decision`); anything else becomes REJECT.
 - Lot sizes are floored to `volume_step` (`execution/mt5_executor.py::_clamp_volume`), never rounded up past the risk budget.
 - A `None` from `order_send` means "no answer", not "not executed": never resend (see `_send_with_filling_fallback`, `Mt5Broker`, `OrderManager`). Unknown outcomes are looked up with `find_order`.

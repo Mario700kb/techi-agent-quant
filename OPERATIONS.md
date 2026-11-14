@@ -57,18 +57,11 @@ Run a single cycle (dry-run execution):
 .\.venv\Scripts\python scripts\run_cycle.py --agents deepseek
 ```
 
-Enable live demo orders:
-
-- Main loop (`scripts/run_loop.py`): pass `--live`. Without it every order is a dry run, regardless of the config.
-- Single-cycle scripts (`scripts/run_cycle.py`): set `config/execution_config.yaml`:
-  - `enabled: true`
-  - `dry_run: false`
-
-Then run:
-
-```powershell
-.\.venv\Scripts\python scripts\run_cycle.py --agents deepseek
-```
+Live demo orders are **disabled in Phase 1** (TECHI Agent Quant). Every broker write is refused by
+`maq_core.safety` (`BROKER_WRITES_LOCKED`, a code constant): `run_loop.py --live` refuses to start,
+`execution_config.yaml` cannot enable sending, and the gateway answers `403 execution_locked`.
+See `docs/adr/0010-execution-authorization-boundary.md`. The dashboard and the Windows test
+procedure are in `docs/operations/`.
 
 Generate daily report:
 
@@ -91,7 +84,9 @@ uv run maq kill-switch release
 - The file is `logs/kill_switch.json`, or `MAQ_KILL_SWITCH_FILE` if set (set it to the same path
   for every process). A file that exists but cannot be read counts as engaged.
 - `flatten` closes only positions carrying this system's magic number (`execution_config.yaml`),
-  once per engagement; without `--live` the close requests are only logged.
+  once per engagement. In Phase 1 the close requests are only logged (broker writes are locked);
+  when positions cannot be read the flatten is postponed, never treated as "nothing to close".
+- `maq-api` and the dashboard show the kill switch state; they cannot engage or release it.
 
 ## Audit Log
 
