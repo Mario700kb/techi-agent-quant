@@ -1,0 +1,153 @@
+"""The agent inventory: what is configured, whether its provider is usable, how it last did.
+
+Read from ``config/model_config.yaml`` and ``config/deepseek_config.yaml``.
+"Configured" is checked without calling anything: a CLI agent needs its
+command on ``PATH``; the DeepSeek agent needs its API-key environment variable
+to be *set* (the value is never read into a response). Opening the dashboard
+never starts an analysis or calls a provider.
+"""
+
+from __future__ import annotations
+
+import shutil
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import Session
+
+from maq_api.db.models import Agent, AgentOutput
+from maq_core.config import AppConfig
+
+_CLI_PROVIDERS = {
+    "gpt": ("OpenAI (Codex CLI)", "GPT / Codex"),
+    "claude": ("Anthropic (Claude Code CLI)", "Claude"),
+    "gemini": ("Google (Gemini CLI)", "Gemini"),
+}
+
+
+@dataclass(frozen=True)
+class AgentDefinition:
+    id: str
+    display_name: str
+    role: str
+    provider: str
+    model: str
+    transport: str
+    enabled: bool
+    configured: bool
+    configuration_detail: str
+
+
+def agent_definitions(
+    config: AppConfig,
+    environ: Mapping[str, str],
+    which: Callable[[str], str | None] = shutil.which,
+) -> list[AgentDefinition]:
+    out: list[AgentDefinition] = []
+    cli = config.model.cli
+    for name, (provider, display) in _CLI_PROVIDERS.items():
+        settings = getattr(cli, name)
+        command = settings.command or ""
+        found = bool(command) and which(command) is not None
+        if not settings.enabled:
+            detail = "disabled in config/model_config.yaml"
+        elif found:
+            detail = f"CLI `{command}` found on PATH"
+        else:
+            detail = f"CLI `{command or '?'}` not found on PATH"
+        out.append(
+            AgentDefinition(
+                id=name,
+                display_name=display,
+                role="research",
+                provider=provider,
+                model=getattr(settings, "model", None) or name,
+                transport="cli",
+                enabled=settings.enabled,
+                configured=found,
+                configuration_detail=detail,
+            )
+        )
+    deepseek = config.deepseek
+    key_env = deepseek.api.api_key_env or ""
+    key_set = bool(key_env) and bool(environ.get(key_env))
+    if not deepseek.enabled:
+        detail = "disabled in config/deepseek_config.yaml"
+    elif key_set:
+        detail = f"API key variable {key_env} is set"
+    else:
+        detail = f"API key variable {key_env or '?'} is not set"
+    for agent_id, display, role in (
+        ("deepseek", "DeepSeek (research)", "research"),
+        ("trading", "DeepSeek (trading department)", "trading"),
+    ):
+        out.append(
+            AgentDefinition(
+                id=agent_id,
+                display_name=display,
+                role=role,
+                provider="NVIDIA NIM (DeepSeek)",
+                model=deepseek.api.model or "deepseek",
+                transport="api",
+                enabled=deepseek.enabled,
+                configured=key_set,
+                configuration_detail=detail,
+            )
+        )
+    return out
+
+
+def sync_agents(session: Session, definitions: list[AgentDefinition]) -> list[Agent]:
+    """Upsert the configured agents and refresh their last-run summary."""
+    rows: list[Agent] = []
+    for definition in definitions:
+        row = session.get(Agent, definition.id) or Agent(id=definition.id)
+        for field in (
+            "display_name", "role", "provider", "model", "transport", "enabled", "configured",
+            "configuration_detail",
+        ):  # fmt: skip
+            setattr(row, field, getattr(definition, field))
+        last = session.scalars(
+            select(AgentOutput)
+            .where(AgentOutput.agent_id == definition.id)
+            .order_by(AgentOutput.created_at.desc())
+            .limit(1)
+        ).first()
+        if last is not None:
+            row.last_run_at = last.created_at
+            row.last_status = last.status
+            row.last_error = last.error
+            row.last_latency_ms = last.latency_ms
+        session.add(row)
+        rows.append(row)
+    return rows
+
+
+def agent_stats(session: Session, agent_id: str) -> dict[str, float | int | None]:
+    total, ok, latency = session.execute(
+        select(
+            func.count(AgentOutput.id),
+            func.sum(case((AgentOutput.status == "ok", 1), else_=0)),
+            func.avg(AgentOutput.latency_ms),
+        ).where(AgentOutput.agent_id == agent_id)
+    ).one()
+    tokens_in, tokens_out, cost = session.execute(
+        select(
+            func.sum(AgentOutput.tokens_in),
+            func.sum(AgentOutput.tokens_out),
+            func.sum(AgentOutput.cost_usd),
+        ).where(AgentOutput.agent_id == agent_id)
+    ).one()
+    total = int(total or 0)
+    ok = int(ok or 0)
+    return {
+        "outputs": total,
+        "successes": ok,
+        "failures": total - ok,
+        "success_rate": (ok / total) if total else None,
+        "avg_latency_ms": float(latency) if latency is not None else None,
+        "tokens_in": int(tokens_in) if tokens_in is not None else None,
+        "tokens_out": int(tokens_out) if tokens_out is not None else None,
+        "cost_usd": float(cost) if cost is not None else None,
+    }

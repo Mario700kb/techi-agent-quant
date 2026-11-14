@@ -1,0 +1,213 @@
+"""Security boundaries of the dashboard API.
+
+* no route can place, close, modify or cancel an order (route inventory);
+* the only writes are UI preferences and a local-file ingest;
+* secrets, prompts and full account numbers never appear in a response;
+* error responses do not leak internals; security headers are set.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import pytest
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+
+from maq_api.app import ALLOWED_WRITE_ROUTES, API_PREFIX
+from maq_api.redaction import REDACTED, mask_login, redact
+
+ORDERISH = re.compile(
+    r"order|execut|trade(?!s/closed)|position.*(close|modify)|flatten|kill|submit|cancel|live", re.I
+)
+
+
+class RouteInfo:
+    def __init__(self, path: str, methods: set[str]) -> None:
+        self.path, self.methods = path, methods
+
+
+def api_routes(client: TestClient) -> list[RouteInfo]:
+    """Every (path, methods) the app serves, including routes inside included routers."""
+    found: list[RouteInfo] = []
+
+    def walk(routes: Any) -> None:
+        for route in routes:
+            nested = getattr(route, "effective_candidates", None)
+            if callable(nested):  # FastAPI >= 0.16x keeps included routers nested
+                walk(nested())
+            elif isinstance(route, APIRoute) or getattr(route, "methods", None):
+                found.append(RouteInfo(route.path, set(route.methods or ())))
+
+    walk(client.app.routes)  # type: ignore[attr-defined]
+    assert len(found) > 20, "route discovery found too few routes"
+    return found
+
+
+class TestRouteInventory:
+    def test_only_allowlisted_routes_write(self, client: TestClient) -> None:
+        writes = {
+            (method, route.path)
+            for route in api_routes(client)
+            for method in route.methods
+            if method not in ("GET", "HEAD")
+        }
+        assert writes == ALLOWED_WRITE_ROUTES
+
+    def test_no_route_looks_like_an_order_endpoint(self, client: TestClient) -> None:
+        suspicious = [
+            route.path for route in api_routes(client)
+            if ORDERISH.search(route.path.removeprefix(API_PREFIX))
+            and route.path not in (f"{API_PREFIX}/trading/positions", f"{API_PREFIX}/trading/deals")
+        ]  # fmt: skip
+        assert suspicious == []
+
+    @pytest.mark.parametrize(
+        ("method", "path"),
+        [
+            ("POST", "/api/v1/orders"),
+            ("POST", "/api/v1/trading/orders"),
+            ("POST", "/api/v1/trading/positions"),
+            ("DELETE", "/api/v1/trading/positions/1"),
+            ("POST", "/api/v1/positions/1/close"),
+            ("POST", "/api/v1/execution/enable"),
+            ("POST", "/api/v1/kill-switch/release"),
+            ("POST", "/api/v1/analysis-runs"),
+            ("PUT", "/api/v1/settings/risk"),
+            ("PUT", "/api/v1/settings/execution"),
+        ],
+    )
+    def test_order_like_requests_are_not_routable(
+        self, client: TestClient, method: str, path: str
+    ) -> None:
+        assert client.request(method, path, json={}).status_code in (404, 405)
+
+    def test_openapi_lists_no_order_operations(self, client: TestClient) -> None:
+        spec = client.get("/api/v1/openapi.json").json()
+        for path, operations in spec["paths"].items():
+            for method in operations:
+                if method in ("post", "put", "patch", "delete"):
+                    assert (method.upper(), path) in ALLOWED_WRITE_ROUTES
+
+
+SECRET_KEY = "nvapi-SUPERSECRETVALUE1234567890"
+GATEWAY_TOKEN = "gw-token-SECRET-abcdefghijklmnop"
+SYSTEM_PROMPT_MARKER = "You are a quantitative trading analyst"
+
+
+def test_secrets_and_prompts_never_reach_a_response(
+    make_client: Any, samples: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NVIDIA_API_KEY", SECRET_KEY)
+    cycle = samples.run_loop_cycle()
+    cycle["signals"][0].update(
+        api_key="sk-live-ABCDEFGHIJKLMNOPQRSTUV",
+        prompt=f"{SYSTEM_PROMPT_MARKER} ... full prompt",
+        analysis={"setup": f"note with a key {SECRET_KEY} inside"},
+    )
+    cycle["account"] = {"login": 87654321, "password": "hunter2-password", "trade_mode": 0}
+    samples.write_cycle("20261114T090000Z_EURUSD.json", cycle)
+    client = make_client(gateway_url="http://127.0.0.1:9", gateway_token=GATEWAY_TOKEN)
+    client.post("/api/v1/ingest")
+    run_id = client.get("/api/v1/analysis-runs").json()["items"][0]["id"]
+    signal_id = client.get("/api/v1/signals").json()["items"][0]["id"]
+    paths = [
+        "/api/v1/overview", "/api/v1/health", "/api/v1/agents", "/api/v1/agents/gpt",
+        f"/api/v1/analysis-runs/{run_id}", "/api/v1/signals", f"/api/v1/signals/{signal_id}",
+        "/api/v1/risk", "/api/v1/broker", "/api/v1/settings", "/api/v1/events",
+        "/api/v1/openapi.json",
+    ]  # fmt: skip
+    for path in paths:
+        body = client.get(path).text
+        for secret in (SECRET_KEY, GATEWAY_TOKEN, "sk-live-ABCDEF", "hunter2", "87654321",
+                       SYSTEM_PROMPT_MARKER):  # fmt: skip
+            assert secret not in body, f"{secret!r} leaked from {path}"
+    providers = {p["agent_id"]: p for p in client.get("/api/v1/health").json()["providers"]}
+    assert providers["deepseek"]["configured"] is True  # set, but the value is not shown
+    detail = client.get(f"/api/v1/analysis-runs/{run_id}").json()
+    assert detail["run"]["data_origin"] == "demo"  # trade_mode 0 was recorded
+
+
+def test_the_stored_payloads_are_redacted(make_client: Any, samples: Any) -> None:
+    from sqlalchemy import select
+
+    from maq_api.db.models import AgentOutput
+
+    cycle = samples.run_loop_cycle()
+    cycle["signals"][0]["token"] = "abcdefghijklmnopqrstuvwxyz"
+    samples.write_cycle("20261114T090000Z_EURUSD.json", cycle)
+    client = make_client()
+    client.post("/api/v1/ingest")
+    context = client.app.state.context  # type: ignore[attr-defined]
+    with context.database.session() as session:
+        payloads = [o.payload for o in session.scalars(select(AgentOutput)) if o.payload]
+    assert any(p.get("token") == REDACTED for p in payloads)
+
+
+def test_errors_do_not_leak_internals(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from maq_api.routes import system
+
+    def boom(*_: Any, **__: Any) -> Any:
+        raise RuntimeError("postgresql://user:secret@db/prod failed at /srv/app/x.py")
+
+    monkeypatch.setattr(system, "components", boom)
+    response = TestClient(client.app, raise_server_exceptions=False).get("/api/v1/health")
+    assert response.status_code == 500
+    assert response.json() == {"error": "internal_error", "detail": "RuntimeError"}
+    assert "secret" not in response.text
+
+
+def test_security_headers_and_cors(client: TestClient) -> None:
+    response = client.get("/api/v1/health")
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+    allowed = client.options(
+        "/api/v1/health",
+        headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET"},
+    )
+    assert allowed.headers.get("access-control-allow-origin") == "http://localhost:5173"
+    denied = client.options(
+        "/api/v1/health",
+        headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "GET"},
+    )
+    assert "access-control-allow-origin" not in denied.headers
+
+
+def test_default_bind_is_local(settings: Any) -> None:
+    assert settings.host == "127.0.0.1"
+    assert "gateway_token" not in repr(settings)
+
+
+class TestRedaction:
+    def test_nested_secrets_prompts_and_logins(self) -> None:
+        value = {
+            "api_key_env": "NVIDIA_API_KEY",  # the variable's *name* is fine
+            "API_KEY": "x", "Authorization": "Bearer abc", "nested": [{"password": "p"}],
+            "prompt": "long system prompt", "login": 12345678,
+            "text": "header Bearer abcdefghijklmnop and nvapi-abcdefghijklmnopqrstu",
+        }  # fmt: skip
+        out = redact(value)
+        assert out["api_key_env"] == "NVIDIA_API_KEY"
+        assert out["API_KEY"] == out["Authorization"] == REDACTED
+        assert out["nested"][0]["password"] == REDACTED
+        assert out["prompt"] == "[omitted: prompt]"
+        assert out["login"] == "*****678"
+        assert "abcdefghijklmnop" not in out["text"]
+
+    def test_size_and_depth_are_bounded(self) -> None:
+        deep: dict[str, Any] = {}
+        node = deep
+        for _ in range(30):
+            node["x"] = {}
+            node = node["x"]
+        assert "too deep" in str(redact(deep))
+        assert len(redact("y" * 10_000)) < 4_100
+        assert len(redact(list(range(2_000)))) == 501
+        assert redact(float("nan")) is None
+
+    def test_mask_login(self) -> None:
+        assert mask_login(None) is None
+        assert mask_login(42) == "*42"
+        assert mask_login("12345678") == "*****678"

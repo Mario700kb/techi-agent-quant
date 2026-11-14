@@ -19,6 +19,7 @@ dependencies = [
     "maq-risk",
     "maq-engine",
     "maq-mt5-gateway",
+    "maq-api",
 ]
 
 [dependency-groups]
@@ -47,6 +48,7 @@ maq-brokers = { workspace = true }
 maq-risk = { workspace = true }
 maq-engine = { workspace = true }
 maq-mt5-gateway = { workspace = true }
+maq-api = { workspace = true }
 
 # --------------------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
@@ -73,6 +75,7 @@ source = [
     "maq_risk",
     "maq_engine",
     "maq_mt5_gateway",
+    "maq_api",
     # Legacy top-level packages
     "agents",
     "data",
@@ -84,6 +87,8 @@ source = [
     "risk",
     "tools",
     "validation",
+    # Entry-point scripts (not a package; measured by path)
+    "scripts",
 ]
 
 [tool.coverage.report]
@@ -133,6 +138,7 @@ known-first-party = [
     "maq_risk",
     "maq_engine",
     "maq_mt5_gateway",
+    "maq_api",
     "agents",
     "data",
     "deepseek",
@@ -160,6 +166,7 @@ files = [
     "packages/maq-risk/src",
     "packages/maq-engine/src",
     "services/mt5-gateway/src",
+    "packages/maq-api/src",
 ]
 mypy_path = [
     "packages/maq-core/src",
@@ -168,4 +175,5 @@ mypy_path = [
     "packages/maq-risk/src",
     "packages/maq-engine/src",
     "services/mt5-gateway/src",
+    "packages/maq-api/src",
 ]

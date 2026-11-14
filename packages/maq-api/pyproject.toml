@@ -1,0 +1,37 @@
+[project]
+name = "maq-api"
+version = "0.1.0"
+description = "TECHI Agent Quant dashboard API: read-only monitoring of agents, signals, risk and the MT5 demo account (Phase 1: no order endpoints)."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "maq-core",
+    "maq-brokers",
+    "maq-risk",
+    "maq-engine",
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+    "httpx>=0.28",
+    "sqlalchemy>=2.0",
+    "alembic>=1.14",
+]
+
+[project.optional-dependencies]
+# PostgreSQL driver for MAQ_API_DATABASE_URL=postgresql+psycopg://...
+postgres = [
+    "psycopg[binary]>=3.2",
+]
+
+[project.scripts]
+maq-api = "maq_api.cli:main"
+
+[tool.uv.sources]
+maq-core = { workspace = true }
+maq-brokers = { workspace = true }
+maq-risk = { workspace = true }
+maq-engine = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.11,<0.14"]
+build-backend = "uv_build"

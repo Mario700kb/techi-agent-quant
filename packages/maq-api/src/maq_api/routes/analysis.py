@@ -1,0 +1,194 @@
+"""Agents, analysis runs, fusion decisions and signals (read-only)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, time
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, HTTPException, Query
+from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
+
+from maq_api.db.models import Agent, AgentOutput, AnalysisRun, FusionDecision, Signal
+from maq_api.routes.deps import Ctx, Db
+from maq_api.schemas import (
+    AgentDetail,
+    AgentOutputView,
+    AgentView,
+    FusionView,
+    Page,
+    RunDetail,
+    RunSummary,
+    SignalView,
+)
+from maq_api.views import (
+    agent_view,
+    fusion_view,
+    output_view,
+    risk_view,
+    run_summary,
+    signal_view,
+)
+
+router = APIRouter(tags=["analysis"])
+
+Limit = Annotated[int, Query(ge=1, le=500)]
+Offset = Annotated[int, Query(ge=0, le=1_000_000)]
+
+
+def _day(value: str | None, *, end: bool = False) -> datetime | None:
+    if not value:
+        return None
+    try:
+        day = datetime.fromisoformat(value)
+    except ValueError:
+        raise HTTPException(422, detail=f"not an ISO date: {value!r}") from None
+    if day.tzinfo is None:
+        if len(value) <= 10:  # a bare date: the whole UTC day
+            day = datetime.combine(day.date(), time.max if end else time.min, tzinfo=UTC)
+        else:
+            day = day.replace(tzinfo=UTC)
+    return day.astimezone(UTC)
+
+
+# --------------------------------------------------------------------------- agents
+@router.get("/agents", response_model=list[AgentView])
+def list_agents(ctx: Ctx, db: Db) -> list[AgentView]:
+    ctx.sync_agents(db)
+    db.flush()
+    agents = db.scalars(select(Agent).order_by(Agent.role.desc(), Agent.id))
+    return [agent_view(db, agent) for agent in agents]
+
+
+@router.get("/agents/{agent_id}", response_model=AgentDetail)
+def get_agent(agent_id: str, db: Db, limit: Limit = 50) -> AgentDetail:
+    agent = db.get(Agent, agent_id)
+    if agent is None:
+        raise HTTPException(404, detail="unknown agent")
+    outputs = db.execute(
+        select(AgentOutput, AnalysisRun.instrument)
+        .join(AnalysisRun, AnalysisRun.id == AgentOutput.run_id)
+        .where(AgentOutput.agent_id == agent_id)
+        .order_by(AgentOutput.created_at.desc())
+        .limit(limit)
+    ).all()
+    return AgentDetail(
+        agent=agent_view(db, agent),
+        recent_outputs=[output_view(output, instrument) for output, instrument in outputs],
+    )
+
+
+@router.get("/agent-outputs/{output_id}", response_model=AgentOutputView)
+def get_agent_output(output_id: str, db: Db) -> AgentOutputView:
+    output = db.get(AgentOutput, output_id)
+    if output is None:
+        raise HTTPException(404, detail="unknown agent output")
+    return output_view(output, output.run.instrument)
+
+
+# --------------------------------------------------------------------------- runs
+@router.get("/analysis-runs", response_model=Page[RunSummary])
+def list_runs(
+    db: Db,
+    instrument: str | None = None,
+    status: str | None = None,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> Page[RunSummary]:
+    query = select(AnalysisRun)
+    if instrument:
+        query = query.where(AnalysisRun.instrument == instrument.upper())
+    if status:
+        query = query.where(AnalysisRun.status == status)
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    runs = db.scalars(
+        query.options(selectinload(AnalysisRun.fusion), selectinload(AnalysisRun.signal))
+        .order_by(AnalysisRun.started_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    return Page[RunSummary](
+        items=[run_summary(run) for run in runs], total=total, limit=limit, offset=offset
+    )
+
+
+@router.get("/analysis-runs/{run_id}", response_model=RunDetail)
+def get_run(run_id: str, db: Db) -> RunDetail:
+    run = db.get(AnalysisRun, run_id)
+    if run is None:
+        raise HTTPException(404, detail="unknown analysis run")
+    signal = run.signal
+    return RunDetail(
+        run=run_summary(run),
+        outputs=[output_view(o, run.instrument) for o in run.outputs],
+        fusion=fusion_view(run.fusion),
+        signal=signal_view(signal, with_agents=False) if signal else None,
+        risk=risk_view(signal.risk) if signal and signal.risk else None,
+    )
+
+
+@router.get("/fusion-decisions", response_model=list[FusionView])
+def list_fusion(db: Db, instrument: str | None = None, limit: Limit = 50) -> list[FusionView]:
+    query = select(FusionDecision).order_by(FusionDecision.created_at.desc()).limit(limit)
+    if instrument:
+        query = query.where(FusionDecision.instrument == instrument.upper())
+    return [FusionView.model_validate(f) for f in db.scalars(query)]
+
+
+# --------------------------------------------------------------------------- signals
+@router.get("/signals", response_model=Page[SignalView])
+def list_signals(
+    db: Db,
+    instrument: str | None = None,
+    agent: str | None = None,
+    outcome: Literal["BUY", "SELL", "HOLD"] | None = None,
+    risk: Literal["approved", "rejected", "not_applicable"] | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    limit: Limit = 50,
+    offset: Offset = 0,
+) -> Page[SignalView]:
+    query = select(Signal)
+    if instrument:
+        query = query.where(Signal.instrument == instrument.upper())
+    if outcome:
+        query = query.where(Signal.final_action == outcome)
+    if risk:
+        query = query.where(Signal.risk_outcome == risk)
+    start, end = _day(date_from), _day(date_to, end=True)
+    if start:
+        query = query.where(Signal.created_at >= start)
+    if end:
+        query = query.where(Signal.created_at <= end)
+    if agent:
+        query = query.where(
+            Signal.run_id.in_(select(AgentOutput.run_id).where(AgentOutput.agent_id == agent))
+        )
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    signals = db.scalars(
+        query.options(
+            selectinload(Signal.run).selectinload(AnalysisRun.outputs),
+            selectinload(Signal.run).selectinload(AnalysisRun.fusion),
+        )
+        .order_by(Signal.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    return Page[SignalView](
+        items=[signal_view(s) for s in signals], total=total, limit=limit, offset=offset
+    )
+
+
+@router.get("/signals/{signal_id}", response_model=SignalView)
+def get_signal(signal_id: str, db: Db) -> SignalView:
+    signal = db.get(Signal, signal_id)
+    if signal is None:
+        raise HTTPException(404, detail="unknown signal")
+    return signal_view(signal)
+
+
+@router.get("/instruments/analysed", response_model=list[str])
+def analysed_instruments(db: Db) -> list[str]:
+    """Instruments that have at least one analysis run (for filters)."""
+    rows = db.scalars(select(AnalysisRun.instrument).distinct().order_by(AnalysisRun.instrument))
+    return list(rows)

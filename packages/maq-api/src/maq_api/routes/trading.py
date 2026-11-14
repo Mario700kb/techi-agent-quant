@@ -1,0 +1,207 @@
+"""Broker link, market data, positions, deals, paper results and the risk centre (read-only).
+
+There is deliberately no route here (or anywhere in the API) that places,
+closes, modifies or cancels an order: the monitor only holds a
+``ReadOnlyBroker``. ``tests`` enumerate the routes to keep it that way.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from typing import Annotated
+
+from fastapi import APIRouter, Query
+from sqlalchemy import func, select
+
+from maq_api.context import file_json
+from maq_api.db.models import MarketSnapshot, RiskEvaluation, Signal, SystemEvent
+from maq_api.routes.deps import Ctx, Db
+from maq_api.schemas import (
+    BrokerView,
+    DealsView,
+    DealView,
+    MarketView,
+    PaperView,
+    PositionsView,
+    PositionView,
+    RiskOverview,
+    SnapshotView,
+)
+from maq_api.status import ConnectionState, DataOrigin, EventCategory
+from maq_api.views import (
+    broker_view,
+    event_view,
+    execution_view,
+    kill_switch_view,
+    paper_view,
+    quote_views,
+    risk_view,
+    start_of_day,
+)
+from maq_core.config import HARD_LIMITS
+
+router = APIRouter(tags=["trading monitor"])
+
+
+@router.get("/broker", response_model=BrokerView)
+def get_broker(ctx: Ctx) -> BrokerView:
+    return broker_view(ctx)
+
+
+@router.get("/market", response_model=MarketView)
+def get_market(ctx: Ctx) -> MarketView:
+    return MarketView(
+        broker_state=ctx.monitor.snapshot.state.value,
+        stale_after_seconds=ctx.settings.stale_after_seconds,
+        instruments=quote_views(ctx),
+    )
+
+
+@router.get("/market/{instrument}/history", response_model=list[SnapshotView])
+def market_history(
+    instrument: str, db: Db, limit: Annotated[int, Query(ge=1, le=2000)] = 300
+) -> list[SnapshotView]:
+    rows = db.scalars(
+        select(MarketSnapshot)
+        .where(MarketSnapshot.instrument == instrument.upper())
+        .order_by(MarketSnapshot.observed_at.desc())
+        .limit(limit)
+    )
+    return [SnapshotView.model_validate(row) for row in reversed(list(rows))]
+
+
+def _live(ctx: Ctx) -> tuple[bool, str, str]:
+    snap = ctx.monitor.snapshot
+    connected = snap.state in (ConnectionState.CONNECTED, ConnectionState.STALE)
+    origin = snap.origin.value if connected else DataOrigin.UNAVAILABLE.value
+    return connected, snap.state.value, origin
+
+
+@router.get("/trading/positions", response_model=PositionsView)
+def get_positions(ctx: Ctx) -> PositionsView:
+    connected, state, origin = _live(ctx)
+    positions = ctx.monitor.snapshot.positions
+    if not connected or positions is None:
+        detail = ctx.monitor.snapshot.positions_error or ctx.monitor.snapshot.detail
+        return PositionsView(state=state, origin=DataOrigin.UNAVAILABLE.value, available=False,
+                             detail=detail or "positions unknown", items=[])  # fmt: skip
+    items = [
+        PositionView(
+            position_id=p.position_id, symbol=p.symbol, side=p.side.value, volume=p.volume,
+            open_price=p.open_price, open_time=p.open_time, sl=p.sl, tp=p.tp,
+            profit=p.profit, magic=p.magic,
+        )
+        for p in positions
+    ]  # fmt: skip
+    return PositionsView(state=state, origin=origin, available=True, detail=None, items=items)
+
+
+@router.get("/trading/deals", response_model=DealsView)
+def get_deals(ctx: Ctx) -> DealsView:
+    connected, state, origin = _live(ctx)
+    deals = ctx.monitor.snapshot.deals
+    if not connected or deals is None:
+        detail = ctx.monitor.snapshot.deals_error or ctx.monitor.snapshot.detail
+        return DealsView(state=state, origin=DataOrigin.UNAVAILABLE.value, available=False,
+                         detail=detail or "deal history unknown", items=[])  # fmt: skip
+    items = [
+        DealView(
+            position_id=d.position_id, symbol=d.symbol, side=d.side.value, volume=d.volume,
+            open_price=d.open_price, close_price=d.close_price, open_time=d.open_time,
+            close_time=d.close_time, profit=d.profit,
+            reason=d.reason.value,
+        )
+        for d in reversed(deals)
+    ]  # fmt: skip
+    return DealsView(state=state, origin=origin, available=True, detail=None, items=items)
+
+
+@router.get("/paper", response_model=PaperView)
+def get_paper(ctx: Ctx, db: Db) -> PaperView:
+    return paper_view(ctx, db)
+
+
+@router.get("/risk", response_model=RiskOverview)
+def get_risk(ctx: Ctx, db: Db) -> RiskOverview:
+    config = ctx.config()
+    today = start_of_day()
+    counts = dict(
+        db.execute(
+            select(RiskEvaluation.outcome, func.count())
+            .where(RiskEvaluation.created_at >= today)
+            .group_by(RiskEvaluation.outcome)
+        ).all()
+    )
+    recent = db.scalars(select(RiskEvaluation).order_by(RiskEvaluation.created_at.desc()).limit(25))
+    safety_events = db.scalars(
+        select(SystemEvent)
+        .where(
+            SystemEvent.category.in_([EventCategory.SAFETY.value, EventCategory.KILL_SWITCH.value])
+        )
+        .order_by(SystemEvent.id.desc())
+        .limit(25)
+    )
+    refused = db.scalar(
+        select(func.count()).select_from(Signal).where(Signal.execution_status == "refused")
+    )
+    snap = ctx.monitor.snapshot
+    positions = snap.positions
+    if positions is None:
+        exposure = {"available": False, "detail": snap.positions_error or snap.detail
+                    or "no broker connection", "origin": DataOrigin.UNAVAILABLE.value}  # fmt: skip
+    else:
+        by_symbol: dict[str, float] = {}
+        for p in positions:
+            signed = p.volume if p.side.value == "BUY" else -p.volume
+            by_symbol[p.symbol] = by_symbol.get(p.symbol, 0.0) + signed
+        exposure = {
+            "available": True,
+            "origin": snap.origin.value,
+            "open_positions": len(positions),
+            "net_lots_by_symbol": by_symbol,
+            "max_concurrent_positions": (
+                config.risk.account_level.max_concurrent_positions if config else None
+            ),
+        }  # fmt: skip
+    daily = file_json(ctx.state_file("daily"))
+    account_state = file_json(ctx.state_file("account"))
+    return RiskOverview(
+        execution=execution_view(),
+        kill_switch=kill_switch_view(ctx),
+        enforcement_enabled=config.risk.enforcement.enabled if config else None,
+        limits=(
+            config.risk.model_dump(
+                mode="json", include={"trade_level", "daily_level", "account_level"}
+            )
+            if config
+            else None
+        ),
+        hard_limits=asdict(HARD_LIMITS),
+        sizing=(
+            {
+                "use_risk_sizing": config.execution.use_risk_sizing,
+                "use_signal_volume": config.execution.use_signal_volume,
+                "default_volume": config.execution.default_volume,
+                "per_trade_risk": config.risk.trade_level.per_trade_risk,
+                "rule": "lot size from the risk budget and stop distance; an LLM volume can "
+                "only shrink it; a failed size never falls back to a default lot",
+            }
+            if config
+            else None
+        ),
+        breakers=config.risk.breakers.model_dump(mode="json") if config else None,
+        config_error=ctx.config_error,
+        daily={**daily, "source": ctx.state_file("daily").name} if daily else None,
+        account_state=(
+            {**account_state, "source": ctx.state_file("account").name} if account_state else None
+        ),
+        exposure=exposure,
+        decisions_today={
+            "approved": int(counts.get("approved", 0)),
+            "rejected": int(counts.get("rejected", 0)),
+            "not_applicable": int(counts.get("not_applicable", 0)),
+        },
+        recent_decisions=[risk_view(r) for r in recent],
+        safety_events=[event_view(e) for e in safety_events],
+        refused_executions=int(refused or 0),
+    )

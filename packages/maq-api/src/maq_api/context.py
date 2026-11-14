@@ -1,0 +1,230 @@
+"""Everything a request handler needs, created once per application."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from maq_api import __version__
+from maq_api.db.models import DashboardSetting
+from maq_api.db.session import Database
+from maq_api.schemas import IngestResult, Preferences
+from maq_api.services.agents import agent_definitions, sync_agents
+from maq_api.services.events import EventRecorder
+from maq_api.services.ingest import CycleIngestor
+from maq_api.services.market import BrokerFactory, MarketMonitor
+from maq_api.services.paper import PaperIngestor
+from maq_api.settings import ApiSettings
+from maq_api.status import EventCategory, Severity
+from maq_core.config import AppConfig, ConfigError, load_config
+from maq_core.safety import RefusalRecord
+from maq_risk.kill_switch import KillSwitch
+
+PREFERENCES_KEY = "preferences"
+
+
+@dataclass
+class AppContext:
+    settings: ApiSettings
+    database: Database
+    recorder: EventRecorder
+    monitor: MarketMonitor
+    started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    change_counter: int = 0
+    last_ingest_at: datetime | None = None
+    _config: AppConfig | None = None
+    _config_error: str | None = None
+    _config_mtime: float | None = None
+    _kill_state: str | None = None
+
+    @classmethod
+    def create(
+        cls, settings: ApiSettings, *, broker_factory: BrokerFactory | None = None
+    ) -> AppContext:
+        database = Database(settings.database_url)
+        recorder = EventRecorder(settings.event_retention)
+        context = cls(
+            settings=settings,
+            database=database,
+            recorder=recorder,
+            monitor=MarketMonitor(settings, database, recorder, broker_factory=broker_factory),
+        )
+        context.monitor._on_change = context.bump
+        return context
+
+    # ------------------------------------------------------------------ config
+    def config(self) -> AppConfig | None:
+        """The validated config, reloaded when a file in config/ changes."""
+        directory = self.settings.config_dir
+        try:
+            mtime = max((p.stat().st_mtime for p in directory.glob("*.yaml")), default=0.0)
+        except OSError:
+            mtime = 0.0
+        if self._config_mtime != mtime:
+            self._config_mtime = mtime
+            try:
+                self._config, self._config_error = load_config(directory), None
+            except ConfigError as error:
+                self._config, self._config_error = None, f"{len(error.issues)} config problem(s)"
+            except OSError as error:
+                self._config, self._config_error = None, f"config unreadable: {error}"
+        return self._config
+
+    @property
+    def config_error(self) -> str | None:
+        self.config()
+        return self._config_error
+
+    def project_path(self, value: str | Path) -> Path:
+        path = Path(value)
+        return path if path.is_absolute() else self.settings.project_root / path
+
+    @property
+    def cycles_dir(self) -> Path:
+        config = self.config()
+        cycle_dir = config.tool.logging.cycle_dir if config else "logs/cycles"
+        return self.project_path(cycle_dir)
+
+    @property
+    def paper_state_path(self) -> Path:
+        config = self.config()
+        path = config.validation.paper_trading.state_path if config else "logs/paper_state.json"
+        return self.project_path(path)
+
+    def state_file(self, which: str) -> Path:
+        config = self.config()
+        defaults = {"daily": "logs/daily_state.json", "account": "logs/account_state.json"}
+        if config is not None:
+            settings = config.tool.daily_state if which == "daily" else config.tool.account_state
+            return self.project_path(settings.path or defaults[which])
+        return self.project_path(defaults[which])
+
+    def kill_switch(self) -> KillSwitch:
+        return KillSwitch()
+
+    # ------------------------------------------------------------------ preferences
+    def preferences(self, session: Session) -> Preferences:
+        row = session.get(DashboardSetting, PREFERENCES_KEY)
+        defaults = Preferences(instruments=list(self.settings.instruments))
+        if row is None:
+            return defaults
+        try:
+            return Preferences.model_validate({**defaults.model_dump(), **row.value})
+        except ValueError:
+            return defaults
+
+    def save_preferences(self, session: Session, preferences: Preferences) -> None:
+        row = session.get(DashboardSetting, PREFERENCES_KEY)
+        value = preferences.model_dump()
+        if row is None:
+            session.add(DashboardSetting(key=PREFERENCES_KEY, value=value))
+        else:
+            row.value = value
+        self.monitor.set_instruments(tuple(preferences.instruments))
+        self.bump()
+
+    # ------------------------------------------------------------------ jobs
+    def bump(self) -> None:
+        self.change_counter += 1
+
+    def startup(self) -> None:
+        if self.settings.auto_migrate:
+            self.database.upgrade()
+        with self.database.session() as session:
+            self.monitor.set_instruments(tuple(self.preferences(session).instruments))
+            self.sync_agents(session)
+            self.recorder.record(
+                session, EventCategory.SYSTEM, Severity.INFO, "api_started",
+                f"maq-api {__version__} started (Phase 1: monitoring only, execution DISABLED)",
+                details={"database": self.database.backend},
+            )  # fmt: skip
+
+    def sync_agents(self, session: Session) -> None:
+        config = self.config()
+        if config is not None:
+            sync_agents(session, agent_definitions(config, os.environ))
+
+    def ingest(self) -> IngestResult:
+        """Read new cycle files and the paper state. Local files only: no AI, no MT5."""
+        with self.database.session() as session:
+            cycles = CycleIngestor(self.cycles_dir, self.recorder).run(session)
+            paper = PaperIngestor(self.paper_state_path).run(session)
+            if paper.error:
+                self.recorder.record(
+                    session, EventCategory.INGEST, Severity.WARNING, "paper_state_unreadable",
+                    paper.error,
+                )  # fmt: skip
+            self.sync_agents(session)
+            self.check_kill_switch(session)
+        self.last_ingest_at = datetime.now(UTC)
+        if cycles.ingested or paper.orders:
+            self.bump()
+        return IngestResult(
+            cycles_scanned=cycles.scanned,
+            cycles_ingested=cycles.ingested,
+            cycles_failed=cycles.failed,
+            paper_available=paper.available,
+            paper_orders=paper.orders,
+            errors=[*cycles.errors[:20], *([paper.error] if paper.error else [])],
+        )
+
+    def check_kill_switch(self, session: Session) -> None:
+        state = self.kill_switch().state()
+        key = f"{state.mode}:{state.engaged_at.isoformat()}" if state else "released"
+        if key == self._kill_state:
+            return
+        if self._kill_state is not None or state is not None:
+            if state is None:
+                self.recorder.record(session, EventCategory.KILL_SWITCH, Severity.INFO,
+                                     "kill_switch_released", "kill switch released")  # fmt: skip
+            else:
+                self.recorder.record(
+                    session, EventCategory.KILL_SWITCH, Severity.CRITICAL, "kill_switch_engaged",
+                    f"kill switch engaged ({state.mode}) by {state.engaged_by}: {state.reason}",
+                )  # fmt: skip
+            self.bump()
+        self._kill_state = key
+
+    def record_refusal(self, record: RefusalRecord) -> None:
+        with self.database.session() as session:
+            self.recorder.record(
+                session, EventCategory.SAFETY, Severity.CRITICAL, "execution_refused",
+                record.message,
+                source=record.source,
+                details={"action": record.action, "venue": record.venue, "codes": list(record.codes)},
+                ts=record.at,
+            )  # fmt: skip
+        self.bump()
+
+
+def git_commit(root: Path) -> str | None:
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "--short=12", "HEAD"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout.strip() or None
+
+
+def file_json(path: Path) -> dict[str, Any] | None:
+    import json
+
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None

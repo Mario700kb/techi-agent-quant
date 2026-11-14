@@ -1,0 +1,471 @@
+"""Response and request models of the ``/api/v1`` routes (the dashboard's contract).
+
+``dashboard/src/api/types.ts`` mirrors these; change both together.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from typing import Any, Generic, Literal, TypeVar
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --------------------------------------------------------------------------- shared
+class ExecutionAuthorization(Model):
+    phase: str
+    mode: str
+    broker_writes_locked: bool
+    broker_writes_permitted: bool
+    allowed_account_kinds: list[str]
+    rules: list[str]
+    label: Literal["DISABLED"] = "DISABLED"
+
+
+class KillSwitchView(Model):
+    engaged: bool
+    mode: str | None = None
+    reason: str | None = None
+    engaged_at: datetime | None = None
+    engaged_by: str | None = None
+    file: str  # file name only (the path stays private)
+
+
+class ComponentHealth(Model):
+    name: str
+    state: str  # ServiceState / ConnectionState value
+    detail: str | None = None
+    latency_ms: float | None = None
+    checked_at: datetime | None = None
+
+
+class EventView(Model):
+    id: int
+    ts: datetime
+    category: str
+    severity: str
+    code: str
+    message: str
+    source: str
+    details: dict[str, Any] | None = None
+
+
+T = TypeVar("T")
+
+
+class Page(Model, Generic[T]):
+    items: list[T]
+    total: int
+    limit: int
+    offset: int
+
+
+# --------------------------------------------------------------------------- agents
+class AgentStats(Model):
+    outputs: int
+    successes: int
+    failures: int
+    success_rate: float | None
+    avg_latency_ms: float | None
+    tokens_in: int | None
+    tokens_out: int | None
+    cost_usd: float | None
+
+
+class AgentView(Model):
+    id: str
+    display_name: str
+    role: str
+    provider: str
+    model: str
+    transport: str
+    enabled: bool
+    configured: bool
+    configuration_detail: str | None
+    state: str  # AgentState value
+    last_run_at: datetime | None
+    last_status: str | None
+    last_error: str | None
+    last_latency_ms: float | None
+    stats: AgentStats
+
+
+class AgentOutputView(Model):
+    id: str
+    run_id: str
+    agent_id: str
+    model: str | None
+    status: str
+    action: str | None
+    confidence: float | None
+    regime: str | None
+    stop_loss_pips: float | None
+    take_profit_pips: float | None
+    rationale: str | None
+    error: str | None
+    latency_ms: float | None
+    tokens_in: int | None
+    tokens_out: int | None
+    cost_usd: float | None
+    created_at: datetime
+    instrument: str | None = None
+
+
+class AgentDetail(Model):
+    agent: AgentView
+    recent_outputs: list[AgentOutputView]
+
+
+# --------------------------------------------------------------------------- runs / fusion / signals
+class FusionView(Model):
+    id: str
+    run_id: str
+    instrument: str
+    action: str
+    agreement_ratio: float | None
+    directional_score: float | None
+    average_confidence: float | None
+    regime_ok: bool | None
+    regime: str | None
+    details: dict[str, Any] | None
+    created_at: datetime
+
+
+class RiskEvaluationView(Model):
+    id: str
+    signal_id: str
+    instrument: str
+    outcome: str
+    notes: dict[str, Any] | None
+    daily_stats: dict[str, Any] | None
+    created_at: datetime
+
+
+class SignalView(Model):
+    id: str
+    run_id: str
+    instrument: str
+    research_action: str
+    final_action: str
+    confidence: float | None
+    risk_outcome: str
+    trading_decision: str | None
+    execution_status: str | None
+    lifecycle: dict[str, Any] | None
+    warnings: dict[str, Any] | None
+    data_origin: str
+    created_at: datetime
+    agents: list[AgentOutputView] = Field(default_factory=list)
+    fusion: FusionView | None = None
+
+
+class RunSummary(Model):
+    id: str
+    source: str
+    source_ref: str | None
+    data_origin: str
+    instrument: str
+    timeframe: str | None
+    started_at: datetime
+    completed_at: datetime | None
+    status: str
+    error: str | None
+    agents_ok: int
+    agents_failed: int
+    fusion_action: str | None = None
+    final_action: str | None = None
+
+
+class RunDetail(Model):
+    run: RunSummary
+    outputs: list[AgentOutputView]
+    fusion: FusionView | None
+    signal: SignalView | None
+    risk: RiskEvaluationView | None
+
+
+# --------------------------------------------------------------------------- broker / market / paper
+class AccountView(Model):
+    kind: str
+    origin: str
+    currency: str
+    balance: float
+    equity: float
+    margin: float
+    margin_free: float
+    margin_level: float | None
+    leverage: int
+    login_masked: str | None
+    server: str | None
+    trade_allowed_by_broker: bool
+    as_of: datetime | None
+    age_seconds: float | None
+
+
+class BrokerView(Model):
+    state: str
+    configured: bool
+    venue: str = "mt5-gateway"
+    detail: str | None
+    checked_at: datetime | None
+    last_ok_at: datetime | None
+    latency_ms: float | None
+    gateway_version: str | None
+    gateway_execution: str | None
+    account: AccountView | None
+    execution: Literal["DISABLED"] = "DISABLED"
+
+
+class QuoteView(Model):
+    instrument: str
+    bid: float | None
+    ask: float | None
+    spread: float | None
+    quote_time: datetime | None
+    observed_at: datetime | None
+    age_seconds: float | None
+    freshness: Literal["fresh", "stale", "unavailable"]
+    origin: str
+    error: str | None = None
+
+
+class MarketView(Model):
+    broker_state: str
+    stale_after_seconds: int
+    instruments: list[QuoteView]
+
+
+class SnapshotView(Model):
+    instrument: str
+    bid: float
+    ask: float
+    quote_time: datetime
+    observed_at: datetime
+    source: str
+    data_origin: str
+
+
+class PositionView(Model):
+    position_id: str
+    symbol: str
+    side: str
+    volume: float
+    open_price: float
+    open_time: datetime
+    sl: float | None
+    tp: float | None
+    profit: float | None = None
+    magic: int | None = None
+
+
+class PositionsView(Model):
+    state: str
+    origin: str
+    available: bool
+    detail: str | None
+    items: list[PositionView]
+
+
+class DealView(Model):
+    position_id: str
+    symbol: str
+    side: str
+    volume: float
+    open_price: float
+    close_price: float
+    open_time: datetime
+    close_time: datetime
+    profit: float
+    reason: str | None = None
+
+
+class DealsView(Model):
+    state: str
+    origin: str
+    available: bool
+    detail: str | None
+    items: list[DealView]
+
+
+class PaperOrderView(Model):
+    id: str
+    instrument: str
+    side: str
+    volume: float
+    entry_price: float | None
+    stop_loss: float | None
+    take_profit: float | None
+    status: str
+    exit_price: float | None
+    profit: float | None
+    close_reason: str | None
+    opened_at: datetime | None
+    closed_at: datetime | None
+    data_origin: str
+
+
+class EquityPoint(Model):
+    ts: datetime
+    balance: float
+    equity: float
+    data_origin: str
+
+
+class PaperView(Model):
+    available: bool
+    origin: Literal["paper"] = "paper"
+    source: str | None
+    initial_balance: float | None
+    balance: float | None
+    equity: float | None
+    realized_pnl: float | None
+    closed_trades: int
+    open_orders: list[PaperOrderView]
+    recent_closed: list[PaperOrderView]
+    equity_curve: list[EquityPoint]
+    updated_at: datetime | None
+    note: str | None = None
+
+
+# --------------------------------------------------------------------------- risk
+class RiskOverview(Model):
+    execution: ExecutionAuthorization
+    kill_switch: KillSwitchView
+    enforcement_enabled: bool | None
+    limits: dict[str, Any] | None
+    hard_limits: dict[str, Any]
+    sizing: dict[str, Any] | None
+    breakers: dict[str, Any] | None
+    config_error: str | None
+    daily: dict[str, Any] | None
+    account_state: dict[str, Any] | None
+    exposure: dict[str, Any]
+    decisions_today: dict[str, int]
+    recent_decisions: list[RiskEvaluationView]
+    safety_events: list[EventView]
+    refused_executions: int
+
+
+# --------------------------------------------------------------------------- overview / health
+class SignalsToday(Model):
+    total: int
+    buy: int
+    sell: int
+    hold: int
+    risk_rejected: int
+
+
+class AgentSummary(Model):
+    total: int
+    enabled: int
+    configured: int
+    ok: int
+    failing: int
+    never_run: int
+
+
+class Overview(Model):
+    generated_at: datetime
+    system_status: str
+    execution: ExecutionAuthorization
+    broker: BrokerView
+    agents: AgentSummary
+    latest_fusion: FusionView | None
+    latest_signal: SignalView | None
+    signals_today: SignalsToday
+    kill_switch: KillSwitchView
+    risk_status: str
+    paper: PaperView
+    recent_activity: list[EventView]
+    services: list[ComponentHealth]
+
+
+class ProviderStatus(Model):
+    agent_id: str
+    provider: str
+    enabled: bool
+    configured: bool
+    detail: str | None
+
+
+class Health(Model):
+    status: str
+    version: str
+    git_commit: str | None
+    started_at: datetime
+    uptime_seconds: float
+    database: str
+    schema_revision: str | None
+    schema_head: str | None
+    components: list[ComponentHealth]
+    providers: list[ProviderStatus]
+    execution: ExecutionAuthorization
+    last_successful_analysis_at: datetime | None
+    last_ingest_at: datetime | None
+    recent_errors: list[EventView]
+
+
+# --------------------------------------------------------------------------- settings
+_SYMBOL = re.compile(r"^[A-Z0-9._#-]{2,20}$")
+
+
+def clean_symbols(value: list[str]) -> list[str]:
+    cleaned = list(dict.fromkeys(item.strip().upper() for item in value if item.strip()))
+    bad = [item for item in cleaned if not _SYMBOL.match(item)]
+    if bad:
+        raise ValueError(f"not instrument symbols: {', '.join(bad)}")
+    return cleaned
+
+
+class Preferences(Model):
+    theme: Literal["dark", "light"] = "dark"
+    price_colors: Literal["green_up", "red_up", "colorblind"] = "green_up"
+    refresh_seconds: int = Field(default=15, ge=5, le=300)
+    instruments: list[str] = Field(default_factory=list, max_length=30)
+    timezone: Literal["utc", "local"] = "utc"
+
+    @field_validator("instruments")
+    @classmethod
+    def _symbols(cls, value: list[str]) -> list[str]:
+        return clean_symbols(value)
+
+
+class PreferencesUpdate(Model):
+    model_config = ConfigDict(extra="forbid")
+
+    theme: Literal["dark", "light"] | None = None
+    price_colors: Literal["green_up", "red_up", "colorblind"] | None = None
+    refresh_seconds: int | None = Field(default=None, ge=5, le=300)
+    instruments: list[str] | None = Field(default=None, max_length=30)
+    timezone: Literal["utc", "local"] | None = None
+
+    @field_validator("instruments")
+    @classmethod
+    def _symbols(cls, value: list[str] | None) -> list[str] | None:
+        return clean_symbols(value) if value is not None else None
+
+
+class SettingsView(Model):
+    preferences: Preferences
+    instruments: list[str]
+    agents: list[dict[str, Any]]
+    schedules: dict[str, Any]
+    risk: dict[str, Any] | None
+    execution: ExecutionAuthorization
+    refresh: dict[str, int]
+    config_error: str | None
+    read_only_notice: str
+
+
+class IngestResult(Model):
+    cycles_scanned: int
+    cycles_ingested: int
+    cycles_failed: int
+    paper_available: bool
+    paper_orders: int
+    errors: list[str]

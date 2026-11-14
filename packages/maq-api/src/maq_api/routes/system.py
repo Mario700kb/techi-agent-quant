@@ -1,0 +1,236 @@
+"""Overview, health, event history, live updates and the local ingest trigger."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from typing import Annotated, Any
+
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import StreamingResponse
+from sqlalchemy import func, select
+from sqlalchemy.orm import selectinload
+
+from maq_api import __version__
+from maq_api.context import git_commit
+from maq_api.db.models import Agent, AnalysisRun, FusionDecision, Signal, SystemEvent
+from maq_api.routes.deps import Ctx, Db
+from maq_api.schemas import (
+    AgentSummary,
+    EventView,
+    Health,
+    IngestResult,
+    Overview,
+    ProviderStatus,
+    SignalsToday,
+)
+from maq_api.services.agents import agent_definitions
+from maq_api.services.engine_log import read_engine_events
+from maq_api.services.events import list_events
+from maq_api.status import AgentState, RunStatus, Severity
+from maq_api.views import (
+    agent_state,
+    broker_view,
+    components,
+    event_view,
+    execution_view,
+    fusion_view,
+    kill_switch_view,
+    paper_view,
+    signal_view,
+    start_of_day,
+    system_status,
+)
+
+router = APIRouter(tags=["system"])
+
+
+@router.get("/overview", response_model=Overview)
+def overview(ctx: Ctx, db: Db) -> Overview:
+    today = start_of_day()
+    ctx.sync_agents(db)
+    db.flush()
+    agents = list(db.scalars(select(Agent)))
+    states = [agent_state(a) for a in agents]
+    latest_fusion = db.scalars(
+        select(FusionDecision).order_by(FusionDecision.created_at.desc()).limit(1)
+    ).first()
+    latest_signal = db.scalars(
+        select(Signal)
+        .options(selectinload(Signal.run).selectinload(AnalysisRun.outputs))
+        .order_by(Signal.created_at.desc())
+        .limit(1)
+    ).first()
+    counts = dict(
+        db.execute(
+            select(Signal.final_action, func.count())
+            .where(Signal.created_at >= today)
+            .group_by(Signal.final_action)
+        ).all()
+    )
+    rejected = db.scalar(
+        select(func.count())
+        .select_from(Signal)
+        .where(Signal.created_at >= today, Signal.risk_outcome == "rejected")
+    )
+    kill = kill_switch_view(ctx)
+    config = ctx.config()
+    if kill.engaged:
+        risk_status = "halted"
+    elif config is None:
+        risk_status = "unknown"
+    elif not config.risk.enforcement.enabled:
+        risk_status = "enforcement_off"
+    else:
+        risk_status = "enforced"
+    parts = components(ctx)
+    activity = db.scalars(select(SystemEvent).order_by(SystemEvent.id.desc()).limit(12))
+    return Overview(
+        generated_at=datetime.now(UTC),
+        system_status=system_status(parts),
+        execution=execution_view(),
+        broker=broker_view(ctx),
+        agents=AgentSummary(
+            total=len(agents),
+            enabled=sum(a.enabled for a in agents),
+            configured=sum(a.enabled and a.configured for a in agents),
+            ok=states.count(AgentState.OK),
+            failing=sum(s in (AgentState.ERROR, AgentState.TIMEOUT) for s in states),
+            never_run=states.count(AgentState.NEVER_RUN),
+        ),
+        latest_fusion=fusion_view(latest_fusion),
+        latest_signal=signal_view(latest_signal) if latest_signal else None,
+        signals_today=SignalsToday(
+            total=sum(int(v) for v in counts.values()),
+            buy=int(counts.get("BUY", 0)),
+            sell=int(counts.get("SELL", 0)),
+            hold=int(counts.get("HOLD", 0)),
+            risk_rejected=int(rejected or 0),
+        ),
+        kill_switch=kill,
+        risk_status=risk_status,
+        paper=paper_view(ctx, db, recent=5),
+        recent_activity=[event_view(e) for e in activity],
+        services=parts,
+    )
+
+
+@router.get("/health", response_model=Health)
+def health(ctx: Ctx, db: Db) -> Health:
+    now = datetime.now(UTC)
+    parts = components(ctx)
+    config = ctx.config()
+    providers = (
+        [
+            ProviderStatus(agent_id=d.id, provider=d.provider, enabled=d.enabled,
+                           configured=d.configured, detail=d.configuration_detail)
+            for d in agent_definitions(config, os.environ)
+        ]
+        if config
+        else []
+    )  # fmt: skip
+    last_ok = db.scalar(
+        select(func.max(AnalysisRun.started_at)).where(
+            AnalysisRun.status.in_([RunStatus.COMPLETED.value, RunStatus.PARTIAL.value])
+        )
+    )
+    errors = db.scalars(
+        select(SystemEvent)
+        .where(SystemEvent.severity.in_([Severity.ERROR.value, Severity.CRITICAL.value]))
+        .order_by(SystemEvent.id.desc())
+        .limit(20)
+    )
+    try:
+        revision = ctx.database.current_revision()
+    except Exception:
+        revision = None
+    return Health(
+        status=system_status(parts),
+        version=__version__,
+        git_commit=git_commit(ctx.settings.project_root),
+        started_at=ctx.started_at,
+        uptime_seconds=(now - ctx.started_at).total_seconds(),
+        database=ctx.database.backend,
+        schema_revision=revision,
+        schema_head=ctx.database.head_revision(),
+        components=parts,
+        providers=providers,
+        execution=execution_view(),
+        last_successful_analysis_at=last_ok,
+        last_ingest_at=ctx.last_ingest_at,
+        recent_errors=[event_view(e) for e in errors],
+    )
+
+
+@router.get("/events", response_model=list[EventView])
+def events(
+    db: Db,
+    category: str | None = None,
+    severity: str | None = None,
+    before_id: int | None = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[EventView]:
+    rows = list_events(db, category=category, severity=severity, before_id=before_id, limit=limit)
+    return [event_view(e) for e in rows]
+
+
+@router.get("/events/engine")
+def engine_events(
+    ctx: Ctx,
+    kind: str | None = None,
+    before_seq: int | None = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> dict[str, Any]:
+    """The engine's hash-chained event log, read-only (``maq audit verify`` checks the chain)."""
+    available, items = read_engine_events(
+        ctx.settings.event_db_path, limit=limit, kind=kind, before_seq=before_seq
+    )
+    return {"available": available, "source": ctx.settings.event_db_path.name, "items": items}
+
+
+@router.post("/ingest", response_model=IngestResult)
+def ingest(ctx: Ctx) -> IngestResult:
+    """Read new cycle files and the paper state now. Local files only: no AI call, no MT5."""
+    return ctx.ingest()
+
+
+@router.get("/version")
+def version(ctx: Ctx) -> dict[str, Any]:
+    return {
+        "name": "TECHI Agent Quant",
+        "api_version": __version__,
+        "git_commit": git_commit(ctx.settings.project_root),
+        "phase": execution_view().phase,
+    }
+
+
+@router.get("/stream")
+async def stream(
+    request: Request,
+    ctx: Ctx,
+    once: bool = False,
+    interval: Annotated[float, Query(ge=0.5, le=60)] = 5,
+) -> StreamingResponse:
+    """Server-sent events: a ``tick`` with a change counter; clients refetch when it moves."""
+
+    async def events() -> AsyncIterator[str]:
+        last = -1
+        while True:
+            payload = {
+                "type": "tick",
+                "ts": datetime.now(UTC).isoformat(),
+                "version": ctx.change_counter,
+                "broker": ctx.monitor.snapshot.state.value,
+                "changed": ctx.change_counter != last,
+            }
+            last = ctx.change_counter
+            yield f"event: tick\ndata: {json.dumps(payload)}\n\n"
+            if once or await request.is_disconnected():
+                return
+            await asyncio.sleep(interval)
+
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    return StreamingResponse(events(), media_type="text/event-stream", headers=headers)
