@@ -24,7 +24,9 @@ EXPECTED_TABLES = {
     "agents", "analysis_runs", "agent_outputs", "fusion_decisions", "signals",
     "risk_evaluations", "paper_orders", "paper_fills", "paper_equity_points",
     "system_events", "broker_status", "market_snapshots", "dashboard_settings",
+    "analysis_requests",
 }  # fmt: skip
+HEAD = "0002"
 
 
 def sqlite_url(tmp_path: Path) -> str:
@@ -35,7 +37,7 @@ class TestMigrations:
     def test_upgrade_creates_every_table_at_head(self, tmp_path: Path) -> None:
         db = Database(sqlite_url(tmp_path))
         db.upgrade()
-        assert db.current_revision() == db.head_revision() == "0001"
+        assert db.current_revision() == db.head_revision() == HEAD
         assert set(inspect(db.engine).get_table_names()) >= EXPECTED_TABLES
         db.dispose()
 
@@ -43,7 +45,7 @@ class TestMigrations:
         db = Database(sqlite_url(tmp_path))
         db.upgrade()
         db.upgrade()
-        assert db.current_revision() == "0001"
+        assert db.current_revision() == HEAD
         db.dispose()
 
     def test_models_and_migrations_do_not_drift(self, tmp_path: Path) -> None:
@@ -62,6 +64,27 @@ class TestMigrations:
         assert set(inspect(db.engine).get_table_names()) <= {"alembic_version"}
         db.upgrade()
         assert set(inspect(db.engine).get_table_names()) >= EXPECTED_TABLES
+        db.dispose()
+
+    def test_0001_data_survives_the_upgrade_to_0002(self, tmp_path: Path) -> None:
+        from sqlalchemy import text
+
+        url = sqlite_url(tmp_path)
+        command.upgrade(alembic_config(url), "0001")
+        db = Database(url)
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO analysis_runs (id, source_key, source, data_origin, instrument, started_at,"
+                " status, agents_ok, agents_failed, created_at) VALUES ('r1', 'cycle:a.json', "
+                "'cycle_file', 'demo', 'EURUSD', '2026-11-14 09:00:00', 'completed', 3, 0, '2026-11-14 09:00:00')"
+            ))  # fmt: skip
+        db.upgrade()
+        with db.engine.connect() as connection:
+            row = connection.execute(
+                text("SELECT instrument, mode, request_id FROM analysis_runs")
+            ).one()
+        assert tuple(row) == ("EURUSD", None, None)
+        assert db.current_revision() == HEAD
         db.dispose()
 
     @pytest.mark.skipif(not os.environ.get("MAQ_TEST_POSTGRES_URL"),

@@ -17,6 +17,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import Agent, AgentOutput
+from maq_api.services.agent_probe import ProbeResult
 from maq_core.config import AppConfig
 
 _CLI_PROVIDERS = {
@@ -119,9 +120,41 @@ def sync_agents(session: Session, definitions: list[AgentDefinition]) -> list[Ag
             row.last_status = last.status
             row.last_error = last.error
             row.last_latency_ms = last.latency_ms
+        success = session.scalars(
+            select(AgentOutput.created_at)
+            .where(AgentOutput.agent_id == definition.id, AgentOutput.status == "ok")
+            .order_by(AgentOutput.created_at.desc())
+            .limit(1)
+        ).first()
+        failure = session.execute(
+            select(AgentOutput.created_at, AgentOutput.error)
+            .where(AgentOutput.agent_id == definition.id, AgentOutput.status != "ok")
+            .order_by(AgentOutput.created_at.desc())
+            .limit(1)
+        ).first()
+        row.last_success_at = success
+        row.last_failure_at, row.last_failure = (
+            (failure[0], failure[1]) if failure else (None, None)
+        )
         session.add(row)
         rows.append(row)
     return rows
+
+
+def apply_probes(session: Session, results: list[ProbeResult]) -> None:
+    """Store connectivity probe results (never configuration or credential values)."""
+    for result in results:
+        row = session.get(Agent, result.agent_id)
+        if row is None:
+            continue
+        row.availability = (
+            None
+            if result.available is None
+            else ("available" if result.available else "unavailable")
+        )
+        row.availability_detail = result.detail[:255]
+        row.availability_checked_at = result.checked_at
+        row.availability_latency_ms = result.latency_ms
 
 
 def agent_stats(session: Session, agent_id: str) -> dict[str, float | int | None]:

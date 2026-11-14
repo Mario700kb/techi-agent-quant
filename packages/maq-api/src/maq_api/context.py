@@ -17,6 +17,7 @@ from maq_api.db.models import DashboardSetting
 from maq_api.db.session import Database
 from maq_api.schemas import IngestResult, Preferences
 from maq_api.services.agents import agent_definitions, sync_agents
+from maq_api.services.analysis import AgentFactory, AnalysisService
 from maq_api.services.events import EventRecorder
 from maq_api.services.ingest import CycleIngestor
 from maq_api.services.market import BrokerFactory, MarketMonitor
@@ -36,6 +37,7 @@ class AppContext:
     database: Database
     recorder: EventRecorder
     monitor: MarketMonitor
+    analysis: AnalysisService = field(init=False)
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     change_counter: int = 0
     last_ingest_at: datetime | None = None
@@ -51,6 +53,7 @@ class AppContext:
         *,
         broker_factory: BrokerFactory | None = None,
         gateway_transport: httpx.AsyncBaseTransport | None = None,
+        agent_factory: AgentFactory | None = None,
     ) -> AppContext:
         database = Database(settings.database_url)
         recorder = EventRecorder(settings.event_retention)
@@ -64,6 +67,11 @@ class AppContext:
             ),
         )  # fmt: skip
         context.monitor._on_change = context.bump
+        context.analysis = AnalysisService(
+            database=database, recorder=recorder, monitor=context.monitor, config=context.config,
+            project_root=str(settings.project_root), paid_enabled=settings.paid_analysis_enabled,
+            agent_factory=agent_factory, on_change=context.bump,
+        )  # fmt: skip
         return context
 
     # ------------------------------------------------------------------ config

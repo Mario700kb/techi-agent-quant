@@ -93,8 +93,36 @@ def agent_state(agent: Agent) -> AgentState:
         return AgentState.ERROR
 
 
-def agent_view(session: Session, agent: Agent) -> AgentView:
+def agent_view(
+    session: Session,
+    agent: Agent,
+    *,
+    running: dict[str, str] | None = None,
+    selectable: dict[str, str | None] | None = None,
+) -> AgentView:
+    state = agent_state(agent)
+    if (running or {}).get(agent.id) == "running":
+        activity = "running"
+    elif state in (AgentState.ERROR, AgentState.TIMEOUT):
+        activity = "error"
+    else:
+        activity = "idle"
+    reason = (selectable or {}).get(
+        agent.id, "not a research agent" if agent.role != "research" else None
+    )
+    if agent.role != "research":
+        reason = "needs MT5 tools on the Windows machine; not part of Phase 2 analysis"
     return AgentView(
+        availability=agent.availability or "unknown",
+        availability_detail=agent.availability_detail,
+        availability_checked_at=agent.availability_checked_at,
+        availability_latency_ms=agent.availability_latency_ms,
+        activity=activity,
+        last_success_at=agent.last_success_at,
+        last_failure_at=agent.last_failure_at,
+        last_failure=agent.last_failure,
+        analysis_selectable=agent.role == "research" and reason is None,
+        analysis_reason=reason,
         id=agent.id,
         display_name=agent.display_name,
         role=agent.role,

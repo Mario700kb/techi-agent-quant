@@ -300,7 +300,7 @@ class CycleIngestor:
                                             if trading.get("decision") else "not_recorded"),
              "detail": (str(trading.get("reason"))[:300] if trading.get("reason") else None)},
             {"stage": "execution", "status": execution_status or "not_executed",
-             "detail": "Phase 1: broker writes are locked; nothing was sent"},
+             "detail": "Not executed: broker writes are locked; analysis is not a trading authorization"},
         ]  # fmt: skip
         signal = Signal(
             instrument=instrument,

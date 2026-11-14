@@ -1,0 +1,492 @@
+"""Operator-controlled AI analysis and agent connectivity probes.
+
+No test reaches a provider: agents are fakes injected through the agent
+factory, probes use a fake process runner and httpx.MockTransport.
+"""
+
+from __future__ import annotations
+
+import subprocess
+import threading
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import update
+
+from maq_api.db.models import AnalysisRequest
+from maq_api.services.agent_probe import AgentProber
+from maq_api.services.analysis import SimulatedAgent, build_provider_agents
+from maq_brokers.mt5 import Mt5Broker
+from maq_core import safety
+from maq_core.clock import ManualClock
+from maq_core.config import load_config
+from tests.fakes.mt5_server import SimulatedTerminal
+
+TERMINAL = {"completed", "partial", "failed", "discarded", "expired"}
+
+
+class FakeAgent:
+    def __init__(self, name: str, action: str = "BUY", confidence: float = 0.7, *,
+                 error: str | None = None, gate: threading.Event | None = None) -> None:  # fmt: skip
+        self.name, self.model = name, f"fake-{name}"
+        self.action, self.confidence, self.error, self.gate = action, confidence, error, gate
+        self.calls: list[dict[str, Any]] = []
+        self.last_usage: dict[str, int] | None = None
+
+    def generate_signal(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(snapshot)
+        if self.gate is not None:
+            self.gate.wait(5)
+        if self.error:
+            raise RuntimeError(self.error)
+        self.last_usage = {"prompt_tokens": 1200, "completion_tokens": 300}
+        signal = SimulatedAgent(self.name).generate_signal(snapshot)
+        signal.update(action=self.action, confidence=self.confidence)
+        signal["analysis"]["setup"] = f"{self.name} fake rationale"
+        return signal
+
+
+class Factory:
+    def __init__(self, **agents: FakeAgent) -> None:
+        self.agents = agents
+        self.invocations: list[tuple[str, list[str]]] = []
+
+    def __call__(self, mode: str, ids: list[str]) -> list[Any]:
+        self.invocations.append((mode, ids))
+        return [self.agents.get(i) or FakeAgent(i) for i in ids]
+
+    @property
+    def calls(self) -> int:
+        return sum(len(a.calls) for a in self.agents.values())
+
+
+def wait_done(client: TestClient, request_id: str, timeout: float = 5.0) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        body = client.get(f"/api/v1/analysis/requests/{request_id}").json()
+        if body["state"] in TERMINAL:
+            return body
+        time.sleep(0.02)
+    raise AssertionError(f"request {request_id} did not finish: {body}")
+
+
+def demo_terminal(stale: bool = False) -> SimulatedTerminal:
+    now = datetime.now(UTC).replace(microsecond=0) - (timedelta(hours=2) if stale else timedelta(0))
+    sim = SimulatedTerminal(now=now)
+    sim.add_symbol("EURUSD", bid=1.08500, ask=1.08512)
+    sim.set_rates("EURUSD", [1.08 + i * 0.0001 for i in range(120)])
+    sim.account = {**sim.account, "login": 55554444}
+    return sim
+
+
+@pytest.fixture
+def paid(
+    make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Callable[..., TestClient]]:
+    """A client with paid analysis enabled, all research agents selectable and a demo gateway."""
+
+    def build(
+        factory: Factory,
+        *,
+        sim: SimulatedTerminal | None = None,
+        connect: bool = True,
+        expect_pass: bool = True,
+    ) -> TestClient:
+        terminal = sim or demo_terminal()
+        client = make_client(
+            broker_factory=(lambda: Mt5Broker(terminal, clock=ManualClock(terminal.now))) if connect else None,
+            paid_analysis_enabled=True, instruments=("EURUSD",),
+        )  # fmt: skip
+        service = client.app.state.context.analysis  # type: ignore[attr-defined]
+        service._factory = factory
+        monkeypatch.setattr(
+            service,
+            "selectable_agents",
+            lambda: dict.fromkeys(("gpt", "claude", "gemini", "deepseek")),
+        )
+        if connect:
+            report = client.get("/api/v1/gateway/diagnostics").json()  # polls on the app's loop
+            assert report["passed"] is expect_pass
+        return client
+
+    yield build
+
+
+def create(
+    client: TestClient, mode: str = "research", agents: list[str] | None = None, **extra: Any
+) -> httpx.Response:
+    body = {
+        "instrument": "EURUSD",
+        "timeframe": "M15",
+        "mode": mode,
+        "agents": agents or ["gpt", "claude", "deepseek"],
+    }
+    return client.post("/api/v1/analysis/requests", json={**body, **extra})
+
+
+class TestDisabledByDefault:
+    def test_paid_analysis_is_refused_until_the_operator_enables_it(
+        self, make_client: Callable[..., TestClient]
+    ) -> None:
+        client = make_client()
+        factory = Factory()
+        client.app.state.context.analysis._factory = factory  # type: ignore[attr-defined]
+        config = client.get("/api/v1/analysis/config").json()
+        research = {m["id"]: m for m in config["modes"]}["research"]
+        assert config["paid_enabled"] is False and research["available"] is False
+        assert "MAQ_API_ENABLE_PAID_ANALYSIS" in research["reason"]
+        response = create(client)
+        assert response.status_code == 403 and response.json()["detail"]["error"] == "disabled"
+        assert factory.invocations == []
+
+    def test_the_trading_department_is_not_selectable(
+        self, make_client: Callable[..., TestClient]
+    ) -> None:
+        client = make_client()
+        options = {a["id"]: a for a in client.get("/api/v1/analysis/config").json()["agents"]}
+        assert options["trading"]["selectable"] is False
+        assert create(client, "offline_simulation", ["trading"]).status_code == 422
+
+
+class TestOfflineSimulation:
+    def test_runs_free_and_is_labelled(self, make_client: Callable[..., TestClient]) -> None:
+        client = make_client(instruments=("XAUUSD",))
+        response = create(client, "offline_simulation", ["gpt", "gemini"], instrument="XAUUSD")
+        assert response.status_code == 201
+        created = response.json()
+        assert created["confirmation_code"] is None and created["paid_calls"] == 0
+        done = wait_done(client, created["id"])
+        assert done["state"] == "completed" and done["data_source"] == "simulated"
+        run = client.get(f"/api/v1/analysis-runs/{done['run_id']}").json()
+        assert run["run"]["data_origin"] == "fixture" and run["run"]["source"] == "operator"
+        assert all("SIMULATED" in (o["rationale"] or "") for o in run["outputs"])
+        stages = {s["stage"]: s for s in run["signal"]["lifecycle"]["stages"]}
+        assert stages["execution"]["status"] == "not_executed"
+        assert "not a trading authorization" in stages["execution"]["detail"]
+
+    def test_uses_live_demo_data_when_connected(self, paid: Callable[..., TestClient]) -> None:
+        client = paid(Factory())
+        client.app.state.context.analysis._factory = (
+            client.app.state.context.analysis._default_factory
+        )  # type: ignore[attr-defined]
+        done = wait_done(client, create(client, "offline_simulation", ["claude"]).json()["id"])
+        assert done["data_source"] == "mt5-gateway" and done["data_age_seconds"] is not None
+
+
+class TestPaidResearch:
+    def test_confirmation_flow_calls_each_agent_exactly_once(
+        self, paid: Callable[..., TestClient]
+    ) -> None:
+        factory = Factory(
+            gpt=FakeAgent("gpt"),
+            claude=FakeAgent("claude"),
+            deepseek=FakeAgent("deepseek", "SELL", 0.4),
+        )
+        client = paid(factory)
+        client.put(
+            "/api/v1/settings/analysis",
+            json={"cost_per_call_usd": {"gpt": 0.02, "claude": 0.03, "deepseek": 0.001}},
+        )
+        created = create(client).json()
+        assert created["state"] == "awaiting_confirmation" and created["paid_calls"] == 3
+        assert created["estimated_cost_usd"] == pytest.approx(0.051)
+        code = created["confirmation_code"]
+        assert code and len(code) == 6
+        assert (
+            factory.invocations == [] and factory.calls == 0
+        )  # nothing called before confirmation
+        rid = created["id"]
+        wrong = client.post(
+            f"/api/v1/analysis/requests/{rid}/confirm",
+            json={"confirmation_code": "ZZZZZZ", "acknowledge_costs": True},
+        )
+        assert wrong.status_code == 422
+        unack = client.post(
+            f"/api/v1/analysis/requests/{rid}/confirm",
+            json={"confirmation_code": code, "acknowledge_costs": False},
+        )
+        assert unack.status_code == 422
+        assert factory.calls == 0
+        ok = client.post(
+            f"/api/v1/analysis/requests/{rid}/confirm",
+            json={"confirmation_code": code, "acknowledge_costs": True},
+        )
+        assert ok.status_code == 200 and ok.json()["cost_acknowledged"] is True
+        done = wait_done(client, rid)
+        assert done["state"] == "completed" and done["data_source"] == "mt5-gateway"
+        assert [len(a.calls) for a in factory.agents.values()] == [1, 1, 1]
+        assert all("login" not in a.calls[0].get("account", {}) for a in factory.agents.values())
+        assert "55554444" not in str(factory.agents["gpt"].calls[0])
+        run = client.get(f"/api/v1/analysis-runs/{done['run_id']}").json()
+        assert (
+            run["run"]["data_origin"] == "demo"
+            and run["fusion"] is not None
+            and run["risk"] is not None
+        )
+        outputs = {o["agent_id"]: o for o in run["outputs"]}
+        assert outputs["gpt"]["tokens_in"] == 1200 and outputs["gpt"]["cost_usd"] == 0.02
+        assert outputs["deepseek"]["action"] == "SELL"
+        again = client.post(
+            f"/api/v1/analysis/requests/{rid}/confirm",
+            json={"confirmation_code": code, "acknowledge_costs": True},
+        )
+        assert again.status_code == 409  # single use
+        assert [len(a.calls) for a in factory.agents.values()] == [1, 1, 1]
+
+    def test_a_failing_agent_is_recorded_and_never_retried(
+        self, paid: Callable[..., TestClient]
+    ) -> None:
+        broken = FakeAgent("claude", error="upstream 500, key nvapi-abcdefghijklmnopqrstu rejected")
+        factory = Factory(gpt=FakeAgent("gpt"), claude=broken)
+        client = paid(factory)
+        created = create(client, agents=["gpt", "claude"]).json()
+        client.post(f"/api/v1/analysis/requests/{created['id']}/confirm",
+                    json={"confirmation_code": created["confirmation_code"], "acknowledge_costs": True})  # fmt: skip
+        done = wait_done(client, created["id"])
+        assert done["state"] == "partial" and len(broken.calls) == 1
+        assert "nvapi-abcdefghijklmnopqrstu" not in done["error"] and "[redacted]" in done["error"]
+        outputs = {
+            o["agent_id"]: o
+            for o in client.get(f"/api/v1/analysis-runs/{done['run_id']}").json()["outputs"]
+        }
+        assert (
+            outputs["claude"]["status"] == "error" and outputs["claude"]["latency_ms"] is not None
+        )
+
+    def test_all_agents_failing_is_a_failed_run(self, paid: Callable[..., TestClient]) -> None:
+        client = paid(Factory(gpt=FakeAgent("gpt", error="timeout")))
+        created = create(client, agents=["gpt"]).json()
+        client.post(f"/api/v1/analysis/requests/{created['id']}/confirm",
+                    json={"confirmation_code": created["confirmation_code"], "acknowledge_costs": True})  # fmt: skip
+        done = wait_done(client, created["id"])
+        assert done["state"] == "failed"
+        assert (
+            client.get(f"/api/v1/analysis-runs/{done['run_id']}").json()["run"]["status"]
+            == "failed"
+        )
+
+    def test_expired_codes_and_discard(self, paid: Callable[..., TestClient]) -> None:
+        factory = Factory()
+        client = paid(factory)
+        created = create(client, agents=["gpt"]).json()
+        context = client.app.state.context  # type: ignore[attr-defined]
+        with context.database.session() as session:
+            session.execute(
+                update(AnalysisRequest).values(
+                    confirmation_expires_at=datetime.now(UTC) - timedelta(seconds=1)
+                )
+            )
+        response = client.post(f"/api/v1/analysis/requests/{created['id']}/confirm",
+                               json={"confirmation_code": created["confirmation_code"], "acknowledge_costs": True})  # fmt: skip
+        assert response.status_code == 410
+        assert client.get(f"/api/v1/analysis/requests/{created['id']}").json()["state"] == "expired"
+        second = create(client, agents=["gpt"]).json()
+        assert (
+            client.post(f"/api/v1/analysis/requests/{second['id']}/discard").json()["state"]
+            == "discarded"
+        )
+        late = client.post(f"/api/v1/analysis/requests/{second['id']}/confirm",
+                           json={"confirmation_code": second["confirmation_code"], "acknowledge_costs": True})  # fmt: skip
+        assert late.status_code == 409
+        assert factory.calls == 0 and factory.invocations == []
+
+    def test_no_live_demo_data_means_no_paid_run(self, paid: Callable[..., TestClient]) -> None:
+        factory = Factory()
+        client = paid(factory, connect=False)
+        created = create(client, agents=["gpt"]).json()
+        response = client.post(f"/api/v1/analysis/requests/{created['id']}/confirm",
+                               json={"confirmation_code": created["confirmation_code"], "acknowledge_costs": True})  # fmt: skip
+        assert response.status_code == 409 and response.json()["detail"]["error"] == "no_data"
+        assert (
+            client.get(f"/api/v1/analysis/requests/{created['id']}").json()["state"]
+            == "awaiting_confirmation"
+        )
+        assert factory.invocations == []
+
+    def test_stale_quotes_are_not_sent_to_paid_providers(
+        self, paid: Callable[..., TestClient]
+    ) -> None:
+        factory = Factory()
+        client = paid(
+            factory, sim=demo_terminal(stale=True), expect_pass=False
+        )  # connected, quotes stale
+        created = create(client, agents=["gpt"]).json()
+        response = client.post(f"/api/v1/analysis/requests/{created['id']}/confirm",
+                               json={"confirmation_code": created["confirmation_code"], "acknowledge_costs": True})  # fmt: skip
+        assert response.status_code == 409 and "stale" in response.json()["detail"]["message"]
+        assert factory.invocations == []
+
+    def test_one_run_at_a_time_and_running_is_visible(
+        self, paid: Callable[..., TestClient]
+    ) -> None:
+        gate = threading.Event()
+        client = paid(Factory(gpt=FakeAgent("gpt", gate=gate)))
+        created = create(client, agents=["gpt"]).json()
+        client.post(f"/api/v1/analysis/requests/{created['id']}/confirm",
+                    json={"confirmation_code": created["confirmation_code"], "acknowledge_costs": True})  # fmt: skip
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            agents = {a["id"]: a for a in client.get("/api/v1/agents").json()}
+            if agents["gpt"]["activity"] == "running":
+                break
+            time.sleep(0.02)
+        assert agents["gpt"]["activity"] == "running"
+        assert create(client, agents=["claude"]).status_code == 409
+        assert client.get("/api/v1/analysis/config").json()["active_request"]["id"] == created["id"]
+        gate.set()
+        assert wait_done(client, created["id"])["state"] == "completed"
+        assert {a["id"]: a for a in client.get("/api/v1/agents").json()}["gpt"][
+            "activity"
+        ] == "idle"
+
+    def test_no_broker_write_is_ever_attempted(
+        self, paid: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def forbidden(request: Any) -> Any:
+            raise AssertionError(f"analysis attempted a broker write: {request}")
+
+        monkeypatch.setattr(safety, "evaluate_write", forbidden)
+        client = paid(Factory())
+        created = create(client, agents=["gpt", "claude"]).json()
+        client.post(f"/api/v1/analysis/requests/{created['id']}/confirm",
+                    json={"confirmation_code": created["confirmation_code"], "acknowledge_costs": True})  # fmt: skip
+        assert wait_done(client, created["id"])["state"] == "completed"
+
+
+@pytest.mark.parametrize(
+    ("override", "status"),
+    [
+        ({"timeframe": "M7"}, 422),
+        ({"mode": "live_trading"}, 422),
+        ({"agents": ["gpt", "nobody"]}, 422),
+        ({"instrument": "EUR/USD;DROP"}, 422),
+        ({"agents": []}, 422),
+        ({"execute": True}, 422),  # unknown fields are refused
+    ],
+)
+def test_request_validation(make_client: Callable[..., TestClient], override: dict[str, Any], status: int) -> None:
+    client = make_client()
+    body = {"instrument": "EURUSD", "timeframe": "M15", "mode": "offline_simulation", "agents": ["gpt"]}
+    assert client.post("/api/v1/analysis/requests", json={**body, **override}).status_code == status
+
+
+def test_analysis_preferences_validate(make_client: Callable[..., TestClient]) -> None:
+    client = make_client()
+    ok = client.put(
+        "/api/v1/settings/analysis",
+        json={"default_agents": ["gpt", "gpt", "claude"], "default_mode": "research"},
+    )
+    assert ok.status_code == 200 and ok.json()["default_agents"] == ["gpt", "claude"]
+    for bad in (
+        {"cost_per_call_usd": {"gpt": -1}},
+        {"default_agents": ["trading"]},
+        {"paid_enabled": True},
+    ):
+        assert client.put("/api/v1/settings/analysis", json=bad).status_code == 422, bad
+    assert client.get("/api/v1/analysis/config").json()["preferences"]["default_mode"] == "research"
+
+
+def test_real_provider_agents_have_every_cost_amplifier_off(
+    monkeypatch: pytest.MonkeyPatch, project: Any
+) -> None:
+    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-test-not-real-0000000000")
+    [deepseek] = build_provider_agents(
+        load_config(project / "config"), ["deepseek"], str(project.parent.parent)
+    )
+    assert deepseek.client.max_retries == 0  # type: ignore[attr-defined]
+    assert deepseek.repair_enabled is False and deepseek.stream is False  # type: ignore[attr-defined]
+    assert deepseek.tool_config == {"tool_calls": {"enabled": False}}  # type: ignore[attr-defined]
+    [gpt] = build_provider_agents(
+        load_config(project / "config"), ["gpt"], str(project.parent.parent)
+    )
+    assert gpt.tool_config == {"tool_calls": {"enabled": False}}  # type: ignore[attr-defined]
+
+
+class TestProbes:
+    def prober(self, project: Any, *, run: Any = None, transport: Any = None, environ: dict[str, str] | None = None,
+               which: Any = None) -> AgentProber:  # fmt: skip
+        return AgentProber(load_config(project / "config"), environ=environ or {}, run=run or self.ok_run,
+                           which=which or (lambda c: f"/usr/bin/{c}"), transport=transport)  # fmt: skip
+
+    @staticmethod
+    def ok_run(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        assert cmd[-1] == "--version"  # never a prompt
+        return subprocess.CompletedProcess(cmd, 0, stdout=f"{cmd[0]} 1.2.3\n", stderr="")
+
+    def test_cli_probe_is_version_only_and_honest(self, project: Any) -> None:
+        result = self.prober(project).probe_cli("claude")
+        assert result.available is True and "sign-in not verified" in result.detail
+        missing = self.prober(project, which=lambda c: None).probe_cli("gpt")
+        assert missing.available is False and "not found" in missing.detail
+
+        def failing(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(cmd, 3, stdout="", stderr="boom")
+
+        assert self.prober(project, run=failing).probe_cli("gemini").available is False
+
+        def slow(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+            raise subprocess.TimeoutExpired(cmd, 10)
+
+        assert "timed out" in self.prober(project, run=slow).probe_cli("gemini").detail
+
+    @pytest.mark.parametrize(
+        ("status", "body", "available", "words"),
+        [
+            (200, {"data": [{"id": "deepseek-ai/deepseek-v3.2"}]}, True, "key accepted"),
+            (200, {"data": [{"id": "other/model"}]}, False, "not listed"),
+            (401, {}, False, "key rejected"),
+            (503, {}, False, "HTTP 503"),
+        ],
+    )
+    def test_nvidia_probe_lists_models_without_tokens(
+        self, project: Any, status: int, body: dict[str, Any], available: bool, words: str
+    ) -> None:
+        seen: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            return httpx.Response(status, json=body)
+
+        result = self.prober(project, transport=httpx.MockTransport(handler),
+                             environ={"NVIDIA_API_KEY": "nvapi-probe-key-000000000000"}).probe_nvidia()  # fmt: skip
+        assert result.available is available and words in result.detail
+        assert seen[0].method == "GET" and seen[0].url.path.endswith("/models")
+        assert "nvapi-probe-key" not in result.detail
+
+    def test_nvidia_probe_without_a_key_makes_no_request(self, project: Any) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise AssertionError("no request without a key")
+
+        result = self.prober(project, transport=httpx.MockTransport(handler)).probe_nvidia()
+        assert result.available is False and "not set" in result.detail
+
+    def test_probe_route_stores_availability_and_listing_never_probes(
+        self, make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch, project: Any
+    ) -> None:
+        def no_process(*_: Any, **__: Any) -> Any:
+            raise AssertionError("listing agents must not run a process")
+
+        monkeypatch.setattr(subprocess, "run", no_process)
+        client = make_client()
+        agents = {a["id"]: a for a in client.get("/api/v1/agents").json()}
+        assert agents["gpt"]["availability"] == "unknown"  # never probed: unknown, not "available"
+        assert agents["gpt"]["enabled"] is True and agents["gpt"]["activity"] == "idle"
+        fake = self.prober(project).probe_all()
+        monkeypatch.setattr(AgentProber, "probe_all", lambda self: fake)
+        probed = client.post("/api/v1/agents/probe").json()
+        assert {p["agent_id"] for p in probed} == {"gpt", "claude", "gemini", "deepseek", "trading"}
+        agents = {a["id"]: a for a in client.get("/api/v1/agents").json()}
+        assert agents["claude"]["availability"] == "available"
+        assert agents["deepseek"]["availability"] == "unavailable"  # no key in this environment
+        assert agents["claude"]["availability_checked_at"] is not None
+
+
+def test_settings_replace_is_unchanged(settings: Any) -> None:
+    assert replace(settings, paid_analysis_enabled=True).paid_analysis_enabled is True
+    assert settings.paid_analysis_enabled is False  # off unless the operator sets it

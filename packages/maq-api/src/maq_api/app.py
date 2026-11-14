@@ -23,7 +23,8 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from maq_api import __version__
 from maq_api.context import AppContext
-from maq_api.routes import analysis, settings, system, trading
+from maq_api.routes import analysis, operator, settings, system, trading
+from maq_api.services.analysis import AgentFactory
 from maq_api.services.market import BrokerFactory
 from maq_api.settings import ApiSettings
 from maq_core.safety import add_refusal_listener
@@ -32,8 +33,18 @@ log = logging.getLogger(__name__)
 
 API_PREFIX = "/api/v1"
 # Non-GET routes that exist on purpose. Anything else is a test failure.
+# Non-GET routes that exist on purpose (none of them can reach a broker). Anything else is a
+# test failure (tests/test_api_security.py).
 ALLOWED_WRITE_ROUTES = frozenset(
-    {("PUT", f"{API_PREFIX}/settings/preferences"), ("POST", f"{API_PREFIX}/ingest")}
+    {
+        ("PUT", f"{API_PREFIX}/settings/preferences"),
+        ("PUT", f"{API_PREFIX}/settings/analysis"),
+        ("POST", f"{API_PREFIX}/ingest"),
+        ("POST", f"{API_PREFIX}/agents/probe"),
+        ("POST", f"{API_PREFIX}/analysis/requests"),
+        ("POST", f"{API_PREFIX}/analysis/requests/{{request_id}}/confirm"),
+        ("POST", f"{API_PREFIX}/analysis/requests/{{request_id}}/discard"),
+    }
 )
 
 _SECURITY_HEADERS = {
@@ -53,11 +64,13 @@ def create_app(
     *,
     broker_factory: BrokerFactory | None = None,
     gateway_transport: httpx.AsyncBaseTransport | None = None,
+    agent_factory: AgentFactory | None = None,
 ) -> FastAPI:
     app_settings = app_settings or ApiSettings.from_env()
     context = AppContext.create(
-        app_settings, broker_factory=broker_factory, gateway_transport=gateway_transport
-    )
+        app_settings, broker_factory=broker_factory, gateway_transport=gateway_transport,
+        agent_factory=agent_factory,
+    )  # fmt: skip
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -77,6 +90,7 @@ def create_app(
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await context.monitor.close()
+            context.analysis.shutdown()
             context.database.dispose()
 
     app = FastAPI(
@@ -116,7 +130,13 @@ def create_app(
         log.exception("unhandled API error")
         return JSONResponse({"error": "internal_error", "detail": type(error).__name__}, 500)
 
-    for router in (system.router, analysis.router, trading.router, settings.router):
+    for router in (
+        system.router,
+        analysis.router,
+        trading.router,
+        settings.router,
+        operator.router,
+    ):
         app.include_router(router, prefix=API_PREFIX)
 
     if app_settings.static_dir is not None:

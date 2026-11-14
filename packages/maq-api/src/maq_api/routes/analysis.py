@@ -57,11 +57,12 @@ def list_agents(ctx: Ctx, db: Db) -> list[AgentView]:
     ctx.sync_agents(db)
     db.flush()
     agents = db.scalars(select(Agent).order_by(Agent.role.desc(), Agent.id))
-    return [agent_view(db, agent) for agent in agents]
+    running, selectable = ctx.analysis.running, ctx.analysis.selectable_agents()
+    return [agent_view(db, a, running=running, selectable=selectable) for a in agents]
 
 
 @router.get("/agents/{agent_id}", response_model=AgentDetail)
-def get_agent(agent_id: str, db: Db, limit: Limit = 50) -> AgentDetail:
+def get_agent(agent_id: str, ctx: Ctx, db: Db, limit: Limit = 50) -> AgentDetail:
     agent = db.get(Agent, agent_id)
     if agent is None:
         raise HTTPException(404, detail="unknown agent")
@@ -73,7 +74,9 @@ def get_agent(agent_id: str, db: Db, limit: Limit = 50) -> AgentDetail:
         .limit(limit)
     ).all()
     return AgentDetail(
-        agent=agent_view(db, agent),
+        agent=agent_view(
+            db, agent, running=ctx.analysis.running, selectable=ctx.analysis.selectable_agents()
+        ),
         recent_outputs=[output_view(output, instrument) for output, instrument in outputs],
     )
 

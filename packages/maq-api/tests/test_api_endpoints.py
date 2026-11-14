@@ -120,7 +120,7 @@ class TestIngestedCycles:
         assert signal["risk_outcome"] == "rejected"
         assert "daily_loss_limit_reached" in signal["warnings"]["items"]
         stages = {s["stage"]: s for s in signal["lifecycle"]["stages"]}
-        assert stages["execution"]["detail"].startswith("Phase 1")
+        assert stages["execution"]["detail"].startswith("Not executed: broker writes are locked")
 
     @pytest.mark.parametrize(
         ("params", "expected"),
@@ -343,7 +343,7 @@ def test_cli_commands(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: An
 
     monkeypatch.setenv("MAQ_API_DATABASE_URL", f"sqlite:///{project / 'logs' / 'cli.db'}")
     assert main(["db", "upgrade"]) == 0
-    assert "revision: 0001" in capsys.readouterr().out
+    assert "revision: 0002" in capsys.readouterr().out
     assert main(["ingest"]) == 0
     assert '"cycles_scanned": 0' in capsys.readouterr().out
     assert main(["fixtures", "seed"]) == 0

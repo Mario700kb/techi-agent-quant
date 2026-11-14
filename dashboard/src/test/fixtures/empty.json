@@ -1,15 +1,25 @@
 {
   "agents": [
     {
+      "activity": "idle",
+      "analysis_reason": "needs MT5 tools on the Windows machine; not part of Phase 2 analysis",
+      "analysis_selectable": false,
+      "availability": "unknown",
+      "availability_checked_at": null,
+      "availability_detail": null,
+      "availability_latency_ms": null,
       "configuration_detail": "API key variable NVIDIA_API_KEY is not set",
       "configured": false,
       "display_name": "DeepSeek (trading department)",
       "enabled": true,
       "id": "trading",
       "last_error": null,
+      "last_failure": null,
+      "last_failure_at": null,
       "last_latency_ms": null,
       "last_run_at": null,
       "last_status": null,
+      "last_success_at": null,
       "model": "deepseek-ai/deepseek-v3.2",
       "provider": "NVIDIA NIM (DeepSeek)",
       "role": "trading",
@@ -27,15 +37,25 @@
       "transport": "api"
     },
     {
+      "activity": "idle",
+      "analysis_reason": "CLI `claude` not found on PATH",
+      "analysis_selectable": false,
+      "availability": "unknown",
+      "availability_checked_at": null,
+      "availability_detail": null,
+      "availability_latency_ms": null,
       "configuration_detail": "CLI `claude` not found on PATH",
       "configured": false,
       "display_name": "Claude",
       "enabled": true,
       "id": "claude",
       "last_error": null,
+      "last_failure": null,
+      "last_failure_at": null,
       "last_latency_ms": null,
       "last_run_at": null,
       "last_status": null,
+      "last_success_at": null,
       "model": "claude",
       "provider": "Anthropic (Claude Code CLI)",
       "role": "research",
@@ -53,15 +73,25 @@
       "transport": "cli"
     },
     {
+      "activity": "idle",
+      "analysis_reason": "API key variable NVIDIA_API_KEY is not set",
+      "analysis_selectable": false,
+      "availability": "unknown",
+      "availability_checked_at": null,
+      "availability_detail": null,
+      "availability_latency_ms": null,
       "configuration_detail": "API key variable NVIDIA_API_KEY is not set",
       "configured": false,
       "display_name": "DeepSeek (research)",
       "enabled": true,
       "id": "deepseek",
       "last_error": null,
+      "last_failure": null,
+      "last_failure_at": null,
       "last_latency_ms": null,
       "last_run_at": null,
       "last_status": null,
+      "last_success_at": null,
       "model": "deepseek-ai/deepseek-v3.2",
       "provider": "NVIDIA NIM (DeepSeek)",
       "role": "research",
@@ -79,15 +109,25 @@
       "transport": "api"
     },
     {
+      "activity": "idle",
+      "analysis_reason": "CLI `gemini` not found on PATH",
+      "analysis_selectable": false,
+      "availability": "unknown",
+      "availability_checked_at": null,
+      "availability_detail": null,
+      "availability_latency_ms": null,
       "configuration_detail": "CLI `gemini` not found on PATH",
       "configured": false,
       "display_name": "Gemini",
       "enabled": true,
       "id": "gemini",
       "last_error": null,
+      "last_failure": null,
+      "last_failure_at": null,
       "last_latency_ms": null,
       "last_run_at": null,
       "last_status": null,
+      "last_success_at": null,
       "model": "gemini",
       "provider": "Google (Gemini CLI)",
       "role": "research",
@@ -105,15 +145,25 @@
       "transport": "cli"
     },
     {
+      "activity": "idle",
+      "analysis_reason": "CLI `codex` not found on PATH",
+      "analysis_selectable": false,
+      "availability": "unknown",
+      "availability_checked_at": null,
+      "availability_detail": null,
+      "availability_latency_ms": null,
       "configuration_detail": "CLI `codex` not found on PATH",
       "configured": false,
       "display_name": "GPT / Codex",
       "enabled": true,
       "id": "gpt",
       "last_error": null,
+      "last_failure": null,
+      "last_failure_at": null,
       "last_latency_ms": null,
       "last_run_at": null,
       "last_status": null,
+      "last_success_at": null,
       "model": "gpt",
       "provider": "OpenAI (Codex CLI)",
       "role": "research",
@@ -133,15 +183,25 @@
   ],
   "agents/gpt": {
     "agent": {
+      "activity": "idle",
+      "analysis_reason": "CLI `codex` not found on PATH",
+      "analysis_selectable": false,
+      "availability": "unknown",
+      "availability_checked_at": null,
+      "availability_detail": null,
+      "availability_latency_ms": null,
       "configuration_detail": "CLI `codex` not found on PATH",
       "configured": false,
       "display_name": "GPT / Codex",
       "enabled": true,
       "id": "gpt",
       "last_error": null,
+      "last_failure": null,
+      "last_failure_at": null,
       "last_latency_ms": null,
       "last_run_at": null,
       "last_status": null,
+      "last_success_at": null,
       "model": "gpt",
       "provider": "OpenAI (Codex CLI)",
       "role": "research",
@@ -200,7 +260,7 @@
       "message": "maq-api 0.1.0 started (Phase 1: monitoring only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-14T16:24:17.295460Z"
+      "ts": "2026-11-14T16:33:11.216842Z"
     }
   ],
   "events/engine": {
@@ -212,16 +272,16 @@
   "health": {
     "components": [
       {
-        "checked_at": "2026-11-14T16:24:17.349965Z",
+        "checked_at": "2026-11-14T16:33:11.236652Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T16:24:17.349965Z",
+        "checked_at": "2026-11-14T16:33:11.236652Z",
         "detail": "sqlite",
-        "latency_ms": 0.3416669787839055,
+        "latency_ms": 0.12579199392348528,
         "name": "database",
         "state": "ok"
       },
@@ -233,14 +293,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-14T16:24:17.349965Z",
+        "checked_at": "2026-11-14T16:33:11.236652Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T16:24:17.349965Z",
+        "checked_at": "2026-11-14T16:33:11.236652Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -307,11 +367,11 @@
       }
     ],
     "recent_errors": [],
-    "schema_head": "0001",
-    "schema_revision": "0001",
-    "started_at": "2026-11-14T16:24:17.242452Z",
+    "schema_head": "0002",
+    "schema_revision": "0002",
+    "started_at": "2026-11-14T16:33:11.172046Z",
     "status": "ok",
-    "uptime_seconds": 0.107508,
+    "uptime_seconds": 0.064601,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -476,7 +536,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-14T16:24:17.339800Z",
+    "generated_at": "2026-11-14T16:33:11.232188Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -513,22 +573,22 @@
         "message": "maq-api 0.1.0 started (Phase 1: monitoring only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-14T16:24:17.295460Z"
+        "ts": "2026-11-14T16:33:11.216842Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-14T16:24:17.336303Z",
+        "checked_at": "2026-11-14T16:33:11.231254Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T16:24:17.336303Z",
+        "checked_at": "2026-11-14T16:33:11.231254Z",
         "detail": "sqlite",
-        "latency_ms": 2.112707996275276,
+        "latency_ms": 0.4302500165067613,
         "name": "database",
         "state": "ok"
       },
@@ -540,14 +600,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-14T16:24:17.336303Z",
+        "checked_at": "2026-11-14T16:33:11.231254Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T16:24:17.336303Z",
+        "checked_at": "2026-11-14T16:33:11.231254Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",

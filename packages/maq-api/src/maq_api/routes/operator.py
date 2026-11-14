@@ -1,0 +1,254 @@
+"""Operator actions that are not trading: agent connectivity probes and AI analysis requests.
+
+None of these routes can reach a broker. A paid analysis needs the server-side
+switch (``MAQ_API_ENABLE_PAID_ANALYSIS=1``), a request, and a separate
+confirmation with the one-time code and an explicit cost acknowledgement.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query
+from sqlalchemy import select
+
+from maq_api.db.models import AnalysisRequest, DashboardSetting
+from maq_api.routes.deps import Ctx, Db
+from maq_api.schemas import (
+    AnalysisAgentOption,
+    AnalysisConfigView,
+    AnalysisConfirm,
+    AnalysisMode,
+    AnalysisPreferences,
+    AnalysisRequestCreate,
+    AnalysisRequestCreated,
+    AnalysisRequestView,
+    ProbeResultView,
+)
+from maq_api.services.agent_probe import AgentProber
+from maq_api.services.agents import apply_probes
+from maq_api.services.analysis import MODES, TIMEFRAMES, AnalysisError
+from maq_api.status import ConnectionState, EventCategory, Severity
+
+router = APIRouter(tags=["operator"])
+
+_STATUS = {"invalid": 422, "disabled": 403, "busy": 409, "conflict": 409, "no_data": 409,
+           "expired": 410, "not_found": 404}  # fmt: skip
+ANALYSIS_KEY = "analysis"
+NOTICE = (
+    "AI analysis is not trading authorization: results are recorded and shown, nothing is sent "
+    "to a broker (broker writes are locked). Each paid run calls every selected agent exactly once "
+    "-- no automatic retries."
+)
+
+
+def _fail(error: AnalysisError) -> HTTPException:
+    return HTTPException(
+        _STATUS.get(error.code, 400), detail={"error": error.code, "message": str(error)}
+    )
+
+
+def analysis_preferences(db: Db) -> AnalysisPreferences:
+    row = db.get(DashboardSetting, ANALYSIS_KEY)
+    if row is None:
+        return AnalysisPreferences()
+    try:
+        return AnalysisPreferences.model_validate(row.value)
+    except ValueError:
+        return AnalysisPreferences()
+
+
+# --------------------------------------------------------------------------- agents
+@router.post("/agents/probe", response_model=list[ProbeResultView])
+def probe_agents(ctx: Ctx, db: Db) -> list[ProbeResultView]:
+    """Free connectivity checks (``<cli> --version``, the provider's /models). No tokens are used."""
+    config = ctx.config()
+    if config is None:
+        raise HTTPException(
+            409, detail={"error": "invalid_config", "message": "configuration is invalid"}
+        )
+    results = AgentProber(config).probe_all()
+    ctx.sync_agents(db)
+    apply_probes(db, results)
+    ctx.recorder.record(
+        db, EventCategory.ANALYSIS, Severity.INFO, "agents_probed",
+        "agent connectivity probed: " + ", ".join(
+            f"{r.agent_id}={'ok' if r.available else 'n/a' if r.available is None else 'failed'}" for r in results
+        ),
+    )  # fmt: skip
+    ctx.bump()
+    return [ProbeResultView.model_validate(r, from_attributes=True) for r in results]
+
+
+# --------------------------------------------------------------------------- analysis
+@router.get("/analysis/config", response_model=AnalysisConfigView)
+def analysis_config(ctx: Ctx, db: Db) -> AnalysisConfigView:
+    service = ctx.analysis
+    selectable = service.selectable_agents()
+    names = {
+        "gpt": "GPT / Codex",
+        "claude": "Claude",
+        "gemini": "Gemini",
+        "deepseek": "DeepSeek (research)",
+    }
+    active = service.active(db)
+    snap = ctx.monitor.snapshot
+    live = (
+        snap.state in (ConnectionState.CONNECTED, ConnectionState.STALE)
+        and snap.account is not None
+    )
+    return AnalysisConfigView(
+        paid_enabled=service.paid_enabled,
+        modes=[
+            AnalysisMode(
+                id="research",
+                label="Research (real AI providers)",
+                paid=True,
+                description="Selected research agents analyse live DEMO market data; fusion and "
+                "risk checks run. Each agent is called once and may cost money.",
+                available=service.disabled_reason("research") is None and live,
+                reason=service.disabled_reason("research")
+                or (None if live else "needs a connected MT5 Demo gateway for live market data"),
+            ),
+            AnalysisMode(
+                id="offline_simulation",
+                label="Offline simulation (free)",
+                paid=False,
+                description="Deterministic simulated agents (no provider, no cost) on live DEMO data "
+                "when connected, otherwise on synthetic bars. Results are labelled SIMULATED.",
+                available=True,
+                reason=None,
+            ),
+        ],
+        timeframes=list(TIMEFRAMES),
+        instruments=list(ctx.monitor.instruments),
+        agents=[
+            *[
+                AnalysisAgentOption(
+                    id=a,
+                    display_name=names[a],
+                    selectable=selectable.get(a) is None,
+                    reason=selectable.get(a),
+                )
+                for a in ("gpt", "claude", "gemini", "deepseek")
+            ],
+            AnalysisAgentOption(
+                id="trading",
+                display_name="DeepSeek (trading department)",
+                selectable=False,
+                reason="needs MT5 tools on the Windows machine; not part of Phase 2 analysis",
+            ),
+        ],
+        active_request=AnalysisRequestView.model_validate(active) if active else None,
+        preferences=analysis_preferences(db),
+        market_data=(
+            "live DEMO data via the MT5 gateway"
+            if live
+            else f"MT5 gateway {snap.state.value}: research runs are unavailable"
+        ),
+        notice=NOTICE,
+    )
+
+
+@router.get("/analysis/requests", response_model=list[AnalysisRequestView])
+def list_requests(
+    db: Db, limit: Annotated[int, Query(ge=1, le=200)] = 50
+) -> list[AnalysisRequestView]:
+    rows = db.scalars(
+        select(AnalysisRequest).order_by(AnalysisRequest.created_at.desc()).limit(limit)
+    )
+    return [AnalysisRequestView.model_validate(r) for r in rows]
+
+
+@router.get("/analysis/requests/{request_id}", response_model=AnalysisRequestView)
+def get_request(request_id: str, db: Db) -> AnalysisRequestView:
+    row = db.get(AnalysisRequest, request_id)
+    if row is None:
+        raise HTTPException(
+            404, detail={"error": "not_found", "message": "unknown analysis request"}
+        )
+    return AnalysisRequestView.model_validate(row)
+
+
+@router.post("/analysis/requests", response_model=AnalysisRequestCreated, status_code=201)
+async def create_request(body: AnalysisRequestCreate, ctx: Ctx) -> AnalysisRequestCreated:
+    """Create a request. Research: returns a one-time code to confirm; nothing is called yet.
+    Offline simulation: starts at once (no provider, no cost)."""
+    service = ctx.analysis
+    market = None
+    if body.mode in MODES and not MODES[body.mode]:
+        try:
+            market = await service.market_context(
+                body.instrument.upper(), body.timeframe, body.mode
+            )
+        except AnalysisError as error:
+            raise _fail(error) from None
+    with ctx.database.session() as db:
+        try:
+            request, code = service.create(
+                db, instrument=body.instrument, timeframe=body.timeframe, mode=body.mode,
+                agents=body.agents, cost_per_call=analysis_preferences(db).cost_per_call_usd,
+            )  # fmt: skip
+        except AnalysisError as error:
+            raise _fail(error) from None
+        view = AnalysisRequestCreated.model_validate(request)
+        view.confirmation_code = code
+    if market is not None:
+        service.submit(view.id, market)
+    ctx.bump()
+    return view
+
+
+@router.post("/analysis/requests/{request_id}/confirm", response_model=AnalysisRequestView)
+async def confirm_request(request_id: str, body: AnalysisConfirm, ctx: Ctx) -> AnalysisRequestView:
+    """Confirm one paid run: the one-time code and an explicit cost acknowledgement."""
+    service = ctx.analysis
+    with ctx.database.session() as db:
+        request = db.get(AnalysisRequest, request_id)
+        if request is None:
+            raise HTTPException(
+                404, detail={"error": "not_found", "message": "unknown analysis request"}
+            )
+        instrument, timeframe, mode = request.instrument, request.timeframe, request.mode
+    try:
+        market = await service.market_context(
+            instrument, timeframe, mode
+        )  # before anything is queued
+    except AnalysisError as error:
+        raise _fail(error) from None
+    with ctx.database.session() as db:
+        try:
+            request = service.confirm(db, request_id, code=body.confirmation_code,
+                                      acknowledge_costs=body.acknowledge_costs)  # fmt: skip
+        except AnalysisError as error:
+            if error.code == "expired":
+                db.commit()  # keep the "expired" state
+            raise _fail(error) from None
+        view = AnalysisRequestView.model_validate(request)
+    service.submit(request_id, market)
+    ctx.bump()
+    return view
+
+
+@router.post("/analysis/requests/{request_id}/discard", response_model=AnalysisRequestView)
+def discard_request(request_id: str, ctx: Ctx, db: Db) -> AnalysisRequestView:
+    try:
+        request = ctx.analysis.discard(db, request_id)
+    except AnalysisError as error:
+        raise _fail(error) from None
+    return AnalysisRequestView.model_validate(request)
+
+
+@router.put("/settings/analysis", response_model=AnalysisPreferences)
+def update_analysis_preferences(body: AnalysisPreferences, ctx: Ctx, db: Db) -> AnalysisPreferences:
+    """Analysis defaults and per-call cost estimates (display only; they enable nothing)."""
+    row = db.get(DashboardSetting, ANALYSIS_KEY)
+    value = body.model_dump()
+    if row is None:
+        db.add(DashboardSetting(key=ANALYSIS_KEY, value=value))
+    else:
+        row.value = value
+    ctx.recorder.record(db, EventCategory.CONFIG, Severity.INFO, "analysis_preferences_updated",
+                        "AI analysis preferences updated")  # fmt: skip
+    ctx.bump()
+    return body

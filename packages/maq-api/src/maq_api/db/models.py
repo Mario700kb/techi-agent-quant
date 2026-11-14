@@ -91,6 +91,14 @@ class Agent(Base):
     last_status: Mapped[str | None] = mapped_column(String(16))
     last_error: Mapped[str | None] = mapped_column(Text)
     last_latency_ms: Mapped[float | None] = mapped_column(Float)
+    last_success_at: Mapped[datetime | None]
+    last_failure_at: Mapped[datetime | None]
+    last_failure: Mapped[str | None] = mapped_column(Text)
+    # Connectivity probe (operator-triggered, free: `<cli> --version` / the provider's /models).
+    availability: Mapped[str | None] = mapped_column(String(16))  # available | unavailable
+    availability_detail: Mapped[str | None] = mapped_column(String(255))
+    availability_checked_at: Mapped[datetime | None]
+    availability_latency_ms: Mapped[float | None] = mapped_column(Float)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
 
 
@@ -116,6 +124,15 @@ class AnalysisRun(Base):
     error: Mapped[str | None] = mapped_column(Text)
     agents_ok: Mapped[int] = mapped_column(Integer, default=0)
     agents_failed: Mapped[int] = mapped_column(Integer, default=0)
+    mode: Mapped[str | None] = mapped_column(
+        String(32)
+    )  # operator runs: research | offline_simulation
+    duration_ms: Mapped[float | None] = mapped_column(Float)
+    data_source: Mapped[str | None] = mapped_column(
+        String(32)
+    )  # mt5-gateway | simulated | cycle_file
+    data_age_seconds: Mapped[float | None] = mapped_column(Float)  # quote age when analysed
+    request_id: Mapped[str | None] = mapped_column(String(64), index=True)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
     outputs: Mapped[list[AgentOutput]] = relationship(
@@ -155,6 +172,44 @@ class AgentOutput(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
     run: Mapped[AnalysisRun] = relationship(back_populates="outputs")
+
+
+class AnalysisRequest(Base):
+    """An operator-requested analysis and its lifecycle. Rows are never overwritten after they end.
+
+    awaiting_confirmation -> queued -> running -> completed | partial | failed
+    awaiting_confirmation -> discarded | expired
+    """
+
+    __tablename__ = "analysis_requests"
+    __table_args__ = (
+        Index("ix_requests_created", "created_at"),
+        Index("ix_requests_state", "state"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    instrument: Mapped[str] = mapped_column(String(32))
+    timeframe: Mapped[str] = mapped_column(String(8))
+    mode: Mapped[str] = mapped_column(String(32))
+    agents: Mapped[dict[str, Any]]  # {"ids": [...]}
+    state: Mapped[str] = mapped_column(String(24))
+    paid_calls: Mapped[int] = mapped_column(Integer, default=0)
+    estimated_cost_usd: Mapped[float | None] = mapped_column(Float)
+    confirmation_hash: Mapped[str | None] = mapped_column(
+        String(64)
+    )  # sha256; the code is never stored
+    confirmation_expires_at: Mapped[datetime | None]
+    cost_acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
+    confirmed_at: Mapped[datetime | None]
+    started_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
+    duration_ms: Mapped[float | None] = mapped_column(Float)
+    data_source: Mapped[str | None] = mapped_column(String(32))
+    data_age_seconds: Mapped[float | None] = mapped_column(Float)
+    run_id: Mapped[str | None] = mapped_column(ForeignKey("analysis_runs.id", ondelete="SET NULL"))
+    error: Mapped[str | None] = mapped_column(Text)
+    progress: Mapped[dict[str, Any] | None]  # {"agents": {"gpt": "running", ...}}
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class FusionDecision(Base):

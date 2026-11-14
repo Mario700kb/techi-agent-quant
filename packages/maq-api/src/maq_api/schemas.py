@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Any, Generic, Literal, TypeVar
+from typing import Annotated, Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -93,6 +93,18 @@ class AgentView(Model):
     last_error: str | None
     last_latency_ms: float | None
     stats: AgentStats
+    # Phase 2: four separate dimensions -- enabled (config), configured (CLI/key present),
+    # availability (an operator-run probe answered), activity (what it is doing now).
+    availability: Literal["available", "unavailable", "unknown"] = "unknown"
+    availability_detail: str | None = None
+    availability_checked_at: datetime | None = None
+    availability_latency_ms: float | None = None
+    activity: Literal["running", "idle", "error"] = "idle"
+    last_success_at: datetime | None = None
+    last_failure_at: datetime | None = None
+    last_failure: str | None = None
+    analysis_selectable: bool = False
+    analysis_reason: str | None = None
 
 
 class AgentOutputView(Model):
@@ -511,3 +523,111 @@ class IngestResult(Model):
     paper_available: bool
     paper_orders: int
     errors: list[str]
+
+
+# --------------------------------------------------------------------------- operator analysis
+class ProbeResultView(Model):
+    agent_id: str
+    available: bool | None
+    detail: str
+    latency_ms: float | None
+    checked_at: datetime
+
+
+class AnalysisPreferences(Model):
+    model_config = ConfigDict(extra="forbid")
+
+    default_agents: list[str] = Field(default_factory=list, max_length=4)
+    default_timeframe: Literal["M5", "M15", "M30", "H1", "H4", "D1"] = "M15"
+    default_mode: Literal["research", "offline_simulation"] = "offline_simulation"
+    cost_per_call_usd: dict[str, Annotated[float, Field(ge=0, le=100)]] = Field(
+        default_factory=dict
+    )
+
+    @field_validator("default_agents")
+    @classmethod
+    def _agents(cls, value: list[str]) -> list[str]:
+        allowed = {"gpt", "claude", "gemini", "deepseek"}
+        bad = [a for a in value if a not in allowed]
+        if bad:
+            raise ValueError(f"not research agents: {', '.join(bad)}")
+        return list(dict.fromkeys(value))
+
+    @field_validator("cost_per_call_usd")
+    @classmethod
+    def _cost_keys(cls, value: dict[str, float]) -> dict[str, float]:
+        bad = [k for k in value if k not in {"gpt", "claude", "gemini", "deepseek"}]
+        if bad:
+            raise ValueError(f"not research agents: {', '.join(bad)}")
+        return value
+
+
+class AnalysisRequestCreate(Model):
+    model_config = ConfigDict(extra="forbid")
+
+    instrument: str = Field(min_length=2, max_length=20)
+    timeframe: str
+    mode: str
+    agents: list[str] = Field(min_length=1, max_length=4)
+
+
+class AnalysisConfirm(Model):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmation_code: str = Field(min_length=4, max_length=12)
+    acknowledge_costs: bool
+
+
+class AnalysisRequestView(Model):
+    id: str
+    instrument: str
+    timeframe: str
+    mode: str
+    agents: dict[str, Any]
+    state: str
+    paid_calls: int
+    estimated_cost_usd: float | None
+    cost_acknowledged: bool
+    confirmation_expires_at: datetime | None
+    confirmed_at: datetime | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    duration_ms: float | None
+    data_source: str | None
+    data_age_seconds: float | None
+    run_id: str | None
+    error: str | None
+    progress: dict[str, Any] | None
+    created_at: datetime
+
+
+class AnalysisRequestCreated(AnalysisRequestView):
+    confirmation_code: str | None = None  # shown once, for the operator to type back
+
+
+class AnalysisMode(Model):
+    id: str
+    label: str
+    paid: bool
+    description: str
+    available: bool
+    reason: str | None
+
+
+class AnalysisAgentOption(Model):
+    id: str
+    display_name: str
+    selectable: bool
+    reason: str | None
+
+
+class AnalysisConfigView(Model):
+    paid_enabled: bool
+    modes: list[AnalysisMode]
+    timeframes: list[str]
+    instruments: list[str]
+    agents: list[AnalysisAgentOption]
+    active_request: AnalysisRequestView | None
+    preferences: AnalysisPreferences
+    market_data: str
+    notice: str

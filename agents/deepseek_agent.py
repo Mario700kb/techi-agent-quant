@@ -37,12 +37,21 @@ class DeepSeekAgent(BaseAgent):
         repair_stream: bool = False,
         tool_config: dict[str, Any] | None = None,
         mt5_config: dict[str, Any] | None = None,
+        max_retries: int | None = None,
+        request_timeout: float | None = None,
     ) -> None:
         super().__init__(config, schema, system_prompt)
         api_key = os.getenv(api_key_env)
         if not api_key:
             raise RuntimeError(f"Missing API key env var: {api_key_env}")
-        self.client = OpenAI(base_url=base_url, api_key=api_key)
+        # max_retries=0 for operator-confirmed runs: the SDK otherwise retries failed
+        # requests on its own, and every retry is another paid call.
+        client_kwargs: dict[str, Any] = {}
+        if max_retries is not None:
+            client_kwargs["max_retries"] = max_retries
+        if request_timeout is not None:
+            client_kwargs["timeout"] = request_timeout
+        self.client = OpenAI(base_url=base_url, api_key=api_key, **client_kwargs)
         self.temperature = temperature
         self.top_p = top_p
         self.max_tokens = max_tokens
@@ -59,6 +68,7 @@ class DeepSeekAgent(BaseAgent):
         self.last_raw_response = ""
         self.last_prompt = ""
         self.last_repair_output = ""
+        self.last_usage: dict[str, int] | None = None  # token usage the provider reported
         self.tool_config = tool_config or {}
         self.mt5_config = mt5_config or {}
 
@@ -86,7 +96,7 @@ class DeepSeekAgent(BaseAgent):
         thinking: bool,
         stream: bool,
     ) -> Any:
-        return self.client.chat.completions.create(
+        response = self.client.chat.completions.create(
             model=self.model,
             messages=messages,
             temperature=temperature,
@@ -95,6 +105,13 @@ class DeepSeekAgent(BaseAgent):
             extra_body={"chat_template_kwargs": {"thinking": thinking}},
             stream=stream,
         )
+        usage = None if stream else getattr(response, "usage", None)
+        if usage is not None:
+            self.last_usage = {
+                "prompt_tokens": int(getattr(usage, "prompt_tokens", 0) or 0),
+                "completion_tokens": int(getattr(usage, "completion_tokens", 0) or 0),
+            }
+        return response
 
     def _repair_output(self, raw_output: str) -> str:
         schema_json = json.dumps(self.schema, indent=2, sort_keys=True)
