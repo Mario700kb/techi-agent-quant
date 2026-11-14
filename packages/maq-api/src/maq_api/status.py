@@ -35,6 +35,7 @@ class DataOrigin(StrEnum):
     REAL = "real"  # read from a REAL account (display only; never traded)
     CONTEST = "contest"
     PAPER = "paper"  # simulated locally (PaperTrader / PaperBroker)
+    SYNTHETIC = "synthetic"  # generated bars for an offline simulation (no broker data at all)
     FIXTURE = "fixture"  # sample data seeded on purpose for UI development
     UNKNOWN = "unknown"  # recorded by a cycle whose account type was not recorded
     UNAVAILABLE = "unavailable"  # there is no data
@@ -53,6 +54,16 @@ class RunStatus(StrEnum):
     COMPLETED = "completed"  # at least one agent answered and fusion ran
     FAILED = "failed"  # the cycle produced no fusion decision
     PARTIAL = "partial"  # fusion ran, but some agents failed
+
+
+class ReadinessState(StrEnum):
+    """One dimension of AI provider readiness (installed, authenticated, reachable, ...)."""
+
+    YES = "yes"  # verified by a free check that ran
+    NO = "no"  # a free check ran and failed
+    UNVERIFIED = "unverified"  # no free check can prove it (never assumed to be yes)
+    NOT_CHECKED = "not_checked"  # no check has been run yet
+    NOT_APPLICABLE = "not_applicable"  # e.g. "installed" for an HTTP API
 
 
 class RiskOutcome(StrEnum):

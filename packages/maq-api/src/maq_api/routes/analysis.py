@@ -10,6 +10,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from maq_api.db.models import Agent, AgentOutput, AnalysisRun, FusionDecision, Signal
+from maq_api.explain import fusion_explanation, risk_explanations, votes
+from maq_api.redaction import redact
 from maq_api.routes.deps import Ctx, Db
 from maq_api.schemas import (
     AgentDetail,
@@ -17,9 +19,11 @@ from maq_api.schemas import (
     AgentView,
     FusionView,
     Page,
+    RiskReason,
     RunDetail,
     RunSummary,
     SignalView,
+    Vote,
 )
 from maq_api.views import (
     agent_view,
@@ -95,14 +99,31 @@ def list_runs(
     db: Db,
     instrument: str | None = None,
     status: str | None = None,
+    timeframe: str | None = None,
+    source: Literal["cycle_file", "operator", "fixture"] | None = None,
+    kind: Literal["real", "simulated"] | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> Page[RunSummary]:
+    """Analysis history. ``kind=real`` excludes every simulated or fixture run."""
     query = select(AnalysisRun)
     if instrument:
         query = query.where(AnalysisRun.instrument == instrument.upper())
     if status:
         query = query.where(AnalysisRun.status == status)
+    if timeframe:
+        query = query.where(AnalysisRun.timeframe == timeframe.upper())
+    if source:
+        query = query.where(AnalysisRun.source == source)
+    if kind:
+        query = query.where(AnalysisRun.simulated.is_(kind == "simulated"))
+    start, end = _day(date_from), _day(date_to, end=True)
+    if start:
+        query = query.where(AnalysisRun.started_at >= start)
+    if end:
+        query = query.where(AnalysisRun.started_at <= end)
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     runs = db.scalars(
         query.options(selectinload(AnalysisRun.fusion), selectinload(AnalysisRun.signal))
@@ -121,12 +142,23 @@ def get_run(run_id: str, db: Db) -> RunDetail:
     if run is None:
         raise HTTPException(404, detail="unknown analysis run")
     signal = run.signal
+    notes = [
+        str(n)
+        for n in ((signal.risk.notes or {}).get("notes", []) if signal and signal.risk else [])
+    ]
+    weights = (run.fusion.details or {}).get("weights") if run.fusion else None
     return RunDetail(
         run=run_summary(run),
         outputs=[output_view(o, run.instrument) for o in run.outputs],
         fusion=fusion_view(run.fusion),
         signal=signal_view(signal, with_agents=False) if signal else None,
         risk=risk_view(signal.risk) if signal and signal.risk else None,
+        votes=[Vote.model_validate(v) for v in votes(list(run.outputs), weights)],
+        fusion_explanation=fusion_explanation(
+            run.fusion, list(run.outputs), simulated=run.simulated
+        ),
+        risk_reasons=[RiskReason.model_validate(r) for r in risk_explanations(notes)],
+        provenance=redact(run.provenance) if run.provenance else None,
     )
 
 
@@ -147,6 +179,7 @@ def list_signals(
     agent: str | None = None,
     outcome: Literal["BUY", "SELL", "HOLD"] | None = None,
     risk: Literal["approved", "rejected", "not_applicable"] | None = None,
+    kind: Literal["real", "simulated"] | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
     limit: Limit = 50,
@@ -165,6 +198,12 @@ def list_signals(
         query = query.where(Signal.final_action == outcome)
     if risk:
         query = query.where(Signal.risk_outcome == risk)
+    if kind:
+        query = query.where(
+            Signal.run_id.in_(
+                select(AnalysisRun.id).where(AnalysisRun.simulated.is_(kind == "simulated"))
+            )
+        )
     start, end = _day(date_from), _day(date_to, end=True)
     if start:
         query = query.where(Signal.created_at >= start)

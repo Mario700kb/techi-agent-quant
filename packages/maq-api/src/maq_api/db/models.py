@@ -6,9 +6,12 @@ Conventions:
   so a re-ingest is idempotent).
 * Every timestamp is timezone-aware UTC (``UtcDateTime``).
 * Free-form JSON is redacted (``maq_api.redaction``) before it is stored.
-* ``data_origin`` on every financial record says where it came from
-  (demo / real / paper / fixture / unknown), so simulated numbers are never
-  shown as broker numbers.
+* ``data_origin`` on every financial record says where the *market data* came
+  from (demo / real / paper / synthetic / fixture / unknown), so simulated
+  numbers are never shown as broker numbers.
+* ``AnalysisRun.simulated`` says whether the *agents* were simulated. A
+  simulation on real Demo bars has origin ``demo`` and ``simulated = True``;
+  statistics about real providers count only ``simulated = False``.
 * The trading event log (``logs/events.db``, hash-chained) is *not* copied
   here; the API reads it read-only. This database is the dashboard's view.
 """
@@ -30,6 +33,7 @@ from sqlalchemy import (
     String,
     Text,
     TypeDecorator,
+    false,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Dialect
@@ -99,6 +103,9 @@ class Agent(Base):
     availability_detail: Mapped[str | None] = mapped_column(String(255))
     availability_checked_at: Mapped[datetime | None]
     availability_latency_ms: Mapped[float | None] = mapped_column(Float)
+    # Phase 2.5: per-dimension readiness from the free probes
+    # {"installed": {"state": "yes|no|unverified|not_applicable", "detail": ...}, ...}
+    readiness: Mapped[dict[str, Any] | None]
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
 
 
@@ -109,6 +116,7 @@ class AnalysisRun(Base):
     __table_args__ = (
         Index("ix_runs_instrument_started", "instrument", "started_at"),
         Index("ix_runs_started", "started_at"),
+        Index("ix_runs_simulated_started", "simulated", "started_at"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
@@ -130,9 +138,12 @@ class AnalysisRun(Base):
     duration_ms: Mapped[float | None] = mapped_column(Float)
     data_source: Mapped[str | None] = mapped_column(
         String(32)
-    )  # mt5-gateway | simulated | cycle_file
+    )  # mt5-gateway | synthetic | cycle_file ("simulated" in rows before 0003)
     data_age_seconds: Mapped[float | None] = mapped_column(Float)  # quote age when analysed
     request_id: Mapped[str | None] = mapped_column(String(64), index=True)
+    # True when the agents were simulated (offline simulation, fixtures): never real AI.
+    simulated: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    provenance: Mapped[dict[str, Any] | None]  # providers, market data, config, code
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
     outputs: Mapped[list[AgentOutput]] = relationship(
@@ -179,12 +190,14 @@ class AnalysisRequest(Base):
 
     awaiting_confirmation -> queued -> running -> completed | partial | failed
     awaiting_confirmation -> discarded | expired
+    queued | running -> interrupted   (the API stopped mid-run; never resumed automatically)
     """
 
     __tablename__ = "analysis_requests"
     __table_args__ = (
         Index("ix_requests_created", "created_at"),
         Index("ix_requests_state", "state"),
+        Index("ix_requests_idempotency_key", "idempotency_key", unique=True),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
@@ -209,6 +222,8 @@ class AnalysisRequest(Base):
     run_id: Mapped[str | None] = mapped_column(ForeignKey("analysis_runs.id", ondelete="SET NULL"))
     error: Mapped[str | None] = mapped_column(Text)
     progress: Mapped[dict[str, Any] | None]  # {"agents": {"gpt": "running", ...}}
+    idempotency_key: Mapped[str | None] = mapped_column(String(64))
+    provenance: Mapped[dict[str, Any] | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 

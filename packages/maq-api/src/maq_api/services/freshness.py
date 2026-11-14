@@ -1,0 +1,255 @@
+"""Is a quote current? One classifier for the dashboard, the monitor and AI analysis.
+
+Every quote is classified into exactly one state:
+
+=================  ==========================================================
+``fresh``          read while connected, younger than the symbol's threshold
+``stale``          older than the threshold while the market should be open,
+                   or kept from before the gateway link dropped
+``market_closed``  older than the threshold, and the market is closed by its
+                   calendar (FX/metals weekend, the metals daily break, the
+                   25 Dec / 1 Jan holidays). Not an error, but not a price.
+``unavailable``    no quote, or a quote time in the future (the broker
+                   server's UTC offset is wrong; see ``maq-gateway
+                   --server-offset-hours``)
+=================  ==========================================================
+
+Only ``fresh`` quotes are current prices. Real (paid) AI analysis requires
+``fresh``; nothing else is ever sent to a provider.
+
+Times are UTC throughout. MT5 reports times in the trade server's zone; the
+gateway converts them with its configured offset, and a wrong offset shows
+up here as a future timestamp (never silently as "fresh").
+
+Calendar: the FX week runs from Sunday 17:00 to Friday 17:00 New York time
+(US daylight saving applied, computed here without a tz database so it
+works on Windows without ``tzdata``). Metals also pause 17:00-18:00 New York
+on weekdays. Crypto trades around the clock. For anything else the session
+is ``unknown`` and only the age threshold applies.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from enum import StrEnum
+
+#: A quote this far ahead of the API's clock is a clock/offset problem, not a fresh quote.
+FUTURE_TOLERANCE_SECONDS = 60
+
+# fmt: off
+_CURRENCIES = frozenset((
+    "USD", "EUR", "GBP", "JPY", "CHF", "AUD", "CAD", "NZD", "SEK", "NOK", "DKK", "PLN", "HUF",
+    "CZK", "TRY", "ZAR", "MXN", "SGD", "HKD", "CNH", "CNY", "RUB", "ILS", "THB", "INR", "KRW",
+))
+# fmt: on
+_MAJORS = frozenset(("EUR", "GBP", "JPY", "CHF", "AUD", "CAD", "NZD"))
+_METALS = ("XAU", "XAG", "XPT", "XPD")
+_CRYPTO = ("BTC", "ETH", "LTC", "XRP", "BCH", "SOL", "ADA", "DOT", "DOGE")
+_LETTERS = re.compile(r"[A-Z]+")
+
+
+class Freshness(StrEnum):
+    FRESH = "fresh"
+    STALE = "stale"
+    MARKET_CLOSED = "market_closed"
+    UNAVAILABLE = "unavailable"
+
+
+class AssetClass(StrEnum):
+    FX_MAJOR = "fx_major"
+    FX = "fx"
+    METAL = "metal"
+    CRYPTO = "crypto"
+    OTHER = "other"
+
+
+@dataclass(frozen=True)
+class Session:
+    state: str  # open | closed | always_open | unknown
+    reason: str | None = None  # weekend | daily_break | holiday
+    opens_at: datetime | None = None  # next open (UTC) when closed
+
+
+@dataclass(frozen=True)
+class Verdict:
+    state: Freshness
+    reason: str  # ok | no_quote | future_timestamp | not_connected | too_old | weekend | ...
+    detail: str
+    age_seconds: float | None
+    threshold_seconds: int
+    session: Session
+
+    @property
+    def current(self) -> bool:
+        """True only for a quote that may be treated as a current price."""
+        return self.state is Freshness.FRESH
+
+
+def base_symbol(instrument: str) -> str:
+    """``XAUUSD.a`` / ``EURUSDm`` / ``#EURUSD`` -> the leading letters (``XAUUSD``, ``EURUSDM``)."""
+    match = _LETTERS.search(instrument.upper())
+    return match.group(0) if match else instrument.upper()
+
+
+def asset_class(instrument: str) -> AssetClass:
+    name = base_symbol(instrument)
+    if name.startswith(_METALS):
+        return AssetClass.METAL
+    if name.startswith(_CRYPTO):
+        return AssetClass.CRYPTO
+    if len(name) >= 6 and name[:3] in _CURRENCIES and name[3:6] in _CURRENCIES:
+        pair = {name[:3], name[3:6]}
+        return AssetClass.FX_MAJOR if "USD" in pair and pair & _MAJORS else AssetClass.FX
+    return AssetClass.OTHER
+
+
+# Threshold multipliers applied to the base threshold (MAQ_API_STALE_SECONDS, default 120 s).
+_CLASS_FACTOR = {
+    AssetClass.FX_MAJOR: 1.0,
+    AssetClass.METAL: 1.0,
+    AssetClass.FX: 1.5,  # crosses and exotics tick less often in quiet hours
+    AssetClass.CRYPTO: 2.5,
+    AssetClass.OTHER: 2.5,
+}
+
+
+def threshold_for(
+    instrument: str, base_seconds: int, overrides: dict[str, int] | None = None
+) -> int:
+    """Seconds after which a quote of ``instrument`` is no longer current.
+
+    ``MAQ_API_STALE_SECONDS_MAP`` (``overrides``) wins for a listed symbol; otherwise the
+    base threshold scaled by asset class.
+    """
+    if overrides:
+        for key in (instrument.upper(), base_symbol(instrument)):
+            if key in overrides:
+                return overrides[key]
+    return max(5, round(base_seconds * _CLASS_FACTOR[asset_class(instrument)]))
+
+
+# --------------------------------------------------------------------------- calendar
+def _nth_sunday(year: int, month: int, n: int) -> date:
+    first = date(year, month, 1)
+    first_sunday = first + timedelta(days=(6 - first.weekday()) % 7)
+    return first_sunday + timedelta(weeks=n - 1)
+
+
+def new_york_offset(when: datetime) -> timedelta:
+    """UTC offset of New York at ``when`` (US rules since 2007: DST 2nd Sun Mar - 1st Sun Nov)."""
+    when = when.astimezone(UTC)
+    year = when.year
+    dst_start = datetime.combine(_nth_sunday(year, 3, 2), datetime.min.time(), UTC) + timedelta(
+        hours=7
+    )  # 02:00 EST = 07:00 UTC
+    dst_end = datetime.combine(_nth_sunday(year, 11, 1), datetime.min.time(), UTC) + timedelta(
+        hours=6
+    )  # 02:00 EDT = 06:00 UTC
+    return timedelta(hours=-4) if dst_start <= when < dst_end else timedelta(hours=-5)
+
+
+def _ny(when: datetime) -> datetime:
+    return (when.astimezone(UTC) + new_york_offset(when)).replace(tzinfo=None)
+
+
+def _to_utc(ny_local: datetime) -> datetime:
+    # Good to the hour around the DST switch, which never falls on a session boundary.
+    guess = ny_local.replace(tzinfo=UTC) + timedelta(hours=5)
+    return (ny_local.replace(tzinfo=UTC) - new_york_offset(guess)).astimezone(UTC)
+
+
+def market_session(instrument: str, now: datetime) -> Session:
+    """The instrument's calendar session at ``now`` (UTC). Brokers may differ by minutes."""
+    kind = asset_class(instrument)
+    if kind is AssetClass.CRYPTO:
+        return Session("always_open")
+    if kind is AssetClass.OTHER:
+        return Session("unknown")
+    local = _ny(now)
+    weekday, hour = local.weekday(), local.hour  # Monday = 0
+    # Weekend: Friday 17:00 -> Sunday 17:00 New York.
+    if (weekday == 4 and hour >= 17) or weekday == 5 or (weekday == 6 and hour < 17):
+        sunday = local + timedelta(days=(6 - weekday) % 7)
+        next_open = sunday.replace(hour=17, minute=0, second=0, microsecond=0)
+        return Session("closed", "weekend", _to_utc(next_open))
+    # Holidays most FX brokers observe (25 Dec, 1 Jan, in New York time).
+    if (local.month, local.day) in ((12, 25), (1, 1)):
+        reopen = (local + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        return Session("closed", "holiday", _to_utc(reopen))
+    if kind is AssetClass.METAL and hour == 17 and weekday in (0, 1, 2, 3):
+        return Session(
+            "closed",
+            "daily_break",
+            _to_utc(local.replace(hour=18, minute=0, second=0, microsecond=0)),
+        )
+    return Session("open")
+
+
+# --------------------------------------------------------------------------- classification
+def classify(
+    instrument: str,
+    quote_time: datetime | None,
+    *,
+    now: datetime | None = None,
+    threshold_seconds: int,
+    connected: bool = True,
+) -> Verdict:
+    """Classify one quote. ``connected`` is False when it was kept from before a disconnect."""
+    now = now or datetime.now(UTC)
+    session = market_session(instrument, now)
+    if quote_time is None:
+        return Verdict(Freshness.UNAVAILABLE, "no_quote", "no quote received", None,
+                       threshold_seconds, session)  # fmt: skip
+    age = (now - quote_time).total_seconds()
+    if age < -FUTURE_TOLERANCE_SECONDS:
+        return Verdict(
+            Freshness.UNAVAILABLE, "future_timestamp",
+            f"quote time is {-age:.0f}s ahead of UTC: the broker server's UTC offset is wrong "
+            "(set maq-gateway --server-offset-hours, or 'auto')",
+            age, threshold_seconds, session,
+        )  # fmt: skip
+    age = max(age, 0.0)
+    if not connected:
+        return Verdict(Freshness.STALE, "not_connected",
+                       "kept from before the gateway link dropped", age, threshold_seconds, session)  # fmt: skip
+    if age <= threshold_seconds:
+        return Verdict(Freshness.FRESH, "ok", f"{age:.0f}s old (limit {threshold_seconds}s)",
+                       age, threshold_seconds, session)  # fmt: skip
+    if session.state == "closed":
+        label = {"weekend": "weekend", "holiday": "holiday", "daily_break": "daily break"}
+        return Verdict(
+            Freshness.MARKET_CLOSED, session.reason or "closed",
+            f"market closed ({label.get(session.reason or '', 'closed')}); last quote {age:.0f}s old",
+            age, threshold_seconds, session,
+        )  # fmt: skip
+    return Verdict(Freshness.STALE, "too_old",
+                   f"{age:.0f}s old, limit {threshold_seconds}s, while the market should be open",
+                   age, threshold_seconds, session)  # fmt: skip
+
+
+_TIMEFRAME_SECONDS = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400,
+                      "D1": 86400}  # fmt: skip
+
+
+def bars_current(
+    instrument: str, timeframe: str, last_bar_time: datetime | None, *, now: datetime | None = None
+) -> tuple[bool, str]:
+    """Are the completed bars recent enough for a real analysis?
+
+    Called only when the quote is FRESH (live ticks prove the market is trading, whatever the
+    calendar says): the last *completed* bar must have opened at most two periods ago (plus a
+    minute of slack).
+    """
+    now = now or datetime.now(UTC)
+    if last_bar_time is None:
+        return False, "no bars"
+    period = _TIMEFRAME_SECONDS.get(timeframe.upper(), 3600)
+    age = (now - last_bar_time).total_seconds()
+    if age < -FUTURE_TOLERANCE_SECONDS:
+        return False, f"last bar is {-age:.0f}s in the future (broker server UTC offset is wrong)"
+    limit = 2 * period + 60
+    if age > limit:
+        return False, f"last completed bar opened {age:.0f}s ago (limit {limit}s for {timeframe})"
+    return True, "ok"

@@ -12,6 +12,11 @@ Safety rules enforced at start-up (Phase 2):
 * **Encrypted transport (optional).** ``--ssl-certfile/--ssl-keyfile`` serve
   HTTPS; otherwise use a trusted tunnel (Tailscale, SSH) for remote access.
 * Every write route answers 403 (``maq_core.safety``).
+* **Server time.** ``--server-offset-hours`` is the trade server's zone minus UTC
+  (MetaQuotes-Demo: 2 in winter, 3 in summer). ``auto`` infers it from live ticks
+  of liquid symbols at start-up; when that is impossible (weekend, quiet market)
+  the gateway starts with 0, reports the offset as ``auto_unverified`` and the
+  dashboard flags quotes that arrive from the future.
 """
 
 from __future__ import annotations
@@ -22,7 +27,8 @@ import ipaddress
 import os
 import sys
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 TOKEN_ENV = "MAQ_GATEWAY_TOKEN"
 # Explicit allowlist (ipaddress.is_private also counts documentation and reserved ranges).
@@ -51,6 +57,39 @@ def bind_problem(host: str) -> str | None:
     return f"{host} is not a loopback or private address; the gateway must never be public"
 
 
+def offset_hours(value: str) -> float | str:
+    """``--server-offset-hours``: a number of hours (-14..14, half hours allowed) or ``auto``."""
+    if value.strip().lower() == "auto":
+        return "auto"
+    try:
+        hours = float(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected hours (e.g. 2 or 3) or 'auto'") from None
+    if not -14 <= hours <= 14 or (hours * 2) != int(hours * 2):
+        raise argparse.ArgumentTypeError("hours must be within -14..14 in half-hour steps")
+    return hours
+
+
+async def detect_offset(broker: Any, now: datetime | None = None) -> tuple[float | None, str]:
+    """Infer the trade server's offset from raw tick times (the broker must use offset 0)."""
+    from maq_mt5_gateway.clock import CLOCK_SYMBOLS, estimate_offset
+
+    try:
+        names = await broker.available_symbols()
+    except Exception:  # an older terminal: try the plain names
+        names = list(CLOCK_SYMBOLS)
+    raw = []
+    for wanted in CLOCK_SYMBOLS:
+        matches = sorted((n for n in names if n.upper().startswith(wanted)), key=len)
+        if not matches:
+            continue
+        try:
+            raw.append((await broker.tick(matches[0])).time)
+        except Exception:
+            continue
+    return estimate_offset(raw, now or datetime.now(UTC))
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="maq-gateway", description=__doc__.split("\n\n")[0])
     parser.add_argument("--terminal", help="path to terminal64.exe (default: auto-detect)")
@@ -60,9 +99,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--server", help="trade server name, with --login")
     parser.add_argument(
         "--server-offset-hours",
-        type=float,
+        type=offset_hours,
         default=0.0,
-        help="trade server time minus UTC, e.g. 2 or 3 for most FX brokers",
+        help="trade server time minus UTC (e.g. 2 or 3 for most FX brokers), or 'auto'",
     )
     parser.add_argument("--poll-interval", type=float, default=1.0, help="seconds between polls")
     parser.add_argument("--ssl-certfile", help="serve HTTPS with this certificate (PEM)")
@@ -89,17 +128,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     from maq_brokers.base import BrokerConnectionError
     from maq_brokers.mt5 import Mt5Broker
     from maq_mt5_gateway.app import create_app, mask_login
+    from maq_mt5_gateway.clock import ServerClock
 
+    auto = args.server_offset_hours == "auto"
+    hours = 0.0 if auto else float(args.server_offset_hours)
     broker = Mt5Broker(
         terminal_path=args.terminal,
         login=args.login,
         password=os.environ.get("MAQ_MT5_PASSWORD"),
         server=args.server,
-        server_time_offset=timedelta(hours=args.server_offset_hours),
+        server_time_offset=timedelta(hours=hours),
     )
+    clock = ServerClock(configured_offset_hours=hours, source="manual")
 
     async def serve() -> int:
         await broker.connect()
+        if auto:
+            detected, why = await detect_offset(broker)
+            if detected is None:
+                clock.source, clock.detail = "auto_unverified", why
+                print(f"WARNING: server offset not detected ({why}); using 0. Quotes from the "
+                      "future will be flagged; pass --server-offset-hours explicitly.",
+                      file=sys.stderr)  # fmt: skip
+            else:
+                broker.set_server_time_offset(timedelta(hours=detected))
+                clock.configured_offset_hours, clock.source, clock.detail = detected, "auto", why
+                print(f"maq-gateway: trade server offset detected as UTC{detected:+g} ({why})")
         account = await broker.account()
         if account.kind.value != "demo":
             print(
@@ -114,7 +168,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"maq-gateway: DEMO account {mask_login(account.login)} on {account.server}; "
             f"read-only, writes locked; listening on {scheme}://{args.host}:{args.port}"
         )
-        app = create_app(broker, token=token, poll=broker.poll, poll_interval=args.poll_interval)
+        app = create_app(broker, token=token, poll=broker.poll, poll_interval=args.poll_interval,
+                         server_clock=clock)  # fmt: skip
         config = uvicorn.Config(
             app,
             host=args.host,

@@ -35,12 +35,19 @@ from maq_api.schemas import (
     PaperOrderView,
     PaperView,
     QuoteView,
+    ReadinessDimension,
     RiskEvaluationView,
     RunSummary,
     SignalView,
 )
 from maq_api.services.agents import agent_stats
-from maq_api.status import AgentState, ConnectionState, DataOrigin, ServiceState
+from maq_api.status import (
+    AgentState,
+    ConnectionState,
+    DataOrigin,
+    ReadinessState,
+    ServiceState,
+)
 from maq_core import safety
 
 
@@ -113,6 +120,8 @@ def agent_view(
     if agent.role != "research":
         reason = "needs MT5 tools on the Windows machine; not part of Phase 2 analysis"
     return AgentView(
+        readiness=readiness_view(agent, activity),
+        readiness_checked_at=_checked_at(agent.readiness),
         availability=agent.availability or "unknown",
         availability_detail=agent.availability_detail,
         availability_checked_at=agent.availability_checked_at,
@@ -141,18 +150,71 @@ def agent_view(
     )
 
 
+_PROBED = ("installed", "authenticated", "reachable", "model_accessible")
+
+
+def _checked_at(readiness: dict[str, Any] | None) -> datetime | None:
+    raw = (readiness or {}).get("checked_at")
+    try:
+        return datetime.fromisoformat(raw) if isinstance(raw, str) else None
+    except ValueError:
+        return None
+
+
+def readiness_view(agent: Agent, activity: str) -> dict[str, ReadinessDimension]:
+    """Every readiness dimension, separately. Unchecked is ``not_checked``, never ``yes``."""
+    stored = agent.readiness or {}
+    out: dict[str, ReadinessDimension] = {}
+    for name in _PROBED:
+        entry = stored.get(name) if isinstance(stored.get(name), dict) else None
+        out[name] = ReadinessDimension(
+            state=str(entry.get("state")) if entry else ReadinessState.NOT_CHECKED.value,
+            detail=entry.get("detail") if entry else "run a connectivity check (free)",
+        )
+    out["enabled"] = ReadinessDimension(
+        state=ReadinessState.YES.value if agent.enabled else ReadinessState.NO.value,
+        detail="config/model_config.yaml"
+        if agent.transport == "cli"
+        else "config/deepseek_config.yaml",
+    )
+    out["running"] = ReadinessDimension(
+        state=ReadinessState.YES.value if activity == "running" else ReadinessState.NO.value,
+        detail="an analysis is calling this agent now" if activity == "running" else "idle",
+    )
+    out["last_real_success"] = ReadinessDimension(
+        state=ReadinessState.YES.value if agent.last_success_at else ReadinessState.NO.value,
+        detail=(
+            agent.last_success_at.isoformat()
+            if agent.last_success_at
+            else "no successful real (non-simulated) analysis recorded"
+        ),
+    )
+    return out
+
+
 def output_view(output: AgentOutput, instrument: str | None = None) -> AgentOutputView:
     view = AgentOutputView.model_validate(output)
     view.instrument = instrument
+    simulated = bool(output.run.simulated) if output.run is not None else False
+    view.simulated = simulated
+    view.confidence_basis = "simulated_heuristic" if simulated else "model_self_reported"
     return view
 
 
 def fusion_view(fusion: FusionDecision | None) -> FusionView | None:
-    return FusionView.model_validate(fusion) if fusion is not None else None
+    if fusion is None:
+        return None
+    view = FusionView.model_validate(fusion)
+    view.simulated = bool(fusion.run.simulated) if fusion.run is not None else False
+    view.consensus_basis = (
+        "simulated_agents_not_independent" if view.simulated else "independent_providers"
+    )
+    return view
 
 
 def signal_view(signal: Signal, *, with_agents: bool = True) -> SignalView:
     view = SignalView.model_validate(signal, from_attributes=True)
+    view.simulated = bool(signal.run.simulated) if signal.run is not None else False
     if with_agents:
         view.agents = [output_view(o, signal.instrument) for o in signal.run.outputs]
         view.fusion = fusion_view(signal.run.fusion)
@@ -191,6 +253,9 @@ def broker_view(ctx: AppContext) -> BrokerView:
         available_symbols=len(snap.available_symbols)
         if snap.available_symbols is not None
         else None,
+        server_time=snap.server_time,
+        gateway_platform=snap.gateway_platform,
+        gateway_uptime_seconds=snap.gateway_uptime_seconds,
         state=snap.state.value,
         configured=ctx.monitor.configured,
         detail=snap.detail,
@@ -204,41 +269,46 @@ def broker_view(ctx: AppContext) -> BrokerView:
 
 
 def quote_views(ctx: AppContext) -> list[QuoteView]:
+    """One view per monitored instrument, classified by ``services.freshness``."""
     snap = ctx.monitor.snapshot
-    stale_after = ctx.settings.stale_after_seconds
     connected = snap.state in (ConnectionState.CONNECTED, ConnectionState.STALE)
-    origin = snap.origin.value if connected else DataOrigin.UNAVAILABLE.value
     views = []
     for instrument in ctx.monitor.instruments:
         quote = snap.quotes.get(instrument)
+        verdict = ctx.monitor.verdict(instrument)
+        common = {
+            "freshness": verdict.state.value,
+            "freshness_reason": verdict.reason,
+            "freshness_detail": verdict.detail,
+            "threshold_seconds": verdict.threshold_seconds,
+            "session": verdict.session.state,
+            "next_open_at": verdict.session.opens_at,
+        }
         if quote is None or quote.bid is None or quote.ask is None:
             views.append(
                 QuoteView(
                     broker_symbol=quote.broker_symbol if quote else None,
                     instrument=instrument, bid=None, ask=None, spread=None, quote_time=None,
-                    observed_at=None, age_seconds=None, freshness="unavailable",
-                    origin=DataOrigin.UNAVAILABLE.value,
+                    observed_at=None, age_seconds=None, origin=DataOrigin.UNAVAILABLE.value,
                     error=(quote.error if quote else None) or (None if connected else snap.state.value),
+                    **common,
                 )
             )  # fmt: skip
             continue
-        age = ctx.monitor.age(quote.quote_time)
-        # A quote read while connected can still be old (market closed, feed stalled);
-        # a quote kept from before a disconnect is stale by definition.
-        stale = not connected or age is None or age > stale_after
         views.append(
             QuoteView(
                 instrument=instrument,
                 broker_symbol=quote.broker_symbol,
-                bid=quote.bid,
-                ask=quote.ask,
+                # A future-dated quote is not a price: its numbers are withheld.
+                bid=quote.bid if verdict.reason != "future_timestamp" else None,
+                ask=quote.ask if verdict.reason != "future_timestamp" else None,
                 spread=round(quote.ask - quote.bid, 10),
                 quote_time=quote.quote_time,
                 observed_at=quote.observed_at,
-                age_seconds=age,
-                freshness="stale" if stale else "fresh",
-                origin=origin if connected else snap.origin.value,
+                age_seconds=verdict.age_seconds,
+                origin=snap.origin.value,  # labelled STALE when kept from before a drop
                 error=quote.error,
+                **common,
             )
         )
     return views

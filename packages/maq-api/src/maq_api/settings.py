@@ -18,7 +18,15 @@
                                    e.g. ``XAUUSD=XAUUSD.a,EURUSD=EURUSD.pro``.
 ``MAQ_API_MARKET_POLL_SECONDS``    Gateway poll interval (default 10).
 ``MAQ_API_INGEST_POLL_SECONDS``    Cycle-file ingest interval (default 30).
-``MAQ_API_STALE_SECONDS``          Quotes older than this are STALE (default 120).
+``MAQ_API_STALE_SECONDS``          Base freshness threshold (default 120 s); scaled per
+                                   asset class (``services.freshness``).
+``MAQ_API_STALE_SECONDS_MAP``      Per-symbol thresholds, e.g. ``XAUUSD=60,EURGBP=300``.
+``MAQ_API_PROVIDER_TIMEOUTS``      Per-provider call timeouts in seconds for operator
+                                   analysis, e.g. ``claude=120,deepseek=90`` (default:
+                                   the CLI timeout from config, 180 s for DeepSeek).
+``MAQ_DEPLOYMENT_TOPOLOGY``        ``single_host`` or ``split`` to override detection.
+``MAQ_BUILD_COMMIT`` / ``_BRANCH`` Build metadata when the checkout has no ``.git``
+                                   (e.g. a copied release). Otherwise read from git.
 ``MAQ_API_BACKGROUND``             ``0`` disables background tasks (tests).
 ``MAQ_API_AUTO_MIGRATE``           ``0`` disables ``alembic upgrade head`` at start-up.
 ``MAQ_API_EVENT_RETENTION``        Max rows kept in ``system_events`` (default 20000).
@@ -55,6 +63,17 @@ def _int(env: Mapping[str, str], key: str, default: int, low: int, high: int) ->
     return max(low, min(high, value))
 
 
+def _int_map(env: Mapping[str, str], key: str, low: int, high: int) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for item in _list(env, key, ()):
+        name, _, raw = item.partition("=")
+        try:
+            out[name.strip().upper()] = max(low, min(high, int(raw)))
+        except ValueError:
+            continue
+    return {k: v for k, v in out.items() if k}
+
+
 def _list(env: Mapping[str, str], key: str, default: tuple[str, ...]) -> tuple[str, ...]:
     raw = env.get(key)
     if not raw:
@@ -82,6 +101,11 @@ class ApiSettings:
     market_poll_seconds: int = 10
     ingest_poll_seconds: int = 30
     stale_after_seconds: int = 120
+    stale_overrides: dict[str, int] = field(default_factory=dict)
+    provider_timeouts: dict[str, int] = field(default_factory=dict)
+    topology_override: str | None = None
+    build_commit: str | None = None
+    build_branch: str | None = None
     background_tasks: bool = True
     auto_migrate: bool = True
     event_retention: int = 20_000
@@ -131,6 +155,17 @@ class ApiSettings:
             market_poll_seconds=_int(env, "MAQ_API_MARKET_POLL_SECONDS", 10, 2, 3600),
             ingest_poll_seconds=_int(env, "MAQ_API_INGEST_POLL_SECONDS", 30, 5, 3600),
             stale_after_seconds=_int(env, "MAQ_API_STALE_SECONDS", 120, 5, 86_400),
+            stale_overrides=_int_map(env, "MAQ_API_STALE_SECONDS_MAP", 5, 86_400),
+            provider_timeouts={
+                k.lower(): v for k, v in _int_map(env, "MAQ_API_PROVIDER_TIMEOUTS", 5, 900).items()
+            },
+            topology_override=(
+                env.get("MAQ_DEPLOYMENT_TOPOLOGY")
+                if env.get("MAQ_DEPLOYMENT_TOPOLOGY") in ("single_host", "split")
+                else None
+            ),
+            build_commit=env.get("MAQ_BUILD_COMMIT") or None,
+            build_branch=env.get("MAQ_BUILD_BRANCH") or None,
             background_tasks=env.get("MAQ_API_BACKGROUND", "1") != "0",
             auto_migrate=env.get("MAQ_API_AUTO_MIGRATE", "1") != "0",
             event_retention=_int(env, "MAQ_API_EVENT_RETENTION", 20_000, 100, 10_000_000),

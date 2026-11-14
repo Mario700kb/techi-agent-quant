@@ -175,7 +175,9 @@ class CycleIngestor:
 
     # ------------------------------------------------------------------ mapping
     def build_run(self, payload: dict[str, Any], name: str, *, source: str = "cycle_file",
-                  origin: DataOrigin | None = None) -> AnalysisRun:  # fmt: skip
+                  origin: DataOrigin | None = None, simulated: bool | None = None) -> AnalysisRun:  # fmt: skip
+        """One run from a cycle payload. ``simulated``: the agents were not real AI providers
+        (default: true for fixtures, false for engine cycle files)."""
         meta = _obj(payload.get("snapshot_meta"))
         instrument = str(meta.get("symbol") or payload.get("symbol") or "UNKNOWN")[:32]
         stamp = _FILE_STAMP.match(name)
@@ -197,6 +199,11 @@ class CycleIngestor:
             completed_at=saved_at,
             agents_ok=len(signals),
             agents_failed=len([e for e in errors if e.get("agent") != "database"]),
+            simulated=(
+                simulated
+                if simulated is not None
+                else source == "fixture" or origin is DataOrigin.FIXTURE
+            ),
         )
         if fused is None:
             run.status = RunStatus.FAILED.value
@@ -262,7 +269,15 @@ class CycleIngestor:
                 details=redact(
                     {
                         k: fused.get(k)
-                        for k in ("counts", "scores", "regime_agreement_ratio")
+                        for k in (
+                            "counts",
+                            "scores",
+                            "regime_agreement_ratio",
+                            "thresholds",
+                            "weights",
+                            "regime_required",
+                            "regime_min_agreement_ratio",
+                        )
                         if k in fused
                     }
                 ),

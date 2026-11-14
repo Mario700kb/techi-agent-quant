@@ -54,10 +54,17 @@ def get_broker(ctx: Ctx) -> BrokerView:
 
 @router.get("/market", response_model=MarketView)
 def get_market(ctx: Ctx) -> MarketView:
+    """Quotes with an explicit freshness: fresh / stale / market_closed / unavailable (UTC)."""
+    quotes = quote_views(ctx)
+    summary: dict[str, int] = {}
+    for quote in quotes:
+        summary[quote.freshness] = summary.get(quote.freshness, 0) + 1
     return MarketView(
         broker_state=ctx.monitor.snapshot.state.value,
         stale_after_seconds=ctx.settings.stale_after_seconds,
-        instruments=quote_views(ctx),
+        instruments=quotes,
+        summary=summary,
+        server_time=ctx.monitor.snapshot.server_time,
     )
 
 
@@ -89,7 +96,7 @@ def market_specs(ctx: Ctx) -> list[SymbolSpecView]:
 
 @router.get("/gateway/diagnostics", response_model=GatewayDiagnostics)
 async def gateway_diagnostics(ctx: Ctx) -> GatewayDiagnostics:
-    """Run the step-by-step Mac → Windows gateway check now (read-only requests only)."""
+    """Run the step-by-step backend → gateway check now (read-only requests only)."""
     steps = await ctx.monitor.diagnose()
     endpoint = ctx.monitor.endpoint
     with ctx.database.session() as session:

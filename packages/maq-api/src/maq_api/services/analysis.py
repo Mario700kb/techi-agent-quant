@@ -7,25 +7,40 @@ Workflow:
    ``MAQ_API_ENABLE_PAID_ANALYSIS=1``, set by the operator on the server. The
    dashboard cannot set it. The request is stored as ``awaiting_confirmation``
    with a one-time confirmation code (only its SHA-256 is stored), valid for
-   10 minutes. **No provider is called at this point.**
+   10 minutes. **No provider is called at this point.** An optional
+   idempotency key makes a repeated create return the first request.
 2. ``confirm`` needs that code *and* an explicit cost acknowledgement. Only
    then is the run queued. The code is single-use.
-3. The run calls each selected agent **exactly once**: no automatic retries
-   (SDK retries off), no JSON "repair" call, no tool loops. Then it fuses
-   the signals and applies the risk guards.
+3. The run is *claimed* atomically (``queued -> running`` in one UPDATE), so a
+   request runs at most once. Each selected agent is called **exactly once**:
+   no automatic retries (SDK retries off), no JSON "repair" call, no tool
+   loops, each call behind its own timeout. A failing or hanging provider is
+   recorded and does not affect the others. Then the signals are fused and
+   the risk guards applied.
 4. The result is stored like any analysis run (``source=operator``), linked to
-   the request. Broker writes stay locked: nothing here can reach an executor.
+   the request, with full provenance (providers, market data, config hashes,
+   code version). Broker writes stay locked: nothing here can reach an
+   executor, and an approved risk check is not an execution permission.
+5. A request that was queued or running when the API stopped is marked
+   ``interrupted`` at the next start-up. It is never resumed: resuming could
+   call (and charge) a provider a second time.
 
-*Offline simulation* mode uses deterministic simulated agents (labelled
-SIMULATED / FIXTURE, never a provider) and needs no enablement or code.
+*Offline simulation* uses deterministic simulated agents (never a provider)
+and needs no enablement or code. Its data is either **historical Demo bars**
+from the gateway (labelled with their freshness) or **synthetic bars**; the
+run is stored with ``simulated = True`` and never counts towards provider
+statistics. Simulated confidence is a heuristic, and agreement between
+simulated agents is not independent model consensus.
 
-Market data comes from the read-only gateway (DEMO account). A research run is
-refused when it is unavailable: stale or invented data is never sent to a paid
-provider. Account logins are never put into the snapshot.
+Market data for *research* comes from the read-only gateway (DEMO account)
+and must be FRESH (``services.freshness``): stale, closed-market or
+future-dated quotes are refused before any provider is called. Account
+logins are never put into the snapshot.
 """
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import importlib
@@ -38,18 +53,21 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import AnalysisRequest
+from maq_api.db.models import Agent, AnalysisRequest
 from maq_api.db.session import Database
 from maq_api.redaction import redact
 from maq_api.services.events import EventRecorder
+from maq_api.services.freshness import bars_current, classify
 from maq_api.services.ingest import CycleIngestor
 from maq_api.services.market import MarketMonitor, resolve_symbol
 from maq_api.status import ConnectionState, DataOrigin, EventCategory, Severity
@@ -61,10 +79,28 @@ log = logging.getLogger(__name__)
 MODES = {"research": True, "offline_simulation": False}  # mode -> may cost money
 TIMEFRAMES = ("M5", "M15", "M30", "H1", "H4", "D1")
 RESEARCH_AGENTS = ("gpt", "claude", "gemini", "deepseek")
+PROVIDERS = {
+    "gpt": ("OpenAI (Codex CLI)", "cli"),
+    "claude": ("Anthropic (Claude Code CLI)", "cli"),
+    "gemini": ("Google (Gemini CLI)", "cli"),
+    "deepseek": ("NVIDIA NIM (DeepSeek)", "api"),
+}
 CONFIRMATION_TTL = timedelta(minutes=10)
-TERMINAL_STATES = frozenset({"completed", "partial", "failed", "discarded", "expired"})
+TERMINAL_STATES = frozenset(
+    {"completed", "partial", "failed", "discarded", "expired", "interrupted"}
+)
+DEFAULT_TIMEOUT_SECONDS = 180
+SIMULATED_TIMEOUT_SECONDS = 10
+TIMEOUT_GRACE_SECONDS = 15  # the provider's own timeout should fire first
 _SYMBOL = re.compile(r"^[A-Z0-9._#-]{2,20}$")
+_IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
+_ACTIONS = {"BUY", "SELL", "HOLD"}
 BARS = 100
+
+EXECUTION_NOTE = (
+    "Analysis only. Broker writes are locked; a risk approval is not an execution permission "
+    "and no order was or can be sent from this run."
+)
 
 
 class AnalysisError(Exception):
@@ -88,15 +124,20 @@ AgentFactory = Callable[[str, list[str]], list[SignalAgent]]
 @dataclass
 class MarketContext:
     snapshot: dict[str, Any]
-    source: str  # mt5-gateway | simulated
+    source: str  # mt5-gateway | synthetic
     age_seconds: float | None
     origin: DataOrigin
     positions: list[dict[str, Any]] | None = None
     daily_stats: dict[str, Any] = field(default_factory=dict)
+    provenance: dict[str, Any] = field(default_factory=dict)
 
 
 def _hash(code: str) -> str:
     return hashlib.sha256(code.strip().upper().encode()).hexdigest()
+
+
+def _iso(when: datetime | None) -> str | None:
+    return when.isoformat().replace("+00:00", "Z") if when else None
 
 
 def legacy(module: str, root: str) -> Any:
@@ -104,6 +145,13 @@ def legacy(module: str, root: str) -> Any:
     if root not in sys.path:
         sys.path.insert(0, root)
     return importlib.import_module(module)
+
+
+def _file_sha256(path: Path) -> str | None:
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
 
 
 class AnalysisService:
@@ -118,6 +166,8 @@ class AnalysisService:
         paid_enabled: bool,
         agent_factory: AgentFactory | None = None,
         on_change: Callable[[], None] | None = None,
+        provider_timeouts: dict[str, int] | None = None,
+        build_info: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self.database = database
         self.recorder = recorder
@@ -127,6 +177,8 @@ class AnalysisService:
         self.paid_enabled = paid_enabled
         self._factory = agent_factory or self._default_factory
         self._on_change = on_change
+        self._timeout_overrides = dict(provider_timeouts or {})
+        self._build_info = build_info
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="analysis")
         self._lock = threading.Lock()
         self.running: dict[str, str] = {}  # agent id -> running | done | failed (current run)
@@ -148,6 +200,33 @@ class AnalysisService:
             .order_by(AnalysisRequest.created_at.desc())
             .limit(1)
         ).first()
+
+    def find_by_key(self, session: Session, key: str | None) -> AnalysisRequest | None:
+        if not key:
+            return None
+        return session.scalars(
+            select(AnalysisRequest).where(AnalysisRequest.idempotency_key == key)
+        ).first()
+
+    def provider_timeouts(self) -> dict[str, int]:
+        """Seconds each provider call may take (config, then ``MAQ_API_PROVIDER_TIMEOUTS``)."""
+        config = self._config()
+        out: dict[str, int] = {}
+        for name in ("gpt", "claude", "gemini"):
+            seconds = DEFAULT_TIMEOUT_SECONDS
+            if config is not None:
+                settings = getattr(config.model.cli, name)
+                seconds = int(
+                    settings.timeout_seconds
+                    or config.model.cli.defaults.timeout_seconds
+                    or DEFAULT_TIMEOUT_SECONDS
+                )
+            out[name] = seconds
+        out["deepseek"] = DEFAULT_TIMEOUT_SECONDS
+        for name, seconds in self._timeout_overrides.items():
+            if name in out:
+                out[name] = int(seconds)
+        return out
 
     def selectable_agents(self) -> dict[str, str | None]:
         """Agent id -> None when it can be selected for research, else the reason it cannot."""
@@ -174,6 +253,17 @@ class AnalysisService:
             out["deepseek"] = f"API key variable {key_env or '?'} is not set"
         else:
             out["deepseek"] = None
+        # A free readiness check that *failed* (not signed in, key rejected, unreachable) blocks
+        # selection; UNVERIFIED does not (it cannot be proven for free), but is shown to the user.
+        try:
+            with self.database.session() as session:
+                for agent in session.scalars(select(Agent).where(Agent.id.in_(list(out)))):
+                    if out.get(agent.id) is None:
+                        failed = _failed_readiness(agent.readiness)
+                        if failed:
+                            out[agent.id] = failed
+        except Exception:  # the readiness cache must never make the page fail
+            log.exception("could not read agent readiness")
         return out
 
     # ------------------------------------------------------------------ commands
@@ -186,6 +276,7 @@ class AnalysisService:
         mode: str,
         agents: list[str],
         cost_per_call: dict[str, float] | None = None,
+        idempotency_key: str | None = None,
     ) -> tuple[AnalysisRequest, str | None]:
         instrument = instrument.strip().upper()
         if not _SYMBOL.match(instrument):
@@ -194,7 +285,9 @@ class AnalysisService:
             raise AnalysisError("invalid", f"timeframe must be one of {', '.join(TIMEFRAMES)}")
         if mode not in MODES:
             raise AnalysisError("invalid", f"mode must be one of {', '.join(MODES)}")
-        chosen = list(dict.fromkeys(a for a in agents if a))
+        if idempotency_key is not None and not _IDEMPOTENCY_KEY.match(idempotency_key):
+            raise AnalysisError("invalid", "idempotency key: 8-64 letters, digits, '-' or '_'")
+        chosen = list(dict.fromkeys(a for a in agents if a))  # no agent twice
         if not chosen:
             raise AnalysisError("invalid", "select at least one research agent")
         unknown = [a for a in chosen if a not in RESEARCH_AGENTS]
@@ -217,6 +310,7 @@ class AnalysisService:
         estimate = (
             sum(costs[a] for a in chosen) if paid and all(a in costs for a in chosen) else None
         )
+        timeouts = self.provider_timeouts()
         request = AnalysisRequest(
             instrument=instrument,
             timeframe=timeframe,
@@ -226,14 +320,33 @@ class AnalysisService:
             paid_calls=len(chosen) if paid else 0,
             estimated_cost_usd=estimate,
             progress={"agents": dict.fromkeys(chosen, "pending")},
+            idempotency_key=idempotency_key,
+            provenance={
+                "simulated": not paid,
+                "agents": [
+                    {
+                        "agent": a,
+                        "provider": PROVIDERS[a][0] if paid else "simulated (no provider)",
+                        "timeout_seconds": timeouts[a] if paid else SIMULATED_TIMEOUT_SECONDS,
+                    }
+                    for a in chosen
+                ],
+                "retries": 0,
+                "cost_estimate_usd": estimate,
+            },
         )
         code = None
         if paid:
             code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(6))
             request.confirmation_hash = _hash(code)
             request.confirmation_expires_at = datetime.now(UTC) + CONFIRMATION_TTL
-        session.add(request)
-        session.flush()
+        try:
+            with session.begin_nested():
+                session.add(request)
+                session.flush()
+        except IntegrityError:
+            # Two identical creates raced on the same idempotency key: the first one wins.
+            raise AnalysisError("duplicate", "a request with this idempotency key exists") from None
         self.recorder.record(
             session, EventCategory.ANALYSIS, Severity.INFO, "analysis_requested",
             f"{mode} analysis of {instrument} {timeframe} requested ({len(chosen)} agent(s)"
@@ -289,6 +402,38 @@ class AnalysisService:
         request.finished_at = datetime.now(UTC)
         return request
 
+    def recover_interrupted(self, session: Session) -> int:
+        """Mark requests left queued/running by a previous process ``interrupted`` (never resumed).
+
+        Resuming could call -- and charge -- a provider a second time. Agents marked ``running``
+        at the stop may or may not have been billed; the record says so.
+        """
+        rows = list(
+            session.scalars(
+                select(AnalysisRequest).where(AnalysisRequest.state.in_(["queued", "running"]))
+            )
+        )
+        now = datetime.now(UTC)
+        for request in rows:
+            agents = dict((request.progress or {}).get("agents", {}))
+            in_flight = [a for a, s in agents.items() if s == "running"]
+            request.progress = {
+                "agents": {a: ("interrupted" if s in ("running", "pending") else s)
+                           for a, s in agents.items()}
+            }  # fmt: skip
+            request.state, request.finished_at = "interrupted", now
+            request.error = (
+                f"the API stopped while this request was {'running' if in_flight or request.started_at else 'queued'}; "
+                "it was not resumed (no automatic paid calls)"
+                + (f". Call in flight, outcome unknown: {', '.join(in_flight)}" if in_flight else "")
+            )  # fmt: skip
+            self.recorder.record(
+                session, EventCategory.ANALYSIS, Severity.WARNING, "analysis_interrupted",
+                f"analysis {request.id[:8]} of {request.instrument} was interrupted by a restart "
+                "and not resumed", details={"request_id": request.id, "in_flight": in_flight},
+            )  # fmt: skip
+        return len(rows)
+
     def _get(self, session: Session, request_id: str) -> AnalysisRequest:
         request = session.get(AnalysisRequest, request_id)
         if request is None:
@@ -297,68 +442,123 @@ class AnalysisService:
 
     # ------------------------------------------------------------------ market data
     async def market_context(self, instrument: str, timeframe: str, mode: str) -> MarketContext:
-        """Build the snapshot from the read-only gateway; simulated only for offline mode."""
+        """Build the snapshot from the read-only gateway; synthetic only for offline simulation.
+
+        Research needs a FRESH quote and current bars. Offline simulation uses the Demo bars
+        whatever their freshness (labelled), or synthetic bars when there is no Demo link.
+        """
+        paid = MODES[mode]
         snap = self.monitor.snapshot
         broker = self.monitor._broker
         live = (
             snap.state in (ConnectionState.CONNECTED, ConnectionState.STALE) and broker is not None
         )
+        why_synthetic = f"the MT5 Demo gateway is {snap.state.value.replace('_', ' ')}"
         if live and snap.account is not None and snap.account.kind.value == "demo":
             assert broker is not None
             symbol = resolve_symbol(
                 instrument, snap.available_symbols, self.monitor.settings.symbol_map
             )
             if symbol is None:
-                if MODES[mode]:
+                if paid:
                     raise AnalysisError("no_data", f"{instrument} is not offered by the broker")
+                why_synthetic = f"{instrument} is not offered by the broker"
             else:
                 try:
                     spec = await broker.symbol_spec(symbol)
                     tick = await broker.tick(symbol)
                     bars = await broker.bars(symbol, Timeframe(timeframe), BARS)
                 except Exception as error:
-                    if MODES[mode]:
+                    if paid:
                         raise AnalysisError(
                             "no_data", f"market data unavailable: {type(error).__name__}"
                         ) from error
+                    why_synthetic = f"Demo market data unavailable ({type(error).__name__})"
                 else:
-                    age = max((datetime.now(UTC) - tick.time).total_seconds(), 0.0)
-                    if MODES[mode] and age > self.monitor.settings.stale_after_seconds:
-                        raise AnalysisError("no_data", f"{instrument} quote is {age:.0f}s old (stale); "
-                                            "not sending stale data to paid providers")  # fmt: skip
-                    account = snap.account
-                    snapshot = {
-                        "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-                        "symbol": instrument,
-                        "broker_symbol": symbol,
-                        "timeframe": timeframe,
-                        "account": {  # never the login
-                            "balance": account.balance, "equity": account.equity,
-                            "margin_free": account.margin_free, "leverage": account.leverage,
-                            "currency": account.currency,
-                        },
-                        "symbol_info": {
-                            "name": spec.symbol, "digits": spec.digits, "point": spec.point,
-                            "spread": round((tick.ask - tick.bid) / spec.point) if spec.point else None,
-                            "volume_min": spec.volume_min, "volume_step": spec.volume_step,
-                            "volume_max": spec.volume_max,
-                        },
-                        "tick": {"bid": tick.bid, "ask": tick.ask, "time": tick.time.isoformat()},
-                        "rates": [
-                            {"time": b.time.isoformat().replace("+00:00", "Z"), "open": b.open,
-                             "high": b.high, "low": b.low, "close": b.close, "tick_volume": b.tick_volume}
-                            for b in bars
-                        ],
-                    }  # fmt: skip
-                    return MarketContext(snapshot, "mt5-gateway", age, DataOrigin.DEMO,
-                                         positions=_legacy_positions(snap.positions),
-                                         daily_stats=_daily_stats(snap))  # fmt: skip
-        if MODES[mode]:
+                    return self._demo_context(instrument, timeframe, paid, symbol, spec, tick, bars)
+        if paid:
             raise AnalysisError("no_data", "market data unavailable: the MT5 Demo gateway is not connected "
-                                f"({snap.state.value}); research runs need live DEMO data")  # fmt: skip
+                                f"({snap.state.value}); research runs need live, fresh DEMO data")  # fmt: skip
+        snapshot = _synthetic_snapshot(instrument, timeframe)
         return MarketContext(
-            _simulated_snapshot(instrument, timeframe), "simulated", None, DataOrigin.FIXTURE
+            snapshot, "synthetic", None, DataOrigin.SYNTHETIC,
+            provenance={
+                "kind": "synthetic", "label": "Synthetic bars (no market data)",
+                "source": "synthetic", "origin": DataOrigin.SYNTHETIC.value,
+                "reason": why_synthetic, "bars": len(snapshot["rates"]),
+                "freshness": "not_applicable", "snapshot_taken_at": snapshot["timestamp"],
+            },
+        )  # fmt: skip
+
+    def _demo_context(
+        self, instrument: str, timeframe: str, paid: bool, symbol: str, spec: Any, tick: Any,
+        bars: list[Any],
+    ) -> MarketContext:  # fmt: skip
+        snap = self.monitor.snapshot
+        now = datetime.now(UTC)
+        verdict = classify(
+            instrument, tick.time, now=now, threshold_seconds=self.monitor.threshold(instrument)
         )
+        last_bar = bars[-1].time if bars else None
+        if verdict.current:
+            bars_ok, bars_why = bars_current(instrument, timeframe, last_bar, now=now)
+        else:
+            bars_ok, bars_why = False, "quote not current"
+        label = verdict.state.value.replace("_", " ").upper()
+        if paid and not verdict.current:
+            raise AnalysisError(
+                "no_data",
+                f"real AI analysis refuses stale market data: the {instrument} quote is {label} "
+                f"({verdict.detail}); nothing was sent to a provider",
+            )
+        if paid and not bars_ok:
+            raise AnalysisError(
+                "no_data",
+                f"real AI analysis refuses stale market data: {instrument} {timeframe} bars are "
+                f"not current ({bars_why}); nothing was sent to a provider",
+            )
+        account = snap.account
+        assert account is not None
+        snapshot = {
+            "timestamp": _iso(now),
+            "symbol": instrument,
+            "broker_symbol": symbol,
+            "timeframe": timeframe,
+            "account": {  # never the login
+                "balance": account.balance, "equity": account.equity,
+                "margin_free": account.margin_free, "leverage": account.leverage,
+                "currency": account.currency,
+            },
+            "symbol_info": {
+                "name": spec.symbol, "digits": spec.digits, "point": spec.point,
+                "spread": round((tick.ask - tick.bid) / spec.point) if spec.point else None,
+                "volume_min": spec.volume_min, "volume_step": spec.volume_step,
+                "volume_max": spec.volume_max,
+            },
+            "tick": {"bid": tick.bid, "ask": tick.ask, "time": _iso(tick.time)},
+            "rates": [
+                {"time": _iso(b.time), "open": b.open, "high": b.high, "low": b.low,
+                 "close": b.close, "tick_volume": b.tick_volume}
+                for b in bars
+            ],
+        }  # fmt: skip
+        current = verdict.current and bars_ok
+        provenance = {
+            "kind": "live_demo" if current else "historical_demo",
+            "label": "Live DEMO market data" if current
+            else f"Historical DEMO bars (not current: {label.lower()})",
+            "source": "mt5-gateway", "origin": DataOrigin.DEMO.value,
+            "broker_symbol": symbol, "account_kind": "demo",
+            "quote_time": _iso(tick.time), "quote_age_seconds": verdict.age_seconds,
+            "freshness": verdict.state.value, "freshness_detail": verdict.detail,
+            "threshold_seconds": verdict.threshold_seconds, "session": verdict.session.state,
+            "bars": len(bars), "first_bar_time": _iso(bars[0].time) if bars else None,
+            "last_bar_time": _iso(last_bar), "bars_current": bars_ok, "bars_detail": bars_why,
+            "server_time": snap.server_time, "snapshot_taken_at": _iso(now),
+        }  # fmt: skip
+        return MarketContext(snapshot, "mt5-gateway", verdict.age_seconds, DataOrigin.DEMO,
+                             positions=_legacy_positions(snap.positions),
+                             daily_stats=_daily_stats(snap), provenance=provenance)  # fmt: skip
 
     # ------------------------------------------------------------------ execution
     def submit(self, request_id: str, market: MarketContext) -> None:
@@ -380,79 +580,177 @@ class AnalysisService:
             if self._on_change:
                 self._on_change()
 
+    def _claim(self, request_id: str) -> bool:
+        """``queued -> running`` in one conditional UPDATE: a request runs at most once."""
+        with self.database.session() as session:
+            result = session.execute(
+                update(AnalysisRequest)
+                .where(AnalysisRequest.id == request_id, AnalysisRequest.state == "queued")
+                .values(state="running", started_at=datetime.now(UTC))
+            )
+            return bool(getattr(result, "rowcount", 0) == 1)
+
     def run(self, request_id: str, market: MarketContext) -> None:
+        if not self._claim(request_id):
+            return  # already running, finished, or never confirmed
         with self.database.session() as session:
             request = self._get(session, request_id)
-            if request.state != "queued":
-                return
-            request.state, request.started_at = "running", datetime.now(UTC)
             request.data_source, request.data_age_seconds = market.source, market.age_seconds
-            agent_ids = list(request.agents.get("ids", []))
+            agent_ids = list(dict.fromkeys(request.agents.get("ids", [])))
             mode, instrument, timeframe = request.mode, request.instrument, request.timeframe
+            confirmed_at, acknowledged = request.confirmed_at, request.cost_acknowledged
+            request.provenance = {**(request.provenance or {}), "market_data": market.provenance}
         if self._on_change:
             self._on_change()
+        paid = MODES[mode]
         started = time.perf_counter()
+        timeouts = self.provider_timeouts()
         agents = self._factory(mode, agent_ids)
         signals: list[dict[str, Any]] = []
         errors: list[dict[str, Any]] = []
         runs: list[dict[str, Any]] = []
+        calls: list[dict[str, Any]] = []
         usage: dict[str, dict[str, int]] = {}
         progress = dict.fromkeys(agent_ids, "pending")
+        called: set[str] = set()
         for agent in agents:
+            if agent.name in called or agent.name not in progress:
+                continue  # never call a provider twice, never call one that was not selected
+            called.add(agent.name)
             with self._lock:
                 self.running = {**progress, agent.name: "running"}
             self._progress(request_id, {**progress, agent.name: "running"})
+            timeout = float(timeouts.get(agent.name, DEFAULT_TIMEOUT_SECONDS) if paid
+                            else SIMULATED_TIMEOUT_SECONDS)  # fmt: skip
+            called_at = datetime.now(UTC)
             t0 = time.perf_counter()
-            try:
-                signal = agent.generate_signal(market.snapshot)  # exactly once: no retry
-                signal["symbol"] = instrument
-                signals.append(signal)
-                status, error_text = "ok", None
-            except Exception as error:  # a provider failure is recorded, never retried
-                error_text = redact(f"{type(error).__name__}: {error}")[:500]
-                errors.append({"agent": agent.name, "error": error_text})
-                status = "error"
+            status, signal, error_text = self._call_once(agent, market.snapshot, timeout, paid)
             latency = round((time.perf_counter() - t0) * 1000, 1)
+            if signal is not None:
+                signal["symbol"] = instrument
+                if not paid:
+                    signal["simulated"] = True
+                signals.append(signal)
+            else:
+                errors.append({"agent": agent.name, "error": error_text})
             runs.append({"agent": agent.name, "model": agent.model, "status": status,
                          "latency_ms": latency, "error": error_text})  # fmt: skip
+            calls.append({
+                "agent": agent.name, "model": agent.model,
+                "provider": PROVIDERS[agent.name][0] if paid else "simulated (no provider)",
+                "transport": PROVIDERS[agent.name][1] if paid else "in-process",
+                "timeout_seconds": timeout if paid else SIMULATED_TIMEOUT_SECONDS,
+                "called_at": _iso(called_at), "latency_ms": latency, "status": status,
+                "attempts": 1, "error": error_text,
+            })  # fmt: skip
             if getattr(agent, "last_usage", None):
                 usage[agent.name] = dict(agent.last_usage)  # type: ignore[attr-defined]
-            progress[agent.name] = "done" if status == "ok" else "failed"
+            progress[agent.name] = (
+                "done" if status == "ok" else ("timeout" if status == "timeout" else "failed")
+            )
             self._progress(request_id, progress)
-        payload = self._fuse_and_check(instrument, timeframe, market, signals, errors, runs)
+        try:
+            payload = self._fuse_and_check(instrument, timeframe, market, signals, errors, runs)
+        except Exception as error:  # agent results are kept even if fusion/risk fails
+            log.exception("fusion or risk check failed")
+            payload = {**self._base_payload(instrument, timeframe, market, signals, errors, runs),
+                       "error": redact(f"fusion/risk failed: {type(error).__name__}: {error}")[:500]}  # fmt: skip
         duration = (time.perf_counter() - started) * 1000
+        provenance = self._provenance(mode, request_id, market, calls, confirmed_at, acknowledged)
         with self.database.session() as session:
             request = self._get(session, request_id)
             run = CycleIngestor(Path(self.project_root), self.recorder).build_run(
-                payload, f"{request_id}.json", source="operator", origin=market.origin
-            )
+                payload, f"{request_id}.json", source="operator", origin=market.origin,
+                simulated=not paid,
+            )  # fmt: skip
             run.mode, run.duration_ms, run.request_id = mode, duration, request_id
             run.data_source, run.data_age_seconds = market.source, market.age_seconds
             run.completed_at = datetime.now(UTC)
+            run.provenance = redact(provenance)
             costs = self._costs(session)
             for output in run.outputs:
                 tokens = usage.get(output.agent_id)
                 if tokens:
                     output.tokens_in = tokens.get("prompt_tokens")
                     output.tokens_out = tokens.get("completion_tokens")
-                if MODES[mode] and output.agent_id in costs and output.status != "unavailable":
+                if paid and output.agent_id in costs and output.status != "unavailable":
                     output.cost_usd = costs[output.agent_id]  # operator-entered estimate per call
             session.add(run)
             session.flush()
             request.run_id = run.id
-            request.state = "failed" if not signals else ("partial" if errors else "completed")
-            request.error = "; ".join(e["error"] for e in errors)[:2000] or None
+            if not signals:
+                request.state = "failed"
+            elif errors or payload.get("error"):
+                request.state = "partial"
+            else:
+                request.state = "completed"
+            request.error = (
+                "; ".join(str(e["error"]) for e in errors) or str(payload.get("error") or "")
+            )[:2000] or None
             request.finished_at = datetime.now(UTC)
             request.duration_ms = duration
             request.progress = {"agents": progress}
+            request.provenance = {**(request.provenance or {}), "calls": redact(calls)}
             self.recorder.record(
                 session, EventCategory.ANALYSIS,
                 Severity.INFO if request.state == "completed" else Severity.WARNING,
                 f"analysis_{request.state}",
-                f"{mode} analysis of {instrument} {timeframe}: {request.state} "
-                f"({len(signals)} ok, {len(errors)} failed) in {duration / 1000:.1f}s",
-                details={"request_id": request_id, "run_id": run.id},
+                f"{'SIMULATED ' if not paid else ''}{mode} analysis of {instrument} {timeframe}: "
+                f"{request.state} ({len(signals)} ok, {len(errors)} failed) in {duration / 1000:.1f}s",
+                details={"request_id": request_id, "run_id": run.id, "simulated": not paid},
             )  # fmt: skip
+
+    def _call_once(
+        self, agent: SignalAgent, snapshot: dict[str, Any], timeout: float, paid: bool
+    ) -> tuple[str, dict[str, Any] | None, str | None]:
+        """Call one agent once, isolated: its own thread, its own copy of the snapshot, a timeout.
+
+        A provider that hangs past its timeout is abandoned (its thread finishes on its own,
+        its result is discarded) and recorded as a timeout. It is never called again.
+        """
+        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"agent-{agent.name}")
+        future = pool.submit(agent.generate_signal, copy.deepcopy(snapshot))
+        limit = timeout + (TIMEOUT_GRACE_SECONDS if paid else 0)
+        try:
+            signal = future.result(timeout=limit)
+        except FutureTimeout:
+            return "timeout", None, f"provider call timed out after {limit:.0f}s (not retried)"
+        except Exception as error:  # a provider failure is recorded, never retried
+            return "error", None, redact(f"{type(error).__name__}: {error}")[:500]
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        if not isinstance(signal, dict) or str(signal.get("action", "")).upper() not in _ACTIONS:
+            return "error", None, "invalid output: no BUY/SELL/HOLD action (not retried)"
+        return "ok", signal, None
+
+    def _provenance(
+        self, mode: str, request_id: str, market: MarketContext, calls: list[dict[str, Any]],
+        confirmed_at: datetime | None, acknowledged: bool,
+    ) -> dict[str, Any]:  # fmt: skip
+        paid = MODES[mode]
+        config_dir = self.monitor.settings.config_dir
+        return {
+            "schema": 1,
+            "request_id": request_id,
+            "mode": mode,
+            "simulated": not paid,
+            "agents_kind": "real_providers" if paid else "simulated",
+            "confidence_basis": "model_self_reported" if paid else "simulated_heuristic",
+            "consensus_basis": "independent_providers" if paid else "simulated_agents_not_independent",
+            "paid": paid,
+            "confirmed_at": _iso(confirmed_at),
+            "cost_acknowledged": bool(acknowledged),
+            "retries": 0,
+            "calls": calls,
+            "market_data": market.provenance,
+            "config": {
+                "fusion_config_sha256": _file_sha256(config_dir / "fusion_config.yaml"),
+                "risk_config_sha256": _file_sha256(config_dir / "risk_config.yaml"),
+                "model_config_sha256": _file_sha256(config_dir / "model_config.yaml"),
+            },
+            "code": self._build_info() if self._build_info else None,
+            "execution": {"authorized": False, "broker_writes_locked": True, "note": EXECUTION_NOTE},
+        }  # fmt: skip
 
     def _progress(self, request_id: str, progress: dict[str, str]) -> None:
         with self.database.session() as session:
@@ -469,6 +767,22 @@ class AnalysisService:
         raw = (row.value or {}).get("cost_per_call_usd", {}) if row else {}
         return {str(k): float(v) for k, v in raw.items() if isinstance(v, int | float) and v >= 0}
 
+    @staticmethod
+    def _base_payload(
+        instrument: str, timeframe: str, market: MarketContext, signals: list[dict[str, Any]],
+        errors: list[dict[str, Any]], runs: list[dict[str, Any]],
+    ) -> dict[str, Any]:  # fmt: skip
+        meta = {
+            "symbol": instrument,
+            "timeframe": timeframe,
+            "timestamp": market.snapshot.get("timestamp"),
+        }
+        return {
+            "snapshot_meta": meta, "signals": signals, "errors": errors, "agent_runs": runs,
+            "account_kind": "demo" if market.origin is DataOrigin.DEMO else None,
+            "trading": {}, "execution": None, "risk_notes": [],
+        }  # fmt: skip
+
     def _fuse_and_check(
         self,
         instrument: str,
@@ -479,23 +793,26 @@ class AnalysisService:
         runs: list[dict[str, Any]],
     ) -> dict[str, Any]:
         root = self.project_root
-        meta = {
-            "symbol": instrument,
-            "timeframe": timeframe,
-            "timestamp": market.snapshot.get("timestamp"),
-        }
-        base: dict[str, Any] = {
-            "snapshot_meta": meta, "signals": signals, "errors": errors, "agent_runs": runs,
-            "account_kind": "demo" if market.origin is DataOrigin.DEMO else None,
-            "trading": {}, "execution": None, "risk_notes": [],
-        }  # fmt: skip
+        base = self._base_payload(instrument, timeframe, market, signals, errors, runs)
         if not signals:
             return {**base, "error": "no agent produced a signal"}
         tools = legacy("tools.config_loader", root)
         config_dir = self.monitor.settings.config_dir
         fusion = legacy("fusion.fusion_engine", root)
-        fused = fusion.fuse_signals(signals, tools.load_yaml(config_dir / "fusion_config.yaml"))
+        fusion_cfg = tools.load_yaml(config_dir / "fusion_config.yaml")
+        fused = fusion.fuse_signals(signals, fusion_cfg)
         final = fusion.decision_signal(fused)
+        voting, regime_cfg = fusion_cfg.get("voting", {}), fusion_cfg.get("regime_agreement", {})
+        fused = {  # recorded so the dashboard can explain the decision
+            **fused,
+            "thresholds": voting.get("thresholds") or {"buy": 0.35, "sell": -0.35},
+            # dynamic weights are read inside the fusion engine; record only what is certain
+            "weights": None
+            if (fusion_cfg.get("dynamic_weighting") or {}).get("enabled")
+            else voting.get("default_weights") or {},
+            "regime_required": bool(regime_cfg.get("required", False)),
+            "regime_min_agreement_ratio": regime_cfg.get("min_agreement_ratio"),
+        }
         risk_cfg = tools.load_yaml(config_dir / "risk_config.yaml")
         notes: list[str] = []
         if risk_cfg.get("enforcement", {}).get("enabled", True):
@@ -523,25 +840,43 @@ class AnalysisService:
     def _default_factory(self, mode: str, agent_ids: list[str]) -> list[SignalAgent]:
         if mode == "offline_simulation":
             return [SimulatedAgent(name) for name in agent_ids]
-        return build_provider_agents(self._config(), agent_ids, self.project_root)
+        return build_provider_agents(
+            self._config(), agent_ids, self.project_root, timeouts=self.provider_timeouts()
+        )
 
     def shutdown(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)
 
 
+def _failed_readiness(readiness: dict[str, Any] | None) -> str | None:
+    """The reason a free readiness check failed, or None (unverified is not a failure)."""
+    labels = {"installed": "CLI not installed", "authenticated": "not signed in / key rejected",
+              "reachable": "provider not reachable", "model_accessible": "model not available"}  # fmt: skip
+    for dimension, label in labels.items():
+        entry = (readiness or {}).get(dimension) or {}
+        if entry.get("state") == "no":
+            return f"{label} (last readiness check: {entry.get('detail') or 'failed'})"
+    return None
+
+
 def build_provider_agents(
-    config: AppConfig | None, agent_ids: list[str], root: str
+    config: AppConfig | None,
+    agent_ids: list[str],
+    root: str,
+    *,
+    timeouts: dict[str, int] | None = None,
 ) -> list[SignalAgent]:
     """Real agents with every paid-call amplifier switched off: no retries, no repair, no tools."""
     if config is None:
         raise AnalysisError("invalid", "configuration is invalid")
+    timeouts = timeouts or {}
     loader = legacy("agents.prompt_loader", root)
     schema, system_prompt = loader.load_output_schema(), loader.load_system_prompt()
     base = legacy("agents.base_agent", root)
     no_tools = {"tool_calls": {"enabled": False}}
     agents: list[SignalAgent] = []
     cli = config.model.cli
-    for name in agent_ids:
+    for name in dict.fromkeys(agent_ids):
         if name in ("gpt", "claude", "gemini"):
             settings = getattr(cli, name)
             module = legacy("agents.cli_agent", root)
@@ -550,7 +885,7 @@ def build_provider_agents(
                     config=base.AgentConfig(name=name, model=settings.model or name),
                     schema=schema, system_prompt=system_prompt, command=settings.command,
                     args=list(settings.args if settings.args is not None else cli.defaults.args),
-                    timeout_seconds=settings.timeout_seconds or cli.defaults.timeout_seconds,
+                    timeout_seconds=timeouts.get(name) or settings.timeout_seconds or cli.defaults.timeout_seconds,
                     response_json_field=settings.response_json_field or cli.defaults.response_json_field,
                     tool_config=no_tools, mt5_config={},
                 )
@@ -568,14 +903,18 @@ def build_provider_agents(
                     repair_enabled=False,  # a repair is a second paid call
                     tool_config=no_tools, mt5_config={},
                     max_retries=0,  # no SDK retries: one confirmed call, one charge
-                    request_timeout=180.0,
+                    request_timeout=float(timeouts.get("deepseek") or DEFAULT_TIMEOUT_SECONDS),
                 )
             )  # fmt: skip
     return agents
 
 
 class SimulatedAgent:
-    """Deterministic stand-in for offline simulation. Never calls anything; labelled simulated."""
+    """Deterministic stand-in for offline simulation. Never calls anything; labelled SIMULATED.
+
+    Its "confidence" is a heuristic from momentum, not a model's estimate, and every simulated
+    agent reads the same bars with the same rule: their agreement is not independent consensus.
+    """
 
     def __init__(self, name: str) -> None:
         self.name = name
@@ -597,6 +936,9 @@ class SimulatedAgent:
         confidence = round(min(0.9, 0.45 + abs(momentum) * 200), 2)
         return {
             "model": self.name,
+            "model_name": self.model,
+            "simulated": True,
+            "confidence_basis": "simulated_heuristic",
             "timestamp": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
             "symbol": snapshot.get("symbol"),
             "timeframe": snapshot.get("timeframe"),
@@ -607,7 +949,8 @@ class SimulatedAgent:
             "entry": {"type": "market", "price": None},
             "risk": {"stop_loss_pips": 25, "take_profit_pips": 50, "risk_fraction_of_initial": 0.005},
             "analysis": {"basis": "technical", "time_horizon": "short_term",
-                         "setup": f"SIMULATED offline analysis ({self.name}): momentum {momentum:+.4%}.",
+                         "setup": f"SIMULATED offline analysis ({self.name}): momentum {momentum:+.4%}. "
+                                  "Heuristic confidence, not a model estimate.",
                          "sl_tp_rationale": "simulated"},
             "context": {"regime": "trending_up" if action == "BUY" else "trending_down" if action == "SELL" else "ranging",
                         "key_levels": {"support": [], "resistance": []}},
@@ -617,7 +960,7 @@ class SimulatedAgent:
         }  # fmt: skip
 
 
-def _simulated_snapshot(instrument: str, timeframe: str) -> dict[str, Any]:
+def _synthetic_snapshot(instrument: str, timeframe: str) -> dict[str, Any]:
     """Synthetic bars for offline simulation only (labelled; never shown as market data)."""
     seed = sum(map(ord, instrument))
     base = 2000.0 if instrument.startswith("XAU") else 1.1
@@ -631,7 +974,7 @@ def _simulated_snapshot(instrument: str, timeframe: str) -> dict[str, Any]:
                       "open": price, "high": price * 1.0005, "low": price * 0.9995, "close": price,
                       "tick_volume": 100})  # fmt: skip
     return {"timestamp": now.isoformat().replace("+00:00", "Z"), "symbol": instrument, "timeframe": timeframe,
-            "simulated": True, "rates": rates}  # fmt: skip
+            "simulated": True, "synthetic": True, "rates": rates}  # fmt: skip
 
 
 def _legacy_positions(positions: list[Any] | None) -> list[dict[str, Any]] | None:

@@ -19,7 +19,7 @@ from maq_api.views import execution_view
 router = APIRouter(tags=["settings"])
 
 NOTICE = (
-    "Read-only in Phase 1. Risk parameters, agents and schedules are changed in config/*.yaml "
+    "Read-only. Risk parameters, agents and schedules are changed in config/*.yaml "
     "(validated; risk is capped by hard limits in code). Execution safety cannot be disabled "
     "from the dashboard. Only display preferences are stored here."
 )
@@ -46,8 +46,11 @@ def get_settings(ctx: Ctx, db: Db) -> SettingsView:
     schedules = {
         "loop_interval_minutes_default": 15,
         "scan_interval_minutes": config.tool.scan.interval_minutes if config else None,
-        "automatic_analysis_from_dashboard": "disabled",
-        "manual_analysis_trigger": "disabled (Phase 1: the dashboard never calls an AI provider)",
+        "automatic_analysis_from_dashboard": "disabled (never automatic, never retried)",
+        "manual_analysis_trigger": (
+            "operator-confirmed on the AI Agents page; offline simulation is free, paid research "
+            "needs MAQ_API_ENABLE_PAID_ANALYSIS=1 plus a one-time code per run"
+        ),
         "how_analysis_runs": "scripts/run_loop.py / run_cycle.py, started by the operator",
     }
     risk = (

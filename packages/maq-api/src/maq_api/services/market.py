@@ -1,8 +1,10 @@
-"""Read-only view of the MT5 Demo account through the gateway (Windows → Mac).
+"""Read-only view of the MT5 Demo account through the gateway.
 
-Connection model: MT5 terminal → maq-gateway (Windows, private address) →
-this monitor (server-side, holds the bearer token) → the dashboard (browser,
-never sees the token).
+Connection model: MT5 terminal → maq-gateway (Windows) → this monitor
+(server-side, holds the bearer token) → the dashboard (browser, never sees
+the token). The API may run on the same Windows machine (gateway on
+127.0.0.1) or on another machine reaching the gateway over a private link;
+``maq_api.services.runtime`` reports which.
 
 * **Read-only by construction.** The monitor holds a ``ReadOnlyBroker``: there
   is no submit, close, modify or cancel to call.
@@ -17,6 +19,10 @@ never sees the token).
   capped); the next attempt time is reported.
 * **Broker symbol names.** ``XAUUSD`` is resolved to the broker's name
   (``XAUUSD.a``, ``XAUUSDm`` …) from the gateway's symbol list.
+* **Freshness.** Every quote is classified by ``services.freshness``
+  (fresh / stale / market closed / unavailable) with a per-symbol threshold.
+  The gateway's report of the trade server's UTC offset is kept, so a wrong
+  offset is explained instead of producing "fresh" quotes from the future.
 """
 
 from __future__ import annotations
@@ -38,6 +44,7 @@ from maq_api.db.session import Database
 from maq_api.redaction import mask_login
 from maq_api.services.endpoint import EndpointCheck, check_gateway_url
 from maq_api.services.events import EventRecorder
+from maq_api.services.freshness import Freshness, Verdict, classify, threshold_for
 from maq_api.settings import ApiSettings
 from maq_api.status import ConnectionState, DataOrigin, EventCategory, Severity
 from maq_brokers.base import (
@@ -93,6 +100,9 @@ class BrokerSnapshot:
     quotes: dict[str, QuoteState] = field(default_factory=dict)
     available_symbols: list[str] | None = None
     specs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    server_time: dict[str, Any] | None = None  # the gateway's view of the trade server's offset
+    gateway_platform: str | None = None
+    gateway_uptime_seconds: float | None = None
 
     @property
     def origin(self) -> DataOrigin:
@@ -265,6 +275,9 @@ class MarketMonitor:
         snap.account, snap.account_at, snap.rejected_kind = account, now, None
         snap.login_masked = (link or {}).get("login_masked") or mask_login(account.login)
         snap.terminal = (link or {}).get("terminal")
+        snap.server_time = (link or {}).get("server_time")
+        snap.gateway_platform = (link or {}).get("platform")
+        snap.gateway_uptime_seconds = (link or {}).get("uptime_seconds")
         snap.last_ok_at, snap.consecutive_failures, snap.next_retry_at = now, 0, None
         snap.state, snap.detail = ConnectionState.CONNECTED, None
         broker = self._broker
@@ -296,12 +309,19 @@ class MarketMonitor:
                     snap.specs[instrument] = (await broker.symbol_spec(symbol)).model_dump(
                         mode="json"
                     )
-        timed = [q for q in snap.quotes.values() if q.quote_time]
-        if timed and all(
-            (self.age(q.quote_time) or 0) > self.settings.stale_after_seconds for q in timed
-        ):
-            snap.state = ConnectionState.STALE
-            snap.detail = "connected, but every quote is older than the stale threshold"
+        verdicts = [self.verdict(i) for i in self._instruments if i in snap.quotes]
+        timed = [v for v in verdicts if v.state is not Freshness.UNAVAILABLE or
+                 v.reason == "future_timestamp"]  # fmt: skip
+        if any(v.reason == "future_timestamp" for v in timed):
+            snap.detail = (
+                "quotes arrive from the future: the gateway's trade-server UTC offset is wrong"
+            )
+        if timed and not any(v.current for v in timed):
+            if all(v.state is Freshness.MARKET_CLOSED for v in timed):
+                snap.detail = "connected; market closed for every monitored instrument"
+            else:
+                snap.state = ConnectionState.STALE
+                snap.detail = snap.detail or "connected, but no monitored quote is current"
 
     async def _refresh_symbols(self, broker: ReadOnlyBroker) -> None:
         self._polls_since_symbols += 1
@@ -352,6 +372,24 @@ class MarketMonitor:
         snap.terminal = None
         self._backoff(now)
         await self.close()
+
+    def verdict(self, instrument: str, *, now: datetime | None = None) -> Verdict:
+        """Freshness of the kept quote for ``instrument`` (one classifier for every consumer)."""
+        snap = self.snapshot
+        quote = snap.quotes.get(instrument)
+        connected = snap.state in (ConnectionState.CONNECTED, ConnectionState.STALE)
+        return classify(
+            instrument,
+            quote.quote_time if quote and quote.bid and quote.ask else None,
+            now=now,
+            threshold_seconds=self.threshold(instrument),
+            connected=connected and quote is not None and quote.error is None,
+        )
+
+    def threshold(self, instrument: str) -> int:
+        return threshold_for(
+            instrument, self.settings.stale_after_seconds, self.settings.stale_overrides
+        )
 
     async def _reject(self, kind: str, now: datetime) -> None:
         """A non-demo account: keep nothing from it."""
@@ -461,16 +499,27 @@ class MarketMonitor:
                     return steps
                 tick = await client.get(f"/ticks/{name}", headers=headers)
                 data = tick.json()
-                age = (
-                    self.age(datetime.fromisoformat(str(data["time"]).replace("Z", "+00:00")))
-                    if tick.status_code == 200
-                    else None
-                )
-                stale = age is not None and age > self.settings.stale_after_seconds
-                step("market data", tick.status_code == 200,
-                     f"{first} → {name}: bid {data.get('bid')} ask {data.get('ask')}, tick age "
-                     f"{age:.0f}s{' (STALE)' if stale else ''}" if tick.status_code == 200 else
-                     f"{name}: HTTP {tick.status_code} {data.get('error', '')}")  # fmt: skip
+                if tick.status_code != 200:
+                    step(
+                        "market data",
+                        False,
+                        f"{name}: HTTP {tick.status_code} {data.get('error', '')}",
+                    )
+                    return steps
+                when = datetime.fromisoformat(str(data["time"]).replace("Z", "+00:00"))
+                verdict = classify(first, when, threshold_seconds=self.threshold(first))
+                step("market data", verdict.state is not Freshness.UNAVAILABLE,
+                     f"{first} → {name}: bid {data.get('bid')} ask {data.get('ask')} — "
+                     f"{verdict.state.value.upper().replace('_', ' ')}: {verdict.detail}")  # fmt: skip
+                server_time = info.get("server_time") or {}
+                source = server_time.get("offset_source")
+                step(
+                    "server time",
+                    None if source == "auto_unverified" else not server_time.get("warning"),
+                    server_time.get("warning")
+                    or (f"trade server offset UTC{float(server_time.get('configured_offset_hours') or 0):+g} "
+                        f"({source or 'not reported by this gateway version'})"),
+                )  # fmt: skip
             except (httpx.HTTPError, ValueError, KeyError) as error:
                 step("market data", False, f"quote request failed: {type(error).__name__}")
         return steps

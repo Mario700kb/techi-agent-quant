@@ -26,7 +26,7 @@ EXPECTED_TABLES = {
     "system_events", "broker_status", "market_snapshots", "dashboard_settings",
     "analysis_requests",
 }  # fmt: skip
-HEAD = "0002"
+HEAD = "0003"
 
 
 def sqlite_url(tmp_path: Path) -> str:
@@ -66,7 +66,7 @@ class TestMigrations:
         assert set(inspect(db.engine).get_table_names()) >= EXPECTED_TABLES
         db.dispose()
 
-    def test_0001_data_survives_the_upgrade_to_0002(self, tmp_path: Path) -> None:
+    def test_0001_data_survives_the_upgrade_to_head(self, tmp_path: Path) -> None:
         from sqlalchemy import text
 
         url = sqlite_url(tmp_path)

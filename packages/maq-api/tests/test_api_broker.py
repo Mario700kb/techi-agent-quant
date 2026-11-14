@@ -11,6 +11,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from maq_api.services.freshness import market_session
 from maq_api.services.market import MarketMonitor
 from maq_brokers.base import BrokerConnectionError
 from maq_brokers.mt5 import Mt5Broker
@@ -104,9 +105,12 @@ def test_old_quotes_are_stale(make_client: Callable[..., TestClient]) -> None:
     poll(client)
     market = client.get("/api/v1/market").json()
     quotes = {q["instrument"]: q for q in market["instruments"]}
-    assert quotes["EURUSD"]["freshness"] == "stale"
+    # Never "fresh". On a weekend the calendar explains the age (market closed); on a weekday the
+    # quote is stale and so is the link (deterministic cases: tests/test_phase25_freshness.py).
+    closed = market_session("EURUSD", datetime.now(UTC)).state == "closed"
+    assert quotes["EURUSD"]["freshness"] == ("market_closed" if closed else "stale")
     assert quotes["EURUSD"]["age_seconds"] > 3 * 3600 - 60
-    assert market["broker_state"] == "stale"
+    assert market["broker_state"] == ("connected" if closed else "stale")
 
 
 def test_disconnected_broker(make_client: Callable[..., TestClient]) -> None:

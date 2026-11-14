@@ -194,6 +194,7 @@ class TestIngestedCycles:
             "sell": 0,
             "hold": 1,
             "risk_rejected": 1,
+            "simulated": 0,
         }
         assert body["latest_fusion"] is not None
 
@@ -312,7 +313,8 @@ def test_preferences_validate_and_persist(client: TestClient) -> None:
     settings = client.get("/api/v1/settings").json()
     assert settings["execution"]["broker_writes_locked"] is True
     assert "cannot be disabled" in settings["read_only_notice"]
-    assert settings["schedules"]["manual_analysis_trigger"].startswith("disabled")
+    assert settings["schedules"]["automatic_analysis_from_dashboard"].startswith("disabled")
+    assert "one-time code" in settings["schedules"]["manual_analysis_trigger"]
 
 
 def test_fixtures_are_labelled_and_removable(client: TestClient) -> None:
@@ -364,7 +366,7 @@ def test_cli_commands(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: An
 
     monkeypatch.setenv("MAQ_API_DATABASE_URL", f"sqlite:///{project / 'logs' / 'cli.db'}")
     assert main(["db", "upgrade"]) == 0
-    assert "revision: 0002" in capsys.readouterr().out
+    assert "revision: 0003" in capsys.readouterr().out
     assert main(["ingest"]) == 0
     assert '"cycles_scanned": 0' in capsys.readouterr().out
     assert main(["fixtures", "seed"]) == 0

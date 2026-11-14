@@ -15,21 +15,23 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from maq_api import __version__
-from maq_api.context import git_commit
 from maq_api.db.models import Agent, AnalysisRun, FusionDecision, Signal, SystemEvent
 from maq_api.routes.deps import Ctx, Db
 from maq_api.schemas import (
     AgentSummary,
+    BuildView,
     EventView,
     Health,
     IngestResult,
     Overview,
     ProviderStatus,
+    RuntimeView,
     SignalsToday,
 )
 from maq_api.services.agents import agent_definitions
 from maq_api.services.engine_log import read_engine_events
 from maq_api.services.events import list_events
+from maq_api.services.runtime import detect_topology
 from maq_api.status import AgentState, RunStatus, Severity
 from maq_api.views import (
     agent_state,
@@ -64,17 +66,25 @@ def overview(ctx: Ctx, db: Db) -> Overview:
         .order_by(Signal.created_at.desc())
         .limit(1)
     ).first()
+    # Today's signal counts are about real analysis: simulated runs are counted separately.
+    real_runs = select(AnalysisRun.id).where(AnalysisRun.simulated.is_(False))
     counts = dict(
         db.execute(
             select(Signal.final_action, func.count())
-            .where(Signal.created_at >= today)
+            .where(Signal.created_at >= today, Signal.run_id.in_(real_runs))
             .group_by(Signal.final_action)
         ).all()
     )
     rejected = db.scalar(
         select(func.count())
         .select_from(Signal)
-        .where(Signal.created_at >= today, Signal.risk_outcome == "rejected")
+        .where(Signal.created_at >= today, Signal.risk_outcome == "rejected",
+               Signal.run_id.in_(real_runs))
+    )  # fmt: skip
+    simulated_today = db.scalar(
+        select(func.count())
+        .select_from(AnalysisRun)
+        .where(AnalysisRun.started_at >= today, AnalysisRun.simulated.is_(True))
     )
     kill = kill_switch_view(ctx)
     config = ctx.config()
@@ -109,6 +119,7 @@ def overview(ctx: Ctx, db: Db) -> Overview:
             sell=int(counts.get("SELL", 0)),
             hold=int(counts.get("HOLD", 0)),
             risk_rejected=int(rejected or 0),
+            simulated=int(simulated_today or 0),
         ),
         kill_switch=kill,
         risk_status=risk_status,
@@ -132,11 +143,14 @@ def health(ctx: Ctx, db: Db) -> Health:
         if config
         else []
     )  # fmt: skip
+    succeeded = AnalysisRun.status.in_([RunStatus.COMPLETED.value, RunStatus.PARTIAL.value])
     last_ok = db.scalar(
-        select(func.max(AnalysisRun.started_at)).where(
-            AnalysisRun.status.in_([RunStatus.COMPLETED.value, RunStatus.PARTIAL.value])
-        )
+        select(func.max(AnalysisRun.started_at)).where(succeeded, AnalysisRun.simulated.is_(False))
     )
+    last_simulated = db.scalar(
+        select(func.max(AnalysisRun.started_at)).where(succeeded, AnalysisRun.simulated.is_(True))
+    )
+    checkout = ctx.head.current()
     errors = db.scalars(
         select(SystemEvent)
         .where(SystemEvent.severity.in_([Severity.ERROR.value, Severity.CRITICAL.value]))
@@ -150,7 +164,7 @@ def health(ctx: Ctx, db: Db) -> Health:
     return Health(
         status=system_status(parts),
         version=__version__,
-        git_commit=git_commit(ctx.settings.project_root),
+        git_commit=ctx.build.short_commit,  # the commit this process runs (UNKNOWN if None)
         started_at=ctx.started_at,
         uptime_seconds=(now - ctx.started_at).total_seconds(),
         database=ctx.database.backend,
@@ -162,7 +176,17 @@ def health(ctx: Ctx, db: Db) -> Health:
         last_successful_analysis_at=last_ok,
         last_ingest_at=ctx.last_ingest_at,
         recent_errors=[event_view(e) for e in errors],
+        build=BuildView.model_validate(ctx.build.as_dict()),
+        checkout_commit=checkout[:12] if checkout else None,
+        restart_required=_restart_required(ctx.build.commit, checkout),
+        last_simulated_analysis_at=last_simulated,
     )
+
+
+def _restart_required(running: str | None, checkout: str | None) -> bool | None:
+    if not running or not checkout:
+        return None
+    return running != checkout
 
 
 @router.get("/events", response_model=list[EventView])
@@ -202,9 +226,56 @@ def version(ctx: Ctx) -> dict[str, Any]:
     return {
         "name": "TECHI Agent Quant",
         "api_version": __version__,
-        "git_commit": git_commit(ctx.settings.project_root),
+        "build": ctx.build.build,
+        "git_commit": ctx.build.short_commit,
+        "branch": ctx.build.branch,
         "phase": execution_view().phase,
     }
+
+
+@router.get("/runtime", response_model=RuntimeView)
+def runtime(ctx: Ctx) -> RuntimeView:
+    """What is running where: build, database, gateway and the detected deployment topology."""
+    now = datetime.now(UTC)
+    snap = ctx.monitor.snapshot
+    checkout = ctx.head.current()
+    try:
+        revision: str | None = ctx.database.current_revision()
+    except Exception:
+        revision = None
+    topology = detect_topology(
+        ctx.settings, endpoint=ctx.monitor.endpoint, gateway_configured=ctx.monitor.configured,
+        gateway_platform=snap.gateway_platform, gateway_reachable=snap.gateway_reachable,
+    )  # fmt: skip
+    return RuntimeView(
+        generated_at=now,
+        build=BuildView.model_validate(ctx.build.as_dict()),
+        checkout_commit=checkout[:12] if checkout else None,
+        restart_required=_restart_required(ctx.build.commit, checkout),
+        started_at=ctx.started_at,
+        uptime_seconds=(now - ctx.started_at).total_seconds(),
+        database={
+            "backend": ctx.database.backend,
+            "revision": revision,
+            "head": ctx.database.head_revision(),
+        },
+        gateway={
+            "configured": ctx.monitor.configured,
+            "state": snap.state.value,
+            "version": snap.gateway_version,
+            "platform": snap.gateway_platform,
+            "uptime_seconds": snap.gateway_uptime_seconds,
+            "execution": snap.gateway_execution,
+            "last_ok_at": snap.last_ok_at.isoformat() if snap.last_ok_at else None,
+        },
+        topology=topology,
+        timezone={
+            "api": "UTC",
+            "note": "every timestamp from the API is UTC; the dashboard can show local time",
+            "trade_server": snap.server_time,
+        },
+        dashboard={"served_by_api": ctx.settings.static_dir is not None},
+    )
 
 
 @router.get("/stream")

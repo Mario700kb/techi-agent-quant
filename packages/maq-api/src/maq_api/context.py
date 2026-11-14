@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,7 +11,6 @@ from typing import Any
 import httpx
 from sqlalchemy.orm import Session
 
-from maq_api import __version__
 from maq_api.db.models import DashboardSetting
 from maq_api.db.session import Database
 from maq_api.schemas import IngestResult, Preferences
@@ -22,6 +20,7 @@ from maq_api.services.events import EventRecorder
 from maq_api.services.ingest import CycleIngestor
 from maq_api.services.market import BrokerFactory, MarketMonitor
 from maq_api.services.paper import PaperIngestor
+from maq_api.services.runtime import BuildInfo, HeadWatcher, read_build_info
 from maq_api.settings import ApiSettings
 from maq_api.status import EventCategory, Severity
 from maq_core.config import AppConfig, ConfigError, load_config
@@ -38,6 +37,8 @@ class AppContext:
     recorder: EventRecorder
     monitor: MarketMonitor
     analysis: AnalysisService = field(init=False)
+    build: BuildInfo = field(init=False)
+    head: HeadWatcher = field(init=False)
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     change_counter: int = 0
     last_ingest_at: datetime | None = None
@@ -67,10 +68,14 @@ class AppContext:
             ),
         )  # fmt: skip
         context.monitor._on_change = context.bump
+        # The commit this process runs, captured once (a later `git pull` shows up as drift).
+        context.build = read_build_info(settings.project_root, settings)
+        context.head = HeadWatcher(settings.project_root)
         context.analysis = AnalysisService(
             database=database, recorder=recorder, monitor=context.monitor, config=context.config,
             project_root=str(settings.project_root), paid_enabled=settings.paid_analysis_enabled,
             agent_factory=agent_factory, on_change=context.bump,
+            provider_timeouts=settings.provider_timeouts, build_info=context.build.as_dict,
         )  # fmt: skip
         return context
 
@@ -155,10 +160,13 @@ class AppContext:
         with self.database.session() as session:
             self.monitor.set_instruments(tuple(self.preferences(session).instruments))
             self.sync_agents(session)
+            # Requests a previous process left queued/running are closed, never resumed.
+            interrupted = self.analysis.recover_interrupted(session)
             self.recorder.record(
                 session, EventCategory.SYSTEM, Severity.INFO, "api_started",
-                f"maq-api {__version__} started (Phase 1: monitoring only, execution DISABLED)",
-                details={"database": self.database.backend},
+                f"maq-api {self.build.build} started (monitoring and analysis only, execution DISABLED)",
+                details={"database": self.database.backend, "commit": self.build.commit,
+                         "branch": self.build.branch, "interrupted_requests": interrupted},
             )  # fmt: skip
 
     def sync_agents(self, session: Session) -> None:
@@ -220,18 +228,9 @@ class AppContext:
 
 
 def git_commit(root: Path) -> str | None:
-    try:
-        out = subprocess.run(
-            ["git", "rev-parse", "--short=12", "HEAD"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            timeout=2,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return out.stdout.strip() or None
+    """The checkout's current HEAD (short). Prefer ``AppContext.build``: the running commit."""
+    commit = HeadWatcher(root, ttl=0).current()
+    return commit[:12] if commit else None
 
 
 def file_json(path: Path) -> dict[str, Any] | None:

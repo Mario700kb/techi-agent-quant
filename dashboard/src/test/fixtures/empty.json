@@ -22,6 +22,37 @@
       "last_success_at": null,
       "model": "claude",
       "provider": "Anthropic (Claude Code CLI)",
+      "readiness": {
+        "authenticated": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "enabled": {
+          "detail": "config/model_config.yaml",
+          "state": "yes"
+        },
+        "installed": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "last_real_success": {
+          "detail": "no successful real (non-simulated) analysis recorded",
+          "state": "no"
+        },
+        "model_accessible": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "reachable": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "running": {
+          "detail": "idle",
+          "state": "no"
+        }
+      },
+      "readiness_checked_at": null,
       "role": "research",
       "state": "unavailable",
       "stats": {
@@ -58,6 +89,37 @@
       "last_success_at": null,
       "model": "deepseek-ai/deepseek-v3.2",
       "provider": "NVIDIA NIM (DeepSeek)",
+      "readiness": {
+        "authenticated": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "enabled": {
+          "detail": "config/deepseek_config.yaml",
+          "state": "yes"
+        },
+        "installed": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "last_real_success": {
+          "detail": "no successful real (non-simulated) analysis recorded",
+          "state": "no"
+        },
+        "model_accessible": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "reachable": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "running": {
+          "detail": "idle",
+          "state": "no"
+        }
+      },
+      "readiness_checked_at": null,
       "role": "research",
       "state": "unavailable",
       "stats": {
@@ -94,6 +156,37 @@
       "last_success_at": null,
       "model": "gemini",
       "provider": "Google (Gemini CLI)",
+      "readiness": {
+        "authenticated": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "enabled": {
+          "detail": "config/model_config.yaml",
+          "state": "yes"
+        },
+        "installed": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "last_real_success": {
+          "detail": "no successful real (non-simulated) analysis recorded",
+          "state": "no"
+        },
+        "model_accessible": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "reachable": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "running": {
+          "detail": "idle",
+          "state": "no"
+        }
+      },
+      "readiness_checked_at": null,
       "role": "research",
       "state": "unavailable",
       "stats": {
@@ -130,6 +223,37 @@
       "last_success_at": null,
       "model": "gpt",
       "provider": "OpenAI (Codex CLI)",
+      "readiness": {
+        "authenticated": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "enabled": {
+          "detail": "config/model_config.yaml",
+          "state": "yes"
+        },
+        "installed": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "last_real_success": {
+          "detail": "no successful real (non-simulated) analysis recorded",
+          "state": "no"
+        },
+        "model_accessible": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "reachable": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "running": {
+          "detail": "idle",
+          "state": "no"
+        }
+      },
+      "readiness_checked_at": null,
       "role": "research",
       "state": "unavailable",
       "stats": {
@@ -166,6 +290,37 @@
       "last_success_at": null,
       "model": "deepseek-ai/deepseek-v3.2",
       "provider": "NVIDIA NIM (DeepSeek)",
+      "readiness": {
+        "authenticated": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "enabled": {
+          "detail": "config/deepseek_config.yaml",
+          "state": "yes"
+        },
+        "installed": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "last_real_success": {
+          "detail": "no successful real (non-simulated) analysis recorded",
+          "state": "no"
+        },
+        "model_accessible": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "reachable": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "running": {
+          "detail": "idle",
+          "state": "no"
+        }
+      },
+      "readiness_checked_at": null,
       "role": "trading",
       "state": "unavailable",
       "stats": {
@@ -204,6 +359,37 @@
       "last_success_at": null,
       "model": "gpt",
       "provider": "OpenAI (Codex CLI)",
+      "readiness": {
+        "authenticated": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "enabled": {
+          "detail": "config/model_config.yaml",
+          "state": "yes"
+        },
+        "installed": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "last_real_success": {
+          "detail": "no successful real (non-simulated) analysis recorded",
+          "state": "no"
+        },
+        "model_accessible": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "reachable": {
+          "detail": "run a connectivity check (free)",
+          "state": "not_checked"
+        },
+        "running": {
+          "detail": "idle",
+          "state": "no"
+        }
+      },
+      "readiness_checked_at": null,
       "role": "research",
       "state": "unavailable",
       "stats": {
@@ -274,7 +460,7 @@
     "modes": [
       {
         "available": false,
-        "description": "Selected research agents analyse live DEMO market data; fusion and risk checks run. Each agent is called once and may cost money.",
+        "description": "Selected research agents analyse live, FRESH DEMO market data; fusion and risk checks run. Each agent is called once (own timeout, no retries) and may cost money.",
         "id": "research",
         "label": "Research (real AI providers)",
         "paid": true,
@@ -282,7 +468,7 @@
       },
       {
         "available": true,
-        "description": "Deterministic simulated agents (no provider, no cost) on live DEMO data when connected, otherwise on synthetic bars. Results are labelled SIMULATED.",
+        "description": "Deterministic simulated agents (no provider, no cost) on historical DEMO bars when the gateway is connected, otherwise on synthetic bars. Results are labelled SIMULATED and never count as real AI.",
         "id": "offline_simulation",
         "label": "Offline simulation (free)",
         "paid": false,
@@ -318,13 +504,16 @@
     "endpoint_warning": null,
     "execution": "DISABLED",
     "gateway_execution": null,
+    "gateway_platform": null,
     "gateway_reachable": null,
+    "gateway_uptime_seconds": null,
     "gateway_version": null,
     "last_error_at": null,
     "last_ok_at": null,
     "latency_ms": null,
     "next_retry_at": null,
     "rejected_account_kind": null,
+    "server_time": null,
     "state": "not_configured",
     "terminal_connected": null,
     "terminal_ping_ms": null,
@@ -335,13 +524,16 @@
       "category": "system",
       "code": "api_started",
       "details": {
-        "database": "sqlite"
+        "branch": null,
+        "commit": null,
+        "database": "sqlite",
+        "interrupted_requests": 0
       },
       "id": 1,
-      "message": "maq-api 0.1.0 started (Phase 1: monitoring only, execution DISABLED)",
+      "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-14T16:49:13.280453Z"
+      "ts": "2026-11-14T19:17:02.126957Z"
     }
   ],
   "events/engine": {
@@ -354,7 +546,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-11-14T16:49:13.634980Z",
+    "ran_at": "2026-11-14T19:17:02.280639Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -371,18 +563,29 @@
     ]
   },
   "health": {
+    "build": {
+      "branch": null,
+      "build": "0.1.0+unknown",
+      "commit": null,
+      "commit_time": null,
+      "dirty": null,
+      "short_commit": null,
+      "source": "unknown",
+      "version": "0.1.0"
+    },
+    "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-14T16:49:13.307365Z",
+        "checked_at": "2026-11-14T19:17:02.155502Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T16:49:13.307365Z",
+        "checked_at": "2026-11-14T19:17:02.155502Z",
         "detail": "sqlite",
-        "latency_ms": 0.14020799426361918,
+        "latency_ms": 0.12641696957871318,
         "name": "database",
         "state": "ok"
       },
@@ -394,14 +597,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-14T16:49:13.307365Z",
+        "checked_at": "2026-11-14T19:17:02.155502Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T16:49:13.307365Z",
+        "checked_at": "2026-11-14T19:17:02.155502Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -429,6 +632,7 @@
     },
     "git_commit": null,
     "last_ingest_at": null,
+    "last_simulated_analysis_at": null,
     "last_successful_analysis_at": null,
     "providers": [
       {
@@ -468,11 +672,12 @@
       }
     ],
     "recent_errors": [],
-    "schema_head": "0002",
-    "schema_revision": "0002",
-    "started_at": "2026-11-14T16:49:13.225942Z",
+    "restart_required": null,
+    "schema_head": "0003",
+    "schema_revision": "0003",
+    "started_at": "2026-11-14T19:17:02.025719Z",
     "status": "ok",
-    "uptime_seconds": 0.081419,
+    "uptime_seconds": 0.12978,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -486,11 +691,16 @@
         "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
+        "freshness_detail": "no quote received",
+        "freshness_reason": "no_quote",
         "instrument": "XAUUSD",
+        "next_open_at": "2026-11-15T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "spread": null
+        "session": "closed",
+        "spread": null,
+        "threshold_seconds": 120
       },
       {
         "age_seconds": null,
@@ -499,11 +709,16 @@
         "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
+        "freshness_detail": "no quote received",
+        "freshness_reason": "no_quote",
         "instrument": "EURUSD",
+        "next_open_at": "2026-11-15T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "spread": null
+        "session": "closed",
+        "spread": null,
+        "threshold_seconds": 120
       },
       {
         "age_seconds": null,
@@ -512,11 +727,16 @@
         "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
+        "freshness_detail": "no quote received",
+        "freshness_reason": "no_quote",
         "instrument": "GBPUSD",
+        "next_open_at": "2026-11-15T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "spread": null
+        "session": "closed",
+        "spread": null,
+        "threshold_seconds": 120
       },
       {
         "age_seconds": null,
@@ -525,11 +745,16 @@
         "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
+        "freshness_detail": "no quote received",
+        "freshness_reason": "no_quote",
         "instrument": "USDJPY",
+        "next_open_at": "2026-11-15T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "spread": null
+        "session": "closed",
+        "spread": null,
+        "threshold_seconds": 120
       },
       {
         "age_seconds": null,
@@ -538,11 +763,16 @@
         "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
+        "freshness_detail": "no quote received",
+        "freshness_reason": "no_quote",
         "instrument": "USDCHF",
+        "next_open_at": "2026-11-15T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "spread": null
+        "session": "closed",
+        "spread": null,
+        "threshold_seconds": 120
       },
       {
         "age_seconds": null,
@@ -551,11 +781,16 @@
         "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
+        "freshness_detail": "no quote received",
+        "freshness_reason": "no_quote",
         "instrument": "AUDUSD",
+        "next_open_at": "2026-11-15T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "spread": null
+        "session": "closed",
+        "spread": null,
+        "threshold_seconds": 120
       },
       {
         "age_seconds": null,
@@ -564,11 +799,16 @@
         "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
+        "freshness_detail": "no quote received",
+        "freshness_reason": "no_quote",
         "instrument": "USDCAD",
+        "next_open_at": "2026-11-15T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "spread": null
+        "session": "closed",
+        "spread": null,
+        "threshold_seconds": 120
       },
       {
         "age_seconds": null,
@@ -577,14 +817,24 @@
         "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
+        "freshness_detail": "no quote received",
+        "freshness_reason": "no_quote",
         "instrument": "NZDUSD",
+        "next_open_at": "2026-11-15T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "spread": null
+        "session": "closed",
+        "spread": null,
+        "threshold_seconds": 120
       }
     ],
-    "stale_after_seconds": 120
+    "server_time": null,
+    "stale_after_seconds": 120,
+    "summary": {
+      "unavailable": 8
+    },
+    "timezone": "UTC"
   },
   "market/EURUSD/history": [],
   "market/specs": [
@@ -729,13 +979,16 @@
       "endpoint_warning": null,
       "execution": "DISABLED",
       "gateway_execution": null,
+      "gateway_platform": null,
       "gateway_reachable": null,
+      "gateway_uptime_seconds": null,
       "gateway_version": null,
       "last_error_at": null,
       "last_ok_at": null,
       "latency_ms": null,
       "next_retry_at": null,
       "rejected_account_kind": null,
+      "server_time": null,
       "state": "not_configured",
       "terminal_connected": null,
       "terminal_ping_ms": null,
@@ -759,7 +1012,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-14T16:49:13.301687Z",
+    "generated_at": "2026-11-14T19:17:02.149790Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -790,28 +1043,31 @@
         "category": "system",
         "code": "api_started",
         "details": {
-          "database": "sqlite"
+          "branch": null,
+          "commit": null,
+          "database": "sqlite",
+          "interrupted_requests": 0
         },
         "id": 1,
-        "message": "maq-api 0.1.0 started (Phase 1: monitoring only, execution DISABLED)",
+        "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-14T16:49:13.280453Z"
+        "ts": "2026-11-14T19:17:02.126957Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-14T16:49:13.300208Z",
+        "checked_at": "2026-11-14T19:17:02.148345Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T16:49:13.300208Z",
+        "checked_at": "2026-11-14T19:17:02.148345Z",
         "detail": "sqlite",
-        "latency_ms": 0.5068329628556967,
+        "latency_ms": 0.6367919850163162,
         "name": "database",
         "state": "ok"
       },
@@ -823,14 +1079,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-14T16:49:13.300208Z",
+        "checked_at": "2026-11-14T19:17:02.148345Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T16:49:13.300208Z",
+        "checked_at": "2026-11-14T19:17:02.148345Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -842,6 +1098,7 @@
       "hold": 0,
       "risk_rejected": 0,
       "sell": 0,
+      "simulated": 0,
       "total": 0
     },
     "system_status": "ok"
@@ -957,6 +1214,85 @@
       "use_signal_volume": false
     }
   },
+  "runtime": {
+    "build": {
+      "branch": null,
+      "build": "0.1.0+unknown",
+      "commit": null,
+      "commit_time": null,
+      "dirty": null,
+      "short_commit": null,
+      "source": "unknown",
+      "version": "0.1.0"
+    },
+    "checkout_commit": null,
+    "dashboard": {
+      "served_by_api": false
+    },
+    "database": {
+      "backend": "sqlite",
+      "head": "0003",
+      "revision": "0003"
+    },
+    "gateway": {
+      "configured": false,
+      "execution": null,
+      "last_ok_at": null,
+      "platform": null,
+      "state": "not_configured",
+      "uptime_seconds": null,
+      "version": null
+    },
+    "generated_at": "2026-11-14T19:17:02.282479Z",
+    "restart_required": null,
+    "started_at": "2026-11-14T19:17:02.025719Z",
+    "timezone": {
+      "api": "UTC",
+      "note": "every timestamp from the API is UTC; the dashboard can show local time",
+      "trade_server": null
+    },
+    "topology": {
+      "backend_platform": "Darwin",
+      "detected": "backend_only",
+      "gateway_link": null,
+      "gateway_platform": null,
+      "gateway_transport": "refused",
+      "kind": "backend_only",
+      "nodes": [
+        {
+          "label": "MT5 terminal",
+          "location": null,
+          "platform": null,
+          "role": "mt5_terminal"
+        },
+        {
+          "address": null,
+          "label": "MT5 gateway",
+          "location": null,
+          "platform": null,
+          "reachable": null,
+          "role": "gateway"
+        },
+        {
+          "address": "127.0.0.1:8000",
+          "label": "Backend API",
+          "location": "this machine",
+          "platform": "Darwin",
+          "role": "backend"
+        },
+        {
+          "address": null,
+          "label": "Dashboard",
+          "location": "separate web server (e.g. Vite dev server proxying /api)",
+          "platform": null,
+          "role": "dashboard"
+        }
+      ],
+      "override": null,
+      "warnings": []
+    },
+    "uptime_seconds": 0.25676
+  },
   "settings": {
     "agents": [
       {
@@ -1055,7 +1391,7 @@
       "theme": "dark",
       "timezone": "utc"
     },
-    "read_only_notice": "Read-only in Phase 1. Risk parameters, agents and schedules are changed in config/*.yaml (validated; risk is capped by hard limits in code). Execution safety cannot be disabled from the dashboard. Only display preferences are stored here.",
+    "read_only_notice": "Read-only. Risk parameters, agents and schedules are changed in config/*.yaml (validated; risk is capped by hard limits in code). Execution safety cannot be disabled from the dashboard. Only display preferences are stored here.",
     "refresh": {
       "dashboard_refresh_seconds": 15,
       "ingest_poll_seconds": 30,
@@ -1108,10 +1444,10 @@
       }
     },
     "schedules": {
-      "automatic_analysis_from_dashboard": "disabled",
+      "automatic_analysis_from_dashboard": "disabled (never automatic, never retried)",
       "how_analysis_runs": "scripts/run_loop.py / run_cycle.py, started by the operator",
       "loop_interval_minutes_default": 15,
-      "manual_analysis_trigger": "disabled (Phase 1: the dashboard never calls an AI provider)",
+      "manual_analysis_trigger": "operator-confirmed on the AI Agents page; offline simulation is free, paid research needs MAQ_API_ENABLE_PAID_ANALYSIS=1 plus a one-time code per run",
       "scan_interval_minutes": 15
     }
   },

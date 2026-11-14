@@ -77,6 +77,11 @@ class AgentStats(Model):
     cost_usd: float | None
 
 
+class ReadinessDimension(Model):
+    state: str
+    detail: str | None = None
+
+
 class AgentView(Model):
     id: str
     display_name: str
@@ -105,6 +110,11 @@ class AgentView(Model):
     last_failure: str | None = None
     analysis_selectable: bool = False
     analysis_reason: str | None = None
+    # Phase 2.5: readiness dimensions, each {"state": yes|no|unverified|not_checked|
+    # not_applicable, "detail": ...}: installed, authenticated, reachable, model_accessible,
+    # enabled, running, last_real_success.
+    readiness: dict[str, ReadinessDimension] = Field(default_factory=dict)
+    readiness_checked_at: datetime | None = None
 
 
 class AgentOutputView(Model):
@@ -126,6 +136,10 @@ class AgentOutputView(Model):
     cost_usd: float | None
     created_at: datetime
     instrument: str | None = None
+    simulated: bool = False
+    # simulated_heuristic (offline simulation) | model_self_reported (a real provider's own
+    # number; not a calibrated probability either)
+    confidence_basis: str = "model_self_reported"
 
 
 class AgentDetail(Model):
@@ -146,6 +160,9 @@ class FusionView(Model):
     regime: str | None
     details: dict[str, Any] | None
     created_at: datetime
+    simulated: bool = False
+    # independent_providers | simulated_agents_not_independent
+    consensus_basis: str = "independent_providers"
 
 
 class RiskEvaluationView(Model):
@@ -174,6 +191,9 @@ class SignalView(Model):
     created_at: datetime
     agents: list[AgentOutputView] = Field(default_factory=list)
     fusion: FusionView | None = None
+    simulated: bool = False
+    # A risk approval is never an execution permission: broker writes are locked.
+    execution_permitted: Literal[False] = False
 
 
 class RunSummary(Model):
@@ -191,6 +211,27 @@ class RunSummary(Model):
     agents_failed: int
     fusion_action: str | None = None
     final_action: str | None = None
+    simulated: bool = False
+    mode: str | None = None
+    data_source: str | None = None
+    data_age_seconds: float | None = None
+    duration_ms: float | None = None
+    request_id: str | None = None
+
+
+class Vote(Model):
+    agent_id: str
+    status: str
+    action: str | None
+    confidence: float | None
+    weight: float | None
+    error: str | None
+
+
+class RiskReason(Model):
+    code: str
+    title: str
+    detail: str
 
 
 class RunDetail(Model):
@@ -199,6 +240,11 @@ class RunDetail(Model):
     fusion: FusionView | None
     signal: SignalView | None
     risk: RiskEvaluationView | None
+    votes: list[Vote] = Field(default_factory=list)
+    fusion_explanation: list[str] = Field(default_factory=list)
+    risk_reasons: list[RiskReason] = Field(default_factory=list)
+    provenance: dict[str, Any] | None = None
+    execution_permitted: Literal[False] = False
 
 
 # --------------------------------------------------------------------------- broker / market / paper
@@ -241,6 +287,9 @@ class BrokerView(Model):
     endpoint_transport: str | None = None
     endpoint_warning: str | None = None
     available_symbols: int | None = None
+    server_time: dict[str, Any] | None = None
+    gateway_platform: str | None = None
+    gateway_uptime_seconds: float | None = None
 
 
 class QuoteView(Model):
@@ -252,15 +301,23 @@ class QuoteView(Model):
     quote_time: datetime | None
     observed_at: datetime | None
     age_seconds: float | None
-    freshness: Literal["fresh", "stale", "unavailable"]
+    freshness: Literal["fresh", "stale", "market_closed", "unavailable"]
     origin: str
     error: str | None = None
+    freshness_reason: str | None = None  # ok | no_quote | future_timestamp | too_old | weekend ...
+    freshness_detail: str | None = None
+    threshold_seconds: int | None = None
+    session: str | None = None  # open | closed | always_open | unknown
+    next_open_at: datetime | None = None
 
 
 class MarketView(Model):
     broker_state: str
     stale_after_seconds: int
     instruments: list[QuoteView]
+    summary: dict[str, int] = Field(default_factory=dict)  # freshness -> count
+    server_time: dict[str, Any] | None = None  # the gateway's trade-server offset report
+    timezone: str = "UTC"
 
 
 class SymbolSpecView(Model):
@@ -414,6 +471,7 @@ class SignalsToday(Model):
     sell: int
     hold: int
     risk_rejected: int
+    simulated: int = 0  # simulated runs today (not counted above)
 
 
 class AgentSummary(Model):
@@ -449,6 +507,17 @@ class ProviderStatus(Model):
     detail: str | None
 
 
+class BuildView(Model):
+    version: str
+    build: str
+    commit: str | None
+    short_commit: str | None
+    branch: str | None
+    dirty: bool | None
+    commit_time: datetime | None
+    source: str  # git | env | unknown
+
+
 class Health(Model):
     status: str
     version: str
@@ -461,9 +530,27 @@ class Health(Model):
     components: list[ComponentHealth]
     providers: list[ProviderStatus]
     execution: ExecutionAuthorization
-    last_successful_analysis_at: datetime | None
+    last_successful_analysis_at: datetime | None  # real (non-simulated) runs only
     last_ingest_at: datetime | None
     recent_errors: list[EventView]
+    build: BuildView | None = None
+    checkout_commit: str | None = None  # current HEAD of the checkout (may differ: restart)
+    restart_required: bool | None = None
+    last_simulated_analysis_at: datetime | None = None
+
+
+class RuntimeView(Model):
+    generated_at: datetime
+    build: BuildView
+    checkout_commit: str | None
+    restart_required: bool | None
+    started_at: datetime
+    uptime_seconds: float
+    database: dict[str, Any]
+    gateway: dict[str, Any]
+    topology: dict[str, Any]
+    timezone: dict[str, Any]
+    dashboard: dict[str, Any]
 
 
 # --------------------------------------------------------------------------- settings
@@ -571,6 +658,9 @@ class AnalysisRequestCreate(Model):
     timeframe: str
     mode: str
     agents: list[str] = Field(min_length=1, max_length=4)
+    # Idempotency: a repeated create with the same id returns the first request (no second run,
+    # no second charge). The Idempotency-Key header does the same.
+    client_request_id: str | None = Field(default=None, min_length=8, max_length=64)
 
 
 class AnalysisConfirm(Model):
@@ -601,10 +691,12 @@ class AnalysisRequestView(Model):
     error: str | None
     progress: dict[str, Any] | None
     created_at: datetime
+    provenance: dict[str, Any] | None = None
 
 
 class AnalysisRequestCreated(AnalysisRequestView):
     confirmation_code: str | None = None  # shown once, for the operator to type back
+    replayed: bool = False  # an earlier request with the same idempotency key was returned
 
 
 class AnalysisMode(Model):

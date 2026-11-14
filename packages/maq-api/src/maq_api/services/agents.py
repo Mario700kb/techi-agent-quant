@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Select, case, func, select
+from sqlalchemy import Select, and_, case, func, select
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import Agent, AgentOutput, AnalysisRun
@@ -101,8 +101,11 @@ def agent_definitions(
 
 
 # Simulated (offline) and fixture outputs say nothing about a real provider: last success and
-# failure, latency and statistics count real outputs only.
-_REAL = AnalysisRun.data_origin != "fixture"
+# failure, latency and statistics count real outputs only. ``simulated`` is the authority (an
+# offline simulation on Demo bars has origin "demo"); the origin check is a second guard.
+_REAL = and_(
+    AnalysisRun.simulated.is_(False), AnalysisRun.data_origin.not_in(("fixture", "synthetic"))
+)
 _NEWEST = AgentOutput.created_at.desc()
 
 
@@ -156,6 +159,11 @@ def apply_probes(session: Session, results: list[ProbeResult]) -> None:
         row.availability_detail = result.detail[:255]
         row.availability_checked_at = result.checked_at
         row.availability_latency_ms = result.latency_ms
+        if result.readiness is not None:
+            row.readiness = {
+                **result.readiness,
+                "checked_at": result.checked_at.isoformat(),
+            }
 
 
 def agent_stats(session: Session, agent_id: str) -> dict[str, float | int | None]:

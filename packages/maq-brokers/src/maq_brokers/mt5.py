@@ -180,6 +180,17 @@ class Mt5Broker:
     def connected(self) -> bool:
         return self._connected
 
+    @property
+    def server_time_offset(self) -> timedelta:
+        """Trade-server time minus UTC, applied to every timestamp read from the terminal."""
+        return self._offset
+
+    def set_server_time_offset(self, offset: timedelta) -> None:
+        """Change the offset (the gateway's ``--server-offset-hours auto`` sets it after connect)."""
+        if abs(offset) > timedelta(hours=14):
+            raise ValueError("a trade-server UTC offset must be within +/-14 hours")
+        self._offset = offset
+
     def events(self) -> Subscription:
         return self._hub.subscribe()
 

@@ -28,7 +28,7 @@ from maq_core.clock import ManualClock
 from maq_core.config import load_config
 from tests.fakes.mt5_server import SimulatedTerminal
 
-TERMINAL = {"completed", "partial", "failed", "discarded", "expired"}
+TERMINAL = {"completed", "partial", "failed", "discarded", "expired", "interrupted"}
 
 
 class FakeAgent:
@@ -80,7 +80,10 @@ def demo_terminal(stale: bool = False) -> SimulatedTerminal:
     now = datetime.now(UTC).replace(microsecond=0) - (timedelta(hours=2) if stale else timedelta(0))
     sim = SimulatedTerminal(now=now)
     sim.add_symbol("EURUSD", bid=1.08500, ask=1.08512)
-    sim.set_rates("EURUSD", [1.08 + i * 0.0001 for i in range(120)])
+    # One-minute bars ending at the terminal's clock (research needs current bars).
+    sim.set_rates(
+        "EURUSD", [1.08 + i * 0.0001 for i in range(120)], start=int(now.timestamp()) - 60 * 120
+    )
     sim.account = {**sim.account, "login": 55554444}
     return sim
 
@@ -96,7 +99,7 @@ def paid(
         *,
         sim: SimulatedTerminal | None = None,
         connect: bool = True,
-        expect_pass: bool = True,
+        expect_pass: bool | None = True,
     ) -> TestClient:
         terminal = sim or demo_terminal()
         client = make_client(
@@ -112,7 +115,8 @@ def paid(
         )
         if connect:
             report = client.get("/api/v1/gateway/diagnostics").json()  # polls on the app's loop
-            assert report["passed"] is expect_pass
+            if expect_pass is not None:
+                assert report["passed"] is expect_pass
         return client
 
     yield build
@@ -162,9 +166,11 @@ class TestOfflineSimulation:
         created = response.json()
         assert created["confirmation_code"] is None and created["paid_calls"] == 0
         done = wait_done(client, created["id"])
-        assert done["state"] == "completed" and done["data_source"] == "simulated"
+        # No gateway: synthetic bars, labelled as such (Phase 2.5: "synthetic", not "simulated").
+        assert done["state"] == "completed" and done["data_source"] == "synthetic"
         run = client.get(f"/api/v1/analysis-runs/{done['run_id']}").json()
-        assert run["run"]["data_origin"] == "fixture" and run["run"]["source"] == "operator"
+        assert run["run"]["data_origin"] == "synthetic" and run["run"]["source"] == "operator"
+        assert run["run"]["simulated"] is True
         assert all("SIMULATED" in (o["rationale"] or "") for o in run["outputs"])
         stages = {s["stage"]: s for s in run["signal"]["lifecycle"]["stages"]}
         assert stages["execution"]["status"] == "not_executed"
@@ -317,9 +323,9 @@ class TestPaidResearch:
         self, paid: Callable[..., TestClient]
     ) -> None:
         factory = Factory()
-        client = paid(
-            factory, sim=demo_terminal(stale=True), expect_pass=False
-        )  # connected, quotes stale
+        # Connected, quotes 2 h old: STALE on a weekday, MARKET CLOSED on a weekend (the link
+        # itself is then healthy), refused either way.
+        client = paid(factory, sim=demo_terminal(stale=True), expect_pass=None)
         created = create(client, agents=["gpt"]).json()
         response = client.post(f"/api/v1/analysis/requests/{created['id']}/confirm",
                                json={"confirmation_code": created["confirmation_code"], "acknowledge_costs": True})  # fmt: skip
@@ -422,12 +428,20 @@ def test_real_provider_agents_have_every_cost_amplifier_off(
 class TestProbes:
     def prober(self, project: Any, *, run: Any = None, transport: Any = None, environ: dict[str, str] | None = None,
                which: Any = None) -> AgentProber:  # fmt: skip
+        # The default transport answers every reachability GET: no test touches the network.
+        transport = transport or httpx.MockTransport(lambda r: httpx.Response(404))
         return AgentProber(load_config(project / "config"), environ=environ or {}, run=run or self.ok_run,
-                           which=which or (lambda c: f"/usr/bin/{c}"), transport=transport)  # fmt: skip
+                           which=which or (lambda c: f"/usr/bin/{c}"), transport=transport,
+                           home=project)  # fmt: skip
 
     @staticmethod
     def ok_run(cmd: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
-        assert cmd[-1] == "--version"  # never a prompt
+        # never a prompt: only `--version` and the known local sign-in check
+        assert cmd[-1] == "--version" or cmd[-2:] == ["login", "status"]
+        if cmd[-2:] == ["login", "status"]:
+            return subprocess.CompletedProcess(
+                cmd, 0, stdout="Logged in using ChatGPT\n", stderr=""
+            )
         return subprocess.CompletedProcess(cmd, 0, stdout=f"{cmd[0]} 1.2.3\n", stderr="")
 
     def test_cli_probe_is_version_only_and_honest(self, project: Any) -> None:
@@ -449,7 +463,8 @@ class TestProbes:
     @pytest.mark.parametrize(
         ("status", "body", "available", "words"),
         [
-            (200, {"data": [{"id": "deepseek-ai/deepseek-v3.2"}]}, True, "key accepted"),
+            # A 200 from /models does not prove the key (Phase 2.5): reachable, key not verified.
+            (200, {"data": [{"id": "deepseek-ai/deepseek-v3.2"}]}, True, "key not verified"),
             (200, {"data": [{"id": "other/model"}]}, False, "not listed"),
             (401, {}, False, "key rejected"),
             (503, {}, False, "HTTP 503"),
@@ -483,8 +498,8 @@ class TestProbes:
         def no_process(*_: Any, **__: Any) -> Any:
             raise AssertionError("listing agents must not run a process")
 
+        client = make_client()  # start-up reads git metadata once; listing must run nothing
         monkeypatch.setattr(subprocess, "run", no_process)
-        client = make_client()
         agents = {a["id"]: a for a in client.get("/api/v1/agents").json()}
         assert agents["gpt"]["availability"] == "unknown"  # never probed: unknown, not "available"
         assert agents["gpt"]["enabled"] is True and agents["gpt"]["activity"] == "idle"

@@ -35,6 +35,7 @@ ROUTES = [
     "instruments/analysed", "risk", "broker", "market", "market/EURUSD/history",
     "trading/positions", "trading/deals", "paper", "events", "events/engine", "settings",
     "market/specs", "timeframes/analysed", "analysis/config", "analysis/requests", "gateway/diagnostics",
+    "runtime",
 ]  # fmt: skip
 
 

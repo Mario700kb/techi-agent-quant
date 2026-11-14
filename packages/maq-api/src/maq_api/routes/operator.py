@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query, Response
 from sqlalchemy import select
 
 from maq_api.db.models import AnalysisRequest, DashboardSetting
@@ -33,7 +33,7 @@ from maq_api.status import ConnectionState, EventCategory, Severity
 router = APIRouter(tags=["operator"])
 
 _STATUS = {"invalid": 422, "disabled": 403, "busy": 409, "conflict": 409, "no_data": 409,
-           "expired": 410, "not_found": 404}  # fmt: skip
+           "expired": 410, "not_found": 404, "duplicate": 409}  # fmt: skip
 ANALYSIS_KEY = "analysis"
 NOTICE = (
     "AI analysis is not trading authorization: results are recorded and shown, nothing is sent "
@@ -104,8 +104,9 @@ def analysis_config(ctx: Ctx, db: Db) -> AnalysisConfigView:
                 id="research",
                 label="Research (real AI providers)",
                 paid=True,
-                description="Selected research agents analyse live DEMO market data; fusion and "
-                "risk checks run. Each agent is called once and may cost money.",
+                description="Selected research agents analyse live, FRESH DEMO market data; "
+                "fusion and risk checks run. Each agent is called once (own timeout, no retries) "
+                "and may cost money.",
                 available=service.disabled_reason("research") is None and live,
                 reason=service.disabled_reason("research")
                 or (None if live else "needs a connected MT5 Demo gateway for live market data"),
@@ -114,8 +115,9 @@ def analysis_config(ctx: Ctx, db: Db) -> AnalysisConfigView:
                 id="offline_simulation",
                 label="Offline simulation (free)",
                 paid=False,
-                description="Deterministic simulated agents (no provider, no cost) on live DEMO data "
-                "when connected, otherwise on synthetic bars. Results are labelled SIMULATED.",
+                description="Deterministic simulated agents (no provider, no cost) on historical "
+                "DEMO bars when the gateway is connected, otherwise on synthetic bars. Results are "
+                "labelled SIMULATED and never count as real AI.",
                 available=True,
                 reason=None,
             ),
@@ -171,10 +173,27 @@ def get_request(request_id: str, db: Db) -> AnalysisRequestView:
 
 
 @router.post("/analysis/requests", response_model=AnalysisRequestCreated, status_code=201)
-async def create_request(body: AnalysisRequestCreate, ctx: Ctx) -> AnalysisRequestCreated:
+async def create_request(
+    body: AnalysisRequestCreate,
+    ctx: Ctx,
+    response: Response,
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+) -> AnalysisRequestCreated:
     """Create a request. Research: returns a one-time code to confirm; nothing is called yet.
-    Offline simulation: starts at once (no provider, no cost)."""
+    Offline simulation: starts at once (no provider, no cost).
+
+    Idempotent with ``Idempotency-Key`` (or ``client_request_id``): a repeat returns the first
+    request with 200 and ``replayed: true`` and starts nothing.
+    """
     service = ctx.analysis
+    key = idempotency_key or body.client_request_id
+    with ctx.database.session() as db:
+        existing = service.find_by_key(db, key)
+        if existing is not None:
+            response.status_code = 200
+            view = AnalysisRequestCreated.model_validate(existing)
+            view.replayed = True
+            return view
     market = None
     if body.mode in MODES and not MODES[body.mode]:
         try:
@@ -188,8 +207,17 @@ async def create_request(body: AnalysisRequestCreate, ctx: Ctx) -> AnalysisReque
             request, code = service.create(
                 db, instrument=body.instrument, timeframe=body.timeframe, mode=body.mode,
                 agents=body.agents, cost_per_call=analysis_preferences(db).cost_per_call_usd,
+                idempotency_key=key,
             )  # fmt: skip
         except AnalysisError as error:
+            if error.code == "duplicate":  # lost a race with an identical request
+                db.rollback()
+                existing = service.find_by_key(db, key)
+                if existing is not None:
+                    response.status_code = 200
+                    replay = AnalysisRequestCreated.model_validate(existing)
+                    replay.replayed = True
+                    return replay
             raise _fail(error) from None
         view = AnalysisRequestCreated.model_validate(request)
         view.confirmation_code = code

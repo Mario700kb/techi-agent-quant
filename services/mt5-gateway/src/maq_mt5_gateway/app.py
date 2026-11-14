@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import platform
 import secrets
 import time
 from collections import deque
@@ -69,6 +70,7 @@ from maq_core.domain import (
 )
 from maq_core.safety import BrokerWriteRefused, WriteAction, broker_writes_permitted
 from maq_mt5_gateway import __version__
+from maq_mt5_gateway.clock import ServerClock
 
 
 class CloseRequest(BaseModel):
@@ -153,12 +155,16 @@ def create_app(
     event_capacity: int = 1000,
     allowed_account_kinds: frozenset[str] = ALLOWED_ACCOUNT_KINDS,
     account_check_ttl: float = 30.0,
+    server_clock: ServerClock | None = None,
 ) -> FastAPI:
     """Build the API around a connected broker.
 
     ``poll`` (e.g. ``Mt5Broker.poll``) is called every ``poll_interval`` seconds
     in the background so server-side fills and closes become events.
+    ``server_clock`` describes the trade server's UTC offset; served ticks are
+    checked against it and ``/status`` reports it.
     """
+    clock = server_clock or ServerClock()
     if len(token) < 16:
         raise ValueError("the gateway token must be at least 16 characters")
     events = EventLog(event_capacity)
@@ -274,6 +280,8 @@ def create_app(
             "execution": "locked" if not broker_writes_permitted() else "unlocked",
             "uptime_seconds": round(time.monotonic() - started, 1),
             "allowed_account_kinds": sorted(allowed_account_kinds),
+            "platform": platform.system() or "unknown",
+            "server_time": clock.view(),
         }
         try:
             acct = await broker.account()
@@ -298,7 +306,9 @@ def create_app(
 
     @app.get("/ticks/{symbol}", dependencies=data)
     async def tick(symbol: str) -> Tick:
-        return await broker.tick(symbol)
+        result = await broker.tick(symbol)
+        clock.observe(symbol, result.time)
+        return result
 
     @app.get("/bars/{symbol}", dependencies=data)
     async def bars(
