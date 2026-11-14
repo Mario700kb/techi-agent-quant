@@ -44,3 +44,24 @@ def log_agent_output(
 
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return path
+
+
+def agent_run_record(
+    agent: Any, status: str, started: float, error: BaseException | None = None
+) -> dict[str, Any]:
+    """One agent call for the cycle file: who, how long, and how it ended.
+
+    ``started`` is a ``time.perf_counter()`` value. The dashboard reads these
+    records (``agent_runs`` in the cycle file) for latency and failure state;
+    nothing here contains the prompt or the model output.
+    """
+    import time
+
+    return {
+        "agent": getattr(agent, "name", "unknown"),
+        "model": getattr(agent, "model", None),
+        "status": status,
+        "latency_ms": round((time.perf_counter() - started) * 1000, 1),
+        "finished_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "error": _truncate(str(error), 500) if error is not None else None,
+    }

@@ -367,3 +367,27 @@ def test_spa_is_served_without_path_traversal(
     assert "do not serve" not in client.get("/../secret.txt").text
     assert "do not serve" not in client.get("/%2e%2e/secret.txt").text
     assert client.get("/api/v1/nothing").status_code == 404
+
+
+def test_agent_timing_and_account_type_from_new_cycle_files(
+    client: TestClient, samples: Any
+) -> None:
+    cycle = samples.run_loop_cycle()
+    cycle["account_kind"] = "demo"
+    cycle["agent_runs"] = [
+        {"agent": "gpt", "model": "gpt", "status": "ok", "latency_ms": 2140.5, "error": None},
+        {"agent": "gemini", "model": "gemini", "status": "error", "latency_ms": 180000.0,
+         "error": "CLI timed out after 180s"},
+    ]  # fmt: skip
+    samples.write_cycle("20261114T090000Z_EURUSD.json", cycle)
+    client.post("/api/v1/ingest")
+    run = client.get("/api/v1/analysis-runs").json()["items"][0]
+    assert run["data_origin"] == "demo"
+    outputs = {
+        o["agent_id"]: o for o in client.get(f"/api/v1/analysis-runs/{run['id']}").json()["outputs"]
+    }
+    assert outputs["gpt"]["latency_ms"] == 2140.5
+    assert outputs["gemini"]["latency_ms"] == 180000.0 and outputs["gemini"]["status"] == "timeout"
+    assert outputs["claude"]["latency_ms"] is None  # not recorded, not invented
+    agents = {a["id"]: a for a in client.get("/api/v1/agents").json()}
+    assert agents["gpt"]["last_latency_ms"] == 2140.5

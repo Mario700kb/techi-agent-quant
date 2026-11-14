@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
 from agents.agent_loader import load_agents
 from data.account_state import update_account_state
-from data.agent_audit import log_agent_output
+from data.agent_audit import agent_run_record, log_agent_output
 from data.correlation_builder import correlations_from_rates
 from data.daily_state import update_daily_state
 from data.database import store_cycle
@@ -19,7 +20,7 @@ from data.trade_history import get_deals_today
 from deepseek.challenge_agent import DeepSeekChallengeAgent, apply_challenge_result
 from deepseek.client import DeepSeekClient, load_deepseek_config
 from deepseek.regime_analyst import DeepSeekRegimeAnalyst, build_multi_tf_data
-from execution.mt5_executor import execute_signal, render_execution_result
+from execution.mt5_executor import account_kind_of, execute_signal, render_execution_result
 from fusion.fusion_engine import decision_signal, fuse_signals
 from maq_core.safety import broker_writes_permitted
 from risk.account_guard import apply_account_limits
@@ -142,13 +143,16 @@ def run_once(
 
     signals: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
+    agent_runs: list[dict[str, Any]] = []
 
     audit_enabled = bool(audit_cfg.get("enabled", False))
     audit_dir = config_dir.parent / audit_cfg.get("directory", "logs/agent_outputs")
 
     for agent in agents:
+        started = time.perf_counter()
         try:
             signal = agent.generate_signal(snapshot)
+            agent_runs.append(agent_run_record(agent, "ok", started))
             signals.append(signal)
             logger.info("Agent %s produced %s", agent.name, signal.get("action"))
             if audit_enabled:
@@ -167,6 +171,7 @@ def run_once(
                     repair_output=repair_output,
                 )
         except Exception as exc:
+            agent_runs.append(agent_run_record(agent, "error", started, exc))
             logger.exception("Agent %s failed", agent.name)
             errors.append({"agent": agent.name, "error": str(exc)})
             if audit_enabled:
@@ -297,6 +302,8 @@ def run_once(
         "positions": positions,
         "signals": signals,
         "errors": errors,
+        "agent_runs": agent_runs,
+        "account_kind": account_kind_of(snapshot.get("account")),
         "external_errors": external_errors,
         "correlations": correlations,
         "account_state": account_state,

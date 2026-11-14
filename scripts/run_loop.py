@@ -29,7 +29,7 @@ if str(repo_root) not in sys.path:
 from agents.agent_loader import load_agents
 from agents.trading_agent import create_trading_agent
 from data.account_state import update_account_state
-from data.agent_audit import log_agent_output
+from data.agent_audit import agent_run_record, log_agent_output
 from data.correlation_builder import correlations_from_rates
 from data.cycle_store import save_cycle
 from data.daily_state import update_daily_state
@@ -37,7 +37,7 @@ from data.market_snapshot import build_snapshot
 from data.metrics import summarize_cycle
 from data.portfolio_state import PortfolioUnavailableError, get_open_orders, get_open_positions
 from data.trade_history import get_deals_today
-from execution.mt5_executor import execute_signal, flatten_positions
+from execution.mt5_executor import account_kind_of, execute_signal, flatten_positions
 from fusion.fusion_engine import decision_signal, fuse_signals
 from maq_core.config import ConfigError, live_trading_issues, load_config
 from maq_core.logging import bind_log_context, unbind_log_context
@@ -209,6 +209,7 @@ def run_research_department(
     errors: list[dict[str, Any]] = []
     active_analysts = []
     vacation_analysts = []
+    agent_runs: list[dict[str, Any]] = []
 
     tool_cfg = load_yaml(config_dir / "tool_config.yaml")
     external_cfg = tool_cfg.get("external_data", {})
@@ -224,8 +225,10 @@ def run_research_department(
         snapshot["external_data"] = external_data
 
     for agent in agents:
+        started = time.perf_counter()
         try:
             signal = agent.generate_signal(snapshot)
+            agent_runs.append(agent_run_record(agent, "ok", started))
             signals.append(signal)
             active_analysts.append(agent.name)
             logger.info(
@@ -246,6 +249,7 @@ def run_research_department(
                 )
 
         except Exception as exc:
+            agent_runs.append(agent_run_record(agent, "error", started, exc))
             vacation_analysts.append(agent.name)
             errors.append({"agent": agent.name, "error": str(exc)})
             logger.warning("  [%s] On vacation (error: %s)", agent.name.upper(), str(exc)[:50])
@@ -273,6 +277,7 @@ def run_research_department(
             "error": "All analysts on vacation",
             "signals": [],
             "errors": errors,
+            "agent_runs": agent_runs,
             "snapshot": snapshot,
         }
 
@@ -292,6 +297,7 @@ def run_research_department(
         "snapshot": snapshot,
         "signals": signals,
         "errors": errors,
+        "agent_runs": agent_runs,
         "external_errors": external_errors,
         "fusion": fused,
         "active_analysts": active_analysts,
@@ -772,6 +778,8 @@ def main() -> None:
                             "positions": positions,
                             "signals": research_result.get("signals"),
                             "errors": research_result.get("errors"),
+                            "agent_runs": research_result.get("agent_runs", []),
+                            "account_kind": account_kind_of(account_info),
                             "external_errors": research_result.get("external_errors", []),
                             "correlations": correlations,
                             "account_state": account_state,

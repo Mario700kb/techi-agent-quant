@@ -102,6 +102,8 @@ def classify_agent_error(message: str) -> AgentState:
 
 
 def _account_kind(payload: dict[str, Any]) -> str | None:
+    if payload.get("account_kind"):  # written by run_loop / run_once since Phase 1
+        return str(payload["account_kind"])
     for holder in (payload.get("account"), payload.get("account_state"), payload.get("snapshot")):
         if isinstance(holder, dict):
             if isinstance(holder.get("account"), dict):
@@ -202,7 +204,12 @@ class CycleIngestor:
         else:
             run.status = (RunStatus.PARTIAL if run.agents_failed else RunStatus.COMPLETED).value
 
+        # Per-agent timing written by run_loop / run_once (``agent_runs``); older files lack it.
+        timings = {
+            str(r.get("agent")): r for r in payload.get("agent_runs") or [] if isinstance(r, dict)
+        }
         for signal in signals:
+            timing = _obj(timings.get(str(signal.get("model"))))
             risk = _obj(signal.get("risk"))
             context = _obj(signal.get("context"))
             analysis = _obj(signal.get("analysis"))
@@ -220,7 +227,7 @@ class CycleIngestor:
                     rationale=(
                         redact(str(analysis["setup"]))[:2000] if analysis.get("setup") else None
                     ),
-                    latency_ms=_float(signal.get("latency_ms")),
+                    latency_ms=_float(signal.get("latency_ms") or timing.get("latency_ms")),
                     tokens_in=_int(usage.get("prompt_tokens")),
                     tokens_out=_int(usage.get("completion_tokens")),
                     cost_usd=_float(usage.get("cost_usd")),
@@ -238,6 +245,7 @@ class CycleIngestor:
                     agent_id=agent[:64],
                     status=classify_agent_error(message).value,
                     error=redact(message)[:2000],
+                    latency_ms=_float(_obj(timings.get(agent)).get("latency_ms")),
                     created_at=started,
                 )
             )

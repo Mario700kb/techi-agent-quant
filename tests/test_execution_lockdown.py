@@ -530,6 +530,17 @@ class TestCycleEntryPoints:
         assert [cfg["dry_run"] for cfg in cycle] == [True]
         assert result["execution"]["status"] == "dry_run"
 
+    def test_run_once_records_agent_timing_for_the_dashboard(
+        self, config_dir: Path, cycle: list[Any]
+    ) -> None:
+        from orchestrator.cycle import run_once
+
+        result = run_once(config_dir, execute=False)
+        [record] = result["agent_runs"]
+        assert record["agent"] == "deepseek" and record["status"] == "ok"
+        assert record["latency_ms"] >= 0 and record["error"] is None
+        assert "account_kind" in result  # None here: the fake snapshot has no trade_mode
+
     def test_run_once_without_execute_never_calls_the_executor(
         self, config_dir: Path, cycle: list[Any]
     ) -> None:
