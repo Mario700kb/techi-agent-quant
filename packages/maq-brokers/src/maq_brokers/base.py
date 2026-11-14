@@ -62,6 +62,14 @@ class NoPriceError(BrokerError):
     """No quote is available for the symbol (market closed, not subscribed, ...)."""
 
 
+class AccountNotAllowedError(BrokerError):
+    """The broker account is not of an allowed type (Phase 2: DEMO only)."""
+
+    def __init__(self, kind: str) -> None:
+        self.kind = kind
+        super().__init__(f"account type {kind!r} is not allowed (DEMO accounts only)")
+
+
 class BrokerRejection(BrokerError):
     """The broker refused a management request (cancel, modify)."""
 

@@ -8,6 +8,7 @@ closes, modifies or cancels an order: the monitor only holds a
 from __future__ import annotations
 
 from dataclasses import asdict
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Query
@@ -20,14 +21,17 @@ from maq_api.schemas import (
     BrokerView,
     DealsView,
     DealView,
+    DiagnosticStep,
+    GatewayDiagnostics,
     MarketView,
     PaperView,
     PositionsView,
     PositionView,
     RiskOverview,
     SnapshotView,
+    SymbolSpecView,
 )
-from maq_api.status import ConnectionState, DataOrigin, EventCategory
+from maq_api.status import ConnectionState, DataOrigin, EventCategory, Severity
 from maq_api.views import (
     broker_view,
     event_view,
@@ -54,6 +58,53 @@ def get_market(ctx: Ctx) -> MarketView:
         broker_state=ctx.monitor.snapshot.state.value,
         stale_after_seconds=ctx.settings.stale_after_seconds,
         instruments=quote_views(ctx),
+    )
+
+
+@router.get("/market/specs", response_model=list[SymbolSpecView])
+def market_specs(ctx: Ctx) -> list[SymbolSpecView]:
+    """Symbol specifications read from the broker (only while connected to a DEMO account)."""
+    snap = ctx.monitor.snapshot
+    connected, _, origin = _live(ctx)
+    out = []
+    for instrument in ctx.monitor.instruments:
+        quote = snap.quotes.get(instrument)
+        spec = snap.specs.get(instrument) if connected else None
+        if spec is None:
+            out.append(SymbolSpecView(instrument=instrument, broker_symbol=quote.broker_symbol if quote else None,
+                                      available=False, origin=DataOrigin.UNAVAILABLE.value))  # fmt: skip
+            continue
+        out.append(
+            SymbolSpecView(
+                instrument=instrument, broker_symbol=spec.get("symbol"), available=True,
+                digits=spec.get("digits"), point=spec.get("point"),
+                contract_size=spec.get("contract_size"), volume_min=spec.get("volume_min"),
+                volume_max=spec.get("volume_max"), volume_step=spec.get("volume_step"),
+                tick_value=spec.get("tick_value"), currency_profit=spec.get("currency_profit") or None,
+                trade_allowed_by_broker=spec.get("trade_allowed"), origin=origin,
+            )
+        )  # fmt: skip
+    return out
+
+
+@router.get("/gateway/diagnostics", response_model=GatewayDiagnostics)
+async def gateway_diagnostics(ctx: Ctx) -> GatewayDiagnostics:
+    """Run the step-by-step Mac → Windows gateway check now (read-only requests only)."""
+    steps = await ctx.monitor.diagnose()
+    endpoint = ctx.monitor.endpoint
+    with ctx.database.session() as session:
+        failed = [s["name"] for s in steps if s["ok"] is False]
+        ctx.recorder.record(
+            session, EventCategory.BROKER, Severity.WARNING if failed else Severity.INFO,
+            "gateway_diagnostics", "gateway diagnostics: " + ("failed at " + ", ".join(failed) if failed else "all passed"),
+            details={"steps": [{"name": s["name"], "ok": s["ok"]} for s in steps]},
+        )  # fmt: skip
+    return GatewayDiagnostics(
+        ran_at=datetime.now(UTC),
+        configured=ctx.monitor.configured,
+        endpoint_transport=endpoint.transport if endpoint else None,
+        steps=[DiagnosticStep.model_validate(s) for s in steps],
+        passed=bool(steps) and all(s["ok"] is not False for s in steps),
     )
 
 

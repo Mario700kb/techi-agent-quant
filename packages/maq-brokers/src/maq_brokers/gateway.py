@@ -20,6 +20,7 @@ from pydantic import TypeAdapter
 
 from maq_brokers import events as _broker_events  # noqa: F401  (registers event kinds)
 from maq_brokers.base import (
+    AccountNotAllowedError,
     BrokerConnectionError,
     BrokerError,
     BrokerRejection,
@@ -73,7 +74,11 @@ class Mt5GatewayBroker:
         follow_events: bool = True,
         event_wait: float = 20.0,
         name: str = "mt5-gateway",
+        verify: bool | str = True,
     ) -> None:
+        """``verify``: TLS verification for ``https://`` gateways -- True, or a CA bundle path
+        for a self-signed gateway certificate."""
+        self._verify = verify
         self._base_url = base_url.rstrip("/")
         self._token = token
         self._transport = transport
@@ -100,6 +105,7 @@ class Mt5GatewayBroker:
             headers={"Authorization": f"Bearer {self._token}"},
             timeout=self._timeout,
             transport=self._transport,
+            verify=self._verify,
         )
         await self._get("/account")  # checks reachability and the token
         # Only events from now on: skip what the gateway buffered before.
@@ -131,6 +137,15 @@ class Mt5GatewayBroker:
             f"/bars/{symbol}", params={"timeframe": timeframe.value, "count": count}
         )
         return _BARS.validate_python(data)
+
+    async def available_symbols(self) -> list[str]:
+        data = await self._get("/symbols")
+        return [str(name) for name in data.get("symbols", [])]
+
+    async def status(self) -> dict[str, Any]:
+        """The gateway's ``/status``: terminal link, account type, masked login."""
+        data = await self._get("/status")
+        return dict(data)
 
     async def positions(self, symbol: str | None = None) -> list[Position]:
         params = {"symbol": symbol} if symbol else None
@@ -284,6 +299,9 @@ class Mt5GatewayBroker:
             )
         if response.status_code == 503 and error_code == "no_price":
             raise NoPriceError(str(detail))
+        if response.status_code == 423 and error_code == "account_not_demo":
+            kind = body.get("account_kind", "unknown") if isinstance(body, dict) else "unknown"
+            raise AccountNotAllowedError(str(kind))
         if response.status_code == 403 and error_code == "execution_locked":
             raise _refused_by_gateway(method, path, body)
         if response.status_code in (401, 403):

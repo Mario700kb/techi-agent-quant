@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from maq_brokers.base import Broker, Subscription
 from maq_brokers.paper import PaperBroker
@@ -100,6 +101,25 @@ class ReadOnlyBroker:
 
     async def find_order(self, client_order_id: str) -> OrderResult | None:
         return await self.inner.find_order(client_order_id)
+
+    async def available_symbols(self) -> list[str] | None:
+        """Symbol names the broker offers, or None when it cannot list them."""
+        lister = getattr(self.inner, "available_symbols", None)
+        if lister is None:
+            return None
+        names: list[str] = await lister()
+        return names
+
+    async def link_status(self) -> dict[str, Any] | None:
+        """The gateway's ``/status`` or the terminal's link state (read-only), if offered."""
+        status = getattr(self.inner, "status", None)
+        if status is not None:
+            data: dict[str, Any] = await status()
+            return data
+        terminal = getattr(self.inner, "terminal_status", None)
+        if terminal is not None:
+            return {"terminal": await terminal()}
+        return None
 
     def events(self) -> Subscription:
         return self.inner.events()

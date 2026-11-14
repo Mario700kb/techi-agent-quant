@@ -168,15 +168,25 @@
   },
   "broker": {
     "account": null,
+    "available_symbols": null,
     "checked_at": null,
     "configured": false,
+    "consecutive_failures": 0,
     "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+    "endpoint_transport": "refused",
+    "endpoint_warning": null,
     "execution": "DISABLED",
     "gateway_execution": null,
+    "gateway_reachable": null,
     "gateway_version": null,
+    "last_error_at": null,
     "last_ok_at": null,
     "latency_ms": null,
+    "next_retry_at": null,
+    "rejected_account_kind": null,
     "state": "not_configured",
+    "terminal_connected": null,
+    "terminal_ping_ms": null,
     "venue": "mt5-gateway"
   },
   "events": [
@@ -190,7 +200,7 @@
       "message": "maq-api 0.1.0 started (Phase 1: monitoring only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-14T15:39:56.596063Z"
+      "ts": "2026-11-14T16:24:17.295460Z"
     }
   ],
   "events/engine": {
@@ -202,16 +212,16 @@
   "health": {
     "components": [
       {
-        "checked_at": "2026-11-14T15:39:56.617128Z",
+        "checked_at": "2026-11-14T16:24:17.349965Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T15:39:56.617128Z",
+        "checked_at": "2026-11-14T16:24:17.349965Z",
         "detail": "sqlite",
-        "latency_ms": 0.11037499643862247,
+        "latency_ms": 0.3416669787839055,
         "name": "database",
         "state": "ok"
       },
@@ -223,14 +233,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-14T15:39:56.617128Z",
+        "checked_at": "2026-11-14T16:24:17.349965Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T15:39:56.617128Z",
+        "checked_at": "2026-11-14T16:24:17.349965Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -299,9 +309,9 @@
     "recent_errors": [],
     "schema_head": "0001",
     "schema_revision": "0001",
-    "started_at": "2026-11-14T15:39:56.555109Z",
+    "started_at": "2026-11-14T16:24:17.242452Z",
     "status": "ok",
-    "uptime_seconds": 0.062016,
+    "uptime_seconds": 0.107508,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -312,6 +322,7 @@
         "age_seconds": null,
         "ask": null,
         "bid": null,
+        "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
         "instrument": "XAUUSD",
@@ -324,6 +335,7 @@
         "age_seconds": null,
         "ask": null,
         "bid": null,
+        "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
         "instrument": "EURUSD",
@@ -336,6 +348,7 @@
         "age_seconds": null,
         "ask": null,
         "bid": null,
+        "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
         "instrument": "GBPUSD",
@@ -348,6 +361,7 @@
         "age_seconds": null,
         "ask": null,
         "bid": null,
+        "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
         "instrument": "USDJPY",
@@ -360,6 +374,7 @@
         "age_seconds": null,
         "ask": null,
         "bid": null,
+        "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
         "instrument": "USDCHF",
@@ -372,6 +387,7 @@
         "age_seconds": null,
         "ask": null,
         "bid": null,
+        "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
         "instrument": "AUDUSD",
@@ -384,6 +400,7 @@
         "age_seconds": null,
         "ask": null,
         "bid": null,
+        "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
         "instrument": "USDCAD",
@@ -396,6 +413,7 @@
         "age_seconds": null,
         "ask": null,
         "bid": null,
+        "broker_symbol": null,
         "error": "not_configured",
         "freshness": "unavailable",
         "instrument": "NZDUSD",
@@ -419,15 +437,25 @@
     },
     "broker": {
       "account": null,
+      "available_symbols": null,
       "checked_at": null,
       "configured": false,
+      "consecutive_failures": 0,
       "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+      "endpoint_transport": "refused",
+      "endpoint_warning": null,
       "execution": "DISABLED",
       "gateway_execution": null,
+      "gateway_reachable": null,
       "gateway_version": null,
+      "last_error_at": null,
       "last_ok_at": null,
       "latency_ms": null,
+      "next_retry_at": null,
+      "rejected_account_kind": null,
       "state": "not_configured",
+      "terminal_connected": null,
+      "terminal_ping_ms": null,
       "venue": "mt5-gateway"
     },
     "execution": {
@@ -448,7 +476,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-14T15:39:56.610404Z",
+    "generated_at": "2026-11-14T16:24:17.339800Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -485,22 +513,22 @@
         "message": "maq-api 0.1.0 started (Phase 1: monitoring only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-14T15:39:56.596063Z"
+        "ts": "2026-11-14T16:24:17.295460Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-14T15:39:56.609251Z",
+        "checked_at": "2026-11-14T16:24:17.336303Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T15:39:56.609251Z",
+        "checked_at": "2026-11-14T16:24:17.336303Z",
         "detail": "sqlite",
-        "latency_ms": 0.4915830213576555,
+        "latency_ms": 2.112707996275276,
         "name": "database",
         "state": "ok"
       },
@@ -512,14 +540,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-14T15:39:56.609251Z",
+        "checked_at": "2026-11-14T16:24:17.336303Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T15:39:56.609251Z",
+        "checked_at": "2026-11-14T16:24:17.336303Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",

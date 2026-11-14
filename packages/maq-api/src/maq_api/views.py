@@ -148,7 +148,21 @@ def risk_view(risk: RiskEvaluation) -> RiskEvaluationView:
 def broker_view(ctx: AppContext) -> BrokerView:
     snap = ctx.monitor.snapshot
     account = ctx.monitor.account_view()
+    endpoint = ctx.monitor.endpoint
+    terminal = snap.terminal or {}
     return BrokerView(
+        last_error_at=snap.last_error_at,
+        consecutive_failures=snap.consecutive_failures,
+        next_retry_at=snap.next_retry_at,
+        gateway_reachable=snap.gateway_reachable,
+        rejected_account_kind=snap.rejected_kind,
+        terminal_connected=terminal.get("connected"),
+        terminal_ping_ms=terminal.get("ping_ms"),
+        endpoint_transport=endpoint.transport if endpoint else None,
+        endpoint_warning=endpoint.warning if endpoint else None,
+        available_symbols=len(snap.available_symbols)
+        if snap.available_symbols is not None
+        else None,
         state=snap.state.value,
         configured=ctx.monitor.configured,
         detail=snap.detail,
@@ -172,6 +186,7 @@ def quote_views(ctx: AppContext) -> list[QuoteView]:
         if quote is None or quote.bid is None or quote.ask is None:
             views.append(
                 QuoteView(
+                    broker_symbol=quote.broker_symbol if quote else None,
                     instrument=instrument, bid=None, ask=None, spread=None, quote_time=None,
                     observed_at=None, age_seconds=None, freshness="unavailable",
                     origin=DataOrigin.UNAVAILABLE.value,
@@ -186,6 +201,7 @@ def quote_views(ctx: AppContext) -> list[QuoteView]:
         views.append(
             QuoteView(
                 instrument=instrument,
+                broker_symbol=quote.broker_symbol,
                 bid=quote.bid,
                 ask=quote.ask,
                 spread=round(quote.ask - quote.bid, 10),

@@ -9,7 +9,13 @@ Broker failures map onto status codes the client turns back into exceptions:
 502    ``broker_unavailable``      ``BrokerConnectionError`` (outcome unknown)
 503    ``no_price``                ``NoPriceError``
 403    ``execution_locked``        ``BrokerWriteRefused`` (Phase 1: every write)
+423    ``account_not_demo``        ``AccountNotAllowedError`` (Phase 2: DEMO only)
 =====  ==========================  ===========================================
+
+Phase 2 (read-only Demo monitoring): data routes serve only while the broker
+reports a DEMO (or simulated PAPER) account; any other account type gets 423.
+``/account`` never carries the account login: ``/status`` reports a masked one,
+so the identifier does not leave the Windows machine.
 
 Write routes (``POST /orders``, ``DELETE /orders/{id}``, position close and
 modify) ask the execution authorization boundary before calling the broker,
@@ -26,6 +32,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import secrets
+import time
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -38,6 +45,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from maq_brokers.base import (
+    AccountNotAllowedError,
     Broker,
     BrokerConnectionError,
     BrokerRejection,
@@ -100,6 +108,42 @@ class EventLog:
             return [event for n, event in self._items if n > seq], self._seq
 
 
+ALLOWED_ACCOUNT_KINDS = frozenset({"demo", "paper"})
+
+
+def mask_login(login: object) -> str | None:
+    if login is None or login == "":
+        return None
+    text = str(login)
+    return "*" * max(len(text) - 3, 1) + text[-3:]
+
+
+class AccountGuard:
+    """Serve data only for allowed account types; re-checks the account every ``ttl`` seconds."""
+
+    def __init__(self, broker: Broker, allowed: frozenset[str], ttl: float = 30.0) -> None:
+        self._broker = broker
+        self._allowed = allowed
+        self._ttl = ttl
+        self._kind: str | None = None
+        self._checked = 0.0
+
+    @property
+    def kind(self) -> str | None:
+        return self._kind
+
+    async def refresh(self) -> str:
+        account = await self._broker.account()
+        self._kind, self._checked = account.kind.value, time.monotonic()
+        return self._kind
+
+    async def check(self) -> None:
+        if self._kind is None or time.monotonic() - self._checked > self._ttl:
+            await self.refresh()
+        if self._kind not in self._allowed:
+            raise AccountNotAllowedError(self._kind or "unknown")
+
+
 def create_app(
     broker: Broker,
     *,
@@ -107,6 +151,8 @@ def create_app(
     poll: Callable[[], Awaitable[object]] | None = None,
     poll_interval: float = 1.0,
     event_capacity: int = 1000,
+    allowed_account_kinds: frozenset[str] = ALLOWED_ACCOUNT_KINDS,
+    account_check_ttl: float = 30.0,
 ) -> FastAPI:
     """Build the API around a connected broker.
 
@@ -116,6 +162,8 @@ def create_app(
     if len(token) < 16:
         raise ValueError("the gateway token must be at least 16 characters")
     events = EventLog(event_capacity)
+    account_guard = AccountGuard(broker, allowed_account_kinds, account_check_ttl)
+    started = time.monotonic()
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -139,7 +187,16 @@ def create_app(
         if scheme.lower() != "bearer" or not secrets.compare_digest(given, token):
             raise HTTPException(status_code=401, detail="missing or wrong bearer token")
 
+    async def demo_only() -> None:
+        await account_guard.check()
+
     auth = [Depends(authorized)]
+    data = [Depends(authorized), Depends(demo_only)]
+
+    @app.exception_handler(AccountNotAllowedError)
+    async def _not_demo(_: Request, error: AccountNotAllowedError) -> JSONResponse:
+        body = {"error": "account_not_demo", "account_kind": error.kind, "detail": str(error)}
+        return JSONResponse(body, status_code=423)
 
     @app.exception_handler(UnknownSymbolError)
     async def _unknown_symbol(_: Request, error: UnknownSymbolError) -> JSONResponse:
@@ -193,33 +250,71 @@ def create_app(
             "execution": "locked" if not broker_writes_permitted() else "unlocked",
         }
 
-    @app.get("/account", dependencies=auth)
+    @app.get("/account", dependencies=data)
     async def account() -> AccountState:
-        return await broker.account()
+        # The login stays on this machine; /status reports a masked form.
+        return (await broker.account()).model_copy(update={"login": None})
 
-    @app.get("/symbols/{symbol}", dependencies=auth)
+    @app.get("/symbols", dependencies=data)
+    async def available_symbols(search: str | None = None) -> dict[str, list[str]]:
+        lister = getattr(broker, "available_symbols", None)
+        if lister is None:
+            raise HTTPException(status_code=501, detail={"error": "not_supported"})
+        names: list[str] = await lister()
+        if search:
+            names = [n for n in names if n.upper().startswith(search.upper())]
+        return {"symbols": names}
+
+    @app.get("/status", dependencies=auth)
+    async def status() -> dict[str, Any]:
+        """Read-only link and account summary. Answers even for a non-demo account."""
+        info: dict[str, Any] = {
+            "gateway_version": __version__,
+            "broker": broker.name,
+            "execution": "locked" if not broker_writes_permitted() else "unlocked",
+            "uptime_seconds": round(time.monotonic() - started, 1),
+            "allowed_account_kinds": sorted(allowed_account_kinds),
+        }
+        try:
+            acct = await broker.account()
+        except BrokerConnectionError as error:
+            return {**info, "account_connected": False, "detail": str(error)}
+        terminal_status = getattr(broker, "terminal_status", None)
+        terminal = await terminal_status() if terminal_status is not None else None
+        return {
+            **info,
+            "account_connected": True,
+            "account_kind": acct.kind.value,
+            "account_allowed": acct.kind.value in allowed_account_kinds,
+            "server": acct.server,
+            "currency": acct.currency,
+            "login_masked": mask_login(acct.login),
+            "terminal": terminal,
+        }
+
+    @app.get("/symbols/{symbol}", dependencies=data)
     async def symbol_spec(symbol: str) -> SymbolSpec:
         return await broker.symbol_spec(symbol)
 
-    @app.get("/ticks/{symbol}", dependencies=auth)
+    @app.get("/ticks/{symbol}", dependencies=data)
     async def tick(symbol: str) -> Tick:
         return await broker.tick(symbol)
 
-    @app.get("/bars/{symbol}", dependencies=auth)
+    @app.get("/bars/{symbol}", dependencies=data)
     async def bars(
         symbol: str, timeframe: Timeframe, count: Annotated[int, Query(gt=0, le=10_000)]
     ) -> list[Bar]:
         return await broker.bars(symbol, timeframe, count)
 
-    @app.get("/positions", dependencies=auth)
+    @app.get("/positions", dependencies=data)
     async def positions(symbol: str | None = None) -> list[Position]:
         return await broker.positions(symbol)
 
-    @app.get("/orders/working", dependencies=auth)
+    @app.get("/orders/working", dependencies=data)
     async def working_orders(symbol: str | None = None) -> list[WorkingOrder]:
         return await broker.working_orders(symbol)
 
-    @app.get("/trades/closed", dependencies=auth)
+    @app.get("/trades/closed", dependencies=data)
     async def closed_trades(since: datetime | None = None) -> list[ClosedTrade]:
         return await broker.closed_trades(since)
 
@@ -228,7 +323,7 @@ def create_app(
         guard(WriteAction.SUBMIT, order.symbol, stop_loss=order.sl, volume=order.volume)
         return await broker.submit(order)
 
-    @app.get("/orders/{client_order_id}", dependencies=auth)
+    @app.get("/orders/{client_order_id}", dependencies=data)
     async def find_order(client_order_id: str) -> OrderResult:
         result = await broker.find_order(client_order_id)
         if result is None:

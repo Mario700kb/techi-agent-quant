@@ -16,6 +16,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -48,10 +49,15 @@ _SECURITY_HEADERS = {
 
 
 def create_app(
-    app_settings: ApiSettings | None = None, *, broker_factory: BrokerFactory | None = None
+    app_settings: ApiSettings | None = None,
+    *,
+    broker_factory: BrokerFactory | None = None,
+    gateway_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     app_settings = app_settings or ApiSettings.from_env()
-    context = AppContext.create(app_settings, broker_factory=broker_factory)
+    context = AppContext.create(
+        app_settings, broker_factory=broker_factory, gateway_transport=gateway_transport
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

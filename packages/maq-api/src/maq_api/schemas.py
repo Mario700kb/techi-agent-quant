@@ -219,10 +219,21 @@ class BrokerView(Model):
     gateway_execution: str | None
     account: AccountView | None
     execution: Literal["DISABLED"] = "DISABLED"
+    last_error_at: datetime | None = None
+    consecutive_failures: int = 0
+    next_retry_at: datetime | None = None
+    gateway_reachable: bool | None = None
+    rejected_account_kind: str | None = None
+    terminal_connected: bool | None = None
+    terminal_ping_ms: float | None = None
+    endpoint_transport: str | None = None
+    endpoint_warning: str | None = None
+    available_symbols: int | None = None
 
 
 class QuoteView(Model):
     instrument: str
+    broker_symbol: str | None = None
     bid: float | None
     ask: float | None
     spread: float | None
@@ -238,6 +249,37 @@ class MarketView(Model):
     broker_state: str
     stale_after_seconds: int
     instruments: list[QuoteView]
+
+
+class SymbolSpecView(Model):
+    instrument: str
+    broker_symbol: str | None
+    available: bool
+    digits: int | None = None
+    point: float | None = None
+    contract_size: float | None = None
+    volume_min: float | None = None
+    volume_max: float | None = None
+    volume_step: float | None = None
+    tick_value: float | None = None
+    currency_profit: str | None = None
+    trade_allowed_by_broker: bool | None = None
+    origin: str
+
+
+class DiagnosticStep(Model):
+    name: str
+    ok: bool | None
+    detail: str
+    latency_ms: float | None = None
+
+
+class GatewayDiagnostics(Model):
+    ran_at: datetime
+    configured: bool
+    endpoint_transport: str | None
+    steps: list[DiagnosticStep]
+    passed: bool
 
 
 class SnapshotView(Model):

@@ -18,6 +18,7 @@ class ConnectionState(StrEnum):
     STALE = "stale"  # reachable, but its data is older than the stale threshold
     ERROR = "error"  # reachable, but it answered with an error (e.g. wrong token)
     NOT_CONFIGURED = "not_configured"  # nothing to connect to (no URL / no token)
+    REJECTED = "rejected"  # connected, but the account is not DEMO: no data is kept (Phase 2)
 
 
 class ServiceState(StrEnum):

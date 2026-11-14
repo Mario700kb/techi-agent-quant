@@ -1,21 +1,60 @@
-"""``maq-gateway``: run the gateway next to a MetaTrader 5 terminal (Windows)."""
+"""``maq-gateway``: run the read-only gateway next to a MetaTrader 5 terminal (Windows).
+
+Safety rules enforced at start-up (Phase 2):
+
+* **Never public.** The gateway binds to loopback or to one *private* address
+  (10/8, 172.16/12, 192.168/16, the 100.64/10 range Tailscale uses, IPv6 ULA).
+  ``0.0.0.0``, ``::`` and public addresses are refused.
+* **DEMO only.** After connecting, the account type must be DEMO; any other
+  type stops the gateway with exit code 3.
+* **No password over the wire.** ``MAQ_MT5_PASSWORD`` is only passed to the
+  local terminal and is never served or logged; logs show a masked login.
+* **Encrypted transport (optional).** ``--ssl-certfile/--ssl-keyfile`` serve
+  HTTPS; otherwise use a trusted tunnel (Tailscale, SSH) for remote access.
+* Every write route answers 403 (``maq_core.safety``).
+"""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import ipaddress
 import os
 import sys
 from collections.abc import Sequence
 from datetime import timedelta
 
 TOKEN_ENV = "MAQ_GATEWAY_TOKEN"
+# Explicit allowlist (ipaddress.is_private also counts documentation and reserved ranges).
+PRIVATE_NETWORKS = tuple(
+    ipaddress.ip_network(net)
+    for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")
+)
+
+
+def bind_problem(host: str) -> str | None:
+    """Why ``host`` must not be used as a bind address, or None when it is acceptable."""
+    if host in ("localhost",):
+        return None
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return f"{host!r} is not an IP address; bind to 127.0.0.1 or one private interface address"
+    if address.is_unspecified:
+        return (
+            f"{host} listens on every interface (including public ones); pick one private address"
+        )
+    if address.is_loopback:
+        return None
+    if any(address in net for net in PRIVATE_NETWORKS if net.version == address.version):
+        return None
+    return f"{host} is not a loopback or private address; the gateway must never be public"
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="maq-gateway", description=__doc__)
+    parser = argparse.ArgumentParser(prog="maq-gateway", description=__doc__.split("\n\n")[0])
     parser.add_argument("--terminal", help="path to terminal64.exe (default: auto-detect)")
-    parser.add_argument("--host", default="127.0.0.1", help="interface to listen on")
+    parser.add_argument("--host", default="127.0.0.1", help="loopback or one private address")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--login", type=int, help="account number (default: the logged-in one)")
     parser.add_argument("--server", help="trade server name, with --login")
@@ -26,6 +65,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="trade server time minus UTC, e.g. 2 or 3 for most FX brokers",
     )
     parser.add_argument("--poll-interval", type=float, default=1.0, help="seconds between polls")
+    parser.add_argument("--ssl-certfile", help="serve HTTPS with this certificate (PEM)")
+    parser.add_argument("--ssl-keyfile", help="private key for --ssl-certfile (PEM)")
     return parser.parse_args(argv)
 
 
@@ -35,12 +76,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     if len(token) < 16:
         print(f"Set {TOKEN_ENV} to a random string of at least 16 characters.", file=sys.stderr)
         return 2
+    problem = bind_problem(args.host)
+    if problem:
+        print(f"Refusing to start: {problem}.", file=sys.stderr)
+        return 2
+    if bool(args.ssl_certfile) != bool(args.ssl_keyfile):
+        print("--ssl-certfile and --ssl-keyfile go together.", file=sys.stderr)
+        return 2
 
     import uvicorn
 
     from maq_brokers.base import BrokerConnectionError
     from maq_brokers.mt5 import Mt5Broker
-    from maq_mt5_gateway.app import create_app
+    from maq_mt5_gateway.app import create_app, mask_login
 
     broker = Mt5Broker(
         terminal_path=args.terminal,
@@ -50,21 +98,42 @@ def main(argv: Sequence[str] | None = None) -> int:
         server_time_offset=timedelta(hours=args.server_offset_hours),
     )
 
-    async def serve() -> None:
+    async def serve() -> int:
         await broker.connect()
+        account = await broker.account()
+        if account.kind.value != "demo":
+            print(
+                f"Refusing to serve: the terminal is logged into a {account.kind.value.upper()} "
+                "account. Phase 2 allows DEMO accounts only.",
+                file=sys.stderr,
+            )
+            await broker.close()
+            return 3
+        scheme = "https" if args.ssl_certfile else "http"
+        print(
+            f"maq-gateway: DEMO account {mask_login(account.login)} on {account.server}; "
+            f"read-only, writes locked; listening on {scheme}://{args.host}:{args.port}"
+        )
         app = create_app(broker, token=token, poll=broker.poll, poll_interval=args.poll_interval)
-        server = uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port))
+        config = uvicorn.Config(
+            app,
+            host=args.host,
+            port=args.port,
+            ssl_certfile=args.ssl_certfile,
+            ssl_keyfile=args.ssl_keyfile,
+            access_log=False,  # request lines can carry symbols and ids; keep the console quiet
+        )
         try:
-            await server.serve()
+            await uvicorn.Server(config).serve()
         finally:
             await broker.close()
+        return 0
 
     try:
-        asyncio.run(serve())
+        return asyncio.run(serve())
     except BrokerConnectionError as error:
         print(f"Cannot connect to MetaTrader 5: {error}", file=sys.stderr)
         return 1
-    return 0
 
 
 if __name__ == "__main__":  # pragma: no cover

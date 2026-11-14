@@ -1,13 +1,22 @@
-"""Read-only view of the MT5 demo account through the gateway (Windows).
+"""Read-only view of the MT5 Demo account through the gateway (Windows → Mac).
 
-The monitor holds a ``ReadOnlyBroker`` -- there is no submit, close, modify or
-cancel to call. It polls the gateway for account, quotes, positions and
-closed trades, keeps the latest values in memory, stores quotes in
-``market_snapshots`` (bounded) and records link changes in ``broker_status``.
+Connection model: MT5 terminal → maq-gateway (Windows, private address) →
+this monitor (server-side, holds the bearer token) → the dashboard (browser,
+never sees the token).
 
-Without ``MAQ_GATEWAY_URL`` / ``MAQ_GATEWAY_TOKEN`` the state is
-``not_configured``; when the gateway is down it is ``disconnected``. Values
-are never invented: unknown stays unknown, and each value carries its age.
+* **Read-only by construction.** The monitor holds a ``ReadOnlyBroker``: there
+  is no submit, close, modify or cancel to call.
+* **DEMO only (Phase 2).** A non-demo account (the gateway's 423, or a
+  non-demo account type) moves the link to ``rejected``; no balances,
+  positions or quotes are kept while it lasts.
+* **Unknown is not zero.** Failures keep values ``None`` (never 0 or []) and
+  quotes kept from before a failure are reported STALE.
+* **Endpoint policy.** Public or unverifiable gateway URLs are refused before
+  any request (``maq_api.services.endpoint``).
+* **Reconnection.** Failures back off exponentially (poll interval * 2^n,
+  capped); the next attempt time is reported.
+* **Broker symbol names.** ``XAUUSD`` is resolved to the broker's name
+  (``XAUUSD.a``, ``XAUUSDm`` …) from the gateway's symbol list.
 """
 
 from __future__ import annotations
@@ -27,20 +36,31 @@ from sqlalchemy import delete, func, select
 from maq_api.db.models import BrokerStatus, MarketSnapshot
 from maq_api.db.session import Database
 from maq_api.redaction import mask_login
+from maq_api.services.endpoint import EndpointCheck, check_gateway_url
 from maq_api.services.events import EventRecorder
 from maq_api.settings import ApiSettings
 from maq_api.status import ConnectionState, DataOrigin, EventCategory, Severity
-from maq_brokers.base import Broker, BrokerConnectionError, BrokerError, NoPriceError
+from maq_brokers.base import (
+    AccountNotAllowedError,
+    Broker,
+    BrokerConnectionError,
+    BrokerError,
+    NoPriceError,
+)
 from maq_brokers.gateway import Mt5GatewayBroker
 from maq_brokers.safety import ReadOnlyBroker
 from maq_core.domain import AccountState, ClosedTrade, Position, Tick
 
 log = logging.getLogger(__name__)
 
+MAX_BACKOFF_SECONDS = 120
+SYMBOL_REFRESH_POLLS = 30
+
 
 @dataclass
 class QuoteState:
     instrument: str
+    broker_symbol: str | None = None
     bid: float | None = None
     ask: float | None = None
     quote_time: datetime | None = None
@@ -54,16 +74,25 @@ class BrokerSnapshot:
     detail: str | None = None
     checked_at: datetime | None = None
     last_ok_at: datetime | None = None
+    last_error_at: datetime | None = None
+    consecutive_failures: int = 0
+    next_retry_at: datetime | None = None
     latency_ms: float | None = None
+    gateway_reachable: bool | None = None
     gateway_version: str | None = None
     gateway_execution: str | None = None
     account: AccountState | None = None
     account_at: datetime | None = None
+    rejected_kind: str | None = None
+    login_masked: str | None = None
+    terminal: dict[str, Any] | None = None
     positions: list[Position] | None = None
     positions_error: str | None = None
     deals: list[ClosedTrade] | None = None
     deals_error: str | None = None
     quotes: dict[str, QuoteState] = field(default_factory=dict)
+    available_symbols: list[str] | None = None
+    specs: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @property
     def origin(self) -> DataOrigin:
@@ -73,10 +102,34 @@ class BrokerSnapshot:
             "demo": DataOrigin.DEMO,
             "real": DataOrigin.REAL,
             "contest": DataOrigin.CONTEST,
+            "paper": DataOrigin.PAPER,
         }.get(self.account.kind.value, DataOrigin.UNKNOWN)
 
 
 BrokerFactory = Callable[[], Broker]
+
+
+def resolve_symbol(
+    instrument: str, available: list[str] | None, overrides: dict[str, str] | None = None
+) -> str | None:
+    """The broker's name for ``instrument``.
+
+    An operator override (``MAQ_API_SYMBOL_MAP``) wins; then an exact match; then the
+    shortest name starting with the instrument (ties: alphabetical). None when the
+    broker does not offer it.
+    """
+    wanted = instrument.upper()
+    if overrides and wanted in overrides:
+        return overrides[wanted]
+    if available is None:
+        return instrument  # the broker cannot list symbols: try the plain name
+    by_upper = {name.upper(): name for name in available}
+    if wanted in by_upper:
+        return by_upper[wanted]
+    candidates = sorted(
+        (n for n in available if n.upper().startswith(wanted)), key=lambda n: (len(n), n)
+    )
+    return candidates[0] if candidates else None
 
 
 class MarketMonitor:
@@ -87,24 +140,31 @@ class MarketMonitor:
         recorder: EventRecorder,
         *,
         broker_factory: BrokerFactory | None = None,
-        health_transport: httpx.AsyncBaseTransport | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
         on_change: Callable[[], None] | None = None,
     ) -> None:
         self.settings = settings
         self.database = database
         self.recorder = recorder
         self._factory = broker_factory
-        self._health_transport = health_transport
+        self._transport = transport
         self._on_change = on_change
         self._broker: ReadOnlyBroker | None = None
         self._instruments: tuple[str, ...] = settings.instruments
-        initial = (
-            ConnectionState.DISCONNECTED if self.configured else ConnectionState.NOT_CONFIGURED
+        self._polls_since_symbols = SYMBOL_REFRESH_POLLS
+        self.endpoint: EndpointCheck | None = (
+            None if broker_factory is not None else check_gateway_url(settings.gateway_url)
         )
-        self.snapshot = BrokerSnapshot(
-            state=initial,
-            detail=None if self.configured else "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
-        )
+        if not self.configured:
+            initial, detail = (
+                ConnectionState.NOT_CONFIGURED,
+                "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+            )
+        elif self.endpoint is not None and not self.endpoint.ok:
+            initial, detail = ConnectionState.ERROR, f"gateway URL refused: {self.endpoint.detail}"
+        else:
+            initial, detail = ConnectionState.DISCONNECTED, "not polled yet"
+        self.snapshot = BrokerSnapshot(state=initial, detail=detail)
         self._last_recorded_state: str | None = None
         self._lock = asyncio.Lock()
 
@@ -114,10 +174,14 @@ class MarketMonitor:
 
     def set_instruments(self, instruments: tuple[str, ...]) -> None:
         self._instruments = instruments
+        self._polls_since_symbols = SYMBOL_REFRESH_POLLS  # resolve the new list on the next poll
 
     @property
     def instruments(self) -> tuple[str, ...]:
         return self._instruments
+
+    def _verify(self) -> bool | str:
+        return self.settings.gateway_ca_bundle or True
 
     def _make_broker(self) -> ReadOnlyBroker:
         if self._factory is not None:
@@ -128,14 +192,16 @@ class MarketMonitor:
                 self.settings.gateway_url,
                 token=self.settings.gateway_token,
                 follow_events=False,
-                timeout=5.0,
+                timeout=float(self.settings.gateway_timeout_seconds),
+                transport=self._transport,
+                verify=self._verify(),
             )
         )
 
     # ------------------------------------------------------------------ polling
-    async def poll_once(self) -> BrokerSnapshot:
+    async def poll_once(self, *, force: bool = False) -> BrokerSnapshot:
         async with self._lock:
-            await self._poll()
+            await self._poll(force=force)
             self._persist()
             if self._on_change is not None:
                 self._on_change()
@@ -155,13 +221,20 @@ class MarketMonitor:
                 await self._broker.close()
             self._broker = None
 
-    async def _poll(self) -> None:
+    async def _poll(self, *, force: bool = False) -> None:
         snap = self.snapshot
         now = datetime.now(UTC)
-        snap.checked_at = now
         if not self.configured:
-            snap.state = ConnectionState.NOT_CONFIGURED
+            snap.state, snap.checked_at = ConnectionState.NOT_CONFIGURED, now
             return
+        if self.endpoint is not None and not self.endpoint.ok:
+            snap.state, snap.checked_at = ConnectionState.ERROR, now
+            snap.detail = f"gateway URL refused: {self.endpoint.detail}"
+            return
+        if not force and snap.next_retry_at is not None and now < snap.next_retry_at:
+            self._age_out(now)
+            return  # backing off after a failure
+        snap.checked_at = now
         await self._health()
         start = time.perf_counter()
         try:
@@ -169,72 +242,245 @@ class MarketMonitor:
                 broker = self._make_broker()
                 await broker.connect()
                 self._broker = broker
+                self._polls_since_symbols = SYMBOL_REFRESH_POLLS
             account = await self._broker.account()
+            link = await self._broker.link_status()
+        except AccountNotAllowedError as error:
+            await self._reject(error.kind, now)
+            return
         except BrokerConnectionError as error:
-            await self._drop(ConnectionState.DISCONNECTED, str(error))
+            await self._fail(ConnectionState.DISCONNECTED, str(error), now)
             return
         except BrokerError as error:  # e.g. wrong token
-            await self._drop(ConnectionState.ERROR, str(error))
+            await self._fail(ConnectionState.ERROR, str(error), now)
+            return
+        except Exception as error:  # anything unexpected: an error state, never a crash
+            log.exception("gateway poll failed")
+            await self._fail(ConnectionState.ERROR, f"{type(error).__name__}: {error}", now)
+            return
+        if account.kind.value != "demo":
+            await self._reject(account.kind.value, now)
             return
         snap.latency_ms = (time.perf_counter() - start) * 1000
-        snap.account, snap.account_at = account, now
-        snap.last_ok_at = now
+        snap.account, snap.account_at, snap.rejected_kind = account, now, None
+        snap.login_masked = (link or {}).get("login_masked") or mask_login(account.login)
+        snap.terminal = (link or {}).get("terminal")
+        snap.last_ok_at, snap.consecutive_failures, snap.next_retry_at = now, 0, None
         snap.state, snap.detail = ConnectionState.CONNECTED, None
         broker = self._broker
+        await self._refresh_symbols(broker)
         try:
             snap.positions, snap.positions_error = await broker.positions(), None
         except BrokerError as error:
-            # Unknown is not empty: keep the error, drop the stale list.
-            snap.positions, snap.positions_error = None, str(error)
+            snap.positions, snap.positions_error = None, str(error)  # unknown, not empty
         try:
-            since = now - timedelta(days=7)
-            snap.deals, snap.deals_error = await broker.closed_trades(since), None
+            snap.deals, snap.deals_error = await broker.closed_trades(now - timedelta(days=7)), None
         except BrokerError as error:
             snap.deals, snap.deals_error = None, str(error)
         for instrument in self._instruments:
             quote = snap.quotes.setdefault(instrument, QuoteState(instrument))
+            symbol = resolve_symbol(instrument, snap.available_symbols, self.settings.symbol_map)
+            quote.broker_symbol = symbol
+            if symbol is None:
+                quote.error = "not offered by this broker"
+                continue
             try:
-                tick: Tick = await broker.tick(instrument)
+                tick: Tick = await broker.tick(symbol)
             except (NoPriceError, BrokerError) as error:
                 quote.error = str(error)
                 continue
             quote.bid, quote.ask, quote.quote_time = tick.bid, tick.ask, tick.time
             quote.observed_at, quote.error = now, None
-        stale = [
-            q for q in snap.quotes.values() if q.quote_time and self.age(q.quote_time) is not None
-            and (self.age(q.quote_time) or 0) > self.settings.stale_after_seconds
-        ]  # fmt: skip
-        if stale and len(stale) == len([q for q in snap.quotes.values() if q.quote_time]):
+            if instrument not in snap.specs:
+                with contextlib.suppress(BrokerError):
+                    snap.specs[instrument] = (await broker.symbol_spec(symbol)).model_dump(
+                        mode="json"
+                    )
+        timed = [q for q in snap.quotes.values() if q.quote_time]
+        if timed and all(
+            (self.age(q.quote_time) or 0) > self.settings.stale_after_seconds for q in timed
+        ):
             snap.state = ConnectionState.STALE
             snap.detail = "connected, but every quote is older than the stale threshold"
+
+    async def _refresh_symbols(self, broker: ReadOnlyBroker) -> None:
+        self._polls_since_symbols += 1
+        if self._polls_since_symbols < SYMBOL_REFRESH_POLLS and self.snapshot.available_symbols:
+            return
+        with contextlib.suppress(BrokerError):
+            self.snapshot.available_symbols = await broker.available_symbols()
+            self._polls_since_symbols = 0
 
     async def _health(self) -> None:
         if self._factory is not None or not self.settings.gateway_url:
             return
         try:
             async with httpx.AsyncClient(
-                base_url=self.settings.gateway_url, timeout=3.0, transport=self._health_transport
+                base_url=self.settings.gateway_url,
+                timeout=float(self.settings.gateway_timeout_seconds),
+                transport=self._transport,
+                verify=self._verify(),
             ) as client:
                 response = await client.get("/health")
             data = response.json() if response.status_code == 200 else {}
+            self.snapshot.gateway_reachable = response.status_code == 200
         except (httpx.HTTPError, ValueError):
             data = {}
+            self.snapshot.gateway_reachable = False
         self.snapshot.gateway_version = data.get("version")
         self.snapshot.gateway_execution = data.get("execution")
 
-    async def _drop(self, state: ConnectionState, detail: str) -> None:
+    def _backoff(self, now: datetime) -> None:
+        snap = self.snapshot
+        snap.consecutive_failures += 1
+        snap.last_error_at = now
+        delay = min(
+            self.settings.market_poll_seconds * 2 ** (snap.consecutive_failures - 1),
+            MAX_BACKOFF_SECONDS,
+        )
+        snap.next_retry_at = now + timedelta(seconds=delay)
+
+    def _age_out(self, now: datetime) -> None:
+        """While backing off, nothing new arrives: kept quotes are stale by definition."""
+        self.snapshot.checked_at = now
+
+    async def _fail(self, state: ConnectionState, detail: str, now: datetime) -> None:
         snap = self.snapshot
         snap.state, snap.detail = state, detail[:500]
-        snap.positions = None
-        snap.positions_error = "broker not connected"
+        snap.positions, snap.positions_error = None, "broker not connected"
+        snap.deals, snap.deals_error = None, "broker not connected"
+        snap.terminal = None
+        self._backoff(now)
         await self.close()
+
+    async def _reject(self, kind: str, now: datetime) -> None:
+        """A non-demo account: keep nothing from it."""
+        snap = self.snapshot
+        snap.state = ConnectionState.REJECTED
+        snap.detail = f"{kind.upper()} account rejected: Phase 2 monitors DEMO accounts only"
+        snap.rejected_kind = kind
+        snap.account = snap.account_at = None
+        snap.login_masked = None
+        snap.positions, snap.positions_error = None, "account rejected"
+        snap.deals, snap.deals_error = None, "account rejected"
+        snap.quotes.clear()
+        snap.specs.clear()
+        self._backoff(now)
+        await self.close()
+
+    # ------------------------------------------------------------------ diagnostics
+    async def diagnose(self) -> list[dict[str, Any]]:
+        """Step-by-step connection check against the gateway (read-only requests only)."""
+        steps: list[dict[str, Any]] = []
+
+        def step(name: str, ok: bool | None, detail: str, latency_ms: float | None = None) -> None:
+            steps.append({"name": name, "ok": ok, "detail": detail, "latency_ms": latency_ms})
+
+        if self._factory is not None:
+            await self.poll_once(force=True)
+            snap = self.snapshot
+            step("broker", snap.state is ConnectionState.CONNECTED, snap.detail or snap.state.value)
+            return steps
+        url, token = self.settings.gateway_url, self.settings.gateway_token
+        step("configuration", bool(url and token),
+             "gateway URL and token are set" if url and token else "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN")  # fmt: skip
+        endpoint = check_gateway_url(url)
+        step(
+            "endpoint policy",
+            endpoint.ok,
+            endpoint.detail + (f" — {endpoint.warning}" if endpoint.warning else ""),
+        )
+        if not (url and token and endpoint.ok):
+            return steps
+        if len(token) < 16:
+            step("token", False, "the token is shorter than 16 characters")
+            return steps
+        timeout = float(self.settings.gateway_timeout_seconds)
+        async with httpx.AsyncClient(base_url=url, timeout=timeout, transport=self._transport,
+                                     verify=self._verify()) as client:  # fmt: skip
+            start = time.perf_counter()
+            try:
+                health = await client.get("/health")
+                body = health.json()
+            except (httpx.HTTPError, ValueError) as error:
+                step(
+                    "reachability",
+                    False,
+                    f"no answer from {url}: {type(error).__name__} (timeout {timeout:.0f}s)",
+                )
+                return steps
+            step("reachability", health.status_code == 200, f"gateway {body.get('version', '?')} answered",
+                 (time.perf_counter() - start) * 1000)  # fmt: skip
+            step("execution lock", body.get("execution") == "locked",
+                 f"gateway reports execution {body.get('execution', 'unknown')}")  # fmt: skip
+            headers = {"Authorization": f"Bearer {token}"}
+            start = time.perf_counter()
+            try:
+                status = await client.get("/status", headers=headers)
+            except httpx.HTTPError as error:
+                step("authentication", False, f"/status failed: {type(error).__name__}")
+                return steps
+            latency = (time.perf_counter() - start) * 1000
+            if status.status_code in (401, 403):
+                step(
+                    "authentication",
+                    False,
+                    "the gateway refused the token (MAQ_GATEWAY_TOKEN differs)",
+                    latency,
+                )
+                return steps
+            info = status.json() if status.status_code == 200 else {}
+            step("authentication", status.status_code == 200, f"HTTP {status.status_code}", latency)
+            if not info.get("account_connected"):
+                step(
+                    "MT5 terminal",
+                    False,
+                    str(info.get("detail") or "the terminal is not answering"),
+                )
+                return steps
+            terminal = info.get("terminal") or {}
+            step("MT5 terminal", terminal.get("connected") is not False,
+                 "connected to the trade server" if terminal.get("connected") else
+                 "link to the trade server unknown" if terminal.get("connected") is None else
+                 "NOT connected to the trade server")  # fmt: skip
+            kind = str(info.get("account_kind", "unknown"))
+            step("account type", kind == "demo", f"{kind.upper()} ({info.get('login_masked') or 'login hidden'}, "
+                 f"{info.get('server') or 'server ?'})" + ("" if kind == "demo" else " — only DEMO is allowed"))  # fmt: skip
+            if kind != "demo":
+                return steps
+            first = self._instruments[0] if self._instruments else "EURUSD"
+            try:
+                symbols = (
+                    await client.get("/symbols", params={"search": first}, headers=headers)
+                ).json()
+                name = resolve_symbol(
+                    first, list(symbols.get("symbols", [])), self.settings.symbol_map
+                )
+                if name is None:
+                    step("market data", False, f"{first} is not offered by this broker")
+                    return steps
+                tick = await client.get(f"/ticks/{name}", headers=headers)
+                data = tick.json()
+                age = (
+                    self.age(datetime.fromisoformat(str(data["time"]).replace("Z", "+00:00")))
+                    if tick.status_code == 200
+                    else None
+                )
+                stale = age is not None and age > self.settings.stale_after_seconds
+                step("market data", tick.status_code == 200,
+                     f"{first} → {name}: bid {data.get('bid')} ask {data.get('ask')}, tick age "
+                     f"{age:.0f}s{' (STALE)' if stale else ''}" if tick.status_code == 200 else
+                     f"{name}: HTTP {tick.status_code} {data.get('error', '')}")  # fmt: skip
+            except (httpx.HTTPError, ValueError, KeyError) as error:
+                step("market data", False, f"quote request failed: {type(error).__name__}")
+        return steps
 
     # ------------------------------------------------------------------ persistence
     def _persist(self) -> None:
         snap = self.snapshot
         with self.database.session() as session:
             if snap.state.value != self._last_recorded_state:
-                kind = snap.account.kind.value if snap.account else None
+                kind = snap.account.kind.value if snap.account else snap.rejected_kind
                 session.add(
                     BrokerStatus(
                         venue="mt5-gateway",
@@ -245,21 +491,23 @@ class MarketMonitor:
                         detail=snap.detail,
                     )
                 )
-                severity = (
-                    Severity.INFO
-                    if snap.state in (ConnectionState.CONNECTED, ConnectionState.NOT_CONFIGURED)
-                    else Severity.WARNING
-                )
-                self.recorder.record(
-                    session, EventCategory.BROKER, severity, f"broker_{snap.state.value}",
-                    f"MT5 gateway is {snap.state.value}" + (f": {snap.detail}" if snap.detail else ""),
-                    details={"account_kind": kind},
-                )  # fmt: skip
-                if snap.account is not None and snap.account.kind.value != "demo":
+                if snap.state is ConnectionState.REJECTED:
                     self.recorder.record(
-                        session, EventCategory.SAFETY, Severity.CRITICAL, "non_demo_account",
-                        f"the gateway reports a {snap.account.kind.value.upper()} account; "
-                        "it is shown read-only and can never be traded",
+                        session, EventCategory.SAFETY, Severity.CRITICAL, "non_demo_account_rejected",
+                        f"the gateway reports a {str(kind).upper()} account; it was rejected and no "
+                        "data from it is kept (DEMO accounts only)",
+                        details={"account_kind": kind},
+                    )  # fmt: skip
+                else:
+                    severity = (
+                        Severity.INFO
+                        if snap.state in (ConnectionState.CONNECTED, ConnectionState.NOT_CONFIGURED)
+                        else Severity.WARNING
+                    )
+                    self.recorder.record(
+                        session, EventCategory.BROKER, severity, f"broker_{snap.state.value}",
+                        f"MT5 gateway is {snap.state.value}" + (f": {snap.detail}" if snap.detail else ""),
+                        details={"account_kind": kind, "failures": snap.consecutive_failures},
                     )  # fmt: skip
                 self._last_recorded_state = snap.state.value
             origin = snap.origin.value
@@ -297,12 +545,13 @@ class MarketMonitor:
         return max((datetime.now(UTC) - when).total_seconds(), 0.0)
 
     def account_view(self) -> dict[str, Any] | None:
-        account = self.snapshot.account
+        snap = self.snapshot
+        account = snap.account
         if account is None:
             return None
         return {
             "kind": account.kind.value,
-            "origin": self.snapshot.origin.value,
+            "origin": snap.origin.value,
             "currency": account.currency,
             "balance": account.balance,
             "equity": account.equity,
@@ -310,9 +559,9 @@ class MarketMonitor:
             "margin_free": account.margin_free,
             "margin_level": account.margin_level,
             "leverage": account.leverage,
-            "login_masked": mask_login(account.login),
+            "login_masked": snap.login_masked,
             "server": account.server,
             "trade_allowed_by_broker": account.trade_allowed,
-            "as_of": self.snapshot.account_at,
-            "age_seconds": self.age(self.snapshot.account_at),
+            "as_of": snap.account_at,
+            "age_seconds": self.age(snap.account_at),
         }

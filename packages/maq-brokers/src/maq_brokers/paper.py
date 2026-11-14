@@ -231,6 +231,9 @@ class PaperBroker:
         return bars[max(0, end - count) : end]
 
     # ------------------------------------------------------------------ account
+    async def available_symbols(self) -> list[str]:
+        return sorted(self._specs)
+
     async def account(self) -> AccountState:
         self._advance_time()
         equity = self._equity()

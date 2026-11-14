@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import httpx
 from sqlalchemy.orm import Session
 
 from maq_api import __version__
@@ -45,7 +46,11 @@ class AppContext:
 
     @classmethod
     def create(
-        cls, settings: ApiSettings, *, broker_factory: BrokerFactory | None = None
+        cls,
+        settings: ApiSettings,
+        *,
+        broker_factory: BrokerFactory | None = None,
+        gateway_transport: httpx.AsyncBaseTransport | None = None,
     ) -> AppContext:
         database = Database(settings.database_url)
         recorder = EventRecorder(settings.event_retention)
@@ -53,8 +58,11 @@ class AppContext:
             settings=settings,
             database=database,
             recorder=recorder,
-            monitor=MarketMonitor(settings, database, recorder, broker_factory=broker_factory),
-        )
+            monitor=MarketMonitor(
+                settings, database, recorder, broker_factory=broker_factory,
+                transport=gateway_transport,
+            ),
+        )  # fmt: skip
         context.monitor._on_change = context.bump
         return context
 

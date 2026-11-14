@@ -288,6 +288,25 @@ class Mt5Broker:
         self._account_kind = state.kind.value
         return state
 
+    async def available_symbols(self) -> list[str]:
+        """Every symbol name the broker offers (read-only; includes suffixes like ``XAUUSD.a``)."""
+        return sorted({str(row.name) for row in await self._query("symbols_get")})
+
+    async def terminal_status(self) -> dict[str, Any]:
+        """The terminal's link to the trade server (read-only)."""
+        mt5 = self._require()
+        if not hasattr(mt5, "terminal_info"):
+            return {"connected": None, "detail": "terminal_info not available"}
+        info = await self._call("terminal_info")
+        if info is None:
+            return {"connected": False, "detail": await self._last_error()}
+        return {
+            "connected": bool(getattr(info, "connected", False)),
+            "build": getattr(info, "build", None),
+            "ping_ms": (float(getattr(info, "ping_last", 0)) / 1000) or None,
+            "company": str(getattr(info, "company", "")) or None,
+        }
+
     async def positions(self, symbol: str | None = None) -> list[Position]:
         rows = await self._query("positions_get", **({"symbol": symbol} if symbol else {}))
         return [self._position(row) for row in rows]

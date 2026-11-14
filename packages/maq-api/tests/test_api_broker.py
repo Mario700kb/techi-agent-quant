@@ -155,17 +155,22 @@ def test_quotes_kept_from_before_a_disconnect_are_stale(
     assert quotes["EURUSD"]["bid"] == 1.085 and quotes["EURUSD"]["freshness"] == "stale"
 
 
-def test_a_real_account_is_flagged_and_never_tradeable(
-    make_client: Callable[..., TestClient],
+@pytest.mark.parametrize("mode", [c.ACCOUNT_TRADE_MODE_REAL, c.ACCOUNT_TRADE_MODE_CONTEST])
+def test_a_non_demo_account_is_rejected_and_nothing_is_kept(
+    make_client: Callable[..., TestClient], mode: int
 ) -> None:
-    sim = terminal(trade_mode=c.ACCOUNT_TRADE_MODE_REAL)
+    sim = terminal(trade_mode=mode)
     client = make_client(broker_factory=lambda: Mt5Broker(sim, clock=ManualClock(sim.now)))
     poll(client)
-    account = client.get("/api/v1/broker").json()["account"]
-    assert account["kind"] == "real" and account["origin"] == "real"
+    broker = client.get("/api/v1/broker").json()
+    assert broker["state"] == "rejected" and broker["account"] is None
+    assert broker["rejected_account_kind"] in ("real", "contest")
+    assert client.get("/api/v1/trading/positions").json()["available"] is False
+    assert all(q["bid"] is None for q in client.get("/api/v1/market").json()["instruments"])
     events = client.get("/api/v1/events", params={"category": "safety"}).json()
-    assert [e["code"] for e in events] == ["non_demo_account"]
+    assert [e["code"] for e in events] == ["non_demo_account_rejected"]
     assert events[0]["severity"] == "critical"
+    assert "10000" not in client.get("/api/v1/overview").text.replace(",", "")
 
 
 def test_gateway_over_http_unreachable(make_client: Callable[..., TestClient]) -> None:

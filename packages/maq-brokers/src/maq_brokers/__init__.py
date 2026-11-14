@@ -1,6 +1,7 @@
 """Broker interface and implementations for multi-agent-quant."""
 
 from maq_brokers.base import (
+    AccountNotAllowedError,
     Broker,
     BrokerConnectionError,
     BrokerError,
@@ -23,6 +24,7 @@ from maq_brokers.paper import CostModel, PaperBroker
 __version__ = "0.1.0"
 
 __all__ = [
+    "AccountNotAllowedError",
     "Broker",
     "BrokerConnectionError",
     "BrokerError",

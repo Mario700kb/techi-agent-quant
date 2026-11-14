@@ -9,7 +9,13 @@
 ``MAQ_API_CORS_ORIGINS``           Comma-separated; default the Vite dev server.
 ``MAQ_GATEWAY_URL``                MT5 gateway base URL (Windows). Unset: not configured.
 ``MAQ_GATEWAY_TOKEN``              Gateway bearer token (read, never exposed).
+``MAQ_GATEWAY_CA_BUNDLE``          CA/certificate file for an ``https://`` gateway.
+``MAQ_GATEWAY_TIMEOUT_SECONDS``    Per-request timeout to the gateway (default 5).
+``MAQ_API_ENABLE_PAID_ANALYSIS``   ``1`` lets the operator start AI analysis runs
+                                   (each run still needs its own confirmation).
 ``MAQ_API_INSTRUMENTS``            Default instrument list (comma-separated).
+``MAQ_API_SYMBOL_MAP``             Broker names when the automatic match is ambiguous,
+                                   e.g. ``XAUUSD=XAUUSD.a,EURUSD=EURUSD.pro``.
 ``MAQ_API_MARKET_POLL_SECONDS``    Gateway poll interval (default 10).
 ``MAQ_API_INGEST_POLL_SECONDS``    Cycle-file ingest interval (default 30).
 ``MAQ_API_STALE_SECONDS``          Quotes older than this are STALE (default 120).
@@ -65,10 +71,14 @@ class ApiSettings:
     event_db_path: Path
     gateway_url: str | None = None
     gateway_token: str | None = field(default=None, repr=False)
+    gateway_ca_bundle: str | None = None
+    gateway_timeout_seconds: int = 5
+    paid_analysis_enabled: bool = False
     host: str = "127.0.0.1"
     port: int = 8000
     cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
     instruments: tuple[str, ...] = DEFAULT_INSTRUMENTS
+    symbol_map: dict[str, str] = field(default_factory=dict)
     market_poll_seconds: int = 10
     ingest_poll_seconds: int = 30
     stale_after_seconds: int = 120
@@ -102,12 +112,22 @@ class ApiSettings:
             event_db_path=event_db if event_db.is_absolute() else root / event_db,
             gateway_url=env.get("MAQ_GATEWAY_URL") or None,
             gateway_token=env.get("MAQ_GATEWAY_TOKEN") or None,
+            gateway_ca_bundle=env.get("MAQ_GATEWAY_CA_BUNDLE") or None,
+            gateway_timeout_seconds=_int(env, "MAQ_GATEWAY_TIMEOUT_SECONDS", 5, 1, 60),
+            paid_analysis_enabled=env.get("MAQ_API_ENABLE_PAID_ANALYSIS") == "1",
             host=env.get("MAQ_API_HOST", "127.0.0.1"),
             port=_int(env, "MAQ_API_PORT", 8000, 1, 65535),
             cors_origins=_list(
                 env, "MAQ_API_CORS_ORIGINS", ("http://localhost:5173", "http://127.0.0.1:5173")
             ),
             instruments=_list(env, "MAQ_API_INSTRUMENTS", DEFAULT_INSTRUMENTS),
+            symbol_map={
+                k.strip().upper(): v.strip()
+                for k, _, v in (
+                    item.partition("=") for item in _list(env, "MAQ_API_SYMBOL_MAP", ())
+                )
+                if k.strip() and v.strip()
+            },
             market_poll_seconds=_int(env, "MAQ_API_MARKET_POLL_SECONDS", 10, 2, 3600),
             ingest_poll_seconds=_int(env, "MAQ_API_INGEST_POLL_SECONDS", 30, 5, 3600),
             stale_after_seconds=_int(env, "MAQ_API_STALE_SECONDS", 120, 5, 86_400),
