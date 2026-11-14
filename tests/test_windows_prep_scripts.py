@@ -128,7 +128,9 @@ class TestVersionAlignment:
 
 @pytest.fixture(scope="module")
 def script() -> str:
-    return (REPO_ROOT / "scripts" / "windows" / "Start-TechiGateway.ps1").read_text(encoding="utf-8")
+    return (REPO_ROOT / "scripts" / "windows" / "Start-TechiGateway.ps1").read_text(
+        encoding="utf-8"
+    )
 
 
 class TestGatewayOperatorScript:
