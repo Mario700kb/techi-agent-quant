@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,8 @@ def read_engine_events(
     query += " ORDER BY seq DESC LIMIT ?"
     params.append(limit)
     try:
-        with sqlite3.connect(uri, uri=True, timeout=5) as connection:
+        # sqlite3's own context manager only commits; closing() really closes the file.
+        with closing(sqlite3.connect(uri, uri=True, timeout=5)) as connection:
             rows = connection.execute(query, params).fetchall()
     except sqlite3.Error:
         return False, []

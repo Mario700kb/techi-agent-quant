@@ -777,3 +777,45 @@ def test_trading_agent_tools_are_read_only() -> None:
     names = {tool["name"] for tool in list_tools()}
     forbidden = ("send", "place", "submit", "close", "modify", "cancel", "execute", "flatten")
     assert not [n for n in names if any(word in n for word in forbidden)]
+
+
+class TestScriptWiring:
+    """run_cycle.py and run_portfolio.py add no execution path of their own."""
+
+    def test_run_cycle_goes_through_run_once_only(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: Any
+    ) -> None:
+        script = load_script("run_cycle")
+        seen: list[dict[str, Any]] = []
+
+        def fake_run_once(**kwargs: Any) -> dict[str, Any]:
+            seen.append(kwargs)
+            return {"fusion": {"action": "HOLD", "agreement_ratio": 0.5}, "final_signal": {}}
+
+        monkeypatch.setattr(script, "run_once", fake_run_once)
+        monkeypatch.setattr(script, "setup_logging", lambda *a, **k: None)
+        monkeypatch.setattr(script, "save_cycle", lambda result, directory: tmp_path / "c.json")
+        monkeypatch.setattr(
+            "sys.argv", ["run_cycle.py", "--agents", "deepseek", "--symbol", "EURUSD"]
+        )
+        script.main()
+        assert seen[0]["include_agents"] == ["deepseek"] and seen[0]["symbol"] == "EURUSD"
+        assert "execute" not in seen[0]  # run_once's own dry-run enforcement applies
+        assert not hasattr(script, "execute_signal")
+
+    def test_run_portfolio_goes_through_the_scan_only(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        script = load_script("run_portfolio")
+        seen: list[dict[str, Any]] = []
+
+        def fake_scan(**kwargs: Any) -> dict[str, Any]:
+            seen.append(kwargs)
+            return {"timestamp": "t", "symbols": kwargs["symbols"], "results": [], "errors": []}
+
+        monkeypatch.setattr(script, "run_scan_once", fake_scan)
+        monkeypatch.setattr(script, "setup_logging", lambda *a, **k: None)
+        monkeypatch.setattr("sys.argv", ["run_portfolio.py", "--symbols", "EURUSD,XAUUSD"])
+        script.main()
+        assert seen[0]["symbols"] == ["EURUSD", "XAUUSD"]
+        assert not hasattr(script, "execute_signal")
