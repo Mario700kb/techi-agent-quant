@@ -65,6 +65,18 @@ class DayStarted(Event):
     equity: float
 
 
+class ExecutionRefused(Event):
+    """The execution authorization boundary refused a broker write (nothing was sent)."""
+
+    kind: Literal["safety.execution_refused"] = "safety.execution_refused"
+    action: str
+    source: str
+    codes: list[str]
+    detail: str
+    client_order_id: str | None = None
+    symbol: Symbol | None = None
+
+
 class KillSwitchExecuted(Event):
     kind: Literal["risk.kill_switch_executed"] = "risk.kill_switch_executed"
     mode: KillSwitchMode

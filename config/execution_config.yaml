@@ -1,6 +1,9 @@
-enabled: true
-# When enabled is true, set dry_run to false to allow order_send.
-# scripts/run_loop.py ignores this and only trades with an explicit --live flag.
+# PHASE 1 -- MONITORING / PAPER ONLY.
+# Broker writes are locked in code (packages/maq-core/src/maq_core/safety.py,
+# BROKER_WRITES_LOCKED). No value in this file, no MAQ_* override and no CLI flag
+# can send an order, close or modify a position. `enabled: true` only lets
+# scripts/run_cycle.py preview the order it would send (always a dry run).
+enabled: false
 dry_run: true
 
 # Use signal-provided volume directly (lets the LLM pick the lot size -- not recommended).

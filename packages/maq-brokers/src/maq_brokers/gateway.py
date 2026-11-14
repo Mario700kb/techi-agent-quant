@@ -43,6 +43,16 @@ from maq_core.domain import (
     WorkingOrder,
 )
 from maq_core.events import parse_event
+from maq_core.safety import (
+    Authorization,
+    BrokerWriteRefused,
+    Refusal,
+    RefusalCode,
+    Venue,
+    WriteAction,
+    WriteRequest,
+    require_broker_write,
+)
 
 log = logging.getLogger(__name__)
 
@@ -134,7 +144,29 @@ class Mt5GatewayBroker:
         params = {"since": since.isoformat()} if since else None
         return _TRADES.validate_python(await self._get("/trades/closed", params=params))
 
+    def _authorize(
+        self,
+        action: WriteAction,
+        symbol: str | None = None,
+        *,
+        stop_loss: float | None = None,
+        volume: float | None = None,
+    ) -> None:
+        # The account type is not known client-side: refused as unknown unless the
+        # lock is lifted *and* a later phase passes it in. The gateway checks again.
+        require_broker_write(
+            WriteRequest(
+                action=action,
+                venue=Venue.BROKER,
+                source=f"maq_brokers.gateway.{action.value}",
+                symbol=symbol,
+                stop_loss=stop_loss,
+                volume=volume,
+            )
+        )
+
     async def submit(self, order: OrderRequest) -> OrderResult:
+        self._authorize(WriteAction.SUBMIT, order.symbol, stop_loss=order.sl, volume=order.volume)
         data = await self._request("POST", "/orders", json=order.model_dump(mode="json"))
         return OrderResult.model_validate(data)
 
@@ -146,6 +178,7 @@ class Mt5GatewayBroker:
         return OrderResult.model_validate(data)
 
     async def cancel(self, client_order_id: str) -> OrderResult:
+        self._authorize(WriteAction.CANCEL)
         return OrderResult.model_validate(
             await self._request("DELETE", f"/orders/{client_order_id}")
         )
@@ -153,6 +186,7 @@ class Mt5GatewayBroker:
     async def close_position(
         self, position_id: str, *, client_order_id: str, volume: float | None = None
     ) -> OrderResult:
+        self._authorize(WriteAction.CLOSE)
         body = {"client_order_id": client_order_id, "volume": volume}
         data = await self._request("POST", f"/positions/{position_id}/close", json=body)
         return OrderResult.model_validate(data)
@@ -160,6 +194,7 @@ class Mt5GatewayBroker:
     async def modify_position(
         self, position_id: str, *, sl: float | None, tp: float | None
     ) -> Position:
+        self._authorize(WriteAction.MODIFY)
         data = await self._request(
             "POST", f"/positions/{position_id}/modify", json={"sl": sl, "tp": tp}
         )
@@ -249,6 +284,8 @@ class Mt5GatewayBroker:
             )
         if response.status_code == 503 and error_code == "no_price":
             raise NoPriceError(str(detail))
+        if response.status_code == 403 and error_code == "execution_locked":
+            raise _refused_by_gateway(method, path, body)
         if response.status_code in (401, 403):
             raise BrokerError(f"the gateway refused the token ({response.status_code})")
         if response.status_code >= 500:
@@ -258,6 +295,20 @@ class Mt5GatewayBroker:
 
 class _NotFound(BrokerError):
     pass
+
+
+def _refused_by_gateway(method: str, path: str, body: Any) -> BrokerWriteRefused:
+    codes = body.get("codes", []) if isinstance(body, dict) else []
+    refusals = []
+    for code in codes or [RefusalCode.PHASE_LOCK.value]:
+        try:
+            refusals.append(Refusal(RefusalCode(code), "refused by the gateway"))
+        except ValueError:
+            refusals.append(Refusal(RefusalCode.PHASE_LOCK, f"refused by the gateway ({code})"))
+    request = WriteRequest(
+        action=WriteAction.SUBMIT, venue=Venue.BROKER, source=f"gateway {method} {path}"
+    )
+    return BrokerWriteRefused(Authorization(request, allowed=False, refusals=tuple(refusals)))
 
 
 def _json_or_text(response: httpx.Response) -> Any:

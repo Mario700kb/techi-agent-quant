@@ -21,6 +21,7 @@ from deepseek.client import DeepSeekClient, load_deepseek_config
 from deepseek.regime_analyst import DeepSeekRegimeAnalyst, build_multi_tf_data
 from execution.mt5_executor import execute_signal, render_execution_result
 from fusion.fusion_engine import decision_signal, fuse_signals
+from maq_core.safety import broker_writes_permitted
 from risk.account_guard import apply_account_limits
 from risk.correlation_guard import check_correlation_guard
 from risk.daily_guard import check_daily_limits, compute_daily_stats
@@ -37,7 +38,16 @@ def run_once(
     timeframe: str | None = None,
     bars: int | None = None,
     include_agents: list[str] | None = None,
+    *,
+    execute: bool = True,
 ) -> dict[str, Any]:
+    """One snapshot -> agents -> fusion -> risk cycle.
+
+    ``execute=False`` never calls the MT5 executor (paper simulation uses it).
+    With ``execute=True`` the executor runs only when ``execution_config.yaml``
+    has ``enabled: true``, and always as a dry run while broker writes are
+    locked (Phase 1): it returns the order it *would* send, nothing more.
+    """
     logger = logging.getLogger(__name__)
     tool_config = load_yaml(config_dir / "tool_config.yaml")
     mt5_cfg = tool_config.get("mt5", {})
@@ -271,7 +281,9 @@ def run_once(
 
     execution_cfg = load_yaml(config_dir / "execution_config.yaml")
     execution_result = None
-    if execution_cfg.get("enabled", False):
+    if execute and execution_cfg.get("enabled", False):
+        if not broker_writes_permitted():
+            execution_cfg["dry_run"] = True
         execution = execute_signal(final_signal, execution_cfg, mt5_cfg, positions=positions)
         execution_result = render_execution_result(execution)
 

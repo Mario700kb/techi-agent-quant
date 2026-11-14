@@ -11,8 +11,18 @@ import MetaTrader5 as mt5
 
 from execution.order_validator import validate_signal_for_execution
 from execution.safety_checks import check_execution_safety, check_liquidity
-from risk.position_sizer import size_order
+from maq_core.safety import (
+    BrokerWriteRefused,
+    Venue,
+    WriteAction,
+    WriteRequest,
+    require_broker_write,
+)
+from risk.position_sizer import SIZING_FALLBACK_NOTES, size_order
 from tools import mt5_connection, mt5_tools
+
+# MT5 ACCOUNT_TRADE_MODE_* -> AccountKind value; anything else is "unknown" and refused.
+_ACCOUNT_KINDS = {0: "demo", 1: "contest", 2: "real"}
 
 
 @dataclass
@@ -23,6 +33,45 @@ class ExecutionResult:
     management: list[dict[str, Any]] | None = None
     errors: list[str] | None = None
     notes: list[str] | None = None
+
+
+def account_kind_of(account_info: dict[str, Any] | None) -> str | None:
+    """The account type from ``account_info()['trade_mode']``; None when unknown."""
+    if not account_info:
+        return None
+    try:
+        return _ACCOUNT_KINDS.get(int(account_info.get("trade_mode")))
+    except (TypeError, ValueError):
+        return None
+
+
+def _order_send(
+    request: dict[str, Any],
+    *,
+    action: WriteAction,
+    source: str,
+    account_kind: str | None = None,
+) -> Any:
+    """The only place this module calls ``mt5.order_send``: authorization first.
+
+    Raises ``BrokerWriteRefused`` (and sends nothing) unless the execution
+    authorization boundary allows the write -- in Phase 1 it never does. Callers
+    turn the refusal into a ``refused`` status, so a request for a live send is
+    reported as refused (with its reasons), never silently downgraded.
+    """
+    sl = request.get("sl")
+    require_broker_write(
+        WriteRequest(
+            action=action,
+            venue=Venue.BROKER,
+            source=source,
+            symbol=request.get("symbol"),
+            account_kind=account_kind,
+            stop_loss=float(sl) if isinstance(sl, int | float) else None,
+            volume=float(request["volume"]) if "volume" in request else None,
+        )
+    )
+    return mt5.order_send(request)
 
 
 def _pip_size(point: float, digits: int) -> float:
@@ -179,6 +228,7 @@ def manage_positions(
     symbol_info: dict[str, Any],
     tick: dict[str, Any],
     execution_cfg: dict[str, Any],
+    account_kind: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[str], bool]:
     config = execution_cfg.get("position_management", {})
     if not config.get("enabled", False):
@@ -208,7 +258,20 @@ def manage_positions(
                 _record_management_result(action_label, position, request, status="dry_run")
             )
             return
-        response = mt5.order_send(request)
+        try:
+            response = _order_send(
+                request,
+                action=WriteAction.MODIFY if action_label == "modify" else WriteAction.CLOSE,
+                source="legacy.mt5_executor.manage_positions",
+                account_kind=account_kind,
+            )
+        except BrokerWriteRefused as refused:
+            management.append(
+                _record_management_result(
+                    action_label, position, request, status="refused", error=str(refused)
+                )
+            )
+            return
         if response is None:
             code, message = mt5.last_error()
             management.append(
@@ -388,9 +451,14 @@ def _is_filling_mode_error(response: Any) -> bool:
 def _send_with_filling_fallback(
     request: dict[str, Any],
     symbol_info: dict[str, Any],
+    *,
+    action: WriteAction = WriteAction.SUBMIT,
+    source: str = "legacy.mt5_executor",
+    account_kind: str | None = None,
 ) -> tuple[Any, dict[str, Any], list[str]]:
     notes: list[str] = []
-    response = mt5.order_send(request)
+    send = {"action": action, "source": source, "account_kind": account_kind}
+    response = _order_send(request, **send)
     # No answer (None) does not mean "not executed": the order may have gone
     # through, so it is never resent. Only an explicit filling-mode rejection is.
     if response is None or not _is_filling_mode_error(response):
@@ -402,7 +470,7 @@ def _send_with_filling_fallback(
         retry_request = dict(request)
         retry_request["type_filling"] = mode
         notes.append(f"fill_mode_retry:{mode}")
-        response = mt5.order_send(retry_request)
+        response = _order_send(retry_request, **send)
         if response is None or not _is_filling_mode_error(response):
             return response, retry_request, notes
     return response, request, notes
@@ -432,6 +500,7 @@ def execute_signal(
             code, message = mt5.last_error()
             return ExecutionResult(status="error", errors=[f"account_info_failed:{code}:{message}"])
         account_dict = account_info._asdict()
+        account_kind = account_kind_of(account_dict)
 
         default_volume = float(
             execution_cfg.get("default_volume", symbol_info.get("volume_min", 0.01))
@@ -444,7 +513,7 @@ def execute_signal(
         management_results: list[dict[str, Any]] = []
         block_entry = False
         management_results, management_notes, block_entry = manage_positions(
-            signal, positions, symbol_info, tick, execution_cfg
+            signal, positions, symbol_info, tick, execution_cfg, account_kind=account_kind
         )
         notes.extend(management_notes)
         if signal.get("action") == "HOLD" or block_entry:
@@ -495,6 +564,16 @@ def execute_signal(
                     )
 
         volume = default_volume
+        if not execution_cfg.get("use_signal_volume", False) and not execution_cfg.get(
+            "use_risk_sizing", True
+        ):
+            # Every order would silently use default_volume: that is not a size, refuse.
+            return ExecutionResult(
+                status="invalid",
+                errors=["sizing_disabled"],
+                management=management_results or None,
+                notes=notes,
+            )
         if execution_cfg.get("use_signal_volume", False):
             volume = float(signal.get("volume", 0.0))
             if volume <= 0.0:
@@ -519,8 +598,25 @@ def execute_signal(
                 entry_price=entry_price,
             )
             notes.extend(sizing_notes)
+            # Missing broker data or an unusable stop never falls back to a default lot.
+            fallback = [note for note in sizing_notes if note in SIZING_FALLBACK_NOTES]
+            if fallback:
+                return ExecutionResult(
+                    status="invalid",
+                    errors=[f"sizing_failed:{note}" for note in fallback],
+                    management=management_results or None,
+                    notes=notes,
+                )
 
         request = build_order_request(signal, symbol_info, tick, execution_cfg, volume)
+        if not _valid_stop_loss(request, signal["action"]):
+            return ExecutionResult(
+                status="invalid",
+                order_request=request,
+                errors=["missing_stop_loss"],
+                management=management_results or None,
+                notes=notes,
+            )
 
         if execution_cfg.get("dry_run", True):
             return ExecutionResult(
@@ -530,7 +626,21 @@ def execute_signal(
                 notes=notes,
             )
 
-        response, final_request, retry_notes = _send_with_filling_fallback(request, symbol_info)
+        try:
+            response, final_request, retry_notes = _send_with_filling_fallback(
+                request,
+                symbol_info,
+                source="legacy.mt5_executor.execute_signal",
+                account_kind=account_kind,
+            )
+        except BrokerWriteRefused as refused:
+            return ExecutionResult(
+                status="refused",
+                order_request=request,
+                errors=[f"execution_refused:{code}" for code in refused.codes],
+                management=management_results or None,
+                notes=[*notes, str(refused)],
+            )
         notes.extend(retry_notes)
         if response is None:
             code, message = mt5.last_error()
@@ -569,12 +679,14 @@ def flatten_positions(
     execution_cfg: dict[str, Any],
     *,
     live: bool,
+    account_kind: str | None = None,
 ) -> list[dict[str, Any]]:
     """Close every position this system opened (same ``magic``), for the kill switch.
 
     Positions with another magic number (opened by hand, other EAs) are left
     alone; with ``magic: 0`` in the config every position is closed. Without
-    ``live`` the close requests are only recorded.
+    ``live`` the close requests are only recorded. In Phase 1 they are always
+    only recorded: the authorization boundary refuses every broker write.
     """
     magic = int(execution_cfg.get("magic", 0))
     results: list[dict[str, Any]] = []
@@ -602,7 +714,21 @@ def flatten_positions(
         if not live:
             results.append(_record_management_result("flatten", position, request, "dry_run"))
             continue
-        response, sent, _ = _send_with_filling_fallback(request, symbol_info)
+        try:
+            response, sent, _ = _send_with_filling_fallback(
+                request,
+                symbol_info,
+                action=WriteAction.FLATTEN,
+                source="legacy.mt5_executor.flatten_positions",
+                account_kind=account_kind,
+            )
+        except BrokerWriteRefused as refused:
+            results.append(
+                _record_management_result(
+                    "flatten", position, request, "refused", error=str(refused)
+                )
+            )
+            continue
         if response is None:
             code, message = mt5.last_error()
             results.append(
@@ -616,6 +742,18 @@ def flatten_positions(
             _record_management_result("flatten", position, sent, status, response._asdict())
         )
     return results
+
+
+def _valid_stop_loss(request: dict[str, Any], action: str) -> bool:
+    """A positive SL on the losing side of the entry price."""
+    try:
+        sl = float(request.get("sl") or 0.0)
+        price = float(request.get("price") or 0.0)
+    except (TypeError, ValueError):
+        return False
+    if not math.isfinite(sl) or sl <= 0.0 or price <= 0.0:
+        return False
+    return sl < price if action == "BUY" else sl > price
 
 
 def render_execution_result(result: ExecutionResult) -> dict[str, Any]:

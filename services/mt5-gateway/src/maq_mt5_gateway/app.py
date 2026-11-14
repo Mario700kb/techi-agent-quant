@@ -8,7 +8,13 @@ Broker failures map onto status codes the client turns back into exceptions:
 409    ``rejected``                ``BrokerRejection`` (reason, message, code)
 502    ``broker_unavailable``      ``BrokerConnectionError`` (outcome unknown)
 503    ``no_price``                ``NoPriceError``
+403    ``execution_locked``        ``BrokerWriteRefused`` (Phase 1: every write)
 =====  ==========================  ===========================================
+
+Write routes (``POST /orders``, ``DELETE /orders/{id}``, position close and
+modify) ask the execution authorization boundary before calling the broker,
+and the MT5 adapter asks again. In Phase 1 both refuse: the gateway is a
+read-only window onto the terminal.
 
 Order rejections are not errors: ``POST /orders`` answers 200 with a REJECTED
 ``OrderResult``. Events are served by long polling (``GET /events?after=&wait=``),
@@ -39,6 +45,7 @@ from maq_brokers.base import (
     Subscription,
     UnknownSymbolError,
 )
+from maq_brokers.safety import authorize
 from maq_core.domain import (
     AccountState,
     Bar,
@@ -52,6 +59,7 @@ from maq_core.domain import (
     Timeframe,
     WorkingOrder,
 )
+from maq_core.safety import BrokerWriteRefused, WriteAction, broker_writes_permitted
 from maq_mt5_gateway import __version__
 
 
@@ -151,13 +159,39 @@ def create_app(
         }
         return JSONResponse(body, status_code=409)
 
+    @app.exception_handler(BrokerWriteRefused)
+    async def _locked(_: Request, error: BrokerWriteRefused) -> JSONResponse:
+        body = {"error": "execution_locked", "codes": error.codes, "detail": str(error)}
+        return JSONResponse(body, status_code=403)
+
+    def guard(
+        action: WriteAction,
+        symbol: str | None = None,
+        *,
+        stop_loss: float | None = None,
+        volume: float | None = None,
+    ) -> None:
+        authorize(
+            broker,
+            action,
+            source=f"maq_mt5_gateway.{action.value}",
+            symbol=symbol,
+            stop_loss=stop_loss,
+            volume=volume,
+        )
+
     @app.exception_handler(BrokerConnectionError)
     async def _unavailable(_: Request, error: BrokerConnectionError) -> JSONResponse:
         return JSONResponse({"error": "broker_unavailable", "detail": str(error)}, status_code=502)
 
     @app.get("/health")
     async def health() -> dict[str, str]:
-        return {"status": "ok", "broker": broker.name, "version": __version__}
+        return {
+            "status": "ok",
+            "broker": broker.name,
+            "version": __version__,
+            "execution": "locked" if not broker_writes_permitted() else "unlocked",
+        }
 
     @app.get("/account", dependencies=auth)
     async def account() -> AccountState:
@@ -191,6 +225,7 @@ def create_app(
 
     @app.post("/orders", dependencies=auth)
     async def submit(order: OrderRequest) -> OrderResult:
+        guard(WriteAction.SUBMIT, order.symbol, stop_loss=order.sl, volume=order.volume)
         return await broker.submit(order)
 
     @app.get("/orders/{client_order_id}", dependencies=auth)
@@ -202,16 +237,19 @@ def create_app(
 
     @app.delete("/orders/{client_order_id}", dependencies=auth)
     async def cancel(client_order_id: str) -> OrderResult:
+        guard(WriteAction.CANCEL)
         return await broker.cancel(client_order_id)
 
     @app.post("/positions/{position_id}/close", dependencies=auth)
     async def close_position(position_id: str, body: CloseRequest) -> OrderResult:
+        guard(WriteAction.CLOSE)
         return await broker.close_position(
             position_id, client_order_id=body.client_order_id, volume=body.volume
         )
 
     @app.post("/positions/{position_id}/modify", dependencies=auth)
     async def modify_position(position_id: str, body: ModifyRequest) -> Position:
+        guard(WriteAction.MODIFY)
         return await broker.modify_position(position_id, sl=body.sl, tp=body.tp)
 
     @app.get("/events", dependencies=auth)

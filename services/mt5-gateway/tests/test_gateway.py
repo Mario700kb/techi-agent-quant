@@ -28,6 +28,12 @@ from maq_mt5_gateway.app import EventLog, create_app
 from maq_mt5_gateway.cli import main, parse_args
 from tests.fakes.mt5_server import SimulatedTerminal
 
+# Adapter mechanics against a simulated terminal: lift the Phase 1 lock for these
+# tests only (see the root conftest). tests/test_execution_lockdown.py proves that
+# without this fixture every one of these paths refuses to write.
+pytestmark = pytest.mark.usefixtures("simulated_broker_writes")
+
+
 T0 = datetime(2026, 11, 3, 12, tzinfo=UTC)
 TOKEN = "test-token-0123456789"
 

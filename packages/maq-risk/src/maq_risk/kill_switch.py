@@ -3,6 +3,11 @@
 The state is a small JSON file, written atomically, so ``maq kill-switch``
 in one terminal stops the loop running in another on its next check. A file
 that exists but cannot be read counts as engaged: when in doubt, stop.
+
+There is one canonical file: ``$MAQ_KILL_SWITCH_FILE`` or
+``logs/kill_switch.json``, with a relative path resolved against the project
+root (``maq_core.paths``), never the working directory. The CLI, the legacy
+loop, the engine pipeline and the dashboard API all use :func:`default_path`.
 """
 
 from __future__ import annotations
@@ -15,6 +20,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from maq_core.paths import resolve
 from maq_risk.models import KillSwitchMode, KillSwitchState
 
 ENV_VAR = "MAQ_KILL_SWITCH_FILE"
@@ -22,13 +28,15 @@ DEFAULT_PATH = Path("logs") / "kill_switch.json"
 
 
 def default_path(environ: dict[str, str] | None = None) -> Path:
+    """The canonical kill switch file, always absolute."""
     env = os.environ if environ is None else environ
-    return Path(env[ENV_VAR]) if env.get(ENV_VAR) else DEFAULT_PATH
+    raw = Path(env[ENV_VAR]) if env.get(ENV_VAR) else DEFAULT_PATH
+    return resolve(raw, env)
 
 
 class KillSwitch:
     def __init__(self, path: Path | str | None = None) -> None:
-        self.path = Path(path) if path is not None else default_path()
+        self.path = resolve(path) if path is not None else default_path()
 
     def engage(
         self,

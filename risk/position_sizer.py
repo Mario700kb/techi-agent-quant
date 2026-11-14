@@ -4,6 +4,19 @@ from __future__ import annotations
 
 from typing import Any
 
+#: Notes ``calculate_volume`` returns when it could not size and fell back to
+#: ``default_volume``. An order must never be sent on such a size.
+SIZING_FALLBACK_NOTES = frozenset(
+    {
+        "missing_risk_for_sizing",
+        "invalid_risk_or_stop_loss",
+        "missing_account_balance",
+        "missing_tick_value",
+        "invalid_pip_value",
+        "computed_volume_non_positive",
+    }
+)
+
 
 def _pip_size(symbol_info: dict[str, Any]) -> float:
     digits = int(symbol_info.get("digits", 5))

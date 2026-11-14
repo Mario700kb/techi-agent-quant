@@ -112,8 +112,24 @@ class TestKillSwitch:
         assert [p.name for p in tmp_path.iterdir()] == ["kill.json"]  # no temp leftovers
 
     def test_path_from_the_environment(self, tmp_path: Path) -> None:
-        assert default_path({}) == Path("logs") / "kill_switch.json"
+        # One canonical file: relative paths resolve against the project root, not the cwd.
+        home = {"MAQ_HOME": str(tmp_path)}
+        assert default_path(home) == tmp_path.resolve() / "logs" / "kill_switch.json"
         assert default_path({ENV_VAR: str(tmp_path / "k.json")}) == tmp_path / "k.json"
+        assert (
+            default_path({**home, ENV_VAR: "other/k.json"}) == tmp_path.resolve() / "other/k.json"
+        )
+        assert default_path({}).is_absolute()
+
+    def test_path_does_not_depend_on_the_working_directory(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv(ENV_VAR, raising=False)
+        monkeypatch.delenv("MAQ_HOME", raising=False)
+        before = default_path()
+        monkeypatch.chdir(tmp_path)
+        assert default_path() == before
+        assert KillSwitch().path == before
 
 
 class TestSignalAdapter:

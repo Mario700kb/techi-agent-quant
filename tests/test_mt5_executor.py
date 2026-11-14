@@ -24,6 +24,11 @@ from tests.fakes.mt5 import (
     FakeMT5,
 )
 
+# Adapter mechanics against a simulated terminal: lift the Phase 1 lock for these
+# tests only (see the root conftest). tests/test_execution_lockdown.py proves that
+# without this fixture every one of these paths refuses to write.
+pytestmark = pytest.mark.usefixtures("simulated_broker_writes")
+
 
 def exec_cfg(**overrides: Any) -> dict[str, Any]:
     """The shipped safety defaults, live (dry_run False) unless overridden."""

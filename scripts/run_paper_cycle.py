@@ -1,4 +1,9 @@
-"""Run a cycle and apply paper trading simulation."""
+"""Run a cycle and apply paper trading simulation.
+
+Paper simulation never calls the MT5 executor: the cycle runs with
+``execute=False`` and the fused signal goes only to ``PaperTrader``, which
+reads quotes and keeps its own state file.
+"""
 
 from __future__ import annotations
 
@@ -49,6 +54,7 @@ def main() -> None:
         timeframe=args.timeframe,
         bars=args.bars,
         include_agents=agent_list,
+        execute=False,
     )
 
     validation_cfg = load_yaml(config_dir / "validation_config.yaml")

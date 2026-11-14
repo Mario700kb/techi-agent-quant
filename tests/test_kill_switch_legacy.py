@@ -44,6 +44,7 @@ def positions(fake: FakeMT5) -> list[dict[str, Any]]:
     return [dict(p) for p in fake.positions]
 
 
+@pytest.mark.usefixtures("simulated_broker_writes")
 class TestFlattenPositions:
     def test_closes_only_our_positions(self, market: FakeMT5) -> None:
         results = flatten_positions(positions(market), CFG, live=True)
@@ -106,6 +107,7 @@ class TestRunLoopHooks:
         assert flattened is None
         assert market.sent_requests == []
 
+    @pytest.mark.usefixtures("simulated_broker_writes")
     def test_flatten_runs_once_per_engagement(
         self, run_loop: Any, tmp_path: Path, market: FakeMT5, mt5_cfg: dict[str, Any]
     ) -> None:

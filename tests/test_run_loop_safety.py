@@ -59,7 +59,14 @@ def test_dry_run_by_default(run_loop, captured):
     assert captured[0]["cfg"]["dry_run"] is True
 
 
-def test_live_flag_sends_orders(run_loop, captured):
+def test_live_flag_cannot_send_in_phase_1(run_loop, captured):
+    # Phase 1: even an explicit live=True stays a dry run (broker writes are locked).
+    _execute(run_loop, live=True)
+    assert captured[0]["cfg"]["dry_run"] is True
+
+
+@pytest.mark.usefixtures("simulated_broker_writes")
+def test_live_flag_sends_orders_once_the_lock_is_lifted(run_loop, captured):
     _execute(run_loop, live=True)
     assert captured[0]["cfg"]["dry_run"] is False
 

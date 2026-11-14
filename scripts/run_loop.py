@@ -14,6 +14,7 @@ import argparse
 import json
 import logging
 import math
+import os
 import re
 import sys
 import time
@@ -34,12 +35,14 @@ from data.cycle_store import save_cycle
 from data.daily_state import update_daily_state
 from data.market_snapshot import build_snapshot
 from data.metrics import summarize_cycle
-from data.portfolio_state import get_open_orders, get_open_positions
+from data.portfolio_state import PortfolioUnavailableError, get_open_orders, get_open_positions
 from data.trade_history import get_deals_today
 from execution.mt5_executor import execute_signal, flatten_positions
 from fusion.fusion_engine import decision_signal, fuse_signals
 from maq_core.config import ConfigError, live_trading_issues, load_config
 from maq_core.logging import bind_log_context, unbind_log_context
+from maq_core.paths import HOME_ENV
+from maq_core.safety import PHASE, broker_writes_permitted
 from maq_risk.kill_switch import KillSwitch, default_path
 from maq_risk.models import KillSwitchMode, KillSwitchState
 from risk.account_guard import apply_account_limits
@@ -85,7 +88,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--live",
         action="store_true",
-        help="Send real orders to MT5. Without this flag every order is a dry run.",
+        help=(
+            "Disabled in Phase 1: the loop refuses to start with it. Orders are never sent; "
+            "the execution authorization boundary refuses every broker write."
+        ),
     )
     return parser.parse_args()
 
@@ -442,8 +448,9 @@ def execute_trade(
 
     execution_cfg = load_yaml(config_dir / "execution_config.yaml")
     execution_cfg["enabled"] = True
-    # Only an explicit --live sends orders; the config file alone cannot switch it on.
-    execution_cfg["dry_run"] = not live
+    # The config file alone cannot switch sending on, and in Phase 1 nothing can:
+    # broker_writes_permitted() is False and the executor's write sites refuse anyway.
+    execution_cfg["dry_run"] = not (live and broker_writes_permitted())
 
     result = execute_signal(signal, execution_cfg, mt5_cfg, positions=positions)
 
@@ -474,9 +481,8 @@ def next_run_time(interval_minutes: int) -> datetime:
 
 
 def kill_switch_for(root: Path) -> KillSwitch:
-    """The kill switch `maq kill-switch` writes to ($MAQ_KILL_SWITCH_FILE or logs/)."""
-    path = default_path()
-    return KillSwitch(path if path.is_absolute() else root / path)
+    """The canonical kill switch ($MAQ_KILL_SWITCH_FILE or logs/kill_switch.json under root)."""
+    return KillSwitch(default_path({**os.environ, HOME_ENV: str(root)}))
 
 
 def enforce_kill_switch(
@@ -499,7 +505,15 @@ def enforce_kill_switch(
             timeout_seconds=mt5_cfg.get("initialize_timeout_seconds", 30),
         )
         try:
-            for result in flatten_positions(get_open_positions(), execution_cfg, live=live):
+            open_positions = get_open_positions()
+        except PortfolioUnavailableError as error:
+            # Unknown is not empty: stay halted and try to flatten again next cycle.
+            logger.error("Kill switch flatten postponed: %s", error)
+            mt5_connection.shutdown()
+            return state, flattened_for
+        try:
+            live_flatten = live and broker_writes_permitted()
+            for result in flatten_positions(open_positions, execution_cfg, live=live_flatten):
                 logger.warning(
                     "Kill switch flatten: %s position %s -> %s %s",
                     result.get("symbol"),
@@ -539,11 +553,16 @@ def main() -> None:
     logger.info("  MULTI-AGENT QUANTITATIVE HEDGE FUND")
     logger.info("  Research Department: GPT + Claude + Gemini + DeepSeek")
     logger.info("  Trading Department: DeepSeek with MT5 Tool Access")
-    if args.live:
-        logger.warning("  Mode: LIVE -- orders WILL be sent to MT5")
-    else:
-        logger.info("  Mode: DRY RUN -- no orders are sent (pass --live to trade)")
+    logger.info("  Mode: MONITORING / DRY RUN (%s) -- no orders are sent", PHASE)
     logger.info("=" * 70)
+
+    if args.live and not broker_writes_permitted():
+        logger.error(
+            "Refusing to start: --live is disabled in %s. Broker writes are locked in code "
+            "(maq_core.safety.BROKER_WRITES_LOCKED); run without --live for a dry run.",
+            PHASE,
+        )
+        raise SystemExit(2)
 
     unsafe = live_trading_issues(app_config)
     if unsafe and args.live:

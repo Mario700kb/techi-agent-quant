@@ -17,6 +17,9 @@ Gateway service or directly. Everything else talks to it through the
   into ``OrderFilled`` / ``PositionClosed`` events, so stops hit on the server,
   manual closes and pending fills are reported too, and a restart does not
   replay old deals.
+* **Execution authorization.** ``submit``, ``cancel``, ``close_position`` and
+  ``modify_position`` call ``maq_core.safety`` before touching the terminal;
+  in Phase 1 every one of them raises ``BrokerWriteRefused``.
 * **Server time.** MT5 reports times in the trade server's zone as if they were
   UTC. Pass ``server_time_offset`` (server minus UTC, e.g. +2h or +3h for most
   FX brokers) to get real UTC timestamps.
@@ -70,6 +73,7 @@ from maq_core.domain import (
     Timeframe,
     WorkingOrder,
 )
+from maq_core.safety import Venue, WriteAction, WriteRequest, require_broker_write
 
 # Trade server return codes (stable MQL5 values).
 DONE, PLACED, DONE_PARTIAL = 10009, 10008, 10010
@@ -166,6 +170,7 @@ class Mt5Broker:
         self._results: dict[str, OrderResult] = {}
         self._seen_deals: set[int] = set()
         self._connected = False
+        self._account_kind: str | None = None  # last kind account() reported
 
     @property
     def name(self) -> str:
@@ -266,7 +271,7 @@ class Mt5Broker:
         info = await self._call("account_info")
         if info is None:
             raise BrokerConnectionError(f"account_info failed: {await self._last_error()}")
-        return AccountState(
+        state = AccountState(
             # An unknown trade mode is treated as real money: the strictest rules apply.
             kind=_ACCOUNT_KINDS.get(int(getattr(info, "trade_mode", 0)), AccountKind.REAL),
             currency=str(info.currency),
@@ -280,6 +285,8 @@ class Mt5Broker:
             trade_allowed=bool(getattr(info, "trade_allowed", True))
             and bool(getattr(info, "trade_expert", True)),
         )
+        self._account_kind = state.kind.value
+        return state
 
     async def positions(self, symbol: str | None = None) -> list[Position]:
         rows = await self._query("positions_get", **({"symbol": symbol} if symbol else {}))
@@ -321,7 +328,28 @@ class Mt5Broker:
         return trades
 
     # ------------------------------------------------------------------ orders
+    def _authorize(
+        self,
+        action: WriteAction,
+        symbol: str | None = None,
+        *,
+        stop_loss: float | None = None,
+        volume: float | None = None,
+    ) -> None:
+        require_broker_write(
+            WriteRequest(
+                action=action,
+                venue=Venue.BROKER,
+                source=f"maq_brokers.mt5.{action.value}",
+                symbol=symbol,
+                account_kind=self._account_kind,
+                stop_loss=stop_loss,
+                volume=volume,
+            )
+        )
+
     async def submit(self, order: OrderRequest) -> OrderResult:
+        self._authorize(WriteAction.SUBMIT, order.symbol, stop_loss=order.sl, volume=order.volume)
         existing = await self.find_order(order.client_order_id)
         if existing is not None:
             return existing
@@ -397,6 +425,7 @@ class Mt5Broker:
         return cached
 
     async def cancel(self, client_order_id: str) -> OrderResult:
+        self._authorize(WriteAction.CANCEL)
         mt5 = self._require()
         for row in await self._query("orders_get"):
             if comment_matches(str(row.comment), client_order_id):
@@ -437,6 +466,7 @@ class Mt5Broker:
     async def close_position(
         self, position_id: str, *, client_order_id: str, volume: float | None = None
     ) -> OrderResult:
+        self._authorize(WriteAction.CLOSE)
         existing = await self.find_order(client_order_id)
         if existing is not None:
             return existing
@@ -469,6 +499,7 @@ class Mt5Broker:
     async def modify_position(
         self, position_id: str, *, sl: float | None, tp: float | None
     ) -> Position:
+        self._authorize(WriteAction.MODIFY)
         row = await self._position_row(position_id)
         spec = await self.symbol_spec(row.symbol)
         mt5 = self._require()

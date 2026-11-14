@@ -1,0 +1,105 @@
+"""Broker-side glue for the execution authorization boundary (``maq_core.safety``).
+
+* :func:`venue_of` classifies a broker: only the in-process ``PaperBroker`` is
+  a simulated venue; everything else (MT5, the gateway, unknown classes) is a
+  broker venue and subject to the Phase 1 lock.
+* :func:`authorize` is what write methods call first.
+* :class:`ReadOnlyBroker` exposes only the read half of the ``Broker``
+  interface. The dashboard API holds one of these, so it has no write method
+  to call in the first place.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from maq_brokers.base import Broker, Subscription
+from maq_brokers.paper import PaperBroker
+from maq_core.domain import (
+    AccountState,
+    Bar,
+    ClosedTrade,
+    OrderResult,
+    Position,
+    SymbolSpec,
+    Tick,
+    Timeframe,
+    WorkingOrder,
+)
+from maq_core.safety import Authorization, Venue, WriteAction, WriteRequest, require_broker_write
+
+
+def venue_of(broker: object) -> Venue:
+    if type(broker) is PaperBroker:  # exact type: a subclass may override the simulation
+        return Venue.PAPER
+    if isinstance(broker, ReadOnlyBroker):
+        return venue_of(broker.inner)
+    return Venue.BROKER
+
+
+def authorize(
+    broker: object,
+    action: WriteAction,
+    *,
+    source: str,
+    symbol: str | None = None,
+    account_kind: str | None = None,
+    stop_loss: float | None = None,
+    volume: float | None = None,
+) -> Authorization:
+    """Raise ``BrokerWriteRefused`` unless this write to ``broker`` is authorized."""
+    return require_broker_write(
+        WriteRequest(
+            action=action,
+            venue=venue_of(broker),
+            source=source,
+            symbol=symbol,
+            account_kind=account_kind,
+            stop_loss=stop_loss,
+            volume=volume,
+        )
+    )
+
+
+class ReadOnlyBroker:
+    """The read-only half of a broker. There is deliberately no submit/close/modify/cancel."""
+
+    def __init__(self, inner: Broker) -> None:
+        self.inner = inner
+
+    @property
+    def name(self) -> str:
+        return self.inner.name
+
+    async def connect(self) -> None:
+        await self.inner.connect()
+
+    async def close(self) -> None:
+        await self.inner.close()
+
+    async def account(self) -> AccountState:
+        return await self.inner.account()
+
+    async def symbol_spec(self, symbol: str) -> SymbolSpec:
+        return await self.inner.symbol_spec(symbol)
+
+    async def tick(self, symbol: str) -> Tick:
+        return await self.inner.tick(symbol)
+
+    async def bars(self, symbol: str, timeframe: Timeframe, count: int) -> list[Bar]:
+        return await self.inner.bars(symbol, timeframe, count)
+
+    async def positions(self, symbol: str | None = None) -> list[Position]:
+        return await self.inner.positions(symbol)
+
+    async def working_orders(self, symbol: str | None = None) -> list[WorkingOrder]:
+        return await self.inner.working_orders(symbol)
+
+    async def closed_trades(self, since: datetime | None = None) -> list[ClosedTrade]:
+        return await self.inner.closed_trades(since)
+
+    async def find_order(self, client_order_id: str) -> OrderResult | None:
+        return await self.inner.find_order(client_order_id)
+
+    def events(self) -> Subscription:
+        return self.inner.events()

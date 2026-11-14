@@ -106,6 +106,20 @@ def check_live_safety(ctx: DoctorContext) -> CheckResult:
     return CheckResult("Live safety", Status.OK, "risk guards and sizing are safe for --live")
 
 
+def check_execution_lock(ctx: DoctorContext) -> CheckResult:
+    from maq_core import safety
+
+    if safety.BROKER_WRITES_LOCKED:
+        return CheckResult(
+            "Execution",
+            Status.OK,
+            f"locked ({safety.PHASE}: monitoring/paper only, no broker writes)",
+        )
+    return CheckResult(
+        "Execution", Status.WARN, "broker writes are NOT locked", ["review maq_core/safety.py"]
+    )
+
+
 def check_terminal(ctx: DoctorContext) -> CheckResult:
     if ctx.config is None:
         return CheckResult("MT5 terminal", Status.WARN, "skipped: config is invalid")
@@ -195,6 +209,7 @@ CHECKS: list[Check] = [
     check_metatrader,
     check_config,
     check_live_safety,
+    check_execution_lock,
     check_terminal,
     check_api_key,
     check_cli_agents,

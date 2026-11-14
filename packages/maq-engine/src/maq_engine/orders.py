@@ -8,6 +8,12 @@
 * If the connection fails during a send, the outcome is unknown. The manager
   records that, asks the broker (``find_order``), and if the broker still has
   no trace after ``not_found_grace`` it settles the order as not executed.
+* Before anything is written or sent, the execution authorization boundary
+  (``maq_core.safety``) must allow the write. A refusal is recorded as
+  ``ExecutionRefused`` and raised as ``BrokerWriteRefused``; no
+  ``OrderRequested`` is logged, because nothing can have gone out. In Phase 1
+  every write to a broker venue is refused; ``PaperBroker`` is simulated and
+  allowed.
 * ``reconcile()`` settles open questions and compares the log with the
   broker: positions we did not open are reported as orphans, and positions
   that closed while we were not watching are recorded.
@@ -22,6 +28,7 @@ from datetime import datetime, timedelta
 
 from maq_brokers.base import Broker, BrokerConnectionError, BrokerRejection
 from maq_brokers.events import PositionClosed
+from maq_brokers.safety import authorize
 from maq_core.clock import Clock
 from maq_core.domain import (
     ClosedTrade,
@@ -34,7 +41,9 @@ from maq_core.domain import (
     make_client_order_id,
 )
 from maq_core.events import Event
+from maq_core.safety import BrokerWriteRefused, WriteAction
 from maq_engine.events import (
+    ExecutionRefused,
     IssueKind,
     OrderRequested,
     OrderSendFailed,
@@ -120,8 +129,14 @@ class OrderManager:
         *,
         magic: int | None = None,
         not_found_grace: timedelta = timedelta(seconds=60),
+        account_kind: str | None = None,
     ) -> None:
-        """``magic``: only positions with this magic number are ours (None: all)."""
+        """``magic``: only positions with this magic number are ours (None: all).
+
+        ``account_kind``: the broker account's ``AccountKind`` value, passed to the
+        authorization boundary (unknown is refused for broker venues).
+        """
+        self._account_kind = account_kind
         self._broker = broker
         self._store = store
         self._clock = clock
@@ -159,6 +174,15 @@ class OrderManager:
             assert known.result is not None
             return known.result
 
+        self._authorize(
+            WriteAction.SUBMIT,
+            "maq_engine.orders.submit",
+            order.client_order_id,
+            order.symbol,
+            cycle_id=cycle_id,
+            stop_loss=order.sl,
+            volume=order.volume,
+        )
         now = self._clock.now()
         self._append(
             OrderRequested(ts=now, order=order, cycle_id=cycle_id, causation_id=causation_id)
@@ -200,6 +224,13 @@ class OrderManager:
             assert known.result is not None
             return known.result
 
+        self._authorize(
+            WriteAction.CLOSE,
+            "maq_engine.orders.close_position",
+            key,
+            position.symbol,
+            cycle_id=cycle_id,
+        )
         now = self._clock.now()
         self._append(
             PositionCloseRequested(
@@ -254,7 +285,16 @@ class OrderManager:
         for position in await self._broker.positions():
             if self._magic is not None and position.magic != self._magic:
                 continue
-            result = await self.close_position(position, reason=reason)
+            try:
+                result = await self.close_position(position, reason=reason)
+            except BrokerWriteRefused as refused:
+                # Recorded by close_position; every other close would be refused too.
+                self._issue(
+                    IssueKind.CLOSE_FAILED,
+                    f"flatten refused by the execution authorization boundary: {refused}",
+                    position_id=position.position_id,
+                )
+                return results, 0
             if result.is_rejected and result.reject_reason is not RejectReason.NOT_FOUND:
                 self._issue(
                     IssueKind.CLOSE_FAILED,
@@ -465,6 +505,42 @@ class OrderManager:
 
     def _append(self, event: Event) -> None:
         self._store.append(event)
+
+    def _authorize(
+        self,
+        action: WriteAction,
+        source: str,
+        client_order_id: str,
+        symbol: str,
+        *,
+        cycle_id: str | None,
+        stop_loss: float | None = None,
+        volume: float | None = None,
+    ) -> None:
+        try:
+            authorize(
+                self._broker,
+                action,
+                source=source,
+                symbol=symbol,
+                stop_loss=stop_loss,
+                volume=volume,
+                account_kind=self._account_kind,
+            )
+        except BrokerWriteRefused as refused:
+            self._append(
+                ExecutionRefused(
+                    ts=self._clock.now(),
+                    cycle_id=cycle_id,
+                    action=action.value,
+                    source=source,
+                    codes=refused.codes,
+                    detail=str(refused),
+                    client_order_id=client_order_id,
+                    symbol=symbol,
+                )
+            )
+            raise
 
     def _replay(self, events: Iterable[Event]) -> None:
         """Rebuild the in-memory view from the log (after a restart)."""
