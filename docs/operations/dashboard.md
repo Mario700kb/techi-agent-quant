@@ -10,7 +10,7 @@ Related guides: [Mac ↔ Windows connection](mac-windows-network.md), [AI analys
 Prerequisites: [uv](https://docs.astral.sh/uv/) (`brew install uv`) and Node.js 20+ (`brew install node`).
 
 ```bash
-cd /Users/mario.lika/Techi-Multi-Agent-Quant/multi-agent-quant
+cd techi-agent-quant                        # your local checkout
 git switch techi/development
 uv sync                                   # Python 3.13 venv with every package
 
