@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Bot, ShieldAlert } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { ApiError, api } from "../api/client";
 import { useAnalysisConfig, useAnalysisRequests } from "../api/hooks";
@@ -10,15 +10,29 @@ import { Badge, Button, Card, cx, DataTable, EmptyState, Modal, Notice, QueryVie
 
 const ACTIVE = new Set(["queued", "running"]);
 
-function errorMessage(error: unknown): string {
+const STATUS_HINT: Record<number, string> = {
+  403: "Not allowed by the server configuration.",
+  404: "The request no longer exists.",
+  409: "Not possible right now.",
+  410: "The confirmation code expired; create a new request.",
+  422: "The request was not valid.",
+  500: "The API failed; see System Health for the error.",
+};
+
+export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     const detail = error.detail as { detail?: { message?: string } | Array<{ msg?: string }> } | null;
     const inner = detail?.detail;
     if (inner && !Array.isArray(inner) && inner.message) return inner.message;
     if (Array.isArray(inner) && inner[0]?.msg) return inner[0].msg;
-    return `The API answered ${error.status}.`;
+    return STATUS_HINT[error.status] ?? `The API answered HTTP ${error.status}.`;
   }
-  return "The API is not reachable.";
+  return "The API is not reachable. Is maq-api running?";
+}
+
+function newKey(): string {
+  const random = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+  return `ui-${random.replace(/[^A-Za-z0-9_-]/g, "")}`.slice(0, 64);
 }
 
 /** Operator-controlled AI analysis. Analysis is not trading authorization. */
@@ -43,6 +57,9 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
   const [mode, setMode] = useState<AnalysisMode>(prefs.default_mode);
   const [agents, setAgents] = useState<string[]>(prefs.default_agents.length ? prefs.default_agents : ["gpt", "claude", "gemini", "deepseek"]);
   const [pending, setPending] = useState<AnalysisRequestCreated | null>(null);
+  const [replayed, setReplayed] = useState(false);
+  // One key per submission: a double click or a network retry returns the same request.
+  const submissionKey = useRef(newKey());
   useEffect(() => {
     if (!config.instruments.includes(instrument) && config.instruments[0]) setInstrument(config.instruments[0]);
   }, [config.instruments, instrument]);
@@ -52,9 +69,11 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
   const usable = (id: string) => !paid || Boolean(config.agents.find((a) => a.id === id)?.selectable);
   const chosen = agents.filter((a) => a !== "trading" && usable(a));
   const create = useMutation({
-    mutationFn: () => api.createAnalysis({ instrument, timeframe, mode, agents: chosen }),
+    mutationFn: () => api.createAnalysis({ instrument, timeframe, mode, agents: chosen }, submissionKey.current),
     onSuccess: (request) => {
-      if (request.state === "awaiting_confirmation") setPending(request);
+      setReplayed(request.replayed);
+      if (request.state === "awaiting_confirmation" && request.confirmation_code) setPending(request);
+      submissionKey.current = newKey(); // the next submission is a new request
       void client.invalidateQueries();
     },
   });
@@ -127,6 +146,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
           <span className="text-[11px] text-ink-3">Market data: {config.market_data}</span>
           {busy && <Badge tone="info">A run is {config.active_request?.state}</Badge>}
           {create.isError && <span className="text-xs text-rose-500" role="alert">{errorMessage(create.error)}</span>}
+          {replayed && <span className="text-xs text-amber-500" role="status">Already submitted: the existing request was returned and nothing new was started.</span>}
         </div>
       </form>
       {config.active_request && <RunProgress request={config.active_request} />}
@@ -179,7 +199,8 @@ function ConfirmDialog({ request, onClose }: { request: AnalysisRequestCreated; 
           <ShieldAlert className="size-4 shrink-0" aria-hidden />
           <span>
             This calls <strong>{request.paid_calls}</strong> AI provider(s) once each ({agents.join(", ")}) and may cost money.
-            There are no automatic retries. The result is analysis only — it cannot place an order.
+            There are no automatic retries; each call has its own timeout. Market data must be FRESH at confirmation or nothing is sent.
+            The result is analysis only — it cannot place an order.
           </span>
         </div>
         <dl className="grid grid-cols-2 gap-1 text-xs">
@@ -187,6 +208,9 @@ function ConfirmDialog({ request, onClose }: { request: AnalysisRequestCreated; 
           <dt className="text-ink-3">Estimated cost</dt>
           <dd className="text-ink">{request.estimated_cost_usd === null ? "unknown (set per-call estimates in Settings)" : `~$${formatNumber(request.estimated_cost_usd, 3)} (operator estimate)`}</dd>
           <dt className="text-ink-3">Code expires</dt><dd className="text-ink"><Timestamp iso={request.confirmation_expires_at} relative={false} /></dd>
+          {request.provenance?.agents?.map((a) => (
+            <span key={a.agent} className="contents"><dt className="text-ink-3">Timeout · {a.agent}</dt><dd className="text-ink">{a.timeout_seconds}s</dd></span>
+          ))}
         </dl>
         <div className="rounded-md border border-line p-2 text-center">
           <div className="text-[11px] uppercase tracking-wider text-ink-3">One-time confirmation code</div>
@@ -211,13 +235,36 @@ function ConfirmDialog({ request, onClose }: { request: AnalysisRequestCreated; 
   );
 }
 
+const filterSelect = "rounded-md border border-line bg-surface-2 px-2 py-1 text-xs";
+
 export function AnalysisHistory({ limit }: { limit?: number }) {
   const config = useAnalysisConfig();
   const requests = useAnalysisRequests(Boolean(config.data?.active_request));
+  const [modeFilter, setModeFilter] = useState("");
+  const [stateFilter, setStateFilter] = useState("");
   return (
-    <Card title="Analysis history" subtitle="Every operator request and its lifecycle (results are never overwritten)" padded={false}>
+    <Card
+      title="Analysis history"
+      subtitle="Every operator request and its lifecycle (results are never overwritten)"
+      padded={false}
+      actions={
+        <div className="flex gap-1.5">
+          <select aria-label="History mode" className={filterSelect} value={modeFilter} onChange={(e) => setModeFilter(e.target.value)}>
+            <option value="">All modes</option>
+            <option value="research">Research (real AI)</option>
+            <option value="offline_simulation">Simulation</option>
+          </select>
+          <select aria-label="History state" className={filterSelect} value={stateFilter} onChange={(e) => setStateFilter(e.target.value)}>
+            <option value="">Any state</option>
+            {["completed", "partial", "failed", "interrupted", "awaiting_confirmation", "discarded", "expired"].map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
+          </select>
+        </div>
+      }
+    >
       <QueryView query={requests}>
-        {(rows) => (
+        {(all) => {
+          const rows = all.filter((r) => (!modeFilter || r.mode === modeFilter) && (!stateFilter || r.state === stateFilter));
+          return (
           <DataTable
             rows={limit ? rows.slice(0, limit) : rows}
             rowKey={(r) => r.id}
@@ -229,15 +276,24 @@ export function AnalysisHistory({ limit }: { limit?: number }) {
               { key: "state", header: "State", cell: (r) => <StatusPill state={r.state} /> },
               { key: "agents", header: "Agents", cell: (r) => <span className="font-mono text-xs">{(r.agents.ids ?? []).join(", ")}</span>, hideBelow: "md" },
               { key: "duration", header: "Duration", align: "right", cell: (r) => <span className="num text-xs">{r.duration_ms === null ? "—" : formatDuration(r.duration_ms / 1000)}</span>, hideBelow: "sm" },
-              { key: "data", header: "Data", cell: (r) => <span className="text-xs">{r.data_source ?? "—"}</span>, hideBelow: "lg" },
+              { key: "data", header: "Data", cell: (r) => <span className="text-xs" title={r.provenance?.market_data?.label}>{dataLabel(r)}</span>, hideBelow: "lg" },
               { key: "error", header: "Errors", wrap: true, cell: (r) => <span className="text-xs text-rose-500">{r.error ?? ""}</span>, hideBelow: "lg" },
               { key: "run", header: "Result", cell: (r) => (r.run_id ? <Link to={`/runs/${r.run_id}`} className="text-xs text-accent hover:underline">Open →</Link> : <span className="text-xs text-ink-3">—</span>) },
             ]}
           />
-        )}
+          );
+        }}
       </QueryView>
     </Card>
   );
+}
+
+function dataLabel(request: AnalysisRequestView): string {
+  const kind = request.provenance?.market_data?.kind;
+  if (kind === "live_demo") return "Live DEMO";
+  if (kind === "historical_demo") return "Historical DEMO";
+  if (kind === "synthetic" || request.data_source === "synthetic" || request.data_source === "simulated") return "Synthetic";
+  return request.data_source ?? "—";
 }
 
 export function isActive(request: AnalysisRequestView | null | undefined): boolean {

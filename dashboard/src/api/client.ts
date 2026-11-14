@@ -30,7 +30,9 @@ import type {
   Preferences,
   RiskOverview,
   RunDetail,
+  RunFilters,
   RunSummary,
+  RuntimeView,
   SettingsView,
   SignalFilters,
   SignalView,
@@ -62,11 +64,15 @@ export function buildQuery(params: Params = {}): string {
   return text ? `?${text}` : "";
 }
 
-async function request<T>(method: "GET" | "PUT" | "POST", path: string, params?: Params, body?: unknown): Promise<T> {
+async function request<T>(method: "GET" | "PUT" | "POST", path: string, params?: Params, body?: unknown, extra?: Record<string, string>): Promise<T> {
   const url = `${API_BASE}${path}${buildQuery(params)}`;
   const response = await fetch(url, {
     method,
-    headers: body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
+    headers: {
+      Accept: "application/json",
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(extra ?? {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {
@@ -88,8 +94,7 @@ export const api = {
   health: () => get<Health>("/health"),
   agents: () => get<AgentView[]>("/agents"),
   agent: (id: string) => get<AgentDetail>(`/agents/${encodeURIComponent(id)}`),
-  runs: (params: { instrument?: string; status?: string; limit?: number; offset?: number } = {}) =>
-    get<Page<RunSummary>>("/analysis-runs", params),
+  runs: (params: RunFilters = {}) => get<Page<RunSummary>>("/analysis-runs", { ...params }),
   run: (id: string) => get<RunDetail>(`/analysis-runs/${encodeURIComponent(id)}`),
   fusion: (params: { instrument?: string; limit?: number } = {}) => get<FusionView[]>("/fusion-decisions", params),
   signals: (filters: SignalFilters = {}) => get<Page<SignalView>>("/signals", { ...filters }),
@@ -111,13 +116,15 @@ export const api = {
   analysedTimeframes: () => get<string[]>("/timeframes/analysed"),
   specs: () => get<SymbolSpecView[]>("/market/specs"),
   gatewayDiagnostics: () => get<GatewayDiagnostics>("/gateway/diagnostics"),
+  runtime: () => get<RuntimeView>("/runtime"),
   // Operator actions (none of them can reach a broker):
   probeAgents: () => request<ProbeResult[]>("POST", "/agents/probe"),
   analysisConfig: () => get<AnalysisConfigView>("/analysis/config"),
   analysisRequests: (limit = 25) => get<AnalysisRequestView[]>("/analysis/requests", { limit }),
   analysisRequest: (id: string) => get<AnalysisRequestView>(`/analysis/requests/${encodeURIComponent(id)}`),
-  createAnalysis: (body: { instrument: string; timeframe: string; mode: string; agents: string[] }) =>
-    request<AnalysisRequestCreated>("POST", "/analysis/requests", undefined, body),
+  /** `idempotencyKey` is stable per submission: a double click or a retry returns the same request. */
+  createAnalysis: (body: { instrument: string; timeframe: string; mode: string; agents: string[] }, idempotencyKey?: string) =>
+    request<AnalysisRequestCreated>("POST", "/analysis/requests", undefined, body, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined),
   confirmAnalysis: (id: string, confirmation_code: string, acknowledge_costs: boolean) =>
     request<AnalysisRequestView>("POST", `/analysis/requests/${encodeURIComponent(id)}/confirm`, undefined, {
       confirmation_code,

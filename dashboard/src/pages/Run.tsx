@@ -1,22 +1,36 @@
 import { ArrowLeft } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { useRun } from "../api/hooks";
+import type { RunDetail, RunProvenance, Vote } from "../api/types";
 import {
   ActionBadge,
+  Badge,
   Card,
   ConfidenceBar,
+  cx,
+  DataTable,
+  FreshnessBadge,
   Grid,
   KeyValue,
   Notice,
   OriginBadge,
   PageHeader,
   QueryView,
+  SimulatedBadge,
   StatusPill,
   Timestamp,
 } from "../components/ui";
-import { DASH, formatNumber, formatPercent, titleCase } from "../lib/format";
+import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, titleCase } from "../lib/format";
+import { actionTone, usePreferences } from "../lib/preferences";
 import { OutputsTable } from "./Agents";
 import { Lifecycle } from "./Signals";
+
+const DATA_SOURCE: Record<string, string> = {
+  "mt5-gateway": "MT5 Demo via the gateway",
+  synthetic: "Synthetic bars (no market data)",
+  simulated: "Synthetic bars (no market data)", // rows recorded before Phase 2.5
+  cycle_file: "Engine cycle file",
+};
 
 export function RunPage() {
   const { runId } = useParams();
@@ -27,62 +41,214 @@ export function RunPage() {
         title="Analysis result"
         actions={<Link to="/agents" className="inline-flex items-center gap-1 text-xs text-accent hover:underline"><ArrowLeft className="size-3" /> Agents</Link>}
       />
-      <QueryView query={query}>
-        {({ run, outputs, fusion, signal, risk }) => (
-          <div className="space-y-4">
-            {run.data_origin === "fixture" && (
-              <Notice tone="warn" title="FIXTURE data">Sample data seeded for UI development (maq-api fixtures seed). Not a real analysis.</Notice>
-            )}
-            <Grid className="lg:grid-cols-3">
-              <Card title={`${run.instrument} · ${run.timeframe ?? DASH}`} subtitle={run.source_ref ?? run.source} actions={<OriginBadge origin={run.data_origin} />}>
-                <KeyValue
-                  items={[
-                    ["Status", <StatusPill key="s" state={run.status} />],
-                    ["Started", <Timestamp key="t" iso={run.started_at} relative={false} />],
-                    ["Saved", <Timestamp key="c" iso={run.completed_at} relative={false} />],
-                    ["Agents ok / failed", `${run.agents_ok} / ${run.agents_failed}`],
-                    ["Error", run.error ?? DASH],
-                  ]}
-                />
-              </Card>
-              <Card title="Fusion decision">
-                {fusion ? (
-                  <KeyValue
-                    items={[
-                      ["Action", <ActionBadge key="a" action={fusion.action} />],
-                      ["Agreement", formatPercent(fusion.agreement_ratio)],
-                      ["Directional score", formatNumber(fusion.directional_score)],
-                      ["Avg confidence", <ConfidenceBar key="c" value={fusion.average_confidence} />],
-                      ["Regime", `${titleCase(fusion.regime)}${fusion.regime_ok === false ? " (no agreement)" : ""}`],
-                    ]}
-                  />
-                ) : (
-                  <p className="text-sm text-ink-3">No fusion decision: the cycle produced no usable agent signal.</p>
-                )}
-              </Card>
-              <Card title="Risk and lifecycle">
-                {signal ? (
-                  <div className="space-y-3">
-                    <KeyValue
-                      items={[
-                        ["Risk", <StatusPill key="r" state={signal.risk_outcome} />],
-                        ["Final action", <ActionBadge key="f" action={signal.final_action} />],
-                        ["Risk notes", risk?.notes?.notes?.length ? risk.notes.notes.join(", ") : DASH],
-                      ]}
-                    />
-                    <Lifecycle signal={signal} />
-                  </div>
-                ) : (
-                  <p className="text-sm text-ink-3">No signal for this run.</p>
-                )}
-              </Card>
-            </Grid>
-            <Card title="Agent results" subtitle="Each research agent's recommendation for this run" padded={false}>
-              <OutputsTable outputs={outputs} />
-            </Card>
-          </div>
-        )}
-      </QueryView>
+      <QueryView query={query}>{(detail) => <RunBody detail={detail} />}</QueryView>
     </>
+  );
+}
+
+function RunBody({ detail }: { detail: RunDetail }) {
+  const { run, outputs, fusion, signal, risk, provenance } = detail;
+  return (
+    <div className="space-y-4">
+      {run.simulated && (
+        <Notice tone="warn" title="SIMULATED — not real AI analysis">
+          Deterministic simulated agents produced these results; no AI provider was called. Their confidence is a heuristic, and their agreement is not independent model consensus.
+          {provenance?.market_data ? ` Data: ${provenance.market_data.label}.` : ""}
+        </Notice>
+      )}
+      {run.data_origin === "fixture" && (
+        <Notice tone="warn" title="FIXTURE data">Sample data seeded for UI development (maq-api fixtures seed). Not a real analysis.</Notice>
+      )}
+      <Notice tone="neutral" title="Analysis only — not an execution permission">
+        A risk approval here never authorises an order. Broker writes are locked; nothing from this run was or can be sent to a broker.
+      </Notice>
+      <Grid className="lg:grid-cols-3">
+        <Card
+          title={`${run.instrument} · ${run.timeframe ?? DASH}`}
+          subtitle={run.source === "operator" ? `Operator ${run.mode === "research" ? "research" : "simulation"}` : run.source_ref ?? run.source}
+          actions={<span className="flex gap-1">{run.simulated && <SimulatedBadge />}<OriginBadge origin={run.data_origin} /></span>}
+        >
+          <KeyValue
+            items={[
+              ["Status", <StatusPill key="s" state={run.status} />],
+              ["Started", <Timestamp key="t" iso={run.started_at} relative={false} />],
+              ["Duration", run.duration_ms === null ? DASH : formatDuration(run.duration_ms / 1000)],
+              ["Market data", run.data_source ? DATA_SOURCE[run.data_source] ?? run.data_source : DASH],
+              ["Quote age at analysis", run.data_age_seconds === null ? DASH : formatDuration(run.data_age_seconds)],
+              ["Agents ok / failed", `${run.agents_ok} / ${run.agents_failed}`],
+              ["Error", run.error ?? DASH],
+            ]}
+          />
+        </Card>
+        <Card title="Fusion decision" subtitle={fusion?.simulated ? "Simulated agents — not independent consensus" : undefined}>
+          {fusion ? (
+            <div className="space-y-3">
+              <KeyValue
+                items={[
+                  ["Action", <ActionBadge key="a" action={fusion.action} />],
+                  ["Weight supporting it", formatPercent(fusion.agreement_ratio)],
+                  ["Directional score", formatNumber(fusion.directional_score)],
+                  [fusion.simulated ? "Avg heuristic score" : "Avg confidence", <ConfidenceBar key="c" value={fusion.average_confidence} basis={fusion.simulated ? "simulated_heuristic" : undefined} />],
+                  ["Regime", `${titleCase(fusion.regime)}${fusion.regime_ok === false ? " (no agreement)" : ""}`],
+                ]}
+              />
+            </div>
+          ) : (
+            <p className="text-sm text-ink-3">No fusion decision: the run produced no usable agent signal.</p>
+          )}
+          {detail.fusion_explanation.length > 0 && (
+            <ul className="mt-3 list-disc space-y-1 pl-4 text-xs text-ink-2" aria-label="Fusion explanation">
+              {detail.fusion_explanation.map((line) => <li key={line}>{line}</li>)}
+            </ul>
+          )}
+        </Card>
+        <Card title="Risk decision">
+          {signal ? (
+            <div className="space-y-3">
+              <KeyValue
+                items={[
+                  ["Risk", <StatusPill key="r" state={signal.risk_outcome} />],
+                  ["Fusion → after risk", <span key="f" className="inline-flex gap-1"><ActionBadge action={signal.research_action} /> → <ActionBadge action={signal.final_action} /></span>],
+                  ["Execution permitted", <Badge key="e" tone="bad">NO</Badge>],
+                ]}
+              />
+              {detail.risk_reasons.length > 0 ? (
+                <ul className="space-y-2" aria-label="Risk reasons">
+                  {detail.risk_reasons.map((reason) => (
+                    <li key={reason.code} className="rounded-md bg-surface-2 p-2 text-xs">
+                      <div className="font-medium text-ink">{reason.title}</div>
+                      <div className="text-ink-3">{reason.detail}</div>
+                      <code className="text-[10px] text-ink-3">{reason.code}</code>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-ink-3">
+                  {signal.risk_outcome === "not_applicable" ? "The ensemble said HOLD: there was nothing for the risk layer to check." : "No risk limit was hit."}
+                </p>
+              )}
+              {risk?.daily_stats && <p className="text-[11px] text-ink-3">Daily figures from {String(risk.daily_stats.source ?? "the run")}.</p>}
+              <Lifecycle signal={signal} />
+            </div>
+          ) : (
+            <p className="text-sm text-ink-3">No signal for this run.</p>
+          )}
+        </Card>
+      </Grid>
+      <VotesCard votes={detail.votes} simulated={run.simulated} />
+      <Card title="Agent results" subtitle="Each research agent's recommendation for this run" padded={false}>
+        <OutputsTable outputs={outputs} />
+      </Card>
+      {provenance && <ProvenanceCard provenance={provenance} />}
+    </div>
+  );
+}
+
+const ACTIONS = ["BUY", "HOLD", "SELL"] as const;
+
+export function VotesCard({ votes, simulated }: { votes: Vote[]; simulated: boolean }) {
+  const { price_colors } = usePreferences();
+  const voted = votes.filter((v) => v.action);
+  const failed = votes.filter((v) => !v.action);
+  const weightOf = (v: Vote) => v.weight ?? 1;
+  const total = voted.reduce((sum, v) => sum + weightOf(v), 0);
+  const bars = { BUY: "bg-emerald-500/70", HOLD: "bg-slate-500/70", SELL: "bg-rose-500/70" } as const;
+  return (
+    <Card
+      title="Agent votes"
+      subtitle={simulated ? "Simulated agents: correlated stand-ins, not independent models" : "Bar width = fusion weight (1.0 when no weight was recorded)"}
+      actions={simulated ? <SimulatedBadge /> : undefined}
+    >
+      {votes.length === 0 ? (
+        <p className="text-sm text-ink-3">No agent took part in this run.</p>
+      ) : (
+        <div className="space-y-3">
+          {total > 0 && (
+            <div className="flex h-3 w-full overflow-hidden rounded-full bg-surface-2" role="img" aria-label={`Votes: ${ACTIONS.map((a) => `${voted.filter((v) => v.action === a).length} ${a}`).join(", ")}`}>
+              {ACTIONS.map((action) => {
+                const share = voted.filter((v) => v.action === action).reduce((sum, v) => sum + weightOf(v), 0) / total;
+                return share > 0 ? <div key={action} className={bars[action]} style={{ width: `${share * 100}%` }} title={`${action}: ${formatPercent(share)} of the weight`} /> : null;
+              })}
+            </div>
+          )}
+          <div className="grid gap-3 sm:grid-cols-3">
+            {ACTIONS.map((action) => {
+              const group = voted.filter((v) => v.action === action);
+              return (
+                <div key={action} className="rounded-md border border-line p-2">
+                  <div className={cx("mb-1 font-mono text-xs font-bold", actionTone(action, price_colors))}>{action} · {group.length}</div>
+                  {group.length === 0 ? <p className="text-[11px] text-ink-3">no votes</p> : (
+                    <ul className="space-y-1">
+                      {group.map((v) => (
+                        <li key={v.agent_id} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-mono">{v.agent_id}{v.weight !== null && <span className="text-ink-3"> ×{formatNumber(v.weight, 2)}</span>}</span>
+                          <ConfidenceBar value={v.confidence} basis={simulated ? "simulated_heuristic" : undefined} />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {failed.length > 0 && (
+            <p className="text-xs text-ink-3">
+              Did not vote: {failed.map((v) => <span key={v.agent_id} className="mr-2"><span className="font-mono">{v.agent_id}</span> <StatusPill state={v.status} title={v.error ?? undefined} /></span>)}
+            </p>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function ProvenanceCard({ provenance }: { provenance: RunProvenance }) {
+  const market = provenance.market_data;
+  return (
+    <Card title="Provenance" subtitle="What was called, with which data, configuration and code">
+      <Grid className="lg:grid-cols-3">
+        <KeyValue
+          items={[
+            ["Agents", provenance.agents_kind === "simulated" ? <SimulatedBadge key="s" /> : <Badge key="r" tone="info">REAL PROVIDERS</Badge>],
+            ["Confirmed", provenance.confirmed_at ? <Timestamp key="c" iso={provenance.confirmed_at} relative={false} /> : "not needed (free)"],
+            ["Cost acknowledged", provenance.cost_acknowledged ? "yes" : "no"],
+            ["Automatic retries", String(provenance.retries)],
+            ["Code", provenance.code ? <span key="b" className="font-mono text-xs">{provenance.code.build}{provenance.code.branch ? ` (${provenance.code.branch})` : ""}</span> : "UNKNOWN"],
+          ]}
+        />
+        <KeyValue
+          items={[
+            ["Market data", market?.label ?? DASH],
+            ["Freshness at analysis", market?.freshness && market.freshness !== "not_applicable" ? <FreshnessBadge key="f" freshness={market.freshness} detail={market.freshness_detail} /> : DASH],
+            ["Quote time", <Timestamp key="q" iso={market?.quote_time ?? null} relative={false} />],
+            ["Bars", market?.bars ? `${market.bars} · last ${market.last_bar_time ? new Date(market.last_bar_time).toISOString().slice(0, 16).replace("T", " ") + " UTC" : DASH}` : DASH],
+            ["Why synthetic", market?.reason ?? DASH],
+          ]}
+        />
+        <KeyValue
+          items={Object.entries(provenance.config).map(([name, hash]) => [
+            name.replace("_sha256", "").replace(/_/g, " "),
+            <span key={name} className="font-mono text-[11px]" title={hash ?? undefined}>{hash ? `${hash.slice(0, 12)}…` : "unreadable"}</span>,
+          ])}
+        />
+      </Grid>
+      <div className="mt-3">
+        <DataTable
+          rows={provenance.calls}
+          rowKey={(c) => c.agent}
+          dense
+          columns={[
+            { key: "agent", header: "Agent", cell: (c) => <span className="font-mono text-xs">{c.agent}</span> },
+            { key: "provider", header: "Provider", cell: (c) => <span className="text-xs">{c.provider}</span> },
+            { key: "status", header: "Status", cell: (c) => <StatusPill state={c.status === "ok" ? "done" : c.status} /> },
+            { key: "attempts", header: "Calls", align: "right", cell: (c) => <span className="num text-xs">{c.attempts}</span> },
+            { key: "timeout", header: "Timeout", align: "right", cell: (c) => <span className="num text-xs">{c.timeout_seconds}s</span>, hideBelow: "sm" },
+            { key: "latency", header: "Latency", align: "right", cell: (c) => <span className="num text-xs">{formatLatency(c.latency_ms)}</span> },
+            { key: "error", header: "Error", wrap: true, cell: (c) => <span className="text-xs text-rose-500">{c.error ?? ""}</span>, hideBelow: "md" },
+          ]}
+        />
+      </div>
+      <p className="mt-2 text-[11px] text-ink-3">{provenance.execution.note}</p>
+    </Card>
   );
 }

@@ -2,7 +2,7 @@ import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-q
 import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
 import { API_BASE, api } from "./client";
-import type { SignalFilters } from "./types";
+import type { RunFilters, SignalFilters } from "./types";
 
 /** Polling interval from the operator's preferences (ms). */
 export function useRefresh(): number {
@@ -14,7 +14,7 @@ export const useHealth = () => useQuery({ queryKey: ["health"], queryFn: api.hea
 export const useAgents = () => useQuery({ queryKey: ["agents"], queryFn: api.agents, refetchInterval: useRefresh() });
 export const useAgent = (id: string | undefined) =>
   useQuery({ queryKey: ["agent", id], queryFn: () => api.agent(id!), enabled: Boolean(id) });
-export const useRuns = (params: { instrument?: string; limit?: number; offset?: number }) =>
+export const useRuns = (params: RunFilters) =>
   useQuery({ queryKey: ["runs", params], queryFn: () => api.runs(params), refetchInterval: useRefresh() });
 export const useRun = (id: string | undefined) =>
   useQuery({ queryKey: ["run", id], queryFn: () => api.run(id!), enabled: Boolean(id) });
@@ -43,6 +43,7 @@ export const useEvents = (params: { category?: string; severity?: string; limit?
   useQuery({ queryKey: ["events", params], queryFn: () => api.events(params), refetchInterval: useRefresh() });
 export const useEngineEvents = () =>
   useQuery({ queryKey: ["engine-events"], queryFn: () => api.engineEvents({ limit: 50 }), refetchInterval: useRefresh() });
+export const useRuntime = () => useQuery({ queryKey: ["runtime"], queryFn: api.runtime, refetchInterval: useRefresh() });
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: api.settings });
 export const useAnalysedTimeframes = () =>
   useQuery({ queryKey: ["analysed-timeframes"], queryFn: api.analysedTimeframes, staleTime: 60_000 });

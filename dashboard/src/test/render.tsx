@@ -13,6 +13,7 @@ export interface FetchCall {
   method: string;
   url: string;
   body: unknown;
+  headers: Record<string, string>;
 }
 
 /** Answer /api/v1/* from a scenario captured from the real API (see test_api_contract.py). */
@@ -23,7 +24,7 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
     const url = new URL(String(input), "http://localhost");
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-    calls.push({ method, url: url.pathname + url.search, body });
+    calls.push({ method, url: url.pathname + url.search, body, headers: { ...((init?.headers as Record<string, string> | undefined) ?? {}) } });
     const path = url.pathname.replace(/^\/api\/v1\//, "");
     let key = path;
     if (method === "PUT" && path === "settings/preferences") {
@@ -41,6 +42,7 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
         cost_acknowledged: false, confirmation_expires_at: paid ? "2026-11-14T12:10:00Z" : null, confirmed_at: null,
         started_at: null, finished_at: null, duration_ms: null, data_source: null, data_age_seconds: null, run_id: null,
         error: null, progress: { agents: {} }, created_at: "2026-11-14T12:00:00Z", confirmation_code: paid ? "K7Q2MX" : null,
+        provenance: null, replayed: false,
       }, 201);
     }
     if (method === "POST" && /^analysis\/requests\/[^/]+\/(confirm|discard)$/.test(path)) {

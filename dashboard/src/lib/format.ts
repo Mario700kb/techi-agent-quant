@@ -71,6 +71,22 @@ export function formatTimestamp(iso: string | null | undefined, zone: "utc" | "l
   return `${date.toISOString().slice(0, 19).replace("T", " ")} UTC`;
 }
 
+/** The browser's IANA zone name (e.g. "Europe/Tirane"), or "local" when unavailable. */
+export function localZoneName(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "local";
+  } catch {
+    return "local";
+  }
+}
+
+/** "UTC+2" / "UTC−3.5" for a trade-server offset in hours. */
+export function formatUtcOffset(hours: number | null | undefined): string {
+  if (hours === null || hours === undefined || !Number.isFinite(hours)) return DASH;
+  if (hours === 0) return "UTC";
+  return `UTC${hours > 0 ? "+" : "−"}${Math.abs(hours)}`;
+}
+
 export function titleCase(text: string | null | undefined): string {
   if (!text) return DASH;
   return text.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());

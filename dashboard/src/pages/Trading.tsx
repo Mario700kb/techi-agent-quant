@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useBroker, useDeals, useMarket, useMarketHistory, usePaper, usePositions, useSpecs } from "../api/hooks";
-import type { QuoteView } from "../api/types";
+import type { MarketView, ServerTime } from "../api/types";
 import { LineChart } from "../components/LineChart";
 import {
   Badge,
@@ -8,6 +8,7 @@ import {
   cx,
   DataTable,
   EmptyState,
+  FreshnessBadge,
   Grid,
   KeyValue,
   Money,
@@ -18,7 +19,7 @@ import {
   StatusPill,
   Timestamp,
 } from "../components/ui";
-import { DASH, formatDuration, formatLatency, formatNumber, formatPrice, priceDigits, titleCase } from "../lib/format";
+import { DASH, formatDuration, formatLatency, formatNumber, formatPrice, formatUtcOffset, priceDigits, titleCase } from "../lib/format";
 
 export function TradingPage() {
   const market = useMarket();
@@ -31,9 +32,15 @@ export function TradingPage() {
       />
       <div className="space-y-4">
         <BrokerCard />
-        <Card title="Instruments" subtitle={market.data ? `Quotes older than ${market.data.stale_after_seconds}s are marked STALE` : undefined} padded={false}>
+        <Card
+          title="Instruments"
+          subtitle="Only FRESH quotes are current prices. Thresholds are per symbol; times are UTC (hover for local)."
+          padded={false}
+        >
           <QueryView query={market}>
             {(data) => (
+              <>
+              <MarketSummary market={data} />
               <DataTable
                 rows={data.instruments}
                 rowKey={(q) => q.instrument}
@@ -46,10 +53,21 @@ export function TradingPage() {
                   { key: "spread", header: "Spread", align: "right", cell: (q) => <span className="num">{formatPrice(q.spread, q.instrument)}</span> },
                   { key: "time", header: "Quote time", cell: (q) => <Timestamp iso={q.quote_time} relative={false} />, hideBelow: "lg" },
                   { key: "age", header: "Age", align: "right", cell: (q) => <span className="num">{formatDuration(q.age_seconds)}</span> },
-                  { key: "fresh", header: "Freshness", cell: (q) => <FreshnessBadge quote={q} /> },
+                  { key: "limit", header: "Limit", align: "right", cell: (q) => <span className="num text-xs text-ink-3">{q.threshold_seconds === null ? DASH : `${q.threshold_seconds}s`}</span>, hideBelow: "lg" },
+                  { key: "fresh", header: "Freshness", cell: (q) => <FreshnessBadge freshness={q.freshness} detail={q.freshness_detail ?? q.error} /> },
+                  {
+                    key: "why", header: "Detail", wrap: true, hideBelow: "md",
+                    cell: (q) => (
+                      <span className="text-xs text-ink-3">
+                        {q.freshness === "fresh" ? DASH : q.freshness_detail ?? q.error ?? DASH}
+                        {q.freshness === "market_closed" && q.next_open_at && <> · opens <Timestamp iso={q.next_open_at} /></>}
+                      </span>
+                    ),
+                  },
                   { key: "origin", header: "Origin", cell: (q) => <OriginBadge origin={q.origin} /> },
                 ]}
               />
+              </>
             )}
           </QueryView>
         </Card>
@@ -65,10 +83,41 @@ export function TradingPage() {
   );
 }
 
-function FreshnessBadge({ quote }: { quote: QuoteView }) {
-  if (quote.freshness === "fresh") return <Badge tone="ok">FRESH</Badge>;
-  if (quote.freshness === "stale") return <Badge tone="warn" title="Older than the stale threshold or kept from before a disconnect">STALE</Badge>;
-  return <Badge tone="neutral" title={quote.error ?? undefined}>UNAVAILABLE</Badge>;
+function MarketSummary({ market }: { market: MarketView }) {
+  const counts = market.summary ?? {};
+  const order = ["fresh", "stale", "market_closed", "unavailable"] as const;
+  return (
+    <div className="space-y-2 border-b border-line px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-ink-3">
+        {order.filter((k) => counts[k]).map((k) => (
+          <span key={k} className="inline-flex items-center gap-1"><FreshnessBadge freshness={k} /> <span className="num">{counts[k]}</span></span>
+        ))}
+        {!order.some((k) => counts[k]) && <span>No instruments monitored.</span>}
+      </div>
+      <ServerTimeNotice serverTime={market.server_time} />
+    </div>
+  );
+}
+
+/** What the gateway reports about the trade server's clock (MT5 times are in the server's zone). */
+export function ServerTimeNotice({ serverTime }: { serverTime: ServerTime | null | undefined }) {
+  if (!serverTime) return null;
+  if (serverTime.warning) {
+    return <Notice tone="bad" title="Broker server time looks wrong">{serverTime.warning}. Quotes from the future are shown as UNAVAILABLE, never as prices.</Notice>;
+  }
+  if (serverTime.offset_source === "auto_unverified") {
+    return (
+      <Notice tone="warn" title="Broker server offset not verified">
+        The gateway could not detect the trade server's UTC offset ({serverTime.detail ?? "no recent ticks"}) and uses {formatUtcOffset(serverTime.configured_offset_hours)}.
+        Restart it with an explicit <code>--server-offset-hours</code> (MetaQuotes-Demo: 2 in winter, 3 in summer) or <code>auto</code> while the market is open.
+      </Notice>
+    );
+  }
+  return (
+    <p className="text-[11px] text-ink-3">
+      Broker server time: {formatUtcOffset(serverTime.configured_offset_hours)} ({serverTime.offset_source === "auto" ? "auto-detected" : "configured"}); converted to UTC by the gateway.
+    </p>
+  );
 }
 
 function BrokerCard() {
@@ -86,7 +135,8 @@ function BrokerCard() {
                 ["Last success", <Timestamp key="l" iso={b.last_ok_at} />],
                 ["Latency", formatLatency(b.latency_ms)],
                 ["MT5 terminal", b.terminal_connected === null ? "unknown" : b.terminal_connected ? "connected to trade server" : "NOT connected to trade server"],
-                ["Gateway", b.gateway_version ? `v${b.gateway_version} · execution ${b.gateway_execution ?? "?"}` : DASH],
+                ["Gateway", b.gateway_version ? `v${b.gateway_version} · ${b.gateway_platform ?? "OS ?"} · execution ${b.gateway_execution ?? "?"}` : DASH],
+                ["Server time", b.server_time ? `${formatUtcOffset(b.server_time.configured_offset_hours)} (${b.server_time.offset_source.replace("_", " ")})` : DASH],
                 ["Failures", b.consecutive_failures ? <span key="f" className="text-amber-500">{b.consecutive_failures} · retry <Timestamp iso={b.next_retry_at} /></span> : "0"],
                 ["Detail", b.detail ?? DASH],
               ]}

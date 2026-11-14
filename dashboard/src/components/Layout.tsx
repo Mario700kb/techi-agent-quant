@@ -2,6 +2,8 @@ import { Activity, Bot, Gauge, LayoutDashboard, LineChart, Menu, Settings, Shiel
 import { useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
 import { useBroker, useHealth, useLiveUpdates } from "../api/hooks";
+import { localZoneName } from "../lib/format";
+import { usePreferences } from "../lib/preferences";
 import { Badge, cx, ExecutionDisabledBadge, StatusPill } from "./ui";
 
 export const NAV = [
@@ -73,6 +75,8 @@ export function Layout({ children }: { children: ReactNode }) {
       ? { tone: "ok" as const, text: "API CONNECTED", title: live === "live" ? "Connected; receiving change notifications" : "Connected; refreshing on an interval" }
       : { tone: "neutral" as const, text: "API …", title: "Checking the API" };
   const location = useLocation();
+  const { timezone } = usePreferences();
+  const build = health.data?.build;
   const current = NAV.find((item) => (item.to === "/" ? location.pathname === "/" : location.pathname.startsWith(item.to)));
   return (
     <div className="flex min-h-full">
@@ -108,6 +112,9 @@ export function Layout({ children }: { children: ReactNode }) {
             <span className="hidden md:inline-flex"><ExecutionDisabledBadge /></span>
             <span className="md:hidden"><ExecutionDisabledBadge compact /></span>
             <span className="hidden lg:inline-flex"><Badge tone="neutral">MONITORING ONLY</Badge></span>
+            <span className="hidden xl:inline-flex">
+              <Badge tone="neutral" title="Times are shown in this zone; hover a time for both UTC and local">{timezone === "utc" ? "UTC" : localZoneName()}</Badge>
+            </span>
             <StatusPill
               state={broker.data?.state ?? (broker.isError ? "error" : null)}
               label={broker.data ? `MT5 ${broker.data.state.replace("_", " ")}` : "MT5 …"}
@@ -117,8 +124,14 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </header>
         <main className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-5 md:px-6">{children}</main>
-        <footer className="border-t border-line px-6 py-3 text-[11px] text-ink-3">
-          TECHI Agent Quant · based on multi-agent-quant (MIT) · trading execution disabled
+        <footer className="flex flex-wrap gap-x-2 border-t border-line px-6 py-3 text-[11px] text-ink-3">
+          <span>TECHI Agent Quant</span>
+          <span>·</span>
+          <span className="font-mono" title={build?.commit ?? "no git metadata"}>
+            {build ? `${build.build}${build.branch ? ` (${build.branch})` : ""}` : health.data ? "build UNKNOWN" : "build …"}
+          </span>
+          {health.data?.restart_required && <span className="text-amber-500">· restart required</span>}
+          <span>· based on multi-agent-quant (MIT) · trading execution disabled</span>
         </footer>
       </div>
     </div>

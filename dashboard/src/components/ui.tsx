@@ -1,9 +1,9 @@
 import { AlertTriangle, Inbox, Loader2, Lock, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 import { ApiError } from "../api/client";
-import { DASH, formatPercent, formatTimestamp, relativeTime, titleCase } from "../lib/format";
+import { DASH, formatPercent, formatTimestamp, localZoneName, relativeTime, titleCase } from "../lib/format";
 import { actionTone, usePreferences } from "../lib/preferences";
-import { DOT_CLASSES, originStyle, statusStyle, TONE_CLASSES, type Tone } from "../lib/status";
+import { DOT_CLASSES, FRESHNESS, originStyle, readinessStyle, statusStyle, TONE_CLASSES, type Tone } from "../lib/status";
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
@@ -102,7 +102,7 @@ export function ActionBadge({ action }: { action: string | null | undefined }) {
 
 export function ExecutionDisabledBadge({ compact = false }: { compact?: boolean }) {
   return (
-    <Badge tone="bad" title="Phase 1: broker writes are locked in code. No order can be sent.">
+    <Badge tone="bad" title="Broker writes are locked in code. No order can be sent.">
       <Lock className="size-3" aria-hidden />
       {compact ? "EXECUTION DISABLED" : "TRADING EXECUTION: DISABLED"}
     </Badge>
@@ -144,23 +144,55 @@ export function Timestamp({ iso, relative = true }: { iso: string | null | undef
   const { timezone } = usePreferences();
   if (!iso) return <span className="text-ink-3">{DASH}</span>;
   const absolute = formatTimestamp(iso, timezone);
+  // The tooltip always carries both zones, so a reader never has to guess which one is shown.
+  const both = `${formatTimestamp(iso, "utc")} · local ${formatTimestamp(iso, "local")} (${localZoneName()})`;
   return (
-    <time dateTime={iso} title={absolute} className="whitespace-nowrap">
+    <time dateTime={iso} title={both} className="whitespace-nowrap">
       {relative ? relativeTime(iso) : absolute}
     </time>
   );
 }
 
-export function ConfidenceBar({ value }: { value: number | null | undefined }) {
+export function ConfidenceBar({ value, basis }: { value: number | null | undefined; basis?: string }) {
   if (value === null || value === undefined) return <span className="text-ink-3">{DASH}</span>;
   const pct = Math.max(0, Math.min(1, value));
+  const heuristic = basis === "simulated_heuristic";
+  const title = heuristic
+    ? `Simulated heuristic ${formatPercent(pct)}: not a model estimate, not calibrated`
+    : `Self-reported confidence ${formatPercent(pct)} (not a calibrated probability)`;
   return (
-    <div className="flex items-center gap-2" title={`Confidence ${formatPercent(pct)}`}>
-      <div className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-2" role="meter" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={1}>
-        <div className="h-full rounded-full bg-accent" style={{ width: `${pct * 100}%` }} />
+    <div className="flex items-center gap-2" title={title}>
+      <div className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={heuristic ? "Heuristic score" : "Confidence"} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={1}>
+        <div className={cx("h-full rounded-full", heuristic ? "bg-slate-500" : "bg-accent")} style={{ width: `${pct * 100}%` }} />
       </div>
       <span className="num text-xs text-ink-2">{formatPercent(pct)}</span>
+      {heuristic && <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-3">heuristic</span>}
     </div>
+  );
+}
+
+/** Marks anything produced by simulated agents. Never omitted for simulated results. */
+export function SimulatedBadge({ title }: { title?: string }) {
+  return (
+    <Badge tone="warn" title={title ?? "Simulated agents (no AI provider). Not real AI analysis."}>
+      SIMULATED
+    </Badge>
+  );
+}
+
+/** Quote freshness. Only FRESH is a current price. */
+export function FreshnessBadge({ freshness, detail }: { freshness: string | null | undefined; detail?: string | null }) {
+  const style = FRESHNESS[freshness ?? "unavailable"] ?? { tone: "bad" as const, label: "UNAVAILABLE" };
+  return <Badge tone={style.tone} title={detail ?? undefined}>{style.label}</Badge>;
+}
+
+export function ReadinessPill({ state, title }: { state: string | null | undefined; title?: string | null }) {
+  const style = readinessStyle(state);
+  return (
+    <Badge tone={style.tone} title={title ?? undefined}>
+      <StatusDot tone={style.tone} />
+      {style.label}
+    </Badge>
   );
 }
 

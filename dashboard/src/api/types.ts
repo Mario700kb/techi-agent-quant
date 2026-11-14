@@ -3,11 +3,18 @@
 
 export type ConnectionState = "connected" | "disconnected" | "stale" | "error" | "not_configured" | "rejected";
 export type ServiceState = "ok" | "degraded" | "down" | "not_configured";
-export type DataOrigin = "demo" | "real" | "contest" | "paper" | "fixture" | "unknown" | "unavailable";
+export type DataOrigin = "demo" | "real" | "contest" | "paper" | "synthetic" | "fixture" | "unknown" | "unavailable";
 export type AgentState = "ok" | "error" | "timeout" | "unavailable" | "disabled" | "never_run";
 export type Action = "BUY" | "SELL" | "HOLD";
 export type RiskOutcome = "approved" | "rejected" | "not_applicable";
-export type Freshness = "fresh" | "stale" | "unavailable";
+export type Freshness = "fresh" | "stale" | "market_closed" | "unavailable";
+/** One provider-readiness dimension. "unverified": no free check can prove it (never assumed). */
+export type ReadinessState = "yes" | "no" | "unverified" | "not_checked" | "not_applicable";
+export interface ReadinessDimension {
+  state: ReadinessState;
+  detail: string | null;
+}
+export type ReadinessKey = "installed" | "authenticated" | "reachable" | "model_accessible" | "enabled" | "running" | "last_real_success";
 
 export interface ExecutionAuthorization {
   phase: string;
@@ -91,6 +98,8 @@ export interface AgentView {
   last_failure: string | null;
   analysis_selectable: boolean;
   analysis_reason: string | null;
+  readiness: Partial<Record<ReadinessKey, ReadinessDimension>>;
+  readiness_checked_at: string | null;
 }
 
 export interface AgentOutputView {
@@ -112,6 +121,9 @@ export interface AgentOutputView {
   cost_usd: number | null;
   created_at: string;
   instrument: string | null;
+  simulated: boolean;
+  /** simulated_heuristic | model_self_reported (neither is a calibrated probability) */
+  confidence_basis: string;
 }
 
 export interface AgentDetail {
@@ -131,6 +143,9 @@ export interface FusionView {
   regime: string | null;
   details: Record<string, unknown> | null;
   created_at: string;
+  simulated: boolean;
+  /** independent_providers | simulated_agents_not_independent */
+  consensus_basis: string;
 }
 
 export interface RiskEvaluationView {
@@ -165,6 +180,9 @@ export interface SignalView {
   created_at: string;
   agents: AgentOutputView[];
   fusion: FusionView | null;
+  simulated: boolean;
+  /** Always false: a risk approval is never an execution permission. */
+  execution_permitted: false;
 }
 
 export interface RunSummary {
@@ -182,6 +200,74 @@ export interface RunSummary {
   agents_failed: number;
   fusion_action: Action | null;
   final_action: Action | null;
+  simulated: boolean;
+  mode: string | null;
+  data_source: string | null;
+  data_age_seconds: number | null;
+  duration_ms: number | null;
+  request_id: string | null;
+}
+
+export interface Vote {
+  agent_id: string;
+  status: string;
+  action: Action | null;
+  confidence: number | null;
+  weight: number | null;
+  error: string | null;
+}
+
+export interface RiskReason {
+  code: string;
+  title: string;
+  detail: string;
+}
+
+export interface ProviderCall {
+  agent: string;
+  model: string;
+  provider: string;
+  transport: string;
+  timeout_seconds: number;
+  called_at: string | null;
+  latency_ms: number | null;
+  status: string;
+  attempts: number;
+  error: string | null;
+}
+
+export interface MarketProvenance {
+  kind: "live_demo" | "historical_demo" | "synthetic";
+  label: string;
+  source: string;
+  origin: string;
+  freshness?: string;
+  freshness_detail?: string;
+  quote_time?: string | null;
+  quote_age_seconds?: number | null;
+  threshold_seconds?: number;
+  bars?: number;
+  first_bar_time?: string | null;
+  last_bar_time?: string | null;
+  bars_current?: boolean;
+  reason?: string;
+  snapshot_taken_at?: string | null;
+}
+
+export interface RunProvenance {
+  mode: string;
+  simulated: boolean;
+  agents_kind: "real_providers" | "simulated";
+  confidence_basis: string;
+  consensus_basis: string;
+  confirmed_at: string | null;
+  cost_acknowledged: boolean;
+  retries: number;
+  calls: ProviderCall[];
+  market_data: MarketProvenance;
+  config: Record<string, string | null>;
+  code: BuildView | null;
+  execution: { authorized: false; broker_writes_locked: boolean; note: string };
 }
 
 export interface RunDetail {
@@ -190,6 +276,11 @@ export interface RunDetail {
   fusion: FusionView | null;
   signal: SignalView | null;
   risk: RiskEvaluationView | null;
+  votes: Vote[];
+  fusion_explanation: string[];
+  risk_reasons: RiskReason[];
+  provenance: RunProvenance | null;
+  execution_permitted: false;
 }
 
 export interface AccountView {
@@ -231,6 +322,21 @@ export interface BrokerView {
   endpoint_transport: string | null;
   endpoint_warning: string | null;
   available_symbols: number | null;
+  server_time: ServerTime | null;
+  gateway_platform: string | null;
+  gateway_uptime_seconds: number | null;
+}
+
+/** The gateway's report of the trade server's UTC offset. */
+export interface ServerTime {
+  configured_offset_hours: number;
+  offset_source: "manual" | "auto" | "auto_unverified";
+  detail: string | null;
+  last_tick_skew_seconds: number | null;
+  last_tick_symbol: string | null;
+  observed_at: string | null;
+  suggested_offset_hours: number | null;
+  warning: string | null;
 }
 
 export interface QuoteView {
@@ -245,12 +351,20 @@ export interface QuoteView {
   freshness: Freshness;
   origin: DataOrigin;
   error: string | null;
+  freshness_reason: string | null;
+  freshness_detail: string | null;
+  threshold_seconds: number | null;
+  session: "open" | "closed" | "always_open" | "unknown" | null;
+  next_open_at: string | null;
 }
 
 export interface MarketView {
   broker_state: ConnectionState;
   stale_after_seconds: number;
   instruments: QuoteView[];
+  summary: Partial<Record<Freshness, number>>;
+  server_time: ServerTime | null;
+  timezone: string;
 }
 
 export interface SnapshotView {
@@ -396,7 +510,8 @@ export interface Overview {
   };
   latest_fusion: FusionView | null;
   latest_signal: SignalView | null;
-  signals_today: { total: number; buy: number; sell: number; hold: number; risk_rejected: number };
+  /** Real (non-simulated) runs only; `simulated` counts today's simulated runs separately. */
+  signals_today: { total: number; buy: number; sell: number; hold: number; risk_rejected: number; simulated: number };
   kill_switch: KillSwitchView;
   risk_status: "enforced" | "halted" | "enforcement_off" | "unknown";
   paper: PaperView;
@@ -424,9 +539,68 @@ export interface Health {
   components: ComponentHealth[];
   providers: ProviderStatus[];
   execution: ExecutionAuthorization;
+  /** Real (non-simulated) runs only. */
   last_successful_analysis_at: string | null;
   last_ingest_at: string | null;
   recent_errors: EventView[];
+  build: BuildView | null;
+  checkout_commit: string | null;
+  restart_required: boolean | null;
+  last_simulated_analysis_at: string | null;
+}
+
+export interface BuildView {
+  version: string;
+  build: string;
+  commit: string | null;
+  short_commit: string | null;
+  branch: string | null;
+  dirty: boolean | null;
+  commit_time: string | null;
+  source: "git" | "env" | "unknown";
+}
+
+export interface TopologyNode {
+  role: "mt5_terminal" | "gateway" | "backend" | "dashboard";
+  label: string;
+  platform: string | null;
+  address?: string | null;
+  location: string | null;
+  reachable?: boolean | null;
+}
+
+export interface Topology {
+  kind: "single_host" | "split" | "backend_only";
+  detected: string;
+  override: string | null;
+  backend_platform: string;
+  gateway_platform: string | null;
+  gateway_link: string | null;
+  gateway_transport: string | null;
+  nodes: TopologyNode[];
+  warnings: string[];
+}
+
+export interface RuntimeView {
+  generated_at: string;
+  build: BuildView;
+  checkout_commit: string | null;
+  restart_required: boolean | null;
+  started_at: string;
+  uptime_seconds: number;
+  database: { backend: string; revision: string | null; head: string | null };
+  gateway: {
+    configured: boolean;
+    state: string;
+    version: string | null;
+    platform: string | null;
+    uptime_seconds: number | null;
+    execution: string | null;
+    last_ok_at: string | null;
+  };
+  topology: Topology;
+  timezone: { api: string; note: string; trade_server: ServerTime | null };
+  dashboard: { served_by_api: boolean };
 }
 
 export interface Preferences {
@@ -478,6 +652,7 @@ export interface SignalFilters {
   agent?: string;
   outcome?: Action | "";
   risk?: RiskOutcome | "";
+  kind?: "real" | "simulated" | "";
   date_from?: string;
   date_to?: string;
   limit?: number;
@@ -532,7 +707,8 @@ export type AnalysisState =
   | "partial"
   | "failed"
   | "discarded"
-  | "expired";
+  | "expired"
+  | "interrupted";
 
 export interface AnalysisPreferences {
   default_agents: string[];
@@ -562,10 +738,30 @@ export interface AnalysisRequestView {
   error: string | null;
   progress: { agents?: Record<string, string> } | null;
   created_at: string;
+  provenance: {
+    simulated?: boolean;
+    agents?: Array<{ agent: string; provider: string; timeout_seconds: number }>;
+    market_data?: MarketProvenance;
+    calls?: ProviderCall[];
+  } | null;
 }
 
 export interface AnalysisRequestCreated extends AnalysisRequestView {
   confirmation_code: string | null;
+  /** True when an earlier request with the same idempotency key was returned (nothing started). */
+  replayed: boolean;
+}
+
+export interface RunFilters {
+  instrument?: string;
+  status?: string;
+  timeframe?: string;
+  source?: "cycle_file" | "operator" | "fixture" | "";
+  kind?: "real" | "simulated" | "";
+  date_from?: string;
+  date_to?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export interface AnalysisConfigView {

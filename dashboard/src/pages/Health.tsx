@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, CircleDashed, PlugZap, RefreshCw, XCircle } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
-import { useAgents, useBroker, useEngineEvents, useEvents, useHealth } from "../api/hooks";
-import type { BrokerView, Health } from "../api/types";
+import { useAgents, useBroker, useEngineEvents, useEvents, useHealth, useRuntime } from "../api/hooks";
+import type { BrokerView, Health, RuntimeView, TopologyNode } from "../api/types";
 import {
   Badge,
   Button,
@@ -16,6 +16,7 @@ import {
   Notice,
   PageHeader,
   QueryView,
+  ReadinessPill,
   Stat,
   StatusPill,
   Timestamp,
@@ -62,11 +63,22 @@ export function HealthPage() {
           <div className="space-y-4">
             <Grid className="grid-cols-2 md:grid-cols-4">
               <Card><Stat label="Overall" value={<StatusPill state={h.status} />} hint={`up ${formatDuration(h.uptime_seconds)}`} /></Card>
-              <Card><Stat label="Version" value={<span className="font-mono text-base">{h.version}</span>} hint={h.git_commit ? `commit ${h.git_commit}` : "commit unknown"} /></Card>
-              <Card><Stat label="Last successful analysis" value={<Timestamp iso={h.last_successful_analysis_at} />} hint="from recorded cycles" /></Card>
+              <Card>
+                <Stat
+                  label="Build"
+                  value={<span className="font-mono text-base">{h.build?.build ?? h.version}</span>}
+                  hint={h.build?.commit ? `${h.build.branch ?? "detached"} · ${h.build.short_commit}${h.build.dirty ? " · modified" : ""} (${h.build.source})` : "commit UNKNOWN (no git metadata)"}
+                />
+              </Card>
+              <Card><Stat label="Last real AI analysis" value={<Timestamp iso={h.last_successful_analysis_at} />} hint={h.last_simulated_analysis_at ? <>simulated: <Timestamp iso={h.last_simulated_analysis_at} /></> : "simulated runs are not counted"} /></Card>
               <Card><Stat label="Database" value={h.database} hint={`schema ${h.schema_revision ?? "?"} (head ${h.schema_head ?? "?"})`} /></Card>
             </Grid>
             {h.schema_revision !== h.schema_head && <Notice tone="warn" title="Database schema is not at head">Run <code>uv run maq-api db upgrade</code>.</Notice>}
+            {h.restart_required && (
+              <Notice tone="warn" title="Restart the API to run the checked-out code">
+                The API runs commit <code>{h.build?.short_commit}</code>, but the checkout is now at <code>{h.checkout_commit}</code>.
+              </Notice>
+            )}
             <ConnectionMap health={h} />
             <Grid className="lg:grid-cols-2">
               <GatewayDiagnosticsCard />
@@ -163,24 +175,44 @@ function hopFor(broker: BrokerView | undefined): { gateway: Parameters<typeof Ho
   return { gateway, terminal };
 }
 
+const TOPOLOGY_LABEL: Record<RuntimeView["topology"]["kind"], string> = {
+  single_host: "Everything on one machine",
+  split: "Backend and gateway on different machines",
+  backend_only: "Backend only (no MT5 gateway configured)",
+};
+
+function where(node: TopologyNode | undefined): string {
+  if (!node) return "";
+  return [node.platform, node.location, node.address].filter(Boolean).join(" · ");
+}
+
+/** The deployment as the API detected it (not a fixed diagram). */
 function ConnectionMap({ health }: { health: Health }) {
   const broker = useBroker().data;
+  const runtime = useRuntime().data;
   const hops = hopFor(broker);
   const db = health.components.find((c) => c.name === "database");
+  const nodes = Object.fromEntries((runtime?.topology.nodes ?? []).map((n) => [n.role, n])) as Partial<Record<TopologyNode["role"], TopologyNode>>;
+  const topology = runtime?.topology;
   return (
-    <Card title="Connection map" subtitle="Windows MT5 terminal → MT5 gateway → Mac backend API → dashboard (the token stays on the server)">
+    <Card
+      title="Connection map"
+      subtitle={topology ? `${TOPOLOGY_LABEL[topology.kind]}${topology.gateway_link ? ` · link: ${topology.gateway_link}` : ""}${topology.override ? " (set by MAQ_DEPLOYMENT_TOPOLOGY)" : ""}` : "Detecting the deployment…"}
+    >
       <div className="flex flex-col items-stretch gap-2 md:flex-row md:items-center">
-        <Hop title="MT5 terminal (Windows)" state={hops.terminal}
-          detail={broker?.terminal_connected === true ? `connected to the trade server${broker.terminal_ping_ms ? ` · ping ${broker.terminal_ping_ms.toFixed(0)} ms` : ""}` : broker?.terminal_connected === false ? "not connected to the trade server" : "unknown"} />
+        <Hop title="MT5 terminal" state={hops.terminal}
+          detail={`${broker?.terminal_connected === true ? `connected to the trade server${broker.terminal_ping_ms ? ` · ping ${broker.terminal_ping_ms.toFixed(0)} ms` : ""}` : broker?.terminal_connected === false ? "not connected to the trade server" : "unknown"}${nodes.mt5_terminal?.platform ? ` · ${nodes.mt5_terminal.platform}` : ""}`} />
         <ArrowRight className="hidden size-4 shrink-0 text-ink-3 md:block" aria-hidden />
-        <Hop title="MT5 gateway (Windows)" state={hops.gateway}
-          detail={broker ? `${broker.state.replace("_", " ")}${broker.gateway_version ? ` · v${broker.gateway_version}` : ""}${broker.endpoint_transport ? ` · ${broker.endpoint_transport}` : ""}` : "…"} />
+        <Hop title="MT5 gateway" state={hops.gateway}
+          detail={broker ? `${broker.state.replace("_", " ")}${broker.gateway_version ? ` · v${broker.gateway_version}` : ""}${where(nodes.gateway) ? ` · ${where(nodes.gateway)}` : ""}` : "…"} />
         <ArrowRight className="hidden size-4 shrink-0 text-ink-3 md:block" aria-hidden />
-        <Hop title="Backend API (Mac)" state={health.status === "down" ? "bad" : health.status === "degraded" ? "warn" : "ok"}
-          detail={`maq-api ${health.version} · ${db?.detail ?? "database"} ${db?.latency_ms ? `${db.latency_ms.toFixed(0)} ms` : ""}`} />
+        <Hop title="Backend API" state={health.status === "down" ? "bad" : health.status === "degraded" ? "warn" : "ok"}
+          detail={`maq-api ${health.build?.build ?? health.version} · ${db?.detail ?? "database"} ${db?.latency_ms ? `${db.latency_ms.toFixed(0)} ms` : ""}${where(nodes.backend) ? ` · ${where(nodes.backend)}` : ""}`} />
         <ArrowRight className="hidden size-4 shrink-0 text-ink-3 md:block" aria-hidden />
-        <Hop title="Dashboard" state="ok" detail="this browser · read-only towards brokers" />
+        <Hop title="Dashboard" state="ok" detail={`this browser · ${nodes.dashboard?.location ?? "read-only towards brokers"}`} />
       </div>
+      {topology?.warnings.map((w) => <p key={w} className="mt-2 text-[11px] text-amber-500">{w}</p>)}
+      <p className="mt-2 text-[11px] text-ink-3">The gateway token stays on the backend; the browser only talks to the API. All API times are UTC.</p>
     </Card>
   );
 }
@@ -188,7 +220,7 @@ function ConnectionMap({ health }: { health: Health }) {
 function GatewayDiagnosticsCard() {
   const report = useQuery({ queryKey: ["gateway-diagnostics"], queryFn: api.gatewayDiagnostics, enabled: false, retry: false });
   return (
-    <Card title="Gateway diagnostics" subtitle="Step-by-step check of the Mac → Windows link (read-only requests)"
+    <Card title="Gateway diagnostics" subtitle="Step-by-step check of the backend → gateway link (read-only requests)"
       actions={<Button onClick={() => void report.refetch()} disabled={report.isFetching}>{report.isFetching ? "Checking…" : "Run diagnostics"}</Button>}>
       {report.data ? (
         <ol className="space-y-2 text-sm" aria-label="Gateway diagnostic steps">
@@ -217,7 +249,7 @@ function ProvidersCard() {
   const client = useQueryClient();
   const probe = useMutation({ mutationFn: api.probeAgents, onSuccess: () => void client.invalidateQueries() });
   return (
-    <Card title="AI provider connectivity" subtitle="Free checks only: `<cli> --version` and the NVIDIA /models listing"
+    <Card title="AI provider readiness" subtitle="Free checks only — never a prompt. UNVERIFIED means no free check can prove it."
       actions={<Button onClick={() => probe.mutate()} disabled={probe.isPending}><PlugZap className="size-3.5" aria-hidden />{probe.isPending ? "Checking…" : "Check now"}</Button>}>
       <QueryView query={agents}>
         {(rows) => (
@@ -225,9 +257,14 @@ function ProvidersCard() {
             {rows.map((a) => (
               <li key={a.id} className="flex flex-wrap items-start justify-between gap-2">
                 <span className="min-w-0"><span className="text-ink">{a.display_name}</span><span className="block text-[11px] text-ink-3 [overflow-wrap:anywhere]">{a.availability_detail ?? "not checked yet"}</span></span>
-                <span className="flex items-center gap-2">
+                <span className="flex flex-wrap items-center gap-1">
                   {a.availability_latency_ms !== null && <span className="num text-[11px] text-ink-3">{formatLatency(a.availability_latency_ms)}</span>}
-                  <StatusPill state={a.availability === "unknown" ? null : a.availability} label={a.availability === "unknown" ? "Not checked" : undefined} />
+                  {(["installed", "authenticated", "reachable", "model_accessible"] as const).map((k) => (
+                    <span key={k} className="inline-flex items-center gap-0.5 text-[10px] text-ink-3" title={a.readiness?.[k]?.detail ?? undefined}>
+                      {{ installed: "inst", authenticated: "auth", reachable: "net", model_accessible: "model" }[k]}
+                      <ReadinessPill state={a.readiness?.[k]?.state} title={a.readiness?.[k]?.detail} />
+                    </span>
+                  ))}
                 </span>
               </li>
             ))}
@@ -244,7 +281,8 @@ function SyncCard({ health }: { health: Health }) {
     <Card title="Data sync">
       <KeyValue
         items={[
-          ["Last successful analysis", <Timestamp key="a" iso={health.last_successful_analysis_at} />],
+          ["Last real AI analysis", <Timestamp key="a" iso={health.last_successful_analysis_at} />],
+          ["Last simulated analysis", <Timestamp key="sim" iso={health.last_simulated_analysis_at} />],
           ["Last ingest of engine output", <Timestamp key="i" iso={health.last_ingest_at} />],
           ["Last gateway sync", <Timestamp key="g" iso={broker?.last_ok_at} />],
           ["Gateway failures in a row", broker ? String(broker.consecutive_failures) : DASH],

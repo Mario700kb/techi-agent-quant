@@ -22,6 +22,7 @@ const STATES: Record<string, StatusStyle> = {
   queued: { tone: "info", label: "Queued" },
   discarded: { tone: "neutral", label: "Discarded" },
   expired: { tone: "neutral", label: "Expired" },
+  interrupted: { tone: "warn", label: "Interrupted" },
   pending: { tone: "neutral", label: "Pending" },
   done: { tone: "ok", label: "Done" },
   // service
@@ -47,6 +48,7 @@ const STATES: Record<string, StatusStyle> = {
   unknown: { tone: "neutral", label: "Unknown" },
   // freshness
   fresh: { tone: "ok", label: "Fresh" },
+  market_closed: { tone: "neutral", label: "Market closed" },
   // severities
   info: { tone: "info", label: "Info" },
   warning: { tone: "warn", label: "Warning" },
@@ -63,6 +65,7 @@ const ORIGINS: Record<string, StatusStyle> = {
   real: { tone: "bad", label: "REAL · READ-ONLY" },
   contest: { tone: "warn", label: "CONTEST" },
   paper: { tone: "accent", label: "PAPER" },
+  synthetic: { tone: "warn", label: "SYNTHETIC" },
   fixture: { tone: "warn", label: "FIXTURE" },
   unknown: { tone: "neutral", label: "SOURCE UNKNOWN" },
   unavailable: { tone: "neutral", label: "UNAVAILABLE" },
@@ -88,4 +91,25 @@ export const DOT_CLASSES: Record<Tone, string> = {
   info: "bg-sky-400",
   accent: "bg-violet-400",
   neutral: "bg-slate-500",
+};
+
+/** Provider readiness: "unverified" is never shown as success. */
+const READINESS: Record<string, StatusStyle> = {
+  yes: { tone: "ok", label: "Yes" },
+  no: { tone: "bad", label: "No" },
+  unverified: { tone: "warn", label: "Unverified" },
+  not_checked: { tone: "neutral", label: "Not checked" },
+  not_applicable: { tone: "neutral", label: "N/A" },
+};
+
+export function readinessStyle(state: string | null | undefined): StatusStyle {
+  return READINESS[state ?? "not_checked"] ?? { tone: "neutral", label: state ?? "—" };
+}
+
+/** Quote freshness: only "fresh" is a current price. */
+export const FRESHNESS: Record<string, StatusStyle> = {
+  fresh: { tone: "ok", label: "FRESH" },
+  stale: { tone: "warn", label: "STALE" },
+  market_closed: { tone: "neutral", label: "MARKET CLOSED" },
+  unavailable: { tone: "bad", label: "UNAVAILABLE" },
 };

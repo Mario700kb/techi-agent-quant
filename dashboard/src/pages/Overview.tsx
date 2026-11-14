@@ -17,6 +17,7 @@ import {
   KeyValue,
   Notice,
   OriginBadge,
+  SimulatedBadge,
   PageHeader,
   QueryView,
   Stat,
@@ -87,7 +88,7 @@ function OverviewBody({ data }: { data: Overview }) {
       </Grid>
 
       <Grid className="lg:grid-cols-3">
-        <Card title="Latest fusion signal" subtitle="Ensemble decision of the research agents" actions={data.latest_signal && <OriginBadge origin={data.latest_signal.data_origin} />}>
+        <Card title="Latest fusion signal" subtitle="Ensemble decision of the research agents" actions={data.latest_signal && <span className="flex gap-1">{data.latest_signal.simulated && <SimulatedBadge />}<OriginBadge origin={data.latest_signal.data_origin} /></span>}>
           {data.latest_fusion && data.latest_signal ? (
             <div className="space-y-3">
               <div className="flex items-baseline justify-between">
@@ -100,7 +101,7 @@ function OverviewBody({ data }: { data: Overview }) {
                   ["After risk", <ActionBadge key="r" action={data.latest_signal.final_action} />],
                   ["Risk", <StatusPill key="o" state={data.latest_signal.risk_outcome} />],
                   ["Agreement", formatPercent(data.latest_fusion.agreement_ratio)],
-                  ["Confidence", <ConfidenceBar key="c" value={data.latest_fusion.average_confidence} />],
+                  ["Confidence", <ConfidenceBar key="c" value={data.latest_fusion.average_confidence} basis={data.latest_fusion.simulated ? "simulated_heuristic" : undefined} />],
                   ["Regime", titleCase(data.latest_fusion.regime)],
                 ]}
               />
@@ -115,13 +116,14 @@ function OverviewBody({ data }: { data: Overview }) {
           )}
         </Card>
 
-        <Card title="Signals today" subtitle="UTC day, after the risk layer">
+        <Card title="Signals today" subtitle="UTC day, after the risk layer · real AI runs only">
           <Grid className="grid-cols-2 gap-y-5">
             <Stat label="Total" value={data.signals_today.total} />
             <Stat label="Risk rejected" value={data.signals_today.risk_rejected} />
             <Stat label="Buy" value={<ActionBadge action="BUY" />} hint={`${data.signals_today.buy} signal(s)`} />
             <Stat label="Sell" value={<ActionBadge action="SELL" />} hint={`${data.signals_today.sell} signal(s)`} />
             <Stat label="Hold" value={<ActionBadge action="HOLD" />} hint={`${data.signals_today.hold} signal(s)`} />
+            <Stat label="Simulated runs" value={data.signals_today.simulated ?? 0} hint="not counted above" />
           </Grid>
         </Card>
 

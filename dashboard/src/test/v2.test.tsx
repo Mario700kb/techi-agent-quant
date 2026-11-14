@@ -28,12 +28,15 @@ describe("top bar", () => {
 });
 
 describe("AI Agents V2", () => {
-  it("shows enabled, configured, available and activity separately", async () => {
+  it("shows every readiness dimension separately and never assumes one", async () => {
     const { calls } = mockApi(scenarios.loaded);
     renderApp("/agents");
     const card = (await screen.findByText("GPT / Codex", { selector: "div" })).closest("section")!;
-    for (const label of ["Enabled", "Configured", "Available", "Activity"]) expect(within(card).getByText(label)).toBeInTheDocument();
-    expect(within(card).getByText("Not checked")).toBeInTheDocument(); // availability is never assumed
+    for (const label of ["Enabled", "Configured", "Activity", "Installed", "Signed in", "Reachable", "Model"]) {
+      expect(within(card).getByText(label)).toBeInTheDocument();
+    }
+    // never probed: every probed dimension is "Not checked", never "Yes"
+    expect(within(card).getAllByText("Not checked").length).toBe(4);
     await userEvent.click(screen.getByRole("button", { name: /Check connectivity/ }));
     await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/agents/probe")).toBe(true));
   });
@@ -87,7 +90,8 @@ describe("AI Agents V2", () => {
     renderApp("/agents");
     const history = (await screen.findByText("Analysis history")).closest("section")!;
     expect(await within(history).findByText("SIMULATION")).toBeInTheDocument();
-    expect(within(history).getByText("Completed")).toBeInTheDocument();
+    const table = within(history).getByRole("region", { name: "Scrollable table" });
+    expect(within(table).getByText("Completed")).toBeInTheDocument();
   });
 });
 
@@ -179,8 +183,11 @@ describe("System Health V2", () => {
   it("maps the connection and runs gateway diagnostics on request", async () => {
     const { calls } = mockApi(scenarios.loaded);
     renderApp("/health");
-    expect(await screen.findByText("Connection map")).toBeInTheDocument();
-    expect(screen.getByText("MT5 gateway (Windows)")).toBeInTheDocument();
+    const map = (await screen.findByText("Connection map")).closest("section")!;
+    expect(within(map).getByText("MT5 gateway")).toBeInTheDocument();
+    // The topology comes from /runtime, not a fixed Mac/Windows diagram.
+    expect(await within(map).findByText(/Everything on one machine/)).toBeInTheDocument();
+    expect(within(map).queryByText(/\bMac\b/)).toBeNull();
     expect(calls.some((c) => c.url === "/api/v1/gateway/diagnostics")).toBe(false); // never automatic
     await userEvent.click(screen.getByRole("button", { name: "Run diagnostics" }));
     expect(await screen.findByLabelText("Gateway diagnostic steps")).toBeInTheDocument();
