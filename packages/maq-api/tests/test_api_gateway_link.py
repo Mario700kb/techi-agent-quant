@@ -225,7 +225,11 @@ def test_backoff_skips_polls_until_the_retry_time(make_client: Callable[..., Tes
     first = client.get("/api/v1/broker").json()
     assert first["consecutive_failures"] == 1
     retry = datetime.fromisoformat(first["next_retry_at"].replace("Z", "+00:00"))
-    assert timedelta(seconds=9) < retry - datetime.now(UTC) <= timedelta(seconds=10)
+    failed = datetime.fromisoformat(first["last_error_at"].replace("Z", "+00:00"))
+    # Measured from the recorded failure, not from "now": a refused connection takes ~2 s to
+    # fail on Windows, so the wall-clock remainder depends on the OS.
+    assert retry - failed == timedelta(seconds=10)
+    assert retry > datetime.now(UTC)
     poll(client, force=False)  # inside the backoff window: no new attempt
     assert client.get("/api/v1/broker").json()["consecutive_failures"] == 1
 
