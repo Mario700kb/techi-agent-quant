@@ -1,18 +1,21 @@
 # TECHI Agent Quant
 
-> **Phase 1 — monitoring and paper only. Trading execution is DISABLED.**
+> **Phase 2 — monitoring, paper results and operator-confirmed AI analysis. Trading execution is DISABLED.**
 > Every broker write (order, close, modify, cancel, flatten) is refused by one authorization
 > boundary that is locked in code ([ADR-0010](docs/adr/0010-execution-authorization-boundary.md)).
 > `run_loop.py --live` refuses to start. Nothing in this repository sends orders in Phase 1.
 
 TECHI Agent Quant builds on [multi-agent-quant](https://github.com/Caesarcph/multi-agent-quant)
 (MIT, © 2026 Peihao Chen): four LLM research analysts, ensemble fusion, deterministic risk guards
-and MetaTrader 5 connectivity. Phase 1 adds the safety lockdown, a read-only backend API
-(`packages/maq-api`) and a professional web dashboard (`dashboard/`).
+and MetaTrader 5 connectivity. Phase 1 added the safety lockdown, a read-only backend API
+(`packages/maq-api`) and a web dashboard (`dashboard/`). Phase 2 adds the read-only, DEMO-only
+Windows MT5 gateway link, AI agent diagnostics, operator-confirmed AI analysis and Dashboard V2.
 
 | | |
 |---|---|
-| Architecture | [docs/architecture/phase1.md](docs/architecture/phase1.md) |
+| Architecture | [phase 1](docs/architecture/phase1.md) · [phase 2](docs/architecture/phase2.md) |
+| Mac ↔ Windows connection | [docs/operations/mac-windows-network.md](docs/operations/mac-windows-network.md) |
+| AI analysis | [docs/operations/ai-analysis.md](docs/operations/ai-analysis.md) |
 | Run the dashboard | [docs/operations/dashboard.md](docs/operations/dashboard.md) |
 | Windows MT5 Demo test procedure | [docs/operations/windows-mt5-demo.md](docs/operations/windows-mt5-demo.md) |
 | Environment variables | [.env.example](.env.example) |

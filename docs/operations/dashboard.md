@@ -1,7 +1,9 @@
-# TECHI Agent Quant dashboard: operator guide (Phase 1)
+# TECHI Agent Quant dashboard: operator guide (Phase 2)
 
 **Audience:** whoever runs the dashboard locally (macOS, Linux or Windows).
-**Phase 1:** monitoring only. **Trading execution is DISABLED** and cannot be enabled from the dashboard, the API, config files or the CLI.
+**Phase 2:** monitoring, paper results and operator-controlled AI analysis. **Trading execution is DISABLED** and cannot be enabled from the dashboard, the API, config files or the CLI.
+
+Related guides: [Mac ↔ Windows connection](mac-windows-network.md), [AI analysis](ai-analysis.md), [Windows MT5 Demo procedure](windows-mt5-demo.md).
 
 ## 1. Start it on a Mac
 
@@ -40,7 +42,11 @@ No MT5 terminal is needed on the Mac. The broker shows `Not configured`, and mar
 | `MAQ_API_DATABASE_URL` | `sqlite:///<project>/logs/techi_dashboard.db` | SQLAlchemy URL. PostgreSQL: `postgresql+psycopg://user:pass@host:5432/techi`; run with `uv run --with "psycopg[binary]" maq-api serve` |
 | `MAQ_API_HOST` / `MAQ_API_PORT` | `127.0.0.1` / `8000` | The API has no authentication in Phase 1: keep it on localhost or a trusted network |
 | `MAQ_API_CORS_ORIGINS` | the Vite dev server | Comma-separated |
-| `MAQ_GATEWAY_URL` / `MAQ_GATEWAY_TOKEN` | unset | MT5 gateway (Windows). Unset → `not_configured` |
+| `MAQ_GATEWAY_URL` / `MAQ_GATEWAY_TOKEN` | unset | MT5 gateway (Windows). Unset → `not_configured`. Public or unverifiable URLs are refused |
+| `MAQ_GATEWAY_CA_BUNDLE` | unset | CA/certificate for an `https://` gateway with a self-signed certificate |
+| `MAQ_GATEWAY_TIMEOUT_SECONDS` | 5 | Per-request timeout to the gateway |
+| `MAQ_API_SYMBOL_MAP` | unset | Broker symbol overrides, e.g. `XAUUSD=XAUUSD.a` |
+| `MAQ_API_ENABLE_PAID_ANALYSIS` | unset (off) | `1` allows paid research runs; each run still needs its own confirmation |
 | `MAQ_API_INSTRUMENTS` | XAUUSD + 7 FX majors | Default instrument list (changeable in Settings) |
 | `MAQ_API_MARKET_POLL_SECONDS` | 10 | Gateway poll interval |
 | `MAQ_API_INGEST_POLL_SECONDS` | 30 | Cycle-file ingest interval |
@@ -73,13 +79,18 @@ uv run maq-api ingest         # one ingest pass, prints a JSON report
 
 | Value | Meaning |
 |---|---|
-| `connected` | The gateway answered on the last poll |
+| `connected` | The gateway answered on the last poll (DEMO account) |
+| `rejected` (broker) | The gateway reports a non-DEMO account: nothing from it is kept or shown |
 | `disconnected` | Configured, but not reachable; positions become *unknown* and kept quotes STALE |
 | `stale` | Connected, but every quote is older than `MAQ_API_STALE_SECONDS` (market closed or feed stalled) |
 | `error` | Reachable but refusing (for example a wrong token) |
 | `not_configured` | No gateway URL/token |
 | `ok` / `degraded` / `down` | Service state |
-| Agent `ok` / `error` / `timeout` / `unavailable` / `disabled` / `never_run` | Last recorded result; `unavailable` = provider not configured (CLI missing or API key variable not set) |
+| Agent **Enabled** | switched on in `config/model_config.yaml` / `deepseek_config.yaml` |
+| Agent **Configured** | CLI found on PATH / API-key variable set (presence only) |
+| Agent **Available** | `Yes`/`No` from the last connectivity check (`--version`, NVIDIA `/models`); `Not checked` until one is run — never assumed |
+| Agent **Activity** | `Running` (in an operator run), `Idle`, or `Last run failed` |
+| Analysis request | `awaiting_confirmation` → `queued` → `running` → `completed` / `partial` / `failed`; or `discarded` / `expired` |
 | Run `completed` / `partial` / `failed` | All agents answered / some failed / no fusion decision |
 | Risk `approved` / `rejected` / `not_applicable` | The risk layer let BUY/SELL through / turned it into HOLD / the ensemble said HOLD |
 
@@ -87,8 +98,12 @@ Data-origin badges: **DEMO** (a broker account that reports itself as demo), **R
 
 ## 5. What the dashboard can and cannot change
 
-- **Can:** display preferences (`PUT /api/v1/settings/preferences`), and re-reading local engine output (`POST /api/v1/ingest`).
-- **Cannot:** place, close, modify or cancel orders; enable execution; change risk limits; engage or release the kill switch (use `uv run maq kill-switch …`); start an AI analysis.
+- **Can:**
+  - change display and analysis preferences;
+  - re-read local engine output;
+  - run free agent connectivity checks;
+  - request AI analysis: offline simulation, or paid research only when enabled server-side and confirmed per run.
+- **Cannot:** place, close, modify or cancel orders; enable execution; change risk limits; engage or release the kill switch (use `uv run maq kill-switch …`); enable paid analysis.
 
 ## 6. Troubleshooting
 

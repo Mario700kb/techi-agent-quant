@@ -913,3 +913,20 @@
 - Next:
   - Run the Windows MT5 Demo procedure and send back the reports.
   - Phase 2 proposal: see the Phase 1 delivery notes.
+
+## Checkpoint 0052 — TECHI Agent Quant Phase 2
+- Date: 2026-11-14
+- Scope: Windows MT5 Demo link, AI agent diagnostics, operator-controlled analysis, Dashboard V2
+- Completed:
+  - Gateway: DEMO-only (423 otherwise, exit 3 at start-up), login never served, /status and
+    /symbols, public binds refused, optional TLS; writes still 403.
+  - Mac link: endpoint policy, timeouts, backoff, `rejected` state, symbol suffixes, specs,
+    diagnostics; integration tests against the real gateway app on a local socket.
+  - Agents: enabled / configured / available (free probes) / activity; statistics exclude
+    simulated runs.
+  - Operator analysis: server switch + request + one-time code + cost acknowledgement; one call
+    per agent, no retries; DEMO-only market data; migration 0002.
+  - Dashboard V2 on all seven pages; Phase 1 UI corrections.
+  - Fix: the legacy stack could not import on macOS (MetaTrader5 at module level).
+  - Windows: scripts/windows/Start-TechiGateway.ps1; runbooks updated.
+- Pending: real Windows MT5 Demo validation; a paid provider run (needs operator approval).

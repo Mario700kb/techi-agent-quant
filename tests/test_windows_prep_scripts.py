@@ -124,3 +124,39 @@ class TestVersionAlignment:
         assert alignment.compare(mine, other) == 1
         out = capsys.readouterr().out
         assert "! git.commit" in out and "~ platform" in out
+
+
+@pytest.fixture(scope="module")
+def script() -> str:
+    return (REPO_ROOT / "scripts" / "windows" / "Start-TechiGateway.ps1").read_text(encoding="utf-8")
+
+
+class TestGatewayOperatorScript:
+    """scripts/windows/Start-TechiGateway.ps1 -- PowerShell is not available here, so check it statically."""
+
+    def test_never_touches_the_firewall_or_port_forwarding(self, script: str) -> None:
+        lowered = script.lower()
+        for forbidden in ("new-netfirewallrule", "set-netfirewall", "netsh", "portproxy", "add-netnat",
+                          "upnp", "set-executionpolicy"):  # fmt: skip
+            assert forbidden not in lowered, forbidden
+
+    def test_never_sends_orders(self, script: str) -> None:
+        assert not any(
+            word in script for word in ("order_send", "order_check", "--live", "/orders")
+        )
+
+    def test_defaults_to_loopback_and_runs_diagnostics_before_starting(self, script: str) -> None:
+        assert '[string]$BindAddress = "127.0.0.1"' in script
+        diagnostics = script.index("scripts/mt5_diagnostics.py")
+        start = script.index('"maq-gateway"')
+        assert diagnostics < start
+        assert "if ($diag -eq 2)" in script and "exit 2" in script  # non-demo / no lock: stop
+
+    def test_never_prints_the_token(self, script: str) -> None:
+        assert "value not shown" in script
+        assert "Write-Host $token" not in script and '$env:MAQ_GATEWAY_TOKEN"' not in script
+
+    def test_bind_policy_matches_the_gateway(self, script: str) -> None:
+        for snippet in ("$b[0] -eq 10", "$b[1] -ge 16 -and $b[1] -le 31", "$b[0] -eq 192 -and $b[1] -eq 168",
+                        "$b[1] -ge 64 -and $b[1] -le 127"):  # fmt: skip
+            assert snippet in script

@@ -1,9 +1,9 @@
-# Windows MT5 Demo test procedure (Phase 1)
+# Windows MT5 Demo test procedure (Phase 2)
 
 **Audience:** the operator of the Windows x64 test machine.
 **Goal:** prove that the Phase 1 code reads market and account data from an MT5 **Demo** account, and that it cannot send, close or modify anything, on a machine with a real terminal.
 
-> **Trading stays OFF.** Phase 1 locks every broker write in code (`maq_core.safety.BROKER_WRITES_LOCKED`). No step below sends an order. Do not change that constant, do not run `run_loop.py --live` (it refuses to start), and do not log the terminal into a REAL or CONTEST account.
+> **Trading stays OFF.** Every broker write is locked in code (`maq_core.safety.BROKER_WRITES_LOCKED`), in Phase 2 as in Phase 1. The gateway also serves DEMO accounts only. No step below sends an order. Do not change that constant, do not run `run_loop.py --live` (it refuses to start), and do not log the terminal into a REAL or CONTEST account.
 
 ---
 
@@ -122,43 +122,69 @@ uv run pytest tests/test_mt5_integration.py -v   # account, symbols, symbol info
 Remove-Item Env:MT5_INTEGRATION
 ```
 
-## 9. The gateway and the dashboard against the Demo account
+## 9. Start the read-only gateway with the operator script
 
-Terminal 1 starts the gateway, which serves the MT5 terminal over HTTP. Its write routes answer `403 execution_locked`.
+`scripts/windows/Start-TechiGateway.ps1` runs these checks:
+- Windows x64, uv, Python and the MetaTrader5 package;
+- `MAQ_GATEWAY_TOKEN` is set (the value is never printed);
+- the terminal path exists;
+- the bind address is loopback or private.
+
+It then runs the read-only diagnostics and **stops if the account is not DEMO** (exit 2). Only after that does it start `maq-gateway`. It never opens firewall ports or port forwarding.
 
 ```powershell
-setx MAQ_GATEWAY_TOKEN "<random string, 32+ characters>"   # new terminal afterwards
-uv run maq-gateway --server-offset-hours 2                 # 127.0.0.1:8765; offset = server time minus UTC
+# one-time: a random 32+ character token (the same value goes into the Mac's environment)
+$bytes = New-Object byte[] 32; [System.Security.Cryptography.RNGCryptoServiceProvider]::new().GetBytes($bytes)
+setx MAQ_GATEWAY_TOKEN ([Convert]::ToBase64String($bytes).TrimEnd("=").Replace("+","-").Replace("/","_"))
+# open a NEW PowerShell window, cd into the repository, then:
+
+.\scripts\windows\Start-TechiGateway.ps1 -CheckOnly                      # all checks, no gateway
+.\scripts\windows\Start-TechiGateway.ps1 -ServerOffsetHours 2            # loopback (same machine / SSH tunnel)
+.\scripts\windows\Start-TechiGateway.ps1 -BindAddress 100.x.y.z -ServerOffsetHours 2   # Tailscale address
 ```
 
-Terminal 2 starts the API:
+If PowerShell blocks the script, unblock it for this session only: `powershell -ExecutionPolicy Bypass -File .\scripts\windows\Start-TechiGateway.ps1 -CheckOnly`.
+
+On start-up the gateway prints `DEMO account *****123 on <server>; read-only, writes locked`. If it prints `Refusing to serve: … REAL account`, stop: log the terminal into the Demo account first.
+
+Prove that writes are refused, in a second PowerShell window:
 
 ```powershell
-$env:MAQ_GATEWAY_URL = "http://127.0.0.1:8765"
-uv run maq-api serve                                        # http://127.0.0.1:8000
+curl.exe -s -X POST http://127.0.0.1:8765/orders -H "Authorization: Bearer $env:MAQ_GATEWAY_TOKEN" -H "Content-Type: application/json" -d "{\"client_order_id\":\"maq-test-1\",\"symbol\":\"EURUSD\",\"side\":\"BUY\",\"volume\":0.01,\"sl\":1.0}"
+# expected: HTTP 403 {"error":"execution_locked","codes":["phase_lock", ...]}
+curl.exe -s http://127.0.0.1:8765/status -H "Authorization: Bearer $env:MAQ_GATEWAY_TOKEN"
+# expected: "account_kind":"demo","account_allowed":true,"login_masked":"*****123","execution":"locked"
 ```
 
-Terminal 3 starts the dashboard (or `npm run build` once; the API then serves it at http://127.0.0.1:8000):
+Check in the MT5 terminal's **Journal** and **Experts** tabs that no trade request appears.
 
-```powershell
-cd dashboard; npm ci; npm run dev                           # http://127.0.0.1:5173
+## 9b. Connect the Mac
+
+Pick one private connection: **Tailscale** (recommended), an **SSH tunnel**, or **LAN with TLS**. Each is set out step by step in [mac-windows-network.md](mac-windows-network.md). The token must be identical on both machines.
+
+On the Mac:
+
+```bash
+export MAQ_GATEWAY_URL=http://100.x.y.z:8765      # or http://127.0.0.1:8765 through an SSH tunnel
+export MAQ_GATEWAY_TOKEN='<same token>'
+uv run maq-api serve                              # then: cd dashboard && npm run dev
 ```
 
 Check the following in the dashboard:
 
-- **Trading Monitor**: broker `Connected`, account badge **DEMO**, quotes for XAUUSD/EURUSD marked FRESH during market hours. Instruments the broker does not offer show UNAVAILABLE.
-- The top bar always shows **TRADING EXECUTION: DISABLED**.
-- **System Health → MT5 Gateway**: `connected`, and the gateway reports `execution locked`.
-- Stop the gateway (Ctrl+C). Within one poll the dashboard shows `Disconnected`, positions become *unknown* (not empty), and kept quotes turn STALE. Start it again and it recovers.
+- **System Health → Run diagnostics**: every step OK. Account type: `DEMO`. Market data: `XAUUSD → <broker symbol>` with a fresh quote during market hours.
+- **System Health → Connection map**: terminal, gateway, backend and dashboard all green.
+- **Trading Monitor**:
+  - broker `Connected` and DEMO account metrics, each value labelled **DEMO**;
+  - broker symbols and symbol specifications;
+  - quotes FRESH (market hours) or STALE (weekend).
+- **Overview**: the DEMO account card, latest prices, and the top bar showing **TRADING EXECUTION: DISABLED** and **API CONNECTED**.
+- Stop the gateway (Ctrl+C). The broker becomes `Disconnected`, with the failure count and next-retry time shown. Positions become *unknown* (not empty), and quotes turn STALE. Start it again and it reconnects.
 
-Prove that the gateway refuses writes:
+## 9c. Optional: AI analysis against the Demo data
 
-```powershell
-curl.exe -s -X POST http://127.0.0.1:8765/orders -H "Authorization: Bearer $env:MAQ_GATEWAY_TOKEN" -H "Content-Type: application/json" -d "{\"client_order_id\":\"maq-test-1\",\"symbol\":\"EURUSD\",\"side\":\"BUY\",\"volume\":0.01,\"sl\":1.0}"
-# expected: {"error":"execution_locked","codes":["phase_lock", ...], ...}  (HTTP 403)
-```
-
-Check in the MT5 terminal's **Journal** and **Experts** tabs that no trade request appears.
+- **Free:** on the Mac, run **AI Agents → Operator analysis → Offline simulation**. With the gateway connected it uses live DEMO bars. No provider is called.
+- **Paid (needs explicit approval):** follow [ai-analysis.md](ai-analysis.md). Set `MAQ_API_ENABLE_PAID_ANALYSIS=1` on the Mac API, then confirm each run with its one-time code. Report it as *pending* until it has actually been run.
 
 ## 10. Optional: one dry-run analysis cycle (costs AI tokens)
 
@@ -173,7 +199,8 @@ The cycle file lands in `logs/cycles/` and appears in the dashboard within `MAQ_
 ## 11. What to send back
 
 - `reports/alignment-*.json` and the `--compare` output
-- `reports/mt5_diag.json`
+- `reports/mt5_diag.json` (also written by `Start-TechiGateway.ps1`)
+- the dashboard's gateway diagnostics result (System Health), as a screenshot or the JSON from `/api/v1/gateway/diagnostics`
 - the `pytest` summary lines from steps 6 and 8
 - screenshots of the Trading Monitor (connected and disconnected)
 
@@ -186,4 +213,7 @@ The cycle file lands in `logs/cycles/` and appears in the dashboard within `MAQ_
 | Tick age of hours | The market is closed (weekend), or the symbol is not subscribed. Check Market Watch. |
 | Times off by 2–3 h | Pass `--server-offset-hours` to `maq-gateway` (server time minus UTC). |
 | Dashboard shows `Error` for the broker | Wrong `MAQ_GATEWAY_TOKEN`. It must be identical for the gateway and the API. |
-| `account type REAL` / exit code 2 | Stop. Log the terminal into the Demo account. REAL and CONTEST accounts are never eligible. |
+| `account type REAL` / exit code 2 / gateway exit 3 | Stop. Log the terminal into the Demo account. REAL and CONTEST accounts are never eligible. |
+| Dashboard shows `rejected` | The gateway reports a non-DEMO account (HTTP 423); nothing from it is kept. Switch the terminal to the Demo account. |
+| `gateway URL refused` on the Mac | `MAQ_GATEWAY_URL` is public or plain HTTP to a hostname; use a private IP, Tailscale, an SSH tunnel or https://. |
+| Gateway refuses to start: "listens on every interface" | Use `-BindAddress 127.0.0.1` or this PC's Tailscale/LAN address, never 0.0.0.0. |

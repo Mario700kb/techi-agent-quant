@@ -127,6 +127,18 @@ code reads, add it to the schema too.
 - Tests that need writes against *simulated* terminals use the `simulated_broker_writes` fixture;
   `tests/test_execution_lockdown.py` must keep passing without it.
 
+### Phase 2 additions
+- Gateway: DEMO-only data routes (423 otherwise), `/status`, `/symbols`, login never served; the CLI
+  refuses public binds and non-DEMO accounts. Mac side: `maq_api.services.endpoint` (URL policy) and
+  `services.market` (backoff, `rejected` state, symbol resolution, `diagnose()`).
+- AI analysis: `maq_api.services.analysis` -- research runs need `MAQ_API_ENABLE_PAID_ANALYSIS=1`,
+  a request and a one-time confirmation; every agent is called exactly once (no SDK retries, no
+  repair, no tools). Never add retries or automatic paid calls. Agent statistics exclude
+  simulated/fixture runs.
+- Legacy MT5 modules use `tools.mt5_import.load_mt5()`; they import without MetaTrader5 and raise
+  `RuntimeError` on use. `tests/test_without_metatrader5.py` checks this in a clean interpreter.
+- New non-GET API routes must be added to `maq_api.app.ALLOWED_WRITE_ROUTES` (and never reach a broker).
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

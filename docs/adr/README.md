@@ -14,6 +14,8 @@
 | [0008](0008-risk-kernel-rules.md) | 风控内核的几条硬规则（止损必填、低于最小手数不做、按 min(余额, 净值) 定手数……） | ✅ 已采纳（2026-11-03） |
 | [0009](0009-phase1-dashboard-stack.md) | TECHI Phase 1 dashboard: React + Vite SPA served by FastAPI (amends 0003) | ✅ Accepted (2026-11-14) |
 | [0010](0010-execution-authorization-boundary.md) | One execution authorization boundary, locked in code for Phase 1 | ✅ Accepted (2026-11-14) |
+| [0011](0011-operator-confirmed-ai-analysis.md) | Operator-confirmed AI analysis with one call per agent | ✅ Accepted (2026-11-14) |
+| [0012](0012-demo-only-read-only-gateway-link.md) | DEMO-only, read-only gateway link over a private network | ✅ Accepted (2026-11-14) |
 
 ## 怎么写一篇新的 ADR
 
