@@ -1,7 +1,8 @@
 import { Lock } from "lucide-react";
 import { Link } from "react-router";
-import { useOverview } from "../api/hooks";
+import { useAnalysisConfig, useAnalysisRequests, useEvents, useMarket, useOverview } from "../api/hooks";
 import type { EventView, Overview } from "../api/types";
+import { isActive } from "../components/Analysis";
 import { LineChart } from "../components/LineChart";
 import {
   ActionBadge,
@@ -10,6 +11,8 @@ import {
   ConfidenceBar,
   DataTable,
   EmptyState,
+  Freshness,
+  Money,
   Grid,
   KeyValue,
   Notice,
@@ -20,7 +23,7 @@ import {
   StatusPill,
   Timestamp,
 } from "../components/ui";
-import { formatMoney, formatPercent, formatSigned, titleCase } from "../lib/format";
+import { formatDuration, formatPercent, formatPrice, titleCase } from "../lib/format";
 
 export function OverviewPage() {
   const query = useOverview();
@@ -78,6 +81,12 @@ function OverviewBody({ data }: { data: Overview }) {
       </Grid>
 
       <Grid className="lg:grid-cols-3">
+        <AccountCard data={data} />
+        <PricesCard />
+        <AnalysisActivityCard />
+      </Grid>
+
+      <Grid className="lg:grid-cols-3">
         <Card title="Latest fusion signal" subtitle="Ensemble decision of the research agents" actions={data.latest_signal && <OriginBadge origin={data.latest_signal.data_origin} />}>
           {data.latest_fusion && data.latest_signal ? (
             <div className="space-y-3">
@@ -120,9 +129,9 @@ function OverviewBody({ data }: { data: Overview }) {
           {data.paper.available ? (
             <KeyValue
               items={[
-                ["Balance", formatMoney(data.paper.balance, null)],
-                ["Equity", formatMoney(data.paper.equity, null)],
-                ["Realized P&L", formatSigned(data.paper.realized_pnl)],
+                ["Balance", <Money key="b" value={data.paper.balance} origin="paper" />],
+                ["Equity", <Money key="e" value={data.paper.equity} origin="paper" />],
+                ["Realized P&L", <Money key="p" value={data.paper.realized_pnl} origin="paper" signed />],
                 ["Closed trades", data.paper.closed_trades],
                 ["Open", data.paper.open_orders.length],
                 ["Updated", <Timestamp key="u" iso={data.paper.updated_at} />],
@@ -148,6 +157,10 @@ function OverviewBody({ data }: { data: Overview }) {
             <EmptyState title="No equity recorded">The curve appears once the paper trader has recorded at least two points.</EmptyState>
           )}
         </Card>
+        <RecentErrorsCard />
+      </Grid>
+
+      <Grid className="lg:grid-cols-3">
         <Card title="Service health" actions={<Link to="/health" className="text-xs text-accent hover:underline">Details</Link>}>
           <ul className="space-y-2 text-sm">
             {data.services.map((service) => (
@@ -158,12 +171,118 @@ function OverviewBody({ data }: { data: Overview }) {
             ))}
           </ul>
         </Card>
+        <Card title="Recent activity" subtitle="Safety, broker link, analysis, ingest, configuration" padded={false} className="lg:col-span-2">
+          <ActivityTable events={data.recent_activity} />
+        </Card>
       </Grid>
-
-      <Card title="Recent activity" subtitle="System events: safety, broker link, ingest, configuration" padded={false}>
-        <ActivityTable events={data.recent_activity} />
-      </Card>
     </div>
+  );
+}
+
+function AccountCard({ data }: { data: Overview }) {
+  const account = data.broker.account;
+  const staleAfter = 120;
+  return (
+    <Card title="MT5 Demo account" subtitle="Read from the broker through the gateway (read-only)" actions={<StatusPill state={data.broker.state} />}>
+      {account ? (
+        <div className="space-y-3">
+          <KeyValue
+            items={[
+              ["Balance", <Money key="b" value={account.balance} currency={account.currency} origin={account.origin} />],
+              ["Equity", <Money key="e" value={account.equity} currency={account.currency} origin={account.origin} />],
+              ["Free margin", <Money key="f" value={account.margin_free} currency={account.currency} origin={account.origin} />],
+              ["Margin level", account.margin_level === null ? "— (no open positions)" : `${account.margin_level.toFixed(0)}%`],
+            ]}
+          />
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-3">
+            <Freshness ageSeconds={account.age_seconds} staleAfter={staleAfter} /> {account.server} · {account.login_masked}
+          </div>
+        </div>
+      ) : (
+        <EmptyState compact title={data.broker.state === "rejected" ? "Non-DEMO account rejected" : "No account data"}>
+          {data.broker.state === "not_configured"
+            ? "No MT5 gateway is configured (MAQ_GATEWAY_URL). The dashboard works without one."
+            : data.broker.detail ?? "The gateway is not answering."}
+        </EmptyState>
+      )}
+    </Card>
+  );
+}
+
+function PricesCard() {
+  const market = useMarket();
+  return (
+    <Card title="Latest prices" actions={<Link to="/trading" className="text-xs text-accent hover:underline">Monitor</Link>} padded={false}>
+      <QueryView query={market}>
+        {(m) => (
+          <ul className="divide-y divide-line text-sm">
+            {m.instruments.slice(0, 5).map((q) => (
+              <li key={q.instrument} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
+                <span className="font-medium text-ink">{q.instrument}{q.broker_symbol && q.broker_symbol !== q.instrument && <span className="ml-1 font-mono text-[10px] text-ink-3">{q.broker_symbol}</span>}</span>
+                <span className="num text-ink-2">{formatPrice(q.bid, q.instrument)} / {formatPrice(q.ask, q.instrument)}</span>
+                {q.freshness === "unavailable" ? <OriginBadge origin="unavailable" /> : <Freshness ageSeconds={q.age_seconds} staleAfter={m.stale_after_seconds} label="quote" />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </QueryView>
+    </Card>
+  );
+}
+
+function AnalysisActivityCard() {
+  const config = useAnalysisConfig();
+  const requests = useAnalysisRequests(isActive(config.data?.active_request));
+  const active = config.data?.active_request;
+  return (
+    <Card title="AI analysis activity" actions={<Link to="/agents" className="text-xs text-accent hover:underline">Agents</Link>}>
+      {active && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-ink-2">
+          <StatusPill state={active.state} /> {active.instrument} {active.timeframe} ·{" "}
+          {Object.entries(active.progress?.agents ?? {}).map(([a, st]) => `${a}: ${st}`).join(", ")}
+        </div>
+      )}
+      <QueryView query={requests}>
+        {(rows) =>
+          rows.length ? (
+            <ul className="space-y-2 text-sm">
+              {rows.slice(0, 4).map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-ink">{r.instrument} <span className="text-ink-3">{r.timeframe} · {r.mode === "research" ? "research" : "simulation"}</span></span>
+                  <span className="flex items-center gap-2 text-xs text-ink-3">
+                    {r.duration_ms !== null && formatDuration(r.duration_ms / 1000)} <StatusPill state={r.state} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <EmptyState compact title="No operator analysis yet">Engine cycles still appear under Signals.</EmptyState>
+          )
+        }
+      </QueryView>
+    </Card>
+  );
+}
+
+function RecentErrorsCard() {
+  const errors = useEvents({ severity: "error", limit: 5 });
+  const critical = useEvents({ severity: "critical", limit: 5 });
+  const rows = [...(critical.data ?? []), ...(errors.data ?? [])].sort((a, b) => b.id - a.id).slice(0, 6);
+  return (
+    <Card title="Recent errors" subtitle="Errors and critical safety events" actions={<Link to="/health" className="text-xs text-accent hover:underline">All events</Link>}>
+      {rows.length ? (
+        <ul className="space-y-2 text-xs">
+          {rows.map((e) => (
+            <li key={e.id} className="flex gap-2">
+              <StatusPill state={e.severity} />
+              <span className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{e.message} <span className="text-ink-3">· <Timestamp iso={e.ts} /></span></span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyState compact title="No errors recorded" />
+      )}
+    </Card>
   );
 }
 
@@ -177,9 +296,9 @@ export function ActivityTable({ events }: { events: EventView[] }) {
       columns={[
         { key: "ts", header: "When", cell: (e) => <Timestamp iso={e.ts} /> },
         { key: "severity", header: "Severity", cell: (e) => <StatusPill state={e.severity} /> },
-        { key: "category", header: "Category", cell: (e) => <Badge tone="neutral">{e.category}</Badge> },
-        { key: "message", header: "Message", cell: (e) => <span className="block max-w-[52ch] truncate text-ink" title={e.message}>{e.message}</span> },
-        { key: "source", header: "Source", cell: (e) => <span className="font-mono text-xs text-ink-3">{e.source}</span> },
+        { key: "category", header: "Category", cell: (e) => <Badge tone="neutral">{e.category}</Badge>, hideBelow: "sm" },
+        { key: "message", header: "Message", wrap: true, cell: (e) => <span className="text-ink">{e.message}</span> },
+        { key: "source", header: "Source", cell: (e) => <span className="font-mono text-xs text-ink-3">{e.source}</span>, hideBelow: "lg" },
       ]}
     />
   );

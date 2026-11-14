@@ -2,42 +2,6 @@
   "agents": [
     {
       "activity": "idle",
-      "analysis_reason": "needs MT5 tools on the Windows machine; not part of Phase 2 analysis",
-      "analysis_selectable": false,
-      "availability": "unknown",
-      "availability_checked_at": null,
-      "availability_detail": null,
-      "availability_latency_ms": null,
-      "configuration_detail": "API key variable NVIDIA_API_KEY is not set",
-      "configured": false,
-      "display_name": "DeepSeek (trading department)",
-      "enabled": true,
-      "id": "trading",
-      "last_error": null,
-      "last_failure": null,
-      "last_failure_at": null,
-      "last_latency_ms": null,
-      "last_run_at": null,
-      "last_status": null,
-      "last_success_at": null,
-      "model": "deepseek-ai/deepseek-v3.2",
-      "provider": "NVIDIA NIM (DeepSeek)",
-      "role": "trading",
-      "state": "unavailable",
-      "stats": {
-        "avg_latency_ms": null,
-        "cost_usd": null,
-        "failures": 0,
-        "outputs": 0,
-        "success_rate": null,
-        "successes": 0,
-        "tokens_in": null,
-        "tokens_out": null
-      },
-      "transport": "api"
-    },
-    {
-      "activity": "idle",
       "analysis_reason": "CLI `claude` not found on PATH",
       "analysis_selectable": false,
       "availability": "unknown",
@@ -179,6 +143,42 @@
         "tokens_out": null
       },
       "transport": "cli"
+    },
+    {
+      "activity": "idle",
+      "analysis_reason": "needs MT5 tools on the Windows machine; not part of Phase 2 analysis",
+      "analysis_selectable": false,
+      "availability": "unknown",
+      "availability_checked_at": null,
+      "availability_detail": null,
+      "availability_latency_ms": null,
+      "configuration_detail": "API key variable NVIDIA_API_KEY is not set",
+      "configured": false,
+      "display_name": "DeepSeek (trading department)",
+      "enabled": true,
+      "id": "trading",
+      "last_error": null,
+      "last_failure": null,
+      "last_failure_at": null,
+      "last_latency_ms": null,
+      "last_run_at": null,
+      "last_status": null,
+      "last_success_at": null,
+      "model": "deepseek-ai/deepseek-v3.2",
+      "provider": "NVIDIA NIM (DeepSeek)",
+      "role": "trading",
+      "state": "unavailable",
+      "stats": {
+        "avg_latency_ms": null,
+        "cost_usd": null,
+        "failures": 0,
+        "outputs": 0,
+        "success_rate": null,
+        "successes": 0,
+        "tokens_in": null,
+        "tokens_out": null
+      },
+      "transport": "api"
     }
   ],
   "agents/gpt": {
@@ -226,6 +226,87 @@
     "offset": 0,
     "total": 0
   },
+  "analysis/config": {
+    "active_request": null,
+    "agents": [
+      {
+        "display_name": "GPT / Codex",
+        "id": "gpt",
+        "reason": "CLI `codex` not found on PATH",
+        "selectable": false
+      },
+      {
+        "display_name": "Claude",
+        "id": "claude",
+        "reason": "CLI `claude` not found on PATH",
+        "selectable": false
+      },
+      {
+        "display_name": "Gemini",
+        "id": "gemini",
+        "reason": "CLI `gemini` not found on PATH",
+        "selectable": false
+      },
+      {
+        "display_name": "DeepSeek (research)",
+        "id": "deepseek",
+        "reason": "API key variable NVIDIA_API_KEY is not set",
+        "selectable": false
+      },
+      {
+        "display_name": "DeepSeek (trading department)",
+        "id": "trading",
+        "reason": "needs MT5 tools on the Windows machine; not part of Phase 2 analysis",
+        "selectable": false
+      }
+    ],
+    "instruments": [
+      "XAUUSD",
+      "EURUSD",
+      "GBPUSD",
+      "USDJPY",
+      "USDCHF",
+      "AUDUSD",
+      "USDCAD",
+      "NZDUSD"
+    ],
+    "market_data": "MT5 gateway not_configured: research runs are unavailable",
+    "modes": [
+      {
+        "available": false,
+        "description": "Selected research agents analyse live DEMO market data; fusion and risk checks run. Each agent is called once and may cost money.",
+        "id": "research",
+        "label": "Research (real AI providers)",
+        "paid": true,
+        "reason": "Paid AI analysis is disabled. To allow it, the operator sets MAQ_API_ENABLE_PAID_ANALYSIS=1 on the API server after configuring provider access and accepting possible provider costs. Each run still needs its own confirmation."
+      },
+      {
+        "available": true,
+        "description": "Deterministic simulated agents (no provider, no cost) on live DEMO data when connected, otherwise on synthetic bars. Results are labelled SIMULATED.",
+        "id": "offline_simulation",
+        "label": "Offline simulation (free)",
+        "paid": false,
+        "reason": null
+      }
+    ],
+    "notice": "AI analysis is not trading authorization: results are recorded and shown, nothing is sent to a broker (broker writes are locked). Each paid run calls every selected agent exactly once -- no automatic retries.",
+    "paid_enabled": false,
+    "preferences": {
+      "cost_per_call_usd": {},
+      "default_agents": [],
+      "default_mode": "offline_simulation",
+      "default_timeframe": "M15"
+    },
+    "timeframes": [
+      "M5",
+      "M15",
+      "M30",
+      "H1",
+      "H4",
+      "D1"
+    ]
+  },
+  "analysis/requests": [],
   "broker": {
     "account": null,
     "available_symbols": null,
@@ -260,7 +341,7 @@
       "message": "maq-api 0.1.0 started (Phase 1: monitoring only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-14T16:33:11.216842Z"
+      "ts": "2026-11-14T16:49:13.280453Z"
     }
   ],
   "events/engine": {
@@ -269,19 +350,39 @@
     "source": "events.db"
   },
   "fusion-decisions": [],
+  "gateway/diagnostics": {
+    "configured": false,
+    "endpoint_transport": "refused",
+    "passed": false,
+    "ran_at": "2026-11-14T16:49:13.634980Z",
+    "steps": [
+      {
+        "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
+        "latency_ms": null,
+        "name": "configuration",
+        "ok": false
+      },
+      {
+        "detail": "MAQ_GATEWAY_URL is not set",
+        "latency_ms": null,
+        "name": "endpoint policy",
+        "ok": false
+      }
+    ]
+  },
   "health": {
     "components": [
       {
-        "checked_at": "2026-11-14T16:33:11.236652Z",
+        "checked_at": "2026-11-14T16:49:13.307365Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T16:33:11.236652Z",
+        "checked_at": "2026-11-14T16:49:13.307365Z",
         "detail": "sqlite",
-        "latency_ms": 0.12579199392348528,
+        "latency_ms": 0.14020799426361918,
         "name": "database",
         "state": "ok"
       },
@@ -293,14 +394,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-14T16:33:11.236652Z",
+        "checked_at": "2026-11-14T16:49:13.307365Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T16:33:11.236652Z",
+        "checked_at": "2026-11-14T16:49:13.307365Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -369,9 +470,9 @@
     "recent_errors": [],
     "schema_head": "0002",
     "schema_revision": "0002",
-    "started_at": "2026-11-14T16:33:11.172046Z",
+    "started_at": "2026-11-14T16:49:13.225942Z",
     "status": "ok",
-    "uptime_seconds": 0.064601,
+    "uptime_seconds": 0.081419,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -486,6 +587,128 @@
     "stale_after_seconds": 120
   },
   "market/EURUSD/history": [],
+  "market/specs": [
+    {
+      "available": false,
+      "broker_symbol": null,
+      "contract_size": null,
+      "currency_profit": null,
+      "digits": null,
+      "instrument": "XAUUSD",
+      "origin": "unavailable",
+      "point": null,
+      "tick_value": null,
+      "trade_allowed_by_broker": null,
+      "volume_max": null,
+      "volume_min": null,
+      "volume_step": null
+    },
+    {
+      "available": false,
+      "broker_symbol": null,
+      "contract_size": null,
+      "currency_profit": null,
+      "digits": null,
+      "instrument": "EURUSD",
+      "origin": "unavailable",
+      "point": null,
+      "tick_value": null,
+      "trade_allowed_by_broker": null,
+      "volume_max": null,
+      "volume_min": null,
+      "volume_step": null
+    },
+    {
+      "available": false,
+      "broker_symbol": null,
+      "contract_size": null,
+      "currency_profit": null,
+      "digits": null,
+      "instrument": "GBPUSD",
+      "origin": "unavailable",
+      "point": null,
+      "tick_value": null,
+      "trade_allowed_by_broker": null,
+      "volume_max": null,
+      "volume_min": null,
+      "volume_step": null
+    },
+    {
+      "available": false,
+      "broker_symbol": null,
+      "contract_size": null,
+      "currency_profit": null,
+      "digits": null,
+      "instrument": "USDJPY",
+      "origin": "unavailable",
+      "point": null,
+      "tick_value": null,
+      "trade_allowed_by_broker": null,
+      "volume_max": null,
+      "volume_min": null,
+      "volume_step": null
+    },
+    {
+      "available": false,
+      "broker_symbol": null,
+      "contract_size": null,
+      "currency_profit": null,
+      "digits": null,
+      "instrument": "USDCHF",
+      "origin": "unavailable",
+      "point": null,
+      "tick_value": null,
+      "trade_allowed_by_broker": null,
+      "volume_max": null,
+      "volume_min": null,
+      "volume_step": null
+    },
+    {
+      "available": false,
+      "broker_symbol": null,
+      "contract_size": null,
+      "currency_profit": null,
+      "digits": null,
+      "instrument": "AUDUSD",
+      "origin": "unavailable",
+      "point": null,
+      "tick_value": null,
+      "trade_allowed_by_broker": null,
+      "volume_max": null,
+      "volume_min": null,
+      "volume_step": null
+    },
+    {
+      "available": false,
+      "broker_symbol": null,
+      "contract_size": null,
+      "currency_profit": null,
+      "digits": null,
+      "instrument": "USDCAD",
+      "origin": "unavailable",
+      "point": null,
+      "tick_value": null,
+      "trade_allowed_by_broker": null,
+      "volume_max": null,
+      "volume_min": null,
+      "volume_step": null
+    },
+    {
+      "available": false,
+      "broker_symbol": null,
+      "contract_size": null,
+      "currency_profit": null,
+      "digits": null,
+      "instrument": "NZDUSD",
+      "origin": "unavailable",
+      "point": null,
+      "tick_value": null,
+      "trade_allowed_by_broker": null,
+      "volume_max": null,
+      "volume_min": null,
+      "volume_step": null
+    }
+  ],
   "overview": {
     "agents": {
       "configured": 0,
@@ -536,7 +759,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-14T16:33:11.232188Z",
+    "generated_at": "2026-11-14T16:49:13.301687Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -573,22 +796,22 @@
         "message": "maq-api 0.1.0 started (Phase 1: monitoring only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-14T16:33:11.216842Z"
+        "ts": "2026-11-14T16:49:13.280453Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-14T16:33:11.231254Z",
+        "checked_at": "2026-11-14T16:49:13.300208Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T16:33:11.231254Z",
+        "checked_at": "2026-11-14T16:49:13.300208Z",
         "detail": "sqlite",
-        "latency_ms": 0.4302500165067613,
+        "latency_ms": 0.5068329628556967,
         "name": "database",
         "state": "ok"
       },
@@ -600,14 +823,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-14T16:33:11.231254Z",
+        "checked_at": "2026-11-14T16:49:13.300208Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T16:33:11.231254Z",
+        "checked_at": "2026-11-14T16:49:13.300208Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -721,8 +944,10 @@
         "require_stop_loss": true
       }
     },
+    "live_daily": null,
     "recent_decisions": [],
     "refused_executions": 0,
+    "rejection_reasons": {},
     "safety_events": [],
     "sizing": {
       "default_volume": 0.01,
@@ -896,6 +1121,7 @@
     "offset": 0,
     "total": 0
   },
+  "timeframes/analysed": [],
   "trading/deals": {
     "available": false,
     "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",

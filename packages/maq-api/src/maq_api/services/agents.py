@@ -12,11 +12,12 @@ from __future__ import annotations
 import shutil
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
-from sqlalchemy import case, func, select
+from sqlalchemy import Select, case, func, select
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import Agent, AgentOutput
+from maq_api.db.models import Agent, AgentOutput, AnalysisRun
 from maq_api.services.agent_probe import ProbeResult
 from maq_core.config import AppConfig
 
@@ -99,8 +100,24 @@ def agent_definitions(
     return out
 
 
+# Simulated (offline) and fixture outputs say nothing about a real provider: last success and
+# failure, latency and statistics count real outputs only.
+_REAL = AnalysisRun.data_origin != "fixture"
+_NEWEST = AgentOutput.created_at.desc()
+
+
+def _real_outputs(*conditions: Any) -> Select[AgentOutput]:
+    return (
+        select(AgentOutput)
+        .join(AnalysisRun, AnalysisRun.id == AgentOutput.run_id)
+        .where(_REAL, *conditions)
+        .order_by(_NEWEST)
+        .limit(1)
+    )
+
+
 def sync_agents(session: Session, definitions: list[AgentDefinition]) -> list[Agent]:
-    """Upsert the configured agents and refresh their last-run summary."""
+    """Upsert the configured agents and refresh their last-run summary (real outputs only)."""
     rows: list[Agent] = []
     for definition in definitions:
         row = session.get(Agent, definition.id) or Agent(id=definition.id)
@@ -109,33 +126,17 @@ def sync_agents(session: Session, definitions: list[AgentDefinition]) -> list[Ag
             "configuration_detail",
         ):  # fmt: skip
             setattr(row, field, getattr(definition, field))
-        last = session.scalars(
-            select(AgentOutput)
-            .where(AgentOutput.agent_id == definition.id)
-            .order_by(AgentOutput.created_at.desc())
-            .limit(1)
-        ).first()
-        if last is not None:
-            row.last_run_at = last.created_at
-            row.last_status = last.status
-            row.last_error = last.error
-            row.last_latency_ms = last.latency_ms
-        success = session.scalars(
-            select(AgentOutput.created_at)
-            .where(AgentOutput.agent_id == definition.id, AgentOutput.status == "ok")
-            .order_by(AgentOutput.created_at.desc())
-            .limit(1)
-        ).first()
-        failure = session.execute(
-            select(AgentOutput.created_at, AgentOutput.error)
-            .where(AgentOutput.agent_id == definition.id, AgentOutput.status != "ok")
-            .order_by(AgentOutput.created_at.desc())
-            .limit(1)
-        ).first()
-        row.last_success_at = success
-        row.last_failure_at, row.last_failure = (
-            (failure[0], failure[1]) if failure else (None, None)
-        )
+        mine = AgentOutput.agent_id == definition.id
+        last = session.scalars(_real_outputs(mine)).first()
+        success = session.scalars(_real_outputs(mine, AgentOutput.status == "ok")).first()
+        failure = session.scalars(_real_outputs(mine, AgentOutput.status != "ok")).first()
+        row.last_run_at = last.created_at if last else None
+        row.last_status = last.status if last else None
+        row.last_error = last.error if last else None
+        row.last_latency_ms = last.latency_ms if last else None
+        row.last_success_at = success.created_at if success else None
+        row.last_failure_at = failure.created_at if failure else None
+        row.last_failure = failure.error if failure else None
         session.add(row)
         rows.append(row)
     return rows
@@ -158,19 +159,19 @@ def apply_probes(session: Session, results: list[ProbeResult]) -> None:
 
 
 def agent_stats(session: Session, agent_id: str) -> dict[str, float | int | None]:
-    total, ok, latency = session.execute(
+    """Counts, latency, tokens and cost over real outputs (simulated/fixture runs excluded)."""
+    joined = AnalysisRun.id == AgentOutput.run_id
+    total, ok, latency, tokens_in, tokens_out, cost = session.execute(
         select(
             func.count(AgentOutput.id),
             func.sum(case((AgentOutput.status == "ok", 1), else_=0)),
             func.avg(AgentOutput.latency_ms),
-        ).where(AgentOutput.agent_id == agent_id)
-    ).one()
-    tokens_in, tokens_out, cost = session.execute(
-        select(
             func.sum(AgentOutput.tokens_in),
             func.sum(AgentOutput.tokens_out),
             func.sum(AgentOutput.cost_usd),
-        ).where(AgentOutput.agent_id == agent_id)
+        )
+        .join(AnalysisRun, joined)
+        .where(AgentOutput.agent_id == agent_id, _REAL)
     ).one()
     total = int(total or 0)
     ok = int(ok or 0)

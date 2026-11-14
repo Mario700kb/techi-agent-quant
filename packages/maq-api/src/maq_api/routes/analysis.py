@@ -56,7 +56,7 @@ def _day(value: str | None, *, end: bool = False) -> datetime | None:
 def list_agents(ctx: Ctx, db: Db) -> list[AgentView]:
     ctx.sync_agents(db)
     db.flush()
-    agents = db.scalars(select(Agent).order_by(Agent.role.desc(), Agent.id))
+    agents = db.scalars(select(Agent).order_by(Agent.role, Agent.id))  # research first
     running, selectable = ctx.analysis.running, ctx.analysis.selectable_agents()
     return [agent_view(db, a, running=running, selectable=selectable) for a in agents]
 
@@ -143,6 +143,7 @@ def list_fusion(db: Db, instrument: str | None = None, limit: Limit = 50) -> lis
 def list_signals(
     db: Db,
     instrument: str | None = None,
+    timeframe: str | None = None,
     agent: str | None = None,
     outcome: Literal["BUY", "SELL", "HOLD"] | None = None,
     risk: Literal["approved", "rejected", "not_applicable"] | None = None,
@@ -154,6 +155,12 @@ def list_signals(
     query = select(Signal)
     if instrument:
         query = query.where(Signal.instrument == instrument.upper())
+    if timeframe:
+        query = query.where(
+            Signal.run_id.in_(
+                select(AnalysisRun.id).where(AnalysisRun.timeframe == timeframe.upper())
+            )
+        )
     if outcome:
         query = query.where(Signal.final_action == outcome)
     if risk:
@@ -188,6 +195,14 @@ def get_signal(signal_id: str, db: Db) -> SignalView:
     if signal is None:
         raise HTTPException(404, detail="unknown signal")
     return signal_view(signal)
+
+
+@router.get("/timeframes/analysed", response_model=list[str])
+def analysed_timeframes(db: Db) -> list[str]:
+    rows = db.scalars(
+        select(AnalysisRun.timeframe).where(AnalysisRun.timeframe.is_not(None)).distinct()
+    )
+    return sorted(t for t in rows if t)
 
 
 @router.get("/instruments/analysed", response_model=list[str])

@@ -8,12 +8,15 @@ import {
   EmptyState,
   Grid,
   KeyValue,
+  LimitGauge,
+  Money,
   Notice,
   OriginBadge,
   PageHeader,
   QueryView,
   Stat,
   StatusPill,
+  Timeline,
   Timestamp,
 } from "../components/ui";
 import { DASH, formatNumber, formatPercent, titleCase } from "../lib/format";
@@ -55,6 +58,56 @@ function LimitTable({ title, values }: { title: string; values: Record<string, u
   );
 }
 
+function RiskStatusCard({ data }: { data: RiskOverview }) {
+  const live = data.live_daily;
+  const limit = live?.daily_loss_limit ?? (data.limits?.daily_level?.daily_loss_limit as number | undefined) ?? null;
+  const loss = live?.pnl_today_fraction !== null && live?.pnl_today_fraction !== undefined ? Math.max(0, -live.pnl_today_fraction) : null;
+  const maxDd = (data.limits?.account_level?.max_drawdown as number | undefined) ?? null;
+  const dd = typeof data.account_state?.drawdown_from_initial === "number" ? (data.account_state.drawdown_from_initial as number) : null;
+  const maxPos = data.exposure.max_concurrent_positions ?? (data.limits?.account_level?.max_concurrent_positions as number | undefined) ?? null;
+  const open = data.exposure.available ? data.exposure.open_positions ?? 0 : null;
+  return (
+    <Card title="Risk status" subtitle="Usage of the configured limits; unknown is shown as unknown">
+      <div className="space-y-4">
+        <LimitGauge
+          label="Daily loss"
+          used={loss !== null && limit ? loss / limit : null}
+          limitLabel={limit ? `${formatPercent(limit, 1)} limit` : "no limit set"}
+          detail={live ? <span className="inline-flex flex-wrap items-center gap-1">P&L today <Money value={live.pnl_today} origin={live.origin} signed /> · {live.trades_today} closed trade(s)</span> : "No DEMO deal history (gateway not connected): the daily-loss check fails closed."}
+        />
+        <LimitGauge
+          label="Drawdown from initial balance"
+          used={dd !== null && maxDd ? dd / maxDd : null}
+          limitLabel={maxDd ? `${formatPercent(maxDd, 0)} hard stop` : "not set"}
+          detail={data.account_state ? `from ${String(data.account_state.source)}` : "No account state recorded yet."}
+        />
+        <LimitGauge
+          label="Open positions"
+          used={open !== null && maxPos ? open / maxPos : null}
+          limitLabel={maxPos ? `max ${maxPos}` : "no maximum set"}
+          detail={open === null ? "Positions unknown (not shown as zero)." : `${open} open (${data.exposure.origin.toUpperCase()})`}
+        />
+      </div>
+    </Card>
+  );
+}
+
+function ReasonBars({ reasons }: { reasons: Record<string, number> }) {
+  const entries = Object.entries(reasons);
+  if (!entries.length) return <EmptyState compact title="No risk rejections in the last 7 days" />;
+  const max = Math.max(...entries.map(([, n]) => n));
+  return (
+    <ul className="space-y-2" aria-label="Rejection reasons">
+      {entries.map(([reason, count]) => (
+        <li key={reason} className="text-xs">
+          <div className="flex justify-between gap-2"><span className="text-ink-2 [overflow-wrap:anywhere]">{titleCase(reason)}</span><span className="num text-ink-3">{count}</span></div>
+          <div className="mt-1 h-1.5 rounded-full bg-surface-2"><div className="h-full rounded-full bg-rose-500/80" style={{ width: `${(count / max) * 100}%` }} /></div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function RiskBody({ data }: { data: RiskOverview }) {
   const exec = data.execution;
   const ks = data.kill_switch;
@@ -87,6 +140,25 @@ function RiskBody({ data }: { data: RiskOverview }) {
             <Stat label="Refused executions" value={data.refused_executions} hint="recorded in cycle files" />
             <Stat label="Safety events" value={data.safety_events.length} hint="refusals, non-demo accounts, kill switch" />
           </div>
+        </Card>
+      </Grid>
+
+      <Grid className="lg:grid-cols-3">
+        <RiskStatusCard data={data} />
+        <Card title="Rejection reasons" subtitle="Why the risk layer turned BUY/SELL into HOLD (last 7 days)">
+          <ReasonBars reasons={data.rejection_reasons} />
+        </Card>
+        <Card title="Safety timeline" subtitle="Refusals, non-DEMO accounts, kill switch">
+          <Timeline
+            items={data.safety_events.slice(0, 8).map((e) => ({
+              id: e.id,
+              ts: e.ts,
+              tone: e.severity === "critical" || e.severity === "error" ? "bad" : e.severity === "warning" ? "warn" : "info",
+              title: e.message,
+              detail: e.category,
+            }))}
+            empty={<EmptyState compact title="No safety events">No refusals, non-DEMO accounts or kill-switch changes recorded.</EmptyState>}
+          />
         </Card>
       </Grid>
 
@@ -143,7 +215,7 @@ function RiskBody({ data }: { data: RiskOverview }) {
         </Card>
       </Grid>
 
-      <Grid className="lg:grid-cols-2">
+      <Grid>
         <Card title="Recent risk decisions" padded={false}>
           <DataTable
             rows={data.recent_decisions}
@@ -154,20 +226,7 @@ function RiskBody({ data }: { data: RiskOverview }) {
               { key: "when", header: "Time", cell: (r) => <Timestamp iso={r.created_at} /> },
               { key: "instrument", header: "Instrument", cell: (r) => r.instrument },
               { key: "outcome", header: "Decision", cell: (r) => <StatusPill state={r.outcome} /> },
-              { key: "notes", header: "Notes", cell: (r) => <span className="text-xs">{r.notes?.notes?.join(", ") || DASH}</span> },
-            ]}
-          />
-        </Card>
-        <Card title="Safety and kill-switch events" padded={false}>
-          <DataTable
-            rows={data.safety_events}
-            rowKey={(e) => String(e.id)}
-            dense
-            empty={<EmptyState title="No safety events">No refusals, non-demo accounts or kill-switch changes recorded.</EmptyState>}
-            columns={[
-              { key: "when", header: "Time", cell: (e) => <Timestamp iso={e.ts} /> },
-              { key: "severity", header: "Severity", cell: (e) => <StatusPill state={e.severity} /> },
-              { key: "message", header: "Message", cell: (e) => <span className="block max-w-[48ch] truncate text-xs" title={e.message}>{e.message}</span> },
+              { key: "notes", header: "Notes", wrap: true, cell: (r) => <span className="text-xs">{r.notes?.notes?.join(", ") || DASH}</span> },
             ]}
           />
         </Card>

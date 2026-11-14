@@ -1,0 +1,245 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Bot, ShieldAlert } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router";
+import { ApiError, api } from "../api/client";
+import { useAnalysisConfig, useAnalysisRequests } from "../api/hooks";
+import type { AnalysisConfigView, AnalysisMode, AnalysisRequestCreated, AnalysisRequestView } from "../api/types";
+import { formatDuration, formatNumber, titleCase } from "../lib/format";
+import { Badge, Button, Card, cx, DataTable, EmptyState, Modal, Notice, QueryView, StatusPill, Timestamp } from "./ui";
+
+const ACTIVE = new Set(["queued", "running"]);
+
+function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    const detail = error.detail as { detail?: { message?: string } | Array<{ msg?: string }> } | null;
+    const inner = detail?.detail;
+    if (inner && !Array.isArray(inner) && inner.message) return inner.message;
+    if (Array.isArray(inner) && inner[0]?.msg) return inner[0].msg;
+    return `The API answered ${error.status}.`;
+  }
+  return "The API is not reachable.";
+}
+
+/** Operator-controlled AI analysis. Analysis is not trading authorization. */
+export function AnalysisPanel() {
+  const config = useAnalysisConfig();
+  return (
+    <Card
+      title="Operator analysis"
+      subtitle="Run the research agents on demand. Results are recorded; nothing is sent to a broker."
+      actions={<Bot className="size-4 text-sky-400" aria-hidden />}
+    >
+      <QueryView query={config}>{(data) => <AnalysisForm config={data} />}</QueryView>
+    </Card>
+  );
+}
+
+function AnalysisForm({ config }: { config: AnalysisConfigView }) {
+  const client = useQueryClient();
+  const prefs = config.preferences;
+  const [instrument, setInstrument] = useState(config.instruments[0] ?? "EURUSD");
+  const [timeframe, setTimeframe] = useState(prefs.default_timeframe);
+  const [mode, setMode] = useState<AnalysisMode>(prefs.default_mode);
+  const [agents, setAgents] = useState<string[]>(prefs.default_agents.length ? prefs.default_agents : ["gpt", "claude", "gemini", "deepseek"]);
+  const [pending, setPending] = useState<AnalysisRequestCreated | null>(null);
+  useEffect(() => {
+    if (!config.instruments.includes(instrument) && config.instruments[0]) setInstrument(config.instruments[0]);
+  }, [config.instruments, instrument]);
+
+  const selected = config.modes.find((m) => m.id === mode);
+  const paid = Boolean(selected?.paid);
+  const usable = (id: string) => !paid || Boolean(config.agents.find((a) => a.id === id)?.selectable);
+  const chosen = agents.filter((a) => a !== "trading" && usable(a));
+  const create = useMutation({
+    mutationFn: () => api.createAnalysis({ instrument, timeframe, mode, agents: chosen }),
+    onSuccess: (request) => {
+      if (request.state === "awaiting_confirmation") setPending(request);
+      void client.invalidateQueries();
+    },
+  });
+  const busy = config.active_request !== null;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    create.mutate();
+  };
+  const field = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
+  return (
+    <div className="space-y-3">
+      <Notice tone="warn" title="AI analysis is not trading authorization">{config.notice}</Notice>
+      {!config.paid_enabled && (
+        <Notice tone="neutral" title="Paid analysis is disabled">
+          Research runs call real AI providers and can cost money. The operator enables them on the API server with{" "}
+          <code>MAQ_API_ENABLE_PAID_ANALYSIS=1</code>. The free offline simulation is always available.
+        </Notice>
+      )}
+      <form onSubmit={submit} aria-label="Analysis request" className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <label className="text-xs text-ink-3">Instrument
+          <select className={field} value={instrument} onChange={(e) => setInstrument(e.target.value)}>
+            {config.instruments.map((i) => <option key={i} value={i}>{i}</option>)}
+          </select>
+        </label>
+        <label className="text-xs text-ink-3">Timeframe
+          <select className={field} value={timeframe} onChange={(e) => setTimeframe(e.target.value)}>
+            {config.timeframes.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </label>
+        <fieldset className="text-xs text-ink-3 md:col-span-2">
+          <legend>Mode</legend>
+          <div className="mt-1 grid gap-2 sm:grid-cols-2">
+            {config.modes.map((m) => (
+              <label key={m.id} className={cx("flex cursor-pointer gap-2 rounded-md border p-2", mode === m.id ? "border-sky-500/60 bg-sky-500/5" : "border-line", !m.available && "opacity-60")}>
+                <input type="radio" name="mode" value={m.id} checked={mode === m.id} onChange={() => setMode(m.id)} disabled={!m.available} className="mt-0.5" />
+                <span>
+                  <span className="flex flex-wrap items-center gap-1 text-sm text-ink">{m.label} {m.paid ? <Badge tone="warn">MAY COST MONEY</Badge> : <Badge tone="ok">FREE</Badge>}</span>
+                  <span className="block text-[11px] text-ink-3">{m.available ? m.description : m.reason}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className="text-xs text-ink-3 md:col-span-2 xl:col-span-4">
+          <legend>Agents</legend>
+          <div className="mt-1 flex flex-wrap gap-2">
+            {config.agents.map((a) => {
+              const disabled = a.id === "trading" || (paid && !a.selectable);
+              return (
+                <label key={a.id} title={a.reason ?? undefined} className={cx("flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-sm", disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer text-ink")}>
+                  <input
+                    type="checkbox"
+                    disabled={disabled}
+                    checked={!disabled && agents.includes(a.id)}
+                    onChange={(e) => setAgents(e.target.checked ? [...agents, a.id] : agents.filter((x) => x !== a.id))}
+                  />
+                  {a.display_name}
+                </label>
+              );
+            })}
+          </div>
+          {paid && config.agents.some((a) => a.id !== "trading" && !a.selectable) && (
+            <p className="mt-1 text-[11px] text-ink-3">Greyed-out agents are not configured on the API server (hover for the reason).</p>
+          )}
+        </fieldset>
+        <div className="flex flex-wrap items-center gap-3 md:col-span-2 xl:col-span-4">
+          <Button type="submit" tone="primary" disabled={create.isPending || busy || chosen.length === 0 || !selected?.available}>
+            {paid ? "Request paid analysis…" : "Run offline simulation"}
+          </Button>
+          <span className="text-[11px] text-ink-3">Market data: {config.market_data}</span>
+          {busy && <Badge tone="info">A run is {config.active_request?.state}</Badge>}
+          {create.isError && <span className="text-xs text-rose-500" role="alert">{errorMessage(create.error)}</span>}
+        </div>
+      </form>
+      {config.active_request && <RunProgress request={config.active_request} />}
+      {pending && <ConfirmDialog request={pending} onClose={() => setPending(null)} />}
+    </div>
+  );
+}
+
+function RunProgress({ request }: { request: AnalysisRequestView }) {
+  const agents = Object.entries(request.progress?.agents ?? {});
+  return (
+    <div className="rounded-lg border border-sky-500/30 bg-sky-500/5 p-3" aria-live="polite">
+      <div className="flex flex-wrap items-center gap-2 text-sm text-ink">
+        <StatusPill state={request.state} /> {titleCase(request.mode)} · {request.instrument} {request.timeframe}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {agents.map(([agent, state]) => (
+          <span key={agent} className="inline-flex items-center gap-1 rounded bg-surface px-2 py-0.5 text-xs">
+            <span className="font-mono">{agent}</span> <StatusPill state={state} />
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ConfirmDialog({ request, onClose }: { request: AnalysisRequestCreated; onClose: () => void }) {
+  const client = useQueryClient();
+  const [code, setCode] = useState("");
+  const [ack, setAck] = useState(false);
+  const confirm = useMutation({
+    mutationFn: () => api.confirmAnalysis(request.id, code.trim().toUpperCase(), ack),
+    onSuccess: () => {
+      void client.invalidateQueries();
+      onClose();
+    },
+  });
+  const discard = useMutation({
+    mutationFn: () => api.discardAnalysis(request.id),
+    onSuccess: () => {
+      void client.invalidateQueries();
+      onClose();
+    },
+  });
+  const agents = request.agents.ids ?? [];
+  return (
+    <Modal title="Confirm a paid AI analysis" onClose={onClose}>
+      <div className="space-y-3 text-sm">
+        <div className="flex gap-2 rounded-md bg-amber-500/10 p-2 text-xs text-amber-700 ring-1 ring-amber-500/30 dark:text-amber-200">
+          <ShieldAlert className="size-4 shrink-0" aria-hidden />
+          <span>
+            This calls <strong>{request.paid_calls}</strong> AI provider(s) once each ({agents.join(", ")}) and may cost money.
+            There are no automatic retries. The result is analysis only — it cannot place an order.
+          </span>
+        </div>
+        <dl className="grid grid-cols-2 gap-1 text-xs">
+          <dt className="text-ink-3">Instrument</dt><dd className="text-ink">{request.instrument} · {request.timeframe}</dd>
+          <dt className="text-ink-3">Estimated cost</dt>
+          <dd className="text-ink">{request.estimated_cost_usd === null ? "unknown (set per-call estimates in Settings)" : `~$${formatNumber(request.estimated_cost_usd, 3)} (operator estimate)`}</dd>
+          <dt className="text-ink-3">Code expires</dt><dd className="text-ink"><Timestamp iso={request.confirmation_expires_at} relative={false} /></dd>
+        </dl>
+        <div className="rounded-md border border-line p-2 text-center">
+          <div className="text-[11px] uppercase tracking-wider text-ink-3">One-time confirmation code</div>
+          <div className="font-mono text-2xl font-bold tracking-[0.3em] text-ink" data-testid="confirmation-code">{request.confirmation_code}</div>
+        </div>
+        <label className="block text-xs text-ink-3">Type the code to confirm
+          <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" className="mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 font-mono text-sm uppercase tracking-widest text-ink" />
+        </label>
+        <label className="flex items-start gap-2 text-xs text-ink-2">
+          <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} className="mt-0.5" />
+          I understand this run may incur AI provider costs and is not a trading authorization.
+        </label>
+        {confirm.isError && <p className="text-xs text-rose-500" role="alert">{errorMessage(confirm.error)}</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button onClick={() => discard.mutate()} disabled={discard.isPending}>Discard request</Button>
+          <Button tone="danger" onClick={() => confirm.mutate()} disabled={!ack || code.trim().length < 6 || confirm.isPending}>
+            Confirm and run
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export function AnalysisHistory({ limit }: { limit?: number }) {
+  const config = useAnalysisConfig();
+  const requests = useAnalysisRequests(Boolean(config.data?.active_request));
+  return (
+    <Card title="Analysis history" subtitle="Every operator request and its lifecycle (results are never overwritten)" padded={false}>
+      <QueryView query={requests}>
+        {(rows) => (
+          <DataTable
+            rows={limit ? rows.slice(0, limit) : rows}
+            rowKey={(r) => r.id}
+            empty={<EmptyState title="No operator analysis yet">Start an offline simulation or, once enabled, a paid research run.</EmptyState>}
+            columns={[
+              { key: "when", header: "Requested", cell: (r) => <Timestamp iso={r.created_at} /> },
+              { key: "what", header: "Instrument", cell: (r) => <span className="font-medium text-ink">{r.instrument} <span className="text-ink-3">{r.timeframe}</span></span> },
+              { key: "mode", header: "Mode", cell: (r) => <Badge tone={r.mode === "research" ? "warn" : "ok"}>{r.mode === "research" ? "RESEARCH" : "SIMULATION"}</Badge> },
+              { key: "state", header: "State", cell: (r) => <StatusPill state={r.state} /> },
+              { key: "agents", header: "Agents", cell: (r) => <span className="font-mono text-xs">{(r.agents.ids ?? []).join(", ")}</span>, hideBelow: "md" },
+              { key: "duration", header: "Duration", align: "right", cell: (r) => <span className="num text-xs">{r.duration_ms === null ? "—" : formatDuration(r.duration_ms / 1000)}</span>, hideBelow: "sm" },
+              { key: "data", header: "Data", cell: (r) => <span className="text-xs">{r.data_source ?? "—"}</span>, hideBelow: "lg" },
+              { key: "error", header: "Errors", wrap: true, cell: (r) => <span className="text-xs text-rose-500">{r.error ?? ""}</span>, hideBelow: "lg" },
+              { key: "run", header: "Result", cell: (r) => (r.run_id ? <Link to={`/runs/${r.run_id}`} className="text-xs text-accent hover:underline">Open →</Link> : <span className="text-xs text-ink-3">—</span>) },
+            ]}
+          />
+        )}
+      </QueryView>
+    </Card>
+  );
+}
+
+export function isActive(request: AnalysisRequestView | null | undefined): boolean {
+  return Boolean(request && ACTIVE.has(request.state));
+}

@@ -1,7 +1,7 @@
 import { Activity, Bot, Gauge, LayoutDashboard, LineChart, Menu, Settings, ShieldCheck, Signal, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
-import { useBroker, useLiveUpdates } from "../api/hooks";
+import { useBroker, useHealth, useLiveUpdates } from "../api/hooks";
 import { Badge, cx, ExecutionDisabledBadge, StatusPill } from "./ui";
 
 export const NAV = [
@@ -56,7 +56,7 @@ function SidebarFooter() {
   return (
     <div className="mt-auto space-y-2 border-t border-line p-4 text-[11px] text-ink-3">
       <ExecutionDisabledBadge compact />
-      <p>Phase 1 · monitoring and paper only. No order can be sent from this dashboard.</p>
+      <p>Monitoring, paper and AI analysis only. No order can be sent from this dashboard.</p>
     </div>
   );
 }
@@ -65,6 +65,13 @@ export function Layout({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const live = useLiveUpdates();
   const broker = useBroker();
+  const health = useHealth();
+  // A label about the dashboard's link to its own API -- never about trading.
+  const api = health.isError
+    ? { tone: "bad" as const, text: "API OFFLINE", title: "The dashboard cannot reach maq-api" }
+    : health.data
+      ? { tone: "ok" as const, text: "API CONNECTED", title: live === "live" ? "Connected; receiving change notifications" : "Connected; refreshing on an interval" }
+      : { tone: "neutral" as const, text: "API …", title: "Checking the API" };
   const location = useLocation();
   const current = NAV.find((item) => (item.to === "/" ? location.pathname === "/" : location.pathname.startsWith(item.to)));
   return (
@@ -97,18 +104,21 @@ export function Layout({ children }: { children: ReactNode }) {
             <Menu className="size-5" />
           </button>
           <div className="text-sm font-medium text-ink-2">{current?.label ?? "TECHI Agent Quant"}</div>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <ExecutionDisabledBadge />
-            <Badge tone="neutral">PHASE 1 · MONITORING</Badge>
-            <StatusPill state={broker.data?.state ?? (broker.isError ? "error" : null)} label={broker.data ? `MT5 ${broker.data.state.replace("_", " ")}` : "MT5 …"} />
-            <Badge tone={live === "live" ? "ok" : "neutral"} title={live === "live" ? "Receiving live updates" : "Polling the API"}>
-              {live === "live" ? "LIVE" : "POLLING"}
-            </Badge>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+            <span className="hidden md:inline-flex"><ExecutionDisabledBadge /></span>
+            <span className="md:hidden"><ExecutionDisabledBadge compact /></span>
+            <span className="hidden lg:inline-flex"><Badge tone="neutral">MONITORING ONLY</Badge></span>
+            <StatusPill
+              state={broker.data?.state ?? (broker.isError ? "error" : null)}
+              label={broker.data ? `MT5 ${broker.data.state.replace("_", " ")}` : "MT5 …"}
+              title={broker.data?.detail ?? undefined}
+            />
+            <Badge tone={api.tone} title={api.title}>{api.text}</Badge>
           </div>
         </header>
         <main className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-5 md:px-6">{children}</main>
         <footer className="border-t border-line px-6 py-3 text-[11px] text-ink-3">
-          TECHI Agent Quant · based on multi-agent-quant (MIT) · trading execution disabled in Phase 1
+          TECHI Agent Quant · based on multi-agent-quant (MIT) · trading execution disabled
         </footer>
       </div>
     </div>

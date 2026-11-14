@@ -73,15 +73,15 @@ describe("AI Agents", () => {
     mockApi(scenarios.loaded);
     renderApp("/agents");
     expect(await screen.findByText("GPT / Codex")).toBeInTheDocument();
-    expect(screen.getByText("DeepSeek (trading department)")).toBeInTheDocument();
-    expect(screen.getAllByText("NOT CONFIGURED").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("DeepSeek (trading department)").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Missing").length).toBeGreaterThan(0); // the Configured dimension
     expect(screen.getByText("Recent analysis runs")).toBeInTheDocument();
   });
 
   it("shows an agent's outputs and never claims unrecorded costs", async () => {
     mockApi(scenarios.loaded);
     renderApp("/agents/gpt");
-    expect(await screen.findByText("Recent outputs and errors")).toBeInTheDocument();
+    expect(await screen.findByText("Recent outputs and provider errors")).toBeInTheDocument();
     expect(screen.getAllByText("not recorded").length).toBeGreaterThan(0);
   });
 
@@ -117,7 +117,7 @@ describe("Signals & Fusion", () => {
     mockApi(scenarios.loaded);
     renderApp("/signals/some-id");
     expect(await screen.findByText("Reasons and warnings")).toBeInTheDocument();
-    expect(screen.getByText(/broker writes are locked/)).toBeInTheDocument();
+    expect(screen.getByTestId("fusion-explanation")).toHaveTextContent(/Nothing was executed: broker writes are locked/);
   });
 });
 

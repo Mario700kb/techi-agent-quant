@@ -121,7 +121,7 @@ export function Stat({ label, value, hint, tone, children }: {
     <div className="min-w-0">
       <div className="text-[11px] font-medium uppercase tracking-wider text-ink-3">{label}</div>
       <div className={cx("mt-1 text-lg font-semibold text-ink", tone && "num")}>{value}</div>
-      {hint && <div className="mt-0.5 truncate text-xs text-ink-3">{hint}</div>}
+      {hint && <div className="mt-0.5 line-clamp-2 text-xs text-ink-3 [overflow-wrap:anywhere]">{hint}</div>}
       {children}
     </div>
   );
@@ -132,8 +132,8 @@ export function KeyValue({ items }: { items: Array<[ReactNode, ReactNode]> }) {
     <dl className="divide-y divide-line text-sm">
       {items.map(([key, value], index) => (
         <div key={index} className="flex items-start justify-between gap-4 py-2 first:pt-0 last:pb-0">
-          <dt className="text-ink-3">{key}</dt>
-          <dd className="min-w-0 text-right text-ink">{value ?? DASH}</dd>
+          <dt className="shrink-0 text-ink-3">{key}</dt>
+          <dd className="min-w-0 text-right text-ink [overflow-wrap:anywhere]">{value ?? DASH}</dd>
         </div>
       ))}
     </dl>
@@ -165,12 +165,19 @@ export function ConfidenceBar({ value }: { value: number | null | undefined }) {
 }
 
 // --------------------------------------------------------------------------- states
-export function EmptyState({ title, children, icon }: { title: string; children?: ReactNode; icon?: ReactNode }) {
+export function EmptyState({ title, children, icon, action, compact }: {
+  title: string;
+  children?: ReactNode;
+  icon?: ReactNode;
+  action?: ReactNode;
+  compact?: boolean;
+}) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center" role="status">
-      <div className="text-ink-3">{icon ?? <Inbox className="size-6" aria-hidden />}</div>
+    <div className={cx("flex flex-col items-center justify-center gap-2 px-4 text-center", compact ? "py-5" : "py-10")} role="status">
+      <div className="grid size-9 place-items-center rounded-full bg-surface-2 text-ink-3">{icon ?? <Inbox className="size-4" aria-hidden />}</div>
       <div className="text-sm font-medium text-ink-2">{title}</div>
-      {children && <div className="max-w-md text-xs text-ink-3">{children}</div>}
+      {children && <div className="max-w-md text-xs leading-relaxed text-ink-3 [overflow-wrap:anywhere]">{children}</div>}
+      {action && <div className="mt-1">{action}</div>}
     </div>
   );
 }
@@ -222,7 +229,17 @@ export interface Column<T> {
   cell: (row: T) => ReactNode;
   align?: "left" | "right" | "center";
   className?: string;
+  /** Allow this column to wrap (long text). Other columns stay on one line and the table scrolls. */
+  wrap?: boolean;
+  /** Hide below this breakpoint to keep small screens readable. */
+  hideBelow?: "sm" | "md" | "lg";
 }
+
+const HIDE: Record<NonNullable<Column<unknown>["hideBelow"]>, string> = {
+  sm: "hidden sm:table-cell",
+  md: "hidden md:table-cell",
+  lg: "hidden lg:table-cell",
+};
 
 export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense }: {
   rows: T[];
@@ -234,12 +251,12 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense }
 }) {
   if (rows.length === 0) return <>{empty ?? <EmptyState title="Nothing recorded yet" />}</>;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-max border-collapse text-sm">
+    <div className="max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:thin]" role="region" aria-label="Scrollable table" tabIndex={0}>
+      <table className="w-full min-w-full border-collapse text-sm">
         <thead>
           <tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-ink-3">
             {columns.map((column) => (
-              <th key={column.key} scope="col" className={cx("px-3 py-2 font-medium", column.align === "right" && "text-right", column.align === "center" && "text-center")}>
+              <th key={column.key} scope="col" className={cx("whitespace-nowrap px-3 py-2 font-medium", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow])}>
                 {column.header}
               </th>
             ))}
@@ -255,7 +272,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense }
               className={cx(onRowClick && "cursor-pointer hover:bg-surface-2 focus:bg-surface-2 focus:outline-none")}
             >
               {columns.map((column) => (
-                <td key={column.key} className={cx("px-3 align-middle text-ink-2", dense ? "py-1.5" : "py-2.5", column.align === "right" && "text-right", column.align === "center" && "text-center", column.className)}>
+                <td key={column.key} className={cx("px-3 align-middle text-ink-2", column.wrap ? "min-w-[12rem] [overflow-wrap:anywhere]" : "whitespace-nowrap", dense ? "py-1.5" : "py-2.5", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow], column.className)}>
                   {column.cell(row)}
                 </td>
               ))}
@@ -278,4 +295,130 @@ export function Notice({ tone = "info", title, children }: { tone?: Tone; title:
 
 export function Label({ text }: { text: string | null | undefined }) {
   return <>{titleCase(text)}</>;
+}
+
+// --------------------------------------------------------------------------- V2 components
+/** A money value that is never shown without its source (DEMO / PAPER / ...). */
+export function Money({ value, currency, origin, signed = false }: {
+  value: number | null | undefined;
+  currency?: string | null;
+  origin: string;
+  signed?: boolean;
+}) {
+  const text =
+    value === null || value === undefined || !Number.isFinite(value)
+      ? DASH
+      : `${signed && value > 0 ? "+" : value < 0 ? "−" : ""}${Math.abs(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return (
+    <span className="inline-flex flex-wrap items-baseline justify-end gap-1.5">
+      <span className="num">{text}</span>
+      {currency && value !== null && value !== undefined && <span className="text-xs text-ink-3">{currency}</span>}
+      <OriginBadge origin={origin} />
+    </span>
+  );
+}
+
+/** Age of a value, turning amber when it is older than ``staleAfter`` seconds. */
+export function Freshness({ ageSeconds, staleAfter, label = "updated" }: { ageSeconds: number | null | undefined; staleAfter: number; label?: string }) {
+  if (ageSeconds === null || ageSeconds === undefined) return <Badge tone="neutral">NO DATA</Badge>;
+  const stale = ageSeconds > staleAfter;
+  const text = ageSeconds < 60 ? `${Math.round(ageSeconds)}s` : ageSeconds < 3600 ? `${Math.round(ageSeconds / 60)}m` : `${Math.round(ageSeconds / 3600)}h`;
+  return (
+    <Badge tone={stale ? "warn" : "ok"} title={`${label} ${text} ago${stale ? " (stale)" : ""}`}>
+      {stale ? "STALE" : "FRESH"} · {text}
+    </Badge>
+  );
+}
+
+/** One labelled status dimension, e.g. "Configured: yes". */
+export function Dimension({ label, value, tone, title }: { label: string; value: string; tone: Tone; title?: string }) {
+  return (
+    <div className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-surface-2 px-2 py-1" title={title}>
+      <span className="text-[10px] font-medium uppercase tracking-wider text-ink-3">{label}</span>
+      <span className={cx("inline-flex items-center gap-1 text-[11px] font-semibold", TEXT_TONE[tone])}>
+        <StatusDot tone={tone} />
+        {value}
+      </span>
+    </div>
+  );
+}
+
+const TEXT_TONE: Record<Tone, string> = {
+  ok: "text-emerald-600 dark:text-emerald-400",
+  warn: "text-amber-600 dark:text-amber-300",
+  bad: "text-rose-600 dark:text-rose-300",
+  info: "text-sky-600 dark:text-sky-300",
+  accent: "text-violet-600 dark:text-violet-300",
+  neutral: "text-ink-2",
+};
+
+/** Used fraction of a limit (0..1+), e.g. today's loss against the daily loss limit. */
+export function LimitGauge({ label, used, limitLabel, detail }: { label: string; used: number | null | undefined; limitLabel: string; detail?: ReactNode }) {
+  const known = used !== null && used !== undefined && Number.isFinite(used);
+  const pct = known ? Math.max(0, Math.min(1, used)) : 0;
+  const tone: Tone = !known ? "neutral" : pct >= 1 ? "bad" : pct >= 0.7 ? "warn" : "ok";
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-baseline justify-between gap-2 text-xs">
+        <span className="font-medium text-ink-2">{label}</span>
+        <span className="num text-ink-3">{known ? `${Math.round((used as number) * 100)}% of ${limitLabel}` : `unknown · ${limitLabel}`}</span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={1} aria-valuenow={known ? pct : undefined}>
+        <div className={cx("h-full rounded-full", DOT_CLASSES[tone], !known && "opacity-0")} style={{ width: `${pct * 100}%` }} />
+      </div>
+      {detail && <div className="text-[11px] text-ink-3">{detail}</div>}
+    </div>
+  );
+}
+
+export function Timeline({ items, empty }: {
+  items: Array<{ id: string | number; ts: string; tone: Tone; title: ReactNode; detail?: ReactNode }>;
+  empty?: ReactNode;
+}) {
+  if (!items.length) return <>{empty ?? <EmptyState title="Nothing recorded yet" compact />}</>;
+  return (
+    <ol className="relative space-y-3 border-l border-line pl-4" aria-label="Timeline">
+      {items.map((item) => (
+        <li key={item.id} className="relative">
+          <span className={cx("absolute -left-[21px] top-1.5 size-2.5 rounded-full ring-4 ring-surface", DOT_CLASSES[item.tone])} aria-hidden />
+          <div className="text-xs text-ink-3"><Timestamp iso={item.ts} /></div>
+          <div className="text-sm text-ink [overflow-wrap:anywhere]">{item.title}</div>
+          {item.detail && <div className="text-xs text-ink-3 [overflow-wrap:anywhere]">{item.detail}</div>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function Modal({ title, children, onClose, labelledBy = "modal-title" }: { title: string; children: ReactNode; onClose: () => void; labelledBy?: string }) {
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center p-4" role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
+      <button type="button" aria-label="Close dialog" className="absolute inset-0 bg-black/60" onClick={onClose} />
+      <div className="relative w-full max-w-lg rounded-xl border border-line bg-surface p-5 shadow-2xl">
+        <h2 id={labelledBy} className="text-base font-semibold text-ink">{title}</h2>
+        <div className="mt-3">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+export function Button({ children, onClick, disabled, tone = "neutral", type = "button", title }: {
+  children: ReactNode;
+  onClick?: () => void;
+  disabled?: boolean;
+  tone?: "neutral" | "primary" | "danger";
+  type?: "button" | "submit";
+  title?: string;
+}) {
+  const styles = {
+    neutral: "border border-line bg-surface text-ink-2 hover:bg-surface-2",
+    primary: "bg-sky-600 text-white hover:bg-sky-500",
+    danger: "bg-rose-600 text-white hover:bg-rose-500",
+  }[tone];
+  return (
+    <button type={type} onClick={onClick} disabled={disabled} title={title}
+      className={cx("inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50", styles)}>
+      {children}
+    </button>
+  );
 }

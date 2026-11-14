@@ -14,6 +14,16 @@ const STATES: Record<string, StatusStyle> = {
   stale: { tone: "warn", label: "Stale" },
   error: { tone: "bad", label: "Error" },
   not_configured: { tone: "neutral", label: "Not configured" },
+  // "rejected" doubles as the risk outcome; for the broker link it means a non-DEMO account
+  available: { tone: "ok", label: "Available" },
+  running: { tone: "info", label: "Running" },
+  idle: { tone: "neutral", label: "Idle" },
+  awaiting_confirmation: { tone: "warn", label: "Awaiting confirmation" },
+  queued: { tone: "info", label: "Queued" },
+  discarded: { tone: "neutral", label: "Discarded" },
+  expired: { tone: "neutral", label: "Expired" },
+  pending: { tone: "neutral", label: "Pending" },
+  done: { tone: "ok", label: "Done" },
   // service
   ok: { tone: "ok", label: "OK" },
   degraded: { tone: "warn", label: "Degraded" },

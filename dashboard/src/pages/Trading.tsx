@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useBroker, useDeals, useMarket, useMarketHistory, usePaper, usePositions } from "../api/hooks";
+import { useBroker, useDeals, useMarket, useMarketHistory, usePaper, usePositions, useSpecs } from "../api/hooks";
 import type { QuoteView } from "../api/types";
 import { LineChart } from "../components/LineChart";
 import {
@@ -10,6 +10,7 @@ import {
   EmptyState,
   Grid,
   KeyValue,
+  Money,
   Notice,
   OriginBadge,
   PageHeader,
@@ -17,7 +18,7 @@ import {
   StatusPill,
   Timestamp,
 } from "../components/ui";
-import { DASH, formatDuration, formatLatency, formatMoney, formatNumber, formatPrice, formatSigned, priceDigits, titleCase } from "../lib/format";
+import { DASH, formatDuration, formatLatency, formatNumber, formatPrice, priceDigits, titleCase } from "../lib/format";
 
 export function TradingPage() {
   const market = useMarket();
@@ -39,10 +40,11 @@ export function TradingPage() {
                 onRowClick={(q) => setSelected(q.instrument === selected ? undefined : q.instrument)}
                 columns={[
                   { key: "instrument", header: "Instrument", cell: (q) => <span className={cx("font-medium", q.instrument === selected ? "text-accent" : "text-ink")}>{q.instrument}</span> },
+                  { key: "symbol", header: "Broker symbol", cell: (q) => <span className="font-mono text-xs text-ink-3">{q.broker_symbol ?? "—"}</span>, hideBelow: "md" },
                   { key: "bid", header: "Bid", align: "right", cell: (q) => <span className="num text-ink">{formatPrice(q.bid, q.instrument)}</span> },
                   { key: "ask", header: "Ask", align: "right", cell: (q) => <span className="num text-ink">{formatPrice(q.ask, q.instrument)}</span> },
                   { key: "spread", header: "Spread", align: "right", cell: (q) => <span className="num">{formatPrice(q.spread, q.instrument)}</span> },
-                  { key: "time", header: "Quote time", cell: (q) => <Timestamp iso={q.quote_time} relative={false} /> },
+                  { key: "time", header: "Quote time", cell: (q) => <Timestamp iso={q.quote_time} relative={false} />, hideBelow: "lg" },
                   { key: "age", header: "Age", align: "right", cell: (q) => <span className="num">{formatDuration(q.age_seconds)}</span> },
                   { key: "fresh", header: "Freshness", cell: (q) => <FreshnessBadge quote={q} /> },
                   { key: "origin", header: "Origin", cell: (q) => <OriginBadge origin={q.origin} /> },
@@ -51,7 +53,8 @@ export function TradingPage() {
             )}
           </QueryView>
         </Card>
-        {selected && <QuoteHistory instrument={selected} />}
+        {selected ? <QuoteHistory instrument={selected} /> : <p className="text-[11px] text-ink-3">Select an instrument to chart its recorded quotes.</p>}
+        <SpecsCard />
         <Grid className="xl:grid-cols-2">
           <PositionsCard />
           <DealsCard />
@@ -77,34 +80,68 @@ function BrokerCard() {
           <Card title="Broker connection" actions={<StatusPill state={b.state} />}>
             <KeyValue
               items={[
-                ["Venue", b.venue],
+                ["Access", <Badge key="ro" tone="info">READ-ONLY</Badge>],
                 ["Configured", b.configured ? "yes" : "no — set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN"],
+                ["Transport", b.endpoint_transport ? titleCase(b.endpoint_transport) : DASH],
                 ["Last success", <Timestamp key="l" iso={b.last_ok_at} />],
                 ["Latency", formatLatency(b.latency_ms)],
+                ["MT5 terminal", b.terminal_connected === null ? "unknown" : b.terminal_connected ? "connected to trade server" : "NOT connected to trade server"],
                 ["Gateway", b.gateway_version ? `v${b.gateway_version} · execution ${b.gateway_execution ?? "?"}` : DASH],
+                ["Failures", b.consecutive_failures ? <span key="f" className="text-amber-500">{b.consecutive_failures} · retry <Timestamp iso={b.next_retry_at} /></span> : "0"],
                 ["Detail", b.detail ?? DASH],
               ]}
             />
+            {b.endpoint_warning && <div className="mt-2"><Notice tone="warn" title="Unencrypted link">{b.endpoint_warning}</Notice></div>}
           </Card>
           <Card title="Account" subtitle="Read from the broker; never edited here" actions={b.account ? <OriginBadge origin={b.account.origin} /> : <OriginBadge origin="unavailable" />} className="lg:col-span-2">
             {b.account ? (
               <>
                 {b.account.kind !== "demo" && <div className="mb-3"><Notice tone="bad" title={`${b.account.kind.toUpperCase()} account`}>Shown read-only. Only DEMO accounts are ever eligible for execution.</Notice></div>}
-                <Grid className="grid-cols-2 md:grid-cols-4">
-                  <KeyValue items={[["Balance", <span key="b" className="num">{formatMoney(b.account.balance, b.account.currency)}</span>], ["Equity", <span key="e" className="num">{formatMoney(b.account.equity, b.account.currency)}</span>]]} />
-                  <KeyValue items={[["Margin", <span key="m" className="num">{formatNumber(b.account.margin)}</span>], ["Free margin", <span key="f" className="num">{formatNumber(b.account.margin_free)}</span>]]} />
+                <Grid className="sm:grid-cols-2 xl:grid-cols-4">
+                  <KeyValue items={[["Balance", <Money key="b" value={b.account.balance} currency={b.account.currency} origin={b.account.origin} />], ["Equity", <Money key="e" value={b.account.equity} currency={b.account.currency} origin={b.account.origin} />]]} />
+                  <KeyValue items={[["Margin", <Money key="m" value={b.account.margin} origin={b.account.origin} />], ["Free margin", <Money key="f" value={b.account.margin_free} origin={b.account.origin} />]]} />
                   <KeyValue items={[["Margin level", b.account.margin_level === null ? DASH : `${formatNumber(b.account.margin_level, 0)}%`], ["Leverage", `1:${b.account.leverage}`]]} />
                   <KeyValue items={[["Login", <span key="l" className="font-mono">{b.account.login_masked ?? DASH}</span>], ["Server", b.account.server ?? DASH]]} />
                 </Grid>
                 <p className="mt-3 text-[11px] text-ink-3">As of <Timestamp iso={b.account.as_of} /> · broker allows trading: {b.account.trade_allowed_by_broker ? "yes" : "no"} · this platform: <strong>DISABLED</strong></p>
               </>
             ) : (
-              <EmptyState title="No account data">{b.configured ? "The gateway is not answering." : "No MT5 gateway is configured. The dashboard works without one."}</EmptyState>
+              <EmptyState title={b.state === "rejected" ? `${(b.rejected_account_kind ?? "non-demo").toUpperCase()} account rejected` : "No account data"}>
+                {b.state === "rejected"
+                  ? "Only DEMO accounts are monitored; nothing from this account is kept or shown."
+                  : b.configured ? b.detail ?? "The gateway is not answering." : "No MT5 gateway is configured. The dashboard works without one."}
+              </EmptyState>
             )}
           </Card>
         </Grid>
       )}
     </QueryView>
+  );
+}
+
+function SpecsCard() {
+  const specs = useSpecs();
+  return (
+    <Card title="Symbol specifications" subtitle="Read from the broker; shown only while a DEMO account is connected" padded={false}>
+      <QueryView query={specs}>
+        {(rows) => (
+          <DataTable
+            rows={rows}
+            rowKey={(s) => s.instrument}
+            dense
+            columns={[
+              { key: "instrument", header: "Instrument", cell: (s) => <span className="font-medium text-ink">{s.instrument}</span> },
+              { key: "symbol", header: "Broker symbol", cell: (s) => <span className="font-mono text-xs">{s.broker_symbol ?? "—"}</span> },
+              { key: "digits", header: "Digits", align: "right", cell: (s) => <span className="num">{s.digits ?? "—"}</span> },
+              { key: "contract", header: "Contract", align: "right", cell: (s) => <span className="num">{formatNumber(s.contract_size, 0)}</span>, hideBelow: "sm" },
+              { key: "volume", header: "Lots min / step / max", align: "right", cell: (s) => <span className="num text-xs">{s.available ? `${s.volume_min} / ${s.volume_step} / ${s.volume_max}` : "—"}</span>, hideBelow: "md" },
+              { key: "tick", header: "Tick value", align: "right", cell: (s) => <span className="num">{formatNumber(s.tick_value, 4)}</span>, hideBelow: "lg" },
+              { key: "origin", header: "Origin", cell: (s) => <OriginBadge origin={s.origin} /> },
+            ]}
+          />
+        )}
+      </QueryView>
+    </Card>
   );
 }
 
@@ -143,7 +180,7 @@ function PositionsCard() {
                 { key: "open", header: "Open", align: "right", cell: (r) => <span className="num">{formatPrice(r.open_price, r.symbol)}</span> },
                 { key: "sl", header: "SL", align: "right", cell: (r) => <span className="num">{formatPrice(r.sl, r.symbol)}</span> },
                 { key: "tp", header: "TP", align: "right", cell: (r) => <span className="num">{formatPrice(r.tp, r.symbol)}</span> },
-                { key: "pnl", header: "P&L", align: "right", cell: (r) => <span className="num">{formatSigned(r.profit)}</span> },
+                { key: "pnl", header: "P&L", align: "right", cell: (r) => <Money value={r.profit} origin={p.origin} signed /> },
               ]}
             />
           ) : (
@@ -172,8 +209,8 @@ function DealsCard() {
                 { key: "symbol", header: "Symbol", cell: (r) => r.symbol },
                 { key: "side", header: "Side", cell: (r) => r.side },
                 { key: "volume", header: "Lots", align: "right", cell: (r) => <span className="num">{formatNumber(r.volume)}</span> },
-                { key: "profit", header: "Profit", align: "right", cell: (r) => <span className="num">{formatSigned(r.profit)}</span> },
-                { key: "reason", header: "Reason", cell: (r) => titleCase(r.reason) },
+                { key: "profit", header: "Profit", align: "right", cell: (r) => <Money value={r.profit} origin={d.origin} signed /> },
+                { key: "reason", header: "Reason", cell: (r) => titleCase(r.reason), hideBelow: "md" },
               ]}
             />
           ) : (
@@ -194,10 +231,10 @@ function PaperCard() {
           p.available ? (
             <div>
               <div className="grid grid-cols-2 gap-4 border-b border-line p-4 md:grid-cols-5">
-                <KeyValue items={[["Initial", <span key="i" className="num">{formatNumber(p.initial_balance)}</span>]]} />
-                <KeyValue items={[["Balance", <span key="b" className="num">{formatNumber(p.balance)}</span>]]} />
-                <KeyValue items={[["Equity", <span key="e" className="num">{formatNumber(p.equity)}</span>]]} />
-                <KeyValue items={[["Realized P&L", <span key="r" className="num">{formatSigned(p.realized_pnl)}</span>]]} />
+                <KeyValue items={[["Initial", <Money key="i" value={p.initial_balance} origin="paper" />]]} />
+                <KeyValue items={[["Balance", <Money key="b" value={p.balance} origin="paper" />]]} />
+                <KeyValue items={[["Equity", <Money key="e" value={p.equity} origin="paper" />]]} />
+                <KeyValue items={[["Realized P&L", <Money key="r" value={p.realized_pnl} origin="paper" signed />]]} />
                 <KeyValue items={[["Updated", <Timestamp key="u" iso={p.updated_at} />]]} />
               </div>
               <DataTable
@@ -211,7 +248,7 @@ function PaperCard() {
                   { key: "volume", header: "Lots", align: "right", cell: (o) => <span className="num">{formatNumber(o.volume)}</span> },
                   { key: "entry", header: "Entry", align: "right", cell: (o) => <span className="num">{formatPrice(o.entry_price, o.instrument)}</span> },
                   { key: "exit", header: "Exit", align: "right", cell: (o) => <span className="num">{formatPrice(o.exit_price, o.instrument)}</span> },
-                  { key: "profit", header: "Profit", align: "right", cell: (o) => <span className="num">{formatSigned(o.profit)}</span> },
+                  { key: "profit", header: "Profit", align: "right", cell: (o) => <Money value={o.profit} origin="paper" signed /> },
                   { key: "origin", header: "Origin", cell: (o) => <OriginBadge origin={o.data_origin} /> },
                 ]}
               />

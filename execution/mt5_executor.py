@@ -7,8 +7,6 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-import MetaTrader5 as mt5
-
 from execution.order_validator import validate_signal_for_execution
 from execution.safety_checks import check_execution_safety, check_liquidity
 from maq_core.safety import (
@@ -20,6 +18,9 @@ from maq_core.safety import (
 )
 from risk.position_sizer import SIZING_FALLBACK_NOTES, size_order
 from tools import mt5_connection, mt5_tools
+from tools.mt5_import import load_mt5
+
+mt5 = load_mt5()  # the real package, or a stand-in that raises on first use
 
 # MT5 ACCOUNT_TRADE_MODE_* -> AccountKind value; anything else is "unknown" and refused.
 _ACCOUNT_KINDS = {0: "demo", 1: "contest", 2: "real"}

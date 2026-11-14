@@ -2,9 +2,16 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, api } from "../api/client";
-import { useSettings } from "../api/hooks";
-import type { Preferences, SettingsView } from "../api/types";
+import { useAnalysisConfig, useSettings } from "../api/hooks";
+import type { AnalysisConfigView, AnalysisPreferences, Preferences, SettingsView } from "../api/types";
 import { Badge, Card, Grid, KeyValue, Notice, PageHeader, QueryView } from "../components/ui";
+
+const RESEARCH = [
+  ["gpt", "GPT / Codex"],
+  ["claude", "Claude"],
+  ["gemini", "Gemini"],
+  ["deepseek", "DeepSeek (research)"],
+] as const;
 import { DASH, formatPercent, titleCase } from "../lib/format";
 
 export function SettingsPage() {
@@ -24,6 +31,9 @@ function SettingsBody({ data }: { data: SettingsView }) {
       {data.config_error && <Notice tone="bad" title="Configuration is invalid">{data.config_error}</Notice>}
       <Grid className="lg:grid-cols-2">
         <PreferencesForm preferences={data.preferences} />
+        <AnalysisPreferencesPanel />
+      </Grid>
+      <Grid className="lg:grid-cols-2">
         <Card title="Execution safety" actions={<Lock className="size-4 text-rose-500" aria-hidden />}>
           <KeyValue
             items={[
@@ -135,5 +145,70 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
         </div>
       </form>
     </Card>
+  );
+}
+
+function AnalysisPreferencesPanel() {
+  const config = useAnalysisConfig();
+  return (
+    <Card title="AI analysis preferences" subtitle="Defaults for the analysis form and per-call cost estimates (display only)">
+      <QueryView query={config}>{(data) => <AnalysisPreferencesForm config={data} />}</QueryView>
+    </Card>
+  );
+}
+
+function AnalysisPreferencesForm({ config }: { config: AnalysisConfigView }) {
+  const client = useQueryClient();
+  const [draft, setDraft] = useState<AnalysisPreferences>(config.preferences);
+  useEffect(() => setDraft(config.preferences), [config.preferences]);
+  const save = useMutation({ mutationFn: api.updateAnalysisPreferences, onSuccess: () => void client.invalidateQueries() });
+  const field = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    save.mutate(draft);
+  };
+  return (
+    <form onSubmit={submit} aria-label="AI analysis preferences" className="grid gap-3 sm:grid-cols-2">
+      <label className="text-xs text-ink-3">Default mode
+        <select className={field} value={draft.default_mode} onChange={(e) => setDraft({ ...draft, default_mode: e.target.value as AnalysisPreferences["default_mode"] })}>
+          <option value="offline_simulation">Offline simulation (free)</option>
+          <option value="research">Research (paid providers)</option>
+        </select>
+      </label>
+      <label className="text-xs text-ink-3">Default timeframe
+        <select className={field} value={draft.default_timeframe} onChange={(e) => setDraft({ ...draft, default_timeframe: e.target.value })}>
+          {config.timeframes.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+      </label>
+      <fieldset className="text-xs text-ink-3 sm:col-span-2">
+        <legend>Default agents and estimated cost per call (USD)</legend>
+        <div className="mt-1 grid gap-2 sm:grid-cols-2">
+          {RESEARCH.map(([id, label]) => (
+            <div key={id} className="flex items-center gap-2 rounded-md border border-line px-2 py-1.5">
+              <label className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-ink">
+                <input type="checkbox" checked={draft.default_agents.includes(id)}
+                  onChange={(e) => setDraft({ ...draft, default_agents: e.target.checked ? [...draft.default_agents, id] : draft.default_agents.filter((a) => a !== id) })} />
+                {label}
+              </label>
+              <input type="number" min={0} max={100} step="0.001" aria-label={`Estimated cost per call for ${label}`} placeholder="unknown"
+                value={draft.cost_per_call_usd[id] ?? ""}
+                onChange={(e) => {
+                  const next = { ...draft.cost_per_call_usd };
+                  if (e.target.value === "") delete next[id];
+                  else next[id] = Number(e.target.value);
+                  setDraft({ ...draft, cost_per_call_usd: next });
+                }}
+                className="w-24 rounded border border-line bg-surface-2 px-1.5 py-1 text-right text-xs text-ink" />
+            </div>
+          ))}
+        </div>
+        <p className="mt-1 text-[11px] text-ink-3">Estimates are shown in the confirmation dialog; they do not enable or limit anything. Paid analysis itself is enabled only on the server.</p>
+      </fieldset>
+      <div className="flex items-center gap-3 sm:col-span-2">
+        <button type="submit" disabled={save.isPending} className="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50">Save analysis preferences</button>
+        {save.isSuccess && <span className="text-xs text-emerald-500">Saved.</span>}
+        {save.isError && <span className="text-xs text-rose-500" role="alert">The API rejected these values.</span>}
+      </div>
+    </form>
   );
 }

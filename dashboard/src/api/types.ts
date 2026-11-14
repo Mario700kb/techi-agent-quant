@@ -1,7 +1,7 @@
 // Mirrors packages/maq-api/src/maq_api/schemas.py. Change both together.
 // Timestamps are ISO-8601 UTC strings; `null` always means "not known", never zero.
 
-export type ConnectionState = "connected" | "disconnected" | "stale" | "error" | "not_configured";
+export type ConnectionState = "connected" | "disconnected" | "stale" | "error" | "not_configured" | "rejected";
 export type ServiceState = "ok" | "degraded" | "down" | "not_configured";
 export type DataOrigin = "demo" | "real" | "contest" | "paper" | "fixture" | "unknown" | "unavailable";
 export type AgentState = "ok" | "error" | "timeout" | "unavailable" | "disabled" | "never_run";
@@ -81,6 +81,16 @@ export interface AgentView {
   last_error: string | null;
   last_latency_ms: number | null;
   stats: AgentStats;
+  availability: "available" | "unavailable" | "unknown";
+  availability_detail: string | null;
+  availability_checked_at: string | null;
+  availability_latency_ms: number | null;
+  activity: "running" | "idle" | "error";
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  last_failure: string | null;
+  analysis_selectable: boolean;
+  analysis_reason: string | null;
 }
 
 export interface AgentOutputView {
@@ -211,10 +221,21 @@ export interface BrokerView {
   gateway_execution: string | null;
   account: AccountView | null;
   execution: "DISABLED";
+  last_error_at: string | null;
+  consecutive_failures: number;
+  next_retry_at: string | null;
+  gateway_reachable: boolean | null;
+  rejected_account_kind: string | null;
+  terminal_connected: boolean | null;
+  terminal_ping_ms: number | null;
+  endpoint_transport: string | null;
+  endpoint_warning: string | null;
+  available_symbols: number | null;
 }
 
 export interface QuoteView {
   instrument: string;
+  broker_symbol: string | null;
   bid: number | null;
   ask: number | null;
   spread: number | null;
@@ -347,6 +368,17 @@ export interface RiskOverview {
   recent_decisions: RiskEvaluationView[];
   safety_events: EventView[];
   refused_executions: number;
+  live_daily: {
+    trades_today: number;
+    pnl_today: number;
+    pnl_today_fraction: number | null;
+    volume_today: number;
+    daily_loss_limit: number | null;
+    origin: DataOrigin;
+    as_of: string | null;
+    source: string;
+  } | null;
+  rejection_reasons: Record<string, number>;
 }
 
 export interface Overview {
@@ -442,6 +474,7 @@ export interface EngineEvents {
 
 export interface SignalFilters {
   instrument?: string;
+  timeframe?: string;
   agent?: string;
   outcome?: Action | "";
   risk?: RiskOutcome | "";
@@ -449,4 +482,100 @@ export interface SignalFilters {
   date_to?: string;
   limit?: number;
   offset?: number;
+}
+
+export interface SymbolSpecView {
+  instrument: string;
+  broker_symbol: string | null;
+  available: boolean;
+  digits: number | null;
+  point: number | null;
+  contract_size: number | null;
+  volume_min: number | null;
+  volume_max: number | null;
+  volume_step: number | null;
+  tick_value: number | null;
+  currency_profit: string | null;
+  trade_allowed_by_broker: boolean | null;
+  origin: DataOrigin;
+}
+
+export interface DiagnosticStep {
+  name: string;
+  ok: boolean | null;
+  detail: string;
+  latency_ms: number | null;
+}
+
+export interface GatewayDiagnostics {
+  ran_at: string;
+  configured: boolean;
+  endpoint_transport: string | null;
+  steps: DiagnosticStep[];
+  passed: boolean;
+}
+
+export interface ProbeResult {
+  agent_id: string;
+  available: boolean | null;
+  detail: string;
+  latency_ms: number | null;
+  checked_at: string;
+}
+
+export type AnalysisMode = "research" | "offline_simulation";
+export type AnalysisState =
+  | "awaiting_confirmation"
+  | "queued"
+  | "running"
+  | "completed"
+  | "partial"
+  | "failed"
+  | "discarded"
+  | "expired";
+
+export interface AnalysisPreferences {
+  default_agents: string[];
+  default_timeframe: string;
+  default_mode: AnalysisMode;
+  cost_per_call_usd: Record<string, number>;
+}
+
+export interface AnalysisRequestView {
+  id: string;
+  instrument: string;
+  timeframe: string;
+  mode: AnalysisMode;
+  agents: { ids?: string[] };
+  state: AnalysisState;
+  paid_calls: number;
+  estimated_cost_usd: number | null;
+  cost_acknowledged: boolean;
+  confirmation_expires_at: string | null;
+  confirmed_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  duration_ms: number | null;
+  data_source: string | null;
+  data_age_seconds: number | null;
+  run_id: string | null;
+  error: string | null;
+  progress: { agents?: Record<string, string> } | null;
+  created_at: string;
+}
+
+export interface AnalysisRequestCreated extends AnalysisRequestView {
+  confirmation_code: string | null;
+}
+
+export interface AnalysisConfigView {
+  paid_enabled: boolean;
+  modes: Array<{ id: AnalysisMode; label: string; paid: boolean; description: string; available: boolean; reason: string | null }>;
+  timeframes: string[];
+  instruments: string[];
+  agents: Array<{ id: string; display_name: string; selectable: boolean; reason: string | null }>;
+  active_request: AnalysisRequestView | null;
+  preferences: AnalysisPreferences;
+  market_data: string;
+  notice: string;
 }

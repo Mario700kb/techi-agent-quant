@@ -13,9 +13,9 @@ Regenerate after an intentional API change::
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -34,6 +34,7 @@ ROUTES = [
     "overview", "health", "agents", "analysis-runs", "signals", "fusion-decisions",
     "instruments/analysed", "risk", "broker", "market", "market/EURUSD/history",
     "trading/positions", "trading/deals", "paper", "events", "events/engine", "settings",
+    "market/specs", "timeframes/analysed", "analysis/config", "analysis/requests", "gateway/diagnostics",
 ]  # fmt: skip
 
 
@@ -108,8 +109,22 @@ def test_loaded_contract(
     terminal.add_symbol("XAUUSD", bid=2650.10, ask=2650.45, digits=2, point=0.01)
     client = make_client(broker_factory=lambda: Mt5Broker(terminal, clock=ManualClock(now)))
     client.post("/api/v1/ingest")
-    asyncio.run(client.app.state.context.monitor.poll_once())  # type: ignore[attr-defined]
+    client.get("/api/v1/gateway/diagnostics")  # connects on the app's own event loop
+    created = client.post(
+        "/api/v1/analysis/requests",
+        json={
+            "instrument": "EURUSD",
+            "timeframe": "M15",
+            "mode": "offline_simulation",
+            "agents": ["gpt", "claude"],
+        },
+    ).json()
+    for _ in range(200):
+        if client.get(f"/api/v1/analysis/requests/{created['id']}").json()["state"] == "completed":
+            break
+        time.sleep(0.02)
     data = capture(client)
+    assert data["analysis/requests"][0]["state"] == "completed"
     assert data["broker"]["state"] == "connected"
-    assert data["signals"]["total"] == 2
+    assert data["signals"]["total"] == 3  # two cycles + the operator simulation
     check("loaded", data)

@@ -44,6 +44,14 @@ export const useEvents = (params: { category?: string; severity?: string; limit?
 export const useEngineEvents = () =>
   useQuery({ queryKey: ["engine-events"], queryFn: () => api.engineEvents({ limit: 50 }), refetchInterval: useRefresh() });
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: api.settings });
+export const useAnalysedTimeframes = () =>
+  useQuery({ queryKey: ["analysed-timeframes"], queryFn: api.analysedTimeframes, staleTime: 60_000 });
+export const useSpecs = () => useQuery({ queryKey: ["specs"], queryFn: api.specs, refetchInterval: 60_000 });
+export const useAnalysisConfig = () =>
+  useQuery({ queryKey: ["analysis-config"], queryFn: api.analysisConfig, refetchInterval: useRefresh() });
+/** While a run is active, refresh every 2 s to show per-agent progress. */
+export const useAnalysisRequests = (active = false) =>
+  useQuery({ queryKey: ["analysis-requests"], queryFn: () => api.analysisRequests(25), refetchInterval: active ? 2000 : useRefresh() });
 
 export type LiveState = "live" | "polling";
 

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import MetaTrader5 as mt5
+from tools.mt5_import import load_mt5
+
+mt5 = load_mt5()  # the real package, or a stand-in that raises on first use
 
 
 def initialize(terminal_path: str, timeout_seconds: int = 30) -> None:

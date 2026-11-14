@@ -403,6 +403,8 @@ class RiskOverview(Model):
     recent_decisions: list[RiskEvaluationView]
     safety_events: list[EventView]
     refused_executions: int
+    live_daily: dict[str, Any] | None = None  # from DEMO closed trades via the gateway
+    rejection_reasons: dict[str, int] = Field(default_factory=dict)  # last 7 days
 
 
 # --------------------------------------------------------------------------- overview / health

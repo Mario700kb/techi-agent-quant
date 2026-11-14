@@ -169,6 +169,10 @@ class TestOfflineSimulation:
         stages = {s["stage"]: s for s in run["signal"]["lifecycle"]["stages"]}
         assert stages["execution"]["status"] == "not_executed"
         assert "not a trading authorization" in stages["execution"]["detail"]
+        # Simulated outputs say nothing about the real providers.
+        agents = {a["id"]: a for a in client.get("/api/v1/agents").json()}
+        assert agents["gpt"]["stats"]["outputs"] == 0
+        assert agents["gpt"]["last_success_at"] is None and agents["gpt"]["last_latency_ms"] is None
 
     def test_uses_live_demo_data_when_connected(self, paid: Callable[..., TestClient]) -> None:
         client = paid(Factory())
@@ -370,9 +374,16 @@ class TestPaidResearch:
         ({"execute": True}, 422),  # unknown fields are refused
     ],
 )
-def test_request_validation(make_client: Callable[..., TestClient], override: dict[str, Any], status: int) -> None:
+def test_request_validation(
+    make_client: Callable[..., TestClient], override: dict[str, Any], status: int
+) -> None:
     client = make_client()
-    body = {"instrument": "EURUSD", "timeframe": "M15", "mode": "offline_simulation", "agents": ["gpt"]}
+    body = {
+        "instrument": "EURUSD",
+        "timeframe": "M15",
+        "mode": "offline_simulation",
+        "agents": ["gpt"],
+    }
     assert client.post("/api/v1/analysis/requests", json={**body, **override}).status_code == status
 
 

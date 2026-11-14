@@ -214,6 +214,25 @@ def get_risk(ctx: Ctx, db: Db) -> RiskOverview:
                 config.risk.account_level.max_concurrent_positions if config else None
             ),
         }  # fmt: skip
+    from collections import Counter
+    from datetime import timedelta
+
+    from maq_api.services.analysis import _daily_stats
+
+    week = datetime.now(UTC) - timedelta(days=7)
+    reasons: Counter[str] = Counter()
+    for evaluation in db.scalars(
+        select(RiskEvaluation).where(
+            RiskEvaluation.created_at >= week, RiskEvaluation.outcome == "rejected"
+        )
+    ):
+        reasons.update(str(n) for n in (evaluation.notes or {}).get("notes", []))
+    live_daily = None
+    if snap.account is not None and snap.deals is not None:
+        stats = _daily_stats(snap)
+        limit = config.risk.daily_level.daily_loss_limit if config else None
+        live_daily = {**stats, "daily_loss_limit": limit, "origin": snap.origin.value,
+                      "as_of": snap.account_at.isoformat() if snap.account_at else None}  # fmt: skip
     daily = file_json(ctx.state_file("daily"))
     account_state = file_json(ctx.state_file("account"))
     return RiskOverview(
@@ -255,4 +274,6 @@ def get_risk(ctx: Ctx, db: Db) -> RiskOverview:
         recent_decisions=[risk_view(r) for r in recent],
         safety_events=[event_view(e) for e in safety_events],
         refused_executions=int(refused or 0),
+        live_daily=live_daily,
+        rejection_reasons=dict(reasons.most_common(12)),
     )

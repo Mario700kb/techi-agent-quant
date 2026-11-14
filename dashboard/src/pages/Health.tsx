@@ -1,11 +1,14 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowRight, CheckCircle2, CircleDashed, PlugZap, RefreshCw, XCircle } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
-import { useEngineEvents, useEvents, useHealth } from "../api/hooks";
+import { useAgents, useBroker, useEngineEvents, useEvents, useHealth } from "../api/hooks";
+import type { BrokerView, Health } from "../api/types";
 import {
   Badge,
+  Button,
   Card,
+  cx,
   DataTable,
   EmptyState,
   Grid,
@@ -64,6 +67,11 @@ export function HealthPage() {
               <Card><Stat label="Database" value={h.database} hint={`schema ${h.schema_revision ?? "?"} (head ${h.schema_head ?? "?"})`} /></Card>
             </Grid>
             {h.schema_revision !== h.schema_head && <Notice tone="warn" title="Database schema is not at head">Run <code>uv run maq-api db upgrade</code>.</Notice>}
+            <ConnectionMap health={h} />
+            <Grid className="lg:grid-cols-2">
+              <GatewayDiagnosticsCard />
+              <ProvidersCard />
+            </Grid>
             <Grid className="lg:grid-cols-2">
               <Card title="Components" padded={false}>
                 <DataTable
@@ -78,7 +86,7 @@ export function HealthPage() {
                   ]}
                 />
               </Card>
-              <Card title="AI provider configuration" subtitle="Checked without calling any provider; key values are never shown" padded={false}>
+              <Card title="AI provider configuration" subtitle="Configuration only (CLI on PATH / key variable set); key values are never shown" padded={false}>
                 <DataTable
                   rows={h.providers}
                   rowKey={(p) => p.agent_id}
@@ -95,9 +103,7 @@ export function HealthPage() {
             <Card title="Recent errors" padded={false}>
               <QueryView query={errors}>{(rows) => <ActivityTable events={[...h.recent_errors, ...rows.filter((r) => !h.recent_errors.some((e) => e.id === r.id))].slice(0, 25)} />}</QueryView>
             </Card>
-            <Card title="Background jobs">
-              <KeyValue items={[["Last ingest of engine output", <Timestamp key="i" iso={h.last_ingest_at} />], ["API started", <Timestamp key="s" iso={h.started_at} relative={false} />]]} />
-            </Card>
+            <SyncCard health={h} />
           </div>
         )}
       </QueryView>
@@ -136,5 +142,116 @@ export function HealthPage() {
         </Card>
       </div>
     </>
+  );
+}
+
+function Hop({ title, state, detail }: { title: string; state: "ok" | "bad" | "warn" | "unknown"; detail: string }) {
+  const Icon = state === "ok" ? CheckCircle2 : state === "unknown" ? CircleDashed : XCircle;
+  const color = { ok: "text-emerald-500", bad: "text-rose-500", warn: "text-amber-500", unknown: "text-ink-3" }[state];
+  return (
+    <div className="min-w-0 flex-1 rounded-lg border border-line bg-surface-2 p-3">
+      <div className="flex items-center gap-1.5 text-sm font-medium text-ink"><Icon className={cx("size-4 shrink-0", color)} aria-hidden />{title}</div>
+      <div className="mt-1 text-[11px] text-ink-3 [overflow-wrap:anywhere]">{detail}</div>
+    </div>
+  );
+}
+
+function hopFor(broker: BrokerView | undefined): { gateway: Parameters<typeof Hop>[0]["state"]; terminal: Parameters<typeof Hop>[0]["state"] } {
+  if (!broker || broker.state === "not_configured") return { gateway: "unknown", terminal: "unknown" };
+  const gateway = broker.gateway_reachable ? (broker.state === "error" ? "warn" : "ok") : broker.gateway_reachable === false ? "bad" : "unknown";
+  const terminal = broker.terminal_connected === true ? "ok" : broker.terminal_connected === false ? "bad" : "unknown";
+  return { gateway, terminal };
+}
+
+function ConnectionMap({ health }: { health: Health }) {
+  const broker = useBroker().data;
+  const hops = hopFor(broker);
+  const db = health.components.find((c) => c.name === "database");
+  return (
+    <Card title="Connection map" subtitle="Windows MT5 terminal → MT5 gateway → Mac backend API → dashboard (the token stays on the server)">
+      <div className="flex flex-col items-stretch gap-2 md:flex-row md:items-center">
+        <Hop title="MT5 terminal (Windows)" state={hops.terminal}
+          detail={broker?.terminal_connected === true ? `connected to the trade server${broker.terminal_ping_ms ? ` · ping ${broker.terminal_ping_ms.toFixed(0)} ms` : ""}` : broker?.terminal_connected === false ? "not connected to the trade server" : "unknown"} />
+        <ArrowRight className="hidden size-4 shrink-0 text-ink-3 md:block" aria-hidden />
+        <Hop title="MT5 gateway (Windows)" state={hops.gateway}
+          detail={broker ? `${broker.state.replace("_", " ")}${broker.gateway_version ? ` · v${broker.gateway_version}` : ""}${broker.endpoint_transport ? ` · ${broker.endpoint_transport}` : ""}` : "…"} />
+        <ArrowRight className="hidden size-4 shrink-0 text-ink-3 md:block" aria-hidden />
+        <Hop title="Backend API (Mac)" state={health.status === "down" ? "bad" : health.status === "degraded" ? "warn" : "ok"}
+          detail={`maq-api ${health.version} · ${db?.detail ?? "database"} ${db?.latency_ms ? `${db.latency_ms.toFixed(0)} ms` : ""}`} />
+        <ArrowRight className="hidden size-4 shrink-0 text-ink-3 md:block" aria-hidden />
+        <Hop title="Dashboard" state="ok" detail="this browser · read-only towards brokers" />
+      </div>
+    </Card>
+  );
+}
+
+function GatewayDiagnosticsCard() {
+  const report = useQuery({ queryKey: ["gateway-diagnostics"], queryFn: api.gatewayDiagnostics, enabled: false, retry: false });
+  return (
+    <Card title="Gateway diagnostics" subtitle="Step-by-step check of the Mac → Windows link (read-only requests)"
+      actions={<Button onClick={() => void report.refetch()} disabled={report.isFetching}>{report.isFetching ? "Checking…" : "Run diagnostics"}</Button>}>
+      {report.data ? (
+        <ol className="space-y-2 text-sm" aria-label="Gateway diagnostic steps">
+          {report.data.steps.map((step) => (
+            <li key={step.name} className="flex gap-2">
+              {step.ok === true ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-500" aria-hidden /> : step.ok === false ? <XCircle className="mt-0.5 size-4 shrink-0 text-rose-500" aria-hidden /> : <CircleDashed className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />}
+              <div className="min-w-0">
+                <div className="font-medium text-ink">{titleCase(step.name)} {step.latency_ms !== null && <span className="num text-xs text-ink-3">{formatLatency(step.latency_ms)}</span>}</div>
+                <div className="text-xs text-ink-3 [overflow-wrap:anywhere]">{step.detail}</div>
+              </div>
+            </li>
+          ))}
+          <li className="pt-1 text-xs"><Badge tone={report.data.passed ? "ok" : "bad"}>{report.data.passed ? "ALL CHECKS PASSED" : "CHECK FAILED"}</Badge> <span className="text-ink-3"><Timestamp iso={report.data.ran_at} /></span></li>
+        </ol>
+      ) : report.isError ? (
+        <Notice tone="bad" title="Diagnostics could not run">The API did not answer.</Notice>
+      ) : (
+        <EmptyState compact title="Not run yet">Runs configuration, endpoint policy, reachability, execution lock, token, terminal, account type and a quote check.</EmptyState>
+      )}
+    </Card>
+  );
+}
+
+function ProvidersCard() {
+  const agents = useAgents();
+  const client = useQueryClient();
+  const probe = useMutation({ mutationFn: api.probeAgents, onSuccess: () => void client.invalidateQueries() });
+  return (
+    <Card title="AI provider connectivity" subtitle="Free checks only: `<cli> --version` and the NVIDIA /models listing"
+      actions={<Button onClick={() => probe.mutate()} disabled={probe.isPending}><PlugZap className="size-3.5" aria-hidden />{probe.isPending ? "Checking…" : "Check now"}</Button>}>
+      <QueryView query={agents}>
+        {(rows) => (
+          <ul className="space-y-2 text-sm">
+            {rows.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-start justify-between gap-2">
+                <span className="min-w-0"><span className="text-ink">{a.display_name}</span><span className="block text-[11px] text-ink-3 [overflow-wrap:anywhere]">{a.availability_detail ?? "not checked yet"}</span></span>
+                <span className="flex items-center gap-2">
+                  {a.availability_latency_ms !== null && <span className="num text-[11px] text-ink-3">{formatLatency(a.availability_latency_ms)}</span>}
+                  <StatusPill state={a.availability === "unknown" ? null : a.availability} label={a.availability === "unknown" ? "Not checked" : undefined} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </QueryView>
+    </Card>
+  );
+}
+
+function SyncCard({ health }: { health: Health }) {
+  const broker = useBroker().data;
+  return (
+    <Card title="Data sync">
+      <KeyValue
+        items={[
+          ["Last successful analysis", <Timestamp key="a" iso={health.last_successful_analysis_at} />],
+          ["Last ingest of engine output", <Timestamp key="i" iso={health.last_ingest_at} />],
+          ["Last gateway sync", <Timestamp key="g" iso={broker?.last_ok_at} />],
+          ["Gateway failures in a row", broker ? String(broker.consecutive_failures) : DASH],
+          ["Next gateway retry", <Timestamp key="n" iso={broker?.next_retry_at} />],
+          ["API started", <Timestamp key="s" iso={health.started_at} relative={false} />],
+        ]}
+      />
+    </Card>
   );
 }

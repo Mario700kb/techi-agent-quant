@@ -30,6 +30,22 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
       const base = (data.settings as { preferences: object }).preferences;
       return json({ ...base, ...(body as object) });
     }
+    if (method === "PUT" && path === "settings/analysis") return json(body);
+    if (method === "POST" && path === "agents/probe") return json([]);
+    if (method === "POST" && path === "analysis/requests") {
+      const b = body as { mode: string; instrument: string; timeframe: string; agents: string[] };
+      const paid = b.mode === "research";
+      return json({
+        id: "req-test", instrument: b.instrument, timeframe: b.timeframe, mode: b.mode, agents: { ids: b.agents },
+        state: paid ? "awaiting_confirmation" : "queued", paid_calls: paid ? b.agents.length : 0, estimated_cost_usd: null,
+        cost_acknowledged: false, confirmation_expires_at: paid ? "2026-11-14T12:10:00Z" : null, confirmed_at: null,
+        started_at: null, finished_at: null, duration_ms: null, data_source: null, data_age_seconds: null, run_id: null,
+        error: null, progress: { agents: {} }, created_at: "2026-11-14T12:00:00Z", confirmation_code: paid ? "K7Q2MX" : null,
+      }, 201);
+    }
+    if (method === "POST" && /^analysis\/requests\/[^/]+\/(confirm|discard)$/.test(path)) {
+      return json({ id: "req-test", state: path.endsWith("confirm") ? "queued" : "discarded" });
+    }
     if (method === "POST" && path === "ingest") {
       return json({ cycles_scanned: 0, cycles_ingested: 0, cycles_failed: 0, paper_available: false, paper_orders: 0, errors: [] });
     }
@@ -48,8 +64,8 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
   return { calls, fetchMock };
 }
 
-function json(value: unknown): Response {
-  return new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } });
+function json(value: unknown, status = 200): Response {
+  return new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 }
 
 export function renderApp(path = "/") {

@@ -1,10 +1,19 @@
 // Typed client for the TECHI Agent Quant API (/api/v1).
 //
-// Phase 1: read-only. The only writes are display preferences and a local-file ingest;
-// there is intentionally no function here that could place, close or modify an order.
+// Read-only towards brokers. The only writes are display/analysis preferences, a local-file
+// ingest, free agent probes and operator-confirmed AI analysis requests -- none of which can
+// reach a broker. There is intentionally no function here that could place, close or modify
+// an order.
 
 import type {
   AgentDetail,
+  AnalysisConfigView,
+  AnalysisPreferences,
+  AnalysisRequestCreated,
+  AnalysisRequestView,
+  GatewayDiagnostics,
+  ProbeResult,
+  SymbolSpecView,
   AgentView,
   BrokerView,
   DealsView,
@@ -99,6 +108,23 @@ export const api = {
   settings: () => get<SettingsView>("/settings"),
   updatePreferences: (update: Partial<Preferences>) => request<Preferences>("PUT", "/settings/preferences", undefined, update),
   ingest: () => request<IngestResult>("POST", "/ingest"),
+  analysedTimeframes: () => get<string[]>("/timeframes/analysed"),
+  specs: () => get<SymbolSpecView[]>("/market/specs"),
+  gatewayDiagnostics: () => get<GatewayDiagnostics>("/gateway/diagnostics"),
+  // Operator actions (none of them can reach a broker):
+  probeAgents: () => request<ProbeResult[]>("POST", "/agents/probe"),
+  analysisConfig: () => get<AnalysisConfigView>("/analysis/config"),
+  analysisRequests: (limit = 25) => get<AnalysisRequestView[]>("/analysis/requests", { limit }),
+  analysisRequest: (id: string) => get<AnalysisRequestView>(`/analysis/requests/${encodeURIComponent(id)}`),
+  createAnalysis: (body: { instrument: string; timeframe: string; mode: string; agents: string[] }) =>
+    request<AnalysisRequestCreated>("POST", "/analysis/requests", undefined, body),
+  confirmAnalysis: (id: string, confirmation_code: string, acknowledge_costs: boolean) =>
+    request<AnalysisRequestView>("POST", `/analysis/requests/${encodeURIComponent(id)}/confirm`, undefined, {
+      confirmation_code,
+      acknowledge_costs,
+    }),
+  discardAnalysis: (id: string) => request<AnalysisRequestView>("POST", `/analysis/requests/${encodeURIComponent(id)}/discard`),
+  updateAnalysisPreferences: (body: AnalysisPreferences) => request<AnalysisPreferences>("PUT", "/settings/analysis", undefined, body),
 };
 
 export type Api = typeof api;

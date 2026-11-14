@@ -134,12 +134,33 @@ class TestIngestedCycles:
             ({"agent": "nobody"}, 0),
             ({"date_from": "2026-11-14", "date_to": "2026-11-14"}, 2),
             ({"date_from": "2026-11-15"}, 0),
+            ({"timeframe": "M5"}, 2),
+            ({"timeframe": "h1"}, 0),
         ],
     )
     def test_signal_filters(
         self, loaded: TestClient, params: dict[str, str], expected: int
     ) -> None:
         assert loaded.get("/api/v1/signals", params=params).json()["total"] == expected
+
+    def test_rejection_reasons_and_timeframes(
+        self, loaded: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert loaded.get("/api/v1/timeframes/analysed").json() == ["M5"]
+        # The fixture cycles are dated 2026-11-14; count them as "this week".
+        import maq_api.routes.trading as trading
+
+        real = trading.datetime
+
+        class Fixed(real):  # type: ignore[misc, valid-type]
+            @classmethod
+            def now(cls, tz: Any = None) -> Any:
+                return real(2026, 11, 15, tzinfo=UTC)
+
+        monkeypatch.setattr(trading, "datetime", Fixed)
+        risk = loaded.get("/api/v1/risk").json()
+        assert risk["rejection_reasons"] == {"daily_loss_limit_reached": 1}
+        assert risk["live_daily"] is None  # no gateway: unknown, not zero
 
     def test_bad_date_is_a_422(self, loaded: TestClient) -> None:
         assert loaded.get("/api/v1/signals", params={"date_from": "yesterday"}).status_code == 422

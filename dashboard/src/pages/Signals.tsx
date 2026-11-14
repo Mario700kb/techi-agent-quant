@@ -1,7 +1,7 @@
 import { CheckCircle2, Circle, XCircle } from "lucide-react";
 import { useMemo } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { useAgents, useAnalysedInstruments, useFusion, useSignal, useSignals } from "../api/hooks";
+import { useAgents, useAnalysedInstruments, useAnalysedTimeframes, useFusion, useSignal, useSignals } from "../api/hooks";
 import type { SignalFilters, SignalView } from "../api/types";
 import {
   ActionBadge,
@@ -22,7 +22,7 @@ import {
 import { DASH, formatNumber, formatPercent, titleCase } from "../lib/format";
 
 const PAGE = 25;
-const FILTER_KEYS = ["instrument", "agent", "outcome", "risk", "date_from", "date_to"] as const;
+const FILTER_KEYS = ["instrument", "timeframe", "agent", "outcome", "risk", "date_from", "date_to"] as const;
 
 export function filtersFromSearch(search: URLSearchParams): SignalFilters {
   const filters: SignalFilters = { limit: PAGE, offset: Number(search.get("offset") ?? 0) || 0 };
@@ -66,13 +66,14 @@ export function SignalsPage() {
                   columns={[
                     { key: "when", header: "Time", cell: (s) => <Timestamp iso={s.created_at} /> },
                     { key: "instrument", header: "Instrument", cell: (s) => <span className="font-medium text-ink">{s.instrument}</span> },
-                    { key: "votes", header: "Agent votes", cell: (s) => <Votes signal={s} /> },
+                    { key: "votes", header: "Votes", cell: (s) => <VoteBar signal={s} /> },
+                    { key: "agents", header: "Agent votes", cell: (s) => <Votes signal={s} />, hideBelow: "lg" },
                     { key: "fusion", header: "Fusion", cell: (s) => <ActionBadge action={s.research_action} /> },
                     { key: "confidence", header: "Confidence", cell: (s) => <ConfidenceBar value={s.confidence} /> },
                     { key: "risk", header: "Risk", cell: (s) => <StatusPill state={s.risk_outcome} /> },
                     { key: "final", header: "Outcome", cell: (s) => <ActionBadge action={s.final_action} /> },
-                    { key: "warnings", header: "Warnings", cell: (s) => (s.warnings?.items?.length ? <Badge tone="warn">{s.warnings.items.length}</Badge> : <span className="text-ink-3">{DASH}</span>) },
-                    { key: "origin", header: "Origin", cell: (s) => <OriginBadge origin={s.data_origin} /> },
+                    { key: "warnings", header: "Warnings", hideBelow: "md", cell: (s) => (s.warnings?.items?.length ? <Badge tone="warn">{s.warnings.items.length}</Badge> : <span className="text-ink-3">{DASH}</span>) },
+                    { key: "origin", header: "Origin", cell: (s) => <OriginBadge origin={s.data_origin} />, hideBelow: "sm" },
                   ]}
                 />
                 <Pager total={page.total} offset={filters.offset ?? 0} onPage={(offset) => { const next = new URLSearchParams(search); next.set("offset", String(offset)); setSearch(next); }} />
@@ -88,15 +89,22 @@ export function SignalsPage() {
 
 function Filters({ filters, onChange, onReset }: { filters: SignalFilters; onChange: (key: string, value: string) => void; onReset: () => void }) {
   const instruments = useAnalysedInstruments();
+  const timeframes = useAnalysedTimeframes();
   const agents = useAgents();
   const field = "w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
   return (
     <Card>
-      <form className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7" onSubmit={(e) => e.preventDefault()} aria-label="Signal filters">
+      <form className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-8" onSubmit={(e) => e.preventDefault()} aria-label="Signal filters">
         <label className="text-xs text-ink-3">Instrument
           <select className={field} value={filters.instrument ?? ""} onChange={(e) => onChange("instrument", e.target.value)}>
             <option value="">All</option>
             {(instruments.data ?? []).map((i) => <option key={i} value={i}>{i}</option>)}
+          </select>
+        </label>
+        <label className="text-xs text-ink-3">Timeframe
+          <select className={field} value={filters.timeframe ?? ""} onChange={(e) => onChange("timeframe", e.target.value)}>
+            <option value="">All</option>
+            {(timeframes.data ?? []).map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </label>
         <label className="text-xs text-ink-3">Agent
@@ -144,6 +152,64 @@ function Votes({ signal }: { signal: SignalView }) {
   );
 }
 
+const VOTE_COLORS: Record<string, string> = {
+  BUY: "bg-emerald-500",
+  SELL: "bg-rose-500",
+  HOLD: "bg-slate-400",
+  failed: "bg-amber-400",
+};
+
+export interface Tally {
+  BUY: number;
+  SELL: number;
+  HOLD: number;
+  failed: number;
+}
+
+export function tallyVotes(signal: SignalView): Tally {
+  const tally: Tally = { BUY: 0, SELL: 0, HOLD: 0, failed: 0 };
+  for (const agent of signal.agents) tally[agent.action ?? "failed"] += 1;
+  return tally;
+}
+
+export function VoteBar({ signal, large }: { signal: SignalView; large?: boolean }) {
+  const tally = tallyVotes(signal);
+  const total = Object.values(tally).reduce((a, b) => a + b, 0);
+  if (!total) return <span className="text-ink-3">{DASH}</span>;
+  const label = Object.entries(tally).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(" · ");
+  return (
+    <div className={large ? "space-y-1.5" : "w-28"} title={label} aria-label={`Votes: ${label}`}>
+      <div className={cx("flex overflow-hidden rounded-full bg-surface-2", large ? "h-3" : "h-2")}>
+        {Object.entries(tally).map(([k, n]) => n ? <div key={k} className={VOTE_COLORS[k]} style={{ width: `${(n / total) * 100}%` }} /> : null)}
+      </div>
+      {large && <div className="flex flex-wrap gap-3 text-[11px] text-ink-3">{Object.entries(tally).map(([k, n]) => <span key={k} className="inline-flex items-center gap-1"><span className={cx("size-2 rounded-full", VOTE_COLORS[k])} />{k} {n}</span>)}</div>}
+    </div>
+  );
+}
+
+/** A plain-language account of how the ensemble reached its decision (from recorded values only). */
+export function explainFusion(signal: SignalView): string {
+  const tally = tallyVotes(signal);
+  const voted = tally.BUY + tally.SELL + tally.HOLD;
+  const parts: string[] = [];
+  parts.push(`${voted} of ${signal.agents.length} agent(s) answered (${tally.BUY} BUY, ${tally.SELL} SELL, ${tally.HOLD} HOLD${tally.failed ? `, ${tally.failed} failed` : ""}).`);
+  const fusion = signal.fusion;
+  if (fusion) {
+    parts.push(`Fusion decided ${fusion.action}` + (fusion.agreement_ratio !== null ? ` with ${formatPercent(fusion.agreement_ratio)} agreement` : "") +
+      (fusion.average_confidence !== null ? ` and ${formatPercent(fusion.average_confidence)} average confidence` : "") + ".");
+    if (fusion.regime_ok === false) parts.push("The agents did not agree on the market regime, which forces HOLD.");
+  }
+  if (signal.risk_outcome === "rejected") {
+    parts.push(`The risk layer turned ${signal.research_action} into ${signal.final_action}: ${(signal.warnings?.items ?? []).filter((w) => !w.startsWith("execution:")).join(", ") || "see risk notes"}.`);
+  } else if (signal.risk_outcome === "approved") {
+    parts.push("The risk layer approved the signal.");
+  } else {
+    parts.push("Nothing to check in the risk layer (HOLD).");
+  }
+  parts.push("Nothing was executed: broker writes are locked.");
+  return parts.join(" ");
+}
+
 function Pager({ total, offset, onPage }: { total: number; offset: number; onPage: (offset: number) => void }) {
   if (total <= PAGE) return null;
   return (
@@ -178,8 +244,10 @@ function SignalDetail({ signalId }: { signalId: string }) {
             />
             <Link to={`/runs/${signal.run_id}`} className="mt-3 inline-block text-xs font-medium text-accent hover:underline">Open analysis run →</Link>
           </Card>
-          <Card title="Lifecycle">
-            <Lifecycle signal={signal} />
+          <Card title="Voting and fusion">
+            <VoteBar signal={signal} large />
+            <p className="mt-3 text-sm leading-relaxed text-ink-2" data-testid="fusion-explanation">{explainFusion(signal)}</p>
+            <div className="mt-4"><Lifecycle signal={signal} /></div>
           </Card>
           <Card title="Reasons and warnings">
             {signal.warnings?.items?.length ? (

@@ -6,20 +6,22 @@ from collections.abc import Iterable
 from datetime import datetime, timedelta
 from typing import Any
 
-import MetaTrader5 as mt5
-
 from tools import indicators
+from tools.mt5_import import load_mt5
 
+mt5 = load_mt5()  # the real package, or a stand-in that raises on first use
+
+# Stable MQL5 ENUM_TIMEFRAMES values (literal, so this module imports without the package).
 TIMEFRAMES = {
-    "M1": mt5.TIMEFRAME_M1,
-    "M5": mt5.TIMEFRAME_M5,
-    "M15": mt5.TIMEFRAME_M15,
-    "M30": mt5.TIMEFRAME_M30,
-    "H1": mt5.TIMEFRAME_H1,
-    "H4": mt5.TIMEFRAME_H4,
-    "D1": mt5.TIMEFRAME_D1,
-    "W1": mt5.TIMEFRAME_W1,
-    "MN1": mt5.TIMEFRAME_MN1,
+    "M1": 1,
+    "M5": 5,
+    "M15": 15,
+    "M30": 30,
+    "H1": 16385,
+    "H4": 16388,
+    "D1": 16408,
+    "W1": 32769,
+    "MN1": 49153,
 }
 
 
@@ -155,10 +157,12 @@ def get_ticks(
     symbol: str,
     count: int = 100,
     from_datetime: datetime | None = None,
-    flags: int = mt5.COPY_TICKS_ALL,
+    flags: int | None = None,
 ) -> list[dict[str, Any]]:
     if from_datetime is None:
         from_datetime = datetime.utcnow() - timedelta(days=1)
+    if flags is None:
+        flags = mt5.COPY_TICKS_ALL
     ticks = mt5.copy_ticks_from(symbol, from_datetime, count, flags)
     if ticks is None or len(ticks) == 0:
         code, message = mt5.last_error()
