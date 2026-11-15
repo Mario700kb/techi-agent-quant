@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 from collections.abc import Callable, Iterator
 from dataclasses import replace
@@ -44,6 +45,22 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def _fast_argon2() -> Iterator[None]:
     fast_hashing()
     yield
+
+
+# `maq-api serve` passes these to the app factory through os.environ (cli.py). A test that runs
+# `cli.main(["serve", ...])` would otherwise leave them set for every later test (R4-FIX-01).
+SERVE_ENVIRONMENT = ("MAQ_API_PORT", "MAQ_API_BEHIND_PROXY")
+
+
+@pytest.fixture(autouse=True)
+def _serve_environment_restored(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Register the serve variables with monkeypatch, so each test ends with the values it began
+    with (absent stays absent), whatever ``serve`` wrote in between."""
+    for key in SERVE_ENVIRONMENT:
+        original = os.environ.get(key)
+        monkeypatch.setenv(key, original if original is not None else "")
+        if original is None:
+            monkeypatch.delenv(key)
 
 
 @pytest.fixture

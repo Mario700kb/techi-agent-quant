@@ -105,7 +105,14 @@ done
 step "backup (UID 10001)"
 "${C[@]}" run --rm -T backup | tail -1
 dump="$(sudo ls "$TECHI_BACKUP_DIR" | grep '\.dump$')"
-sudo stat -c '%u:%g %a %n' "$TECHI_BACKUP_DIR"/*
+# The directory is 0700 and owned by UID 10001, so the runner's own shell cannot expand a glob
+# inside it ("$dir"/* stays literal). List it as root with find (no shell glob), then check the
+# runbook's modes: directory 10001 0700, every file 10001 0600 (never group/world-readable).
+sudo find "$TECHI_BACKUP_DIR" -exec stat -c '%u:%g %a %n' {} +
+[ "$(sudo stat -c '%u %a' "$TECHI_BACKUP_DIR")" = "10001 700" ] || fail "backup directory is not 10001 0700"
+loose="$(sudo find "$TECHI_BACKUP_DIR" -mindepth 1 \( ! -type f -o ! -uid 10001 -o ! -perm 0600 \) -print)"
+[ -z "$loose" ] || fail "backup files not 10001-owned 0600: $loose"
+[ "$(sudo find "$TECHI_BACKUP_DIR" -mindepth 1 -type f | wc -l)" -eq 3 ] || fail "expected dump, .sha256 and .anchor"
 backup_anchor="$(sudo cat "$TECHI_BACKUP_DIR/${dump%.dump}.anchor")"
 [ "$backup_anchor" = "$live_anchor" ] || fail "backup anchor $backup_anchor != live $live_anchor"
 
