@@ -69,6 +69,7 @@ dropping the last copy batch each made tests fail.
 | F-16 | M2 | Low | template check rejected literal arguments containing braces | only whole-argument `{name}` placeholders are variables |
 | F-17 | M1 | Info | gitleaks: 2 historical findings, both synthetic test values | inline `gitleaks:allow` + exact fingerprints in `.gitleaksignore` |
 | F-18 | M6 | Info | `check_image.py` flagged public CA bundles and a library module named `credentials.py`; used `eval` | narrowed patterns; JSON instead of `eval` |
+| F-19 | first GitHub CI run (Security `postgres` job, run 43711065371) | Low (pre-existing, flaky) | `test_api_broker.py` checked that a rejected account's balance never reaches `/overview` by searching the response text for the substring `10000`; a health-check latency of `0.47669100000291564` matched by chance | the account gets distinctive values (login, balance, equity, free margin) and the test walks the JSON: no number may equal them and no string may contain them. Mutation-checked: the same detector finds all three values on a DEMO account's overview |
 
 **Unresolved defects and accepted limitations**
 

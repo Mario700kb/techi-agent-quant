@@ -163,7 +163,11 @@ def test_quotes_kept_from_before_a_disconnect_are_stale(
 def test_a_non_demo_account_is_rejected_and_nothing_is_kept(
     make_client: Callable[..., TestClient], mode: int
 ) -> None:
-    sim = terminal(trade_mode=mode)
+    # Distinctive account values: a substring search for the default 10000 balance also matched
+    # unrelated floats such as a health-check latency of 0.47669100000291564 (flaky in CI).
+    leaked = {"login": 97_315_011, "balance": 73_159.27, "equity": 73_159.27,
+              "margin_free": 73_159.27}  # fmt: skip
+    sim = terminal(trade_mode=mode, **leaked)
     client = make_client(broker_factory=lambda: Mt5Broker(sim, clock=ManualClock(sim.now)))
     poll(client)
     broker = client.get("/api/v1/broker").json()
@@ -174,7 +178,26 @@ def test_a_non_demo_account_is_rejected_and_nothing_is_kept(
     events = client.get("/api/v1/events", params={"category": "safety"}).json()
     assert [e["code"] for e in events] == ["non_demo_account_rejected"]
     assert events[0]["severity"] == "critical"
-    assert "10000" not in client.get("/api/v1/overview").text.replace(",", "")
+    # Nothing of the rejected account reaches the overview: no number equals one of its values
+    # and no string contains one (with or without thousands separators).
+    secrets = set(leaked.values())
+    texts = {f"{v}" for v in secrets} | {f"{v:,}" for v in secrets} | {"73159.3", "73,159.3"}
+    for value in scalars(client.get("/api/v1/overview").json()):
+        if isinstance(value, bool) or value is None:
+            continue
+        if isinstance(value, int | float):
+            assert value not in secrets, value
+        else:
+            assert not any(t in str(value) for t in texts), value
+
+
+def scalars(node: Any) -> list[Any]:
+    """Every leaf value of a JSON document."""
+    if isinstance(node, dict):
+        return [leaf for item in node.values() for leaf in scalars(item)]
+    if isinstance(node, list):
+        return [leaf for item in node for leaf in scalars(item)]
+    return [node]
 
 
 def test_gateway_over_http_unreachable(make_client: Callable[..., TestClient]) -> None:
