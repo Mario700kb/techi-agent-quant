@@ -45,6 +45,10 @@ class ReauthBody(BaseModel):
 
 
 def error_response(error: AuthError) -> JSONResponse:
+    if error.delay:  # outside the DB session: the failure is already committed (R3 A-4)
+        import time
+
+        time.sleep(error.delay)
     headers = {"Retry-After": str(error.retry_after)} if error.retry_after else None
     return JSONResponse({"error": error.code}, error.status, headers=headers)
 

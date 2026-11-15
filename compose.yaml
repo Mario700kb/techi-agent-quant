@@ -177,6 +177,34 @@ services:
     restart: "no"
     logging: *logging
 
+  restore:
+    # Restore drill into a NEW database (docker/backup/restore.sh). Same image, user and
+    # hardening as `backup`; the backup directory is mounted read-only.
+    profiles: ["backup"]
+    image: techi-backup:local
+    entrypoint: ["/usr/local/bin/techi-restore"]
+    environment:
+      PGHOST: postgres
+      PGUSER: techi
+      PGDATABASE: techi
+      PGPASSFILE_SECRET: /run/secrets/techi_db_password
+      TECHI_RESTORE_DB: ${TECHI_RESTORE_DB:-techi_restore}
+    secrets: [techi_db_password]
+    volumes:
+      - ${TECHI_BACKUP_DIR:?set TECHI_BACKUP_DIR to a local directory outside the repository}:/backups:ro
+    networks: [backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    user: "10001:10001"
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 256m
+    restart: "no"
+    logging: *logging
+
 networks:
   edge:
     ipam:

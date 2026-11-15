@@ -9,5 +9,6 @@
 ARG POSTGRES_IMAGE
 FROM ${POSTGRES_IMAGE}
 COPY --chmod=0555 docker/backup/backup.sh /usr/local/bin/techi-backup
+COPY --chmod=0555 docker/backup/restore.sh /usr/local/bin/techi-restore
 USER postgres
 ENTRYPOINT ["/usr/local/bin/techi-backup"]

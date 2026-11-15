@@ -169,7 +169,7 @@ code reads, add it to the schema too.
 - Credential store: `maq_api.security` (file KEK `…_v<N>`, AES-256-GCM + AAD). TOTP is mandatory;
   there is no bypass flag. `secrets`/`admin` commands are host-only and never run from the web.
 - Tests sign in through the real flow (`tests/auth_support.py`; `make_client(authenticated=False)`
-  for anonymous cases). Migration head is 0004; `test_migrations_roundtrip.py` checks every
+  for anonymous cases). Migration head is 0004a; `test_migrations_roundtrip.py` checks every
   revision on SQLite and (with `MAQ_TEST_POSTGRES_URL`, db name `*_test`) PostgreSQL.
 - Local Docker (`compose.yaml`) is BLOCKED for real use until PostgreSQL 18.7 is verified; 18.6
   only in throw-away CI/test containers. Images by digest, binaries by SHA-256, actions by SHA.
@@ -177,6 +177,17 @@ code reads, add it to the schema too.
   conditional UPDATE, never a plain attribute write); every password/TOTP check honours the
   lockout and refuses with one generic error that does not say which factor failed. A Compose
   service that mounts a 10001-owned secret runs as `10001:10001` (`TestComposeHardening`).
+- Audit chain (A-1, D-52): migration 0004a adds triggers that refuse UPDATE/DELETE (and
+  TRUNCATE on PostgreSQL) on `config_audit_events`; never add code that edits or prunes it, and
+  never delete operators (the `SET NULL` FK would rewrite audit rows). Tests that simulate an
+  owner-level tamper drop/disable the triggers first. `maq-api audit head` gives the anchor,
+  `audit verify-config --anchor` checks it; the backup writes `techi-<stamp>.anchor`, and
+  `restore` (compose profile `backup`) restores only into a NEW database.
+- A failed sign-in's global delay is carried on `AuthError.delay` and slept in
+  `routes.auth.error_response`, after the DB session committed (A-4). `serve --behind-proxy`
+  refuses non-private `MAQ_API_ADMIN_NETWORKS` (A-3); `serve --port` sets `MAQ_API_PORT` (F-W7-1).
+- `tools/ci/compose-rehearsal.sh` (CI job `compose-linux`) runs the real `compose.yaml` on
+  native Linux: migrate, backup, restore, anchor and tamper checks.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

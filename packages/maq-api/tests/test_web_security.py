@@ -306,6 +306,32 @@ class TestBindPolicy:
                                      behind_proxy=True, workers=1)  # fmt: skip
         assert any(fragment in r for r in reasons), reasons
 
+    @pytest.mark.parametrize("network", ["0.0.0.0/0", "::/0", "8.8.8.0/24", "10.0.0.0/7",
+                                         "100.64.0.0/10", "2a01:4f8::/32"])  # fmt: skip
+    def test_behind_proxy_refuses_public_admin_networks(self, settings: ApiSettings,
+                                                        network: str) -> None:  # fmt: skip
+        reasons = cli.serve_refusals(self.proxied(settings, admin_networks=(network,)),
+                                     host="0.0.0.0", behind_proxy=True, workers=1)  # fmt: skip
+        assert any("not a private network" in r and network in r for r in reasons), reasons
+
+    @pytest.mark.parametrize("network", ["10.77.0.0/24", "172.30.0.1/32", "192.168.8.0/24",
+                                         "fd00:77::/64", "127.0.0.1/32"])  # fmt: skip
+    def test_private_admin_networks_are_accepted(self, settings: ApiSettings,
+                                                 network: str) -> None:  # fmt: skip
+        reasons = cli.serve_refusals(self.proxied(settings, admin_networks=(network,)),
+                                     host="0.0.0.0", behind_proxy=True, workers=1)  # fmt: skip
+        assert not any("not a private network" in r for r in reasons), reasons
+        # loopback serve never applies the rule (no proxy, no remote enrolment)
+        assert (
+            cli.serve_refusals(
+                replace(settings, admin_networks=("0.0.0.0/0",)),
+                host="127.0.0.1",
+                behind_proxy=False,
+                workers=1,
+            )
+            == []
+        )
+
     def test_behind_proxy_refuses_without_an_enrolled_admin(self, settings: ApiSettings) -> None:
         reasons = cli.serve_refusals(self.proxied(settings), host="0.0.0.0", behind_proxy=True,
                                      workers=1)  # fmt: skip
@@ -315,6 +341,34 @@ class TestBindPolicy:
                            capsys: pytest.CaptureFixture[str]) -> None:  # fmt: skip
         assert cli.main(["serve", "--host", "0.0.0.0"]) == 2
         assert "needs --behind-proxy" in capsys.readouterr().err
+
+    def test_port_option_reaches_the_origin_check(self, settings: ApiSettings,
+                                                  monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+        # Windows W-7 (2026-11-15): `serve --port 8765` served on 8765, but the app factory
+        # re-read MAQ_API_PORT (unset -> 8000), so the guard allowed only :8000 origins and the
+        # sign-in POST got 403 origin_refused.
+        import uvicorn
+
+        calls: list[dict[str, Any]] = []
+        monkeypatch.setattr(uvicorn, "run", lambda *_a, **kw: calls.append(kw))
+        monkeypatch.delenv("MAQ_API_PORT", raising=False)
+        assert cli.main(["serve", "--host", "127.0.0.1", "--port", "8765"]) == 0
+        assert calls[0]["port"] == 8765
+        served = replace(settings, port=ApiSettings.from_env().port)  # what create_app reads
+        with raw_client(served, base_url="http://127.0.0.1:8765") as client:
+            response = client.post(TestOrigin.LOGIN, json=TestOrigin.BODY,
+                                   headers={"Origin": "http://127.0.0.1:8765"})  # fmt: skip
+            assert response.json() != {"error": "origin_refused"}, response.json()
+
+    @pytest.mark.parametrize("port", ["0", "65536"])
+    def test_port_out_of_range_is_refused(self, project: Path, port: str,
+                                          monkeypatch: pytest.MonkeyPatch,
+                                          capsys: pytest.CaptureFixture[str]) -> None:  # fmt: skip
+        import uvicorn
+
+        monkeypatch.setattr(uvicorn, "run", lambda *_a, **_kw: pytest.fail("must not start"))
+        assert cli.main(["serve", "--port", port]) == 2
+        assert "outside 1-65535" in capsys.readouterr().err
 
 
 def app_routes(app: Any) -> set[tuple[str, str]]:

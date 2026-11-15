@@ -69,9 +69,23 @@ class TestRepositoryPolicy:
 
     def test_security_workflow_has_every_gate(self) -> None:
         jobs = load_workflow(SECURITY)["jobs"]
-        assert {"policy", "secrets", "python-deps", "npm-deps", "postgres", "container"} <= set(
-            jobs
-        )
+        assert {"policy", "secrets", "python-deps", "npm-deps", "postgres", "container",
+                "compose-linux"} <= set(jobs)  # fmt: skip
+
+    def test_real_compose_rehearsal_runs_on_linux_with_a_ci_only_postgres(self) -> None:
+        job = load_workflow(SECURITY)["jobs"]["compose-linux"]
+        assert job["runs-on"] == "ubuntu-latest"
+        assert job["env"]["TECHI_POSTGRES_IMAGE"].startswith("postgres:18.6-bookworm@sha256:")
+        assert any(step.get("run") == "tools/ci/compose-rehearsal.sh" for step in job["steps"])
+        script = (ROOT / "tools/ci/compose-rehearsal.sh").read_text(encoding="utf-8")
+        for needle in ('uname -s)" != "Linux"', "audit verify-config --anchor", "restore",
+                       "anchor missed the truncation", "TRUNCATE config_audit_events"):  # fmt: skip
+            assert needle in script, needle
+
+    def test_proxy_image_is_scanned(self) -> None:
+        steps = load_workflow(SECURITY)["jobs"]["container"]["steps"]
+        caddy = [s for s in steps if "Caddy" in s.get("name", "")]
+        assert caddy and "--fail-on critical" in caddy[0]["run"]
 
     def test_binaries_are_sha256_pinned(self) -> None:
         env = load_workflow(SECURITY)["env"]

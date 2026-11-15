@@ -79,9 +79,39 @@ class ChainReport:
     reason: str | None = None
 
 
-def verify_chain(session: Session) -> ChainReport:
+@dataclass(frozen=True)
+class Anchor:
+    """``<id> <hash>`` of one chain event, kept outside the database (A-1, D-52)."""
+
+    id: int
+    hash: str
+
+    def __str__(self) -> str:
+        return f"{self.id} {self.hash}"
+
+    @classmethod
+    def parse(cls, text: str) -> Anchor:
+        parts = text.replace(":", " ").split()
+        if (len(parts) != 2 or not parts[0].isdigit() or len(parts[1]) != 64
+                or any(c not in "0123456789abcdef" for c in parts[1])):  # fmt: skip
+            raise ValueError("an anchor is '<id> <64 lower-case hex>' (from `maq-api audit head`)")
+        return cls(int(parts[0]), parts[1])
+
+
+def head(session: Session) -> Anchor | None:
+    """The newest event as an anchor; ``None`` for an empty chain."""
+    last = session.scalars(
+        select(ConfigAuditEvent).order_by(ConfigAuditEvent.id.desc()).limit(1)
+    ).first()
+    return Anchor(last.id, last.hash) if last else None
+
+
+def verify_chain(session: Session, anchor: Anchor | None = None) -> ChainReport:
+    """Recompute the chain. With ``anchor``, the event at ``anchor.id`` must carry that hash:
+    a chain rewritten consistently, or cut off before the anchor, then fails."""
     prev = GENESIS
     count = 0
+    anchor_seen = anchor is None
     for row in session.scalars(select(ConfigAuditEvent).order_by(ConfigAuditEvent.id)):
         count += 1
         if row.prev_hash != prev:
@@ -93,7 +123,13 @@ def verify_chain(session: Session) -> ChainReport:
         )  # fmt: skip
         if row.hash != expected:
             return ChainReport(False, count, row.id, "hash mismatch (modified row)")
+        if anchor is not None and row.id == anchor.id:
+            if row.hash != anchor.hash:
+                return ChainReport(False, count, row.id, "anchor mismatch (chain rewritten)")
+            anchor_seen = True
         prev = row.hash
+    if not anchor_seen:
+        return ChainReport(False, count, None, "anchor not found (chain truncated)")
     return ChainReport(True, count)
 
 

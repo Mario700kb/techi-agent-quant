@@ -6,6 +6,8 @@ maq-api ingest                  # read logs/cycles and the paper state once
 maq-api fixtures seed | clear   # FIXTURE-labelled sample runs for UI work
 maq-api secrets init | status | export-recovery | import-recovery | rotate-kek | retire-kek
 maq-api admin create | reset-mfa | reset-password --username NAME; admin list
+maq-api audit head              # "<id> <hash>" of the newest audit event (keep it off the DB)
+maq-api audit verify-config [--anchor "<id> <hash>"]   # exit 1 if the chain was altered
 """
 
 from __future__ import annotations
@@ -46,6 +48,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     secrets_cli.add_parser(sub)
     admin_cli.add_parser(sub)
+    audit = sub.add_parser("audit", help="the config audit chain (hash-chained, append-only)")
+    audit.add_argument("action", choices=["head", "verify-config"])
+    audit.add_argument("--anchor", help='verify-config: "<id> <hash>" from an earlier `head`')
     args = parser.parse_args(argv)
 
     try:
@@ -59,19 +64,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         import uvicorn
 
         host = args.host or settings.host
+        port = settings.port if args.port is None else args.port
         refusals = serve_refusals(settings, host=host, behind_proxy=args.behind_proxy,
                                   workers=args.workers, reload=args.reload)  # fmt: skip
+        if not 1 <= port <= 65535:
+            refusals.append(f"--port {port} is outside 1-65535")
         if refusals:
             for reason in refusals:
                 print(f"maq-api serve refused: {reason}", file=sys.stderr)
             return 2
         if args.behind_proxy:
             os.environ["MAQ_API_BEHIND_PROXY"] = "1"  # read by create_app (stricter origins)
+        # create_app re-reads the settings from the environment, and the loopback origins that
+        # HostOriginGuard accepts carry the port. Without this, `--port 8765` served on 8765
+        # but only allowed Origin http://127.0.0.1:8000, so every POST got 403 origin_refused.
+        os.environ["MAQ_API_PORT"] = str(port)
         uvicorn.run(
             "maq_api.app:create_app",
             factory=True,
             host=host,
-            port=args.port or settings.port,
+            port=port,
             reload=args.reload,
             workers=1,
             log_level="info",
@@ -87,6 +99,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return secrets_cli.run(args, settings)
     if args.command == "admin":
         return admin_cli.run(args, settings)
+    if args.command == "audit":
+        return _audit(args, settings)
 
     from maq_api.context import AppContext
 
@@ -138,6 +152,40 @@ def _db_copy(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def _audit(args: argparse.Namespace, settings: ApiSettings) -> int:
+    """Read-only. Exit 0 = intact, 1 = altered, 2 = cannot check."""
+    from sqlalchemy import inspect
+
+    from maq_api.db.session import Database
+    from maq_api.security import audit
+
+    try:
+        anchor = audit.Anchor.parse(args.anchor) if args.anchor else None
+    except ValueError as error:
+        print(f"maq-api audit: {error}", file=sys.stderr)
+        return 2
+    database = Database(settings.database_url)
+    try:
+        if "config_audit_events" not in inspect(database.engine).get_table_names():
+            print("maq-api audit: no audit table (migration 0004 not applied)", file=sys.stderr)
+            return 2
+        with database.session() as session:
+            if args.action == "head":
+                print(audit.head(session) or "empty")
+                return 0
+            report = audit.verify_chain(session, anchor)
+    finally:
+        database.dispose()
+    if report.ok:
+        print(f"audit chain intact: {report.events} events" + (f", anchor {anchor.id} matches"
+                                                               if anchor else ""))  # fmt: skip
+        return 0
+    where = f"event id {report.first_bad_id}, " if report.first_bad_id is not None else ""
+    print(f"audit chain ALTERED: {report.reason} ({where}{report.events} events read)",
+          file=sys.stderr)  # fmt: skip
+    return 1
+
+
 def serve_refusals(
     settings: ApiSettings, *, host: str, behind_proxy: bool, workers: int, reload: bool = False
 ) -> list[str]:
@@ -167,11 +215,26 @@ def serve_refusals(
         reasons.append("MAQ_API_SESSION_KEY_FILE must be set (CSRF key)")
     if sys.platform == "win32":
         reasons.append("the KEK file mode cannot be checked on Windows (ADR-0015 §10)")
+    reasons.extend(_public_admin_networks(settings.admin_networks))
     from maq_api.auth_readiness import auth_ready
 
     ready, why = auth_ready(settings)
     if not ready:
         reasons.append(why)
+    return reasons
+
+
+def _public_admin_networks(networks: Sequence[str]) -> list[str]:
+    """Behind the proxy, enrolment networks must be private (WireGuard peers, D-44): never
+    ``/0`` and never a range that contains a public address (R3 A-3)."""
+    import ipaddress
+
+    reasons = []
+    for value in networks:
+        network = ipaddress.ip_network(value, strict=False)  # validated by ApiSettings
+        if network.prefixlen == 0 or not (network.is_private or network.is_loopback):
+            reasons.append(f"MAQ_API_ADMIN_NETWORKS: {value} is not a private network; "
+                           "enrolment must come from the admin VPN")  # fmt: skip
     return reasons
 
 

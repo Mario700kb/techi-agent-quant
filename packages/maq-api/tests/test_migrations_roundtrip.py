@@ -109,3 +109,37 @@ def test_foreign_key_graph_is_acyclic() -> None:
     for table in Base.metadata.sorted_tables:  # sorted_tables warns on cycles; check explicitly
         assert graph[table.name] <= seen, f"{table.name} references a later table"
         seen.add(table.name)
+
+
+def test_audit_table_is_append_only_in_the_database(db_url: str) -> None:
+    """0004a (A-1): raw UPDATE/DELETE (and TRUNCATE on PostgreSQL) are refused by triggers;
+    downgrading 0004a removes exactly those triggers."""
+    from sqlalchemy.exc import DatabaseError
+
+    config = alembic_config(db_url)
+    command.upgrade(config, "head")
+    db = Database(db_url)
+    insert = text(
+        "INSERT INTO config_audit_events (ts, action, severity, target_type, summary, details,"
+        " prev_hash, hash) VALUES (CURRENT_TIMESTAMP, 'a', 'info', 'host', 's', '{}',"
+        " :prev, :hash)"
+    )
+    try:
+        with db.engine.begin() as connection:
+            connection.execute(insert, {"prev": "0" * 64, "hash": "1" * 64})
+        refused = [
+            "UPDATE config_audit_events SET summary = 'x'",
+            "DELETE FROM config_audit_events",
+        ]
+        if db.engine.dialect.name == "postgresql":
+            refused.append("TRUNCATE config_audit_events")
+        for statement in refused:
+            with pytest.raises(DatabaseError, match="append-only"), db.engine.begin() as connection:
+                connection.execute(text(statement))
+        with db.engine.begin() as connection:  # inserts stay allowed
+            connection.execute(insert, {"prev": "1" * 64, "hash": "2" * 64})
+        command.downgrade(config, "0004")
+        with db.engine.begin() as connection:
+            connection.execute(text("DELETE FROM config_audit_events"))
+    finally:
+        db.dispose()

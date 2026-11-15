@@ -25,6 +25,8 @@ env:
   GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
   GRYPE_URL: https://github.com/anchore/grype/releases/download/v0.121.2/grype_0.121.2_linux_amd64.tar.gz
   GRYPE_SHA256: 9c8965ced9df657e5e851c14021bae838802f711edd7a48f9bc3c923a8d28f12
+  # The PostgreSQL image the CI uses (services and the compose rehearsal); 18.7 after B-OP-2.
+  TECHI_CI_POSTGRES_IMAGE: postgres:18.6-bookworm@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5
 
 jobs:
   policy:
@@ -161,5 +163,38 @@ jobs:
           "$RUNNER_TEMP/bin/grype" db status
           "$RUNNER_TEMP/bin/grype" techi-api:ci --config "$RUNNER_TEMP/grype.yaml" \
             --fail-on critical -o table
+      - name: Scan the Caddy proxy image (fails on critical; R3 A-2)
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+          GRYPE_DB_VALIDATE_AGE: "true"
+          GRYPE_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          image="$(grep -Eo 'caddy:[^ ]+@sha256:[0-9a-f]{64}' compose.yaml)"
+          echo "scanning $image"
+          "$RUNNER_TEMP/bin/grype" "$image" --config "$RUNNER_TEMP/grype.yaml" \
+            --fail-on critical -o table
+      - name: Scan the PostgreSQL candidates (report only until B-OP-2 pins 18.7; R3 A-2)
+        # Not a gate yet, on purpose: the bookworm/trixie choice for PostgreSQL 18.7 (B-OP-2)
+        # uses this report. When 18.7 is pinned, the pinned image moves into a --fail-on step.
+        env:
+          GRYPE_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          "$RUNNER_TEMP/bin/grype" "$TECHI_CI_POSTGRES_IMAGE" --config "$RUNNER_TEMP/grype.yaml" \
+            -o table | tee "$RUNNER_TEMP/postgres-grype.txt" | tail -n 40
+          echo "Critical findings: $(grep -c ' Critical' "$RUNNER_TEMP/postgres-grype.txt" || true)"
       - name: Compose file-secret permissions on native Linux (T-SEC-C02)
         run: tools/ci/compose-secret-check.sh
+
+  compose-linux:
+    name: Real compose.yaml on native Linux (migrate, backup, restore, audit anchor)
+    runs-on: ubuntu-latest
+    needs: policy
+    env:
+      # Throw-away CI stack only (M0-D4, D-48): 18.6 never runs with real data.
+      TECHI_POSTGRES_IMAGE: postgres:18.6-bookworm@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rehearsal (R3 §13.6 condition 4; T-CMP-*, T-BAK-01/02, A-1)
+        run: tools/ci/compose-rehearsal.sh

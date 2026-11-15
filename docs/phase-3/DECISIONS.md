@@ -731,3 +731,78 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
   fixed R3-1 … R3-10 locally, **uncommitted**. Accepting them, the ADR-0015 revision (§13.5) and
   the PostgreSQL 18.7 bookworm/trixie choice (§13.6) are **open operator decisions**. Nothing
   here authorizes a commit, deployment or real-data migration.
+
+<a id="d-51"></a>
+### D-51 · Windows host checks W-3 … W-7 on `54feac1` (B-WIN-1); `serve --port` origin defect
+- **Recorded (evidence, 2026-11-15; operator-run on the Windows host, not an operator
+  decision):** host `<windows-host>\<api-user>`, Windows 10 build 19045, `techi/development`
+  fast-forwarded from `669869b` to `54feac1b9d1b16d50843aeb8c9aea3532e39064a` (the commit with
+  green CI run 43722408086 and Security run 43722408084), working tree clean.
+  - **W-7 Verified PASS** (raw output supplied): isolated database migrated to `0004`, isolated
+    KEK, throw-away operator, dashboard rebuilt, sign-in with mandatory TOTP enrolment, free
+    Agents probe (no prompt), cleanup (port 8765 not listening, `C:\techi-w7` removed). Real
+    database `logs\techi_dashboard.db`: SHA-256 `8D150DFB…7AAF` before and after (equal to the
+    P4 source hash, D-46); read-only revision `[('0003',)]`; `-wal` unchanged at 4,177,712 bytes
+    and its 12:23/12:31 AM timestamps (only `-shm` changed, from the read-only opens);
+    `git status --short` empty.
+  - **W-3, W-4, W-5, W-6 Reported PASS** (operator summary; the per-check script output was not
+    supplied, so the W-3 mode and the W-2 hashes are not independently cross-checked).
+  - W-8 (paid inference) not run, by rule.
+- **Finding F-W7-1 (Low, fails closed):** `maq-api serve --port N` passed `N` only to Uvicorn.
+  `create_app` re-reads `ApiSettings` from the environment, so `ApiSettings.port` stayed 8000
+  and `HostOriginGuard` accepted only `http://{127.0.0.1,localhost,[::1]}:8000`. Every POST on
+  port 8765, the sign-in included, got `403 origin_refused`. The W-7 run used
+  `MAQ_API_PORT=8765`. **Fixed locally (uncommitted):** `serve` sets `MAQ_API_PORT` for the app
+  and refuses a port outside 1–65535. Regression tests
+  `test_web_security.py::TestBindPolicy::test_port_option_reaches_the_origin_check` and
+  `…::test_port_out_of_range_is_refused` fail on `54feac1` and pass with the fix. The W-7 guide
+  now sets `MAQ_API_PORT` explicitly.
+- **Lesson for later evidence:** for a SQLite database in WAL mode, the main file's hash alone
+  does not prove that nothing was written. Record the `-wal` size and time (or its hash) next to
+  it, together with a read-only revision query.
+- **Consequences:** B-WIN-1 is closed for B7 on Windows, with W-3 … W-6 at *Reported* strength.
+  Still open before any cloud work: B-OP-2 (PostgreSQL 18.7, eligible 2026-11-19 bookworm /
+  2026-11-22 trixie), a native-Linux run of the real `compose.yaml` with backup **and** restore,
+  B-REH-1, B-REV-1, B-ADR-1 (ADR-0015 stays Proposed), R3 A-1, and the 3.2b authorization.
+  Phase 3.2a stays **NO-GO** for deployment. `BROKER_WRITES_LOCKED: Final = True` is unchanged.
+
+<a id="d-52"></a>
+### D-52 · Review R3 recommendations A-1 … A-4 implemented; native-Linux compose rehearsal automated
+- **Recorded (operator instruction, 2026-11-15):** "continue with every phase to reach GO so
+  that Linode can be prepared". This covers the remaining **local** 3.2a work. It does not
+  authorize a commit, push, Linode resource, real-data migration (B-REH-1) or paid inference.
+- **A-1 (audit chain):** migration **`0004a`** (`down_revision = 0004`; named so that 0005
+  stays `config_center`, ADR-0015 §14). PostgreSQL: a `plpgsql` function and `BEFORE UPDATE OR
+  DELETE` (row) and `BEFORE TRUNCATE` (statement) triggers. SQLite: `BEFORE UPDATE` and `BEFORE
+  DELETE` triggers. All refuse with "config_audit_events is append-only". External anchor:
+  `maq-api audit head` (`<id> <hash>`) and `maq-api audit verify-config [--anchor]` (exit 1 on a
+  broken link, an edited row, an anchor mismatch or a missing anchor row). `backup.sh` writes
+  `techi-<stamp>.anchor` (read before the dump). The new `restore.sh` and compose service
+  `restore` restore into a **new** database only. Not covered: the owner role can drop the
+  triggers. The anchor detects that, but only if a copy of it is kept away from the database
+  host (3.2b: off-site, together with the encrypted backup).
+  Side effect: deleting an operator with audit rows is now refused (the `SET NULL` FK would
+  rewrite hashed rows). No code path deletes operators.
+- **A-2 (image scans):** the Caddy image is scanned with `--fail-on critical`. The PostgreSQL
+  CI image is scanned as a **report** (not a gate) until B-OP-2 pins 18.7. The report informs
+  the bookworm/trixie choice, and the pinned image then moves into a gate.
+- **A-3:** `serve --behind-proxy` refuses a `MAQ_API_ADMIN_NETWORKS` entry that is `/0` or not
+  entirely private/loopback (WireGuard peers, D-44).
+- **A-4:** the global failure delay is carried on `AuthError.delay` and slept in
+  `routes.auth.error_response`, after the database session has committed.
+- **Native-Linux rehearsal:** `tools/ci/compose-rehearsal.sh`, new Security job
+  `compose-linux`. It covers the real `compose.yaml` with PostgreSQL 18.6 (CI-only) and synthetic
+  secrets owned as in the runbook: migrate, admin, api + proxy healthy, refused sign-ins
+  through Caddy, live triggers refuse UPDATE/DELETE/TRUNCATE, backup as UID 10001 with anchor,
+  restore (existing target and live name refused), restored copy equal to the live one
+  (trigger count, operators, events, chain digest), anchor verification, and an owner-level
+  truncation caught by the anchor only.
+- **Evidence (macOS arm64, 2026-11-15):** 1183 passed, 13 skipped; ruff, format, mypy strict
+  (102 files), CI policy 0 violations. `packages/maq-api` on PostgreSQL 18.6 (throw-away):
+  431 passed, 0 skipped. The rehearsal script passed end to end on Docker Desktop, with only the
+  `sudo chown` lines removed. Linux UID semantics are therefore **Pending** until the first
+  `compose-linux` run. Every container, volume and synthetic secret was removed afterwards.
+- **Still open for GO:** commit + green CI (including `compose-linux`); B-OP-2 (on/after
+  2026-11-19); B-REH-1 (T-MIG-05 on the P4 copy, operator authorization); B-REV-1 (human
+  review); B-ADR-1 (ADR-0015 acceptance, now including 0004a); the 3.2b authorization.
+  `BROKER_WRITES_LOCKED: Final = True` is unchanged.

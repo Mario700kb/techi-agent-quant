@@ -576,11 +576,53 @@ class TestAuditAndExposure:
             db.scalars(select(ConfigAuditEvent)).first().summary = "edited"  # type: ignore[union-attr]
             db.flush()
 
+    def test_failure_storm_delay_runs_after_the_commit(self, client: TestClient,
+                                                       monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+        # R3 A-4: the 1 s global failure delay used to sleep inside the DB transaction (on
+        # SQLite that holds the write lock). Now the failure is committed first.
+        import time
+
+        context = client.app.state.context  # type: ignore[attr-defined]
+        monkeypatch.setattr(context.auth.limiter, "failure", lambda: (1.0, False))
+        seen: list[tuple[float, int]] = []
+
+        def sleep(seconds: float) -> None:
+            with context.database.session() as db:  # a separate session sees the failure
+                rows = db.scalars(select(ConfigAuditEvent).where(
+                    ConfigAuditEvent.action == "auth.login_failed")).all()  # fmt: skip
+            seen.append((seconds, len(rows)))
+
+        monkeypatch.setattr(time, "sleep", sleep)
+        response = login(client, "wrong-password-value")
+        assert response.status_code == 401 and response.json() == {"error": "invalid_credentials"}
+        assert seen == [(1.0, 1)]
+
+    def test_raw_sql_cannot_change_or_delete_audit_rows(self, client: TestClient) -> None:
+        # Migration 0004a (A-1): the database refuses it, not only the ORM listeners.
+        from sqlalchemy import text
+        from sqlalchemy.exc import DatabaseError
+
+        context = client.app.state.context  # type: ignore[attr-defined]
+        for statement in ("UPDATE config_audit_events SET summary = 'x' WHERE id = 1",
+                          "DELETE FROM config_audit_events WHERE id = 1"):  # fmt: skip
+            with (
+                pytest.raises(DatabaseError, match="append-only"),
+                context.database.engine.begin() as connection,
+            ):
+                connection.execute(text(statement))
+        with context.database.session() as db:
+            assert verify_chain(db).ok
+
     def test_tampering_is_detected(self, client: TestClient) -> None:
+        # The table owner can drop the triggers; the hash chain still shows the edit.
+        from sqlalchemy import text
+
         context = client.app.state.context  # type: ignore[attr-defined]
         with context.database.engine.begin() as connection:
-            from sqlalchemy import text
-
+            if connection.dialect.name == "postgresql":
+                connection.execute(text("ALTER TABLE config_audit_events DISABLE TRIGGER USER"))
+            else:
+                connection.execute(text("DROP TRIGGER config_audit_events_no_update"))
             connection.execute(text("UPDATE config_audit_events SET summary = 'x' WHERE id = 1"))
         with context.database.session() as db:
             report = verify_chain(db)

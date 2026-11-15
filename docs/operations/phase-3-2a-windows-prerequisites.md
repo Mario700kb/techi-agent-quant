@@ -373,6 +373,10 @@ preparation for M2 only, and M2 is **not authorized**.
 
 ## M2 — Windows verification checklist (W-1 PASS in CI; W-2 … W-7 pending on the host)
 
+> **Status 2026-11-15 ([D-51](../phase-3/DECISIONS.md#d-51)):** run on `54feac1`. W-7 **Verified PASS**
+> (real DB hash, `-wal` and revision `0003` unchanged); W-3 … W-6 **Reported PASS**. The
+> heading anchors below are kept unchanged for existing links.
+
 The safe CLI runner (`packages/maq-core/src/maq_core/process/`) was developed and tested on
 macOS. Its Windows code paths (Job Object via ctypes, suspended spawn + resume, `taskkill`
 fallback, `.cmd` shim bypass modes A/B, the strict fallback allowlist) are **untested on Windows**.
@@ -546,17 +550,18 @@ function Assert-W7 {
   }
 }
 
-# --- gate: read-only; MUST print exactly "revision: None (head 0004)" ---
+# --- gate: read-only; MUST print exactly "revision: None (head 0004a)" (0004 on 54feac1) ---
 Assert-W7; uv run --frozen maq-api db current
 ```
 
-**Stop here** unless the output is exactly `revision: None (head 0004)`. Any other revision,
+**Stop here** unless the output is exactly `revision: None (head 0004a)` (`head 0004` on
+`54feac1` and earlier; 0004a adds the audit append-only triggers, D-52). Any other revision,
 `0003` above all, means the command reached a different database. Do not continue; report it.
 The command is read-only (it creates only the empty `C:\techi-w7\w7.db`).
 
 ```powershell
 # --- window B: write only to C:\techi-w7 ---
-Assert-W7; uv run --frozen maq-api db upgrade                                  # expected: revision: 0004 (head 0004)
+Assert-W7; uv run --frozen maq-api db upgrade                                  # expected: revision: 0004a (head 0004a)
 Assert-W7; uv run --frozen maq-api secrets init --out C:\techi-w7\secrets\kek_v1   # throw-away KEK (audited in w7.db)
 Assert-W7; uv run --frozen maq-api secrets status                               # "available": true; Windows mode-check warning expected
 Assert-W7; uv run --frozen maq-api admin create --username w7-operator          # throw-away password, prompted twice
@@ -565,8 +570,15 @@ Assert-W7; uv run --frozen maq-api admin create --username w7-operator          
 Push-Location dashboard; npm ci --ignore-scripts; if ($LASTEXITCODE -ne 0) { Pop-Location; throw "npm ci failed" }
 npm run build; if ($LASTEXITCODE -ne 0) { Pop-Location; throw "npm run build failed" }; Pop-Location
 
+$env:MAQ_API_PORT = "8765"                                                     # see the note below
 Assert-W7; uv run --frozen maq-api serve --host 127.0.0.1 --port 8765           # not 8000
 ```
+
+**Port note (found in W-7, 2026-11-15):** up to `54feac1`, `--port` changed only the Uvicorn
+listening port. The app read its own port from `MAQ_API_PORT` (default 8000), and the loopback
+origins that `HostOriginGuard` accepts carry that port. Every POST, the sign-in included, was
+therefore refused with `403 origin_refused`. Setting `MAQ_API_PORT=8765` as above works on
+every version. From the fix onwards, `serve --port` also sets `MAQ_API_PORT` for the app.
 
 `dashboard\dist` and `dashboard\node_modules` are git-ignored, and `npm ci` does not change
 `package-lock.json`, so the checkout stays clean.

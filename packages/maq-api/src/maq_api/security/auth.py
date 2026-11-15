@@ -59,9 +59,13 @@ REAUTH_WINDOW = timedelta(minutes=5)
 class AuthError(Exception):
     """A refusal with an HTTP status and a stable error code (never a secret or a hint)."""
 
-    def __init__(self, status: int, code: str, *, retry_after: int | None = None) -> None:
+    def __init__(self, status: int, code: str, *, retry_after: int | None = None,
+                 delay: float = 0.0) -> None:  # fmt: skip
         super().__init__(code)
         self.status, self.code, self.retry_after = status, code, retry_after
+        # Global failure delay (failure storm). The route waits it out AFTER the database
+        # session has committed, so a sleeping request never holds the write lock (R3 A-4).
+        self.delay = delay
 
 
 @dataclass(frozen=True)
@@ -192,7 +196,8 @@ class AuthService:
             raise AuthError(429, "rate_limited", retry_after=retry)
 
     def _fail(self, db: Session, operator: Operator | None, ip: str | None, action: str,
-              *, reason: str) -> None:  # fmt: skip
+              *, reason: str) -> float:  # fmt: skip
+        """Count and audit a failure; returns the global delay for the caller's AuthError."""
         now = self._clock()
         details: dict[str, Any] = {"reason": reason}
         severity = "warning"
@@ -218,10 +223,7 @@ class AuthService:
             audit.append(db, action="auth.failure_storm", target_type="system",
                          summary="login failures above the global limit", ip=ip,
                          severity="critical")  # fmt: skip
-        if delay:
-            import time
-
-            time.sleep(delay)
+        return delay
 
     def _locked(self, operator: Operator) -> bool:
         return operator.locked_until is not None and self._clock() < operator.locked_until
@@ -243,9 +245,9 @@ class AuthService:
         ):
             reason = ("unknown_user" if operator is None else "disabled" if operator.disabled_at
                       else "locked" if self._locked(operator) else "bad_password")  # fmt: skip
-            self._fail(db, operator if operator and reason == "bad_password" else None, ip,
+            delay = self._fail(db, operator if operator and reason == "bad_password" else None, ip,
                        "auth.login_failed", reason=reason)  # fmt: skip
-            raise AuthError(401, "invalid_credentials")
+            raise AuthError(401, "invalid_credentials", delay=delay)
         if passwords.needs_rehash(operator.password_hash):
             operator.password_hash = passwords.hash_secret(password)
         self._purge(db, operator.id)
@@ -299,16 +301,18 @@ class AuthService:
                 raise AuthError(503, "credential_store_unavailable")
             step = self._verify_totp(db, store, operator, code)
             if step is None or not self._claim_step(db, operator, step):
-                self._fail(db, operator, ip, "auth.totp_failed", reason="bad_code")
+                delay = self._fail(db, operator, ip, "auth.totp_failed", reason="bad_code")
                 if row.totp_attempts >= PRE_AUTH_ATTEMPTS:
                     row.revoked_at = self._clock()
-                raise AuthError(401, "invalid_code")
+                raise AuthError(401, "invalid_code", delay=delay)
         else:
             if not self._use_recovery_code(db, operator, recovery_code or ""):
-                self._fail(db, operator, ip, "auth.recovery_failed", reason="bad_recovery_code")
+                delay = self._fail(
+                    db, operator, ip, "auth.recovery_failed", reason="bad_recovery_code"
+                )
                 if row.totp_attempts >= PRE_AUTH_ATTEMPTS:
                     row.revoked_at = self._clock()
-                raise AuthError(401, "invalid_code")
+                raise AuthError(401, "invalid_code", delay=delay)
             used_recovery = True
         row.revoked_at = self._clock()  # the pre-auth token is single-use
         operator.failed_logins = 0
@@ -447,8 +451,8 @@ class AuthService:
             raise AuthError(503, "credential_store_unavailable")
         step = self._verify_totp(db, store, operator, code)
         if step is None or not self._claim_step(db, operator, step):
-            self._fail(db, operator, ip, "auth.enrolment_failed", reason="bad_code")
-            raise AuthError(401, "invalid_code")
+            delay = self._fail(db, operator, ip, "auth.enrolment_failed", reason="bad_code")
+            raise AuthError(401, "invalid_code", delay=delay)
         now = self._clock()
         operator.totp_enabled_at = now
         operator.enrolment_expires_at = None
@@ -508,15 +512,15 @@ class AuthService:
             raise AuthError(503, "credential_store_unavailable")
         password_ok = passwords.verify_secret(operator.password_hash, password)
         if self._locked(operator):
-            self._fail(db, None, ip, "auth.reauth_failed", reason="locked")
-            raise AuthError(401, "invalid_credentials")
+            delay = self._fail(db, None, ip, "auth.reauth_failed", reason="locked")
+            raise AuthError(401, "invalid_credentials", delay=delay)
         if not password_ok:
-            self._fail(db, operator, ip, "auth.reauth_failed", reason="bad_password")
-            raise AuthError(401, "invalid_credentials")
+            delay = self._fail(db, operator, ip, "auth.reauth_failed", reason="bad_password")
+            raise AuthError(401, "invalid_credentials", delay=delay)
         step = self._verify_totp(db, store, operator, code)
         if step is None or not self._claim_step(db, operator, step):
-            self._fail(db, operator, ip, "auth.reauth_failed", reason="bad_code")
-            raise AuthError(401, "invalid_credentials")
+            delay = self._fail(db, operator, ip, "auth.reauth_failed", reason="bad_code")
+            raise AuthError(401, "invalid_credentials", delay=delay)
         row.reauth_at = self._clock()
         return operator
 

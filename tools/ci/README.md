@@ -10,6 +10,7 @@ Every gate fails closed; see `.github/workflows/security.yml` and ADR-0015 §16.
 | `check_ci_policy.py` | actions pinned by commit SHA, images by digest (or a required `${VAR:?}`), no `pull_request_target`, no `curl \| sh`, no Trivy, no `continue-on-error`, checkout without persisted credentials |
 | `check_image.py` | api image policy: UID 10001, no secret env values, read-only root (writes only to `/tmp` and the state volume), no databases / `.env*` / credential files / `.git` / `node_modules`, `BROKER_WRITES_LOCKED` |
 | `compose-secret-check.sh` | T-SEC-C02 on native Linux only (file-secret ownership and modes) |
+| `compose-rehearsal.sh` | the real `compose.yaml` on native Linux only: migrate, sign-in refusals through Caddy, audit append-only triggers, backup (UID 10001) with audit anchor, restore into a new database, anchor verification and tamper detection |
 
 Regenerating the pip-audit pins (7-day rule: pick the cutoff date 7 days back):
 

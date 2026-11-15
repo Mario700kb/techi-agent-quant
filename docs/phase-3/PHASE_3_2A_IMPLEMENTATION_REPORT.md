@@ -8,6 +8,11 @@
 - **Update 2026-11-15 (B-OP-1 remediation, D-49):** the operator authorised a narrowly scoped
   switch of the api Python base to `python:3.13-slim-trixie`. The Grype gate now passes locally.
   Evidence is in §12; the rows below that mention B-OP-1 have been updated.
+- **Update 2026-11-15 (Windows host checks, D-51):** R3 was committed (`541fc5f`, `54feac1`);
+  CI 43722408086 and Security 43722408084 are green on `54feac1`. On the Windows host at
+  `54feac1`, W-7 is **Verified PASS** and W-3 … W-6 are **Reported PASS**. W-7 found F-W7-1
+  (`serve --port` vs `HostOriginGuard`), fixed locally and uncommitted. The rows on B-WIN-1,
+  B-CI-1 and the §13.9 conditions are updated below.
 - **Not done, by rule:** no commit, push, merge or PR; no Linode or cloud resource; no change to
   the Windows MT5 gateway (`services/mt5-gateway` untouched); no broker write
   (`BROKER_WRITES_LOCKED: Final = True` unchanged); no paid AI inference; no real secret; no
@@ -156,7 +161,7 @@ inside the image) and the whole stack run were repeated on the trixie base (§12
 | ~~B-OP-1~~ | — | operator | **RESOLVED locally 2026-11-15 (D-49):** trixie base, 0 Critical, no waiver (§12). The CI confirmation is part of B-CI-1 |
 | **B-OP-2** | Compose real use, M7 rehearsal | operator (on/after 2026-11-19) | verify PostgreSQL 18.7 release + `18.7-bookworm` digest; set `TECHI_POSTGRES_IMAGE`; switch the CI service from 18.6 |
 | ~~B-CI-1~~ | — | operator | **RESOLVED for `669869b`** (§13.1): CI 43711666056 and Security 43711666099 green, incl. Windows and Grype on amd64. Re-opens for the R3 changes until they are committed and green |
-| **B-WIN-1** | closing B7 on Windows | operator | W-1 **PASS** (CI); W-2 … W-7 on the host, per the [R3 operator guide](../operations/phase-3-2a-windows-prerequisites.md#w-2--w-7--operator-guide-prepared-in-review-r3-2026-11-15-not-yet-executed) |
+| ~~B-WIN-1~~ | — | operator | **RESOLVED 2026-11-15 (D-51):** W-1 Verified PASS (CI); W-7 Verified PASS on `54feac1`; W-3 … W-6 Reported PASS (operator summary, script output not supplied). Guide: the [R3 operator guide](../operations/phase-3-2a-windows-prerequisites.md#w-2--w-7--operator-guide-prepared-in-review-r3-2026-11-15-not-yet-executed) |
 | ~~B-SEC-1~~ | — | CI | **RESOLVED** (§13.1): T-SEC-C02 PASS on `ubuntu-latest`. Follow-up: native-Linux run of the *real* `compose.yaml` incl. the backup profile (R3-4) |
 | **B-ADR-1** | treating the design as final | operator | review and accept ADR-0015 (M0-D8) |
 | **B-REV-1** | cloud exposure | operator | independent human review of B1–B6 (R2 here is the agent's own review) |
@@ -168,7 +173,8 @@ inside the image) and the whole stack run were repeated on the trixie base (§12
 See [Windows guide — M2 checklist](../operations/phase-3-2a-windows-prerequisites.md#m2--windows-verification-checklist-w-1-pass-in-ci-w-2--w-7-pending-on-the-host):
 W-1 CI on `windows-latest`; W-2 M2 pre-check; W-3 resolution mode (codex → A/B, never fallback;
 claude → native); W-4 `--version` through the runner; W-5 check 7 with a grandchild double
-(< 8 s, 0 leftovers); W-6 child environment; W-7 dashboard probe. **None performed.**
+(< 8 s, 0 leftovers); W-6 child environment; W-7 dashboard probe. **Performed on `54feac1` (D-51):** W-7 Verified,
+W-3 … W-6 Reported PASS.
 
 ## 8. Linode migration readiness checklist (3.2b — not authorized)
 
@@ -176,11 +182,11 @@ claude → native); W-4 `--version` through the runner; W-5 check 7 with a grand
 |---|---|---|
 | 1 | B1–B6 closed in code | done locally (B1, B2, B3, B4, B5, B6) |
 | 2 | B1–B6 independently reviewed | **open** (B-REV-1) |
-| 3 | B7 closed on Windows | **open** (B-WIN-1) |
-| 4 | CI + Security workflows green on the commit, incl. Windows | **done for `669869b`**; open again for the R3 commit |
-| 5 | Image scan gate passing | **passes in CI** (0 Critical, 0 waivers); postgres/caddy images not scanned (R3 A-2) |
+| 3 | B7 closed on Windows | **done** (D-51; W-3 … W-6 at Reported strength) |
+| 4 | CI + Security workflows green on the commit, incl. Windows | **done for `54feac1`** (R3 commit); re-run needed for the F-W7-1 fix commit |
+| 5 | Image scan gate passing | **passes in CI** (0 Critical, 0 waivers); Caddy gated and PostgreSQL reported from D-52 (A-2), pending the next CI run |
 | 6 | PostgreSQL 18.7 verified and pinned | **open** (B-OP-2) |
-| 7 | T-SEC-C02 on native Linux | **done** (CI); real-compose Linux run open (R3-4) |
+| 7 | T-SEC-C02 on native Linux | **done** (CI); real-compose Linux run automated (`compose-linux`, D-52), pending its first run |
 | 8 | ADR-0015 accepted | **open** (B-ADR-1) |
 | 9 | T-MIG-05 rehearsal on a private P4 copy passed | **open** (B-REH-1) |
 | 10 | 3.2b items: domain + ACME Caddyfile, Cloud Firewall, WireGuard admin network (D-44), host KEK placement (0400, UID 10001), age-encrypted off-site backups, alerting, TLS tests (T-WEB-05), slow-header timeouts | not started (out of 3.2a scope) |
@@ -456,7 +462,7 @@ marked *(R3)*.
 | gitleaks 8.30.1 `git` and `dir` | **Verified PASS** (after R3-10) |
 | `check_ci_policy.py` / `check_image.py` (rebuilt api image) / `docker compose config` | **Verified PASS**: 0 / 0 violations / valid |
 | Grype | **not run locally** (no binary here). The CI result above is for `669869b`; the R3 changes touch no OS package, but CI must re-run on the next commit |
-| Windows W-2 … W-7 | **Pending** (operator; guide prepared) |
+| Windows W-2 … W-7 | W-7 **Verified PASS**, W-3 … W-6 **Reported PASS** on `54feac1` (D-51) |
 | flaky watch | the W-5 script test failed once on its very first run (returned early, ≈ 2 s) and passed in 9 reruns; not explained. The test now prints the script's own report on failure |
 
 ### 13.8 Status register
@@ -469,7 +475,9 @@ marked *(R3)*.
 | Grype 0 Critical / 61 High / 0 waivers | **Verified PASS** (CI job log) |
 | P4 backup / D-46 census, P7 / D-47 | **Reported PASS** (operator-supplied, not re-checked) |
 | R3 fixes R3-1 … R3-5, R3-10 | **Verified PASS locally**; CI on a new commit **Pending** (not committed: needs approval) |
-| W-2 … W-7 on the Windows host | **Pending** |
+| W-2 … W-7 on the Windows host | W-7 **Verified PASS**; W-3 … W-6 **Reported PASS** (D-51) |
+| CI 43722408086, Security 43722408084 on `54feac1` (R3 committed) | **Verified PASS** (`gh run list`) |
+| F-W7-1 `serve --port` fix | **PASS locally** (1159 passed, 12 skipped; ruff, mypy); uncommitted |
 | PostgreSQL 18.7 (B-OP-2) | **Pending** (eligible 2026-11-19 bookworm / 2026-11-22 trixie) |
 | Native-Linux run of the real `compose.yaml` (backup + restore) | **Pending** |
 | Real-data rehearsal T-MIG-05 (B-REH-1) | **Pending**; needs its own authorization |
@@ -485,9 +493,10 @@ have failed in use. These fixes are uncommitted and need operator review, a comm
 CI before they count.
 
 Conditions for GO to the **controlled rehearsal** (not to Linode):
-1. operator review and commit of R3, then CI + Security green on that commit;
-2. W-2 … W-7 on the Windows host with the supplied output checked (W-7 isolated; the real DB's
-   hash unchanged);
+1. ~~operator review and commit of R3, then CI + Security green on that commit~~ **met**
+   (`54feac1`, D-51);
+2. ~~W-2 … W-7 on the Windows host with the supplied output checked (W-7 isolated; the real DB's
+   hash unchanged)~~ **met** (D-51: W-7 Verified, W-3 … W-6 Reported);
 3. B-OP-2: the 18.7 digest verified and pinned on or after its eligibility date, the
    bookworm/trixie choice made, and those images scanned (A-2);
 4. a native-Linux run of the real `compose.yaml`: migrate, backup **and** restore;
@@ -522,3 +531,52 @@ Correction to an earlier statement: the R3 change set is **15 files (14 modified
 - A code comment in `auth.py` still calls R3-2 a "password oracle".
 
 STOP — Awaiting operator review. No commit, push, deployment or real-data migration authorized.
+
+---
+
+## 14. Closing the 3.2a gaps before GO (2026-11-15, D-51, D-52)
+
+Local work only: no commit, push, Linode resource, real-data access, paid inference or broker
+write. `BROKER_WRITES_LOCKED: Final = True` is unchanged.
+
+### 14.1 Changes
+
+| Item | Change | Tests |
+|---|---|---|
+| F-W7-1 (Low) | `serve --port` sets `MAQ_API_PORT` for the app; out-of-range port refused | `test_web_security.py::TestBindPolicy::test_port_*` (fail on `54feac1`) |
+| A-1 | migration **0004a**: append-only triggers (PG: UPDATE/DELETE/TRUNCATE; SQLite: UPDATE/DELETE); `maq-api audit head`, `audit verify-config --anchor`; backup writes `.anchor`; `restore.sh` + compose `restore` service (new database only) | `test_audit_anchor.py` (10), `test_migrations_roundtrip.py::test_audit_table_is_append_only_in_the_database` (SQLite + PG), `test_auth.py::test_raw_sql_cannot_change_or_delete_audit_rows` |
+| A-2 | Grype: Caddy gated (`--fail-on critical`); PostgreSQL CI image as a report until B-OP-2 | `test_ci_security.py::test_proxy_image_is_scanned` |
+| A-3 | `--behind-proxy` refuses `/0` and non-private admin networks | `test_web_security.py::…admin_networks` (11 cases) |
+| A-4 | failure-storm delay slept after the commit (`AuthError.delay`) | `test_auth.py::test_failure_storm_delay_runs_after_the_commit` |
+| §13.6 cond. 4 | `tools/ci/compose-rehearsal.sh` + Security job `compose-linux` (real `compose.yaml`, native Linux) | `test_ci_security.py::test_real_compose_rehearsal_*` |
+
+### 14.2 Results (macOS arm64)
+
+| Check | Result |
+|---|---|
+| pytest (SQLite) | **1183 passed**, 13 skipped |
+| `packages/maq-api` on PostgreSQL 18.6 (throw-away) | **431 passed, 0 skipped** |
+| ruff, ruff format, mypy strict (102 files), `check_ci_policy.py` | clean / 0 violations |
+| Real `compose.yaml` on Docker Desktop (PG 18.6, synthetic) | migrate → `0004a`; live triggers refuse UPDATE/DELETE/TRUNCATE; backup with anchor; restore into `techi_restore` (20 tables, `0004a`); restore into an existing target and into `techi` refused; live = restored (triggers 2, operators 1, events 3, equal chain digest); `verify-config --anchor` PASS; owner-level truncation detected only with the anchor |
+| Same flow via `compose-rehearsal.sh` (sudo lines removed for macOS) | `COMPOSE REHEARSAL: PASS` |
+| Native Linux (UID 10001/999 ownership) | **Pending**: first `compose-linux` run after a commit |
+
+### 14.3 GO checklist
+
+Two separate gates: **GO for the controlled rehearsal (T-MIG-05)**, and then **GO for 3.2b
+(Linode)**.
+
+| # | Condition | Gate | State | Owner |
+|---|---|---|---|---|
+| 1 | R3 committed, CI + Security green | rehearsal | ✅ `54feac1` (D-51) | — |
+| 2 | Windows W-2 … W-7 | rehearsal | ✅ W-7 Verified, W-3 … W-6 Reported (D-51) | — |
+| 3 | §14 changes committed; CI + Security green, **including `compose-linux`** | rehearsal | ⏳ ready locally | operator: review, commit, push |
+| 4 | B-OP-2: PG 18.7 digest verified + pinned; bookworm/trixie choice (A-2 report); CI service switched from 18.6 | rehearsal | ⏳ eligible 2026-11-19 (bookworm) / 2026-11-22 (trixie) | operator + agent |
+| 5 | B-REH-1: T-MIG-05 on a private copy of the P4 backup (authorization) | 3.2b | ⏳ procedure ready ([migration-rehearsal.md](../operations/migration-rehearsal.md)) | operator |
+| 6 | B-REV-1: independent **human** review of B1–B6 (+ 0004a, restore) | 3.2b | ⏳ | operator / reviewer |
+| 7 | B-ADR-1: ADR-0015 accepted (incl. 0004a, A-3) | 3.2b | ⏳ Proposed | operator |
+| 8 | A-1 … A-4 | 3.2b | ✅ locally (D-52); counts after item 3 | — |
+| 9 | 3.2b authorization: VM, Cloud Firewall, Object Storage, DNS (≈ $35/month), operator IPs, `age` keypair, OD-10 (registry), OD-12 (email provider) | 3.2b | ⏳ | operator |
+
+**Verdict: still NO-GO**, but no engineering item remains open except item 3, which waits for
+the commit. Everything else is an operator decision or depends on a date.
