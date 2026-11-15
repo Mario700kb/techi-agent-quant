@@ -15,7 +15,7 @@
 | RPO (tighter, later) | ≤ 15 min | WAL archiving (pgBackRest or WAL-G) to Object Storage | adds one tool and a restore procedure; justified once paper history matters |
 | **RTO** (time to service) | **4 hours** (full VM loss) | documented rebuild: new VM → hardening → compose → restore dump → KEK → DNS | the operator follows the runbook; DNS TTL 300 s; images available in the registry or a local `docker save` archive |
 | RTO (app/config error) | **30 min** | image rollback by digest; schema downgrade; restore of the latest dump | previous images kept on the VM |
-| RTO (MT5 link) | best effort | Windows host restart; WireGuard re-handshake | depends on the Windows host |
+| RTO (MT5 link) | best effort | Windows host restart; ZeroTier reconnect (D-54) | depends on the Windows host |
 
 These are **proposed targets, not guarantees.** An untested backup does not count: no RPO or
 RTO is claimed until the matching restore drill passes (§3). The snapshot layer (§2.3) has
@@ -51,10 +51,11 @@ its own, separately measured recovery and is never counted toward the database R
 |---|---|---|
 | KEK (`kek_vN`) | `maq-api secrets export-recovery` (passphrase-wrapped) at creation and after each rotation | **offline**, separate from DB backups (password manager entry) |
 | age private key | at creation | offline (password manager + paper) |
-| Infrastructure config (`compose.yaml`, `Caddyfile`, systemd units, WireGuard config without private keys) | in Git (repository) | GitHub |
+| Infrastructure config (`compose.yaml`, `Caddyfile`, systemd units, ZeroTier network ID and member list with static IPs, no identity secrets; D-54) | in Git (repository) | GitHub |
 | `/opt/techi/.env` (non-secret) | documented template in Git; values in the runbook | Git + operator notes |
-| Other infrastructure secrets (DB passwords, session key, S3 keys, WireGuard private key) | regenerable: rotate on rebuild instead of backing up, except the session key (rotating it just logs everyone out) | — |
-| Caddy certificates | not backed up (re-issued by ACME; mind rate limits) | — |
+| Other infrastructure secrets (DB passwords, session key, S3 keys, ZeroTier identity: re-join and re-authorize) | regenerable: rotate on rebuild instead of backing up, except the session key (rotating it just logs everyone out) | — |
+| NPM state (`npm_data`: proxy-host config, its admin account, SQLite; D-53) | **backed up** with the encrypted backup: NPM's configuration is not in Git. The proxy-host settings are also written in the 3.2b runbook | Object Storage + runbook |
+| TLS certificates (`npm_letsencrypt`) | not backed up (re-issued by ACME; mind rate limits) | — |
 | Kill-switch state volume | recorded in the cutover/deploy report; recreated on restore | — |
 
 ### 2.3 Linode VM snapshots (approved additional layer, OD-6)
@@ -75,7 +76,7 @@ existing Linode in the same account. **Deleting the Linode also deletes its back
 | | Off-site encrypted dumps (§2.1) | Linode VM snapshots |
 |---|---|---|
 | Role | **authoritative** database recovery | fast whole-VM recovery (OS, Docker, config, certificates, volumes) |
-| Contains | the database only (logical dump); **no KEK** | the whole disk: Postgres data files, **KEK and every host secret**, WireGuard private key, local pre-snapshot dump |
+| Contains | the database only (logical dump); **no KEK** | the whole disk: Postgres data files, **KEK and every host secret**, ZeroTier identity, local pre-snapshot dump |
 | Encryption | age, offline private key | none by TECHI; Linode-managed storage |
 | Independence | separate service (Object Storage); survives VM deletion; readable without the Linode VM | same Linode account; **deleted with the Linode**; restore only to a Linode |
 | Who can read it | only a holder of the offline age key | anyone who can restore it within the Linode account |
@@ -106,9 +107,9 @@ It can also delete the VM and its snapshots. Controls:
 - Login notifications: none were found in Linode's documentation (2026-11-14), so the
   operator checks the account's login history monthly as part of the drill calendar.
 - Blast radius: read-only exchange keys (D-10), AI keys with vendor-side budgets, DEMO-only
-  MT5, and the gateway token valid only inside WireGuard.
+  MT5, and the gateway token valid only inside the ZeroTier network (D-54).
 - After a suspected compromise: CLOUD_SECURITY §4.3 replacement (rotate source credentials,
-  not only the KEK), new WireGuard keys, new DB passwords, and restore from an **off-site**
+  not only the KEK), a new ZeroTier identity (deauthorize the old member), new DB passwords, and restore from an **off-site**
   dump verified with the offline key.
 
 **Snapshot access and retention rules.** Snapshots are restored only by the operator,
@@ -128,7 +129,7 @@ a base-backup schedule, a WAL retention policy and its own restore drill. It is 
 | Drill | When | Procedure | Pass criteria |
 |---|---|---|---|
 | D1 dump restore | 3.2b exit, then monthly | fetch the latest object → `age -d` (operator's key, on the operator's machine or a temp container) → `pg_restore` into a scratch Postgres (compose.dev) → `maq-api db current` → row counts and `audit verify-config` | counts = the manifest; audit chain valid; revision matches |
-| D2 full rebuild | 3.8 (and yearly) | new VM in the same region from the runbook → restore → place the KEK → `secrets status` → WireGuard peer update → DNS switch | service back within the RTO; every credential decrypts; MT5 link up |
+| D2 full rebuild | 3.8 (and yearly) | new VM in the same region from the runbook → restore → place the KEK → `secrets status` → join ZeroTier and authorize the new member on the VM's static IP → DNS switch | service back within the RTO; every credential decrypts; MT5 link up |
 | D3 image rollback | every release rehearsal (3.2+) | deploy N, roll back to N-1 by digest | `/runtime` shows N-1; tests green |
 | D4 migration rollback | each migration-bearing release | upgrade → downgrade on a restored copy | round-trip clean, data intact |
 | D5 KEK recovery | 3.3 exit | on a scratch DB: delete the KEK file → `import-recovery` → `secrets status` | every row decrypts |
@@ -143,7 +144,9 @@ a base-backup schedule, a WAL retention policy and its own restore drill. It is 
 - **Postgres minor:** new digest, `docker compose up -d postgres` after a backup.
   **Major:** dump/restore into a new volume (`pg_upgrade` is not used with the official image
   flow), validated like §5.2 of CLOUD_DATABASE_MIGRATION, old volume kept until accepted.
-- **Caddy:** digest bump after `caddy validate` in CI.
+- **Edge proxy (NPM, D-53):** bump the pinned version and digest after the image scan passes.
+  Export a copy of `npm_data` first, then re-check T-WEB-01/05 and T-PROXY-02/03 after the update.
+  Caddy (local/CI only): digest bump after `caddy validate` in CI.
 - **App:** DOCKER_TOPOLOGY §6.
 
 ## 5. Monitoring and alerting
@@ -157,8 +160,8 @@ a base-backup schedule, a WAL retention policy and its own restore drill. It is 
 | External liveness | external uptime monitor → `https://<domain>/api/v1/livez` | 2 consecutive failures |
 | Backup heartbeat | dead-man's-switch ping after each successful backup | none for 13 h |
 | App health | authenticated `/health` + Infrastructure page: DB, engines, Binance WS state, MT5 link, provider readiness, credential store state, last backup | shown in the UI; CRITICAL events trigger the alert path |
-| WireGuard | `wg show` latest-handshake age | > 3 min → `tunnel_down` |
-| Cert expiry | Caddy renews automatically; check `notAfter` weekly | < 14 days |
+| ZeroTier (D-54) | `zerotier-cli info` (ONLINE) and `zerotier-cli peers` (gateway seen; path DIRECT/RELAY) | gateway not seen > 3 min → `tunnel_down`; RELAY only → warning |
+| Cert expiry | NPM renews automatically (D-53); check `notAfter` weekly | < 14 days |
 | Security | `auth.log` failed SSH, app login failures, rate-limit hits | spikes raise CRITICAL events |
 
 ### 5.1 Email alerting (approved, OD-7)
@@ -174,12 +177,12 @@ a base-backup schedule, a WAL retention policy and its own restore drill. It is 
 
 | Alert | Key | Check (path A unless noted) | Severity |
 |---|---|---|---|
-| API unavailable | `api.down` | `/livez` through Caddy fails 3× in a row; or `api` container unhealthy > 2 min. Path B covers VM-wide outages | critical |
+| API unavailable | `api.down` | `/livez` through the edge proxy (NPM) fails 3× in a row; or `api` container unhealthy > 2 min. Path B covers VM-wide outages | critical |
 | PostgreSQL failure | `db.down` / `db.errors` | `pg_isready` via `docker compose exec postgres` fails 3×; or the api records `database_unavailable`; or container restarts > 3 in 10 min | critical |
 | Backup failure | `backup.failed` / `backup.missing` | non-zero exit of the backup unit; no successful manifest for 13 h (path B heartbeat also fires); snapshot-dump timer failure | critical / warning |
 | Disk space | `disk.warn` / `disk.crit` | root filesystem > 70 % / > 85 %; Docker data dir growth > 5 GB/day | warning / critical |
 | Critical security event | `security.<event>` | api outbox events: lockout bursts, `admin_network_required` denials, TOTP/password resets, KEK unavailable or decryption failure, Binance permission violation, audit-chain verification failure; host: sshd accepted login from a non-allowlisted source, `wg` peer added/removed | critical |
-| MT5 gateway disconnection | `mt5.unreachable` / `mt5.tunnel_down` | api outbox: MT5 engine `unreachable`/`rejected` for > 5 min during market hours; host: WireGuard latest handshake > 3 min | warning (critical after 30 min) |
+| MT5 gateway disconnection | `mt5.unreachable` / `mt5.tunnel_down` | api outbox: MT5 engine `unreachable`/`rejected` for > 5 min during market hours; host: ZeroTier gateway peer not seen > 3 min | warning (critical after 30 min) |
 | Binance data freshness | `binance.stale` | api outbox: any configured symbol not `fresh` for > 5 min while `exchangeInfo.status = TRADING`, or WS down with REST fallback failing | warning (critical after 30 min) |
 | Cert expiry, memory/OOM, CPU steal | `tls.expiry`, `host.oom`, `host.steal` | §5 table thresholds | warning |
 
@@ -232,7 +235,7 @@ and after any suspected compromise (D-44 replacement procedure).
    - run the backup with a wrong bucket (`backup.failed`);
    - lower the disk threshold temporarily (`disk.warn`, without filling the disk);
    - write a synthetic security outbox line (`security.test`);
-   - stop WireGuard on Windows (`mt5.tunnel_down`);
+   - stop ZeroTier on Windows (`mt5.tunnel_down`);
    - block Binance egress with a temporary `DOCKER-USER` rule (`binance.stale`).
    Verify the email, the de-duplication, the reminder and the "resolved" message.
 3. Break the provider key → verify spooling, the `alert.delivery_failed` record and
@@ -250,7 +253,7 @@ at the source (`maq_api.redaction`); access logs drop `Cookie`, `Authorization` 
 `docs/operations/cloud-provisioning.md` (VM, firewall, hardening, Docker, DNS),
 `cloud-deploy.md` (release/rollback), `cloud-backup-restore.md` (drills D1–D5),
 `credential-store.md` (cloud KEK lifecycle; replaces the keyring version planned in 3.1),
-`wireguard-mt5.md` (keys, peers, Windows firewall, rotation), `incident-response.md`
+`zerotier-mt5.md` (D-54: network, members and static IPs, controller 2FA, `zt*` filter, Windows firewall, gateway TLS pin, identity rotation), `incident-response.md`
 (suspected compromise: revoke sessions, rotate KEK/keys/tokens, rotate exchange and AI keys at
 the vendors, restore from a known-good backup).
 
@@ -278,7 +281,7 @@ the vendors, restore from a known-good backup).
 | `secrets` | secret scan of the diff/history (`gitleaks` release binary, checksum-verified; not `gitleaks-action`, which has a proprietary EULA) | required |
 | `sast` | ruff `S` (bandit) rules on new packages | advisory → required after triage |
 | `image` | `docker buildx build` api + backup (no push on PRs); reproducibility check (build twice, compare digests, or `SOURCE_DATE_EPOCH`); image file scan (T-IMG-03); container scan (**Grype** via `anchore/scan-action` pinned by commit SHA; Trivy is not recommended after the March 2026 `trivy-action` tag compromise, CVE-2026-33634) | required (critical); SBOM artifact (BuildKit `--sbom=true`) |
-| `compose` | `docker compose config -q`; `caddy validate` on the Caddyfile | required |
+| `compose` | `docker compose config -q`; `caddy validate` on the Caddyfile (local/CI proxy; the cloud edge is NPM and its config is not in Git, D-53) | required |
 | `release` (tags only, manual approval environment) | push images to the registry, record digests in the release notes | operator approval |
 
 Every third-party action stays pinned by SHA (existing practice); Dependabot also covers the
@@ -295,7 +298,7 @@ The exact 3.2a list, with versions, licences and risks, is in
 - the `postgres` service image.
 
 For 3.2b: `age` and an S3 client in the backup image (for example `rclone` or the AWS CLI),
-the Caddy image, the email provider and the uptime monitor. The same metadata conditions as D-06 apply: latest version,
+the NPM image (D-53; replaces the Caddy image on the VM), the email provider and the uptime monitor. The same metadata conditions as D-06 apply: latest version,
 advisories checked on the day, no release younger than 7 days, pinned by digest/SHA.
 
 ### 7.4 Release checklist

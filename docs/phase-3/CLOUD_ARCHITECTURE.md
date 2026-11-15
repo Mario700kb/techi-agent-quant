@@ -84,7 +84,7 @@ runs (read with `immutable=1`), so it cannot stand in for the Windows database.
 | Bind policy | Replace "warn" with: loopback by default; non-loopback only in an explicit `--behind-proxy` mode that requires auth configured, an allowed-host list and a trusted-proxy list (D-42; revises D-19) | `maq_api/cli.py` |
 | CORS | Same-origin in production (empty allowlist); dev keeps Vite origins | `app.py`, `settings.py` |
 | Swagger UI | Disabled unless `MAQ_API_ENABLE_DOCS=1`; never public in production | `app.py` |
-| Gateway URL policy | Recognise a configured tunnel CIDR (WireGuard) as an encrypted transport instead of `private_http` "unencrypted" | `services/endpoint.py` |
+| Gateway URL policy | Recognise a configured tunnel CIDR (ZeroTier, D-54) as an encrypted transport instead of `private_http` "unencrypted" | `services/endpoint.py` |
 | Topology | Add `cloud` (Linux API in a container, gateway reached over a tunnel); keep `single_host` / `split` | `services/runtime.py`, dashboard runtime view |
 | Logging | JSON to stdout when `MAQ_LOG_FORMAT=json`; no file handlers in containers | `maq_core/logging.py`, `maq_api/cli.py` |
 | DB engine | Explicit pool size for one worker (`pool_size` ≈ 5, `max_overflow` ≈ 5), `pool_pre_ping` kept; `connect_args` with `application_name` | `db/session.py` |
@@ -97,12 +97,13 @@ runs (read with `immutable=1`), so it cannot stand in for the Windows database.
 
 **NEW**
 - `docker/api.Dockerfile`, `docker/backup.Dockerfile`, `compose.yaml`, `compose.dev.yaml`,
-  `docker/Caddyfile`, `.dockerignore` (DOCKER_TOPOLOGY).
+  `docker/Caddyfile` (local/CI only since D-53; the cloud edge is NPM), `.dockerignore`
+  (DOCKER_TOPOLOGY).
 - Operator auth, session, CSRF, TOTP (CLOUD_SECURITY §2), credential store with a file KEK
   provider (CLOUD_SECURITY §4).
 - AI API adapters for OpenAI and Anthropic (CLOUD_AI_RUNTIME §5).
 - SQLite→PostgreSQL copy and verification command (CLOUD_DATABASE_MIGRATION §5).
-- Encrypted backup job and restore runbook; host provisioning runbook; WireGuard
+- Encrypted backup job and restore runbook; host provisioning runbook; ZeroTier
   configuration and runbook (CLOUD_OPERATIONS, MT5_CLOUD_OPTIONS §5).
 - CI: PostgreSQL job, image build, image scan, dependency audit, secret scan (CLOUD_OPERATIONS §7).
 - Admin network + operator allowlist file, TOTP and recovery codes (CLOUD_SECURITY §2.8–2.10).
@@ -118,8 +119,8 @@ runs (read with `immutable=1`), so it cannot stand in for the Windows database.
 | Subscription-authenticated Codex/Claude CLIs on an unattended server | Not adopted (CLOUD_AI_RUNTIME §3); vendor terms. |
 | Binance reachability and eligibility from the chosen Linode region | **Unverified**: Binance's restricted-location list could not be retrieved during this review (LINODE_DEPLOYMENT_DESIGN §2). |
 | Compose `secrets:` ownership/mode semantics outside Swarm | Verify in 3.2 (DOCKER_TOPOLOGY §5). |
-| Caddy handling of client-supplied `X-Forwarded-*` | Verify by test in 3.2 (T-PROXY-02). |
-| Routing from a Docker bridge network to a host WireGuard interface | Verify in 3.3 (T-NET-03). |
+| Edge proxy handling of client-supplied `X-Forwarded-*` | NPM appends (D-53); the api reads right to left. Verify by test in 3.2b (T-PROXY-02). |
+| Routing from a Docker bridge network to the host ZeroTier interface (D-54) | Verify in 3.3 (T-NET-03). |
 | Linode-native secret manager | None found (search 2026-11-14); treated as unavailable. |
 | Windows VPS price, domain price, GHCR private-storage cost | Unverified estimates (LINODE_DEPLOYMENT_DESIGN §5). |
 
@@ -132,11 +133,11 @@ runs (read with `immutable=1`), so it cannot stand in for the Windows database.
         │ HTTPS 443 (TLS 1.2+, HSTS) — the only public application port
         ▼
 ╔══════════════════════ Linode VM (Ubuntu LTS, Docker Engine + Compose) ══════════════════════╗
-║  Cloud Firewall: 443/80 allowlist (dark launch), then any · 22 allowlist · 51820/udp · deny  ║
+║  Cloud Firewall: 443/80 allowlist (dark launch), then any · 22 allowlist · deny (ZeroTier)   ║
 ║                                                                                              ║
 ║  ┌─────────────── network "edge" ───────────────┐                                           ║
-║  │ proxy (Caddy)                                │  ACME TLS, HSTS, headers, body limits,    ║
-║  │  publishes 80/443                            │  strips client X-Forwarded-*              ║
+║  │ proxy (Nginx Proxy Manager, D-53)            │  ACME TLS, HSTS, body limits, timeouts;   ║
+║  │  publishes 80/443 · admin UI 127.0.0.1:81    │  appends X-Forwarded-For (api: R→L)       ║
 ║  └──────────────┬───────────────────────────────┘                                           ║
 ║                 │ HTTP :8000 (internal only)                                                 ║
 ║  ┌──────────────▼──────────────────────────────────────────────────────────────────────┐   ║
@@ -144,7 +145,7 @@ runs (read with `immutable=1`), so it cannot stand in for the Windows database.
 ║  │  Auth boundary: sessions · CSRF · Host/Origin · TOTP · rate limits · audit          │   ║
 ║  │  Dashboard SPA (static, built into the image)                                       │   ║
 ║  │  Configuration Center · Credential store (AES-256-GCM, KEK from /run/secrets)       │   ║
-║  │  Engine registry ─┬─ MT5 engine (gateway client over WireGuard)                     │   ║
+║  │  Engine registry ─┬─ MT5 engine (gateway client over ZeroTier)                      │   ║
 ║  │                   └─ Binance Spot engine (REST + WS monitor task)                   │   ║
 ║  │  Spot paper engine · Fusion · Risk (legacy guards / maq_risk.spot)                  │   ║
 ║  │  Analysis service (one worker thread) → AI API adapters (OpenAI, Anthropic, NVIDIA) │   ║
@@ -155,15 +156,15 @@ runs (read with `immutable=1`), so it cannot stand in for the Windows database.
 ║  │ postgres            │◄──│ backup (one-shot,     │──────────┼─► Object Storage (S3 API)  ║
 ║  │ volume pgdata       │   │ host systemd timer)   │          │   age-encrypted dumps      ║
 ║  └─────────────────────┘   └───────────────────────┘          │                            ║
-║  host: wg0 10.77.0.1/24 ◄──────── WireGuard (UDP 51820) ──────┼──────────────┐             ║
+║  host: zt* <zt-vm-ip> ◄──── ZeroTier (outbound UDP 9993) ─────┼──────────────┐             ║
 ╚═══════════════════════════════════════════════════════════════╪══════════════╪═════════════╝
                                                                 │              │
          Binance Spot public data (data-api / data-stream)  ◄───┤              │
          Binance api.binance.com (signed GET, optional)      ◄───┤              │
          OpenAI API · Anthropic API · NVIDIA NIM (metered)   ◄───┘              │
                                                                                ▼
-                     Windows host (operator PC or Windows VPS): wg 10.77.0.2
-                     maq-gateway (binds 10.77.0.2:8765, DEMO-only, writes 403)
+                     Windows host (operator PC or Windows VPS): ZeroTier <zt-gw-ip>
+                     maq-gateway (binds <zt-gw-ip>:8765, DEMO-only, writes 403, TLS)
                      MT5 terminal (DEMO login stays on this host)
 ```
 
@@ -180,7 +181,7 @@ F4 Binance data       api Binance task ⇄ data-stream.binance.vision (WSS) + da
                       → closed-candle validation → postgres.market_candles / snapshots
 F5 Binance account    api → api.binance.com signed GET (apiRestrictions first; read-only only)
                       → balances shown as "real, read-only"; never paper inputs
-F6 MT5 data           api ─HTTP over WireGuard→ gateway (bearer token from secret store)
+F6 MT5 data           api ─HTTP(S) over ZeroTier→ gateway (bearer token from secret store)
                       → MT5 terminal (DEMO) → quotes/bars → freshness → postgres
 F7 AI analysis        operator request + one-time confirmation + host paid switch
                       → market context (fresh only) → AI API adapters (one call each, no
@@ -201,14 +202,14 @@ F10 Deploy            operator SSH → pull image by digest → migrate one-shot
 | TB4 | api ↔ postgres | SQL on `backend` (internal network) | DB password from a secret file; least-privilege role; no published port | the KEK |
 | TB5 | api ↔ secret material | `/run/secrets/*` files | read-only mount, owner = api UID, mode 0400; never in env, logs or responses | plaintext to DB or logs |
 | TB6 | api ↔ external APIs | HTTPS egress | host allowlists (Binance, AI providers); explicit timeouts; no retries for paid calls; redacted errors | MT5 login, KEK, session data |
-| TB7 | Linode ↔ Windows gateway | HTTP inside WireGuard | WireGuard keys (peer identity, replay protection), gateway bearer token, gateway binds only to the tunnel address, Windows firewall scoped to `10.77.0.1` | MT5 password, trading writes |
+| TB7 | Linode ↔ Windows gateway | HTTP(S) inside ZeroTier (D-54) | ZeroTier encryption; member authorization and static IPs (the controller is a third party); gateway TLS with a pinned certificate; gateway bearer token; gateway binds only to its tunnel address; Windows firewall scoped to the VM's ZeroTier IP | MT5 password, trading writes |
 | TB8 | Host/operator ↔ VM | SSH | keys only, no root login, source-IP restricted, audit via `auth.log` | passwords |
 | TB9 | VM ↔ backup storage | S3 API over HTTPS | write-only bucket key on the VM; age public key on the VM, private key offline | the KEK (stored separately), age private key |
 | TB10 | CI ↔ registry ↔ VM | image push/pull | images pinned by digest; manual deploy; no CI credential on the VM except a pull-only token | deploy rights for CI |
 
 Every database, internal worker, credential and gateway port stays off the public internet:
-the only listeners on the public interface are Caddy (80/443), sshd (22, firewall-restricted)
-and WireGuard (51820/udp, which ignores unauthenticated packets).
+the only listeners on the public interface are the edge proxy (NPM, 80/443; D-53), sshd (22, firewall-restricted)
+and nothing for the tunnel: ZeroTier connects outbound (D-54).
 
 ## 4. Principles kept from Phase 3.1 (unchanged)
 

@@ -47,6 +47,14 @@ from Postgres (and `LISTEN/NOTIFY` for change events). That design is deferred, 
 
 ## 2. Per-service design
 
+> **Cloud edge changed by [D-53](DECISIONS.md#d-53) (2026-11-15):** on the Linode VM the
+> `proxy` column below (Caddy) is **not deployed**. The edge is Nginx Proxy Manager
+> (`jc21/nginx-proxy-manager`, pinned by version and digest), run outside this Compose project.
+> It publishes 80/443, keeps its admin UI on `127.0.0.1:81`, stores its state in the `npm_data`
+> and `npm_letsencrypt` volumes, runs as root inside its container (vendor image, never with
+> a Docker socket mount), and forwards directly to `api:8000`. The Caddy column stays valid
+> for local Docker and the CI `compose-linux` rehearsal.
+
 | | `proxy` | `api` | `postgres` | `migrate` | `backup` |
 |---|---|---|---|---|---|
 | Responsibility | TLS termination, ACME, HSTS, redirects 80→443, header hygiene, body/time limits, reverse proxy to `api:8000` | everything in §1.1 | authoritative DB | schema upgrade | dump → encrypt → upload → prune |
@@ -114,11 +122,16 @@ networks:
 
 - `postgres` is only on `backend` (internal): it has no egress and nothing can reach it from
   the host's public interface.
-- The api reaches the Windows gateway over the host's `wg0` interface through Docker's
-  outbound NAT. Validation T-NET-03 confirms the route, and T-NET-04 confirms that the
-  gateway is not reachable from `proxy` or `postgres`. An iptables `DOCKER-USER` rule limits
-  `10.77.0.0/24` to the `edge` bridge subnet.
+- The api reaches the Windows gateway over the host's ZeroTier interface (`zt*`, D-54) through
+  Docker's outbound NAT. Validation T-NET-03 confirms the route, and T-NET-04 confirms that
+  the gateway is not reachable from `proxy` or `postgres`. An iptables `DOCKER-USER` rule
+  limits the ZeroTier range to the api's fixed address (see the cloud note below).
 - No container gets `extra_hosts` or host networking.
+- **Cloud (D-53):** NPM joins the project's `edge` network (Compose names it `<project>_edge`)
+  as an external member with a fixed address. That address is `MAQ_API_TRUSTED_PROXIES`.
+  Because NPM is then on `edge`, the `DOCKER-USER` rule for the ZeroTier range must name the
+  **api's fixed address**, not the whole `edge` subnet. Otherwise NPM could reach the
+  Windows gateway, and T-NET-04 would fail.
 
 ## 5. Secrets
 

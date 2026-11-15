@@ -23,20 +23,20 @@ operator's existing PC or a Windows VPS. The cloud api reaches it over a private
 | Aspect | Assessment |
 |---|---|
 | Code reuse | **Full.** Gateway (DEMO-only, writes 403, bearer token, private bind, optional TLS, server clock and offset detection) and api client (`Mt5GatewayBroker`, `MarketMonitor` with backoff, freshness, symbol resolution, diagnostics) exist and are tested, including against the real gateway app on a local socket. |
-| Changes | small: classify the tunnel CIDR as encrypted (`services/endpoint.py`); bind the gateway to the WireGuard address; one token per gateway connection in the credential store (3.3); topology `cloud` |
+| Changes | small: classify the tunnel CIDR as encrypted (`services/endpoint.py`); bind the gateway to the tunnel address (ZeroTier since D-54); one token per gateway connection in the credential store (3.3); topology `cloud` |
 | Reliability | as good as the Windows host. Windows Update reboots and terminal restarts are the main interruptions |
-| Gateway authentication | WireGuard peer key (identity) + bearer token (≥ 16 chars, constant-time compare) |
-| Connectivity | the Windows side initiates the WireGuard handshake (`PersistentKeepalive = 25`), so a home PC behind NAT needs **no inbound port**. HTTP requests then flow api → gateway inside the tunnel |
-| Heartbeats | WireGuard keepalive (transport) + the api's existing 10 s poll of `/status` and ticks (application) |
-| Reconnection | WireGuard re-handshakes automatically; `MarketMonitor` already implements backoff and the `rejected`/`unreachable` states |
+| Gateway authentication | **D-54:** ZeroTier member authorization (controller-managed) + gateway TLS with a pinned certificate (recommended under ZeroTier) + bearer token (≥ 16 chars, constant-time compare). *Was: WireGuard peer key.* |
+| Connectivity | **D-54:** both sides connect outbound to ZeroTier (UDP 9993) and punch through NAT, with relays as fallback, so **neither side needs an inbound port**. *Was: Windows initiates the WireGuard handshake.* HTTP requests then flow api → gateway inside the tunnel |
+| Heartbeats | ZeroTier peer liveness (transport, D-54) + the api's existing 10 s poll of `/status` and ticks (application) |
+| Reconnection | ZeroTier reconnects automatically (D-54); `MarketMonitor` already implements backoff and the `rejected`/`unreachable` states |
 | Data freshness | existing classifier with the gateway's server clock (`--server-offset-hours auto`) |
 | Failure recovery | gateway down → MT5 engine `unreachable`, quotes `unavailable`, MT5 analysis refused (`no_data`); Binance and paper continue; nothing is guessed |
 | Cost | existing PC: $0 hosting (electricity; availability depends on the PC staying on). Windows VPS: ≈ $15–45/month (**unverified range**; Linode does not offer Windows images as a standard product) |
 | Windows updates/restarts | set Active Hours and a maintenance window; run the gateway as a scheduled task "at log on" for the user that owns the terminal session (the gateway prefers the logged-in terminal); auto-logon only on a dedicated VPS, never on a shared PC; the dashboard shows the outage honestly |
 
-**Exposure.** The gateway binds only to its WireGuard address (`10.77.0.2`); `bind_problem()`
+**Exposure.** The gateway binds only to its ZeroTier address (static, D-54); `bind_problem()`
 already refuses `0.0.0.0` and public addresses. The Windows firewall admits TCP 8765 only from
-`10.77.0.1` on the WireGuard interface. Nothing is opened on the public interface of the
+the VM's ZeroTier address on the ZeroTier adapter. Nothing is opened on the public interface of the
 Windows host.
 
 ## 3. Option B — MT5 under Wine on Linux/Docker
@@ -128,6 +128,13 @@ before evaluating any broker:
 | Observability | `wg show` (latest handshake, bytes); a host timer exports the handshake age as a system event | admin console + `tailscale status` | custom |
 | Fit | best balance of simplicity, no third party, existing code | best convenience; acceptable alternative | rejected for Phase 3 |
 
+> **Superseded by D-54 (2026-11-15): the operator chose ZeroTier.** It is not in the table
+> above. Compared with WireGuard: no inbound port on either side (like Tailscale), its own
+> encrypted protocol (not WireGuard), and a **third-party controller** that authorizes members
+> and assigns IPs (like Tailscale's coordination server). The required mitigations are in
+> D-54: private network, static member IPs, a VM-side `zt*` filter, and gateway TLS pinning.
+> The paragraph below is kept for traceability.
+
 **Recommendation (D-35): host-level WireGuard**, `10.77.0.0/24`, Linode `10.77.0.1`, Windows
 gateway `10.77.0.2`, one peer per gateway. The api container reaches `10.77.0.2:8765` through
 the host route (T-NET-03). An iptables `DOCKER-USER` rule allows `10.77.0.0/24` only from the
@@ -137,7 +144,7 @@ is an acceptable alternative if the operator prefers no open UDP port (open deci
 Layered on top of the tunnel (no change to the gateway): the bearer token (stored in the
 credential store from 3.3; rotated by changing it on both sides); optional gateway TLS
 (`--ssl-certfile`) if defence in depth is wanted; the DEMO-only check and write 403 unchanged.
-**Observability:** handshake age > 3 min → MT5 link `tunnel_down` event; poll failures
+**Observability:** gateway peer not seen by `zerotier-cli peers` for > 3 min (D-54; was: handshake age) → MT5 link `tunnel_down` event; poll failures
 follow the existing `MarketMonitor` states. Both raise email alerts (`mt5.tunnel_down`,
 `mt5.unreachable`; CLOUD_OPERATIONS §5.1, D-43).
 
@@ -154,7 +161,7 @@ development and CI. Option B evaluates whether Wine could also serve production.
 
 | Role | Choice |
 |---|---|
-| **Preferred production architecture** | **Option A**: existing Windows gateway + MT5 terminal on a Windows host, reached over **WireGuard**. Start with the operator's existing Windows PC (no cost, already configured); move to a Windows VPS if availability measurements in 3.7 fall short (target ≥ 99 % of market hours). |
+| **Preferred production architecture** | **Option A**: existing Windows gateway + MT5 terminal on a Windows host, reached over **ZeroTier** (D-54; was WireGuard). Start with the operator's existing Windows PC (no cost, already configured); move to a Windows VPS if availability measurements in 3.7 fall short (target ≥ 99 % of market hours). |
 | **Experimental alternative** | **Option B1**: the existing gateway under Wine on a disposable Linode, PoC with the acceptance criteria in §3.1. |
 | **Fallback strategy** | If the Windows host is down, the MT5 engine shows `unreachable` and MT5 analysis is refused. Binance, paper trading and history stay available. The legacy local stack (Windows single host, D-19) remains runnable for MT5 work until the cloud link is accepted. |
 | Not feasible now | **Option C** for MetaQuotes-Demo; re-evaluated only if the broker changes (§4). |

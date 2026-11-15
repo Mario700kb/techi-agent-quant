@@ -5,13 +5,18 @@
   (PHASE_3_REVISED_ROADMAP). Region **Frankfurt approved** (OD-2), subject to the blocking
   reachability gate in §2.
 - Decisions: [D-26, D-27, D-28, D-30](DECISIONS.md#d-26).
+- **Update 2026-11-15 ([D-53](DECISIONS.md#d-53)):** the operator has created the VM in
+  **Frankfurt** (1 vCPU / 1 GB / 25 GB for now; resize to 4 GB later). A read-only audit
+  was run on it. No TECHI component is deployed, and 3.2b is still not authorized. The edge
+  proxy is **Nginx Proxy Manager** instead of Caddy. Its consequences for this design are
+  listed in D-53.
 
 ---
 
 ## 1. Shape of the deployment
 
 One Linode Compute Instance runs the whole Compose project (DOCKER_TOPOLOGY). MT5 runs on a
-separate Windows host reached through WireGuard (MT5_CLOUD_OPTIONS). There is no Kubernetes,
+separate Windows host reached through ZeroTier (D-54; MT5_CLOUD_OPTIONS). There is no Kubernetes,
 no load balancer and no managed database:
 
 - **Single operator, single tenant.** One administrator, a handful of sessions, two Binance
@@ -63,6 +68,9 @@ The WebSocket check (`wss://data-stream.binance.vision/ws/btcusdt@kline_15m`, re
 messages and close) runs in the same step through a one-off container. Record the region,
 IPv4/IPv6 and results in the Phase 3.2b report.
 
+**Result, 2026-11-15 (D-53):** HTTP part **PASS** from the Frankfurt VM: all four URLs
+returned 200. The WebSocket part is **Pending**. T-BINR-02 still repeats the check in 3.4.
+
 **Gate semantics.**
 - **Any failure blocks Binance activation.** No Binance connection may be enabled in the
   Configuration Center, and Phase 3.4 does not start.
@@ -86,8 +94,8 @@ replaced by measurements** in Phase 3.2b (T-OPS-01).
 |---|---|---|---|---|
 | Ubuntu + sshd + journald + unattended-upgrades | 250–350 MB | 400 MB | ~0 | typical minimal server |
 | dockerd + containerd + shims | 120–200 MB | 250 MB | ~0 | per-daemon baseline |
-| WireGuard (kernel) | < 5 MB | — | ~0 | kernel module |
-| proxy (Caddy) | 30–60 MB | 120 MB (TLS handshakes) | ~0 | single-binary proxy |
+| ZeroTier (`zerotier-one`, D-54) | ≈ 10–30 MB (estimate, to measure) | — | ~0 | user-space daemon (WireGuard was a kernel module, < 5 MB) |
+| proxy (Nginx Proxy Manager, D-53) | ≈ 105 MB (measured 2026-11-15, idle, no proxy host) | ≈ 150–200 MB (estimate) | ~0 | nginx + Node.js admin backend in one container (Caddy was estimated at 30–60 MB) |
 | api (Python 3.13, FastAPI, SQLAlchemy, numpy, legacy modules, openai SDK) | 250–450 MB | 800 MB (analysis with 4 provider threads, 100-bar contexts, JSON) | 2–10 % of 1 vCPU | imports + in-memory snapshots |
 | Binance WS + REST inside api | +30–80 MB | +120 MB (gap backfill of 1,000 candles) | < 5 % | 2 streams × 2 symbols |
 | postgres (`shared_buffers=256MB`, `max_connections=30`) | 300–500 MB incl. page cache use | 900 MB (pg_dump, VACUUM) | < 5 % | small DB, mostly cached |
@@ -115,7 +123,7 @@ recommended design.
 | Local backup staging | ≤ 1 GB | deleted after upload |
 | **Total year 1** | **≈ 12–18 GB** | ample headroom |
 
-**Network.** Binance WS ≈ a few KB/s (< 15 GB/month), MT5 polling over WireGuard < 5 GB/month,
+**Network.** Binance WS ≈ a few KB/s (< 15 GB/month), MT5 polling over ZeroTier < 5 GB/month (more if the path is relayed),
 AI calls ≈ 25–40 KB per call, dashboards < 5 GB/month, backups < 10 GB/month. The 4 TB
 monthly transfer of the 4 GB plan is not a constraint. Egress overage is US$0.005/GB.
 
@@ -165,7 +173,7 @@ measured steal.
 | Block Storage | 0 (not needed) | 0 | ✅ $0.10/GB-month if ever added |
 | Cloud Firewall, VLAN | 0 | 0 | ✅ "no additional charge" (Akamai product pages) |
 | Domain name | ≈ 1–2 (≈ $10–20/year) | ≈ 1–2 | ⚠ registrar-dependent, unverified |
-| TLS certificates (Let's Encrypt via Caddy ACME) | 0 | 0 | ✅ |
+| TLS certificates (Let's Encrypt via NPM, D-53) | 0 | 0 | ✅ |
 | Monitoring (Linode alerts + free external uptime ping) | 0 | 0 | ⚠ third-party free tiers change |
 | Email alert provider (HTTPS API, alert volume only; OD-7) | ≈ 0–15 | ≈ 0–15 | ⚠ provider not chosen; pricing unverified |
 | Container registry (GHCR private) | 0–? | 0–? | ⚠ storage quota/pricing unverified; fallback `docker save \| ssh docker load` costs nothing |
@@ -204,13 +212,19 @@ before a call (CLOUD_AI_RUNTIME §6).
 
 ## 7. Host baseline (applied in Phase 3.2b)
 
+> **State on 2026-11-15 ([D-53](DECISIONS.md#d-53)):** the VM does not yet meet this baseline.
+> The open items are kept in the operator's notes, not in this public repository. Host
+> hardening is the operator's own work. `"userland-proxy": false` has been applied. The proxy
+> is NPM, forwarding directly to the api (D-53, topology b), so the `Caddyfile` does not apply
+> to the VM.
+
 - Ubuntu 24.04 LTS image; `unattended-upgrades` for security updates with **no automatic
   reboot**. The operator reboots in a maintenance window.
 - A non-root admin user with SSH key only; `PermitRootLogin no`, `PasswordAuthentication no`;
   Linode Lish console as the break-glass path. The Linode account has 2FA.
 - **Cloud Firewall** (Linode, applied at the network edge): inbound 443 and 80 (80 only for
-  ACME/redirect); 22 from the operator's current IPs only; 51820/udp from any address
-  (WireGuard is silent to unauthenticated packets); default deny. Outbound: allow (needed for
+  ACME/redirect); 22 from the operator's current IPs only; no tunnel port (ZeroTier connects outbound on UDP
+  9993, D-54; opening `9993/udp` is optional and only helps a direct path); default deny. Outbound: allow (needed for
   Binance, AI APIs, ACME, Object Storage, OS updates).
 - **Docker bypasses `ufw`** for published ports, so the host firewall cannot be the only
   filter. That is why the design (a) publishes only the proxy's ports and (b) relies on the
@@ -220,7 +234,7 @@ before a call (CLOUD_AI_RUNTIME §6).
 - **Dark launch:** the Cloud Firewall admits 443/80 only from the operator allowlist until the
   CLOUD_SECURITY §2.1 gate passes (OD-4). Allowlist management and travel access: CLOUD_SECURITY §2.9.
 - **Boot:** `docker.service` enabled; a `techi.service` unit starts the Compose project after
-  Docker, the network and `wg-quick@wg0`; the KEK is read from the host file with no manual
+  Docker, the network and `zerotier-one.service` (D-54); the KEK is read from the host file with no manual
   step (CLOUD_SECURITY §4.3).
 - **Outbound SMTP** (25/465/587) may be restricted on the account (Akamai "Send email" docs);
   the alert design uses the provider's HTTPS API, so no unblock is needed (CLOUD_OPERATIONS §5.1).
@@ -228,6 +242,7 @@ before a call (CLOUD_AI_RUNTIME §6).
   the VM (CLOUD_OPERATIONS §2.3).
 - Swap: 1 GB swap file with `vm.swappiness=10` (a cushion against OOM, not capacity).
 - Time: `systemd-timesyncd` (Binance signed calls need a skew below 5 s; D-10).
-- Directory layout: `/opt/techi/` (compose files, Caddyfile, `.env` without secrets),
+- Directory layout: `/opt/techi/` (compose files, `.env` without secrets; no Caddyfile on the
+  VM since D-53, because NPM keeps its config in the `npm_data` volume),
   `/etc/techi/secrets/` (root:root 0700; files owned by the container UIDs, 0400),
   Docker volumes for data.

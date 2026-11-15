@@ -364,7 +364,7 @@ implementation, provisioning or deployment: each subphase still needs its own ap
 | OD-7 Alert channel | **Email** | D-43 |
 
 Still open, not needed before 3.2a: OD-1 (CLI in the cloud, by 3.6), OD-3 (WireGuard or
-Tailscale, by 3.3), OD-8 (Windows PC or VPS, by 3.7), OD-9 (AI model and budget, by 3.6),
+Tailscale, by 3.3; **closed 2026-11-15 by D-54: ZeroTier**), OD-8 (Windows PC or VPS, by 3.7), OD-9 (AI model and budget, by 3.6),
 OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 
 <a id="d-26"></a>
@@ -457,6 +457,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 
 <a id="d-35"></a>
 ### D-35 · MT5 link: host-level WireGuard
+- **Superseded by [D-54](#d-54) (2026-11-15): the transport is ZeroTier.** Text below kept for traceability.
 - **Decision:** `10.77.0.0/24`, with the Windows peer initiating (no inbound port on
   Windows). The gateway binds to its tunnel address, and the bearer token stays.
   `endpoint.py` learns the tunnel CIDR. Tailscale is the alternative (OD-3). The
@@ -806,3 +807,165 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
   2026-11-19); B-REH-1 (T-MIG-05 on the P4 copy, operator authorization); B-REV-1 (human
   review); B-ADR-1 (ADR-0015 acceptance, now including 0004a); the 3.2b authorization.
   `BROKER_WRITES_LOCKED: Final = True` is unchanged.
+
+<a id="d-53"></a>
+### D-53 · Linode VM exists (Frankfurt); edge proxy is Nginx Proxy Manager instead of Caddy
+- **Recorded (operator, 2026-11-15):** the operator created the Linode VM themselves. A
+  read-only audit was run on it the same day. Nothing on the host was changed, and no TECHI
+  component is deployed. This records facts and operator choices. It **does not** authorize
+  Phase 3.2b, which still needs the GO items in D-52.
+- **VM (audit 2026-11-15):** region **Frankfurt** (confirmed by the operator; closes the
+  region part of OD-2). Ubuntu 24.04.5 LTS, kernel 6.8, **1 vCPU, 1 GB RAM /
+  25 GB disk** (22 % used), 496 MB swap partition. Docker 29.9.3, Compose v5.7.1. The public
+  IPv4/IPv6 are kept in the operator's notes, not in the repository.
+- **Operator decisions:**
+  1. **Plan size:** stays at 1 GB for now. Resizing to Shared 4 GB (D-28) is a later step.
+     Until then the full stack (PostgreSQL + api + backup + proxy) is **not** expected to
+     fit. Measured NPM resident memory: ~104 MiB.
+  2. **Host hardening** (SSH, Cloud Firewall, fail2ban, reboot window) is the operator's
+     own work, on their schedule. The existing `authorized_keys` must not be changed.
+  3. **Edge proxy: Nginx Proxy Manager (NPM)** replaces Caddy as the TLS/ACME edge on the VM.
+- **Gaps against LINODE_DEPLOYMENT_DESIGN §7:** the host does not yet meet the §7 baseline.
+  The open items are listed in the operator's notes, not here, because this repository is
+  public. All of them are re-checked before 3.2b exposes anything.
+- **T-BINR-01 (HTTP part) PASS, 2026-11-15**, from the VM: `data-api.binance.vision`
+  `/api/v3/ping`, `/api/v3/time`, `/api/v3/exchangeInfo` (BTCUSDT, ETHUSDT) and
+  `api.binance.com/api/v3/ping` all returned **200**. The WebSocket part
+  (`data-stream.binance.vision`) is still **Pending**.
+- **NPM facts (as installed):** `jc21/nginx-proxy-manager`, not yet pinned (the version and
+  digest are in the operator's notes until the pin lands in Git), runs outside the
+  TECHI Compose project, processes as root in the container, admin UI on `127.0.0.1:81` only,
+  volumes `npm_data` and `npm_letsencrypt`. No proxy host is configured yet.
+- **Consequences: what the Caddy-based design assumed and NPM changes.** These must be
+  resolved before 3.2b exposes the api:
+  - **Forwarded headers (CLOUD_SECURITY §2.6, T-PROXY-02):** NPM's `proxy.conf` uses
+    `X-Forwarded-For $proxy_add_x_forwarded_for`, so a client-supplied value is **appended
+    to, not replaced**. The design's "replaced, not appended" premise no longer holds.
+    The api applies uvicorn 0.54's `ProxyHeadersMiddleware` with the exact
+    `MAQ_API_TRUSTED_PROXIES` list (`app.py`). That middleware walks the header right to left
+    and returns the first untrusted address (checked in the installed source), so with NPM
+    as the single trusted hop a spoofed leftmost value should be ignored. This is still
+    **unverified end to end**. T-PROXY-02 must be rewritten for NPM and pass, because rate
+    limiting and the admin-network check (D-44) depend on the client IP.
+  - **Topology: ✅ (b) NPM → api directly (operator, 2026-11-15).** (a) NPM → Caddy → api was
+    recommended because it changes less of what 3.2a tested. The operator chose (b) instead:
+    one hop and one proxy to operate. In the cloud, Caddy leaves the stack and the
+    `proxy` service is not started on the VM. `compose.yaml`'s Caddy stays the **local / CI**
+    proxy, so the 3.2a evidence and the `compose-linux` rehearsal are unchanged and remain
+    evidence for the api only, not for the cloud edge.
+  - **Caddy duties now configured in the NPM proxy host** (SSL tab + Advanced tab). 3.2b
+    verifies each one:
+    | Duty (was Caddy) | NPM setting |
+    |---|---|
+    | Only the allowed host reaches the api (others 421/400) | one proxy host for the domain only. NPM *Default Site* = "No response (444)" or 404, never forwarding. `TrustedHostMiddleware` stays |
+    | TLS, ACME, 80 → 443 | Let's Encrypt certificate, *Force SSL*, HTTP/2 |
+    | HSTS `max-age=31536000; includeSubDomains` | *HSTS Enabled* + *HSTS Subdomains* (no `preload` until the domain is stable) |
+    | Request body ≤ 1 MB | Advanced: `client_max_body_size 1m;` (NPM default is `2000m`) |
+    | Header / body / 60 s response timeouts | Advanced: `client_header_timeout`, `client_body_timeout`, `proxy_read_timeout 60s`, `proxy_send_timeout 60s` |
+    | No `Server` version | `server_tokens off` (already in NPM's `nginx.conf`) |
+    | Access log without `Authorization`, `Cookie`, `X-CSRF-Token` | NPM's default log format records none of them. Do not add a custom format that does |
+  - **Forwarded headers:** NPM appends to `X-Forwarded-For`, and the api's right-to-left
+    parsing (above) is the control. NPM's `proxy.conf` is included inside its generated
+    `location` blocks, so a server-level `proxy_set_header` in the Advanced tab would not
+    override it (nginx inheritance). T-PROXY-02 is therefore defined against the append
+    behaviour.
+  - **Network path:** NPM runs outside the TECHI Compose project. It joins the external
+    `edge` network with a fixed address (`docker network connect --ip <addr> edge
+    nginx-proxy-manager`, or the same in NPM's own compose file), forwards to `api:8000`, and
+    `MAQ_API_TRUSTED_PROXIES` is exactly that address (§2.6). The api still publishes no port.
+    **To verify (T-ADM-02):** client source addresses reach NPM unchanged, for IPv4 **and
+    IPv6**. Behind `docker-proxy` an IPv6 client can appear as the bridge gateway, which
+    would defeat the per-IP limits and the admin-network check, so the §7 daemon setting
+    `"userland-proxy": false` is required (applied 2026-11-15, see below).
+    Because NPM sits on `edge`, the `DOCKER-USER` rule for the tunnel subnet (ZeroTier since
+    D-54) must be narrowed
+    from the `edge` subnet to the api's fixed address (T-NET-04: the gateway is unreachable
+    from the proxy).
+  - **Supply chain and state:** pin NPM by version and digest instead of `:latest`, and
+    include the NPM image in the A-2 scan (`--fail-on critical`). The container runs as root:
+    accepted, because it is the vendor image and has no Docker socket mount. It must never be
+    given one. NPM's admin UI stays on `127.0.0.1:81`, reached only through an SSH tunnel, with
+    its own strong credential kept in the password manager. NPM keeps its configuration in
+    SQLite in `npm_data`, **not in Git**, so `npm_data` joins the backup scope and the
+    proxy-host settings above are recorded in the 3.2b runbook. Certificates stay re-issuable.
+  - **Docs updated for (b), 2026-11-15:** CLOUD_SECURITY §2.4–§2.7, DOCKER_TOPOLOGY §2,
+    CLOUD_ARCHITECTURE (diagram and listeners), CLOUD_OPERATIONS (config backup, updates,
+    cert expiry, `api.down`, CI `compose` gate, 3.2b dependency review), CLOUD_TEST_MATRIX
+    (T-WEB-01, T-WEB-05, T-PROXY-02, T-PROXY-03, T-ADM-02), LINODE_DEPLOYMENT_DESIGN §3, §5,
+    §7.
+- **Applied 2026-11-15 (operator approval):** `/etc/docker/daemon.json` =
+  `{"userland-proxy": false}` (validated with `dockerd --validate`),
+  then `systemctl restart docker`. NPM came back by itself. `docker-proxy` no longer runs. **The
+  client source address is now preserved**: NPM logged `[Client <operator IPv4>]` for a test
+  request from the operator's Mac. **Side effect: 80/443 no longer answer over IPv6.** NPM's
+  `proxy` network (compose project `/opt/docker/npm`) is IPv4-only, and without the userland
+  proxy Docker cannot map a host IPv6 port to an IPv4-only container. Before the domain gets
+  an AAAA record, either enable IPv6 on that network (`enable_ipv6` + a ULA subnet, so the
+  client address stays visible) or publish only an A record. The rest of the §7 daemon
+  settings (`live-restore`, log limits, `no-new-privileges`) are not applied yet.
+- `BROKER_WRITES_LOCKED: Final = True` is unchanged.
+
+<a id="d-54"></a>
+### D-54 · Private network: ZeroTier instead of WireGuard (closes OD-3)
+- **Decision (operator, 2026-11-15):** the VM ↔ Windows gateway link and the operator's
+  private access path use **ZeroTier**, not host-level WireGuard. This supersedes D-35's
+  transport. D-35 is kept unchanged for traceability. Everything layered *on top of* the
+  tunnel stays: the gateway binds only to its tunnel address, the bearer token, DEMO-only,
+  write 403, and `BROKER_WRITES_LOCKED`. The admin network (D-44) becomes the ZeroTier managed
+  range. ADR-0014 ("MT5 … reached through WireGuard") needs an amendment when 3.3 starts.
+- **What changes compared with WireGuard (MT5_CLOUD_OPTIONS §5):**
+  - **No open inbound UDP port** on the VM or on Windows. Both sides connect out (UDP 9993).
+    Packets go through ZeroTier's root/relay servers when a direct path is not possible. The
+    Cloud Firewall rule `51820/udp` is **dropped**. Opening `9993/udp` is optional and only
+    helps the path go direct.
+  - **Third-party trust (new):** the network controller (ZeroTier Central, unless
+    self-hosted) authorizes members and assigns their IPs. A compromised or malicious
+    controller could add a member, or give a member the gateway's or an operator's tunnel
+    IP. Mitigations, all required:
+    1. ZeroTier account with 2FA, and the network set to **private** (manual member
+       authorization).
+    2. **Static IP per member** (VM, gateway, operator laptop/phone), with no auto-assign
+       pool, and the member list recorded in the runbook.
+    3. A **VM-side `iptables` filter on the `zt*` interface**: inbound only from the listed
+       operator member IPs to 443, plus the established return traffic from the gateway, and
+       nothing else. The `DOCKER-USER` rule lets only the api's fixed address reach the
+       gateway IP.
+    4. **Gateway identity no longer rests on our own key pinning.** The optional gateway TLS
+       (`--ssl-certfile`, MT5_CLOUD_OPTIONS §5) becomes **recommended**, with the api pinning
+       the gateway certificate. Without it, a rogue member holding the gateway's IP would
+       receive the bearer token and could serve fake market data. Orders cannot follow from
+       this (writes are locked), but paper results and analysis could be poisoned.
+    5. Admin-network actions still require session + TOTP re-auth (D-44). Tunnel
+       membership alone is never sufficient.
+    A **self-hosted controller** removes the third party but adds a component to operate
+    and back up. It stays an option. **Recommendation:** hosted Central with mitigations 1–5
+    for now.
+  - **Addressing:** one RFC 1918 `/24` that overlaps neither Docker's pools (`172.16.0.0/12`,
+    `192.168.0.0/16` defaults) nor the operator's home LAN, replacing `10.77.0.0/24`. The
+    concrete range is chosen in Central and recorded in the runbook. `MAQ_API_ADMIN_NETWORKS`
+    stays private-only (A-3 accepts it).
+  - **Code (3.3):** `services/endpoint.py` classifies RFC 1918 as `private_http` with the
+    warning "unencrypted on this LAN". For the configured ZeroTier range that warning is
+    wrong. 3.3 adds a configured "encrypted tunnel CIDR" (the same change D-35 planned for
+    WireGuard). No code changes now.
+  - **Host:** `zerotier-one.service` replaces `wg-quick@wg0`. It is installed from ZeroTier's
+    signed apt repository, never `curl | bash`. It is a new host dependency under the D-06
+    rules (version, advisories, 7-day age, recorded in the 3.2b dependency review). The
+    member identity (`/var/lib/zerotier-one/identity.secret`) is a host secret, and like the
+    WireGuard private key before it, it is regenerable: re-join and re-authorize.
+  - **Observability:** `zerotier-cli info` (ONLINE) and `zerotier-cli peers` (the gateway's
+    path DIRECT/RELAY and latency) replace `wg show`. `tunnel_down` fires when the gateway
+    peer is not seen for > 3 min. A path stuck on RELAY is reported as a warning (latency).
+  - **Travel / admin path (to design in 3.3):** how browser traffic reaches NPM with a ZeroTier
+    source address. Options: split DNS for the domain to the VM's ZeroTier IP (the same
+    certificate stays valid), or a managed route. The design must not route the ZeroTier
+    underlay (UDP to the VM's public IP) into the tunnel itself. Until then the dark-launch
+    rule applies: Cloud Firewall allowlist entries.
+- **Unverified on 2026-11-15:** current ZeroTier Central plan limits and pricing, the client
+  version and its advisories, and the licence of the current client release. All are checked
+  in the 3.2b dependency review.
+- **Docs updated (2026-11-15):** MT5_CLOUD_OPTIONS §5, CLOUD_SECURITY, CLOUD_OPERATIONS,
+  CLOUD_ARCHITECTURE, CLOUD_TEST_MATRIX, DOCKER_TOPOLOGY §4, LINODE_DEPLOYMENT_DESIGN §7.
+  The concrete WireGuard items (51820/udp, `wg-quick@wg0`, `wg show`, `10.77.0.0/24`) are
+  replaced, and the rest carries a D-54 note.
+- `BROKER_WRITES_LOCKED: Final = True` is unchanged.

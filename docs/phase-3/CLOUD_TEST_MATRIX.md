@@ -37,16 +37,16 @@
 | T-AUTH-18 | U | login → TOTP step → full session; a pre-auth token cannot call any protected route | 3.2a |
 | T-AUTH-19 | U | session cookie is `__Host-techi_session`, `Secure; HttpOnly; SameSite=Strict; Path=/`, no `Domain` | 3.2a |
 | T-AUTH-20 | U | brute force: per-user lockout, per-IP limit using the proxy-supplied client IP, generic error message, similar timing for unknown users | 3.2a |
-| T-WEB-01 | U | Host not in the allowlist → 400 (api); Caddy answers no other site | 3.2a / 3.2b |
+| T-WEB-01 | U | Host not in the allowlist → 400 (api); the edge proxy answers no other site (NPM *Default Site* 444/404, never forwards; D-53) | 3.2a / 3.2b |
 | T-WEB-02 | U | non-GET with a missing/foreign `Origin` (and no matching `Referer`) → 403, login included | 3.2a |
 | T-WEB-03 | U | every `/api/v1` response has `Cache-Control: no-store` and the §2.5 header set; the SPA HTML has the CSP | 3.2a |
 | T-WEB-04 | U | `/api/v1/docs` and `/openapi.json` are 404 unless `MAQ_API_ENABLE_DOCS=1` | 3.2a |
-| T-WEB-05 | D | TLS: only TLS 1.2/1.3; HSTS present; HTTP → HTTPS redirect; certificate for the domain only | 3.2b |
+| T-WEB-05 | D | TLS: only TLS 1.2/1.3; HSTS present; HTTP → HTTPS redirect; certificate for the domain only; checked against NPM's settings (D-53) | 3.2b |
 | T-WEB-06 | U | the 500 handler returns no exception class name in production mode | 3.2a |
 | T-WEB-07 | U | the dashboard has no `dangerouslySetInnerHTML`; an AI rationale containing `<script>` renders as text (vitest) | 3.2a |
 | T-PROXY-01 | I | the api derives the client IP and scheme from `X-Forwarded-*` **only** when the peer is the proxy address; a direct peer's headers are ignored | 3.2a |
-| T-PROXY-02 | I | a client sending `X-Forwarded-For: 1.2.3.4` through Caddy: the api sees the real client IP (Caddy replaces, not appends) | 3.2a |
-| T-PROXY-03 | I | request bodies > 1 MB rejected by the proxy; slow-header requests time out | 3.2a |
+| T-PROXY-02 | I | a client sending `X-Forwarded-For: 1.2.3.4` through the edge proxy: the api sees the real client IP. NPM appends (D-53), so the api's right-to-left parsing must ignore the spoofed value; repeat with several spoofed entries and with the NPM address itself as the spoofed value | 3.2a (Caddy, local) / **3.2b (NPM)** |
+| T-PROXY-03 | I | request bodies > 1 MB rejected by the proxy; slow-header requests time out | 3.2a (Caddy, local) / **3.2b (NPM Advanced config, D-53)** |
 | T-LIVE-01 | U | `/livez` returns exactly `{"status":"ok"}`; `/health` without a session → 401 | 3.2a |
 
 ## 3. Secrets and credential store (cloud)
@@ -69,13 +69,14 @@
 
 | ID | Kind | Test | Phase |
 |---|---|---|---|
-| T-NET-01 | D | external port scan from outside: open only 443, 80, 22 (operator IPs only), 51820/udp; Postgres/8000/8765 closed | 3.2b |
+| T-NET-01 | D | external port scan from outside: open only 443, 80, 22 (operator IPs only); no tunnel port (ZeroTier, D-54); Postgres/8000/8765 closed | 3.2b |
 | T-NET-02 | D | Cloud Firewall rules exported and matching the design | 3.2b |
-| T-NET-03 | D | api container reaches `10.77.0.2:8765` over `wg0`; the gateway answers `/health` | 3.3 |
-| T-NET-04 | D | `proxy` and `postgres` cannot reach `10.77.0.0/24` (DOCKER-USER rule) | 3.3 |
+| T-NET-03 | D | api container reaches `<zt-gateway-ip>:8765` over the host's `zt*` interface (D-54); the gateway answers `/health` | 3.3 |
+| T-NET-04 | D | `proxy` (NPM) and `postgres` cannot reach the ZeroTier range; only the api's fixed address can (DOCKER-USER rule, D-53/D-54) | 3.3 |
+| T-NET-05 | D | ZeroTier trust controls (D-54): network private, every member authorized and on a static IP from the runbook list; a member that is not listed is refused by the VM's `zt*` filter; the api refuses a gateway whose TLS certificate does not match the pinned one | 3.3 |
 | T-NET-05 | U | `check_gateway_url` classifies the configured tunnel CIDR as an encrypted transport (no "unencrypted" warning); public addresses still refused | 3.3 |
-| T-MT5C-01 | M | Windows: gateway binds only to `10.77.0.2`; the Windows firewall admits 8765 only from `10.77.0.1`; nothing listens on the public interface | 3.3 |
-| T-MT5C-02 | D | tunnel down (stop WireGuard on Windows) → MT5 engine `unreachable` within 30 s; MT5 analysis refused `no_data`; Binance and paper unaffected; recovery within 60 s of the tunnel returning | 3.3 / 3.7 |
+| T-MT5C-01 | M | Windows: gateway binds only to its ZeroTier IP; the Windows firewall admits 8765 only from the VM's ZeroTier IP (D-54); nothing listens on the public interface | 3.3 |
+| T-MT5C-02 | D | tunnel down (stop ZeroTier on Windows) → MT5 engine `unreachable` within 30 s; MT5 analysis refused `no_data`; Binance and paper unaffected; recovery within 60 s of the tunnel returning | 3.3 / 3.7 |
 | T-MT5C-03 | D | gateway token rotation: new token on both sides; the old token gets 401 | 3.3 |
 | T-MT5C-04 | M | 7-day availability measurement of the Windows host during market hours (target ≥ 99 %) | 3.7 |
 | T-MT5C-05 | M | Wine PoC acceptance criteria 1–9 (MT5_CLOUD_OPTIONS §3.1) | 3.7 |
@@ -84,8 +85,8 @@
 
 | ID | Kind | Test | Phase |
 |---|---|---|---|
-| T-ADM-01 | U | after the dark launch, `manage_credentials`, `manage_operators`, TOTP/recovery management and audit export from a non-allowlisted IP → `403 admin_network_required` (audited); from an allowlisted IP or a WireGuard peer → allowed (still needs TOTP re-auth) | 3.2a |
-| T-ADM-02 | D | browser traffic through an operator WireGuard peer to the VM's public IP reaches Caddy with the peer source address (`userland-proxy: false`) | 3.2b |
+| T-ADM-01 | U | after the dark launch, `manage_credentials`, `manage_operators`, TOTP/recovery management and audit export from a non-allowlisted IP → `403 admin_network_required` (audited); from an allowlisted IP or an operator ZeroTier member → allowed (still needs TOTP re-auth) | 3.2a |
+| T-ADM-02 | D | browser traffic from an operator ZeroTier member (travel path, D-54) reaches the edge proxy (NPM, D-53) with the member source address; public traffic arrives with the client address, for IPv4 and IPv6 (`userland-proxy: false`) | 3.2b |
 | T-ADM-03 | U | allowlist file: an expired entry is ignored; malformed lines are refused with an error, never treated as "allow all"; each reload is audited | 3.2a |
 | T-ADM-04 | U/I | recovery: recovery-code login works once; `admin reset-mfa` revokes sessions and forces enrolment before any other action; no config/env switch can disable TOTP (source scan + test) | 3.2a |
 | T-ADM-05 | M | rehearsal on staging: lockout by IP → recovery via Cloud Manager firewall edit; Linode console availability with SSH firewalled; Linode 2FA scratch code stored offline | 3.2b |
@@ -138,7 +139,7 @@
 | T-ALERT-02 | D | `api.down` (stop api) and `db.down` (stop postgres): one email, a 6 h reminder (time-shifted test), a "resolved" email | 3.2b |
 | T-ALERT-03 | D | `backup.failed` (wrong bucket) and `backup.missing` (heartbeat) | 3.2b |
 | T-ALERT-04 | D | `disk.warn`/`disk.crit` through a lowered threshold (no disk filling) | 3.2b |
-| T-ALERT-05 | I/D | api outbox → agent: synthetic `security.test`, `mt5.unreachable` (WireGuard stopped), `binance.stale` (egress blocked); no secret or token in any email body (scan) | 3.2b / 3.3 / 3.4 |
+| T-ALERT-05 | I/D | api outbox → agent: synthetic `security.test`, `mt5.unreachable` (ZeroTier stopped), `binance.stale` (egress blocked); no secret or token in any email body (scan) | 3.2b / 3.3 / 3.4 |
 | T-ALERT-06 | U | de-duplication, the 20/hour cap with an hourly digest, flap suppression | 3.2a |
 | T-ALERT-07 | D | provider key broken → spool + `alert.delivery_failed` → delivery after the fix; the daily heartbeat email arrives | 3.2b |
 | T-ALERT-08 | D | alert agent stopped / VM unreachable → the external uptime monitor and the backup heartbeat still email | 3.2b |

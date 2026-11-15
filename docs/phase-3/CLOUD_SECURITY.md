@@ -42,7 +42,7 @@ real order execution is authorized.
 | XSS | injected markup in an AI rationale or a symbol name | React escaping (no `dangerouslySetInnerHTML`, tested), CSP `script-src 'self'` without `unsafe-inline`, `X-Content-Type-Options: nosniff`, JSON responses only |
 | DNS rebinding | attacker domain resolves to the VM | Host allowlist = the production domain(s) only; unknown Host → 400 at the proxy and again in the api |
 | Proxy header spoofing | client sends `X-Forwarded-For: 127.0.0.1` | proxy overwrites forwarding headers; api honours them only from the proxy's address (§2.6) |
-| Reaching internal services | direct connection to Postgres/api/gateway | nothing published except 80/443; Postgres on an internal network; gateway only inside WireGuard |
+| Reaching internal services | direct connection to Postgres/api/gateway | nothing published except 80/443; Postgres on an internal network; gateway only inside the ZeroTier network (D-54) |
 | VM / Linode account compromise | console access, snapshot download | Linode 2FA, SSH keys only, KEK not inside DB backups, age-encrypted off-host backups (CLOUD_OPERATIONS §2) |
 | Supply chain | malicious dependency or base image | locked deps (`uv.lock`, `package-lock.json`), pinned digests, image scan, dependency audit, Dependabot (CLOUD_OPERATIONS §7) |
 | Unauthorized credential access | a logged-in session reads saved keys | there is no read path for secret values; `manage_credentials` + re-auth + TOTP for writes; audit (§3) |
@@ -100,8 +100,9 @@ idle + absolute expiry, audit). Cloud amendments (D-36):
 ### 2.4 Host, Origin and CSRF
 
 - `MAQ_API_ALLOWED_HOSTS=techi.example.org` (the real domain; `localhost`/`127.0.0.1` only in
-  dev). Enforced twice: Caddy serves only that site block (others get 421/400), and the api
-  uses `TrustedHostMiddleware` for defence in depth.
+  dev). Enforced twice: the edge proxy (NPM, D-53) has one proxy host for that domain and a
+  *Default Site* that never forwards (444/404), and the api uses `TrustedHostMiddleware` for
+  defence in depth.
 - `MAQ_API_PUBLIC_ORIGIN=https://techi.example.org`. Every non-GET, including login, needs
   `Origin` equal to it (or a `Referer` with that origin when `Origin` is absent); otherwise 403.
 - CSRF token from the session (HMAC of the session token), returned in the login and
@@ -112,11 +113,11 @@ idle + absolute expiry, audit). Cloud amendments (D-36):
 - CORS: no cross-origin access in production (`MAQ_API_CORS_ORIGINS` empty). The SPA is
   same-origin.
 
-### 2.5 Security headers (set by the api, with Caddy adding transport headers)
+### 2.5 Security headers (set by the api, with the edge proxy adding transport headers)
 
 | Header | Value |
 |---|---|
-| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` (Caddy; `preload` only after the domain is stable) |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` (NPM *HSTS Enabled* + *Subdomains*, D-53; `preload` only after the domain is stable) |
 | `Content-Security-Policy` | existing policy: `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'`, plus `base-uri 'none'; form-action 'self'; object-src 'none'`. `style-src 'unsafe-inline'` is reviewed in 3.2 (Tailwind output is a file; inline styles come from React `style=` props) |
 | `X-Content-Type-Options` | `nosniff` (existing) |
 | `X-Frame-Options` | `DENY` (existing) |
@@ -125,19 +126,28 @@ idle + absolute expiry, audit). Cloud amendments (D-36):
 | `Cross-Origin-Resource-Policy` | `same-origin` (new) |
 | `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=()` (new) |
 | `Cache-Control` | `no-store` on every `/api/v1` response (new); hashed static assets `immutable` |
-| `Server` | removed by Caddy (`-Server`) |
+| `Server` | no version (`server_tokens off` in NPM; the header itself still says `nginx`) |
 
 ### 2.6 Reverse-proxy trust
 
-- Caddy is the only hop. Its `reverse_proxy` sets `X-Forwarded-For`, `X-Forwarded-Proto` and
-  `X-Forwarded-Host`. **To verify by test (T-PROXY-02):** that client-supplied values are
-  replaced, not appended, with no `trusted_proxies` configured in Caddy.
-- uvicorn runs with `--proxy-headers --forwarded-allow-ips=<proxy address>`. The proxy gets a
-  fixed address on `edge` (`ipv4_address` in Compose), so the allowlist is one IP, not a
-  subnet and never `*`.
+**Changed by D-53 (2026-11-15):** the cloud edge is Nginx Proxy Manager (NPM), forwarding
+**directly** to the api (topology b). Caddy remains only the local/CI proxy in `compose.yaml`.
+
+- NPM is the only hop. It sets `X-Forwarded-Proto` and `X-Forwarded-Scheme`, and it **appends**
+  the peer address to any client-supplied `X-Forwarded-For` (`$proxy_add_x_forwarded_for`).
+  The api applies uvicorn's `ProxyHeadersMiddleware` with the exact `MAQ_API_TRUSTED_PROXIES`
+  list. That middleware reads the header right to left and takes the first untrusted address,
+  so the spoofed values to the left are ignored. **To verify by test (T-PROXY-02)** through the
+  real NPM.
+- NPM joins the external `edge` network with a fixed address, so the trusted list is one IP,
+  not a subnet and never `*`. uvicorn's own proxy-header handling stays off (`proxy_headers=False`,
+  ADR-0015 §5). The app applies the list itself.
 - `serve --behind-proxy` (D-42) refuses to start unless auth is configured, at least one
   allowed host is set and the trusted-proxy list is non-empty. Without `--behind-proxy`, a
   non-loopback bind is refused (the Phase 3.1 D-19 rule for local use).
+- The client address must reach NPM unchanged for IPv4 and IPv6. That requires
+  `"userland-proxy": false` (LINODE_DEPLOYMENT_DESIGN §7). With `docker-proxy` in the path, an
+  IPv6 client can appear as the bridge gateway (T-ADM-02).
 
 ### 2.7 Error responses and exposed surface
 
@@ -149,8 +159,8 @@ idle + absolute expiry, audit). Cloud amendments (D-36):
 - Public routes (complete list): `GET /api/v1/livez` → `{"status":"ok"}`;
   `POST /api/v1/auth/login`; `POST /api/v1/auth/totp` (second step, bound to a short-lived
   pre-auth token); `GET /api/v1/auth/status`; the static SPA files.
-- Caddy limits: request body 1 MB (the API has no uploads), header timeouts, 60 s response
-  timeout (analysis is asynchronous), `encode zstd gzip`.
+- Edge limits (NPM Advanced config, D-53): request body 1 MB (`client_max_body_size 1m`; the
+  API has no uploads), header/body timeouts, 60 s response timeout (analysis is asynchronous).
 
 ### 2.8 Approved access model (OD-4, 2026-11-14)
 
@@ -160,11 +170,11 @@ file). The layers:
 
 | Layer | Control | Applies |
 |---|---|---|
-| Edge | Cloud Firewall: 443/80 from the **allowlist only** during the dark launch; from any address after the §2.1 gate. 22 from the allowlist only. 51820/udp from any address | always |
+| Edge | Cloud Firewall: 443/80 from the **allowlist only** during the dark launch; from any address after the §2.1 gate. 22 from the allowlist only. No inbound tunnel port: ZeroTier connects outbound (D-54); `9993/udp` optional, only for a direct path | always |
 | Transport | HTTPS enforced (80 → 301 → 443), HSTS, TLS 1.2+ | always |
 | Identity | password (Argon2id) + **TOTP, mandatory for every operator**; no session without the TOTP step | always |
 | Session | `__Host-` cookie, CSRF token, Origin/Host checks, idle/absolute expiry, rate limits | always |
-| Admin network | `manage_credentials`, `manage_operators`, TOTP/recovery-code management, session revocation for others and audit export also require the client IP (from the trusted proxy) to be in the **admin allowlist** or an operator WireGuard peer address; otherwise `403 admin_network_required` (audited) | after the dark launch |
+| Admin network | `manage_credentials`, `manage_operators`, TOTP/recovery-code management, session revocation for others and audit export also require the client IP (from the trusted proxy) to be in the **admin allowlist** or an operator ZeroTier member address (static, D-54); otherwise `403 admin_network_required` (audited) | after the dark launch |
 | Surface | no unauthenticated operational route; `/health` authenticated; Swagger disabled; only `/livez`, `/auth/*` and static files public | always |
 
 ### 2.9 Managing operator IP addresses (travel and network changes)
@@ -181,21 +191,21 @@ The allowlist lives in two places with one source of truth:
 | Situation | Procedure |
 |---|---|
 | Home/office IP (stable) | permanent entry `expires=never`; also in the Cloud Firewall for SSH |
-| Travelling (hotel, mobile network) | **preferred:** connect the operator's own WireGuard peer (laptop `10.77.0.10`, phone `10.77.0.11`). Its `AllowedIPs` includes the VM's public IP, so browser traffic to the domain goes through the tunnel and arrives with a peer address. That address counts as the admin network, and SSH works on `10.77.0.1`. No allowlist change is needed |
-| Travelling without WireGuard | the dashboard still works for reads and routine operation (public HTTPS + TOTP after the dark launch). Sensitive admin actions wait until WireGuard or a trusted network is available. If needed, add a **temporary** entry (`expires=` ≤ 72 h) over SSH-through-WireGuard, or in Cloud Manager for SSH |
-| Dark launch (before the gate) | 443 is not reachable from unlisted networks. Use WireGuard, or add a temporary Cloud Firewall entry for the current IP in Cloud Manager and remove it afterwards |
-| Lost/stolen device with a WireGuard key | remove that peer from `wg0` (over SSH from another trusted path or the Lish console), revoke all sessions, rotate the device's TOTP enrolment (§2.10) |
+| Travelling (hotel, mobile network) | **preferred:** join with the operator's own ZeroTier member (laptop, phone; static IPs in the managed range, D-54). Browser traffic must reach NPM with the member address. The mechanism (split DNS for the domain to the VM's ZeroTier IP, or a managed route that does not capture the ZeroTier underlay) is designed in 3.3. That address counts as the admin network, and SSH works on the VM's ZeroTier IP. No allowlist change is needed |
+| Travelling without ZeroTier | the dashboard still works for reads and routine operation (public HTTPS + TOTP after the dark launch). Sensitive admin actions wait until ZeroTier or a trusted network is available. If needed, add a **temporary** entry (`expires=` ≤ 72 h) over SSH-through-ZeroTier, or in Cloud Manager for SSH |
+| Dark launch (before the gate) | 443 is not reachable from unlisted networks. Use ZeroTier (once the 3.3 travel path exists), or add a temporary Cloud Firewall entry for the current IP in Cloud Manager and remove it afterwards |
+| Lost/stolen device that is a ZeroTier member | deauthorize and delete the member in the ZeroTier controller and remove its IP from the VM's `zt*` filter (over SSH from another trusted path or the Lish console), revoke all sessions, rotate the device's TOTP enrolment (§2.10) |
 
 Every allowlist reload writes an audit event (added, removed, expired entries; never the full
 file content to logs). An entry with `expires=never` for a non-home network is flagged in the
 Infrastructure page. To verify in 3.2b (T-ADM-02): that traffic routed through the operator
-peer to the VM's public IP reaches Caddy with the peer source address preserved
-(`userland-proxy: false`).
+peer to the VM's public IP reaches the edge proxy (NPM, D-53) with the peer source address
+preserved (`userland-proxy: false`).
 
 ### 2.10 Recovery procedures (without weakening authentication)
 
 Principle: **a recovery path needs a factor at least as strong as the one being replaced.** It
-always runs on the host (SSH key + WireGuard/allowlist, or the Linode console behind Linode
+always runs on the host (SSH key + ZeroTier/allowlist, or the Linode console behind Linode
 2FA). It is audited as CRITICAL and sends an email alert (D-43).
 
 | Lost | Recovery | Not allowed |
@@ -203,7 +213,7 @@ always runs on the host (SSH key + WireGuard/allowlist, or the Linode console be
 | TOTP device, recovery codes available | log in with password + one recovery code (single use) → enrol a new TOTP → regenerate the codes (old codes invalidated) | — |
 | TOTP device and recovery codes | on the host: `docker compose run --rm api maq-api admin reset-mfa --username <u>`. It revokes all sessions and forces TOTP enrolment at the next login, before any other action | disabling TOTP by config/env flag, email reset links, security questions, "bypass" variables |
 | Password | on the host: `maq-api admin reset-password --username <u>` (prompted, never an argument); all sessions revoked; TOTP stays enrolled | email reset, a default password |
-| IP allowlist lockout (new network, no WireGuard) | Cloud Manager (Linode 2FA) → add a temporary Cloud Firewall rule for 22 → SSH → fix the allowlist → remove the rule. Or use the Linode console (Lish/Weblish) | widening 22 to `0.0.0.0/0` permanently |
+| IP allowlist lockout (new network, no ZeroTier) | Cloud Manager (Linode 2FA) → add a temporary Cloud Firewall rule for 22 → SSH → fix the allowlist → remove the rule. Or use the Linode console (Lish/Weblish) | widening 22 to `0.0.0.0/0` permanently |
 | SSH key | Linode console from Cloud Manager → install a new public key → remove the old one | password SSH |
 | Linode 2FA itself | Linode's scratch code (stored offline); without it, Linode Support's phone-based 2FA removal. This is outside TECHI, which is why the scratch code must be stored offline | — |
 | Everything (VM unusable) | rebuild from the runbook (CLOUD_OPERATIONS §3, drill D2) with the offline KEK export and age key | — |
@@ -277,7 +287,7 @@ SQL injection, log leaks), not against root on the VM or a whole-disk snapshot (
 | Backup | `maq-api secrets export-recovery` → passphrase-wrapped KEK (scrypt N=2^17, r=8, p=1 → AES-256-GCM). The operator stores it **offline**, in a password manager entry separate from the DB backup storage. Audited. |
 | Restore / VM replacement | New VM → place the KEK file (or `import-recovery`) → restore the DB → `maq-api secrets status` verifies that every credential decrypts. |
 | Container restart | Automatic (option A): the secret mount persists; no operator action. |
-| Host reboot | `docker.service` is enabled at boot. A `techi.service` systemd unit (`After=docker.service network-online.target wg-quick@wg0.service`) runs `docker compose up -d`, and the `unless-stopped` policy is a second path. The KEK file sits on the root disk, so the bind mount exists as soon as Docker starts and the api reads it at start-up: **no operator action, no passphrase**. If the file is missing or unreadable, the store is `unavailable` (fail closed) and a CRITICAL email alert is sent. |
+| Host reboot | `docker.service` is enabled at boot. A `techi.service` systemd unit (`After=docker.service network-online.target zerotier-one.service` (D-54)) runs `docker compose up -d`, and the `unless-stopped` policy is a second path. The KEK file sits on the root disk, so the bind mount exists as soon as Docker starts and the api reads it at start-up: **no operator action, no passphrase**. If the file is missing or unreadable, the store is `unavailable` (fail closed) and a CRITICAL email alert is sent. |
 | Access | Host: root and the api's UID 10001 only (`/etc/techi/secrets` is `root:root 0700`, the file `10001:10001 0400`). Containers: only `api` mounts it; `proxy`, `postgres`, `migrate` and `backup` do not (T-SEC-C02). Operators: over SSH, never through the dashboard. |
 | Replacement (suspected compromise) | Generate `kek_v{n+1}` → `rotate-kek` → `retire-kek n` → new `export-recovery`. **Old snapshots and old off-site dumps still pair with the old KEK**: a snapshot holds both, and the attacker may hold the old file. So also **rotate every stored credential at its source** (Binance key, AI API keys, gateway token, mail key), not only the KEK. |
 | Loss | Encrypted credentials are unrecoverable by design. Connections show `credential_missing`; the operator re-enters keys. Public data and paper trading are unaffected. |
@@ -287,8 +297,8 @@ SQL injection, log leaks), not against root on the VM or a whole-disk snapshot (
 
 The operator approved Linode VM snapshots in addition to the encrypted off-site dumps
 (OD-6). Linode's backups are file-level copies of the whole disk, so every snapshot contains
-`/etc/techi/secrets/*` (KEK, DB passwords, session key, S3 and mail keys, WireGuard private
-key) **and** the Postgres data files. **Anyone who can restore a snapshot can decrypt every
+`/etc/techi/secrets/*` (KEK, DB passwords, session key, S3 and mail keys, the ZeroTier identity
+`identity.secret`, D-54) **and** the Postgres data files. **Anyone who can restore a snapshot can decrypt every
 stored credential.** This coupling is accepted and documented, with these controls
 (CLOUD_OPERATIONS §2.3):
 - Linode account: TOTP 2FA on every Cloud Manager login, the scratch code offline, no SSO
@@ -349,13 +359,13 @@ as a system event. Audit exports are redacted again on the way out.
 ## 6. Security review checklist for Phase 3.2 exit
 
 - [ ] B1–B6 closed, with tests in CLOUD_TEST_MATRIX passing against the deployed instance.
-- [ ] External scan from outside the VM: only 80/443/22(restricted)/51820udp answer
+- [ ] External scan from outside the VM: only 80/443/22(restricted) answer (no tunnel port with ZeroTier, D-54)
       (T-NET-01).
 - [ ] `docker inspect` of every container shows no secret value in `Env` (T-SEC-C01).
 - [ ] TLS configuration checked: TLS 1.2+ only, HSTS present (T-WEB-05).
 - [ ] No secret in Git history, images or logs (secret scan + image file scan).
 - [ ] Restore drill #1 passed (CLOUD_OPERATIONS §3).
-- [ ] Admin network enforced for sensitive actions; WireGuard travel path tested; recovery
+- [ ] Admin network enforced for sensitive actions; ZeroTier travel path tested (D-54); recovery
       procedures (§2.10) rehearsed on staging (T-ADM-01..05).
 - [ ] Compose secret permission results recorded (§4.6, T-SEC-C02).
 - [ ] Operator reviewed this list and approved opening 443.
