@@ -209,6 +209,25 @@ class TestSignIn:
         r = client.post(f"{API}/auth/totp", json={"pre_auth_token": second, "code": code})
         assert r.json() == {"error": "invalid_code"}
 
+    def test_two_concurrent_requests_cannot_both_accept_one_step(self, make_client: Any) -> None:
+        """R3-3: both requests read the old totp_last_step before either commits; only the
+        first conditional claim may win (a plain attribute write let both succeed)."""
+        client = make_client()
+        context = client.app.state.context  # type: ignore[attr-defined]
+        auth = context.auth
+        with context.database.session() as db:
+            step = (db.scalars(select(Operator)).one().totp_last_step or 0) + 5
+        with context.database.session() as first, context.database.session() as second:
+            op_first = first.scalars(select(Operator)).one()
+            op_second = second.scalars(select(Operator)).one()  # same stale view
+            assert op_first.totp_last_step == op_second.totp_last_step < step
+            assert auth._claim_step(first, op_first, step) is True
+            first.commit()
+            assert auth._claim_step(second, op_second, step) is False
+            assert auth._claim_step(second, op_second, step - 1) is False  # older: refused too
+        with context.database.session() as db:
+            assert db.scalars(select(Operator)).one().totp_last_step == step
+
     def test_password_is_rehashed_when_parameters_change(self, make_client: Any) -> None:
         from argon2 import PasswordHasher
 
@@ -310,9 +329,27 @@ class TestEnrolment:
         create_admin(client)
         remote = TestClient(client.app, base_url=TEST_BASE_URL, client=("203.0.113.9", 4000),
                             headers={"Origin": TEST_ORIGIN})  # fmt: skip
-        assert login(remote).json() == {"error": "enrolment_not_allowed"}
+        # Outside the admin network the refusal is the generic one (no password oracle, R3-2).
+        assert login(remote).json() == {"error": "invalid_credentials"}
         set_clock(client, datetime.now(UTC) + timedelta(hours=24, seconds=1))
         assert login(client).json() == {"error": "enrolment_not_allowed"}
+
+    def test_correct_password_from_outside_looks_like_a_wrong_one(self, make_client: Any) -> None:
+        """R3-2: an un-enrolled admin's password must not be confirmable from the internet."""
+        client = anonymous(make_client)
+        create_admin(client)
+        remote = TestClient(client.app, base_url=TEST_BASE_URL, client=("203.0.113.9", 4000),
+                            headers={"Origin": TEST_ORIGIN})  # fmt: skip
+        right, wrong = login(remote), login(remote, "wrong-password-value")
+        assert (right.status_code, right.json()) == (wrong.status_code, wrong.json())
+        assert (
+            right.json() == {"error": "invalid_credentials"} and "set-cookie" not in right.headers
+        )
+        context = client.app.state.context  # type: ignore[attr-defined]
+        with context.database.session() as db:
+            refused = db.scalars(select(ConfigAuditEvent).where(
+                ConfigAuditEvent.action == "auth.enrolment_refused")).one()  # fmt: skip
+            assert refused.details == {"window_open": True, "admin_network": False}
 
     def test_admin_network_may_enrol(self, make_client: Any) -> None:
         client = anonymous(make_client, admin_networks=("10.77.0.0/24",))
@@ -386,6 +423,36 @@ class TestRecoveryCodes:
         context = client.app.state.context  # type: ignore[attr-defined]
         with context.database.session() as db:
             assert len(db.scalars(select(OperatorRecoveryCode)).all()) == 10  # old set gone
+
+    def test_reauth_hides_the_failed_factor_and_honours_the_lockout(
+        self, client: TestClient
+    ) -> None:
+        """R3-1: with a stolen session, reauth is neither a password oracle nor lockout-free."""
+        secret = client.operator.secret  # type: ignore[attr-defined]
+        context = client.app.state.context  # type: ignore[attr-defined]
+        context.auth.limiter._per_minute = 1000  # isolate the per-user lock from the IP limit
+        context.auth.limiter._per_hour = 1000
+        url = f"{API}/auth/recovery-codes"
+        bad_password = client.post(url, json={"password": "wrong-password-value",
+                                              "code": fresh_code(client, secret)})  # fmt: skip
+        bad_code = client.post(url, json={"password": PASSWORD, "code": "000000"})
+        assert bad_password.status_code == bad_code.status_code == 401
+        assert bad_password.json() == bad_code.json() == {"error": "invalid_credentials"}
+        for _ in range(3):  # five failures in total lock the operator
+            client.post(url, json={"password": "wrong-password-value", "code": "000000"})
+        with context.database.session() as db:
+            assert db.scalars(select(Operator)).one().locked_until is not None
+        locked = client.post(url, json={"password": PASSWORD, "code": fresh_code(client, secret)})
+        assert locked.status_code == 401 and locked.json() == {"error": "invalid_credentials"}
+        with context.database.session() as db:
+            assert len(db.scalars(select(OperatorRecoveryCode)).all()) == 10
+            assert not db.scalars(select(OperatorRecoveryCode).where(
+                OperatorRecoveryCode.used_at.is_not(None))).all()  # fmt: skip
+        later = datetime.now(UTC) + LOCK_BASE + timedelta(seconds=1)
+        set_clock(client, later)
+        code = totp.code_at(secret, totp.current_step(later.timestamp()))
+        unlocked = client.post(url, json={"password": PASSWORD, "code": code})
+        assert unlocked.status_code == 200
 
 
 class TestSessions:

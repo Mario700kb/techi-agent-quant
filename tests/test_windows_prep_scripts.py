@@ -196,3 +196,53 @@ class TestDashboardOperatorScript:
         assert "value not shown" in dashboard_script
         assert "Write-Host $env:MAQ_GATEWAY_TOKEN" not in dashboard_script
         assert '"http://127.0.0.1:$GatewayPort"' in dashboard_script
+
+
+class TestPhase32aHostChecks:
+    """scripts/phase32a_w_checks.py (W-3..W-6 on the Windows host; review R3).
+
+    Run here on POSIX; the Windows-only `.cmd` case runs on the operator's host (W-5)."""
+
+    @pytest.fixture
+    def checks(self) -> Any:
+        return load("phase32a_w_checks")
+
+    def test_never_sends_a_prompt_or_uses_a_provider_template(self) -> None:
+        text = (REPO_ROOT / "scripts" / "phase32a_w_checks.py").read_text(encoding="utf-8")
+        tree = ast.parse(text)
+        names = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+        names |= {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+        assert not names & {"PROVIDER_TEMPLATES", "approved_template", "stdin_text"}
+        assert "MAQ_API_ENABLE_PAID_ANALYSIS" not in text
+        assert "TECHI_W5_MARKER" not in text  # its own text never matches the process scan
+
+    def test_profile_paths_are_redacted(self, checks: Any) -> None:
+        env = {"USERPROFILE": r"C:\Users\Some One"}
+        assert checks.redact(r"c:\users\some one\bin\x.exe", env) == r"%USERPROFILE%\bin\x.exe"
+
+    def test_w6_passes_and_names_only(self, checks: Any, capsys: Any) -> None:
+        assert checks.w6() == 0
+        out = capsys.readouterr().out
+        assert "W-6: PASS" in out and "w6-synthetic-canary" not in out  # never a value
+
+    def test_w6_fails_when_the_runner_leaks_the_environment(self, checks: Any,
+                                                             monkeypatch: Any) -> None:  # fmt: skip
+        from maq_core.process import runner
+
+        monkeypatch.setattr(runner, "child_environment", lambda environ, **_: dict(environ))
+        assert checks.w6() == 1
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="run on the host as W-5 (Job Object)")
+    def test_w5_passes_with_a_grandchild(self, checks: Any, capsys: Any) -> None:
+        code = checks.w5()
+        assert code == 0, capsys.readouterr().out  # the script's own report explains a failure
+        assert checks.leftovers() == []
+
+    def test_w5_fails_on_leftover_processes(self, checks: Any, monkeypatch: Any) -> None:
+        calls = iter([[], ["4242 python"]])  # none before the run, one survivor after
+        monkeypatch.setattr(checks, "leftovers", lambda: next(calls))
+        monkeypatch.setattr(checks, "TIMEOUT", 1.0)
+        assert checks.w5() == 1
+
+    def test_unknown_check_is_refused(self, checks: Any) -> None:
+        assert checks.main(["w9"]) == 2 and checks.main([]) == 2

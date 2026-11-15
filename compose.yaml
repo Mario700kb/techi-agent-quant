@@ -166,6 +166,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    # techi_db_password is 10001:10001 0400 on Linux; the image's own USER (postgres, UID 999)
+    # cannot read it (review R3-4, same class as F-5). TECHI_BACKUP_DIR must be writable by 10001.
+    user: "10001:10001"
     read_only: true
     tmpfs: ["/tmp", "/work"]
     security_opt: ["no-new-privileges:true"]

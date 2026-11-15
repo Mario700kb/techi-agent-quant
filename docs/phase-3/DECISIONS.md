@@ -713,3 +713,21 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
   The `zlib1g` fix (`1:1.3.dfsg+really1.3.1-1+deb13u1`) is picked up by the next official base
   digest, once it meets the 7-day rule; no `apt-get` step was added, so builds stay reproducible
   from pinned digests. `tests/test_ci_security.py` pins the digest.
+
+<a id="d-50"></a>
+### D-50 · CI evidence for `669869b` (B-CI-1, B-SEC-1, W-1); review R3 findings awaiting the operator
+- **Recorded (evidence, verified from the GitHub API and job logs on 2026-11-15; not an operator
+  decision):** on `techi/development` @ `669869bc076e194a699de575b7c39735c4cafa90`, CI run
+  [43711666056](https://github.com/Mario700kb/techi-agent-quant/actions/runs/43711666056) and
+  Security run [43711666099](https://github.com/Mario700kb/techi-agent-quant/actions/runs/43711666099)
+  completed **success**, every job green. This includes Windows `windows-latest` tests
+  (1136 passed / 16 skipped = **W-1**), T-SEC-C02 on native Linux, migrations and API on
+  PostgreSQL 18.6, and Grype v0.121.2 with **0 Critical, 61 High (Debian OS packages), 0
+  waivers**. The previous Security run 43711065371 on `a8d730b` failed on the flaky check that
+  `669869b` fixed.
+- **Consequences:** B-CI-1 and B-SEC-1 are resolved for `669869b`; B-WIN-1 is reduced to the
+  host checks W-2 … W-7. Review R3
+  ([implementation report §13](PHASE_3_2A_IMPLEMENTATION_REPORT.md#13-final-independent-review-r3-2026-11-15-on-669869b))
+  fixed R3-1 … R3-10 locally, **uncommitted**. Accepting them, the ADR-0015 revision (§13.5) and
+  the PostgreSQL 18.7 bookworm/trixie choice (§13.6) are **open operator decisions**. Nothing
+  here authorizes a commit, deployment or real-data migration.

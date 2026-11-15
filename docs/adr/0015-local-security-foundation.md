@@ -3,6 +3,11 @@
 - Status: **Proposed** (drafted 2026-11-15 in Phase 3.2a / M0, revised the same day in the M0
   final review; awaiting operator review). It must not be marked Accepted without the
   operator's explicit approval.
+- **Revision R3 (2026-11-15, documentation only):** the text is aligned with what M1–M8 actually
+  implemented, the operator decisions D-48/D-49, and review R3
+  ([implementation report §13](../phase-3/PHASE_3_2A_IMPLEMENTATION_REPORT.md#13-final-independent-review-r3-2026-11-15-on-669869b)).
+  Changed sections: §2, §3, §4, §5, §6, §10, §11, §13, §14, §15, §16 and §17, each marked
+  *(R3)*. The design is unchanged. The status stays **Proposed**.
 - Date: 2026-11-15
 - Scope: Phase 3.2a only — local development machines, local Docker and GitHub Actions. No
   Linode resource, domain, registry, email provider or stored user credential (ADR-0014,
@@ -143,7 +148,10 @@ token is ever recorded.
   accepted.
 - The secret is 20 bytes from `secrets.token_bytes`.
 - **Replay:** the last accepted time step is stored per operator (`operators.totp_last_step`).
-  A code for that step or an earlier one is refused.
+  A code for that step or an earlier one is refused. *(R3)* The step is claimed with a
+  conditional `UPDATE … WHERE totp_last_step IS NULL OR totp_last_step < :step`, which must
+  affect exactly one row (`AuthService._claim_step`). Two concurrent requests with the same
+  code therefore cannot both succeed.
 
 **Mandatory second factor**
 - After the password step the client gets only a pre-auth token. It is single-use, expires
@@ -151,6 +159,13 @@ token is ever recorded.
 - At most **5 TOTP attempts** per pre-auth token; after that the token is invalidated.
 - Per-operator TOTP failures count towards the lockout.
 - A full session requires a valid TOTP code or recovery code.
+- *(R3)* Re-authentication for sensitive actions (password + TOTP, CLOUD_SECURITY §2.2; today
+  `POST /auth/recovery-codes`) honours the lockout. It answers one generic
+  `invalid_credentials`, whichever factor failed.
+- *(R3)* Password-first design: for an enrolled operator, a correct password yields the
+  pre-auth step, so password validity is observable by design and bounded by the lockout. An
+  un-enrolled operator outside loopback/admin network gets the same `401 invalid_credentials`
+  as a wrong password, not a distinct refusal.
 
 **Enrolment window** (password-only state; the bootstrap exception)
 - An operator without TOTP gets an **enrolment-only** state, in which only the enrolment
@@ -193,19 +208,29 @@ token is ever recorded.
 - Every non-GET request needs a valid `X-CSRF-Token` **and** a matching `Origin` (§4).
 - The token is `HMAC-SHA256(session_key, session_token)`, compared in constant time.
   `session_key` is an infrastructure secret read from a file (`*_FILE`, D-32).
-- The token is returned in the login and `GET /auth/session` bodies and kept only in SPA
-  memory, never in `localStorage`.
+- The token is returned in the body of every response that issues a session *(R3: as
+  implemented)*: `POST /auth/totp` (full session), `POST /auth/login` only at the enrolment
+  stage, and `POST /auth/totp/enrol/confirm`. `GET /auth/session` returns it again. The
+  pre-auth step returns no CSRF token. The SPA keeps it in memory only, never in
+  `localStorage`.
 - Login and the TOTP step have no session. They are protected by the Origin check,
   `SameSite=Strict` and, for the TOTP step, the pre-auth token.
 - GET handlers have no side effects (route test). `GET /gateway/diagnostics` becomes POST.
 
 ### 4. Host and Origin validation (B3)
 
-- `TrustedHostMiddleware` with `MAQ_API_ALLOWED_HOSTS`; an unknown Host gets 400. The local
-  default is `127.0.0.1`, `localhost` and `[::1]` only.
+- *(R3: as implemented)* An own ASGI middleware, `maq_api.web_security.HostOriginGuard`, takes
+  the place of Starlette's `TrustedHostMiddleware`, so that Host and Origin are checked in one
+  place:
+  - `MAQ_API_ALLOWED_HOSTS` holds exact names (no wildcard, no port), and an unknown or missing
+    Host gets 400. IPv6 literals are handled and the port is ignored.
+  - A repeated `Host` or `Origin` header is treated as invalid.
+  - The local default is `127.0.0.1`, `localhost` and `[::1]` only.
 - Every non-GET, login included, needs `Origin` equal to `MAQ_API_PUBLIC_ORIGIN` or to an
   explicitly configured development origin (for example the Vite dev server). When `Origin` is
-  absent, a same-origin `Referer` is accepted; otherwise the answer is 403.
+  absent, a same-origin `Referer` is accepted; otherwise the answer is 403. `Origin: null` is
+  refused. With `--behind-proxy` only `MAQ_API_PUBLIC_ORIGIN` is accepted (no loopback or
+  development origins).
 - CORS: no cross-origin access unless configured. The default is empty.
 
 ### 5. Reverse-proxy trust boundary
@@ -213,8 +238,12 @@ token is ever recorded.
 - Forwarding headers (`X-Forwarded-For`, `-Proto`, `-Host`) are honoured **only** when the TCP
   peer is in `MAQ_API_TRUSTED_PROXIES`. The list holds exact addresses, never `*` or a broad
   subnet.
-- uvicorn's own proxy-headers handling is used (`--forwarded-allow-ips` = that list); the app
-  does not parse the headers a second time.
+- *(R3: as implemented, finding F-1)* uvicorn's own proxy-header handling is **switched off**
+  (`maq-api serve` passes `proxy_headers=False`). Its default would trust `X-Forwarded-*`
+  from 127.0.0.1/::1, i.e. from any local peer. The app applies uvicorn's
+  `ProxyHeadersMiddleware` itself, once and outermost, with exactly the
+  `MAQ_API_TRUSTED_PROXIES` list. `*` and subnets are refused when the settings load. The
+  headers are not parsed a second time.
 - Without a trusted proxy, the client IP is the TCP peer (T-PROXY-01).
 - The proxy must overwrite, not append, client-supplied forwarding headers (T-PROXY-02). Whether
   that test runs in 3.2a depends on M0-D5 (the Caddy image).
@@ -222,9 +251,21 @@ token is ever recorded.
 ### 6. Safe bind defaults (B4)
 
 - `maq-api serve` binds to loopback by default.
-- A non-loopback bind is allowed only with `--behind-proxy`, which refuses to start unless an
-  admin exists, `MAQ_API_ALLOWED_HOSTS` is non-empty and `MAQ_API_TRUSTED_PROXIES` is
-  non-empty (D-42).
+- A non-loopback bind is allowed only with `--behind-proxy` (D-42). *(R3: as implemented)* That
+  mode refuses to start unless **all** of these hold:
+  - `MAQ_API_ALLOWED_HOSTS` is set explicitly;
+  - `MAQ_API_TRUSTED_PROXIES` names the proxy;
+  - `MAQ_API_PUBLIC_ORIGIN` is set;
+  - no secret comes from an environment variable (`*_FILE` only, D-32);
+  - `MAQ_API_SESSION_KEY_FILE` is set;
+  - docs are disabled and `--reload` is off;
+  - the platform is not Windows (the KEK mode cannot be checked);
+  - the operator tables exist;
+  - at least one active admin is **TOTP-enrolled or still inside its 24 h enrolment window**
+    (finding F-3: the bootstrap needs the running api to enrol);
+  - the credential store is available.
+
+  `--workers` must be 1 in every mode.
 - Without the flag, a non-loopback bind is **refused**.
 - Before M5 no admin can exist, so `--behind-proxy` cannot start (fail closed by construction).
 - The MT5 gateway's public-bind refusal is unchanged.
@@ -266,12 +307,17 @@ token is ever recorded.
 ### 10. Master key (KEK) management and recovery
 
 - A `KekProvider` interface. The 3.2a implementation is the **file provider** (OD-5, D-31),
-  read from `MAQ_API_KEK_FILE` (`/run/secrets/techi_kek` in containers).
+  read from `MAQ_API_KEK_FILE`. *(R3: as implemented)*
+  - The file name must end in `_v<N>`, the key version recorded per credential
+    (`/run/secrets/techi_kek_v1` in containers).
+  - Older versions are found as **siblings in the same directory** with the same prefix and a
+    lower `N`. Newer versions are never loaded.
 - The file must be exactly 32 bytes.
 - On POSIX it must not be group- or world-readable; otherwise the store is `unavailable`.
-- On Windows (local development only) the POSIX mode check does not apply. The file must sit in
-  the API user's profile, and a warning is logged. `--behind-proxy` is refused when the mode
-  check cannot be performed.
+- On Windows (local development only) the POSIX mode check does not apply. A warning is
+  logged, and `--behind-proxy` is refused when the mode check cannot be performed. *(R3)* Keep
+  the file in the API user's profile. This is **operator guidance; the code does not enforce
+  the location**.
 - `keyring` is **not** used (D-45). Sealed mode and a KMS remain possible behind the same
   interface.
 - **Bootstrap order** (documented in the runbook and enforced by refusals):
@@ -281,6 +327,11 @@ token is ever recorded.
   - `rotate-kek` re-encrypts **every** `credentials` row, TOTP secrets included, in one
     transaction and verifies them;
   - `retire-kek`;
+  - *(R3)* there is no "point back to the old file" rollback after a **committed** rotation:
+    the keyring never loads a newer version, so the re-encrypted rows would not decrypt. Keep
+    the new version. A true rollback is a database restore together with the old KEK. Between
+    the commit and the api restart the running api still holds the old keyring, so TOTP
+    answers 503 (recovery codes work).
   - `export-recovery` / `import-recovery` (scrypt N=2^17, r=8, p=1 → AES-256-GCM);
   - `secrets status` verifies that every row decrypts.
 - **Recovery consequences:**
@@ -322,7 +373,9 @@ token is ever recorded.
     directory.
 - **Environment allowlist** (SECURITY_AND_RISK §5.2), plus these never passed:
   - `NODE_OPTIONS`, `NODE_PATH` and any other `NODE_*` (code injection into Node through
-    `--require`/`--import`);
+    `--require`/`--import`). *(R3: as implemented)* The one exception is
+    `NODE_EXTRA_CA_CERTS`, and only when the configuration names it (`NETWORK_OPTIONAL`,
+    together with the proxy variables; no configuration key names them yet, L-3);
   - `MAQ_*`, provider API keys, Binance keys and session secrets.
 
   T-WIN-03 checks the Windows minimum (`SystemRoot`, `ComSpec`, `PATHEXT`).
@@ -396,7 +449,9 @@ token is ever recorded.
   - The call returns within `timeout + 5 s` (Windows, T-CLI-05/T-WIN-05) or `timeout + 6 s`
     (POSIX, T-CLI-08).
   - Cancellation uses the same path.
-  - Timeouts are 5–900 s; concurrency is 1–4 per account.
+  - Timeouts: *(R3: as implemented)* the runner accepts any value in (0, 900] s. Provider
+    calls use their configured timeouts (5–900 s, `MAQ_API_PROVIDER_TIMEOUTS`, clamped). The
+    host check W-5 deliberately uses 3 s. Concurrency is 1–4 per account.
 - **Windows regression tests (CI `windows-latest`, no real CLI):**
   - a `.cmd` double that starts `node`-like and native-like grandchildren;
   - an `.exe` double;
@@ -427,7 +482,11 @@ and without any cycle:
   change, so references elsewhere (for example "0006 engine provenance", D-22) stay valid.
 - `operators.totp_credential_id` and `totp_secret_ref` are **not** created (option d).
 - Downgrade of 0004 drops the tables in reverse order. It is data-bearing (encrypted TOTP
-  secrets, the audit chain), so the existing `--i-have-a-backup` rule applies.
+  secrets, the audit chain). *(R3)* The `maq-api db downgrade <rev> --i-have-a-backup`
+  command is **planned (T-DB-04), not implemented in 3.2a**: `db` offers only
+  `upgrade | current | copy`. Until it exists, rolling back 0004 means restoring the
+  pre-upgrade backup into a fresh database. The Alembic downgrade itself is tested
+  (round trip), but running it by hand is not a supported operator path.
 - **SQLite copy rehearsal (T-MIG-05):**
   - `db copy` copies the Windows DB (revision 0003) into an empty PostgreSQL DB at the **same**
     revision (D-37), then `upgrade head` creates the empty 0004+ tables.
@@ -457,7 +516,15 @@ and without any cycle:
   pre-18 `/var/lib/postgresql/data` path in DOCKER_TOPOLOGY §1. DOCKER_TOPOLOGY is corrected
   in M6.
 - Every image is official and digest-pinned. The image set (Python, Node, `uv`, Caddy; no
-  `busybox`) needs operator approval before use (M0-D5).
+  `busybox`) needs operator approval before use (M0-D5). *(R3: as decided and implemented)*
+  - The api image uses `python:3.13-slim-trixie` (D-49, replacing slim-bookworm, which had 3
+    Critical won't-fix CVEs).
+  - The backup image is built from the verified PostgreSQL image and runs as UID 10001, so it
+    can read the 10001-owned `techi_db_password` on Linux (finding R3-4).
+  - Every Compose service that mounts a 10001-owned secret runs as `10001:10001`, enforced by
+    `tests/test_ci_security.py::TestComposeHardening`.
+  - The Grype gate scans only the api image. The PostgreSQL, backup and Caddy images are not
+    scanned yet (open item, implementation report §13.4 A-2).
 
 ### 16. CI security controls
 
@@ -466,10 +533,9 @@ and without any cycle:
   `uv export --frozen` requirements with `--disable-pip --require-hashes --strict`.
 - **`gitleaks`:** the release binary v8.30.1, SHA-256-verified in the workflow. Not the action.
 - **Grype:**
-  - The approved path is `anchore/scan-action` pinned by full SHA, **with `grype-version` set
-    explicitly**. The action's default is v0.118.0.
-  - A direct, SHA-256-pinned `anchore/grype` binary is proposed as the alternative (M0-D3; a
-    change from the approved mechanism, needs approval).
+  - *(R3: as decided, D-48 M0-D3)* The direct `anchore/grype` release binary is used: v0.121.2,
+    SHA-256-pinned in the workflow and cross-checked against `checksums.txt`. It replaces
+    the originally approved `anchore/scan-action`, whose default was v0.118.0.
   - Either way: `GRYPE_DB_REQUIRE_UPDATE_CHECK=true` (fail closed when the DB cannot be
     refreshed); the default DB age validation (≤ 5 days) and checksum validation stay on; the DB
     build date is recorded.
@@ -503,7 +569,8 @@ and without any cycle:
 - Each milestone is a separate change set on `techi/development`. Rollback means reverting that
   milestone; nothing is deployed.
 - Migrations ship with tested downgrades (T-DB-C01). The 0004 downgrade is data-bearing and
-  needs a backup.
+  needs a backup. *(R3)* There is no operator `db downgrade` command in 3.2a (§14). Rollback is
+  a restore of the pre-upgrade backup.
 - In 3.2a the only secrets are TOTP secrets and test data. After a rollback below 0004, operators
   re-enrol, and no user credential can be lost.
 - The legacy CLI path is replaced, not kept behind a flag. Rolling back M2 re-opens B7 and must

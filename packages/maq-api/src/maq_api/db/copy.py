@@ -5,7 +5,8 @@ Safety rules:
 * **The source is never opened in place.** Its bytes (and a ``-wal`` companion if present) are
   copied to a private temporary directory, the SHA-256 of the original is recorded before and
   re-checked after, and only the working copy is opened. A non-empty WAL companion is refused
-  (checkpoint it on a copy first; never on the Windows original).
+  (checkpoint it on a copy first; never on the Windows original), and so is a non-empty
+  ``-journal`` (a hot rollback journal from an interrupted write).
 * The working copy must pass ``PRAGMA integrity_check`` and ``PRAGMA foreign_key_check``.
 * **The target must be empty** (no table other than ``alembic_version``) and different from the
   source. It is migrated to the **source's** revision (D-37), the rows are copied in FK order
@@ -132,6 +133,14 @@ class WorkingCopy:
             raise CopyError(
                 f"{wal.name} is not empty: checkpoint the database on a COPY first "
                 "(never on the Windows original); refusing to copy a partial database"
+            )
+        journal = source.with_name(source.name + "-journal")
+        if journal.exists() and journal.stat().st_size > 0:
+            # A hot rollback journal means an interrupted write: the main file alone may be
+            # inconsistent and only SQLite's recovery (a write) could repair it (review R3-5).
+            raise CopyError(
+                f"{journal.name} is not empty (interrupted transaction): make a consistent "
+                "backup with the SQLite backup API first; refusing to copy"
             )
         self.source = source
         self.before = sha256_file(source)

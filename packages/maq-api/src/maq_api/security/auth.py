@@ -33,6 +33,7 @@ from typing import Any
 
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from maq_api.db.models import Credential, Operator, OperatorRecoveryCode, OperatorSession
 from maq_api.security import audit, passwords, totp
@@ -253,11 +254,17 @@ class AuthService:
             window_open = (
                 operator.enrolment_expires_at is not None and now < operator.enrolment_expires_at
             )
-            if not window_open or not self._admin_network(ip):
+            from_admin_network = self._admin_network(ip)
+            if not window_open or not from_admin_network:
                 audit.append(db, action="auth.enrolment_refused", target_type="operator",
                              target_id=operator.id, ip=ip, severity="warning",
                              summary="enrolment refused (window closed or not from the admin network)",
-                             details={"window_open": window_open})  # fmt: skip
+                             details={"window_open": window_open,
+                                      "admin_network": from_admin_network})  # fmt: skip
+                if not from_admin_network:
+                    # Outside loopback/admin network a correct password must look exactly like a
+                    # wrong one: a distinct answer would be a password oracle (review R3-2).
+                    raise AuthError(401, "invalid_credentials")
                 raise AuthError(403, "enrolment_not_allowed")
             issued = self._issue(db, operator, "enrolment", ip, user_agent)
             audit.append(db, action="auth.enrolment_session", target_type="operator",
@@ -291,12 +298,11 @@ class AuthService:
                              details={"reason": self.store_reason})  # fmt: skip
                 raise AuthError(503, "credential_store_unavailable")
             step = self._verify_totp(db, store, operator, code)
-            if step is None:
+            if step is None or not self._claim_step(db, operator, step):
                 self._fail(db, operator, ip, "auth.totp_failed", reason="bad_code")
                 if row.totp_attempts >= PRE_AUTH_ATTEMPTS:
                     row.revoked_at = self._clock()
                 raise AuthError(401, "invalid_code")
-            operator.totp_last_step = step
         else:
             if not self._use_recovery_code(db, operator, recovery_code or ""):
                 self._fail(db, operator, ip, "auth.recovery_failed", reason="bad_recovery_code")
@@ -349,6 +355,27 @@ class AuthService:
         if step is not None:
             row.last_used_at = self._clock()
         return step
+
+    def _claim_step(self, db: Session, operator: Operator, step: int) -> bool:
+        """Record ``step`` as the last accepted TOTP step, at most once (review R3-3).
+
+        A conditional UPDATE, so two concurrent requests that verified the same code against
+        the same old ``totp_last_step`` cannot both succeed: the second matches no row (on
+        PostgreSQL the WHERE is re-evaluated after the first commit releases the row lock).
+        """
+        result = db.execute(
+            update(Operator)
+            .where(
+                Operator.id == operator.id,
+                or_(Operator.totp_last_step.is_(None), Operator.totp_last_step < step),
+            )
+            .values(totp_last_step=step)
+            .execution_options(synchronize_session=False)
+        )
+        if int(getattr(result, "rowcount", 0) or 0) != 1:
+            return False
+        set_committed_value(operator, "totp_last_step", step)
+        return True
 
     def _use_recovery_code(self, db: Session, operator: Operator, value: str) -> bool:
         candidate = passwords.normalize_recovery_code(value)
@@ -419,11 +446,11 @@ class AuthService:
         if store is None:
             raise AuthError(503, "credential_store_unavailable")
         step = self._verify_totp(db, store, operator, code)
-        if step is None:
+        if step is None or not self._claim_step(db, operator, step):
             self._fail(db, operator, ip, "auth.enrolment_failed", reason="bad_code")
             raise AuthError(401, "invalid_code")
         now = self._clock()
-        operator.totp_enabled_at, operator.totp_last_step = now, step
+        operator.totp_enabled_at = now
         operator.enrolment_expires_at = None
         operator.failed_logins = 0
         codes = self._new_recovery_codes(db, operator.id)
@@ -468,21 +495,28 @@ class AuthService:
     def reauth(
         self, db: Session, row: OperatorSession, password: str, code: str, ip: str | None
     ) -> Operator:
-        """Password + TOTP within the request (CLOUD_SECURITY §2.2) for sensitive actions."""
+        """Password + TOTP within the request (CLOUD_SECURITY §2.2) for sensitive actions.
+
+        Honours the per-operator lockout, and answers one generic error whichever factor was
+        wrong: a stolen session must not become an unlimited password/TOTP oracle (R3-1).
+        """
         self._rate(ip)
         operator = db.get(Operator, row.operator_id)
         assert operator is not None
         store = self.store()
         if store is None:
             raise AuthError(503, "credential_store_unavailable")
-        if not passwords.verify_secret(operator.password_hash, password):
+        password_ok = passwords.verify_secret(operator.password_hash, password)
+        if self._locked(operator):
+            self._fail(db, None, ip, "auth.reauth_failed", reason="locked")
+            raise AuthError(401, "invalid_credentials")
+        if not password_ok:
             self._fail(db, operator, ip, "auth.reauth_failed", reason="bad_password")
             raise AuthError(401, "invalid_credentials")
         step = self._verify_totp(db, store, operator, code)
-        if step is None:
+        if step is None or not self._claim_step(db, operator, step):
             self._fail(db, operator, ip, "auth.reauth_failed", reason="bad_code")
-            raise AuthError(401, "invalid_code")
-        operator.totp_last_step = step
+            raise AuthError(401, "invalid_credentials")
         row.reauth_at = self._clock()
         return operator
 

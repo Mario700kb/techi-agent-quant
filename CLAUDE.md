@@ -173,6 +173,10 @@ code reads, add it to the schema too.
   revision on SQLite and (with `MAQ_TEST_POSTGRES_URL`, db name `*_test`) PostgreSQL.
 - Local Docker (`compose.yaml`) is BLOCKED for real use until PostgreSQL 18.7 is verified; 18.6
   only in throw-away CI/test containers. Images by digest, binaries by SHA-256, actions by SHA.
+- Auth invariants (review R3): accept a TOTP step only through `AuthService._claim_step` (a
+  conditional UPDATE, never a plain attribute write); every password/TOTP check honours the
+  lockout and refuses with one generic error that does not say which factor failed. A Compose
+  service that mounts a 10001-owned secret runs as `10001:10001` (`TestComposeHardening`).
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

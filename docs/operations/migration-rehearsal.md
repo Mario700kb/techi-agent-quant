@@ -14,10 +14,11 @@ ADR-0015 §14. Tool: `maq-api db copy` (`packages/maq-api/src/maq_api/db/copy.py
 |---|---|---|
 | P-1 | Operator authorization for the rehearsal (separate from 3.2a M1–M8) | DECISIONS entry |
 | P-2 | PostgreSQL **18.7** image digest verified (release notes, digest, ≥ 7 days: on/after 2026-11-19) and pinned in `TECHI_POSTGRES_IMAGE` | digest + date |
-| P-3 | Container scan gate passing in CI (B-OP-1 resolved locally by D-49; the CI run is still required) | CI run id |
+| P-3 | Container scan gate passing in CI | **Met on `669869b`:** Security run [43711666099](https://github.com/Mario700kb/techi-agent-quant/actions/runs/43711666099) (0 Critical, 0 waivers; [D-50](../phase-3/DECISIONS.md#d-50)). Re-run on the commit that is rehearsed |
 | P-4 | A **private copy** of the P4 backup (`p4-20261114T233202Z`, SHA-256 `de913c8c…f3960f`, D-46) transferred off the Windows host. The Windows source DB and its backup are **never** modified or opened in place | SHA-256 of the copy = D-46 value |
 | P-5 | The rehearsal target is a **new, empty** database used for nothing else | `\dt` shows no tables |
 | P-6 | `BROKER_WRITES_LOCKED = True`; no gateway write path; no paid inference | `maq doctor`, test run |
+| P-7 | The Windows dashboard was **not** started with 3.2a code before P-4 was transferred (`Start-TechiDashboard.ps1` runs `db upgrade`, which would move the source from 0003 to 0004) | `alembic_revision` in the D-46 manifest = `0003` |
 
 ## 2. Rehearsal procedure
 
@@ -25,17 +26,41 @@ ADR-0015 §14. Tool: `maq-api db copy` (`packages/maq-api/src/maq_api/db/copy.py
 # 0. Work only on a copy, in a private directory (never on the Windows host's file).
 install -d -m 0700 ~/techi-rehearsal && cd ~/techi-rehearsal
 shasum -a 256 p4-copy.db            # must equal the D-46 backup hash
-ls -l p4-copy.db-wal 2>/dev/null    # D-46 recorded an empty WAL companion; a non-empty one is refused
+ls -l p4-copy.db-wal p4-copy.db-journal 2>/dev/null   # none expected (see "WAL" below)
+
+# The target URL carries the database password: pass it through the environment, never as an
+# argument (argv is visible to every local user in `ps` and lands in shell history).
+read -rs MAQ_DB_COPY_TARGET_URL && export MAQ_DB_COPY_TARGET_URL   # paste, Enter (not echoed)
 
 # 1. Inspect only (no target touched).
-uv run maq-api db copy --source sqlite:///$PWD/p4-copy.db --target <empty-target-url> --dry-run \
-    --report dry-run.json
+uv run maq-api db copy --source sqlite:///$PWD/p4-copy.db --dry-run --report dry-run.json
 
 # 2. Copy at the SOURCE revision (0003), validate, then upgrade the target to head.
-uv run maq-api db copy --source sqlite:///$PWD/p4-copy.db --target <empty-target-url> \
-    --upgrade-target --report copy.json
+uv run maq-api db copy --source sqlite:///$PWD/p4-copy.db --upgrade-target --report copy.json
 echo "exit=$?"                       # 0 = every table matched; 1 = a mismatch; 2 = refused
+unset MAQ_DB_COPY_TARGET_URL
 ```
+
+**WAL and journal companions.** The P4 backup was made with the SQLite online-backup API and
+converted to `journal_mode=DELETE`, so it is one self-contained file (D-46). **Never** transfer
+or copy the live `techi_dashboard.db` on its own: committed rows can still be in
+`techi_dashboard.db-wal`, and a copy without that file silently loses them. The tool cannot
+detect a WAL file that was left behind on another machine. It refuses a non-empty `-wal`
+or `-journal` that sits next to the source. If a new backup is needed, repeat the
+[P4 procedure](phase-3-2a-windows-prerequisites.md#p4--consistent-sqlite-backup-and-read-only-census)
+on Windows. Do not use `immutable=1` or a file copy.
+
+**After a failed run (exit 1 or 2 once the target was touched).** The schema is created before
+the rows are copied, and the data copy is one transaction. A failed run can therefore leave the
+target non-empty (tables, maybe no rows), and the tool will refuse to reuse it. That is by
+design. Recover by **dropping and re-creating the rehearsal target database** (or
+`docker compose down -v` for a throw-away stack), then start again from step 1. Never delete
+tables by hand to "make it empty". The source copy is never modified, so no source recovery is
+needed: re-check its SHA-256 against D-46.
+
+**Not covered by the tool's report:** that the credential rows decrypt on the target. At 0003
+there are none. For a later copy at head, run `maq-api secrets status` against the target with
+the KEK version the rows reference.
 
 The tool itself guarantees, and the report records:
 - the original file's SHA-256 before and after (`source_unchanged`); only a private working copy
@@ -72,9 +97,9 @@ The tool itself guarantees, and the report records:
 |---|---|---|
 | Code milestone (M1–M8) | revert that milestone's change set (ADR-0015 §17); rolling back M2 re-opens B7 and must be accepted explicitly | none |
 | Dependency (cryptography / argon2-cffi) | restore `pyproject.toml` + `uv.lock` together; the hook regenerates the requirements files | none |
-| Migration 0004 | `maq-api` downgrade to 0003 **only with a backup** (data-bearing: TOTP secrets, audit chain); operators re-enrol after a later upgrade | operator accounts and audit lost unless restored |
+| Migration 0004 | **There is no `maq-api db downgrade` command in 3.2a** (the `--i-have-a-backup` rule is planned, T-DB-04). Roll back by restoring the pre-upgrade backup into a fresh database. Running `alembic downgrade` by hand is data-destroying (TOTP secrets, audit chain) and is not a supported path | operator accounts and audit lost unless restored |
 | Rehearsal copy | `docker compose down -v` on the rehearsal stack; the Windows source is untouched by construction | none on the source |
 | Local stack | `docker compose --profile backup down -v` | local volumes deleted |
-| KEK rotation | until `retire-kek`, point `MAQ_API_KEK_FILE` back to the old version (rows were re-encrypted in one transaction; a failed rotation already rolled back) | none |
+| KEK rotation | **Failed** rotation: nothing to do, the transaction rolled back and the old KEK is still authoritative. **Committed** rotation: do **not** point `MAQ_API_KEK_FILE` back at `_v1`. The api loads only the named version and *older* siblings, so every re-encrypted (v2) row would become `credential_key_missing` and TOTP sign-in would fail (503). Keep v2 current with both files present. A true rollback means restoring the pre-rotation database backup *and* pointing at v1. Never `retire-kek` until `secrets status` is clean on v2 | none if v2 is kept; DB restore otherwise |
 
 Nothing in this runbook touches Linode, the Windows MT5 gateway or a broker.

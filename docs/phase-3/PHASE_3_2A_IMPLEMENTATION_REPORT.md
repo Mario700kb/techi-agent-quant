@@ -12,7 +12,13 @@
   the Windows MT5 gateway (`services/mt5-gateway` untouched); no broker write
   (`BROKER_WRITES_LOCKED: Final = True` unchanged); no paid AI inference; no real secret; no
   GitHub setting changed; no real data touched (synthetic data only).
-- Everything below was run on macOS arm64 (Docker Desktop 29.6.2, Compose 5.3.1, Python 3.13,
+- **Update 2026-11-15 (review R3, §13):** commits `a8d730b` and `669869b` were pushed by the
+  operator. CI [43711666056](https://github.com/Mario700kb/techi-agent-quant/actions/runs/43711666056)
+  and Security [43711666099](https://github.com/Mario700kb/techi-agent-quant/actions/runs/43711666099)
+  are green (W-1, T-SEC-C02 and the first CI Grype run pass). An independent review found and
+  fixed defects locally (R3-1 … R3-10); they are **uncommitted**. Rows below that say "not run on
+  GitHub" are superseded by §13.1.
+- Everything in §1–§12 below was run on macOS arm64 (Docker Desktop 29.6.2, Compose 5.3.1, Python 3.13,
   Node 26). **Nothing was run on Windows, on Linux CI or on GitHub Actions.**
 
 ---
@@ -149,9 +155,9 @@ inside the image) and the whole stack run were repeated on the trixie base (§12
 |---|---|---|---|
 | ~~B-OP-1~~ | — | operator | **RESOLVED locally 2026-11-15 (D-49):** trixie base, 0 Critical, no waiver (§12). The CI confirmation is part of B-CI-1 |
 | **B-OP-2** | Compose real use, M7 rehearsal | operator (on/after 2026-11-19) | verify PostgreSQL 18.7 release + `18.7-bookworm` digest; set `TECHI_POSTGRES_IMAGE`; switch the CI service from 18.6 |
-| **B-CI-1** | every "CI" claim | operator | commit/push (not done by the agent) and run CI + Security workflows; Windows test job must pass; the Security `container` job must pass on the trixie image (its first real Grype run, on amd64) |
-| **B-WIN-1** | closing B7 on Windows | operator | Windows checklist §7 (W-1…W-7) |
-| **B-SEC-1** | credential store relying on file secrets in the cloud | CI | T-SEC-C02 on `ubuntu-latest` (`tools/ci/compose-secret-check.sh`) |
+| ~~B-CI-1~~ | — | operator | **RESOLVED for `669869b`** (§13.1): CI 43711666056 and Security 43711666099 green, incl. Windows and Grype on amd64. Re-opens for the R3 changes until they are committed and green |
+| **B-WIN-1** | closing B7 on Windows | operator | W-1 **PASS** (CI); W-2 … W-7 on the host, per the [R3 operator guide](../operations/phase-3-2a-windows-prerequisites.md#w-2--w-7--operator-guide-prepared-in-review-r3-2026-11-15-not-yet-executed) |
+| ~~B-SEC-1~~ | — | CI | **RESOLVED** (§13.1): T-SEC-C02 PASS on `ubuntu-latest`. Follow-up: native-Linux run of the *real* `compose.yaml` incl. the backup profile (R3-4) |
 | **B-ADR-1** | treating the design as final | operator | review and accept ADR-0015 (M0-D8) |
 | **B-REV-1** | cloud exposure | operator | independent human review of B1–B6 (R2 here is the agent's own review) |
 | B-REH-1 | migration readiness | operator | authorize and run T-MIG-05 on a private P4 copy ([procedure](../operations/migration-rehearsal.md)) |
@@ -159,7 +165,7 @@ inside the image) and the whole stack run were repeated on the trixie base (§12
 
 ## 7. Windows verification checklist
 
-See [Windows guide — M2 checklist](../operations/phase-3-2a-windows-prerequisites.md#m2--windows-verification-checklist-after-m2-not-yet-performed):
+See [Windows guide — M2 checklist](../operations/phase-3-2a-windows-prerequisites.md#m2--windows-verification-checklist-w-1-pass-in-ci-w-2--w-7-pending-on-the-host):
 W-1 CI on `windows-latest`; W-2 M2 pre-check; W-3 resolution mode (codex → A/B, never fallback;
 claude → native); W-4 `--version` through the runner; W-5 check 7 with a grandchild double
 (< 8 s, 0 leftovers); W-6 child environment; W-7 dashboard probe. **None performed.**
@@ -171,10 +177,10 @@ claude → native); W-4 `--version` through the runner; W-5 check 7 with a grand
 | 1 | B1–B6 closed in code | done locally (B1, B2, B3, B4, B5, B6) |
 | 2 | B1–B6 independently reviewed | **open** (B-REV-1) |
 | 3 | B7 closed on Windows | **open** (B-WIN-1) |
-| 4 | CI + Security workflows green on the commit, incl. Windows | **open** (B-CI-1) |
-| 5 | Image scan gate passing | **passes locally** (D-49); CI run open (B-CI-1) |
+| 4 | CI + Security workflows green on the commit, incl. Windows | **done for `669869b`**; open again for the R3 commit |
+| 5 | Image scan gate passing | **passes in CI** (0 Critical, 0 waivers); postgres/caddy images not scanned (R3 A-2) |
 | 6 | PostgreSQL 18.7 verified and pinned | **open** (B-OP-2) |
-| 7 | T-SEC-C02 on native Linux | **open** (B-SEC-1) |
+| 7 | T-SEC-C02 on native Linux | **done** (CI); real-compose Linux run open (R3-4) |
 | 8 | ADR-0015 accepted | **open** (B-ADR-1) |
 | 9 | T-MIG-05 rehearsal on a private P4 copy passed | **open** (B-REH-1) |
 | 10 | 3.2b items: domain + ACME Caddyfile, Cloud Firewall, WireGuard admin network (D-44), host KEK placement (0400, UID 10001), age-encrypted off-site backups, alerting, TLS tests (T-WEB-05), slow-header timeouts | not started (out of 3.2a scope) |
@@ -305,3 +311,214 @@ Still open: the CI confirmation on GitHub (part of B-CI-1, amd64, the workflow's
 run), and the remaining blockers in §6.
 
 STOP — Awaiting operator review and migration authorization.
+
+## 13. Final independent review R3 (2026-11-15, on `669869b`)
+
+Reviewer: a separate Claude Code session acting as an independent reviewer. It used the
+repository, the GitHub API and local throw-away containers only. **R3 is not the independent
+*human* review that B-REV-1 requires**: it is a second engineering review, and it found defects
+that the implementation's own tests did not cover. No commit, push, PR, Linode access,
+deployment, Windows-host action, real-data access, paid inference or broker write was made.
+`BROKER_WRITES_LOCKED: Final = True` is unchanged.
+
+Status vocabulary in this section: **Verified PASS** = checked here from primary evidence
+(GitHub API/logs, a local run); **Reported PASS** = stated by someone else and not re-checked;
+**Pending** = not yet executed; **FAIL** = executed and failed.
+
+### 13.1 GitHub baseline (Verified, `gh api` with `-R Mario700kb/techi-agent-quant`)
+
+| Item | Result |
+|---|---|
+| Branch / HEAD | `techi/development` @ `669869bc076e194a699de575b7c39735c4cafa90`, equal to `origin/techi/development`; working tree clean before R3 |
+| Commits | `a8d730b` feat(security) Phase 3.2a M1–M8; `669869b` test(api) exact rejected-account leak check (F-19) |
+| CI run [43711666056](https://github.com/Mario700kb/techi-agent-quant/actions/runs/43711666056) | push, `669869b`, created 2026-11-15T12:00:46Z, completed 12:05:58Z, **success**. Jobs: Lint/format/types/config ✔; Dashboard ✔ (87 tests); Tests ubuntu 3.13 ✔ (1140 passed, 12 skipped); Tests ubuntu 3.11 ✔ (1140 / 12); **Tests windows-latest 3.13 ✔ (1136 passed, 16 skipped) = W-1** |
+| Security run [43711666099](https://github.com/Mario700kb/techi-agent-quant/actions/runs/43711666099) | push, `669869b`, created 12:00:46Z, completed 12:03:42Z, **success**. Jobs: policy ✔, gitleaks full history ✔, isolated pip-audit ✔, npm audit ✔, migrations + API on **PostgreSQL 18.6** ✔, container build + Grype ✔ |
+| Grype (from the job log) | Grype v0.121.2, DB schema v6.1.10 built 2026-11-15T06:19:39Z, `0 reviewed waiver(s); fail-on-severity: critical`: **0 Critical, 61 High**, 64 Medium, 17 Low, 49 Negligible, 16 Unknown. All 61 High are Debian OS packages; 59 are *won't fix*. 2 (`zlib1g` CVE-2026-76844 / -85091) have a fix in `+deb13u1`, as already reviewed in §12.4 |
+| T-SEC-C02 (same job) | **Verified PASS** on native Linux: `mounted as: 10001:10001 400`; KEK provider accepts it (v1); UID 10002 cannot read it; a service without the secret has no mount |
+| Earlier Security run 43711065371 (`a8d730b`) | **FAIL**: job *Migrations and API on PostgreSQL 18*, the flaky substring check fixed by `669869b` (F-19). Superseded |
+| ResourceWarnings | CI shows **3** (not 2) `unclosed database` warnings per test job (ubuntu 3.13, windows). Locally, with `-W default::ResourceWarning`, more appear. The allocation traces end in SQLAlchemy pool checkouts of engines that the tests never dispose (`Database.upgrade` / session). No production path was identified. **Non-blocking follow-up** (test hygiene, subject to review): dispose engines in the fixtures, then turn ResourceWarning into an error in `pyproject.toml` |
+
+### 13.2 Findings and fixes
+
+| # | Sev. | Where | Defect, reproduction, root cause | Fix | Regression test | Remaining risk |
+|---|---|---|---|---|---|---|
+| R3-1 | **Medium** | `security/auth.py` `reauth` (L495–523), used by `POST /auth/recovery-codes` | With a stolen full session, `reauth` **ignored the per-operator lockout**: password and TOTP guesses continued while the operator was locked, limited only by the per-IP rate limit (10/min, 50/h). The worst outcome is a guessed password + TOTP code, and with it **new recovery codes**, i.e. access that outlives the session. It also answered `invalid_credentials` vs `invalid_code` depending on which factor failed. That is a minor information difference, not a new capability: password correctness is already observable through the public `/auth/login` (by design, see R3-2). Preconditions: a stolen `HttpOnly; Secure; SameSite=Strict` session cookie, and then guessing a 6-digit TOTP code (±1 step) under the IP limit. Root cause: no `_locked()` check; two error codes | lockout honoured; one generic `invalid_credentials` for every failure; step claimed atomically (R3-3) | `test_auth.py::TestRecoveryCodes::test_reauth_hides_the_failed_factor_and_honours_the_lockout` (fails on `669869b`) | needs a stolen session cookie in the first place |
+| R3-2 | **Low** | `security/auth.py` `login` (L252–267) | For an admin **not yet enrolled**, a *correct* password from outside loopback/admin network got `403 enrolment_not_allowed`; a wrong one got `401 invalid_credentials`. This is **not** a unique password oracle. For every **enrolled** operator, a correct password already returns `200 {stage: "totp"}` from anywhere: the design is password first, then TOTP (ADR-0015 §2). Wrong guesses still count towards the lockout. The fix only makes the un-enrolled state answer like a failure from outside, so that state (password alone + admin network = enrolment) is not singled out. Root cause: the network refusal used a distinct code after the password check | outside the admin network → the same 401 as a wrong password; 403 stays only for the legitimate case (admin network, window closed); audit records `admin_network` | `TestEnrolment::test_correct_password_from_outside_looks_like_a_wrong_one`; `…refused_from_outside_loopback_or_after_the_window` updated | an operator on the wrong network now sees "sign-in failed" (the audit log says why); password validity stays observable for enrolled accounts by design |
+| R3-3 | **Low** | `security/auth.py` second factor / enrolment / reauth (L301, L449, L517; helper `_claim_step` L359) | The TOTP replay guard was a plain ORM write. Two concurrent requests that read the same old `totp_last_step` both accepted **one code**. **Reproduced on PostgreSQL 18.6**: two threads behind a barrier, 5/5 trials accepted the same step twice. Root cause: check-then-write without a condition | conditional `UPDATE … WHERE totp_last_step IS NULL OR totp_last_step < :step`, rowcount must be 1 (READ COMMITTED re-evaluates the WHERE after the lock). After the fix: 5/5 trials accepted once | `TestSignIn::test_two_concurrent_requests_cannot_both_accept_one_step` (SQLite; the PostgreSQL race script was ad hoc, see 13.6) | none known |
+| R3-4 | **Medium (Linux)** | `compose.yaml` `backup` (now L171) | `backup` ran as the postgres image's `USER postgres` (UID 999), but `local-docker.md` §2 makes `techi_db_password` `10001:10001 0400`. On native Linux `cat /run/secrets/techi_db_password` fails, so **no backup can be taken** (exit ≠ 0). Hidden by macOS Docker Desktop, as F-5 was. T-SEC-C02 uses a synthetic compose file, so it never covered the real services | `user: "10001:10001"`; runbook: `TECHI_BACKUP_DIR` owned by 10001 | `tests/test_ci_security.py::TestComposeHardening` (5 tests on the real `compose.yaml`: secret-UID rule, privilege drop, loopback-only publishing, no secret in `environment`; the UID test fails on `669869b`). Verified on macOS with a throw-away PG 18.6 stack: dump + SHA-256 written as UID 10001 | **native-Linux run of the backup profile still Pending** |
+| R3-5 | Low | `db/copy.py` `WorkingCopy` (L137) | A non-empty `-journal` (hot rollback journal from an interrupted write) was not checked; only `-wal` was. The main file alone can then be inconsistent | refused with a clear message, before any copy | `test_db_copy.py::test_hot_rollback_journal_is_refused` | — |
+| R3-6 | **Medium (doc)** | `migration-rehearsal.md` §5, `credential-store.md` §4 | The rollback for a KEK rotation said "point `MAQ_API_KEK_FILE` back to the old version". The keyring loads the named version and **older** siblings only (`kek.py:142`), so after a committed rotation every v2 row is `credential_key_missing` and TOTP sign-in fails (503) | corrected: keep v2; a true rollback = DB restore + v1; documents the commit→restart 503 window | behaviour pinned by the existing `test_older_versions_are_loaded_for_decryption` | operator must follow the corrected text |
+| R3-7 | Medium (doc) | `migration-rehearsal.md` §5, ADR-0015 §14/§17, 0004 docstring | The rollback of migration 0004 names `maq-api db downgrade … --i-have-a-backup`, which **does not exist** (`db` offers `upgrade / current / copy`; T-DB-04 is a 3.2 item) | runbook: restore the pre-upgrade backup; hand-run `alembic downgrade` is data-destroying and unsupported | — | ADR text still says "existing rule" (§13.5) |
+| R3-8 | Medium (procedure) | Windows host, `Start-TechiDashboard.ps1:67` | Running W-7 (or the dashboard at all) with 3.2a code on the Windows host runs `db upgrade` on `logs\techi_dashboard.db` (0003 → 0004). That modifies the real DB and breaks the P4/D-46 assumption of the rehearsal | W-7 guide uses an isolated DB, KEK, event DB and port; the real DB's SHA-256 is compared before and after; rehearsal precondition P-7 added | — (procedure) | relies on the operator following the guide |
+| R3-9 | Low (doc) | `migration-rehearsal.md` §2 | The target URL (with password) was passed as `--target` (visible in `ps` and shell history). There was no guidance on WAL files or on recovery after a failed copy | `MAQ_DB_COPY_TARGET_URL` read silently; WAL/journal rules; "drop and re-create the target, never empty it by hand" | — | — |
+| R3-10 | Info | new `scripts/phase32a_w_checks.py` | gitleaks (`dir`) flagged its 7 synthetic canary literals; they would have failed the CI history scan after a commit | values assigned by name from one obvious fake constant; no allowlist entry added | `gitleaks git` and `dir` clean | — |
+
+### 13.3 Reviewed without a defect (B1–B7 and the extra topics)
+
+- **B1:** Argon2id with a dummy hash for unknown users; pre-auth token in the body only,
+  single-use, 5 min, 5 attempts; failure state committed even on refusal (errors are caught
+  inside the DB session); session rows store only SHA-256(token); idle 30 min / absolute 12 h;
+  rotation at TOTP and at enrolment (no fixation); `__Host-` cookie, `HttpOnly; Secure;
+  SameSite=Strict`; reset-password and reset-mfa revoke every session; no bypass flag. The
+  global gate (`routes/deps.authorize`) fails closed on unclassified routes; the public list is
+  exactly 4.
+- **B2:** `/livez` = `{"status":"ok"}`; `/health` is session-only; 500 bodies carry no class
+  outside development; 422 bodies do not echo input.
+- **B3:** Host allowlist (duplicate headers are poisoned); Origin, or failing that Referer,
+  required on every non-GET (login included); `null` refused; CSRF =
+  HMAC(session_key, token) with a constant-time compare; the SPA holds it in memory only.
+- **B4:** non-loopback needs `--behind-proxy`, which refuses without explicit hosts, exact
+  trusted proxies (no `*`/CIDR), public origin, file secrets and a session key, and refuses
+  docs, `--reload`, `--workers > 1` and Windows. uvicorn `proxy_headers=False`;
+  `ProxyHeadersMiddleware` is outermost with the exact list. Caddy replaces XFF.
+- **B5:** `*_FILE` fails closed (regular file, ≤ 64 KiB, single line, UTF-8, never both
+  forms). KEK: exactly 32 bytes, no symlink, POSIX mode `& 0o077 == 0`, O_EXCL 0400 writes, no
+  fallback. AES-256-GCM with a fresh nonce and AAD bound to id/kind/owner, never retried with
+  another key. Recovery files: scrypt cost pinned (a lower N is refused, so no DoS through the
+  file), AAD binds version and key id. Rotation is one transaction and is re-verified.
+- **B6:** FastAPI docs routes are never mounted; with docs enabled they sit behind the gate
+  and are refused behind the proxy.
+- **B7:** argv list, `shell=False`, executable re-hashed before every call, approved templates
+  only, prompt on stdin, allowlisted environment with a forbidden-name backstop, private empty
+  working directory, verified tree kill (POSIX group; Windows Job Object with suspended
+  spawn, failing closed on any Job error). No other process spawn on a provider path
+  (repository-wide search).
+- **Rate limits / brute force**: per-IP 10/min and 50/h, plus a global failure delay; the IP
+  comes from the trusted proxy only.
+- **Audit log**: chained over canonical JSON, timestamps normalised to UTC
+  (`UtcDateTime`), `UNIQUE(prev_hash)` prevents a fork; no secret in the details.
+- **Container privileges**: every service has `cap_drop: ALL` and `no-new-privileges`, read-only
+  roots (except postgres), non-root UIDs, no socket, postgres on an internal network, and only
+  the proxy publishes, on 127.0.0.1 (now tested).
+- **Supply chain**: actions pinned by SHA, images by digest, gitleaks/Grype by SHA-256;
+  pip-audit isolated and hash-pinned; `--fail-on critical`; waivers validated (none exist).
+- **Trading lock**: `BROKER_WRITES_LOCKED: Final = True`; `tests/test_execution_lockdown.py`
+  is part of the passing suite.
+
+### 13.4 Not changed: recommendations and accepted risks (operator decision)
+
+| # | Item | Recommendation |
+|---|---|---|
+| A-1 | The audit chain is **unkeyed** SHA-256, and append-only is enforced by the ORM only. Anyone with DB write access can rewrite the whole chain consistently, or truncate the tail, without detection | before 3.2b: a DB-level append-only rule (PostgreSQL trigger / REVOKE UPDATE, DELETE), and an external anchor (periodic head hash in the off-site backup manifest) or an HMAC with a KEK-derived key (trade-off: verification then needs the KEK) |
+| A-2 | **Grype scans only the api image.** `postgres:18.7-bookworm` (and the backup image built from it) shares the bookworm glibc/SQLite line that carried 3 Critical won't-fix CVEs in the api image (D-49). Caddy is not scanned either | add Grype steps for the pinned postgres and caddy images before B-OP-2 is closed; decide bookworm vs trixie for PostgreSQL (see 13.6) |
+| A-3 | `MAQ_API_ADMIN_NETWORKS` accepts any CIDR, `0.0.0.0/0` included (enrolment from anywhere) | refuse /0 and global ranges with `--behind-proxy` (WireGuard peers are private) |
+| A-4 | During a global failure storm, `_fail` sleeps 1 s **inside** the DB transaction (SQLite: it holds the write lock) | sleep after the commit |
+| A-5 | `/stream` keeps a revoked session's connection open (L-4); a locked operator's existing sessions remain valid | accepted in 3.2a; revisit with roles (3.3) |
+| A-6 | Recovery-code verification costs up to 10 Argon2 hashes per attempt (CPU) | covered by the rate limit; acceptable |
+| A-7 | `zlib1g` fix (`+deb13u1`) | re-pin the trixie base when an official digest carrying it passes the 7-day rule (§12.4) |
+
+### 13.5 ADR-0015 against the implementation: **revised in text** (§13.10); status stays Proposed
+
+The design matches the code in substance: B1–B7, schema option (d), the migration order,
+fail-closed behaviour and the CI policy. The text has drifted in these places:
+
+| ADR § | ADR says | Implementation / decision | Revision |
+|---|---|---|---|
+| §4 | `TrustedHostMiddleware` | own `HostOriginGuard` (Host + Origin/Referer, duplicate-header poisoning) | describe the guard |
+| §5 | uvicorn `--forwarded-allow-ips` = the list | uvicorn `proxy_headers=False`; the app applies `ProxyHeadersMiddleware` itself (F-1) | update; note why (127.0.0.1 default trust) |
+| §6 | `--behind-proxy` needs "an admin exists", hosts, proxies | also public origin, file secrets, session key, no docs/reload/Windows; an admin **enrolled or inside its window** (F-3) | update to the implemented list |
+| §10 | `/run/secrets/techi_kek` | must be versioned `…_v<N>` (`techi_kek_v1`); older siblings in the same directory | update; add the rotation-rollback semantics of R3-6 |
+| §14, §17 | "the **existing** `--i-have-a-backup` rule applies" | no `db downgrade` command exists in 3.2a (R3-7) | say "planned (T-DB-04)"; rollback = restore |
+| §15 | image set approval (M0-D5) | api base switched to trixie (D-49); the backup image inherits the PostgreSQL image | reference D-49; add A-2 |
+| §16 | `anchore/scan-action` as the approved path | SHA-256-pinned Grype binary (M0-D3, decided in D-48) | record the decision |
+| §2 / CLOUD_SECURITY §2.2 | — | reauth lockout and generic errors (R3-1), conditional step claim (R3-3), generic refusal of an un-enrolled login from outside the admin network (R3-2) | **corrected** in the ADR text (§13.10) |
+| §11 | no `NODE_*` | `NODE_EXTRA_CA_CERTS` is allowed only when named in the configuration (`NETWORK_OPTIONAL`) | state the exception |
+
+Recommendation: **Revised** (text only, no design change), then submitted for operator
+acceptance. Status stays **Proposed**. *Update:* the operator-authorized documentation pass
+(§13.10) applied every row above to the ADR, plus §3 (CSRF token delivery), §13 (timeout
+bounds) and §10 (Windows KEK location = guidance, not enforced). Each changed passage is
+marked *(R3)*.
+
+### 13.6 PostgreSQL migration readiness (synthetic data only)
+
+| Item | State |
+|---|---|
+| 18.7 release / digest | Docker Hub (read 2026-11-15): `18.7-bookworm` index `sha256:ece55f78…dc0f`, last pushed **2026-11-12T22:18Z**, so eligible **2026-11-19**. `18.7` = `18.7-trixie` `sha256:2ea8630d…1bbc`, pushed **2026-11-15T01:08Z**, so eligible **2026-11-22**. Digests can change before then, so re-read on the day. **Not pinned** (B-OP-2, operator). The version gate in `compose.yaml` still refuses without `TECHI_POSTGRES_IMAGE` (verified) |
+| Data directory | volume at `/var/lib/postgresql` (PG 18 layout), correct |
+| Migrations | 0001→0004 round trip, drift and FK acyclicity: **Verified PASS** on PostgreSQL 18.6 (local throw-away container, 415 maq-api tests, 0 skipped) and in CI |
+| Copy tool | private working copy, SHA-256 before/after, integrity + FK check, empty-target rule, source revision first, per-table digests, sequence reset, audit-chain verification. R3-5 added the journal check. **Idempotency**: a failed run leaves a non-empty target that the tool refuses. Recovery is a dropped and re-created target (now documented) |
+| WAL | the P4 backup is self-contained (backup API + `journal_mode=DELETE`). The live DB must never be copied as a single file (documented, R3-9) |
+| Backup / restore | backup profile fixed for Linux (R3-4); **restore has never been rehearsed** (`pg_restore` into a fresh DB, then `db copy`-style digest comparison): Pending |
+| Secret files on Linux | T-SEC-C02 Verified PASS (synthetic compose); the real-compose UID rule is now tested (R3-4) |
+| **Blockers** | B-OP-2 (18.7 digest + bookworm/trixie choice + A-2 scan); first native-Linux run of the real `compose.yaml` incl. backup and restore; B-REH-1 authorization; P-7 confirmed on Windows (source still 0003) |
+
+### 13.7 Tests after R3 (macOS arm64, 2026-11-15)
+
+| Check | Result |
+|---|---|
+| pytest (SQLite) | **Verified PASS**: 1156 passed, 12 skipped (baseline 1140 + 16 new: 3 auth, 1 copy, 5 compose, 7 host-check script) |
+| pytest `packages/maq-api` on PostgreSQL 18.6 (throw-away) | **Verified PASS**: 415 passed, 0 skipped |
+| mutation checks | the 4 new or changed auth tests fail on `669869b`'s `auth.py`; the compose UID test fails on the old `compose.yaml`; W-5/W-6 script tests fail with a leaking environment or a survivor process |
+| ruff (incl. S), ruff format, mypy strict (101 files), `maq config validate` | **Verified PASS** |
+| dashboard tsc / vitest / build / npm audit | **Verified PASS**: clean / 87 passed / built / 0 vulnerabilities |
+| pip-audit 2.10.1 (isolated, hash-pinned, full locked graph) | **Verified PASS**: no known vulnerabilities |
+| gitleaks 8.30.1 `git` and `dir` | **Verified PASS** (after R3-10) |
+| `check_ci_policy.py` / `check_image.py` (rebuilt api image) / `docker compose config` | **Verified PASS**: 0 / 0 violations / valid |
+| Grype | **not run locally** (no binary here). The CI result above is for `669869b`; the R3 changes touch no OS package, but CI must re-run on the next commit |
+| Windows W-2 … W-7 | **Pending** (operator; guide prepared) |
+| flaky watch | the W-5 script test failed once on its very first run (returned early, ≈ 2 s) and passed in 9 reruns; not explained. The test now prints the script's own report on failure |
+
+### 13.8 Status register
+
+| Item | Status |
+|---|---|
+| CI 43711666056, Security 43711666099 on `669869b` | **Verified PASS** |
+| W-1 (Windows GitHub runner) | **Verified PASS** (CI job log) |
+| T-SEC-C02 on native Linux | **Verified PASS** (CI job log) |
+| Grype 0 Critical / 61 High / 0 waivers | **Verified PASS** (CI job log) |
+| P4 backup / D-46 census, P7 / D-47 | **Reported PASS** (operator-supplied, not re-checked) |
+| R3 fixes R3-1 … R3-5, R3-10 | **Verified PASS locally**; CI on a new commit **Pending** (not committed: needs approval) |
+| W-2 … W-7 on the Windows host | **Pending** |
+| PostgreSQL 18.7 (B-OP-2) | **Pending** (eligible 2026-11-19 bookworm / 2026-11-22 trixie) |
+| Native-Linux run of the real `compose.yaml` (backup + restore) | **Pending** |
+| Real-data rehearsal T-MIG-05 (B-REH-1) | **Pending**; needs its own authorization |
+| Independent human review (B-REV-1), ADR-0015 acceptance (B-ADR-1) | **Pending** |
+| Any FAIL outstanding | none on the current tree; the only FAIL on record is the superseded run 43711065371 |
+
+### 13.9 Verdict
+
+**CONDITIONAL — not yet GO for the migration rehearsal.** The 3.2a code is sound and the CI
+evidence on `669869b` is green. R3 found and fixed three authentication weaknesses, one Linux-only
+Compose defect and one copy-tool gap. It also corrected two rollback procedures that would
+have failed in use. These fixes are uncommitted and need operator review, a commit and green
+CI before they count.
+
+Conditions for GO to the **controlled rehearsal** (not to Linode):
+1. operator review and commit of R3, then CI + Security green on that commit;
+2. W-2 … W-7 on the Windows host with the supplied output checked (W-7 isolated; the real DB's
+   hash unchanged);
+3. B-OP-2: the 18.7 digest verified and pinned on or after its eligibility date, the
+   bookworm/trixie choice made, and those images scanned (A-2);
+4. a native-Linux run of the real `compose.yaml`: migrate, backup **and** restore;
+5. B-REH-1 authorization.
+
+B-REV-1 (a human review) and B-ADR-1 remain required before any cloud exposure.
+
+### 13.10 Pre-commit review and documentation correction pass (2026-11-15)
+
+The pre-commit review of the 15 uncommitted R3 files found **no code defect**. It returned
+FAIL on documentation only. The operator authorized a documentation-only correction pass: no
+Python, TypeScript, test, Docker or application file was changed in it.
+
+Correction to an earlier statement: the R3 change set is **15 files (14 modified, 1 new)**, not
+"16 (15 + 1)" as first reported in chat.
+
+| Finding | Correction applied | File |
+|---|---|---|
+| M-1: W-7 commands had no guard. In the wrong window, `db upgrade` or `serve` would have migrated the live `techi_dashboard.db`. A stale pre-3.2a `dashboard\dist` would have been reused | W-7 now runs only in window B. Every `maq-api` command is preceded by `Assert-W7` (stops unless the isolated DB, KEK and event-store paths are set, and no `*_URL_FILE` or paid switch is present). A read-only gate `db current` must print `revision: None (head 0004)` before anything writes. The dashboard is rebuilt **unconditionally**, with `npm` failures stopping the run. A decisive check in window A compares the live DB hash and read-only revision (0003) before and after, plus `git status` | Windows guide |
+| M-2: R3-1/R3-2 overstated | R3-1 (Medium) is now described as a **lockout bypass**: the "password oracle" part adds nothing, because password validity is observable through `/auth/login` by design. R3-2 is downgraded to **Low**: it aligns the un-enrolled state with the password-first design, which is not a unique oracle. CLAUDE.md wording aligned | this report §13.2, CLAUDE.md |
+| L-1: `uv run` without `--frozen` | every `uv run` in the Windows instructions (W-3 … W-8, the summary table, and P4/P7 for re-runs) uses `--frozen`. The recorded 2026-11-14 runs are noted as equivalent | Windows guide |
+| L-2: cleanup could not delete the read-only KEK | `Remove-Item -Recurse -Force C:\techi-w7`, then `Test-Path` = False, after stopping the server | Windows guide |
+| L-5: ADR drift (11 items) | applied in ADR-0015 (§2, §3, §4, §5, §6, §10, §11, §13, §14, §15, §16, §17), marked *(R3)*; status **Proposed** | ADR-0015 |
+| Windows notes from the review | W-5 exit 2 may also mean a non-ASCII interpreter path (the `.cmd` double is ASCII); the W-7 cookie fallback to `http://localhost:8765`; a non-default `CODEX_HOME` gives a false "not signed in" | Windows guide |
+
+**Not changed (code, outside this pass; recorded for a later code change):**
+- L-3, in `scripts/phase32a_w_checks.py`:
+  - it writes the `.cmd` double with `\r\n` in text mode, which gives `\r\r\n` on Windows
+    (harmless to cmd);
+  - it uses ASCII encoding for that file.
+- L-4: the R3-3 test exercises `_claim_step` directly, not its use in `second_factor`.
+- A code comment in `auth.py` still calls R3-2 a "password oracle".
+
+STOP — Awaiting operator review. No commit, push, deployment or real-data migration authorized.

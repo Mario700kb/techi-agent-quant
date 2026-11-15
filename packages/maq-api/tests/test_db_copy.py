@@ -181,6 +181,18 @@ class TestRefusals:
             copy_database(url, f"sqlite:///{tmp_path / 't.db'}")
         assert sha256_file(path) == before
 
+    def test_hot_rollback_journal_is_refused(self, settings: Any, tmp_path: Path) -> None:
+        """R3-5: a non-empty -journal is an interrupted write; never copy the main file alone."""
+        path, url = self.source(settings, tmp_path)
+        before = sha256_file(path)
+        journal = path.with_name("source.db-journal")
+        journal.write_bytes(b"rollback pages")
+        with pytest.raises(CopyError, match="interrupted transaction"):
+            copy_database(url, f"sqlite:///{tmp_path / 't.db'}", dry_run=True)
+        assert sha256_file(path) == before and journal.read_bytes() == b"rollback pages"
+        journal.write_bytes(b"")  # an empty journal is harmless
+        assert copy_database(url, f"sqlite:///{tmp_path / 't.db'}", dry_run=True).ok
+
     def test_integrity_failures_are_refused(self, settings: Any, tmp_path: Path) -> None:
         path, url = self.source(settings, tmp_path)
         connection = sqlite3.connect(path)

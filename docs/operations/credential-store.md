@@ -51,6 +51,16 @@ maq-api secrets export-recovery --out /media/offline/techi-kek-v2.recovery.json
 maq-api secrets retire-kek 1 [--delete]                    # refused while any row uses v1
 ```
 
+- Keep `kek_v2` **in the same directory** as `kek_v1`: older versions are found as siblings
+  of the current file.
+- Between the `rotate-kek` commit and the api restart, the running api still holds the v1
+  keyring. It cannot decrypt the re-encrypted rows, so TOTP sign-in answers 503 until the
+  restart (recovery codes still work). Restart straight away.
+- **There is no "point back to v1" rollback after a committed rotation.** The api loads the
+  named version and *older* siblings only, never newer ones, so `MAQ_API_KEK_FILE=…_v1` cannot
+  read v2 rows. Keep v2. A real rollback is a restore of the pre-rotation database backup
+  together with v1.
+
 After a suspected compromise also rotate every credential at its source (CLOUD_SECURITY §4.3).
 
 ## 5. Operator administration (host only, audited CRITICAL where noted)

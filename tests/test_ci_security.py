@@ -19,6 +19,50 @@ def load_workflow(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
+# Secrets created 10001:10001 0400 on Linux (local-docker.md §2); only UID 10001 can read them.
+UID_10001_SECRETS = frozenset({"techi_db_password", "techi_kek_v1", "techi_session_key"})
+
+
+class TestComposeHardening:
+    """The shipped compose.yaml itself (T-CMP-01, T-SEC-C01/C02 preconditions).
+
+    T-SEC-C02 proves on Linux that only the owning UID can read a 0400 secret; this checks that
+    every service mounting such a secret actually runs as that UID (review R3-4: `backup` ran
+    as the postgres image's UID 999 and could not have read its password on Linux).
+    """
+
+    @pytest.fixture
+    def services(self) -> dict:
+        return yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))["services"]
+
+    def test_services_with_10001_secrets_run_as_10001(self, services: dict) -> None:
+        for name, service in services.items():
+            if UID_10001_SECRETS & set(service.get("secrets", [])):
+                assert service.get("user") == "10001:10001", name
+
+    def test_postgres_reads_only_its_own_password_copy(self, services: dict) -> None:
+        assert services["postgres"]["secrets"] == ["techi_db_password_pg"]
+
+    def test_every_service_drops_privileges(self, services: dict) -> None:
+        for name, service in services.items():
+            assert service.get("cap_drop") == ["ALL"], name
+            assert "no-new-privileges:true" in service.get("security_opt", []), name
+            assert not service.get("privileged"), name
+            assert "docker.sock" not in str(service.get("volumes", [])), name
+
+    def test_only_the_proxy_publishes_and_only_on_loopback(self, services: dict) -> None:
+        published = {name: s["ports"] for name, s in services.items() if s.get("ports")}
+        assert set(published) == {"proxy"}
+        assert all(str(port).startswith("127.0.0.1:") for port in published["proxy"])
+
+    def test_no_secret_value_in_the_environment(self, services: dict) -> None:
+        for name, service in services.items():
+            for key, value in (service.get("environment") or {}).items():
+                if any(word in key for word in ("PASSWORD", "TOKEN", "KEK", "SESSION_KEY")):
+                    assert key.endswith(("_FILE", "_SECRET")), f"{name}: {key}"
+                    assert str(value).startswith("/run/secrets/"), f"{name}: {key}"
+
+
 class TestRepositoryPolicy:
     def test_repository_has_no_policy_violation(self) -> None:
         assert policy.check_repository(ROOT) == []

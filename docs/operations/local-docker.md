@@ -22,7 +22,7 @@ and no VM exists. Design: [ADR-0015](../adr/0015-local-security-foundation.md) Â
 | `api` | `techi-api:local` (built here) | `edge`, `backend` | none | UID 10001, read-only root, `--behind-proxy` |
 | `migrate` | same image | `backend` | none | `maq-api db upgrade`, DB password only |
 | `postgres` | `${TECHI_POSTGRES_IMAGE}` (required) | `backend` (internal, no egress) | none | volume at `/var/lib/postgresql` (PG 18 layout) |
-| `backup` | built from `${TECHI_POSTGRES_IMAGE}` | `backend` | none | profile `backup`; custom-format dump + SHA-256 |
+| `backup` | built from `${TECHI_POSTGRES_IMAGE}` | `backend` | none | profile `backup`; custom-format dump + SHA-256; runs as UID 10001 (reads `techi_db_password`) |
 
 ## 2. Secrets (files, never environment values)
 
@@ -40,7 +40,17 @@ chmod 0400 "$TECHI_SECRETS_DIR"/*
 sudo chown 10001:10001 "$TECHI_SECRETS_DIR"/techi_kek_v1 "$TECHI_SECRETS_DIR"/techi_session_key \
   "$TECHI_SECRETS_DIR"/techi_db_password
 sudo chown 999:999 "$TECHI_SECRETS_DIR/techi_db_password_pg"
+# The backup service runs as 10001 (compose.yaml `user:`), so its output directory must be too:
+export TECHI_BACKUP_DIR=$HOME/.techi-local/backups
+install -d -m 0700 "$TECHI_BACKUP_DIR" && sudo chown 10001:10001 "$TECHI_BACKUP_DIR"
 ```
+
+Before review R3 the `backup` service ran as the postgres image's own user (UID 999), so on
+native Linux it could not read the 10001-owned `techi_db_password`. macOS hid this, as with
+F-5. It now runs as `10001:10001`, and `tests/test_ci_security.py::TestComposeHardening` checks
+that every service mounting a 10001-owned secret runs as 10001. Verified on macOS Docker
+Desktop (PG 18.6 throw-away stack, 2026-11-15): dump and SHA-256 written. **Native Linux
+confirmation is still open** (first Linux `docker compose --profile backup run backup`).
 
 The postgres entrypoint drops to UID 999 *before* it reads `POSTGRES_PASSWORD_FILE`, hence the
 second file. Docker Desktop on macOS ignores host ownership for bind mounts (the 3.2a local run
