@@ -85,9 +85,21 @@ def test_empty_install_contract(client: TestClient) -> None:
 
 
 def test_loaded_contract(
-    make_client: Callable[..., TestClient], samples: Any, project: Path
+    make_client: Callable[..., TestClient], samples: Any, project: Path, monkeypatch: Any
 ) -> None:
     now = datetime.now(UTC).replace(microsecond=0)
+    # The offline simulation stamps its snapshot with the wall clock floored to the minute, the
+    # cycles below use `now`. When `now` fell on second 0 (a tie) or the minute rolled over
+    # during the test, the simulation sorted first and the "first item" shapes of /risk and
+    # /overview changed (CI run 43720372896). Pin the simulation one minute before `now`: the
+    # order the committed fixture was recorded with (cycle, simulation, XAUUSD cycle).
+    from maq_api.services import analysis
+
+    synthetic = analysis._synthetic_snapshot
+    sim_stamp = (now - timedelta(minutes=1)).isoformat().replace("+00:00", "Z")
+    monkeypatch.setattr(
+        analysis, "_synthetic_snapshot", lambda *a: {**synthetic(*a), "timestamp": sim_stamp}
+    )
     samples.write_cycle(
         f"{now:%Y%m%dT%H%M%SZ}_EURUSD.json", samples.run_loop_cycle("EURUSD", now.isoformat())
     )

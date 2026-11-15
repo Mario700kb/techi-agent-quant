@@ -238,11 +238,24 @@ class TestPhase32aHostChecks:
         assert code == 0, capsys.readouterr().out  # the script's own report explains a failure
         assert checks.leftovers() == []
 
-    def test_w5_fails_on_leftover_processes(self, checks: Any, monkeypatch: Any) -> None:
-        calls = iter([[], ["4242 python"]])  # none before the run, one survivor after
-        monkeypatch.setattr(checks, "leftovers", lambda: next(calls))
+    def test_w5_fails_on_leftover_processes(self, checks: Any, monkeypatch: Any,
+                                            capsys: Any) -> None:  # fmt: skip
+        """A survivor after any case fails W-5. w5() scans once before the run and once after
+        each case: 1 case on POSIX, 2 on Windows (native + .cmd), so 2 or 3 scans (CI run
+        43720372896: a 2-item fake ran out on windows-latest)."""
+        scans: list[int] = []
+
+        def fake_leftovers() -> list[str]:
+            scans.append(len(scans))
+            return [] if len(scans) == 1 else ["4242 python"]  # clean before, survivor after
+
+        monkeypatch.setattr(checks, "leftovers", fake_leftovers)
         monkeypatch.setattr(checks, "TIMEOUT", 1.0)
-        assert checks.w5() == 1
+        assert checks.w5() == 1, capsys.readouterr().out
+        cases = 2 if checks.WINDOWS else 1
+        assert len(scans) == 1 + cases
+        report = capsys.readouterr().out
+        assert "W-5: FAIL" in report and report.count('"4242 python"') == cases
 
     def test_unknown_check_is_refused(self, checks: Any) -> None:
         assert checks.main(["w9"]) == 2 and checks.main([]) == 2
