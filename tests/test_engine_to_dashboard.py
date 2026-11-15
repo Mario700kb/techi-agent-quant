@@ -7,16 +7,15 @@ orchestrator.run_once (fake MT5, fake agents, no provider call) -> data.cycle_st
 from __future__ import annotations
 
 import shutil
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 from data.cycle_store import save_cycle
 from maq_api.app import create_app
 from maq_api.settings import ApiSettings
+from tests.auth_support import client_settings, signed_in_client
 from tests.factories import research_signal
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -85,9 +84,9 @@ def test_an_engine_cycle_is_represented_in_the_dashboard(
     result = run_engine_cycle(monkeypatch, project / "config", mt5_cfg)
     save_cycle(result, project / "logs" / "cycles")
 
-    settings = replace(ApiSettings.from_env({"MAQ_HOME": str(project)}), background_tasks=False,
-                       static_dir=None)  # fmt: skip
-    with TestClient(create_app(settings)) as client:
+    settings = client_settings(ApiSettings.from_env({"MAQ_HOME": str(project)}),
+                               project.parent / "secrets")  # fmt: skip
+    with signed_in_client(create_app(settings)) as client:
         assert client.post("/api/v1/ingest").json()["cycles_ingested"] == 1
         [run] = client.get("/api/v1/analysis-runs").json()["items"]
         assert run["instrument"] == "EURUSD"

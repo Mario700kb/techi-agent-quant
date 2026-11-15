@@ -1,0 +1,113 @@
+"""Hash-chained, append-only audit log (``config_audit_events``; DATABASE_DESIGN §3.6).
+
+``hash = SHA-256(prev_hash || canonical JSON of the event)``. The first event links to
+``GENESIS``. ``prev_hash`` is UNIQUE, so two writers that read the same tip cannot both append
+(the second insert fails, failing that transaction closed): the chain cannot fork. Details
+are redacted before they are stored; no secret, code, token or password is ever recorded.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import inspect, select
+from sqlalchemy.orm import Session
+
+from maq_api.db.models import ConfigAuditEvent
+from maq_api.redaction import redact
+
+GENESIS = "0" * 64
+_LOCK = threading.Lock()
+
+
+def _iso(ts: datetime) -> str:
+    return ts.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def event_hash(prev_hash: str, *, ts: datetime, actor: str | None, ip: str | None, action: str,
+               severity: str, target_type: str, target_id: str | None, summary: str,
+               details: dict[str, Any]) -> str:  # fmt: skip
+    body = json.dumps(
+        {"ts": _iso(ts), "actor": actor, "ip": ip, "action": action, "severity": severity,
+         "target_type": target_type, "target_id": target_id, "summary": summary,
+         "details": details},
+        sort_keys=True, separators=(",", ":"), ensure_ascii=True, default=str,
+    )  # fmt: skip
+    return hashlib.sha256((prev_hash + body).encode()).hexdigest()
+
+
+def append(
+    session: Session, *, action: str, target_type: str, summary: str,
+    target_id: str | None = None, details: dict[str, Any] | None = None,
+    actor: str | None = None, ip: str | None = None, severity: str = "info",
+) -> ConfigAuditEvent:  # fmt: skip
+    clean = redact(details or {})
+    clean = clean if isinstance(clean, dict) else {"value": clean}
+    clean = json.loads(json.dumps(clean, default=str))  # what JSON/JSONB will give back
+    with _LOCK:  # one writer per process; UNIQUE(prev_hash) refuses a cross-process fork
+        last = session.scalars(
+            select(ConfigAuditEvent).order_by(ConfigAuditEvent.id.desc()).limit(1)
+        ).first()
+        prev = last.hash if last else GENESIS
+        ts = datetime.now(UTC)
+        fields: dict[str, Any] = {
+            "actor": actor, "ip": ip, "action": action[:48], "severity": severity,
+            "target_type": target_type[:32], "target_id": target_id, "summary": summary[:255],
+            "details": clean,
+        }  # fmt: skip
+        row = ConfigAuditEvent(
+            ts=ts, actor_operator_id=actor, actor_ip=ip, action=fields["action"],
+            severity=severity, target_type=fields["target_type"], target_id=target_id,
+            summary=fields["summary"], details=clean, prev_hash=prev,
+            hash=event_hash(prev, ts=ts, **fields),
+        )  # fmt: skip
+        session.add(row)
+        session.flush()  # an IntegrityError here (concurrent writer) fails the transaction
+        return row
+
+
+@dataclass(frozen=True)
+class ChainReport:
+    ok: bool
+    events: int
+    first_bad_id: int | None = None
+    reason: str | None = None
+
+
+def verify_chain(session: Session) -> ChainReport:
+    prev = GENESIS
+    count = 0
+    for row in session.scalars(select(ConfigAuditEvent).order_by(ConfigAuditEvent.id)):
+        count += 1
+        if row.prev_hash != prev:
+            return ChainReport(False, count, row.id, "broken link")
+        expected = event_hash(
+            prev, ts=row.ts, actor=row.actor_operator_id, ip=row.actor_ip, action=row.action,
+            severity=row.severity, target_type=row.target_type, target_id=row.target_id,
+            summary=row.summary, details=row.details or {},
+        )  # fmt: skip
+        if row.hash != expected:
+            return ChainReport(False, count, row.id, "hash mismatch (modified row)")
+        prev = row.hash
+    return ChainReport(True, count)
+
+
+def record_host_action(settings: Any, action: str, details: dict[str, Any],
+                       severity: str = "warning") -> None:  # fmt: skip
+    """Audit a host-side CLI action (secrets / admin). Raises if the table does not exist."""
+    from maq_api.db.session import Database
+
+    database = Database(settings.database_url)
+    try:
+        if "config_audit_events" not in inspect(database.engine).get_table_names():
+            raise RuntimeError("audit table absent (migration 0004 not applied)")
+        with database.session() as session:
+            append(session, action=action, target_type="host", summary=f"host action {action}",
+                   details=details, severity=severity)  # fmt: skip
+    finally:
+        database.dispose()

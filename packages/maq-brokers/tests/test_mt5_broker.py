@@ -176,7 +176,7 @@ class TestIdempotency:
         await second.close()
 
     def test_shortened_comments_still_match(self) -> None:
-        key = "maq-0123456789abcdef0123"
+        key = "maq-0123456789abcdef0123"  # gitleaks:allow (synthetic order key)
         assert comment_matches(key, key)
         assert comment_matches(key[:16], key)
         assert not comment_matches(key[:8], key)  # too short to be sure

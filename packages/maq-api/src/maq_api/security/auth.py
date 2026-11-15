@@ -1,0 +1,563 @@
+"""Operator authentication (Phase 3.2a / M5; ADR-0015 §1-3; closes B1, CSRF part of B3).
+
+Flow::
+
+    POST /auth/login {username, password}
+        -> operator with TOTP:     pre-auth token (body only; 5 min; single use; 5 attempts)
+        -> operator without TOTP:  enrolment-only session (loopback / admin network only,
+                                   within 24 h of `admin create` / `reset-mfa`)
+    POST /auth/totp {pre_auth_token, code | recovery_code}
+        -> full session: a NEW token in ``__Host-techi_session`` (rotation), CSRF token in body
+
+* Sessions: DB rows store only SHA-256(token); idle 30 min, absolute 12 h; logout deletes.
+* CSRF: ``HMAC-SHA256(session_key, session_token)``, sent as ``X-CSRF-Token`` on every
+  non-GET, compared in constant time; never stored by the SPA outside memory.
+* Lockout: 5 failures (password or TOTP) → 15 min, doubling per repeat up to 24 h. Responses
+  never reveal whether a username exists (dummy-hash verification, one generic error).
+* KEK unavailable → TOTP verification and enrolment fail closed (503); recovery codes still
+  work and are audited CRITICAL. No bypass flag exists.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import ipaddress
+import logging
+import secrets
+import threading
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.orm import Session
+
+from maq_api.db.models import Credential, Operator, OperatorRecoveryCode, OperatorSession
+from maq_api.security import audit, passwords, totp
+from maq_api.security.envelope import CredentialError, SecretStore
+from maq_api.security.kek import KekUnavailable, KeyRing, load_keyring
+from maq_api.security.ratelimit import RateLimiter
+from maq_api.security.rotation import sealed_of
+
+log = logging.getLogger(__name__)
+
+COOKIE = "__Host-techi_session"
+IDLE = timedelta(minutes=30)
+ABSOLUTE = timedelta(hours=12)
+PRE_AUTH = timedelta(minutes=5)
+PRE_AUTH_ATTEMPTS = 5
+LOCK_THRESHOLD = 5
+LOCK_BASE = timedelta(minutes=15)
+LOCK_MAX = timedelta(hours=24)
+ENROLMENT_WINDOW = timedelta(hours=24)
+REAUTH_WINDOW = timedelta(minutes=5)
+
+
+class AuthError(Exception):
+    """A refusal with an HTTP status and a stable error code (never a secret or a hint)."""
+
+    def __init__(self, status: int, code: str, *, retry_after: int | None = None) -> None:
+        super().__init__(code)
+        self.status, self.code, self.retry_after = status, code, retry_after
+
+
+@dataclass(frozen=True)
+class Issued:
+    stage: str  # pre_auth | enrolment | full
+    token: str
+    session_id: str
+    operator_id: str
+
+
+def token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def canonical_username(username: str) -> str:
+    return username.strip().casefold()
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+class AuthService:
+    def __init__(
+        self,
+        *,
+        kek_file: Any,
+        session_key: bytes | None,
+        admin_networks: Iterable[str] = (),
+        clock: Callable[[], datetime] = _now,
+        limiter: RateLimiter | None = None,
+    ) -> None:
+        self._kek_file = kek_file
+        if session_key is None:
+            # Loopback development without MAQ_API_SESSION_KEY_FILE: a per-process key. CSRF
+            # tokens change at restart (the SPA re-reads /auth/session). `--behind-proxy`
+            # refuses to start without the file.
+            session_key = secrets.token_bytes(32)
+            self.ephemeral_session_key = True
+        else:
+            self.ephemeral_session_key = False
+        self._session_key = session_key
+        self._admin_networks = tuple(ipaddress.ip_network(n, strict=False) for n in admin_networks)
+        self._clock = clock
+        self.limiter = limiter or RateLimiter()
+        self._ring: KeyRing | None = None
+        self.store_reason: str | None = "not_loaded"
+        self._ring_lock = threading.Lock()
+
+    # ------------------------------------------------------------------ credential store
+    def store(self) -> SecretStore | None:
+        """The secret store, or None when the KEK is unavailable (re-checked on each use)."""
+        with self._ring_lock:
+            if self._ring is None:
+                try:
+                    self._ring = load_keyring(self._kek_file)
+                    self.store_reason = None
+                except KekUnavailable as error:
+                    self.store_reason = error.reason
+                    return None
+            return SecretStore(self._ring)
+
+    def close(self) -> None:
+        with self._ring_lock:
+            if self._ring is not None:
+                self._ring.close()
+                self._ring = None
+
+    # ------------------------------------------------------------------ tokens
+    def csrf_token(self, session_token: str) -> str:
+        return hmac.new(self._session_key, session_token.encode(), hashlib.sha256).hexdigest()
+
+    def csrf_ok(self, session_token: str, header: str | None) -> bool:
+        return bool(header) and hmac.compare_digest(self.csrf_token(session_token), header or "")
+
+    def _issue(self, db: Session, operator: Operator, stage: str, ip: str | None,
+               user_agent: str | None, *, mfa: bool = False) -> Issued:  # fmt: skip
+        now = self._clock()
+        token = secrets.token_urlsafe(32)
+        lifetime = PRE_AUTH if stage == "pre_auth" else IDLE
+        absolute = PRE_AUTH if stage == "pre_auth" else ABSOLUTE
+        row = OperatorSession(
+            operator_id=operator.id, token_hash=token_hash(token), stage=stage, totp_attempts=0,
+            mfa_at=now if mfa else None, created_at=now, last_seen_at=now,
+            expires_at=now + lifetime, absolute_expires_at=now + absolute, ip=ip,
+            user_agent=(user_agent or "")[:255] or None,
+        )  # fmt: skip
+        db.add(row)
+        db.flush()
+        return Issued(stage, token, row.id, operator.id)
+
+    def resolve(self, db: Session, token: str | None, *, stages: Iterable[str] = ("full",),
+                touch: bool = True) -> OperatorSession | None:  # fmt: skip
+        if not token:
+            return None
+        row = db.scalars(
+            select(OperatorSession).where(OperatorSession.token_hash == token_hash(token))
+        ).first()
+        now = self._clock()
+        if row is None or row.revoked_at is not None or row.stage not in set(stages):
+            return None
+        if now >= row.expires_at or now >= row.absolute_expires_at:
+            return None
+        operator = db.get(Operator, row.operator_id)
+        if operator is None or operator.disabled_at is not None:
+            return None
+        if touch and row.stage != "pre_auth":
+            row.last_seen_at = now
+            row.expires_at = min(now + IDLE, row.absolute_expires_at)
+        return row
+
+    # ------------------------------------------------------------------ helpers
+    def configured(self, db: Session) -> bool:
+        return bool(db.scalar(select(func.count()).select_from(Operator)))
+
+    def _admin_network(self, ip: str | None) -> bool:
+        if not ip:
+            return False
+        try:
+            address = ipaddress.ip_address(ip)
+        except ValueError:
+            return False
+        return address.is_loopback or any(address in net for net in self._admin_networks)
+
+    def _rate(self, ip: str | None) -> None:
+        retry = self.limiter.check(ip or "unknown")
+        if retry is not None:
+            raise AuthError(429, "rate_limited", retry_after=retry)
+
+    def _fail(self, db: Session, operator: Operator | None, ip: str | None, action: str,
+              *, reason: str) -> None:  # fmt: skip
+        now = self._clock()
+        details: dict[str, Any] = {"reason": reason}
+        severity = "warning"
+        if operator is not None:
+            operator.failed_logins += 1
+            if operator.failed_logins >= LOCK_THRESHOLD:
+                duration = min(LOCK_BASE * (2**operator.lockouts), LOCK_MAX)
+                operator.locked_until = now + duration
+                operator.lockouts += 1
+                operator.failed_logins = 0
+                details["locked_minutes"] = int(duration.total_seconds() // 60)
+                severity = "critical" if duration >= LOCK_MAX else "warning"
+                audit.append(db, action="auth.lockout", target_type="operator",
+                             target_id=operator.id, summary="operator locked after failures",
+                             details=details, ip=ip, severity=severity)  # fmt: skip
+        audit.append(db, action=action, target_type="operator",
+                     target_id=operator.id if operator else None,
+                     summary="authentication failed", details=details, ip=ip,
+                     severity="warning")  # fmt: skip
+        delay, alert = self.limiter.failure()
+        if alert:
+            log.critical("login failures exceed %s per hour", 100)
+            audit.append(db, action="auth.failure_storm", target_type="system",
+                         summary="login failures above the global limit", ip=ip,
+                         severity="critical")  # fmt: skip
+        if delay:
+            import time
+
+            time.sleep(delay)
+
+    def _locked(self, operator: Operator) -> bool:
+        return operator.locked_until is not None and self._clock() < operator.locked_until
+
+    # ------------------------------------------------------------------ password step
+    def login(self, db: Session, username: str, password: str, *, ip: str | None,
+              user_agent: str | None) -> Issued:  # fmt: skip
+        self._rate(ip)
+        if not self.configured(db):
+            raise AuthError(401, "auth_not_configured")
+        name = canonical_username(username)[:64]
+        operator = db.scalars(select(Operator).where(Operator.username == name)).first()
+        valid = passwords.verify_secret(operator.password_hash if operator else None, password)
+        if (
+            operator is None
+            or not valid
+            or operator.disabled_at is not None
+            or self._locked(operator)
+        ):
+            reason = ("unknown_user" if operator is None else "disabled" if operator.disabled_at
+                      else "locked" if self._locked(operator) else "bad_password")  # fmt: skip
+            self._fail(db, operator if operator and reason == "bad_password" else None, ip,
+                       "auth.login_failed", reason=reason)  # fmt: skip
+            raise AuthError(401, "invalid_credentials")
+        if passwords.needs_rehash(operator.password_hash):
+            operator.password_hash = passwords.hash_secret(password)
+        self._purge(db, operator.id)
+        if operator.totp_enabled_at is None:
+            now = self._clock()
+            window_open = (
+                operator.enrolment_expires_at is not None and now < operator.enrolment_expires_at
+            )
+            if not window_open or not self._admin_network(ip):
+                audit.append(db, action="auth.enrolment_refused", target_type="operator",
+                             target_id=operator.id, ip=ip, severity="warning",
+                             summary="enrolment refused (window closed or not from the admin network)",
+                             details={"window_open": window_open})  # fmt: skip
+                raise AuthError(403, "enrolment_not_allowed")
+            issued = self._issue(db, operator, "enrolment", ip, user_agent)
+            audit.append(db, action="auth.enrolment_session", target_type="operator",
+                         target_id=operator.id, ip=ip, summary="password ok; enrolment-only session",
+                         severity="info", actor=operator.id)  # fmt: skip
+            return issued
+        return self._issue(db, operator, "pre_auth", ip, user_agent)
+
+    # ------------------------------------------------------------------ second factor
+    def second_factor(self, db: Session, pre_auth_token: str, *, code: str | None,
+                      recovery_code: str | None, ip: str | None, user_agent: str | None) -> Issued:  # fmt: skip
+        self._rate(ip)
+        row = self.resolve(db, pre_auth_token, stages=("pre_auth",), touch=False)
+        if row is None:
+            raise AuthError(401, "invalid_pre_auth")
+        operator = db.get(Operator, row.operator_id)
+        assert operator is not None
+        row.totp_attempts += 1
+        if row.totp_attempts > PRE_AUTH_ATTEMPTS or self._locked(operator):
+            row.revoked_at = self._clock()
+            raise AuthError(401, "invalid_pre_auth")
+        if bool(code) == bool(recovery_code):
+            raise AuthError(400, "one_factor_required")
+        used_recovery = False
+        if code:
+            store = self.store()
+            if store is None:
+                audit.append(db, action="auth.totp_unavailable", target_type="operator",
+                             target_id=operator.id, ip=ip, severity="critical",
+                             summary="TOTP refused: credential store unavailable",
+                             details={"reason": self.store_reason})  # fmt: skip
+                raise AuthError(503, "credential_store_unavailable")
+            step = self._verify_totp(db, store, operator, code)
+            if step is None:
+                self._fail(db, operator, ip, "auth.totp_failed", reason="bad_code")
+                if row.totp_attempts >= PRE_AUTH_ATTEMPTS:
+                    row.revoked_at = self._clock()
+                raise AuthError(401, "invalid_code")
+            operator.totp_last_step = step
+        else:
+            if not self._use_recovery_code(db, operator, recovery_code or ""):
+                self._fail(db, operator, ip, "auth.recovery_failed", reason="bad_recovery_code")
+                if row.totp_attempts >= PRE_AUTH_ATTEMPTS:
+                    row.revoked_at = self._clock()
+                raise AuthError(401, "invalid_code")
+            used_recovery = True
+        row.revoked_at = self._clock()  # the pre-auth token is single-use
+        operator.failed_logins = 0
+        operator.lockouts = 0
+        operator.locked_until = None
+        issued = self._issue(db, operator, "full", ip, user_agent, mfa=True)
+        if used_recovery:
+            unavailable = self.store() is None
+            remaining = self.recovery_codes_left(db, operator.id)
+            audit.append(db, action="auth.recovery_code_used", target_type="operator",
+                         target_id=operator.id, actor=operator.id, ip=ip,
+                         severity="critical" if unavailable else "warning",
+                         summary="signed in with a recovery code",
+                         details={"remaining": remaining, "store_unavailable": unavailable})  # fmt: skip
+        audit.append(db, action="auth.login_succeeded", target_type="operator",
+                     target_id=operator.id, actor=operator.id, ip=ip, severity="info",
+                     summary="signed in", details={"factor": "recovery" if used_recovery else "totp"})  # fmt: skip
+        return issued
+
+    def _totp_row(self, db: Session, operator_id: str) -> Credential | None:
+        return db.scalars(select(Credential).where(
+            Credential.owner_type == "operator", Credential.owner_id == operator_id,
+            Credential.kind == "totp_secret", Credential.deleted_at.is_(None),
+        )).first()  # fmt: skip
+
+    def _verify_totp(
+        self, db: Session, store: SecretStore, operator: Operator, code: str
+    ) -> int | None:
+        row = self._totp_row(db, operator.id)
+        if row is None:
+            return None
+        try:
+            with store.use(sealed_of(row)) as secret:
+                step = totp.verify(secret, code, last_step=operator.totp_last_step,
+                                   now=self._clock().timestamp())  # fmt: skip
+        except CredentialError as error:
+            log.critical(
+                "TOTP secret of operator %s cannot be decrypted: %s", operator.id, error.code
+            )
+            audit.append(db, action="auth.totp_secret_invalid", target_type="operator",
+                         target_id=operator.id, severity="critical",
+                         summary="TOTP secret cannot be decrypted", details={"code": error.code})  # fmt: skip
+            raise AuthError(503, "credential_store_unavailable") from error
+        if step is not None:
+            row.last_used_at = self._clock()
+        return step
+
+    def _use_recovery_code(self, db: Session, operator: Operator, value: str) -> bool:
+        candidate = passwords.normalize_recovery_code(value)
+        if len(candidate) != 11:
+            passwords.verify_secret(None, candidate)  # similar work either way
+            return False
+        rows = db.scalars(select(OperatorRecoveryCode).where(
+            OperatorRecoveryCode.operator_id == operator.id, OperatorRecoveryCode.used_at.is_(None),
+        )).all()  # fmt: skip
+        for row in rows:
+            if passwords.verify_secret(row.code_hash, candidate):
+                claimed = db.execute(
+                    update(OperatorRecoveryCode)
+                    .where(
+                        OperatorRecoveryCode.id == row.id, OperatorRecoveryCode.used_at.is_(None)
+                    )
+                    .values(used_at=self._clock())
+                )  # single use, even under a concurrent request
+                return bool(getattr(claimed, "rowcount", 0) == 1)
+        return False
+
+    def recovery_codes_left(self, db: Session, operator_id: str) -> int:
+        return int(db.scalar(select(func.count()).select_from(OperatorRecoveryCode).where(
+            OperatorRecoveryCode.operator_id == operator_id, OperatorRecoveryCode.used_at.is_(None),
+        )) or 0)  # fmt: skip
+
+    def _new_recovery_codes(self, db: Session, operator_id: str) -> list[str]:
+        db.execute(
+            delete(OperatorRecoveryCode).where(OperatorRecoveryCode.operator_id == operator_id)
+        )
+        codes = [passwords.new_recovery_code() for _ in range(passwords.RECOVERY_CODES)]
+        for code in codes:
+            db.add(OperatorRecoveryCode(operator_id=operator_id, code_hash=passwords.hash_secret(code),
+                                        created_at=self._clock()))  # fmt: skip
+        db.flush()
+        return codes
+
+    # ------------------------------------------------------------------ enrolment
+    def enrol_start(self, db: Session, row: OperatorSession, ip: str | None) -> tuple[str, str]:
+        operator = self._enrolment_operator(db, row, ip)
+        store = self.store()
+        if store is None:
+            raise AuthError(503, "credential_store_unavailable")
+        existing = self._totp_row(db, operator.id)
+        if existing is not None:
+            existing.deleted_at = self._clock()  # a pending secret is replaced, never reused
+            db.flush()
+        secret = bytearray(totp.new_secret())
+        try:
+            sealed = store.seal(
+                secret, kind="totp_secret", owner_type="operator", owner_id=operator.id
+            )
+            db.add(Credential(**sealed.__dict__, created_by=operator.id, created_at=self._clock()))
+            db.flush()
+            uri, b32 = totp.provisioning_uri(secret, operator.username), totp.b32(secret)
+        finally:
+            for i in range(len(secret)):
+                secret[i] = 0
+        audit.append(db, action="auth.totp_enrolment_started", target_type="operator",
+                     target_id=operator.id, actor=operator.id, ip=ip, severity="info",
+                     summary="TOTP secret generated (shown once)")  # fmt: skip
+        return uri, b32
+
+    def enrol_confirm(self, db: Session, row: OperatorSession, code: str, *, ip: str | None,
+                      user_agent: str | None) -> tuple[Issued, list[str]]:  # fmt: skip
+        operator = self._enrolment_operator(db, row, ip)
+        store = self.store()
+        if store is None:
+            raise AuthError(503, "credential_store_unavailable")
+        step = self._verify_totp(db, store, operator, code)
+        if step is None:
+            self._fail(db, operator, ip, "auth.enrolment_failed", reason="bad_code")
+            raise AuthError(401, "invalid_code")
+        now = self._clock()
+        operator.totp_enabled_at, operator.totp_last_step = now, step
+        operator.enrolment_expires_at = None
+        operator.failed_logins = 0
+        codes = self._new_recovery_codes(db, operator.id)
+        row.revoked_at = now  # privilege change: rotate the session token
+        issued = self._issue(db, operator, "full", ip, user_agent, mfa=True)
+        audit.append(db, action="auth.totp_enrolled", target_type="operator", target_id=operator.id,
+                     actor=operator.id, ip=ip, severity="warning",
+                     summary="TOTP enrolment completed; recovery codes issued")  # fmt: skip
+        return issued, codes
+
+    def _enrolment_operator(self, db: Session, row: OperatorSession, ip: str | None) -> Operator:
+        operator = db.get(Operator, row.operator_id)
+        if row.stage != "enrolment" or operator is None or operator.totp_enabled_at is not None:
+            raise AuthError(403, "enrolment_not_allowed")
+        now = self._clock()
+        if operator.enrolment_expires_at is None or now >= operator.enrolment_expires_at:
+            raise AuthError(403, "enrolment_not_allowed")
+        if not self._admin_network(ip):
+            raise AuthError(403, "enrolment_not_allowed")
+        return operator
+
+    # ------------------------------------------------------------------ session management
+    def logout(self, db: Session, token: str) -> None:
+        row = db.scalars(
+            select(OperatorSession).where(OperatorSession.token_hash == token_hash(token))
+        ).first()
+        if row is not None:
+            audit.append(db, action="auth.logout", target_type="operator", target_id=row.operator_id,
+                         actor=row.operator_id, summary="signed out", severity="info")  # fmt: skip
+            db.delete(row)
+
+    def revoke_all(self, db: Session, operator_id: str, *, actor: str | None, reason: str) -> int:
+        result = db.execute(
+            delete(OperatorSession).where(OperatorSession.operator_id == operator_id)
+        )
+        count = int(getattr(result, "rowcount", 0) or 0)
+        audit.append(db, action="auth.sessions_revoked", target_type="operator", target_id=operator_id,
+                     actor=actor, summary=f"all sessions revoked ({reason})", severity="warning",
+                     details={"count": count, "reason": reason})  # fmt: skip
+        return count
+
+    def reauth(
+        self, db: Session, row: OperatorSession, password: str, code: str, ip: str | None
+    ) -> Operator:
+        """Password + TOTP within the request (CLOUD_SECURITY §2.2) for sensitive actions."""
+        self._rate(ip)
+        operator = db.get(Operator, row.operator_id)
+        assert operator is not None
+        store = self.store()
+        if store is None:
+            raise AuthError(503, "credential_store_unavailable")
+        if not passwords.verify_secret(operator.password_hash, password):
+            self._fail(db, operator, ip, "auth.reauth_failed", reason="bad_password")
+            raise AuthError(401, "invalid_credentials")
+        step = self._verify_totp(db, store, operator, code)
+        if step is None:
+            self._fail(db, operator, ip, "auth.reauth_failed", reason="bad_code")
+            raise AuthError(401, "invalid_code")
+        operator.totp_last_step = step
+        row.reauth_at = self._clock()
+        return operator
+
+    def regenerate_recovery_codes(self, db: Session, row: OperatorSession, password: str, code: str,
+                                  ip: str | None) -> list[str]:  # fmt: skip
+        operator = self.reauth(db, row, password, code, ip)
+        codes = self._new_recovery_codes(db, operator.id)
+        audit.append(db, action="auth.recovery_codes_regenerated", target_type="operator",
+                     target_id=operator.id, actor=operator.id, ip=ip, severity="warning",
+                     summary="recovery codes regenerated (old set invalidated)")  # fmt: skip
+        return codes
+
+    def _purge(self, db: Session, operator_id: str) -> None:
+        now = self._clock()
+        db.execute(delete(OperatorSession).where(
+            OperatorSession.operator_id == operator_id,
+            or_(OperatorSession.expires_at <= now, OperatorSession.absolute_expires_at <= now,
+                OperatorSession.revoked_at.is_not(None)),
+        ))  # fmt: skip
+
+    # ------------------------------------------------------------------ host administration
+    def create_admin(self, db: Session, username: str, password: str) -> Operator:
+        if self.store() is None:
+            raise AuthError(503, "credential_store_unavailable")
+        name = canonical_username(username)
+        if (
+            not name
+            or len(name) > 64
+            or not name.replace("-", "").replace("_", "").replace(".", "").isalnum()
+        ):
+            raise ValueError("the username must be 1-64 letters, digits, '.', '-' or '_'")
+        passwords.check_password_policy(password)
+        if db.scalars(select(Operator).where(Operator.username == name)).first() is not None:
+            raise ValueError("that username already exists")
+        now = self._clock()
+        operator = Operator(username=name, password_hash=passwords.hash_secret(password), role="admin",
+                            password_changed_at=now, enrolment_expires_at=now + ENROLMENT_WINDOW,
+                            created_at=now, updated_at=now)  # fmt: skip
+        db.add(operator)
+        db.flush()
+        audit.append(db, action="operator.created", target_type="operator", target_id=operator.id,
+                     summary=f"admin {name} created on the host", severity="warning")  # fmt: skip
+        return operator
+
+    def reset_mfa(self, db: Session, username: str) -> Operator:
+        operator = self._by_name(db, username)
+        now = self._clock()
+        row = self._totp_row(db, operator.id)
+        if row is not None:
+            row.deleted_at = now
+        db.execute(
+            delete(OperatorRecoveryCode).where(OperatorRecoveryCode.operator_id == operator.id)
+        )
+        operator.totp_enabled_at, operator.totp_last_step = None, None
+        operator.enrolment_expires_at = now + ENROLMENT_WINDOW
+        self.revoke_all(db, operator.id, actor=None, reason="reset-mfa")
+        audit.append(db, action="operator.mfa_reset", target_type="operator", target_id=operator.id,
+                     summary="TOTP and recovery codes reset on the host", severity="critical")  # fmt: skip
+        return operator
+
+    def reset_password(self, db: Session, username: str, password: str) -> Operator:
+        operator = self._by_name(db, username)
+        passwords.check_password_policy(password)
+        operator.password_hash = passwords.hash_secret(password)
+        operator.password_changed_at = self._clock()
+        operator.failed_logins, operator.lockouts, operator.locked_until = 0, 0, None
+        self.revoke_all(db, operator.id, actor=None, reason="reset-password")
+        audit.append(db, action="operator.password_reset", target_type="operator",
+                     target_id=operator.id, summary="password reset on the host", severity="critical")  # fmt: skip
+        return operator
+
+    def _by_name(self, db: Session, username: str) -> Operator:
+        operator = db.scalars(
+            select(Operator).where(Operator.username == canonical_username(username))
+        ).first()
+        if operator is None:
+            raise ValueError("no such operator")
+        return operator

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from maq_api.db.models import DashboardSetting
 from maq_api.db.session import Database
 from maq_api.schemas import IngestResult, Preferences
+from maq_api.security.auth import AuthService
 from maq_api.services.agents import agent_definitions, sync_agents
 from maq_api.services.analysis import AgentFactory, AnalysisService
 from maq_api.services.events import EventRecorder
@@ -37,6 +38,7 @@ class AppContext:
     recorder: EventRecorder
     monitor: MarketMonitor
     analysis: AnalysisService = field(init=False)
+    auth: AuthService = field(init=False)
     build: BuildInfo = field(init=False)
     head: HeadWatcher = field(init=False)
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -71,6 +73,11 @@ class AppContext:
         # The commit this process runs, captured once (a later `git pull` shows up as drift).
         context.build = read_build_info(settings.project_root, settings)
         context.head = HeadWatcher(settings.project_root)
+        context.auth = AuthService(
+            kek_file=settings.kek_file,
+            session_key=settings.session_key.encode() if settings.session_key else None,
+            admin_networks=settings.admin_networks,
+        )
         context.analysis = AnalysisService(
             database=database, recorder=recorder, monitor=context.monitor, config=context.config,
             project_root=str(settings.project_root), paid_enabled=settings.paid_analysis_enabled,
@@ -157,6 +164,15 @@ class AppContext:
     def startup(self) -> None:
         if self.settings.auto_migrate:
             self.database.upgrade()
+        else:
+            # T-CMP-04: the `migrate` service upgrades explicitly; the api never runs on an
+            # older (or unknown) schema and never upgrades it by itself.
+            current, head = self.database.current_revision(), self.database.head_revision()
+            if current != head:
+                raise RuntimeError(
+                    f"database schema is at {current or 'none'}, this build needs {head}: "
+                    "run `maq-api db upgrade` (the migrate service) first"
+                )
         with self.database.session() as session:
             self.monitor.set_instruments(tuple(self.preferences(session).instruments))
             self.sync_agents(session)

@@ -53,7 +53,7 @@ from Postgres (and `LISTEN/NOTIFY` for change events). That design is deferred, 
 | Image | `caddy:2.x-alpine` **pinned by digest** | `techi/api:<version>` built in CI (§3) | official `postgres:<major>-bookworm` pinned by digest; supported major validated in CI | same as api | `techi/backup:<version>` (postgres client of the same major + `age` + an S3 client), built in CI |
 | Networks | `edge` | `edge`, `backend` | `backend` only (internal) | `backend` | `backend`, `egress` |
 | Published ports | **80, 443** (only service with `ports:`) | none | none | none | none |
-| Volumes | `caddy_data` (certs), `caddy_config`; Caddyfile mounted read-only | `api_state` → `/var/lib/techi/state` (kill switch, `events.db`, `alerts/outbox.jsonl`); `/opt/techi/allowlist` read-only (admin network, D-44); `tmpfs /tmp` | `pgdata` → `/var/lib/postgresql/data` | none | `tmpfs /work` (dumps never hit the persistent disk) |
+| Volumes | `caddy_data` (certs), `caddy_config`; Caddyfile mounted read-only | `api_state` → `/var/lib/techi/state` (kill switch, `events.db`, `alerts/outbox.jsonl`); `/opt/techi/allowlist` read-only (admin network, D-44); `tmpfs /tmp` | `pgdata` → `/var/lib/postgresql` (PostgreSQL 18 layout: `PGDATA=/var/lib/postgresql/18/docker`; corrected in 3.2a M6, ADR-0015 §15 / R-13) | none | `tmpfs /work` (dumps never hit the persistent disk) |
 | Resource limits (4 GB VM) | `mem_limit: 128m`, `cpus: 0.5`, `pids_limit: 100` | `mem_limit: 1536m`, `cpus: 1.5`, `pids_limit: 256` | `mem_limit: 1024m`, `cpus: 1.0`, `shm_size: 256m` | `mem_limit: 512m` | `mem_limit: 256m`, `cpus: 1.0` |
 | Health check | busybox `wget -qO- http://127.0.0.1:8081/caddy-health` against a loopback-only `respond 200` site (Caddy admin API disabled) | `python -c` urllib GET `http://127.0.0.1:8000/api/v1/livez` (no curl in the image) every 15 s, start period 60 s | `pg_isready -U techi -d techi` every 10 s | exit code | exit code + heartbeat ping |
 | Restart | `unless-stopped` | `unless-stopped` | `unless-stopped` | `no` | `no` |
@@ -76,7 +76,8 @@ Multi-stage build (`docker/api.Dockerfile`):
 
 1. **dashboard stage**: `node:<LTS>-bookworm-slim@sha256:…` → `npm ci` → `npm run build`
    (typecheck + Vite). Output: `dashboard/dist`.
-2. **python build stage**: `python:3.13-slim-bookworm@sha256:…` + the `uv` binary copied
+2. **python build stage**: `python:3.13-slim-trixie@sha256:…` (D-49; bookworm's base had
+   Critical won't-fix CVEs) + the `uv` binary copied
    from its pinned image → `uv sync --locked --no-dev` with the PostgreSQL driver into
    `/app/.venv`. The root project is `package = false` and the legacy modules (`agents/`,
    `fusion/`, `risk/`, `data/`, `tools/`, …) are imported from the source tree, so the

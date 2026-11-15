@@ -1,0 +1,3 @@
+# Isolated CI tool (M0-D2, D-48): never part of uv.lock or the application graph.
+# Regenerate: see tools/ci/README.md (uv pip compile --generate-hashes --exclude-newer <7-day cutoff>).
+pip-audit==2.10.1

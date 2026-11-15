@@ -7,6 +7,9 @@
   incident reports for the Trivy action (linked in §3).
 - Re-check everything on the day of implementation (D-06 condition): versions, advisories and
   release age.
+- **M0 re-check (2026-11-15):** recorded in [PHASE_3_2A_M0_REPORT §3](PHASE_3_2A_M0_REPORT.md)
+  (no change to the approvals; new findings on Grype's default version, `pip-audit`'s transitive
+  packages and the PostgreSQL 7-day conflict). Still nothing installed.
 
 ---
 
@@ -31,7 +34,7 @@ Transitive packages these bring in, none of which is in `uv.lock` today (verifie
 
 **Compatibility conclusion.** All five packages support Python 3.11 and 3.13 (the CI matrix
 and `.python-version` 3.13) on Linux (CI `ubuntu-latest`; the api image
-`python:3.13-slim-bookworm`, glibc 2.36 ≥ manylinux_2_28) and on Windows (`windows-latest`
+`python:3.13-slim-trixie` since D-49, glibc 2.41 ≥ manylinux_2_28; the suite passes inside it) and on Windows (`windows-latest`
 CI, the operator's host) with binary wheels. No compiler is needed. All licences (Apache-2.0,
 BSD-3-Clause, MIT, MIT-0) are compatible with the project's MIT licence; `cryptography`'s
 wheels statically bundle OpenSSL, so OpenSSL fixes arrive as `cryptography` releases (watched by

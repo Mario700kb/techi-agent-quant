@@ -154,6 +154,26 @@ code reads, add it to the schema too.
 - Build metadata is captured at start-up (`services.runtime`); `/api/v1/runtime` reports the
   detected topology. Do not hard-code machine roles (no "Mac backend") in code or UI.
 
+### Phase 3.2a additions (local security foundation, ADR-0015 Proposed, D-48)
+- CLI agents run only through `maq_core.process.CliRunner`: argv list, `shell=False`, executable
+  pinned (absolute path + SHA-256, never re-resolved), approved templates only
+  (`maq_core.process.templates`), prompt on stdin, allowlisted child env (no `NODE_*`, `MAQ_*`,
+  provider keys), verified process-tree kill. Never add `shell=True`, `list2cmdline` or `cmd /c`.
+- Every `/api/v1` route passes `maq_api.routes.deps.authorize` (app-level dependency). New routes
+  must be classified in `maq_api.permissions` (public list is exactly 4 routes) and non-GET routes
+  added to `ALLOWED_WRITE_ROUTES`; GET handlers have no side effects.
+- Non-GET requests need an allowed `Origin` (`HostOriginGuard`) and `X-CSRF-Token`; unknown
+  `Host` → 400. `X-Forwarded-*` are honoured only from `MAQ_API_TRUSTED_PROXIES` (exact IPs).
+- Secrets come from `*_FILE` settings (`maq_api.secret_files`); a bad file fails closed, never
+  falls back to env. `serve --behind-proxy` refuses env secrets.
+- Credential store: `maq_api.security` (file KEK `…_v<N>`, AES-256-GCM + AAD). TOTP is mandatory;
+  there is no bypass flag. `secrets`/`admin` commands are host-only and never run from the web.
+- Tests sign in through the real flow (`tests/auth_support.py`; `make_client(authenticated=False)`
+  for anonymous cases). Migration head is 0004; `test_migrations_roundtrip.py` checks every
+  revision on SQLite and (with `MAQ_TEST_POSTGRES_URL`, db name `*_test`) PostgreSQL.
+- Local Docker (`compose.yaml`) is BLOCKED for real use until PostgreSQL 18.7 is verified; 18.6
+  only in throw-away CI/test containers. Images by digest, binaries by SHA-256, actions by SHA.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.
@@ -196,4 +216,4 @@ code reads, add it to the schema too.
 - **Schema enforcement**: Non-conforming agent output is rejected; use `agents/json_utils.py` for robust parsing
 - **Rate limits**: DeepSeek has 40 RPM; see `deepseek/rate_limiter.py`
 - **Capital preservation**: Trading halts when equity drops to 50% of initial balance
-- **Windows for live trading**: the MetaTrader5 package only exists on Windows (dependency marker); everything else, including tests, runs on any OS. CLI agents route through `cmd.exe` on Windows
+- **Windows for live trading**: the MetaTrader5 package only exists on Windows (dependency marker); everything else, including tests, runs on any OS. CLI agents never route through `cmd.exe`: the runner launches the pinned executable directly (Windows: a Job Object holds the process tree; the npm `codex.cmd` shim is bypassed)

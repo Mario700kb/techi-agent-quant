@@ -17,16 +17,20 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 from maq_api import __version__
 from maq_api.context import AppContext
-from maq_api.routes import analysis, operator, settings, system, trading
+from maq_api.routes import analysis, auth, operator, settings, system, trading
+from maq_api.routes.deps import authorize
+from maq_api.security.auth import AuthError
 from maq_api.services.analysis import AgentFactory
 from maq_api.services.market import BrokerFactory
 from maq_api.settings import ApiSettings
+from maq_api.web_security import HostOriginGuard
 from maq_core.safety import add_refusal_listener
 
 log = logging.getLogger(__name__)
@@ -44,6 +48,15 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/analysis/requests"),
         ("POST", f"{API_PREFIX}/analysis/requests/{{request_id}}/confirm"),
         ("POST", f"{API_PREFIX}/analysis/requests/{{request_id}}/discard"),
+        ("POST", f"{API_PREFIX}/gateway/diagnostics"),
+        # operator authentication (M5); none of them can reach a broker
+        ("POST", f"{API_PREFIX}/auth/login"),
+        ("POST", f"{API_PREFIX}/auth/totp"),
+        ("POST", f"{API_PREFIX}/auth/totp/enrol"),
+        ("POST", f"{API_PREFIX}/auth/totp/enrol/confirm"),
+        ("POST", f"{API_PREFIX}/auth/logout"),
+        ("POST", f"{API_PREFIX}/auth/logout-all"),
+        ("POST", f"{API_PREFIX}/auth/recovery-codes"),
     }
 )
 
@@ -52,9 +65,12 @@ _SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
     "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
     "Content-Security-Policy": (
         "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-        "script-src 'self'; connect-src 'self'; frame-ancestors 'none'"
+        "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; "
+        "form-action 'self'; object-src 'none'"
     ),
 }
 
@@ -65,8 +81,13 @@ def create_app(
     broker_factory: BrokerFactory | None = None,
     gateway_transport: httpx.AsyncBaseTransport | None = None,
     agent_factory: AgentFactory | None = None,
+    behind_proxy: bool | None = None,
 ) -> FastAPI:
     app_settings = app_settings or ApiSettings.from_env()
+    if behind_proxy is None:  # `maq-api serve --behind-proxy` passes it through the environment
+        import os
+
+        behind_proxy = os.environ.get("MAQ_API_BEHIND_PROXY") == "1"
     context = AppContext.create(
         app_settings, broker_factory=broker_factory, gateway_transport=gateway_transport,
         agent_factory=agent_factory,
@@ -74,7 +95,14 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        context.startup()
+        try:
+            context.startup()
+        except BaseException:
+            # A refused start (e.g. an old schema, T-CMP-04) releases what it opened.
+            context.analysis.shutdown()
+            context.auth.close()
+            context.database.dispose()
+            raise
         remove_listener = add_refusal_listener(context.record_refusal)
         tasks: list[asyncio.Task[None]] = []
         if app_settings.background_tasks:
@@ -91,6 +119,7 @@ def create_app(
             await asyncio.gather(*tasks, return_exceptions=True)
             await context.monitor.close()
             context.analysis.shutdown()
+            context.auth.close()
             context.database.dispose()
 
     app = FastAPI(
@@ -98,17 +127,30 @@ def create_app(
         version=__version__,
         description="Phase 1: monitoring only. Trading execution is DISABLED.",
         lifespan=lifespan,
-        docs_url=f"{API_PREFIX}/docs",
-        openapi_url=f"{API_PREFIX}/openapi.json",
+        # B6: FastAPI's own docs routes are never mounted (they would bypass the auth
+        # dependency). With MAQ_API_ENABLE_DOCS=1 (loopback only; `serve --behind-proxy`
+        # refuses it) session-protected equivalents are added below. The CSP is not relaxed.
+        docs_url=None,
+        openapi_url=None,
         redoc_url=None,
+        # B1: every route passes the authorization gate (public list, sessions, CSRF).
+        dependencies=[Depends(authorize)],
     )
     app.state.context = context
+    app.state.settings = app_settings
+    app.state.behind_proxy = behind_proxy
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=list(app_settings.cors_origins),
+        allow_origins=list(app_settings.cors_origins),  # empty by default: same-origin only
         allow_methods=["GET", "PUT", "POST"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"],
         allow_credentials=False,
+    )
+    # B3: Host allowlist and Origin check on every non-GET (ADR-0015 §4).
+    app.add_middleware(
+        HostOriginGuard,
+        allowed_hosts=app_settings.allowed_hosts,
+        allowed_origins=app_settings.allowed_origins(behind_proxy=behind_proxy),
     )
 
     @app.middleware("http")
@@ -117,20 +159,51 @@ def create_app(
     ) -> Response:
         response = await call_next(request)
         for name, value in _SECURITY_HEADERS.items():
-            if name == "Content-Security-Policy" and request.url.path.startswith(
-                f"{API_PREFIX}/docs"
-            ):
-                continue  # Swagger UI loads its assets from a CDN
             response.headers.setdefault(name, value)
+        if request.url.path.startswith(f"{API_PREFIX}/"):
+            response.headers["Cache-Control"] = "no-store"
         return response
+
+    # Outermost: X-Forwarded-* only from the exact trusted proxies (ADR-0015 §5, T-PROXY-01).
+    if app_settings.trusted_proxies:
+        from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=list(app_settings.trusted_proxies))
+
+    @app.exception_handler(AuthError)
+    async def refused(_: Request, error: AuthError) -> JSONResponse:
+        headers = {"Retry-After": str(error.retry_after)} if error.retry_after else None
+        return JSONResponse({"error": error.code}, error.status, headers=headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(_: Request, error: RequestValidationError) -> JSONResponse:
+        # 422 bodies never echo the submitted input (SECURITY_AND_RISK §5.3).
+        errors = [
+            {"loc": list(e.get("loc", ())), "msg": str(e.get("msg", "")), "type": e.get("type")}
+            for e in error.errors()
+        ]
+        return JSONResponse({"error": "invalid_request", "detail": errors}, 422)
 
     @app.exception_handler(Exception)
     async def unexpected(_: Request, error: Exception) -> JSONResponse:
-        # Never leak a traceback, a path or a connection string to the browser.
+        # Never leak a traceback, a path or a connection string to the browser. The exception
+        # class is shown only in development (CLOUD_SECURITY §2.7, T-WEB-06).
         log.exception("unhandled API error")
-        return JSONResponse({"error": "internal_error", "detail": type(error).__name__}, 500)
+        body: dict[str, str] = {"error": "internal_error"}
+        if app_settings.development:
+            body["detail"] = type(error).__name__
+        return JSONResponse(body, 500)
+
+    @app.get(f"{API_PREFIX}/livez", include_in_schema=False)
+    async def livez() -> dict[str, str]:
+        """Liveness only: exactly {"status": "ok"}, no detail (B2, T-LIVE-01)."""
+        return {"status": "ok"}
+
+    if app_settings.enable_docs:
+        _mount_docs(app)
 
     for router in (
+        auth.router,
         system.router,
         analysis.router,
         trading.router,
@@ -142,6 +215,19 @@ def create_app(
     if app_settings.static_dir is not None:
         _serve_dashboard(app, app_settings.static_dir)
     return app
+
+
+def _mount_docs(app: FastAPI) -> None:
+    """OpenAPI and Swagger UI as ordinary routes, so they pass the auth dependency."""
+    from fastapi.openapi.docs import get_swagger_ui_html
+
+    @app.get(f"{API_PREFIX}/openapi.json", include_in_schema=False)
+    async def openapi() -> JSONResponse:
+        return JSONResponse(app.openapi())
+
+    @app.get(f"{API_PREFIX}/docs", include_in_schema=False)
+    async def docs() -> Response:
+        return get_swagger_ui_html(openapi_url=f"{API_PREFIX}/openapi.json", title="TECHI API")
 
 
 async def _repeat(job: Callable[[], object], seconds: int) -> None:

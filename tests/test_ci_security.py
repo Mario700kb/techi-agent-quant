@@ -1,0 +1,210 @@
+"""The CI security gates themselves (Phase 3.2a / M1): pins, waivers and fail-closed jobs."""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+import yaml
+
+from tools.ci import check_ci_policy as policy
+from tools.ci import grype_waivers as waivers
+
+ROOT = Path(__file__).resolve().parents[1]
+SECURITY = ROOT / ".github" / "workflows" / "security.yml"
+
+
+def load_workflow(path: Path) -> dict:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+class TestRepositoryPolicy:
+    def test_repository_has_no_policy_violation(self) -> None:
+        assert policy.check_repository(ROOT) == []
+
+    def test_security_workflow_has_every_gate(self) -> None:
+        jobs = load_workflow(SECURITY)["jobs"]
+        assert {"policy", "secrets", "python-deps", "npm-deps", "postgres", "container"} <= set(
+            jobs
+        )
+
+    def test_binaries_are_sha256_pinned(self) -> None:
+        env = load_workflow(SECURITY)["env"]
+        for tool in ("GITLEAKS", "GRYPE"):
+            assert env[f"{tool}_URL"].startswith("https://github.com/")
+            assert len(env[f"{tool}_SHA256"]) == 64
+        assert "v8.30.1" in env["GITLEAKS_URL"]
+        assert "v0.121.2" in env["GRYPE_URL"]  # M0-D3
+
+    def test_grype_db_update_fails_closed(self) -> None:
+        text = SECURITY.read_text(encoding="utf-8")
+        assert 'GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"' in text
+        assert "--fail-on critical" in text
+
+    def test_postgres_is_18_6_only_in_ci_and_digest_pinned(self) -> None:
+        service = load_workflow(SECURITY)["jobs"]["postgres"]["services"]["postgres"]
+        assert service["image"].startswith("postgres:18.6-bookworm@sha256:f1ea2a1a")
+
+    def test_api_python_base_is_the_approved_trixie_digest(self) -> None:
+        # B-OP-1 (D-49): slim-bookworm carries Critical won't-fix CVEs (glibc, SQLite); the
+        # operator approved python:3.13-slim-trixie pinned by index digest. Build and runtime
+        # stages share the ARG, so the venv is built against the same glibc it runs on.
+        text = (ROOT / "docker" / "api" / "Dockerfile").read_text(encoding="utf-8")
+        assert ("ARG PYTHON_IMAGE=python:3.13-slim-trixie@sha256:"
+                "e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90\n") in text  # fmt: skip
+        assert "slim-bookworm@" not in text
+        assert text.count("FROM ${PYTHON_IMAGE} AS ") == 2
+
+    def test_pip_audit_is_isolated_and_hash_pinned(self) -> None:
+        reqs = (ROOT / "tools" / "ci" / "pip-audit" / "requirements.txt").read_text()
+        assert "pip-audit==2.10.1" in reqs
+        assert "--hash=sha256:" in reqs
+        lock = (ROOT / "uv.lock").read_text()
+        assert 'name = "pip-audit"' not in lock  # M0-D2: never in the application graph
+        steps = load_workflow(SECURITY)["jobs"]["python-deps"]["steps"]
+        commands = " ".join(str(s.get("run", "")) for s in steps)
+        assert "--require-hashes" in commands and "--disable-pip" in commands
+        assert "--strict" in commands
+
+    def test_ruff_security_rules_are_enabled(self) -> None:
+        text = (ROOT / "pyproject.toml").read_text()
+        assert '"S",   # flake8-bandit' in text
+
+
+class TestPolicyChecker:
+    def write(self, tmp_path: Path, text: str) -> Path:
+        path = tmp_path / "wf.yml"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_tag_pinned_action_is_rejected(self, tmp_path: Path) -> None:
+        wf = self.write(tmp_path, "on: push\npermissions: {}\njobs:\n  a:\n    steps:\n"
+                        "      - uses: actions/setup-node@v4\n")  # fmt: skip
+        assert any("full commit SHA" in e for e in policy.check_workflow(wf))
+
+    def test_checkout_must_not_persist_credentials(self, tmp_path: Path) -> None:
+        wf = self.write(tmp_path, "on: push\npermissions: {}\njobs:\n  a:\n    steps:\n"
+                        f"      - uses: actions/checkout@{'a' * 40}\n")  # fmt: skip
+        assert any("persist-credentials" in e for e in policy.check_workflow(wf))
+
+    @pytest.mark.parametrize(
+        ("snippet", "message"),
+        [
+            ("    continue-on-error: true\n", "advisory"),
+            ("    services:\n      db:\n        image: postgres:18\n", "digest"),
+            ("    steps:\n      - run: curl -sSL https://x/install.sh | sh\n", "shell"),
+            ("    steps:\n      - run: trivy image x\n", "Trivy"),
+        ],
+    )
+    def test_violations_are_reported(self, tmp_path: Path, snippet: str, message: str) -> None:
+        wf = self.write(tmp_path, "on: push\npermissions: {}\njobs:\n  a:\n" + snippet)
+        assert any(message in e for e in policy.check_workflow(wf))
+
+    def test_missing_permissions_and_prt_are_rejected(self, tmp_path: Path) -> None:
+        wf = self.write(tmp_path, "on:\n  pull_request_target:\njobs: {}\n")
+        errors = policy.check_workflow(wf)
+        assert any("pull_request_target" in e for e in errors)
+        assert any("permissions" in e for e in errors)
+
+    def test_dockerfile_from_must_be_digest_pinned(self, tmp_path: Path) -> None:
+        good = "a" * 64
+        path = tmp_path / "Dockerfile"
+        path.write_text(f"FROM python:3.13-slim@sha256:{good} AS base\nFROM base\n"
+                        "FROM node:24-slim AS web\n")  # fmt: skip
+        errors = policy.check_dockerfile(path)
+        assert errors == [f"{path.as_posix()}: FROM node:24-slim is not pinned by digest"]
+
+    def test_dockerfile_arg_images(self, tmp_path: Path) -> None:
+        good = "a" * 64
+        path = tmp_path / "Dockerfile"
+        path.write_text(f"ARG BASE=python:3.13@sha256:{good}\nARG GATED\nARG BAD=node:24\n"
+                        "FROM ${BASE} AS one\nFROM ${GATED}\nFROM ${BAD}\nFROM ${UNDECLARED}\n")  # fmt: skip
+        errors = policy.check_dockerfile(path)
+        assert len(errors) == 2
+        assert any("node:24" in e for e in errors) and any("undeclared" in e for e in errors)
+
+    def test_locally_built_images_are_exempt_only_when_built_here(self, tmp_path: Path) -> None:
+        path = tmp_path / "compose.yaml"
+        path.write_text(yaml.safe_dump({"services": {
+            "builder": {"image": "techi-api:local", "build": "."},
+            "user": {"image": "techi-api:local"},
+            "other": {"image": "techi-other:local"},
+        }}))  # fmt: skip
+        errors = policy.check_compose(path)
+        assert len(errors) == 1 and "service other" in errors[0]
+
+    def test_compose_image_digest_or_required_variable(self, tmp_path: Path) -> None:
+        path = tmp_path / "compose.yaml"
+        path.write_text(yaml.safe_dump({"services": {
+            "ok": {"image": "x@sha256:" + "b" * 64},
+            "gated": {"image": "${TECHI_PG_IMAGE:?set the verified digest}"},
+            "bad": {"image": "postgres:18", "privileged": True},
+            "built": {"build": "."},
+        }}))  # fmt: skip
+        errors = policy.check_compose(path)
+        assert len(errors) == 2 and all("service bad" in e for e in errors)
+
+
+class TestWaivers:
+    TODAY = date(2026, 11, 15)
+
+    def entry(self, **overrides: object) -> dict:
+        base = {"vulnerability": "CVE-2026-12345", "package": "openssl", "reason": "n/a",
+                "owner": "operator", "approved": "2026-11-01", "expires": "2027-01-15"}  # fmt: skip
+        return {**base, **overrides}
+
+    def test_shipped_file_is_valid_and_empty(self) -> None:
+        data = yaml.safe_load((ROOT / "security" / "grype-waivers.yaml").read_text())
+        assert waivers.validate(data, self.TODAY) == []
+
+    def test_valid_waiver_becomes_an_ignore_rule(self) -> None:
+        rules = waivers.validate({"waivers": [self.entry()]}, self.TODAY)
+        assert rules == [{"vulnerability": "CVE-2026-12345", "package": {"name": "openssl"}}]
+        assert waivers.grype_config(rules)["fail-on-severity"] == "critical"
+
+    @pytest.mark.parametrize(
+        ("overrides", "message"),
+        [
+            ({"owner": ""}, "missing owner"),
+            ({"expires": "2026-11-14"}, "expired"),
+            ({"expires": "2027-03-01"}, "90 days"),
+            ({"vulnerability": "SNYK-1"}, "not a CVE"),
+            ({"extra": "x"}, "unknown field"),
+            ({"expires": "2026-10-01"}, "before it was approved"),
+        ],
+    )
+    def test_invalid_waivers_fail_closed(self, overrides: dict, message: str) -> None:
+        with pytest.raises(waivers.WaiverError, match=message):
+            waivers.validate({"waivers": [self.entry(**overrides)]}, self.TODAY)
+
+    def test_cli_exit_code(self, tmp_path: Path) -> None:
+        bad = tmp_path / "w.yaml"
+        bad.write_text(yaml.safe_dump({"waivers": [self.entry(expires="2026-01-01")]}))
+        out = tmp_path / "grype.yaml"
+        assert waivers.main([str(bad), "--out", str(out), "--today", "2026-11-15"]) == 1
+        assert not out.exists()
+        good = tmp_path / "g.yaml"
+        good.write_text("waivers: []\n")
+        assert waivers.main([str(good), "--out", str(out), "--today", "2026-11-15"]) == 0
+        assert yaml.safe_load(out.read_text())["ignore"] == []
+
+
+def test_installer_refuses_bad_input(tmp_path: Path) -> None:
+    import shutil
+    import subprocess
+
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash not available")
+    script = ROOT / "tools" / "ci" / "install-verified-binary.sh"
+    cases = [
+        ("https://example.com/x.tar.gz", "a" * 64, "x"),
+        ("https://github.com/o/r/releases/download/v1/x.tar.gz", "short", "x"),
+        ("https://github.com/o/r/releases/download/v1/x.tar.gz", "a" * 64, "../x"),
+    ]
+    for url, digest, name in cases:
+        result = subprocess.run([bash, str(script), url, digest, name, str(tmp_path)],
+                                capture_output=True, text=True, check=False)  # fmt: skip
+        assert result.returncode != 0
+        assert not any(tmp_path.iterdir())

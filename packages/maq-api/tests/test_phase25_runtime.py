@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -139,7 +140,7 @@ class TestTopology:
     def test_runtime_endpoint(self, client: TestClient) -> None:
         runtime = client.get("/api/v1/runtime").json()
         assert runtime["topology"]["kind"] == "backend_only"
-        assert runtime["database"]["revision"] == runtime["database"]["head"] == "0003"
+        assert runtime["database"]["revision"] == runtime["database"]["head"] == "0004"
         assert runtime["timezone"]["api"] == "UTC"
         assert runtime["gateway"]["configured"] is False
         assert "Mac" not in str(runtime)  # nothing hard-coded about the operator's machines
@@ -272,8 +273,38 @@ def test_0003_marks_earlier_simulations_as_simulated(tmp_path: Path) -> None:
     assert {k: bool(v) for k, v in flags.items()} == {
         "sim-demo": True, "research": False, "cycle": False, "fixture": True,
     }  # fmt: skip
-    assert db.current_revision() == "0003"
+    assert db.current_revision() == "0004"  # head (0003 data migration verified above)
     with db.session() as session:
         session.add(Agent(id="x", display_name="x", role="research", provider="p", model="m",
                           transport="cli", readiness={"installed": {"state": "yes"}}))  # fmt: skip
     db.dispose()
+
+
+# =========================================================================== M2: probes use the safe runner
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell double")
+def test_probe_uses_the_safe_runner_without_a_prompt(project: Path, tmp_path: Path) -> None:
+    """Production probes resolve explicitly and run through CliRunner (reduced env, no stdin)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "calls.log"
+    double = bin_dir / "codex"
+    double.write_text(
+        "#!/bin/sh\n"
+        f'printf "%s|stdin=%s|token=%s\\n" "$*" "$(cat)" "${{MAQ_GATEWAY_TOKEN:-}}" >> "{log}"\n'
+        'case "$1" in --version) echo "codex-cli 0.169.0";; '
+        'login) echo "Logged in using ChatGPT";; *) exit 9;; esac\n',
+        encoding="utf-8",
+    )
+    double.chmod(0o755)
+    environ = {"PATH": f"{bin_dir}:/usr/bin:/bin", "MAQ_GATEWAY_TOKEN": "gw-secret-value"}
+    prober = AgentProber(load_config(project / "config"), environ=environ,
+                         transport=httpx.MockTransport(lambda r: httpx.Response(404)), home=project)  # fmt: skip
+    result = prober.probe_cli("gpt")
+    assert result.readiness and result.readiness["installed"]["state"] == "yes"
+    assert result.readiness["authenticated"]["state"] == "yes"
+    calls = log.read_text().splitlines()
+    assert calls == ["--version|stdin=|token=", "login status|stdin=|token="]
+    missing = AgentProber(load_config(project / "config"), environ={"PATH": str(tmp_path)},
+                          transport=httpx.MockTransport(lambda r: httpx.Response(404)),
+                          home=project).probe_cli("gpt")  # fmt: skip
+    assert missing.available is False and "not found" in missing.detail

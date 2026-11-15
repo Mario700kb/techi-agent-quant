@@ -1,0 +1,107 @@
+"""Route permission classification (ADR-0015 §1, §7; D-03, D-24).
+
+Every API route is either in ``PUBLIC_ROUTES`` (the complete, exact public list) or has one
+permission in ``ROUTE_PERMISSIONS``. A route test fails on any unclassified route. In Phase 3
+every permission maps to the single ``admin`` role (D-03); the classification exists so that
+later roles and the admin-network rule (D-44) attach to routes, not to handlers.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+
+API = "/api/v1"
+
+
+class Permission(StrEnum):
+    READ = "read"
+    OPERATE = "operate"
+    CONFIGURE = "configure"
+    MANAGE_CREDENTIALS = "manage_credentials"
+    MANAGE_OPERATORS = "manage_operators"
+
+
+# Reachable without a session. Nothing else is (B1/B2).
+PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", f"{API}/livez"),
+        ("GET", f"{API}/auth/status"),
+        ("POST", f"{API}/auth/login"),
+        ("POST", f"{API}/auth/totp"),
+    }
+)
+
+# Reachable with a password-verified, enrolment-only session (operator without TOTP yet).
+ENROLMENT_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", f"{API}/auth/session"),
+        ("POST", f"{API}/auth/totp/enrol"),
+        ("POST", f"{API}/auth/totp/enrol/confirm"),
+        ("POST", f"{API}/auth/logout"),
+    }
+)
+
+_R, _O, _C, _M = (
+    Permission.READ,
+    Permission.OPERATE,
+    Permission.CONFIGURE,
+    Permission.MANAGE_OPERATORS,
+)
+ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
+    # system
+    ("GET", f"{API}/overview"): _R,
+    ("GET", f"{API}/health"): _R,
+    ("GET", f"{API}/events"): _R,
+    ("GET", f"{API}/events/engine"): _R,
+    ("POST", f"{API}/ingest"): _O,
+    ("GET", f"{API}/version"): _R,
+    ("GET", f"{API}/runtime"): _R,
+    ("GET", f"{API}/stream"): _R,
+    # analysis (read)
+    ("GET", f"{API}/agents"): _R,
+    ("GET", f"{API}/agents/{{agent_id}}"): _R,
+    ("GET", f"{API}/agent-outputs/{{output_id}}"): _R,
+    ("GET", f"{API}/analysis-runs"): _R,
+    ("GET", f"{API}/analysis-runs/{{run_id}}"): _R,
+    ("GET", f"{API}/fusion-decisions"): _R,
+    ("GET", f"{API}/signals"): _R,
+    ("GET", f"{API}/signals/{{signal_id}}"): _R,
+    ("GET", f"{API}/timeframes/analysed"): _R,
+    ("GET", f"{API}/instruments/analysed"): _R,
+    # trading (read-only views; no order route exists)
+    ("GET", f"{API}/broker"): _R,
+    ("GET", f"{API}/market"): _R,
+    ("GET", f"{API}/market/specs"): _R,
+    ("POST", f"{API}/gateway/diagnostics"): _O,
+    ("GET", f"{API}/market/{{instrument}}/history"): _R,
+    ("GET", f"{API}/trading/positions"): _R,
+    ("GET", f"{API}/trading/deals"): _R,
+    ("GET", f"{API}/paper"): _R,
+    ("GET", f"{API}/risk"): _R,
+    # operator actions
+    ("POST", f"{API}/agents/probe"): _O,
+    ("GET", f"{API}/analysis/config"): _R,
+    ("GET", f"{API}/analysis/requests"): _R,
+    ("GET", f"{API}/analysis/requests/{{request_id}}"): _R,
+    ("POST", f"{API}/analysis/requests"): _O,
+    ("POST", f"{API}/analysis/requests/{{request_id}}/confirm"): _O,
+    ("POST", f"{API}/analysis/requests/{{request_id}}/discard"): _O,
+    ("PUT", f"{API}/settings/analysis"): _C,
+    # settings
+    ("GET", f"{API}/settings"): _R,
+    ("PUT", f"{API}/settings/preferences"): _C,
+    # operator account (M5)
+    ("POST", f"{API}/auth/logout-all"): _O,
+    ("GET", f"{API}/auth/sessions"): _R,
+    ("POST", f"{API}/auth/recovery-codes"): _M,
+    # docs (only mounted with MAQ_API_ENABLE_DOCS=1, loopback only)
+    ("GET", f"{API}/docs"): _R,
+    ("GET", f"{API}/openapi.json"): _R,
+}
+
+
+def permission_for(method: str, path: str) -> Permission | None:
+    """The permission a route needs, or None when it is public/enrolment or unknown."""
+    if method == "HEAD":
+        method = "GET"
+    return ROUTE_PERMISSIONS.get((method, path))

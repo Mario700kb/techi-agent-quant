@@ -1,0 +1,13 @@
+# Reviewed Grype waivers (ADR-0015 §16, D-48). Empty by design.
+#
+# Each entry needs every field; tools/ci/grype_waivers.py rejects the file (and the scan fails)
+# when a field is missing, the expiry is in the past, or more than 90 days after `approved`.
+# No automatic waiver is ever added: an entry is a documented operator decision.
+#
+# - vulnerability: CVE-2026-00000      # or GHSA-xxxx-xxxx-xxxx
+#   package: name-of-package           # the affected package as Grype reports it
+#   reason: why it does not apply to our use, or why it cannot be fixed yet
+#   owner: role responsible for re-checking it
+#   approved: 2026-11-15
+#   expires: 2027-02-13                # <= 90 days after `approved`
+waivers: []

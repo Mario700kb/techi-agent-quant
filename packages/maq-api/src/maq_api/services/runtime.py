@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -80,9 +81,13 @@ def _git(root: Path, *args: str) -> str | None:
     kwargs: dict[str, Any] = {}
     if sys.platform == "win32":  # no console window flashing up from a service
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    git = shutil.which("git")  # an absolute path, or no git call at all
+    if git is None:
+        return None
     try:
-        out = subprocess.run(
-            ["git", *args], cwd=root, capture_output=True, text=True, timeout=3, check=False,
+        # Fixed argv, no shell, no user input: read-only `git` metadata queries.
+        out = subprocess.run(  # noqa: S603
+            [git, *args], cwd=root, capture_output=True, text=True, timeout=3, check=False,
             stdin=subprocess.DEVNULL, **kwargs,
         )  # fmt: skip
     except (OSError, subprocess.SubprocessError):

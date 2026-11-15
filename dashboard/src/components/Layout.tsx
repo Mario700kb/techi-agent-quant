@@ -1,4 +1,5 @@
 import { Activity, Bot, Gauge, LayoutDashboard, LineChart, Menu, Settings, ShieldCheck, Signal, X } from "lucide-react";
+import { CredentialStoreBanner, SessionControls } from "../lib/auth";
 import { useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
 import { useBroker, useHealth, useLiveUpdates } from "../api/hooks";
@@ -121,8 +122,10 @@ export function Layout({ children }: { children: ReactNode }) {
               title={broker.data?.detail ?? undefined}
             />
             <Badge tone={api.tone} title={api.title}>{api.text}</Badge>
+            <SessionControls />
           </div>
         </header>
+        <CredentialStoreBanner />
         <main className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-5 md:px-6">{children}</main>
         <footer className="flex flex-wrap gap-x-2 border-t border-line px-6 py-3 text-[11px] text-ink-3">
           <span>TECHI Agent Quant</span>

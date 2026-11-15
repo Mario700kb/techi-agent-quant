@@ -1,6 +1,7 @@
 import { Route, Routes } from "react-router";
 import { Layout } from "./components/Layout";
 import { EmptyState } from "./components/ui";
+import { AuthGate } from "./lib/auth";
 import { PreferencesProvider } from "./lib/preferences";
 import { AgentsPage } from "./pages/Agents";
 import { HealthPage } from "./pages/Health";
@@ -13,6 +14,7 @@ import { TradingPage } from "./pages/Trading";
 
 export function App() {
   return (
+    <AuthGate>
     <PreferencesProvider>
       <Layout>
         <Routes>
@@ -30,5 +32,6 @@ export function App() {
         </Routes>
       </Layout>
     </PreferencesProvider>
+    </AuthGate>
   );
 }

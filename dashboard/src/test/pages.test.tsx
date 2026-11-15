@@ -157,7 +157,9 @@ describe("Risk Center", () => {
     expect(screen.getAllByText("DISABLED").length).toBeGreaterThan(0);
     expect(screen.getByText(/only DEMO accounts/)).toBeInTheDocument();
     expect(screen.getByText("Hard limits (code)")).toBeInTheDocument();
-    expect(screen.queryByRole("button")?.textContent ?? "").not.toMatch(/enable|unlock/i);
+    for (const button of screen.queryAllByRole("button")) {
+      expect(button.textContent ?? "").not.toMatch(/enable|unlock/i);
+    }
   });
 });
 

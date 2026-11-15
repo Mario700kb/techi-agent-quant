@@ -54,6 +54,19 @@ export class ApiError extends Error {
 
 type Params = Record<string, string | number | boolean | undefined | null>;
 
+// Phase 3.2a / M5: the CSRF token is kept in memory only (never localStorage) and sent on every
+// non-GET. The session itself is an HttpOnly cookie the SPA cannot read (ADR-0015 §3).
+let csrfToken: string | null = null;
+let onUnauthorized: (() => void) | null = null;
+
+export function setCsrfToken(token: string | null): void {
+  csrfToken = token;
+}
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  onUnauthorized = handler;
+}
+
 export function buildQuery(params: Params = {}): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -68,13 +81,16 @@ async function request<T>(method: "GET" | "PUT" | "POST", path: string, params?:
   const url = `${API_BASE}${path}${buildQuery(params)}`;
   const response = await fetch(url, {
     method,
+    credentials: "same-origin",
     headers: {
       Accept: "application/json",
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(method !== "GET" && csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
       ...(extra ?? {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (response.status === 401 && !path.startsWith("/auth/") && onUnauthorized) onUnauthorized();
   if (!response.ok) {
     let detail: unknown = null;
     try {
@@ -88,6 +104,33 @@ async function request<T>(method: "GET" | "PUT" | "POST", path: string, params?:
 }
 
 const get = <T>(path: string, params?: Params) => request<T>("GET", path, params);
+
+export interface AuthStatus { auth_configured: boolean; stage: "none" | "enrolment" | "full" }
+export interface OperatorInfo { username: string; role: string; totp_enrolled: boolean }
+export interface SessionInfo {
+  stage: "enrolment" | "full";
+  operator: OperatorInfo;
+  csrf_token: string;
+  expires_at: string | null;
+  absolute_expires_at: string | null;
+  credential_store: { available: boolean; reason: string | null };
+  recovery_codes_remaining: number;
+  enrolment_expires_at: string | null;
+}
+export interface LoginResult { stage: "totp" | "enrolment"; pre_auth_token?: string; csrf_token?: string }
+export interface SignedIn { stage: "full"; csrf_token: string; operator: OperatorInfo; recovery_codes_remaining?: number; recovery_codes?: string[] }
+export interface Enrolment { otpauth_uri: string; secret: string }
+
+export const auth = {
+  status: () => request<AuthStatus>("GET", "/auth/status"),
+  session: () => request<SessionInfo>("GET", "/auth/session"),
+  login: (username: string, password: string) => request<LoginResult>("POST", "/auth/login", undefined, { username, password }),
+  secondFactor: (preAuthToken: string, factor: { code?: string; recovery_code?: string }) =>
+    request<SignedIn>("POST", "/auth/totp", undefined, { pre_auth_token: preAuthToken, ...factor }),
+  enrol: () => request<Enrolment>("POST", "/auth/totp/enrol"),
+  confirmEnrolment: (code: string) => request<SignedIn>("POST", "/auth/totp/enrol/confirm", undefined, { code }),
+  logout: () => request<{ stage: string }>("POST", "/auth/logout"),
+};
 
 export const api = {
   overview: () => get<Overview>("/overview"),
@@ -115,7 +158,7 @@ export const api = {
   ingest: () => request<IngestResult>("POST", "/ingest"),
   analysedTimeframes: () => get<string[]>("/timeframes/analysed"),
   specs: () => get<SymbolSpecView[]>("/market/specs"),
-  gatewayDiagnostics: () => get<GatewayDiagnostics>("/gateway/diagnostics"),
+  gatewayDiagnostics: () => request<GatewayDiagnostics>("POST", "/gateway/diagnostics"),
   runtime: () => get<RuntimeView>("/runtime"),
   // Operator actions (none of them can reach a broker):
   probeAgents: () => request<ProbeResult[]>("POST", "/agents/probe"),

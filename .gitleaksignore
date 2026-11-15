@@ -1,0 +1,6 @@
+# Reviewed gitleaks false positives in history (Phase 3.2a / M1). Exact fingerprints only;
+# never add a path- or rule-wide allowlist. Current files carry an inline `gitleaks:allow`.
+# synthetic redaction canary used to prove the key never reaches a response
+4d357b5a4235394273b1c41c97e86d7c85f67810:packages/maq-api/tests/test_phase25_analysis.py:generic-api-key:28
+# synthetic order idempotency key (maq-<hex>), not a credential
+eb838ad5899b4c93b1cfee0758212ca17f3fe8d5:packages/maq-brokers/tests/test_mt5_broker.py:generic-api-key:173

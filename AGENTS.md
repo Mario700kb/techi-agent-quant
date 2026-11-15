@@ -42,6 +42,7 @@ MT5 integration tests only run with `MT5_INTEGRATION=1` and a running terminal.
 
 ## Safety Rules
 
+- Phase 3.2a: CLI agents only via `maq_core.process.CliRunner` (no shell, pinned executable, approved templates, stdin prompt, env allowlist, tree kill). Every API route passes the auth gate and is classified in `maq_api.permissions`; non-GET needs Origin + CSRF. Secrets via `*_FILE` only (fail closed). TOTP is mandatory with no bypass. 18.6 PostgreSQL only in throw-away test containers.
 - Phase 2.5: only FRESH quotes are prices (`services.freshness`); real analysis refuses anything else. Simulated runs (`simulated = true`) never count as real AI. No paid call is ever retried or resumed after a restart (`interrupted`). Readiness that cannot be proven for free is UNVERIFIED.
 - Phase 2: the gateway serves DEMO accounts only and never binds publicly; paid AI analysis needs the server switch plus a per-run confirmation, and calls each agent once (no retries).
 - Phase 1: every broker write is refused by `maq_core.safety` (`BROKER_WRITES_LOCKED` is a code constant); `run_loop.py --live` refuses to start. Never add a write path around `require_broker_write`, and keep `tests/test_execution_lockdown.py` passing without the `simulated_broker_writes` fixture.

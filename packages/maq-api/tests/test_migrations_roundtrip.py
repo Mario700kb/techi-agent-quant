@@ -1,0 +1,111 @@
+"""Every migration round-trips on SQLite and PostgreSQL (T-DB-C01/C02, ADR-0015 §14).
+
+For each revision, in order: upgrade to it, downgrade one step, upgrade again. At head the
+models must match the migrations (the ``alembic check`` equivalent), and the FK graph must be
+acyclic so that ``db copy`` has a topological insert order.
+
+PostgreSQL runs only when ``MAQ_TEST_POSTGRES_URL`` is set. Because the test drops every table,
+the URL's database name must end in ``_test`` (a guard against pointing it at real data).
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from alembic import command
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from sqlalchemy import inspect, text
+from sqlalchemy.engine import make_url
+
+from maq_api.db.models import Base
+from maq_api.db.session import Database, alembic_config
+
+POSTGRES_URL = os.environ.get("MAQ_TEST_POSTGRES_URL", "")
+
+
+def postgres_guard(url: str) -> str:
+    database = make_url(url).database or ""
+    if not database.endswith("_test"):
+        pytest.fail(f"refusing to reset database {database!r}: its name must end in _test")
+    return url
+
+
+@pytest.fixture(params=["sqlite", "postgresql"])
+def db_url(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[str]:
+    if request.param == "sqlite":
+        yield f"sqlite:///{tmp_path / 'roundtrip.db'}"
+        return
+    if not POSTGRES_URL:
+        pytest.skip("set MAQ_TEST_POSTGRES_URL (database name *_test) to run on PostgreSQL")
+    url = postgres_guard(POSTGRES_URL)
+    reset_postgres(url)
+    yield url
+    reset_postgres(url)
+
+
+def reset_postgres(url: str) -> None:
+    db = Database(url)
+    try:
+        with db.engine.begin() as connection:
+            connection.execute(text("DROP SCHEMA public CASCADE"))
+            connection.execute(text("CREATE SCHEMA public"))
+    finally:
+        db.dispose()
+
+
+def revisions_in_order(url: str) -> list[str]:
+    script = ScriptDirectory.from_config(alembic_config(url))
+    return [rev.revision for rev in reversed(list(script.walk_revisions("base", "heads")))]
+
+
+def test_single_head_and_linear_history(tmp_path: Path) -> None:
+    script = ScriptDirectory.from_config(alembic_config(f"sqlite:///{tmp_path / 'x.db'}"))
+    assert len(script.get_heads()) == 1
+    for rev in script.walk_revisions():
+        assert not rev.is_merge_point, f"{rev.revision} is a merge revision"
+
+
+def test_every_revision_round_trips(db_url: str) -> None:
+    config = alembic_config(db_url)
+    previous = "base"
+    for revision in revisions_in_order(db_url):
+        command.upgrade(config, revision)
+        command.downgrade(config, previous)
+        command.upgrade(config, revision)
+        previous = revision
+    db = Database(db_url)
+    try:
+        assert db.current_revision() == db.head_revision()
+        with db.engine.connect() as connection:
+            diff = compare_metadata(MigrationContext.configure(connection), Base.metadata)
+        assert diff == [], f"models and migrations drift: {diff}"
+    finally:
+        db.dispose()
+
+
+def test_downgrade_to_base_leaves_no_table(db_url: str) -> None:
+    config = alembic_config(db_url)
+    command.upgrade(config, "head")
+    command.downgrade(config, "base")
+    db = Database(db_url)
+    try:
+        assert set(inspect(db.engine).get_table_names()) <= {"alembic_version"}
+    finally:
+        db.dispose()
+
+
+def test_foreign_key_graph_is_acyclic() -> None:
+    """``db copy`` inserts in dependency order; a cycle would need deferred constraints."""
+    graph = {
+        table.name: {fk.column.table.name for fk in table.foreign_keys} - {table.name}
+        for table in Base.metadata.sorted_tables
+    }
+    seen: set[str] = set()
+    for table in Base.metadata.sorted_tables:  # sorted_tables warns on cycles; check explicitly
+        assert graph[table.name] <= seen, f"{table.name} references a later table"
+        seen.add(table.name)

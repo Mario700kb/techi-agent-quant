@@ -72,9 +72,10 @@ def test_offline_analysis_completes_on_a_machine_without_mt5(tmp_path: Path) -> 
         root = Path("project")
         shutil.copytree({str(REPO_ROOT / "config")!r}, root / "config")
         (root / "logs" / "cycles").mkdir(parents=True)
-        settings = replace(ApiSettings.from_env({{"MAQ_HOME": str(root.resolve())}}),
-                           background_tasks=False, static_dir=None)
-        with TestClient(create_app(settings)) as client:
+        from tests.auth_support import client_settings, signed_in_client
+        settings = client_settings(ApiSettings.from_env({{"MAQ_HOME": str(root.resolve())}}),
+                                   Path("secrets").resolve())
+        with signed_in_client(create_app(settings)) as client:
             body = {{"instrument": "XAUUSD", "timeframe": "M15", "mode": "offline_simulation",
                      "agents": ["gpt", "claude", "gemini", "deepseek"]}}
             rid = client.post("/api/v1/analysis/requests", json=body).json()["id"]

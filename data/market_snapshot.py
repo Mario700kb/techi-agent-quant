@@ -109,7 +109,7 @@ def build_snapshot(
             for sym in symbol_universe:
                 try:
                     tick = mt5_tools.get_symbol_tick(sym)
-                except Exception:
+                except Exception:  # noqa: S112 - one missing universe tick is not an error
                     continue
                 ticks[sym] = {
                     "bid": tick.get("bid"),

@@ -1,0 +1,33 @@
+# Build context for docker/*/Dockerfile (Phase 3.2a / M6, T-IMG-03). Nothing secret, no
+# databases, no VCS metadata, no local environments reach an image.
+.git
+.github
+.venv
+**/__pycache__
+**/*.pyc
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.hypothesis
+.coverage
+.DS_Store
+logs
+reports
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
+.env
+.env.*
+**/.env
+**/.env.*
+**/*credentials*
+**/auth.json
+**/*.pem
+**/*.key
+**/kek_v*
+**/*_kek*
+secrets
+dashboard/node_modules
+dashboard/dist
+docs

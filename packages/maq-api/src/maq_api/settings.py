@@ -4,11 +4,33 @@
 ``MAQ_API_DATABASE_URL``           SQLAlchemy URL. Default: SQLite at
                                    ``<project>/logs/techi_dashboard.db``. PostgreSQL:
                                    ``postgresql+psycopg://user:pass@host/db``
-                                   (``uv sync --extra postgres``).
+                                   (``uv sync --extra postgres``). A URL with a
+                                   password is a secret: use ``MAQ_API_DATABASE_URL_FILE``,
+                                   or a password-less URL plus
+                                   ``MAQ_API_DATABASE_PASSWORD_FILE`` (Compose).
 ``MAQ_API_HOST`` / ``_PORT``       Bind address. Default 127.0.0.1:8000 (local only).
-``MAQ_API_CORS_ORIGINS``           Comma-separated; default the Vite dev server.
+``MAQ_API_ALLOWED_HOSTS``          Host header allowlist (comma-separated). Default
+                                   ``127.0.0.1,localhost,::1``; others get 400.
+``MAQ_API_PUBLIC_ORIGIN``          The one origin that may send non-GET requests, e.g.
+                                   ``https://techi.example.org``. Unset: the loopback
+                                   origins of this API (and the dev origins below).
+``MAQ_API_DEV_ORIGINS``            Extra origins accepted on loopback only. Default the
+                                   Vite dev/preview servers on 127.0.0.1/localhost.
+``MAQ_API_TRUSTED_PROXIES``        Exact proxy IPs whose ``X-Forwarded-*`` headers are
+                                   honoured (never ``*`` or a subnet). Default: none.
+``MAQ_API_CORS_ORIGINS``           Cross-origin access (comma-separated). Default: none.
+``MAQ_API_ENABLE_DOCS``            ``1`` mounts /api/v1/docs and /openapi.json
+                                   (loopback only; refused with ``--behind-proxy``).
+``MAQ_API_ENV``                    ``development`` adds the exception class to 500
+                                   bodies. Default ``production``.
+``MAQ_API_KEK_FILE``               The credential-store master key (32 bytes; M4).
+``MAQ_API_SESSION_KEY_FILE``       CSRF/HMAC key (>= 32 characters). Unset on loopback: a
+                                   per-process key; required with ``--behind-proxy``.
+``MAQ_API_ADMIN_NETWORKS``         CIDRs allowed for TOTP enrolment besides loopback
+                                   (D-44, e.g. the WireGuard operator peers).
 ``MAQ_GATEWAY_URL``                MT5 gateway base URL (Windows). Unset: not configured.
-``MAQ_GATEWAY_TOKEN``              Gateway bearer token (read, never exposed).
+``MAQ_GATEWAY_TOKEN``              Gateway bearer token (read, never exposed). Prefer
+                                   ``MAQ_GATEWAY_TOKEN_FILE`` (D-32).
 ``MAQ_GATEWAY_CA_BUNDLE``          CA/certificate file for an ``https://`` gateway.
 ``MAQ_GATEWAY_TIMEOUT_SECONDS``    Per-request timeout to the gateway (default 5).
 ``MAQ_API_ENABLE_PAID_ANALYSIS``   ``1`` lets the operator start AI analysis runs
@@ -36,11 +58,16 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
+from sqlalchemy.engine import make_url
+
+from maq_api.secret_files import SettingsError, secret_setting
 from maq_core.paths import project_root
 
 DEFAULT_INSTRUMENTS = (
@@ -81,10 +108,74 @@ def _list(env: Mapping[str, str], key: str, default: tuple[str, ...]) -> tuple[s
     return tuple(item.strip() for item in raw.split(",") if item.strip())
 
 
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+DEV_ORIGINS = (
+    "http://127.0.0.1:5173", "http://localhost:5173", "http://127.0.0.1:4173",
+    "http://localhost:4173",
+)  # fmt: skip
+
+
+def normalize_host(value: str) -> str:
+    """Lower-case host name; IPv6 without brackets. Raises on wildcards, ports or paths."""
+    host = value.strip().lower()
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    if not host or "*" in host or "/" in host or " " in host:
+        raise SettingsError(f"MAQ_API_ALLOWED_HOSTS: {value!r} is not an exact host name")
+    if ":" in host:
+        try:
+            ipaddress.IPv6Address(host)
+        except ValueError as error:
+            raise SettingsError(
+                f"MAQ_API_ALLOWED_HOSTS: {value!r} must not include a port"
+            ) from error
+    return host
+
+
+def normalize_origin(value: str, key: str) -> str:
+    """``scheme://host[:port]`` with no path, query or credentials."""
+    parts = urlsplit(value.strip())
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise SettingsError(f"{key}: {value!r} is not an http(s) origin")
+    if parts.path not in ("", "/") or parts.query or parts.fragment or parts.username:
+        raise SettingsError(f"{key}: {value!r} must be an origin (no path, query or user)")
+    if "*" in value:
+        raise SettingsError(f"{key}: wildcards are not allowed")
+    host = parts.hostname
+    rendered = f"[{host}]" if ":" in host else host
+    port = f":{parts.port}" if parts.port else ""
+    return f"{parts.scheme}://{rendered}{port}"
+
+
+def parse_trusted_proxies(env: Mapping[str, str]) -> tuple[str, ...]:
+    out: list[str] = []
+    for item in _list(env, "MAQ_API_TRUSTED_PROXIES", ()):
+        if "/" in item or "*" in item:
+            raise SettingsError(
+                f"MAQ_API_TRUSTED_PROXIES: {item!r} must be one exact address (no subnet, no *)"
+            )
+        try:
+            out.append(str(ipaddress.ip_address(item)))
+        except ValueError as error:
+            raise SettingsError(
+                f"MAQ_API_TRUSTED_PROXIES: {item!r} is not an IP address"
+            ) from error
+    return tuple(dict.fromkeys(out))
+
+
+def is_loopback_host(host: str) -> bool:
+    if host.strip().lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.strip().strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
 @dataclass(frozen=True)
 class ApiSettings:
     project_root: Path
-    database_url: str
+    database_url: str = field(repr=False)  # may carry a password
     config_dir: Path
     logs_dir: Path
     event_db_path: Path
@@ -95,7 +186,19 @@ class ApiSettings:
     paid_analysis_enabled: bool = False
     host: str = "127.0.0.1"
     port: int = 8000
-    cors_origins: tuple[str, ...] = ("http://localhost:5173", "http://127.0.0.1:5173")
+    cors_origins: tuple[str, ...] = ()
+    allowed_hosts: tuple[str, ...] = LOOPBACK_HOSTS
+    allowed_hosts_configured: bool = False  # MAQ_API_ALLOWED_HOSTS was set explicitly
+    public_origin: str | None = None
+    dev_origins: tuple[str, ...] = DEV_ORIGINS
+    trusted_proxies: tuple[str, ...] = ()
+    enable_docs: bool = False
+    development: bool = False
+    kek_file: Path | None = None
+    session_key: str | None = field(default=None, repr=False)
+    admin_networks: tuple[str, ...] = ()
+    # Where each secret came from ("file" / "env" / "unset"); never the value itself.
+    secret_sources: dict[str, str] = field(default_factory=dict)
     instruments: tuple[str, ...] = DEFAULT_INSTRUMENTS
     symbol_map: dict[str, str] = field(default_factory=dict)
     market_poll_seconds: int = 10
@@ -116,6 +219,20 @@ class ApiSettings:
     def gateway_configured(self) -> bool:
         return bool(self.gateway_url and self.gateway_token)
 
+    def allowed_origins(self, *, behind_proxy: bool = False) -> frozenset[str]:
+        """Origins that may send non-GET requests (ADR-0015 §4)."""
+        origins: set[str] = {self.public_origin} if self.public_origin else set()
+        if not behind_proxy:
+            # Loopback use: this API's own origins and the configured development origins.
+            for host in ("127.0.0.1", "localhost", "[::1]"):
+                origins.add(f"http://{host}:{self.port}")
+            origins.update(self.dev_origins)
+        return frozenset(origins)
+
+    @property
+    def secrets_from_env(self) -> list[str]:
+        return sorted(name for name, source in self.secret_sources.items() if source == "env")
+
     @property
     def database_kind(self) -> str:
         return self.database_url.split(":", 1)[0].split("+", 1)[0]
@@ -128,22 +245,76 @@ class ApiSettings:
         default_db = f"sqlite:///{(logs / 'techi_dashboard.db').as_posix()}"
         event_db = Path(env.get("MAQ_EVENT_DB") or logs / "events.db")
         static = root / "dashboard" / "dist"
+        database = secret_setting(env, "MAQ_API_DATABASE_URL")
+        db_password = secret_setting(env, "MAQ_API_DATABASE_PASSWORD")
+        database_url = database.value or default_db
+        url_source = database.source
+        if database.source == "env" and make_url(database_url).password is None:
+            url_source = "config"  # a password-less URL is configuration, not a secret
+        if db_password.value is not None:
+            if make_url(database_url).password is not None:
+                raise SettingsError(
+                    "MAQ_API_DATABASE_PASSWORD_FILE is set but the URL has a password"
+                )
+            database_url = (
+                make_url(database_url)
+                .set(password=db_password.value)
+                .render_as_string(hide_password=False)
+            )
+        gateway_token = secret_setting(env, "MAQ_GATEWAY_TOKEN")
+        hosts_raw = _list(env, "MAQ_API_ALLOWED_HOSTS", ())
+        public_origin = env.get("MAQ_API_PUBLIC_ORIGIN") or None
+        kek_file = env.get("MAQ_API_KEK_FILE") or None
+        session_key = secret_setting(env, "MAQ_API_SESSION_KEY")
+        if session_key.value is not None and len(session_key.value) < 32:
+            raise SettingsError("MAQ_API_SESSION_KEY_FILE: the key must have >= 32 characters")
+        admin_networks = _list(env, "MAQ_API_ADMIN_NETWORKS", ())
+        for network in admin_networks:
+            try:
+                ipaddress.ip_network(network, strict=False)
+            except ValueError as error:
+                raise SettingsError(
+                    f"MAQ_API_ADMIN_NETWORKS: {network!r} is not a network"
+                ) from error
         return cls(
             project_root=root,
-            database_url=env.get("MAQ_API_DATABASE_URL") or default_db,
+            database_url=database_url,
             config_dir=Path(env.get("MAQ_CONFIG_DIR") or root / "config"),
             logs_dir=logs,
             event_db_path=event_db if event_db.is_absolute() else root / event_db,
             gateway_url=env.get("MAQ_GATEWAY_URL") or None,
-            gateway_token=env.get("MAQ_GATEWAY_TOKEN") or None,
+            gateway_token=gateway_token.value,
             gateway_ca_bundle=env.get("MAQ_GATEWAY_CA_BUNDLE") or None,
             gateway_timeout_seconds=_int(env, "MAQ_GATEWAY_TIMEOUT_SECONDS", 5, 1, 60),
             paid_analysis_enabled=env.get("MAQ_API_ENABLE_PAID_ANALYSIS") == "1",
             host=env.get("MAQ_API_HOST", "127.0.0.1"),
             port=_int(env, "MAQ_API_PORT", 8000, 1, 65535),
-            cors_origins=_list(
-                env, "MAQ_API_CORS_ORIGINS", ("http://localhost:5173", "http://127.0.0.1:5173")
+            cors_origins=tuple(
+                normalize_origin(o, "MAQ_API_CORS_ORIGINS")
+                for o in _list(env, "MAQ_API_CORS_ORIGINS", ())
             ),
+            allowed_hosts=tuple(dict.fromkeys(normalize_host(h) for h in hosts_raw))
+            or LOOPBACK_HOSTS,
+            allowed_hosts_configured=bool(hosts_raw),
+            public_origin=(
+                normalize_origin(public_origin, "MAQ_API_PUBLIC_ORIGIN") if public_origin else None
+            ),
+            dev_origins=tuple(
+                normalize_origin(o, "MAQ_API_DEV_ORIGINS")
+                for o in _list(env, "MAQ_API_DEV_ORIGINS", DEV_ORIGINS)
+            ),
+            trusted_proxies=parse_trusted_proxies(env),
+            enable_docs=env.get("MAQ_API_ENABLE_DOCS") == "1",
+            development=env.get("MAQ_API_ENV", "production").lower() == "development",
+            kek_file=Path(os.path.expanduser(kek_file)) if kek_file else None,
+            session_key=session_key.value,
+            admin_networks=admin_networks,
+            secret_sources={
+                "MAQ_API_DATABASE_URL": url_source,
+                "MAQ_API_DATABASE_PASSWORD": db_password.source,
+                "MAQ_GATEWAY_TOKEN": gateway_token.source,
+                "MAQ_API_SESSION_KEY": session_key.source,
+            },
             instruments=_list(env, "MAQ_API_INSTRUMENTS", DEFAULT_INSTRUMENTS),
             symbol_map={
                 k.strip().upper(): v.strip()

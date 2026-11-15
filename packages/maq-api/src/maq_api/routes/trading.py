@@ -94,7 +94,8 @@ def market_specs(ctx: Ctx) -> list[SymbolSpecView]:
     return out
 
 
-@router.get("/gateway/diagnostics", response_model=GatewayDiagnostics)
+# POST: it records an event (GET handlers have no side effects; ADR-0015 §3).
+@router.post("/gateway/diagnostics", response_model=GatewayDiagnostics)
 async def gateway_diagnostics(ctx: Ctx) -> GatewayDiagnostics:
     """Run the step-by-step backend → gateway check now (read-only requests only)."""
     steps = await ctx.monitor.diagnose()

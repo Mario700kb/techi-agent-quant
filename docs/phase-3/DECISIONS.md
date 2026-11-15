@@ -659,3 +659,57 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
   - Capture the `codex.cmd` shim content read-only before deciding between running its target
     directly and the strict argument allowlist.
   - A `--version` success is not evidence of model access.
+
+<a id="d-48"></a>
+### D-48 · Phase 3.2a: M1–M8 authorised (local only); M0-D2 … M0-D7 decided
+- **Recorded (operator, 2026-11-15, in the implementation session):**
+  - **M1–M8 are authorised** for local implementation, tests and documentation only. Not
+    authorised: commits, pushes, merges, PRs, Linode or any cloud resource, the Windows MT5
+    gateway, broker writes (`BROKER_WRITES_LOCKED = True` stays), paid AI inference, changes
+    to GitHub branch protection.
+  - **M0-D2 approved:** `pip-audit` 2.10.1 runs as an isolated, hash-pinned CI tool outside
+    `uv.lock` and audits the `uv export --frozen` requirements with
+    `--disable-pip --require-hashes --strict`.
+  - **M0-D3 approved:** the SHA-256-pinned `anchore/grype` v0.121.2 release binary, with
+    `GRYPE_DB_REQUIRE_UPDATE_CHECK=true`, `--fail-on critical` and expiring waivers. Not
+    `anchore/scan-action`.
+  - **M0-D4 decided:** PostgreSQL major 18. **18.6** (`18.6-bookworm`, index digest
+    `sha256:f1ea2a1a…294c5`) is allowed **only for throwaway CI and test containers**. Local
+    Compose and the migration rehearsal require **18.7**, verified (release, image digest,
+    7-day rule on or after 2026-11-19). Until then they are marked BLOCKED and fail closed.
+  - **M0-D5 approved:** `python:3.13-slim-bookworm`, a `node` LTS slim image (build stage
+    only), `ghcr.io/astral-sh/uv` and `caddy:2-alpine` (local 3.2a use), all official and
+    digest-pinned; no `busybox`.
+  - **M0-D6 approved:** M4 = schema-free crypto core; M5 = operator auth + migration **0004
+    `operator_auth`** (`operators` → `operator_sessions` → `operator_recovery_codes` →
+    `credentials` → `config_audit_events`); 0005 `config_center` is 3.3-only; no
+    `operators → credentials` FK.
+  - **M0-D7 approved:** the nine-criteria security-fix exception of ADR-0015 §16, never
+    automatic.
+  - **M0-D8:** ADR-0015 stays **Proposed** until the operator's review at M8.
+  - **M0-D1** (GitHub CLI default repository) is an operator action and is not taken here.
+- **Consequences:** DATABASE_DESIGN §2–3, CLOUD_DATABASE_MIGRATION §3 and DOCKER_TOPOLOGY are
+  amended to match M0-D6 and the PostgreSQL 18 volume layout (ADR-0015 §14–15).
+
+<a id="d-49"></a>
+### D-49 · B-OP-1 resolved: api Python base switched to `python:3.13-slim-trixie`
+- **Recorded (operator, 2026-11-15):** a narrowly scoped local remediation of B-OP-1 is
+  authorised. No waiver is approved; no commit, push, workflow run, Linode, production database,
+  AI inference or broker write.
+- **Decision:** the api image (`docker/api/Dockerfile`, `PYTHON_IMAGE`, used by the `build` and
+  `runtime` stages) uses the Docker Official Image `python:3.13-slim-trixie` pinned by index
+  digest `sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90`
+  (index pushed 2026-11-08, so it meets the 7-day rule on 2026-11-15; linux/amd64
+  `sha256:48d88481…4a20` and linux/arm64/v8 `sha256:7e9b0661…1720` created 2026-11-05;
+  Python 3.13.18, Debian 13.7, glibc 2.41). This replaces the M0-D5 approval of
+  `python:3.13-slim-bookworm` for the api image only. The Node build stage, uv, Caddy and the
+  PostgreSQL/backup images are unchanged (PostgreSQL stays on B-OP-2).
+- **Why:** with the 2026-11-15 Grype DB the bookworm base still has 3 Critical findings that
+  Debian will not fix (CVE-2026-5450 in `libc6`/`libc-bin` 2.36-9+deb12u14; CVE-2025-7458 in
+  `libsqlite3-0` 3.40.1-2+deb12u2). The trixie image has none, and 19 High CVEs instead of 23.
+  The High findings were reviewed one by one
+  ([implementation report §12](PHASE_3_2A_IMPLEMENTATION_REPORT.md#12-b-op-1-remediation-2026-11-15)).
+- **Consequences:** the Grype gate passes locally on amd64 and arm64 with an empty waiver file.
+  The `zlib1g` fix (`1:1.3.dfsg+really1.3.1-1+deb13u1`) is picked up by the next official base
+  digest, once it meets the 7-day rule; no `apt-get` step was added, so builds stay reproducible
+  from pinned digests. `tests/test_ci_security.py` pins the digest.

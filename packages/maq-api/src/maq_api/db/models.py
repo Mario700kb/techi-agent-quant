@@ -24,16 +24,21 @@ from typing import Any, ClassVar
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     TypeDecorator,
+    event,
     false,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Dialect
@@ -405,3 +410,140 @@ class DashboardSetting(Base):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[dict[str, Any]]
     updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+# =========================================================================== 0004 operator_auth
+# Phase 3.2a / M5 (ADR-0015 §1-2, §9, §14; M0-D6). Create order: operators ->
+# operator_sessions -> operator_recovery_codes -> credentials -> config_audit_events. Every FK
+# points backwards; there is no operators -> credentials FK (the TOTP secret is located by
+# owner_type/owner_id/kind), so the graph is acyclic and `db copy` has a plain insert order.
+
+
+class Operator(Base):
+    __tablename__ = "operators"
+    __table_args__ = (CheckConstraint("role IN ('admin')", name="ck_operators_role"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    username: Mapped[str] = mapped_column(String(64), unique=True)  # case-folded
+    password_hash: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(String(16), default="admin")
+    disabled_at: Mapped[datetime | None]
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0)
+    lockouts: Mapped[int] = mapped_column(Integer, default=0)  # drives the exponential lock
+    locked_until: Mapped[datetime | None]
+    password_changed_at: Mapped[datetime] = mapped_column(default=utcnow)
+    totp_enabled_at: Mapped[datetime | None]  # NULL: enrolment not completed
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)  # replay guard (RFC 6238 T)
+    enrolment_expires_at: Mapped[datetime | None]  # 24 h after create / reset-mfa
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+
+
+class OperatorSession(Base):
+    """A session row stores only SHA-256(token). ``stage``: pre_auth | enrolment | full."""
+
+    __tablename__ = "operator_sessions"
+    __table_args__ = (
+        Index("ix_operator_sessions_operator", "operator_id"),
+        Index("ix_operator_sessions_expires", "expires_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    operator_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("operators.id", ondelete="CASCADE")
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    stage: Mapped[str] = mapped_column(String(16))
+    totp_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    mfa_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(default=utcnow)
+    expires_at: Mapped[datetime]  # idle expiry, moved forward on use
+    absolute_expires_at: Mapped[datetime]
+    reauth_at: Mapped[datetime | None]
+    ip: Mapped[str | None] = mapped_column(String(64))
+    user_agent: Mapped[str | None] = mapped_column(String(255))
+    revoked_at: Mapped[datetime | None]
+
+
+class OperatorRecoveryCode(Base):
+    __tablename__ = "operator_recovery_codes"
+    __table_args__ = (Index("ix_operator_recovery_codes_operator", "operator_id"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    operator_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("operators.id", ondelete="CASCADE")
+    )
+    code_hash: Mapped[str] = mapped_column(Text)  # Argon2id; the code itself is shown once
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    used_at: Mapped[datetime | None]
+
+
+class Credential(Base):
+    """An encrypted secret (AES-256-GCM; ADR-0015 §9). There is no plaintext column."""
+
+    __tablename__ = "credentials"
+    __table_args__ = (
+        Index("ix_credentials_owner", "owner_type", "owner_id"),
+        Index(
+            "uq_credentials_active_owner_kind", "owner_type", "owner_id", "kind", unique=True,
+            postgresql_where=text("deleted_at IS NULL"), sqlite_where=text("deleted_at IS NULL"),
+        ),
+    )  # fmt: skip
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(32))
+    owner_type: Mapped[str] = mapped_column(String(32))
+    owner_id: Mapped[str] = mapped_column(String(64))
+    kek_provider: Mapped[str] = mapped_column(String(16))
+    key_version: Mapped[int] = mapped_column(Integer)
+    nonce: Mapped[bytes] = mapped_column(LargeBinary)
+    ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+    display_hint: Mapped[str | None] = mapped_column(String(16))
+    fingerprint: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    created_by: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("operators.id", ondelete="SET NULL")
+    )
+    rotated_at: Mapped[datetime | None]
+    last_used_at: Mapped[datetime | None]
+    deleted_at: Mapped[datetime | None]
+
+    def __repr__(self) -> str:  # never ciphertext or nonce
+        return f"Credential(id={self.id!r}, kind={self.kind!r}, key_version={self.key_version})"
+
+
+class ConfigAuditEvent(Base):
+    """Append-only, hash-chained audit log (DATABASE_DESIGN §3.6). Never pruned."""
+
+    __tablename__ = "config_audit_events"
+    __table_args__ = (
+        Index("ix_config_audit_events_ts", "ts"),
+        Index("ix_config_audit_events_target", "target_type", "target_id", "ts"),
+        Index("ix_config_audit_events_action", "action", "ts"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(default=utcnow)
+    actor_operator_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("operators.id", ondelete="SET NULL")
+    )
+    actor_ip: Mapped[str | None] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(48))
+    severity: Mapped[str] = mapped_column(String(16), default="info")
+    target_type: Mapped[str] = mapped_column(String(32))
+    target_id: Mapped[str | None] = mapped_column(String(64))
+    summary: Mapped[str] = mapped_column(String(255))
+    details: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    prev_hash: Mapped[str] = mapped_column(String(64), unique=True)  # one successor per link
+    hash: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+@event.listens_for(ConfigAuditEvent, "before_update")
+def _audit_is_append_only_update(*_: Any) -> None:
+    raise RuntimeError("config_audit_events is append-only")
+
+
+@event.listens_for(ConfigAuditEvent, "before_delete")
+def _audit_is_append_only_delete(*_: Any) -> None:
+    raise RuntimeError("config_audit_events is append-only")

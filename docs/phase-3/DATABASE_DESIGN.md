@@ -25,6 +25,17 @@ records, and `simulated` as the authority for "not real AI". Migrations use
 
 ## 2. Migration plan
 
+> **Amendment (D-48 / M0-D6, approved 2026-11-15; implemented in Phase 3.2a M5):** migration
+> **0004 `operator_auth`** creates, in this order, `operators` → `operator_sessions` →
+> `operator_recovery_codes` → `credentials` → `config_audit_events` (ADR-0015 §14). `credentials`
+> and `config_audit_events` therefore **move from 0005 to 0004**; 0005 `config_center` (3.3) keeps
+> `trading_engines`, `trading_connections`, `ai_accounts`, `ai_account_tests`. There is **no**
+> `operators → credentials` FK and no `totp_secret_ref`/`totp_credential_id` column: the TOTP
+> secret is the active `credentials` row (`owner_type='operator'`, `kind='totp_secret'`, partial
+> unique index on active owner/kind). Implemented columns: see
+> `packages/maq-api/src/maq_api/db/migrations/versions/0004_operator_auth.py`.
+
+
 | Rev | Subphase | Content | Data changes |
 |---|---|---|---|
 | **0004** `operator_auth` | 3.2 | `operators`, `operator_sessions` | none |

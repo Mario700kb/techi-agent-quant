@@ -1,0 +1,60 @@
+# Local reverse proxy for the 3.2a Docker foundation (ADR-0015 §5/§15, CLOUD_SECURITY §2.5-2.7).
+# Local only: `tls internal` (a throw-away local CA), published on 127.0.0.1:8443 by Compose.
+# The 3.2b VM replaces the site address with the real domain and ACME; nothing else changes.
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30s
+			write 60s
+			idle 120s
+		}
+	}
+}
+
+# Health check for the container only (loopback inside the proxy container).
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	respond /caddy-health 200
+}
+
+https://localhost:8443 {
+	tls internal
+	encode zstd gzip
+	# T-PROXY-03: the API has no uploads.
+	request_body {
+		max_size 1MB
+	}
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	}
+	reverse_proxy api:8000 {
+		# T-PROXY-02: replace, never append, any client-supplied forwarding header.
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto https
+		header_up -X-Forwarded-Host
+		header_up -X-Real-IP
+	}
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers>Authorization delete
+				request>headers>Cookie delete
+				request>headers>X-Csrf-Token delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+}
+
+# Any other Host gets nothing (T-WEB-01 at the proxy).
+https:// {
+	tls internal
+	abort
+}

@@ -25,7 +25,7 @@ from maq_core.clock import ManualClock
 from tests.fakes.mt5_server import SimulatedTerminal
 
 TERMINAL = {"completed", "partial", "failed", "discarded", "expired", "interrupted"}
-SECRET = "nvapi-SECRETSECRETSECRET1234567890"
+SECRET = "nvapi-SECRETSECRETSECRET1234567890"  # gitleaks:allow (synthetic redaction canary, not a credential)
 
 
 class FakeAgent:
@@ -107,7 +107,7 @@ def build(
         monkeypatch.setattr(service, "selectable_agents",
                             lambda: dict.fromkeys(("gpt", "claude", "gemini", "deepseek")))  # fmt: skip
         if connect:
-            client.get("/api/v1/gateway/diagnostics")  # polls on the app's loop
+            client.post("/api/v1/gateway/diagnostics")  # polls on the app's loop
         return client
 
     yield make
@@ -384,7 +384,7 @@ class TestRecovery:
         detail = second.get(f"/api/v1/analysis-runs/{done['run_id']}")
         assert detail.status_code == 200 and detail.json()["run"]["simulated"] is True
         health = second.get("/api/v1/health").json()
-        assert health["schema_revision"] == health["schema_head"] == "0003"
+        assert health["schema_revision"] == health["schema_head"] == "0004"
 
     def test_an_interrupted_run_is_closed_at_restart_and_never_resumed(
         self, make_client: Callable[..., TestClient]
@@ -435,14 +435,14 @@ class TestRecovery:
         client.app.state.context.analysis.selectable_agents = (  # type: ignore[attr-defined]
             lambda: dict.fromkeys(("gpt", "claude", "gemini", "deepseek"))
         )
-        client.get("/api/v1/gateway/diagnostics")
+        client.post("/api/v1/gateway/diagnostics")
         assert client.get("/api/v1/broker").json()["state"] == "disconnected"
         refused = confirm(client, create(client).json())
         assert refused.status_code == 409 and refused.json()["detail"]["error"] == "no_data"
         quotes = client.get("/api/v1/market").json()["instruments"]
         assert all(q["freshness"] != "fresh" for q in quotes)
         up.set()
-        client.get("/api/v1/gateway/diagnostics")  # forced poll: reconnects
+        client.post("/api/v1/gateway/diagnostics")  # forced poll: reconnects
         broker = client.get("/api/v1/broker").json()
         assert broker["state"] == "connected" and broker["consecutive_failures"] == 0
         assert client.get("/api/v1/market").json()["instruments"][0]["freshness"] == "fresh"

@@ -179,7 +179,7 @@ class TestOverTheWire:
         self, make_client: Callable[..., TestClient], gateway: FakeGateway
     ) -> None:
         client = connect(make_client, gateway)
-        report = client.get("/api/v1/gateway/diagnostics").json()
+        report = client.post("/api/v1/gateway/diagnostics").json()
         steps = {s["name"]: s for s in report["steps"]}
         assert report["passed"] is True, report
         assert steps["execution lock"]["ok"] is True
@@ -197,7 +197,7 @@ class TestOverTheWire:
             broker = client.get("/api/v1/broker").json()
             assert broker["state"] == "rejected" and broker["account"] is None
             assert broker["rejected_account_kind"] == "real"
-            report = client.get("/api/v1/gateway/diagnostics").json()
+            report = client.post("/api/v1/gateway/diagnostics").json()
             assert report["passed"] is False
             assert "only DEMO" in {s["name"]: s for s in report["steps"]}["account type"]["detail"]
         finally:
@@ -210,11 +210,11 @@ def test_wrong_token_and_unreachable_gateway(
     wrong = make_client(gateway_url=gateway.url, gateway_token="x" * 32, gateway_timeout_seconds=2)
     poll(wrong)
     assert wrong.get("/api/v1/broker").json()["state"] == "error"
-    steps = {s["name"]: s for s in wrong.get("/api/v1/gateway/diagnostics").json()["steps"]}
+    steps = {s["name"]: s for s in wrong.post("/api/v1/gateway/diagnostics").json()["steps"]}
     assert steps["authentication"]["ok"] is False
     down = make_client(gateway_url=f"http://127.0.0.1:{free_port()}", gateway_token=TOKEN,
                        gateway_timeout_seconds=1)  # fmt: skip
-    steps = {s["name"]: s for s in down.get("/api/v1/gateway/diagnostics").json()["steps"]}
+    steps = {s["name"]: s for s in down.post("/api/v1/gateway/diagnostics").json()["steps"]}
     assert steps["reachability"]["ok"] is False
 
 

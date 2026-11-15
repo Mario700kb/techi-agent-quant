@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 from importlib import metadata
@@ -39,9 +40,18 @@ MACHINE_SPECIFIC = {"platform", "python", "env", "packages.MetaTrader5", "config
 
 
 def git(*args: str) -> str | None:
+    executable = shutil.which("git")
+    if executable is None:
+        return None
     try:
-        out = subprocess.run(
-            ["git", *args], cwd=repo_root, capture_output=True, text=True, timeout=10, check=False
+        # Fixed argv, no shell: read-only git metadata.
+        out = subprocess.run(  # noqa: S603
+            [executable, *args],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return None

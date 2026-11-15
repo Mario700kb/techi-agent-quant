@@ -15,6 +15,14 @@ from fastapi.testclient import TestClient
 from maq_api.app import create_app
 from maq_api.services.market import BrokerFactory
 from maq_api.settings import ApiSettings
+from tests.auth_support import (
+    LOOPBACK_CLIENT,
+    TEST_BASE_URL,
+    TEST_ORIGIN,
+    authenticate,
+    client_settings,
+    fast_hashing,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -32,21 +40,35 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
+@pytest.fixture(autouse=True)
+def _fast_argon2() -> Iterator[None]:
+    fast_hashing()
+    yield
+
+
 @pytest.fixture
 def settings(project: Path) -> ApiSettings:
-    base = ApiSettings.from_env({"MAQ_HOME": str(project)})
-    return replace(base, background_tasks=False, static_dir=None)
+    # TestClient talks to Host "testserver" over https (the session cookie is Secure) from a
+    # loopback peer; requests carry its origin. The Host/Origin rules themselves are tested in
+    # test_web_security.py, the sign-in flow in test_auth.py.
+    return client_settings(ApiSettings.from_env({"MAQ_HOME": str(project)}),
+                           project.parent / "secrets")  # fmt: skip
 
 
 @pytest.fixture
 def make_client(settings: ApiSettings) -> Iterator[Callable[..., TestClient]]:
+    """``make_client(**overrides)``: a started client, signed in unless ``authenticated=False``."""
     clients: list[TestClient] = []
 
-    def make(broker_factory: BrokerFactory | None = None, **overrides: Any) -> TestClient:
+    def make(broker_factory: BrokerFactory | None = None, *, authenticated: bool = True,
+             **overrides: Any) -> TestClient:  # fmt: skip
         app = create_app(replace(settings, **overrides), broker_factory=broker_factory)
-        client = TestClient(app)
+        client = TestClient(app, base_url=TEST_BASE_URL, client=LOOPBACK_CLIENT,
+                            headers={"Origin": TEST_ORIGIN})  # fmt: skip
         client.__enter__()
         clients.append(client)
+        if authenticated:
+            client.operator = authenticate(client)  # type: ignore[attr-defined]
         return client
 
     yield make

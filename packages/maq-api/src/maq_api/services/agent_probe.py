@@ -47,6 +47,15 @@ import httpx
 
 from maq_api.redaction import redact
 from maq_core.config import AppConfig
+from maq_core.process import (
+    PROBE_CODEX_LOGIN,
+    PROBE_VERSION,
+    CliRunError,
+    CliRunner,
+    ResolutionError,
+    Template,
+    resolve_executable,
+)
 
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 
@@ -56,8 +65,6 @@ PROVIDER_HOSTS = {
     "claude": "https://api.anthropic.com/",
     "gemini": "https://generativelanguage.googleapis.com/",
 }
-# Free, local sign-in checks known to exist and never to start a model call.
-AUTH_STATUS_ARGS = {"codex": ["login", "status"]}
 # Where a CLI keeps its sign-in, to explain an UNVERIFIED result (presence only; never read).
 _CREDENTIAL_HINTS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "claude": (("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"), (".claude/.credentials.json",)),
@@ -87,16 +94,21 @@ class AgentProber:
         config: AppConfig,
         *,
         environ: Mapping[str, str] | None = None,
-        run: Runner = subprocess.run,
-        which: Callable[[str], str | None] = shutil.which,
+        run: Runner | None = None,
+        which: Callable[[str], str | None] | None = None,
         transport: httpx.BaseTransport | None = None,
         timeout: float = 10.0,
         home: Path | None = None,
     ) -> None:
         self.config = config
         self.environ = os.environ if environ is None else environ
-        self._run = run
-        self._which = which
+        # Production: the safe runner (pinned executable, reduced env, tree kill). Tests may pass
+        # a ``subprocess.run``-compatible fake and a ``which`` instead (a process-level seam).
+        self._exec: _ProbeExec = (
+            _SafeExec(self.environ, timeout)
+            if run is None
+            else _FunctionExec(run, which or shutil.which, timeout)
+        )
         self._transport = transport
         self._timeout = timeout
         self._home = home if home is not None else Path.home()
@@ -113,25 +125,20 @@ class AgentProber:
         return results
 
     # ------------------------------------------------------------------ CLI agents
-    def _process(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
-        kwargs: dict[str, Any] = {}
-        if sys.platform == "win32":
-            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        return self._run(
-            argv, capture_output=True, text=True, timeout=self._timeout,
-            stdin=subprocess.DEVNULL, check=False, **kwargs,
-        )  # fmt: skip
-
     def probe_cli(self, name: str) -> ProbeResult:
         now = datetime.now(UTC)
         settings = getattr(self.config.model.cli, name)
         if not settings.enabled:
             return ProbeResult(name, None, "disabled in config/model_config.yaml", None, now)
-        parts = shlex.split(settings.command or "", posix=sys.platform != "win32")
-        program = parts[0] if parts else "?"
-        resolved = self._which(program) if parts else None
-        if resolved is None:
-            detail = f"CLI `{program}` not found on PATH"
+        command = (settings.command or "").strip()
+        program = command.split()[0] if command else "?"
+        try:
+            target = self._exec.resolve(name, command)
+        except ResolutionError as error:
+            if error.code == "not_installed":
+                detail = f"CLI `{program}` not found on PATH"
+            else:
+                detail = f"CLI `{program}` refused: {error}"
             return ProbeResult(name, False, detail, None, now, {
                 "installed": dimension("no", detail),
                 "authenticated": dimension("not_checked", "CLI not installed"),
@@ -140,8 +147,8 @@ class AgentProber:
             })  # fmt: skip
         start = time.perf_counter()
         try:
-            result = self._process([resolved, *parts[1:], "--version"])
-        except subprocess.TimeoutExpired:
+            code, stdout, stderr = self._exec.run(target, PROBE_VERSION)
+        except TimeoutError:
             detail = f"`{program} --version` timed out"
             return ProbeResult(name, False, detail, None, now, {
                 "installed": dimension("no", detail),
@@ -150,19 +157,19 @@ class AgentProber:
                 "model_accessible": dimension("not_checked", "CLI did not answer"),
             })  # fmt: skip
         except OSError as error:
-            detail = f"`{program}` could not start: {error.strerror}"
+            detail = f"`{program}` could not start: {error.strerror or error}"
             return ProbeResult(name, False, detail, None, now,
                                {"installed": dimension("no", detail)})  # fmt: skip
         latency = (time.perf_counter() - start) * 1000
-        first = (result.stdout or result.stderr or "").strip().splitlines()[:1]
+        first = (stdout or stderr or "").strip().splitlines()[:1]
         version = redact(first[0])[:80] if first else "no version output"
-        if result.returncode != 0:
-            detail = f"`{program} --version` exited {result.returncode}"
+        if code != 0:
+            detail = f"`{program} --version` exited {code}"
             return ProbeResult(name, False, detail, latency, now,
                                {"installed": dimension("no", detail)})  # fmt: skip
         readiness = {
             "installed": dimension("yes", f"`{program} --version`: {version}"),
-            "authenticated": self._auth(name, program, resolved, parts[1:]),
+            "authenticated": self._auth(name, program, target),
             "reachable": self._reach(name),
             "model_accessible": dimension(
                 "unverified", "only a model call could prove access; none is made by a probe"
@@ -173,22 +180,20 @@ class AgentProber:
         return ProbeResult(name, True, f"CLI responds ({version}); {sign_in}", latency, now,
                            readiness)  # fmt: skip
 
-    def _auth(self, name: str, program: str, resolved: str, extra: list[str]) -> dict[str, str]:
+    def _auth(self, name: str, program: str, target: Any) -> dict[str, str]:
         base = Path(program).name.lower().removesuffix(".cmd").removesuffix(".exe")
-        args = AUTH_STATUS_ARGS.get(base)
-        if args is not None and not extra:
+        if base == "codex":
+            words = " ".join(PROBE_CODEX_LOGIN.args)
             try:
-                result = self._process([resolved, *args])
-            except (subprocess.TimeoutExpired, OSError):
-                return dimension("unverified", f"`{program} {' '.join(args)}` did not answer")
-            text = f"{result.stdout}\n{result.stderr}".strip().lower()
+                code, stdout, stderr = self._exec.run(target, PROBE_CODEX_LOGIN)
+            except (TimeoutError, OSError):
+                return dimension("unverified", f"`{program} {words}` did not answer")
+            text = f"{stdout}\n{stderr}".strip().lower()
             if "not logged in" in text or "not signed in" in text:
-                return dimension("no", f"`{program} {' '.join(args)}`: not logged in")
-            if result.returncode == 0 and ("logged in" in text or "signed in" in text):
-                return dimension("yes", f"`{program} {' '.join(args)}`: logged in (local check)")
-            return dimension(
-                "unverified", f"`{program} {' '.join(args)}` gave no recognisable answer"
-            )
+                return dimension("no", f"`{program} {words}`: not logged in")
+            if code == 0 and ("logged in" in text or "signed in" in text):
+                return dimension("yes", f"`{program} {words}`: logged in (local check)")
+            return dimension("unverified", f"`{program} {words}` gave no recognisable answer")
         return dimension("unverified", self._credential_hint(name))
 
     def _credential_hint(self, name: str) -> str:
@@ -293,6 +298,63 @@ class AgentProber:
             {"installed": na, "authenticated": authenticated, "reachable": reachable,
              "model_accessible": model_state},
         )  # fmt: skip
+
+
+class _ProbeExec:
+    """How a probe resolves and runs a CLI. Only fixed probe templates are ever run."""
+
+    def resolve(self, name: str, command: str) -> Any:
+        raise NotImplementedError
+
+    def run(self, target: Any, template: Template) -> tuple[int | None, str, str]:
+        raise NotImplementedError
+
+
+class _SafeExec(_ProbeExec):
+    """Production: the same resolver and runner as provider calls (ADR-0015 §11)."""
+
+    def __init__(self, environ: Mapping[str, str], timeout: float) -> None:
+        self._environ, self._timeout = environ, timeout
+
+    def resolve(self, name: str, command: str) -> CliRunner:
+        return CliRunner(f"probe:{name}", resolve_executable(command, environ=self._environ),
+                         environ=self._environ)  # fmt: skip
+
+    def run(self, target: Any, template: Template) -> tuple[int | None, str, str]:
+        try:
+            result = target.run(template, timeout=self._timeout)
+        except CliRunError as error:
+            raise OSError(str(error)) from error
+        if result.code in ("timeout", "cancelled"):
+            raise TimeoutError(template.id)
+        return result.exit_code, result.stdout, result.stderr_tail
+
+
+class _FunctionExec(_ProbeExec):
+    """Test seam: a ``subprocess.run``-compatible callable and a ``which``."""
+
+    def __init__(self, run: Runner, which: Callable[[str], str | None], timeout: float) -> None:
+        self._run, self._which, self._timeout = run, which, timeout
+
+    def resolve(self, name: str, command: str) -> list[str]:
+        parts = shlex.split(command, posix=sys.platform != "win32")
+        resolved = self._which(parts[0]) if parts else None
+        if resolved is None:
+            raise ResolutionError("not_installed", f"`{parts[0] if parts else '?'}` not found")
+        return [resolved, *parts[1:]]
+
+    def run(self, target: Any, template: Template) -> tuple[int | None, str, str]:
+        kwargs: dict[str, Any] = {}
+        if sys.platform == "win32":
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            result = self._run(
+                [*target, *template.args], capture_output=True, text=True, timeout=self._timeout,
+                stdin=subprocess.DEVNULL, check=False, **kwargs,
+            )  # fmt: skip
+        except subprocess.TimeoutExpired as error:
+            raise TimeoutError(template.id) from error
+        return result.returncode, result.stdout or "", result.stderr or ""
 
 
 def _listed_models(response: httpx.Response) -> set[str] | None:

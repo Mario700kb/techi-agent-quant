@@ -37,6 +37,9 @@ dev = [
 # The repository root is an application, not a library: it is not built or installed.
 # Scripts are run from the checkout, e.g. `uv run python scripts/run_loop.py`.
 package = false
+# Phase 3.2a 7-day release-age rule (ADR-0015 §16, D-48): argon2-cffi-bindings 26.2.0 was
+# published 2026-11-13; hold 26.1.0 until it is >= 7 days old with no advisory (2026-11-20).
+constraint-dependencies = ["argon2-cffi-bindings==26.1.0"]
 
 [tool.uv.workspace]
 members = ["packages/*", "services/*"]
@@ -118,8 +121,10 @@ select = [
     "SIM", # flake8-simplify
     "C4",  # flake8-comprehensions
     "RUF", # ruff-specific
+    "S",   # flake8-bandit (Phase 3.2a / M1 security gate)
 ]
 ignore = [
+    "S101",   # assert: used for type narrowing and invariants; never for access control
     "E501",   # line length is handled by the formatter; long strings and comments are fine
     "SIM102", # nested ifs are sometimes clearer than one long condition
     "SIM108", # same for if/else blocks vs. ternaries
@@ -129,6 +134,14 @@ ignore = [
 # Entry-point scripts put the repository root on sys.path before importing project modules.
 "scripts/*.py" = ["E402"]
 "orchestrator/main.py" = ["E402"]
+# Tests use fixed fake secrets, temp paths and subprocess doubles on purpose.
+"tests/**" = ["S105", "S106", "S108", "S311", "S603", "S607", "S104"]
+"packages/*/tests/**" = ["S105", "S106", "S108", "S311", "S603", "S607", "S104"]
+"services/*/tests/**" = ["S105", "S106", "S108", "S311", "S603", "S607", "S104"]
+"conftest.py" = ["S105", "S106", "S108"]
+# The Windows MT5 gateway is out of scope for Phase 3.2a (no change to its source); reviewed:
+# S105 is the *name* of the token variable, S112 skips one clock symbol whose tick is missing.
+"services/mt5-gateway/src/**" = ["S105", "S112"]
 
 [tool.ruff.lint.isort]
 known-first-party = [

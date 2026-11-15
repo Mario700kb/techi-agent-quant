@@ -716,6 +716,8 @@ class AnalysisService:
         except FutureTimeout:
             return "timeout", None, f"provider call timed out after {limit:.0f}s (not retried)"
         except Exception as error:  # a provider failure is recorded, never retried
+            if getattr(error, "code", None) == "timeout":  # the CLI runner killed the tree
+                return "timeout", None, redact(f"{error} (process tree killed; not retried)")[:500]
             return "error", None, redact(f"{type(error).__name__}: {error}")[:500]
         finally:
             pool.shutdown(wait=False, cancel_futures=True)

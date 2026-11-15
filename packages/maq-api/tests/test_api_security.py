@@ -59,7 +59,8 @@ class TestRouteInventory:
         suspicious = [
             route.path for route in api_routes(client)
             if ORDERISH.search(route.path.removeprefix(API_PREFIX))
-            and route.path not in (f"{API_PREFIX}/trading/positions", f"{API_PREFIX}/trading/deals")
+            and route.path not in (f"{API_PREFIX}/trading/positions", f"{API_PREFIX}/trading/deals",
+                                   f"{API_PREFIX}/livez")
         ]  # fmt: skip
         assert suspicious == []
 
@@ -83,8 +84,8 @@ class TestRouteInventory:
     ) -> None:
         assert client.request(method, path, json={}).status_code in (404, 405)
 
-    def test_openapi_lists_no_order_operations(self, client: TestClient) -> None:
-        spec = client.get("/api/v1/openapi.json").json()
+    def test_openapi_lists_no_order_operations(self, make_client: Any) -> None:
+        spec = make_client(enable_docs=True).get("/api/v1/openapi.json").json()
         for path, operations in spec["paths"].items():
             for method in operations:
                 if method in ("post", "put", "patch", "delete"):
@@ -145,6 +146,13 @@ def test_the_stored_payloads_are_redacted(make_client: Any, samples: Any) -> Non
     assert any(p.get("token") == REDACTED for p in payloads)
 
 
+def no_raise(client: TestClient) -> TestClient:
+    """The same signed-in browser, but 500s are returned instead of raised."""
+    return TestClient(client.app, base_url=str(client.base_url), client=("127.0.0.1", 50000),
+                      headers=dict(client.headers), cookies=client.cookies,
+                      raise_server_exceptions=False)  # fmt: skip
+
+
 def test_errors_do_not_leak_internals(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     from maq_api.routes import system
 
@@ -152,23 +160,52 @@ def test_errors_do_not_leak_internals(client: TestClient, monkeypatch: pytest.Mo
         raise RuntimeError("postgresql://user:secret@db/prod failed at /srv/app/x.py")
 
     monkeypatch.setattr(system, "components", boom)
-    response = TestClient(client.app, raise_server_exceptions=False).get("/api/v1/health")
+    response = no_raise(client).get("/api/v1/health")
     assert response.status_code == 500
+    # T-WEB-06: no exception class name outside development (CLOUD_SECURITY §2.7).
+    assert response.json() == {"error": "internal_error"}
+    assert "secret" not in response.text
+
+
+def test_development_mode_names_the_exception_class(
+    make_client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from maq_api.routes import system
+
+    def boom(*_: Any, **__: Any) -> Any:
+        raise RuntimeError("postgresql://user:secret@db/prod")
+
+    monkeypatch.setattr(system, "components", boom)
+    response = no_raise(make_client(development=True)).get("/api/v1/health")
     assert response.json() == {"error": "internal_error", "detail": "RuntimeError"}
     assert "secret" not in response.text
 
 
-def test_security_headers_and_cors(client: TestClient) -> None:
+def test_security_headers_and_cors(client: TestClient, make_client: Any) -> None:
     response = client.get("/api/v1/health")
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
-    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
-    allowed = client.options(
+    assert response.headers["cross-origin-resource-policy"] == "same-origin"
+    assert "camera=()" in response.headers["permissions-policy"]
+    assert response.headers["cache-control"] == "no-store"  # T-WEB-03
+    csp = response.headers["content-security-policy"]
+    for directive in ("frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'",
+                      "form-action 'self'"):  # fmt: skip
+        assert directive in csp
+    # CORS is off by default (the SPA is same-origin, ADR-0015 §4) ...
+    default = client.options(
+        "/api/v1/health",
+        headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET"},
+    )
+    assert "access-control-allow-origin" not in default.headers
+    # ... and only an explicitly configured origin is granted.
+    configured = make_client(cors_origins=("http://localhost:5173",))
+    allowed = configured.options(
         "/api/v1/health",
         headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET"},
     )
     assert allowed.headers.get("access-control-allow-origin") == "http://localhost:5173"
-    denied = client.options(
+    denied = configured.options(
         "/api/v1/health",
         headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "GET"},
     )

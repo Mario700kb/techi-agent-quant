@@ -24,9 +24,10 @@ EXPECTED_TABLES = {
     "agents", "analysis_runs", "agent_outputs", "fusion_decisions", "signals",
     "risk_evaluations", "paper_orders", "paper_fills", "paper_equity_points",
     "system_events", "broker_status", "market_snapshots", "dashboard_settings",
-    "analysis_requests",
+    "analysis_requests", "operators", "operator_sessions", "operator_recovery_codes",
+    "credentials", "config_audit_events",
 }  # fmt: skip
-HEAD = "0003"
+HEAD = "0004"
 
 
 def sqlite_url(tmp_path: Path) -> str:
@@ -146,3 +147,22 @@ def test_data_survives_a_restart(make_client: Callable[..., TestClient], samples
     assert second.get("/api/v1/signals").json()["total"] == 1
     assert second.get("/api/v1/settings").json()["preferences"]["theme"] == "light"
     assert second.post("/api/v1/ingest").json()["cycles_ingested"] == 0  # idempotent
+
+
+def test_api_refuses_an_old_schema_without_auto_migrate(settings: Any, tmp_path: Path) -> None:
+    """T-CMP-04: with MAQ_API_AUTO_MIGRATE=0 the api neither upgrades nor runs on an old schema."""
+    from dataclasses import replace
+
+    from maq_api.app import create_app
+
+    url = sqlite_url(tmp_path)
+    command.upgrade(alembic_config(url), "0003")
+    app = create_app(replace(settings, database_url=url, auto_migrate=False))
+    with pytest.raises(RuntimeError, match="needs 0004"), TestClient(app):
+        pass
+    untouched = Database(url)
+    assert untouched.current_revision() == "0003"  # untouched
+    untouched.dispose()
+    command.upgrade(alembic_config(url), "head")
+    with TestClient(create_app(replace(settings, database_url=url, auto_migrate=False))) as client:
+        assert client.get("/api/v1/livez").json() == {"status": "ok"}  # starts once at head

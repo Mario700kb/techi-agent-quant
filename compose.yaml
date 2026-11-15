@@ -1,0 +1,198 @@
+# TECHI Agent Quant — local Docker foundation (Phase 3.2a / M6; ADR-0015 §15, DOCKER_TOPOLOGY).
+#
+# LOCAL ONLY. Nothing is pushed; no VM exists. Bootstrap and use: docs/operations/local-docker.md
+#
+#   export TECHI_SECRETS_DIR=$HOME/.techi-local/secrets        # outside the repository
+#   export TECHI_POSTGRES_IMAGE=postgres:18.7-bookworm@sha256:<verified digest>
+#   docker compose build && docker compose up -d
+#
+# BLOCKED until PostgreSQL 18.7 is verified (M0-D4 / D-48): TECHI_POSTGRES_IMAGE has no
+# default, so `docker compose up` refuses to start until the operator supplies the verified
+# 18.7 digest (on or after 2026-11-19). 18.6 is allowed only in throw-away CI/test containers.
+#
+# Rules (T-CMP-01..04, T-SEC-C01/C02, T-IMG-02): only `proxy` publishes a port, and only on
+# 127.0.0.1; `postgres` is on an internal network; every secret is a Compose file secret, never
+# an `environment:` value; read-only root filesystems; no Docker socket; no privileged mode.
+
+name: techi
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-db-env: &db-env
+  MAQ_API_DATABASE_URL: postgresql+psycopg://techi@postgres:5432/techi
+  MAQ_API_DATABASE_PASSWORD_FILE: /run/secrets/techi_db_password
+  MAQ_API_AUTO_MIGRATE: "0"
+
+x-api-env: &api-env
+  <<: *db-env
+  MAQ_API_KEK_FILE: /run/secrets/techi_kek_v1
+  MAQ_API_SESSION_KEY_FILE: /run/secrets/techi_session_key
+  MAQ_API_ALLOWED_HOSTS: localhost,127.0.0.1
+  MAQ_API_PUBLIC_ORIGIN: https://localhost:8443
+  MAQ_API_TRUSTED_PROXIES: 172.30.0.2
+  # Enrolment from the operator's own machine: the proxy publishes on 127.0.0.1 only, and the
+  # client address the api then sees is the edge network's gateway (the host).
+  MAQ_API_ADMIN_NETWORKS: 172.30.0.1/32
+  MAQ_API_BACKGROUND: "1"
+  MAQ_DEPLOYMENT_TOPOLOGY: single_host
+
+services:
+  postgres:
+    image: ${TECHI_POSTGRES_IMAGE:?set TECHI_POSTGRES_IMAGE to the verified postgres:18.7-bookworm@sha256 digest (M0-D4, D-48); 18.6 is CI-only}
+    environment:
+      POSTGRES_USER: techi
+      POSTGRES_DB: techi
+      POSTGRES_PASSWORD_FILE: /run/secrets/techi_db_password_pg
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=scram-sha-256
+    # Same password as techi_db_password, separate file: the entrypoint reads it as the
+    # `postgres` user (UID 999), the api/migrate/backup read theirs as UID 10001 (Linux modes).
+    secrets: [techi_db_password_pg]
+    volumes:
+      # PostgreSQL 18 images: PGDATA=/var/lib/postgresql/18/docker, VOLUME /var/lib/postgresql
+      # (ADR-0015 §15, review finding R-13). Never the pre-18 .../data path.
+      - pgdata:/var/lib/postgresql
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U techi -d techi -h 127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    command: ["postgres", "-c", "log_min_duration_statement=1000", "-c", "password_encryption=scram-sha-256"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # The entrypoint drops from root to the `postgres` user and fixes data-directory ownership.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    shm_size: 256m
+    mem_limit: 1024m
+    pids_limit: 200
+    restart: unless-stopped
+    logging: *logging
+
+  migrate:
+    image: ${TECHI_API_IMAGE:-techi-api:local}
+    build:
+      context: .
+      dockerfile: docker/api/Dockerfile
+    command: ["db", "upgrade"]
+    environment: *db-env   # the migrate job gets the DB password only: no KEK, no session key
+    secrets: [techi_db_password]
+    networks: [backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    user: "10001:10001"
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 512m
+    restart: "no"
+    logging: *logging
+
+  api:
+    image: ${TECHI_API_IMAGE:-techi-api:local}
+    environment: *api-env
+    secrets: [techi_db_password, techi_kek_v1, techi_session_key]
+    volumes:
+      - api_state:/var/lib/techi/state
+    networks:
+      edge:
+        ipv4_address: 172.30.0.3
+      backend: {}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    user: "10001:10001"
+    init: true
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 1536m
+    pids_limit: 256
+    restart: unless-stopped
+    logging: *logging
+
+  proxy:
+    image: caddy:2.11.8-alpine@sha256:f6228111e5fafa1a5238258d0858e103f10599b8d1659a146e7726681a002bb9
+    ports:
+      - "127.0.0.1:8443:8443"   # loopback only in 3.2a
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    tmpfs:
+      - /data:uid=10002,gid=10002,mode=0700
+      - /config:uid=10002,gid=10002,mode=0700
+    networks:
+      edge:
+        ipv4_address: 172.30.0.2   # the one trusted proxy address (MAQ_API_TRUSTED_PROXIES)
+    depends_on:
+      api:
+        condition: service_healthy
+    user: "10002:10002"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/caddy-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+    mem_limit: 128m
+    pids_limit: 100
+    restart: unless-stopped
+    logging: *logging
+
+  backup:
+    profiles: ["backup"]
+    build:
+      context: .
+      dockerfile: docker/backup/Dockerfile
+      args:
+        POSTGRES_IMAGE: ${TECHI_POSTGRES_IMAGE:?set TECHI_POSTGRES_IMAGE (see postgres)}
+    image: techi-backup:local
+    environment:
+      PGHOST: postgres
+      PGUSER: techi
+      PGDATABASE: techi
+      PGPASSFILE_SECRET: /run/secrets/techi_db_password
+    secrets: [techi_db_password]
+    volumes:
+      - ${TECHI_BACKUP_DIR:?set TECHI_BACKUP_DIR to a local directory outside the repository}:/backups
+    networks: [backend]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp", "/work"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 256m
+    restart: "no"
+    logging: *logging
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
+  backend:
+    internal: true   # T-CMP-02: postgres has no route out
+
+volumes:
+  pgdata: {}
+  api_state: {}
+
+secrets:
+  techi_db_password:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR (outside the repository)}/techi_db_password
+  techi_db_password_pg:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR (outside the repository)}/techi_db_password_pg
+  techi_kek_v1:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR (outside the repository)}/techi_kek_v1
+  techi_session_key:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR (outside the repository)}/techi_session_key

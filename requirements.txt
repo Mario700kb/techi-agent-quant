@@ -46,6 +46,10 @@ anyio==4.16.0
     #   httpx2
     #   openai
     #   starlette
+argon2-cffi==25.1.0
+    # via maq-api
+argon2-cffi-bindings==26.1.0
+    # via argon2-cffi
 attrs==26.1.0
     # via
     #   jsonschema
@@ -54,10 +58,16 @@ certifi==2026.10.23
     # via
     #   httpcore
     #   httpx
+cffi==2.1.1
+    # via
+    #   argon2-cffi-bindings
+    #   cryptography
 click==8.5.0
     # via uvicorn
 colorama==0.4.6 ; sys_platform == 'win32'
     # via typer
+cryptography==50.0.2
+    # via maq-api
 fastapi==0.162.0
     # via
     #   maq-api
@@ -114,6 +124,8 @@ openai==3.43.0
     # via multi-agent-quant
 opentelemetry-api==1.45.2
     # via fastapi
+pycparser==3.12 ; implementation_name != 'PyPy'
+    # via cffi
 pydantic==2.14.2
     # via
     #   fastapi

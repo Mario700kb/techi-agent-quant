@@ -10,7 +10,9 @@ function clone(scenario: Scenario): Scenario {
 }
 
 /** Every non-GET request the dashboard may ever make -- none of them can reach a broker. */
-const ALLOWED_WRITES = /^\/api\/v1\/(settings\/(preferences|analysis)|ingest|agents\/probe|analysis\/requests(\/[^/]+\/(confirm|discard))?)$/;
+// Writes the UI may send; none can reach a broker. gateway/diagnostics is POST since M3 (it
+// records an event); auth/logout ends the operator's own session (M5).
+const ALLOWED_WRITES = /^\/api\/v1\/(settings\/(preferences|analysis)|ingest|agents\/probe|gateway\/diagnostics|auth\/logout|analysis\/requests(\/[^/]+\/(confirm|discard))?)$/;
 
 describe("top bar", () => {
   it("labels the API link, never 'LIVE'", async () => {

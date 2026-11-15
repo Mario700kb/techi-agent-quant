@@ -1,0 +1,165 @@
+# Phase 3.2a / M1 security gates (ADR-0015 §16, D-45, D-48). Every job fails closed: no
+# `continue-on-error`, binaries pinned by SHA-256, images by digest, actions by commit SHA.
+name: Security
+
+on:
+  push:
+    branches: [main, techi/development]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"   # weekly: new advisories appear without a code change
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_LOCKED: "1"
+  FORCE_COLOR: "1"
+  # Pins (re-verified 2026-11-15 against each release's checksums.txt and the GitHub asset digest).
+  GITLEAKS_URL: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  GRYPE_URL: https://github.com/anchore/grype/releases/download/v0.121.2/grype_0.121.2_linux_amd64.tar.gz
+  GRYPE_SHA256: 9c8965ced9df657e5e851c14021bae838802f711edd7a48f9bc3c923a8d28f12
+
+jobs:
+  policy:
+    name: Supply-chain policy and waivers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"
+          python-version: "3.13"
+      - run: uv sync
+      - name: Actions, images and binaries are pinned
+        run: uv run python tools/ci/check_ci_policy.py .
+      - name: Grype waivers are complete and unexpired
+        run: uv run python tools/ci/grype_waivers.py security/grype-waivers.yaml --out "$RUNNER_TEMP/grype.yaml"
+
+  secrets:
+    name: Secret scan (gitleaks, full history)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install gitleaks (SHA-256 verified)
+        run: tools/ci/install-verified-binary.sh "$GITLEAKS_URL" "$GITLEAKS_SHA256" gitleaks "$RUNNER_TEMP/bin"
+      - name: Scan every commit
+        run: '"$RUNNER_TEMP/bin/gitleaks" git --no-banner --redact --exit-code 1 .'
+
+  python-deps:
+    name: Python dependency audit (isolated pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"
+          python-version: "3.13"
+      - name: Export the locked graph (every package, extra and group)
+        run: >
+          uv export --frozen --all-packages --all-extras --all-groups
+          --no-emit-workspace --no-emit-project --format requirements-txt
+          -o "$RUNNER_TEMP/requirements-audit.txt"
+      - name: Install pip-audit into a throwaway venv (hash-pinned, outside uv.lock; M0-D2)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pip-audit"
+          "$RUNNER_TEMP/pip-audit/bin/python" -m pip install --no-deps --require-hashes \
+            -r tools/ci/pip-audit/requirements.txt
+      - name: Audit
+        run: >
+          "$RUNNER_TEMP/pip-audit/bin/pip-audit" --disable-pip --require-hashes --strict
+          --cache-dir "$RUNNER_TEMP/pip-audit-cache" -r "$RUNNER_TEMP/requirements-audit.txt"
+
+  npm-deps:
+    name: Dashboard dependency audit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node --version
+      - name: npm audit (lockfile only, no install scripts run)
+        run: npm audit --audit-level=high
+
+  postgres:
+    name: Migrations and API on PostgreSQL 18
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # 18.6 is allowed only in this throwaway CI service (M0-D4, D-48); 18.7 replaces it once
+        # verified (on or after 2026-11-19). Never used for Compose or real data.
+        image: postgres:18.6-bookworm@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5
+        env:
+          POSTGRES_USER: maq
+          POSTGRES_PASSWORD: maq-ci-ephemeral
+          POSTGRES_DB: maq_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U maq -d maq_test" --health-interval 2s
+          --health-timeout 5s --health-retries 30
+    env:
+      MAQ_TEST_POSTGRES_URL: postgresql+psycopg://maq:maq-ci-ephemeral@127.0.0.1:5432/maq_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"
+          python-version: "3.13"
+      - run: uv sync --all-packages --extra postgres
+      - name: Server version
+        run: uv run python -c "import psycopg, os; u=os.environ['MAQ_TEST_POSTGRES_URL'].replace('+psycopg',''); print(psycopg.connect(u).execute('select version()').fetchone()[0])"
+      - name: Migration round-trip, drift, copy tooling and API tests on PostgreSQL
+        run: uv run pytest packages/maq-api/tests -q
+
+  container:
+    name: Container build and scan (Grype)
+    runs-on: ubuntu-latest
+    needs: policy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"
+          python-version: "3.13"
+      - run: docker buildx version   # the runner's Buildx cannot be pinned; record it
+      - name: Build the api image (local only, never pushed)
+        run: docker build -f docker/api/Dockerfile -t techi-api:ci .
+      - name: Image policy (non-root, no secrets or databases inside; T-IMG-02/03)
+        run: uv run python tools/ci/check_image.py techi-api:ci
+      - name: Install Grype (SHA-256 verified; M0-D3)
+        run: tools/ci/install-verified-binary.sh "$GRYPE_URL" "$GRYPE_SHA256" grype "$RUNNER_TEMP/bin"
+      - name: Reviewed waivers -> Grype config
+        run: uv run python tools/ci/grype_waivers.py security/grype-waivers.yaml --out "$RUNNER_TEMP/grype.yaml"
+      - name: Scan (fails on critical; the DB update must succeed)
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+          GRYPE_DB_VALIDATE_AGE: "true"
+          GRYPE_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          "$RUNNER_TEMP/bin/grype" db update
+          "$RUNNER_TEMP/bin/grype" db status
+          "$RUNNER_TEMP/bin/grype" techi-api:ci --config "$RUNNER_TEMP/grype.yaml" \
+            --fail-on critical -o table
+      - name: Compose file-secret permissions on native Linux (T-SEC-C02)
+        run: tools/ci/compose-secret-check.sh

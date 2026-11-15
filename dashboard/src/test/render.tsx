@@ -27,6 +27,10 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
     calls.push({ method, url: url.pathname + url.search, body, headers: { ...((init?.headers as Record<string, string> | undefined) ?? {}) } });
     const path = url.pathname.replace(/^\/api\/v1\//, "");
     let key = path;
+    // Signed in by default (tests of the sign-in flow override these keys).
+    if (path === "auth/status" && !("auth/status" in data)) return json({ auth_configured: true, stage: "full" });
+    if (path === "auth/session" && !("auth/session" in data)) return json(SIGNED_IN_SESSION);
+    if (method === "POST" && path === "auth/logout") return json({ stage: "none" });
     if (method === "PUT" && path === "settings/preferences") {
       const base = (data.settings as { preferences: object }).preferences;
       return json({ ...base, ...(body as object) });
@@ -66,7 +70,13 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
   return { calls, fetchMock };
 }
 
-function json(value: unknown, status = 200): Response {
+export const SIGNED_IN_SESSION = {
+  stage: "full", operator: { username: "operator", role: "admin", totp_enrolled: true },
+  csrf_token: "csrf-test-token", expires_at: "2026-11-14T12:30:00Z", absolute_expires_at: "2026-11-15T00:00:00Z",
+  credential_store: { available: true, reason: null }, recovery_codes_remaining: 10, enrolment_expires_at: null,
+};
+
+export function json(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
 }
 

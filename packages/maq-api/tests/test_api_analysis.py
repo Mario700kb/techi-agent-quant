@@ -114,7 +114,7 @@ def paid(
             lambda: dict.fromkeys(("gpt", "claude", "gemini", "deepseek")),
         )
         if connect:
-            report = client.get("/api/v1/gateway/diagnostics").json()  # polls on the app's loop
+            report = client.post("/api/v1/gateway/diagnostics").json()  # polls on the app's loop
             if expect_pass is not None:
                 assert report["passed"] is expect_pass
         return client

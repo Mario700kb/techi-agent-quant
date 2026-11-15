@@ -1,0 +1,8 @@
+# Local development overrides (Phase 3.2a / M6). Use with:
+#   docker compose -f compose.yaml -f compose.dev.yaml up -d
+# Adds the exception class to 500 bodies (MAQ_API_ENV=development). Everything else, including
+# authentication, TOTP, Host/Origin checks and file secrets, stays exactly as in compose.yaml.
+services:
+  api:
+    environment:
+      MAQ_API_ENV: development

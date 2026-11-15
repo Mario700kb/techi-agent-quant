@@ -34,13 +34,14 @@ ROUTES = [
     "overview", "health", "agents", "analysis-runs", "signals", "fusion-decisions",
     "instruments/analysed", "risk", "broker", "market", "market/EURUSD/history",
     "trading/positions", "trading/deals", "paper", "events", "events/engine", "settings",
-    "market/specs", "timeframes/analysed", "analysis/config", "analysis/requests", "gateway/diagnostics",
-    "runtime",
+    "market/specs", "timeframes/analysed", "analysis/config", "analysis/requests", "runtime",
 ]  # fmt: skip
+POST_ROUTES = ["gateway/diagnostics"]  # records an event, so it is not a GET (ADR-0015 §3)
 
 
 def capture(client: TestClient) -> dict[str, Any]:
     out: dict[str, Any] = {path: client.get(f"/api/v1/{path}").json() for path in ROUTES}
+    out.update({path: client.post(f"/api/v1/{path}").json() for path in POST_ROUTES})
     out["agents/gpt"] = client.get("/api/v1/agents/gpt").json()
     runs = out["analysis-runs"]["items"]
     signals = out["signals"]["items"]
@@ -110,7 +111,7 @@ def test_loaded_contract(
     terminal.add_symbol("XAUUSD", bid=2650.10, ask=2650.45, digits=2, point=0.01)
     client = make_client(broker_factory=lambda: Mt5Broker(terminal, clock=ManualClock(now)))
     client.post("/api/v1/ingest")
-    client.get("/api/v1/gateway/diagnostics")  # connects on the app's own event loop
+    client.post("/api/v1/gateway/diagnostics")  # connects on the app's own event loop
     created = client.post(
         "/api/v1/analysis/requests",
         json={

@@ -256,6 +256,134 @@ Both prerequisites are recorded as **PASS**; details are in
 - **P7:**
   - Check 7: A 19.2 s, B 3.2 s, no leftover process (D-21 reproduced).
   - Codex runs via `codex.CMD`, Claude via `claude.EXE`.
-  - Still to capture, read-only, at the start of 3.2a: the content of the `codex.cmd` shim.
+  - The `codex.cmd` shim content was captured on 2026-11-15 (Phase 3.2a / M0.2, below).
 
 These procedures stay as written for future re-runs, for example the fresh backup at cutover.
+
+---
+
+## M0.2 — Read-only inspection of the `codex.cmd` shim (Phase 3.2a / M0)
+
+**Status: PASS (evidence collected, 2026-11-15).** The evidence below was **supplied by the
+operator** from the Windows host. It was not inspected from the Mac. It can be reviewed
+independently through the hash and the supplied content (next subsection).
+
+### Recorded evidence (operator-supplied)
+
+| Item | Value |
+|---|---|
+| File | `codex.cmd` (npm global shim; `codex.CMD` is the file Python resolves through `PATHEXT`) |
+| Size | 341 bytes |
+| SHA-256 | `C54DB6755E710C39703F7C37512F9E35ED41042D8080558D2B84B8D2694323C3` |
+| Codex CLI | 0.169.0 (`--version`, exit 0, `shell=False`; recorded 2026-11-14) |
+
+Content as supplied (CRLF line endings in the file):
+
+```bat
+@ECHO off
+GOTO start
+:find_dp0
+SET dp0=%~dp0
+EXIT /b
+:start
+SETLOCAL
+CALL :find_dp0
+
+IF EXIST "%dp0%\node.exe" (
+  SET "_prog=%dp0%\node.exe"
+) ELSE (
+  SET "_prog=node"
+  SET PATHEXT=%PATHEXT:;.JS;=;%
+)
+
+endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\node_modules\@openai\codex\bin\codex.js" %*
+```
+
+### Independent review (done on the Mac, read-only)
+
+1. **Transcription matches the hash.** The supplied text saved with CRLF line endings and a
+   trailing CRLF is exactly **341 bytes** and has SHA-256 `C54DB675…2694323C3`. The supplied
+   content is therefore byte-identical to the file the operator hashed. This proves the
+   transcription, not the state of the host.
+2. **It is a standard npm shim.** The content is byte-for-byte the template of npm's
+   `cmd-shim` generator **before** commit `1c2f94cc1` (2026-06-19, "Fixed an issue with files
+   named node.js on Windows", released in `cmd-shim` v9.0.2), with no extra arguments. That is
+   why there are two spaces before the script path. The unusual
+   `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & …` line is the generator's
+   documented trick to avoid the "Terminate batch job (Y/N)?" prompt (npm/cli#969). It is not
+   a modification.
+3. **Older layout, with a weakness.** In this layout, `SET PATHEXT=…` (which removes `.JS`) runs
+   inside `SETLOCAL`. The final line is expanded first, then `endLocal` restores the original
+   environment, and only then is `node` resolved. When no `node.exe` sits next to the shim,
+   `node` is therefore looked up with `.JS` still in `PATHEXT`. cmd searches the **current
+   directory first**, so a file named `node.js` there (or earlier on `PATH`) could be run by
+   Windows Script Host instead of Node. This is our reading of the batch semantics and of the
+   upstream fix; it was not tested on Windows. Whether a `node.exe` sits next to the shim on the
+   host is **unknown**.
+4. **Launch chain (upstream source).** `codex-cli/bin/codex.js` at tag `rust-v0.169.0`, in
+   `openai/codex`, resolves a native binary
+   `…\vendor\x86_64-pc-windows-msvc\bin\codex.exe` from the platform package
+   `@openai/codex-win32-x64`. **On Windows it spawns that binary as a child**, with inherited
+   stdio and the full parent environment plus `CODEX_MANAGED_*` markers. On POSIX it replaces
+   itself with `execve` instead.
+   - The Windows tree is therefore `cmd.exe → node.exe → codex.exe`.
+   - Killing `cmd.exe` or `node.exe` alone leaves `codex.exe` running, which is the D-21 root
+     cause.
+   - That the installed npm package matches the GitHub tag was **not** verified.
+5. **Arguments.** `%*` forwards the raw command line through cmd parsing, so cmd
+   metacharacters and `%VAR%` expansion apply to every argument (the "BatBadBut" class).
+6. **No credentials** are visible in the supplied content. It contains only relative path
+   logic (`%dp0%`).
+7. **What this does not prove:** a `--version` exit 0 is not evidence of sign-in, model
+   access, real inference, timeout enforcement or cancellation.
+
+Consequences for M2 are in [ADR-0015 §11–13](../adr/0015-local-security-foundation.md).
+
+### The command that was used
+
+It is kept for re-runs, for example after a Codex update changes the shim. It is read-only:
+it never runs Codex, node or the shim, writes nothing, prints no environment variable (the
+profile path is shown as `%USERPROFILE%`) and opens no credential file. Run it in a normal
+PowerShell window as the user that runs the API.
+
+```powershell
+try { if (-not $env:USERPROFILE) { throw 'no profile' }; $u = [regex]::Escape($env:USERPROFILE); $p = (Get-Command codex.cmd -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source; "RESOLVED: " + ($p -replace $u, '%USERPROFILE%'); "CANDIDATES: " + ((Get-Command codex -All -CommandType Application, ExternalScript -ErrorAction SilentlyContinue | ForEach-Object { $_.Source -replace $u, '%USERPROFILE%' }) -join ' | '); "SHA256: " + (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash; "BYTES: " + (Get-Item -LiteralPath $p).Length; "----- BEGIN SHIM -----"; (Get-Content -LiteralPath $p -Raw) -replace $u, '%USERPROFILE%'; "----- END SHIM -----" } catch { "STOPPED: codex.cmd was not found on PATH or could not be read (nothing was changed)" }
+```
+
+### M2 pre-check (not part of M0; run only once M2 is approved)
+
+M2 will run Codex **without** the shim: an absolute `node.exe` plus the absolute `codex.js`, or
+the native `codex.exe` directly (ADR-0015 §12). The runner needs these absolute paths and
+hashes. The following command is read-only in the same way as the one above: it runs nothing
+and prints no environment variable.
+
+```powershell
+try { if (-not $env:USERPROFILE) { throw 'no profile' }; $u = [regex]::Escape($env:USERPROFILE); $shim = (Get-Command codex.cmd -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source; $dir = Split-Path -Parent $shim; "NODE NEXT TO SHIM: " + (Test-Path -LiteralPath (Join-Path $dir 'node.exe')); $n = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; if ($n) { "NODE ON PATH: " + ($n.Source -replace $u, '%USERPROFILE%') + "  SHA256: " + (Get-FileHash -LiteralPath $n.Source -Algorithm SHA256).Hash } else { "NODE ON PATH: none" }; $js = Join-Path $dir 'node_modules\@openai\codex\bin\codex.js'; if (Test-Path -LiteralPath $js) { "CODEX.JS SHA256: " + (Get-FileHash -LiteralPath $js -Algorithm SHA256).Hash } else { "CODEX.JS: missing" }; Get-ChildItem -LiteralPath (Join-Path $dir 'node_modules\@openai') -Recurse -Filter codex.exe -File -ErrorAction SilentlyContinue | ForEach-Object { "NATIVE: " + ($_.FullName -replace $u, '%USERPROFILE%') + "  BYTES: " + $_.Length + "  SHA256: " + (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash } } catch { "STOPPED: nothing was changed" }
+```
+
+Its syntax has not been machine-validated (no PowerShell on the review machine). It is a
+preparation for M2 only, and M2 is **not authorized**.
+
+> **Update 2026-11-15 (D-48):** M2 is now authorized and implemented locally
+> (`maq_core.process`). The pre-check above may be run; it changes nothing.
+
+## M2 — Windows verification checklist (after M2; NOT yet performed)
+
+The safe CLI runner (`packages/maq-core/src/maq_core/process/`) was developed and tested on
+macOS. Its Windows code paths (Job Object via ctypes, suspended spawn + resume, `taskkill`
+fallback, `.cmd` shim bypass modes A/B, the strict fallback allowlist) are **untested on Windows**.
+Nothing below sends a prompt or makes a model call.
+
+| # | Check | How | Pass when |
+|---|---|---|---|
+| W-1 | Windows CI | the `test` job on `windows-latest` runs `packages/maq-core/tests/test_process_runner.py` (its `TestWindows` class and the cross-platform tests) | 0 failures, 0 unexpected skips |
+| W-2 | M2 pre-check | the read-only command above | output recorded (which of mode A / B applies) |
+| W-3 | Resolution on the host | `uv run python -c "from maq_core.process import resolve_executable as r; [print(n, r(n).mode, r(n).program) for n in ('codex','claude')]"` | codex → `node_script` (A) or `vendor_binary` (B), **not** `cmd_fallback`; claude → `native` |
+| W-4 | `--version` through the runner | `uv run python -c "from maq_core.process import *; e=resolve_executable('codex'); print(CliRunner('codex', e).run(PROBE_VERSION, timeout=30))"` (same for `claude`) | exit 0, `cleanup_ok=True` |
+| W-5 | Check 7 with the new runner (D-21 regression) | a harmless double: a `.cmd` that starts `python -c "import time; time.sleep(60)"` as a grandchild, run with `timeout=3` | returns in < 8 s, `code='timeout'`, `cleanup_ok=True`, **0** leftover `python.exe` (Task Manager / `tasklist`) |
+| W-6 | Environment | the double prints its environment | no `NODE_OPTIONS`, `MAQ_*` or provider key; `SystemRoot`, `ComSpec`, `PATHEXT` present |
+| W-7 | Probes in the API | dashboard → Agents → *Probe* (free; `--version` + `codex login status` only) | readiness shown; no prompt sent |
+| W-8 | Legacy loop dry run | `uv run python scripts/run_loop.py --max-cycles 1` **only if** the operator accepts that it calls the CLIs (paid inference is out of scope for 3.2a; skip otherwise) | — (not part of 3.2a) |
+
+Record the outputs (paths may be redacted as `%USERPROFILE%`) in the implementation report.
+Until W-1, W-3, W-4 and W-5 pass, **B7 is closed on POSIX only**.
