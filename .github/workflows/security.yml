@@ -132,6 +132,8 @@ jobs:
       - name: Migration round-trip, drift, copy tooling and API tests on PostgreSQL
         run: uv run pytest packages/maq-api/tests -q
 
+  # The image and Compose checks below are independent jobs (R4-FIX-03): a failing gate in one
+  # can no longer skip the others. Each still fails closed, and the workflow fails if any does.
   container:
     name: Container build and scan (Grype)
     runs-on: ubuntu-latest
@@ -153,7 +155,7 @@ jobs:
         run: tools/ci/install-verified-binary.sh "$GRYPE_URL" "$GRYPE_SHA256" grype "$RUNNER_TEMP/bin"
       - name: Reviewed waivers -> Grype config
         run: uv run python tools/ci/grype_waivers.py security/grype-waivers.yaml --out "$RUNNER_TEMP/grype.yaml"
-      - name: Scan (fails on critical; the DB update must succeed)
+      - name: Grype DB update (must succeed; fails closed)
         env:
           GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
           GRYPE_DB_VALIDATE_AGE: "true"
@@ -161,8 +163,39 @@ jobs:
         run: |
           "$RUNNER_TEMP/bin/grype" db update
           "$RUNNER_TEMP/bin/grype" db status
+      - name: Scan (fails on critical; the DB update must succeed)
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+          GRYPE_DB_VALIDATE_AGE: "true"
+          GRYPE_CHECK_FOR_APP_UPDATE: "false"
+        run: |
           "$RUNNER_TEMP/bin/grype" techi-api:ci --config "$RUNNER_TEMP/grype.yaml" \
             --fail-on critical -o table
+
+  image-caddy:
+    name: Caddy proxy image scan (Grype, fails on critical; R3 A-2)
+    runs-on: ubuntu-latest
+    needs: policy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"
+          python-version: "3.13"
+      - name: Install Grype (SHA-256 verified; M0-D3)
+        run: tools/ci/install-verified-binary.sh "$GRYPE_URL" "$GRYPE_SHA256" grype "$RUNNER_TEMP/bin"
+      - name: Reviewed waivers -> Grype config
+        run: uv run python tools/ci/grype_waivers.py security/grype-waivers.yaml --out "$RUNNER_TEMP/grype.yaml"
+      - name: Grype DB update (must succeed; fails closed)
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+          GRYPE_DB_VALIDATE_AGE: "true"
+          GRYPE_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          "$RUNNER_TEMP/bin/grype" db update
+          "$RUNNER_TEMP/bin/grype" db status
       - name: Scan the Caddy proxy image (fails on critical; R3 A-2)
         env:
           GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
@@ -173,6 +206,31 @@ jobs:
           echo "scanning $image"
           "$RUNNER_TEMP/bin/grype" "$image" --config "$RUNNER_TEMP/grype.yaml" \
             --fail-on critical -o table
+
+  image-postgres-report:
+    name: PostgreSQL candidate image report (Grype, report only until B-OP-2)
+    runs-on: ubuntu-latest
+    needs: policy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"
+          python-version: "3.13"
+      - name: Install Grype (SHA-256 verified; M0-D3)
+        run: tools/ci/install-verified-binary.sh "$GRYPE_URL" "$GRYPE_SHA256" grype "$RUNNER_TEMP/bin"
+      - name: Reviewed waivers -> Grype config
+        run: uv run python tools/ci/grype_waivers.py security/grype-waivers.yaml --out "$RUNNER_TEMP/grype.yaml"
+      - name: Grype DB update (must succeed; fails closed)
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+          GRYPE_DB_VALIDATE_AGE: "true"
+          GRYPE_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          "$RUNNER_TEMP/bin/grype" db update
+          "$RUNNER_TEMP/bin/grype" db status
       - name: Scan the PostgreSQL candidates (report only until B-OP-2 pins 18.7; R3 A-2)
         # Not a gate yet, on purpose: the bookworm/trixie choice for PostgreSQL 18.7 (B-OP-2)
         # uses this report. When 18.7 is pinned, the pinned image moves into a --fail-on step.
@@ -182,6 +240,17 @@ jobs:
           "$RUNNER_TEMP/bin/grype" "$TECHI_CI_POSTGRES_IMAGE" --config "$RUNNER_TEMP/grype.yaml" \
             -o table | tee "$RUNNER_TEMP/postgres-grype.txt" | tail -n 40
           echo "Critical findings: $(grep -c ' Critical' "$RUNNER_TEMP/postgres-grype.txt" || true)"
+
+  compose-secrets:
+    name: Compose file-secret permissions on native Linux (T-SEC-C02)
+    runs-on: ubuntu-latest
+    needs: policy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the api image (local only, never pushed)
+        run: docker build -f docker/api/Dockerfile -t techi-api:ci .
       - name: Compose file-secret permissions on native Linux (T-SEC-C02)
         run: tools/ci/compose-secret-check.sh
 

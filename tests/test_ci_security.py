@@ -70,7 +70,46 @@ class TestRepositoryPolicy:
     def test_security_workflow_has_every_gate(self) -> None:
         jobs = load_workflow(SECURITY)["jobs"]
         assert {"policy", "secrets", "python-deps", "npm-deps", "postgres", "container",
+                "image-caddy", "image-postgres-report", "compose-secrets",
                 "compose-linux"} <= set(jobs)  # fmt: skip
+
+    def test_image_and_compose_checks_are_independent_jobs(self) -> None:
+        # R4-FIX-03: a failing scan must not skip another check. Each job needs only `policy`,
+        # never another scan, and no job or step opts out of failing (no continue-on-error,
+        # no always()/failure() conditions that would hide or replace a result).
+        jobs = load_workflow(SECURITY)["jobs"]
+        for name in ("container", "image-caddy", "image-postgres-report", "compose-secrets"):
+            assert jobs[name].get("needs") == "policy", name
+            assert "if" not in jobs[name], name
+            for step in jobs[name]["steps"]:
+                assert "continue-on-error" not in step and "if" not in step, (name, step)
+        others = {"container", "image-caddy", "image-postgres-report", "compose-secrets"}
+        for name, job in jobs.items():
+            needs = job.get("needs", [])
+            needs = [needs] if isinstance(needs, str) else needs
+            assert not others & set(needs), f"{name} depends on {needs}"
+
+    def test_each_scan_job_updates_the_grype_db_fail_closed(self) -> None:
+        jobs = load_workflow(SECURITY)["jobs"]
+        for name in ("container", "image-caddy", "image-postgres-report"):
+            update = [s for s in jobs[name]["steps"] if 'grype" db update' in s.get("run", "")]
+            assert update, name
+            assert update[0]["env"]["GRYPE_DB_REQUIRE_UPDATE_CHECK"] == "true", name
+            assert update[0]["env"]["GRYPE_DB_VALIDATE_AGE"] == "true", name
+
+    def test_api_image_scan_and_policy_stay_gates(self) -> None:
+        steps = load_workflow(SECURITY)["jobs"]["container"]["steps"]
+        runs = "\n".join(s.get("run", "") for s in steps)
+        assert "tools/ci/check_image.py techi-api:ci" in runs
+        assert 'grype" techi-api:ci' in runs and "--fail-on critical" in runs
+
+    def test_postgres_report_is_report_only_and_secret_check_has_its_own_image(self) -> None:
+        jobs = load_workflow(SECURITY)["jobs"]
+        report = "\n".join(s.get("run", "") for s in jobs["image-postgres-report"]["steps"])
+        assert "$TECHI_CI_POSTGRES_IMAGE" in report and "--fail-on" not in report
+        secrets = [s.get("run", "") for s in jobs["compose-secrets"]["steps"]]
+        assert "docker build -f docker/api/Dockerfile -t techi-api:ci ." in secrets
+        assert secrets[-1] == "tools/ci/compose-secret-check.sh"
 
     def test_real_compose_rehearsal_runs_on_linux_with_a_ci_only_postgres(self) -> None:
         job = load_workflow(SECURITY)["jobs"]["compose-linux"]
@@ -83,9 +122,10 @@ class TestRepositoryPolicy:
             assert needle in script, needle
 
     def test_proxy_image_is_scanned(self) -> None:
-        steps = load_workflow(SECURITY)["jobs"]["container"]["steps"]
+        steps = load_workflow(SECURITY)["jobs"]["image-caddy"]["steps"]
         caddy = [s for s in steps if "Caddy" in s.get("name", "")]
         assert caddy and "--fail-on critical" in caddy[0]["run"]
+        assert "caddy:[^ ]+@sha256:" in caddy[0]["run"]  # the digest pinned in compose.yaml
 
     def test_binaries_are_sha256_pinned(self) -> None:
         env = load_workflow(SECURITY)["env"]
