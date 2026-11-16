@@ -1,0 +1,151 @@
+"""R5-B7: host health checks classify correctly and alert only on a change."""
+
+from __future__ import annotations
+
+import json
+from collections import namedtuple
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from deploy.techi_ops import monitor
+from deploy.techi_ops.common import Blocked, Result
+from deploy.techi_ops.monitor import Check, Monitor, transitions
+from tests.markers import POSIX
+
+Usage = namedtuple("Usage", "total used free")
+NOW = datetime(2026, 11, 16, 4, 0, tzinfo=UTC)
+PS_OK = "\n".join(json.dumps(r) for r in [
+    {"Service": "postgres", "State": "running", "Health": "healthy"},
+    {"Service": "api", "State": "running", "Health": "healthy"},
+    {"Service": "migrate", "State": "exited", "Health": "", "ExitCode": 0},
+])  # fmt: skip
+READY = json.dumps({"ready": True, "checks": {"schema": {"ok": True, "current": "0004a",
+                                                         "head": "0004a"}}})  # fmt: skip
+
+
+class Fake:
+    def __init__(self, replies: dict[str, Result]) -> None:
+        self.replies = replies
+        self.calls: list[str] = []
+
+    def __call__(self, args: Sequence[str]) -> Result:
+        text = " ".join(args)
+        self.calls.append(text)
+        for needle, reply in self.replies.items():
+            if needle in text:
+                return reply
+        return Result(0, "", "")
+
+
+def make(tmp_path: Path, replies: dict[str, Result], used: float = 0.3,
+         available_kb: int = 3_000_000) -> Monitor:  # fmt: skip
+    meminfo = tmp_path / "meminfo"
+    meminfo.write_text(f"MemTotal: 4000000 kB\nMemAvailable: {available_kb} kB\n")
+    pressure = tmp_path / "pressure"
+    pressure.write_text("some avg10=0.00 avg60=0.50 avg300=0.10 total=1\n")
+    return Monitor(["docker", "compose"], run=Fake(replies),
+                   disk_usage=lambda _p: Usage(100, int(100 * used), 100 - int(100 * used)),
+                   meminfo=meminfo, pressure=pressure, now=lambda: NOW)  # fmt: skip
+
+
+def test_all_ok(tmp_path: Path) -> None:
+    m = make(tmp_path, {" ps ": Result(0, PS_OK, ""), "ready --json": Result(0, READY, "")})
+    assert m.containers().status == "ok"
+    assert m.postgres().status == "ok"
+    ready = m.readiness()
+    assert ready.status == "ok" and ready.data == {"revision": "0004a", "head": "0004a"}
+    assert m.disk(["/"]).status == "ok" and m.memory().status == "ok"
+
+
+def test_unhealthy_api_and_failed_migrate_are_critical(tmp_path: Path) -> None:
+    rows = PS_OK.replace(
+        '"Service": "api", "State": "running", "Health": "healthy"',
+        '"Service": "api", "State": "running", "Health": "unhealthy"',
+    )
+    rows = rows.replace('"ExitCode": 0', '"ExitCode": 1')
+    check = make(tmp_path, {" ps ": Result(0, rows, "")}).containers()
+    assert check.status == "crit" and "api unhealthy" in check.detail and "migrate exited 1" in (
+        check.detail)  # fmt: skip
+
+
+def test_schema_mismatch_is_critical_with_the_revision(tmp_path: Path) -> None:
+    report = {"ready": False, "checks": {"schema": {"ok": False, "detail": "mismatch",
+                                                    "current": "0004", "head": "0004a"}}}  # fmt: skip
+    check = make(tmp_path, {"ready --json": Result(1, json.dumps(report), "")}).readiness()
+    assert check.status == "crit" and check.data["revision"] == "0004"
+    assert make(tmp_path, {"ready --json": Result(1, "Traceback", "")}).readiness().status == "crit"
+
+
+def test_postgres_down(tmp_path: Path) -> None:
+    assert make(tmp_path, {"pg_isready": Result(2, "", "")}).postgres().status == "crit"
+
+
+@pytest.mark.parametrize(("used", "status"), [(0.5, "ok"), (0.75, "warn"), (0.9, "crit")])
+def test_disk_thresholds(tmp_path: Path, used: float, status: str) -> None:
+    assert make(tmp_path, {}, used=used).disk(["/"]).status == status
+
+
+@pytest.mark.parametrize(("kb", "status"), [(3_000_000, "ok"), (1_000_000, "warn"),
+                                            (200_000, "crit")])  # fmt: skip
+def test_memory_thresholds(tmp_path: Path, kb: int, status: str) -> None:
+    assert make(tmp_path, {}, available_kb=kb).memory().status == status
+
+
+def test_memory_pressure_warns(tmp_path: Path) -> None:
+    m = make(tmp_path, {})
+    m.pressure.write_text("some avg10=30.0 avg60=25.0 avg300=5.0 total=9\n")
+    check = m.memory()
+    assert check.status == "warn" and check.data["psi_some_avg60"] == 25.0
+
+
+def test_app_errors_from_json_logs(tmp_path: Path) -> None:
+    lines = "\n".join([json.dumps({"level": "INFO"}), json.dumps({"level": "ERROR"}),
+                       "not json"])  # fmt: skip
+    assert make(tmp_path, {" logs ": Result(0, lines, "")}).app_errors("15m").status == "warn"
+    lines += "\n" + json.dumps({"level": "CRITICAL"})
+    assert make(tmp_path, {" logs ": Result(0, lines, "")}).app_errors("15m").status == "crit"
+
+
+def test_backup_missing_is_critical(tmp_path: Path) -> None:
+    empty = tmp_path / "b"
+    empty.mkdir()
+    assert make(tmp_path, {}).backup(empty, 7).status == "crit"
+
+
+def test_alerts_only_on_change(tmp_path: Path) -> None:
+    state = tmp_path / "state.json"
+    first = transitions([Check("disk", "warn", "75 %")], state, NOW)
+    assert [e["to"] for e in first] == ["warn"]
+    assert transitions([Check("disk", "warn", "76 %")], state, NOW) == []
+    back = transitions([Check("disk", "ok", "50 %")], state, NOW)
+    assert [(e["from"], e["to"]) for e in back] == [("warn", "ok")]
+    assert not POSIX or oct(state.stat().st_mode & 0o777) == "0o600"
+
+
+def test_outbox_and_blocked_email(tmp_path: Path) -> None:
+    outbox = tmp_path / "outbox.jsonl"
+    monitor.notifier(f"outbox:{outbox}").send({"check": "disk"})
+    monitor.notifier(f"outbox:{outbox}").send({"check": "memory"})
+    assert [json.loads(x)["check"] for x in outbox.read_text().splitlines()] == ["disk", "memory"]
+    assert not POSIX or oct(outbox.stat().st_mode & 0o777) == "0o600"
+    with pytest.raises(Blocked, match="OD-12"):
+        monitor.notifier("email")
+
+
+def test_main_exit_code_and_notification(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    m = make(tmp_path, {" ps ": Result(0, PS_OK, ""), "ready --json": Result(0, READY, "")},
+             used=0.9)  # fmt: skip
+    outbox = tmp_path / "outbox.jsonl"
+    args = ["--json", "--skip", "backup", "--state", str(tmp_path / "s.json"),
+            "--notify", f"outbox:{outbox}", "--notify", "stdout"]  # fmt: skip
+    assert monitor.main(args, m) == 2
+    out = capsys.readouterr().out
+    assert "ALERT" in out and json.loads(outbox.read_text())["check"] == "disk"
+    assert monitor.main([*args[:-2]], m) == 2  # same state: no new alert
+    assert outbox.read_text().count("\n") == 1
+    assert monitor.main(["--notify", "email"], m) == 3

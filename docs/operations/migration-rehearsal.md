@@ -20,6 +20,27 @@ ADR-0015 §14. Tool: `maq-api db copy` (`packages/maq-api/src/maq_api/db/copy.py
 | P-6 | `BROKER_WRITES_LOCKED = True`; no gateway write path; no paid inference | `maq doctor`, test run |
 | P-7 | The Windows dashboard was **not** started with 3.2a code before P-4 was transferred (`Start-TechiDashboard.ps1` runs `db upgrade`, which would move the source from 0003 to 0004) | `alembic_revision` in the D-46 manifest = `0003` |
 
+## 1a. R5 preparation (2026-11-16, synthetic data only)
+
+Nothing here opened, copied or migrated the real Windows database. The Windows SQLite file
+remains the **authoritative historical source** until the approved 3.3 cutover; the cloud
+PostgreSQL holds only disposable staging data until then.
+
+- **Failure modes now covered by tests** (`test_db_copy.py::TestRehearsalFailureModes`,
+  SQLite and PostgreSQL 18.6 throw-away): a failure in the middle of the copy commits **no
+  row** (one transaction) and the half-prepared target is then refused as "not empty", so a
+  failed run is repeated only on a newly created database; a source that changes while it is
+  copied makes the report `ok: false`; unknown tables and a source without an Alembic revision
+  are refused; an empty `-wal` companion is accepted and left untouched; a target that already
+  carries a revision is refused; an existing `--report` file is refused **before** anything is
+  copied.
+- **WAL preflight for P-4:** the copy refuses a non-empty `-wal`. The live Windows DB runs in
+  WAL mode with a non-empty `-wal`, which is why P4 is a backup-API copy. Before the rehearsal,
+  check on the private copy only: `ls -l p4-copy.db-wal` (absent or 0 bytes). If the copy has a
+  non-empty `-wal`, checkpoint **a second copy** (`sqlite3 copy2.db "PRAGMA
+  wal_checkpoint(TRUNCATE)"`) and rehearse from that; never touch the Windows original.
+- Head is now **`0004a`** (audit triggers): acceptance below means `0004a`.
+
 ## 2. Rehearsal procedure
 
 ```bash
@@ -76,7 +97,7 @@ The tool itself guarantees, and the report records:
 - [ ] `copy.json` → `"ok": true`; every table `"match": true`; `source_unchanged: true`.
 - [ ] D-46 census reproduced on the target: 3 analysis runs, all `simulated = true`; provenance
       unchanged; no row counted as real AI.
-- [ ] `maq-api db current` on the target = head (0004); `operators`/`credentials` empty.
+- [ ] `maq-api db current` on the target = head (`0004a`); `operators`/`credentials` empty.
 - [ ] The api starts against the target with `MAQ_API_AUTO_MIGRATE=0` and serves the same
       run/signal views (spot-check 3 runs and the events page).
 - [ ] The rehearsal data is destroyed afterwards (`docker compose down -v`, delete the copy),

@@ -27,7 +27,9 @@
 ``MAQ_API_SESSION_KEY_FILE``       CSRF/HMAC key (>= 32 characters). Unset on loopback: a
                                    per-process key; required with ``--behind-proxy``.
 ``MAQ_API_ADMIN_NETWORKS``         CIDRs allowed for TOTP enrolment besides loopback
-                                   (D-44, e.g. the WireGuard operator peers).
+                                   (D-44; ZeroTier operator members since D-54).
+                                   Behind the proxy loopback never counts and the
+                                   cloud keeps this empty (R5-D P1-3).
 ``MAQ_GATEWAY_URL``                MT5 gateway base URL (Windows). Unset: not configured.
 ``MAQ_GATEWAY_TOKEN``              Gateway bearer token (read, never exposed). Prefer
                                    ``MAQ_GATEWAY_TOKEN_FILE`` (D-32).
@@ -53,6 +55,12 @@
 ``MAQ_API_AUTO_MIGRATE``           ``0`` disables ``alembic upgrade head`` at start-up.
 ``MAQ_API_EVENT_RETENTION``        Max rows kept in ``system_events`` (default 20000).
 ``MAQ_API_SNAPSHOT_RETENTION``     Max rows kept in ``market_snapshots`` (default 50000).
+``MAQ_API_REQUIRE_POSTGRES``       ``1`` (cloud, R5-B2): the settings are refused unless
+                                   ``MAQ_API_DATABASE_URL[_FILE]`` is set and names
+                                   PostgreSQL. There is never a SQLite fallback then.
+``MAQ_API_DB_CONNECT_TIMEOUT``     PostgreSQL connect timeout in seconds (default 5).
+``MAQ_LOG_FORMAT``                 ``json`` (cloud) or ``text`` (default): see
+                                   ``maq_api.logging_setup``.
 =================================  =====================================================
 """
 
@@ -214,6 +222,9 @@ class ApiSettings:
     event_retention: int = 20_000
     snapshot_retention: int = 50_000
     static_dir: Path | None = None
+    # MAQ_API_DATABASE_URL or its _FILE was set (False: the SQLite default is in use).
+    database_url_configured: bool = False
+    db_connect_timeout: int = 5
 
     @property
     def gateway_configured(self) -> bool:
@@ -248,6 +259,11 @@ class ApiSettings:
         database = secret_setting(env, "MAQ_API_DATABASE_URL")
         db_password = secret_setting(env, "MAQ_API_DATABASE_PASSWORD")
         database_url = database.value or default_db
+        # An unparsable URL (e.g. a bad port) escapes as a bare ValueError/ArgumentError with a
+        # traceback; turn it into a SettingsError that names only the setting, never the URL.
+        database_backend(database_url)
+        if env.get("MAQ_API_REQUIRE_POSTGRES") == "1":
+            require_postgres(database.value)
         url_source = database.source
         if database.source == "env" and make_url(database_url).password is None:
             url_source = "config"  # a password-less URL is configuration, not a secret
@@ -342,4 +358,29 @@ class ApiSettings:
             event_retention=_int(env, "MAQ_API_EVENT_RETENTION", 20_000, 100, 10_000_000),
             snapshot_retention=_int(env, "MAQ_API_SNAPSHOT_RETENTION", 50_000, 100, 10_000_000),
             static_dir=static if static.is_dir() else None,
+            database_url_configured=database.value is not None,
+            db_connect_timeout=_int(env, "MAQ_API_DB_CONNECT_TIMEOUT", 5, 1, 60),
+        )
+
+
+def database_backend(url: str) -> str:
+    """``postgresql`` / ``sqlite`` / ... of a SQLAlchemy URL; raises ``SettingsError``."""
+    try:
+        return make_url(url).get_backend_name()
+    except Exception as error:  # ArgumentError and friends; the URL itself is never echoed
+        raise SettingsError(f"MAQ_API_DATABASE_URL is not a valid database URL "
+                            f"({type(error).__name__})") from None  # fmt: skip
+
+
+def require_postgres(url: str | None) -> None:
+    """R5-B2: the cloud mode has no SQLite fallback. The URL is never part of the message."""
+    if not url:
+        raise SettingsError(
+            "MAQ_API_REQUIRE_POSTGRES=1 but MAQ_API_DATABASE_URL(_FILE) is not set "
+            "(there is no SQLite fallback in this mode)"
+        )
+    backend = database_backend(url)
+    if backend != "postgresql":
+        raise SettingsError(
+            f"MAQ_API_REQUIRE_POSTGRES=1 but the database is {backend!r}, not PostgreSQL"
         )

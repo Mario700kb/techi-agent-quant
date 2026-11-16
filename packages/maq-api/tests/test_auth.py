@@ -669,10 +669,14 @@ class TestBehindProxyReadiness:
         make_client()
         proxied = replace(settings, allowed_hosts=("techi.example.org",), allowed_hosts_configured=True,
                           trusted_proxies=("10.77.1.2",), public_origin="https://techi.example.org",
-                          secret_sources={}, session_key="k" * 32)  # fmt: skip
+                          secret_sources={}, session_key="k" * 32,
+                          database_url_configured=True)  # fmt: skip
         reasons = cli.serve_refusals(proxied, host="0.0.0.0", behind_proxy=True, workers=1)
-        assert reasons == [] or reasons == [
-            "the KEK file mode cannot be checked on Windows (ADR-0015 §10)"
+        # R5-B2: the test database is SQLite, and behind the proxy only PostgreSQL is allowed.
+        # Everything else is configured, so that is the one remaining refusal (exact list).
+        windows = "the KEK file mode cannot be checked on Windows (ADR-0015 §10)"
+        assert [r for r in reasons if r != windows] == [
+            "the database must be PostgreSQL behind the proxy (got sqlite)"
         ]
         assert any("SESSION_KEY" in r for r in cli.serve_refusals(
             replace(proxied, session_key=None), host="0.0.0.0", behind_proxy=True, workers=1))  # fmt: skip

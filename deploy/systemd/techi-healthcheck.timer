@@ -1,0 +1,10 @@
+# TEMPLATE (R5-B7). Every 5 minutes.
+[Unit]
+Description=TECHI health check every 5 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

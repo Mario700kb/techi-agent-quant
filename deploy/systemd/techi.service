@@ -1,0 +1,22 @@
+# TEMPLATE (R5-B6). Not installed by anything in this repository. Phase 3.2b, after approval:
+#   install -m 0644 deploy/systemd/techi.service /etc/systemd/system/ && systemctl daemon-reload
+# Starts the Compose project after Docker (and ZeroTier, D-54, once it exists). The preflight
+# must pass first; images are never pulled or built on the VM (--pull never, --no-build).
+[Unit]
+Description=TECHI Agent Quant (Docker Compose project; broker writes locked)
+Requires=docker.service
+After=docker.service network-online.target zerotier-one.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/techi
+ExecStartPre=/opt/techi/deploy/bin/techi-preflight --env-file /opt/techi/techi.env --project-dir /opt/techi --compose
+ExecStart=/usr/bin/docker compose --project-directory /opt/techi --env-file /opt/techi/techi.env -f /opt/techi/compose.yaml -f /opt/techi/compose.linode.yaml up -d --wait --no-build --pull never
+ExecStop=/usr/bin/docker compose --project-directory /opt/techi --env-file /opt/techi/techi.env -f /opt/techi/compose.yaml -f /opt/techi/compose.linode.yaml stop
+TimeoutStartSec=300
+TimeoutStopSec=150
+
+[Install]
+WantedBy=multi-user.target

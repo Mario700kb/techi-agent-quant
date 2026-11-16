@@ -1,0 +1,29 @@
+# R5-B9 rehearsal only (tools/ci/edge-rehearsal.sh): a third Compose file that adds an NPM
+# emulator on the cloud overlay's `ingress` network at TECHI_EDGE_PROXY_IP, plus a client
+# network. Never used on the VM; the real NPM is not part of any repository file.
+services:
+  edge-emulator:
+    image: caddy:2.11.8-alpine@sha256:f6228111e5fafa1a5238258d0858e103f10599b8d1659a146e7726681a002bb9
+    volumes:
+      - ./tests/edge/Caddyfile.npm-emulation:/etc/caddy/Caddyfile:ro   # project dir = repo root
+    tmpfs: ["/data", "/config"]
+    networks:
+      ingress:
+        ipv4_address: ${TECHI_EDGE_PROXY_IP:?}
+      edge_test:
+        ipv4_address: 172.31.251.10
+    depends_on:
+      api:
+        condition: service_healthy
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    mem_limit: 128m
+    pids_limit: 100
+
+networks:
+  edge_test:
+    ipam:
+      config:
+        - subnet: 172.31.251.0/24

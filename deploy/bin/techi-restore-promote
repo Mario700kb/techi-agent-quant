@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Host entry point; see deploy/techi_ops/promote.py. Dry run unless --apply --confirm."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from deploy.techi_ops.promote import main  # noqa: E402
+
+raise SystemExit(main())

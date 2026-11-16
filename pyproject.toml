@@ -180,6 +180,9 @@ files = [
     "packages/maq-engine/src",
     "services/mt5-gateway/src",
     "packages/maq-api/src",
+    # R5-B4..B7 host tools (standard library only)
+    "deploy/techi_ops",
+    "tools/release",
 ]
 mypy_path = [
     "packages/maq-core/src",

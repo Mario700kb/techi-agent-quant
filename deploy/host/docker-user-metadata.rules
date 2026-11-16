@@ -1,0 +1,16 @@
+# TEMPLATE (R5-D P3-6). Not applied by anything in this repository; host change = 3.2b approval.
+#
+# Containers on Docker bridge networks reach the host's link-local cloud metadata service
+# through NAT (Linode Metadata Service, 169.254.169.254). TECHI never needs it, and user data
+# there can hold provisioning secrets. The Compose networks are NOT changed for this (the api
+# still needs `egress` for Binance / AI APIs); the block is one host firewall rule, evaluated
+# before Docker's own rules:
+#
+#   iptables -I DOCKER-USER -d 169.254.169.254/32 -j DROP
+#
+# Persist it with the operator's chosen mechanism (e.g. a systemd unit ordered After=docker),
+# then check: deploy/bin/techi-preflight --check-metadata-block
+#
+# IPv6: Linode documents an IPv6 metadata address as well; it is NOT verified here and the
+# VM's Docker networks are IPv4-only today (D-53). Re-check before enabling IPv6 on Docker.
+-I DOCKER-USER -d 169.254.169.254/32 -j DROP

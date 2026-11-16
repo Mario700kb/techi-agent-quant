@@ -97,8 +97,13 @@ class AuthService:
         admin_networks: Iterable[str] = (),
         clock: Callable[[], datetime] = _now,
         limiter: RateLimiter | None = None,
+        loopback_is_local: bool = True,
     ) -> None:
         self._kek_file = kek_file
+        # R5-D P1-3: behind the reverse proxy no genuine client is on loopback (the api is
+        # reachable only through the proxy), so a loopback address can only have come from a
+        # forwarded header. It must then never count as the admin network.
+        self._loopback_is_local = loopback_is_local
         if session_key is None:
             # Loopback development without MAQ_API_SESSION_KEY_FILE: a per-process key. CSRF
             # tokens change at restart (the SPA re-reads /auth/session). `--behind-proxy`
@@ -188,7 +193,9 @@ class AuthService:
             address = ipaddress.ip_address(ip)
         except ValueError:
             return False
-        return address.is_loopback or any(address in net for net in self._admin_networks)
+        if address.is_loopback:
+            return self._loopback_is_local
+        return any(address in net for net in self._admin_networks)
 
     def _rate(self, ip: str | None) -> None:
         retry = self.limiter.check(ip or "unknown")
@@ -591,6 +598,87 @@ class AuthService:
         audit.append(db, action="operator.password_reset", target_type="operator",
                      target_id=operator.id, summary="password reset on the host", severity="critical")  # fmt: skip
         return operator
+
+    # ------------------------------------------------------------------ host TOTP enrolment
+    # R5-D P1-3. The channel is the host itself (`maq-api admin enrol-totp`, run by an operator
+    # who already controls the host): no client address, forwarded header or web session is
+    # involved. The password is checked with the same lockout and failure accounting as a web
+    # sign-in; the confirmation code is claimed with `_claim_step` (no replay). Activation of
+    # the CLI command is gated in `admin_cli` (ADR-0015 amendment pending).
+    def enrol_host_start(self, db: Session, username: str, password: str) -> tuple[str, str, str]:
+        """-> (operator id, otpauth URI, base32 secret). The secret is shown once."""
+        store = self.store()
+        if store is None:
+            raise AuthError(503, "credential_store_unavailable")
+        operator = self._host_enrolment_operator(db, username, password)
+        existing = self._totp_row(db, operator.id)
+        if existing is not None:
+            existing.deleted_at = self._clock()  # a pending secret is replaced, never reused
+            db.flush()
+        secret = bytearray(totp.new_secret())
+        try:
+            sealed = store.seal(
+                secret, kind="totp_secret", owner_type="operator", owner_id=operator.id
+            )
+            db.add(Credential(**sealed.__dict__, created_by=operator.id, created_at=self._clock()))
+            db.flush()
+            uri, b32 = totp.provisioning_uri(secret, operator.username), totp.b32(secret)
+        finally:
+            for i in range(len(secret)):
+                secret[i] = 0
+        audit.append(db, action="auth.totp_enrolment_started", target_type="operator",
+                     target_id=operator.id, actor=operator.id, severity="info",
+                     summary="TOTP secret generated on the host (shown once)",
+                     details={"channel": "host_cli"})  # fmt: skip
+        return operator.id, uri, b32
+
+    def enrol_host_confirm(self, db: Session, operator_id: str, code: str) -> list[str]:
+        """Confirm with a current code; enables TOTP, issues recovery codes, revokes sessions."""
+        store = self.store()
+        if store is None:
+            raise AuthError(503, "credential_store_unavailable")
+        operator = db.get(Operator, operator_id)
+        if operator is None or operator.disabled_at is not None or self._locked(operator):
+            raise AuthError(403, "enrolment_not_allowed")
+        self._enrolment_open(operator)
+        step = self._verify_totp(db, store, operator, code)
+        if step is None or not self._claim_step(db, operator, step):
+            delay = self._fail(db, operator, None, "auth.enrolment_failed", reason="bad_code")
+            raise AuthError(401, "invalid_code", delay=delay)
+        operator.totp_enabled_at = self._clock()
+        operator.enrolment_expires_at = None
+        operator.failed_logins = 0
+        codes = self._new_recovery_codes(db, operator.id)
+        self.revoke_all(db, operator.id, actor=operator.id, reason="host-enrolment")
+        audit.append(db, action="auth.totp_enrolled", target_type="operator", target_id=operator.id,
+                     actor=operator.id, severity="warning",
+                     summary="TOTP enrolment completed on the host; recovery codes issued",
+                     details={"channel": "host_cli"})  # fmt: skip
+        return codes
+
+    def _host_enrolment_operator(self, db: Session, username: str, password: str) -> Operator:
+        name = canonical_username(username)[:64]
+        operator = db.scalars(select(Operator).where(Operator.username == name)).first()
+        valid = passwords.verify_secret(operator.password_hash if operator else None, password)
+        if (
+            operator is None
+            or not valid
+            or operator.disabled_at is not None
+            or self._locked(operator)
+        ):
+            reason = ("unknown_user" if operator is None else "disabled" if operator.disabled_at
+                      else "locked" if self._locked(operator) else "bad_password")  # fmt: skip
+            delay = self._fail(db, operator if operator and reason == "bad_password" else None,
+                               None, "auth.enrolment_failed", reason=reason)  # fmt: skip
+            raise AuthError(401, "invalid_credentials", delay=delay)
+        self._enrolment_open(operator)
+        return operator
+
+    def _enrolment_open(self, operator: Operator) -> None:
+        if operator.totp_enabled_at is not None:
+            raise AuthError(409, "already_enrolled")
+        if operator.enrolment_expires_at is None or self._clock() >= operator.enrolment_expires_at:
+            raise AuthError(403, "enrolment_not_allowed")
 
     def _by_name(self, db: Session, username: str) -> Operator:
         operator = db.scalars(

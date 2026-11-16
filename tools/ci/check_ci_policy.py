@@ -114,8 +114,33 @@ def check_dockerfile(path: Path) -> list[str]:
     return errors
 
 
+class ComposeLoader(yaml.SafeLoader):
+    """Safe YAML plus Compose's merge tags ``!reset`` / ``!override`` (Compose >= 2.24)."""
+
+
+def _reset(loader: yaml.SafeLoader, node: yaml.Node) -> None:
+    return None  # the attribute is removed from the merged service
+
+
+def _override(loader: yaml.SafeLoader, node: yaml.Node) -> Any:
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node, deep=True)
+    return loader.construct_scalar(node)  # type: ignore[arg-type]
+
+
+ComposeLoader.add_constructor("!reset", _reset)
+ComposeLoader.add_constructor("!override", _override)
+
+
+def load_compose(path: Path) -> dict[str, Any]:
+    data = yaml.load(path.read_text(encoding="utf-8"), Loader=ComposeLoader)  # noqa: S506
+    return data if isinstance(data, dict) else {}
+
+
 def check_compose(path: Path) -> list[str]:
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    data = load_compose(path)
     errors: list[str] = []
     services = data.get("services") or {}
     # Images built from this repository by a service in the same file are never pulled.

@@ -1,0 +1,121 @@
+# TECHI Agent Quant — cloud overlay for the Linode VM (R5-B1; D-53 topology (b), D-54).
+#
+#   docker compose -f compose.yaml -f compose.linode.yaml --env-file /opt/techi/techi.env config
+#
+# NOT DEPLOYED. Writing this file authorizes nothing: Phase 3.2b (provisioning, the NPM proxy
+# host, DNS, the first start) needs its own operator approval. deploy/README.md is the runbook.
+#
+# What the overlay changes relative to the local compose.yaml:
+#   * Caddy (`proxy`) is never started: it moves to the `local-caddy` profile and loses its
+#     published port. The edge is Nginx Proxy Manager, run OUTSIDE this project (D-53). The
+#     operator attaches NPM to the `ingress` network at TECHI_EDGE_PROXY_IP in Phase 3.2b;
+#     nothing here references NPM's own network.
+#   * No service publishes a port. `ingress` (NPM <-> api) and `backend` (postgres) are
+#     internal networks; only `egress` (api -> Binance / AI APIs / the ZeroTier route) has a
+#     route out. postgres is on `backend` only.
+#   * No `build:`: every image is a required, operator-verified reference (deploy/README.md §3,
+#     tools/release/). The VM never builds (1 GB / 4 GB plan, LINODE_DEPLOYMENT_DESIGN §3).
+#   * PostgreSQL is mandatory (MAQ_API_REQUIRE_POSTGRES=1: no SQLite fallback), logs are JSON.
+#   * Every deployment-specific value (domain, addresses, image) is a required variable from
+#     the env file; there is no production IP address or credential in this repository.
+#
+# Requires Docker Compose >= 2.24 (`!reset` / `!override`).
+
+services:
+  postgres:
+    # LINODE_DEPLOYMENT_DESIGN §3 sizing for the 4 GB plan.
+    command: ["postgres", "-c", "log_min_duration_statement=1000",
+              "-c", "password_encryption=scram-sha-256", "-c", "shared_buffers=256MB",
+              "-c", "max_connections=30", "-c", "max_wal_size=1GB"]
+    cpus: 1.0
+    stop_grace_period: 60s   # a clean shutdown checkpoint, never SIGKILL mid-write
+
+  migrate:
+    build: !reset null
+    image: ${TECHI_API_IMAGE:?set TECHI_API_IMAGE to the verified techi-api image (deploy/README.md §3)}
+    environment:
+      MAQ_API_REQUIRE_POSTGRES: "1"
+      MAQ_LOG_FORMAT: json
+    cpus: 1.0
+    pids_limit: 128
+
+  api:
+    image: ${TECHI_API_IMAGE:?set TECHI_API_IMAGE to the verified techi-api image (deploy/README.md §3)}
+    environment:
+      # 127.0.0.1 is for the image's own HEALTHCHECK (loopback inside the container). NPM
+      # forwards only its proxy host for TECHI_DOMAIN, so no outside request carries it.
+      MAQ_API_ALLOWED_HOSTS: ${TECHI_DOMAIN:?set TECHI_DOMAIN (the dashboard host name)},127.0.0.1
+      MAQ_API_PUBLIC_ORIGIN: https://${TECHI_DOMAIN:?set TECHI_DOMAIN}
+      # NPM's fixed address on `ingress`: the only peer whose X-Forwarded-For is honoured.
+      MAQ_API_TRUSTED_PROXIES: ${TECHI_EDGE_PROXY_IP:?set TECHI_EDGE_PROXY_IP (NPM's address on the ingress network)}
+      # Keep EMPTY in the cloud (R5-D P1-3): behind NPM a client address can be chosen via
+      # X-Real-IP from ranges NPM trusts, so it must never grant enrolment. Enrolment is the
+      # host command (deploy/runbooks/totp-enrolment.md). The preflight warns if it is set.
+      MAQ_API_ADMIN_NETWORKS: ${TECHI_ADMIN_NETWORKS?set TECHI_ADMIN_NETWORKS (may be empty)}
+      MAQ_API_REQUIRE_POSTGRES: "1"
+      MAQ_API_ENABLE_PAID_ANALYSIS: "0"   # 3.2b: no paid AI call (ADR-0011; 3.6 adds API adapters)
+      MAQ_LOG_FORMAT: json
+      MAQ_STATE_DIR: /var/lib/techi/state
+      MAQ_DEPLOYMENT_TOPOLOGY: split   # the MT5 gateway stays on Windows (D-54)
+    networks: !override
+      ingress:
+        ipv4_address: ${TECHI_API_INGRESS_IP:?set TECHI_API_INGRESS_IP (inside TECHI_INGRESS_SUBNET)}
+      backend: {}
+      egress: {}
+    cpus: 1.5
+    stop_grace_period: 30s
+
+  proxy:
+    # Caddy is the local / CI proxy only (D-53). It is not part of the cloud topology: a
+    # profile that is never enabled on the VM, and no published port even if it were.
+    profiles: ["local-caddy"]
+    ports: !reset []
+
+  backup:
+    build: !reset null
+    image: ${TECHI_BACKUP_IMAGE:?set TECHI_BACKUP_IMAGE to the verified techi-backup image}
+    # TECHI_BACKUP_DIR is the host's tmpfs staging directory here: deploy/bin/techi-backupctl
+    # encrypts with age and moves only ciphertext to persistent storage (deploy/README.md §6).
+    cpus: 1.0
+    pids_limit: 64
+
+  restore:
+    image: ${TECHI_BACKUP_IMAGE:?set TECHI_BACKUP_IMAGE to the verified techi-backup image}
+    cpus: 1.0
+    pids_limit: 64
+
+  state-snapshot:
+    # R5-B5: consistent copy of the api state volume (kill switch, logs/events.db), which
+    # pg_dump does not cover. No secret, no network, never writes the source data.
+    profiles: ["backup"]
+    image: ${TECHI_API_IMAGE:?set TECHI_API_IMAGE to the verified techi-api image (deploy/README.md §3)}
+    command: ["state", "snapshot", "--state-dir", "/var/lib/techi/state", "--out", "/backups"]
+    volumes:
+      # read-write only because SQLite readers update the -shm read marks; the data files
+      # are opened mode=ro (maq_api.state_snapshot).
+      - api_state:/var/lib/techi/state
+      - ${TECHI_BACKUP_DIR:?set TECHI_BACKUP_DIR (the tmpfs staging directory)}:/backups
+    network_mode: none
+    user: "10001:10001"
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 32
+    restart: "no"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  ingress:
+    # NPM <-> api only. Internal: no route out through it, nothing published on it.
+    internal: true
+    ipam:
+      config:
+        - subnet: ${TECHI_INGRESS_SUBNET:?set TECHI_INGRESS_SUBNET (a private /24 not used on the host)}
+  egress: {}

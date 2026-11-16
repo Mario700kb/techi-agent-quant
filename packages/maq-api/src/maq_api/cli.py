@@ -8,12 +8,15 @@ maq-api secrets init | status | export-recovery | import-recovery | rotate-kek |
 maq-api admin create | reset-mfa | reset-password --username NAME; admin list
 maq-api audit head              # "<id> <hash>" of the newest audit event (keep it off the DB)
 maq-api audit verify-config [--anchor "<id> <hash>"]   # exit 1 if the chain was altered
+maq-api ready [--json] [--require-postgres] [--no-auth]  # readiness (exit 0 ready, 1 not)
+maq-api state snapshot --state-dir DIR --out DIR   # consistent copy of the api state (R5-B5)
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Sequence
 
@@ -51,16 +54,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     audit = sub.add_parser("audit", help="the config audit chain (hash-chained, append-only)")
     audit.add_argument("action", choices=["head", "verify-config"])
     audit.add_argument("--anchor", help='verify-config: "<id> <hash>" from an earlier `head`')
+    ready = sub.add_parser("ready", help="readiness: database, schema at head, auth (R5-B2)")
+    ready.add_argument("--json", action="store_true", help="machine-readable report")
+    ready.add_argument("--require-postgres", action="store_true",
+                       help="not ready unless MAQ_API_DATABASE_URL names PostgreSQL")  # fmt: skip
+    ready.add_argument("--no-auth", action="store_true", help="skip the operator/KEK check")
+    state = sub.add_parser("state", help="the api state directory (kill switch, events.db)")
+    state.add_argument("action", choices=["snapshot"])
+    state.add_argument("--state-dir", help="the state directory (default: MAQ_STATE_DIR)")
+    state.add_argument("--out", required=True, help="snapshot: an existing private directory")
     args = parser.parse_args(argv)
 
+    from maq_api import logging_setup
+
+    # R5-B3 (MAQ_LOG_FORMAT / MAQ_LOG_LEVEL). Applied by uvicorn for `serve` only: the other
+    # commands print their result on stdout and leave the caller's logging alone.
+    log_config = logging_setup.logging_config(
+        logging_setup.log_format(os.environ), logging_setup.log_level(os.environ)
+    )
     try:
         settings = ApiSettings.from_env()
     except SettingsError as error:
         print(f"maq-api: configuration refused: {error}", file=sys.stderr)
         return 2
     if args.command == "serve":
-        import os
-
         import uvicorn
 
         host = args.host or settings.host
@@ -86,11 +103,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             port=port,
             reload=args.reload,
             workers=1,
-            log_level="info",
             # The app applies the exact MAQ_API_TRUSTED_PROXIES list itself; uvicorn's default
             # trust of 127.0.0.1/::1 for X-Forwarded-* is switched off (ADR-0015 §5).
             proxy_headers=False,
             server_header=False,
+            # One formatter for uvicorn and the app; uvicorn's access log (with the query
+            # string) is replaced by the api's own (RequestContextMiddleware).
+            log_config=log_config,
+            access_log=False,
         )
         return 0
     if args.command == "db" and args.action == "copy":
@@ -101,6 +121,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return admin_cli.run(args, settings)
     if args.command == "audit":
         return _audit(args, settings)
+    if args.command == "ready":
+        return _ready(args, settings)
+    if args.command == "state":
+        return _state(args, settings)
 
     from maq_api.context import AppContext
 
@@ -129,14 +153,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _db_copy(args: argparse.Namespace) -> int:
-    import os
-
     from maq_api.db.copy import CopyError, copy_database
 
     source = args.source
     target = args.target or os.environ.get("MAQ_DB_COPY_TARGET_URL")
     if not source or not target:
         print("maq-api db copy: --source and --target are required", file=sys.stderr)
+        return 2
+    if args.report and os.path.exists(args.report):  # checked before anything is copied
+        print(f"maq-api db copy: refused: {args.report} exists (reports are never overwritten)",
+              file=sys.stderr)  # fmt: skip
         return 2
     try:
         report = copy_database(source, target, dry_run=args.dry_run,
@@ -186,6 +212,40 @@ def _audit(args: argparse.Namespace, settings: ApiSettings) -> int:
     return 1
 
 
+def _ready(args: argparse.Namespace, settings: ApiSettings) -> int:
+    from maq_api.readiness import check_readiness
+
+    require = args.require_postgres or os.environ.get("MAQ_API_REQUIRE_POSTGRES") == "1"
+    report = check_readiness(settings, require_postgres=require, check_auth=not args.no_auth)
+    if args.json:
+        print(json.dumps(report.as_dict(), sort_keys=True))
+    else:
+        for name, check in report.checks.items():
+            print(f"{name}: {'ok' if check.ok else 'FAIL'} ({check.detail})")
+        print("ready" if report.ready else "NOT READY")
+    return 0 if report.ready else 1
+
+
+def _state(args: argparse.Namespace, _settings: ApiSettings) -> int:
+    from pathlib import Path
+
+    from maq_api.state_snapshot import SnapshotError, snapshot
+
+    # Never derived from other settings: on a workstation that would be the project root.
+    raw = args.state_dir or os.environ.get("MAQ_STATE_DIR")
+    if not raw:
+        print("maq-api state snapshot: --state-dir or MAQ_STATE_DIR is required", file=sys.stderr)
+        return 2
+    state_dir = Path(raw)
+    try:
+        result = snapshot(state_dir, Path(args.out))
+    except SnapshotError as error:
+        print(f"maq-api state snapshot: refused: {error}", file=sys.stderr)
+        return 2
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
 def serve_refusals(
     settings: ApiSettings, *, host: str, behind_proxy: bool, workers: int, reload: bool = False
 ) -> list[str]:
@@ -213,6 +273,13 @@ def serve_refusals(
         reasons.append(f"secrets from environment variables ({names}); use *_FILE (D-32)")
     if settings.session_key is None:
         reasons.append("MAQ_API_SESSION_KEY_FILE must be set (CSRF key)")
+    # R5-B2: behind the proxy there is no silent SQLite default.
+    if not settings.database_url_configured:
+        reasons.append("MAQ_API_DATABASE_URL(_FILE) must be set (no SQLite fallback "
+                       "behind the proxy)")  # fmt: skip
+    elif settings.database_kind != "postgresql":
+        reasons.append(f"the database must be PostgreSQL behind the proxy "
+                       f"(got {settings.database_kind})")  # fmt: skip
     if sys.platform == "win32":
         reasons.append("the KEK file mode cannot be checked on Windows (ADR-0015 §10)")
     reasons.extend(_public_admin_networks(settings.admin_networks))
@@ -225,7 +292,8 @@ def serve_refusals(
 
 
 def _public_admin_networks(networks: Sequence[str]) -> list[str]:
-    """Behind the proxy, enrolment networks must be private (WireGuard peers, D-44): never
+    """Behind the proxy, enrolment networks must be private (ZeroTier members since D-54;
+    D-44): never
     ``/0`` and never a range that contains a public address (R3 A-3)."""
     import ipaddress
 

@@ -1,7 +1,9 @@
 # Local Docker foundation — runbook (Phase 3.2a / M6)
 
-Audience: the operator or a developer on their own machine. **Local only:** nothing is pushed
-and no VM exists. Design: [ADR-0015](../adr/0015-local-security-foundation.md) §15,
+Audience: the operator or a developer on their own machine. **Local only:** nothing is pushed.
+*(Update R5-B10, 2026-11-16: the Linode VM exists (D-53) but runs no TECHI component. The cloud
+configuration is `compose.yaml` + `compose.linode.yaml` without Caddy; see
+[deploy/README.md](../../deploy/README.md). This runbook stays the local/CI one.)* Design: [ADR-0015](../adr/0015-local-security-foundation.md) §15,
 [DOCKER_TOPOLOGY](../phase-3/DOCKER_TOPOLOGY.md).
 
 > **BLOCKED for real use until PostgreSQL 18.7 is verified (M0-D4 / D-48).**

@@ -1,0 +1,20 @@
+# TEMPLATE (R5-B7). Not installed. Read-only checks; alerts on a state change go to the
+# journal and to a local JSONL outbox (the e-mail agent waits for OD-12).
+[Unit]
+Description=TECHI health check
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/techi/deploy/bin/techi-healthcheck --state /var/lib/techi-ops/health.json --notify stdout --notify outbox:/var/lib/techi-ops/alerts.jsonl --disk / --disk /var/lib/docker
+# exit 1 = warn (still a success for systemd); 2 = crit marks the unit failed
+SuccessExitStatus=1
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+# ProtectHome hides /root: the Docker CLI then uses this config dir (R5-D P3-3). The
+# compose plugin must be the system one (/usr/libexec/docker/cli-plugins, Ubuntu package).
+Environment=DOCKER_CONFIG=/etc/techi/docker
+ProtectSystem=full
+ReadWritePaths=/var/lib/techi-ops

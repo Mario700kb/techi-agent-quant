@@ -1,7 +1,8 @@
 # Linode Deployment Design (Phase 3.1B)
 
-- Status: **Architecture accepted (ADR-0014, 2026-11-14).** No Linode resource has been
-  created. Provisioning needs separate operator approval at the start of Phase 3.2b
+- Status: **Architecture accepted (ADR-0014, 2026-11-14).** *(Corrected R5-B10, 2026-11-16:
+  the VM exists since 2026-11-15, D-53; the sentence that follows describes 2026-11-14.)*
+  No Linode resource had been created then. Provisioning needs separate operator approval at the start of Phase 3.2b
   (PHASE_3_REVISED_ROADMAP). Region **Frankfurt approved** (OD-2), subject to the blocking
   reachability gate in §2.
 - Decisions: [D-26, D-27, D-28, D-30](DECISIONS.md#d-26).

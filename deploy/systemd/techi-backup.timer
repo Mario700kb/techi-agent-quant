@@ -1,0 +1,12 @@
+# TEMPLATE (R5-B5/B6). Every 6 h (CLOUD_OPERATIONS §2: RPO target 6 h, an assumption until
+# measured). Persistent: a cycle missed while the VM was off runs at boot.
+[Unit]
+Description=TECHI backup every 6 hours
+
+[Timer]
+OnCalendar=*-*-* 00/6:15:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target

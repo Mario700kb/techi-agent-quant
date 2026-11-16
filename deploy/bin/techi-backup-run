@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# techi-backup-run [--execute]   (R5-B5/B6)
+#
+# One backup cycle on the VM. WITHOUT --execute it only prints the plan and checks that the
+# staging directory is empty: nothing is started, written or removed.
+#   1. pg_dump + audit anchor           (compose service `backup`, into the tmpfs staging dir)
+#   2. api state snapshot               (compose service `state-snapshot`, same dir)
+#   3. seal: age to public recipients   (techi-backupctl seal; plaintext leaves staging only
+#                                        after the encrypted set is complete and verified)
+#   4. off-site copy, if configured     (techi-backupctl upload --backend local-dir; s3 BLOCKED)
+#   5. freshness report                 (techi-backupctl status)
+set -euo pipefail
+
+EXECUTE=0
+case "${1:-}" in
+  --execute) EXECUTE=1 ;;
+  ""|--dry-run) ;;
+  *) echo "usage: techi-backup-run [--execute]" >&2; exit 2 ;;
+esac
+HERE="$(cd "$(dirname "$0")" && pwd)"
+PROJECT="${TECHI_PROJECT_DIR:-/opt/techi}"
+ENV_FILE="${TECHI_ENV_FILE:-$PROJECT/techi.env}"
+OUT="${TECHI_SEALED_DIR:-/var/backups/techi}"
+RECIPIENTS="${TECHI_AGE_RECIPIENTS:-/etc/techi/backup/age-recipients.txt}"
+OFFSITE="${TECHI_OFFSITE_DIR:-}"
+CTL="$HERE/techi-backupctl"
+C=(docker compose --project-directory "$PROJECT" --env-file "$ENV_FILE"
+   -f "$PROJECT/compose.yaml" -f "$PROJECT/compose.linode.yaml" --profile backup)
+
+# R5-D P2-2: the staging directory is the TECHI_BACKUP_DIR that Compose will mount (same env
+# file), and it must be private, on tmpfs and empty BEFORE any dump is written, in a dry run
+# too. There is no separate override that could disagree with Compose.
+if ! STAGING_JSON="$("$CTL" staging --env-file "$ENV_FILE")"; then
+  echo "techi-backup-run: REFUSED: the staging check failed (see above); nothing was started" >&2
+  exit 2
+fi
+STAGING="$(printf '%s' "$STAGING_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["staging"])')"
+
+steps=(
+  "${C[*]} run --rm backup"
+  "${C[*]} run --rm state-snapshot"
+  "$CTL seal --staging $STAGING --out $OUT --recipients $RECIPIENTS"
+)
+[ -n "$OFFSITE" ] && steps+=("$CTL upload --manifest <newest> --backend local-dir --target $OFFSITE")
+steps+=("$CTL status --dir $OUT")
+
+if [ "$EXECUTE" -ne 1 ]; then
+  echo "techi-backup-run: DRY RUN (nothing executed). Plan:"
+  printf '  %s\n' "${steps[@]}"
+  exit 0
+fi
+
+"${C[@]}" run --rm backup
+"${C[@]}" run --rm state-snapshot
+"$CTL" seal --staging "$STAGING" --out "$OUT" --recipients "$RECIPIENTS"
+if [ -n "$OFFSITE" ]; then
+  newest="$(ls "$OUT"/techi-backup-*.manifest.json | sort | tail -n 1)"
+  "$CTL" upload --manifest "$newest" --backend local-dir --target "$OFFSITE"
+fi
+"$CTL" status --dir "$OUT"

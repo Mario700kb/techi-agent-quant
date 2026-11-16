@@ -250,3 +250,114 @@ def test_timestamps_keep_utc(settings: Any, tmp_path: Path) -> None:
         ts is not None and ts.tzinfo is not None and ts.utcoffset() == datetime.now(UTC).utcoffset()
     )
     db.dispose()
+
+
+class TestRehearsalFailureModes:
+    """R5 T-MIG-05 preparation: how the copy fails, and what it leaves behind. Synthetic data on
+    disposable databases only; the real Windows database is never opened by any test."""
+
+    def source(self, settings: Any, tmp_path: Path) -> tuple[Path, str]:
+        path = tmp_path / "source.db"
+        url = build_source(path, settings, tmp_path)
+        checkpoint(path)
+        return path, url
+
+    def test_a_failure_mid_copy_rolls_back_every_row(self, settings: Any, tmp_path: Path,
+                                                     target_url: str,
+                                                     monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+        from maq_api.db import copy as module
+
+        path, url = self.source(settings, tmp_path)
+        before = sha256_file(path)
+        real = module.insert_table
+        calls = {"n": 0}
+
+        def failing(table: Any, columns: list[str]) -> Any:
+            calls["n"] += 1
+            if calls["n"] == 3:  # a few tables in: simulate a crash / constraint error
+                raise RuntimeError("simulated failure during the copy")
+            return real(table, columns)
+
+        monkeypatch.setattr(module, "insert_table", failing)
+        with pytest.raises(RuntimeError, match="simulated"):
+            copy_database(url, target_url)
+        target = Database(target_url)
+        try:
+            with target.engine.connect() as connection:
+                tables = set(inspect(connection).get_table_names()) - {"alembic_version"}
+                rows = {t: connection.execute(text(f'SELECT count(*) FROM "{t}"')).scalar()  # noqa: S608
+                        for t in tables}  # fmt: skip
+        finally:
+            target.dispose()
+        assert tables and set(rows.values()) == {0}, rows  # schema created, no row committed
+        assert sha256_file(path) == before
+        monkeypatch.setattr(module, "insert_table", real)
+        # fail closed on retry: the half-prepared target is refused, never merged into
+        with pytest.raises(CopyError, match="not empty"):
+            copy_database(url, target_url)
+
+    def test_a_source_that_changes_during_the_copy_fails_the_report(
+        self, settings: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from maq_api.db import copy as module
+
+        path, url = self.source(settings, tmp_path)
+        real = module.table_digest
+        touched = {"done": False}
+
+        def digest_and_touch(*args: Any) -> Any:
+            if not touched["done"]:
+                with open(path, "ab") as handle:  # the "Windows writer" appends meanwhile
+                    handle.write(b"\0" * 16)
+                touched["done"] = True
+            return real(*args)
+
+        monkeypatch.setattr(module, "table_digest", digest_and_touch)
+        report = copy_database(url, f"sqlite:///{tmp_path / 't.db'}")
+        assert report.ok is False and report.checks["source_unchanged"] is False
+
+    def test_unknown_tables_and_missing_revision_are_refused(self, settings: Any,
+                                                             tmp_path: Path) -> None:  # fmt: skip
+        path, url = self.source(settings, tmp_path)
+        connection = sqlite3.connect(path)
+        connection.execute("CREATE TABLE stray_table (id INTEGER PRIMARY KEY)")
+        connection.commit()
+        connection.close()
+        with pytest.raises(CopyError, match="does not know"):
+            copy_database(url, f"sqlite:///{tmp_path / 'a.db'}", dry_run=True)
+        bare = tmp_path / "bare.db"
+        sqlite3.connect(bare).close()
+        with pytest.raises(CopyError, match="no alembic revision"):
+            copy_database(f"sqlite:///{bare}", f"sqlite:///{tmp_path / 'b.db'}", dry_run=True)
+
+    def test_empty_wal_companion_is_accepted_and_kept(self, settings: Any, tmp_path: Path) -> None:
+        path, url = self.source(settings, tmp_path)
+        wal = path.with_name("source.db-wal")
+        wal.write_bytes(b"")
+        before = sha256_file(path)
+        assert copy_database(url, f"sqlite:///{tmp_path / 't.db'}").ok
+        assert sha256_file(path) == before and wal.exists() and wal.stat().st_size == 0
+
+    def test_target_with_a_revision_but_no_tables_is_refused(self, settings: Any,
+                                                             tmp_path: Path) -> None:  # fmt: skip
+        _, url = self.source(settings, tmp_path)
+        target = tmp_path / "stamped.db"
+        connection = sqlite3.connect(target)
+        connection.execute("CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY)")
+        connection.execute("INSERT INTO alembic_version VALUES ('0003')")
+        connection.commit()
+        connection.close()
+        with pytest.raises(CopyError, match="already has a revision"):
+            copy_database(url, f"sqlite:///{target}")
+
+    def test_an_existing_report_is_refused_before_anything_is_copied(
+        self, settings: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _, url = self.source(settings, tmp_path)
+        report = tmp_path / "report.json"
+        report.write_text("earlier evidence")
+        target = tmp_path / "t.db"
+        code = cli.main(["db", "copy", "--source", url, "--target", f"sqlite:///{target}",
+                         "--report", str(report)])  # fmt: skip
+        assert code == 2 and "never overwritten" in capsys.readouterr().err
+        assert report.read_text() == "earlier evidence" and not target.exists()

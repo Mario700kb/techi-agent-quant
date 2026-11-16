@@ -1,6 +1,8 @@
 # TECHI Agent Quant — local Docker foundation (Phase 3.2a / M6; ADR-0015 §15, DOCKER_TOPOLOGY).
 #
-# LOCAL ONLY. Nothing is pushed; no VM exists. Bootstrap and use: docs/operations/local-docker.md
+# LOCAL and CI. Bootstrap and use: docs/operations/local-docker.md. The Linode VM exists (D-53)
+# but runs nothing of TECHI yet; its configuration is THIS file plus compose.linode.yaml
+# (R5-B1: no Caddy, no published port, Nginx Proxy Manager as the edge). Nothing is pushed.
 #
 #   export TECHI_SECRETS_DIR=$HOME/.techi-local/secrets        # outside the repository
 #   export TECHI_POSTGRES_IMAGE=postgres:18.7-bookworm@sha256:<verified digest>
@@ -77,6 +79,11 @@ services:
     build:
       context: .
       dockerfile: docker/api/Dockerfile
+      args:
+        # services.runtime reports the real commit (the image has no .git). R5-B4 releases
+        # use tools/release/build-release.sh, which always sets both from git.
+        MAQ_BUILD_COMMIT: ${MAQ_BUILD_COMMIT:-unknown}
+        MAQ_BUILD_BRANCH: ${MAQ_BUILD_BRANCH:-unknown}
     command: ["db", "upgrade"]
     environment: *db-env   # the migrate job gets the DB password only: no KEK, no session key
     secrets: [techi_db_password]

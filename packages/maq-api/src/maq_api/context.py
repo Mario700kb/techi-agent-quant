@@ -57,8 +57,9 @@ class AppContext:
         broker_factory: BrokerFactory | None = None,
         gateway_transport: httpx.AsyncBaseTransport | None = None,
         agent_factory: AgentFactory | None = None,
+        behind_proxy: bool = False,
     ) -> AppContext:
-        database = Database(settings.database_url)
+        database = Database(settings.database_url, connect_timeout=settings.db_connect_timeout)
         recorder = EventRecorder(settings.event_retention)
         context = cls(
             settings=settings,
@@ -77,6 +78,7 @@ class AppContext:
             kek_file=settings.kek_file,
             session_key=settings.session_key.encode() if settings.session_key else None,
             admin_networks=settings.admin_networks,
+            loopback_is_local=not behind_proxy,  # R5-D P1-3
         )
         context.analysis = AnalysisService(
             database=database, recorder=recorder, monitor=context.monitor, config=context.config,

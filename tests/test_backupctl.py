@@ -1,0 +1,519 @@
+"""R5-B5: techi-backupctl seals, verifies, ships and prunes backups without ever losing one.
+
+``age`` is not approved yet (D-06), so these tests use a stand-in that implements the same
+command line; the real-age test runs only where ``age`` is installed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import stat
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from deploy.techi_ops import backup
+from deploy.techi_ops.backup import Ctl
+from deploy.techi_ops.common import Blocked, OpsError, Refused, Result, run_command
+from tests.markers import POSIX, posix_only
+
+STAMP = "20261116T030000Z"
+NOW = datetime(2026, 11, 16, 4, 0, tzinfo=UTC)
+RECIPIENT = "age1" + "q" * 58
+IDENTITY = "AGE-SECRET-KEY-1FAKEIDENTITYFORTESTSONLY"  # gitleaks:allow (synthetic)
+
+FAKE_AGE = r"""#!PYTHON
+import sys
+args = sys.argv[1:]
+if args == ["--version"]:
+    print("v1.2.1-fake"); sys.exit(0)
+out = args[args.index("-o") + 1]
+src = args[-1]
+data = open(src, "rb").read()
+if "-e" in args:
+    open(out, "wb").write(b"age-encryption.org/v1\n" + HEADER + MODE(data))
+elif "-d" in args:
+    identity = open(args[args.index("-i") + 1]).read()
+    if "AGE-SECRET-KEY-1FAKE" not in identity or not data.startswith(b"age-encryption.org/v1\n"):
+        sys.exit(1)
+    body = data[len(b"age-encryption.org/v1\n"):]
+    body = body.split(b"\n--- fakemac\n", 1)[1] if b"\n--- fakemac\n" in body else body
+    open(out, "wb").write(body[::-1])
+"""
+
+
+def via_python(args: list[str] | tuple[str, ...]) -> Result:
+    """Run the test's fake age through this interpreter (portable: no shebang, no exec bit)."""
+    args = list(args)
+    if Path(args[0]).name in ("fake-age", "broken-age"):
+        args = [sys.executable, *args]
+    return run_command(args)
+
+
+_MOUNTS: dict[str, Path] = {}  # the fixture's synthetic mount table (pytest's tmp root = tmpfs)
+
+
+def make_ctl(**kwargs: object) -> Ctl:
+    kwargs.setdefault("mounts", _MOUNTS.get("path", Path("/nonexistent/mounts")))
+    return Ctl(run=via_python, **kwargs)  # type: ignore[arg-type]
+
+
+def private(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    path.chmod(0o700)
+    return path
+
+
+GOOD_HEADER = 'b"-> X25519 fakestanza\\nZmFrZQ\\n--- fakemac\\n"'
+
+
+def fake_age(tmp_path: Path, mode: str = "data[::-1]", header: str = GOOD_HEADER,
+             name: str = "fake-age") -> str:  # fmt: skip
+    path = tmp_path / name
+    path.write_text(FAKE_AGE.replace("#!PYTHON", f"#!{sys.executable}")
+                    .replace("MODE(data)", mode).replace("HEADER", header))  # fmt: skip
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return str(path)
+
+
+def stage(staging: Path, stamp: str = STAMP, with_state: bool = True) -> None:
+    dump = staging / f"techi-{stamp}.dump"
+    dump.write_bytes(b"PGDMP" + os.urandom(2048))
+    (staging / f"{dump.name}.sha256").write_text(
+        f"{hashlib.sha256(dump.read_bytes()).hexdigest()}  {dump.name}\n")  # fmt: skip
+    (staging / f"techi-{stamp}.anchor").write_text("42 " + "ab" * 32 + "\n")
+    if with_state:
+        tar = staging / f"techi-state-{stamp}.tar"
+        tar.write_bytes(os.urandom(1024))
+        (staging / f"{tar.name}.sha256").write_text(
+            f"{hashlib.sha256(tar.read_bytes()).hexdigest()}  {tar.name}\n")  # fmt: skip
+
+
+@pytest.fixture
+def env(tmp_path: Path) -> dict[str, Path | str]:
+    staging, out = private(tmp_path / "staging"), private(tmp_path / "backups")
+    recipients = tmp_path / "recipients.txt"
+    recipients.write_text(f"# operator offline key\n{RECIPIENT}\n")
+    recipients.chmod(0o644)
+    keys = private(tmp_path / "offline")
+    identity = keys / "identity.txt"
+    identity.write_text(IDENTITY + "\n")
+    identity.chmod(0o600)
+    stage(staging)
+    mounts = tmp_path / "mounts"
+    mounts.write_text(f"tmpfs {tmp_path.resolve()} tmpfs rw 0 0\n/dev/disk1 / apfs rw 0 0\n")
+    _MOUNTS["path"] = mounts
+    return {"mounts": mounts, "staging": staging, "out": out, "recipients": recipients, "identity": identity,
+            "age": fake_age(tmp_path), "tmp": tmp_path}  # fmt: skip
+
+
+def seal(env: dict, ctl: Ctl | None = None) -> dict:
+    return (ctl or make_ctl(now=NOW)).seal(
+        env["staging"], env["out"], env["recipients"], env["age"]
+    )
+
+
+class TestSeal:
+    def test_seal_encrypts_manifests_and_clears_staging(self, env: dict) -> None:
+        result = seal(env)
+        out = env["out"]
+        manifest = json.loads((out / result["manifest"]).read_text())
+        assert manifest["stamp"] == STAMP and len(manifest["entries"]) == 2
+        for entry in manifest["entries"]:
+            data = (out / entry["ciphertext"]).read_bytes()
+            assert data.startswith(backup.AGE_HEADER) and b"PGDMP" not in data[:64]
+            assert not POSIX or oct((out / entry["ciphertext"]).stat().st_mode & 0o777) == "0o600"
+        assert manifest["anchor"] == "42 " + "ab" * 32
+        assert (out / manifest["anchor_file"]).is_file()
+        assert manifest["recipients"][0].startswith("sha256:")
+        assert RECIPIENT not in json.dumps(manifest)  # fingerprint only
+        assert list(env["staging"].iterdir()) == []  # no plaintext left behind
+        assert not any(p.suffix in (".dump", ".tar") for p in out.iterdir())
+
+    def test_private_key_on_the_host_is_refused(self, env: dict) -> None:
+        env["recipients"].write_text(f"{RECIPIENT}\n{IDENTITY}\n")
+        with pytest.raises(Refused, match="private age key"):
+            seal(env)
+        assert len(list(env["staging"].iterdir())) == 5  # untouched
+
+    @pytest.mark.parametrize("content", ["", "# nothing\n", "not-a-key\n", "age1short\n"])
+    def test_bad_recipients_are_refused(self, env: dict, content: str) -> None:
+        env["recipients"].write_text(content)
+        with pytest.raises(Refused):
+            seal(env)
+
+    @posix_only
+    def test_world_writable_recipients_are_refused(self, env: dict) -> None:
+        env["recipients"].chmod(0o666)
+        with pytest.raises(Refused, match="writable"):
+            seal(env)
+
+    def test_staged_checksum_mismatch_is_refused(self, env: dict) -> None:
+        dump = next(env["staging"].glob("*.dump"))
+        dump.write_bytes(dump.read_bytes() + b"x")
+        with pytest.raises(Refused, match="checksum mismatch"):
+            seal(env)
+        assert list(env["out"].iterdir()) == []
+
+    def test_missing_anchor_is_refused(self, env: dict) -> None:
+        next(env["staging"].glob("*.anchor")).unlink()
+        with pytest.raises(Refused, match="anchor"):
+            seal(env)
+
+    def test_two_dumps_are_refused(self, env: dict) -> None:
+        stage(env["staging"], "20261116T020000Z", with_state=False)
+        with pytest.raises(Refused, match="exactly one"):
+            seal(env)
+
+    @posix_only
+    def test_public_directories_are_refused(self, env: dict) -> None:
+        env["out"].chmod(0o755)
+        with pytest.raises(Refused, match="group/other"):
+            seal(env)
+
+    def test_missing_age_is_blocked_and_changes_nothing(self, env: dict,
+                                                        monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+        monkeypatch.setattr(shutil, "which", lambda _name: None)
+        before = sorted(p.name for p in env["staging"].iterdir())
+        with pytest.raises(Blocked, match="D-06"):
+            env["age"] = None
+            seal(env)
+        assert sorted(p.name for p in env["staging"].iterdir()) == before
+        assert list(env["out"].iterdir()) == []
+
+    @pytest.mark.parametrize(
+        ("mode", "header", "reason"),
+        [("data", GOOD_HEADER, "plaintext visible"),        # stanzas, then the plaintext
+         ("data[::-1]", "b''", "no recipient stanza"),       # a bare header
+         ("data[::-1]", 'b"-> X25519 x\\n"', "no header MAC")],
+    )  # fmt: skip
+    def test_an_age_that_does_not_encrypt_is_caught(self, env: dict, mode: str, header: str,
+                                                    reason: str) -> None:  # fmt: skip
+        env["age"] = fake_age(env["tmp"], mode=mode, header=header, name="broken-age")
+        dump = next(env["staging"].glob("*.dump"))
+        original = dump.read_bytes()
+        with pytest.raises(OpsError, match=reason):
+            seal(env)
+        assert dump.read_bytes() == original and list(env["out"].iterdir()) == []
+
+    def test_an_existing_set_is_never_overwritten(self, env: dict) -> None:
+        seal(env)
+        stage(env["staging"])
+        with pytest.raises(Refused, match="already exists"):
+            seal(env)
+
+
+class TestVerifyAndDecrypt:
+    def test_verify_and_decrypt_round_trip(self, env: dict) -> None:
+        dump = next(env["staging"].glob("*.dump"))
+        original = dump.read_bytes()
+        result = seal(env)
+        manifest = env["out"] / result["manifest"]
+        ctl = make_ctl(now=NOW)
+        assert ctl.verify(manifest)["decrypted"] is False
+        work = private(env["tmp"] / "work")
+        assert ctl.verify(manifest, env["identity"], env["age"], work)["decrypted"] is True
+        assert list(work.iterdir()) == []  # nothing left behind
+        with pytest.raises(Refused, match="--work-dir"):
+            ctl.verify(manifest, env["identity"], env["age"])
+        restore = private(env["tmp"] / "restore")
+        done = ctl.decrypt(manifest, env["identity"], restore, env["age"])
+        assert (restore / dump.name).read_bytes() == original
+        assert sorted(done["decrypted"]) == sorted([dump.name, f"techi-state-{STAMP}.tar"])
+        assert (restore / f"techi-{STAMP}.anchor").read_text().strip() == done["anchor"]
+        assert (restore / f"{dump.name}.sha256").is_file()  # ready for restore.sh
+        with pytest.raises(Refused, match="already exists"):
+            ctl.decrypt(manifest, env["identity"], restore, env["age"])
+
+    def test_tampering_is_detected(self, env: dict) -> None:
+        result = seal(env)
+        manifest_path = env["out"] / result["manifest"]
+        manifest = json.loads(manifest_path.read_text())
+        target = env["out"] / manifest["entries"][0]["ciphertext"]
+        target.write_bytes(target.read_bytes() + b"x")
+        with pytest.raises(OpsError, match="SHA-256 mismatch"):
+            make_ctl().verify(manifest_path)
+
+    def test_anchor_file_must_match(self, env: dict) -> None:
+        result = seal(env)
+        (env["out"] / f"techi-{STAMP}.anchor").chmod(0o600)
+        (env["out"] / f"techi-{STAMP}.anchor").write_text("43 cafe\n")
+        with pytest.raises(OpsError, match="anchor"):
+            make_ctl().verify(env["out"] / result["manifest"])
+
+    def test_wrong_identity_fails(self, env: dict) -> None:
+        result = seal(env)
+        env["identity"].write_text("AGE-SECRET-KEY-1SOMEONEELSE\n")
+        with pytest.raises(OpsError, match="age failed"):
+            make_ctl().decrypt(env["out"] / result["manifest"], env["identity"],
+                          private(env["tmp"] / "r"), env["age"])  # fmt: skip
+
+    @posix_only
+    def test_decrypt_needs_private_directories(self, env: dict) -> None:
+        result = seal(env)
+        public = env["tmp"] / "public"
+        public.mkdir()
+        public.chmod(0o755)
+        with pytest.raises(Refused, match="group/other"):
+            make_ctl().decrypt(env["out"] / result["manifest"], env["identity"], public, env["age"])
+
+    def test_manifest_with_unsafe_names_is_refused(self, env: dict) -> None:
+        result = seal(env)
+        path = env["out"] / result["manifest"]
+        manifest = json.loads(path.read_text())
+        manifest["entries"][0]["ciphertext"] = "../../etc/passwd"
+        path.chmod(0o600)
+        path.write_text(json.dumps(manifest))
+        with pytest.raises(OpsError, match="unsafe"):
+            make_ctl().verify(path)
+
+
+class TestUpload:
+    def test_local_dir_upload_is_verified_and_never_overwrites(self, env: dict) -> None:
+        result = seal(env)
+        target = private(env["tmp"] / "offsite")
+        shipped = make_ctl().upload(env["out"] / result["manifest"], "local-dir", target)
+        assert len(shipped["files"]) == 4
+        for name in shipped["files"]:
+            assert (target / STAMP / name).read_bytes() == (env["out"] / name).read_bytes()
+        with pytest.raises(FileExistsError):
+            make_ctl().upload(env["out"] / result["manifest"], "local-dir", target)
+
+    def test_s3_is_blocked(self, env: dict) -> None:
+        result = seal(env)
+        with pytest.raises(Blocked, match="no S3 client is approved"):
+            make_ctl().upload(env["out"] / result["manifest"], "s3", None)
+
+
+class TestRetentionAndStatus:
+    def make_sets(self, env: dict, hours_ago: list[int]) -> list[str]:
+        for staged in env["staging"].iterdir():  # the fixture's own synthetic set
+            staged.unlink()
+        stamps = []
+        for hours in hours_ago:
+            stamp = (NOW - timedelta(hours=hours)).strftime("%Y%m%dT%H%M%SZ")
+            stage(env["staging"], stamp)
+            seal(env)
+            stamps.append(stamp)
+        return stamps
+
+    def test_prune_is_a_dry_run_by_default_and_keeps_the_newest(self, env: dict) -> None:
+        stamps = self.make_sets(env, [24 * 30, 24 * 20, 24 * 3, 2, 1])
+        ctl = make_ctl(now=NOW)
+        plan = ctl.prune(env["out"], keep_last=2, keep_days=7)
+        assert plan["dry_run"] is True
+        assert [s["set"] for s in plan["would_delete"]] == stamps[:2]
+        assert len(list(env["out"].glob("*.manifest.json"))) == 5  # nothing deleted
+        with pytest.raises(Refused, match="--confirm PRUNE"):
+            ctl.prune(env["out"], keep_last=2, keep_days=7, apply=True)
+        done = ctl.prune(env["out"], keep_last=2, keep_days=7, apply=True, confirm="PRUNE")
+        assert [s["set"] for s in done["deleted"]] == stamps[:2]
+        left = sorted(p.name for p in env["out"].glob("*.manifest.json"))
+        assert left == [f"techi-backup-{s}.manifest.json" for s in stamps[2:]]
+        for stamp in stamps[2:]:
+            make_ctl().verify(env["out"] / f"techi-backup-{stamp}.manifest.json")
+
+    def test_keep_last_protects_old_sets(self, env: dict) -> None:
+        self.make_sets(env, [24 * 40, 24 * 30])
+        plan = make_ctl(now=NOW).prune(env["out"], keep_last=2, keep_days=1)
+        assert plan["would_delete"] == []
+
+    @pytest.mark.parametrize(("last", "days"), [(1, 7), (0, 7), (2, 0)])
+    def test_retention_floor(self, env: dict, last: int, days: int) -> None:
+        with pytest.raises(Refused):
+            make_ctl(now=NOW).prune(env["out"], keep_last=last, keep_days=days)
+
+    def test_status_fresh_stale_missing_and_tampered(self, env: dict) -> None:
+        empty = private(env["tmp"] / "empty")
+        assert make_ctl(now=NOW).status(empty, 7)["fresh"] is False
+        self.make_sets(env, [2])
+        assert make_ctl(now=NOW).status(env["out"], 7)["fresh"] is True
+        assert make_ctl(now=NOW + timedelta(hours=10)).status(env["out"], 7)["fresh"] is False
+        cipher = next(env["out"].glob("*.age"))
+        cipher.write_bytes(b"age-encryption.org/v1\nbroken")
+        report = make_ctl(now=NOW).status(env["out"], 7)
+        assert report["fresh"] is False and report["intact"] is False
+
+
+class TestCli:
+    def test_exit_codes(self, env: dict, capsys: pytest.CaptureFixture[str],
+                        monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+        args = ["seal", "--staging", str(env["staging"]), "--out", str(env["out"]),
+                "--recipients", str(env["recipients"])]  # fmt: skip
+        monkeypatch.setattr(shutil, "which", lambda _name: None)
+        assert backup.main(args) == 3  # BLOCKED: no age
+        assert "BLOCKED" in capsys.readouterr().err
+        assert backup.main([*args, "--age", env["age"]], make_ctl(now=NOW)) == 0
+        assert backup.main(["status", "--dir", str(env["out"])], make_ctl(now=NOW)) == 0
+        manifest = next(env["out"].glob("*.manifest.json"))
+        assert backup.main(["upload", "--manifest", str(manifest), "--backend", "s3"]) == 3
+        assert backup.main(["prune", "--dir", str(env["out"]), "--keep-last", "1"]) == 2
+
+    def test_entry_point_runs_with_system_python(self, env: dict) -> None:
+        import subprocess
+
+        script = Path(__file__).resolve().parents[1] / "deploy" / "bin" / "techi-backupctl"
+        result = subprocess.run([sys.executable, "-I", str(script), "status", "--dir",
+                                 str(env["out"])], capture_output=True, text=True, check=False)  # fmt: skip
+        assert result.returncode == 1 and json.loads(result.stdout)["sets"] == 0
+
+
+@pytest.mark.skipif(shutil.which("age") is None,
+                    reason="age is not installed (BLOCKED: D-06 approval pending)")  # fmt: skip
+def test_with_real_age(env: dict) -> None:  # pragma: no cover - needs the approved binary
+    import subprocess
+
+    identity = env["identity"]
+    subprocess.run(["age-keygen", "-o", str(identity.with_name("real.txt"))], check=True,
+                   capture_output=True)  # fmt: skip
+    real = identity.with_name("real.txt")
+    public = next(ln.split(": ")[1] for ln in real.read_text().splitlines() if "public key" in ln)
+    env["recipients"].write_text(public + "\n")
+    env["age"] = shutil.which("age")
+    result = seal(env)
+    restore = private(env["tmp"] / "restore")
+    make_ctl().decrypt(env["out"] / result["manifest"], real, restore, env["age"])
+
+
+class TestR5DHardening:
+    """R5-D P1-2 / P2-2 / P2-4 / P2-5."""
+
+    def sets(self, env: dict, hours_ago: list[int]) -> list[str]:
+        for staged in env["staging"].iterdir():
+            staged.unlink()
+        stamps = []
+        for hours in hours_ago:
+            stamp = (NOW - timedelta(hours=hours)).strftime("%Y%m%dT%H%M%SZ")
+            stage(env["staging"], stamp)
+            seal(env)
+            stamps.append(stamp)
+        return stamps
+
+    def corrupt(self, env: dict, stamp: str) -> None:
+        manifest = json.loads((env["out"] / f"techi-backup-{stamp}.manifest.json").read_text())
+        target = env["out"] / manifest["entries"][0]["ciphertext"]
+        target.chmod(0o600)
+        target.write_bytes(b"garbage")
+
+    def test_corrupt_recent_sets_never_cost_the_only_valid_one(self, env: dict) -> None:
+        stamps = self.sets(env, [24 * 30, 3, 2, 1])
+        for stamp in stamps[1:]:
+            self.corrupt(env, stamp)
+        ctl = make_ctl(now=NOW)
+        plan = ctl.prune(env["out"], keep_last=2, keep_days=1)
+        assert plan["valid"] == 1 and plan["would_delete"] == []
+        assert sorted(i["set"] for i in plan["invalid_kept"]) == sorted(stamps[1:])
+        done = ctl.prune(env["out"], keep_last=2, keep_days=1, apply=True, confirm="PRUNE")
+        assert done["deleted"] == []
+        assert len(list(env["out"].glob("*.manifest.json"))) == 4  # invalid sets kept too
+        make_ctl().verify(env["out"] / f"techi-backup-{stamps[0]}.manifest.json")
+
+    def test_only_valid_sets_count_towards_keep_last(self, env: dict) -> None:
+        stamps = self.sets(env, [24 * 40, 24 * 30, 24 * 20, 2, 1])
+        for stamp in stamps[3:]:
+            self.corrupt(env, stamp)  # the two newest are broken
+        plan = make_ctl(now=NOW).prune(env["out"], keep_last=2, keep_days=7)
+        # valid: 40 d, 30 d, 20 d -> keep the newest two VALID (30 d, 20 d); only 40 d goes
+        assert [p["set"] for p in plan["would_delete"]] == [stamps[0]]
+
+    def test_a_manifest_cannot_reach_another_sets_files(self, env: dict) -> None:
+        stamps = self.sets(env, [24 * 30, 24 * 20, 2, 1])
+        victim = json.loads((env["out"] / f"techi-backup-{stamps[3]}.manifest.json").read_text())
+        rogue_path = env["out"] / f"techi-backup-{stamps[0]}.manifest.json"
+        rogue = json.loads(rogue_path.read_text())
+        rogue["entries"].append(victim["entries"][0])  # claims the newest set's dump
+        rogue_path.chmod(0o600)
+        rogue_path.write_text(json.dumps(rogue))
+        with pytest.raises(OpsError, match="foreign"):
+            backup.load_set(rogue_path)
+        done = make_ctl(now=NOW).prune(env["out"], keep_last=2, keep_days=1, apply=True,
+                                       confirm="PRUNE")  # fmt: skip
+        assert stamps[0] in [i["set"] for i in done["invalid_kept"]]
+        assert (env["out"] / victim["entries"][0]["ciphertext"]).is_file()
+        make_ctl().verify(env["out"] / f"techi-backup-{stamps[3]}.manifest.json")
+
+    @pytest.mark.parametrize("change", ["anchor", "extra", "state_window", "ciphertext_name"])
+    def test_set_names_are_bound_to_the_stamp(self, env: dict, change: str) -> None:
+        result = seal(env)
+        path = env["out"] / result["manifest"]
+        manifest = json.loads(path.read_text())
+        if change == "anchor":
+            manifest["anchor_file"] = "techi-20200101T000000Z.anchor"
+        elif change == "extra":
+            manifest["entries"].append(dict(manifest["entries"][0]))
+        elif change == "state_window":
+            state = next(e for e in manifest["entries"] if e["payload"].startswith("techi-state"))
+            state["payload"] = "techi-state-20261117T000000Z.tar"
+            state["ciphertext"] = state["payload"] + ".age"
+        else:
+            manifest["entries"][0]["ciphertext"] = "techi-x.dump.age"
+        path.chmod(0o600)
+        path.write_text(json.dumps(manifest))
+        with pytest.raises(OpsError):
+            backup.load_set(path)
+
+    @posix_only
+    def test_symlinked_set_member_is_invalid(self, env: dict) -> None:
+        result = seal(env)
+        path = env["out"] / result["manifest"]
+        anchor = env["out"] / f"techi-{STAMP}.anchor"
+        elsewhere = env["tmp"] / "elsewhere.anchor"
+        elsewhere.write_text(anchor.read_text())
+        anchor.unlink()
+        os.symlink(elsewhere, anchor)
+        with pytest.raises(OpsError, match="not a regular file"):
+            make_ctl().verify(path)
+
+    def test_upload_refuses_a_plaintext_disguised_by_its_manifest(self, env: dict) -> None:
+        result = seal(env)
+        path = env["out"] / result["manifest"]
+        manifest = json.loads(path.read_text())
+        entry = manifest["entries"][0]
+        target = env["out"] / entry["ciphertext"]
+        target.chmod(0o600)
+        target.write_bytes(b"PGDMP" + os.urandom(256))  # a plaintext dump under the .age name
+        entry["ciphertext_sha256"] = hashlib.sha256(target.read_bytes()).hexdigest()
+        path.chmod(0o600)
+        path.write_text(json.dumps(manifest))
+        offsite = private(env["tmp"] / "offsite")
+        with pytest.raises(OpsError, match="not an age file"):
+            make_ctl().upload(path, "local-dir", offsite)
+        assert list(offsite.iterdir()) == []
+
+    def test_decrypt_requires_tmpfs_unless_disk_is_accepted(self, env: dict) -> None:
+        result = seal(env)
+        manifest = env["out"] / result["manifest"]
+        disk_mounts = env["tmp"] / "disk-mounts"
+        disk_mounts.write_text("/dev/disk1 / apfs rw 0 0\n")
+        to = private(env["tmp"] / "to")
+        ctl = make_ctl(mounts=disk_mounts)
+        with pytest.raises(Refused, match="not on tmpfs"):
+            ctl.decrypt(manifest, env["identity"], to, env["age"])
+        assert list(to.iterdir()) == []
+        assert ctl.decrypt(manifest, env["identity"], to, env["age"], allow_disk=True)["decrypted"]
+        unreadable = make_ctl(mounts=env["tmp"] / "missing")
+        with pytest.raises(Refused, match="cannot be verified"):
+            unreadable.decrypt(manifest, env["identity"], private(env["tmp"] / "t2"), env["age"])
+
+    def staging_env(self, env: dict, directory: Path) -> Path:
+        env_file = env["tmp"] / "techi.env"
+        env_file.write_text(f"TECHI_BACKUP_DIR={directory}\n")
+        return env_file
+
+    def test_staging_check(self, env: dict) -> None:
+        empty = private(env["tmp"] / "fresh-staging")
+        assert make_ctl().staging(self.staging_env(env, empty))["staging"] == str(empty)
+        with pytest.raises(Refused, match="not empty"):
+            make_ctl().staging(self.staging_env(env, env["staging"]))  # holds a staged set
+        disk_mounts = env["tmp"] / "disk-mounts"
+        disk_mounts.write_text("/dev/disk1 / apfs rw 0 0\n")
+        with pytest.raises(Refused, match="not on tmpfs"):
+            make_ctl(mounts=disk_mounts).staging(self.staging_env(env, empty))
+        (env["tmp"] / "techi.env").write_text("TECHI_DOMAIN=x\n")
+        with pytest.raises(Refused, match="TECHI_BACKUP_DIR is not set"):
+            make_ctl().staging(env["tmp"] / "techi.env")

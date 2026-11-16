@@ -189,6 +189,47 @@ code reads, add it to the schema too.
 - `tools/ci/compose-rehearsal.sh` (CI job `compose-linux`) runs the real `compose.yaml` on
   native Linux: migrate, backup, restore, anchor and tamper checks.
 
+### R5-B additions (Linode readiness, local only; nothing deployed)
+- Cloud = `compose.yaml` + `compose.linode.yaml`: no Caddy (`local-caddy` profile, no port), no
+  published port, no `build:`, every deployment value a required `TECHI_*` variable (no
+  production IP or domain in Git). Networks `ingress`/`backend` internal, `egress` outbound;
+  NPM (D-53) is outside the project. `tests/test_compose_linode.py` renders the merge.
+  `check_ci_policy.load_compose` reads Compose's `!reset`/`!override` tags.
+- `MAQ_API_REQUIRE_POSTGRES=1` refuses the settings without a PostgreSQL URL (no SQLite
+  fallback); `serve --behind-proxy` refuses SQLite regardless. A bad DB URL is a
+  `SettingsError` that never echoes the URL.
+- Readiness is `maq-api ready [--json]` (host command), not an HTTP route; `/api/v1/livez`
+  stays exactly `{"status": "ok"}` and the public route list stays exactly four.
+- Logging: `maq_api.logging_setup` (`MAQ_LOG_FORMAT=json|text`); applied only through
+  `uvicorn.run(log_config=…)` in `serve` (never `dictConfig` from other commands: it would
+  replace pytest's handlers). `RequestContextMiddleware` writes the access log without the
+  query string and always generates `X-Request-ID`. Never log bodies, headers or secrets.
+- Host tools (`deploy/techi_ops`, `tools/release`) use the standard library only, default to
+  dry runs / read-only, and exit 3 (BLOCKED) when an unapproved tool (`age`, S3 client) or an
+  open decision (OD-12 e-mail) is needed. Backups are encrypted on the host; plaintext stays
+  in the tmpfs staging dir and is removed only after the sealed set verifies.
+- `maq-api state snapshot` needs an explicit `--state-dir`/`MAQ_STATE_DIR` (never derived).
+- `tools/ci/edge-rehearsal.sh` (CI `edge-linux`) runs the cloud overlay behind an NPM
+  *emulation* (Caddy): it never proves NPM's own behaviour. Listener :8443 models NPM's
+  X-Real-IP trust on purpose (the client can choose its address there).
+
+### R5-D additions (corrective; nothing deployed)
+- Behind the proxy a loopback client address never counts as the admin network
+  (`AuthService(loopback_is_local=False)`, wired from `create_app(behind_proxy=...)`); the cloud
+  keeps `TECHI_ADMIN_NETWORKS` empty. Never grant privileges from a forwarded address.
+- Host TOTP enrolment `maq-api admin enrol-totp` is prepared but gated by the code constant
+  `HOST_TOTP_ENROLMENT_ACTIVATED: Final = False` (ADR-0015 amendment pending). Refusals are
+  raised only after the session commits (failure counts, lockout and audit must persist).
+- Backup sets: `load_set` binds every listed file to the set's own stamp; retention counts
+  verified sets only and never deletes invalid ones; plaintext only on tmpfs (or an explicit
+  `--plaintext-on-disk-ok`); upload re-checks the age structure.
+- Release: `verify` needs a signature and a recorded passing Grype scan of the same image id
+  (`build --scan-with`); `--allow-unsigned` is for the CI round trip only.
+- Engines use `hide_parameters=True`. `maq-api ready` never creates a SQLite file.
+- Repository text in R5 paths holds no globally routable IPv4 address (`test_public_ip_hygiene`).
+- POSIX-only test parts use `tests/markers.py` (`posix_only`, `posix_shell`); fakes run through
+  `sys.executable`, never a shebang.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

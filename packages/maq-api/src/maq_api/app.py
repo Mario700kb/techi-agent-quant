@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from maq_api import __version__
 from maq_api.context import AppContext
+from maq_api.logging_setup import RequestContextMiddleware
 from maq_api.routes import analysis, auth, operator, settings, system, trading
 from maq_api.routes.deps import authorize
 from maq_api.security.auth import AuthError
@@ -34,6 +35,7 @@ from maq_api.web_security import HostOriginGuard
 from maq_core.safety import add_refusal_listener
 
 log = logging.getLogger(__name__)
+lifecycle = logging.getLogger("maq_api.lifecycle")
 
 API_PREFIX = "/api/v1"
 # Non-GET routes that exist on purpose. Anything else is a test failure.
@@ -90,19 +92,26 @@ def create_app(
         behind_proxy = os.environ.get("MAQ_API_BEHIND_PROXY") == "1"
     context = AppContext.create(
         app_settings, broker_factory=broker_factory, gateway_transport=gateway_transport,
-        agent_factory=agent_factory,
+        agent_factory=agent_factory, behind_proxy=behind_proxy,
     )  # fmt: skip
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        lifecycle.info("api starting", extra={"event": "api_starting",
+                       "database": context.database.backend, "commit": context.build.commit,
+                       "behind_proxy": behind_proxy})  # fmt: skip
         try:
             context.startup()
-        except BaseException:
-            # A refused start (e.g. an old schema, T-CMP-04) releases what it opened.
+        except BaseException as error:
+            # A refused start (e.g. an old schema, T-CMP-04) releases what it opened. Only the
+            # exception class is logged here; uvicorn reports the (redacted) error itself.
+            lifecycle.error("api start refused", extra={"event": "api_start_refused",
+                            "error_type": type(error).__name__})  # fmt: skip
             context.analysis.shutdown()
             context.auth.close()
             context.database.dispose()
             raise
+        lifecycle.info("api started", extra={"event": "api_started"})
         remove_listener = add_refusal_listener(context.record_refusal)
         tasks: list[asyncio.Task[None]] = []
         if app_settings.background_tasks:
@@ -113,6 +122,7 @@ def create_app(
         try:
             yield
         finally:
+            lifecycle.info("api stopping", extra={"event": "api_stopping"})
             remove_listener()
             for task in tasks:
                 task.cancel()
@@ -121,6 +131,7 @@ def create_app(
             context.analysis.shutdown()
             context.auth.close()
             context.database.dispose()
+            lifecycle.info("api stopped", extra={"event": "api_stopped"})
 
     app = FastAPI(
         title="TECHI Agent Quant API",
@@ -163,6 +174,10 @@ def create_app(
         if request.url.path.startswith(f"{API_PREFIX}/"):
             response.headers["Cache-Control"] = "no-store"
         return response
+
+    # Request id + access log (R5-B3): inside the proxy-trust middleware, so the logged client
+    # is the address it resolved, and outside everything else, so refusals are logged too.
+    app.add_middleware(RequestContextMiddleware)
 
     # Outermost: X-Forwarded-* only from the exact trusted proxies (ADR-0015 §5, T-PROXY-01).
     if app_settings.trusted_proxies:

@@ -27,15 +27,21 @@ def alembic_config(url: str) -> Config:
 
 
 class Database:
-    def __init__(self, url: str) -> None:
+    def __init__(self, url: str, *, connect_timeout: int = 5) -> None:
         self.url = url
         parsed = make_url(url)
-        kwargs: dict[str, Any] = {"pool_pre_ping": True}
+        # R5-D P2-6: SQLAlchemy errors never carry bound values ([parameters: …]) into logs or
+        # tracebacks (token hashes, sealed secrets, audit details).
+        kwargs: dict[str, Any] = {"pool_pre_ping": True, "hide_parameters": True}
         if parsed.get_backend_name() == "sqlite":
             database = parsed.database
             if database and database != ":memory:":
                 Path(database).parent.mkdir(parents=True, exist_ok=True)
             kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
+        elif parsed.get_backend_name() == "postgresql":
+            # R5-B2: an unreachable server fails within seconds instead of hanging start-up,
+            # the readiness check or a request (libpq's default is to wait indefinitely).
+            kwargs["connect_args"] = {"connect_timeout": connect_timeout}
         self.engine: Engine = create_engine(url, **kwargs)
         if parsed.get_backend_name() == "sqlite":
             event.listen(self.engine, "connect", _sqlite_pragmas)

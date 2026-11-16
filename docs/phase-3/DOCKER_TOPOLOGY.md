@@ -1,8 +1,15 @@
 # Docker Compose Topology (Phase 3.1B)
 
-- Status: **Architecture accepted (ADR-0014, 2026-11-14).** No Dockerfile or Compose file
-  exists yet; they are written in Phase 3.2a only after approval. The snippets below are
-  design sketches, not files to copy.
+- Status: **Architecture accepted (ADR-0014, 2026-11-14).** Written as a design before 3.2a;
+  the snippets below are design sketches, not files to copy.
+- **Update R5-B10 (2026-11-16), what exists now:** `docker/api/Dockerfile`,
+  `docker/backup/Dockerfile`, `compose.yaml` (local/CI, with Caddy) since 3.2a, and the cloud
+  overlay `compose.linode.yaml` (R5-B1). The overlay differs from this design in its networks:
+  `ingress` (NPM ↔ api, **internal**), `backend` (postgres, internal) and `egress` (api
+  outbound) replace `edge`; no service publishes a port because NPM (D-53) runs outside the
+  project and joins `ingress`. Backups are sealed on the host (`deploy/bin/techi-backupctl`,
+  age) instead of inside the backup container, and the off-site upload is a host step
+  (R5-B5). Nothing is deployed.
 - Decisions: [D-29, D-30, D-32, D-42](DECISIONS.md#d-26).
 
 ---

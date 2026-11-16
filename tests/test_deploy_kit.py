@@ -1,0 +1,170 @@
+"""R5-B6: the deployment kit is non-destructive by default and consistent with the overlay."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from deploy.techi_ops import preflight
+from tests.markers import posix_only, posix_shell
+
+ROOT = Path(__file__).resolve().parents[1]
+DEPLOY = ROOT / "deploy"
+
+
+@posix_only
+def test_entry_points_are_executable() -> None:
+    for script in (DEPLOY / "bin").iterdir():
+        assert script.stat().st_mode & stat.S_IXUSR, script.name
+
+
+def test_python_entry_points_and_modules_need_only_the_stdlib() -> None:
+    for script in (DEPLOY / "bin").iterdir():
+        text = script.read_text()
+        if text.startswith("#!/usr/bin/env python3"):
+            assert "from deploy.techi_ops" in text, script.name
+    for module in (DEPLOY / "techi_ops").glob("*.py"):
+        imports = re.findall(r"^\s*(?:from|import) ([\w.]+)", module.read_text(), re.M)
+        third_party = {i.split(".")[0] for i in imports} - set(
+            __import__("sys").stdlib_module_names
+        )
+        assert third_party <= {"deploy", "__future__"}, (module.name, third_party)
+
+
+def test_nothing_in_the_kit_installs_or_enables_anything() -> None:
+    for path in list((DEPLOY / "bin").iterdir()) + list((DEPLOY / "techi_ops").glob("*.py")):
+        text = path.read_text()
+        for forbidden in ("systemctl enable", "systemctl start", "daemon-reload", "apt-get",
+                          "curl ", "wget ", "docker network connect", "ssh "):  # fmt: skip
+            assert forbidden not in text, (path.name, forbidden)
+
+
+def test_systemd_units_never_pull_or_build_and_run_the_preflight() -> None:
+    unit = (DEPLOY / "systemd" / "techi.service").read_text()
+    assert "--pull never" in unit and "--no-build" in unit and "--wait" in unit
+    assert "ExecStartPre=/opt/techi/deploy/bin/techi-preflight" in unit
+    assert "compose.linode.yaml" in unit
+    backup = (DEPLOY / "systemd" / "techi-backup.service").read_text()
+    assert "techi-backup-run --execute" in backup
+    tmpfiles = (DEPLOY / "systemd" / "techi-tmpfiles.conf").read_text()
+    assert "d /run/techi/backup-staging 0700 10001 10001" in tmpfiles
+
+
+def test_env_template_lists_every_variable_and_fails_the_preflight_as_is() -> None:
+    template = DEPLOY / "env" / "techi.env.example"
+    values = preflight.parse_env_file(template)
+    assert set(preflight.REQUIRED) | set(preflight.DEFINED) <= set(values)
+    report = preflight.Report()
+    preflight.check_env(values, report)
+    assert not report.passed  # placeholders are never accepted
+    text = template.read_text()
+    assert not preflight.SECRET_VALUE.search(text)
+    assert not re.search(r"\b\d{1,3}(\.\d{1,3}){3}\b", text)
+
+
+def test_overlay_variables_are_in_the_template() -> None:
+    overlay = (ROOT / "compose.linode.yaml").read_text()
+    used = set(re.findall(r"\$\{(TECHI_[A-Z_]+)", overlay))
+    used |= set(re.findall(r"\$\{(TECHI_[A-Z_]+)", (ROOT / "compose.yaml").read_text()))
+    values = preflight.parse_env_file(DEPLOY / "env" / "techi.env.example")
+    assert used - {"TECHI_RESTORE_DB"} <= set(values), used - set(values)
+
+
+def _shm_is_tmpfs() -> bool:
+    from deploy.techi_ops.common import on_tmpfs
+
+    shm = Path("/dev/shm")
+    return shm.is_dir() and on_tmpfs(shm) is True
+
+
+def _staging(tmp_path: Path, on_tmpfs: bool) -> Path:
+    import tempfile
+
+    base = Path(tempfile.mkdtemp(dir="/dev/shm")) if on_tmpfs else tmp_path
+    staging = base / "staging"
+    staging.mkdir(mode=0o700)
+    staging.chmod(0o700)
+    return staging
+
+
+@pytest.fixture
+def fake_path(tmp_path: Path) -> dict[str, str]:
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    marker = tmp_path / "docker-called"
+    docker = bindir / "docker"
+    docker.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+    docker.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("TECHI_")}
+    env["PATH"] = f"{bindir}{os.pathsep}{env['PATH']}"
+    env["TECHI_ENV_FILE"] = str(tmp_path / "techi.env")
+    env["MARKER"] = str(marker)
+    return env
+
+
+def _run(env: dict[str, str], staging: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    Path(env["TECHI_ENV_FILE"]).write_text(f"TECHI_BACKUP_DIR={staging}\n")
+    script = DEPLOY / "bin" / "techi-backup-run"
+    return subprocess.run(["bash", str(script), *args], env=env, capture_output=True, text=True,
+                          check=False)  # fmt: skip
+
+
+@posix_shell
+@pytest.mark.skipif(not _shm_is_tmpfs(), reason="needs a real tmpfs (/dev/shm on Linux)")
+def test_backup_run_is_a_dry_run_by_default(fake_path: dict[str, str], tmp_path: Path) -> None:
+    staging = _staging(tmp_path, on_tmpfs=True)
+    try:
+        result = _run(fake_path, staging)
+        assert result.returncode == 0, result.stderr
+        assert "DRY RUN" in result.stdout and "run --rm backup" in result.stdout
+        assert f"seal --staging {staging}" in result.stdout  # the env file's TECHI_BACKUP_DIR
+        assert not Path(fake_path["MARKER"]).exists()  # docker was never called
+        (staging / "techi-x.dump").write_text("plaintext")
+        for args in ([], ["--execute"]):
+            refused = _run(fake_path, staging, *args)
+            assert refused.returncode == 2 and "not empty" in refused.stderr
+        assert not Path(fake_path["MARKER"]).exists()
+    finally:
+        import shutil as _shutil
+
+        _shutil.rmtree(staging.parent, ignore_errors=True)  # the directory this test created
+
+
+@posix_shell
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash not available")
+def test_backup_run_refuses_staging_that_is_not_tmpfs(fake_path: dict[str, str],
+                                                       tmp_path: Path) -> None:  # fmt: skip
+    staging = _staging(tmp_path, on_tmpfs=False)  # a normal disk directory
+    for args in ([], ["--execute"]):
+        result = _run(fake_path, staging, *args)
+        assert result.returncode == 2, result.stdout
+        assert "tmpfs" in result.stderr and "nothing was started" in result.stderr
+    assert not Path(fake_path["MARKER"]).exists()
+
+
+def test_runbooks_exist_and_name_their_approval_gates() -> None:
+    runbooks = DEPLOY / "runbooks"
+    for name in ("deploy-dry-run.md", "rollback.md", "disaster-recovery.md",
+                 "totp-enrolment.md"):  # fmt: skip
+        text = (runbooks / name).read_text()
+        assert "approval" in text.lower(), name
+        assert "BROKER_WRITES_LOCKED" in text, name
+
+
+def test_every_read_write_path_is_created_by_tmpfiles() -> None:
+    """R5-D P3-3: a missing ReadWritePaths= directory makes systemd refuse the unit."""
+    tmpfiles = (DEPLOY / "systemd" / "techi-tmpfiles.conf").read_text()
+    created = {line.split()[1] for line in tmpfiles.splitlines() if line.startswith("d ")}
+    for unit in (DEPLOY / "systemd").glob("*.service"):
+        for line in unit.read_text().splitlines():
+            if line.startswith("ReadWritePaths="):
+                for path in line.split("=", 1)[1].split():
+                    assert path in created, (unit.name, path)
+            if line.startswith("Environment=DOCKER_CONFIG="):
+                assert line.split("=", 2)[2] in created, unit.name

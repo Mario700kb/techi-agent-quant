@@ -267,3 +267,71 @@ jobs:
           persist-credentials: false
       - name: Rehearsal (R3 §13.6 condition 4; T-CMP-*, T-BAK-01/02, A-1)
         run: tools/ci/compose-rehearsal.sh
+
+  # R5-B9: the cloud overlay (compose.linode.yaml) behind an NPM-like edge (append semantics),
+  # with spoofed X-Forwarded-For / X-Real-IP, TOTP enrolment through the proxy, SSE, body
+  # limit, unknown Host and network isolation. The real NPM image is not D-06 approved; the
+  # edge is the pinned Caddy image configured like NPM (tests/edge/Caddyfile.npm-emulation).
+  edge-linux:
+    name: Cloud overlay behind an NPM-like edge on native Linux (R5-B9, T-PROXY-02)
+    runs-on: ubuntu-latest
+    needs: policy
+    env:
+      # Throw-away CI stack only (M0-D4, D-48): 18.6 never runs with real data.
+      TECHI_POSTGRES_IMAGE: postgres:18.6-bookworm@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Edge rehearsal (R5-B1/B2/B3/B9)
+        run: tools/ci/edge-rehearsal.sh
+
+  # R5-B4 / R5-D P2-3: the release path on every push. The archive is built from this commit for
+  # the VM's platform, Grype scans THAT image (--scan-with; Critical refuses the manifest), the
+  # image is removed, loaded back from the archive alone and verified against the manifest
+  # (SHA-256, image id, platform, recorded scan). Unsigned only here (no release key in CI).
+  # Nothing is pushed or uploaded (OD-10 is open).
+  release-artifact:
+    name: Release archive (linux/amd64; build, scan, reload, verify; never published)
+    runs-on: ubuntu-latest
+    needs: policy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"
+          python-version: "3.13"
+      - run: docker buildx version   # the runner's Buildx cannot be pinned; record it
+      - name: Install Grype (SHA-256 verified; M0-D3)
+        run: tools/ci/install-verified-binary.sh "$GRYPE_URL" "$GRYPE_SHA256" grype "$RUNNER_TEMP/bin"
+      - name: Reviewed waivers -> Grype config
+        run: uv run python tools/ci/grype_waivers.py security/grype-waivers.yaml --out "$RUNNER_TEMP/grype.yaml"
+      - name: Grype DB update (must succeed; fails closed)
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+          GRYPE_DB_VALIDATE_AGE: "true"
+          GRYPE_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          "$RUNNER_TEMP/bin/grype" db update
+          "$RUNNER_TEMP/bin/grype" db status
+      - name: Build and scan the api release archive from this commit
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+          GRYPE_DB_VALIDATE_AGE: "true"
+          GRYPE_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          python3 tools/release/release.py build --out "$RUNNER_TEMP/release" --platform linux/amd64 \
+            --scan-with "$RUNNER_TEMP/bin/grype" --grype-config "$RUNNER_TEMP/grype.yaml"
+      - name: Remove the image, then load and verify it from the archive alone
+        run: |
+          manifest="$(ls "$RUNNER_TEMP"/release/*.manifest.json)"
+          tag="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag"])' "$manifest")"
+          docker image rm "$tag"
+          python3 tools/release/release.py verify --manifest "$manifest" --load --allow-unsigned
+      - name: The loaded image passes the image policy (T-IMG-02/03)
+        run: |
+          manifest="$(ls "$RUNNER_TEMP"/release/*.manifest.json)"
+          image="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image_id"])' "$manifest")"
+          python3 tools/ci/check_image.py "$image"
