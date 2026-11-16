@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -24,7 +25,7 @@ from maq_brokers.mt5 import Mt5Broker
 from maq_brokers.testing import ASK, BID, BrokerContract, BrokerHarness
 from maq_core.clock import ManualClock
 from maq_core.domain import OrderRequest
-from maq_mt5_gateway.app import EventLog, create_app
+from maq_mt5_gateway.app import EventLog, GatewayKillSwitch, create_app
 from maq_mt5_gateway.cli import main, parse_args
 from tests.fakes.mt5_server import SimulatedTerminal
 
@@ -63,7 +64,9 @@ class running_stack:
         terminal.set_rates("EURUSD", [1.1 + i * 0.0001 for i in range(30)])
         server_broker = Mt5Broker(terminal, clock=ManualClock(T0))
         await server_broker.connect()
-        app = create_app(server_broker, token=TOKEN)
+        # A kill switch file that never exists: released (R5-H3-D; unconfigured is refused).
+        released = GatewayKillSwitch(Path(__file__).with_name("no-such-kill-switch"))
+        app = create_app(server_broker, token=TOKEN, kill_switch=released)
         self._lifespan = app.router.lifespan_context(app)
         await self._lifespan.__aenter__()
         client = Mt5GatewayBroker(

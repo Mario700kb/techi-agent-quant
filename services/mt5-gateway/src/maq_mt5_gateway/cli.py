@@ -12,6 +12,11 @@ Safety rules enforced at start-up (Phase 2):
 * **Encrypted transport (optional).** ``--ssl-certfile/--ssl-keyfile`` serve
   HTTPS; otherwise use a trusted tunnel (Tailscale, SSH) for remote access.
 * Every write route answers 403 (``maq_core.safety``).
+* **Kill switch and execution policy (R5-H3-D).** ``--kill-switch-file`` names a
+  file whose presence refuses every write (423). Without it, writes are refused
+  as well. ``--execution-policy`` loads the gateway-local DEMO account and symbol
+  allowlists and the maximum volume per order (JSON). Without it, every write is
+  refused (``no_execution_policy``). Neither option lifts any lock.
 * **Server time.** ``--server-offset-hours`` is the trade server's zone minus UTC
   (MetaQuotes-Demo: 2 in winter, 3 in summer). ``auto`` infers it from live ticks
   of liquid symbols at start-up; when that is impossible (weekend, quiet market)
@@ -28,9 +33,12 @@ import os
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 TOKEN_ENV = "MAQ_GATEWAY_TOKEN"
+KILL_SWITCH_ENV = "MAQ_GATEWAY_KILL_SWITCH_FILE"
+POLICY_ENV = "MAQ_GATEWAY_EXECUTION_POLICY"
 # Explicit allowlist (ipaddress.is_private also counts documentation and reserved ranges).
 PRIVATE_NETWORKS = tuple(
     ipaddress.ip_network(net)
@@ -106,7 +114,34 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--poll-interval", type=float, default=1.0, help="seconds between polls")
     parser.add_argument("--ssl-certfile", help="serve HTTPS with this certificate (PEM)")
     parser.add_argument("--ssl-keyfile", help="private key for --ssl-certfile (PEM)")
+    parser.add_argument(
+        "--kill-switch-file",
+        default=os.environ.get(KILL_SWITCH_ENV) or None,
+        help=f"a file whose presence refuses every write (default: ${KILL_SWITCH_ENV})",
+    )
+    parser.add_argument(
+        "--execution-policy",
+        default=os.environ.get(POLICY_ENV) or None,
+        help=f"JSON: DEMO account and symbol allowlists, max volume (default: ${POLICY_ENV})",
+    )
     return parser.parse_args(argv)
+
+
+def load_policy(path: str) -> Any:
+    """Read and validate the gateway-local execution policy (exits 2 on any problem)."""
+    import json
+
+    from maq_core.safety import ExecutionPolicy
+
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("the policy must be a JSON object")
+        return ExecutionPolicy.from_mapping(data)
+    except (OSError, ValueError) as error:
+        # The message names the problem, never the file's account values.
+        raise SystemExit(f"Refusing to start: bad execution policy {path}: "
+                         f"{type(error).__name__}: {str(error)[:200]}") from None  # fmt: skip
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -122,12 +157,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     if bool(args.ssl_certfile) != bool(args.ssl_keyfile):
         print("--ssl-certfile and --ssl-keyfile go together.", file=sys.stderr)
         return 2
+    if args.execution_policy:
+        from maq_core.safety import set_execution_policy
+
+        try:
+            set_execution_policy(load_policy(args.execution_policy))
+        except SystemExit as stop:
+            print(stop, file=sys.stderr)
+            return 2
 
     import uvicorn
 
     from maq_brokers.base import BrokerConnectionError
     from maq_brokers.mt5 import Mt5Broker
-    from maq_mt5_gateway.app import create_app, mask_login
+    from maq_mt5_gateway.app import GatewayKillSwitch, create_app, mask_login
     from maq_mt5_gateway.clock import ServerClock
 
     auto = args.server_offset_hours == "auto"
@@ -168,8 +211,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"maq-gateway: DEMO account {mask_login(account.login)} on {account.server}; "
             f"read-only, writes locked; listening on {scheme}://{args.host}:{args.port}"
         )
+        switch = GatewayKillSwitch(Path(args.kill_switch_file) if args.kill_switch_file else None)
         app = create_app(broker, token=token, poll=broker.poll, poll_interval=args.poll_interval,
-                         server_clock=clock)  # fmt: skip
+                         server_clock=clock, kill_switch=switch)  # fmt: skip
         config = uvicorn.Config(
             app,
             host=args.host,

@@ -10,6 +10,7 @@ Broker failures map onto status codes the client turns back into exceptions:
 503    ``no_price``                ``NoPriceError``
 403    ``execution_locked``        ``BrokerWriteRefused`` (Phase 1: every write)
 423    ``account_not_demo``        ``AccountNotAllowedError`` (Phase 2: DEMO only)
+423    ``kill_switch``             gateway-local kill switch engaged/unconfigured
 =====  ==========================  ===========================================
 
 Phase 2 (read-only Demo monitoring): data routes serve only while the broker
@@ -22,6 +23,22 @@ modify) ask the execution authorization boundary before calling the broker,
 and the MT5 adapter asks again. In Phase 1 both refuse: the gateway is a
 read-only window onto the terminal.
 
+R5-H3-D (every write stays refused while the code constants refuse):
+
+* While the constants refuse the write's origin, the route answers 403 at once,
+  without reading the terminal.
+* Otherwise the account is read **fresh** (never the 30 s cache of the data
+  routes; the cache is updated too), and the boundary decides with its type,
+  server and login against the gateway-local execution policy (DEMO account
+  and symbol allowlists, maximum volume).
+* A gateway-local **kill switch** answers 423 ``kill_switch`` to the writes that
+  can add risk, ``POST /orders`` and position **modify** (a modify could widen a
+  stop), while it is engaged, unreadable or not configured (fail closed).
+  **Close and cancel stay possible**: they reduce risk, and a kill-switch flatten
+  needs them. They still pass every lock, the policy and the fresh DEMO check.
+* Every write attempt is logged (action, client order id, symbol, outcome),
+  never the login or the token.
+
 Order rejections are not errors: ``POST /orders`` answers 200 with a REJECTED
 ``OrderResult``. Events are served by long polling (``GET /events?after=&wait=``),
 which survives flaky networks and proxies better than a socket.
@@ -31,6 +48,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
+import logging
 import platform
 import secrets
 import time
@@ -39,6 +58,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -54,7 +74,7 @@ from maq_brokers.base import (
     Subscription,
     UnknownSymbolError,
 )
-from maq_brokers.safety import authorize
+from maq_brokers.safety import venue_of
 from maq_core.domain import (
     AccountState,
     Bar,
@@ -68,7 +88,15 @@ from maq_core.domain import (
     Timeframe,
     WorkingOrder,
 )
-from maq_core.safety import BrokerWriteRefused, WriteAction, broker_writes_permitted
+from maq_core.safety import (
+    BrokerWriteRefused,
+    WriteAction,
+    WriteOrigin,
+    WriteRequest,
+    broker_writes_permitted,
+    mode_enabled,
+    require_broker_write,
+)
 from maq_mt5_gateway import __version__
 from maq_mt5_gateway.clock import ServerClock
 
@@ -120,6 +148,39 @@ def mask_login(login: object) -> str | None:
     return "*" * max(len(text) - 3, 1) + text[-3:]
 
 
+log = logging.getLogger("maq_mt5_gateway.writes")
+
+#: Writes the gateway kill switch refuses. Close and cancel reduce risk and stay allowed.
+KILL_SWITCH_REFUSES = frozenset({WriteAction.SUBMIT, WriteAction.MODIFY})
+
+
+class KillSwitchEngaged(Exception):
+    """The gateway-local kill switch refuses every write (HTTP 423)."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class GatewayKillSwitch:
+    """A file whose **presence** engages the switch. Anything unclear counts as engaged.
+
+    ``path=None`` means no kill switch is configured: writes are refused (fail closed).
+    """
+
+    path: Path | None
+
+    def problem(self) -> str | None:
+        if self.path is None:
+            return "no gateway kill switch is configured (--kill-switch-file)"
+        try:
+            engaged = self.path.exists()
+        except OSError as error:  # an unreadable location is not "released"
+            return f"the kill switch state cannot be read ({type(error).__name__})"
+        return "the gateway kill switch is engaged" if engaged else None
+
+
 class AccountGuard:
     """Serve data only for allowed account types; re-checks the account every ``ttl`` seconds."""
 
@@ -135,9 +196,13 @@ class AccountGuard:
         return self._kind
 
     async def refresh(self) -> str:
+        return (await self.fresh()).kind.value
+
+    async def fresh(self) -> AccountState:
+        """Read the account now (writes never use the cached kind) and update the cache."""
         account = await self._broker.account()
         self._kind, self._checked = account.kind.value, time.monotonic()
-        return self._kind
+        return account
 
     async def check(self) -> None:
         if self._kind is None or time.monotonic() - self._checked > self._ttl:
@@ -156,6 +221,7 @@ def create_app(
     allowed_account_kinds: frozenset[str] = ALLOWED_ACCOUNT_KINDS,
     account_check_ttl: float = 30.0,
     server_clock: ServerClock | None = None,
+    kill_switch: GatewayKillSwitch | None = None,
 ) -> FastAPI:
     """Build the API around a connected broker.
 
@@ -227,21 +293,55 @@ def create_app(
         body = {"error": "execution_locked", "codes": error.codes, "detail": str(error)}
         return JSONResponse(body, status_code=403)
 
-    def guard(
+    switch = kill_switch or GatewayKillSwitch(None)
+
+    @app.exception_handler(KillSwitchEngaged)
+    async def _kill_switch(_: Request, error: KillSwitchEngaged) -> JSONResponse:
+        return JSONResponse({"error": "kill_switch", "detail": error.reason}, status_code=423)
+
+    async def guard(
         action: WriteAction,
+        key: str | None = None,
         symbol: str | None = None,
         *,
         stop_loss: float | None = None,
         volume: float | None = None,
+        origin: WriteOrigin = WriteOrigin.RELAYED,
     ) -> None:
-        authorize(
-            broker,
-            action,
+        request = WriteRequest(
+            action=action,
+            venue=venue_of(broker),
             source=f"maq_mt5_gateway.{action.value}",
             symbol=symbol,
+            account_kind=account_guard.kind,
             stop_loss=stop_loss,
             volume=volume,
+            origin=origin,
         )
+        try:
+            if not mode_enabled(origin):
+                require_broker_write(request)  # locked: refuse without reading the terminal
+            account = await account_guard.fresh()
+            require_broker_write(
+                dataclasses.replace(
+                    request,
+                    account_kind=account.kind.value,
+                    account_server=account.server,
+                    account_login=str(account.login) if account.login is not None else None,
+                )
+            )
+            problem = switch.problem() if action in KILL_SWITCH_REFUSES else None
+            if problem is not None:
+                raise KillSwitchEngaged(problem)
+        except BrokerWriteRefused as refused:
+            log.warning("write refused: %s %s %s codes=%s", action.value, key or "-",
+                        symbol or "-", ",".join(refused.codes))  # fmt: skip
+            raise
+        except KillSwitchEngaged as engaged:
+            log.warning("write refused: %s %s %s kill_switch (%s)", action.value, key or "-",
+                        symbol or "-", engaged.reason)  # fmt: skip
+            raise
+        log.info("write authorized: %s %s %s", action.value, key or "-", symbol or "-")
 
     @app.exception_handler(BrokerConnectionError)
     async def _unavailable(_: Request, error: BrokerConnectionError) -> JSONResponse:
@@ -330,7 +430,8 @@ def create_app(
 
     @app.post("/orders", dependencies=auth)
     async def submit(order: OrderRequest) -> OrderResult:
-        guard(WriteAction.SUBMIT, order.symbol, stop_loss=order.sl, volume=order.volume)
+        await guard(WriteAction.SUBMIT, order.client_order_id, order.symbol, stop_loss=order.sl,
+                    volume=order.volume, origin=order.origin)  # fmt: skip
         return await broker.submit(order)
 
     @app.get("/orders/{client_order_id}", dependencies=data)
@@ -342,19 +443,19 @@ def create_app(
 
     @app.delete("/orders/{client_order_id}", dependencies=auth)
     async def cancel(client_order_id: str) -> OrderResult:
-        guard(WriteAction.CANCEL)
+        await guard(WriteAction.CANCEL, client_order_id)
         return await broker.cancel(client_order_id)
 
     @app.post("/positions/{position_id}/close", dependencies=auth)
     async def close_position(position_id: str, body: CloseRequest) -> OrderResult:
-        guard(WriteAction.CLOSE)
+        await guard(WriteAction.CLOSE, body.client_order_id)
         return await broker.close_position(
             position_id, client_order_id=body.client_order_id, volume=body.volume
         )
 
     @app.post("/positions/{position_id}/modify", dependencies=auth)
     async def modify_position(position_id: str, body: ModifyRequest) -> Position:
-        guard(WriteAction.MODIFY)
+        await guard(WriteAction.MODIFY, position_id, stop_loss=body.sl)
         return await broker.modify_position(position_id, sl=body.sl, tp=body.tp)
 
     @app.get("/events", dependencies=auth)

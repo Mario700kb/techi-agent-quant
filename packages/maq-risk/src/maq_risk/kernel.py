@@ -253,6 +253,20 @@ class RiskKernel:
                 same_side < limits.max_same_direction,
                 lambda: f"{same_side} {side} positions open, limit {limits.max_same_direction}",
             )
+        exposure_open = 0.0
+        if limits.max_symbol_exposure is not None and entry is not None:
+            exposure_open = sum(
+                spec.notional(p.volume, entry) for p in positions if p.symbol == proposal.symbol
+            )
+            exposure_cap = limits.max_symbol_exposure * max(account.equity, 0.0)
+            check(
+                "symbol_exposure",
+                exposure_open < exposure_cap,
+                lambda: (
+                    f"{proposal.symbol} exposure {exposure_open:.0f} already at or above "
+                    f"{limits.max_symbol_exposure:.0%} of equity ({exposure_cap:.0f})"
+                ),
+            )
         if limits.max_correlation is not None:
             stacked = sorted(
                 {
@@ -319,6 +333,12 @@ class RiskKernel:
                 limits.max_margin_usage * account.equity - account.margin, account.margin_free
             )
             caps["margin"] = max(headroom, 0.0) / margin_per_lot if margin_per_lot > 0 else 0.0
+            if limits.max_symbol_exposure is not None:
+                notional_per_lot = spec.notional(1.0, entry)
+                room = limits.max_symbol_exposure * max(account.equity, 0.0) - exposure_open
+                caps["symbol exposure"] = (
+                    max(room, 0.0) / notional_per_lot if notional_per_lot > 0 else 0.0
+                )
 
             binding = min(caps, key=lambda name: caps[name])
             volume = spec.floor_volume(caps[binding])

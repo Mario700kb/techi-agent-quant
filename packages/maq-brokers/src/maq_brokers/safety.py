@@ -27,7 +27,14 @@ from maq_core.domain import (
     Timeframe,
     WorkingOrder,
 )
-from maq_core.safety import Authorization, Venue, WriteAction, WriteRequest, require_broker_write
+from maq_core.safety import (
+    Authorization,
+    Venue,
+    WriteAction,
+    WriteOrigin,
+    WriteRequest,
+    require_broker_write,
+)
 
 
 def venue_of(broker: object) -> Venue:
@@ -47,6 +54,9 @@ def authorize(
     account_kind: str | None = None,
     stop_loss: float | None = None,
     volume: float | None = None,
+    origin: WriteOrigin = WriteOrigin.STRATEGY,
+    account_server: str | None = None,
+    account_login: str | None = None,
 ) -> Authorization:
     """Raise ``BrokerWriteRefused`` unless this write to ``broker`` is authorized."""
     return require_broker_write(
@@ -58,6 +68,9 @@ def authorize(
             account_kind=account_kind,
             stop_loss=stop_loss,
             volume=volume,
+            origin=origin,
+            account_server=account_server,
+            account_login=account_login,
         )
     )
 

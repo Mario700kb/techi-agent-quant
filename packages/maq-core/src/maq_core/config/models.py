@@ -418,6 +418,8 @@ class PreTradeChecks(StrictModel):
     news_blackout_minutes: NonNegativeInt = 30
     max_margin_usage: Annotated[float, Field(gt=0.0, le=1.0)] = 0.5  # of equity, after the trade
     max_volume_per_trade: Annotated[float, Field(gt=0.0)] | None = None
+    # Same-symbol notional / equity after the trade (2.0 = 200 %); None: not limited.
+    max_symbol_exposure: Annotated[float, Field(gt=0.0, le=100.0)] | None = None
     require_mandate_for_demo: bool = False  # real-money accounts always need one
 
     @model_validator(mode="after")

@@ -45,3 +45,9 @@ def research_signal(**overrides: Any) -> dict[str, Any]:
         else:
             signal[key] = value
     return signal
+
+
+# R5-H3-D: the synthetic allowlisted DEMO account used by `unlocked_boundary` (conftest).
+# Not a real account: the server name is invented and the login is a placeholder.
+TEST_DEMO_SERVER = "Synthetic-Demo"
+TEST_DEMO_LOGIN = "10000001"

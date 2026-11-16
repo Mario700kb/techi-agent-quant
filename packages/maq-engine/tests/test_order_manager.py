@@ -152,9 +152,16 @@ class TestUnknownOutcomes:
         assert await oms.submit(buy()) == result
         assert broker.submit_calls == 1
 
-    async def test_never_executed_order_is_settled_after_the_grace_period(
-        self, oms: OrderManager, broker: FlakyBroker, paper: PaperBroker, clock: ManualClock
+    async def test_never_answered_order_stays_unresolved_until_an_operator_decides(
+        self,
+        oms: OrderManager,
+        broker: FlakyBroker,
+        paper: PaperBroker,
+        clock: ManualClock,
+        store: EventStore,
     ) -> None:
+        # R5-H3-D (H2-F04): "no broker record after the grace period" is NOT proof that
+        # the order failed. It used to be settled as REJECTED automatically.
         broker.fail_submit = "before"
         pending = await oms.submit(buy())
         assert pending.status is OrderStatus.SUBMITTED
@@ -162,18 +169,27 @@ class TestUnknownOutcomes:
         assert [r.client_order_id for r in oms.open_questions()] == ["maq-k1"]
 
         report = await oms.reconcile()
-        assert report.still_unknown == ["maq-k1"]  # too early to give up
+        assert report.still_unknown == ["maq-k1"] and report.needs_review == []
 
         clock.advance(seconds=61)
         report = await oms.reconcile()
-        assert report.still_unknown == []
-        [settled] = report.settled
-        assert settled.reject_reason is RejectReason.NOT_FOUND
-        assert await paper.positions() == []
-        # Resubmitting the same key does not send it again.
+        assert report.settled == []  # never written off by time alone
+        assert report.still_unknown == ["maq-k1"] and report.needs_review == ["maq-k1"]
+        assert [r.client_order_id for r in oms.unresolved()] == ["maq-k1"]
+        assert kinds(store).count("order.outcome_unknown") == 1
+        await oms.reconcile()  # recorded once, not on every pass
+        assert kinds(store).count("order.outcome_unknown") == 1
+
+        # Resubmitting the same key looks it up again; it never sends a second time.
         broker.fail_submit = None
-        assert (await oms.submit(buy())).reject_reason is RejectReason.NOT_FOUND
-        assert broker.submit_calls == 1
+        again = await oms.submit(buy())
+        assert again.status is OrderStatus.SUBMITTED and broker.submit_calls == 1
+
+        settled = await oms.resolve_not_executed("maq-k1", operator="op", reason="no trace")
+        assert settled.reject_reason is RejectReason.NOT_FOUND
+        assert "operator" in settled.message
+        assert "order.resolved_by_operator" in kinds(store)
+        assert oms.unresolved() == [] and await paper.positions() == []
 
     async def test_lookup_waits_while_the_connection_is_down(
         self, oms: OrderManager, broker: FlakyBroker, clock: ManualClock
@@ -201,7 +217,12 @@ class TestRestart:
         assert [r.client_order_id for r in oms.open_questions()] == ["maq-k1"]
         clock.advance(minutes=2)
         report = await oms.reconcile()
-        assert report.settled[0].reject_reason is RejectReason.NOT_FOUND
+        # Whether the send happened before the crash is unknown: not settled as rejected.
+        assert report.settled == [] and report.needs_review == ["maq-k1"]
+        restarted = OrderManager(paper, store, clock)  # the unresolved state survives
+        assert [r.client_order_id for r in restarted.unresolved()] == ["maq-k1"]
+        settled = await restarted.resolve_not_executed("maq-k1", operator="op", reason="checked")
+        assert settled.reject_reason is RejectReason.NOT_FOUND
         assert await paper.positions() == []
 
     async def test_order_executed_but_result_not_recorded(

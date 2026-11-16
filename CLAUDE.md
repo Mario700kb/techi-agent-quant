@@ -230,6 +230,38 @@ code reads, add it to the schema too.
 - POSIX-only test parts use `tests/markers.py` (`posix_only`, `posix_shell`); fakes run through
   `sys.executable`, never a shebang.
 
+### R5-H3-D additions (trading safety behind the locks; nothing enabled)
+- Three code constants in `maq_core.safety`: `BROKER_WRITES_LOCKED = True` (master) and, under it,
+  `MANUAL_DEMO_WRITES_ENABLED = False` / `AUTO_DEMO_WRITES_ENABLED = False`. A write needs the master
+  lifted **and** its origin's constant. `WriteOrigin.AI` is refused everywhere, paper included.
+  This implements the ADR-0010 Amendment 1 **draft** (not yet accepted). Never flip a constant
+  without a separate, reviewed approval.
+- `OrderRequest.origin` (default `strategy`) travels to the gateway and the MT5 adapter. Adapter and
+  transport layers use `relayed` only for close/modify/cancel.
+- Every broker write needs a configured `ExecutionPolicy` (DEMO `(server, login)` allowlist, symbol
+  allowlist, `max_volume_per_order`). Without one: `no_execution_policy`. Logins never go into a
+  message or a log line. A MODIFY must keep a positive stop (sl=None would delete it in MT5).
+- The MT5 adapter and the gateway read the account **fresh** right before every write
+  (`Mt5Broker._confirm_account`, `AccountGuard.fresh`). A cached account kind never authorizes a
+  write. While the constants refuse, they refuse without reading the terminal.
+- The gateway has a local kill switch (`--kill-switch-file`). If the file exists, or its state
+  cannot be read, or none is configured, **submit and modify** answer 423. Close and cancel stay
+  possible: they reduce risk, and a flatten needs them. The engine works the same way: its kill
+  switch blocks new orders only.
+- The order origin is **trusted, not proven** (H3D-8): any gateway-token holder can claim
+  `operator_ticket`. No production module may construct that origin until a reviewed order-intent
+  service exists (`test_no_production_code_claims_an_operator_ticket_yet`). Per-origin gateway
+  credentials are a precondition for lifting any mode lock.
+- `OrderManager`: "no broker record after the grace period" is **not** a rejection. It becomes
+  `OrderOutcomeUnknown`, and only `resolve_not_executed(operator=, reason=)` settles it, after a
+  final look-up and a positions check. While any order has an unknown outcome, new orders are
+  refused (`unresolved_orders`). The kill switch, duplicate detection and `OrderLimits` (counted
+  from the log) guard new orders only; closes are never blocked by them. Every refusal is an
+  `ExecutionRefused` event with all of its codes.
+- Tests: `unlocked_boundary` (root conftest) lifts the constants but keeps every other rule. Use it to
+  test the defences behind the locks. `simulated_broker_writes` still bypasses the boundary for
+  adapter mechanics.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

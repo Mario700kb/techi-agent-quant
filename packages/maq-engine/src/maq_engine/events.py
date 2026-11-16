@@ -41,11 +41,34 @@ class OrderUpdated(Event):
     result: OrderResult
 
 
+class OrderOutcomeUnknown(Event):
+    """The broker still has no record of the order after the grace period (R5-H3-D).
+
+    That is **not** proof that it was not executed: a timeout, a lagging history or
+    a rewritten comment can hide a fill. The order stays unresolved, and every new
+    order on the account is refused, until it settles or an operator resolves it.
+    """
+
+    kind: Literal["order.outcome_unknown"] = "order.outcome_unknown"
+    client_order_id: str
+    detail: str
+
+
+class OrderResolvedByOperator(Event):
+    """An operator declared an unresolved order not executed, after a final look-up."""
+
+    kind: Literal["order.resolved_by_operator"] = "order.resolved_by_operator"
+    client_order_id: str
+    operator: str
+    reason: str
+
+
 class IssueKind(StrEnum):
     ORPHAN_POSITION = "orphan_position"  # at the broker, never opened by us
     MISSING_POSITION = "missing_position"  # we opened it, the broker has no trace of it
     UNEXPECTED_TRANSITION = "unexpected_transition"
     CLOSE_FAILED = "close_failed"
+    UNKNOWN_OUTCOME = "unknown_outcome"  # no broker record after the grace period (R5-H3-D)
 
 
 class ReconciliationIssue(Event):

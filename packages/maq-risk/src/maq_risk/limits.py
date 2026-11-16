@@ -53,6 +53,9 @@ class RiskLimits:
     news_blackout: timedelta = field(default_factory=lambda: timedelta(minutes=30))
     max_margin_usage: float = 0.5
     max_volume_per_trade: float | None = None
+    # Same-symbol notional (open positions + this order, account currency) as a
+    # fraction of equity, e.g. 2.0 = 200 % (R5-H3-D). None: not limited.
+    max_symbol_exposure: float | None = None
     require_mandate_for_demo: bool = False
     # Sizing
     min_confidence: float = 0.5
@@ -66,6 +69,8 @@ class RiskLimits:
         _fraction("max_margin_usage", self.max_margin_usage)
         _fraction("max_spread_to_stop", self.max_spread_to_stop)
         _fraction("min_confidence_multiplier", self.min_confidence_multiplier)
+        if self.max_symbol_exposure is not None:
+            _fraction("max_symbol_exposure", self.max_symbol_exposure, 100.0)
         if not 0.0 <= self.min_confidence < 1.0:
             raise ValueError("min_confidence must be in [0, 1)")
         if not 0.0 <= self.min_stop_atr < self.max_stop_atr:
@@ -113,6 +118,7 @@ class RiskLimits:
             news_blackout=timedelta(minutes=pre.news_blackout_minutes),
             max_margin_usage=pre.max_margin_usage,
             max_volume_per_trade=pre.max_volume_per_trade,
+            max_symbol_exposure=pre.max_symbol_exposure,
             require_mandate_for_demo=pre.require_mandate_for_demo,
             min_confidence=sizing.min_confidence,
             min_confidence_multiplier=sizing.min_confidence_multiplier,

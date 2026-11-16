@@ -34,7 +34,7 @@ import shutil
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import httpx
 import pytest
@@ -64,7 +64,7 @@ from maq_engine.events import ExecutionRefused, OrderRequested
 from maq_mt5_gateway.app import create_app
 from maq_risk.kill_switch import KillSwitch
 from maq_risk.models import KillSwitchMode
-from tests.factories import research_signal
+from tests.factories import TEST_DEMO_LOGIN, TEST_DEMO_SERVER, research_signal
 from tests.fakes import mt5 as c
 from tests.fakes.mt5 import FakeMT5
 from tests.fakes.mt5_server import SimulatedTerminal
@@ -134,8 +134,18 @@ class TestAuthorizationBoundary:
             "account_kind": "demo",
             "stop_loss": 1.08,
             "volume": 0.1,
+            # R5-H3-D: the synthetic allowlisted DEMO account of `unlocked_boundary`
+            "account_server": TEST_DEMO_SERVER,
+            "account_login": TEST_DEMO_LOGIN,
         }
         return WriteRequest(**(base | overrides))
+
+    # As shipped: the master lock, both mode locks and the missing execution policy.
+    LOCKED: ClassVar[list[RefusalCode]] = [
+        RefusalCode.PHASE_LOCK,
+        RefusalCode.MODE_LOCKED,
+        RefusalCode.NO_EXECUTION_POLICY,
+    ]
 
     def test_the_lock_is_on_and_is_a_code_constant(self) -> None:
         assert safety.BROKER_WRITES_LOCKED is True
@@ -149,7 +159,7 @@ class TestAuthorizationBoundary:
     ) -> None:
         decision = evaluate_write(self.request(action=action))
         assert not decision.allowed
-        assert [r.code for r in decision.refusals] == [RefusalCode.PHASE_LOCK]
+        assert [r.code for r in decision.refusals] == self.LOCKED
 
     def test_paper_venue_is_allowed(self) -> None:
         assert evaluate_write(self.request(venue=Venue.PAPER)).allowed
@@ -167,31 +177,25 @@ class TestAuthorizationBoundary:
         ],
     )
     def test_account_rules_hold_even_without_the_lock(
-        self, monkeypatch: pytest.MonkeyPatch, kind: str | None, code: RefusalCode
+        self, unlocked_boundary: object, kind: str | None, code: RefusalCode
     ) -> None:
-        monkeypatch.setattr(safety, "BROKER_WRITES_LOCKED", False)
         decision = evaluate_write(self.request(account_kind=kind))
         assert not decision.allowed
         assert [r.code for r in decision.refusals] == [code]
 
     @pytest.mark.parametrize("stop_loss", [None, 0.0, -1.0, float("nan"), float("inf")])
     def test_an_order_needs_a_stop_loss_even_without_the_lock(
-        self, monkeypatch: pytest.MonkeyPatch, stop_loss: float | None
+        self, unlocked_boundary: object, stop_loss: float | None
     ) -> None:
-        monkeypatch.setattr(safety, "BROKER_WRITES_LOCKED", False)
         decision = evaluate_write(self.request(stop_loss=stop_loss))
         assert [r.code for r in decision.refusals] == [RefusalCode.MISSING_STOP_LOSS]
 
     @pytest.mark.parametrize("volume", [None, 0.0, -0.1, float("nan")])
-    def test_an_order_needs_a_volume(
-        self, monkeypatch: pytest.MonkeyPatch, volume: float | None
-    ) -> None:
-        monkeypatch.setattr(safety, "BROKER_WRITES_LOCKED", False)
+    def test_an_order_needs_a_volume(self, unlocked_boundary: object, volume: float | None) -> None:
         decision = evaluate_write(self.request(volume=volume))
         assert [r.code for r in decision.refusals] == [RefusalCode.INVALID_VOLUME]
 
-    def test_closing_on_a_demo_account_needs_no_stop(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(safety, "BROKER_WRITES_LOCKED", False)
+    def test_closing_on_a_demo_account_needs_no_stop(self, unlocked_boundary: object) -> None:
         decision = evaluate_write(self.request(action=WriteAction.CLOSE, stop_loss=None))
         assert decision.allowed
 
@@ -199,6 +203,8 @@ class TestAuthorizationBoundary:
         decision = evaluate_write(self.request(account_kind="real", stop_loss=None, symbol=None))
         assert {r.code for r in decision.refusals} == {
             RefusalCode.PHASE_LOCK,
+            RefusalCode.MODE_LOCKED,
+            RefusalCode.NO_EXECUTION_POLICY,
             RefusalCode.ACCOUNT_REAL,
             RefusalCode.MISSING_STOP_LOSS,
             RefusalCode.MISSING_SYMBOL,
@@ -212,7 +218,7 @@ class TestAuthorizationBoundary:
                 require_broker_write(self.request(source="test.journal"))
         finally:
             remove()
-        assert raised.value.codes == ["phase_lock"]
+        assert raised.value.codes == ["phase_lock", "mode_locked", "no_execution_policy"]
         assert seen and seen[-1].source == "test.journal"
         assert safety.recent_refusals()[-1].source == "test.journal"
 
@@ -266,7 +272,11 @@ class TestLegacyExecutor:
     ) -> None:
         result = execute_signal(buy_signal(), live_cfg(), mt5_cfg, positions=[])
         assert result.status == "refused"
-        assert result.errors == ["execution_refused:phase_lock"]
+        assert result.errors == [
+            "execution_refused:phase_lock",
+            "execution_refused:mode_locked",
+            "execution_refused:no_execution_policy",
+        ]
         assert result.order_request is not None  # what it would have sent, for the record
         assert mt5.sent_requests == []
 
@@ -729,7 +739,8 @@ class TestOrderManager:
             events = list(store.events())
             assert not any(isinstance(e, OrderRequested) for e in events)
             [refused] = [e for e in events if isinstance(e, ExecutionRefused)]
-            assert refused.codes == ["phase_lock"] and refused.action == "submit"
+            assert refused.codes == ["phase_lock", "mode_locked", "no_execution_policy"]
+            assert refused.action == "submit"
         assert terminal.sent_requests == []
 
     async def test_flatten_is_recorded_not_sent(

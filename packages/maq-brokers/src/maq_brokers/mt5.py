@@ -19,7 +19,10 @@ Gateway service or directly. Everything else talks to it through the
   replay old deals.
 * **Execution authorization.** ``submit``, ``cancel``, ``close_position`` and
   ``modify_position`` call ``maq_core.safety`` before touching the terminal;
-  in Phase 1 every one of them raises ``BrokerWriteRefused``.
+  in Phase 1 every one of them raises ``BrokerWriteRefused``. When the code
+  constants would allow a write, the account is read **again** immediately
+  before ``order_send`` (``_confirm_account``): a cached account type never
+  authorizes a write, and an account switched since the last read is refused.
 * **Server time.** MT5 reports times in the trade server's zone as if they were
   UTC. Pass ``server_time_offset`` (server minus UTC, e.g. +2h or +3h for most
   FX brokers) to get real UTC timestamps.
@@ -31,6 +34,7 @@ a simulated trade server, through the same contract suite as ``PaperBroker``.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import functools
 import re
 from collections.abc import Callable, Sequence
@@ -73,7 +77,14 @@ from maq_core.domain import (
     Timeframe,
     WorkingOrder,
 )
-from maq_core.safety import Venue, WriteAction, WriteRequest, require_broker_write
+from maq_core.safety import (
+    Venue,
+    WriteAction,
+    WriteOrigin,
+    WriteRequest,
+    mode_enabled,
+    require_broker_write,
+)
 
 # Trade server return codes (stable MQL5 values).
 DONE, PLACED, DONE_PARTIAL = 10009, 10008, 10010
@@ -171,6 +182,8 @@ class Mt5Broker:
         self._seen_deals: set[int] = set()
         self._connected = False
         self._account_kind: str | None = None  # last kind account() reported
+        self._account_server: str | None = None
+        self._account_login: str | None = None  # never logged; only for the allowlist
 
     @property
     def name(self) -> str:
@@ -297,6 +310,8 @@ class Mt5Broker:
             and bool(getattr(info, "trade_expert", True)),
         )
         self._account_kind = state.kind.value
+        self._account_server = state.server
+        self._account_login = str(state.login) if state.login is not None else None
         return state
 
     async def available_symbols(self) -> list[str]:
@@ -365,21 +380,55 @@ class Mt5Broker:
         *,
         stop_loss: float | None = None,
         volume: float | None = None,
-    ) -> None:
+        origin: WriteOrigin = WriteOrigin.RELAYED,
+    ) -> WriteRequest:
+        """First check, without touching the terminal.
+
+        While the code constants refuse this origin, it refuses at once (no IO), with
+        the last account read in the reasons. Otherwise it decides nothing: the
+        account (type, server, login) is decided only by :meth:`_confirm_account`,
+        with a fresh read right before ``order_send``. A cached account never
+        authorizes a write.
+        """
+        request = WriteRequest(
+            action=action,
+            venue=Venue.BROKER,
+            source=f"maq_brokers.mt5.{action.value}",
+            symbol=symbol,
+            account_kind=self._account_kind,
+            stop_loss=stop_loss,
+            volume=volume,
+            origin=origin,
+            account_server=self._account_server,
+            account_login=self._account_login,
+        )
+        if not mode_enabled(origin):
+            require_broker_write(request)
+        return request
+
+    async def _confirm_account(self, request: WriteRequest) -> None:
+        """Read the account again and re-authorize: never trust a cached account type.
+
+        A failed read raises ``BrokerConnectionError`` before anything is sent. A
+        switch to a REAL, CONTEST, unknown or non-allowlisted account since the last
+        read is refused here, immediately before ``order_send``.
+        """
+        if not mode_enabled(request.origin):
+            require_broker_write(request)  # still locked: refuse without reading
+            return
+        state = await self.account()
         require_broker_write(
-            WriteRequest(
-                action=action,
-                venue=Venue.BROKER,
-                source=f"maq_brokers.mt5.{action.value}",
-                symbol=symbol,
-                account_kind=self._account_kind,
-                stop_loss=stop_loss,
-                volume=volume,
+            dataclasses.replace(
+                request,
+                account_kind=state.kind.value,
+                account_server=state.server,
+                account_login=str(state.login) if state.login is not None else None,
             )
         )
 
     async def submit(self, order: OrderRequest) -> OrderResult:
-        self._authorize(WriteAction.SUBMIT, order.symbol, stop_loss=order.sl, volume=order.volume)
+        write = self._authorize(WriteAction.SUBMIT, order.symbol, stop_loss=order.sl,
+                                volume=order.volume, origin=order.origin)  # fmt: skip
         existing = await self.find_order(order.client_order_id)
         if existing is not None:
             return existing
@@ -423,7 +472,7 @@ class Mt5Broker:
             request["expiration"] = int((order.expires_at + self._offset).timestamp())
         filling = [mt5.ORDER_FILLING_RETURN] if pending else self._filling_types(info)
         result = await self._send(request, filling, order.client_order_id, order.symbol,
-                                  order.side, order.volume)  # fmt: skip
+                                  order.side, order.volume, write=write)  # fmt: skip
         await self.poll()
         return result
 
@@ -455,10 +504,11 @@ class Mt5Broker:
         return cached
 
     async def cancel(self, client_order_id: str) -> OrderResult:
-        self._authorize(WriteAction.CANCEL)
+        write = self._authorize(WriteAction.CANCEL)
         mt5 = self._require()
         for row in await self._query("orders_get"):
             if comment_matches(str(row.comment), client_order_id):
+                await self._confirm_account(write)
                 response = await self._call(
                     "order_send", {"action": mt5.TRADE_ACTION_REMOVE, "order": int(row.ticket)}
                 )
@@ -496,7 +546,7 @@ class Mt5Broker:
     async def close_position(
         self, position_id: str, *, client_order_id: str, volume: float | None = None
     ) -> OrderResult:
-        self._authorize(WriteAction.CLOSE)
+        write = self._authorize(WriteAction.CLOSE)
         existing = await self.find_order(client_order_id)
         if existing is not None:
             return existing
@@ -522,14 +572,15 @@ class Mt5Broker:
             "type_time": mt5.ORDER_TIME_GTC,
         }
         result = await self._send(request, self._filling_types(info), client_order_id,
-                                  row.symbol, close_side, lots, position_id=position_id)  # fmt: skip
+                                  row.symbol, close_side, lots, position_id=position_id,
+                                  write=write)  # fmt: skip
         await self.poll()
         return result
 
     async def modify_position(
         self, position_id: str, *, sl: float | None, tp: float | None
     ) -> Position:
-        self._authorize(WriteAction.MODIFY)
+        write = self._authorize(WriteAction.MODIFY, stop_loss=sl)
         row = await self._position_row(position_id)
         spec = await self.symbol_spec(row.symbol)
         mt5 = self._require()
@@ -541,6 +592,7 @@ class Mt5Broker:
             "tp": spec.normalize_price(tp) if tp is not None else 0.0,
             "magic": int(row.magic),
         }
+        await self._confirm_account(write)
         response = await self._call("order_send", request)
         if response is None:
             raise BrokerConnectionError(f"order_send failed: {await self._last_error()}")
@@ -665,9 +717,11 @@ class Mt5Broker:
         volume: float,
         *,
         position_id: str | None = None,
+        write: WriteRequest,
     ) -> OrderResult:
         now = self._clock.now()
         response: Any = None
+        confirmed = False
         for filling in filling_types:
             request["type_filling"] = filling
             check = await self._call("order_check", request)
@@ -681,6 +735,9 @@ class Mt5Broker:
                     _rejected(key, symbol, side, volume, reason, str(check.comment), now,
                               str(check.retcode))
                 )  # fmt: skip
+            if not confirmed:
+                await self._confirm_account(write)  # fresh account, right before the send
+                confirmed = True
             response = await self._call("order_send", request)
             if response is None:
                 raise BrokerConnectionError(f"order_send got no answer: {await self._last_error()}")

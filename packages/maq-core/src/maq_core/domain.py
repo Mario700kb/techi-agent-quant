@@ -23,6 +23,8 @@ from typing import Annotated, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from maq_core.safety import WriteOrigin
+
 # Tolerance for float noise when comparing against a volume or price grid,
 # e.g. 0.3 / 0.1 == 2.9999999999999996.
 GRID_EPSILON = 1e-9
@@ -422,9 +424,14 @@ class OrderRequest(DomainModel):
     max_slippage_points: Annotated[int, Field(ge=0)] = 20
     magic: Annotated[int, Field(ge=0)] = 0
     expires_at: UtcDatetime | None = None  # LIMIT / STOP only
+    # Who decided the order (R5-H3-D). It travels with the order, so the gateway and
+    # the MT5 adapter apply the same mode lock as the caller. Unset means automated.
+    origin: WriteOrigin = WriteOrigin.STRATEGY
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
+        if self.origin is WriteOrigin.RELAYED:
+            raise ValueError("an order states its real origin; 'relayed' is for adapter layers")
         if self.type is not OrderType.MARKET and self.price is None:
             raise ValueError(f"a {self.type} order needs a price")
         if self.type is OrderType.MARKET and self.expires_at is not None:

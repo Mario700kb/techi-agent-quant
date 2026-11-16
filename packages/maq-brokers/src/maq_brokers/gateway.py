@@ -51,7 +51,9 @@ from maq_core.safety import (
     RefusalCode,
     Venue,
     WriteAction,
+    WriteOrigin,
     WriteRequest,
+    mode_enabled,
     require_broker_write,
 )
 
@@ -166,9 +168,17 @@ class Mt5GatewayBroker:
         *,
         stop_loss: float | None = None,
         volume: float | None = None,
+        origin: WriteOrigin = WriteOrigin.RELAYED,
     ) -> None:
-        # The account type is not known client-side: refused as unknown unless the
-        # lock is lifted *and* a later phase passes it in. The gateway checks again.
+        """Refuse before any HTTP request while the code constants refuse this origin.
+
+        The account (type, server, login) is not known on this side: the login never
+        leaves the gateway host. When a trading mode is enabled, the gateway decides
+        with a fresh account read and its own allowlists, and the MT5 adapter
+        decides again.
+        """
+        if mode_enabled(origin):
+            return
         require_broker_write(
             WriteRequest(
                 action=action,
@@ -177,11 +187,13 @@ class Mt5GatewayBroker:
                 symbol=symbol,
                 stop_loss=stop_loss,
                 volume=volume,
+                origin=origin,
             )
         )
 
     async def submit(self, order: OrderRequest) -> OrderResult:
-        self._authorize(WriteAction.SUBMIT, order.symbol, stop_loss=order.sl, volume=order.volume)
+        self._authorize(WriteAction.SUBMIT, order.symbol, stop_loss=order.sl, volume=order.volume,
+                        origin=order.origin)  # fmt: skip
         data = await self._request("POST", "/orders", json=order.model_dump(mode="json"))
         return OrderResult.model_validate(data)
 
@@ -209,7 +221,7 @@ class Mt5GatewayBroker:
     async def modify_position(
         self, position_id: str, *, sl: float | None, tp: float | None
     ) -> Position:
-        self._authorize(WriteAction.MODIFY)
+        self._authorize(WriteAction.MODIFY, stop_loss=sl)
         data = await self._request(
             "POST", f"/positions/{position_id}/modify", json={"sl": sl, "tp": tp}
         )
