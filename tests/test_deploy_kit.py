@@ -150,6 +150,24 @@ def test_backup_run_refuses_staging_that_is_not_tmpfs(fake_path: dict[str, str],
     assert not Path(fake_path["MARKER"]).exists()
 
 
+@posix_shell
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash not available")
+@pytest.mark.parametrize("overlays", ["../compose.evil.yaml", "/etc/compose.x.yaml",
+                                      "compose.onprem.yaml x.yaml", "compose.a/b.yaml"])  # fmt: skip
+def test_backup_run_refuses_overlay_paths(fake_path: dict[str, str], tmp_path: Path,
+                                          overlays: str) -> None:  # fmt: skip
+    """C-6: TECHI_COMPOSE_OVERLAYS holds plain file names only, checked before anything runs."""
+    staging = _staging(tmp_path, on_tmpfs=False)
+    result = _run({**fake_path, "TECHI_COMPOSE_OVERLAYS": overlays}, staging)
+    assert result.returncode == 2 and "invalid overlay name" in result.stderr
+    assert not Path(fake_path["MARKER"]).exists()
+
+
+def test_backup_run_overlays_default_to_the_cloud_file() -> None:
+    script = (DEPLOY / "bin" / "techi-backup-run").read_text()
+    assert 'OVERLAYS="${TECHI_COMPOSE_OVERLAYS:-compose.linode.yaml}"' in script
+
+
 def test_runbooks_exist_and_name_their_approval_gates() -> None:
     runbooks = DEPLOY / "runbooks"
     for name in ("deploy-dry-run.md", "rollback.md", "disaster-recovery.md",

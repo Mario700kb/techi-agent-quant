@@ -9,6 +9,10 @@
 #                                        after the encrypted set is complete and verified)
 #   4. off-site copy, if configured     (techi-backupctl upload --backend local-dir; s3 BLOCKED)
 #   5. freshness report                 (techi-backupctl status)
+#
+# TECHI_COMPOSE_OVERLAYS (C-6): the overlay file names of the RUNNING stack, space-separated,
+# inside the project dir (default compose.linode.yaml). It must be exactly the set the stack was
+# started with, otherwise `compose run` may recreate the running services.
 set -euo pipefail
 
 EXECUTE=0
@@ -24,8 +28,17 @@ OUT="${TECHI_SEALED_DIR:-/var/backups/techi}"
 RECIPIENTS="${TECHI_AGE_RECIPIENTS:-/etc/techi/backup/age-recipients.txt}"
 OFFSITE="${TECHI_OFFSITE_DIR:-}"
 CTL="$HERE/techi-backupctl"
-C=(docker compose --project-directory "$PROJECT" --env-file "$ENV_FILE"
-   -f "$PROJECT/compose.yaml" -f "$PROJECT/compose.linode.yaml" --profile backup)
+OVERLAYS="${TECHI_COMPOSE_OVERLAYS:-compose.linode.yaml}"
+C=(docker compose --project-directory "$PROJECT" --env-file "$ENV_FILE" -f "$PROJECT/compose.yaml")
+for overlay in $OVERLAYS; do
+  # a plain file name inside the project dir, never a path (the same rule as techi-preflight)
+  if ! [[ "$overlay" =~ ^compose\.[a-z0-9.-]+\.yaml$ ]]; then
+    echo "techi-backup-run: REFUSED: invalid overlay name in TECHI_COMPOSE_OVERLAYS: $overlay" >&2
+    exit 2
+  fi
+  C+=(-f "$PROJECT/$overlay")
+done
+C+=(--profile backup)
 
 # R5-D P2-2: the staging directory is the TECHI_BACKUP_DIR that Compose will mount (same env
 # file), and it must be private, on tmpfs and empty BEFORE any dump is written, in a dry run
