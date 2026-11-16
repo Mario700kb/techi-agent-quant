@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from pathlib import Path
 
@@ -306,3 +307,41 @@ def test_installer_refuses_bad_input(tmp_path: Path) -> None:
                                 capture_output=True, text=True, check=False)  # fmt: skip
         assert result.returncode != 0
         assert not any(tmp_path.iterdir())
+
+
+class TestImagePinsHaveOneSource:
+    """R5-G G1/G2: a digest bump must reach every file at once. The CI Caddy gate scans the
+    digest in compose.yaml only, so the edge emulator (tests/edge) must use the same one; the
+    PostgreSQL pin (B-OP-2) touches several workflow lines that must stay identical."""
+
+    PIN = re.compile(r"\b(caddy|postgres):([0-9][^\s\"'@]*)@sha256:([0-9a-f]{64})")
+    FILES = ("compose.yaml", "compose.linode.yaml", "tests/edge/*.yaml", ".github/workflows/*.yml",
+             "deploy/**/*", "tools/ci/*.sh", "docker/**/Dockerfile")  # fmt: skip
+
+    def pins(self) -> dict[str, list[tuple[str, str, str]]]:
+        found: dict[str, list[tuple[str, str, str]]] = {}
+        for pattern in self.FILES:
+            for path in sorted(ROOT.glob(pattern)):
+                if not path.is_file() or "__pycache__" in path.parts:
+                    continue
+                text = path.read_text(encoding="utf-8", errors="ignore")
+                rel = path.relative_to(ROOT).as_posix()
+                for image, tag, digest in self.PIN.findall(text):
+                    found.setdefault(image, []).append((rel, tag, digest))
+        return found
+
+    def test_caddy_has_exactly_one_pin_everywhere(self) -> None:
+        caddy = self.pins()["caddy"]
+        assert {"compose.yaml", "tests/edge/compose.edge-test.yaml"} <= {f for f, _, _ in caddy}
+        assert len({(tag, digest) for _, tag, digest in caddy}) == 1, caddy
+
+    def test_each_postgres_tag_has_one_digest(self) -> None:
+        by_tag: dict[str, set[str]] = {}
+        for _, tag, digest in self.pins().get("postgres", []):
+            by_tag.setdefault(tag, set()).add(digest)
+        assert by_tag and all(len(d) == 1 for d in by_tag.values()), by_tag
+
+    def test_ci_only_postgres_never_reaches_the_deployment_files(self) -> None:
+        for path, tag, _ in self.pins().get("postgres", []):
+            if tag.startswith("18.6"):
+                assert path.startswith((".github/workflows/", "tools/ci/")), path

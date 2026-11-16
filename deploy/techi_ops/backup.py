@@ -14,6 +14,8 @@ tool is the one place where encryption happens:
               ``--identity --work-dir <tmpfs>`` also decrypt and check the plaintext SHA-256.
 ``decrypt``   for a restore drill: decrypt a set into a private directory, ready for
               ``docker compose --profile backup run --rm restore <dump>`` (a NEW database).
+              Plugin identities (``AGE-PLUGIN-…``) and passphrase-encrypted identity files
+              (uninspectable) are refused before age runs (R5-G, H1).
 ``upload``    copy a sealed set off-site through a backend and verify it there. Backends:
               ``local-dir`` (a mounted directory; also the test double). ``s3`` is BLOCKED: no
               S3 client is approved (D-06) and no bucket exists (3.2b).
@@ -63,6 +65,9 @@ STATE = re.compile(r"^techi-state-(\d{8}T\d{6}Z)\.tar$")
 MANIFEST = re.compile(r"^techi-backup-(\d{8}T\d{6}Z)\.manifest\.json$")
 PLAINTEXT_MAGIC = (b"PGDMP",)  # pg_dump custom format; a ciphertext must never start like this
 RECIPIENT = re.compile(r"^(age1[02-9ac-hj-np-z]{58}|ssh-(ed25519|rsa) [A-Za-z0-9+/=]+( \S+)?)$")
+IDENTITY_LINE = re.compile(r"^AGE-SECRET-KEY-1[0-9A-Z]+$")  # X25519 identity; age checks the key
+SSH_PRIVATE = ("-----BEGIN OPENSSH PRIVATE KEY-----", "-----BEGIN RSA PRIVATE KEY-----")
+ENCRYPTED_IDENTITY = (AGE_HEADER, b"-----BEGIN AGE ENCRYPTED FILE-----")
 
 
 def stamp_time(stamp: str) -> datetime:
@@ -84,6 +89,44 @@ def load_recipients(path: Path) -> list[str]:
     if bad:
         raise Refused(f"not an age/SSH public recipient: {', '.join(bad)}…")
     return lines
+
+
+def check_identity_file(path: Path) -> str:
+    """The identity handed to ``age -d -i`` (R5-G). Accepted: X25519 ``AGE-SECRET-KEY-1…``
+    lines (comments allowed) or an SSH private key. Refused: plugin identities
+    (``AGE-PLUGIN-…``): age would run an external ``age-plugin-<name>`` program, the
+    GHSA-32gq-x56h-299c class (fixed upstream in age 1.2.1, still present in Ubuntu 24.04's
+    age 1.1.1). Also refused (H1 review): a passphrase-encrypted identity file, because age
+    parses its decrypted content with the same plugin-aware parser and that content cannot be
+    inspected here; decrypt it onto tmpfs first (``age -d -o``, scrypt only) and pass the
+    result. Any other line is refused too. The content is never echoed. Returns the kind."""
+    if not path.is_file():
+        raise Refused(f"identity file {path} does not exist")
+    require_not_writable_by_others(path, "identity file")
+    data = path.read_bytes()
+    if data.startswith(ENCRYPTED_IDENTITY):
+        raise Refused(f"identity file {path} is passphrase-encrypted: its content (which may "
+                      "hold plugin identities) cannot be checked; decrypt it onto tmpfs with "
+                      "`age -d -o` first and pass the plaintext identity")  # fmt: skip
+    # age decides "SSH key" from the file's first bytes (no whitespace skipped): match it exactly
+    if data.startswith(tuple(header.encode() for header in SSH_PRIVATE)):
+        return "ssh"
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise Refused(f"identity file {path} is not a text identity file") from None
+    lines = [
+        ln.strip() for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")
+    ]
+    if not lines:
+        raise Refused(f"identity file {path} holds no identity")
+    if any(ln.upper().startswith("AGE-PLUGIN-") for ln in lines):
+        raise Refused("plugin identities are refused: age would start an external age-plugin-* "
+                      "program (GHSA-32gq-x56h-299c class); use an X25519 identity")  # fmt: skip
+    bad = sum(1 for ln in lines if not IDENTITY_LINE.match(ln))
+    if bad:
+        raise Refused(f"identity file {path}: {bad} line(s) are not X25519 age identities")
+    return "x25519"
 
 
 def find_age(explicit: str | None) -> str:
@@ -247,8 +290,8 @@ class Ctl:
         manifest = load_set(manifest_path)
         require_private_dir(to, "decrypt directory")
         require_tmpfs(to, "decrypt directory", self.mounts, allow_disk)
-        if not identity.is_file():
-            raise Refused(f"identity file {identity} does not exist")
+        identity = identity.absolute()  # age reads stdin for `-i -`: never hand it a bare name
+        identity_kind = check_identity_file(identity)
         require_private_dir(identity.parent, "identity directory")
         age = find_age(age_path)
         restored = []
@@ -268,7 +311,8 @@ class Ctl:
                             f"{entry['plaintext_sha256']}  {target.name}\n".encode())  # fmt: skip
             restored.append(target.name)
         write_exclusive(to / manifest["anchor_file"], (manifest["anchor"] + "\n").encode())
-        return {"decrypted": restored, "to": str(to), "anchor": manifest["anchor"]}
+        return {"decrypted": restored, "to": str(to), "anchor": manifest["anchor"],
+                "identity": identity_kind}  # fmt: skip
 
     # ------------------------------------------------------------------ upload
     def upload(self, manifest_path: Path, backend: str, target: Path | None) -> dict[str, Any]:

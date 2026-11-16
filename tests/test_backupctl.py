@@ -545,3 +545,112 @@ def test_real_mount_table_enforces_tmpfs(env: dict) -> None:
         assert ctl.decrypt(manifest, env["identity"], shm, env["age"])["decrypted"]
     finally:
         shutil.rmtree(shm, ignore_errors=True)  # only the directory this test created
+
+
+class TestR5GIdentityPolicy:
+    """R5-G G3: the identity given to ``age -d`` can never make age start a plugin program
+    (GHSA-32gq-x56h-299c class; Ubuntu 24.04 ships age 1.1.1 without the upstream fix)."""
+
+    PLUGIN = "AGE-PLUGIN-YUBIKEY-1QQQQQQQQQQ"  # gitleaks:allow (synthetic)
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            f"{PLUGIN}\n",
+            f"# created: today\n{IDENTITY}\n{PLUGIN}\n",  # one plugin line among valid ones
+            "age-plugin-evil-1abc\n",  # case does not matter
+        ],
+    )
+    def test_plugin_identity_is_refused_before_age_runs(self, env: dict, content: str) -> None:
+        result = seal(env)
+        calls: list[list[str]] = []
+
+        def recording(args: list[str] | tuple[str, ...]) -> Result:
+            calls.append(list(args))
+            return via_python(args)
+
+        env["identity"].write_text(content)
+        restore = private(env["tmp"] / "r")
+        with pytest.raises(Refused, match="plugin identities are refused") as refused:
+            Ctl(run=recording, mounts=env["mounts"]).decrypt(
+                env["out"] / result["manifest"], env["identity"], restore, env["age"]
+            )
+        assert calls == [] and list(restore.iterdir()) == []
+        assert "YUBIKEY-1Q" not in str(refused.value) and "evil-1abc" not in str(refused.value)
+
+    @pytest.mark.parametrize(
+        ("content", "reason"),
+        [
+            ("", "holds no identity"),
+            ("# only a comment\n", "holds no identity"),
+            ("not-an-identity\n", r"1 line\(s\) are not X25519"),
+            (f"{IDENTITY}\nsomething else\n", r"1 line\(s\) are not X25519"),
+            # age only treats a file as an SSH key when it *starts* with -----BEGIN (H1 review)
+            (f" {backup.SSH_PRIVATE[0]}\nAAAA\n", "are not X25519"),
+        ],
+    )
+    def test_anything_else_is_refused(self, env: dict, content: str, reason: str) -> None:
+        env["identity"].write_text(content)
+        with pytest.raises(Refused, match=reason):
+            backup.check_identity_file(env["identity"])
+
+    @pytest.mark.parametrize("head", [backup.AGE_HEADER, b"-----BEGIN AGE ENCRYPTED FILE-----\n"])
+    def test_passphrase_encrypted_identity_is_refused_before_age_runs(
+        self, env: dict, head: bytes
+    ) -> None:
+        """H1 review: age 1.1.1 parses the decrypted content of an encrypted identity with the
+        plugin-aware parser, so an uninspectable file could still start a plugin."""
+        result = seal(env)
+        calls: list[list[str]] = []
+
+        def recording(args: list[str] | tuple[str, ...]) -> Result:
+            calls.append(list(args))
+            return via_python(args)
+
+        env["identity"].write_bytes(head + b"-> scrypt c2FsdA 18\n--- mac\n\x00\x01")
+        restore = private(env["tmp"] / "r")
+        with pytest.raises(Refused, match="passphrase-encrypted"):
+            Ctl(run=recording, mounts=env["mounts"]).decrypt(
+                env["out"] / result["manifest"], env["identity"], restore, env["age"]
+            )
+        assert calls == [] and list(restore.iterdir()) == []
+
+    def test_accepted_kinds(self, env: dict) -> None:
+        identity = env["identity"]
+        identity.write_text(f"# created: 2026-11-16\n# public key: {RECIPIENT}\n{IDENTITY}\n")
+        assert backup.check_identity_file(identity) == "x25519"
+        identity.write_text(
+            "-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n"
+        )
+        assert backup.check_identity_file(identity) == "ssh"
+
+    def test_round_trip_reports_the_identity_kind(
+        self, env: dict, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result = seal(env)
+        calls: list[list[str]] = []
+
+        def recording(args: list[str] | tuple[str, ...]) -> Result:
+            calls.append(list(args))
+            return via_python(args)
+
+        # a relative identity path (even one named "-", which age reads as stdin) reaches age
+        # only as an absolute path
+        monkeypatch.chdir(env["identity"].parent)
+        done = Ctl(run=recording, mounts=env["mounts"]).decrypt(
+            env["out"] / result["manifest"], Path(env["identity"].name),
+            private(env["tmp"] / "r"), env["age"])  # fmt: skip
+        assert done["identity"] == "x25519" and done["decrypted"]
+        identities = [args[args.index("-i") + 1] for args in calls if "-i" in args]
+        assert identities and all(Path(i).is_absolute() for i in identities), identities
+
+    @posix_only
+    def test_writable_identity_is_refused(self, env: dict) -> None:
+        env["identity"].chmod(0o666)
+        with pytest.raises(Refused, match="writable"):
+            backup.check_identity_file(env["identity"])
+
+    def test_plugin_recipients_never_match(self) -> None:
+        assert not backup.RECIPIENT.match("age1yubikey1" + "q" * 50)
+        assert not backup.RECIPIENT.match("age1" + "q" * 57 + "1")
+        assert backup.RECIPIENT.match(RECIPIENT)
