@@ -196,15 +196,18 @@ jobs:
         run: |
           "$RUNNER_TEMP/bin/grype" db update
           "$RUNNER_TEMP/bin/grype" db status
-      - name: Scan the Caddy proxy image (fails on critical; R3 A-2)
+      - name: Build and scan the Caddy edge image (fails on critical; R3 A-2, G-7 / D-59)
+        # The image that runs is the derived edge image (official Caddy pin + zlib fix), so that
+        # is what the gate scans. The base is the one Caddy pin in compose.yaml.
         env:
           GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
           GRYPE_DB_VALIDATE_AGE: "true"
           GRYPE_CHECK_FOR_APP_UPDATE: "false"
         run: |
-          image="$(grep -Eo 'caddy:[^ ]+@sha256:[0-9a-f]{64}' compose.yaml)"
-          echo "scanning $image"
-          "$RUNNER_TEMP/bin/grype" "$image" --config "$RUNNER_TEMP/grype.yaml" \
+          base="$(grep -Eo 'caddy:[^ ]+@sha256:[0-9a-f]{64}' compose.yaml)"
+          echo "base $base"
+          docker build -f docker/edge/Dockerfile --build-arg "CADDY_IMAGE=$base" -t techi-edge:ci .
+          "$RUNNER_TEMP/bin/grype" techi-edge:ci --config "$RUNNER_TEMP/grype.yaml" \
             --fail-on critical -o table
 
   image-postgres-report:

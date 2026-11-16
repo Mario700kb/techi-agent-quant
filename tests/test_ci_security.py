@@ -127,6 +127,26 @@ class TestRepositoryPolicy:
         caddy = [s for s in steps if "Caddy" in s.get("name", "")]
         assert caddy and "--fail-on critical" in caddy[0]["run"]
         assert "caddy:[^ ]+@sha256:" in caddy[0]["run"]  # the digest pinned in compose.yaml
+        # G-7 / D-59: the gate scans the image that runs (the derived edge image), not the base
+        assert "docker build -f docker/edge/Dockerfile" in caddy[0]["run"]
+        assert 'grype" techi-edge:ci' in caddy[0]["run"]
+
+    def test_edge_image_is_the_official_pin_plus_only_the_zlib_fix(self) -> None:
+        # G-7 / D-59: no default base (fails closed), exact zlib version, nothing else changed.
+        text = (ROOT / "docker/edge/Dockerfile").read_text(encoding="utf-8")
+        code = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        assert code[:2] == ["ARG CADDY_IMAGE", "FROM ${CADDY_IMAGE}"]
+        assert "ARG ZLIB_VERSION=1.4-r0" in code
+        assert sum(ln.startswith("RUN ") for ln in code) == 1
+        assert 'apk add --no-cache --upgrade "zlib=${ZLIB_VERSION}"' in text
+        assert not any(ln.startswith(("USER", "ENTRYPOINT", "CMD", "COPY", "ADD")) for ln in code)
+        proxy = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))["services"][
+            "proxy"]  # fmt: skip
+        assert proxy["image"] == "techi-edge:local"
+        assert proxy["build"]["dockerfile"] == "docker/edge/Dockerfile"
+        assert re.fullmatch(r"caddy:[0-9][^@]*@sha256:[0-9a-f]{64}",
+                            proxy["build"]["args"]["CADDY_IMAGE"])  # fmt: skip
+        assert proxy["user"] == "10002:10002" and proxy["read_only"] is True
 
     def test_binaries_are_sha256_pinned(self) -> None:
         env = load_workflow(SECURITY)["env"]

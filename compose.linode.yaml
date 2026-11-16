@@ -69,6 +69,7 @@ services:
     # Caddy is the local / CI proxy only (D-53). It is not part of the cloud topology: a
     # profile that is never enabled on the VM, and no published port even if it were.
     profiles: ["local-caddy"]
+    build: !reset null   # the VM never builds (G-7 / D-59 edge image)
     ports: !reset []
 
   backup:

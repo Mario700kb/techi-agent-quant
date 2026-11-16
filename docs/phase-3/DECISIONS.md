@@ -969,3 +969,40 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
   The concrete WireGuard items (51820/udp, `wg-quick@wg0`, `wg show`, `10.77.0.0/24`) are
   replaced, and the rest carries a D-54 note.
 - `BROKER_WRITES_LOCKED: Final = True` is unchanged.
+
+### D-59 · G-7 closed with a derived edge image (official Caddy pin + zlib fix)
+- **Decision (operator, 2026-11-16):** the edge/proxy runs a **derived image**,
+  `docker/edge/Dockerfile`: the official, digest-pinned `caddy:2.11.8-alpine@sha256:f6228111…`
+  with exactly one change, `apk add --no-cache --upgrade zlib=1.4-r0` (the Alpine-signed fixed
+  build of CVE-2026-4738, Critical). This **reverses the R4 restriction** ("no derived image, no
+  waiver") for this one image. Waivers stay forbidden: `security/grype-waivers.yaml` keeps
+  `ignore: []`, and the gate stays `--fail-on critical`.
+- **Why:** no official Caddy or Nginx image passes the gate (G7_REMEDIATION_REVIEW §5). The
+  cause is `alpine:3.24.4`, which still ships zlib 1.3.2-r1 although 1.4-r0 has been in
+  `v3.24/main` since 2026-11-06. Waiting (Option C) had no date and blocked every TLS edge.
+- **Evidence (2026-11-16, pinned Grype v0.121.2, DB built 2026-11-16T06:30:54Z, 0 waivers):**
+
+  | Image | Critical | High | Gate |
+  |---|---|---|---|
+  | official `caddy:2.11.8-alpine` (amd64) | 1 (zlib) | 4 | FAIL |
+  | derived `techi-edge` (amd64) | **0** | 4 | **PASS** |
+  | derived `techi-edge` (arm64) | **0** | 4 | **PASS** |
+
+  The 4 Highs are Caddy's own Go modules (go-jose v3/v4 GHSA-mgcc-cww5-fp2q, x/net
+  GO-2026-6860, klauspost/compress GO-2026-6865), identical in the official image. They are
+  fixed only by a Caddy release, not by this image.
+- **Rules:**
+  - `CADDY_IMAGE` has **no default** in the Dockerfile. `compose.yaml` passes the one Caddy
+    pin (`TestImagePinsHaveOneSource`), so a digest bump still reaches every file at once.
+  - `ZLIB_VERSION` is exact. If Alpine replaces 1.4-r0, the build **fails** instead of
+    installing an unreviewed version.
+  - No other layer: no USER/ENTRYPOINT/CMD/COPY change
+    (`test_edge_image_is_the_official_pin_plus_only_the_zlib_fix`). The container still runs
+    as `10002:10002`, read-only, `cap_drop: [ALL]`.
+  - CI `image-caddy` builds `techi-edge:ci` from the pin and scans **that** image.
+  - The VM never builds: the overlays reset `build:` on `proxy`. For deployment, the edge image
+    is built on the workstation for `linux/amd64`, scanned, and shipped like the api release.
+- **Exit:** when an official Caddy digest with zlib ≥ 1.4-r0 passes the gate and the 7-day rule
+  (D-06), `compose.yaml` goes back to `image: caddy:…@sha256:…` and `docker/edge/` is deleted.
+  The G7_REMEDIATION_REVIEW §7 watch continues for that.
+- `BROKER_WRITES_LOCKED: Final = True` is unchanged.

@@ -55,6 +55,7 @@ services:
   proxy:
     # Path T (B1 §9.2) re-enables an edge on 127.0.0.1 only, after G-7 (C-10).
     profiles: ["local-caddy"]
+    build: !reset null   # the VM never builds (G-7 / D-59 edge image)
     ports: !reset []
 
   backup:

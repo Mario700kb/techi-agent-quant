@@ -125,7 +125,13 @@ services:
     logging: *logging
 
   proxy:
-    image: caddy:2.11.8-alpine@sha256:f6228111e5fafa1a5238258d0858e103f10599b8d1659a146e7726681a002bb9
+    # G-7 / D-59: the official Caddy pin below plus the zlib fix (docker/edge/Dockerfile).
+    image: techi-edge:local
+    build:
+      context: .
+      dockerfile: docker/edge/Dockerfile
+      args:
+        CADDY_IMAGE: caddy:2.11.8-alpine@sha256:f6228111e5fafa1a5238258d0858e103f10599b8d1659a146e7726681a002bb9
     ports:
       - "127.0.0.1:8443:8443"   # loopback only in 3.2a
     volumes:
