@@ -15,7 +15,12 @@ FAIL (WARN does not fail). Checks:
 ``staging``   the backup staging directory is 0700, owned by 10001, and on tmpfs
 ``recipients`` (optional) the age recipients file holds public recipients only
 ``host``      MemTotal ≥ 3.5 GiB (the stack does not fit the current 1 GB plan; D-28/D-53)
-``compose``   (optional, ``--compose``) the merged configuration renders and publishes no port
+``compose``   (optional, ``--compose``) the merged configuration renders and publishes no port;
+              ``--overlay`` names the overlay files (default ``compose.linode.yaml``; C-6) and
+              ``--allow-loopback-edge`` accepts exactly one exception (C-10, on-prem Path T):
+              the ``proxy`` service publishing 127.0.0.1:8443 only, from a pinned image;
+              ``--allow-edge-bind IP`` the same on one RFC 1918 IPv4 address (the LAN edge,
+              whose source filter is deploy/host/techi-edge-firewall)
 """
 
 from __future__ import annotations
@@ -89,7 +94,12 @@ def check_env(env: dict[str, str], report: Report) -> None:
     if secretish:
         report.fail("env", f"secret-looking entries (secrets belong in files): "
                            f"{', '.join(sorted(secretish))}")  # fmt: skip
-    for key in ("TECHI_API_IMAGE", "TECHI_BACKUP_IMAGE", "TECHI_POSTGRES_IMAGE"):
+    for key in (
+        "TECHI_API_IMAGE",
+        "TECHI_BACKUP_IMAGE",
+        "TECHI_POSTGRES_IMAGE",
+        "TECHI_EDGE_IMAGE",
+    ):
         value = env.get(key, "")
         if value and not IMMUTABLE.search(value):
             report.fail("env", f"{key} is not an immutable reference (…@sha256:<64> or "
@@ -101,6 +111,9 @@ def check_env(env: dict[str, str], report: Report) -> None:
     if domain and (not HOSTNAME.match(domain) or domain.endswith((".local", ".localhost"))):
         report.fail("env", "TECHI_DOMAIN is not a public DNS host name")
     _check_addresses(env, report)
+    edge_ip = env.get("TECHI_EDGE_IP", "")
+    if edge_ip and (edge_ip == "127.0.0.1" or not edge_bind_allowed(edge_ip)):
+        report.fail("env", "TECHI_EDGE_IP must be an RFC 1918 IPv4 address (the VM's LAN address)")
     if env.get("TECHI_ADMIN_NETWORKS", "").strip():
         report.warn("env", "TECHI_ADMIN_NETWORKS is set: behind NPM a client address can be "
                            "chosen via X-Real-IP from trusted ranges; keep it empty and enrol "
@@ -231,22 +244,48 @@ def check_metadata_block(report: Report, run: Runner) -> None:
                                 "reach the metadata service (deploy/host/docker-user-metadata.rules)")  # fmt: skip
 
 
-def check_compose(compose: list[str], report: Report, run: Runner) -> None:
+OVERLAY_NAME = re.compile(r"^compose\.[a-z0-9.-]+\.yaml$")
+EDGE_PORT = {"target": 8443, "published": "8443", "protocol": "tcp"}
+
+
+def _is_edge(service: dict[str, Any], bind: str) -> bool:
+    ports = service.get("ports") or []
+    return (len(ports) == 1 and ports[0].get("host_ip") == bind
+            and all(ports[0].get(k) == v for k, v in EDGE_PORT.items()))  # fmt: skip
+
+
+def edge_bind_allowed(address: str) -> bool:
+    """127.0.0.1 (Path T) or one RFC 1918 IPv4 address (the filtered LAN edge)."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return ip.version == 4 and (str(ip) == "127.0.0.1" or is_rfc1918(ipaddress.ip_network(ip)))
+
+
+def check_compose(compose: list[str], report: Report, run: Runner,
+                  edge_bind: str | None = None) -> None:  # fmt: skip
     result = run([*compose, "config", "--format", "json"])
     if result.returncode != 0:
         report.fail("compose", "docker compose config failed (see `docker compose config`)")
         return
     services: dict[str, Any] = json.loads(result.stdout).get("services", {})
-    published = sorted(n for n, s in services.items() if s.get("ports"))
+    edge = services.get("proxy") if edge_bind else None
+    edge_ok = edge is not None and _is_edge(edge, str(edge_bind)) and bool(
+        IMMUTABLE.search(str(edge.get("image", ""))))  # fmt: skip
+    published = sorted(n for n, s in services.items() if s.get("ports")
+                       and not (n == "proxy" and edge_ok))  # fmt: skip
     built = sorted(n for n, s in services.items() if "build" in s)  # even an empty build: {}
     if published:
         report.fail("compose", f"services publish ports: {', '.join(published)}")
     if built:
         report.fail("compose", f"services would build on the VM: {', '.join(built)}")
-    if "proxy" in services:
-        report.fail("compose", "the local Caddy proxy is enabled")
-    if not published and not built and "proxy" not in services:
-        report.ok("compose", f"{len(services)} services, no published port, no build")
+    if "proxy" in services and not edge_ok:
+        report.fail("compose", "the proxy is enabled (only a pinned edge on 127.0.0.1:8443 is "
+                               "allowed, with --allow-loopback-edge / --allow-edge-bind)")  # fmt: skip
+    if not published and not built and ("proxy" not in services or edge_ok):
+        extra = f"; edge on {edge_bind}:8443 only" if edge_ok else ""
+        report.ok("compose", f"{len(services)} services, no LAN-published port, no build{extra}")
 
 
 def main(argv: list[str] | None = None, runner: Runner | None = None) -> int:
@@ -256,6 +295,19 @@ def main(argv: list[str] | None = None, runner: Runner | None = None) -> int:
     parser.add_argument("--project-dir", default="/opt/techi")
     parser.add_argument("--recipients")
     parser.add_argument("--compose", action="store_true", help="also render the merged config")
+    parser.add_argument("--overlay", action="append",
+                        help="overlay file name in the project dir (repeatable; default "
+                             "compose.linode.yaml)")  # fmt: skip
+    parser.add_argument(
+        "--allow-loopback-edge",
+        action="store_true",
+        help="accept the proxy publishing 127.0.0.1:8443 only (C-10, Path T)",
+    )
+    parser.add_argument(
+        "--allow-edge-bind",
+        metavar="IP",
+        help="accept the proxy publishing IP:8443 only (one RFC 1918 IPv4 address; LAN edge)",
+    )
     parser.add_argument("--check-metadata-block", action="store_true",
                         help="read DOCKER-USER (iptables -S) for the metadata block (root)")  # fmt: skip
     parser.add_argument("--api-uid", type=int, default=10001)
@@ -287,10 +339,28 @@ def main(argv: list[str] | None = None, runner: Runner | None = None) -> int:
             report.fail("recipients", str(error))
     check_host(report, Path(args.meminfo))
     if args.compose:
-        compose = ["docker", "compose", "--project-directory", args.project_dir, "--env-file",
-                   str(env_path), "-f", f"{args.project_dir}/compose.yaml", "-f",
-                   f"{args.project_dir}/compose.linode.yaml"]  # fmt: skip
-        check_compose(compose, report, runner or run_command)
+        overlays = args.overlay or ["compose.linode.yaml"]
+        bad = [o for o in overlays if not OVERLAY_NAME.match(o)]
+        if bad:  # a plain file name inside the project dir, never a path (C-6)
+            report.fail("compose", f"invalid overlay name: {', '.join(bad)}")
+        else:
+            compose = [
+                "docker",
+                "compose",
+                "--project-directory",
+                args.project_dir,
+                "--env-file",
+                str(env_path),
+                "-f",
+                f"{args.project_dir}/compose.yaml",
+            ]
+            for overlay in overlays:
+                compose += ["-f", f"{args.project_dir}/{overlay}"]
+            bind = args.allow_edge_bind or ("127.0.0.1" if args.allow_loopback_edge else None)
+            if bind is not None and not edge_bind_allowed(bind):
+                report.fail("compose", f"--allow-edge-bind {bind}: not 127.0.0.1 or RFC 1918 IPv4")
+            else:
+                check_compose(compose, report, runner or run_command, bind)
     if args.check_metadata_block:
         check_metadata_block(report, runner or run_command)
     if args.json:

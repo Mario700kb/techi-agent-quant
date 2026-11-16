@@ -1,0 +1,65 @@
+# On-prem LAN edge (C-10 LAN variant; D-59 image; compose.onprem.lan.yaml). The site is the VM's
+# LAN address TECHI_EDGE_IP (an env value of the proxy container, read when Caddy parses this
+# file). `tls internal`: Caddy's local CA, kept in TECHI_EDGE_DATA_DIR so the operator can trust
+# its root once. Browsers send no SNI for an IP address, hence `default_sni`.
+# Everything inside the site block is identical to docker/caddy/Caddyfile (test-enforced).
+
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+	default_sni {$TECHI_EDGE_IP}
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30s
+			write 60s
+			idle 120s
+		}
+	}
+}
+
+# Health check for the container only (loopback inside the proxy container).
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	respond /caddy-health 200
+}
+
+https://{$TECHI_EDGE_IP}:8443 {
+	tls internal
+	encode zstd gzip
+	# T-PROXY-03: the API has no uploads.
+	request_body {
+		max_size 1MB
+	}
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	}
+	reverse_proxy api:8000 {
+		# T-PROXY-02: replace, never append, any client-supplied forwarding header.
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto https
+		header_up -X-Forwarded-Host
+		header_up -X-Real-IP
+	}
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>headers>Authorization delete
+				request>headers>Cookie delete
+				request>headers>X-Csrf-Token delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+}
+
+# Any other Host gets nothing (T-WEB-01 at the proxy). The port is explicit: with default_sni
+# every TLS handshake on 8443 succeeds, so the refusal must live on 8443 too (not on 443).
+https://:8443 {
+	tls internal
+	abort
+}

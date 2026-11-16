@@ -176,6 +176,89 @@ def test_compose_check(layout: dict[str, Path]) -> None:
     assert code == 1 and "publish ports: proxy" in text and "build on the VM: migrate" in text
 
 
+EDGE_PORT = {"mode": "ingress", "host_ip": "127.0.0.1", "target": 8443, "published": "8443",
+             "protocol": "tcp"}  # fmt: skip
+EDGE = {"image": "sha256:" + "e" * 64, "ports": [EDGE_PORT]}
+
+
+def compose_runner(services: dict, seen: list | None = None) -> object:
+    def call(args: Sequence[str]) -> Result:
+        if seen is not None:
+            seen.append(list(args))
+        return Result(0, json.dumps({"services": services}), "")
+
+    return call
+
+
+def compose_failures(layout: dict[str, Path], services: dict, *extra: str) -> str:
+    _, report = run(layout, "--compose", *extra, runner=compose_runner(services))
+    return " | ".join(r["detail"] for r in report["results"]
+                      if r["check"] == "compose" and r["status"] == "FAIL")  # fmt: skip
+
+
+def test_loopback_edge_is_the_only_allowed_exception(layout: dict[str, Path]) -> None:
+    """C-10 (Path T): only a pinned proxy on 127.0.0.1:8443, and only with the flag."""
+    ok = {"api": {}, "postgres": {}, "migrate": {}}
+    flag = "--allow-loopback-edge"
+    assert compose_failures(layout, {**ok, "proxy": EDGE}, flag) == ""
+    assert "publish ports: proxy" in compose_failures(layout, {**ok, "proxy": EDGE})
+    lan = {**EDGE, "ports": [{**EDGE_PORT, "host_ip": "0.0.0.0"}]}
+    assert "publish ports: proxy" in compose_failures(layout, {**ok, "proxy": lan}, flag)
+    unpinned = {**EDGE, "image": "techi-edge:local"}
+    assert "proxy is enabled" in compose_failures(layout, {**ok, "proxy": unpinned}, flag)
+    two = {**EDGE, "ports": [EDGE_PORT, {**EDGE_PORT, "published": "9443"}]}
+    assert "publish ports: proxy" in compose_failures(layout, {**ok, "proxy": two}, flag)
+    other = {**ok, "proxy": EDGE, "api": {"ports": [EDGE_PORT]}}
+    assert "publish ports: api" in compose_failures(layout, other, flag)
+
+
+def test_lan_edge_bind_is_one_private_address(layout: dict[str, Path]) -> None:
+    """C-10 LAN variant: the proxy may publish on exactly the named RFC 1918 address."""
+    ok = {"api": {}, "postgres": {}, "migrate": {}}
+    lan = {**EDGE, "ports": [{**EDGE_PORT, "host_ip": "10.20.30.40"}]}
+    assert compose_failures(layout, {**ok, "proxy": lan}, "--allow-edge-bind", "10.20.30.40") == ""
+    # another address than the one allowed, or the loopback flag, does not cover it
+    assert "publish ports: proxy" in compose_failures(
+        layout, {**ok, "proxy": lan}, "--allow-edge-bind", "10.20.30.50")  # fmt: skip
+    assert "publish ports: proxy" in compose_failures(
+        layout, {**ok, "proxy": lan}, "--allow-loopback-edge")  # fmt: skip
+    for bad in ("0.0.0.0", "203.0.113.5", "fd00::1", "not-an-ip"):
+        text = compose_failures(layout, {**ok, "proxy": lan}, "--allow-edge-bind", bad)
+        assert "not 127.0.0.1 or RFC 1918" in text, bad
+
+
+@pytest.mark.parametrize(("value", "bad"), [("10.20.30.40", False), ("127.0.0.1", True),
+                                            ("203.0.113.5", True), ("0.0.0.0", True)])  # fmt: skip
+def test_edge_ip_env_value(layout: dict[str, Path], value: str, bad: bool) -> None:
+    edit(layout, TECHI_EDGE_IP=value)
+    _, report = run(layout)
+    assert ("TECHI_EDGE_IP must be" in failures(report)) is bad
+
+
+def test_overlays_are_plain_names_in_the_project_dir(layout: dict[str, Path]) -> None:
+    """C-6: the overlay is a setting, but only a file name (no path)."""
+    seen: list = []
+    ok = {"api": {}, "postgres": {}, "migrate": {}}
+    run(layout, "--compose", "--project-dir", "/opt/techi", "--overlay", "compose.onprem.yaml",
+        "--overlay", "compose.onprem.edge.yaml", runner=compose_runner(ok, seen))  # fmt: skip
+    files = [a for i, a in enumerate(seen[0]) if i and seen[0][i - 1] == "-f"]
+    assert files == ["/opt/techi/compose.yaml", "/opt/techi/compose.onprem.yaml",
+                     "/opt/techi/compose.onprem.edge.yaml"]  # fmt: skip
+    seen.clear()
+    run(layout, "--compose", "--project-dir", "/opt/techi", runner=compose_runner(ok, seen))
+    assert "/opt/techi/compose.linode.yaml" in seen[0]  # default unchanged
+    for bad in ("../compose.evil.yaml", "/etc/compose.x.yaml", "x.yaml", "compose.a/b.yaml"):
+        seen.clear()
+        text = compose_failures(layout, ok, "--overlay", bad)
+        assert "invalid overlay name" in text and not seen, bad
+
+
+def test_edge_image_must_be_immutable(layout: dict[str, Path]) -> None:
+    edit(layout, TECHI_EDGE_IMAGE="techi-edge:local")
+    _, report = run(layout)
+    assert "TECHI_EDGE_IMAGE is not an immutable reference" in failures(report)
+
+
 def test_the_preflight_writes_nothing(layout: dict[str, Path]) -> None:
     before = {p: p.stat().st_mtime_ns for p in layout["tmp"].rglob("*")}
     run(layout)

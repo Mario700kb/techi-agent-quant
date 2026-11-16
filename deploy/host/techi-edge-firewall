@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# TECHI LAN edge source filter (C-10 LAN variant; B1 §4.5). Docker-published ports bypass UFW
+# (DNAT happens before INPUT; the traffic goes FORWARD -> DOCKER-USER), so the edge port on the
+# VM's LAN address is filtered HERE: only TECHI_EDGE_ALLOWED_SOURCES may reach it, everything
+# else is dropped. Only rules tagged `techi-edge` are ever added or removed; the chain is never
+# flushed. Run by techi-edge-firewall.service (root).
+#
+#   techi-edge-firewall apply|remove|status [ENV_FILE]     (default /opt/techi/techi.env)
+set -euo pipefail
+action="${1:-status}"
+env_file="${2:-/opt/techi/techi.env}"
+TAG=techi-edge
+PORT=8443
+
+value() { sed -n "s/^$1=//p" "$env_file" | tail -n 1; }
+
+remove() {
+  local rule
+  while rule="$(iptables -S DOCKER-USER 2>/dev/null | grep -- "--comment $TAG" | head -n 1)" \
+        && [ -n "$rule" ]; do
+    # shellcheck disable=SC2086  # the rule is iptables' own output, split into its arguments
+    iptables ${rule/-A DOCKER-USER/-D DOCKER-USER}
+  done
+}
+
+case "$action" in
+  apply)
+    edge_ip="$(value TECHI_EDGE_IP)"
+    sources="$(value TECHI_EDGE_ALLOWED_SOURCES)"
+    # Validate before touching anything: an RFC 1918 IPv4 edge address and RFC 1918 sources.
+    python3 - "$edge_ip" "$sources" <<'PY'
+import ipaddress, sys
+rfc1918 = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+def private(net):
+    return net.version == 4 and any(net.subnet_of(p) for p in rfc1918)
+edge = ipaddress.ip_network(sys.argv[1] + "/32") if sys.argv[1] else None
+if edge is None or not private(edge):
+    sys.exit("techi-edge-firewall: TECHI_EDGE_IP must be an RFC 1918 IPv4 address")
+items = [s.strip() for s in sys.argv[2].split(",") if s.strip()]
+if not items:
+    sys.exit("techi-edge-firewall: TECHI_EDGE_ALLOWED_SOURCES is empty")
+for item in items:
+    net = ipaddress.ip_network(item, strict=True)
+    if not private(net) or net.prefixlen < 16:
+        sys.exit(f"techi-edge-firewall: {item} must be an RFC 1918 IPv4 network of /16 or smaller")
+PY
+    iptables -N DOCKER-USER 2>/dev/null || true
+    remove
+    match=(-p tcp -m conntrack --ctorigdst "$edge_ip" --ctorigdstport "$PORT" --ctdir ORIGINAL)
+    # Inserted at the top, DROP first, then each allowed source above it (RETURN: Docker's own
+    # chains then accept the published-port traffic as before).
+    iptables -I DOCKER-USER 1 "${match[@]}" -m comment --comment "$TAG" -j DROP
+    IFS=',' read -ra list <<< "$sources"
+    for src in "${list[@]}"; do
+      src="${src// /}"
+      [ -n "$src" ] && iptables -I DOCKER-USER 1 -s "$src" "${match[@]}" -m comment --comment "$TAG" -j RETURN
+    done
+    iptables -S DOCKER-USER | grep -- "--comment $TAG"
+    ;;
+  remove) remove ;;
+  status) iptables -S DOCKER-USER | grep -- "--comment $TAG" || echo "no techi-edge rules" ;;
+  *) echo "usage: techi-edge-firewall apply|remove|status [ENV_FILE]" >&2; exit 2 ;;
+esac

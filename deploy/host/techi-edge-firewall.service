@@ -1,0 +1,17 @@
+# TEMPLATE (C-10 LAN variant). /etc/systemd/system/techi-edge-firewall.service
+# Applies the DOCKER-USER source filter for the LAN edge BEFORE Docker starts its containers, and
+# again on every Docker (re)start (PartOf). See deploy/host/techi-edge-firewall.
+[Unit]
+Description=TECHI LAN edge source filter (DOCKER-USER)
+After=network-pre.target ufw.service
+Before=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/techi/deploy/host/techi-edge-firewall apply /opt/techi/techi.env
+ExecStop=/opt/techi/deploy/host/techi-edge-firewall remove /opt/techi/techi.env
+
+[Install]
+WantedBy=docker.service

@@ -1,0 +1,28 @@
+# TECHI Agent Quant — on-prem LAN edge (C-10 LAN variant; D-59 image). Applied ON TOP of Path T:
+#
+#   docker compose --project-directory /opt/techi --env-file /opt/techi/techi.env \
+#     -f compose.yaml -f compose.onprem.yaml -f compose.onprem.edge.yaml -f compose.onprem.lan.yaml
+#
+# The edge publishes 8443 on the VM's LAN address TECHI_EDGE_IP only (IPv4; nothing on IPv6),
+# and the dashboard origin becomes https://TECHI_EDGE_IP:8443 (one public origin: the SSH tunnel
+# to localhost no longer signs in). Docker-published ports bypass UFW, so the source filter is in
+# DOCKER-USER: deploy/host/techi-edge-firewall + techi-edge-firewall.service, which allow only
+# TECHI_EDGE_ALLOWED_SOURCES. TECHI_ADMIN_NETWORKS stays EMPTY here (enrolment is done).
+
+services:
+  api:
+    environment:
+      MAQ_API_ALLOWED_HOSTS: ${TECHI_EDGE_IP:?set TECHI_EDGE_IP (the VM's LAN IPv4 address)},127.0.0.1
+      MAQ_API_PUBLIC_ORIGIN: https://${TECHI_EDGE_IP:?set TECHI_EDGE_IP}:8443
+
+  proxy:
+    environment:
+      TECHI_EDGE_IP: ${TECHI_EDGE_IP:?set TECHI_EDGE_IP}
+    ports: !override
+      - "${TECHI_EDGE_IP:?set TECHI_EDGE_IP}:8443:8443"   # the LAN address only, filtered in DOCKER-USER
+    volumes: !override
+      - ./docker/caddy/Caddyfile.onprem:/etc/caddy/Caddyfile:ro
+      # Caddy's local CA and certificates (10002:10002 0700 on the host), so the root is stable
+      - ${TECHI_EDGE_DATA_DIR:?set TECHI_EDGE_DATA_DIR (10002:10002 0700)}:/data
+    tmpfs: !override
+      - /config:uid=10002,gid=10002,mode=0700

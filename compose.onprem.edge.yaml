@@ -1,0 +1,35 @@
+# TECHI Agent Quant — on-prem Path T (B1 §9.2, C-10; G-7 closed by D-59). NOT a LAN edge.
+#
+#   docker compose --project-directory /opt/techi --env-file /opt/techi/techi.env \
+#     -f compose.yaml -f compose.onprem.yaml -f compose.onprem.edge.yaml config
+#
+# The derived Caddy edge (docker/edge, shipped as TECHI_EDGE_IMAGE; the VM never builds) is
+# published on the VM's LOOPBACK only. The operator reaches it from the workstation with
+#   ssh -N -L 8443:127.0.0.1:8443 <vm>      then   https://localhost:8443
+# This is the CI-tested local model of compose.yaml (compose-rehearsal): the same Caddyfile, the
+# same `edge` network, the same addresses. Nothing is reachable from the LAN.
+#
+# Trust (B1 §9.4, RK-13): connections through the published port reach Caddy from the edge
+# network's gateway, so TECHI_ADMIN_NETWORKS=172.30.0.1/32 makes the tunnel (and every other
+# VM-local process) the admin network. Set it ONLY for the TOTP enrolment window, then empty it
+# again and recreate the api. The preflight warns while it is set.
+
+services:
+  api:
+    environment:
+      MAQ_API_ALLOWED_HOSTS: localhost,127.0.0.1
+      MAQ_API_PUBLIC_ORIGIN: https://localhost:8443
+      MAQ_API_TRUSTED_PROXIES: 172.30.0.2   # the proxy's fixed address on `edge` (compose.yaml)
+      MAQ_API_ADMIN_NETWORKS: ${TECHI_ADMIN_NETWORKS?set TECHI_ADMIN_NETWORKS (empty except during enrolment)}
+    networks: !override
+      edge:
+        ipv4_address: 172.30.0.3
+      backend: {}
+      egress: {}
+
+  proxy:
+    profiles: !reset []
+    image: ${TECHI_EDGE_IMAGE:?set TECHI_EDGE_IMAGE to the verified techi-edge image id (D-59)}
+    ports: !override
+      - "127.0.0.1:8443:8443"   # loopback only: reached through `ssh -L`, never from the LAN
+    cpus: 0.5

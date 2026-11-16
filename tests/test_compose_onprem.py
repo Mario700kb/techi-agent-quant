@@ -128,3 +128,133 @@ class TestMergedConfiguration:
     def test_required_values_fail_closed(self, tmp_path: Path, missing: str) -> None:
         with pytest.raises(AssertionError, match=missing):
             compose_config(tmp_path, **{missing: ""})
+
+
+EDGE_OVERLAY = ROOT / "compose.onprem.edge.yaml"
+
+
+def edge_config(tmp_path: Path, **overrides: str) -> dict[str, Any]:
+    """Path T: compose.yaml + compose.onprem.yaml + compose.onprem.edge.yaml."""
+    return compose_config_with(tmp_path, [OVERLAY, EDGE_OVERLAY], **overrides)
+
+
+def compose_config_with(tmp_path: Path, overlays: list[Path], **overrides: str) -> dict[str, Any]:
+    docker = shutil.which("docker")
+    if docker is None or subprocess.run([docker, "compose", "version"], capture_output=True,
+                                         check=False).returncode != 0:  # fmt: skip
+        pytest.skip("docker compose is not available")
+    secrets = tmp_path / "secrets"
+    secrets.mkdir(exist_ok=True)
+    for name in ("techi_db_password", "techi_db_password_pg", "techi_kek_v1",
+                 "techi_session_key"):  # fmt: skip
+        (secrets / name).write_text("synthetic")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("TECHI_", "MAQ_"))}
+    env.update({"TECHI_SECRETS_DIR": str(secrets), "TECHI_BACKUP_DIR": str(tmp_path / "staging"),
+                "TECHI_EDGE_IMAGE": "sha256:" + "e" * 64, **SYNTHETIC, **overrides})  # fmt: skip
+    args = [docker, "compose", "-f", str(ROOT / "compose.yaml")]
+    for overlay in overlays:
+        args += ["-f", str(overlay)]
+    result = subprocess.run([*args, "config", "--format", "json"], capture_output=True,
+                            text=True, env=env, cwd=ROOT, check=False)  # fmt: skip
+    if result.returncode != 0:
+        raise AssertionError(result.stderr)
+    return json.loads(result.stdout)
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Linux deployment target: the Windows runner's Docker is a Windows engine",
+)
+class TestLoopbackEdge:
+    """C-10 / B1 §9.2 Path T: the edge publishes on the VM's loopback only."""
+
+    def test_only_the_proxy_publishes_and_only_on_loopback(self, tmp_path: Path) -> None:
+        services = edge_config(tmp_path)["services"]
+        assert set(services) == {"postgres", "migrate", "api", "proxy"}
+        published = {n: s["ports"] for n, s in services.items() if s.get("ports")}
+        assert set(published) == {"proxy"}
+        assert [(p["host_ip"], p["published"], p["target"]) for p in published["proxy"]] == [
+            ("127.0.0.1", "8443", 8443)]  # fmt: skip
+        for name, service in services.items():
+            assert "build" not in service, name
+
+    def test_edge_image_is_required_and_pinned(self, tmp_path: Path) -> None:
+        assert edge_config(tmp_path)["services"]["proxy"]["image"] == "sha256:" + "e" * 64
+        with pytest.raises(AssertionError, match="TECHI_EDGE_IMAGE"):
+            edge_config(tmp_path, TECHI_EDGE_IMAGE="")
+
+    def test_api_matches_the_local_trust_model(self, tmp_path: Path) -> None:
+        config = edge_config(tmp_path)
+        api, proxy = config["services"]["api"], config["services"]["proxy"]
+        env = api["environment"]
+        assert env["MAQ_API_PUBLIC_ORIGIN"] == "https://localhost:8443"
+        assert env["MAQ_API_ALLOWED_HOSTS"] == "localhost,127.0.0.1"
+        assert env["MAQ_API_TRUSTED_PROXIES"] == proxy["networks"]["edge"]["ipv4_address"]
+        assert env["MAQ_API_ADMIN_NETWORKS"] == ""  # empty unless the window is open
+        assert api["networks"]["edge"]["ipv4_address"] == "172.30.0.3"
+        assert set(config["services"]["postgres"]["networks"]) == {"backend"}
+        assert config["networks"]["backend"]["internal"] is True
+        assert proxy["user"] == "10002:10002" and proxy["read_only"] is True
+        assert proxy["cap_drop"] == ["ALL"]
+
+
+LAN_OVERLAY = ROOT / "compose.onprem.lan.yaml"
+LAN = {"TECHI_EDGE_IP": "10.20.30.40", "TECHI_EDGE_DATA_DIR": "/var/lib/techi/edge-data"}
+
+
+def site_block(path: Path, address: str) -> list[str]:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    start = lines.index(f"{address} {{")
+    return lines[start + 1 : lines.index("}", start)]
+
+
+def test_onprem_caddyfile_keeps_every_proxy_rule() -> None:
+    """The LAN Caddyfile differs only in the site address, default_sni and the catch-all port."""
+    original = site_block(ROOT / "docker/caddy/Caddyfile", "https://localhost:8443")
+    onprem = ROOT / "docker/caddy/Caddyfile.onprem"
+    assert site_block(onprem, "https://{$TECHI_EDGE_IP}:8443") == original
+    text = onprem.read_text(encoding="utf-8")
+    assert "\tdefault_sni {$TECHI_EDGE_IP}" in text and "admin off" in text
+    assert site_block(onprem, "https://:8443") == ["\ttls internal", "\tabort"]
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Linux deployment target: the Windows runner's Docker is a Windows engine",
+)
+class TestLanEdge:
+    """C-10 LAN variant: the edge on the VM's LAN address only; origin = that address."""
+
+    def config(self, tmp_path: Path, **overrides: str) -> dict[str, Any]:
+        return compose_config_with(tmp_path, [OVERLAY, EDGE_OVERLAY, LAN_OVERLAY],
+                                   **{**LAN, **overrides})  # fmt: skip
+
+    def test_publishes_only_the_lan_address(self, tmp_path: Path) -> None:
+        services = self.config(tmp_path)["services"]
+        published = {n: s["ports"] for n, s in services.items() if s.get("ports")}
+        assert set(published) == {"proxy"}
+        assert [(p["host_ip"], p["published"], p["target"]) for p in published["proxy"]] == [
+            ("10.20.30.40", "8443", 8443)]  # fmt: skip
+
+    def test_origin_hosts_and_admin_network(self, tmp_path: Path) -> None:
+        env = self.config(tmp_path)["services"]["api"]["environment"]
+        assert env["MAQ_API_PUBLIC_ORIGIN"] == "https://10.20.30.40:8443"
+        assert env["MAQ_API_ALLOWED_HOSTS"] == "10.20.30.40,127.0.0.1"
+        assert env["MAQ_API_TRUSTED_PROXIES"] == "172.30.0.2"
+        assert env["MAQ_API_ADMIN_NETWORKS"] == ""
+
+    def test_caddy_files_and_hardening(self, tmp_path: Path) -> None:
+        proxy = self.config(tmp_path)["services"]["proxy"]
+        mounts = {(v["source"].rsplit("/", 1)[-1], v["target"], v.get("read_only", False))
+                  for v in proxy["volumes"]}  # fmt: skip
+        assert mounts == {("Caddyfile.onprem", "/etc/caddy/Caddyfile", True),
+                          ("edge-data", "/data", False)}  # fmt: skip
+        assert proxy["tmpfs"] == ["/config:uid=10002,gid=10002,mode=0700"]
+        assert proxy["environment"]["TECHI_EDGE_IP"] == "10.20.30.40"
+        assert proxy["user"] == "10002:10002" and proxy["read_only"] is True
+        assert proxy["cap_drop"] == ["ALL"]
+
+    @pytest.mark.parametrize("missing", ["TECHI_EDGE_IP", "TECHI_EDGE_DATA_DIR"])
+    def test_required_values_fail_closed(self, tmp_path: Path, missing: str) -> None:
+        with pytest.raises(AssertionError, match=missing):
+            self.config(tmp_path, **{missing: ""})
