@@ -16,6 +16,8 @@ from tests.markers import posix_only, posix_shell
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
+# R5-F F1: not under an `env/` directory, which .gitignore reserves for virtualenvs.
+TEMPLATE = DEPLOY / "config" / "techi.env.example"
 
 
 @posix_only
@@ -57,7 +59,7 @@ def test_systemd_units_never_pull_or_build_and_run_the_preflight() -> None:
 
 
 def test_env_template_lists_every_variable_and_fails_the_preflight_as_is() -> None:
-    template = DEPLOY / "env" / "techi.env.example"
+    template = TEMPLATE
     values = preflight.parse_env_file(template)
     assert set(preflight.REQUIRED) | set(preflight.DEFINED) <= set(values)
     report = preflight.Report()
@@ -72,7 +74,7 @@ def test_overlay_variables_are_in_the_template() -> None:
     overlay = (ROOT / "compose.linode.yaml").read_text()
     used = set(re.findall(r"\$\{(TECHI_[A-Z_]+)", overlay))
     used |= set(re.findall(r"\$\{(TECHI_[A-Z_]+)", (ROOT / "compose.yaml").read_text()))
-    values = preflight.parse_env_file(DEPLOY / "env" / "techi.env.example")
+    values = preflight.parse_env_file(TEMPLATE)
     assert used - {"TECHI_RESTORE_DB"} <= set(values), used - set(values)
 
 
@@ -168,3 +170,60 @@ def test_every_read_write_path_is_created_by_tmpfiles() -> None:
                     assert path in created, (unit.name, path)
             if line.startswith("Environment=DOCKER_CONFIG="):
                 assert line.split("=", 2)[2] in created, unit.name
+
+
+# Files the deployment kit cannot work without. R5-E shipped a commit without the env template
+# because `.gitignore` (env/) hid it from `git ls-files --others --exclude-standard`.
+REQUIRED_KIT_FILES = (
+    "compose.linode.yaml",
+    "deploy/README.md",
+    "deploy/config/techi.env.example",
+    "deploy/host/docker-user-metadata.rules",
+    *(f"deploy/bin/{n}" for n in ("techi-backup-run", "techi-backupctl", "techi-healthcheck",
+                                  "techi-preflight", "techi-restore-promote")),
+    *(f"deploy/systemd/{n}" for n in ("techi.service", "techi-backup.service",
+                                      "techi-backup.timer", "techi-healthcheck.service",
+                                      "techi-healthcheck.timer", "techi-tmpfiles.conf")),
+    *(f"deploy/runbooks/{n}" for n in ("deploy-dry-run.md", "rollback.md",
+                                       "disaster-recovery.md", "totp-enrolment.md")),
+    "tools/release/release.py",
+    "tools/ci/edge-rehearsal.sh",
+    "tests/edge/Caddyfile.npm-emulation",
+    "tests/edge/compose.edge-test.yaml",
+    "tests/edge/edge_client.py",
+)  # fmt: skip
+
+
+@pytest.mark.parametrize("name", REQUIRED_KIT_FILES)
+def test_required_kit_file_exists_and_is_not_gitignored(name: str) -> None:
+    path = ROOT / name
+    assert path.is_file(), f"{name} is missing"
+    git = shutil.which("git")
+    if git is None or not (ROOT / ".git").exists():
+        pytest.skip("not a git checkout")
+    ignored = subprocess.run([git, "-C", str(ROOT), "check-ignore", "-q", "--no-index", name],
+                             capture_output=True, check=False)  # fmt: skip
+    assert ignored.returncode == 1, f"{name} is matched by .gitignore and would not be committed"
+
+
+def test_template_holds_placeholders_only() -> None:
+    values = preflight.parse_env_file(TEMPLATE)
+    for key in preflight.REQUIRED:
+        value = values[key]
+        assert value.startswith("<") or value.startswith("/"), (key, "must be a placeholder")
+    assert not preflight.SECRET_VALUE.search(TEMPLATE.read_text())
+
+
+def test_commit_hygiene_flags_ignored_kit_files_and_artifacts() -> None:
+    from tools.ci import check_commit_hygiene as hygiene
+
+    assert hygiene.global_ipv4("10.0.0.1 198.51.100.7 127.0.0.1") == 0
+    assert hygiene.global_ipv4(".".join(["8"] * 4)) == 1  # built, not a literal in the repo
+    for name in ("x/techi.db", "backups/a.dump", "s/techi-x.tar", "k/id.pem", "m.dump.age",
+                 "deploy/.env"):  # fmt: skip
+        assert hygiene.ARTIFACT.search(name), name
+    for name in ("deploy/config/techi.env.example", "deploy/techi_ops/backup.py"):
+        assert not hygiene.ARTIFACT.search(name), name
+    assert hygiene.CACHE.search("deploy/techi_ops/__pycache__/x.pyc")
+    if shutil.which("git") and (ROOT / ".git").exists():
+        assert hygiene.ignored_kit_files() == []  # the current tree hides nothing in kit paths

@@ -28,7 +28,7 @@ no gate was weakened. Evidence: Security run **43770950619** on `26f8cdc` (basel
   `image-postgres-report` into a `--fail-on critical` gate for the pinned image and switch the
   CI service from 18.6. If the operator wants 18.7-bookworm on 11-19 instead, the same 6
   findings would need individual, reviewed waivers (not added here).
-- What follows from the pin (one change): `TECHI_POSTGRES_IMAGE` in `deploy/env`, the CI
+- What follows from the pin (one change): `TECHI_POSTGRES_IMAGE` in `deploy/config`, the CI
   `TECHI_CI_POSTGRES_IMAGE`, the `postgres` CI service, `compose-linux`, `edge-linux`, the
   `test_postgres_is_18_6_only_in_ci_…` tests, and the backup image build
   (`tools/release/release.py build --image backup --postgres-image …`).

@@ -23,6 +23,22 @@ SECRET = "pw-R5B2-never-printed"  # gitleaks:allow (synthetic)
 UNREACHABLE = f"postgresql+psycopg://techi:{SECRET}@127.0.0.1:1/techi"
 
 
+@pytest.fixture
+def psycopg_driver() -> None:
+    """R5-F F2: tests that need the PostgreSQL driver (not a server).
+
+    They skip where the driver is not installed (the plain CI test jobs run `uv sync` without
+    the `postgres` extra), but in the PostgreSQL job (MAQ_TEST_POSTGRES_URL set, extra
+    installed) a missing driver is a FAILURE, never a skip.
+    """
+    try:
+        import psycopg  # noqa: F401
+    except ImportError:
+        if os.environ.get("MAQ_TEST_POSTGRES_URL"):
+            pytest.fail("psycopg is missing in the PostgreSQL job (uv sync --extra postgres)")
+        pytest.skip("psycopg not installed here; runs in the PostgreSQL job")
+
+
 def env(project: Path, **extra: str) -> dict[str, str]:
     return {"MAQ_HOME": str(project), **extra}
 
@@ -133,7 +149,7 @@ class TestReadiness:
         assert configured.checks["database"].detail.startswith("wrong_backend")
 
     def test_unavailable_database_is_reported_quickly_and_without_secrets(
-        self, settings: ApiSettings
+        self, settings: ApiSettings, psycopg_driver: None
     ) -> None:
         down = replace(settings, database_url=UNREACHABLE, database_url_configured=True,
                        db_connect_timeout=2)  # fmt: skip
@@ -141,7 +157,8 @@ class TestReadiness:
         report = check_readiness(down, require_postgres=True)
         assert time.monotonic() - start < 15
         assert not report.ready
-        assert report.checks["database"].detail.startswith("unavailable: ")
+        # exact: a refused TCP connection, never a missing driver (R5-F F2)
+        assert report.checks["database"].detail == "unavailable: OperationalError"
         assert report.checks["schema"].detail.startswith("skipped")
         text = json.dumps(report.as_dict())
         assert SECRET not in text and "127.0.0.1" not in text
@@ -158,19 +175,21 @@ class TestReadiness:
         assert cli.main(["ready", "--no-auth", "--require-postgres"]) == 1
         assert "NOT READY" in capsys.readouterr().out
 
-    def test_cli_with_unreachable_postgres(self, project: Path, monkeypatch: pytest.MonkeyPatch,
+    def test_cli_with_unreachable_postgres(self, project: Path, psycopg_driver: None,
+                                           monkeypatch: pytest.MonkeyPatch,
                                            capsys: pytest.CaptureFixture[str]) -> None:  # fmt: skip
         monkeypatch.setenv("MAQ_API_DATABASE_URL", UNREACHABLE)
         monkeypatch.setenv("MAQ_API_DB_CONNECT_TIMEOUT", "2")
         assert cli.main(["ready", "--json"]) == 1
         out = capsys.readouterr()
         assert SECRET not in out.out + out.err
-        assert json.loads(out.out)["checks"]["database"]["ok"] is False
+        database = json.loads(out.out)["checks"]["database"]
+        assert database["ok"] is False and database["detail"] == "unavailable: OperationalError"
 
 
 class TestStartup:
     def test_api_refuses_to_start_when_the_database_is_unavailable(
-        self, settings: ApiSettings, caplog: pytest.LogCaptureFixture
+        self, settings: ApiSettings, caplog: pytest.LogCaptureFixture, psycopg_driver: None
     ) -> None:
         down = replace(settings, database_url=UNREACHABLE, database_url_configured=True,
                        db_connect_timeout=2, auto_migrate=False)  # fmt: skip
@@ -287,3 +306,19 @@ def test_serve_behind_proxy_has_no_refusal_on_postgresql(settings: ApiSettings) 
     assert [r for r in reasons if r != windows] == []
     report = check_readiness(proxied, require_postgres=True)
     assert report.ready, report.as_dict()
+
+
+def test_a_missing_driver_is_not_reported_as_an_unavailable_database(
+    settings: ApiSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R5-F F2 regression: runs everywhere, with or without psycopg installed."""
+    import sys
+
+    monkeypatch.setitem(sys.modules, "psycopg", None)  # `import psycopg` now raises ImportError
+    down = replace(settings, database_url=UNREACHABLE, database_url_configured=True)
+    report = check_readiness(down, require_postgres=True)
+    detail = report.checks["database"].detail
+    assert detail.startswith("driver_missing: ") and "unavailable" not in detail
+    assert not report.ready and SECRET not in json.dumps(report.as_dict())
+    with pytest.raises(ImportError):  # start-up is not softened: it still fails closed
+        create_app(replace(down, auto_migrate=False))

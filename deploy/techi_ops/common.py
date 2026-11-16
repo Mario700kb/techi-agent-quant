@@ -67,22 +67,25 @@ def require_not_writable_by_others(path: Path, what: str) -> None:
 
 
 def on_tmpfs(path: Path, mounts: Path = Path("/proc/mounts")) -> bool | None:
-    """True/False from the mount table (longest matching mount point); None if unreadable."""
+    """True/False from the mount table (the longest mount point containing ``path``); None if
+    the table is unreadable or no mount point contains it (callers treat None as "not
+    verified" and refuse). Mount points are compared by path component (R5-F F3), so the same
+    logic holds for any separator; on the Linux VM the result is unchanged."""
     try:
         lines = mounts.read_text(encoding="utf-8").splitlines()
     except OSError:
         return None
-    target = str(path.resolve())
-    best, result = "", None
+    target = path.resolve()
+    best: Path | None = None
+    result: bool | None = None
     for line in lines:
         parts = line.split()
         if len(parts) < 3:
             continue
-        point = parts[1].rstrip("/") or "/"
-        if (target == point or target.startswith(point.rstrip("/") + "/")) and len(point) >= len(
-            best
-        ):
-            best, result = point, parts[2] == "tmpfs"
+        point = Path(parts[1])
+        if target == point or target.is_relative_to(point):
+            if best is None or len(point.parts) >= len(best.parts):
+                best, result = point, parts[2] == "tmpfs"
     return result
 
 

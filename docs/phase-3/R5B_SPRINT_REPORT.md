@@ -95,7 +95,7 @@ args, header), `docs/operations/local-docker.md`, `docs/operations/migration-reh
 
 **Created:** `compose.linode.yaml`; `deploy/` (`README.md`, `bin/` 5 entry points,
 `techi_ops/` common/backup/promote/monitor/preflight, `systemd/` 6 templates,
-`env/techi.env.example`, `runbooks/` 4); `packages/maq-api/src/maq_api/{logging_setup,
+`config/techi.env.example` (moved from `env/` in R5-F), `runbooks/` 4); `packages/maq-api/src/maq_api/{logging_setup,
 readiness,state_snapshot}.py`; tests `packages/maq-api/tests/test_{logging_setup,readiness,
 state_snapshot}.py`, `tests/test_{backupctl,compose_linode,deploy_kit,healthcheck,preflight,
 release,restore_promote}.py`, `tests/edge/` (emulation Caddyfile, compose file, client);

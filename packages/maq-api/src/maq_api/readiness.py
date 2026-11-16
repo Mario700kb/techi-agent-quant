@@ -10,7 +10,8 @@
 
 Checks, in order (each one is reported; the first failure does not hide the others):
 
-``database``  configured (no silent SQLite default when PostgreSQL is required) and a
+``database``  configured (no silent SQLite default when PostgreSQL is required), the
+              driver is installed (``driver_missing`` otherwise, never "unavailable") and a
               ``SELECT 1`` answers within the connect timeout;
 ``schema``    the database revision equals this build's Alembic head (T-CMP-04);
 ``auth``      an admin that is enrolled (or inside its enrolment window) exists and the
@@ -78,6 +79,12 @@ def check_readiness(
         # Constructing the engine can already fail (e.g. the SQLite default under a missing
         # state volume): a report, never a traceback.
         database = Database(settings.database_url, connect_timeout=settings.db_connect_timeout)
+    except ImportError as error:
+        # R5-F F2: a missing database driver is a broken installation, never "the database is
+        # unavailable" (which would send the operator to look at the server).
+        return _unavailable(checks, error, backend, check_auth,
+                            detail=f"driver_missing: {type(error).__name__} (install the "
+                                   f"database driver for {backend})")  # fmt: skip
     except Exception as error:
         return _unavailable(checks, error, backend, check_auth)
     try:

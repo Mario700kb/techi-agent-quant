@@ -13,7 +13,7 @@ the MT5 gateway stays on Windows (ZeroTier, 3.3). Caddy is local/CI only.
 | Path | What | Default behaviour |
 |---|---|---|
 | `../compose.linode.yaml` | cloud overlay on `compose.yaml` | needs every `TECHI_*` value; no port, no build, no Caddy |
-| `env/techi.env.example` | the env file template | placeholders fail the preflight |
+| `config/techi.env.example` | the env file template | placeholders fail the preflight |
 | `bin/techi-preflight` | read-only checks (env, secrets, staging, RAM, merged compose) | read-only |
 | `bin/techi-backup-run` | one backup cycle | **dry run** unless `--execute` |
 | `bin/techi-backupctl` | seal / verify / decrypt / upload / prune / status | `prune` is a dry run unless `--apply --confirm PRUNE` |
@@ -33,7 +33,7 @@ that need them exit 3 (BLOCKED) instead of falling back to plaintext.
 ```
 /opt/techi/                      git checkout of the release commit (read-only for services)
   compose.yaml, compose.linode.yaml, deploy/, tools/release/
-  techi.env                      0640 root:root   no secret (template: env/techi.env.example)
+  techi.env                      0640 root:root   no secret (template: config/techi.env.example)
   releases/<commit>/             release archives + manifests (+ .sig), last 3 kept
 /etc/techi/secrets/              0700 root:root
   techi_db_password              0400 10001:10001

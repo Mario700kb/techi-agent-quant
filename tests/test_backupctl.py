@@ -12,6 +12,7 @@ import os
 import shutil
 import stat
 import sys
+import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -488,8 +489,8 @@ class TestR5DHardening:
     def test_decrypt_requires_tmpfs_unless_disk_is_accepted(self, env: dict) -> None:
         result = seal(env)
         manifest = env["out"] / result["manifest"]
-        disk_mounts = env["tmp"] / "disk-mounts"
-        disk_mounts.write_text("/dev/disk1 / apfs rw 0 0\n")
+        disk_mounts = env["tmp"] / "disk-mounts"  # the tmp root mounted from a disk
+        disk_mounts.write_text(f"/dev/sda1 {env['tmp'].resolve()} ext4 rw 0 0\n")
         to = private(env["tmp"] / "to")
         ctl = make_ctl(mounts=disk_mounts)
         with pytest.raises(Refused, match="not on tmpfs"):
@@ -510,10 +511,37 @@ class TestR5DHardening:
         assert make_ctl().staging(self.staging_env(env, empty))["staging"] == str(empty)
         with pytest.raises(Refused, match="not empty"):
             make_ctl().staging(self.staging_env(env, env["staging"]))  # holds a staged set
-        disk_mounts = env["tmp"] / "disk-mounts"
-        disk_mounts.write_text("/dev/disk1 / apfs rw 0 0\n")
+        disk_mounts = env["tmp"] / "disk-mounts"  # the tmp root mounted from a disk
+        disk_mounts.write_text(f"/dev/sda1 {env['tmp'].resolve()} ext4 rw 0 0\n")
         with pytest.raises(Refused, match="not on tmpfs"):
             make_ctl(mounts=disk_mounts).staging(self.staging_env(env, empty))
         (env["tmp"] / "techi.env").write_text("TECHI_DOMAIN=x\n")
         with pytest.raises(Refused, match="TECHI_BACKUP_DIR is not set"):
             make_ctl().staging(env["tmp"] / "techi.env")
+
+
+def _real_shm() -> bool:
+    from deploy.techi_ops.common import on_tmpfs
+
+    return Path("/dev/shm").is_dir() and on_tmpfs(Path("/dev/shm")) is True
+
+
+@pytest.mark.skipif(not _real_shm(), reason="needs a real tmpfs (/dev/shm on Linux)")
+def test_real_mount_table_enforces_tmpfs(env: dict) -> None:
+    """R5-F F3: on Linux the production default (/proc/mounts) is exercised for real."""
+    result = seal(env)
+    manifest = env["out"] / result["manifest"]
+    ctl = Ctl(run=via_python)  # default mounts=/proc/mounts, no synthetic table
+    disk_dir = private(env["tmp"] / "on-disk")
+    from deploy.techi_ops.common import on_tmpfs
+
+    if on_tmpfs(disk_dir) is not True:  # pytest's tmp dir is on disk in CI
+        with pytest.raises(Refused, match="not on tmpfs"):
+            ctl.decrypt(manifest, env["identity"], disk_dir, env["age"])
+        assert list(disk_dir.iterdir()) == []
+    shm = Path(tempfile.mkdtemp(dir="/dev/shm"))
+    try:
+        shm.chmod(0o700)
+        assert ctl.decrypt(manifest, env["identity"], shm, env["age"])["decrypted"]
+    finally:
+        shutil.rmtree(shm, ignore_errors=True)  # only the directory this test created
