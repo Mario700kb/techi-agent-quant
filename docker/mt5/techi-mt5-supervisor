@@ -45,6 +45,9 @@ if [ ! -d "$WINEPREFIX/drive_c/windows/system32" ]; then
   wineboot --init >/tmp/wineboot.log 2>&1 </dev/null || { log "wineboot failed"; tail -5 /tmp/wineboot.log >&2; exit 2; }
   wineserver -w
 fi
+# MetaQuotes requires the Windows 11 profile with current Wine (D-60 Amendment 1); idempotent.
+wine reg add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win11 /f >/dev/null 2>&1 || true
+wineserver -w
 # No Z: drive: Windows code must not see the container's root filesystem (H2 §3).
 rm -f "$WINEPREFIX/dosdevices/z:"
 # The image's Windows Python is authoritative: replace the copy in the prefix on every start.

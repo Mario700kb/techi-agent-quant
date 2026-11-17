@@ -5,7 +5,9 @@
 #
 # Built from the variant that passed P1 on the target VM (12/12 under cap_drop ALL,
 # no-new-privileges, read-only root, default seccomp/AppArmor) and the Grype critical gate:
-#   * Ubuntu 26.04 + WineHQ 11.0 (one 64-bit WoW64 package; no i386 libraries);
+#   * Ubuntu 26.04 + WineHQ **devel 11.21** (one 64-bit WoW64 package; no i386 libraries). Wine 11.0
+#     stable trips MetaQuotes' "debugger found" check in mt5setup.exe; 11.21 with the Windows 11
+#     profile installs and runs (D-60 Amendment 1). Pinned exactly; changed only by a rebuild;
 #   * placeholders for Wine features MT5 does not use (camera, scanner, ALSA plugins): these pull
 #     in curl, ffmpeg, poppler and libtiff, i.e. nearly every Critical finding;
 #   * Wine's runtime libraries for display and fonts installed explicitly (without them
@@ -54,7 +56,7 @@ COPY services/mt5-gateway/src/maq_mt5_gateway /winpython/Lib/site-packages/maq_m
 
 # --- stage 2: Ubuntu 26.04 + pinned WineHQ (signed repo, key fingerprint checked) + Xvfb + tini
 FROM ${BASE_IMAGE}
-ARG WINE_VERSION=11.0.0.0~resolute-1
+ARG WINE_VERSION=11.21~resolute-1
 ARG WINEHQ_SIGNER_SHA256=d965d646defe94b3dfba6d5b4406900ac6c81065428bf9d9303ad7a72ee8d1b8
 ARG WINEHQ_SIGNER_FPR=D43F640145369C51D786DDEA76F1A20FF987672F
 ARG MAQ_BUILD_COMMIT=unknown
@@ -81,7 +83,7 @@ RUN set -eux; \
     echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/winehq-archive.gpg] https://dl.winehq.org/wine-builds/ubuntu/ resolute main" \
       > /etc/apt/sources.list.d/winehq.list; \
     apt-get update; \
-    apt-get install -y --no-install-recommends "winehq-stable=$WINE_VERSION" "wine-stable=$WINE_VERSION"; \
+    apt-get install -y --no-install-recommends "winehq-devel=$WINE_VERSION" "wine-devel=$WINE_VERSION"; \
     apt-get purge -y gnupg; apt-get autoremove -y; \
     rm -rf /var/lib/apt/lists/* /tmp/winehq.key; \
     useradd -u 10003 -U -M -d /var/lib/techi-mt5 -s /usr/sbin/nologin techi-mt5; \

@@ -48,7 +48,8 @@ class TestDockerfile:
         assert "--require-hashes" in DOCKERFILE
 
     def test_wine_is_pinned_from_the_verified_repository(self) -> None:
-        assert arg("WINE_VERSION").startswith("11.0.")
+        assert re.fullmatch(r"11\.\d+~resolute-1", arg("WINE_VERSION"))
+        assert '"winehq-devel=$WINE_VERSION" "wine-devel=$WINE_VERSION"' in DOCKERFILE  # D-60 A1
         key = (MT5 / "winehq-archive.asc").read_bytes()
         assert key.startswith(b"-----BEGIN PGP PUBLIC KEY BLOCK-----")
         assert hashlib.sha256(key).hexdigest() == arg("WINEHQ_SIGNER_SHA256")
@@ -128,6 +129,14 @@ class TestSupervisorRefusals:
         assert result.returncode == 2 and "MAQ_MT5_PASSWORD_FILE" in result.stderr
         result = run_script(SUPERVISOR, self.env(tmp_path, TECHI_MT5_LOGIN="123"))
         assert result.returncode == 2 and "TECHI_MT5_SERVER" in result.stderr
+
+    def test_windows_11_profile_is_set_before_the_terminal_runs(self) -> None:
+        """D-60 Amendment 1: MetaQuotes' installer/terminal need the Windows 11 profile."""
+        for script in (SUPERVISOR, MT5 / "techi-mt5-install"):
+            text = script.read_text(encoding="utf-8")
+            reg = text.index("/v Version /t REG_SZ /d win11")
+            assert reg < text.index("wine "  + ("\"$TERMINAL_WIN\"" if script == SUPERVISOR
+                                                else "'C:\\techi\\installer"))  # fmt: skip
 
     def test_secrets_never_reach_windows_code_from_the_environment(self) -> None:
         text = SUPERVISOR.read_text(encoding="utf-8")

@@ -21,6 +21,9 @@ if [ ! -d "$WINEPREFIX/drive_c/windows/system32" ]; then
   log "initialising the Wine prefix"
   wineboot --init >/tmp/wineboot.log 2>&1 </dev/null; wineserver -w
 fi
+# MetaQuotes requires the Windows 11 profile with current Wine (D-60 Amendment 1); idempotent.
+wine reg add 'HKCU\Software\Wine' /v Version /t REG_SZ /d win11 /f >/dev/null 2>&1 || true
+wineserver -w
 rm -f "$WINEPREFIX/dosdevices/z:"
 mkdir -p "$WINEPREFIX/drive_c/techi/installer"
 cp "$INSTALLER" "$WINEPREFIX/drive_c/techi/installer/mt5setup.exe"

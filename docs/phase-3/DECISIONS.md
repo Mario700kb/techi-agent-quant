@@ -1059,3 +1059,23 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 - `BROKER_WRITES_LOCKED: Final = True`, `MANUAL_DEMO_WRITES_ENABLED = False` and
   `AUTO_DEMO_WRITES_ENABLED = False` are unchanged. ADR-0016 stays **Proposed** until P2/P3 pass
   and the operator accepts it.
+- **Amendment 1 (operator, 2026-11-17): Wine devel 11.21 + the Windows 11 profile.**
+  - **Why:** P2's first terminal install stopped. The Xvfb screenshot showed MetaQuotes' "A
+    debugger has been found running in your system" dialog in `mt5setup.exe` under **Wine 11.0
+    stable**, also with the Windows 11 profile; the installer waited 10 min and installed nothing.
+    The network was fine (`download.mql5.com:443` reachable from `mt5egress`). MQL5 forum reports
+    match: 11.0 fails on Linux, later Wine 11 releases work, and MetaQuotes recommends a current
+    Wine 11 with the Windows 11 profile. No registry workaround is known. Wine 10 works for MT5 but
+    breaks numpy (above).
+  - **Evidence (2026-11-17, the VM, same hardening, fresh prefixes):** with **wine-devel
+    11.21~resolute-1** and the Windows 11 profile, `mt5setup.exe /auto` installed the terminal in
+    under a minute (339 MB, `terminal64.exe` 120 MB). In the same prefix, Python 3.14.10, numpy
+    2.5.4 and MetaTrader5 5.0.6231 import. Grype gives 0 Critical. 11.22 was not used: it was under
+    the 7-day rule.
+  - **Change:** `docker/mt5/Dockerfile` installs `winehq-devel`/`wine-devel`, pinned exactly to
+    `11.21~resolute-1`. `techi-mt5-supervisor` and `techi-mt5-install` set
+    `HKCU\Software\Wine\Version=win11` (idempotent) before any MetaQuotes binary runs.
+  - **Controls for a development branch:** the pin is exact and changes only by a rebuild, the CI
+    gate and the P1/P2 checks. There are no automatic updates. Move back to a WineHQ stable 11.x as
+    soon as one carries the fix. Whether the terminal's own login under 11.21 passes is P2's next
+    check.
