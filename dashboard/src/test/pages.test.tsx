@@ -5,7 +5,7 @@ import { mockApi, renderApp, scenarios, type Scenario } from "./render";
 
 afterEach(() => vi.unstubAllGlobals());
 
-const PAGES = ["/", "/agents", "/agents/gpt", "/signals", "/risk", "/trading", "/health", "/settings"];
+const PAGES = ["/", "/agents", "/agents/gpt", "/signals", "/risk", "/trading", "/mt5", "/health", "/settings"];
 // Words that would indicate an order-placing or execution control.
 const FORBIDDEN = /\b(buy|sell|order|execute|place|trade now|close position|flatten|go live|enable trading|unlock)\b/i;
 
@@ -146,6 +146,34 @@ describe("Trading Monitor", () => {
     expect(await screen.findByText("Positions unknown")).toBeInTheDocument();
     expect(screen.getByText("No account data")).toBeInTheDocument();
     expect(screen.queryByText("No open positions")).not.toBeInTheDocument();
+  });
+});
+
+describe("MT5", () => {
+  it("shows the DEMO account, the terminal build and no order control", async () => {
+    const data = clone(scenarios.loaded);
+    const overview = data.overview as Record<string, any>;
+    const broker = (data.broker ?? overview.broker) as Record<string, any>;
+    broker.terminal_connected = true;
+    broker.terminal_build = 6323;
+    broker.terminal_company = "MetaQuotes Ltd.";
+    mockApi(data);
+    renderApp("/mt5");
+    expect(await screen.findByText("Terminal & gateway")).toBeInTheDocument();
+    expect(screen.getByText("6323")).toBeInTheDocument();
+    expect(screen.getByText("connected to the trade server")).toBeInTheDocument();
+    expect(screen.getByText("Open P/L")).toBeInTheDocument();
+    expect(screen.getAllByText("DEMO").length).toBeGreaterThan(0);
+    for (const button of screen.queryAllByRole("button")) {
+      expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
+    }
+  });
+
+  it("shows a missing account as unavailable, never as zero", async () => {
+    mockApi(scenarios.empty);
+    renderApp("/mt5");
+    expect(await screen.findByText("No account data")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/0\.00 USD/);
   });
 });
 

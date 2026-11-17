@@ -217,7 +217,7 @@ function ConnectionMap({ health }: { health: Health }) {
   );
 }
 
-function GatewayDiagnosticsCard() {
+export function GatewayDiagnosticsCard() {
   const report = useQuery({ queryKey: ["gateway-diagnostics"], queryFn: api.gatewayDiagnostics, enabled: false, retry: false });
   return (
     <Card title="Gateway diagnostics" subtitle="Step-by-step check of the backend → gateway link (read-only requests)"

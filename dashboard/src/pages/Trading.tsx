@@ -120,7 +120,7 @@ export function ServerTimeNotice({ serverTime }: { serverTime: ServerTime | null
   );
 }
 
-function BrokerCard() {
+export function BrokerCard() {
   const broker = useBroker();
   return (
     <QueryView query={broker}>
@@ -169,7 +169,7 @@ function BrokerCard() {
   );
 }
 
-function SpecsCard() {
+export function SpecsCard() {
   const specs = useSpecs();
   return (
     <Card title="Symbol specifications" subtitle="Read from the broker; shown only while a DEMO account is connected" padded={false}>
@@ -212,7 +212,7 @@ function QuoteHistory({ instrument }: { instrument: string }) {
   );
 }
 
-function PositionsCard() {
+export function PositionsCard() {
   const positions = usePositions();
   return (
     <Card title="Open positions" actions={positions.data && <OriginBadge origin={positions.data.origin} />} padded={false}>
@@ -242,7 +242,7 @@ function PositionsCard() {
   );
 }
 
-function DealsCard() {
+export function DealsCard() {
   const deals = useDeals();
   return (
     <Card title="Closed positions (7 days)" actions={deals.data && <OriginBadge origin={deals.data.origin} />} padded={false}>

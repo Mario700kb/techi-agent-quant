@@ -284,6 +284,8 @@ class BrokerView(Model):
     rejected_account_kind: str | None = None
     terminal_connected: bool | None = None
     terminal_ping_ms: float | None = None
+    terminal_build: int | None = None  # MT5 terminal build, from the gateway's /status
+    terminal_company: str | None = None
     endpoint_transport: str | None = None
     endpoint_warning: str | None = None
     available_symbols: int | None = None

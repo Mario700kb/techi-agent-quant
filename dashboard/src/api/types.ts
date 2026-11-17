@@ -319,6 +319,8 @@ export interface BrokerView {
   rejected_account_kind: string | null;
   terminal_connected: boolean | null;
   terminal_ping_ms: number | null;
+  terminal_build: number | null;
+  terminal_company: string | null;
   endpoint_transport: string | null;
   endpoint_warning: string | null;
   available_symbols: number | null;

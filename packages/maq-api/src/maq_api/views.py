@@ -248,6 +248,8 @@ def broker_view(ctx: AppContext) -> BrokerView:
         rejected_account_kind=snap.rejected_kind,
         terminal_connected=terminal.get("connected"),
         terminal_ping_ms=terminal.get("ping_ms"),
+        terminal_build=terminal.get("build") if isinstance(terminal.get("build"), int) else None,
+        terminal_company=str(terminal["company"])[:80] if terminal.get("company") else None,
         endpoint_transport=endpoint.transport if endpoint else None,
         endpoint_warning=endpoint.warning if endpoint else None,
         available_symbols=len(snap.available_symbols)

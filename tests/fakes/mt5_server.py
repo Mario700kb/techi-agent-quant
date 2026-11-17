@@ -128,6 +128,10 @@ class SimulatedTerminal(FakeMT5):
         self._mark_to_market()
         return super().account_info()
 
+    def terminal_info(self) -> _Record | None:
+        """The terminal's own link to the trade server (MetaTrader5.terminal_info())."""
+        return _Record(connected=True, build=6323, ping_last=37000, company="MetaQuotes Ltd.")
+
     def order_check(self, request: dict[str, Any]) -> _Record:
         if self.order_check_override is not None:
             return _Record(**self.order_check_override)

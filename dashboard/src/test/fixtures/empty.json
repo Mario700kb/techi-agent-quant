@@ -515,6 +515,8 @@
     "rejected_account_kind": null,
     "server_time": null,
     "state": "not_configured",
+    "terminal_build": null,
+    "terminal_company": null,
     "terminal_connected": null,
     "terminal_ping_ms": null,
     "venue": "mt5-gateway"
@@ -533,7 +535,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-14T19:17:02.126957Z"
+      "ts": "2026-11-17T22:02:48.619074Z"
     }
   ],
   "events/engine": {
@@ -546,7 +548,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-11-14T19:17:02.280639Z",
+    "ran_at": "2026-11-17T22:02:48.837943Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -576,16 +578,16 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-14T19:17:02.155502Z",
+        "checked_at": "2026-11-17T22:02:48.704670Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T19:17:02.155502Z",
+        "checked_at": "2026-11-17T22:02:48.704670Z",
         "detail": "sqlite",
-        "latency_ms": 0.12641696957871318,
+        "latency_ms": 0.08583400085626636,
         "name": "database",
         "state": "ok"
       },
@@ -597,14 +599,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-14T19:17:02.155502Z",
+        "checked_at": "2026-11-17T22:02:48.704670Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T19:17:02.155502Z",
+        "checked_at": "2026-11-17T22:02:48.704670Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -623,8 +625,11 @@
       "phase": "phase-1",
       "rules": [
         "Phase 1 lock: every broker write is refused (code constant, not configuration)",
+        "manual and automated DEMO writes each need their own code constant (both off)",
+        "AI output never writes to a broker",
         "only DEMO accounts; REAL, CONTEST and unknown account types are refused",
-        "orders need a positive stop loss and a positive volume",
+        "only allowlisted DEMO accounts and symbols; a maximum volume per order",
+        "orders need a positive stop loss and a positive volume; a modify keeps the stop",
         "a failed or fallback position size never produces an order",
         "position-read errors are errors, never an empty portfolio",
         "paper simulation never calls the MT5 executor"
@@ -673,11 +678,11 @@
     ],
     "recent_errors": [],
     "restart_required": null,
-    "schema_head": "0003",
-    "schema_revision": "0003",
-    "started_at": "2026-11-14T19:17:02.025719Z",
+    "schema_head": "0004a",
+    "schema_revision": "0004a",
+    "started_at": "2026-11-17T22:02:48.511896Z",
     "status": "ok",
-    "uptime_seconds": 0.12978,
+    "uptime_seconds": 0.192771,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -694,7 +699,7 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "XAUUSD",
-        "next_open_at": "2026-11-15T22:00:00Z",
+        "next_open_at": "2026-11-17T23:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
@@ -712,11 +717,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "EURUSD",
-        "next_open_at": "2026-11-15T22:00:00Z",
+        "next_open_at": null,
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "closed",
+        "session": "open",
         "spread": null,
         "threshold_seconds": 120
       },
@@ -730,11 +735,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "GBPUSD",
-        "next_open_at": "2026-11-15T22:00:00Z",
+        "next_open_at": null,
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "closed",
+        "session": "open",
         "spread": null,
         "threshold_seconds": 120
       },
@@ -748,11 +753,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "USDJPY",
-        "next_open_at": "2026-11-15T22:00:00Z",
+        "next_open_at": null,
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "closed",
+        "session": "open",
         "spread": null,
         "threshold_seconds": 120
       },
@@ -766,11 +771,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "USDCHF",
-        "next_open_at": "2026-11-15T22:00:00Z",
+        "next_open_at": null,
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "closed",
+        "session": "open",
         "spread": null,
         "threshold_seconds": 120
       },
@@ -784,11 +789,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "AUDUSD",
-        "next_open_at": "2026-11-15T22:00:00Z",
+        "next_open_at": null,
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "closed",
+        "session": "open",
         "spread": null,
         "threshold_seconds": 120
       },
@@ -802,11 +807,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "USDCAD",
-        "next_open_at": "2026-11-15T22:00:00Z",
+        "next_open_at": null,
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "closed",
+        "session": "open",
         "spread": null,
         "threshold_seconds": 120
       },
@@ -820,11 +825,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "NZDUSD",
-        "next_open_at": "2026-11-15T22:00:00Z",
+        "next_open_at": null,
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "closed",
+        "session": "open",
         "spread": null,
         "threshold_seconds": 120
       }
@@ -990,6 +995,8 @@
       "rejected_account_kind": null,
       "server_time": null,
       "state": "not_configured",
+      "terminal_build": null,
+      "terminal_company": null,
       "terminal_connected": null,
       "terminal_ping_ms": null,
       "venue": "mt5-gateway"
@@ -1005,14 +1012,17 @@
       "phase": "phase-1",
       "rules": [
         "Phase 1 lock: every broker write is refused (code constant, not configuration)",
+        "manual and automated DEMO writes each need their own code constant (both off)",
+        "AI output never writes to a broker",
         "only DEMO accounts; REAL, CONTEST and unknown account types are refused",
-        "orders need a positive stop loss and a positive volume",
+        "only allowlisted DEMO accounts and symbols; a maximum volume per order",
+        "orders need a positive stop loss and a positive volume; a modify keeps the stop",
         "a failed or fallback position size never produces an order",
         "position-read errors are errors, never an empty portfolio",
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-14T19:17:02.149790Z",
+    "generated_at": "2026-11-17T22:02:48.698219Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -1052,22 +1062,22 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-14T19:17:02.126957Z"
+        "ts": "2026-11-17T22:02:48.619074Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-14T19:17:02.148345Z",
+        "checked_at": "2026-11-17T22:02:48.696481Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T19:17:02.148345Z",
+        "checked_at": "2026-11-17T22:02:48.696481Z",
         "detail": "sqlite",
-        "latency_ms": 0.6367919850163162,
+        "latency_ms": 0.6449169995903503,
         "name": "database",
         "state": "ok"
       },
@@ -1079,14 +1089,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-14T19:17:02.148345Z",
+        "checked_at": "2026-11-17T22:02:48.696481Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-14T19:17:02.148345Z",
+        "checked_at": "2026-11-17T22:02:48.696481Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -1147,8 +1157,11 @@
       "phase": "phase-1",
       "rules": [
         "Phase 1 lock: every broker write is refused (code constant, not configuration)",
+        "manual and automated DEMO writes each need their own code constant (both off)",
+        "AI output never writes to a broker",
         "only DEMO accounts; REAL, CONTEST and unknown account types are refused",
-        "orders need a positive stop loss and a positive volume",
+        "only allowlisted DEMO accounts and symbols; a maximum volume per order",
+        "orders need a positive stop loss and a positive volume; a modify keeps the stop",
         "a failed or fallback position size never produces an order",
         "position-read errors are errors, never an empty portfolio",
         "paper simulation never calls the MT5 executor"
@@ -1231,8 +1244,8 @@
     },
     "database": {
       "backend": "sqlite",
-      "head": "0003",
-      "revision": "0003"
+      "head": "0004a",
+      "revision": "0004a"
     },
     "gateway": {
       "configured": false,
@@ -1243,9 +1256,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-11-14T19:17:02.282479Z",
+    "generated_at": "2026-11-17T22:02:48.832396Z",
     "restart_required": null,
-    "started_at": "2026-11-14T19:17:02.025719Z",
+    "started_at": "2026-11-17T22:02:48.511896Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -1291,7 +1304,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.25676
+    "uptime_seconds": 0.3205
   },
   "settings": {
     "agents": [
@@ -1358,8 +1371,11 @@
       "phase": "phase-1",
       "rules": [
         "Phase 1 lock: every broker write is refused (code constant, not configuration)",
+        "manual and automated DEMO writes each need their own code constant (both off)",
+        "AI output never writes to a broker",
         "only DEMO accounts; REAL, CONTEST and unknown account types are refused",
-        "orders need a positive stop loss and a positive volume",
+        "only allowlisted DEMO accounts and symbols; a maximum volume per order",
+        "orders need a positive stop loss and a positive volume; a modify keeps the stop",
         "a failed or fallback position size never produces an order",
         "position-read errors are errors, never an empty portfolio",
         "paper simulation never calls the MT5 executor"

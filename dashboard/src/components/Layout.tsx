@@ -1,4 +1,4 @@
-import { Activity, Bot, Gauge, LayoutDashboard, LineChart, Menu, Settings, ShieldCheck, Signal, X } from "lucide-react";
+import { Activity, Bot, Gauge, LayoutDashboard, LineChart, Menu, Monitor, Settings, ShieldCheck, Signal, X } from "lucide-react";
 import { CredentialStoreBanner, SessionControls } from "../lib/auth";
 import { useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
@@ -13,6 +13,7 @@ export const NAV = [
   { to: "/signals", label: "Signals & Fusion", icon: Signal },
   { to: "/risk", label: "Risk Center", icon: ShieldCheck },
   { to: "/trading", label: "Trading Monitor", icon: LineChart },
+  { to: "/mt5", label: "MT5", icon: Monitor },
   { to: "/health", label: "System Health", icon: Activity },
   { to: "/settings", label: "Settings", icon: Settings },
 ] as const;

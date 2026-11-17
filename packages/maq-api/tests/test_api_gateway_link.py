@@ -132,6 +132,11 @@ class TestOverTheWire:
         assert broker["gateway_execution"] == "locked" and broker["gateway_reachable"] is True
         assert broker["endpoint_transport"] == "loopback"
         assert broker["available_symbols"] == 2
+        # terminal status from the gateway's /status (F1: shown on the MT5 page)
+        assert broker["terminal_connected"] is True and broker["terminal_build"] == 6323
+        assert (
+            broker["terminal_ping_ms"] == 37.0 and broker["terminal_company"] == "MetaQuotes Ltd."
+        )
         quotes = {q["instrument"]: q for q in client.get("/api/v1/market").json()["instruments"]}
         assert quotes["XAUUSD"]["broker_symbol"] == "XAUUSD.a"
         assert quotes["XAUUSD"]["bid"] == 2650.10 and quotes["XAUUSD"]["freshness"] == "fresh"
