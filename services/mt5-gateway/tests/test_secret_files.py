@@ -98,6 +98,14 @@ class TestCliSecrets:
             cli.main(["--require-secret-files"])
         assert seen["password"] == "demo-pass"
 
+    def test_portable_flag_reaches_the_broker(self, clean_env: pytest.MonkeyPatch,
+                                              tmp_path: Path) -> None:  # fmt: skip
+        clean_env.setenv("MAQ_GATEWAY_TOKEN_FILE", write(tmp_path, "t", TOKEN))
+        seen = self.capture_broker(clean_env)
+        with pytest.raises(seen["_stop"]):
+            cli.main(["--portable", "--terminal", "C:\\MT5\\terminal64.exe"])
+        assert seen["portable"] is True and seen["terminal_path"] == "C:\\MT5\\terminal64.exe"
+
     def test_require_files_refuses_an_environment_token(
         self, clean_env: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:

@@ -67,7 +67,7 @@ if [ -n "${MAQ_MT5_PASSWORD_FILE:-}" ]; then
 fi
 unset MAQ_GATEWAY_TOKEN MAQ_MT5_PASSWORD
 set -- --host "$TECHI_MT5_GATEWAY_HOST" --port "${TECHI_MT5_GATEWAY_PORT:-8765}" \
-  --terminal "$TERMINAL_WIN" --require-secret-files \
+  --terminal "$TERMINAL_WIN" --portable --require-secret-files \
   --ssl-certfile "$(winpath "$TECHI_MT5_TLS_CERT")" --ssl-keyfile "$(winpath "$TECHI_MT5_TLS_KEY")" \
   --server-offset-hours "${TECHI_MT5_SERVER_OFFSET:-auto}"
 if [ -n "${TECHI_MT5_LOGIN:-}" ]; then

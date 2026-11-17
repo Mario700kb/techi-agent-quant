@@ -159,6 +159,7 @@ class Mt5Broker:
         mt5: Any | None = None,
         *,
         terminal_path: str | None = None,
+        portable: bool = False,
         login: int | None = None,
         password: str | None = None,
         server: str | None = None,
@@ -170,6 +171,9 @@ class Mt5Broker:
     ) -> None:
         self._mt5 = mt5
         self._terminal_path = terminal_path
+        # /portable: data, logs and config inside the installation directory (the Wine prefix
+        # volume, ADR-0016). Passed to initialize() so it attaches to / starts that mode only.
+        self._portable = portable
         self._login, self._password, self._server = login, password, server
         self._timeout_ms = timeout_ms
         self._clock = clock or SystemClock()
@@ -218,6 +222,8 @@ class Mt5Broker:
                 ) from error
             self._mt5 = MetaTrader5
         kwargs: dict[str, Any] = {"timeout": self._timeout_ms}
+        if self._portable:
+            kwargs["portable"] = True
         if self._login is not None:
             kwargs.update(login=self._login, password=self._password, server=self._server)
         args = (self._terminal_path,) if self._terminal_path else ()

@@ -107,6 +107,11 @@ async def detect_offset(broker: Any, now: datetime | None = None) -> tuple[float
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="maq-gateway", description=__doc__.split("\n\n")[0])
     parser.add_argument("--terminal", help="path to terminal64.exe (default: auto-detect)")
+    parser.add_argument(
+        "--portable",
+        action="store_true",
+        help="the terminal runs with /portable (data inside its directory)",
+    )
     parser.add_argument("--host", default="127.0.0.1", help="loopback or one private address")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--login", type=int, help="account number (default: the logged-in one)")
@@ -198,6 +203,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     hours = 0.0 if auto else float(args.server_offset_hours)
     broker = Mt5Broker(
         terminal_path=args.terminal,
+        portable=args.portable,
         login=args.login,
         password=password,
         server=args.server,

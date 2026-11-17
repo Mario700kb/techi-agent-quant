@@ -281,6 +281,25 @@ class TestAccountAndData:
         with pytest.raises(BrokerConnectionError, match="MetaTrader5"):
             await broker.connect()
 
+    @pytest.mark.parametrize("portable", [False, True])
+    async def test_portable_reaches_initialize(self, portable: bool) -> None:
+        """ADR-0016: the Wine terminal runs /portable; initialize() must use the same mode."""
+        terminal = make_terminal()
+        seen: dict[str, Any] = {}
+
+        def initialize(*args: Any, **kwargs: Any) -> bool:
+            seen.update(args=args, kwargs=kwargs)
+            return False
+
+        terminal.initialize = initialize  # type: ignore[method-assign]
+        broker = Mt5Broker(terminal, terminal_path="C:\\MT5\\terminal64.exe", portable=portable)
+        with pytest.raises(BrokerConnectionError):
+            await broker.connect()
+        assert seen["args"] == ("C:\\MT5\\terminal64.exe",)
+        assert ("portable" in seen["kwargs"]) is portable
+        if portable:
+            assert seen["kwargs"]["portable"] is True
+
     async def test_initialize_failure(self) -> None:
         terminal = make_terminal()
         terminal.initialize = lambda *a, **k: False  # type: ignore[method-assign]
