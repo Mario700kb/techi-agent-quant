@@ -55,8 +55,8 @@ COPY services/mt5-gateway/src/maq_mt5_gateway /winpython/Lib/site-packages/maq_m
 # --- stage 2: Ubuntu 26.04 + pinned WineHQ (signed repo, key fingerprint checked) + Xvfb + tini
 FROM ${BASE_IMAGE}
 ARG WINE_VERSION=11.0.0.0~resolute-1
-ARG WINEHQ_KEY_SHA256=d965d646defe94b3dfba6d5b4406900ac6c81065428bf9d9303ad7a72ee8d1b8
-ARG WINEHQ_KEY_FPR=D43F640145369C51D786DDEA76F1A20FF987672F
+ARG WINEHQ_SIGNER_SHA256=d965d646defe94b3dfba6d5b4406900ac6c81065428bf9d9303ad7a72ee8d1b8
+ARG WINEHQ_SIGNER_FPR=D43F640145369C51D786DDEA76F1A20FF987672F
 ARG MAQ_BUILD_COMMIT=unknown
 LABEL org.opencontainers.image.title="techi-mt5" \
       org.opencontainers.image.revision="${MAQ_BUILD_COMMIT}" \
@@ -64,7 +64,7 @@ LABEL org.opencontainers.image.title="techi-mt5" \
 # The PUBLIC WineHQ repository key (.asc, so the **/*.key secret rule of .dockerignore stays strict)
 COPY docker/mt5/winehq-archive.asc /tmp/winehq.key
 RUN set -eux; \
-    echo "$WINEHQ_KEY_SHA256  /tmp/winehq.key" | sha256sum -c -; \
+    echo "$WINEHQ_SIGNER_SHA256  /tmp/winehq.key" | sha256sum -c -; \
     for pkg in libgphoto2-6t64 libgphoto2-port12t64 libsane1 libasound2-plugins; do \
       d=/tmp/dummy/$pkg; mkdir -p $d/DEBIAN; \
       printf 'Package: %s\nVersion: 99:0-techi1\nArchitecture: all\nMulti-Arch: foreign\nMaintainer: TECHI <noreply@invalid>\nDescription: TECHI placeholder: Wine feature not used by MT5 (camera/scanner/ALSA plugins)\n' "$pkg" > $d/DEBIAN/control; \
@@ -75,7 +75,7 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends ca-certificates gnupg xvfb xauth tini procps; \
     apt-get install -y --no-install-recommends libfontconfig1 fontconfig libfreetype6 libxfixes3 libxcursor1 \
       libxi6 libxrandr2 libxrender1 libxinerama1 libxcomposite1 libxxf86vm1 libdbus-1-3 libpng16-16t64 libgnutls30t64; \
-    test "$(gpg --show-keys --with-colons /tmp/winehq.key | awk -F: '/^fpr/{print $10; exit}')" = "$WINEHQ_KEY_FPR"; \
+    test "$(gpg --show-keys --with-colons /tmp/winehq.key | awk -F: '/^fpr/{print $10; exit}')" = "$WINEHQ_SIGNER_FPR"; \
     install -d -m 0755 /etc/apt/keyrings; \
     gpg --dearmor -o /etc/apt/keyrings/winehq-archive.gpg /tmp/winehq.key; \
     echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/winehq-archive.gpg] https://dl.winehq.org/wine-builds/ubuntu/ resolute main" \

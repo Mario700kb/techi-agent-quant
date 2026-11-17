@@ -51,8 +51,8 @@ class TestDockerfile:
         assert arg("WINE_VERSION").startswith("11.0.")
         key = (MT5 / "winehq-archive.asc").read_bytes()
         assert key.startswith(b"-----BEGIN PGP PUBLIC KEY BLOCK-----")
-        assert hashlib.sha256(key).hexdigest() == arg("WINEHQ_KEY_SHA256")
-        assert re.fullmatch(r"[0-9A-F]{40}", arg("WINEHQ_KEY_FPR"))
+        assert hashlib.sha256(key).hexdigest() == arg("WINEHQ_SIGNER_SHA256")
+        assert re.fullmatch(r"[0-9A-F]{40}", arg("WINEHQ_SIGNER_FPR"))
         assert "dpkg --add-architecture i386" not in DOCKERFILE  # 64-bit WoW64 build only
 
     def test_unused_wine_features_are_placeholders_and_no_curl(self) -> None:

@@ -1,0 +1,5 @@
+# Byte-exact files (D-60). The WineHQ public key is checked by SHA-256 in docker/mt5/Dockerfile
+# and in tests; the scripts run in Linux containers. A Windows checkout must not add CRLF.
+docker/mt5/winehq-archive.asc -text
+docker/mt5/techi-mt5-* text eol=lf
+docker/mt5/requirements-win.txt text eol=lf
