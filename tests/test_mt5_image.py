@@ -142,6 +142,7 @@ class TestSupervisorRefusals:
         text = SUPERVISOR.read_text(encoding="utf-8")
         assert "unset MAQ_GATEWAY_TOKEN MAQ_MT5_PASSWORD" in text
         assert "--require-secret-files" in text and 'rm -f "$WINEPREFIX/dosdevices/z:"' in text
+        assert '--mt5-timeout-ms "${TECHI_MT5_TIMEOUT_MS:-120000}"' in text
         assert "0.0.0.0" not in text.split("set -eu", 1)[1]
 
     def test_healthcheck_fails_on_the_sentinel(self, tmp_path: Path) -> None:

@@ -106,6 +106,20 @@ class TestCliSecrets:
             cli.main(["--portable", "--terminal", "C:\\MT5\\terminal64.exe"])
         assert seen["portable"] is True and seen["terminal_path"] == "C:\\MT5\\terminal64.exe"
 
+    def test_mt5_timeout_reaches_the_broker(self, clean_env: pytest.MonkeyPatch,
+                                            tmp_path: Path) -> None:  # fmt: skip
+        clean_env.setenv("MAQ_GATEWAY_TOKEN_FILE", write(tmp_path, "t", TOKEN))
+        seen = self.capture_broker(clean_env)
+        with pytest.raises(seen["_stop"]):
+            cli.main(["--mt5-timeout-ms", "120000"])
+        assert seen["timeout_ms"] == 120_000
+
+    @pytest.mark.parametrize("value", ["999", "600001"])
+    def test_mt5_timeout_is_bounded(self, clean_env: pytest.MonkeyPatch, tmp_path: Path,
+                                    value: str) -> None:  # fmt: skip
+        clean_env.setenv("MAQ_GATEWAY_TOKEN_FILE", write(tmp_path, "t", TOKEN))
+        assert cli.main(["--mt5-timeout-ms", value]) == 2
+
     def test_require_files_refuses_an_environment_token(
         self, clean_env: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:

@@ -123,6 +123,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="trade server time minus UTC (e.g. 2 or 3 for most FX brokers), or 'auto'",
     )
     parser.add_argument("--poll-interval", type=float, default=1.0, help="seconds between polls")
+    parser.add_argument(
+        "--mt5-timeout-ms",
+        type=int,
+        default=30_000,
+        help="initialize() timeout; the first DEMO login under Wine took ~42 s",
+    )
     parser.add_argument("--ssl-certfile", help="serve HTTPS with this certificate (PEM)")
     parser.add_argument("--ssl-keyfile", help="private key for --ssl-certfile (PEM)")
     parser.add_argument(
@@ -176,6 +182,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Set {TOKEN_ENV} (or {TOKEN_ENV}_FILE) to a random string of at least 16 "
               "characters.", file=sys.stderr)  # fmt: skip
         return 2
+    if not 1_000 <= args.mt5_timeout_ms <= 600_000:
+        print("--mt5-timeout-ms must be between 1000 and 600000.", file=sys.stderr)
+        return 2
     problem = bind_problem(args.host)
     if problem:
         print(f"Refusing to start: {problem}.", file=sys.stderr)
@@ -208,6 +217,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         password=password,
         server=args.server,
         server_time_offset=timedelta(hours=hours),
+        timeout_ms=args.mt5_timeout_ms,
     )
     clock = ServerClock(configured_offset_hours=hours, source="manual")
 

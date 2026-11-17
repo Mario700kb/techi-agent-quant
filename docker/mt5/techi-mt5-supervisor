@@ -72,7 +72,8 @@ unset MAQ_GATEWAY_TOKEN MAQ_MT5_PASSWORD
 set -- --host "$TECHI_MT5_GATEWAY_HOST" --port "${TECHI_MT5_GATEWAY_PORT:-8765}" \
   --terminal "$TERMINAL_WIN" --portable --require-secret-files \
   --ssl-certfile "$(winpath "$TECHI_MT5_TLS_CERT")" --ssl-keyfile "$(winpath "$TECHI_MT5_TLS_KEY")" \
-  --server-offset-hours "${TECHI_MT5_SERVER_OFFSET:-auto}"
+  --server-offset-hours "${TECHI_MT5_SERVER_OFFSET:-auto}" \
+  --mt5-timeout-ms "${TECHI_MT5_TIMEOUT_MS:-120000}"
 if [ -n "${TECHI_MT5_LOGIN:-}" ]; then
   set -- "$@" --login "$TECHI_MT5_LOGIN" --server "$TECHI_MT5_SERVER"
 fi
@@ -80,7 +81,7 @@ fi
 log "starting the terminal (/portable)"
 wine "$TERMINAL_WIN" /portable >/tmp/terminal.log 2>&1 </dev/null &
 TERM_PID=$!
-sleep 10
+sleep 20   # the terminal's first start under Wine (P2: the first DEMO login took ~42 s)
 log "starting the gateway on $TECHI_MT5_GATEWAY_HOST:${TECHI_MT5_GATEWAY_PORT:-8765} (TLS)"
 wine 'C:\techi\python\python.exe' -m maq_mt5_gateway.cli "$@" </dev/null &
 GW_PID=$!
