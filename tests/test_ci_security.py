@@ -71,7 +71,7 @@ class TestRepositoryPolicy:
     def test_security_workflow_has_every_gate(self) -> None:
         jobs = load_workflow(SECURITY)["jobs"]
         assert {"policy", "secrets", "python-deps", "npm-deps", "postgres", "container",
-                "image-caddy", "image-postgres-report", "compose-secrets",
+                "image-caddy", "image-mt5", "image-postgres-report", "compose-secrets",
                 "compose-linux"} <= set(jobs)  # fmt: skip
 
     def test_image_and_compose_checks_are_independent_jobs(self) -> None:
@@ -79,12 +79,14 @@ class TestRepositoryPolicy:
         # never another scan, and no job or step opts out of failing (no continue-on-error,
         # no always()/failure() conditions that would hide or replace a result).
         jobs = load_workflow(SECURITY)["jobs"]
-        for name in ("container", "image-caddy", "image-postgres-report", "compose-secrets"):
+        for name in ("container", "image-caddy", "image-mt5", "image-postgres-report",
+                     "compose-secrets"):  # fmt: skip
             assert jobs[name].get("needs") == "policy", name
             assert "if" not in jobs[name], name
             for step in jobs[name]["steps"]:
                 assert "continue-on-error" not in step and "if" not in step, (name, step)
-        others = {"container", "image-caddy", "image-postgres-report", "compose-secrets"}
+        others = {"container", "image-caddy", "image-mt5", "image-postgres-report",
+                  "compose-secrets"}  # fmt: skip
         for name, job in jobs.items():
             needs = job.get("needs", [])
             needs = [needs] if isinstance(needs, str) else needs
@@ -92,7 +94,7 @@ class TestRepositoryPolicy:
 
     def test_each_scan_job_updates_the_grype_db_fail_closed(self) -> None:
         jobs = load_workflow(SECURITY)["jobs"]
-        for name in ("container", "image-caddy", "image-postgres-report"):
+        for name in ("container", "image-caddy", "image-mt5", "image-postgres-report"):
             update = [s for s in jobs[name]["steps"] if 'grype" db update' in s.get("run", "")]
             assert update, name
             assert update[0]["env"]["GRYPE_DB_REQUIRE_UPDATE_CHECK"] == "true", name
@@ -147,6 +149,14 @@ class TestRepositoryPolicy:
         assert re.fullmatch(r"caddy:[0-9][^@]*@sha256:[0-9a-f]{64}",
                             proxy["build"]["args"]["CADDY_IMAGE"])  # fmt: skip
         assert proxy["user"] == "10002:10002" and proxy["read_only"] is True
+
+    def test_mt5_image_is_built_and_gated(self) -> None:
+        jobs = load_workflow(SECURITY)["jobs"]
+        runs = "\n".join(s.get("run", "") for s in jobs["image-mt5"]["steps"])
+        assert "docker build -f docker/mt5/Dockerfile" in runs
+        assert 'grype" techi-mt5:ci' in runs and "--fail-on critical" in runs
+        policy_runs = "\n".join(s.get("run", "") for s in jobs["policy"]["steps"])
+        assert "tools/release/mt5_requirements.py --check" in policy_runs
 
     def test_binaries_are_sha256_pinned(self) -> None:
         env = load_workflow(SECURITY)["env"]

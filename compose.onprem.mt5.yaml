@@ -1,0 +1,109 @@
+# TECHI Agent Quant — on-prem MT5 gateway under Wine (ADR-0016 Rev. 2 Proposed; D-60). OPT-IN.
+#
+#   docker compose --project-directory /opt/techi --env-file /opt/techi/techi.env \
+#     -f compose.yaml -f compose.onprem.yaml -f compose.onprem.edge.yaml \
+#     -f compose.onprem.lan.yaml -f compose.onprem.mt5.yaml config
+#
+# DEMO accounts only; every broker write stays refused (BROKER_WRITES_LOCKED, no execution policy,
+# the gateway's 403/423). The terminal is installed once into TECHI_MT5_DIR with
+#   ... -f compose.onprem.mt5.yaml --profile mt5-install run --rm mt5-install
+#
+# Networks: `mt5link` (internal; exactly api + mt5) carries the gateway over TLS; `mt5egress`
+# (outbound) reaches the broker. Nothing is published. The api pins the gateway certificate's
+# CA (MAQ_GATEWAY_CA_BUNDLE) and calls https://mt5:8765 with a file token.
+#
+# Secrets (TECHI_SECRETS_DIR, file secrets, never environment values):
+#   techi_gateway_token       10001 0400  the api's copy of the gateway bearer token
+#   techi_gateway_token_mt5   10003 0400  the same bytes, for the mt5 service
+#   techi_mt5_password        10003 0400  the DEMO account password
+#   techi_mt5_tls_cert / _key 10003 0400  the gateway certificate (SAN DNS:mt5) and key
+#   techi_mt5_ca              10001 0400  the CA that signed it (the api's trust anchor)
+
+x-mt5-hardening: &mt5-hardening
+  image: ${TECHI_MT5_IMAGE:?set TECHI_MT5_IMAGE to the verified techi-mt5 image id}
+  user: "10003:10003"
+  read_only: true
+  tmpfs:
+    - /tmp:rw,size=512m
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  mem_limit: 3072m
+  memswap_limit: 3072m
+  cpus: 2.0
+  pids_limit: 512
+  oom_score_adj: 300
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+services:
+  mt5:
+    <<: *mt5-hardening
+    environment:
+      TECHI_MT5_GATEWAY_HOST: ${TECHI_MT5_GATEWAY_IP:?set TECHI_MT5_GATEWAY_IP (inside TECHI_MT5LINK_SUBNET)}
+      TECHI_MT5_GATEWAY_PORT: "8765"
+      TECHI_MT5_LOGIN: ${TECHI_MT5_LOGIN?set TECHI_MT5_LOGIN (the DEMO account number; may be empty)}
+      TECHI_MT5_SERVER: ${TECHI_MT5_SERVER?set TECHI_MT5_SERVER (the DEMO trade server; may be empty)}
+      TECHI_MT5_SERVER_OFFSET: auto
+      MAQ_GATEWAY_TOKEN_FILE: /run/secrets/techi_gateway_token_mt5
+      MAQ_MT5_PASSWORD_FILE: /run/secrets/techi_mt5_password
+      TECHI_MT5_TLS_CERT: /run/secrets/techi_mt5_tls_cert
+      TECHI_MT5_TLS_KEY: /run/secrets/techi_mt5_tls_key
+    secrets: [techi_gateway_token_mt5, techi_mt5_password, techi_mt5_tls_cert, techi_mt5_tls_key]
+    volumes:
+      - ${TECHI_MT5_DIR:?set TECHI_MT5_DIR (the lv_mt5 mount point, 10003:10003 0700)}:/var/lib/techi-mt5
+    networks:
+      mt5link:
+        ipv4_address: ${TECHI_MT5_GATEWAY_IP:?set TECHI_MT5_GATEWAY_IP}
+      mt5egress: {}
+    stop_grace_period: 30s
+    restart: on-failure:5
+
+  mt5-install:
+    <<: *mt5-hardening
+    profiles: ["mt5-install"]
+    entrypoint: ["/usr/bin/tini", "--", "/usr/local/bin/techi-mt5-install"]
+    command: []
+    healthcheck:
+      disable: true
+    environment:
+      TECHI_MT5_INSTALLER_SHA256: ${TECHI_MT5_INSTALLER_SHA256:-}
+    volumes:
+      - ${TECHI_MT5_DIR:?set TECHI_MT5_DIR}:/var/lib/techi-mt5
+      - ${TECHI_MT5_INSTALLER:-/dev/null}:/installer/mt5setup.exe:ro
+    networks: [mt5egress]
+    restart: "no"
+
+  api:
+    environment:
+      MAQ_GATEWAY_URL: https://mt5:8765
+      MAQ_GATEWAY_TOKEN_FILE: /run/secrets/techi_gateway_token
+      MAQ_GATEWAY_CA_BUNDLE: /run/secrets/techi_mt5_ca
+      MAQ_DEPLOYMENT_TOPOLOGY: single_host   # one VM (INFRA-02): the gateway runs beside the api
+    secrets: [techi_gateway_token, techi_mt5_ca]
+    networks:
+      mt5link: {}
+
+networks:
+  mt5link:
+    internal: true   # api <-> mt5 only; no route out through it
+    ipam:
+      config:
+        - subnet: ${TECHI_MT5LINK_SUBNET:?set TECHI_MT5LINK_SUBNET (a private /24 not used on the host)}
+  mt5egress: {}      # outbound to the broker; the operator filters it (ADR-0016 Decision 5)
+
+secrets:
+  techi_gateway_token:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_gateway_token
+  techi_gateway_token_mt5:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_gateway_token_mt5
+  techi_mt5_password:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_mt5_password
+  techi_mt5_tls_cert:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_mt5_tls_cert
+  techi_mt5_tls_key:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_mt5_tls_key
+  techi_mt5_ca:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_mt5_ca

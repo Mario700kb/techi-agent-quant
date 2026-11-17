@@ -45,6 +45,8 @@ jobs:
         run: uv run python tools/ci/check_ci_policy.py .
       - name: Grype waivers are complete and unexpired
         run: uv run python tools/ci/grype_waivers.py security/grype-waivers.yaml --out "$RUNNER_TEMP/grype.yaml"
+      - name: techi-mt5 Windows requirements match uv.lock (D-60)
+        run: uv run python tools/release/mt5_requirements.py --check
 
   secrets:
     name: Secret scan (gitleaks, full history)
@@ -208,6 +210,45 @@ jobs:
           echo "base $base"
           docker build -f docker/edge/Dockerfile --build-arg "CADDY_IMAGE=$base" -t techi-edge:ci .
           "$RUNNER_TEMP/bin/grype" techi-edge:ci --config "$RUNNER_TEMP/grype.yaml" \
+            --fail-on critical -o table
+
+  image-mt5:
+    name: MT5/Wine gateway image build and scan (Grype, fails on critical; D-60)
+    runs-on: ubuntu-latest
+    needs: policy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.7"
+          python-version: "3.13"
+      - name: Build the techi-mt5 image (local only, never pushed; no MT5 terminal inside)
+        run: docker build -f docker/mt5/Dockerfile --build-arg "MAQ_BUILD_COMMIT=$GITHUB_SHA" -t techi-mt5:ci .
+      - name: Image identity (non-root 10003, tini, supervisor)
+        run: |
+          test "$(docker image inspect techi-mt5:ci --format '{{.Config.User}}')" = "10003:10003"
+          docker run --rm --entrypoint sh techi-mt5:ci -c 'wine --version && test ! -e /usr/bin/curl'
+      - name: Install Grype (SHA-256 verified; M0-D3)
+        run: tools/ci/install-verified-binary.sh "$GRYPE_URL" "$GRYPE_SHA256" grype "$RUNNER_TEMP/bin"
+      - name: Reviewed waivers -> Grype config
+        run: uv run python tools/ci/grype_waivers.py security/grype-waivers.yaml --out "$RUNNER_TEMP/grype.yaml"
+      - name: Grype DB update (must succeed; fails closed)
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+          GRYPE_DB_VALIDATE_AGE: "true"
+          GRYPE_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          "$RUNNER_TEMP/bin/grype" db update
+          "$RUNNER_TEMP/bin/grype" db status
+      - name: Scan techi-mt5 (fails on critical)
+        env:
+          GRYPE_DB_REQUIRE_UPDATE_CHECK: "true"
+          GRYPE_DB_VALIDATE_AGE: "true"
+          GRYPE_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          "$RUNNER_TEMP/bin/grype" techi-mt5:ci --config "$RUNNER_TEMP/grype.yaml" \
             --fail-on critical -o table
 
   image-postgres-report:

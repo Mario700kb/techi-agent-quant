@@ -1,0 +1,43 @@
+#!/bin/sh
+# techi-mt5-install: operator-run one-shot (`mt5-install` Compose profile) that installs the MT5
+# terminal into the prefix volume (ADR-0016 Rev. 2 Decision 1). The terminal is never in the image.
+#   TECHI_MT5_INSTALLER_SHA256  the SHA-256 the operator recorded for MetaQuotes' mt5setup.exe
+#   /installer/mt5setup.exe     the installer, mounted read-only
+# Network: only the mt5egress network (the installer downloads the terminal files). The account
+# password is NOT used here; the gateway logs in later with initialize().
+set -eu
+log() { printf 'techi-mt5-install: %s\n' "$*" >&2; }
+INSTALLER=/installer/mt5setup.exe
+want=${TECHI_MT5_INSTALLER_SHA256:-}
+printf '%s' "$want" | grep -Eq '^[0-9a-f]{64}$' || { log "set TECHI_MT5_INSTALLER_SHA256 (64 hex)"; exit 2; }
+[ -r "$INSTALLER" ] || { log "$INSTALLER is missing"; exit 2; }
+echo "$want  $INSTALLER" | sha256sum -c - >/dev/null || { log "installer SHA-256 mismatch: refusing"; exit 2; }
+log "installer SHA-256 verified"
+mkdir -p -m 0700 "$XDG_RUNTIME_DIR"
+Xvfb :99 -nolisten tcp -maxclients 2048 -screen 0 1280x800x24 >/tmp/xvfb.log 2>&1 </dev/null &
+XVFB=$!
+sleep 1
+if [ ! -d "$WINEPREFIX/drive_c/windows/system32" ]; then
+  log "initialising the Wine prefix"
+  wineboot --init >/tmp/wineboot.log 2>&1 </dev/null; wineserver -w
+fi
+rm -f "$WINEPREFIX/dosdevices/z:"
+mkdir -p "$WINEPREFIX/drive_c/techi/installer"
+cp "$INSTALLER" "$WINEPREFIX/drive_c/techi/installer/mt5setup.exe"
+TERMINAL="$WINEPREFIX/drive_c/Program Files/MetaTrader 5/terminal64.exe"
+
+log "running mt5setup.exe /auto (downloads the terminal; up to 20 min)"
+wine 'C:\techi\installer\mt5setup.exe' /auto >/tmp/mt5setup.log 2>&1 </dev/null &
+SETUP=$!
+waited=0
+while kill -0 "$SETUP" 2>/dev/null && [ "$waited" -lt 1200 ]; do sleep 5; waited=$((waited + 5)); done
+kill -0 "$SETUP" 2>/dev/null && { log "the installer did not finish in 20 min"; tail -20 /tmp/mt5setup.log >&2; }
+sleep 15                       # the installer may start the terminal once; let it settle, then stop
+wineserver -k 2>/dev/null || true
+kill "$XVFB" 2>/dev/null || true
+rm -rf "$WINEPREFIX/drive_c/techi/installer"
+if [ ! -f "$TERMINAL" ]; then
+  log "terminal64.exe was not installed"; tail -20 /tmp/mt5setup.log >&2; exit 1
+fi
+log "installed: $(sha256sum "$TERMINAL" | cut -c1-64)  terminal64.exe ($(stat -c %s "$TERMINAL") bytes)"
+log "record this hash in the deployment log; the build number is reported by the gateway (/status)"

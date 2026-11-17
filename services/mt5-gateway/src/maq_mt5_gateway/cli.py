@@ -9,6 +9,10 @@ Safety rules enforced at start-up (Phase 2):
   type stops the gateway with exit code 3.
 * **No password over the wire.** ``MAQ_MT5_PASSWORD`` is only passed to the
   local terminal and is never served or logged; logs show a masked login.
+* **Secrets from files (H2-F09).** ``MAQ_GATEWAY_TOKEN_FILE`` and
+  ``MAQ_MT5_PASSWORD_FILE`` name files holding the secrets (fail closed, never an
+  environment fallback; ``maq_mt5_gateway.secret_files``). ``--require-secret-files``
+  (or ``MAQ_GATEWAY_REQUIRE_SECRET_FILES=1``) refuses secrets from the environment.
 * **Encrypted transport (optional).** ``--ssl-certfile/--ssl-keyfile`` serve
   HTTPS; otherwise use a trusted tunnel (Tailscale, SSH) for remote access.
 * Every write route answers 403 (``maq_core.safety``).
@@ -39,6 +43,8 @@ from typing import Any
 TOKEN_ENV = "MAQ_GATEWAY_TOKEN"
 KILL_SWITCH_ENV = "MAQ_GATEWAY_KILL_SWITCH_FILE"
 POLICY_ENV = "MAQ_GATEWAY_EXECUTION_POLICY"
+PASSWORD_ENV = "MAQ_MT5_PASSWORD"
+REQUIRE_FILES_ENV = "MAQ_GATEWAY_REQUIRE_SECRET_FILES"
 # Explicit allowlist (ipaddress.is_private also counts documentation and reserved ranges).
 PRIVATE_NETWORKS = tuple(
     ipaddress.ip_network(net)
@@ -124,6 +130,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=os.environ.get(POLICY_ENV) or None,
         help=f"JSON: DEMO account and symbol allowlists, max volume (default: ${POLICY_ENV})",
     )
+    parser.add_argument(
+        "--require-secret-files",
+        action="store_true",
+        default=os.environ.get(REQUIRE_FILES_ENV) == "1",
+        help=f"refuse {TOKEN_ENV}/{PASSWORD_ENV} from the environment; use *_FILE "
+        f"(default: ${REQUIRE_FILES_ENV}=1)",
+    )
     return parser.parse_args(argv)
 
 
@@ -146,9 +159,17 @@ def load_policy(path: str) -> Any:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
-    token = os.environ.get(TOKEN_ENV, "")
+    from maq_mt5_gateway.secret_files import SecretError, secret_setting
+
+    try:
+        token = secret_setting(TOKEN_ENV, require_files=args.require_secret_files) or ""
+        password = secret_setting(PASSWORD_ENV, require_files=args.require_secret_files)
+    except SecretError as error:
+        print(f"Refusing to start: {error}.", file=sys.stderr)
+        return 2
     if len(token) < 16:
-        print(f"Set {TOKEN_ENV} to a random string of at least 16 characters.", file=sys.stderr)
+        print(f"Set {TOKEN_ENV} (or {TOKEN_ENV}_FILE) to a random string of at least 16 "
+              "characters.", file=sys.stderr)  # fmt: skip
         return 2
     problem = bind_problem(args.host)
     if problem:
@@ -178,7 +199,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     broker = Mt5Broker(
         terminal_path=args.terminal,
         login=args.login,
-        password=os.environ.get("MAQ_MT5_PASSWORD"),
+        password=password,
         server=args.server,
         server_time_offset=timedelta(hours=hours),
     )

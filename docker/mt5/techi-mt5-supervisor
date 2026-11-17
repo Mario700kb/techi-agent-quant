@@ -1,0 +1,114 @@
+#!/bin/sh
+# techi-mt5-supervisor (ADR-0016 Rev. 2 Decision 7): Xvfb -> terminal64.exe /portable -> gateway.
+# Runs as 10003 under tini. If any of the three exits, the others are stopped (wineserver -k) and
+# the supervisor exits with that child's status, so Compose's `restart: on-failure:5` applies.
+#   exit 2  configuration (missing secret/terminal, bad setting): stops after the retries
+#   exit 3  the terminal is logged into a non-DEMO account: a sentinel is written in the state
+#           volume and every later start refuses (exit 3) until the operator removes it
+# Inputs (environment; paths are Linux paths inside the container):
+#   TECHI_MT5_GATEWAY_HOST   the container's fixed mt5link address (required; never 0.0.0.0)
+#   TECHI_MT5_GATEWAY_PORT   default 8765
+#   TECHI_MT5_LOGIN / TECHI_MT5_SERVER   DEMO account and trade server (optional, together)
+#   TECHI_MT5_SERVER_OFFSET  trade-server UTC offset or "auto" (default auto)
+#   MAQ_GATEWAY_TOKEN_FILE, MAQ_MT5_PASSWORD_FILE   file secrets (the password is optional)
+#   TECHI_MT5_TLS_CERT, TECHI_MT5_TLS_KEY           gateway TLS (required)
+#   TECHI_MT5_TERMINAL       Windows path of terminal64.exe (default: C:\Program Files\MetaTrader 5)
+set -eu
+log() { printf 'techi-mt5-supervisor: %s\n' "$*" >&2; }
+STATE=${TECHI_MT5_STATE_DIR:-/var/lib/techi-mt5}
+SENTINEL="$STATE/NON-DEMO-REFUSED"
+
+if [ -e "$SENTINEL" ]; then
+  log "refusing to start: the terminal was logged into a NON-DEMO account ($(cat "$SENTINEL" 2>/dev/null))."
+  log "check the account, then remove $SENTINEL (host: the TECHI_MT5_DIR volume)."
+  exit 3
+fi
+[ -n "${TECHI_MT5_GATEWAY_HOST:-}" ] || { log "TECHI_MT5_GATEWAY_HOST is not set"; exit 2; }
+for var in MAQ_GATEWAY_TOKEN_FILE TECHI_MT5_TLS_CERT TECHI_MT5_TLS_KEY; do
+  eval "path=\${$var:-}"
+  [ -n "$path" ] && [ -r "$path" ] || { log "$var is not set or not readable"; exit 2; }
+done
+if [ -n "${MAQ_MT5_PASSWORD_FILE:-}" ] && [ ! -r "$MAQ_MT5_PASSWORD_FILE" ]; then
+  log "MAQ_MT5_PASSWORD_FILE is not readable"; exit 2
+fi
+if [ -n "${TECHI_MT5_LOGIN:-}" ] && [ -z "${TECHI_MT5_SERVER:-}" ]; then
+  log "TECHI_MT5_LOGIN needs TECHI_MT5_SERVER"; exit 2
+fi
+mkdir -p -m 0700 "$XDG_RUNTIME_DIR"
+
+Xvfb :99 -nolisten tcp -maxclients 2048 -screen 0 1280x800x24 >/tmp/xvfb.log 2>&1 </dev/null &
+XVFB=$!
+sleep 1
+
+if [ ! -d "$WINEPREFIX/drive_c/windows/system32" ]; then
+  log "initialising the Wine prefix"
+  wineboot --init >/tmp/wineboot.log 2>&1 </dev/null || { log "wineboot failed"; tail -5 /tmp/wineboot.log >&2; exit 2; }
+  wineserver -w
+fi
+# No Z: drive: Windows code must not see the container's root filesystem (H2 §3).
+rm -f "$WINEPREFIX/dosdevices/z:"
+# The image's Windows Python is authoritative: replace the copy in the prefix on every start.
+rm -rf "$WINEPREFIX/drive_c/techi/python"
+mkdir -p "$WINEPREFIX/drive_c/techi"
+cp -r /opt/winpython "$WINEPREFIX/drive_c/techi/python"
+
+TERMINAL_WIN=${TECHI_MT5_TERMINAL:-'C:\Program Files\MetaTrader 5\terminal64.exe'}
+TERMINAL_UNIX=$(winepath -u "$TERMINAL_WIN" 2>/dev/null || true)
+if [ -z "$TERMINAL_UNIX" ] || [ ! -f "$TERMINAL_UNIX" ]; then
+  log "the MT5 terminal is not installed ($TERMINAL_WIN): run the mt5-install one-shot first"
+  exit 2
+fi
+
+# Secret and certificate files reach Windows code as \\?\unix\... paths (there is no Z: drive).
+winpath() { winepath -w "$1" 2>/dev/null; }
+MAQ_GATEWAY_TOKEN_FILE=$(winpath "$MAQ_GATEWAY_TOKEN_FILE"); export MAQ_GATEWAY_TOKEN_FILE
+if [ -n "${MAQ_MT5_PASSWORD_FILE:-}" ]; then
+  MAQ_MT5_PASSWORD_FILE=$(winpath "$MAQ_MT5_PASSWORD_FILE"); export MAQ_MT5_PASSWORD_FILE
+fi
+unset MAQ_GATEWAY_TOKEN MAQ_MT5_PASSWORD
+set -- --host "$TECHI_MT5_GATEWAY_HOST" --port "${TECHI_MT5_GATEWAY_PORT:-8765}" \
+  --terminal "$TERMINAL_WIN" --require-secret-files \
+  --ssl-certfile "$(winpath "$TECHI_MT5_TLS_CERT")" --ssl-keyfile "$(winpath "$TECHI_MT5_TLS_KEY")" \
+  --server-offset-hours "${TECHI_MT5_SERVER_OFFSET:-auto}"
+if [ -n "${TECHI_MT5_LOGIN:-}" ]; then
+  set -- "$@" --login "$TECHI_MT5_LOGIN" --server "$TECHI_MT5_SERVER"
+fi
+
+log "starting the terminal (/portable)"
+wine "$TERMINAL_WIN" /portable >/tmp/terminal.log 2>&1 </dev/null &
+TERM_PID=$!
+sleep 10
+log "starting the gateway on $TECHI_MT5_GATEWAY_HOST:${TECHI_MT5_GATEWAY_PORT:-8765} (TLS)"
+wine 'C:\techi\python\python.exe' -m maq_mt5_gateway.cli "$@" </dev/null &
+GW_PID=$!
+
+stop_all() {
+  kill "$GW_PID" "$TERM_PID" 2>/dev/null || true
+  wineserver -k 2>/dev/null || true
+  kill "$XVFB" 2>/dev/null || true
+}
+trap 'log "stop requested"; stop_all; exit 0' TERM INT
+
+set +e
+while :; do
+  for pid in $GW_PID $TERM_PID $XVFB; do
+    if ! kill -0 "$pid" 2>/dev/null; then
+      wait "$pid"; rc=$?
+      case "$pid" in
+        "$GW_PID") who=gateway ;;
+        "$TERM_PID") who=terminal ;;
+        *) who=Xvfb ;;
+      esac
+      log "$who exited with status $rc; stopping the others"
+      if [ "$who" = gateway ] && [ "$rc" -eq 3 ]; then
+        date -u '+%Y-%m-%dT%H:%M:%SZ gateway exit 3 (non-DEMO account)' > "$SENTINEL"
+        log "NON-DEMO account: wrote $SENTINEL; the service stays down until it is removed"
+      fi
+      stop_all
+      [ "$rc" -eq 0 ] && rc=1   # an unexpected clean exit is still a failure of the service
+      exit "$rc"
+    fi
+  done
+  sleep 2 &
+  wait $!
+done

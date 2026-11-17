@@ -1,0 +1,7 @@
+#!/bin/sh
+# techi-mt5-healthcheck: unhealthy if the non-DEMO sentinel exists or nothing listens on the
+# gateway port. A TCP connect only (perl-base, no curl in the image): /health is checked by the
+# api over TLS; this is the container's own liveness signal.
+[ ! -e "${TECHI_MT5_STATE_DIR:-/var/lib/techi-mt5}/NON-DEMO-REFUSED" ] || exit 1
+exec perl -MIO::Socket::INET -e 'IO::Socket::INET->new(PeerAddr => "$ARGV[0]:$ARGV[1]", Timeout => 5) or exit 1' \
+  "${TECHI_MT5_GATEWAY_HOST:?}" "${TECHI_MT5_GATEWAY_PORT:-8765}"
