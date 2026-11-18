@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -28,7 +27,6 @@ from maq_api.schemas import (
     RuntimeView,
     SignalsToday,
 )
-from maq_api.services.agents import agent_definitions
 from maq_api.services.engine_log import read_engine_events
 from maq_api.services.events import list_events
 from maq_api.services.runtime import detect_topology
@@ -138,7 +136,7 @@ def health(ctx: Ctx, db: Db) -> Health:
         [
             ProviderStatus(agent_id=d.id, provider=d.provider, enabled=d.enabled,
                            configured=d.configured, detail=d.configuration_detail)
-            for d in agent_definitions(config, os.environ)
+            for d in ctx.agent_definitions(db)
         ]
         if config
         else []

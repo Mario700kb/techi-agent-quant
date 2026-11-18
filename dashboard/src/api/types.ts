@@ -835,12 +835,15 @@ export interface AiAccountView {
 
 export interface AiAccountsView {
   accounts: AiAccountView[];
+  /** End of this session's reauth window (ADR-0018 Amendment 1); in the past or null = none. */
+  reauth_expires_at: string | null;
+  reauth_window_seconds: number;
 }
 
-/** Password + a fresh authenticator code: sent with every AI-account write. */
+/** Password + authenticator code; both left out inside the session's reauth window. */
 export interface Reauth {
-  password: string;
-  code: string;
+  password?: string;
+  code?: string;
 }
 
 export interface AiAccountSettings {

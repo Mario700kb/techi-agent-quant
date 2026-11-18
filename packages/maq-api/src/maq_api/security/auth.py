@@ -531,6 +531,22 @@ class AuthService:
         row.reauth_at = self._clock()
         return operator
 
+    def recent_reauth(
+        self, db: Session, row: OperatorSession, window: timedelta
+    ) -> Operator | None:
+        """The operator when *this* session passed ``reauth`` less than ``window`` ago, else None.
+
+        Used only by the AI-provider settings (ADR-0018 Amendment 1): one password + TOTP check
+        opens a short, fixed window for further writes in the same session. Using it does not
+        extend it, it never applies to another session, and a locked operator gets nothing.
+        """
+        if row.reauth_at is None or self._clock() - row.reauth_at >= window:
+            return None
+        operator = db.get(Operator, row.operator_id)
+        if operator is None or self._locked(operator):
+            return None
+        return operator
+
     def regenerate_recovery_codes(self, db: Session, row: OperatorSession, password: str, code: str,
                                   ip: str | None) -> list[str]:  # fmt: skip
         operator = self.reauth(db, row, password, code, ip)

@@ -117,6 +117,10 @@ class TestProviders:
         assert len(seen) == 2  # no retry
         status["code"] = 529
         assert providers.free_test("claude", CLAUDE_KEY).state == "unverified"
+        status["code"] = 400  # e.g. a billing problem: the provider's reason is shown
+        billing = providers.free_test("claude", CLAUDE_KEY)
+        assert billing.state == "unverified" and "HTTP 400" in billing.detail
+        assert "authentication_error: invalid x-api-key" in billing.detail
         assert CLAUDE_KEY not in json.dumps([rejected.detail, ok.detail])
 
     def test_gemini_rest(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -160,7 +164,7 @@ class TestReauth:
                "password": "wrong-password-value", "code": "000000"}  # fmt: skip
         assert client.post(ACCOUNTS, json=bad).status_code == 401
         missing = client.post(ACCOUNTS, json={"provider": "claude", "name": "x"})
-        assert missing.status_code == 422 and CLAUDE_KEY not in missing.text
+        assert missing.status_code == 403 and missing.json() == {"error": "reauth_required"}
         created = create(client).json()
         account = f"{ACCOUNTS}/{created['id']}"
         wrong = {"password": PASSWORD, "code": "000000"}
@@ -178,6 +182,41 @@ class TestReauth:
             row = db.scalars(select(AiAccount)).one()
             assert row.version == created["version"] and row.deleted_at is None
             assert row.daily_call_limit == 10 and row.credential_id is not None
+
+    def test_one_check_opens_a_fixed_five_minute_window_in_this_session_only(
+        self, client: TestClient, make_client: Any, tests_run: Calls
+    ) -> None:
+        from datetime import timedelta
+
+        from maq_api.db.models import OperatorSession
+
+        created = create(client).json()  # password + TOTP: opens the window
+        url = f"{ACCOUNTS}/{created['id']}"
+        listing = client.get(ACCOUNTS).json()
+        assert listing["reauth_expires_at"] is not None and listing["reauth_window_seconds"] == 300
+        quick = client.put(url, json={"version": created["version"], "daily_call_limit": 4})
+        assert quick.status_code == 200, quick.text  # no password, no code
+        tested = client.post(f"{url}/test", json={})
+        assert tested.status_code == 200 and len(tests_run) == 2
+        events = audit_rows(client)
+        assert any(e.action == "config.ai_account_updated" and e.actor_operator_id for e in events)
+        # A wrong password inside the window is still refused (no silent fallback to the window).
+        wrong = client.put(url, json={"version": quick.json()["version"], "daily_call_limit": 5,
+                                      "password": "wrong-password-value", "code": "000000"})  # fmt: skip
+        assert wrong.status_code == 401
+        # Another session of the same operator does not inherit the window.
+        context = client.app.state.context  # type: ignore[attr-defined]
+        with context.database.session() as db:
+            rows = db.scalars(select(OperatorSession)).all()
+            assert sum(r.reauth_at is not None for r in rows) == 1
+            for row in rows:  # the window ends: move this session's check back 5 minutes
+                if row.reauth_at is not None:
+                    row.reauth_at = row.reauth_at - timedelta(minutes=5)
+        expired = client.post(f"{url}/test", json={})
+        assert expired.status_code == 403 and expired.json() == {"error": "reauth_required"}
+        assert len(tests_run) == 2
+        with context.database.session() as db:
+            assert db.get(AiAccount, created["id"]).daily_call_limit == 4  # type: ignore[union-attr]
 
     def test_writes_need_the_csrf_token(self, client: TestClient, tests_run: Calls) -> None:
         body = {"provider": "claude", "name": "x", **reauth(client)}
@@ -516,3 +555,28 @@ class TestAdapters:
         assert seen["base_url"] == "https://nvidia.invalid/v1" and seen["timeout"] == 90.0
         assert seen["extra"]["extra_body"] == {"chat_template_kwargs": {"thinking": True}}
         assert NVIDIA_KEY not in repr(account)
+
+
+class TestAgentsPage:
+    def test_an_account_turns_the_cli_agent_into_an_api_agent(self, client: TestClient,
+                                                              tests_run: Calls) -> None:  # fmt: skip
+        account = create(client).json()
+        client.put(f"{ACCOUNTS}/{account['id']}",
+                   json={"version": account["version"], "enabled": True, **reauth(client)})  # fmt: skip
+        agents = {a["id"]: a for a in client.get(f"{API}/agents").json()}
+        claude = agents["claude"]
+        assert claude["transport"] == "api" and claude["configured"] is True
+        assert (
+            claude["provider"] == "Anthropic (Claude) API" and claude["model"] == "claude-opus-5-5"
+        )
+        assert claude["readiness"]["installed"]["state"] == "not_applicable"
+        assert claude["readiness"]["authenticated"]["state"] == "yes"
+        assert claude["readiness"]["reachable"]["state"] == "yes"
+        assert agents["gpt"]["transport"] == "cli"  # no account: unchanged
+        probed = {r["agent_id"]: r for r in client.post(f"{API}/agents/probe").json()}
+        assert (
+            probed["claude"]["available"] is True and probed["claude"]["detail"] == "key accepted"
+        )
+        assert tests_run == [("claude", CLAUDE_KEY), ("claude", CLAUDE_KEY)]  # probe sent nothing
+        again = {a["id"]: a for a in client.get(f"{API}/agents").json()}
+        assert again["claude"]["readiness"]["authenticated"]["state"] == "yes"

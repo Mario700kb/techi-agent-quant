@@ -7,6 +7,7 @@ confirmation with the one-time code and an explicit cost acknowledgement.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Header, HTTPException, Query, Response
@@ -25,8 +26,8 @@ from maq_api.schemas import (
     AnalysisRequestView,
     ProbeResultView,
 )
-from maq_api.services.agent_probe import AgentProber
-from maq_api.services.agents import apply_probes
+from maq_api.services.agent_probe import AgentProber, ProbeResult
+from maq_api.services.agents import account_readiness, apply_probes, provider_accounts
 from maq_api.services.analysis import MODES, TIMEFRAMES, AnalysisError
 from maq_api.status import ConnectionState, EventCategory, Severity
 
@@ -67,9 +68,17 @@ def probe_agents(ctx: Ctx, db: Db) -> list[ProbeResultView]:
         raise HTTPException(
             409, detail={"error": "invalid_config", "message": "configuration is invalid"}
         )
-    results = AgentProber(config).probe_all()
+    accounts = provider_accounts(db)
+    results = [r for r in AgentProber(config).probe_all() if r.agent_id not in accounts]
     ctx.sync_agents(db)
     apply_probes(db, results)
+    for name, account in accounts.items():  # API accounts: their last free test (needs reauth)
+        readiness = account_readiness(account)
+        state = readiness["authenticated"]["state"]
+        results.append(ProbeResult(
+            name, {"yes": True, "no": False}.get(state), readiness["authenticated"]["detail"],
+            None, account.last_checked_at or datetime.now(UTC), readiness,
+        ))  # fmt: skip
     ctx.recorder.record(
         db, EventCategory.ANALYSIS, Severity.INFO, "agents_probed",
         "agent connectivity probed: " + ", ".join(

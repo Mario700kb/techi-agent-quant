@@ -1,6 +1,7 @@
 # ADR-0018: UI-managed credentials for AI providers and MT5 DEMO accounts
 
 - Status: **Accepted** (operator, 2026-11-17). The open points were decided the same day (below).
+  Amendment 1 (2026-11-18): a 5-minute reauth window per session for AI-provider writes.
   Implementation: plan F3 (AI providers, all four) and F4 (MT5 accounts), each reported step by
   step; nothing below was implemented when this was accepted.
 - Date: 2026-11-17
@@ -183,6 +184,29 @@
    - **manual runs** are started with a button and may be repeated, each with its own one-time
      confirmation, within the cap;
    - nothing runs automatically.
+
+## Amendment 1 (operator, 2026-11-18): a 5-minute reauth window
+
+The operator found one TOTP code per change too slow: each code is single-use, so a second
+change waited up to 30 seconds. Decision (operator choice "Dritare 5 min"):
+
+- A successful password + TOTP check (`AuthService.reauth`) on an AI-provider write opens a
+  **5-minute window for the same session** (`operator_sessions.reauth_at`). Inside it, further
+  AI-provider writes may leave out the password and the code.
+- The window is **fixed**: using it does not extend it. It never applies to another session,
+  and a locked operator gets nothing from it.
+- A write that sends a password and a code is always checked in full, also inside the window:
+  a wrong value is refused, never silently covered by the window.
+- Outside the window a write without both values answers `403 reauth_required` (not 401: the
+  session itself is fine).
+- TOTP codes stay single-use (`_claim_step`, R3); no replay is allowed.
+- Every write is still an audit event with the actor.
+- The dashboard runs ordinary actions directly while the window is open. Deleting a key or an
+  account still needs one confirmation click.
+- Scope: only the `/config/ai-accounts` routes. Recovery-code regeneration and other reauth
+  uses keep the full check every time.
+- Residual risk, accepted: for at most 5 minutes after the operator's own check, a stolen
+  session cookie could change AI-provider settings. It can never read a key.
 
 ## Consequences
 

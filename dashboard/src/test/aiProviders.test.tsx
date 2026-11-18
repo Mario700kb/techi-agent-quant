@@ -100,3 +100,41 @@ describe("Settings → AI Providers", () => {
     expect(calls.some((c) => c.method !== "GET" && c.url.includes("config/"))).toBe(false);
   });
 });
+
+describe("reauth window (5 minutes after one password + code check)", () => {
+  it("runs a test without a dialog while the window is open, but still confirms a delete", async () => {
+    const account = loadedAccount();
+    const accounts = scenarios.loaded["config/ai-accounts"] as object;
+    const until = new Date(Date.now() + 4 * 60_000).toISOString();
+    const { calls } = mockApi(scenarios.loaded, {
+      "config/ai-accounts": { ...accounts, reauth_expires_at: until },
+      [`config/ai-accounts/${account.id}/test`]: json(account),
+    });
+    renderApp("/settings/ai-providers");
+    expect(await screen.findByText(/CONFIRMED UNTIL/)).toBeInTheDocument();
+    const panel = screen.getByRole("region", { name: /Claude main/ });
+    await userEvent.click(within(panel).getByRole("button", { name: "Test connection" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/test"))).toBe(true));
+    expect(calls.find((c) => c.url.endsWith("/test"))!.body).toEqual({});
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("button", { name: "Delete account" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByLabelText("Password")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Delete account" })).toBeEnabled();
+  });
+
+  it("asks for password + code when the server says the window has ended", async () => {
+    const account = loadedAccount();
+    const accounts = scenarios.loaded["config/ai-accounts"] as object;
+    mockApi(scenarios.loaded, {
+      "config/ai-accounts": { ...accounts, reauth_expires_at: new Date(Date.now() + 60_000).toISOString() },
+      [`config/ai-accounts/${account.id}/test`]: json({ error: "reauth_required" }, 403),
+    });
+    renderApp("/settings/ai-providers");
+    const panel = await screen.findByRole("region", { name: /Claude main/ });
+    await userEvent.click(within(panel).getByRole("button", { name: "Test connection" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Password")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+});

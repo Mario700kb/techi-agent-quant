@@ -49,62 +49,96 @@ interface Pending {
   done?: () => void;
 }
 
-function useReauth() {
-  const client = useQueryClient();
-  const [pending, setPending] = useState<Pending | null>(null);
-  const dialog = pending ? (
-    <ReauthDialog
-      pending={pending}
-      onClose={() => setPending(null)}
-      onDone={() => {
-        pending.done?.();
-        setPending(null);
-        void client.invalidateQueries({ queryKey: ["ai-accounts"] });
-        void client.invalidateQueries({ queryKey: ["analysis-config"] });
-      }}
-    />
-  ) : null;
-  return { ask: setPending, dialog };
+interface Open extends Pending {
+  credentials: boolean;
+  error?: string;
 }
 
-function ReauthDialog({ pending, onClose, onDone }: { pending: Pending; onClose: () => void; onDone: () => void }) {
+function reauthRequired(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 403 && (error.detail as { error?: string } | null)?.error === "reauth_required";
+}
+
+/** True while this session's reauth window is open (re-evaluated every few seconds). */
+function useWindowOpen(until: string | null): boolean {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, []);
+  return until !== null && Date.parse(until) > now;
+}
+
+function useReauth(windowOpen: boolean) {
+  const client = useQueryClient();
+  const [open, setOpen] = useState<Open | null>(null);
+  const finish = (pending: Pending) => {
+    pending.done?.();
+    setOpen(null);
+    void client.invalidateQueries({ queryKey: ["ai-accounts"] });
+    void client.invalidateQueries({ queryKey: ["analysis-config"] });
+    void client.invalidateQueries({ queryKey: ["agents"] });
+  };
+  const ask = (pending: Pending) => {
+    if (!windowOpen) return setOpen({ ...pending, credentials: true });
+    if (pending.danger) return setOpen({ ...pending, credentials: false });
+    pending.run({}).then(
+      () => finish(pending),
+      (error: unknown) => setOpen({ ...pending, credentials: reauthRequired(error), error: reauthRequired(error) ? undefined : errorText(error) }),
+    );
+  };
+  const dialog = open ? <ReauthDialog open={open} onClose={() => setOpen(null)} onDone={() => finish(open)}
+    onExpired={() => setOpen({ ...open, credentials: true, error: undefined })} /> : null;
+  return { ask, dialog };
+}
+
+function ReauthDialog({ open, onClose, onDone, onExpired }: { open: Open; onClose: () => void; onDone: () => void; onExpired: () => void }) {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(open.error ?? null);
+  useEffect(() => setError(open.error ?? null), [open.error, open.credentials]);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await pending.run({ password, code: code.trim() });
+      await open.run(open.credentials ? { password, code: code.trim() } : {});
       setPassword("");
       onDone();
     } catch (failure) {
-      setError(errorText(failure));
+      if (!open.credentials && reauthRequired(failure)) onExpired();
+      else setError(errorText(failure));
       setCode("");
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Modal title={pending.title} onClose={onClose} labelledBy="reauth-title">
+    <Modal title={open.title} onClose={onClose} labelledBy="reauth-title">
       <form onSubmit={submit} aria-label="Confirm with password and code" className="space-y-3">
-        {pending.detail && <div className="text-sm text-ink-2">{pending.detail}</div>}
-        <p className="text-xs text-ink-3">Confirm with your password and a fresh code from your authenticator app.</p>
-        <label className="block text-xs text-ink-3">Password
-          <input type="password" autoComplete="current-password" required className={FIELD} value={password}
-            onChange={(e) => setPassword(e.target.value)} />
-        </label>
-        <label className="block text-xs text-ink-3">Authenticator code
-          <input inputMode="numeric" autoComplete="one-time-code" required maxLength={8} className={FIELD} value={code}
-            onChange={(e) => setCode(e.target.value)} />
-        </label>
+        {open.detail && <div className="text-sm text-ink-2">{open.detail}</div>}
+        {open.credentials ? (
+          <>
+            <p className="text-xs text-ink-3">
+              Confirm with your password and a code from your authenticator app. Further changes in this session need no code for 5 minutes.
+            </p>
+            <label className="block text-xs text-ink-3">Password
+              <input type="password" autoComplete="current-password" required className={FIELD} value={password}
+                onChange={(e) => setPassword(e.target.value)} />
+            </label>
+            <label className="block text-xs text-ink-3">Authenticator code
+              <input inputMode="numeric" autoComplete="one-time-code" required maxLength={8} className={FIELD} value={code}
+                onChange={(e) => setCode(e.target.value)} />
+            </label>
+          </>
+        ) : (
+          <p className="text-xs text-ink-3">You confirmed with your password and code a moment ago; no code is needed.</p>
+        )}
         {error && <p role="alert" className="text-xs text-rose-500">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" tone={pending.danger ? "danger" : "primary"} disabled={busy || !password || !code}>
-            {busy ? "Working…" : pending.confirmLabel}
+          <Button type="submit" tone={open.danger ? "danger" : "primary"} disabled={busy || (open.credentials && (!password || !code))}>
+            {busy ? "Working…" : open.confirmLabel}
           </Button>
         </div>
       </form>
@@ -116,7 +150,9 @@ function ReauthDialog({ pending, onClose, onDone }: { pending: Pending; onClose:
 export function AiProvidersPage() {
   const providers = useAiProviders();
   const accounts = useAiAccounts();
-  const reauth = useReauth();
+  const until = accounts.data?.reauth_expires_at ?? null;
+  const windowOpen = useWindowOpen(until);
+  const reauth = useReauth(windowOpen);
   return (
     <>
       <PageHeader
@@ -136,8 +172,13 @@ export function AiProvidersPage() {
             )}
             <p className="flex items-center gap-1.5 text-xs text-ink-3">
               <ShieldCheck className="size-3.5" aria-hidden />
-              Every change asks for your password and a fresh authenticator code. Testing a key only lists the
-              provider&apos;s models: no prompt, no cost.
+              Changes need your password and an authenticator code; after that, 5 minutes without a code in this
+              session. Testing a key only lists the provider&apos;s models: no prompt, no cost.
+              {windowOpen && until && (
+                <Badge tone="ok" title="Ends at the time shown; using it does not extend it">
+                  CONFIRMED UNTIL {new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                </Badge>
+              )}
             </p>
             <QueryView query={accounts}>
               {(data) => (

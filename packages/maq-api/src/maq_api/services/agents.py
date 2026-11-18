@@ -17,8 +17,8 @@ from typing import Any
 from sqlalchemy import Select, and_, case, func, select
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import Agent, AgentOutput, AnalysisRun
-from maq_api.services.agent_probe import ProbeResult
+from maq_api.db.models import Agent, AgentOutput, AiAccount, AnalysisRun
+from maq_api.services.agent_probe import ProbeResult, dimension
 from maq_core.config import AppConfig
 
 _CLI_PROVIDERS = {
@@ -98,6 +98,80 @@ def agent_definitions(
             )
         )
     return out
+
+
+# --------------------------------------------------------------------------- UI-managed accounts
+def provider_accounts(session: Session) -> dict[str, AiAccount]:
+    """Provider -> the account that represents it: the enabled one, else the newest with a key."""
+    rows = session.scalars(select(AiAccount).where(
+        AiAccount.deleted_at.is_(None), AiAccount.auth_method == "api_key",
+    ).order_by(AiAccount.updated_at)).all()  # fmt: skip
+    out: dict[str, AiAccount] = {}
+    for row in rows:  # oldest first: later rows win, enabled rows always win
+        current = out.get(row.provider)
+        if current is not None and current.enabled and not row.enabled:
+            continue
+        if row.enabled or row.credential_id is not None or current is None:
+            out[row.provider] = row
+    return out
+
+
+def with_accounts(definitions: list[AgentDefinition],
+                  accounts: Mapping[str, AiAccount]) -> list[AgentDefinition]:  # fmt: skip
+    """Research agents with a UI account (Settings → AI Providers) are API agents, not CLIs."""
+    from maq_api.services import providers
+
+    out: list[AgentDefinition] = []
+    for definition in definitions:
+        account = accounts.get(definition.id) if definition.role == "research" else None
+        if account is None:
+            out.append(definition)
+            continue
+        state = "enabled" if account.enabled else "disabled"
+        key = "key stored" if account.credential_id else "no key"
+        out.append(AgentDefinition(
+            id=definition.id, display_name=definition.display_name, role=definition.role,
+            provider=f"{providers.PROVIDERS[definition.id].label} API",
+            model=account.default_model or "(no model chosen)", transport="api",
+            enabled=account.enabled, configured=account.credential_id is not None,
+            configuration_detail=f"API account '{account.name}' ({state}, {key}; Settings → AI Providers)",
+        ))  # fmt: skip
+    return out
+
+
+def account_readiness(account: AiAccount) -> dict[str, Any]:
+    """The readiness dimensions an account's last free test (models list) can show."""
+    na = dimension("not_applicable", "HTTP API: nothing to install")
+    test = (account.readiness or {}).get("authenticated")
+    if not test:
+        idle = dimension(
+            "not_checked", "not tested yet: Test connection in Settings → AI Providers"
+        )
+        return {"installed": na, "authenticated": idle, "reachable": idle, "model_accessible": idle}
+    state, detail = str(test.get("state")), str(test.get("detail") or "")
+    if state in ("yes", "no") or "HTTP" in detail:
+        reachable = dimension("yes", "the provider answered the free test")
+    else:
+        reachable = dimension("no" if "not reachable" in detail else "unverified", detail)
+    model = (dimension("unverified", "the account's model is chosen from the provider's list; "
+                       "only a real call proves access") if state == "yes"
+             else dimension("not_checked", "the key test did not pass"))  # fmt: skip
+    return {"installed": na, "authenticated": dimension(state, detail), "reachable": reachable,
+            "model_accessible": model, "checked_at": test.get("checked_at")}  # fmt: skip
+
+
+def apply_account_readiness(session: Session, accounts: Mapping[str, AiAccount]) -> None:
+    for name, account in accounts.items():
+        row = session.get(Agent, name)
+        if row is None:
+            continue
+        readiness = account_readiness(account)
+        state = readiness["authenticated"]["state"]
+        row.readiness = readiness
+        row.availability = {"yes": "available", "no": "unavailable"}.get(state)
+        row.availability_detail = readiness["authenticated"]["detail"][:255]
+        row.availability_checked_at = account.last_checked_at
+        row.availability_latency_ms = None
 
 
 # Simulated (offline) and fixture outputs say nothing about a real provider: last success and

@@ -15,7 +15,14 @@ from maq_api.db.models import DashboardSetting
 from maq_api.db.session import Database
 from maq_api.schemas import IngestResult, Preferences
 from maq_api.security.auth import AuthService
-from maq_api.services.agents import agent_definitions, sync_agents
+from maq_api.services.agents import (
+    AgentDefinition,
+    agent_definitions,
+    apply_account_readiness,
+    provider_accounts,
+    sync_agents,
+    with_accounts,
+)
 from maq_api.services.analysis import AgentFactory, AnalysisService
 from maq_api.services.events import EventRecorder
 from maq_api.services.ingest import CycleIngestor
@@ -188,10 +195,17 @@ class AppContext:
                          "branch": self.build.branch, "interrupted_requests": interrupted},
             )  # fmt: skip
 
-    def sync_agents(self, session: Session) -> None:
+    def agent_definitions(self, session: Session) -> list[AgentDefinition]:
+        """Configured agents; a research agent with a UI account is shown as its API agent."""
         config = self.config()
-        if config is not None:
-            sync_agents(session, agent_definitions(config, os.environ))
+        if config is None:
+            return []
+        return with_accounts(agent_definitions(config, os.environ), provider_accounts(session))
+
+    def sync_agents(self, session: Session) -> None:
+        if self.config() is not None:
+            sync_agents(session, self.agent_definitions(session))
+            apply_account_readiness(session, provider_accounts(session))
 
     def ingest(self) -> IngestResult:
         """Read new cycle files and the paper state. Local files only: no AI, no MT5."""

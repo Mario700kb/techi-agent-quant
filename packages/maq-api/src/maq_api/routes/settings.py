@@ -12,7 +12,6 @@ from fastapi import APIRouter
 
 from maq_api.routes.deps import Ctx, Db
 from maq_api.schemas import Preferences, PreferencesUpdate, SettingsView
-from maq_api.services.agents import agent_definitions
 from maq_api.status import EventCategory, Severity
 from maq_api.views import execution_view
 
@@ -27,7 +26,6 @@ NOTICE = (
 
 @router.get("/settings", response_model=SettingsView)
 def get_settings(ctx: Ctx, db: Db) -> SettingsView:
-    import os
 
     config = ctx.config()
     preferences = ctx.preferences(db)
@@ -38,7 +36,7 @@ def get_settings(ctx: Ctx, db: Db) -> SettingsView:
                 "model": d.model, "transport": d.transport, "enabled": d.enabled,
                 "configured": d.configured,
             }
-            for d in agent_definitions(config, os.environ)
+            for d in ctx.agent_definitions(db)
         ]
         if config
         else []

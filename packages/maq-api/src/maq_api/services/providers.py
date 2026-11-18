@@ -84,13 +84,32 @@ def _status_of(error: Exception) -> int | None:
     return int(status) if isinstance(status, int) else None
 
 
+def provider_message(body: Any) -> str | None:
+    """The provider's own error type and message (redacted, short), e.g. a billing problem.
+
+    Anthropic, OpenAI and Google put ``{"error": {"type"|"status", "message"}}`` in the body.
+    Provider messages do not contain the key; ``redact`` removes anything key-shaped anyway.
+    """
+    from maq_api.redaction import redact
+
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return None
+    kind = error.get("type") or error.get("status") or error.get("code")
+    message = error.get("message")
+    text = ": ".join(str(part) for part in (kind, message) if part)
+    return str(redact(text))[:160] or None
+
+
 def _classify(error: Exception, *, rejected: tuple[int, ...] = (401, 403)) -> TestResult:
-    """Map a failed request to a result without echoing anything provider- or key-specific."""
+    """Map a failed request to a result; adds the provider's (redacted) reason when it gave one."""
     status = _status_of(error)
+    reason = provider_message(getattr(error, "body", None))
+    suffix = f" ({reason})" if reason else ""
     if status in rejected:
-        return TestResult("no", f"key rejected by the provider (HTTP {status})")
+        return TestResult("no", f"key rejected by the provider (HTTP {status}){suffix}")
     if status is not None:
-        return TestResult("unverified", f"the provider answered HTTP {status}")
+        return TestResult("unverified", f"the provider answered HTTP {status}{suffix}")
     name = type(error).__name__
     if "Timeout" in name:
         return TestResult("unverified", "the provider did not answer in time")
@@ -120,10 +139,19 @@ def _test_gemini(key: str, timeout: float) -> TestResult:
 
     response = httpx.get(GEMINI_MODELS_URL, headers={"x-goog-api-key": key},
                          params={"pageSize": 200}, timeout=timeout)  # fmt: skip
-    if response.status_code in (400, 401, 403):
-        return TestResult("no", f"key rejected by the provider (HTTP {response.status_code})")
     if response.status_code != 200:
-        return TestResult("unverified", f"the provider answered HTTP {response.status_code}")
+        try:
+            reason = provider_message(response.json())
+        except ValueError:
+            reason = None
+        suffix = f" ({reason})" if reason else ""
+        if response.status_code in (400, 401, 403):
+            return TestResult(
+                "no", f"key rejected by the provider (HTTP {response.status_code}){suffix}"
+            )
+        return TestResult(
+            "unverified", f"the provider answered HTTP {response.status_code}{suffix}"
+        )
     models = [
         str(m.get("name", "")).removeprefix("models/")
         for m in response.json().get("models", [])

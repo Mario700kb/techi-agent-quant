@@ -1,8 +1,10 @@
 """Settings → AI Providers: UI-managed AI accounts and their API keys (ADR-0018).
 
 Every write (create, settings change, key store/replace/delete, enable/disable, test, delete)
-needs ``AuthService.reauth``: the password **and** a fresh TOTP code in the same request. A
-stolen session cookie alone changes nothing. Keys are write-only: no response, log line,
+needs a fresh reauth: the password **and** a TOTP code in the request, or, within
+``REAUTH_WINDOW`` (5 minutes) after such a check **in the same session**, nothing more
+(ADR-0018 Amendment 1). The window is fixed (using it does not extend it), the TOTP code stays
+single-use, and a stolen session cookie without a fresh check changes nothing. Keys are write-only: no response, log line,
 audit event or error ever contains one.
 
 The free connection test lists the provider's models (no prompt, no tokens). It runs outside
@@ -13,6 +15,7 @@ never starts a paid call by itself: the analysis gates (ADR-0011) are unchanged.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -29,11 +32,14 @@ from maq_api.services import ai_accounts, providers
 from maq_api.services.ai_accounts import ConfigError
 
 router = APIRouter(prefix="/config", tags=["config"])
+REAUTH_WINDOW = timedelta(minutes=5)
 
 
 class Reauth(BaseModel):
-    password: SecretStr = Field(min_length=1, max_length=256)
-    code: str = Field(min_length=1, max_length=16)
+    """Password + TOTP code; both may be left out inside the session's reauth window."""
+
+    password: SecretStr | None = Field(default=None, min_length=1, max_length=256)
+    code: str | None = Field(default=None, min_length=1, max_length=16)
 
 
 class AccountCreate(Reauth):
@@ -70,8 +76,20 @@ class _Pending:
 def _reauth(ctx: Ctx, request: Request, db: Session, body: Reauth) -> Operator:
     row = db.get(OperatorSession, request.state.session_id)
     assert row is not None
-    return ctx.auth.reauth(db, row, body.password.get_secret_value(), body.code,
-                           client_ip(request))  # fmt: skip
+    if body.password is not None and body.code is not None:
+        return ctx.auth.reauth(db, row, body.password.get_secret_value(), body.code,
+                               client_ip(request))  # fmt: skip
+    operator = ctx.auth.recent_reauth(db, row, REAUTH_WINDOW)
+    if operator is None:  # 403, not 401: the session itself is fine
+        raise AuthError(403, "reauth_required")
+    return operator
+
+
+def _reauth_expires(request: Request, db: Session) -> str | None:
+    row = db.get(OperatorSession, request.state.session_id)
+    if row is None or row.reauth_at is None:
+        return None
+    return (row.reauth_at + REAUTH_WINDOW).isoformat()
 
 
 def _config_error(error: ConfigError | CredentialError) -> JSONResponse:
@@ -128,9 +146,11 @@ def list_providers(ctx: Ctx) -> dict[str, Any]:
 
 
 @router.get("/ai-accounts")
-def list_accounts(ctx: Ctx) -> dict[str, Any]:
+def list_accounts(request: Request, ctx: Ctx) -> dict[str, Any]:
     with ctx.database.session() as db:
-        return {"accounts": ai_accounts.list_views(db)}
+        return {"accounts": ai_accounts.list_views(db),
+                "reauth_expires_at": _reauth_expires(request, db),
+                "reauth_window_seconds": int(REAUTH_WINDOW.total_seconds())}  # fmt: skip
 
 
 @router.get("/ai-accounts/{account_id}")
