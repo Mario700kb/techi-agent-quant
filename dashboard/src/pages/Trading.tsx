@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { useBroker, useDeals, useMarket, useMarketHistory, usePaper, usePositions, useSignalPaper, useSpecs } from "../api/hooks";
 import type { MarketView, ServerTime } from "../api/types";
+import { EquityChart } from "../components/EquityChart";
 import { LineChart } from "../components/LineChart";
 import {
   ActionBadge,
@@ -357,6 +358,11 @@ function SignalPaperCard() {
               <KeyValue items={[["Win rate", p.win_rate === null ? DASH : formatPercent(p.win_rate)]]} />
               <KeyValue items={[["Open", p.open.length]]} />
             </div>
+            {(p.equity_curve?.length ?? 0) >= 2 && (
+              <div className="border-b border-line p-4">
+                <EquityChart points={p.equity_curve!} marks={p.equity_marks ?? []} baseline={p.initial_balance} height={200} />
+              </div>
+            )}
             <DataTable
               rows={[...p.open, ...p.recent_closed]}
               rowKey={(t) => t.id}

@@ -114,3 +114,26 @@ describe("symbol diagnostics", () => {
     expect(calls.every((c) => c.method === "GET")).toBe(true); // read-only
   });
 });
+
+describe("equity chart", () => {
+  it("draws equity and the realized balance with close markers", async () => {
+    const curve = [
+      { ts: "2026-11-18T18:00:00Z", balance: 10000, equity: 10000 },
+      { ts: "2026-11-18T18:05:00Z", balance: 10000, equity: 9950 },
+      { ts: "2026-11-18T18:10:00Z", balance: 9879.65, equity: 9879.65 },
+      { ts: "2026-11-18T18:15:00Z", balance: 9879.65, equity: 10068.2 },
+    ];
+    mockApi(scenarios.loaded, {
+      "paper/signals": {
+        data_origin: "paper", initial_balance: 10000, balance: 9879.65, realized_pnl: -120.35, closed_trades: 1, win_rate: 0,
+        by_reason: { stop_loss: 1 }, open: [], recent_closed: [trade({ close_reason: "stop_loss", profit: -120.35 })], excluded: [],
+        equity_curve: curve, equity_marks: [{ ts: "2026-11-18T18:10:00Z", profit: -120.35, reason: "stop_loss", instrument: "XAUUSD", side: "SELL" }],
+        notice: "PAPER",
+      },
+    });
+    renderApp("/");
+    const chart = await screen.findByRole("img", { name: "Paper equity and realized balance" });
+    expect(chart.querySelectorAll("circle").length).toBeGreaterThanOrEqual(1); // the close marker
+    expect(screen.getByText("+68.20 (0.68%)")).toBeInTheDocument();
+  });
+});

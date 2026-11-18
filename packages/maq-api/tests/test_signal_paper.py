@@ -372,3 +372,25 @@ def test_point_c_one_percent_is_absolute(env: Any) -> None:
     (trade,) = trades(env)
     assert trade.details["risk_fraction"] == 0.01  # capped in code, whatever the config says
     assert trade.risk_money <= 100.0 and trade.details["risk_pct"] <= 0.01
+
+
+def test_the_equity_curve_follows_the_recorded_quotes(env: Any) -> None:
+    """Equity every 5 min from the recorded DEMO quotes, not a straight line between closes."""
+    from maq_api.db.models import MarketSnapshot
+
+    open_(env, research_signal())  # BUY 0.50 EURUSD at 1.10010, marked at the bid
+    database = env[0]
+    with database.session() as session:
+        for minutes, bid in ((0, 1.10000), (5, 1.10100), (10, 1.09950)):
+            at = NOW + timedelta(minutes=minutes)
+            session.add(MarketSnapshot(instrument="EURUSD", bid=bid, ask=bid + 0.0001, quote_time=at,
+                                       observed_at=at, source="mt5-gateway", data_origin="demo"))  # fmt: skip
+    with database.session() as session:
+        trades_now = list(session.scalars(select(SignalPaperTrade)))
+        curve, marks = signal_paper.equity_curve(
+            session, trades_now, now=NOW + timedelta(minutes=12)
+        )
+    equities = [round(p["equity"] - 10_000, 2) for p in curve]
+    # 0.50 lot, 1 USD per point per lot: (bid - 1.10010) / 0.00001 * 0.5
+    assert equities[:3] == [-5.0, 45.0, -30.0]
+    assert all(p["balance"] == 10_000.0 for p in curve) and marks == []

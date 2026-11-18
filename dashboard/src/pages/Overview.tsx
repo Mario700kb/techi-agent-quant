@@ -4,6 +4,7 @@ import { useAnalysisConfig, useAnalysisRequests, useEvents, useMarket, useOvervi
 import { managementNote } from "../api/types";
 import type { EventView, Overview } from "../api/types";
 import { isActive } from "../components/Analysis";
+import { EquityChart } from "../components/EquityChart";
 import { LineChart } from "../components/LineChart";
 import {
   ActionBadge,
@@ -161,16 +162,11 @@ function OverviewBody({ data }: { data: Overview }) {
 
       <Grid className="lg:grid-cols-3">
         <Card title="Paper equity curve"
-          subtitle={(signalPaper.data?.equity_curve?.length ?? 0) >= 2 ? "PAPER positions from approved AI signals: balance after each close, equity now" : "Recorded paper-trading equity points only"}
+          subtitle={(signalPaper.data?.equity_curve?.length ?? 0) >= 2 ? "PAPER positions from approved AI signals, every 5 min from recorded DEMO quotes" : "Recorded paper-trading equity points only"}
           className="lg:col-span-2" actions={<OriginBadge origin="paper" />}>
           {(signalPaper.data?.equity_curve?.length ?? 0) >= 2 ? (
-            <LineChart
-              label="Paper equity (AI signals)"
-              series={[
-                { name: "Equity (paper)", className: "stroke-violet-400", points: signalPaper.data!.equity_curve!.map((p) => ({ t: Date.parse(p.ts), v: p.equity })) },
-                { name: "Balance (paper)", className: "stroke-slate-400", points: signalPaper.data!.equity_curve!.map((p) => ({ t: Date.parse(p.ts), v: p.balance })) },
-              ]}
-            />
+            <EquityChart points={signalPaper.data!.equity_curve!} marks={signalPaper.data!.equity_marks ?? []}
+              baseline={signalPaper.data!.initial_balance} />
           ) : data.paper.equity_curve.length ? (
             <LineChart
               label="Paper equity"

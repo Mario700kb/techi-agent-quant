@@ -320,6 +320,88 @@ def evaluate(session: Session, recorder: EventRecorder, monitor: Any,
     return closed
 
 
+_CURVE_CACHE: dict[tuple[Any, ...], tuple[list[dict[str, Any]], list[dict[str, Any]]]] = {}
+MAX_CURVE_POINTS = 300
+MIN_BUCKET_SECONDS = 300
+
+
+def _aware(when: datetime) -> datetime:
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
+
+
+def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime | None = None
+                 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:  # fmt: skip
+    """Balance and equity every 5 min (or wider), rebuilt from the recorded DEMO quotes.
+
+    Realized balance: the initial balance plus every close up to that time. Equity: plus the
+    open positions marked at the last recorded quote at or before that time (BUY at the bid,
+    SELL at the ask) with the tick value each position was sized with. Marks: one per close.
+    Cached for a minute (the dashboard polls it).
+    """
+    import bisect
+
+    from maq_api.db.models import MarketSnapshot
+
+    if not trades:
+        return [], []
+    now = now or _now()
+    key = (len(trades), max(_aware(t.closed_at or t.opened_at) for t in trades).isoformat(),
+           int(now.timestamp() // 60))  # fmt: skip
+    if key in _CURVE_CACHE:
+        return _CURVE_CACHE[key]
+    start = min(_aware(t.opened_at) for t in trades)
+    span = max((now - start).total_seconds(), 1.0)
+    bucket = max(MIN_BUCKET_SECONDS, span / MAX_CURVE_POINTS)
+    prices: dict[str, tuple[list[float], list[tuple[float, float]]]] = {}
+    for instrument in {t.instrument for t in trades}:
+        rows = session.execute(select(MarketSnapshot.observed_at, MarketSnapshot.bid, MarketSnapshot.ask)
+                               .where(MarketSnapshot.instrument == instrument,
+                                      MarketSnapshot.observed_at >= start - timedelta(seconds=bucket),
+                                      MarketSnapshot.observed_at <= now)
+                               .order_by(MarketSnapshot.observed_at)).all()  # fmt: skip
+        prices[instrument] = ([_aware(r[0]).timestamp() for r in rows],
+                              [(float(r[1]), float(r[2])) for r in rows])  # fmt: skip
+
+    def price(instrument: str, side: str, at: float) -> float | None:
+        stamps, quotes = prices.get(instrument, ([], []))
+        index = bisect.bisect_right(stamps, at) - 1
+        if index < 0:
+            return None
+        bid, ask = quotes[index]
+        return bid if side == "BUY" else ask
+
+    times = [start.timestamp() + k * bucket for k in range(int(span // bucket) + 1)] + [
+        now.timestamp()
+    ]
+    curve: list[dict[str, Any]] = []
+    for at in times:
+        realized = INITIAL_BALANCE + sum(t.profit or 0 for t in trades if t.status == "closed"
+                                         and t.closed_at and _aware(t.closed_at).timestamp() <= at)  # fmt: skip
+        floating = 0.0
+        for t in trades:
+            opened = _aware(t.opened_at).timestamp()
+            closes = _aware(t.closed_at).timestamp() if t.closed_at else None
+            if opened > at or (closes is not None and closes <= at):
+                continue
+            mark = price(t.instrument, t.side, at)
+            facts = t.details or {}
+            if mark is None or not facts.get("tick_size"):
+                continue
+            direction = 1.0 if t.side == "BUY" else -1.0
+            floating += money({"tick_size": facts["tick_size"]}, (mark - t.entry_price) * direction,
+                              t.volume, _trade_tick_value(t)) or 0.0  # fmt: skip
+        stamp = datetime.fromtimestamp(at, UTC).isoformat()
+        curve.append(
+            {"ts": stamp, "balance": round(realized, 2), "equity": round(realized + floating, 2)}
+        )
+    marks = [{"ts": _aware(t.closed_at).isoformat(), "profit": round(t.profit or 0, 2),
+              "reason": t.close_reason, "instrument": t.instrument, "side": t.side}
+             for t in trades if t.status == "closed" and t.closed_at]  # fmt: skip
+    _CURVE_CACHE.clear()
+    _CURVE_CACHE[key] = (curve, marks)
+    return curve, marks
+
+
 def view(session: Session, monitor: Any, recent: int = 30) -> dict[str, Any]:
     trades = list(session.scalars(select(SignalPaperTrade)
                                   .order_by(SignalPaperTrade.opened_at.desc()).limit(500)))  # fmt: skip
@@ -354,23 +436,12 @@ def view(session: Session, monitor: Any, recent: int = 30) -> dict[str, Any]:
                     "spread_at_entry", "atr_at_entry", "proposed_sl_distance",
                     "minimum_sl_distance", "exit_slippage")}}  # fmt: skip
 
-    # Balance after every close (oldest first), plus "now" with the open positions' result.
-    curve: list[dict[str, Any]] = []
-    if closed or open_:
-        start = min(t.opened_at for t in [*closed, *open_])
-        running = INITIAL_BALANCE
-        curve.append({"ts": start.isoformat(), "balance": running, "equity": running})
-        for t in sorted(closed, key=lambda t: t.closed_at or t.opened_at):
-            running += t.profit or 0
-            ts = (t.closed_at or t.opened_at).isoformat()
-            curve.append({"ts": ts, "balance": round(running, 2), "equity": round(running, 2)})
-        floating = sum(unrealized(t) or 0 for t in open_)
-        curve.append({"ts": _now().isoformat(), "balance": round(running, 2),
-                      "equity": round(running + floating, 2)})  # fmt: skip
+    curve, marks = equity_curve(session, [*closed, *open_])
 
     return {
         "data_origin": "paper",
         "equity_curve": curve,
+        "equity_marks": marks,
         "initial_balance": INITIAL_BALANCE,
         "balance": round(INITIAL_BALANCE + realized, 2),
         "realized_pnl": round(realized, 2),

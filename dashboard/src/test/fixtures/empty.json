@@ -606,7 +606,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-18T19:30:45.907269Z"
+      "ts": "2026-11-18T19:46:46.760007Z"
     }
   ],
   "events/engine": {
@@ -619,7 +619,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-11-18T19:30:46.097359Z",
+    "ran_at": "2026-11-18T19:46:46.999533Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -649,16 +649,16 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-18T19:30:45.976470Z",
+        "checked_at": "2026-11-18T19:46:46.841396Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-18T19:30:45.976470Z",
+        "checked_at": "2026-11-18T19:46:46.841396Z",
         "detail": "sqlite",
-        "latency_ms": 0.07249999907799065,
+        "latency_ms": 0.10395899880677462,
         "name": "database",
         "state": "ok"
       },
@@ -670,14 +670,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-18T19:30:45.976470Z",
+        "checked_at": "2026-11-18T19:46:46.841396Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-18T19:30:45.976470Z",
+        "checked_at": "2026-11-18T19:46:46.841396Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -751,9 +751,9 @@
     "restart_required": null,
     "schema_head": "0006",
     "schema_revision": "0006",
-    "started_at": "2026-11-18T19:30:45.817692Z",
+    "started_at": "2026-11-18T19:46:46.662719Z",
     "status": "ok",
-    "uptime_seconds": 0.158776,
+    "uptime_seconds": 0.178673,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -1118,7 +1118,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-18T19:30:45.970995Z",
+    "generated_at": "2026-11-18T19:46:46.834634Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -1158,22 +1158,22 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-18T19:30:45.907269Z"
+        "ts": "2026-11-18T19:46:46.760007Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-18T19:30:45.969920Z",
+        "checked_at": "2026-11-18T19:46:46.833546Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-18T19:30:45.969920Z",
+        "checked_at": "2026-11-18T19:46:46.833546Z",
         "detail": "sqlite",
-        "latency_ms": 0.5479580067913048,
+        "latency_ms": 0.5431659956229851,
         "name": "database",
         "state": "ok"
       },
@@ -1185,14 +1185,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-18T19:30:45.969920Z",
+        "checked_at": "2026-11-18T19:46:46.833546Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-18T19:30:45.969920Z",
+        "checked_at": "2026-11-18T19:46:46.833546Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -1235,6 +1235,7 @@
     "closed_trades": 0,
     "data_origin": "paper",
     "equity_curve": [],
+    "equity_marks": [],
     "excluded": [],
     "initial_balance": 10000.0,
     "notice": "PAPER positions from approved real AI signals: simulated from live DEMO quotes, never sent to a broker.",
@@ -1371,9 +1372,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-11-18T19:30:46.073389Z",
+    "generated_at": "2026-11-18T19:46:46.970416Z",
     "restart_required": null,
-    "started_at": "2026-11-18T19:30:45.817692Z",
+    "started_at": "2026-11-18T19:46:46.662719Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -1419,7 +1420,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.255697
+    "uptime_seconds": 0.307697
   },
   "settings": {
     "agents": [
