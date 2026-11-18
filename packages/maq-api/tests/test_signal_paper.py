@@ -190,6 +190,8 @@ def test_a_real_analysis_with_two_agreeing_agents_opens_a_paper_position(
     assert state["state"] == "completed", state
     paper = state["provenance"]["paper_trade"]
     assert paper["opened"] is True, paper
+    run = client.get(f"/api/v1/analysis-runs/{state['run_id']}").json()
+    assert run["provenance"]["paper_trade"]["opened"] is True  # shown on the run page
     body = client.get("/api/v1/paper/signals").json()
     assert len(body["open"]) == 1 and body["open"][0]["side"] == "BUY"
     assert body["open"][0]["entry_price"] == pytest.approx(1.08512)
@@ -200,13 +202,26 @@ GOLD_SIGNAL = {"action": "SELL", "risk": {"stop_loss_pips": 1300, "take_profit_p
                                           "risk_fraction_of_initial": 0.01}}  # fmt: skip
 
 
-def test_gold_with_an_inconsistent_tick_value_is_refused(env: Any) -> None:
-    """The real case: 0.1 reported for a 100 oz contract sized "1 %" at ~9 % (0.69 lots)."""
+def test_gold_with_an_inconsistent_tick_value_uses_the_contract_value(env: Any) -> None:
+    """The real case: 0.1 reported for a 100 oz contract sized "1 %" at ~9 % (0.69 lots).
+    Operator decision 2026-11-18: use the larger value (the contract's 1.0) and record it."""
     env[2].snapshot.specs["XAUUSD"] = dict(XAUUSD)
     env[2].quote(3750.03, 3750.18, "XAUUSD")
-    reason = open_(env, research_signal(**GOLD_SIGNAL), instrument="XAUUSD")
-    assert "inconsistent: tick value 0.1 vs tick size x contract 1" in reason
-    assert trades(env) == []
+    open_(env, research_signal(**GOLD_SIGNAL), instrument="XAUUSD")
+    (trade,) = trades(env)
+    assert trade.volume == pytest.approx(0.07)  # not 0.69
+    assert trade.details["tick_value_used"] == pytest.approx(1.0)
+    assert trade.details["tick_value_reported"] == pytest.approx(0.1)
+    assert "inconsistent" in trade.details["tick_value_source"]
+    assert trade.risk_money == pytest.approx(91.0) and trade.details["risk_pct"] <= 0.01
+
+
+def test_a_reported_value_above_the_contract_is_kept_when_it_is_the_larger(env: Any) -> None:
+    """The larger value is always used: here the reported one (a smaller volume, never larger)."""
+    env[2].snapshot.specs["EURUSD"] = {**EURUSD, "tick_value": 2.0}
+    open_(env, research_signal())
+    (trade,) = trades(env)
+    assert trade.details["tick_value_used"] == 2.0 and trade.volume == pytest.approx(0.25)
 
 
 def test_gold_with_a_consistent_tick_value_risks_one_percent(env: Any) -> None:

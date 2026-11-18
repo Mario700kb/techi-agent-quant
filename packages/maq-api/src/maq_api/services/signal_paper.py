@@ -15,8 +15,10 @@
 * **The tick value is checked, never trusted alone (2026-11-18).** The terminal reported 0.1 for
   XAUUSD (contract 100, tick 0.01, where 1.0 is right; a real 0.01-lot deal confirmed it), which
   sized a "1 %" position at ~9 %. Where the profit currency (or, for USDxxx pairs, the base) is
-  the account currency, the value is recomputed as ``tick_size x contract_size`` (/ price); a
-  difference above 10 % refuses the position. After sizing, the loss at the stop is recomputed
+  the account currency, the value is recomputed as ``tick_size x contract_size`` (/ price). When
+  the reported value differs by more than 10 %, the larger of the two is used (the smaller
+  volume) and the position records it (operator decision 2026-11-18; the 0.01-lot DEMO deal
+  confirmed the contract value for XAUUSD). After sizing, the loss at the stop is recomputed
   from the contract size and must stay within the risk budget (+5 %). Positions sized before
   this check are closed as ``sizing_error`` and left out of every statistic.
 """
@@ -83,19 +85,25 @@ def contract_tick_value(spec: dict[str, Any], account_currency: str | None,
 
 def checked_tick_value(spec: dict[str, Any], account_currency: str | None,
                        price: float) -> tuple[float | None, str | None, dict[str, Any]]:  # fmt: skip
-    """(tick value to use, why none, the facts). Refuses a reported value that contradicts
-    the contract by more than ``TICK_VALUE_TOLERANCE``."""
+    """(tick value to use, why none, the facts). A reported value that contradicts the contract
+    by more than ``TICK_VALUE_TOLERANCE`` is not trusted: the larger of the two is used, which
+    gives the smaller volume, and ``tick_value_source`` says so."""
     reported = float(spec.get("tick_value") or 0) or None
     derived = contract_tick_value(spec, account_currency, price)
-    facts = {"contract_size": spec.get("contract_size"), "tick_size": spec.get("tick_size"),
-             "tick_value_reported": reported, "tick_value_contract": derived}  # fmt: skip
+    facts: dict[str, Any] = {"contract_size": spec.get("contract_size"),
+                             "tick_size": spec.get("tick_size"), "tick_value_reported": reported,
+                             "tick_value_contract": derived}  # fmt: skip
     if derived is None:
+        facts["tick_value_source"] = "reported (not checkable)"
         return (reported, None, facts) if reported else (None, "no tick value", facts)
     if reported is None:
+        facts["tick_value_source"] = "contract (none reported)"
         return derived, None, facts
     if abs(reported - derived) / derived > TICK_VALUE_TOLERANCE:
-        return None, (f"symbol specification inconsistent: tick value {reported:g} vs tick size "
-                      f"x contract {derived:g}"), facts  # fmt: skip
+        facts["tick_value_source"] = (f"max of reported {reported:g} and contract {derived:g} "
+                                      "(inconsistent by more than 10 %)")  # fmt: skip
+        return max(reported, derived), None, facts
+    facts["tick_value_source"] = "reported (matches the contract)"
     return reported, None, facts
 
 

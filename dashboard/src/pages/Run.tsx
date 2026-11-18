@@ -213,6 +213,9 @@ function ProvenanceCard({ provenance }: { provenance: RunProvenance }) {
             ["Confirmed", provenance.confirmed_at ? <Timestamp key="c" iso={provenance.confirmed_at} relative={false} /> : "not needed (free)"],
             ["Cost acknowledged", provenance.cost_acknowledged ? "yes" : "no"],
             ["Automatic retries", String(provenance.retries)],
+            ["Paper trade", !provenance.paper_trade ? DASH : provenance.paper_trade.opened
+              ? <Link key="p" to="/trading" className="text-xs text-sky-500 hover:underline">opened (PAPER)</Link>
+              : <span key="p" className="text-xs text-ink-3">not opened: {provenance.paper_trade.reason}</span>],
             ["Code", provenance.code ? <span key="b" className="font-mono text-xs">{provenance.code.build}{provenance.code.branch ? ` (${provenance.code.branch})` : ""}</span> : "UNKNOWN"],
           ]}
         />

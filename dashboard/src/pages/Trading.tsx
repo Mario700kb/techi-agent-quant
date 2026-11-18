@@ -193,7 +193,7 @@ export function SpecsCard() {
                   <span className="inline-flex items-center justify-end gap-1.5">
                     <span className="num">{formatNumber(s.tick_value, 4)}</span>
                     {s.tick_value_consistent === false && (
-                      <Badge tone="bad" title={`tick size x contract = ${formatNumber(s.tick_value_contract ?? null, 4)}: the reported value is not used for sizing`}>
+                      <Badge tone="bad" title={`tick size x contract = ${formatNumber(s.tick_value_contract ?? null, 4)}: sizing uses the larger of the two (the smaller volume)`}>
                         INCONSISTENT
                       </Badge>
                     )}

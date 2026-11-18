@@ -55,3 +55,18 @@ describe("tick value check", () => {
     expect(await screen.findByText(/left out of every statistic/)).toHaveTextContent("SELL 0.69 XAUUSD");
   });
 });
+
+describe("run page", () => {
+  it("says why no paper position was opened", async () => {
+    const detail = structuredClone(scenarios.loaded["analysis-runs/:id"] as Record<string, any>);
+    detail.provenance = {
+      mode: "research", simulated: false, agents_kind: "real_providers", confidence_basis: "model_self_reported",
+      consensus_basis: "independent_providers", confirmed_at: null, cost_acknowledged: true, retries: 0, calls: [],
+      market_data: null, config: {}, code: null, execution: { authorized: false, broker_writes_locked: true, note: "" },
+      paper_trade: { opened: false, reason: "no fresh live quote" },
+    };
+    mockApi(scenarios.loaded, { "analysis-runs/:id": detail });
+    renderApp(`/runs/${detail.run.id}`);
+    expect(await screen.findByText(/not opened: no fresh live quote/)).toBeInTheDocument();
+  });
+});

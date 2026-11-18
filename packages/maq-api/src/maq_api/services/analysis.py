@@ -808,9 +808,9 @@ class AnalysisService:
             request.progress = {"agents": progress}
             request.provenance = {**(request.provenance or {}), "calls": redact(calls)}
             if paid and not payload.get("error"):
-                request.provenance = {**request.provenance,
-                                      "paper_trade": self._open_paper(session, run.id, request_id,
-                                                                      instrument, payload)}  # fmt: skip
+                paper = self._open_paper(session, run.id, request_id, instrument, payload)
+                request.provenance = {**request.provenance, "paper_trade": paper}
+                run.provenance = {**(run.provenance or {}), "paper_trade": paper}
             self.recorder.record(
                 session, EventCategory.ANALYSIS,
                 Severity.INFO if request.state == "completed" else Severity.WARNING,
