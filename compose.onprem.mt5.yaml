@@ -97,7 +97,10 @@ networks:
     ipam:
       config:
         - subnet: ${TECHI_MT5LINK_SUBNET:?set TECHI_MT5LINK_SUBNET (a private /24 not used on the host)}
-  mt5egress: {}      # outbound to the broker; the operator filters it (ADR-0016 Decision 5)
+  mt5egress:         # outbound to the broker; filtered by deploy/host/techi-mt5-egress-firewall
+    ipam:            # (ADR-0016 Decision 5): a fixed subnet, so the filter can match it
+      config:
+        - subnet: ${TECHI_MT5EGRESS_SUBNET:?set TECHI_MT5EGRESS_SUBNET (a private /24 not used on the host)}
 
 secrets:
   techi_gateway_token:

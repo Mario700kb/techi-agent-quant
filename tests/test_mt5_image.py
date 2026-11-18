@@ -163,6 +163,7 @@ SYNTHETIC = {
     "TECHI_ADMIN_NETWORKS": "", "TECHI_PGDATA_DIR": "/srv/techi/pgdata",
     "TECHI_EDGE_IP": "10.20.30.40", "TECHI_EDGE_DATA_DIR": "/var/lib/techi/edge-data",
     "TECHI_MT5_DIR": "/srv/techi/mt5", "TECHI_MT5LINK_SUBNET": "172.31.251.0/24",
+    "TECHI_MT5EGRESS_SUBNET": "172.31.252.0/24",
     "TECHI_MT5_GATEWAY_IP": "172.31.251.10", "TECHI_MT5_LOGIN": "", "TECHI_MT5_SERVER": "",
 }  # fmt: skip
 
@@ -255,7 +256,8 @@ class TestMt5Overlay:
         assert install["cap_drop"] == ["ALL"] and install["read_only"] is True
 
     @pytest.mark.parametrize("missing", ["TECHI_MT5_IMAGE", "TECHI_MT5_DIR",
-                                         "TECHI_MT5LINK_SUBNET", "TECHI_MT5_GATEWAY_IP"])  # fmt: skip
+                                         "TECHI_MT5LINK_SUBNET", "TECHI_MT5_GATEWAY_IP",
+                                         "TECHI_MT5EGRESS_SUBNET"])  # fmt: skip
     def test_required_values_fail_closed(self, tmp_path: Path, missing: str) -> None:
         with pytest.raises(AssertionError, match=missing):
             compose_config(tmp_path, **{missing: ""})

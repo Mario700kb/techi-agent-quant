@@ -1,0 +1,17 @@
+# TEMPLATE (ADR-0016 Decision 5). /etc/systemd/system/techi-mt5-egress-firewall.service
+# Applies the DOCKER-USER egress filter for the mt5 container BEFORE Docker starts its containers,
+# and again on every Docker (re)start (PartOf). See deploy/host/techi-mt5-egress-firewall.
+[Unit]
+Description=TECHI MT5 egress filter (DOCKER-USER)
+After=network-pre.target ufw.service
+Before=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/techi/deploy/host/techi-mt5-egress-firewall apply /opt/techi/techi.env
+ExecStop=/opt/techi/deploy/host/techi-mt5-egress-firewall remove /opt/techi/techi.env
+
+[Install]
+WantedBy=docker.service

@@ -59,6 +59,7 @@ from maq_brokers.safety import ReadOnlyBroker
 from maq_core.domain import AccountState, ClosedTrade, Position, Tick
 
 log = logging.getLogger(__name__)
+TERMINAL_BUILD_KEY = "mt5_terminal_build"  # dashboard_settings: the last build the gateway reported
 
 MAX_BACKOFF_SECONDS = 120
 SYMBOL_REFRESH_POLLS = 30
@@ -162,6 +163,7 @@ class MarketMonitor:
         self._broker: ReadOnlyBroker | None = None
         self._instruments: tuple[str, ...] = settings.instruments
         self._polls_since_symbols = SYMBOL_REFRESH_POLLS
+        self._known_build: int | None = None
         self.endpoint: EndpointCheck | None = (
             None if broker_factory is not None else check_gateway_url(settings.gateway_url)
         )
@@ -559,6 +561,7 @@ class MarketMonitor:
                         details={"account_kind": kind, "failures": snap.consecutive_failures},
                     )  # fmt: skip
                 self._last_recorded_state = snap.state.value
+            self._note_terminal_build(session, snap)
             origin = snap.origin.value
             for quote in snap.quotes.values():
                 if quote.observed_at == snap.checked_at and quote.bid and quote.ask:
@@ -592,6 +595,35 @@ class MarketMonitor:
         if when is None:
             return None
         return max((datetime.now(UTC) - when).total_seconds(), 0.0)
+
+    def _note_terminal_build(self, session: Any, snap: Any) -> None:
+        """Record when the MT5 terminal's build changes (LiveUpdate; ADR-0016 Decision 8).
+
+        The terminal updates itself; the gateway reports its build in ``/status``. The last
+        seen build is kept in ``dashboard_settings`` so an update across api restarts is noticed
+        too. The first observation only sets the baseline.
+        """
+        build = (snap.terminal or {}).get("build")
+        if not isinstance(build, int) or build == self._known_build:
+            return
+        from maq_api.db.models import DashboardSetting
+
+        row = session.get(DashboardSetting, TERMINAL_BUILD_KEY)
+        previous = (row.value or {}).get("build") if row is not None else None
+        if previous != build:
+            if isinstance(previous, int):
+                self.recorder.record(
+                    session, EventCategory.BROKER, Severity.WARNING, "mt5_terminal_updated",
+                    f"the MT5 terminal updated itself: build {previous} -> {build}. Check the "
+                    "gateway and the data; the update was not planned by TECHI",
+                    details={"previous_build": previous, "build": build},
+                )  # fmt: skip
+            value = {"build": build, "seen_at": datetime.now(UTC).isoformat()}
+            if row is None:
+                session.add(DashboardSetting(key=TERMINAL_BUILD_KEY, value=value))
+            else:
+                row.value = value
+        self._known_build = build
 
     def account_view(self) -> dict[str, Any] | None:
         snap = self.snapshot
