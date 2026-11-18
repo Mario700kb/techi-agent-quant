@@ -229,3 +229,32 @@ def test_an_active_row_must_be_demo_in_the_database(client: TestClient) -> None:
         db.add(BrokerAccount(label="x", server="s", login="12345678", is_active=True,
                              account_kind="real", status="connected"))  # fmt: skip
         db.flush()
+
+
+def test_the_broker_view_says_whether_the_terminal_is_managed(api: TestClient) -> None:
+
+    context = api.app.state.context  # type: ignore[attr-defined]
+    with context.database.session() as db:
+        assert mt5_accounts.management(db, "*****002", "Mq-Demo") is None  # nothing stored yet
+    first = add(api).json()
+    second = add(api, login="30000003", password=OTHER_PASS, label="Demo two").json()
+    with context.database.session() as db:
+        state = mt5_accounts.management(db, "*****002", "Mq-Demo")
+        assert state == {
+            "state": "not_managed",
+            "terminal_label": "Demo main",
+            "active_label": None,
+        }
+    api.post(f"{API}/{second['id']}/activate", json=reauth(api))
+    with context.database.session() as db:
+        assert mt5_accounts.management(db, "*****003", "Mq-Demo")["state"] == "managed"  # type: ignore[index]
+        moving = mt5_accounts.management(db, "*****002", "Mq-Demo")
+        assert moving == {
+            "state": "switching",
+            "terminal_label": "Demo main",
+            "active_label": "Demo two",
+        }
+        other = mt5_accounts.management(db, "*****999", "Elsewhere")
+        assert other == {"state": "switching", "terminal_label": None, "active_label": "Demo two"}
+    assert first["id"] != second["id"]
+    assert "managed_account" in api.get("/api/v1/broker").json()

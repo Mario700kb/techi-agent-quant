@@ -511,6 +511,7 @@
     "last_error_at": null,
     "last_ok_at": null,
     "latency_ms": null,
+    "managed_account": null,
     "next_retry_at": null,
     "rejected_account_kind": null,
     "server_time": null,
@@ -587,7 +588,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-18T12:40:22.248043Z"
+      "ts": "2026-11-18T13:27:50.362286Z"
     }
   ],
   "events/engine": {
@@ -600,7 +601,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-11-18T12:40:22.449175Z",
+    "ran_at": "2026-11-18T13:27:50.643713Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -630,16 +631,16 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-18T12:40:22.321977Z",
+        "checked_at": "2026-11-18T13:27:50.472243Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-18T12:40:22.321977Z",
+        "checked_at": "2026-11-18T13:27:50.472243Z",
         "detail": "sqlite",
-        "latency_ms": 0.08141699800034985,
+        "latency_ms": 0.12683399836532772,
         "name": "database",
         "state": "ok"
       },
@@ -651,14 +652,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-18T12:40:22.321977Z",
+        "checked_at": "2026-11-18T13:27:50.472243Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-18T12:40:22.321977Z",
+        "checked_at": "2026-11-18T13:27:50.472243Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -732,9 +733,9 @@
     "restart_required": null,
     "schema_head": "0005a",
     "schema_revision": "0005a",
-    "started_at": "2026-11-18T12:40:22.127939Z",
+    "started_at": "2026-11-18T13:27:50.254928Z",
     "status": "ok",
-    "uptime_seconds": 0.194037,
+    "uptime_seconds": 0.21731,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -1043,6 +1044,7 @@
       "last_error_at": null,
       "last_ok_at": null,
       "latency_ms": null,
+      "managed_account": null,
       "next_retry_at": null,
       "rejected_account_kind": null,
       "server_time": null,
@@ -1074,7 +1076,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-18T12:40:22.316138Z",
+    "generated_at": "2026-11-18T13:27:50.463584Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -1114,22 +1116,22 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-18T12:40:22.248043Z"
+        "ts": "2026-11-18T13:27:50.362286Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-18T12:40:22.315059Z",
+        "checked_at": "2026-11-18T13:27:50.461748Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-18T12:40:22.315059Z",
+        "checked_at": "2026-11-18T13:27:50.461748Z",
         "detail": "sqlite",
-        "latency_ms": 0.5407909993664362,
+        "latency_ms": 0.6372089992510155,
         "name": "database",
         "state": "ok"
       },
@@ -1141,14 +1143,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-18T12:40:22.315059Z",
+        "checked_at": "2026-11-18T13:27:50.461748Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-18T12:40:22.315059Z",
+        "checked_at": "2026-11-18T13:27:50.461748Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -1308,9 +1310,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-11-18T12:40:22.433311Z",
+    "generated_at": "2026-11-18T13:27:50.624674Z",
     "restart_required": null,
-    "started_at": "2026-11-18T12:40:22.127939Z",
+    "started_at": "2026-11-18T13:27:50.254928Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -1356,7 +1358,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.305372
+    "uptime_seconds": 0.369746
   },
   "settings": {
     "agents": [

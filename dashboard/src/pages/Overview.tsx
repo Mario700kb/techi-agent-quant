@@ -1,6 +1,7 @@
 import { Lock } from "lucide-react";
 import { Link } from "react-router";
 import { useAnalysisConfig, useAnalysisRequests, useEvents, useMarket, useOverview } from "../api/hooks";
+import { managementNote } from "../api/types";
 import type { EventView, Overview } from "../api/types";
 import { isActive } from "../components/Analysis";
 import { LineChart } from "../components/LineChart";
@@ -60,7 +61,8 @@ function OverviewBody({ data }: { data: Overview }) {
         </Card>
         <Card><Stat label="Trading execution" value={<Badge tone="bad" title="Broker writes are locked in code"><Lock className="size-3" aria-hidden />DISABLED</Badge>} hint={`${data.execution.phase} · broker writes locked`} /></Card>
         <Card>
-          <Stat label="Broker (MT5)" value={<StatusPill state={data.broker.state} />} hint={data.broker.detail ?? data.broker.venue} />
+          <Stat label="Broker (MT5)" value={<StatusPill state={data.broker.state} />}
+            hint={managementNote(data.broker) ? `${data.broker.venue} · ${managementNote(data.broker)}` : data.broker.detail ?? data.broker.venue} />
         </Card>
         <Card>
           <Stat

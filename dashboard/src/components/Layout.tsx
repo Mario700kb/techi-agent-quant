@@ -3,6 +3,7 @@ import { CredentialStoreBanner, SessionControls } from "../lib/auth";
 import { useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
 import { useBroker, useHealth, useLiveUpdates } from "../api/hooks";
+import { managementNote } from "../api/types";
 import { localZoneName } from "../lib/format";
 import { usePreferences } from "../lib/preferences";
 import { Badge, cx, ExecutionDisabledBadge, StatusPill } from "./ui";
@@ -121,8 +122,10 @@ export function Layout({ children }: { children: ReactNode }) {
             </span>
             <StatusPill
               state={broker.data?.state ?? (broker.isError ? "error" : null)}
-              label={broker.data ? `MT5 ${broker.data.state.replace("_", " ")}` : "MT5 …"}
-              title={broker.data?.detail ?? undefined}
+              label={broker.data ? `MT5 ${broker.data.state.replace("_", " ")}${managementNote(broker.data) ? ` · ${managementNote(broker.data)}` : ""}` : "MT5 …"}
+              title={managementNote(broker.data) === "not managed"
+                ? "No MT5 account is active in Settings → MT5 Accounts: the terminal keeps its last login"
+                : broker.data?.detail ?? undefined}
             />
             <Badge tone={api.tone} title={api.title}>{api.text}</Badge>
             <SessionControls />

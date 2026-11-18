@@ -8,8 +8,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { MonitorCog, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { mt5Config } from "../api/client";
-import { useMt5Accounts } from "../api/hooks";
-import type { Mt5AccountView, Mt5AccountsView } from "../api/types";
+import { useBroker, useMt5Accounts } from "../api/hooks";
+import type { BrokerView, Mt5AccountView, Mt5AccountsView } from "../api/types";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { Badge, Button, Card, KeyValue, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
 import type { Tone } from "../lib/status";
@@ -23,6 +23,7 @@ const STATUS: Record<Mt5AccountView["status"], { tone: Tone; label: string }> = 
 
 export function Mt5AccountsPage() {
   const accounts = useMt5Accounts();
+  const broker = useBroker();
   const until = accounts.data?.reauth_expires_at ?? null;
   const windowOpen = useWindowOpen(until);
   const reauth = useReauth(windowOpen, [["mt5-accounts"], ["broker"], ["overview"]]);
@@ -32,9 +33,37 @@ export function Mt5AccountsPage() {
         title="MT5 accounts"
         description="DEMO accounts for the MetaTrader 5 terminal. Passwords are stored encrypted on the server and never shown again."
       />
+      <TerminalNotice broker={broker.data} />
       <QueryView query={accounts}>{(data) => <Body data={data} ask={reauth.ask} windowOpen={windowOpen} />}</QueryView>
       {reauth.dialog}
     </>
+  );
+}
+
+/** Where the terminal is logged in right now, read live from the gateway. */
+function TerminalNotice({ broker }: { broker: BrokerView | undefined }) {
+  const m = broker?.managed_account;
+  if (!broker || !m || !broker.account) return null;
+  const where = `${broker.account.login_masked ?? "?"}${m.terminal_label ? ` (${m.terminal_label})` : ""} on ${broker.account.server ?? "?"}`;
+  if (m.state === "managed") {
+    return <div className="mb-4"><Notice tone="ok" title="The terminal is on the active account">{where}</Notice></div>;
+  }
+  if (m.state === "switching") {
+    return (
+      <div className="mb-4">
+        <Notice tone="warn" title={`Moving the terminal to ${m.active_label ?? "the active account"}`}>
+          The terminal is still logged into {where}. The api logs it into the active account within about a minute (after a restart or an update this is normal).
+        </Notice>
+      </div>
+    );
+  }
+  return (
+    <div className="mb-4">
+      <Notice tone="info" title="No account is active: the terminal is not managed">
+        The terminal stays logged into {where} and keeps serving its data; after a restart it returns to the server&apos;s bootstrap
+        account. Activate an account to manage it from here.
+      </Notice>
+    </div>
   );
 }
 
@@ -166,10 +195,10 @@ function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; 
       <div className="flex flex-wrap gap-2">
         {account.is_active ? (
           <Button onClick={() => ask({
-            title: `Stop managing ${account.label}`, confirmLabel: "Deactivate",
+            title: `Stop managing ${account.label}`, confirmLabel: "Stop managing",
             detail: "The terminal stays logged in as it is; the api stops restoring this account after restarts.",
             run: (r) => mt5Config.deactivate(account.id, r),
-          })}>Deactivate</Button>
+          })}>Stop managing</Button>
         ) : (
           <Button tone="primary" disabled={!gatewayAdmin || !account.password}
             title={!gatewayAdmin ? "The gateway admin route is not configured" : !account.password ? "Store a password first" : undefined}

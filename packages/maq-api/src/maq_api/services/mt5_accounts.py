@@ -130,6 +130,30 @@ def list_views(db: Session) -> list[dict[str, Any]]:
     return [view(db, row) for row in rows]
 
 
+def management(db: Session, login_masked: str | None, server: str | None) -> dict[str, Any] | None:
+    """Whether the terminal's account is the dashboard's active one (for the broker views).
+
+    ``None`` when no MT5 account is stored (the feature is unused). Otherwise ``state`` is
+    ``managed`` (on the active account), ``switching`` (an active account exists but the
+    terminal is elsewhere: the reconcile loop is moving it) or ``not_managed`` (no active
+    account; the terminal keeps its last or bootstrap login). Labels only, never a login.
+    """
+    rows = db.scalars(select(BrokerAccount).where(BrokerAccount.deleted_at.is_(None))).all()
+    if not rows:
+        return None
+    on = next((r for r in rows if login_masked and mask_login(r.login) == login_masked
+               and r.server == server), None)  # fmt: skip
+    current = next((r for r in rows if r.is_active), None)
+    if current is None:
+        state = "not_managed"
+    elif on is not None and on.id == current.id:
+        state = "managed"
+    else:
+        state = "switching"
+    return {"state": state, "terminal_label": on.label if on else None,
+            "active_label": current.label if current else None}  # fmt: skip
+
+
 # --------------------------------------------------------------------------- commands
 def _seal(store: SecretStore, password: str, account_id: str) -> SealedSecret:
     secret = bytearray(password.encode())

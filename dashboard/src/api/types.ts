@@ -329,6 +329,8 @@ export interface BrokerView {
   server_time: ServerTime | null;
   gateway_platform: string | null;
   gateway_uptime_seconds: number | null;
+  /** Is the terminal on the dashboard's active MT5 account (ADR-0018 §5)? null = no account stored. */
+  managed_account?: { state: "managed" | "switching" | "not_managed"; terminal_label: string | null; active_label: string | null } | null;
 }
 
 /** The gateway's report of the trade server's UTC offset. */
@@ -890,4 +892,11 @@ export interface Mt5AccountsView {
   reauth_expires_at: string | null;
   reauth_window_seconds: number;
   notice: string;
+}
+
+/** Short text for the management state of the terminal's account, or null when nothing to say. */
+export function managementNote(broker: { managed_account?: BrokerView["managed_account"] } | null | undefined): string | null {
+  const m = broker?.managed_account;
+  if (!m || m.state === "managed") return null;
+  return m.state === "switching" ? "switching account" : "not managed";
 }

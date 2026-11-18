@@ -292,6 +292,8 @@ class BrokerView(Model):
     server_time: dict[str, Any] | None = None
     gateway_platform: str | None = None
     gateway_uptime_seconds: float | None = None
+    # ADR-0018 §5: is the terminal on the dashboard's active MT5 account? None = none stored.
+    managed_account: dict[str, Any] | None = None
 
 
 class QuoteView(Model):

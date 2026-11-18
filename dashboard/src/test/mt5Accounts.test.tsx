@@ -79,3 +79,25 @@ describe("Settings → MT5 accounts", () => {
     expect(calls.some((c) => c.url.endsWith("/activate"))).toBe(true);
   });
 });
+
+describe("terminal management state", () => {
+  it("says when the terminal is connected but not managed", async () => {
+    const broker = scenarios.loaded.broker as Record<string, unknown>;
+    mockApi(scenarios.loaded, {
+      broker: { ...broker, managed_account: { state: "not_managed", terminal_label: "Demo main", active_label: null } },
+    });
+    renderApp("/settings/mt5-accounts");
+    expect(await screen.findByText("No account is active: the terminal is not managed")).toBeInTheDocument();
+    expect(screen.getByText(/MT5 connected · not managed/)).toBeInTheDocument();
+  });
+
+  it("says nothing extra when the terminal is on the active account", async () => {
+    const broker = scenarios.loaded.broker as Record<string, unknown>;
+    mockApi(scenarios.loaded, {
+      broker: { ...broker, managed_account: { state: "managed", terminal_label: "Demo main", active_label: "Demo main" } },
+    });
+    renderApp("/settings/mt5-accounts");
+    expect(await screen.findByText("The terminal is on the active account")).toBeInTheDocument();
+    expect(screen.queryByText(/not managed/)).not.toBeInTheDocument();
+  });
+});

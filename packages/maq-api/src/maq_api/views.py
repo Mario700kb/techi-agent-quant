@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, time
 from typing import Any
 
@@ -49,6 +50,8 @@ from maq_api.status import (
     ServiceState,
 )
 from maq_core import safety
+
+log = logging.getLogger(__name__)
 
 
 def start_of_day(now: datetime | None = None) -> datetime:
@@ -267,7 +270,21 @@ def broker_view(ctx: AppContext) -> BrokerView:
         gateway_version=snap.gateway_version,
         gateway_execution=snap.gateway_execution,
         account=AccountView.model_validate(account) if account else None,
+        managed_account=_managed(ctx, account),
     )
+
+
+def _managed(ctx: AppContext, account: dict[str, Any] | None) -> dict[str, Any] | None:
+    from maq_api.services.mt5_accounts import management
+
+    try:
+        with ctx.database.session() as db:
+            return management(
+                db, (account or {}).get("login_masked"), (account or {}).get("server")
+            )
+    except Exception:  # the view must never fail on this hint
+        log.exception("could not read the MT5 account management state")
+        return None
 
 
 def quote_views(ctx: AppContext) -> list[QuoteView]:
