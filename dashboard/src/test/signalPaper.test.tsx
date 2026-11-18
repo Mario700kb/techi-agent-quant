@@ -70,3 +70,23 @@ describe("run page", () => {
     expect(await screen.findByText(/not opened: no fresh live quote/)).toBeInTheDocument();
   });
 });
+
+describe("exit slippage", () => {
+  it("shows the slippage beyond the stop", async () => {
+    mockApi(scenarios.loaded, {
+      "paper/signals": {
+        data_origin: "paper", initial_balance: 10000, balance: 9879.65, realized_pnl: -120.35, closed_trades: 1, win_rate: 0,
+        by_reason: { stop_loss: 1 }, open: [], excluded: [], notice: "PAPER",
+        recent_closed: [trade({ instrument: "XAUUSD", side: "SELL", volume: 0.83, entry_price: 3738.99, stop_loss: 3740.19,
+          exit_price: 3740.44, close_reason: "stop_loss", profit: -120.35,
+          sizing: { contract_size: 100, tick_size: 0.01, tick_value_reported: 0.1, tick_value_used: 1, loss_at_stop: 99.6,
+            risk_pct: 0.00996, account_currency: "USD", exit_slippage: 0.25 } })],
+      },
+    });
+    renderApp("/trading");
+    const card = (await screen.findByText("Signal paper trading")).closest("section")!;
+    await within(card).findByText("Win rate");
+    expect(card.textContent).toContain("slippage 0.25");
+    expect(card.textContent).toContain("99.60 (1.00%)");
+  });
+});

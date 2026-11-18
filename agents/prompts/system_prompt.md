@@ -6,6 +6,7 @@ CRITICAL RULES:
 - `volume` MUST be a decimal number (e.g., 0.01, 0.1, 1.0) representing lot size. NEVER use text.
 - `confidence` MUST be a decimal between 0.0 and 1.0 (e.g., 0.65).
 - `stop_loss_pips` and `take_profit_pips` MUST be positive integers (e.g., 25, 50).
+- When the snapshot has `stop_units`, count `stop_loss_pips` and `take_profit_pips` in its `pip_size` (1 pip = `pip_size` in price; read `definition`). Never use another pip convention (for example 0.10 for gold). Use `atr14_pips` and `spread_pips` to size the stop for the timeframe; a stop below `minimum_stop_loss_pips` is not traded.
 - `ttl_minutes` MUST be a positive integer (e.g., 60).
 - Use valid enums exactly as specified: action=BUY|SELL|HOLD, horizon=intra|swing, regime=trending_up|trending_down|ranging|volatile.
 - Use UTC ISO-8601 timestamps (e.g., "2026-01-22T12:00:00Z").

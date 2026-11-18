@@ -173,8 +173,10 @@ def test_a_real_analysis_with_two_agreeing_agents_opens_a_paper_position(
             self.name, self.model, self.last_usage = name, f"fake-{name}", None
 
         def generate_signal(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+            seen.append(snapshot.get("stop_units"))
             return research_signal(model=self.name, context={"regime": "trending_up"})
 
+    seen: list[Any] = []
     service._factory = lambda mode, ids: [Agent(i) for i in ids]
     monkeypatch.setattr(service, "selectable_agents", lambda: dict.fromkeys(("gpt", "deepseek")))
     created = client.post("/api/v1/analysis/requests", json={
@@ -188,6 +190,8 @@ def test_a_real_analysis_with_two_agreeing_agents_opens_a_paper_position(
             break
         time.sleep(0.02)
     assert state["state"] == "completed", state
+    assert seen and seen[0]["pip_size"] == pytest.approx(0.0001)  # the models get the unit
+    assert "1 pip = 0.0001" in seen[0]["definition"]
     paper = state["provenance"]["paper_trade"]
     assert paper["opened"] is True, paper
     run = client.get(f"/api/v1/analysis-runs/{state['run_id']}").json()
@@ -270,3 +274,55 @@ def test_positions_sized_before_the_check_are_closed_and_left_out(
     body = client.get("/api/v1/paper/signals").json()
     assert body["closed_trades"] == 0 and body["win_rate"] is None and body["balance"] == 10_000.0
     assert [t["close_reason"] for t in body["excluded"]] == ["sizing_error"]
+
+
+# --- stop units, minimum stop distance and recorded facts (2026-11-18) ----------------------
+def test_atr_and_stop_units() -> None:
+    from maq_api.services import stops
+
+    rates = [{"high": 10 + i + 2.0, "low": 10 + i, "close": 10 + i + 1.0} for i in range(20)]
+    assert stops.atr(rates) == pytest.approx(2.0)
+    assert stops.atr(rates[:10]) is None  # not enough bars
+    units = stops.stop_units(2, 0.01, 3738.84, 3738.99, rates)
+    assert units["pip_size"] == 0.01 and "1 pip = 0.01" in units["definition"]
+    assert units["spread_pips"] == pytest.approx(15.0) and units["atr14_pips"] == pytest.approx(
+        200.0
+    )
+    assert units["minimum_stop_loss_pips"] == 100  # max(5 x 0.15, 0.5 x 2.0) = 1.00 = 100 pips
+
+
+def test_the_real_tight_gold_stop_is_refused(env: Any) -> None:
+    """2026-11-18: SL 120 pips = 1.20 on M15 gold was stopped in two minutes."""
+    env[2].snapshot.specs["XAUUSD"] = dict(XAUUSD)
+    env[2].quote(3738.84, 3738.99, "XAUUSD")
+    signal = research_signal(action="SELL", risk={"stop_loss_pips": 120, "take_profit_pips": 240})
+    database, recorder, monitor = env
+    with database.session() as session:
+        reason = signal_paper.open_from_signal(
+            session, recorder, monitor, run_id=None, request_id="r1", instrument="XAUUSD",
+            final_signal=signal, per_trade_risk=0.01, atr_value=4.0, now=NOW)  # fmt: skip
+    assert isinstance(reason, str) and reason.startswith("stop too tight: 1.2 from the entry")
+    assert "minimum 2" in reason and trades(env) == []
+
+
+def test_entry_facts_and_exit_slippage_are_recorded(env: Any) -> None:
+    env[2].snapshot.specs["XAUUSD"] = dict(XAUUSD)
+    env[2].quote(3738.84, 3738.99, "XAUUSD")
+    database, recorder, monitor = env
+    signal = research_signal(action="SELL", risk={"stop_loss_pips": 300, "take_profit_pips": 600})
+    with database.session() as session:
+        signal_paper.open_from_signal(session, recorder, monitor, run_id=None, request_id="r1",
+                                      instrument="XAUUSD", final_signal=signal,
+                                      per_trade_risk=0.01, atr_value=4.0, now=NOW)  # fmt: skip
+    (trade,) = trades(env)
+    facts = trade.details
+    assert facts["spread_at_entry"] == pytest.approx(0.15) and facts["atr_at_entry"] == 4.0
+    assert facts["proposed_sl_distance"] == pytest.approx(3.0)
+    assert facts["minimum_sl_distance"] == pytest.approx(2.0)
+    assert facts["risk_at_sl"] == pytest.approx(trade.risk_money)
+    assert trade.stop_loss == pytest.approx(3741.84)
+    env[2].quote(3742.09, 3742.24, "XAUUSD")  # a SELL closes at the ask: 0.40 beyond the stop
+    assert tick(env, NOW + timedelta(minutes=2)) == 1
+    (closed,) = trades(env)
+    assert closed.close_reason == "stop_loss"
+    assert closed.details["exit_slippage"] == pytest.approx(0.40)

@@ -653,6 +653,11 @@ class AnalysisService:
                 for b in bars
             ],
         }  # fmt: skip
+        from maq_api.services.stops import stop_units
+
+        # The unit of stop_loss_pips / take_profit_pips, the spread and the ATR (2026-11-18).
+        rates = [{"high": b.high, "low": b.low, "close": b.close} for b in bars]
+        snapshot["stop_units"] = stop_units(spec.digits, spec.point, tick.bid, tick.ask, rates)
         current = verdict.current and bars_ok
         provenance = {
             "kind": "live_demo" if current else "historical_demo",
@@ -808,7 +813,8 @@ class AnalysisService:
             request.progress = {"agents": progress}
             request.provenance = {**(request.provenance or {}), "calls": redact(calls)}
             if paid and not payload.get("error"):
-                paper = self._open_paper(session, run.id, request_id, instrument, payload)
+                paper = self._open_paper(session, run.id, request_id, instrument, payload,
+                                         market.snapshot)  # fmt: skip
                 request.provenance = {**request.provenance, "paper_trade": paper}
                 run.provenance = {**(run.provenance or {}), "paper_trade": paper}
             self.recorder.record(
@@ -821,7 +827,8 @@ class AnalysisService:
             )  # fmt: skip
 
     def _open_paper(self, session: Session, run_id: str, request_id: str, instrument: str,
-                    payload: dict[str, Any]) -> dict[str, Any]:  # fmt: skip
+                    payload: dict[str, Any],
+                    snapshot: dict[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
         """Plan step 3: an approved BUY/SELL opens a PAPER position (never a broker order)."""
         from maq_api.services import signal_paper
 
@@ -832,9 +839,12 @@ class AnalysisService:
             config = self._config()
             per_trade = config.risk.trade_level.per_trade_risk if config is not None else None
             with session.begin_nested():
+                from maq_api.services.stops import atr
+
                 result = signal_paper.open_from_signal(
                     session, self.recorder, self.monitor, run_id=run_id, request_id=request_id,
                     instrument=instrument, final_signal=final, per_trade_risk=per_trade,
+                    atr_value=atr((snapshot or {}).get("rates") or []),
                 )  # fmt: skip
         except Exception as error:  # paper trading never breaks a run
             log.exception("paper trade could not be opened")

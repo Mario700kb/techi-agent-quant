@@ -325,10 +325,17 @@ function SignalPaperCard() {
                   cell: (t) => <span className="num text-xs">{formatPrice(t.stop_loss, t.instrument)} / {t.take_profit === null ? DASH : formatPrice(t.take_profit, t.instrument)}</span> },
                 { key: "status", header: "Status", cell: (t) => t.status === "open"
                   ? <span className="text-xs">open · until <Timestamp iso={t.expires_at} /></span>
-                  : <span className="text-xs">{REASONS[t.close_reason ?? ""] ?? t.close_reason} at {t.exit_price === null ? DASH : formatPrice(t.exit_price, t.instrument)}</span> },
+                  : <span className="text-xs">{REASONS[t.close_reason ?? ""] ?? t.close_reason} at {t.exit_price === null ? DASH : formatPrice(t.exit_price, t.instrument)}
+                      {t.sizing?.exit_slippage != null && Math.abs(t.sizing.exit_slippage) > 0 && (
+                        <span className={t.sizing.exit_slippage > 0 ? "text-amber-500" : "text-ink-3"}> · slippage {formatPrice(t.sizing.exit_slippage, t.instrument)}</span>
+                      )}
+                    </span> },
                 { key: "risk", header: "Risk at SL", align: "right", hideBelow: "lg",
                   cell: (t) => t.sizing?.loss_at_stop == null ? <span className="text-xs text-ink-3">{DASH}</span> : (
-                    <span className="num text-xs" title={`contract ${t.sizing.contract_size ?? "?"} · tick ${t.sizing.tick_size ?? "?"} · tick value used ${t.sizing.tick_value_used ?? "?"} (reported ${t.sizing.tick_value_reported ?? "?"})`}>
+                    <span className="num text-xs" title={[
+                      `contract ${t.sizing.contract_size ?? "?"} · tick ${t.sizing.tick_size ?? "?"} · tick value used ${t.sizing.tick_value_used ?? "?"} (reported ${t.sizing.tick_value_reported ?? "?"}; ${t.sizing.tick_value_source ?? "?"})`,
+                      `SL distance ${t.sizing.proposed_sl_distance ?? "?"} (minimum ${t.sizing.minimum_sl_distance ?? "?"}) · spread ${t.sizing.spread_at_entry ?? "?"} · ATR(14) ${t.sizing.atr_at_entry ?? "?"}`,
+                    ].join("\n")}>
                       {formatNumber(t.sizing.loss_at_stop, 2)} ({t.sizing.risk_pct == null ? DASH : formatPercent(t.sizing.risk_pct, 2)})
                     </span>
                   ) },

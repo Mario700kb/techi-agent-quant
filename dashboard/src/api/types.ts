@@ -933,6 +933,10 @@ export interface SignalPaperTradeView {
   sizing?: {
     contract_size: number | null; tick_size: number | null; tick_value_reported: number | null;
     tick_value_used: number | null; loss_at_stop: number | null; risk_pct: number | null; account_currency: string | null;
+    tick_value_source?: string | null; spread_at_entry?: number | null; atr_at_entry?: number | null;
+    proposed_sl_distance?: number | null; minimum_sl_distance?: number | null;
+    /** Price beyond the SL/TP when the close was seen (positive = worse). */
+    exit_slippage?: number | null;
   };
 }
 

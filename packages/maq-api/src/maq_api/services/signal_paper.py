@@ -55,8 +55,9 @@ def _now() -> datetime:
 
 def pip_size(spec: dict[str, Any]) -> float:
     """The legacy convention (risk/position_sizer.py): 10 points on 3/5-digit symbols."""
-    digits, point = int(spec.get("digits", 5)), float(spec.get("point", 0.00001))
-    return point * 10 if digits in (3, 5) else point
+    from maq_api.services.stops import pip_size as _pip
+
+    return _pip(int(spec.get("digits", 5)), float(spec.get("point", 0.00001)))
 
 
 def money(spec: dict[str, Any], price_move: float, volume: float,
@@ -143,6 +144,11 @@ def _record(recorder: EventRecorder, session: Session, code: str, message: str,
 def _close(session: Session, recorder: EventRecorder, trade: SignalPaperTrade, price: float,
            reason: str, spec: dict[str, Any] | None, now: datetime) -> None:  # fmt: skip
     direction = 1.0 if trade.side == "BUY" else -1.0
+    level = {"stop_loss": trade.stop_loss, "take_profit": trade.take_profit}.get(reason)
+    if level is not None:  # price beyond the level when it was seen (positive = worse)
+        slippage = (level - price) * direction
+        trade.details = {**(trade.details or {}), "exit_level": level,
+                         "exit_slippage": round(slippage, 10)}  # fmt: skip
     trade.status, trade.exit_price, trade.closed_at = "closed", price, now
     trade.close_reason, trade.last_price, trade.last_checked_at = reason, price, now
     if reason in EXCLUDED_REASONS:
@@ -162,6 +168,7 @@ def _close(session: Session, recorder: EventRecorder, trade: SignalPaperTrade, p
 def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                      run_id: str | None, request_id: str | None, instrument: str,
                      final_signal: dict[str, Any], per_trade_risk: float | None,
+                     atr_value: float | None = None,
                      now: datetime | None = None) -> SignalPaperTrade | str:  # fmt: skip
     """Open a paper position for an approved signal, or return why not (never raises)."""
     now = now or _now()
@@ -184,7 +191,16 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     pip = pip_size(spec)
     entry = ask if side == "BUY" else bid
     direction = 1.0 if side == "BUY" else -1.0
-    stop = entry - direction * sl_pips * pip
+    distance = sl_pips * pip
+    spread = max(ask - bid, 0.0)
+    from maq_api.services.stops import minimum_distance
+
+    minimum = minimum_distance(spread, atr_value)
+    if distance < minimum:
+        return (f"stop too tight: {distance:g} from the entry, minimum {minimum:g} "
+                f"(5 x spread {spread:g}, 0.5 x ATR {atr_value:g})" if atr_value else
+                f"stop too tight: {distance:g} from the entry, minimum {minimum:g} (5 x spread)")  # fmt: skip
+    stop = entry - direction * distance
     target = entry + direction * tp_pips * pip if tp_pips > 0 else None
     fraction = min(float(risk.get("risk_fraction_of_initial") or DEFAULT_RISK_FRACTION),
                    per_trade_risk or DEFAULT_RISK_FRACTION)  # fmt: skip
@@ -192,7 +208,6 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     tick_value, problem, facts = checked_tick_value(spec, currency, (bid + ask) / 2)
     if tick_value is None:
         return problem or "no tick value"
-    distance = sl_pips * pip
     one_lot_loss = money(spec, distance, 1.0, tick_value)
     if not one_lot_loss or one_lot_loss <= 0 or fraction <= 0:
         return "cannot size: no tick value"
@@ -230,7 +245,12 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                  "take_profit_pips": tp_pips, "ttl_minutes": ttl, "risk_fraction": fraction,
                  "balance_at_open": round(account, 2), "account_currency": currency,
                  "tick_value_used": tick_value, "loss_at_stop": round(loss_at_stop, 2),
-                 "risk_pct": round(loss_at_stop / account, 5) if account else None, **facts},
+                 "risk_pct": round(loss_at_stop / account, 5) if account else None,
+                 "risk_at_sl": round(loss_at_stop, 2), "pip_size": pip,
+                 "spread_at_entry": round(spread, 10),
+                 "atr_at_entry": round(atr_value, 10) if atr_value else None,
+                 "proposed_sl_distance": round(distance, 10),
+                 "minimum_sl_distance": round(minimum, 10), **facts},
     )  # fmt: skip
     session.add(trade)
     session.flush()
@@ -307,7 +327,9 @@ def view(session: Session, monitor: Any, recent: int = 30) -> dict[str, Any]:
                 "last_price": t.last_price,
                 "sizing": {k: (t.details or {}).get(k) for k in (
                     "contract_size", "tick_size", "tick_value_reported", "tick_value_used",
-                    "loss_at_stop", "risk_pct", "account_currency")}}  # fmt: skip
+                    "tick_value_source", "loss_at_stop", "risk_pct", "account_currency",
+                    "spread_at_entry", "atr_at_entry", "proposed_sl_distance",
+                    "minimum_sl_distance", "exit_slippage")}}  # fmt: skip
 
     return {
         "data_origin": "paper",
