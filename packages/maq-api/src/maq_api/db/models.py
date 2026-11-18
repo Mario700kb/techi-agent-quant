@@ -657,3 +657,42 @@ class BrokerAccount(Base):
 
     def __repr__(self) -> str:  # never the login
         return f"BrokerAccount(id={self.id!r}, server={self.server!r}, active={self.is_active})"
+
+
+# =========================================================================== 0006 signal paper
+class SignalPaperTrade(Base):
+    """A paper position opened from an approved real AI signal. Never a broker order."""
+
+    __tablename__ = "signal_paper_trades"
+    __table_args__ = (
+        CheckConstraint("side IN ('BUY', 'SELL')", name="ck_signal_paper_side"),
+        CheckConstraint("status IN ('open', 'closed')", name="ck_signal_paper_status"),
+        CheckConstraint("data_origin = 'paper'", name="ck_signal_paper_origin"),
+        CheckConstraint("volume > 0", name="ck_signal_paper_volume"),
+        Index("ix_signal_paper_status", "status", "opened_at"),
+        Index("ix_signal_paper_instrument", "instrument", "opened_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    run_id: Mapped[str | None] = mapped_column(ForeignKey("analysis_runs.id", ondelete="SET NULL"))
+    request_id: Mapped[str | None] = mapped_column(String(64))
+    instrument: Mapped[str] = mapped_column(String(32))
+    broker_symbol: Mapped[str | None] = mapped_column(String(64))
+    side: Mapped[str] = mapped_column(String(4))
+    volume: Mapped[float] = mapped_column(Float)
+    entry_price: Mapped[float] = mapped_column(Float)
+    stop_loss: Mapped[float] = mapped_column(Float)
+    take_profit: Mapped[float | None] = mapped_column(Float)
+    risk_money: Mapped[float | None] = mapped_column(Float)
+    confidence: Mapped[float | None] = mapped_column(Float)
+    opened_at: Mapped[datetime] = mapped_column(default=utcnow)
+    expires_at: Mapped[datetime]
+    status: Mapped[str] = mapped_column(String(8), default="open")
+    exit_price: Mapped[float | None] = mapped_column(Float)
+    closed_at: Mapped[datetime | None]
+    close_reason: Mapped[str | None] = mapped_column(String(24))
+    profit: Mapped[float | None] = mapped_column(Float)
+    last_price: Mapped[float | None] = mapped_column(Float)
+    last_checked_at: Mapped[datetime | None]
+    details: Mapped[dict[str, Any] | None]
+    data_origin: Mapped[str] = mapped_column(String(16), default="paper")

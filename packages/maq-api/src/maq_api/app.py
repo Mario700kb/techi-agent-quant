@@ -143,6 +143,7 @@ def create_app(
                 asyncio.create_task(_repeat(context.ingest, app_settings.ingest_poll_seconds))
             )
             tasks.append(asyncio.create_task(context.monitor.run_forever()))
+            tasks.append(asyncio.create_task(_repeat(context.paper_tick, 10)))  # PAPER only
             if context.gateway_admin.configured:  # keep the gateway on the active DEMO account
                 tasks.append(asyncio.create_task(_repeat(context.mt5_reconciler.tick, 30)))
         try:

@@ -1,0 +1,184 @@
+"""Paper trading from approved real AI signals (plan step 3). Nothing reaches a broker."""
+
+from __future__ import annotations
+
+import time
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from maq_api.db.models import SignalPaperTrade, SystemEvent
+from maq_api.services import signal_paper
+from maq_api.services.freshness import Freshness
+from tests.factories import research_signal
+
+NOW = datetime(2026, 11, 18, 15, tzinfo=UTC)
+EURUSD = {"symbol": "EURUSD", "digits": 5, "point": 0.00001, "tick_size": 0.00001,
+          "tick_value": 1.0, "volume_min": 0.01, "volume_max": 100.0, "volume_step": 0.01}  # fmt: skip
+
+
+class FakeMonitor:
+    """The parts of MarketMonitor the paper service reads: quotes, specs, freshness."""
+
+    def __init__(self) -> None:
+        self.snapshot = SimpleNamespace(quotes={}, specs={"EURUSD": dict(EURUSD)})
+        self.fresh = True
+
+    def quote(self, bid: float, ask: float) -> None:
+        self.snapshot.quotes["EURUSD"] = SimpleNamespace(bid=bid, ask=ask, broker_symbol="EURUSD")
+
+    def verdict(self, instrument: str) -> Any:
+        return SimpleNamespace(state=Freshness.FRESH if self.fresh else Freshness.STALE)
+
+
+@pytest.fixture
+def env(client: TestClient) -> tuple[Any, Any, FakeMonitor]:
+    context = client.app.state.context  # type: ignore[attr-defined]
+    monitor = FakeMonitor()
+    monitor.quote(1.10000, 1.10010)
+    return context.database, context.recorder, monitor
+
+
+def open_(env: tuple[Any, Any, FakeMonitor], signal: dict[str, Any], now: datetime = NOW) -> Any:
+    database, recorder, monitor = env
+    with database.session() as session:
+        result = signal_paper.open_from_signal(
+            session, recorder, monitor, run_id=None, request_id="r1", instrument="EURUSD",
+            final_signal=signal, per_trade_risk=0.01, now=now)  # fmt: skip
+        if isinstance(result, str):
+            return result
+        return result.id
+
+
+def trades(env: tuple[Any, Any, FakeMonitor]) -> list[SignalPaperTrade]:
+    with env[0].session() as session:
+        rows = list(session.scalars(select(SignalPaperTrade).order_by(SignalPaperTrade.opened_at)))
+        session.expunge_all()
+        return rows
+
+
+def tick(env: tuple[Any, Any, FakeMonitor], now: datetime) -> int:
+    database, recorder, monitor = env
+    with database.session() as session:
+        return signal_paper.evaluate(session, recorder, monitor, now=now)
+
+
+def test_a_buy_opens_at_the_ask_with_a_risk_sized_volume(env: Any) -> None:
+    open_(env, research_signal())
+    (trade,) = trades(env)
+    assert trade.side == "BUY" and trade.entry_price == 1.10010 and trade.data_origin == "paper"
+    assert trade.stop_loss == pytest.approx(1.09810) and trade.take_profit == pytest.approx(1.10410)
+    # 1% of 10 000 = 100; 20 pips = 200 points = 200 per lot -> 0.50 lots
+    assert trade.volume == pytest.approx(0.50) and trade.risk_money == pytest.approx(100.0)
+    assert trade.expires_at.replace(tzinfo=UTC) == NOW + timedelta(minutes=60)  # the signal's ttl
+
+
+@pytest.mark.parametrize(("change", "reason"), [
+    ({"risk": {"stop_loss_pips": 0}}, "the signal has no stop loss"),
+    ({"action": "HOLD"}, "not a BUY/SELL signal"),
+    ({"risk": {"risk_fraction_of_initial": 0.000001}}, "below the minimum lot"),
+])  # fmt: skip
+def test_no_position_without_a_stop_or_a_valid_size(env: Any, change: dict[str, Any],
+                                                    reason: str) -> None:  # fmt: skip
+    assert reason in open_(env, research_signal(**change))
+    assert trades(env) == []
+
+
+def test_no_position_without_a_fresh_quote(env: Any) -> None:
+    env[2].fresh = False
+    assert open_(env, research_signal()) == "no fresh live quote"
+
+
+def test_one_position_per_instrument_and_an_opposite_signal_reverses(env: Any) -> None:
+    open_(env, research_signal())
+    assert "already open" in open_(env, research_signal(), NOW + timedelta(minutes=5))
+    env[2].quote(1.10100, 1.10110)
+    open_(env, research_signal(action="SELL"), NOW + timedelta(minutes=10))
+    first, second = trades(env)
+    assert first.status == "closed" and first.close_reason == "opposite_signal"
+    assert first.exit_price == 1.10100  # a BUY closes at the bid
+    assert first.profit == pytest.approx((1.10100 - 1.10010) / 0.00001 * 1.0 * 0.5)  # +45
+    assert second.side == "SELL" and second.status == "open" and second.entry_price == 1.10100
+
+
+def test_take_profit_stop_loss_and_expiry_close_from_live_quotes(env: Any) -> None:
+    open_(env, research_signal())
+    env[2].quote(1.10300, 1.10310)
+    assert tick(env, NOW + timedelta(minutes=1)) == 0  # between SL and TP
+    env[2].fresh = False
+    env[2].quote(1.20000, 1.20010)
+    assert tick(env, NOW + timedelta(minutes=2)) == 0  # not decided on a stale quote
+    env[2].fresh = True
+    env[2].quote(1.10420, 1.10430)
+    assert tick(env, NOW + timedelta(minutes=3)) == 1
+    (won,) = trades(env)
+    assert won.close_reason == "take_profit" and won.profit == pytest.approx(205.0)
+    open_(env, research_signal(), NOW + timedelta(minutes=4))  # entry 1.10430, SL 1.10230
+    env[2].quote(1.10200, 1.10210)
+    assert tick(env, NOW + timedelta(minutes=5)) == 1
+    assert trades(env)[-1].close_reason == "stop_loss"
+    open_(env, research_signal(), NOW + timedelta(minutes=6))
+    assert tick(env, NOW + timedelta(minutes=67)) == 1
+    assert trades(env)[-1].close_reason == "expired"
+
+
+def test_the_view_reports_paper_results(env: Any, client: TestClient) -> None:
+    open_(env, research_signal())
+    env[2].quote(1.10420, 1.10430)
+    tick(env, NOW + timedelta(minutes=3))
+    body = client.get("/api/v1/paper/signals").json()
+    assert body["data_origin"] == "paper" and body["closed_trades"] == 1
+    assert body["win_rate"] == 1.0 and body["realized_pnl"] == pytest.approx(205.0)
+    assert body["balance"] == pytest.approx(10_205.0) and body["by_reason"]["take_profit"] == 1
+    with env[0].session() as session:
+        codes = [e.code for e in session.scalars(select(SystemEvent))]
+        assert "paper_trade_opened" in codes and "paper_trade_closed" in codes
+
+
+def test_a_real_analysis_with_two_agreeing_agents_opens_a_paper_position(
+    make_client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from maq_brokers.mt5 import Mt5Broker
+    from maq_core.clock import ManualClock
+    from tests.fakes.mt5_server import SimulatedTerminal
+
+    now = datetime.now(UTC).replace(microsecond=0)
+    sim = SimulatedTerminal(now=now)
+    sim.add_symbol("EURUSD", bid=1.08500, ask=1.08512)
+    sim.set_rates(
+        "EURUSD", [1.08 + i * 0.0001 for i in range(120)], start=int(now.timestamp()) - 7200
+    )
+    client = make_client(broker_factory=lambda: Mt5Broker(sim, clock=ManualClock(now)),
+                         paid_analysis_enabled=True, instruments=("EURUSD",))  # fmt: skip
+    client.post("/api/v1/gateway/diagnostics")
+    service = client.app.state.context.analysis  # type: ignore[attr-defined]
+
+    class Agent:
+        def __init__(self, name: str) -> None:
+            self.name, self.model, self.last_usage = name, f"fake-{name}", None
+
+        def generate_signal(self, snapshot: dict[str, Any]) -> dict[str, Any]:
+            return research_signal(model=self.name, context={"regime": "trending_up"})
+
+    service._factory = lambda mode, ids: [Agent(i) for i in ids]
+    monkeypatch.setattr(service, "selectable_agents", lambda: dict.fromkeys(("gpt", "deepseek")))
+    created = client.post("/api/v1/analysis/requests", json={
+        "instrument": "EURUSD", "timeframe": "M15", "mode": "research", "agents": ["gpt", "deepseek"]}).json()  # fmt: skip
+    client.post(f"/api/v1/analysis/requests/{created['id']}/confirm",
+                json={"confirmation_code": created["confirmation_code"], "acknowledge_costs": True})  # fmt: skip
+    deadline, state = time.monotonic() + 10, {}
+    while time.monotonic() < deadline:
+        state = client.get(f"/api/v1/analysis/requests/{created['id']}").json()
+        if state["state"] not in ("queued", "running"):
+            break
+        time.sleep(0.02)
+    assert state["state"] == "completed", state
+    paper = state["provenance"]["paper_trade"]
+    assert paper["opened"] is True, paper
+    body = client.get("/api/v1/paper/signals").json()
+    assert len(body["open"]) == 1 and body["open"][0]["side"] == "BUY"
+    assert body["open"][0]["entry_price"] == pytest.approx(1.08512)

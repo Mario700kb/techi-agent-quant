@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 from sqlalchemy import func, select
@@ -178,6 +178,14 @@ def get_deals(ctx: Ctx) -> DealsView:
 @router.get("/paper", response_model=PaperView)
 def get_paper(ctx: Ctx, db: Db) -> PaperView:
     return paper_view(ctx, db)
+
+
+@router.get("/paper/signals")
+def get_signal_paper(ctx: Ctx, db: Db) -> dict[str, Any]:
+    """PAPER positions opened from approved real AI signals (plan step 3). Never broker orders."""
+    from maq_api.services import signal_paper
+
+    return signal_paper.view(db, ctx.monitor)
 
 
 @router.get("/risk", response_model=RiskOverview)

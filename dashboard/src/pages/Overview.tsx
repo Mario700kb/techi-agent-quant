@@ -1,6 +1,6 @@
 import { Lock } from "lucide-react";
 import { Link } from "react-router";
-import { useAnalysisConfig, useAnalysisRequests, useEvents, useMarket, useOverview } from "../api/hooks";
+import { useAnalysisConfig, useAnalysisRequests, useEvents, useMarket, useOverview, useSignalPaper } from "../api/hooks";
 import { managementNote } from "../api/types";
 import type { EventView, Overview } from "../api/types";
 import { isActive } from "../components/Analysis";
@@ -41,6 +41,7 @@ export function OverviewPage() {
 }
 
 function OverviewBody({ data }: { data: Overview }) {
+  const signalPaper = useSignalPaper();
   const account = data.broker.account;
   return (
     <div className="space-y-4">
@@ -130,7 +131,18 @@ function OverviewBody({ data }: { data: Overview }) {
         </Card>
 
         <Card title="Paper trading" subtitle="Simulated locally — never a broker result" actions={<OriginBadge origin="paper" />}>
-          {data.paper.available ? (
+          {signalPaper.data && (signalPaper.data.closed_trades > 0 || signalPaper.data.open.length > 0) ? (
+            <KeyValue
+              items={[
+                ["From AI signals", <span key="s" className="text-xs text-ink-3">approved real signals, live DEMO quotes</span>],
+                ["Balance", <Money key="b" value={signalPaper.data.balance} origin="paper" />],
+                ["Realized P&L", <Money key="p" value={signalPaper.data.realized_pnl} origin="paper" signed />],
+                ["Closed trades", signalPaper.data.closed_trades],
+                ["Win rate", signalPaper.data.win_rate === null ? "—" : `${Math.round(signalPaper.data.win_rate * 100)}%`],
+                ["Open", signalPaper.data.open.length],
+              ]}
+            />
+          ) : data.paper.available ? (
             <KeyValue
               items={[
                 ["Balance", <Money key="b" value={data.paper.balance} origin="paper" />],

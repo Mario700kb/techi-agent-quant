@@ -1,0 +1,37 @@
+import { screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { mockApi, renderApp, scenarios } from "./render";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const trade = (over: Record<string, unknown>) => ({
+  id: "t1", run_id: "r1", instrument: "EURUSD", side: "BUY", volume: 0.5, entry_price: 1.1001, stop_loss: 1.0981,
+  take_profit: 1.1041, risk_money: 100, confidence: 0.7, opened_at: "2026-11-18T15:00:00Z", expires_at: "2026-11-18T16:00:00Z",
+  status: "closed", exit_price: 1.1042, closed_at: "2026-11-18T15:30:00Z", close_reason: "take_profit", profit: 205, last_price: 1.1042,
+  ...over,
+});
+
+describe("signal paper trading", () => {
+  it("shows PAPER results from approved AI signals on the Trading page", async () => {
+    mockApi(scenarios.loaded, {
+      "paper/signals": {
+        data_origin: "paper", initial_balance: 10000, balance: 10205, realized_pnl: 205, closed_trades: 1, win_rate: 1,
+        by_reason: { take_profit: 1, stop_loss: 0, expired: 0, opposite_signal: 0 },
+        open: [trade({ id: "t2", status: "open", exit_price: null, closed_at: null, close_reason: null, profit: 12.5 })],
+        recent_closed: [trade({})], notice: "PAPER positions from approved real AI signals.",
+      },
+    });
+    renderApp("/trading");
+    const card = (await screen.findByText("Signal paper trading")).closest("section")!;
+    await within(card).findByText("Win rate");
+    expect(card.textContent).toContain("Take profit at 1.1042");
+    expect(within(card).getByText("100%")).toBeInTheDocument();
+    expect(within(card).getAllByText("PAPER").length).toBeGreaterThan(0);
+  });
+
+  it("explains when there is nothing yet", async () => {
+    mockApi(scenarios.empty);
+    renderApp("/trading");
+    expect(await screen.findByText("No signal paper positions yet")).toBeInTheDocument();
+  });
+});

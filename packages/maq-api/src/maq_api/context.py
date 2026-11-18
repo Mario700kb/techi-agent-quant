@@ -212,6 +212,14 @@ class AppContext:
             return []
         return with_accounts(agent_definitions(config, os.environ), provider_accounts(session))
 
+    def paper_tick(self) -> None:
+        """Close PAPER positions on SL / TP / time limit from live quotes (plan step 3)."""
+        from maq_api.services import signal_paper
+
+        with self.database.session() as session:
+            if signal_paper.evaluate(session, self.recorder, self.monitor):
+                self.bump()
+
     def sync_agents(self, session: Session) -> None:
         if self.config() is not None:
             sync_agents(session, self.agent_definitions(session))

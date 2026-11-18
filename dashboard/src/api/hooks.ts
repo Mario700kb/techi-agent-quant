@@ -38,6 +38,7 @@ export const useMarketHistory = (instrument: string | undefined) =>
   });
 export const usePositions = () => useQuery({ queryKey: ["positions"], queryFn: api.positions, refetchInterval: useRefresh() });
 export const useDeals = () => useQuery({ queryKey: ["deals"], queryFn: api.deals, refetchInterval: useRefresh() });
+export const useSignalPaper = () => useQuery({ queryKey: ["signal-paper"], queryFn: api.signalPaper, refetchInterval: useRefresh() });
 export const usePaper = () => useQuery({ queryKey: ["paper"], queryFn: api.paper, refetchInterval: useRefresh() });
 export const useEvents = (params: { category?: string; severity?: string; limit?: number }) =>
   useQuery({ queryKey: ["events", params], queryFn: () => api.events(params), refetchInterval: useRefresh() });

@@ -170,7 +170,7 @@ code reads, add it to the schema too.
 - Credential store: `maq_api.security` (file KEK `…_v<N>`, AES-256-GCM + AAD). TOTP is mandatory;
   there is no bypass flag. `secrets`/`admin` commands are host-only and never run from the web.
 - Tests sign in through the real flow (`tests/auth_support.py`; `make_client(authenticated=False)`
-  for anonymous cases). Migration head is 0005a (F4, ADR-0018 §5); `test_migrations_roundtrip.py` checks every
+  for anonymous cases). Migration head is 0006 (signal paper trades); `test_migrations_roundtrip.py` checks every
   revision on SQLite and (with `MAQ_TEST_POSTGRES_URL`, db name `*_test`) PostgreSQL.
 - Local Docker (`compose.yaml`) is BLOCKED for real use until PostgreSQL 18.7 is verified; 18.6
   only in throw-away CI/test containers. Images by digest, binaries by SHA-256, actions by SHA.

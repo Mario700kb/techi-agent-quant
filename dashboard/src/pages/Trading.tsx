@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { useBroker, useDeals, useMarket, useMarketHistory, usePaper, usePositions, useSpecs } from "../api/hooks";
+import { useBroker, useDeals, useMarket, useMarketHistory, usePaper, usePositions, useSignalPaper, useSpecs } from "../api/hooks";
 import type { MarketView, ServerTime } from "../api/types";
 import { LineChart } from "../components/LineChart";
 import {
+  ActionBadge,
   Badge,
   Card,
   cx,
@@ -19,7 +20,7 @@ import {
   StatusPill,
   Timestamp,
 } from "../components/ui";
-import { DASH, formatDuration, formatLatency, formatNumber, formatPrice, formatUtcOffset, priceDigits, titleCase } from "../lib/format";
+import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, formatPrice, formatUtcOffset, priceDigits, titleCase } from "../lib/format";
 
 export function TradingPage() {
   const market = useMarket();
@@ -77,6 +78,7 @@ export function TradingPage() {
           <PositionsCard />
           <DealsCard />
         </Grid>
+        <SignalPaperCard />
         <PaperCard />
       </div>
     </>
@@ -267,6 +269,58 @@ export function DealsCard() {
             <EmptyState title="Deal history unavailable">{d.detail}</EmptyState>
           )
         }
+      </QueryView>
+    </Card>
+  );
+}
+
+const REASONS: Record<string, string> = {
+  take_profit: "Take profit", stop_loss: "Stop loss", expired: "Time limit", opposite_signal: "Opposite signal",
+};
+
+/** PAPER positions opened from approved real AI signals (plan step 3). Never broker orders. */
+function SignalPaperCard() {
+  const paper = useSignalPaper();
+  return (
+    <Card title="Signal paper trading" subtitle="Approved real AI signals, simulated on live DEMO quotes — never sent to a broker"
+      actions={<OriginBadge origin="paper" />} padded={false}>
+      <QueryView query={paper}>
+        {(p) => p.open.length === 0 && p.closed_trades === 0 ? (
+          <div className="p-4">
+            <EmptyState title="No signal paper positions yet" compact>
+              A real analysis whose final signal is BUY or SELL (two agreeing agents, approved by the risk layer) opens one here.
+            </EmptyState>
+          </div>
+        ) : (
+          <div>
+            <div className="grid grid-cols-2 gap-4 border-b border-line p-4 md:grid-cols-5">
+              <KeyValue items={[["Balance", <Money key="b" value={p.balance} origin="paper" />]]} />
+              <KeyValue items={[["Realized P&L", <Money key="r" value={p.realized_pnl} origin="paper" signed />]]} />
+              <KeyValue items={[["Closed", p.closed_trades]]} />
+              <KeyValue items={[["Win rate", p.win_rate === null ? DASH : formatPercent(p.win_rate)]]} />
+              <KeyValue items={[["Open", p.open.length]]} />
+            </div>
+            <DataTable
+              rows={[...p.open, ...p.recent_closed]}
+              rowKey={(t) => t.id}
+              dense
+              columns={[
+                { key: "opened", header: "Opened", cell: (t) => <Timestamp iso={t.opened_at} /> },
+                { key: "instrument", header: "Instrument", cell: (t) => <span className="font-medium text-ink">{t.instrument}</span> },
+                { key: "side", header: "Side", cell: (t) => <ActionBadge action={t.side} /> },
+                { key: "volume", header: "Lots", align: "right", cell: (t) => <span className="num">{t.volume}</span> },
+                { key: "entry", header: "Entry", align: "right", cell: (t) => <span className="num">{formatPrice(t.entry_price, t.instrument)}</span> },
+                { key: "sl", header: "SL / TP", align: "right", hideBelow: "md",
+                  cell: (t) => <span className="num text-xs">{formatPrice(t.stop_loss, t.instrument)} / {t.take_profit === null ? DASH : formatPrice(t.take_profit, t.instrument)}</span> },
+                { key: "status", header: "Status", cell: (t) => t.status === "open"
+                  ? <span className="text-xs">open · until <Timestamp iso={t.expires_at} /></span>
+                  : <span className="text-xs">{REASONS[t.close_reason ?? ""] ?? t.close_reason} at {t.exit_price === null ? DASH : formatPrice(t.exit_price, t.instrument)}</span> },
+                { key: "pnl", header: "P&L", align: "right", cell: (t) => <Money value={t.profit} origin="paper" signed /> },
+              ]}
+            />
+            <p className="px-4 py-2 text-[11px] text-ink-3">{p.notice} Open positions show the unrealized result at the last fresh price.</p>
+          </div>
+        )}
       </QueryView>
     </Card>
   );

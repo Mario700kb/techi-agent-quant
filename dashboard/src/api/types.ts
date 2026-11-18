@@ -900,3 +900,39 @@ export function managementNote(broker: { managed_account?: BrokerView["managed_a
   if (!m || m.state === "managed") return null;
   return m.state === "switching" ? "switching account" : "not managed";
 }
+
+// ---------------------------------------------------------------- PAPER positions from AI signals (plan step 3)
+export interface SignalPaperTradeView {
+  id: string;
+  run_id: string | null;
+  instrument: string;
+  side: "BUY" | "SELL";
+  volume: number;
+  entry_price: number;
+  stop_loss: number;
+  take_profit: number | null;
+  risk_money: number | null;
+  confidence: number | null;
+  opened_at: string;
+  expires_at: string;
+  status: "open" | "closed";
+  exit_price: number | null;
+  closed_at: string | null;
+  close_reason: "take_profit" | "stop_loss" | "expired" | "opposite_signal" | null;
+  /** Realized for closed positions, unrealized (last price) for open ones. */
+  profit: number | null;
+  last_price: number | null;
+}
+
+export interface SignalPaperView {
+  data_origin: "paper";
+  initial_balance: number;
+  balance: number;
+  realized_pnl: number;
+  closed_trades: number;
+  win_rate: number | null;
+  by_reason: Record<string, number>;
+  open: SignalPaperTradeView[];
+  recent_closed: SignalPaperTradeView[];
+  notice: string;
+}

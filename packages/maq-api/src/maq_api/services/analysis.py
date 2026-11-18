@@ -807,6 +807,10 @@ class AnalysisService:
             request.duration_ms = duration
             request.progress = {"agents": progress}
             request.provenance = {**(request.provenance or {}), "calls": redact(calls)}
+            if paid and not payload.get("error"):
+                request.provenance = {**request.provenance,
+                                      "paper_trade": self._open_paper(session, run.id, request_id,
+                                                                      instrument, payload)}  # fmt: skip
             self.recorder.record(
                 session, EventCategory.ANALYSIS,
                 Severity.INFO if request.state == "completed" else Severity.WARNING,
@@ -815,6 +819,29 @@ class AnalysisService:
                 f"{request.state} ({len(signals)} ok, {len(errors)} failed) in {duration / 1000:.1f}s",
                 details={"request_id": request_id, "run_id": run.id, "simulated": not paid},
             )  # fmt: skip
+
+    def _open_paper(self, session: Session, run_id: str, request_id: str, instrument: str,
+                    payload: dict[str, Any]) -> dict[str, Any]:  # fmt: skip
+        """Plan step 3: an approved BUY/SELL opens a PAPER position (never a broker order)."""
+        from maq_api.services import signal_paper
+
+        final = payload.get("final_signal") or {}
+        if str(final.get("action") or "").upper() not in ("BUY", "SELL"):
+            return {"opened": False, "reason": "the final signal is HOLD"}
+        try:
+            config = self._config()
+            per_trade = config.risk.trade_level.per_trade_risk if config is not None else None
+            with session.begin_nested():
+                result = signal_paper.open_from_signal(
+                    session, self.recorder, self.monitor, run_id=run_id, request_id=request_id,
+                    instrument=instrument, final_signal=final, per_trade_risk=per_trade,
+                )  # fmt: skip
+        except Exception as error:  # paper trading never breaks a run
+            log.exception("paper trade could not be opened")
+            return {"opened": False, "reason": f"error: {type(error).__name__}"}
+        if isinstance(result, str):
+            return {"opened": False, "reason": result}
+        return {"opened": True, "trade_id": result.id}
 
     def _call_once(
         self, agent: SignalAgent, snapshot: dict[str, Any], timeout: float, paid: bool
