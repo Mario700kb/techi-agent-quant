@@ -553,7 +553,7 @@
       {
         "default_model": null,
         "id": "gemini",
-        "key_hint": "starts with AIza",
+        "key_hint": "from Google AI Studio",
         "label": "Google (Gemini)",
         "vendor": "Google"
       },
@@ -580,7 +580,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-18T11:49:06.862205Z"
+      "ts": "2026-11-18T12:07:48.997156Z"
     }
   ],
   "events/engine": {
@@ -593,7 +593,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-11-18T11:49:07.081432Z",
+    "ran_at": "2026-11-18T12:07:49.336344Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -623,16 +623,16 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-18T11:49:06.941192Z",
+        "checked_at": "2026-11-18T12:07:49.074491Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-18T11:49:06.941192Z",
+        "checked_at": "2026-11-18T12:07:49.074491Z",
         "detail": "sqlite",
-        "latency_ms": 0.10391699834144674,
+        "latency_ms": 0.12641699868254364,
         "name": "database",
         "state": "ok"
       },
@@ -644,14 +644,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-18T11:49:06.941192Z",
+        "checked_at": "2026-11-18T12:07:49.074491Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-18T11:49:06.941192Z",
+        "checked_at": "2026-11-18T12:07:49.074491Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -725,9 +725,9 @@
     "restart_required": null,
     "schema_head": "0005",
     "schema_revision": "0005",
-    "started_at": "2026-11-18T11:49:06.760127Z",
+    "started_at": "2026-11-18T12:07:48.874606Z",
     "status": "ok",
-    "uptime_seconds": 0.181061,
+    "uptime_seconds": 0.19988,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -1067,7 +1067,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-18T11:49:06.934907Z",
+    "generated_at": "2026-11-18T12:07:49.067801Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -1107,22 +1107,22 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-18T11:49:06.862205Z"
+        "ts": "2026-11-18T12:07:48.997156Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-18T11:49:06.933403Z",
+        "checked_at": "2026-11-18T12:07:49.066120Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-18T11:49:06.933403Z",
+        "checked_at": "2026-11-18T12:07:49.066120Z",
         "detail": "sqlite",
-        "latency_ms": 0.6942079999134876,
+        "latency_ms": 0.7159589986258652,
         "name": "database",
         "state": "ok"
       },
@@ -1134,14 +1134,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-18T11:49:06.933403Z",
+        "checked_at": "2026-11-18T12:07:49.066120Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-18T11:49:06.933403Z",
+        "checked_at": "2026-11-18T12:07:49.066120Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -1301,9 +1301,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-11-18T11:49:07.066392Z",
+    "generated_at": "2026-11-18T12:07:49.318763Z",
     "restart_required": null,
-    "started_at": "2026-11-18T11:49:06.760127Z",
+    "started_at": "2026-11-18T12:07:48.874606Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -1349,7 +1349,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.306265
+    "uptime_seconds": 0.444157
   },
   "settings": {
     "agents": [

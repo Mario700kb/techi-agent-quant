@@ -73,12 +73,19 @@ class TestProviders:
     def test_key_shape(self) -> None:
         assert providers.validate_key_shape("claude", f"  {CLAUDE_KEY}\n") == CLAUDE_KEY
         for provider, bad in [("claude", "sk-short"), ("claude", GEMINI_KEY),
-                              ("gemini", CLAUDE_KEY), ("deepseek", CLAUDE_KEY),
+                              ("deepseek", CLAUDE_KEY),
                               ("claude", CLAUDE_KEY[:12] + " " + CLAUDE_KEY[12:]),
                               ("nope", CLAUDE_KEY)]:  # fmt: skip
             with pytest.raises(providers.KeyShapeError) as error:
                 providers.validate_key_shape(provider, bad)
             assert bad.strip() not in str(error.value) and "test-not" not in str(error.value)
+
+    def test_gemini_accepts_any_key_format(self) -> None:
+        """Google issues keys that do not start with AIza; the free test decides."""
+        other = "AQ." + "test-not-a-real-key-" + "0" * 8
+        assert providers.validate_key_shape("gemini", other) == other
+        with pytest.raises(providers.KeyShapeError):
+            providers.validate_key_shape("gemini", "short")
 
     def test_hint_shows_only_the_last_four(self) -> None:
         assert providers.display_hint(CLAUDE_KEY) == "…0000"

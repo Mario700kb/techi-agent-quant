@@ -37,8 +37,10 @@ PROVIDERS: dict[str, ProviderInfo] = {
     "claude": ProviderInfo("claude", "Anthropic (Claude)", "Anthropic", "claude-opus-5-5",
                            ("sk-ant-",), "starts with sk-ant-"),
     "gpt": ProviderInfo("gpt", "OpenAI (GPT)", "OpenAI", None, ("sk-",), "starts with sk-"),
-    "gemini": ProviderInfo("gemini", "Google (Gemini)", "Google", None, ("AIza",),
-                           "starts with AIza"),
+    # Google issues more than one key format (older keys start with AIza): no prefix check;
+    # the free test (models list) decides.
+    "gemini": ProviderInfo("gemini", "Google (Gemini)", "Google", None, (),
+                           "from Google AI Studio"),
     "deepseek": ProviderInfo("deepseek", "DeepSeek (via NVIDIA)", "NVIDIA",
                              "deepseek-ai/deepseek-v3.2", ("nvapi-",), "starts with nvapi-"),
 }  # fmt: skip
@@ -58,7 +60,7 @@ def validate_key_shape(provider: str, key: str) -> str:
         raise KeyShapeError("the key must be 20 to 512 characters long")
     if any(ch.isspace() or not ch.isprintable() for ch in value):
         raise KeyShapeError("the key must not contain spaces or control characters")
-    if not value.startswith(info.key_prefixes):
+    if info.key_prefixes and not value.startswith(info.key_prefixes):
         raise KeyShapeError(f"this does not look like a {info.vendor} key ({info.key_hint})")
     return value
 
