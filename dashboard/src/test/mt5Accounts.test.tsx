@@ -27,6 +27,24 @@ describe("Settings → MT5 accounts", () => {
     expect(screen.getByText("Account switching is not available on this server")).toBeInTheDocument();
   });
 
+  it("shows CONNECTED only for the active account", async () => {
+    const base = listed();
+    const account = base.accounts[0]!;
+    mockApi(scenarios.loaded, {
+      "config/mt5-accounts": { ...base, accounts: [
+        { ...account, id: "a1", label: "Old one", status: "connected", account_kind: "demo", is_active: false },
+        { ...account, id: "a2", label: "Current", status: "connected", account_kind: "demo", is_active: true },
+      ] },
+    });
+    renderApp("/settings/mt5-accounts");
+    const old = await screen.findByRole("region", { name: "MT5 account Old one" });
+    expect(within(old).getByText("INACTIVE · LAST LOGIN OK")).toBeInTheDocument();
+    expect(within(old).queryByText("CONNECTED")).not.toBeInTheDocument();
+    const current = screen.getByRole("region", { name: "MT5 account Current" });
+    expect(within(current).getByText("CONNECTED")).toBeInTheDocument();
+    expect(within(current).getByText("ACTIVE")).toBeInTheDocument();
+  });
+
   it("stores an account with password + code and clears the password field", async () => {
     const { calls } = mockApi(scenarios.empty);
     renderApp("/settings/mt5-accounts");

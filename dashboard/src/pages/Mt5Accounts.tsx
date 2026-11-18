@@ -111,7 +111,11 @@ function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; 
   const [label, setLabel] = useState(account.label);
   const [newPassword, setNewPassword] = useState<string | null>(null);
   useEffect(() => setLabel(account.label), [account.version, account.label]);
-  const status = STATUS[account.status];
+  // "Connected" describes the terminal only for the active account; for the others it is the
+  // result of their last login.
+  const status = account.status === "connected" && !account.is_active
+    ? { tone: "neutral" as Tone, label: "INACTIVE · LAST LOGIN OK" }
+    : STATUS[account.status];
   return (
     <section aria-label={`MT5 account ${account.label}`} className="space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2">
