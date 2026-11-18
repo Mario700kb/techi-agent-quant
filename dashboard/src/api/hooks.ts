@@ -55,6 +55,7 @@ export const useAnalysisConfig = () =>
 export const useAnalysisRequests = (active = false) =>
   useQuery({ queryKey: ["analysis-requests"], queryFn: () => api.analysisRequests(25), refetchInterval: active ? 2000 : useRefresh() });
 
+export const useAnalysisSchedule = () => useQuery({ queryKey: ["analysis-schedule"], queryFn: aiConfig.schedule, refetchInterval: useRefresh() });
 export const useAiProviders = () => useQuery({ queryKey: ["ai-providers"], queryFn: aiConfig.providers, staleTime: 60_000 });
 export const useMt5Accounts = () => useQuery({ queryKey: ["mt5-accounts"], queryFn: mt5Config.accounts, refetchInterval: useRefresh() });
 export const useAiAccounts = () => useQuery({ queryKey: ["ai-accounts"], queryFn: aiConfig.accounts, refetchInterval: useRefresh() });

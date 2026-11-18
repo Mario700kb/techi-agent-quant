@@ -36,6 +36,7 @@ ROUTES = [
     "trading/positions", "trading/deals", "paper", "events", "events/engine", "settings",
     "market/specs", "timeframes/analysed", "analysis/config", "analysis/requests", "runtime",
     "config/ai-providers", "config/ai-accounts", "config/mt5-accounts", "paper/signals",
+    "config/analysis-schedule",
 ]  # fmt: skip
 POST_ROUTES = ["gateway/diagnostics"]  # records an event, so it is not a GET (ADR-0015 §3)
 

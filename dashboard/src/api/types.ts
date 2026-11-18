@@ -952,6 +952,8 @@ export interface SignalPaperView {
   recent_closed: SignalPaperTradeView[];
   /** Left out of every statistic (e.g. sized before the tick-value check). */
   excluded?: SignalPaperTradeView[];
+  /** Balance after each close, then "now" with the open positions (equity). */
+  equity_curve?: { ts: string; balance: number; equity: number }[];
   notice: string;
 }
 
@@ -970,4 +972,25 @@ export interface SymbolDiagnosticsView {
   matches: Record<string, boolean | null>;
   verdict: string;
   note: string;
+}
+
+// ---------------------------------------------------------------- scheduled real analysis (ADR-0018 A3)
+export interface AnalysisScheduleConfig {
+  enabled: boolean;
+  interval_minutes: number;
+  instruments: string[];
+  timeframe: string;
+  agents: string[];
+  max_runs_per_day: number;
+  enabled_by?: string | null;
+  enabled_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface AnalysisScheduleView {
+  config: AnalysisScheduleConfig;
+  state: { next_run_at?: string | null; last_run_at?: string | null; last_result?: string | null; last_checked_at?: string | null; queue?: string[] };
+  runs_today: number;
+  paid_analysis_enabled: boolean;
+  limits: { min_interval: number; max_interval: number; max_runs_cap: number };
 }

@@ -3,6 +3,7 @@
 - Status: **Accepted** (operator, 2026-11-17). The open points were decided the same day (below).
   Amendment 1 (2026-11-18): a 5-minute reauth window per session for AI-provider writes.
   Amendment 2 (2026-11-18): real AI analysis on/off from the panel, within the server switch.
+  Amendment 3 (2026-11-18): scheduled real analysis from the panel (off by default, reauth).
   Implementation: plan F3 (AI providers, all four) and F4 (MT5 accounts), each reported step by
   step; nothing below was implemented when this was accepted.
 - Date: 2026-11-17
@@ -247,6 +248,35 @@ decision 1 (server switch only):
 - Turning it off refuses new requests and confirmations; a run already in progress finishes.
 - Everything else in §4 is unchanged: an enabled account, a request and a one-time confirmation
   per run, one call per agent, no retries, daily limits, provenance.
+
+## Amendment 3 (operator, 2026-11-18): scheduled real analysis
+
+The operator asked for real AI analyses every 15-20 minutes, configurable from the dashboard.
+This changes the rule "no automatic paid calls; every real run needs a request and a one-time
+confirmation" for **scheduled runs only**:
+
+- **Panel.** Settings → AI Providers → "Scheduled analysis" configures:
+  - the interval, 15-240 minutes;
+  - the instruments (monitored ones only);
+  - the timeframe;
+  - the agents;
+  - the maximum scheduled runs a day (1-200).
+
+  The card shows the next run, the last result and today's count.
+- **Turning it on.** It is **off by default**. Turning it on needs the admin reauth, and that act
+  is the cost confirmation for the scheduled runs. It writes
+  `config.analysis_schedule_enabled` with the settings. Turning it off takes effect at once.
+- **Same gates as a manual run.**
+  - the server ceiling and the panel switch "Real AI analysis";
+  - each AI account's daily limit;
+  - the schedule's daily maximum;
+  - one analysis at a time;
+  - fresh DEMO data only (a closed or stale market is skipped, without a call);
+  - one call per agent, no retries.
+- **Same path.** `AnalysisService.create → confirm → submit`. A scheduled request carries
+  `idempotency_key = sched-…` and `provenance.trigger.kind = "schedule"`.
+- **Not changed.** Nothing is sent to a broker. The fusion quorum, the risk layer and paper
+  trading apply as for any run.
 
 ## Consequences
 

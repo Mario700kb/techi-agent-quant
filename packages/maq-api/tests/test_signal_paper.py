@@ -150,6 +150,9 @@ def test_the_view_reports_paper_results(env: Any, client: TestClient) -> None:
     assert body["data_origin"] == "paper" and body["closed_trades"] == 1
     assert body["win_rate"] == 1.0 and body["realized_pnl"] == pytest.approx(205.0)
     assert body["balance"] == pytest.approx(10_205.0) and body["by_reason"]["take_profit"] == 1
+    curve = body["equity_curve"]
+    assert curve[0]["balance"] == 10_000.0 and curve[1]["balance"] == pytest.approx(10_205.0)
+    assert curve[-1]["equity"] == pytest.approx(10_205.0)  # nothing open: equity = balance
     with env[0].session() as session:
         codes = [e.code for e in session.scalars(select(SystemEvent))]
         assert "paper_trade_opened" in codes and "paper_trade_closed" in codes

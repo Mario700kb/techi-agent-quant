@@ -354,8 +354,23 @@ def view(session: Session, monitor: Any, recent: int = 30) -> dict[str, Any]:
                     "spread_at_entry", "atr_at_entry", "proposed_sl_distance",
                     "minimum_sl_distance", "exit_slippage")}}  # fmt: skip
 
+    # Balance after every close (oldest first), plus "now" with the open positions' result.
+    curve: list[dict[str, Any]] = []
+    if closed or open_:
+        start = min(t.opened_at for t in [*closed, *open_])
+        running = INITIAL_BALANCE
+        curve.append({"ts": start.isoformat(), "balance": running, "equity": running})
+        for t in sorted(closed, key=lambda t: t.closed_at or t.opened_at):
+            running += t.profit or 0
+            ts = (t.closed_at or t.opened_at).isoformat()
+            curve.append({"ts": ts, "balance": round(running, 2), "equity": round(running, 2)})
+        floating = sum(unrealized(t) or 0 for t in open_)
+        curve.append({"ts": _now().isoformat(), "balance": round(running, 2),
+                      "equity": round(running + floating, 2)})  # fmt: skip
+
     return {
         "data_origin": "paper",
+        "equity_curve": curve,
         "initial_balance": INITIAL_BALANCE,
         "balance": round(INITIAL_BALANCE + realized, 2),
         "realized_pnl": round(realized, 2),

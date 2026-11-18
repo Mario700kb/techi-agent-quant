@@ -47,6 +47,7 @@ class AppContext:
     analysis: AnalysisService = field(init=False)
     gateway_admin: Any = field(init=False)  # services.mt5_accounts.GatewayAdmin (ADR-0018 §5)
     mt5_reconciler: Any = field(init=False)
+    scheduler: Any = field(init=False)  # services.analysis_schedule.AnalysisScheduler
     auth: AuthService = field(init=False)
     build: BuildInfo = field(init=False)
     head: HeadWatcher = field(init=False)
@@ -97,6 +98,9 @@ class AppContext:
         )  # fmt: skip
         context.mt5_reconciler = Mt5Reconciler(database, context.gateway_admin,
                                                lambda: context.auth.store())  # fmt: skip
+        from maq_api.services.analysis_schedule import AnalysisScheduler
+
+        context.scheduler = AnalysisScheduler(context)
         context.analysis = AnalysisService(
             database=database, recorder=recorder, monitor=context.monitor, config=context.config,
             project_root=str(settings.project_root), paid_enabled=settings.paid_analysis_enabled,

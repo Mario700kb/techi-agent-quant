@@ -164,7 +164,50 @@ def get_account(account_id: str, ctx: Ctx) -> JSONResponse:
     return _account_response(ctx, account_id)
 
 
+class ScheduleBody(Reauth):
+    enabled: bool | None = None
+    interval_minutes: int | None = None
+    instruments: list[str] | None = None
+    timeframe: str | None = None
+    agents: list[str] | None = None
+    max_runs_per_day: int | None = None
+
+
+@router.get("/analysis-schedule")
+def get_schedule(ctx: Ctx) -> dict[str, Any]:
+    from maq_api.services import analysis_schedule
+
+    with ctx.database.session() as db:
+        return analysis_schedule.view(db, ctx.analysis.paid_enabled)
+
+
 # --------------------------------------------------------------------------- writes
+@router.put("/analysis-schedule")
+def set_schedule(body: ScheduleBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """Scheduled real analysis (ADR-0018 Amendment 3). Turning it on is the cost confirmation."""
+    from maq_api.services import analysis_schedule
+    from maq_api.services.analysis import RESEARCH_AGENTS, TIMEFRAMES
+
+    changes = body.model_dump(exclude={"password", "code"}, exclude_unset=True)
+    refused: AuthError | ConfigError | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            clean = analysis_schedule.validate(
+                changes, instruments=list(ctx.monitor.instruments), timeframes=list(TIMEFRAMES),
+                agents=list(RESEARCH_AGENTS))  # fmt: skip
+            analysis_schedule.update(db, operator.id, clean, paid_allowed=ctx.analysis.paid_allowed)
+        except (AuthError, ConfigError) as error:
+            refused = error
+    if isinstance(refused, AuthError):
+        return error_response(refused)
+    if refused is not None:
+        return _config_error(refused)
+    ctx.bump()
+    with ctx.database.session() as db:
+        return JSONResponse(analysis_schedule.view(db, ctx.analysis.paid_enabled))
+
+
 @router.put("/paid-analysis")
 def set_paid_analysis(body: PaidSwitchBody, request: Request, ctx: Ctx) -> JSONResponse:
     """The panel switch for real AI analysis (ADR-0018 Amendment 2). Within the server switch."""

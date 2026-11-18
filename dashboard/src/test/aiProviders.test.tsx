@@ -158,3 +158,25 @@ describe("real AI analysis switch", () => {
     expect(calls.find((c) => c.url === "/api/v1/config/paid-analysis")!.body).toMatchObject({ enabled: true, code: "123456" });
   });
 });
+
+describe("scheduled analysis", () => {
+  it("is OFF by default and turning it on asks for password + code and a cost confirmation", async () => {
+    const providers = scenarios.loaded["config/ai-providers"] as object;
+    const { calls } = mockApi(scenarios.loaded, {
+      "config/ai-providers": { ...providers, paid_analysis_allowed: true, paid_analysis_enabled: true },
+    });
+    renderApp("/settings/ai-providers");
+    const card = await screen.findByRole("region", { name: "Scheduled analysis" });
+    expect(within(card).getByText("OFF")).toBeInTheDocument();
+    const instrument = within(card).getAllByRole("checkbox")[0]!;
+    await userEvent.click(instrument);
+    await userEvent.click(within(card).getByRole("checkbox", { name: "Claude" }));
+    await userEvent.click(within(card).getByRole("button", { name: "Turn ON" }));
+    const dialog = await reauthWith();
+    expect(within(dialog).getByText(/without a confirmation per run/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Turn ON and confirm costs" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url === "/api/v1/config/analysis-schedule")).toBe(true));
+    const put = calls.find((c) => c.url === "/api/v1/config/analysis-schedule" && c.method === "PUT")!;
+    expect(put.body).toMatchObject({ enabled: true, agents: ["claude"], code: "123456" });
+  });
+});

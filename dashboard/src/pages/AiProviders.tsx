@@ -10,8 +10,8 @@ import { KeyRound, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { aiConfig } from "../api/client";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
-import { useAiAccounts, useAiProviders } from "../api/hooks";
-import type { AiAccountSettings, AiAccountView, AiProviderInfo, AiProvidersView } from "../api/types";
+import { useAiAccounts, useAiProviders, useAnalysisConfig, useAnalysisSchedule } from "../api/hooks";
+import type { AiAccountSettings, AiAccountView, AiProviderInfo, AiProvidersView, AnalysisScheduleConfig } from "../api/types";
 import { Badge, Button, Card, Grid, KeyValue, PageHeader, QueryView, Timestamp } from "../components/ui";
 import type { Tone } from "../lib/status";
 
@@ -41,6 +41,7 @@ export function AiProvidersPage() {
         {(info) => (
           <div className="space-y-4">
             <PaidAnalysisCard info={info} ask={reauth.ask} />
+            <ScheduleCard ask={reauth.ask} paidEnabled={info.paid_analysis_enabled} />
             <p className="flex items-center gap-1.5 text-xs text-ink-3">
               <ShieldCheck className="size-3.5" aria-hidden />
               Changes need your password and an authenticator code; after that, 5 minutes without a code in this
@@ -69,6 +70,98 @@ export function AiProvidersPage() {
   );
 }
 
+
+const AGENT_LABELS: Record<string, string> = { gpt: "GPT", claude: "Claude", gemini: "Gemini", deepseek: "DeepSeek" };
+
+/** Scheduled real analysis (ADR-0018 Amendment 3): off by default; turning it on is the cost confirmation. */
+function ScheduleCard({ ask, paidEnabled }: { ask: Ask; paidEnabled: boolean }) {
+  const schedule = useAnalysisSchedule();
+  const config = useAnalysisConfig();
+  const client = useQueryClient();
+  const [draft, setDraft] = useState<Partial<AnalysisScheduleConfig>>({});
+  const current = schedule.data?.config;
+  useEffect(() => setDraft({}), [current?.updated_at]);
+  if (!schedule.data || !config.data || !current) return null;
+  const value = { ...current, ...draft };
+  const changed = Object.keys(draft).length > 0;
+  const limits = schedule.data.limits;
+  const state = schedule.data.state;
+  const toggle = (list: string[], item: string) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
+  const save = (changes: Partial<AnalysisScheduleConfig>, title: string, confirmLabel: string, danger = false, detail?: string) =>
+    ask({ title, confirmLabel, danger, detail, run: (r) => aiConfig.setSchedule(r, changes),
+      done: () => void client.invalidateQueries({ queryKey: ["analysis-schedule"] }) });
+  const perDay = Math.round((24 * 60) / value.interval_minutes) * value.instruments.length;
+  return (
+    <section aria-label="Scheduled analysis" className="space-y-3 rounded-xl border border-line bg-surface p-4">
+      <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
+        Scheduled analysis
+        <Badge tone={current.enabled ? "warn" : "neutral"}>{current.enabled ? `ON · every ${current.interval_minutes} min` : "OFF"}</Badge>
+        {current.enabled && !paidEnabled && <Badge tone="bad">PAUSED: real AI analysis is OFF</Badge>}
+      </div>
+      <p className="text-xs text-ink-3">
+        Runs a real (paid) analysis on a schedule, through the same checks as a manual run: fresh DEMO data only (a closed market is skipped),
+        one analysis at a time, each AI account's daily limit and the daily maximum below. Turning it on is your cost confirmation for these runs.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-4">
+        <label className="text-xs text-ink-3">Every (minutes)
+          <input type="number" min={limits.min_interval} max={limits.max_interval} className={FIELD} value={value.interval_minutes}
+            onChange={(e) => setDraft({ ...draft, interval_minutes: Number(e.target.value) })} />
+        </label>
+        <label className="text-xs text-ink-3">Timeframe
+          <select className={FIELD} value={value.timeframe} onChange={(e) => setDraft({ ...draft, timeframe: e.target.value })}>
+            {config.data.timeframes.map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </label>
+        <label className="text-xs text-ink-3">Max scheduled runs a day
+          <input type="number" min={1} max={limits.max_runs_cap} className={FIELD} value={value.max_runs_per_day}
+            onChange={(e) => setDraft({ ...draft, max_runs_per_day: Number(e.target.value) })} />
+        </label>
+        <div className="text-xs text-ink-3">Today
+          <div className="mt-2 text-sm text-ink num">{schedule.data.runs_today} / {current.max_runs_per_day}</div>
+        </div>
+      </div>
+      <fieldset className="text-xs text-ink-3">
+        <legend>Instruments</legend>
+        <div className="mt-1 flex flex-wrap gap-2">
+          {config.data.instruments.map((i) => (
+            <label key={i} className="flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-sm text-ink">
+              <input type="checkbox" checked={value.instruments.includes(i)} onChange={() => setDraft({ ...draft, instruments: toggle(value.instruments, i) })} />{i}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset className="text-xs text-ink-3">
+        <legend>Agents</legend>
+        <div className="mt-1 flex flex-wrap gap-2">
+          {["claude", "gpt", "gemini", "deepseek"].map((a) => (
+            <label key={a} className="flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-sm text-ink">
+              <input type="checkbox" checked={value.agents.includes(a)} onChange={() => setDraft({ ...draft, agents: toggle(value.agents, a) })} />{AGENT_LABELS[a]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <p className="text-xs text-amber-500">
+        Up to {perDay} analyses a day ({value.agents.length} AI call(s) each, max {value.max_runs_per_day} scheduled runs). Raise the accounts' daily limits and set a spending limit at each provider.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button tone="primary" disabled={!changed} onClick={() => save(draft, "Save the schedule", "Save")}>Save</Button>
+        {current.enabled ? (
+          <Button onClick={() => save({ enabled: false }, "Turn scheduled analysis OFF", "Turn OFF")}>Turn OFF</Button>
+        ) : (
+          <Button tone="primary" disabled={!value.instruments.length || !value.agents.length}
+            onClick={() => save({ ...draft, enabled: true }, "Turn scheduled analysis ON", "Turn ON and confirm costs", true,
+              `Paid analyses will start every ${value.interval_minutes} min for ${value.instruments.join(", ")} (${value.timeframe}), up to ${value.max_runs_per_day} a day, without a confirmation per run.`)}>
+            Turn ON
+          </Button>
+        )}
+        <span className="text-xs text-ink-3">
+          {state.next_run_at && current.enabled ? <>Next: <Timestamp iso={state.next_run_at} /> · </> : null}
+          {state.last_result ? <>Last: {state.last_result}</> : null}
+        </span>
+      </div>
+    </section>
+  );
+}
 
 function PaidAnalysisCard({ info, ask }: { info: AiProvidersView; ask: Ask }) {
   const on = info.paid_analysis_switch.enabled;

@@ -134,7 +134,8 @@ code reads, add it to the schema too.
 - AI analysis: `maq_api.services.analysis` -- research runs need `MAQ_API_ENABLE_PAID_ANALYSIS=1`
   (the ceiling) and the panel switch `paid_analysis_switch` (ADR-0018 Amendment 2; default off),
   a request and a one-time confirmation; every agent is called exactly once (no SDK retries, no
-  repair, no tools). Never add retries or automatic paid calls. Agent statistics exclude
+  repair, no tools). Never add retries or automatic paid calls, except the operator-enabled
+  schedule of ADR-0018 Amendment 3 (`services/analysis_schedule.py`, off by default, reauth). Agent statistics exclude
   simulated/fixture runs.
 - Legacy MT5 modules use `tools.mt5_import.load_mt5()`; they import without MetaTrader5 and raise
   `RuntimeError` on use. `tests/test_without_metatrader5.py` checks this in a clean interpreter.

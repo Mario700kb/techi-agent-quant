@@ -160,8 +160,18 @@ function OverviewBody({ data }: { data: Overview }) {
       </Grid>
 
       <Grid className="lg:grid-cols-3">
-        <Card title="Paper equity curve" subtitle="Recorded paper-trading equity points only" className="lg:col-span-2" actions={<OriginBadge origin="paper" />}>
-          {data.paper.equity_curve.length ? (
+        <Card title="Paper equity curve"
+          subtitle={(signalPaper.data?.equity_curve?.length ?? 0) >= 2 ? "PAPER positions from approved AI signals: balance after each close, equity now" : "Recorded paper-trading equity points only"}
+          className="lg:col-span-2" actions={<OriginBadge origin="paper" />}>
+          {(signalPaper.data?.equity_curve?.length ?? 0) >= 2 ? (
+            <LineChart
+              label="Paper equity (AI signals)"
+              series={[
+                { name: "Equity (paper)", className: "stroke-violet-400", points: signalPaper.data!.equity_curve!.map((p) => ({ t: Date.parse(p.ts), v: p.equity })) },
+                { name: "Balance (paper)", className: "stroke-slate-400", points: signalPaper.data!.equity_curve!.map((p) => ({ t: Date.parse(p.ts), v: p.balance })) },
+              ]}
+            />
+          ) : data.paper.equity_curve.length ? (
             <LineChart
               label="Paper equity"
               series={[

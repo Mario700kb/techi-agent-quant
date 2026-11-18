@@ -71,6 +71,7 @@ ALLOWED_WRITE_ROUTES = frozenset(
         # Settings → AI Providers (ADR-0018): reauth on every write; none reaches a broker
         ("POST", f"{API_PREFIX}/config/ai-accounts"),
         ("PUT", f"{API_PREFIX}/config/paid-analysis"),
+        ("PUT", f"{API_PREFIX}/config/analysis-schedule"),
         # Settings → MT5 accounts (ADR-0018 §5): reauth on every write; login only, no orders
         ("POST", f"{API_PREFIX}/config/mt5-accounts"),
         ("PUT", f"{API_PREFIX}/config/mt5-accounts/{{account_id}}"),
@@ -144,6 +145,7 @@ def create_app(
             )
             tasks.append(asyncio.create_task(context.monitor.run_forever()))
             tasks.append(asyncio.create_task(_repeat(context.paper_tick, 10)))  # PAPER only
+            tasks.append(asyncio.create_task(_schedule_loop(context)))  # off unless enabled
             if context.gateway_admin.configured:  # keep the gateway on the active DEMO account
                 tasks.append(asyncio.create_task(_repeat(context.mt5_reconciler.tick, 30)))
         try:
@@ -272,6 +274,16 @@ def _mount_docs(app: FastAPI) -> None:
     @app.get(f"{API_PREFIX}/docs", include_in_schema=False)
     async def docs() -> Response:
         return get_swagger_ui_html(openapi_url=f"{API_PREFIX}/openapi.json", title="TECHI API")
+
+
+async def _schedule_loop(context: AppContext, seconds: int = 20) -> None:
+    """Scheduled real analysis (ADR-0018 Amendment 3): off unless the operator enabled it."""
+    while True:
+        try:
+            await context.scheduler.tick()
+        except Exception:
+            log.exception("scheduled analysis tick failed")
+        await asyncio.sleep(seconds)
 
 
 async def _repeat(job: Callable[[], object], seconds: int) -> None:
