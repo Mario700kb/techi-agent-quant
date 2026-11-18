@@ -1,4 +1,5 @@
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mockApi, renderApp, scenarios } from "./render";
 
@@ -88,5 +89,28 @@ describe("exit slippage", () => {
     await within(card).findByText("Win rate");
     expect(card.textContent).toContain("slippage 0.25");
     expect(card.textContent).toContain("99.60 (1.00%)");
+  });
+});
+
+describe("symbol diagnostics", () => {
+  it("opens the read-only diagnostics with MT5's verdict", async () => {
+    const specs = scenarios.loaded["market/specs"] as Record<string, unknown>[];
+    const first = String(specs[0]!.instrument);
+    const { calls } = mockApi(scenarios.loaded, {
+      [`market/specs/${first}/diagnostics`]: {
+        instrument: first, symbol: first, move: 1, bid: 1, ask: 1.0001, account_currency: "USD",
+        fields: { trade_tick_value: 0.1, trade_tick_value_profit: 0.1, trade_tick_value_loss: 0.1, trade_tick_size: 0.01,
+          trade_contract_size: 100, trade_calc_mode: 0, currency_profit: "USD" },
+        calc: [{ side: "SELL", volume: 0.01, price_open: 1, price_close: 2, profit: -1, implied_tick_value: 1, error: null }],
+        tick_value_contract: 1, tick_value_mt5_calc: 1, matches: { trade_tick_value: false, contract: true },
+        verdict: "MT5's own calculation agrees with tick size x contract, not with the trade_tick_value field",
+        note: "order_calc_profit only computes in the terminal; no order was sent",
+      },
+    });
+    renderApp("/trading");
+    const buttons = await screen.findAllByRole("button", { name: "Diagnose" });
+    await userEvent.click(buttons[0]!);
+    expect(await screen.findByText(/agrees with tick size x contract/)).toBeInTheDocument();
+    expect(calls.every((c) => c.method === "GET")).toBe(true); // read-only
   });
 });

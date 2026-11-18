@@ -482,6 +482,17 @@ def create_app(
     async def symbol_spec(symbol: str) -> SymbolSpec:
         return await broker.symbol_spec(symbol)
 
+    @app.get("/symbols/{symbol}/diagnostics", dependencies=data)
+    async def symbol_diagnostics(
+        symbol: str, move: Annotated[float | None, Query(gt=0, le=100_000)] = None
+    ) -> dict[str, Any]:
+        """Raw tick-value fields and ``order_calc_profit`` results. Read-only: no order."""
+        diagnose = getattr(broker, "symbol_diagnostics", None)
+        if diagnose is None:
+            raise HTTPException(status_code=501, detail={"error": "not_supported"})
+        result: dict[str, Any] = await diagnose(symbol, move=move)
+        return result
+
     @app.get("/ticks/{symbol}", dependencies=data)
     async def tick(symbol: str) -> Tick:
         result = await broker.tick(symbol)

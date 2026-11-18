@@ -1,10 +1,14 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { api } from "../api/client";
 import { useBroker, useDeals, useMarket, useMarketHistory, usePaper, usePositions, useSignalPaper, useSpecs } from "../api/hooks";
 import type { MarketView, ServerTime } from "../api/types";
 import { LineChart } from "../components/LineChart";
 import {
   ActionBadge,
   Badge,
+  Modal,
+  Button,
   Card,
   cx,
   DataTable,
@@ -173,6 +177,7 @@ export function BrokerCard() {
 
 export function SpecsCard() {
   const specs = useSpecs();
+  const [diagnose, setDiagnose] = useState<string | null>(null);
   return (
     <Card title="Symbol specifications" subtitle="Read from the broker; shown only while a DEMO account is connected" padded={false}>
       <QueryView query={specs}>
@@ -200,11 +205,52 @@ export function SpecsCard() {
                   </span>
                 ) },
               { key: "origin", header: "Origin", cell: (s) => <OriginBadge origin={s.origin} /> },
+              { key: "diag", header: "", cell: (s) => s.available
+                ? <Button onClick={() => setDiagnose(s.instrument)} title="Read-only: MT5's tick-value fields and order_calc_profit; no order">Diagnose</Button>
+                : null },
             ]}
           />
         )}
       </QueryView>
+      {diagnose && <DiagnosticsDialog instrument={diagnose} onClose={() => setDiagnose(null)} />}
     </Card>
+  );
+}
+
+function DiagnosticsDialog({ instrument, onClose }: { instrument: string; onClose: () => void }) {
+  const query = useQuery({ queryKey: ["symbol-diagnostics", instrument], queryFn: () => api.symbolDiagnostics(instrument), staleTime: 0 });
+  return (
+    <Modal title={`${instrument}: tick value diagnostics`} onClose={onClose} labelledBy="diag-title">
+      <QueryView query={query}>
+        {(d) => (
+          <div className="space-y-3 text-xs">
+            <p className={cx("rounded-md border p-2", d.matches.trade_tick_value === false ? "border-amber-500/40 text-amber-500" : "border-line text-ink-2")}>{d.verdict}</p>
+            <KeyValue items={[
+              ["trade_tick_value", String(d.fields.trade_tick_value ?? DASH)],
+              ["trade_tick_value_profit / loss", `${d.fields.trade_tick_value_profit ?? DASH} / ${d.fields.trade_tick_value_loss ?? DASH}`],
+              ["trade_tick_size · contract", `${d.fields.trade_tick_size ?? DASH} · ${d.fields.trade_contract_size ?? DASH}`],
+              ["trade_calc_mode · currency_profit", `${d.fields.trade_calc_mode ?? DASH} · ${d.fields.currency_profit ?? DASH}`],
+              ["tick size x contract", d.tick_value_contract === null ? DASH : formatNumber(d.tick_value_contract, 4)],
+              ["MT5 order_calc_profit implies", d.tick_value_mt5_calc === null ? DASH : formatNumber(d.tick_value_mt5_calc, 4)],
+            ]} />
+            <table className="w-full text-right">
+              <thead className="text-ink-3"><tr><th className="text-left">Side</th><th>Lots</th><th>Open → close</th><th>MT5 profit</th><th>Implied tick value</th></tr></thead>
+              <tbody>
+                {d.calc.map((r) => (
+                  <tr key={`${r.side}-${r.volume}`} className="num">
+                    <td className="text-left">{r.side}</td><td>{r.volume}</td>
+                    <td>{formatPrice(r.price_open, instrument)} → {formatPrice(r.price_close, instrument)}</td>
+                    <td>{r.profit === null ? (r.error ?? DASH) : formatNumber(r.profit, 2)}</td>
+                    <td>{r.implied_tick_value === null ? DASH : formatNumber(r.implied_tick_value, 4)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="text-ink-3">The price moves {d.move} against each position. {d.note}.</p>
+          </div>
+        )}
+      </QueryView>
+    </Modal>
   );
 }
 

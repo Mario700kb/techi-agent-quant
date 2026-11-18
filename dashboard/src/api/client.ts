@@ -15,6 +15,7 @@ import type {
   Mt5AccountView,
   Reauth,
   SignalPaperView,
+  SymbolDiagnosticsView,
   AnalysisConfigView,
   AnalysisPreferences,
   AnalysisRequestCreated,
@@ -170,6 +171,8 @@ export const api = {
   ingest: () => request<IngestResult>("POST", "/ingest"),
   analysedTimeframes: () => get<string[]>("/timeframes/analysed"),
   specs: () => get<SymbolSpecView[]>("/market/specs"),
+  /** Read-only: MT5's tick-value fields and its own order_calc_profit; no order is sent. */
+  symbolDiagnostics: (instrument: string) => get<SymbolDiagnosticsView>(`/market/specs/${encodeURIComponent(instrument)}/diagnostics`),
   gatewayDiagnostics: () => request<GatewayDiagnostics>("POST", "/gateway/diagnostics"),
   runtime: () => get<RuntimeView>("/runtime"),
   // Operator actions (none of them can reach a broker):

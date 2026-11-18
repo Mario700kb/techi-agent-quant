@@ -333,6 +333,22 @@ class GatewayAdmin:
         body = response.json()
         return body if isinstance(body, dict) else None
 
+    def symbol_diagnostics(self, symbol: str) -> tuple[int, dict[str, Any]]:
+        """The gateway's read-only symbol diagnostics (read token): (HTTP status, body)."""
+        if not self._url or not self._read:
+            return 503, {"error": "gateway_not_configured"}
+        try:
+            with self._client(30.0) as client:
+                response = client.get(f"/symbols/{symbol}/diagnostics",
+                                      headers={"Authorization": f"Bearer {self._read}"})  # fmt: skip
+        except httpx.HTTPError as error:
+            return 503, {"error": "gateway_unreachable", "detail": type(error).__name__}
+        try:
+            body = response.json()
+        except ValueError:
+            body = {}
+        return response.status_code, body if isinstance(body, dict) else {}
+
     def login(self, request: LoginRequest, password: str) -> LoginOutcome:
         if not self.configured:
             return LoginOutcome("unavailable", "the gateway admin route is not configured "

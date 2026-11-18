@@ -312,6 +312,43 @@ class Mt5Broker:
             for row in rates
         ]
 
+    async def symbol_diagnostics(self, symbol: str, *, move: float | None = None,
+                                 volumes: tuple[float, ...] = (0.01, 0.1, 1.0)) -> dict[str, Any]:  # fmt: skip
+        """The raw tick-value fields and MT5's own profit calculation (read-only, no order).
+
+        ``order_calc_profit`` only computes; nothing is sent. For BUY (opened at the ask) and SELL
+        (at the bid) and each volume, the price moves ``move`` against the position (default:
+        1.00 in price) and MT5's result is reported with the tick value it implies.
+        """
+        info = await self._symbol_info(symbol)
+        tick = await self._call("symbol_info_tick", symbol)
+        if tick is None or not tick.bid or not tick.ask:
+            raise NoPriceError(f"no quote for {symbol}")
+        names = ("trade_tick_value", "trade_tick_value_profit", "trade_tick_value_loss",
+                 "trade_tick_size", "trade_contract_size", "trade_calc_mode", "currency_profit",
+                 "currency_base", "currency_margin", "point", "digits")  # fmt: skip
+        fields = {name: getattr(info, name, None) for name in names}
+        tick_size = float(getattr(info, "trade_tick_size", 0) or getattr(info, "point", 0) or 0)
+        distance = float(move) if move and move > 0 else 1.0
+        mt5 = self._require()
+        calc: list[dict[str, Any]] = []
+        for volume in volumes:
+            for side, order_type, price_open, price_close in (
+                ("BUY", mt5.ORDER_TYPE_BUY, float(tick.ask), float(tick.ask) - distance),
+                ("SELL", mt5.ORDER_TYPE_SELL, float(tick.bid), float(tick.bid) + distance),
+            ):
+                profit = await self._call("order_calc_profit", order_type, symbol, float(volume),
+                                          price_open, price_close)  # fmt: skip
+                implied = (abs(float(profit)) / (distance / tick_size) / volume
+                           if profit is not None and tick_size > 0 else None)  # fmt: skip
+                calc.append({"side": side, "volume": volume, "price_open": price_open,
+                             "price_close": price_close,
+                             "profit": None if profit is None else float(profit),
+                             "implied_tick_value": implied,
+                             "error": None if profit is not None else await self._last_error()})  # fmt: skip
+        return {"symbol": symbol, "fields": fields, "move": distance, "bid": float(tick.bid),
+                "ask": float(tick.ask), "calc": calc}  # fmt: skip
+
     # ------------------------------------------------------------------ account
     async def account(self) -> AccountState:
         info = await self._call("account_info")

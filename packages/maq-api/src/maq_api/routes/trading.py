@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 
 from maq_api.context import file_json
@@ -102,6 +103,79 @@ def market_specs(ctx: Ctx) -> list[SymbolSpecView]:
             )
         )  # fmt: skip
     return out
+
+
+@router.get("/market/specs/{instrument}/diagnostics")
+def symbol_diagnostics(instrument: str, ctx: Ctx) -> JSONResponse:
+    """MT5's own tick-value fields and ``order_calc_profit`` results, compared (read-only).
+
+    ``order_calc_profit`` only computes in the terminal; no order is created or sent.
+    """
+    from statistics import median
+
+    from maq_api.services.signal_paper import TICK_VALUE_TOLERANCE, contract_tick_value
+
+    snap = ctx.monitor.snapshot
+    quote = snap.quotes.get(instrument.upper())
+    if quote is None or not quote.broker_symbol:
+        return JSONResponse({"error": "unknown_instrument"}, 404)
+    status, body = ctx.gateway_admin.symbol_diagnostics(quote.broker_symbol)
+    if status != 200:
+        return JSONResponse({"error": "gateway_error", "status": status, "detail": body}, 502)
+    fields = body.get("fields") or {}
+    currency = snap.account.currency if snap.account else None
+    spec = {
+        "tick_size": fields.get("trade_tick_size"),
+        "contract_size": fields.get("trade_contract_size"),
+        "currency_profit": fields.get("currency_profit"),
+        "currency_base": fields.get("currency_base"),
+    }
+    mid = (float(body.get("bid") or 0) + float(body.get("ask") or 0)) / 2
+    contract = contract_tick_value(spec, currency, mid)
+    implied = [
+        float(r["implied_tick_value"])
+        for r in body.get("calc") or []
+        if isinstance(r.get("implied_tick_value"), int | float)
+    ]
+    mt5_value = median(implied) if implied else None
+
+    def close(a: object, b: float | None) -> bool | None:
+        if not isinstance(a, int | float) or b is None or b == 0:
+            return None
+        return abs(float(a) - b) / b <= TICK_VALUE_TOLERANCE
+
+    reported = fields.get("trade_tick_value")
+    matches = {
+        "trade_tick_value": close(reported, mt5_value),
+        "trade_tick_value_profit": close(fields.get("trade_tick_value_profit"), mt5_value),
+        "trade_tick_value_loss": close(fields.get("trade_tick_value_loss"), mt5_value),
+        "contract": close(contract, mt5_value),
+    }
+    if mt5_value is None:
+        verdict = "MT5 did not compute a profit (order_calc_profit returned nothing)"
+    elif matches["contract"] and not matches["trade_tick_value"]:
+        verdict = (
+            "MT5's own calculation agrees with tick size x contract, not with the "
+            "trade_tick_value field: the field is wrong; sizing on the contract value is right"
+        )
+    elif matches["trade_tick_value"] and matches["contract"]:
+        verdict = "all values agree"
+    elif matches["trade_tick_value"]:
+        verdict = "MT5's calculation agrees with trade_tick_value, not with the contract"
+    else:
+        verdict = "MT5's calculation agrees with neither value: do not trade this symbol"
+    return JSONResponse(
+        {
+            **body,
+            "instrument": instrument.upper(),
+            "account_currency": currency,
+            "tick_value_contract": contract,
+            "tick_value_mt5_calc": mt5_value,
+            "matches": matches,
+            "verdict": verdict,
+            "note": "order_calc_profit only computes in the terminal; no order was sent",
+        }
+    )
 
 
 # POST: it records an event (GET handlers have no side effects; ADR-0015 §3).

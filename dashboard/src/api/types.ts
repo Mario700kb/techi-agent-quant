@@ -954,3 +954,20 @@ export interface SignalPaperView {
   excluded?: SignalPaperTradeView[];
   notice: string;
 }
+
+// ---------------------------------------------------------------- symbol diagnostics (read-only)
+export interface SymbolDiagnosticsView {
+  instrument: string;
+  symbol: string;
+  fields: Record<string, number | string | null>;
+  move: number;
+  bid: number;
+  ask: number;
+  calc: { side: "BUY" | "SELL"; volume: number; price_open: number; price_close: number; profit: number | null; implied_tick_value: number | null; error: string | null }[];
+  account_currency: string | null;
+  tick_value_contract: number | null;
+  tick_value_mt5_calc: number | null;
+  matches: Record<string, boolean | null>;
+  verdict: string;
+  note: string;
+}

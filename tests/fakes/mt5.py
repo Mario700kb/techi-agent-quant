@@ -352,6 +352,20 @@ class FakeMT5(types.ModuleType):
         leverage = float(self.account["leverage"]) if self.account else 100.0
         return volume * float(info["trade_contract_size"]) * price / leverage
 
+    def order_calc_profit(self, action: int, symbol: str, volume: float, price_open: float,
+                          price_close: float) -> float | None:  # fmt: skip
+        """Like MT5: profit in the account currency, computed from the contract (no order).
+
+        ``calc_profit_contract`` (per symbol) overrides the contract size used, so a test can
+        model a terminal whose tick value field disagrees with its own calculation."""
+        info = self.symbols.get(symbol)
+        if info is None:
+            self.error = (-2, "Invalid symbol")
+            return None
+        contract = float(info.get("calc_profit_contract", info["trade_contract_size"]))
+        direction = 1.0 if action == ORDER_TYPE_BUY else -1.0
+        return round((price_close - price_open) * direction * volume * contract, 2)
+
     # ------------------------------------------------------------------ trading
     def order_send(self, request: dict[str, Any]) -> Any:
         self.sent_requests.append(dict(request))
