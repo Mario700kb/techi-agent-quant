@@ -9,7 +9,8 @@ caller (``AnalysisService._call_once``) owns the overall timeout and records the
   ``max_tokens`` stop is an error, never a signal.
 * GPT: the ``openai`` SDK, Chat Completions.
 * Gemini: the REST ``generateContent`` method (key in the ``x-goog-api-key`` header).
-* DeepSeek: the ``openai`` SDK against the NVIDIA endpoint (``config/deepseek_config.yaml``).
+* DeepSeek: the ``openai`` SDK against NVIDIA NIM (``nvapi-`` keys; ``config/deepseek_config.yaml``)
+  or the official DeepSeek API (other keys).
 
 The prompt is the legacy one (system prompt + snapshot + schema), the output goes through the
 legacy JSON extraction and schema validation, so API and CLI agents produce the same signal.
@@ -149,17 +150,21 @@ def completion_for(account: ResolvedAccount, deepseek: DeepSeekParams | None) ->
     if account.provider == "gemini":
         return gemini_completion(account.key, account.model, timeout)
     if account.provider == "deepseek":
-        if deepseek is None:
-            raise ValueError("DeepSeek needs the NVIDIA endpoint from deepseek_config.yaml")
-        extra: dict[str, Any] = {
-            "extra_body": {"chat_template_kwargs": {"thinking": deepseek.thinking}}
-        }
-        for name in ("temperature", "top_p", "max_tokens"):
-            value = getattr(deepseek, name)
-            if value is not None:
-                extra[name] = value
+        from maq_api.services.providers import deepseek_endpoint
+
+        endpoint, base_url = deepseek_endpoint(account.key, deepseek.base_url if deepseek else None)
+        if endpoint == "nvidia" and deepseek is None:
+            raise ValueError("DeepSeek via NVIDIA needs the endpoint from deepseek_config.yaml")
+        extra: dict[str, Any] = {}
+        if deepseek is not None:
+            if endpoint == "nvidia":  # NVIDIA NIM's own switch; the DeepSeek API has none
+                extra["extra_body"] = {"chat_template_kwargs": {"thinking": deepseek.thinking}}
+            for name in ("temperature", "top_p", "max_tokens"):
+                value = getattr(deepseek, name)
+                if value is not None:
+                    extra[name] = value
         return openai_completion(account.key, account.model, timeout,
-                                 base_url=deepseek.base_url, extra=extra)  # fmt: skip
+                                 base_url=base_url, extra=extra)  # fmt: skip
     raise ValueError(f"unknown provider {account.provider!r}")
 
 

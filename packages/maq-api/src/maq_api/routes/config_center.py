@@ -204,9 +204,14 @@ def create_account(body: AccountCreate, request: Request, ctx: Ctx) -> JSONRespo
                     providers.validate_key_shape(body.provider, body.api_key.get_secret_value())
                 except providers.KeyShapeError as error:
                     raise ConfigError(422, "invalid_key", str(error), "api_key") from None
+            model = body.default_model
+            if (body.provider == "deepseek" and not model and body.api_key is not None
+                    and not body.api_key.get_secret_value().strip().startswith(
+                        providers.NVIDIA_KEY_PREFIX)):  # fmt: skip
+                model = ""  # the DeepSeek API: chosen from the test's model list, not NVIDIA's name
             account = ai_accounts.create(
                 db, operator.id, provider=body.provider, name=body.name,
-                default_model=body.default_model, timeout_seconds=body.timeout_seconds,
+                default_model=model, timeout_seconds=body.timeout_seconds,
                 daily_call_limit=body.daily_call_limit,
             )  # fmt: skip
             if body.api_key is not None:

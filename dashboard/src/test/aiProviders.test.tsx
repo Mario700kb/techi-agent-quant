@@ -22,7 +22,7 @@ describe("Settings → AI Providers", () => {
   it("lists all four providers and the stored key only by its last four characters", async () => {
     mockApi(scenarios.loaded);
     renderApp("/settings/ai-providers");
-    for (const label of ["Anthropic (Claude)", "OpenAI (GPT)", "Google (Gemini)", "DeepSeek (via NVIDIA)"]) {
+    for (const label of ["Anthropic (Claude)", "OpenAI (GPT)", "Google (Gemini)", "DeepSeek (NVIDIA or DeepSeek API)"]) {
       expect(await screen.findByText(label)).toBeInTheDocument();
     }
     const panel = screen.getByRole("region", { name: /Anthropic \(Claude\) account Claude main/ });

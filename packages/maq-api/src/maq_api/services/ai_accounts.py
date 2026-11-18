@@ -151,7 +151,12 @@ def create(db: Session, actor: str, *, provider: str, name: str, default_model: 
     if provider not in providers.PROVIDER_IDS:
         raise ConfigError(422, "invalid_provider", "unknown provider", "provider")
     clean_name = _check_name(db, name)
-    model = _check_model(default_model) or providers.PROVIDERS[provider].default_model
+    # "" = no model yet (chosen later from the free test's list); None = the provider default
+    model = (
+        None
+        if default_model == ""
+        else (_check_model(default_model) or providers.PROVIDERS[provider].default_model)
+    )
     _check_limits(timeout_seconds, daily_call_limit)
     now = _now()
     account = AiAccount(provider=provider, name=clean_name, auth_method="api_key", enabled=False,

@@ -73,7 +73,7 @@ class TestProviders:
     def test_key_shape(self) -> None:
         assert providers.validate_key_shape("claude", f"  {CLAUDE_KEY}\n") == CLAUDE_KEY
         for provider, bad in [("claude", "sk-short"), ("claude", GEMINI_KEY),
-                              ("deepseek", CLAUDE_KEY),
+
                               ("claude", CLAUDE_KEY[:12] + " " + CLAUDE_KEY[12:]),
                               ("nope", CLAUDE_KEY)]:  # fmt: skip
             with pytest.raises(providers.KeyShapeError) as error:
@@ -146,6 +146,25 @@ class TestProviders:
         assert result.state == "yes" and result.models == ["gemini-3-pro"]
         answers.append(httpx.Response(400, json={"error": {"status": "INVALID_ARGUMENT"}}))
         assert providers.free_test("gemini", GEMINI_KEY).state == "no"
+
+    def test_a_deepseek_api_key_uses_the_official_endpoint(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[str | None] = []
+
+        def fake(key: str, timeout: float, *, base_url: str | None = None) -> list[str]:
+            seen.append(base_url)
+            return ["deepseek-chat", "deepseek-reasoner"]
+
+        monkeypatch.setattr(providers, "_test_openai", fake)
+        direct = "sk-" + "test-not-a-real-key-" + "0" * 8
+        assert providers.validate_key_shape("deepseek", direct) == direct
+        result = providers.free_test("deepseek", direct, deepseek_base_url="https://nvidia.invalid")
+        assert result.state == "yes" and seen == [providers.DEEPSEEK_API_URL]
+        nvidia = providers.free_test(
+            "deepseek", NVIDIA_KEY, deepseek_base_url="https://nvidia.invalid"
+        )
+        assert nvidia.state == "unverified" and seen[-1] == "https://nvidia.invalid"
 
     def test_nvidia_listing_stays_unverified(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(providers, "_test_openai", lambda *a, **k: ["deepseek-ai/x"])
@@ -385,6 +404,15 @@ def test_providers_view(client: TestClient) -> None:
     assert body["paid_analysis_enabled"] is False and body["paid_analysis_allowed"] is False
 
 
+def test_a_deepseek_api_account_starts_without_the_nvidia_model(client: TestClient,
+                                                               tests_run: Calls) -> None:  # fmt: skip
+    direct = "sk-" + "test-not-a-real-key-" + "0" * 8
+    body = create(client, key=direct, provider="deepseek", name="DeepSeek main").json()
+    assert body["default_model"] is None and tests_run[-1] == ("deepseek", direct)
+    nvidia = create(client, key=NVIDIA_KEY, provider="deepseek", name="NVIDIA main").json()
+    assert nvidia["default_model"] == "deepseek-ai/deepseek-v3.2"
+
+
 class TestPaidSwitch:
     """ADR-0018 Amendment 2: the panel turns real analysis on/off, within the server switch."""
 
@@ -599,6 +627,10 @@ class TestAdapters:
         assert seen["base_url"] == "https://nvidia.invalid/v1" and seen["timeout"] == 90.0
         assert seen["extra"]["extra_body"] == {"chat_template_kwargs": {"thinking": True}}
         assert NVIDIA_KEY not in repr(account)
+        direct = api_agents.ResolvedAccount("a2", "deepseek", "deepseek-chat", 90,
+                                            "sk-" + "test-not-a-real-key-" + "0" * 8)  # fmt: skip
+        api_agents.completion_for(direct, params)
+        assert seen["base_url"] == "https://api.deepseek.com" and "extra_body" not in seen["extra"]
 
 
 class TestAgentsPage:
