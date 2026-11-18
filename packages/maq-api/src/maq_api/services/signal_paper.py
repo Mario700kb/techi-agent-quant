@@ -12,6 +12,11 @@
   the bid, SELL at the ask, on the stop loss, the take profit or the time limit (the signal's
   ``ttl_minutes``, default 4 h). The observed price is used, so a gap is not hidden.
 * Profit uses the symbol's tick value (account currency, a snapshot) and is simulated.
+* **Point A/B/C (2026-11-18).** No ATR or bars that are no longer current at opening: no
+  position. The stop is placed from the entry price of the opening moment and its distance is
+  checked then (spread, ATR, broker stop level). The planned loss at the stop never exceeds
+  1 % (hard cap): sizing uses the larger tick value, rounds the lot down, and refuses anything
+  above the budget by either measure. Exit slippage is recorded separately.
 * **The tick value is checked, never trusted alone (2026-11-18).** The terminal reported 0.1 for
   XAUUSD (contract 100, tick 0.01, where 1.0 is right; a real 0.01-lot deal confirmed it), which
   sized a "1 %" position at ~9 %. Where the profit currency (or, for USDxxx pairs, the base) is
@@ -19,7 +24,7 @@
   the reported value differs by more than 10 %, the larger of the two is used (the smaller
   volume) and the position records it (operator decision 2026-11-18; the 0.01-lot DEMO deal
   confirmed the contract value for XAUUSD). After sizing, the loss at the stop is recomputed
-  from the contract size and must stay within the risk budget (+5 %). Positions sized before
+  from the contract size and must stay within the risk budget. Positions sized before
   this check are closed as ``sizing_error`` and left out of every statistic.
 """
 
@@ -45,7 +50,8 @@ MAX_TTL_MINUTES = 1_440
 DEFAULT_RISK_FRACTION = 0.01
 SIZING_VERSION = 2
 TICK_VALUE_TOLERANCE = 0.10  # reported vs contract-derived tick value
-RISK_TOLERANCE = 1.05  # loss at the stop may exceed the budget by rounding only
+MAX_RISK_FRACTION = 0.01  # absolute: the planned loss at the stop never exceeds 1 % (2026-11-18)
+RISK_EPSILON = 1e-9  # float noise only; no tolerance above the budget
 EXCLUDED_REASONS = frozenset({"sizing_error"})
 
 
@@ -100,12 +106,17 @@ def checked_tick_value(spec: dict[str, Any], account_currency: str | None,
     if reported is None:
         facts["tick_value_source"] = "contract (none reported)"
         return derived, None, facts
+    # Always the larger value (the smaller volume), so the planned risk stays within the budget
+    # by both measures (2026-11-18, point C).
+    used = max(reported, derived)
+    which = "reported" if used == reported else "contract"
     if abs(reported - derived) / derived > TICK_VALUE_TOLERANCE:
-        facts["tick_value_source"] = (f"max of reported {reported:g} and contract {derived:g} "
-                                      "(inconsistent by more than 10 %)")  # fmt: skip
-        return max(reported, derived), None, facts
-    facts["tick_value_source"] = "reported (matches the contract)"
-    return reported, None, facts
+        facts["tick_value_source"] = (f"{which}: max of reported {reported:g} and contract "
+                                      f"{derived:g} (inconsistent by more than 10 %)")  # fmt: skip
+    else:
+        facts["tick_value_source"] = (f"{which}: max of reported {reported:g} and contract "
+                                      f"{derived:g}")  # fmt: skip
+    return used, None, facts
 
 
 def _account_currency(monitor: Any) -> str | None:
@@ -168,7 +179,8 @@ def _close(session: Session, recorder: EventRecorder, trade: SignalPaperTrade, p
 def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                      run_id: str | None, request_id: str | None, instrument: str,
                      final_signal: dict[str, Any], per_trade_risk: float | None,
-                     atr_value: float | None = None,
+                     atr_value: float | None = None, timeframe: str | None = None,
+                     last_bar_time: datetime | None = None,
                      now: datetime | None = None) -> SignalPaperTrade | str:  # fmt: skip
     """Open a paper position for an approved signal, or return why not (never raises)."""
     now = now or _now()
@@ -191,19 +203,30 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     pip = pip_size(spec)
     entry = ask if side == "BUY" else bid
     direction = 1.0 if side == "BUY" else -1.0
+    # Point A: ATR from completed bars of this timeframe, still current now; no ATR, no position.
+    if not atr_value or atr_value <= 0:
+        return "no ATR(14): not enough completed bars"
+    if timeframe is not None:
+        from maq_api.services.freshness import bars_current
+
+        current, why = bars_current(instrument, timeframe, last_bar_time, now=now)
+        if not current:
+            return f"bars are not current at opening: {why}"
+    # Point B: the stop is placed from the entry price of this moment (ask/bid above) and its
+    # distance is checked now, with the current spread and the broker's minimum stop level.
     distance = sl_pips * pip
     spread = max(ask - bid, 0.0)
     from maq_api.services.stops import minimum_distance
 
-    minimum = minimum_distance(spread, atr_value)
+    minimum = max(minimum_distance(spread, atr_value),
+                  float(spec.get("stops_level") or 0) * float(spec.get("point") or 0))  # fmt: skip
     if distance < minimum:
         return (f"stop too tight: {distance:g} from the entry, minimum {minimum:g} "
-                f"(5 x spread {spread:g}, 0.5 x ATR {atr_value:g})" if atr_value else
-                f"stop too tight: {distance:g} from the entry, minimum {minimum:g} (5 x spread)")  # fmt: skip
+                f"(5 x spread {spread:g}, 0.5 x ATR {atr_value:g}, broker stop level)")  # fmt: skip
     stop = entry - direction * distance
     target = entry + direction * tp_pips * pip if tp_pips > 0 else None
     fraction = min(float(risk.get("risk_fraction_of_initial") or DEFAULT_RISK_FRACTION),
-                   per_trade_risk or DEFAULT_RISK_FRACTION)  # fmt: skip
+                   per_trade_risk or DEFAULT_RISK_FRACTION, MAX_RISK_FRACTION)  # fmt: skip
     currency = _account_currency(monitor)
     tick_value, problem, facts = checked_tick_value(spec, currency, (bid + ask) / 2)
     if tick_value is None:
@@ -222,8 +245,8 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     # Independent check from the contract size (no tick value involved).
     derived = contract_tick_value(spec, currency, (bid + ask) / 2)
     contract_loss = money(spec, distance, volume, derived) if derived else None
-    for loss in (loss_at_stop, contract_loss):
-        if loss is not None and loss > budget * RISK_TOLERANCE:
+    for loss in (loss_at_stop, contract_loss):  # point C: never above the budget
+        if loss is not None and loss > budget + RISK_EPSILON:
             return (f"sizing check failed: the loss at the stop ({loss:.2f}) exceeds the risk "
                     f"budget ({budget:.2f})")  # fmt: skip
     open_trade = session.scalars(select(SignalPaperTrade).where(

@@ -845,6 +845,8 @@ class AnalysisService:
                     session, self.recorder, self.monitor, run_id=run_id, request_id=request_id,
                     instrument=instrument, final_signal=final, per_trade_risk=per_trade,
                     atr_value=atr((snapshot or {}).get("rates") or []),
+                    timeframe=(snapshot or {}).get("timeframe"),
+                    last_bar_time=_last_bar_time(snapshot),
                 )  # fmt: skip
         except Exception as error:  # paper trading never breaks a run
             log.exception("paper trade could not be opened")
@@ -1028,6 +1030,14 @@ class AnalysisService:
 
     def shutdown(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)
+
+
+def _last_bar_time(snapshot: dict[str, Any] | None) -> datetime | None:
+    """Open time of the last completed bar the analysis saw (for the paper re-check)."""
+    from maq_api.services.ingest import parse_time
+
+    rates = (snapshot or {}).get("rates") or []
+    return parse_time(rates[-1].get("time")) if rates and isinstance(rates[-1], dict) else None
 
 
 def _failed_readiness(readiness: dict[str, Any] | None) -> str | None:

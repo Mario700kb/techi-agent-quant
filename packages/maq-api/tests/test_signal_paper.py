@@ -53,13 +53,18 @@ def env(client: TestClient) -> tuple[Any, Any, FakeMonitor]:
     return context.database, context.recorder, monitor
 
 
+ATR = {"EURUSD": 0.0010, "XAUUSD": 2.0, "USDJPY": 0.05}  # small enough for the test stops
+
+
 def open_(env: tuple[Any, Any, FakeMonitor], signal: dict[str, Any], now: datetime = NOW,
-          instrument: str = "EURUSD") -> Any:  # fmt: skip
+          instrument: str = "EURUSD", **extra: Any) -> Any:  # fmt: skip
     database, recorder, monitor = env
+    extra.setdefault("atr_value", ATR[instrument])
     with database.session() as session:
         result = signal_paper.open_from_signal(
             session, recorder, monitor, run_id=None, request_id="r1", instrument=instrument,
-            final_signal=signal, per_trade_risk=0.01, now=now)  # fmt: skip
+            final_signal=signal, per_trade_risk=extra.pop("per_trade_risk", 0.01), now=now,
+            **extra)  # fmt: skip
         if isinstance(result, str):
             return result
         return result.id
@@ -251,11 +256,14 @@ def test_a_usd_base_pair_is_checked_through_the_price(env: Any) -> None:
     assert trade.risk_money <= 100.0 * 1.05
 
 
-def test_the_contract_check_refuses_a_slightly_low_tick_value(env: Any) -> None:
-    """Within the 10 % tolerance, but sizing on it would risk more than the budget (+5 %)."""
+def test_a_slightly_low_tick_value_is_sized_on_the_contract_value(env: Any) -> None:
+    """Point C: within the 10 % tolerance the larger value is still used; risk <= 1 % exactly."""
     env[2].snapshot.specs["EURUSD"] = {**EURUSD, "tick_value": 0.93}
-    reason = open_(env, research_signal(risk={"stop_loss_pips": 19}))
-    assert "sizing check failed" in reason and trades(env) == []
+    open_(env, research_signal(risk={"stop_loss_pips": 19}))
+    (trade,) = trades(env)
+    assert trade.details["tick_value_used"] == pytest.approx(1.0)
+    assert trade.details["tick_value_source"].startswith("contract")
+    assert trade.risk_money <= 100.0  # by the contract measure as well (no +5 %)
 
 
 def test_positions_sized_before_the_check_are_closed_and_left_out(
@@ -326,3 +334,38 @@ def test_entry_facts_and_exit_slippage_are_recorded(env: Any) -> None:
     (closed,) = trades(env)
     assert closed.close_reason == "stop_loss"
     assert closed.details["exit_slippage"] == pytest.approx(0.40)
+
+
+# --- points A, B, C (operator review 2026-11-18) ---------------------------------------------
+def test_point_a_no_atr_or_stale_bars_means_no_position(env: Any) -> None:
+    assert open_(env, research_signal(), atr_value=None) == "no ATR(14): not enough completed bars"
+    stale = open_(env, research_signal(), timeframe="M15", last_bar_time=NOW - timedelta(hours=2))
+    assert stale.startswith("bars are not current at opening")
+    assert trades(env) == []
+    fresh = open_(
+        env, research_signal(), timeframe="M15", last_bar_time=NOW - timedelta(minutes=20)
+    )
+    assert not isinstance(fresh, str) or len(fresh) == 32  # opened (an id)
+    assert len(trades(env)) == 1
+
+
+def test_point_b_the_stop_comes_from_the_entry_price_of_the_opening_moment(env: Any) -> None:
+    env[2].quote(1.10500, 1.10530)  # moved since the analysis; spread now 3 pips
+    open_(env, research_signal(action="SELL"))
+    (trade,) = trades(env)
+    assert trade.entry_price == 1.10500  # SELL at the current bid
+    assert trade.stop_loss == pytest.approx(1.10700)  # 20 pips from that entry
+    assert trade.details["spread_at_entry"] == pytest.approx(0.0003)
+
+
+def test_point_b_the_broker_stop_level_is_respected(env: Any) -> None:
+    env[2].snapshot.specs["EURUSD"] = {**EURUSD, "stops_level": 300}  # 300 points = 30 pips
+    reason = open_(env, research_signal())  # 20 pips
+    assert reason.startswith("stop too tight") and "broker stop level" in reason
+
+
+def test_point_c_one_percent_is_absolute(env: Any) -> None:
+    open_(env, research_signal(risk={"risk_fraction_of_initial": 0.02}), per_trade_risk=0.02)
+    (trade,) = trades(env)
+    assert trade.details["risk_fraction"] == 0.01  # capped in code, whatever the config says
+    assert trade.risk_money <= 100.0 and trade.details["risk_pct"] <= 0.01
