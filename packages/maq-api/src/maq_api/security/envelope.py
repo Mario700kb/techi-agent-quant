@@ -29,7 +29,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from maq_api.security.kek import KeyRing, derive
 
 NONCE_BYTES = 12
-KINDS = frozenset({"totp_secret", "api_key", "api_secret", "token", "password"})
+KINDS = frozenset({"totp_secret", "api_key", "api_secret", "token", "password", "ai_api_key"})
 OWNER_TYPES = frozenset({"operator", "trading_connection", "ai_account"})
 
 

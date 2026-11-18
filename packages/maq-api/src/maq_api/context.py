@@ -85,6 +85,7 @@ class AppContext:
             project_root=str(settings.project_root), paid_enabled=settings.paid_analysis_enabled,
             agent_factory=agent_factory, on_change=context.bump,
             provider_timeouts=settings.provider_timeouts, build_info=context.build.as_dict,
+            secret_store=lambda: context.auth.store(),
         )  # fmt: skip
         return context
 

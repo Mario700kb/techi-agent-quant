@@ -1,0 +1,518 @@
+"""Settings → AI Providers (ADR-0018, plan F3): UI-managed AI accounts and API keys.
+
+Synthetic keys only (deliberately low-entropy and too short to look real). No test sends a
+request to a provider: the free test is replaced, and the SDK tests use a mock transport.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from maq_api.db.models import AiAccount, AiAccountTest, ConfigAuditEvent, Credential
+from maq_api.security.audit import verify_chain
+from maq_api.services import providers
+from tests.auth_support import PASSWORD, fresh_code
+
+API = "/api/v1"
+ACCOUNTS = f"{API}/config/ai-accounts"
+CLAUDE_KEY = "sk-ant-" + "test-not-a-real-key-" + "0" * 8
+OTHER_CLAUDE_KEY = "sk-ant-" + "test-not-a-real-key-" + "1" * 8
+GEMINI_KEY = "AIza" + "test-not-a-real-key-" + "0" * 4
+NVIDIA_KEY = "nvapi-" + "test-not-a-real-key-" + "0" * 4
+MODELS = ["claude-opus-5-5", "claude-sonnet-5-5"]
+
+
+def reauth(client: TestClient) -> dict[str, str]:
+    return {"password": PASSWORD, "code": fresh_code(client, client.operator.secret)}  # type: ignore[attr-defined]
+
+
+class Calls(list[tuple[str, str]]):
+    outcome: dict[str, str]
+
+
+@pytest.fixture
+def tests_run(monkeypatch: pytest.MonkeyPatch) -> Calls:
+    """Replace the free test; record (provider, key) of each call. Default: accepted."""
+    calls = Calls()
+    outcome = {"state": "yes"}
+
+    def fake(provider: str, key: str, **_: Any) -> providers.TestResult:
+        calls.append((provider, key))
+        detail = {"yes": "key accepted", "no": "key rejected by the provider (HTTP 401)",
+                  "unverified": "the provider is not reachable"}[outcome["state"]]  # fmt: skip
+        return providers.TestResult(outcome["state"], detail, 12.5,
+                                    MODELS if outcome["state"] == "yes" else [])  # fmt: skip
+
+    monkeypatch.setattr(providers, "free_test", fake)
+    calls.outcome = outcome
+    return calls
+
+
+def create(client: TestClient, key: str | None = CLAUDE_KEY, **fields: Any) -> httpx.Response:
+    body = {"provider": "claude", "name": "Claude main", **fields, **reauth(client)}
+    if key is not None:
+        body["api_key"] = key
+    return client.post(ACCOUNTS, json=body)
+
+
+def audit_rows(client: TestClient) -> list[ConfigAuditEvent]:
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        rows = db.scalars(select(ConfigAuditEvent).order_by(ConfigAuditEvent.id)).all()
+        db.expunge_all()
+        return list(rows)
+
+
+# --------------------------------------------------------------------------- providers module
+class TestProviders:
+    def test_key_shape(self) -> None:
+        assert providers.validate_key_shape("claude", f"  {CLAUDE_KEY}\n") == CLAUDE_KEY
+        for provider, bad in [("claude", "sk-short"), ("claude", GEMINI_KEY),
+                              ("gemini", CLAUDE_KEY), ("deepseek", CLAUDE_KEY),
+                              ("claude", CLAUDE_KEY[:12] + " " + CLAUDE_KEY[12:]),
+                              ("nope", CLAUDE_KEY)]:  # fmt: skip
+            with pytest.raises(providers.KeyShapeError) as error:
+                providers.validate_key_shape(provider, bad)
+            assert bad.strip() not in str(error.value) and "test-not" not in str(error.value)
+
+    def test_hint_shows_only_the_last_four(self) -> None:
+        assert providers.display_hint(CLAUDE_KEY) == "…0000"
+
+    def test_anthropic_via_the_sdk(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import anthropic
+        import httpx2  # the Anthropic SDK's HTTP client
+
+        seen: list[httpx2.Request] = []
+        status = {"code": 200}
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            seen.append(request)
+            if status["code"] != 200:
+                return httpx2.Response(status["code"], json={"type": "error", "error": {
+                    "type": "authentication_error", "message": "invalid x-api-key"}})  # fmt: skip
+            return httpx2.Response(200, json={"data": [
+                {"id": m, "type": "model", "display_name": m, "created_at": "2026-01-01T00:00:00Z"}
+                for m in MODELS], "has_more": False, "first_id": MODELS[0], "last_id": MODELS[-1]})  # fmt: skip
+
+        real = anthropic.Anthropic
+
+        def client(**kwargs: Any) -> Any:
+            assert kwargs["max_retries"] == 0  # one request, then a result
+            return real(
+                **kwargs, http_client=httpx2.Client(transport=httpx2.MockTransport(handler))
+            )
+
+        monkeypatch.setattr(anthropic, "Anthropic", client)
+        ok = providers.free_test("claude", CLAUDE_KEY)
+        assert ok.state == "yes" and ok.models == sorted(MODELS) and ok.latency_ms is not None
+        assert seen[-1].method == "GET" and seen[-1].url.path == "/v1/models"  # no prompt
+        status["code"] = 401
+        rejected = providers.free_test("claude", CLAUDE_KEY)
+        assert rejected.state == "no" and "401" in rejected.detail
+        assert len(seen) == 2  # no retry
+        status["code"] = 529
+        assert providers.free_test("claude", CLAUDE_KEY).state == "unverified"
+        assert CLAUDE_KEY not in json.dumps([rejected.detail, ok.detail])
+
+    def test_gemini_rest(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        answers: list[httpx.Response] = []
+
+        def fake_get(url: str, **kwargs: Any) -> httpx.Response:
+            assert kwargs["headers"] == {"x-goog-api-key": GEMINI_KEY}  # header, never the URL
+            assert GEMINI_KEY not in url
+            return answers.pop(0)
+
+        monkeypatch.setattr(httpx, "get", fake_get)
+        answers.append(httpx.Response(200, json={"models": [
+            {"name": "models/gemini-3-pro", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/text-embedding", "supportedGenerationMethods": ["embedContent"]}]}))  # fmt: skip
+        result = providers.free_test("gemini", GEMINI_KEY)
+        assert result.state == "yes" and result.models == ["gemini-3-pro"]
+        answers.append(httpx.Response(400, json={"error": {"status": "INVALID_ARGUMENT"}}))
+        assert providers.free_test("gemini", GEMINI_KEY).state == "no"
+
+    def test_nvidia_listing_stays_unverified(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(providers, "_test_openai", lambda *a, **k: ["deepseek-ai/x"])
+        result = providers.free_test("deepseek", NVIDIA_KEY, deepseek_base_url="https://x.invalid")
+        assert result.state == "unverified" and result.models == ["deepseek-ai/x"]
+
+    def test_network_failures_are_unverified_never_raised(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def boom(*_: Any, **__: Any) -> Any:
+            raise httpx.ConnectTimeout(f"timed out for {GEMINI_KEY}")
+
+        monkeypatch.setattr(httpx, "get", boom)
+        result = providers.free_test("gemini", GEMINI_KEY)
+        assert result.state == "unverified" and GEMINI_KEY not in result.detail
+
+
+# --------------------------------------------------------------------------- routes
+class TestReauth:
+    def test_every_write_needs_password_and_totp(self, client: TestClient,
+                                                 tests_run: Calls) -> None:  # fmt: skip
+        bad = {"provider": "claude", "name": "x", "api_key": CLAUDE_KEY,
+               "password": "wrong-password-value", "code": "000000"}  # fmt: skip
+        assert client.post(ACCOUNTS, json=bad).status_code == 401
+        missing = client.post(ACCOUNTS, json={"provider": "claude", "name": "x"})
+        assert missing.status_code == 422 and CLAUDE_KEY not in missing.text
+        created = create(client).json()
+        account = f"{ACCOUNTS}/{created['id']}"
+        wrong = {"password": PASSWORD, "code": "000000"}
+        for method, url, extra in [
+            ("put", account, {"version": created["version"], "daily_call_limit": 3}),
+            ("put", f"{account}/key", {"api_key": OTHER_CLAUDE_KEY}),
+            ("post", f"{account}/test", {}),
+            ("post", f"{account}/key/delete", {}),
+            ("post", f"{account}/delete", {}),
+        ]:
+            response = getattr(client, method)(url, json={**extra, **wrong})
+            assert response.status_code == 401, (url, response.text)
+            assert response.json() == {"error": "invalid_credentials"}
+        with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+            row = db.scalars(select(AiAccount)).one()
+            assert row.version == created["version"] and row.deleted_at is None
+            assert row.daily_call_limit == 10 and row.credential_id is not None
+
+    def test_writes_need_the_csrf_token(self, client: TestClient, tests_run: Calls) -> None:
+        body = {"provider": "claude", "name": "x", **reauth(client)}
+        refused = client.post(ACCOUNTS, json=body, headers={"X-CSRF-Token": "forged"})
+        assert refused.status_code == 403
+        with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+            assert db.scalars(select(AiAccount)).all() == []
+
+    def test_anonymous_reads_are_refused(self, make_client: Any) -> None:
+        anonymous = make_client(authenticated=False)
+        assert anonymous.get(ACCOUNTS).status_code == 401
+        assert anonymous.get(f"{API}/config/ai-providers").status_code == 401
+
+
+class TestKeys:
+    def test_the_key_is_write_only(self, client: TestClient, tests_run: Calls) -> None:
+        created = create(client)
+        assert created.status_code == 201, created.text
+        body = created.json()
+        assert body["enabled"] is False and body["default_model"] == "claude-opus-5-5"
+        assert body["key"]["hint"] == "…0000" and len(body["key"]["fingerprint"]) > 0
+        assert body["last_test"]["state"] == "yes" and body["last_test"]["models"] == MODELS
+        assert tests_run == [("claude", CLAUDE_KEY)]  # the free test got the decrypted key
+        replaced = client.put(f"{ACCOUNTS}/{body['id']}/key",
+                              json={"api_key": OTHER_CLAUDE_KEY, **reauth(client)})  # fmt: skip
+        assert replaced.status_code == 200 and replaced.json()["key"]["hint"] == "…1111"
+        tested = client.post(f"{ACCOUNTS}/{body['id']}/test", json=reauth(client))
+        assert tested.status_code == 200
+        texts = [created.text, replaced.text, tested.text, client.get(ACCOUNTS).text,
+                 client.get(f"{ACCOUNTS}/{body['id']}").text]  # fmt: skip
+        for text in texts:
+            assert CLAUDE_KEY not in text and OTHER_CLAUDE_KEY not in text
+            assert "test-not-a-real-key" not in text
+        events = audit_rows(client)
+        dumped = json.dumps([[e.action, e.summary, e.details] for e in events])
+        assert "test-not-a-real-key" not in dumped
+        actions = [e.action for e in events]
+        for action in ("config.ai_account_created", "credential.created", "credential.replaced",
+                       "credential.tested"):  # fmt: skip
+            assert action in actions
+        with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+            creds = db.scalars(select(Credential).where(Credential.kind == "ai_api_key")).all()
+            assert len(creds) == 2 and sum(c.deleted_at is None for c in creds) == 1
+            for cred in creds:
+                assert b"test-not-a-real-key" not in cred.ciphertext
+            assert verify_chain(db).ok
+
+    def test_a_malformed_key_is_refused_without_an_echo(self, client: TestClient,
+                                                        tests_run: Calls) -> None:  # fmt: skip
+        refused = create(client, key=GEMINI_KEY)
+        assert refused.status_code == 422 and refused.json()["error"] == "invalid_key"
+        assert GEMINI_KEY not in refused.text and tests_run == []
+        too_long = create(client, key="sk-ant-" + "x" * 600)
+        assert too_long.status_code == 422 and "x" * 50 not in too_long.text
+        with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+            assert db.scalars(select(AiAccount)).all() == []  # nothing was created
+
+    def test_deleting_the_key_disables_the_account(self, client: TestClient,
+                                                   tests_run: Calls) -> None:  # fmt: skip
+        account = create(client).json()
+        enabled = client.put(f"{ACCOUNTS}/{account['id']}",
+                             json={"version": account["version"], "enabled": True,
+                                   **reauth(client)})  # fmt: skip
+        assert enabled.json()["enabled"] is True
+        gone = client.post(f"{ACCOUNTS}/{account['id']}/key/delete", json=reauth(client))
+        assert gone.status_code == 200 and gone.json()["enabled"] is False
+        assert gone.json()["key"] is None
+        again = client.post(f"{ACCOUNTS}/{account['id']}/test", json=reauth(client))
+        assert again.status_code == 409 and again.json()["error"] == "key_missing"
+
+
+class TestEnable:
+    def test_enabling_runs_the_free_test_and_needs_it_to_pass(
+        self, client: TestClient, tests_run: Calls
+    ) -> None:
+        account = create(client).json()
+        tests_run.outcome["state"] = "no"
+        refused = client.put(f"{ACCOUNTS}/{account['id']}",
+                             json={"version": account["version"], "enabled": True,
+                                   **reauth(client)})  # fmt: skip
+        assert refused.status_code == 409 and refused.json()["error"] == "test_failed"
+        assert len(tests_run) == 2  # the create test, then the enable test
+        view = client.get(f"{ACCOUNTS}/{account['id']}").json()
+        assert view["enabled"] is False and view["status"] == "rejected"
+        tests_run.outcome["state"] = "unverified"
+        ok = client.put(f"{ACCOUNTS}/{account['id']}",
+                        json={"version": view["version"], "enabled": True, **reauth(client)})  # fmt: skip
+        assert ok.status_code == 200 and ok.json()["enabled"] is True
+        assert "credential.enabled" in [e.action for e in audit_rows(client)]
+
+    def test_an_account_without_a_key_cannot_be_enabled(self, client: TestClient,
+                                                        tests_run: Calls) -> None:  # fmt: skip
+        account = create(client, key=None).json()
+        assert account["key"] is None and tests_run == []
+        refused = client.put(f"{ACCOUNTS}/{account['id']}",
+                             json={"version": account["version"], "enabled": True,
+                                   **reauth(client)})  # fmt: skip
+        assert refused.status_code == 409 and refused.json()["error"] == "key_missing"
+
+    def test_one_enabled_account_per_provider(self, client: TestClient,
+                                              tests_run: Calls) -> None:  # fmt: skip
+        first = create(client).json()
+        second = create(client, key=OTHER_CLAUDE_KEY, name="Claude spare").json()
+        for account, expected in ((first, 200), (second, 409)):
+            response = client.put(f"{ACCOUNTS}/{account['id']}",
+                                  json={"version": account["version"], "enabled": True,
+                                        **reauth(client)})  # fmt: skip
+            assert response.status_code == expected, response.text
+        assert response.json()["error"] == "provider_already_enabled"
+
+    def test_a_stale_version_is_a_conflict(self, client: TestClient, tests_run: Calls) -> None:
+        account = create(client).json()
+        url = f"{ACCOUNTS}/{account['id']}"
+        first = client.put(url, json={"version": account["version"], "daily_call_limit": 3,
+                                      **reauth(client)})  # fmt: skip
+        assert first.status_code == 200 and first.json()["daily_call_limit"] == 3
+        stale = client.put(url, json={"version": account["version"], "daily_call_limit": 7,
+                                      **reauth(client)})  # fmt: skip
+        assert stale.status_code == 409 and stale.json()["error"] == "version_conflict"
+        assert client.get(url).json()["daily_call_limit"] == 3
+
+    def test_settings_are_validated(self, client: TestClient, tests_run: Calls) -> None:
+        account = create(client).json()
+        url = f"{ACCOUNTS}/{account['id']}"
+        for field, value, code in [("daily_call_limit", -1, "invalid_limit"),
+                                   ("daily_call_limit", 5000, "invalid_limit"),
+                                   ("timeout_seconds", 1, "invalid_timeout"),
+                                   ("default_model", "bad model!", "invalid_model"),
+                                   ("name", "", "invalid_name")]:  # fmt: skip
+            response = client.put(url, json={"version": account["version"], field: value,
+                                             **reauth(client)})  # fmt: skip
+            assert response.status_code == 422 and response.json()["error"] == code, field
+        assert create(client, name="Claude main").json()["error"] == "name_taken"
+        bad = create(client, provider="mistral", name="other")
+        assert bad.status_code == 422
+
+
+class TestDelete:
+    def test_delete_soft_deletes_the_account_and_its_key(self, client: TestClient,
+                                                         tests_run: Calls) -> None:  # fmt: skip
+        account = create(client).json()
+        deleted = client.post(f"{ACCOUNTS}/{account['id']}/delete", json=reauth(client))
+        assert deleted.status_code == 200
+        assert client.get(ACCOUNTS).json()["accounts"] == []
+        assert client.get(f"{ACCOUNTS}/{account['id']}").status_code == 404
+        with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+            assert db.scalars(select(Credential).where(
+                Credential.deleted_at.is_(None), Credential.kind == "ai_api_key")).all() == []  # fmt: skip
+            assert len(db.scalars(select(AiAccountTest)).all()) == 1  # history kept
+        assert create(client).status_code == 201  # the name is free again
+
+
+def test_providers_view(client: TestClient) -> None:
+    body = client.get(f"{API}/config/ai-providers").json()
+    ids = [p["id"] for p in body["providers"]]
+    assert ids == ["claude", "gpt", "gemini", "deepseek"]
+    claude = body["providers"][0]
+    assert claude["default_model"] == "claude-opus-5-5"
+    assert body["paid_analysis_enabled"] is False
+
+
+# --------------------------------------------------------------------------- analysis integration
+class TestAnalysisUsesTheAccount:
+    """A paid run calls the enabled account's API with its key, once, and counts the limit."""
+
+    @pytest.fixture
+    def paid(self, make_client: Any, tests_run: Calls,
+             monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, list[Any]]:  # fmt: skip
+        from datetime import UTC, datetime
+
+        from maq_api.services import api_agents
+        from maq_api.services.analysis import SimulatedAgent
+        from maq_brokers.mt5 import Mt5Broker
+        from maq_core.clock import ManualClock
+        from tests.fakes.mt5_server import SimulatedTerminal
+
+        now = datetime.now(UTC).replace(microsecond=0)
+        sim = SimulatedTerminal(now=now)
+        sim.add_symbol("EURUSD", bid=1.08500, ask=1.08512)
+        sim.set_rates("EURUSD", [1.08 + i * 0.0001 for i in range(120)],
+                      start=int(now.timestamp()) - 60 * 120)  # fmt: skip
+        client = make_client(broker_factory=lambda: Mt5Broker(sim, clock=ManualClock(sim.now)),
+                             paid_analysis_enabled=True, instruments=("EURUSD",))  # fmt: skip
+        client.post(f"{API}/gateway/diagnostics")
+        calls: list[Any] = []
+
+        def fake_claude(key: str, model: str, timeout: float) -> Any:
+            def complete(system: str, prompt: str) -> api_agents.ApiCall:
+                calls.append((key, model, timeout, "Market snapshot" in prompt, bool(system)))
+                signal = SimulatedAgent("claude").generate_signal(
+                    {"symbol": "EURUSD", "timeframe": "M15"}
+                )
+                for name in ("simulated", "confidence_basis", "model_name"):
+                    signal.pop(name)
+                text = "Here you go:\n" + json.dumps(signal)
+                return api_agents.ApiCall(text, "claude-opus-5-5", {"prompt_tokens": 900,
+                                                                    "completion_tokens": 120})  # fmt: skip
+
+            return complete
+
+        monkeypatch.setattr(api_agents, "claude_completion", fake_claude)
+        return client, calls
+
+    def run(self, client: TestClient) -> httpx.Response:
+        return client.post(f"{API}/analysis/requests", json={
+            "instrument": "EURUSD", "timeframe": "M15", "mode": "research", "agents": ["claude"]})  # fmt: skip
+
+    def test_a_run_uses_the_key_once_and_counts_the_daily_limit(
+        self, paid: tuple[TestClient, list[Any]]
+    ) -> None:
+        import time
+
+        from maq_api.db.models import AgentOutput
+
+        client, calls = paid
+        service = client.app.state.context.analysis  # type: ignore[attr-defined]
+        assert service.selectable_agents()["claude"] is not None  # no account yet: CLI rules
+        account = create(client, daily_call_limit=1, timeout_seconds=60).json()
+        enabled = client.put(f"{ACCOUNTS}/{account['id']}",
+                             json={"version": account["version"], "enabled": True,
+                                   **reauth(client)}).json()  # fmt: skip
+        assert enabled["enabled"] is True
+        assert service.selectable_agents()["claude"] is None
+        assert service.provider_timeouts()["claude"] == 60
+        created = self.run(client)
+        assert created.status_code == 201, created.text
+        body = created.json()
+        confirmed = client.post(f"{API}/analysis/requests/{body['id']}/confirm",
+                                json={"confirmation_code": body["confirmation_code"],
+                                      "acknowledge_costs": True})  # fmt: skip
+        assert confirmed.status_code == 200, confirmed.text
+        deadline, state = time.monotonic() + 10, {}
+        while time.monotonic() < deadline:
+            state = client.get(f"{API}/analysis/requests/{body['id']}").json()
+            if state["state"] not in ("queued", "running"):
+                break
+            time.sleep(0.02)
+        assert state["state"] == "completed", json.dumps(state)[:3000]
+        assert calls == [(CLAUDE_KEY, "claude-opus-5-5", 60.0, True, True)]  # exactly one call
+        with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+            output = db.scalars(select(AgentOutput).where(AgentOutput.agent_id == "claude")).one()
+            assert output.ai_account_id == account["id"] and output.tokens_in == 900
+        assert "test-not-a-real-key" not in json.dumps(state)
+        view = client.get(f"{ACCOUNTS}/{account['id']}").json()
+        assert view["calls_today"] == 1
+        assert "daily limit reached (1/1" in str(service.selectable_agents()["claude"])
+        refused = self.run(client)
+        assert refused.status_code == 409 and "daily limit" in refused.text
+        assert len(calls) == 1
+
+
+class TestAdapters:
+    def claude(self, monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any]) -> list[Any]:
+        import anthropic
+        import httpx2
+
+        seen: list[Any] = []
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            seen.append(json.loads(request.content))
+            return httpx2.Response(200, json={
+                "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+                "content": [{"type": "text", "text": answer.get("text", "")}],
+                "stop_reason": answer["stop"], "stop_sequence": None,
+                "usage": {"input_tokens": 10, "output_tokens": 5}})  # fmt: skip
+
+        real = anthropic.Anthropic
+
+        def client(**kwargs: Any) -> Any:
+            assert kwargs["max_retries"] == 0
+            return real(
+                **kwargs, http_client=httpx2.Client(transport=httpx2.MockTransport(handler))
+            )
+
+        monkeypatch.setattr(anthropic, "Anthropic", client)
+        return seen
+
+    def test_claude_messages_call(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from maq_api.services import api_agents
+
+        seen = self.claude(monkeypatch, {"stop": "end_turn", "text": '{"action": "HOLD"}'})
+        call = api_agents.claude_completion(CLAUDE_KEY, "claude-opus-5-5", 30)("sys", "user")
+        assert call.text == '{"action": "HOLD"}' and call.model == "claude-opus-5-5"
+        assert call.usage == {"prompt_tokens": 10, "completion_tokens": 5}
+        body = seen[0]
+        assert body["model"] == "claude-opus-5-5" and body["system"] == "sys"
+        assert body["messages"] == [{"role": "user", "content": "user"}]
+        assert "thinking" not in body and "budget_tokens" not in json.dumps(body)
+
+    @pytest.mark.parametrize("stop", ["refusal", "max_tokens"])
+    def test_claude_refusal_or_cut_off_is_an_error(self, monkeypatch: pytest.MonkeyPatch,
+                                                   stop: str) -> None:  # fmt: skip
+        from maq_api.services import api_agents
+
+        seen = self.claude(monkeypatch, {"stop": stop, "text": '{"action": "BUY"}'})
+        with pytest.raises(api_agents.ProviderOutputError):
+            api_agents.claude_completion(CLAUDE_KEY, "claude-opus-5-5", 30)("sys", "user")
+        assert len(seen) == 1  # never retried
+
+    def test_gemini_generate_content(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from maq_api.services import api_agents
+
+        seen: list[Any] = []
+
+        def fake_post(url: str, **kwargs: Any) -> httpx.Response:
+            seen.append((url, kwargs))
+            return httpx.Response(200, json={
+                "candidates": [{"finishReason": "STOP", "content": {"parts": [
+                    {"text": "thinking...", "thought": True}, {"text": '{"action": "SELL"}'}]}}],
+                "usageMetadata": {"promptTokenCount": 7, "candidatesTokenCount": 3},
+                "modelVersion": "gemini-3-pro"})  # fmt: skip
+
+        monkeypatch.setattr(httpx, "post", fake_post)
+        call = api_agents.gemini_completion(GEMINI_KEY, "gemini-3-pro", 30)("sys", "user")
+        assert call.text == '{"action": "SELL"}' and call.usage == {"prompt_tokens": 7,
+                                                                    "completion_tokens": 3}  # fmt: skip
+        url, kwargs = seen[0]
+        assert url.endswith("/models/gemini-3-pro:generateContent") and GEMINI_KEY not in url
+        assert kwargs["headers"] == {"x-goog-api-key": GEMINI_KEY}
+
+    def test_deepseek_uses_the_nvidia_endpoint_and_config(self,
+                                                          monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+        from maq_api.services import api_agents
+
+        seen: dict[str, Any] = {}
+
+        def fake(key: str, model: str, timeout: float, **kwargs: Any) -> Any:
+            seen.update(key=key, model=model, timeout=timeout, **kwargs)
+            return lambda system, prompt: None
+
+        monkeypatch.setattr(api_agents, "openai_completion", fake)
+        account = api_agents.ResolvedAccount("a1", "deepseek", "deepseek-ai/deepseek-v3.2", 90,
+                                             NVIDIA_KEY)  # fmt: skip
+        params = api_agents.DeepSeekParams("https://nvidia.invalid/v1", 1.0, 0.95, 8192, True)
+        api_agents.completion_for(account, params)
+        assert seen["base_url"] == "https://nvidia.invalid/v1" and seen["timeout"] == 90.0
+        assert seen["extra"]["extra_body"] == {"chat_template_kwargs": {"thinking": True}}
+        assert NVIDIA_KEY not in repr(account)

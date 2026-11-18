@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import { ApiError, api } from "../api/client";
 import { useAnalysisConfig, useSettings } from "../api/hooks";
 import type { AnalysisConfigView, AnalysisPreferences, Preferences, SettingsView } from "../api/types";
@@ -57,7 +58,7 @@ function SettingsBody({ data }: { data: SettingsView }) {
               </span>,
             ])}
           />
-          <p className="mt-3 text-xs text-ink-3">Change in config/model_config.yaml and config/deepseek_config.yaml.</p>
+          <p className="mt-3 text-xs text-ink-3">CLI agents: config/model_config.yaml and config/deepseek_config.yaml. API keys: <Link to="/settings/ai-providers" className="text-sky-500 hover:underline">Settings → AI Providers</Link>.</p>
         </Card>
         <Card title="Analysis schedules">
           <KeyValue items={Object.entries(data.schedules).map(([k, v]) => [titleCase(k), <span key={k} className="text-xs">{v === null ? DASH : String(v)}</span>])} />

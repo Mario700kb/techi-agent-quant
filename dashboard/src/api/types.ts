@@ -234,6 +234,8 @@ export interface ProviderCall {
   status: string;
   attempts: number;
   error: string | null;
+  /** The UI-managed AI account (Settings → AI Providers) the call used; absent for CLI calls. */
+  ai_account_id?: string | null;
 }
 
 export interface MarketProvenance {
@@ -742,7 +744,12 @@ export interface AnalysisRequestView {
   created_at: string;
   provenance: {
     simulated?: boolean;
-    agents?: Array<{ agent: string; provider: string; timeout_seconds: number }>;
+    agents?: Array<{
+      agent: string;
+      provider: string;
+      timeout_seconds: number;
+      ai_account_id?: string | null;
+    }>;
     market_data?: MarketProvenance;
     calls?: ProviderCall[];
   } | null;
@@ -776,4 +783,70 @@ export interface AnalysisConfigView {
   preferences: AnalysisPreferences;
   market_data: string;
   notice: string;
+}
+
+// ---------------------------------------------------------------- Settings → AI Providers (ADR-0018)
+export type AiProviderId = "claude" | "gpt" | "gemini" | "deepseek";
+
+export interface AiProviderInfo {
+  id: AiProviderId;
+  label: string;
+  vendor: string;
+  default_model: string | null;
+  key_hint: string;
+}
+
+export interface AiProvidersView {
+  providers: AiProviderInfo[];
+  paid_analysis_enabled: boolean;
+  notice: string;
+}
+
+export interface AiAccountTestView {
+  state: "yes" | "no" | "unverified";
+  detail: string | null;
+  latency_ms: number | null;
+  models: string[];
+  at: string | null;
+}
+
+/** Write-only key: only the last four characters and a fingerprint are ever served. */
+export interface AiAccountView {
+  id: string;
+  provider: AiProviderId;
+  provider_label: string;
+  name: string;
+  auth_method: "api_key" | "cli_subscription";
+  billing_mode: "api_metered" | "subscription";
+  enabled: boolean;
+  default_model: string | null;
+  timeout_seconds: number;
+  daily_call_limit: number;
+  calls_today: number;
+  key: { hint: string | null; fingerprint: string; created_at: string | null } | null;
+  status: string | null;
+  status_detail: string | null;
+  last_checked_at: string | null;
+  last_success_at: string | null;
+  last_test: AiAccountTestView | null;
+  version: number;
+  updated_at: string | null;
+}
+
+export interface AiAccountsView {
+  accounts: AiAccountView[];
+}
+
+/** Password + a fresh authenticator code: sent with every AI-account write. */
+export interface Reauth {
+  password: string;
+  code: string;
+}
+
+export interface AiAccountSettings {
+  name?: string;
+  default_model?: string | null;
+  timeout_seconds?: number;
+  daily_call_limit?: number;
+  enabled?: boolean;
 }

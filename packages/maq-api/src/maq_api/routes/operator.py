@@ -33,7 +33,7 @@ from maq_api.status import ConnectionState, EventCategory, Severity
 router = APIRouter(tags=["operator"])
 
 _STATUS = {"invalid": 422, "disabled": 403, "busy": 409, "conflict": 409, "no_data": 409,
-           "expired": 410, "not_found": 404, "duplicate": 409}  # fmt: skip
+           "expired": 410, "not_found": 404, "duplicate": 409, "usage_limit": 409}  # fmt: skip
 ANALYSIS_KEY = "analysis"
 NOTICE = (
     "AI analysis is not trading authorization: results are recorded and shown, nothing is sent "

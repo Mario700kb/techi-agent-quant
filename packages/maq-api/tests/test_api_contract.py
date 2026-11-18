@@ -35,6 +35,7 @@ ROUTES = [
     "instruments/analysed", "risk", "broker", "market", "market/EURUSD/history",
     "trading/positions", "trading/deals", "paper", "events", "events/engine", "settings",
     "market/specs", "timeframes/analysed", "analysis/config", "analysis/requests", "runtime",
+    "config/ai-providers", "config/ai-accounts",
 ]  # fmt: skip
 POST_ROUTES = ["gateway/diagnostics"]  # records an event, so it is not a GET (ADR-0015 §3)
 
@@ -84,6 +85,22 @@ def test_empty_install_contract(client: TestClient) -> None:
     check("empty", capture(client))
 
 
+def add_ai_account(client: TestClient) -> None:
+    """One Claude account with a (synthetic) key and a passed free test, as the UI creates it."""
+    from maq_api.services import ai_accounts, providers
+
+    context = client.app.state.context  # type: ignore[attr-defined]
+    store = context.auth.store()
+    with context.database.session() as db:
+        account = ai_accounts.create(db, None, provider="claude", name="Claude main",
+                                     default_model=None, timeout_seconds=None,
+                                     daily_call_limit=None)  # fmt: skip
+        ai_accounts.set_key(db, None, account.id, "sk-ant-" + "contract-fixture-" + "0" * 8, store)
+        ai_accounts.record_test(db, None, account, providers.TestResult(
+            "yes", "key accepted (models listed; no prompt sent)", 85.0,
+            ["claude-opus-5-5", "claude-sonnet-5-5"]))  # fmt: skip
+
+
 def test_loaded_contract(
     make_client: Callable[..., TestClient], samples: Any, project: Path, monkeypatch: Any
 ) -> None:
@@ -122,6 +139,7 @@ def test_loaded_contract(
     terminal.add_symbol("EURUSD", bid=1.08500, ask=1.08512)
     terminal.add_symbol("XAUUSD", bid=2650.10, ask=2650.45, digits=2, point=0.01)
     client = make_client(broker_factory=lambda: Mt5Broker(terminal, clock=ManualClock(now)))
+    add_ai_account(client)
     client.post("/api/v1/ingest")
     client.post("/api/v1/gateway/diagnostics")  # connects on the app's own event loop
     created = client.post(

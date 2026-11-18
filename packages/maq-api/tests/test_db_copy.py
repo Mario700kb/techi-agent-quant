@@ -55,7 +55,9 @@ def target_url(request: pytest.FixtureRequest, tmp_path: Path) -> Any:
 def build_source(path: Path, settings: Any, tmp_path: Path, *, revision: str = "head") -> str:
     """A synthetic dashboard database, written through the real services."""
     url = f"sqlite:///{path}"
-    command.upgrade(alembic_config(url), revision)
+    # Seed through today's ORM at head; an older source revision is then reached by downgrade
+    # (the ORM writes every current column, so it cannot seed an old schema directly).
+    command.upgrade(alembic_config(url), "head")
     db = Database(url)
     from maq_api import fixtures
     from maq_api.services.events import EventRecorder
@@ -81,6 +83,8 @@ def build_source(path: Path, settings: Any, tmp_path: Path, *, revision: str = "
                              summary=f"event {i}", details={"i": i})  # fmt: skip
         service.close()
     db.dispose()
+    if revision != "head":
+        command.downgrade(alembic_config(url), revision)
     return url
 
 
@@ -108,7 +112,7 @@ class TestCopy:
         assert not source.with_name("source.db-wal").exists()  # never opened in place
         target = Database(target_url)
         try:
-            assert target.current_revision() == "0004a"
+            assert target.current_revision() == "0005"
             with target.session() as session:  # sequences continue after the copied ids
                 session.add(SystemEvent(category="system", severity="info", code="after_copy",
                                         message="new row", source="test", details={}))  # fmt: skip
@@ -132,7 +136,7 @@ class TestCopy:
         report = copy_database(url, target_url, upgrade_target=True)
         assert report.ok and report.source_revision == "0003"
         assert report.checks["target_revision"] == "0003"
-        assert report.checks["target_revision_after_upgrade"] == "0004a"
+        assert report.checks["target_revision_after_upgrade"] == "0005"
         assert "operators" not in report.tables  # created empty by the upgrade, not copied
         target = Database(target_url)
         assert {"operators", "credentials"} <= set(inspect(target.engine).get_table_names())

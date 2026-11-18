@@ -19,6 +19,10 @@ dependencies = [
     # operator password / recovery-code hashing (M5).
     "cryptography>=50.0.2",
     "argon2-cffi>=25.1.0",
+    # ADR-0018 / F3: the Claude adapter and its free key test (models list). D-06: pinned; 2.7.0
+    # was the newest release older than 7 days on 2026-11-17; advisories only cover the unused
+    # Memory Tool. The OpenAI SDK (GPT, DeepSeek via NVIDIA) comes from the root project.
+    "anthropic==2.7.0",
 ]
 
 [project.optional-dependencies]

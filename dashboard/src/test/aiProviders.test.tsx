@@ -1,0 +1,102 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { json, mockApi, renderApp, scenarios } from "./render";
+
+afterEach(() => vi.unstubAllGlobals());
+
+// Synthetic, deliberately not key-shaped beyond the prefix.
+const KEY = "sk-ant-" + "test-not-a-real-key-" + "00000000";
+
+type Account = { id: string; version: number; key: { hint: string } | null };
+const loadedAccount = () => (scenarios.loaded["config/ai-accounts"] as { accounts: Account[] }).accounts[0]!;
+
+async function reauthWith(code = "123456") {
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.type(within(dialog).getByLabelText("Password"), "operator-password-1");
+  await userEvent.type(within(dialog).getByLabelText("Authenticator code"), code);
+  return dialog;
+}
+
+describe("Settings → AI Providers", () => {
+  it("lists all four providers and the stored key only by its last four characters", async () => {
+    mockApi(scenarios.loaded);
+    renderApp("/settings/ai-providers");
+    for (const label of ["Anthropic (Claude)", "OpenAI (GPT)", "Google (Gemini)", "DeepSeek (via NVIDIA)"]) {
+      expect(await screen.findByText(label)).toBeInTheDocument();
+    }
+    const panel = screen.getByRole("region", { name: /Anthropic \(Claude\) account Claude main/ });
+    expect(within(panel).getByText("…0000")).toBeInTheDocument();
+    expect(within(panel).getByText("KEY OK")).toBeInTheDocument();
+    expect(within(panel).getByText("DISABLED")).toBeInTheDocument();
+    expect(within(panel).getByRole("option", { name: "claude-sonnet-5-5" })).toBeInTheDocument();
+    expect(screen.getByText("Paid analysis is off on the server")).toBeInTheDocument();
+  });
+
+  it("adds an account with password + code and never keeps the key", async () => {
+    const { calls } = mockApi(scenarios.empty);
+    renderApp("/settings/ai-providers");
+    const form = await screen.findByRole("form", { name: "Add Anthropic (Claude) account" });
+    const keyField = within(form).getByLabelText("API key");
+    expect(keyField).toHaveAttribute("type", "password");
+    await userEvent.type(keyField, KEY);
+    await userEvent.click(within(form).getByRole("button", { name: "Add account" }));
+    const dialog = await reauthWith();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Store key and test" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/config/ai-accounts")).toBe(true));
+    const post = calls.find((c) => c.method === "POST" && c.url === "/api/v1/config/ai-accounts")!;
+    expect(post.body).toMatchObject({ provider: "claude", name: "Anthropic main", api_key: KEY, password: "operator-password-1", code: "123456", daily_call_limit: 10 });
+    expect(post.headers["X-CSRF-Token"]).toBe("csrf-test-token");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(within(form).getByLabelText("API key")).toHaveValue("");
+    expect(JSON.stringify(window.localStorage)).not.toContain("test-not-a-real-key");
+    expect(JSON.stringify(window.sessionStorage)).not.toContain("test-not-a-real-key");
+  });
+
+  it("shows a generic message when the password or code is wrong and keeps the dialog open", async () => {
+    const account = loadedAccount();
+    mockApi(scenarios.loaded, {
+      [`config/ai-accounts/${account.id}/test`]: json({ error: "invalid_credentials" }, 401),
+    });
+    renderApp("/settings/ai-providers");
+    const panel = await screen.findByRole("region", { name: /Claude main/ });
+    await userEvent.click(within(panel).getByRole("button", { name: "Test connection" }));
+    const dialog = await reauthWith("000000");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Run free test" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(/A code works only once/);
+    expect(within(dialog).getByLabelText("Authenticator code")).toHaveValue("");
+  });
+
+  it("enables with the current version and saves the daily limit", async () => {
+    const account = loadedAccount();
+    const { calls } = mockApi(scenarios.loaded, {
+      [`config/ai-accounts/${account.id}`]: json({ ...account, enabled: true }),
+    });
+    renderApp("/settings/ai-providers");
+    const panel = await screen.findByRole("region", { name: /Claude main/ });
+    const limit = within(panel).getByLabelText("Daily limit");
+    await userEvent.clear(limit);
+    await userEvent.type(limit, "3");
+    await userEvent.click(within(panel).getByRole("button", { name: "Save settings" }));
+    await userEvent.click(within(await reauthWith()).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    const put = calls.find((c) => c.method === "PUT")!;
+    expect(put.url).toBe(`/api/v1/config/ai-accounts/${account.id}`);
+    expect(put.body).toMatchObject({ version: account.version, daily_call_limit: 3 });
+    expect(put.body).not.toHaveProperty("enabled");
+  });
+
+  it("asks for confirmation before deleting a key", async () => {
+    const account = loadedAccount();
+    const { calls } = mockApi(scenarios.loaded, {
+      [`config/ai-accounts/${account.id}/key/delete`]: json({ ...account, key: null }),
+    });
+    renderApp("/settings/ai-providers");
+    const panel = await screen.findByRole("region", { name: /Claude main/ });
+    await userEvent.click(within(panel).getByRole("button", { name: "Delete key" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Delete key" })).toBeDisabled(); // needs password + code
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(calls.some((c) => c.method !== "GET" && c.url.includes("config/"))).toBe(false);
+  });
+});

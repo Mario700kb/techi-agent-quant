@@ -1,0 +1,302 @@
+"""Settings → AI Providers: UI-managed AI accounts and their API keys (ADR-0018).
+
+Every write (create, settings change, key store/replace/delete, enable/disable, test, delete)
+needs ``AuthService.reauth``: the password **and** a fresh TOTP code in the same request. A
+stolen session cookie alone changes nothing. Keys are write-only: no response, log line,
+audit event or error ever contains one.
+
+The free connection test lists the provider's models (no prompt, no tokens). It runs outside
+the database session, so a slow provider never holds a transaction open. A configured key
+never starts a paid call by itself: the analysis gates (ADR-0011) are unchanged.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, SecretStr
+from sqlalchemy.orm import Session
+
+from maq_api.db.models import AiAccount, Operator, OperatorSession
+from maq_api.routes.auth import error_response
+from maq_api.routes.deps import Ctx, client_ip
+from maq_api.security.auth import AuthError
+from maq_api.security.envelope import CredentialError, SealedSecret
+from maq_api.services import ai_accounts, providers
+from maq_api.services.ai_accounts import ConfigError
+
+router = APIRouter(prefix="/config", tags=["config"])
+
+
+class Reauth(BaseModel):
+    password: SecretStr = Field(min_length=1, max_length=256)
+    code: str = Field(min_length=1, max_length=16)
+
+
+class AccountCreate(Reauth):
+    provider: str = Field(min_length=1, max_length=16)
+    name: str = Field(min_length=1, max_length=64)
+    default_model: str | None = Field(default=None, max_length=64)
+    timeout_seconds: int | None = None
+    daily_call_limit: int | None = None
+    api_key: SecretStr | None = Field(default=None, max_length=512)
+
+
+class AccountUpdate(Reauth):
+    version: int
+    name: str | None = Field(default=None, max_length=64)
+    default_model: str | None = Field(default=None, max_length=64)
+    timeout_seconds: int | None = None
+    daily_call_limit: int | None = None
+    enabled: bool | None = None
+
+
+class KeyBody(Reauth):
+    api_key: SecretStr = Field(min_length=1, max_length=512)
+
+
+@dataclass
+class _Pending:
+    """A free test to run after the first session committed."""
+
+    account_id: str
+    provider: str
+    sealed: SealedSecret
+
+
+def _reauth(ctx: Ctx, request: Request, db: Session, body: Reauth) -> Operator:
+    row = db.get(OperatorSession, request.state.session_id)
+    assert row is not None
+    return ctx.auth.reauth(db, row, body.password.get_secret_value(), body.code,
+                           client_ip(request))  # fmt: skip
+
+
+def _config_error(error: ConfigError | CredentialError) -> JSONResponse:
+    if isinstance(error, ConfigError):
+        return JSONResponse(error.body(), error.status)
+    return JSONResponse({"error": "credential_store_error", "field": None,
+                         "message": "the credential store refused the operation"}, 503)  # fmt: skip
+
+
+def _deepseek_base_url(ctx: Ctx) -> str | None:
+    config = ctx.config()
+    return config.deepseek.api.base_url if config is not None else None
+
+
+def _run_test(ctx: Ctx, pending: _Pending) -> providers.TestResult:
+    store = ctx.auth.store()
+    if store is None:
+        return providers.TestResult("unverified", "the credential store is unavailable")
+    try:
+        with store.use(pending.sealed) as secret:
+            key = bytes(secret).decode()
+            return providers.free_test(pending.provider, key,
+                                       deepseek_base_url=_deepseek_base_url(ctx))  # fmt: skip
+    except CredentialError:
+        return providers.TestResult("unverified", "the stored key could not be decrypted")
+
+
+def _record(ctx: Ctx, actor: str, pending: _Pending, result: providers.TestResult) -> None:
+    with ctx.database.session() as db:
+        account = db.get(AiAccount, pending.account_id)
+        if account is not None and account.deleted_at is None:
+            ai_accounts.record_test(db, actor, account, result)
+
+
+def _account_response(ctx: Ctx, account_id: str, status: int = 200,
+                      extra: dict[str, Any] | None = None) -> JSONResponse:  # fmt: skip
+    with ctx.database.session() as db:
+        account = db.get(AiAccount, account_id)
+        if account is None or account.deleted_at is not None:
+            return JSONResponse({"error": "not_found"}, 404)
+        body = ai_accounts.view(db, account) | (extra or {})
+    return JSONResponse(body, status)
+
+
+# --------------------------------------------------------------------------- reads
+@router.get("/ai-providers")
+def list_providers(ctx: Ctx) -> dict[str, Any]:
+    return {
+        "providers": [providers.info_view(p) for p in providers.PROVIDER_IDS],
+        "paid_analysis_enabled": ctx.settings.paid_analysis_enabled,
+        "notice": ("A stored key never starts a paid call by itself. Paid analysis needs the "
+                   "server switch, an enabled account, a request and a one-time confirmation."),
+    }  # fmt: skip
+
+
+@router.get("/ai-accounts")
+def list_accounts(ctx: Ctx) -> dict[str, Any]:
+    with ctx.database.session() as db:
+        return {"accounts": ai_accounts.list_views(db)}
+
+
+@router.get("/ai-accounts/{account_id}")
+def get_account(account_id: str, ctx: Ctx) -> JSONResponse:
+    return _account_response(ctx, account_id)
+
+
+# --------------------------------------------------------------------------- writes
+@router.post("/ai-accounts")
+def create_account(body: AccountCreate, request: Request, ctx: Ctx) -> JSONResponse:
+    refused: AuthError | ConfigError | CredentialError | None = None
+    pending: _Pending | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            if body.api_key is not None:  # validate before anything is created
+                try:
+                    providers.validate_key_shape(body.provider, body.api_key.get_secret_value())
+                except providers.KeyShapeError as error:
+                    raise ConfigError(422, "invalid_key", str(error), "api_key") from None
+            account = ai_accounts.create(
+                db, operator.id, provider=body.provider, name=body.name,
+                default_model=body.default_model, timeout_seconds=body.timeout_seconds,
+                daily_call_limit=body.daily_call_limit,
+            )  # fmt: skip
+            if body.api_key is not None:
+                store = ctx.auth.store()
+                assert store is not None  # reauth refuses without a store
+                ai_accounts.set_key(db, operator.id, account.id,
+                                    body.api_key.get_secret_value(), store)  # fmt: skip
+                pending = _Pending(account.id, account.provider,
+                                   ai_accounts.sealed_key(db, account))  # fmt: skip
+            actor, account_id = operator.id, account.id
+        except (AuthError, ConfigError) as error:
+            refused = error  # validation runs before any change: committing keeps only reauth
+        except CredentialError as error:
+            refused = error
+            db.rollback()  # the account was already flushed: undo all of it
+    if isinstance(refused, AuthError):
+        return error_response(refused)
+    if refused is not None:
+        return _config_error(refused)
+    if pending is not None:
+        _record(ctx, actor, pending, _run_test(ctx, pending))
+    return _account_response(ctx, account_id, 201)
+
+
+@router.put("/ai-accounts/{account_id}")
+def update_account(account_id: str, body: AccountUpdate, request: Request,
+                   ctx: Ctx) -> JSONResponse:  # fmt: skip
+    """Settings and enable/disable. Enabling runs the free test first and needs it to pass."""
+    changes = body.model_dump(exclude={"password", "code", "version"}, exclude_unset=True)
+    enabling = changes.get("enabled") is True
+    refused: AuthError | ConfigError | CredentialError | None = None
+    pending: _Pending | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            actor = operator.id
+            account = ai_accounts.get(db, account_id)
+            if body.version != account.version:
+                raise ConfigError(409, "version_conflict",
+                                  "the account changed meanwhile; reload it")  # fmt: skip
+            if enabling and not account.enabled:
+                pending = _Pending(account.id, account.provider,
+                                   ai_accounts.sealed_key(db, account))  # fmt: skip
+            else:
+                ai_accounts.update(db, actor, account_id, version=body.version, changes=changes)
+        except (AuthError, ConfigError, CredentialError) as error:
+            refused = error
+    if isinstance(refused, AuthError):
+        return error_response(refused)
+    if refused is not None:
+        return _config_error(refused)
+    if pending is None:
+        return _account_response(ctx, account_id)
+    result = _run_test(ctx, pending)
+    with ctx.database.session() as db:
+        try:
+            account = ai_accounts.get(db, account_id)
+            if account.version != body.version:
+                raise ConfigError(
+                    409, "version_conflict", "the account changed meanwhile; reload it"
+                )
+            ai_accounts.record_test(db, actor, account, result)
+            if result.state == "no":
+                raise ConfigError(409, "test_failed", f"not enabled: {result.detail}", "enabled")
+            ai_accounts.update(db, actor, account_id, version=account.version, changes=changes)
+        except ConfigError as error:
+            refused = error
+    if refused is not None:
+        return _config_error(refused)
+    return _account_response(ctx, account_id)
+
+
+@router.put("/ai-accounts/{account_id}/key")
+def set_key(account_id: str, body: KeyBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """Store or replace the key (a new encrypted row), then run the free test."""
+    refused: AuthError | ConfigError | CredentialError | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            store = ctx.auth.store()
+            assert store is not None
+            account = ai_accounts.set_key(db, operator.id, account_id,
+                                          body.api_key.get_secret_value(), store)  # fmt: skip
+            pending = _Pending(account.id, account.provider, ai_accounts.sealed_key(db, account))
+            actor = operator.id
+        except (AuthError, ConfigError, CredentialError) as error:
+            refused = error  # set_key seals before it changes anything
+    if isinstance(refused, AuthError):
+        return error_response(refused)
+    if refused is not None:
+        return _config_error(refused)
+    _record(ctx, actor, pending, _run_test(ctx, pending))
+    return _account_response(ctx, account_id)
+
+
+@router.post("/ai-accounts/{account_id}/test")
+def test_account(account_id: str, body: Reauth, request: Request, ctx: Ctx) -> JSONResponse:
+    """The free test again (models list; no prompt, no tokens, no cost)."""
+    refused: AuthError | ConfigError | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            account = ai_accounts.get(db, account_id)
+            pending = _Pending(account.id, account.provider, ai_accounts.sealed_key(db, account))
+            actor = operator.id
+        except (AuthError, ConfigError) as error:
+            refused = error
+    if isinstance(refused, AuthError):
+        return error_response(refused)
+    if refused is not None:
+        return _config_error(refused)
+    _record(ctx, actor, pending, _run_test(ctx, pending))
+    return _account_response(ctx, account_id)
+
+
+@router.post("/ai-accounts/{account_id}/key/delete")
+def delete_key(account_id: str, body: Reauth, request: Request, ctx: Ctx) -> JSONResponse:
+    """Delete the key (soft delete of the encrypted row); the account is disabled."""
+    refused: AuthError | ConfigError | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            ai_accounts.delete_key(db, operator.id, account_id)
+        except (AuthError, ConfigError) as error:
+            refused = error
+    if isinstance(refused, AuthError):
+        return error_response(refused)
+    if refused is not None:
+        return _config_error(refused)
+    return _account_response(ctx, account_id)
+
+
+@router.post("/ai-accounts/{account_id}/delete")
+def delete_account(account_id: str, body: Reauth, request: Request, ctx: Ctx) -> JSONResponse:
+    refused: AuthError | ConfigError | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            ai_accounts.delete(db, operator.id, account_id)
+        except (AuthError, ConfigError) as error:
+            refused = error
+    if isinstance(refused, AuthError):
+        return error_response(refused)
+    if refused is not None:
+        return _config_error(refused)
+    return JSONResponse({"deleted": account_id})

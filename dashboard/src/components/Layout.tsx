@@ -1,4 +1,4 @@
-import { Activity, Bot, Gauge, LayoutDashboard, LineChart, Menu, Monitor, Settings, ShieldCheck, Signal, X } from "lucide-react";
+import { Activity, Bot, Gauge, KeyRound, LayoutDashboard, LineChart, Menu, Monitor, Settings, ShieldCheck, Signal, X } from "lucide-react";
 import { CredentialStoreBanner, SessionControls } from "../lib/auth";
 import { useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
@@ -16,6 +16,7 @@ export const NAV = [
   { to: "/mt5", label: "MT5", icon: Monitor },
   { to: "/health", label: "System Health", icon: Activity },
   { to: "/settings", label: "Settings", icon: Settings },
+  { to: "/settings/ai-providers", label: "AI Providers", icon: KeyRound },
 ] as const;
 
 function Brand() {
@@ -39,7 +40,7 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
         <NavLink
           key={to}
           to={to}
-          end={to === "/"}
+          end={to === "/" || to === "/settings"}
           onClick={onNavigate}
           className={({ isActive }) =>
             cx(

@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from maq_api import __version__
 from maq_api.context import AppContext
 from maq_api.logging_setup import RequestContextMiddleware
-from maq_api.routes import analysis, auth, operator, settings, system, trading
+from maq_api.routes import analysis, auth, config_center, operator, settings, system, trading
 from maq_api.routes.deps import authorize
 from maq_api.security.auth import AuthError
 from maq_api.services.analysis import AgentFactory
@@ -59,6 +59,13 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/auth/logout"),
         ("POST", f"{API_PREFIX}/auth/logout-all"),
         ("POST", f"{API_PREFIX}/auth/recovery-codes"),
+        # Settings → AI Providers (ADR-0018): reauth on every write; none reaches a broker
+        ("POST", f"{API_PREFIX}/config/ai-accounts"),
+        ("PUT", f"{API_PREFIX}/config/ai-accounts/{{account_id}}"),
+        ("PUT", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/key"),
+        ("POST", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/test"),
+        ("POST", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/key/delete"),
+        ("POST", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/delete"),
     }
 )
 
@@ -224,6 +231,7 @@ def create_app(
         trading.router,
         settings.router,
         operator.router,
+        config_center.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
 

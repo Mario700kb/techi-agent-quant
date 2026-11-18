@@ -47,6 +47,7 @@ _R, _O, _C, _M = (
     Permission.CONFIGURE,
     Permission.MANAGE_OPERATORS,
 )
+_K = Permission.MANAGE_CREDENTIALS
 ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     # system
     ("GET", f"{API}/overview"): _R,
@@ -94,6 +95,16 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", f"{API}/auth/logout-all"): _O,
     ("GET", f"{API}/auth/sessions"): _R,
     ("POST", f"{API}/auth/recovery-codes"): _M,
+    # Settings → AI Providers (ADR-0018): every write also needs password + TOTP (reauth)
+    ("GET", f"{API}/config/ai-providers"): _R,
+    ("GET", f"{API}/config/ai-accounts"): _R,
+    ("GET", f"{API}/config/ai-accounts/{{account_id}}"): _R,
+    ("POST", f"{API}/config/ai-accounts"): _K,
+    ("PUT", f"{API}/config/ai-accounts/{{account_id}}"): _K,
+    ("PUT", f"{API}/config/ai-accounts/{{account_id}}/key"): _K,
+    ("POST", f"{API}/config/ai-accounts/{{account_id}}/test"): _K,
+    ("POST", f"{API}/config/ai-accounts/{{account_id}}/key/delete"): _K,
+    ("POST", f"{API}/config/ai-accounts/{{account_id}}/delete"): _K,
     # docs (only mounted with MAQ_API_ENABLE_DOCS=1, loopback only)
     ("GET", f"{API}/docs"): _R,
     ("GET", f"{API}/openapi.json"): _R,

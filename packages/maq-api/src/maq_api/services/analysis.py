@@ -57,15 +57,17 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import Agent, AnalysisRequest
+from maq_api.db.models import Agent, AiAccount, AnalysisRequest
 from maq_api.db.session import Database
 from maq_api.redaction import redact
+from maq_api.services import ai_accounts, api_agents
+from maq_api.services import providers as ai_providers
 from maq_api.services.events import EventRecorder
 from maq_api.services.freshness import bars_current, classify
 from maq_api.services.ingest import CycleIngestor
@@ -73,6 +75,9 @@ from maq_api.services.market import MarketMonitor, resolve_symbol
 from maq_api.status import ConnectionState, DataOrigin, EventCategory, Severity
 from maq_core.config import AppConfig
 from maq_core.domain import Timeframe
+
+if TYPE_CHECKING:
+    from maq_api.security.envelope import SecretStore
 
 log = logging.getLogger(__name__)
 
@@ -168,8 +173,10 @@ class AnalysisService:
         on_change: Callable[[], None] | None = None,
         provider_timeouts: dict[str, int] | None = None,
         build_info: Callable[[], dict[str, Any]] | None = None,
+        secret_store: Callable[[], SecretStore | None] | None = None,
     ) -> None:
         self.database = database
+        self._secret_store = secret_store
         self.recorder = recorder
         self.monitor = monitor
         self._config = config
@@ -226,7 +233,41 @@ class AnalysisService:
         for name, seconds in self._timeout_overrides.items():
             if name in out:
                 out[name] = int(seconds)
+        try:  # an enabled UI account sets its provider's timeout (Settings → AI Providers)
+            with self.database.session() as session:
+                for name, account in self.enabled_accounts(session).items():
+                    out[name] = int(account.timeout_seconds)
+        except Exception:
+            log.exception("could not read AI account timeouts")
         return out
+
+    # ------------------------------------------------------------------ UI-managed accounts
+    @staticmethod
+    def enabled_accounts(session: Session) -> dict[str, AiAccount]:
+        """Provider -> its enabled API-key account (ADR-0018). At most one per provider."""
+        rows = session.scalars(select(AiAccount).where(
+            AiAccount.enabled.is_(True), AiAccount.deleted_at.is_(None),
+            AiAccount.credential_id.is_not(None), AiAccount.auth_method == "api_key",
+        ).order_by(AiAccount.updated_at)).all()  # fmt: skip
+        return {row.provider: row for row in rows}
+
+    def usage_limits(self, session: Session, agent_ids: list[str]) -> dict[str, str]:
+        """Agent id -> reason, for selected agents whose account reached its daily limit."""
+        out: dict[str, str] = {}
+        for name, account in self.enabled_accounts(session).items():
+            if name not in agent_ids:
+                continue
+            used = ai_accounts.calls_today(session, account.id)
+            if used >= account.daily_call_limit:
+                out[name] = (f"daily limit reached ({used}/{account.daily_call_limit} real calls "
+                             "today, UTC); change it in Settings → AI Providers")  # fmt: skip
+        return out
+
+    @staticmethod
+    def provider_label(name: str, account: AiAccount | None) -> str:
+        if account is None:
+            return PROVIDERS[name][0]
+        return f"{ai_providers.PROVIDERS[name].label} API ({account.name})"
 
     def selectable_agents(self) -> dict[str, str | None]:
         """Agent id -> None when it can be selected for research, else the reason it cannot."""
@@ -264,6 +305,14 @@ class AnalysisService:
                             out[agent.id] = failed
         except Exception:  # the readiness cache must never make the page fail
             log.exception("could not read agent readiness")
+        try:  # an enabled API-key account makes its provider selectable, within its daily limit
+            with self.database.session() as session:
+                accounts = self.enabled_accounts(session)
+                limits = self.usage_limits(session, list(accounts))
+            for name in accounts:
+                out[name] = limits.get(name)
+        except Exception:
+            log.exception("could not read AI accounts")
         return out
 
     # ------------------------------------------------------------------ commands
@@ -299,6 +348,11 @@ class AnalysisService:
             raise AnalysisError("disabled", reason)
         paid = MODES[mode]
         if paid:
+            limited = self.usage_limits(session, chosen)
+            if limited:
+                raise AnalysisError(
+                    "usage_limit", "; ".join(f"{a}: {r}" for a, r in limited.items())
+                )
             blocked = {a: r for a, r in self.selectable_agents().items() if a in chosen and r}
             if blocked:
                 raise AnalysisError("invalid", "; ".join(f"{a}: {r}" for a, r in blocked.items()))
@@ -311,6 +365,7 @@ class AnalysisService:
             sum(costs[a] for a in chosen) if paid and all(a in costs for a in chosen) else None
         )
         timeouts = self.provider_timeouts()
+        accounts = self.enabled_accounts(session) if paid else {}
         request = AnalysisRequest(
             instrument=instrument,
             timeframe=timeframe,
@@ -326,7 +381,12 @@ class AnalysisService:
                 "agents": [
                     {
                         "agent": a,
-                        "provider": PROVIDERS[a][0] if paid else "simulated (no provider)",
+                        "provider": (
+                            self.provider_label(a, accounts.get(a))
+                            if paid
+                            else "simulated (no provider)"
+                        ),
+                        "ai_account_id": accounts[a].id if a in accounts else None,
                         "timeout_seconds": timeouts[a] if paid else SIMULATED_TIMEOUT_SECONDS,
                     }
                     for a in chosen
@@ -381,6 +441,9 @@ class AnalysisService:
             raise AnalysisError("invalid", "wrong confirmation code")
         if self.active(session) is not None:
             raise AnalysisError("busy", "another analysis is queued or running")
+        limited = self.usage_limits(session, list(request.agents.get("ids", [])))
+        if limited:  # requests waiting for confirmation are not counted until they run
+            raise AnalysisError("usage_limit", "; ".join(f"{a}: {r}" for a, r in limited.items()))
         request.confirmation_hash = None  # single use
         request.cost_acknowledged = True
         request.confirmed_at = now
@@ -637,8 +700,11 @@ class AnalysisService:
                          "latency_ms": latency, "error": error_text})  # fmt: skip
             calls.append({
                 "agent": agent.name, "model": agent.model,
-                "provider": PROVIDERS[agent.name][0] if paid else "simulated (no provider)",
-                "transport": PROVIDERS[agent.name][1] if paid else "in-process",
+                "provider": (getattr(agent, "provider_label", None) or PROVIDERS[agent.name][0]
+                             if paid else "simulated (no provider)"),
+                "transport": (getattr(agent, "transport", None) or PROVIDERS[agent.name][1]
+                              if paid else "in-process"),
+                "ai_account_id": getattr(agent, "ai_account_id", None) if paid else None,
                 "timeout_seconds": timeout if paid else SIMULATED_TIMEOUT_SECONDS,
                 "called_at": _iso(called_at), "latency_ms": latency, "status": status,
                 "attempts": 1, "error": error_text,
@@ -668,7 +734,9 @@ class AnalysisService:
             run.completed_at = datetime.now(UTC)
             run.provenance = redact(provenance)
             costs = self._costs(session)
+            account_of = {a.name: getattr(a, "ai_account_id", None) for a in agents} if paid else {}
             for output in run.outputs:
+                output.ai_account_id = account_of.get(output.agent_id)  # counts the daily limit
                 tokens = usage.get(output.agent_id)
                 if tokens:
                     output.tokens_in = tokens.get("prompt_tokens")
@@ -843,8 +911,35 @@ class AnalysisService:
         if mode == "offline_simulation":
             return [SimulatedAgent(name) for name in agent_ids]
         return build_provider_agents(
-            self._config(), agent_ids, self.project_root, timeouts=self.provider_timeouts()
+            self._config(),
+            agent_ids,
+            self.project_root,
+            timeouts=self.provider_timeouts(),
+            accounts=self.resolve_accounts(agent_ids),
         )
+
+    def resolve_accounts(self, agent_ids: list[str]) -> dict[str, api_agents.ResolvedAccount]:
+        """Open the keys of the selected agents' enabled accounts for this one run."""
+        store = self._secret_store() if self._secret_store else None
+        with self.database.session() as session:
+            accounts = {name: account for name, account in self.enabled_accounts(session).items()
+                        if name in agent_ids}  # fmt: skip
+            if accounts and store is None:
+                raise AnalysisError("disabled", "the credential store is unavailable")
+            sealed = {name: (account, ai_accounts.sealed_key(session, account))
+                      for name, account in accounts.items()}  # fmt: skip
+            facts = {name: (a.id, a.default_model, a.timeout_seconds, a.provider)
+                     for name, (a, _) in sealed.items()}  # fmt: skip
+        out: dict[str, api_agents.ResolvedAccount] = {}
+        for name, (_, secret) in sealed.items():
+            assert store is not None
+            account_id, model, timeout, provider = facts[name]
+            if not model:
+                raise AnalysisError("invalid", f"{name}: the enabled account has no model")
+            with store.use(secret) as value:
+                out[name] = api_agents.ResolvedAccount(account_id, provider, model, timeout,
+                                                       bytes(value).decode())  # fmt: skip
+        return out
 
     def shutdown(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)
@@ -867,19 +962,45 @@ def build_provider_agents(
     root: str,
     *,
     timeouts: dict[str, int] | None = None,
+    accounts: dict[str, api_agents.ResolvedAccount] | None = None,
 ) -> list[SignalAgent]:
-    """Real agents with every paid-call amplifier switched off: no retries, no repair, no tools."""
+    """Real agents with every paid-call amplifier switched off: no retries, no repair, no tools.
+
+    A provider with an enabled UI account (``accounts``) is called through its API with that
+    key; the others keep the legacy transport (CLI, or the NVIDIA key from the environment).
+    """
     if config is None:
         raise AnalysisError("invalid", "configuration is invalid")
-    timeouts = timeouts or {}
+    timeouts, accounts = timeouts or {}, accounts or {}
     loader = legacy("agents.prompt_loader", root)
     schema, system_prompt = loader.load_output_schema(), loader.load_system_prompt()
     base = legacy("agents.base_agent", root)
     no_tools = {"tool_calls": {"enabled": False}}
     agents: list[SignalAgent] = []
     cli = config.model.cli
+    if accounts:
+        build_prompt = legacy("agents.prompt_builder", root).build_prompt
+        extract = legacy("agents.json_utils", root).extract_json_object
+        validate = legacy("agents.schema_validator", root).validate_signal
+
+        def parse(text: str) -> dict[str, Any]:
+            signal: dict[str, Any] = extract(text)
+            validate(signal, schema)
+            return signal
+
+        api, defaults = config.deepseek.api, config.deepseek.request_defaults
+        deepseek = api_agents.DeepSeekParams(api.base_url, defaults.temperature, defaults.top_p,
+                                             defaults.max_tokens, bool(defaults.thinking))  # fmt: skip
     for name in dict.fromkeys(agent_ids):
-        if name in ("gpt", "claude", "gemini"):
+        if name in accounts:
+            account = accounts[name]
+            agents.append(api_agents.ApiSignalAgent(
+                name=name, account=account,
+                provider_label=f"{ai_providers.PROVIDERS[name].label} API",
+                complete=api_agents.completion_for(account, deepseek), system_prompt=system_prompt,
+                prompt_for=lambda snapshot: build_prompt(snapshot, schema), parse=parse,
+            ))  # fmt: skip
+        elif name in ("gpt", "claude", "gemini"):
             settings = getattr(cli, name)
             module = legacy("agents.cli_agent", root)
             agents.append(

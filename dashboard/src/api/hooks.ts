@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
-import { API_BASE, api } from "./client";
+import { API_BASE, aiConfig, api } from "./client";
 import type { RunFilters, SignalFilters } from "./types";
 
 /** Polling interval from the operator's preferences (ms). */
@@ -53,6 +53,9 @@ export const useAnalysisConfig = () =>
 /** While a run is active, refresh every 2 s to show per-agent progress. */
 export const useAnalysisRequests = (active = false) =>
   useQuery({ queryKey: ["analysis-requests"], queryFn: () => api.analysisRequests(25), refetchInterval: active ? 2000 : useRefresh() });
+
+export const useAiProviders = () => useQuery({ queryKey: ["ai-providers"], queryFn: aiConfig.providers, staleTime: 60_000 });
+export const useAiAccounts = () => useQuery({ queryKey: ["ai-accounts"], queryFn: aiConfig.accounts, refetchInterval: useRefresh() });
 
 export type LiveState = "live" | "polling";
 

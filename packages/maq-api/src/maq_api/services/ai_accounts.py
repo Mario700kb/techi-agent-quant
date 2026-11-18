@@ -1,0 +1,325 @@
+"""AI accounts managed from the dashboard (ADR-0018; CONFIGURATION_CENTER §2, §4).
+
+Rules enforced here (the routes add password + TOTP reauth on every write):
+
+* New accounts are created **disabled**. Enabling needs a stored key whose last free test did
+  not reject it, and at most one enabled account per provider (the one analysis uses).
+* The API key lives only in ``credentials`` (AES-256-GCM, ``kind = "ai_api_key"``,
+  ``owner_type = "ai_account"``). Views show ``display_hint`` and ``fingerprint`` only.
+* Optimistic concurrency: an update must send the current ``version``.
+* Every change and test is a ``config_audit_events`` entry (``credential.*`` as ADR-0018 §2
+  names them, ``config.ai_account_*`` for the settings). No entry ever holds a key.
+* Validation happens before any change, so a refused request changes nothing.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from maq_api.db.models import AgentOutput, AiAccount, AiAccountTest, AnalysisRun, Credential
+from maq_api.security import audit
+from maq_api.security.envelope import SealedSecret, SecretStore
+from maq_api.security.rotation import sealed_of
+from maq_api.services import providers
+
+KIND = "ai_api_key"
+OWNER = "ai_account"
+MODEL_PATTERN = re.compile(r"^[A-Za-z0-9._:/-]{1,64}$")
+NAME_PATTERN = re.compile(r"^[A-Za-z0-9 ._-]{1,64}$")
+MAX_DAILY_LIMIT = 1000
+
+
+class ConfigError(Exception):
+    def __init__(self, status: int, code: str, message: str, field: str | None = None) -> None:
+        super().__init__(message)
+        self.status, self.code, self.message, self.field = status, code, message, field
+
+    def body(self) -> dict[str, Any]:
+        return {"error": self.code, "field": self.field, "message": self.message}
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _day_start(now: datetime) -> datetime:
+    return now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+# --------------------------------------------------------------------------- validation
+def _check_name(db: Session, name: str, account_id: str | None = None) -> str:
+    value = name.strip()
+    if not NAME_PATTERN.match(value):
+        raise ConfigError(422, "invalid_name", "1-64 letters, digits, spaces, . _ -", "name")
+    clash = db.scalars(select(AiAccount).where(AiAccount.name == value,
+                                               AiAccount.deleted_at.is_(None))).first()  # fmt: skip
+    if clash is not None and clash.id != account_id:
+        raise ConfigError(409, "name_taken", "another AI account already has this name", "name")
+    return value
+
+
+def _check_model(model: str | None) -> str | None:
+    if model is None or model == "":
+        return None
+    if not MODEL_PATTERN.match(model):
+        raise ConfigError(422, "invalid_model", "letters, digits and . _ : / - only (≤ 64)",
+                          "default_model")  # fmt: skip
+    return model
+
+
+def _check_limits(timeout: int | None, daily: int | None) -> None:
+    if timeout is not None and not 5 <= timeout <= 900:
+        raise ConfigError(422, "invalid_timeout", "5 to 900 seconds", "timeout_seconds")
+    if daily is not None and not 0 <= daily <= MAX_DAILY_LIMIT:
+        raise ConfigError(422, "invalid_limit", f"0 to {MAX_DAILY_LIMIT} calls a day",
+                          "daily_call_limit")  # fmt: skip
+
+
+def get(db: Session, account_id: str) -> AiAccount:
+    account = db.get(AiAccount, account_id)
+    if account is None or account.deleted_at is not None:
+        raise ConfigError(404, "not_found", "no such AI account")
+    return account
+
+
+def _credential(db: Session, account: AiAccount) -> Credential | None:
+    if account.credential_id is None:
+        return None
+    row = db.get(Credential, account.credential_id)
+    return row if row is not None and row.deleted_at is None else None
+
+
+# --------------------------------------------------------------------------- views
+def calls_today(db: Session, account_id: str, now: datetime | None = None) -> int:
+    """Real (non-simulated) calls this account made since 00:00 UTC."""
+    since = _day_start(now or _now())
+    query = (select(func.count(AgentOutput.id))
+             .join(AnalysisRun, AnalysisRun.id == AgentOutput.run_id)
+             .where(AgentOutput.ai_account_id == account_id, AgentOutput.created_at >= since,
+                    AnalysisRun.simulated.is_(False)))  # fmt: skip
+    return int(db.scalar(query) or 0)
+
+
+def view(db: Session, account: AiAccount) -> dict[str, Any]:
+    cred = _credential(db, account)
+    last = db.scalars(select(AiAccountTest).where(AiAccountTest.ai_account_id == account.id)
+                      .order_by(AiAccountTest.created_at.desc()).limit(1)).first()  # fmt: skip
+    return {
+        "id": account.id,
+        "provider": account.provider,
+        "provider_label": providers.PROVIDERS[account.provider].label,
+        "name": account.name,
+        "auth_method": account.auth_method,
+        "billing_mode": "api_metered" if account.auth_method == "api_key" else "subscription",
+        "enabled": account.enabled,
+        "default_model": account.default_model,
+        "timeout_seconds": account.timeout_seconds,
+        "daily_call_limit": account.daily_call_limit,
+        "calls_today": calls_today(db, account.id),
+        "key": None if cred is None else {
+            "hint": cred.display_hint, "fingerprint": cred.fingerprint,
+            "created_at": cred.created_at.isoformat() if cred.created_at else None,
+        },
+        "status": account.status,
+        "status_detail": account.status_detail,
+        "last_checked_at": account.last_checked_at.isoformat() if account.last_checked_at else None,
+        "last_success_at": account.last_success_at.isoformat() if account.last_success_at else None,
+        "last_test": None if last is None else {
+            "state": last.state, "detail": last.detail, "latency_ms": last.latency_ms,
+            "models": list((last.models or {}).get("ids", [])),
+            "at": last.created_at.isoformat() if last.created_at else None,
+        },
+        "version": account.version,
+        "updated_at": account.updated_at.isoformat() if account.updated_at else None,
+    }  # fmt: skip
+
+
+def list_views(db: Session) -> list[dict[str, Any]]:
+    rows = db.scalars(select(AiAccount).where(AiAccount.deleted_at.is_(None))
+                      .order_by(AiAccount.provider, AiAccount.name)).all()  # fmt: skip
+    return [view(db, row) for row in rows]
+
+
+# --------------------------------------------------------------------------- commands
+def create(db: Session, actor: str, *, provider: str, name: str, default_model: str | None,
+           timeout_seconds: int | None, daily_call_limit: int | None) -> AiAccount:  # fmt: skip
+    if provider not in providers.PROVIDER_IDS:
+        raise ConfigError(422, "invalid_provider", "unknown provider", "provider")
+    clean_name = _check_name(db, name)
+    model = _check_model(default_model) or providers.PROVIDERS[provider].default_model
+    _check_limits(timeout_seconds, daily_call_limit)
+    now = _now()
+    account = AiAccount(provider=provider, name=clean_name, auth_method="api_key", enabled=False,
+                        default_model=model, timeout_seconds=timeout_seconds or 120,
+                        daily_call_limit=10 if daily_call_limit is None else daily_call_limit,
+                        status="untested", created_at=now, updated_at=now, updated_by=actor,
+                        version=1)  # fmt: skip
+    db.add(account)
+    db.flush()
+    audit.append(db, action="config.ai_account_created", target_type="ai_account",
+                 target_id=account.id, actor=actor, summary=f"{provider} account created (disabled)",
+                 details={"provider": provider, "name": clean_name, "model": model,
+                          "daily_call_limit": account.daily_call_limit})  # fmt: skip
+    return account
+
+
+def update(db: Session, actor: str, account_id: str, *, version: int,
+           changes: dict[str, Any]) -> AiAccount:  # fmt: skip
+    account = get(db, account_id)
+    if version != account.version:
+        raise ConfigError(409, "version_conflict", "the account changed meanwhile; reload it")
+    new: dict[str, Any] = {}
+    if "name" in changes and changes["name"] is not None:
+        new["name"] = _check_name(db, changes["name"], account.id)
+    if "default_model" in changes:
+        new["default_model"] = _check_model(changes["default_model"])
+    _check_limits(changes.get("timeout_seconds"), changes.get("daily_call_limit"))
+    for key in ("timeout_seconds", "daily_call_limit"):
+        if changes.get(key) is not None:
+            new[key] = int(changes[key])
+    if changes.get("enabled") is not None:
+        new["enabled"] = bool(changes["enabled"])
+        if new["enabled"] and not account.enabled:
+            _check_can_enable(db, account, new.get("default_model", account.default_model))
+    changed = {k: v for k, v in new.items() if getattr(account, k) != v}
+    if not changed:
+        return account
+    for key, value in changed.items():
+        setattr(account, key, value)
+    account.version += 1
+    account.updated_by = actor
+    account.updated_at = _now()
+    action = ("credential.enabled" if changed.get("enabled") is True else
+              "credential.disabled" if changed.get("enabled") is False else
+              "config.ai_account_updated")  # fmt: skip
+    audit.append(db, action=action, target_type="ai_account", target_id=account.id, actor=actor,
+                 summary=f"{account.provider} account {account.name}: {', '.join(changed)}",
+                 details={"changed": changed, "version": account.version})  # fmt: skip
+    return account
+
+
+def _check_can_enable(db: Session, account: AiAccount, model: str | None) -> None:
+    if _credential(db, account) is None:
+        raise ConfigError(409, "key_missing", "store an API key first", "enabled")
+    if not model:
+        raise ConfigError(409, "model_missing", "choose a model first (run a test to list them)",
+                          "default_model")  # fmt: skip
+    state = (account.readiness or {}).get("authenticated", {}).get("state")
+    if state not in ("yes", "unverified"):
+        raise ConfigError(
+            409, "test_required", "run a successful connection test before enabling", "enabled"
+        )
+    other = db.scalars(select(AiAccount).where(
+        AiAccount.provider == account.provider, AiAccount.enabled.is_(True),
+        AiAccount.deleted_at.is_(None), AiAccount.id != account.id)).first()  # fmt: skip
+    if other is not None:
+        raise ConfigError(409, "provider_already_enabled",
+                          f"disable '{other.name}' first: one enabled account per provider",
+                          "enabled")  # fmt: skip
+
+
+def set_key(
+    db: Session, actor: str, account_id: str, api_key: str, store: SecretStore
+) -> AiAccount:
+    account = get(db, account_id)
+    try:
+        value = providers.validate_key_shape(account.provider, api_key)
+    except providers.KeyShapeError as error:
+        raise ConfigError(422, "invalid_key", str(error), "api_key") from None
+    now = _now()
+    secret = bytearray(value.encode())
+    try:  # seal first: a store failure must leave the previous key in place
+        sealed = store.seal(secret, kind=KIND, owner_type=OWNER, owner_id=account.id)
+    finally:
+        for i in range(len(secret)):
+            secret[i] = 0
+    old = _credential(db, account)
+    if old is not None:
+        old.deleted_at = now
+        db.flush()  # the active (owner, kind) index allows one live row
+    row = Credential(**sealed.__dict__, created_by=actor, created_at=now,
+                     display_hint=providers.display_hint(value))  # fmt: skip
+    db.add(row)
+    db.flush()
+    account.credential_id = row.id
+    account.readiness = None
+    account.status, account.status_detail = "untested", None
+    account.version += 1
+    account.updated_by, account.updated_at = actor, now
+    audit.append(db, action="credential.replaced" if old else "credential.created",
+                 target_type="ai_account", target_id=account.id, actor=actor, severity="warning",
+                 summary=f"{account.provider} API key {'replaced' if old else 'stored'}",
+                 details={"kind": KIND, "fingerprint": row.fingerprint,
+                          "previous_fingerprint": old.fingerprint if old else None})  # fmt: skip
+    return account
+
+
+def delete_key(db: Session, actor: str, account_id: str) -> AiAccount:
+    account = get(db, account_id)
+    old = _credential(db, account)
+    if old is None:
+        raise ConfigError(404, "key_missing", "no key is stored for this account")
+    old.deleted_at = _now()
+    account.credential_id, account.enabled = None, False
+    account.readiness, account.status = None, "untested"
+    account.version += 1
+    account.updated_by, account.updated_at = actor, _now()
+    audit.append(db, action="credential.deleted", target_type="ai_account",
+                 target_id=account.id, actor=actor, severity="warning",
+                 summary=f"{account.provider} API key deleted (account disabled)",
+                 details={"kind": KIND, "fingerprint": old.fingerprint})  # fmt: skip
+    return account
+
+
+def delete(db: Session, actor: str, account_id: str) -> None:
+    account = get(db, account_id)
+    now = _now()
+    cred = _credential(db, account)
+    if cred is not None:
+        cred.deleted_at = now
+    account.deleted_at, account.enabled, account.credential_id = now, False, None
+    account.updated_by, account.updated_at = actor, now
+    audit.append(db, action="config.ai_account_deleted", target_type="ai_account",
+                 target_id=account.id, actor=actor, severity="warning",
+                 summary=f"{account.provider} account {account.name} deleted",
+                 details={"fingerprint": cred.fingerprint if cred else None})  # fmt: skip
+
+
+def sealed_key(db: Session, account: AiAccount) -> SealedSecret:
+    """The account's sealed key, to open (``SecretStore.use``) outside the DB session."""
+    cred = _credential(db, account)
+    if cred is None:
+        raise ConfigError(409, "key_missing", "store an API key first", "api_key")
+    cred.last_used_at = _now()
+    return sealed_of(cred)
+
+
+def record_test(db: Session, actor: str | None, account: AiAccount,
+                result: providers.TestResult) -> AiAccountTest:  # fmt: skip
+    now = _now()
+    test = AiAccountTest(ai_account_id=account.id, kind="free", state=result.state,
+                         detail=result.detail[:255], latency_ms=result.latency_ms,
+                         models={"ids": result.models}, created_at=now, created_by=actor)  # fmt: skip
+    db.add(test)
+    account.readiness = {"authenticated": {"state": result.state, "detail": result.detail[:255],
+                                           "checked_at": now.isoformat()}}  # fmt: skip
+    account.last_checked_at = now
+    account.status = {"yes": "ready", "no": "rejected", "unverified": "unverified"}[result.state]
+    account.status_detail = result.detail[:255]
+    if result.state == "yes":
+        account.last_success_at = now
+    if result.state == "no" and account.enabled:
+        account.enabled = False  # a rejected key never stays selectable
+        account.version += 1
+    audit.append(db, action="credential.tested", target_type="ai_account",
+                 target_id=account.id, actor=actor,
+                 severity="warning" if result.state == "no" else "info",
+                 summary=f"{account.provider} free test: {result.state}",
+                 details={"state": result.state, "latency_ms": result.latency_ms,
+                          "models": len(result.models)})  # fmt: skip
+    return test

@@ -164,7 +164,10 @@ class AnalysisRun(Base):
 
 class AgentOutput(Base):
     __tablename__ = "agent_outputs"
-    __table_args__ = (Index("ix_outputs_agent_created", "agent_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_outputs_agent_created", "agent_id", "created_at"),
+        Index("ix_outputs_account_created", "ai_account_id", "created_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
     run_id: Mapped[str] = mapped_column(
@@ -186,6 +189,8 @@ class AgentOutput(Base):
     cost_usd: Mapped[float | None] = mapped_column(Float)
     payload: Mapped[dict[str, Any] | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    # 0005: the AI account a real call used (soft reference; agent_id stays the history key)
+    ai_account_id: Mapped[str | None] = mapped_column(String(64))
 
     run: Mapped[AnalysisRun] = relationship(back_populates="outputs")
 
@@ -547,3 +552,66 @@ def _audit_is_append_only_update(*_: Any) -> None:
 @event.listens_for(ConfigAuditEvent, "before_delete")
 def _audit_is_append_only_delete(*_: Any) -> None:
     raise RuntimeError("config_audit_events is append-only")
+
+
+# =========================================================================== 0005 config_center
+# ADR-0018 / CONFIGURATION_CENTER §4: AI accounts. The API key lives in `credentials`
+# (kind "ai_api_key"); this table holds only non-secret settings and state.
+AI_PROVIDERS = ("gpt", "claude", "gemini", "deepseek")
+
+
+class AiAccount(Base):
+    __tablename__ = "ai_accounts"
+    __table_args__ = (
+        CheckConstraint("provider IN ('gpt', 'claude', 'gemini', 'deepseek')",
+                        name="ck_ai_accounts_provider"),
+        CheckConstraint("auth_method IN ('api_key', 'cli_subscription')",
+                        name="ck_ai_accounts_auth_method"),
+        CheckConstraint("daily_call_limit >= 0", name="ck_ai_accounts_daily_limit"),
+        CheckConstraint("timeout_seconds BETWEEN 5 AND 900", name="ck_ai_accounts_timeout"),
+        Index("ix_ai_accounts_provider", "provider"),
+        Index("uq_ai_accounts_active_name", "name", unique=True,
+              postgresql_where=text("deleted_at IS NULL"), sqlite_where=text("deleted_at IS NULL")),
+    )  # fmt: skip
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    provider: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(64))
+    auth_method: Mapped[str] = mapped_column(String(24), default="api_key")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    default_model: Mapped[str | None] = mapped_column(String(64))
+    timeout_seconds: Mapped[int] = mapped_column(Integer, default=120)
+    daily_call_limit: Mapped[int] = mapped_column(Integer, default=10)
+    credential_id: Mapped[str | None] = mapped_column(
+        ForeignKey("credentials.id", ondelete="SET NULL")
+    )
+    readiness: Mapped[dict[str, Any] | None]
+    status: Mapped[str | None] = mapped_column(String(16))
+    status_detail: Mapped[str | None] = mapped_column(String(255))
+    last_checked_at: Mapped[datetime | None]
+    last_success_at: Mapped[datetime | None]
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+    updated_by: Mapped[str | None] = mapped_column(ForeignKey("operators.id", ondelete="SET NULL"))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    deleted_at: Mapped[datetime | None]
+
+
+class AiAccountTest(Base):
+    __tablename__ = "ai_account_tests"
+    __table_args__ = (
+        CheckConstraint("kind IN ('free', 'inference')", name="ck_ai_account_tests_kind"),
+        CheckConstraint("state IN ('yes', 'no', 'unverified')", name="ck_ai_account_tests_state"),
+        Index("ix_ai_account_tests_account", "ai_account_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    ai_account_id: Mapped[str] = mapped_column(ForeignKey("ai_accounts.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(16))
+    state: Mapped[str] = mapped_column(String(16))
+    detail: Mapped[str | None] = mapped_column(String(255))
+    latency_ms: Mapped[float | None] = mapped_column(Float)
+    models: Mapped[dict[str, Any] | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("operators.id", ondelete="SET NULL"))

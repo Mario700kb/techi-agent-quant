@@ -7,6 +7,11 @@
 
 import type {
   AgentDetail,
+  AiAccountSettings,
+  AiAccountsView,
+  AiAccountView,
+  AiProvidersView,
+  Reauth,
   AnalysisConfigView,
   AnalysisPreferences,
   AnalysisRequestCreated,
@@ -90,7 +95,6 @@ async function request<T>(method: "GET" | "PUT" | "POST", path: string, params?:
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (response.status === 401 && !path.startsWith("/auth/") && onUnauthorized) onUnauthorized();
   if (!response.ok) {
     let detail: unknown = null;
     try {
@@ -98,6 +102,10 @@ async function request<T>(method: "GET" | "PUT" | "POST", path: string, params?:
     } catch {
       detail = await response.text().catch(() => null);
     }
+    // A wrong password/code in a reauth (ADR-0018) is a 401 too, but the session is intact:
+    // only a missing or ended session signs the operator out.
+    const reauthFailed = (detail as { error?: unknown } | null)?.error === "invalid_credentials";
+    if (response.status === 401 && !path.startsWith("/auth/") && !reauthFailed && onUnauthorized) onUnauthorized();
     throw new ApiError(response.status, path, detail);
   }
   return (await response.json()) as T;
@@ -175,6 +183,27 @@ export const api = {
     }),
   discardAnalysis: (id: string) => request<AnalysisRequestView>("POST", `/analysis/requests/${encodeURIComponent(id)}/discard`),
   updateAnalysisPreferences: (body: AnalysisPreferences) => request<AnalysisPreferences>("PUT", "/settings/analysis", undefined, body),
+};
+
+const account = (id: string) => `/config/ai-accounts/${encodeURIComponent(id)}`;
+
+/**
+ * Settings → AI Providers (ADR-0018). Every write carries the password and a fresh
+ * authenticator code. An API key is sent once and never comes back: callers must not keep it
+ * (no query cache, no mutation state, no storage).
+ */
+export const aiConfig = {
+  providers: () => get<AiProvidersView>("/config/ai-providers"),
+  accounts: () => get<AiAccountsView>("/config/ai-accounts"),
+  create: (reauth: Reauth, body: { provider: string; name: string; api_key?: string } & AiAccountSettings) =>
+    request<AiAccountView>("POST", "/config/ai-accounts", undefined, { ...body, ...reauth }),
+  update: (id: string, version: number, reauth: Reauth, changes: AiAccountSettings) =>
+    request<AiAccountView>("PUT", account(id), undefined, { ...changes, version, ...reauth }),
+  setKey: (id: string, reauth: Reauth, apiKey: string) =>
+    request<AiAccountView>("PUT", `${account(id)}/key`, undefined, { api_key: apiKey, ...reauth }),
+  test: (id: string, reauth: Reauth) => request<AiAccountView>("POST", `${account(id)}/test`, undefined, reauth),
+  deleteKey: (id: string, reauth: Reauth) => request<AiAccountView>("POST", `${account(id)}/key/delete`, undefined, reauth),
+  remove: (id: string, reauth: Reauth) => request<{ deleted: string }>("POST", `${account(id)}/delete`, undefined, reauth),
 };
 
 export type Api = typeof api;

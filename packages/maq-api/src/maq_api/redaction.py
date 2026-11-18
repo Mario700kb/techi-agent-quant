@@ -22,7 +22,8 @@ _SECRET_KEYS = re.compile(
 _PROMPT_KEYS = frozenset({"prompt", "system_prompt", "last_prompt", "messages"})
 # Values that look like credentials wherever they appear.
 _SECRET_VALUES = re.compile(
-    r"(sk-[A-Za-z0-9_\-]{16,}|nvapi-[A-Za-z0-9_\-]{16,}|Bearer\s+[A-Za-z0-9._\-]{12,})"
+    r"(sk-[A-Za-z0-9_\-]{16,}|nvapi-[A-Za-z0-9_\-]{16,}|AIza[A-Za-z0-9_\-]{20,}"
+    r"|Bearer\s+[A-Za-z0-9._\-]{12,})"
 )
 _ACCOUNT_KEYS = frozenset({"login", "account_login", "account_number"})
 
