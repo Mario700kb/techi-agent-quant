@@ -284,6 +284,9 @@ code reads, add it to the schema too.
 ### Safety defaults (do not loosen casually)
 - `risk_config.yaml` `enforcement.enabled: true` -- with it off, the 50% drawdown stop, daily limits and exposure limits are skipped.
 - `execution_config.yaml` `use_signal_volume: false`, `use_risk_sizing: true` -- lot size comes from the risk budget and stop distance; an LLM-proposed volume can only shrink it (`risk/position_sizer.py::size_order`).
+- Fusion quorum (`fusion_config.yaml` `quorum`, operator decision 2026-11-18): agents that were not
+  selected, failed or timed out abstain (the score is divided by the weight of all configured
+  models), and a BUY/SELL needs `min_agreeing_agents` (2) votes for it; otherwise HOLD.
 - Downstream code must act on `fusion.fusion_engine.decision_signal(fused)`, not `fused["representative_signal"]`: the representative is one model's raw signal and can be BUY/SELL when the ensemble decided HOLD.
 - `run_loop.py --live` refuses to start (Phase 1 lock; also when `live_trading_issues()` reports anything).
 - Position-read errors raise `PortfolioUnavailableError`; never treat "could not read" as "no positions".

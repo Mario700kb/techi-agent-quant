@@ -277,6 +277,7 @@ class CycleIngestor:
                             "weights",
                             "regime_required",
                             "regime_min_agreement_ratio",
+                            "quorum",
                         )
                         if k in fused
                     }

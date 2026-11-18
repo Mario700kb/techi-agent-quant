@@ -125,6 +125,22 @@ def fusion_explanation(
                 f"Weighted directional score {score:+.2f} → {fusion.action} "
                 "(thresholds were not recorded with this run)."
             )
+    quorum = details.get("quorum") if isinstance(details.get("quorum"), dict) else None
+    if (
+        quorum
+        and quorum.get("normalized_by") == "configured_models"
+        and quorum.get("configured_weight")
+    ):
+        lines.append(
+            "Agents that were not selected or failed count as abstaining "
+            "(the score is divided by the weight of all configured models)."
+        )
+    if quorum and quorum.get("ok") is False:
+        lines.append(
+            f"Quorum not met: a BUY or SELL needs at least "
+            f"{quorum.get('min_agreeing_agents')} agents voting for it, so the ensemble "
+            "says HOLD."
+        )
     if fusion.agreement_ratio is not None:
         lines.append(f"{fusion.agreement_ratio:.0%} of the voting weight supports {fusion.action}.")
     if fusion.regime_ok is False:

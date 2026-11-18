@@ -198,6 +198,8 @@ export function explainFusion(signal: SignalView): string {
     parts.push(`Fusion decided ${fusion.action}` + (fusion.agreement_ratio !== null ? ` with ${formatPercent(fusion.agreement_ratio)} agreement` : "") +
       (fusion.average_confidence !== null ? ` and ${formatPercent(fusion.average_confidence)} average confidence` : "") + ".");
     if (fusion.regime_ok === false) parts.push("The agents did not agree on the market regime, which forces HOLD.");
+    const quorum = fusion.details?.quorum as { ok?: boolean; min_agreeing_agents?: number } | undefined;
+    if (quorum?.ok === false) parts.push(`Quorum not met: a BUY or SELL needs at least ${quorum.min_agreeing_agents ?? 2} agents voting for it, so the ensemble says HOLD.`);
   }
   if (signal.risk_outcome === "rejected") {
     parts.push(`The risk layer turned ${signal.research_action} into ${signal.final_action}: ${(signal.warnings?.items ?? []).filter((w) => !w.startsWith("execution:")).join(", ") || "see risk notes"}.`);

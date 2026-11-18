@@ -21,6 +21,13 @@ voting:
     sell: -0.35
     strong_sell: -0.50
 
+# Operator decision 2026-11-18: an agent that was not selected, failed or timed out abstains
+# (the score is divided by the weight of all configured models), and a BUY/SELL needs at least
+# two agents voting for it. Otherwise the ensemble says HOLD ("quorum not met").
+quorum:
+  normalize_by_configured_models: true
+  min_agreeing_agents: 2
+
 minority_logging:
   enabled: true
 

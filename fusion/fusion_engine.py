@@ -84,7 +84,20 @@ def fuse_signals(signals: Iterable[dict[str, Any]], config: dict[str, Any]) -> d
         if regime:
             regimes.append(regime)
 
-    normalized_score = directional_score / total_weight if total_weight else 0.0
+    # Quorum (operator decision 2026-11-18): an agent that was not selected, failed or timed out
+    # abstains -- the score is divided by the weight of every configured model, not only of the
+    # models that answered, so one vote is not inflated when others are missing. A BUY/SELL
+    # also needs at least ``min_agreeing_agents`` agents voting for it.
+    quorum_cfg = config.get("quorum", {}) or {}
+    by_configured = bool(quorum_cfg.get("normalize_by_configured_models", True))
+    min_agreeing = max(1, int(quorum_cfg.get("min_agreeing_agents", 2)))
+    configured = list(dict.fromkeys(config.get("models") or []))
+    configured_weight = sum(float(weights.get(model, 1.0)) for model in configured)
+    denominator = (
+        max(configured_weight, total_weight) if by_configured and configured else total_weight
+    )
+
+    normalized_score = directional_score / denominator if denominator else 0.0
     avg_confidence = weighted_confidence / total_weight if total_weight else 0.0
 
     if normalized_score >= buy_threshold:
@@ -92,6 +105,10 @@ def fuse_signals(signals: Iterable[dict[str, Any]], config: dict[str, Any]) -> d
     elif normalized_score <= sell_threshold:
         action = "SELL"
     else:
+        action = "HOLD"
+
+    quorum_ok = action == "HOLD" or counts[action] >= min_agreeing
+    if not quorum_ok:
         action = "HOLD"
 
     regime_cfg = config.get("regime_agreement", {})
@@ -104,7 +121,7 @@ def fuse_signals(signals: Iterable[dict[str, Any]], config: dict[str, Any]) -> d
     if required and not regime_ok:
         action = fallback_action
 
-    agreement_ratio = scores.get(action, 0.0) / total_weight if total_weight else 0.0
+    agreement_ratio = scores.get(action, 0.0) / denominator if denominator else 0.0
 
     def pick_representative(chosen_action: str) -> dict[str, Any]:
         candidates = [s for s in signal_list if s.get("action") == chosen_action]
@@ -129,6 +146,15 @@ def fuse_signals(signals: Iterable[dict[str, Any]], config: dict[str, Any]) -> d
         "regime": regime_value,
         "regime_agreement_ratio": regime_ratio,
         "regime_ok": regime_ok,
+        "quorum": {
+            "ok": quorum_ok,
+            "min_agreeing_agents": min_agreeing,
+            "normalized_by": "configured_models"
+            if by_configured and configured
+            else "responding_models",
+            "responding_weight": total_weight,
+            "configured_weight": configured_weight if configured else None,
+        },
         "representative_signal": representative,
         "minority_signals": minority_signals,
     }

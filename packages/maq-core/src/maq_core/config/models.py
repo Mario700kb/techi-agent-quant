@@ -295,6 +295,13 @@ class RegimeAgreementSettings(StrictModel):
     fallback_action: Action = "HOLD"
 
 
+class QuorumSettings(StrictModel):
+    """Missing agents abstain; a BUY/SELL needs enough agents voting for it (2026-11-18)."""
+
+    normalize_by_configured_models: bool = True
+    min_agreeing_agents: Annotated[int, Field(ge=1, le=4)] = 2
+
+
 class VotingThresholds(StrictModel):
     strong_buy: Annotated[float, Field(gt=0.0, le=1.0)] = 0.5
     buy: Annotated[float, Field(gt=0.0, le=1.0)] = 0.35
@@ -336,6 +343,7 @@ class FusionConfig(StrictModel):
     models: list[ResearchModel] = Field(default_factory=lambda: list(RESEARCH_MODELS))
     regime_agreement: RegimeAgreementSettings = Field(default_factory=RegimeAgreementSettings)
     voting: VotingSettings = Field(default_factory=VotingSettings)
+    quorum: QuorumSettings = Field(default_factory=QuorumSettings)
     minority_logging: EnabledFlag = Field(default_factory=EnabledFlag)
     dynamic_weighting: DynamicWeightingSettings = Field(default_factory=DynamicWeightingSettings)
 
