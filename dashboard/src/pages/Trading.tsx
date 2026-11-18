@@ -187,7 +187,18 @@ export function SpecsCard() {
               { key: "digits", header: "Digits", align: "right", cell: (s) => <span className="num">{s.digits ?? "—"}</span> },
               { key: "contract", header: "Contract", align: "right", cell: (s) => <span className="num">{formatNumber(s.contract_size, 0)}</span>, hideBelow: "sm" },
               { key: "volume", header: "Lots min / step / max", align: "right", cell: (s) => <span className="num text-xs">{s.available ? `${s.volume_min} / ${s.volume_step} / ${s.volume_max}` : "—"}</span>, hideBelow: "md" },
-              { key: "tick", header: "Tick value", align: "right", cell: (s) => <span className="num">{formatNumber(s.tick_value, 4)}</span>, hideBelow: "lg" },
+              { key: "ticksize", header: "Tick size", align: "right", cell: (s) => <span className="num">{s.tick_size ?? DASH}</span>, hideBelow: "lg" },
+              { key: "tick", header: "Tick value", align: "right", hideBelow: "lg",
+                cell: (s) => (
+                  <span className="inline-flex items-center justify-end gap-1.5">
+                    <span className="num">{formatNumber(s.tick_value, 4)}</span>
+                    {s.tick_value_consistent === false && (
+                      <Badge tone="bad" title={`tick size x contract = ${formatNumber(s.tick_value_contract ?? null, 4)}: the reported value is not used for sizing`}>
+                        INCONSISTENT
+                      </Badge>
+                    )}
+                  </span>
+                ) },
               { key: "origin", header: "Origin", cell: (s) => <OriginBadge origin={s.origin} /> },
             ]}
           />
@@ -285,7 +296,7 @@ function SignalPaperCard() {
     <Card title="Signal paper trading" subtitle="Approved real AI signals, simulated on live DEMO quotes — never sent to a broker"
       actions={<OriginBadge origin="paper" />} padded={false}>
       <QueryView query={paper}>
-        {(p) => p.open.length === 0 && p.closed_trades === 0 ? (
+        {(p) => p.open.length === 0 && p.closed_trades === 0 && !(p.excluded?.length) ? (
           <div className="p-4">
             <EmptyState title="No signal paper positions yet" compact>
               A real analysis whose final signal is BUY or SELL (two agreeing agents, approved by the risk layer) opens one here.
@@ -315,9 +326,20 @@ function SignalPaperCard() {
                 { key: "status", header: "Status", cell: (t) => t.status === "open"
                   ? <span className="text-xs">open · until <Timestamp iso={t.expires_at} /></span>
                   : <span className="text-xs">{REASONS[t.close_reason ?? ""] ?? t.close_reason} at {t.exit_price === null ? DASH : formatPrice(t.exit_price, t.instrument)}</span> },
+                { key: "risk", header: "Risk at SL", align: "right", hideBelow: "lg",
+                  cell: (t) => t.sizing?.loss_at_stop == null ? <span className="text-xs text-ink-3">{DASH}</span> : (
+                    <span className="num text-xs" title={`contract ${t.sizing.contract_size ?? "?"} · tick ${t.sizing.tick_size ?? "?"} · tick value used ${t.sizing.tick_value_used ?? "?"} (reported ${t.sizing.tick_value_reported ?? "?"})`}>
+                      {formatNumber(t.sizing.loss_at_stop, 2)} ({t.sizing.risk_pct == null ? DASH : formatPercent(t.sizing.risk_pct, 2)})
+                    </span>
+                  ) },
                 { key: "pnl", header: "P&L", align: "right", cell: (t) => <Money value={t.profit} origin="paper" signed /> },
               ]}
             />
+            {(p.excluded?.length ?? 0) > 0 && (
+              <p className="px-4 pt-2 text-[11px] text-amber-500">
+                {p.excluded!.length} position(s) left out of every statistic (sized before the tick-value check): {p.excluded!.map((t) => `${t.side} ${t.volume} ${t.instrument}`).join(", ")}.
+              </p>
+            )}
             <p className="px-4 py-2 text-[11px] text-ink-3">{p.notice} Open positions show the unrealized result at the last fresh price.</p>
           </div>
         )}

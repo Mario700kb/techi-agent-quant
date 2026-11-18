@@ -338,6 +338,11 @@ class SymbolSpecView(Model):
     currency_profit: str | None = None
     trade_allowed_by_broker: bool | None = None
     origin: str
+    tick_size: float | None = None
+    # tick_size x contract_size in the account currency, when derivable (2026-11-18 check)
+    tick_value_contract: float | None = None
+    # None: cannot be checked; False: the reported tick value contradicts the contract (> 10 %)
+    tick_value_consistent: bool | None = None
 
 
 class DiagnosticStep(Model):

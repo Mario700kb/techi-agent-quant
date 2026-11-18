@@ -12,6 +12,13 @@
   the bid, SELL at the ask, on the stop loss, the take profit or the time limit (the signal's
   ``ttl_minutes``, default 4 h). The observed price is used, so a gap is not hidden.
 * Profit uses the symbol's tick value (account currency, a snapshot) and is simulated.
+* **The tick value is checked, never trusted alone (2026-11-18).** The terminal reported 0.1 for
+  XAUUSD (contract 100, tick 0.01, where 1.0 is right; a real 0.01-lot deal confirmed it), which
+  sized a "1 %" position at ~9 %. Where the profit currency (or, for USDxxx pairs, the base) is
+  the account currency, the value is recomputed as ``tick_size x contract_size`` (/ price); a
+  difference above 10 % refuses the position. After sizing, the loss at the stop is recomputed
+  from the contract size and must stay within the risk budget (+5 %). Positions sized before
+  this check are closed as ``sizing_error`` and left out of every statistic.
 """
 
 from __future__ import annotations
@@ -34,6 +41,10 @@ INITIAL_BALANCE = 10_000.0  # the paper account (USD-like; profits use the symbo
 DEFAULT_TTL_MINUTES = 240
 MAX_TTL_MINUTES = 1_440
 DEFAULT_RISK_FRACTION = 0.01
+SIZING_VERSION = 2
+TICK_VALUE_TOLERANCE = 0.10  # reported vs contract-derived tick value
+RISK_TOLERANCE = 1.05  # loss at the stop may exceed the budget by rounding only
+EXCLUDED_REASONS = frozenset({"sizing_error"})
 
 
 def _now() -> datetime:
@@ -46,16 +57,62 @@ def pip_size(spec: dict[str, Any]) -> float:
     return point * 10 if digits in (3, 5) else point
 
 
-def money(spec: dict[str, Any], price_move: float, volume: float) -> float | None:
-    tick_size, tick_value = float(spec.get("tick_size") or 0), float(spec.get("tick_value") or 0)
-    if tick_size <= 0 or tick_value <= 0:
+def money(spec: dict[str, Any], price_move: float, volume: float,
+          tick_value: float | None = None) -> float | None:  # fmt: skip
+    """``price_move`` in money for ``volume`` lots; ``tick_value`` overrides the spec's (checked)."""
+    tick_size = float(spec.get("tick_size") or 0)
+    value = float(tick_value if tick_value is not None else spec.get("tick_value") or 0)
+    if tick_size <= 0 or value <= 0:
         return None
-    return price_move / tick_size * tick_value * volume
+    return price_move / tick_size * value * volume
+
+
+def contract_tick_value(spec: dict[str, Any], account_currency: str | None,
+                        price: float) -> float | None:  # fmt: skip
+    """``tick_size x contract_size`` in the account currency, when that can be derived."""
+    tick_size, contract = float(spec.get("tick_size") or 0), float(spec.get("contract_size") or 0)
+    acct = (account_currency or "").upper()
+    if tick_size <= 0 or contract <= 0 or not acct:
+        return None
+    if str(spec.get("currency_profit") or "").upper() == acct:
+        return tick_size * contract
+    if str(spec.get("currency_base") or "").upper() == acct and price > 0:
+        return tick_size * contract / price  # e.g. USDJPY on a USD account
+    return None
+
+
+def checked_tick_value(spec: dict[str, Any], account_currency: str | None,
+                       price: float) -> tuple[float | None, str | None, dict[str, Any]]:  # fmt: skip
+    """(tick value to use, why none, the facts). Refuses a reported value that contradicts
+    the contract by more than ``TICK_VALUE_TOLERANCE``."""
+    reported = float(spec.get("tick_value") or 0) or None
+    derived = contract_tick_value(spec, account_currency, price)
+    facts = {"contract_size": spec.get("contract_size"), "tick_size": spec.get("tick_size"),
+             "tick_value_reported": reported, "tick_value_contract": derived}  # fmt: skip
+    if derived is None:
+        return (reported, None, facts) if reported else (None, "no tick value", facts)
+    if reported is None:
+        return derived, None, facts
+    if abs(reported - derived) / derived > TICK_VALUE_TOLERANCE:
+        return None, (f"symbol specification inconsistent: tick value {reported:g} vs tick size "
+                      f"x contract {derived:g}"), facts  # fmt: skip
+    return reported, None, facts
+
+
+def _account_currency(monitor: Any) -> str | None:
+    account = getattr(monitor.snapshot, "account", None)
+    return getattr(account, "currency", None)
+
+
+def _trade_tick_value(trade: SignalPaperTrade) -> float | None:
+    value = (trade.details or {}).get("tick_value_used")
+    return float(value) if isinstance(value, int | float) and value > 0 else None
 
 
 def balance(session: Session) -> float:
     realized = session.scalar(select(func.sum(SignalPaperTrade.profit)).where(
-        SignalPaperTrade.status == "closed")) or 0.0  # fmt: skip
+        SignalPaperTrade.status == "closed",
+        SignalPaperTrade.close_reason.not_in(EXCLUDED_REASONS))) or 0.0  # fmt: skip
     return INITIAL_BALANCE + float(realized)
 
 
@@ -80,7 +137,11 @@ def _close(session: Session, recorder: EventRecorder, trade: SignalPaperTrade, p
     direction = 1.0 if trade.side == "BUY" else -1.0
     trade.status, trade.exit_price, trade.closed_at = "closed", price, now
     trade.close_reason, trade.last_price, trade.last_checked_at = reason, price, now
-    trade.profit = money(spec or {}, (price - trade.entry_price) * direction, trade.volume)
+    if reason in EXCLUDED_REASONS:
+        trade.profit = 0.0  # never counted: the size was wrong
+    else:
+        trade.profit = money(spec or {}, (price - trade.entry_price) * direction, trade.volume,
+                             _trade_tick_value(trade))  # fmt: skip
     if trade.profit is None:
         trade.profit = 0.0
         trade.details = {**(trade.details or {}), "profit_unknown": "no tick value"}
@@ -119,15 +180,29 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     target = entry + direction * tp_pips * pip if tp_pips > 0 else None
     fraction = min(float(risk.get("risk_fraction_of_initial") or DEFAULT_RISK_FRACTION),
                    per_trade_risk or DEFAULT_RISK_FRACTION)  # fmt: skip
-    one_lot_loss = money(spec, sl_pips * pip, 1.0)
+    currency = _account_currency(monitor)
+    tick_value, problem, facts = checked_tick_value(spec, currency, (bid + ask) / 2)
+    if tick_value is None:
+        return problem or "no tick value"
+    distance = sl_pips * pip
+    one_lot_loss = money(spec, distance, 1.0, tick_value)
     if not one_lot_loss or one_lot_loss <= 0 or fraction <= 0:
         return "cannot size: no tick value"
     account = balance(session)
+    budget = account * fraction
     step = float(spec.get("volume_step") or 0.01)
-    volume = math.floor((account * fraction / one_lot_loss) / step + 1e-9) * step
+    volume = math.floor((budget / one_lot_loss) / step + 1e-9) * step
     volume = min(round(volume, 8), float(spec.get("volume_max") or volume))
     if volume < float(spec.get("volume_min") or step) or volume <= 0:
         return "the risk-sized volume is below the minimum lot"
+    loss_at_stop = volume * one_lot_loss
+    # Independent check from the contract size (no tick value involved).
+    derived = contract_tick_value(spec, currency, (bid + ask) / 2)
+    contract_loss = money(spec, distance, volume, derived) if derived else None
+    for loss in (loss_at_stop, contract_loss):
+        if loss is not None and loss > budget * RISK_TOLERANCE:
+            return (f"sizing check failed: the loss at the stop ({loss:.2f}) exceeds the risk "
+                    f"budget ({budget:.2f})")  # fmt: skip
     open_trade = session.scalars(select(SignalPaperTrade).where(
         SignalPaperTrade.instrument == instrument, SignalPaperTrade.status == "open")).first()  # fmt: skip
     if open_trade is not None:
@@ -140,11 +215,14 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     trade = SignalPaperTrade(
         run_id=run_id, request_id=request_id, instrument=instrument, broker_symbol=broker_symbol,
         side=side, volume=volume, entry_price=entry, stop_loss=stop, take_profit=target,
-        risk_money=round(volume * one_lot_loss, 2), confidence=final_signal.get("confidence"),
+        risk_money=round(loss_at_stop, 2), confidence=final_signal.get("confidence"),
         opened_at=now, expires_at=now + timedelta(minutes=ttl), status="open",
         last_price=entry, last_checked_at=now, data_origin="paper",
-        details={"stop_loss_pips": sl_pips, "take_profit_pips": tp_pips, "ttl_minutes": ttl,
-                 "risk_fraction": fraction, "balance_at_open": round(account, 2)},
+        details={"sizing_version": SIZING_VERSION, "stop_loss_pips": sl_pips,
+                 "take_profit_pips": tp_pips, "ttl_minutes": ttl, "risk_fraction": fraction,
+                 "balance_at_open": round(account, 2), "account_currency": currency,
+                 "tick_value_used": tick_value, "loss_at_stop": round(loss_at_stop, 2),
+                 "risk_pct": round(loss_at_stop / account, 5) if account else None, **facts},
     )  # fmt: skip
     session.add(trade)
     session.flush()
@@ -161,6 +239,12 @@ def evaluate(session: Session, recorder: EventRecorder, monitor: Any,
     now = now or _now()
     closed = 0
     for trade in session.scalars(select(SignalPaperTrade).where(SignalPaperTrade.status == "open")):
+        if (trade.details or {}).get("sizing_version") != SIZING_VERSION:
+            # Sized before the tick-value check: its size cannot be trusted (2026-11-18).
+            _close(session, recorder, trade, trade.last_price or trade.entry_price,
+                   "sizing_error", None, now)  # fmt: skip
+            closed += 1
+            continue
         quote = _fresh_quote(monitor, trade.instrument)
         if quote is None:
             continue  # market closed or no data: decide on the next fresh quote
@@ -188,7 +272,8 @@ def evaluate(session: Session, recorder: EventRecorder, monitor: Any,
 def view(session: Session, monitor: Any, recent: int = 30) -> dict[str, Any]:
     trades = list(session.scalars(select(SignalPaperTrade)
                                   .order_by(SignalPaperTrade.opened_at.desc()).limit(500)))  # fmt: skip
-    closed = [t for t in trades if t.status == "closed"]
+    excluded = [t for t in trades if t.close_reason in EXCLUDED_REASONS]
+    closed = [t for t in trades if t.status == "closed" and t.close_reason not in EXCLUDED_REASONS]
     open_ = [t for t in trades if t.status == "open"]
     wins = [t for t in closed if (t.profit or 0) > 0]
     realized = sum(t.profit or 0 for t in closed)
@@ -198,7 +283,8 @@ def view(session: Session, monitor: Any, recent: int = 30) -> dict[str, Any]:
             return None
         spec = monitor.snapshot.specs.get(t.instrument) or {}
         direction = 1.0 if t.side == "BUY" else -1.0
-        return money(spec, (t.last_price - t.entry_price) * direction, t.volume)
+        return money(spec, (t.last_price - t.entry_price) * direction, t.volume,
+                     _trade_tick_value(t))  # fmt: skip
 
     def row(t: SignalPaperTrade) -> dict[str, Any]:
         return {"id": t.id, "run_id": t.run_id, "instrument": t.instrument, "side": t.side,
@@ -210,7 +296,10 @@ def view(session: Session, monitor: Any, recent: int = 30) -> dict[str, Any]:
                 "closed_at": t.closed_at.isoformat() if t.closed_at else None,
                 "close_reason": t.close_reason,
                 "profit": t.profit if t.status == "closed" else unrealized(t),
-                "last_price": t.last_price}  # fmt: skip
+                "last_price": t.last_price,
+                "sizing": {k: (t.details or {}).get(k) for k in (
+                    "contract_size", "tick_size", "tick_value_reported", "tick_value_used",
+                    "loss_at_stop", "risk_pct", "account_currency")}}  # fmt: skip
 
     return {
         "data_origin": "paper",
@@ -223,6 +312,7 @@ def view(session: Session, monitor: Any, recent: int = 30) -> dict[str, Any]:
                       for r in ("take_profit", "stop_loss", "expired", "opposite_signal")},
         "open": [row(t) for t in open_],
         "recent_closed": [row(t) for t in closed[:recent]],
+        "excluded": [row(t) for t in excluded[:recent]],
         "notice": ("PAPER positions from approved real AI signals: simulated from live DEMO "
                    "quotes, never sent to a broker."),
     }  # fmt: skip

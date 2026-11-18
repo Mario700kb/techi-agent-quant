@@ -35,3 +35,23 @@ describe("signal paper trading", () => {
     expect(await screen.findByText("No signal paper positions yet")).toBeInTheDocument();
   });
 });
+
+describe("tick value check", () => {
+  it("flags a tick value that contradicts the contract and lists excluded positions", async () => {
+    const specs = (scenarios.loaded["market/specs"] as Record<string, unknown>[]).map((s) => ({
+      ...s, tick_size: 0.01, tick_value_contract: 1.0, tick_value_consistent: false,
+    }));
+    mockApi(scenarios.loaded, {
+      "market/specs": specs,
+      "paper/signals": {
+        data_origin: "paper", initial_balance: 10000, balance: 10000, realized_pnl: 0, closed_trades: 0, win_rate: null,
+        by_reason: {}, open: [], recent_closed: [],
+        excluded: [trade({ side: "SELL", volume: 0.69, instrument: "XAUUSD", close_reason: "sizing_error", profit: 0 })],
+        notice: "PAPER",
+      },
+    });
+    renderApp("/trading");
+    expect((await screen.findAllByText("INCONSISTENT")).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/left out of every statistic/)).toHaveTextContent("SELL 0.69 XAUUSD");
+  });
+});

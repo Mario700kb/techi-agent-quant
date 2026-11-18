@@ -679,6 +679,11 @@ export interface SymbolSpecView {
   currency_profit: string | null;
   trade_allowed_by_broker: boolean | null;
   origin: DataOrigin;
+  tick_size?: number | null;
+  /** tick_size x contract_size in the account currency, when it can be derived. */
+  tick_value_contract?: number | null;
+  /** false: the reported tick value contradicts the contract (> 10 %); null: not checkable. */
+  tick_value_consistent?: boolean | null;
 }
 
 export interface DiagnosticStep {
@@ -922,6 +927,11 @@ export interface SignalPaperTradeView {
   /** Realized for closed positions, unrealized (last price) for open ones. */
   profit: number | null;
   last_price: number | null;
+  /** How the volume was sized (2026-11-18 check); empty for positions sized before it. */
+  sizing?: {
+    contract_size: number | null; tick_size: number | null; tick_value_reported: number | null;
+    tick_value_used: number | null; loss_at_stop: number | null; risk_pct: number | null; account_currency: string | null;
+  };
 }
 
 export interface SignalPaperView {
@@ -934,5 +944,7 @@ export interface SignalPaperView {
   by_reason: Record<string, number>;
   open: SignalPaperTradeView[];
   recent_closed: SignalPaperTradeView[];
+  /** Left out of every statistic (e.g. sized before the tick-value check). */
+  excluded?: SignalPaperTradeView[];
   notice: string;
 }

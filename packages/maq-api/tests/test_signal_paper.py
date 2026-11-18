@@ -18,18 +18,28 @@ from tests.factories import research_signal
 
 NOW = datetime(2026, 11, 18, 15, tzinfo=UTC)
 EURUSD = {"symbol": "EURUSD", "digits": 5, "point": 0.00001, "tick_size": 0.00001,
-          "tick_value": 1.0, "volume_min": 0.01, "volume_max": 100.0, "volume_step": 0.01}  # fmt: skip
+          "tick_value": 1.0, "contract_size": 100_000.0, "currency_base": "EUR",
+          "currency_profit": "USD", "volume_min": 0.01, "volume_max": 100.0,
+          "volume_step": 0.01}  # fmt: skip
+# MetaQuotes-Demo under Wine, 2026-11-18: contract 100, tick 0.01, but tick value 0.1 (1.0 is right)
+XAUUSD = {"symbol": "XAUUSD", "digits": 2, "point": 0.01, "tick_size": 0.01, "tick_value": 0.1,
+          "contract_size": 100.0, "currency_base": "XAU", "currency_profit": "USD",
+          "volume_min": 0.01, "volume_max": 100.0, "volume_step": 0.01}  # fmt: skip
 
 
 class FakeMonitor:
     """The parts of MarketMonitor the paper service reads: quotes, specs, freshness."""
 
     def __init__(self) -> None:
-        self.snapshot = SimpleNamespace(quotes={}, specs={"EURUSD": dict(EURUSD)})
+        self.snapshot = SimpleNamespace(
+            quotes={}, specs={"EURUSD": dict(EURUSD)}, account=SimpleNamespace(currency="USD")
+        )
         self.fresh = True
 
-    def quote(self, bid: float, ask: float) -> None:
-        self.snapshot.quotes["EURUSD"] = SimpleNamespace(bid=bid, ask=ask, broker_symbol="EURUSD")
+    def quote(self, bid: float, ask: float, instrument: str = "EURUSD") -> None:
+        self.snapshot.quotes[instrument] = SimpleNamespace(
+            bid=bid, ask=ask, broker_symbol=instrument
+        )
 
     def verdict(self, instrument: str) -> Any:
         return SimpleNamespace(state=Freshness.FRESH if self.fresh else Freshness.STALE)
@@ -43,11 +53,12 @@ def env(client: TestClient) -> tuple[Any, Any, FakeMonitor]:
     return context.database, context.recorder, monitor
 
 
-def open_(env: tuple[Any, Any, FakeMonitor], signal: dict[str, Any], now: datetime = NOW) -> Any:
+def open_(env: tuple[Any, Any, FakeMonitor], signal: dict[str, Any], now: datetime = NOW,
+          instrument: str = "EURUSD") -> Any:  # fmt: skip
     database, recorder, monitor = env
     with database.session() as session:
         result = signal_paper.open_from_signal(
-            session, recorder, monitor, run_id=None, request_id="r1", instrument="EURUSD",
+            session, recorder, monitor, run_id=None, request_id="r1", instrument=instrument,
             final_signal=signal, per_trade_risk=0.01, now=now)  # fmt: skip
         if isinstance(result, str):
             return result
@@ -182,3 +193,65 @@ def test_a_real_analysis_with_two_agreeing_agents_opens_a_paper_position(
     body = client.get("/api/v1/paper/signals").json()
     assert len(body["open"]) == 1 and body["open"][0]["side"] == "BUY"
     assert body["open"][0]["entry_price"] == pytest.approx(1.08512)
+
+
+# --- the tick value is checked, never trusted alone (2026-11-18) --------------------------
+GOLD_SIGNAL = {"action": "SELL", "risk": {"stop_loss_pips": 1300, "take_profit_pips": 2000,
+                                          "risk_fraction_of_initial": 0.01}}  # fmt: skip
+
+
+def test_gold_with_an_inconsistent_tick_value_is_refused(env: Any) -> None:
+    """The real case: 0.1 reported for a 100 oz contract sized "1 %" at ~9 % (0.69 lots)."""
+    env[2].snapshot.specs["XAUUSD"] = dict(XAUUSD)
+    env[2].quote(3750.03, 3750.18, "XAUUSD")
+    reason = open_(env, research_signal(**GOLD_SIGNAL), instrument="XAUUSD")
+    assert "inconsistent: tick value 0.1 vs tick size x contract 1" in reason
+    assert trades(env) == []
+
+
+def test_gold_with_a_consistent_tick_value_risks_one_percent(env: Any) -> None:
+    env[2].snapshot.specs["XAUUSD"] = {**XAUUSD, "tick_value": 1.0}
+    env[2].quote(3750.03, 3750.18, "XAUUSD")
+    open_(env, research_signal(**GOLD_SIGNAL), instrument="XAUUSD")
+    (trade,) = trades(env)
+    assert trade.volume == pytest.approx(0.07)  # not 0.69
+    assert trade.stop_loss == pytest.approx(3763.03)
+    assert trade.risk_money == pytest.approx(91.0)  # 13 USD x 100 oz x 0.07
+    assert trade.details["risk_pct"] <= 0.01 and trade.details["tick_value_contract"] == 1.0
+
+
+def test_a_usd_base_pair_is_checked_through_the_price(env: Any) -> None:
+    env[2].snapshot.specs["USDJPY"] = {
+        "symbol": "USDJPY", "digits": 3, "point": 0.001, "tick_size": 0.001, "tick_value": 0.6278,
+        "contract_size": 100_000.0, "currency_base": "USD", "currency_profit": "JPY",
+        "volume_min": 0.01, "volume_max": 100.0, "volume_step": 0.01}  # fmt: skip
+    env[2].quote(159.250, 159.253, "USDJPY")
+    open_(env, research_signal(), instrument="USDJPY")
+    (trade,) = trades(env)
+    assert trade.details["tick_value_contract"] == pytest.approx(0.6279, abs=1e-4)
+    assert trade.risk_money <= 100.0 * 1.05
+
+
+def test_the_contract_check_refuses_a_slightly_low_tick_value(env: Any) -> None:
+    """Within the 10 % tolerance, but sizing on it would risk more than the budget (+5 %)."""
+    env[2].snapshot.specs["EURUSD"] = {**EURUSD, "tick_value": 0.93}
+    reason = open_(env, research_signal(risk={"stop_loss_pips": 19}))
+    assert "sizing check failed" in reason and trades(env) == []
+
+
+def test_positions_sized_before_the_check_are_closed_and_left_out(
+    env: Any, client: TestClient
+) -> None:
+    database = env[0]
+    with database.session() as session:
+        session.add(SignalPaperTrade(instrument="EURUSD", side="SELL", volume=0.69, entry_price=1.1,
+                                     stop_loss=1.11, take_profit=1.09, opened_at=NOW,
+                                     expires_at=NOW + timedelta(hours=1), status="open",
+                                     profit=None, details={"stop_loss_pips": 100},
+                                     data_origin="paper"))  # fmt: skip
+    assert tick(env, NOW + timedelta(minutes=1)) == 1
+    (old,) = trades(env)
+    assert old.status == "closed" and old.close_reason == "sizing_error" and old.profit == 0.0
+    body = client.get("/api/v1/paper/signals").json()
+    assert body["closed_trades"] == 0 and body["win_rate"] is None and body["balance"] == 10_000.0
+    assert [t["close_reason"] for t in body["excluded"]] == ["sizing_error"]

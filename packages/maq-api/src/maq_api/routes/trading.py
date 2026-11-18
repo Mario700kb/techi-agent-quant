@@ -81,8 +81,18 @@ def market_specs(ctx: Ctx) -> list[SymbolSpecView]:
             out.append(SymbolSpecView(instrument=instrument, broker_symbol=quote.broker_symbol if quote else None,
                                       available=False, origin=DataOrigin.UNAVAILABLE.value))  # fmt: skip
             continue
+        from maq_api.services.signal_paper import TICK_VALUE_TOLERANCE, contract_tick_value
+
+        mid = ((quote.bid or 0) + (quote.ask or 0)) / 2 if quote else 0.0
+        currency = snap.account.currency if snap.account else None
+        derived = contract_tick_value(spec, currency, mid)
+        reported = spec.get("tick_value")
+        consistent = (None if derived is None or not reported
+                      else abs(float(reported) - derived) / derived <= TICK_VALUE_TOLERANCE)  # fmt: skip
         out.append(
             SymbolSpecView(
+                tick_size=spec.get("tick_size"), tick_value_contract=derived,
+                tick_value_consistent=consistent,
                 instrument=instrument, broker_symbol=spec.get("symbol"), available=True,
                 digits=spec.get("digits"), point=spec.get("point"),
                 contract_size=spec.get("contract_size"), volume_min=spec.get("volume_min"),
