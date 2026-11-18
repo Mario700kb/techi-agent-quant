@@ -864,3 +864,30 @@ export interface AiAccountSettings {
   daily_call_limit?: number;
   enabled?: boolean;
 }
+
+// ---------------------------------------------------------------- Settings → MT5 accounts (ADR-0018 §5)
+/** Write-only password; the login is only ever served masked. At most one account is active. */
+export interface Mt5AccountView {
+  id: string;
+  label: string;
+  server: string;
+  login_masked: string | null;
+  is_active: boolean;
+  password: { fingerprint: string; created_at: string | null } | null;
+  status: "untested" | "connected" | "failed" | "rejected";
+  status_detail: string | null;
+  account_kind: string | null;
+  last_checked_at: string | null;
+  last_success_at: string | null;
+  version: number;
+  updated_at: string | null;
+}
+
+export interface Mt5AccountsView {
+  accounts: Mt5AccountView[];
+  /** The gateway admin route is configured (MAQ_GATEWAY_ADMIN_TOKEN_FILE). */
+  gateway_admin: boolean;
+  reauth_expires_at: string | null;
+  reauth_window_seconds: number;
+  notice: string;
+}

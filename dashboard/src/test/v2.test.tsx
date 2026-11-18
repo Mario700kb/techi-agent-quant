@@ -13,7 +13,7 @@ function clone(scenario: Scenario): Scenario {
 // Writes the UI may send; none can reach a broker. gateway/diagnostics is POST since M3 (it
 // records an event); auth/logout ends the operator's own session (M5); config/ai-accounts
 // manages AI-provider keys with password + TOTP on every write (ADR-0018).
-const ALLOWED_WRITES = /^\/api\/v1\/(settings\/(preferences|analysis)|ingest|agents\/probe|gateway\/diagnostics|auth\/logout|analysis\/requests(\/[^/]+\/(confirm|discard))?|config\/ai-accounts(\/[^/]+(\/(key|test|key\/delete|delete))?)?|config\/paid-analysis)$/;
+const ALLOWED_WRITES = /^\/api\/v1\/(settings\/(preferences|analysis)|ingest|agents\/probe|gateway\/diagnostics|auth\/logout|analysis\/requests(\/[^/]+\/(confirm|discard))?|config\/ai-accounts(\/[^/]+(\/(key|test|key\/delete|delete))?)?|config\/paid-analysis|config\/mt5-accounts(\/[^/]+(\/(password|activate|deactivate|delete))?)?)$/;
 
 describe("top bar", () => {
   it("labels the API link, never 'LIVE'", async () => {
@@ -213,7 +213,7 @@ describe("Settings V2", () => {
 });
 
 describe("safety: no UI action can reach a broker", () => {
-  it.each(["/", "/agents", "/signals", "/risk", "/trading", "/health", "/settings", "/settings/ai-providers"])("clicking every button on %s", async (path) => {
+  it.each(["/", "/agents", "/signals", "/risk", "/trading", "/health", "/settings", "/settings/ai-providers", "/settings/mt5-accounts"])("clicking every button on %s", async (path) => {
     const { calls } = mockApi(scenarios.loaded);
     renderApp(path);
     await screen.findAllByText("TRADING EXECUTION: DISABLED");

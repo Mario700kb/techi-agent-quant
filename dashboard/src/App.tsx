@@ -7,6 +7,7 @@ import { AgentsPage } from "./pages/Agents";
 import { AiProvidersPage } from "./pages/AiProviders";
 import { HealthPage } from "./pages/Health";
 import { Mt5Page } from "./pages/Mt5";
+import { Mt5AccountsPage } from "./pages/Mt5Accounts";
 import { OverviewPage } from "./pages/Overview";
 import { RiskPage } from "./pages/Risk";
 import { RunPage } from "./pages/Run";
@@ -32,6 +33,7 @@ export function App() {
           <Route path="/health" element={<HealthPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/ai-providers" element={<AiProvidersPage />} />
+          <Route path="/settings/mt5-accounts" element={<Mt5AccountsPage />} />
           <Route path="*" element={<EmptyState title="Page not found" />} />
         </Routes>
       </Layout>

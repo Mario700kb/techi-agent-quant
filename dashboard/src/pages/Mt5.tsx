@@ -1,5 +1,6 @@
 import { useBroker, useEvents } from "../api/hooks";
 import type { BrokerView, EventView } from "../api/types";
+import { Link } from "react-router";
 import { Badge, Card, DataTable, EmptyState, Grid, KeyValue, Money, Notice, PageHeader, QueryView, Stat, StatusPill, Timestamp } from "../components/ui";
 import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, titleCase } from "../lib/format";
 import { GatewayDiagnosticsCard } from "./Health";
@@ -13,7 +14,12 @@ export function Mt5Page() {
       <PageHeader
         title="MT5"
         description="The MetaTrader 5 DEMO account through the TECHI gateway — read-only. Nothing on this page can send anything to the broker."
-        actions={broker.data && <StatusPill state={broker.data.state} />}
+        actions={
+          <span className="flex items-center gap-2">
+            <Link to="/settings/mt5-accounts" className="text-xs text-sky-500 hover:underline">Manage DEMO accounts</Link>
+            {broker.data && <StatusPill state={broker.data.state} />}
+          </span>
+        }
       />
       <div className="space-y-4">
         <QueryView query={broker}>

@@ -226,9 +226,15 @@ class TestMt5Overlay:
         mt5 = {s["source"] for s in services["mt5"]["secrets"]}
         api = {s["source"] for s in services["api"]["secrets"]}
         assert mt5 == {"techi_gateway_token_mt5", "techi_mt5_password", "techi_mt5_tls_cert",
-                       "techi_mt5_tls_key"}  # fmt: skip
-        assert {"techi_gateway_token", "techi_mt5_ca", "techi_kek_v1"} <= api
-        assert not api & {"techi_mt5_password", "techi_mt5_tls_key"}
+                       "techi_mt5_tls_key", "techi_gateway_admin_token_mt5"}  # fmt: skip
+        assert {"techi_gateway_token", "techi_gateway_admin_token", "techi_mt5_ca",
+                "techi_kek_v1"} <= api  # fmt: skip
+        assert not api & {
+            "techi_mt5_password",
+            "techi_mt5_tls_key",
+            "techi_gateway_admin_token_mt5",
+        }
+        assert not mt5 & {"techi_gateway_admin_token", "techi_gateway_token"}  # one copy per uid
         for key, value in services["mt5"]["environment"].items():
             if any(w in key for w in ("PASSWORD", "TOKEN", "KEY", "CERT")):
                 assert str(value).startswith("/run/secrets/"), key
@@ -238,7 +244,8 @@ class TestMt5Overlay:
         assert env["MAQ_GATEWAY_URL"] == "https://mt5:8765"
         assert env["MAQ_GATEWAY_TOKEN_FILE"] == "/run/secrets/techi_gateway_token"
         assert env["MAQ_GATEWAY_CA_BUNDLE"] == "/run/secrets/techi_mt5_ca"
-        assert "MAQ_GATEWAY_TOKEN" not in env
+        assert env["MAQ_GATEWAY_ADMIN_TOKEN_FILE"] == "/run/secrets/techi_gateway_admin_token"
+        assert "MAQ_GATEWAY_TOKEN" not in env and "MAQ_GATEWAY_ADMIN_TOKEN" not in env
 
     def test_the_installer_is_an_opt_in_one_shot(self, tmp_path: Path) -> None:
         assert "mt5-install" not in compose_config(tmp_path)["services"]

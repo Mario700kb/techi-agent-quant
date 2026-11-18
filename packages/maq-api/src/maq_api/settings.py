@@ -34,6 +34,7 @@
 ``MAQ_GATEWAY_TOKEN``              Gateway bearer token (read, never exposed). Prefer
                                    ``MAQ_GATEWAY_TOKEN_FILE`` (D-32).
 ``MAQ_GATEWAY_CA_BUNDLE``          CA/certificate file for an ``https://`` gateway.
+``MAQ_GATEWAY_ADMIN_TOKEN_FILE``   the gateway ADMIN token (account switching, ADR-0018 §5).
 ``MAQ_GATEWAY_TIMEOUT_SECONDS``    Per-request timeout to the gateway (default 5).
 ``MAQ_API_ENABLE_PAID_ANALYSIS``   ``1`` lets the operator start AI analysis runs
                                    (each run still needs its own confirmation).
@@ -190,6 +191,7 @@ class ApiSettings:
     gateway_url: str | None = None
     gateway_token: str | None = field(default=None, repr=False)
     gateway_ca_bundle: str | None = None
+    gateway_admin_token: str | None = field(default=None, repr=False)
     gateway_timeout_seconds: int = 5
     paid_analysis_enabled: bool = False
     host: str = "127.0.0.1"
@@ -278,6 +280,12 @@ class ApiSettings:
                 .render_as_string(hide_password=False)
             )
         gateway_token = secret_setting(env, "MAQ_GATEWAY_TOKEN")
+        gateway_admin = secret_setting(env, "MAQ_GATEWAY_ADMIN_TOKEN")
+        if gateway_admin.value is not None and (
+            len(gateway_admin.value) < 16 or gateway_admin.value == gateway_token.value
+        ):
+            raise SettingsError("MAQ_GATEWAY_ADMIN_TOKEN_FILE: at least 16 characters and not "
+                                "the read token")  # fmt: skip
         hosts_raw = _list(env, "MAQ_API_ALLOWED_HOSTS", ())
         public_origin = env.get("MAQ_API_PUBLIC_ORIGIN") or None
         kek_file = env.get("MAQ_API_KEK_FILE") or None
@@ -301,6 +309,7 @@ class ApiSettings:
             gateway_url=env.get("MAQ_GATEWAY_URL") or None,
             gateway_token=gateway_token.value,
             gateway_ca_bundle=env.get("MAQ_GATEWAY_CA_BUNDLE") or None,
+            gateway_admin_token=gateway_admin.value,
             gateway_timeout_seconds=_int(env, "MAQ_GATEWAY_TIMEOUT_SECONDS", 5, 1, 60),
             paid_analysis_enabled=env.get("MAQ_API_ENABLE_PAID_ANALYSIS") == "1",
             host=env.get("MAQ_API_HOST", "127.0.0.1"),
@@ -329,6 +338,7 @@ class ApiSettings:
                 "MAQ_API_DATABASE_URL": url_source,
                 "MAQ_API_DATABASE_PASSWORD": db_password.source,
                 "MAQ_GATEWAY_TOKEN": gateway_token.source,
+                "MAQ_GATEWAY_ADMIN_TOKEN": gateway_admin.source,
                 "MAQ_API_SESSION_KEY": session_key.source,
             },
             instruments=_list(env, "MAQ_API_INSTRUMENTS", DEFAULT_INSTRUMENTS),

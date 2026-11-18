@@ -16,6 +16,11 @@ Safety rules enforced at start-up (Phase 2):
 * **Encrypted transport (optional).** ``--ssl-certfile/--ssl-keyfile`` serve
   HTTPS; otherwise use a trusted tunnel (Tailscale, SSH) for remote access.
 * Every write route answers 403 (``maq_core.safety``).
+* **Account switching from the dashboard (ADR-0018 §5, optional).** ``MAQ_GATEWAY_ADMIN_TOKEN_FILE``
+  names a separate admin token (never the read token). With it the gateway serves
+  ``POST /admin/session`` (log in to a DEMO account; nothing else) and also starts when the
+  terminal is not logged in yet: the api sends the active account. Without it the route
+  does not exist.
 * **Kill switch and execution policy (R5-H3-D).** ``--kill-switch-file`` names a
   file whose presence refuses every write (423). Without it, writes are refused
   as well. ``--execution-policy`` loads the gateway-local DEMO account and symbol
@@ -44,6 +49,7 @@ TOKEN_ENV = "MAQ_GATEWAY_TOKEN"
 KILL_SWITCH_ENV = "MAQ_GATEWAY_KILL_SWITCH_FILE"
 POLICY_ENV = "MAQ_GATEWAY_EXECUTION_POLICY"
 PASSWORD_ENV = "MAQ_MT5_PASSWORD"
+ADMIN_TOKEN_ENV = "MAQ_GATEWAY_ADMIN_TOKEN"
 REQUIRE_FILES_ENV = "MAQ_GATEWAY_REQUIRE_SECRET_FILES"
 # Explicit allowlist (ipaddress.is_private also counts documentation and reserved ranges).
 PRIVATE_NETWORKS = tuple(
@@ -175,12 +181,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         token = secret_setting(TOKEN_ENV, require_files=args.require_secret_files) or ""
         password = secret_setting(PASSWORD_ENV, require_files=args.require_secret_files)
+        admin_token = secret_setting(ADMIN_TOKEN_ENV, require_files=args.require_secret_files)
     except SecretError as error:
         print(f"Refusing to start: {error}.", file=sys.stderr)
         return 2
     if len(token) < 16:
         print(f"Set {TOKEN_ENV} (or {TOKEN_ENV}_FILE) to a random string of at least 16 "
               "characters.", file=sys.stderr)  # fmt: skip
+        return 2
+    if admin_token is not None and (len(admin_token) < 16 or admin_token == token):
+        print(f"{ADMIN_TOKEN_ENV} must be at least 16 characters and differ from {TOKEN_ENV}.",
+              file=sys.stderr)  # fmt: skip
         return 2
     if not 1_000 <= args.mt5_timeout_ms <= 600_000:
         print("--mt5-timeout-ms must be between 1000 and 600000.", file=sys.stderr)
@@ -234,8 +245,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 broker.set_server_time_offset(timedelta(hours=detected))
                 clock.configured_offset_hours, clock.source, clock.detail = detected, "auto", why
                 print(f"maq-gateway: trade server offset detected as UTC{detected:+g} ({why})")
-        account = await broker.account()
-        if account.kind.value != "demo":
+        try:
+            account = await broker.account()
+        except BrokerConnectionError:
+            if admin_token is None:
+                raise
+            account = None  # not logged in yet: the api sends the active DEMO account
+            print("maq-gateway: the terminal is not logged into an account yet; waiting for "
+                  "POST /admin/session (data routes answer until then with an error)")  # fmt: skip
+        if account is not None and account.kind.value != "demo":
             print(
                 f"Refusing to serve: the terminal is logged into a {account.kind.value.upper()} "
                 "account. Phase 2 allows DEMO accounts only.",
@@ -244,13 +262,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             await broker.close()
             return 3
         scheme = "https" if args.ssl_certfile else "http"
-        print(
-            f"maq-gateway: DEMO account {mask_login(account.login)} on {account.server}; "
-            f"read-only, writes locked; listening on {scheme}://{args.host}:{args.port}"
-        )
+        who = (f"DEMO account {mask_login(account.login)} on {account.server}" if account
+               else "no account yet")  # fmt: skip
+        print(f"maq-gateway: {who}; read-only, writes locked; listening on "
+              f"{scheme}://{args.host}:{args.port}"
+              + ("; admin session route enabled" if admin_token else ""))  # fmt: skip
         switch = GatewayKillSwitch(Path(args.kill_switch_file) if args.kill_switch_file else None)
+        fatal: list[int] = []
+        server_ref: list[Any] = []
+
+        def on_fatal(code: int) -> None:  # a non-DEMO account could not be undone
+            fatal.append(code)
+            if server_ref:
+                server_ref[0].should_exit = True
+
+        bootstrap = ((int(args.login), password, args.server)
+                     if args.login and password and args.server else None)  # fmt: skip
         app = create_app(broker, token=token, poll=broker.poll, poll_interval=args.poll_interval,
-                         server_clock=clock, kill_switch=switch)  # fmt: skip
+                         server_clock=clock, kill_switch=switch, admin_token=admin_token,
+                         bootstrap_account=bootstrap, on_fatal=on_fatal)  # fmt: skip
         config = uvicorn.Config(
             app,
             host=args.host,
@@ -259,10 +289,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             ssl_keyfile=args.ssl_keyfile,
             access_log=False,  # request lines can carry symbols and ids; keep the console quiet
         )
+        server = uvicorn.Server(config)
+        server_ref.append(server)
         try:
-            await uvicorn.Server(config).serve()
+            await server.serve()
         finally:
             await broker.close()
+        if fatal:
+            print("Stopped: a non-DEMO account was logged in and the previous DEMO account could "
+                  "not be restored. Phase 2 allows DEMO accounts only.", file=sys.stderr)  # fmt: skip
+            return fatal[0]
         return 0
 
     try:

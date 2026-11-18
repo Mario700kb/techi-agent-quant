@@ -25,7 +25,16 @@ from fastapi.responses import FileResponse, JSONResponse
 from maq_api import __version__
 from maq_api.context import AppContext
 from maq_api.logging_setup import RequestContextMiddleware
-from maq_api.routes import analysis, auth, config_center, operator, settings, system, trading
+from maq_api.routes import (
+    analysis,
+    auth,
+    config_center,
+    mt5_accounts,
+    operator,
+    settings,
+    system,
+    trading,
+)
 from maq_api.routes.deps import authorize
 from maq_api.security.auth import AuthError
 from maq_api.services.analysis import AgentFactory
@@ -62,6 +71,13 @@ ALLOWED_WRITE_ROUTES = frozenset(
         # Settings → AI Providers (ADR-0018): reauth on every write; none reaches a broker
         ("POST", f"{API_PREFIX}/config/ai-accounts"),
         ("PUT", f"{API_PREFIX}/config/paid-analysis"),
+        # Settings → MT5 accounts (ADR-0018 §5): reauth on every write; login only, no orders
+        ("POST", f"{API_PREFIX}/config/mt5-accounts"),
+        ("PUT", f"{API_PREFIX}/config/mt5-accounts/{{account_id}}"),
+        ("PUT", f"{API_PREFIX}/config/mt5-accounts/{{account_id}}/password"),
+        ("POST", f"{API_PREFIX}/config/mt5-accounts/{{account_id}}/activate"),
+        ("POST", f"{API_PREFIX}/config/mt5-accounts/{{account_id}}/deactivate"),
+        ("POST", f"{API_PREFIX}/config/mt5-accounts/{{account_id}}/delete"),
         ("PUT", f"{API_PREFIX}/config/ai-accounts/{{account_id}}"),
         ("PUT", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/key"),
         ("POST", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/test"),
@@ -127,6 +143,8 @@ def create_app(
                 asyncio.create_task(_repeat(context.ingest, app_settings.ingest_poll_seconds))
             )
             tasks.append(asyncio.create_task(context.monitor.run_forever()))
+            if context.gateway_admin.configured:  # keep the gateway on the active DEMO account
+                tasks.append(asyncio.create_task(_repeat(context.mt5_reconciler.tick, 30)))
         try:
             yield
         finally:
@@ -233,6 +251,7 @@ def create_app(
         settings.router,
         operator.router,
         config_center.router,
+        mt5_accounts.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
 

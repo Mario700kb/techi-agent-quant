@@ -188,6 +188,9 @@ class FakeMT5(types.ModuleType):
             "leverage": 100,
             "currency": "USD",
         }
+        # Accounts mt5.login() accepts: login -> record with "password" and "server".
+        self.accounts: dict[int, dict[str, Any]] = {}
+        self.login_calls: list[tuple[int, str]] = []
         self.symbols: dict[str, dict[str, Any]] = {}
         self.positions: list[dict[str, Any]] = []
         self.orders: list[dict[str, Any]] = []
@@ -259,6 +262,26 @@ class FakeMT5(types.ModuleType):
 
     def shutdown(self) -> None:
         self.initialized = False
+
+    def add_account(self, login: int, password: str, server: str, trade_mode: int = 0,
+                    **extra: Any) -> None:  # fmt: skip
+        """An account mt5.login() can switch to (trade_mode 0 = DEMO, 2 = REAL)."""
+        self.accounts[login] = {"login": login, "password": password, "server": server,
+                                "trade_mode": trade_mode, "balance": 5000.0, "equity": 5000.0,
+                                "margin": 0.0, "margin_free": 5000.0, "leverage": 100,
+                                "currency": "USD", **extra}  # fmt: skip
+
+    def login(
+        self, login: int, password: str = "", server: str = "", timeout: int = 60_000
+    ) -> bool:
+        self.login_calls.append((login, server))
+        account = self.accounts.get(login)
+        if account is None or account["password"] != password or account["server"] != server:
+            self.error = (-6, "Terminal: Authorization failed")
+            return False
+        self.account = {k: v for k, v in account.items() if k != "password"}
+        self.error = (1, "Success")
+        return True
 
     def last_error(self) -> tuple[int, str]:
         return self.error

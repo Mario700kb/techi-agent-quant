@@ -35,7 +35,7 @@ ROUTES = [
     "instruments/analysed", "risk", "broker", "market", "market/EURUSD/history",
     "trading/positions", "trading/deals", "paper", "events", "events/engine", "settings",
     "market/specs", "timeframes/analysed", "analysis/config", "analysis/requests", "runtime",
-    "config/ai-providers", "config/ai-accounts",
+    "config/ai-providers", "config/ai-accounts", "config/mt5-accounts",
 ]  # fmt: skip
 POST_ROUTES = ["gateway/diagnostics"]  # records an event, so it is not a GET (ADR-0015 §3)
 
@@ -99,6 +99,10 @@ def add_ai_account(client: TestClient) -> None:
         ai_accounts.record_test(db, None, account, providers.TestResult(
             "yes", "key accepted (models listed; no prompt sent)", 85.0,
             ["claude-opus-5-5", "claude-sonnet-5-5"]))  # fmt: skip
+        from maq_api.services import mt5_accounts
+
+        mt5_accounts.create(db, None, store, label="Demo main", server="MetaQuotes-Demo",
+                            login="12345678", password="contract-fixture-pass")  # fmt: skip
 
 
 def test_loaded_contract(

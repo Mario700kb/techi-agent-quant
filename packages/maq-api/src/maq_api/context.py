@@ -45,6 +45,8 @@ class AppContext:
     recorder: EventRecorder
     monitor: MarketMonitor
     analysis: AnalysisService = field(init=False)
+    gateway_admin: Any = field(init=False)  # services.mt5_accounts.GatewayAdmin (ADR-0018 §5)
+    mt5_reconciler: Any = field(init=False)
     auth: AuthService = field(init=False)
     build: BuildInfo = field(init=False)
     head: HeadWatcher = field(init=False)
@@ -87,6 +89,14 @@ class AppContext:
             admin_networks=settings.admin_networks,
             loopback_is_local=not behind_proxy,  # R5-D P1-3
         )
+        from maq_api.services.mt5_accounts import GatewayAdmin, Mt5Reconciler
+
+        context.gateway_admin = GatewayAdmin(
+            url=settings.gateway_url, admin_token=settings.gateway_admin_token,
+            read_token=settings.gateway_token, verify=settings.gateway_ca_bundle or True,
+        )  # fmt: skip
+        context.mt5_reconciler = Mt5Reconciler(database, context.gateway_admin,
+                                               lambda: context.auth.store())  # fmt: skip
         context.analysis = AnalysisService(
             database=database, recorder=recorder, monitor=context.monitor, config=context.config,
             project_root=str(settings.project_root), paid_enabled=settings.paid_analysis_enabled,

@@ -11,6 +11,8 @@ import type {
   AiAccountsView,
   AiAccountView,
   AiProvidersView,
+  Mt5AccountsView,
+  Mt5AccountView,
   Reauth,
   AnalysisConfigView,
   AnalysisPreferences,
@@ -210,3 +212,22 @@ export const aiConfig = {
 };
 
 export type Api = typeof api;
+
+const mt5Account = (id: string) => `/config/mt5-accounts/${encodeURIComponent(id)}`;
+
+/**
+ * Settings → MT5 accounts (ADR-0018 §5). DEMO only; activating logs the terminal in through the
+ * gateway admin route. The account password is sent once and never comes back.
+ */
+export const mt5Config = {
+  accounts: () => get<Mt5AccountsView>("/config/mt5-accounts"),
+  create: (reauth: Reauth, body: { label: string; server: string; login: string; account_password: string }) =>
+    request<Mt5AccountView>("POST", "/config/mt5-accounts", undefined, { ...body, ...reauth }),
+  update: (id: string, version: number, reauth: Reauth, changes: { label?: string; server?: string; login?: string }) =>
+    request<Mt5AccountView>("PUT", mt5Account(id), undefined, { ...changes, version, ...reauth }),
+  setPassword: (id: string, reauth: Reauth, accountPassword: string) =>
+    request<Mt5AccountView>("PUT", `${mt5Account(id)}/password`, undefined, { account_password: accountPassword, ...reauth }),
+  activate: (id: string, reauth: Reauth) => request<Mt5AccountView>("POST", `${mt5Account(id)}/activate`, undefined, reauth),
+  deactivate: (id: string, reauth: Reauth) => request<Mt5AccountView>("POST", `${mt5Account(id)}/deactivate`, undefined, reauth),
+  remove: (id: string, reauth: Reauth) => request<{ deleted: string }>("POST", `${mt5Account(id)}/delete`, undefined, reauth),
+};

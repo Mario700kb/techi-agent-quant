@@ -1,0 +1,231 @@
+"""Settings → MT5 accounts (ADR-0018 §5, plan F4), end to end with the real gateway app.
+
+The api's ``GatewayAdmin`` talks to the gateway FastAPI app in-process (Starlette's test
+transport); the gateway drives a simulated MT5 terminal. Synthetic accounts and passwords only.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from maq_api.db.models import BrokerAccount, ConfigAuditEvent, Credential
+from maq_api.services import mt5_accounts
+from maq_api.services.mt5_accounts import GatewayAdmin, Mt5Reconciler
+from maq_brokers.mt5 import Mt5Broker
+from maq_core.clock import ManualClock
+from maq_mt5_gateway.app import create_app as create_gateway
+from tests.auth_support import PASSWORD, fresh_code
+from tests.fakes import mt5 as c
+from tests.fakes.mt5_server import SimulatedTerminal
+
+API = "/api/v1/config/mt5-accounts"
+TOKEN, ADMIN = "r" * 32, "a" * 32
+T0 = datetime(2026, 11, 18, 12, tzinfo=UTC)
+DEMO_PASS = "synthetic-demo-pass"
+OTHER_PASS = "synthetic-other-pass"
+
+
+@pytest.fixture
+def gateway() -> Iterator[tuple[SimulatedTerminal, TestClient]]:
+    sim = SimulatedTerminal(now=T0)
+    sim.add_symbol("EURUSD", bid=1.1, ask=1.1001)
+    sim.account = {**sim.account, "trade_mode": c.ACCOUNT_TRADE_MODE_DEMO, "login": 10000001,
+                   "server": "Boot-Demo"}  # fmt: skip
+    sim.add_account(10000001, "boot-pass", "Boot-Demo")
+    sim.add_account(20000002, DEMO_PASS, "Mq-Demo")
+    sim.add_account(30000003, OTHER_PASS, "Mq-Demo")
+    sim.add_account(40000004, DEMO_PASS, "Real-Srv", trade_mode=c.ACCOUNT_TRADE_MODE_REAL)
+    broker = Mt5Broker(sim, clock=ManualClock(T0))
+    asyncio.run(broker.connect())
+    app = create_gateway(broker, token=TOKEN, admin_token=ADMIN,
+                         bootstrap_account=(10000001, "boot-pass", "Boot-Demo"))  # fmt: skip
+    with TestClient(app, base_url="http://gw") as client:
+        yield sim, client
+
+
+@pytest.fixture
+def api(client: TestClient, gateway: tuple[SimulatedTerminal, TestClient]) -> TestClient:
+    _, gw = gateway
+
+    def forward(request: httpx.Request) -> httpx.Response:  # api -> the gateway app in-process
+        answer = gw.request(request.method, request.url.path, headers=dict(request.headers),
+                            content=request.content)  # fmt: skip
+        return httpx.Response(answer.status_code, content=answer.content,
+                              headers={"content-type": answer.headers.get("content-type", "")})  # fmt: skip
+
+    context = client.app.state.context  # type: ignore[attr-defined]
+    context.gateway_admin = GatewayAdmin(url="http://gw", admin_token=ADMIN, read_token=TOKEN,
+                                         transport=httpx.MockTransport(forward))  # fmt: skip
+    return client
+
+
+def reauth(client: TestClient) -> dict[str, str]:
+    return {"password": PASSWORD, "code": fresh_code(client, client.operator.secret)}  # type: ignore[attr-defined]
+
+
+def add(client: TestClient, login: str = "20000002", server: str = "Mq-Demo",
+        password: str = DEMO_PASS, label: str = "Demo main") -> httpx.Response:  # fmt: skip
+    return client.post(API, json={"label": label, "server": server, "login": login,
+                                  "account_password": password, **reauth(client)})  # fmt: skip
+
+
+def audit_dump(client: TestClient) -> str:
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        rows = db.scalars(select(ConfigAuditEvent)).all()
+        return json.dumps([[r.action, r.summary, r.details] for r in rows])
+
+
+class TestStore:
+    def test_the_password_is_write_only_and_the_login_masked(self, api: TestClient) -> None:
+        created = add(api)
+        assert created.status_code == 201, created.text
+        body = created.json()
+        assert body["login_masked"] == "*****002" and body["is_active"] is False
+        assert body["status"] == "untested" and body["password"]["fingerprint"]
+        texts = [created.text, api.get(API).text]
+        for text in texts:
+            assert DEMO_PASS not in text and "20000002" not in text
+        dumped = audit_dump(api)
+        assert DEMO_PASS not in dumped and "20000002" not in dumped
+        assert "config.broker_account_created" in dumped and "credential.created" in dumped
+        with api.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+            cred = db.scalars(select(Credential).where(Credential.kind == "mt5_password")).one()
+            assert DEMO_PASS.encode() not in cred.ciphertext
+
+    def test_writes_need_reauth_and_valid_values(self, api: TestClient) -> None:
+        bare = api.post(API, json={"label": "x", "server": "Mq-Demo", "login": "20000002",
+                                   "account_password": DEMO_PASS})  # fmt: skip
+        assert bare.status_code == 403 and bare.json() == {"error": "reauth_required"}
+        bad = api.post(API, json={"label": "x", "server": "Mq-Demo", "login": "12ab",
+                                  "account_password": DEMO_PASS, **reauth(api)})  # fmt: skip
+        assert bad.status_code == 422 and bad.json()["error"] == "invalid_login"
+        assert add(api).status_code == 201
+        assert add(api, label="again").json()["error"] == "account_exists"
+
+
+class TestActivate:
+    def test_activation_logs_the_gateway_into_the_demo_account(
+        self, api: TestClient, gateway: tuple[SimulatedTerminal, TestClient]
+    ) -> None:
+        sim, _ = gateway
+        first = add(api).json()
+        second = add(api, login="30000003", password=OTHER_PASS, label="Demo two").json()
+        on = api.post(f"{API}/{first['id']}/activate", json=reauth(api))
+        assert on.status_code == 200, on.text
+        assert on.json()["is_active"] is True and on.json()["status"] == "connected"
+        assert on.json()["account_kind"] == "demo"
+        assert sim.account is not None and sim.account["login"] == 20000002
+        switched = api.post(f"{API}/{second['id']}/activate", json={})  # inside the 5-min window
+        assert switched.status_code == 200 and switched.json()["is_active"] is True
+        assert sim.account["login"] == 30000003
+        accounts = {a["id"]: a for a in api.get(API).json()["accounts"]}
+        assert accounts[first["id"]]["is_active"] is False  # one active account
+        assert DEMO_PASS not in audit_dump(api) and OTHER_PASS not in audit_dump(api)
+
+    def test_a_real_account_is_refused_and_never_active(
+        self, api: TestClient, gateway: tuple[SimulatedTerminal, TestClient]
+    ) -> None:
+        sim, _ = gateway
+        real = add(api, login="40000004", server="Real-Srv", label="Real one").json()
+        refused = api.post(f"{API}/{real['id']}/activate", json=reauth(api))
+        assert refused.status_code == 409 and refused.json()["error"] == "login_rejected"
+        assert refused.json()["is_active"] is False and refused.json()["status"] == "rejected"
+        assert "DEMO only" in refused.json()["message"]
+        assert sim.account is not None and sim.account["login"] == 10000001  # previous DEMO back
+        with api.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+            assert mt5_accounts.active(db) is None
+        assert "broker_account.refused" in audit_dump(api)
+
+    def test_a_wrong_password_fails_without_echo(self, api: TestClient) -> None:
+        wrong = add(api, password="not-the-password").json()
+        failed = api.post(f"{API}/{wrong['id']}/activate", json=reauth(api))
+        assert failed.status_code == 502 and failed.json()["error"] == "login_failed"
+        assert failed.json()["is_active"] is False and "not-the-password" not in failed.text
+
+    def test_without_the_admin_route_activation_is_refused(self, client: TestClient) -> None:
+        created = add(client).json()
+        refused = client.post(f"{API}/{created['id']}/activate", json=reauth(client))
+        assert refused.status_code == 409 and refused.json()["error"] == "gateway_admin_unavailable"
+        assert client.get(API).json()["gateway_admin"] is False
+
+    def test_an_active_account_keeps_its_server_and_login(self, api: TestClient) -> None:
+        account = add(api).json()
+        active = api.post(f"{API}/{account['id']}/activate", json=reauth(api)).json()
+        moved = api.put(f"{API}/{account['id']}", json={"version": active["version"],
+                                                         "login": "30000003"})  # fmt: skip
+        assert moved.status_code == 409 and moved.json()["error"] == "account_active"
+        renamed = api.put(f"{API}/{account['id']}", json={"version": active["version"],
+                                                           "label": "Renamed"})  # fmt: skip
+        assert renamed.status_code == 200 and renamed.json()["label"] == "Renamed"
+        stale = api.put(f"{API}/{account['id']}", json={"version": active["version"],
+                                                         "label": "Again"})  # fmt: skip
+        assert stale.status_code == 409 and stale.json()["error"] == "version_conflict"
+        off = api.post(f"{API}/{account['id']}/deactivate", json={})
+        assert off.json()["is_active"] is False
+        gone = api.post(f"{API}/{account['id']}/delete", json={})
+        assert gone.status_code == 200 and api.get(API).json()["accounts"] == []
+
+
+class TestReconcile:
+    def test_the_active_account_is_restored_after_a_gateway_restart(
+        self, api: TestClient, gateway: tuple[SimulatedTerminal, TestClient]
+    ) -> None:
+        sim, _ = gateway
+        account = add(api).json()
+        api.post(f"{API}/{account['id']}/activate", json=reauth(api))
+        context = api.app.state.context  # type: ignore[attr-defined]
+        now = [100.0]
+        reconciler = Mt5Reconciler(context.database, context.gateway_admin,
+                                   lambda: context.auth.store(), clock=lambda: now[0])  # fmt: skip
+        assert reconciler.tick() == "ok"
+        sim.login(10000001, "boot-pass", "Boot-Demo")  # a restart came back on another account
+        assert reconciler.tick() == "connected"
+        assert sim.account is not None and sim.account["login"] == 20000002
+        assert reconciler.tick() == "ok"
+        # A failing login backs off instead of retrying every tick.
+        sim.accounts[20000002]["password"] = "changed-at-the-broker"
+        sim.login(10000001, "boot-pass", "Boot-Demo")
+        assert reconciler.tick() == "failed"
+        assert reconciler.tick() == "waiting"
+        now[0] += 61
+        assert reconciler.tick() == "failed"
+        now[0] += 61
+        assert reconciler.tick() == "waiting"  # the wait doubled to 120 s
+        logins = [call for call in sim.login_calls if call[0] == 20000002]
+        assert len(logins) == 4  # activate, reconcile, two backed-off retries
+
+    def test_no_active_account_means_nothing_to_do(self, api: TestClient) -> None:
+        context = api.app.state.context  # type: ignore[attr-defined]
+        reconciler = Mt5Reconciler(context.database, context.gateway_admin,
+                                   lambda: context.auth.store())  # fmt: skip
+        assert reconciler.tick() == "idle"
+
+
+def test_the_admin_token_must_differ_from_the_read_token(settings: Any, tmp_path: Any) -> None:
+    from maq_api.settings import ApiSettings, SettingsError
+
+    shared = tmp_path / "token"
+    shared.write_text("x" * 32)
+    with pytest.raises(SettingsError, match="ADMIN_TOKEN"):
+        ApiSettings.from_env({"MAQ_GATEWAY_TOKEN_FILE": str(shared),
+                              "MAQ_GATEWAY_ADMIN_TOKEN_FILE": str(shared)})  # fmt: skip
+
+
+def test_an_active_row_must_be_demo_in_the_database(client: TestClient) -> None:
+    """ck_broker_accounts_active_is_demo: even a direct write cannot store a REAL account as active."""
+    from sqlalchemy.exc import IntegrityError
+
+    context = client.app.state.context  # type: ignore[attr-defined]
+    with pytest.raises(IntegrityError), context.database.session() as db:
+        db.add(BrokerAccount(label="x", server="s", login="12345678", is_active=True,
+                             account_kind="real", status="connected"))  # fmt: skip
+        db.flush()

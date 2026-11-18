@@ -92,7 +92,7 @@ PY
 
 step "postgres + migrate + throw-away admin"
 "${C[@]}" up -d postgres
-"${C[@]}" run --rm migrate | grep -q "revision: 0005" || fail "migrate did not reach 0005"
+"${C[@]}" run --rm migrate | grep -q "revision: 0005a" || fail "migrate did not reach 0005a"
 password="Edge-$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))')"
 printf '%s\n%s\n' "$password" "$password" \
   | "${C[@]}" run --rm -T --no-deps api admin create --username edge-admin > /dev/null

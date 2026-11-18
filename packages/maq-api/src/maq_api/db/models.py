@@ -617,3 +617,43 @@ class AiAccountTest(Base):
     models: Mapped[dict[str, Any] | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     created_by: Mapped[str | None] = mapped_column(ForeignKey("operators.id", ondelete="SET NULL"))
+
+
+# =========================================================================== 0005a broker_accounts
+# ADR-0018 §5: MT5 DEMO accounts. The password lives in `credentials` (kind "mt5_password");
+# the login is served masked only. One active row at most; an active row is always DEMO.
+class BrokerAccount(Base):
+    __tablename__ = "broker_accounts"
+    __table_args__ = (
+        CheckConstraint("status IN ('untested', 'connected', 'failed', 'rejected')",
+                        name="ck_broker_accounts_status"),
+        CheckConstraint("NOT is_active OR account_kind = 'demo'",
+                        name="ck_broker_accounts_active_is_demo"),
+        Index("uq_broker_accounts_one_active", "is_active", unique=True,
+              postgresql_where=text("is_active AND deleted_at IS NULL"),
+              sqlite_where=text("is_active AND deleted_at IS NULL")),
+        Index("uq_broker_accounts_server_login", "server", "login", unique=True,
+              postgresql_where=text("deleted_at IS NULL"), sqlite_where=text("deleted_at IS NULL")),
+    )  # fmt: skip
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    label: Mapped[str] = mapped_column(String(64))
+    server: Mapped[str] = mapped_column(String(128))
+    login: Mapped[str] = mapped_column(String(20))
+    credential_id: Mapped[str | None] = mapped_column(
+        ForeignKey("credentials.id", ondelete="SET NULL")
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16), default="untested")
+    status_detail: Mapped[str | None] = mapped_column(String(255))
+    account_kind: Mapped[str | None] = mapped_column(String(16))
+    last_checked_at: Mapped[datetime | None]
+    last_success_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow, onupdate=utcnow)
+    updated_by: Mapped[str | None] = mapped_column(ForeignKey("operators.id", ondelete="SET NULL"))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    deleted_at: Mapped[datetime | None]
+
+    def __repr__(self) -> str:  # never the login
+        return f"BrokerAccount(id={self.id!r}, server={self.server!r}, active={self.is_active})"

@@ -234,6 +234,22 @@ class Mt5Broker:
         self._seen_deals.update(int(d.ticket) for d in await self._history_deals())
         self._publish(ConnectionChanged(ts=self._clock.now(), connected=True))
 
+    async def login(self, login: int, password: str, server: str) -> AccountState:
+        """Switch the terminal to another account (``mt5.login``) and read it fresh.
+
+        Used only by the gateway's admin route (ADR-0018 §5). It changes which account is
+        logged in; it never sends an order. The caller checks the account kind (DEMO only).
+        The password is passed to the local terminal and never logged or returned.
+        """
+        ok = await self._call("login", int(login), password=password, server=server,
+                              timeout=self._timeout_ms)  # fmt: skip
+        if not ok:
+            raise BrokerConnectionError(f"MT5 login failed: {await self._last_error()}")
+        self._login, self._password, self._server = int(login), password, server
+        self._connected = True
+        self._seen_deals = {int(d.ticket) for d in await self._history_deals()}  # not news
+        return await self.account()
+
     async def close(self) -> None:
         if self._connected:
             await self._call("shutdown")

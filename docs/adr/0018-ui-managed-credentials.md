@@ -187,6 +187,26 @@
      confirmation, within the cap;
    - nothing runs automatically.
 
+## Implementation notes (F3, F4; 2026-11-18)
+
+- **Routes.** AI providers: `/api/v1/config/ai-accounts…` and `/config/paid-analysis`. MT5:
+  `/api/v1/config/mt5-accounts…` (create, update, password, activate, deactivate, delete).
+  These follow CONFIGURATION_CENTER, not the `/admin/credentials/…` sketch in §2. All writes are
+  `manage_credentials`, listed in `ALLOWED_WRITE_ROUTES`, CSRF/Origin-checked and reauthed.
+- **Storage.** `ai_accounts` (migration 0005) and `broker_accounts` (0005a). Credential kinds
+  `ai_api_key` (owner `ai_account`) and `mt5_password` (owner `broker_account`). A database
+  check keeps an active broker account DEMO; a partial unique index allows one active row.
+- **Gateway.** `MAQ_GATEWAY_ADMIN_TOKEN_FILE` (two file copies: `techi_gateway_admin_token`
+  10001 for the api, `techi_gateway_admin_token_mt5` 10003 for the gateway; it must differ
+  from the read token) enables `POST /admin/session`. With it, the gateway also starts when the
+  terminal is not logged in yet. A non-DEMO login is undone (back to the previous DEMO
+  account) or ends the gateway with exit 3 (the supervisor's sentinel).
+- **Reconcile.** Every 30 s the api compares the gateway's `/status` (masked login, server)
+  with the active account and logs in again on a mismatch; failures wait 60 s doubling to
+  15 min. A refused (non-DEMO) account is deactivated, which stops it.
+- The `techi_mt5_password` file secret and `TECHI_MT5_LOGIN/SERVER` remain the bootstrap
+  until a UI account is active (§5.4).
+
 ## Amendment 1 (operator, 2026-11-18): a 5-minute reauth window
 
 The operator found one TOTP code per change too slow: each code is single-use, so a second

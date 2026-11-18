@@ -1,0 +1,188 @@
+// Settings → MT5 accounts (ADR-0018 §5, plan F4).
+//
+// DEMO accounts only. "Activate" logs the MT5 terminal into the account through the gateway's
+// admin route; a REAL account is refused and never kept. The password is write-only: typed
+// here, sent once, then cleared. The login is only ever shown masked. Orders stay locked.
+
+import { useQueryClient } from "@tanstack/react-query";
+import { MonitorCog, ShieldCheck } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { mt5Config } from "../api/client";
+import { useMt5Accounts } from "../api/hooks";
+import type { Mt5AccountView, Mt5AccountsView } from "../api/types";
+import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
+import { Badge, Button, Card, KeyValue, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
+import type { Tone } from "../lib/status";
+
+const STATUS: Record<Mt5AccountView["status"], { tone: Tone; label: string }> = {
+  connected: { tone: "ok", label: "CONNECTED" },
+  untested: { tone: "neutral", label: "NOT LOGGED IN YET" },
+  failed: { tone: "bad", label: "LOGIN FAILED" },
+  rejected: { tone: "bad", label: "REFUSED: NOT DEMO" },
+};
+
+export function Mt5AccountsPage() {
+  const accounts = useMt5Accounts();
+  const until = accounts.data?.reauth_expires_at ?? null;
+  const windowOpen = useWindowOpen(until);
+  const reauth = useReauth(windowOpen, [["mt5-accounts"], ["broker"], ["overview"]]);
+  return (
+    <>
+      <PageHeader
+        title="MT5 accounts"
+        description="DEMO accounts for the MetaTrader 5 terminal. Passwords are stored encrypted on the server and never shown again."
+      />
+      <QueryView query={accounts}>{(data) => <Body data={data} ask={reauth.ask} windowOpen={windowOpen} />}</QueryView>
+      {reauth.dialog}
+    </>
+  );
+}
+
+function Body({ data, ask, windowOpen }: { data: Mt5AccountsView; ask: Ask; windowOpen: boolean }) {
+  return (
+    <div className="space-y-4">
+      {!data.gateway_admin && (
+        <Notice tone="warn" title="Account switching is not available on this server">
+          Accounts can be stored, but activating needs the gateway admin route (MAQ_GATEWAY_ADMIN_TOKEN_FILE on the api and the
+          gateway). Until then the terminal keeps the account set up on the server.
+        </Notice>
+      )}
+      <p className="flex items-center gap-1.5 text-xs text-ink-3">
+        <ShieldCheck className="size-3.5" aria-hidden />
+        {data.notice} Changes need your password and an authenticator code; after that, 5 minutes without a code.
+        {windowOpen && data.reauth_expires_at && (
+          <Badge tone="ok">CONFIRMED UNTIL {new Date(data.reauth_expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</Badge>
+        )}
+      </p>
+      {data.accounts.map((account) => (
+        <AccountCard key={account.id} account={account} ask={ask} gatewayAdmin={data.gateway_admin} />
+      ))}
+      <AddAccountForm ask={ask} first={data.accounts.length === 0} />
+    </div>
+  );
+}
+
+function AddAccountForm({ ask, first }: { ask: Ask; first: boolean }) {
+  const [label, setLabel] = useState(first ? "Demo main" : "");
+  const [server, setServer] = useState("MetaQuotes-Demo");
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const body = { label: label.trim(), server: server.trim(), login: login.trim(), account_password: password };
+    ask({
+      title: "Store MT5 DEMO account",
+      detail: "The password is encrypted on the server. The account is stored inactive; activate it to log the terminal in.",
+      confirmLabel: "Store account",
+      run: (reauth) => mt5Config.create(reauth, body),
+      done: () => {
+        setPassword("");
+        setLogin("");
+      },
+    });
+  };
+  return (
+    <Card title="Add a DEMO account" actions={<MonitorCog className="size-4 text-ink-3" aria-hidden />}>
+      <form onSubmit={submit} aria-label="Add MT5 account" className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs text-ink-3">Label
+          <input className={FIELD} required maxLength={64} value={label} onChange={(e) => setLabel(e.target.value)} />
+        </label>
+        <label className="text-xs text-ink-3">Trade server
+          <input className={FIELD} required maxLength={128} value={server} onChange={(e) => setServer(e.target.value)} />
+        </label>
+        <label className="text-xs text-ink-3">Login (account number)
+          <input className={`${FIELD} font-mono`} required inputMode="numeric" autoComplete="off" maxLength={12} value={login}
+            onChange={(e) => setLogin(e.target.value)} />
+        </label>
+        <label className="text-xs text-ink-3">Password
+          <input type="password" className={FIELD} required autoComplete="new-password" maxLength={128} value={password}
+            onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        <div className="sm:col-span-2">
+          <Button type="submit" tone="primary" disabled={!label.trim() || !server.trim() || !login.trim() || !password}>Store account</Button>
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; ask: Ask; gatewayAdmin: boolean }) {
+  const client = useQueryClient();
+  const [label, setLabel] = useState(account.label);
+  const [newPassword, setNewPassword] = useState<string | null>(null);
+  useEffect(() => setLabel(account.label), [account.version, account.label]);
+  const status = STATUS[account.status];
+  return (
+    <section aria-label={`MT5 account ${account.label}`} className="space-y-3 rounded-xl border border-line bg-surface p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-semibold text-ink">{account.label}</span>
+        {account.is_active && <Badge tone="ok">ACTIVE</Badge>}
+        <Badge tone={status.tone} title={account.status_detail ?? undefined}>{status.label}</Badge>
+        {account.account_kind && <Badge tone={account.account_kind === "demo" ? "info" : "bad"}>{account.account_kind.toUpperCase()}</Badge>}
+      </div>
+      <KeyValue
+        items={[
+          ["Trade server", <span key="s" className="font-mono text-xs">{account.server}</span>],
+          ["Login", <span key="l" className="font-mono text-xs">{account.login_masked}</span>],
+          ["Password", account.password
+            ? <span key="p" className="font-mono text-xs text-ink-3">stored ({account.password.fingerprint})</span>
+            : <Badge key="p" tone="warn">MISSING</Badge>],
+          ["Last login", account.last_checked_at
+            ? <span key="c" className="text-xs">{account.status_detail ?? account.status} · <Timestamp iso={account.last_checked_at} /></span>
+            : "never"],
+        ]}
+      />
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="min-w-0 flex-1 text-xs text-ink-3">Label
+          <input className={FIELD} maxLength={64} value={label} onChange={(e) => setLabel(e.target.value)} />
+        </label>
+        <Button disabled={label.trim() === account.label || !label.trim()} onClick={() => ask({
+          title: "Rename account", confirmLabel: "Save",
+          run: (r) => mt5Config.update(account.id, account.version, r, { label: label.trim() }),
+        })}>Save label</Button>
+      </div>
+      {newPassword !== null && (
+        <form aria-label="Replace MT5 password" className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
+          e.preventDefault();
+          const value = newPassword;
+          ask({
+            title: `Replace the password of ${account.label}`, confirmLabel: "Replace password",
+            detail: "Use this after you changed the password at the broker. Activate again to log in with it.",
+            run: (r) => mt5Config.setPassword(account.id, r, value), done: () => setNewPassword(null),
+          });
+        }}>
+          <label className="min-w-0 flex-1 text-xs text-ink-3">New password
+            <input type="password" className={FIELD} autoComplete="new-password" maxLength={128} value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)} />
+          </label>
+          <Button type="submit" tone="primary" disabled={!newPassword}>Replace</Button>
+          <Button onClick={() => setNewPassword(null)}>Cancel</Button>
+        </form>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {account.is_active ? (
+          <Button onClick={() => ask({
+            title: `Stop managing ${account.label}`, confirmLabel: "Deactivate",
+            detail: "The terminal stays logged in as it is; the api stops restoring this account after restarts.",
+            run: (r) => mt5Config.deactivate(account.id, r),
+          })}>Deactivate</Button>
+        ) : (
+          <Button tone="primary" disabled={!gatewayAdmin || !account.password}
+            title={!gatewayAdmin ? "The gateway admin route is not configured" : !account.password ? "Store a password first" : undefined}
+            onClick={() => ask({
+              title: `Activate ${account.label}`, confirmLabel: "Log in and activate", danger: true,
+              detail: "The MT5 terminal logs into this account (this can take up to a minute). Only a DEMO account is accepted; the previous account is replaced.",
+              run: (r) => mt5Config.activate(account.id, r),
+              done: () => void client.invalidateQueries({ queryKey: ["market"] }),
+            })}>Activate</Button>
+        )}
+        <Button onClick={() => setNewPassword("")}>Replace password</Button>
+        <Button tone="danger" onClick={() => ask({
+          title: `Delete ${account.label}`, confirmLabel: "Delete account", danger: true,
+          detail: account.is_active ? "This is the active account: the terminal stays logged in, but the api stops managing it." : "The account and its password are removed.",
+          run: (r) => mt5Config.remove(account.id, r),
+        })}>Delete</Button>
+      </div>
+    </section>
+  );
+}

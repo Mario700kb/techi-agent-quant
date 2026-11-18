@@ -15,7 +15,9 @@
 # Secrets (TECHI_SECRETS_DIR, file secrets, never environment values):
 #   techi_gateway_token       10001 0400  the api's copy of the gateway bearer token
 #   techi_gateway_token_mt5   10003 0400  the same bytes, for the mt5 service
-#   techi_mt5_password        10003 0400  the DEMO account password
+#   techi_mt5_password        10003 0400  the DEMO account password (bootstrap fallback, ADR-0018 §5)
+#   techi_gateway_admin_token      10001 0400  the api's copy of the gateway ADMIN token (account
+#   techi_gateway_admin_token_mt5  10003 0400  switching; never the read token; the same bytes)
 #   techi_mt5_tls_cert / _key 10003 0400  the gateway certificate (SAN DNS:mt5) and key
 #   techi_mt5_ca              10001 0400  the CA that signed it (the api's trust anchor)
 
@@ -49,9 +51,11 @@ services:
       TECHI_MT5_SERVER_OFFSET: auto
       MAQ_GATEWAY_TOKEN_FILE: /run/secrets/techi_gateway_token_mt5
       MAQ_MT5_PASSWORD_FILE: /run/secrets/techi_mt5_password
+      MAQ_GATEWAY_ADMIN_TOKEN_FILE: /run/secrets/techi_gateway_admin_token_mt5
       TECHI_MT5_TLS_CERT: /run/secrets/techi_mt5_tls_cert
       TECHI_MT5_TLS_KEY: /run/secrets/techi_mt5_tls_key
-    secrets: [techi_gateway_token_mt5, techi_mt5_password, techi_mt5_tls_cert, techi_mt5_tls_key]
+    secrets: [techi_gateway_token_mt5, techi_mt5_password, techi_gateway_admin_token_mt5,
+              techi_mt5_tls_cert, techi_mt5_tls_key]
     volumes:
       - ${TECHI_MT5_DIR:?set TECHI_MT5_DIR (the lv_mt5 mount point, 10003:10003 0700)}:/var/lib/techi-mt5
     networks:
@@ -80,9 +84,10 @@ services:
     environment:
       MAQ_GATEWAY_URL: https://mt5:8765
       MAQ_GATEWAY_TOKEN_FILE: /run/secrets/techi_gateway_token
+      MAQ_GATEWAY_ADMIN_TOKEN_FILE: /run/secrets/techi_gateway_admin_token
       MAQ_GATEWAY_CA_BUNDLE: /run/secrets/techi_mt5_ca
       MAQ_DEPLOYMENT_TOPOLOGY: single_host   # one VM (INFRA-02): the gateway runs beside the api
-    secrets: [techi_gateway_token, techi_mt5_ca]
+    secrets: [techi_gateway_token, techi_gateway_admin_token, techi_mt5_ca]
     networks:
       mt5link: {}
 
@@ -101,6 +106,10 @@ secrets:
     file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_gateway_token_mt5
   techi_mt5_password:
     file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_mt5_password
+  techi_gateway_admin_token:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_gateway_admin_token
+  techi_gateway_admin_token_mt5:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_gateway_admin_token_mt5
   techi_mt5_tls_cert:
     file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_mt5_tls_cert
   techi_mt5_tls_key:

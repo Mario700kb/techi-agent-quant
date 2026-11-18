@@ -170,7 +170,7 @@ code reads, add it to the schema too.
 - Credential store: `maq_api.security` (file KEK `…_v<N>`, AES-256-GCM + AAD). TOTP is mandatory;
   there is no bypass flag. `secrets`/`admin` commands are host-only and never run from the web.
 - Tests sign in through the real flow (`tests/auth_support.py`; `make_client(authenticated=False)`
-  for anonymous cases). Migration head is 0005 (F3, ADR-0018); `test_migrations_roundtrip.py` checks every
+  for anonymous cases). Migration head is 0005a (F4, ADR-0018 §5); `test_migrations_roundtrip.py` checks every
   revision on SQLite and (with `MAQ_TEST_POSTGRES_URL`, db name `*_test`) PostgreSQL.
 - Local Docker (`compose.yaml`) is BLOCKED for real use until PostgreSQL 18.7 is verified; 18.6
   only in throw-away CI/test containers. Images by digest, binaries by SHA-256, actions by SHA.
@@ -262,6 +262,17 @@ code reads, add it to the schema too.
 - Tests: `unlocked_boundary` (root conftest) lifts the constants but keeps every other rule. Use it to
   test the defences behind the locks. `simulated_broker_writes` still bypasses the boundary for
   adapter mechanics.
+
+### F3/F4 additions (ADR-0018: UI-managed credentials)
+- Settings → AI Providers (`routes/config_center.py`, `services/ai_accounts.py`, `providers.py`,
+  `api_agents.py`) and Settings → MT5 accounts (`routes/mt5_accounts.py`,
+  `services/mt5_accounts.py`). Keys and passwords are write-only (credential store); every write
+  needs reauth (password + TOTP, or the 5-minute session window, Amendment 1).
+- Paid analysis needs the server ceiling `MAQ_API_ENABLE_PAID_ANALYSIS=1` AND the panel switch
+  (Amendment 2). AI API clients use `max_retries=0`; one call per agent, as before.
+- The gateway admin route `POST /admin/session` exists only with `MAQ_GATEWAY_ADMIN_TOKEN_FILE`
+  (never the read token). It logs in and reads the account kind; it has no order path. An active
+  broker account is always DEMO (api check + DB constraint + gateway refusal/exit 3).
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

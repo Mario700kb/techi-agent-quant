@@ -39,6 +39,14 @@ R5-H3-D (every write stays refused while the code constants refuse):
 * Every write attempt is logged (action, client order id, symbol, outcome),
   never the login or the token.
 
+ADR-0018 §5 (MT5 DEMO accounts from the dashboard): with an **admin token** (a separate file
+secret, never the read token) the gateway serves ``POST /admin/session``. It switches the
+terminal to another account with ``mt5.login`` and reads it fresh. A non-DEMO account is never
+kept: the gateway logs back into the previous DEMO account, or stops with exit 3 (the
+supervisor's non-DEMO sentinel). The route can only log in and read the account kind; it has
+no path to an order. The password goes to the local terminal only and is never logged or
+returned; responses carry a masked login.
+
 Order rejections are not errors: ``POST /orders`` answers 200 with a REJECTED
 ``OrderResult``. Events are served by long polling (``GET /events?after=&wait=``),
 which survives flaky networks and proxies better than a socket.
@@ -107,6 +115,18 @@ class CloseRequest(BaseModel):
     volume: Lots | None = None
 
 
+class SessionRequest(BaseModel):
+    """``POST /admin/session``: the DEMO account to log the terminal into."""
+
+    model_config = ConfigDict(extra="forbid")
+    login: int = Field(gt=0, lt=10**12)
+    password: str = Field(min_length=1, max_length=128)
+    server: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9 ._()\-]+$")
+
+    def __repr__(self) -> str:  # never print the password
+        return f"SessionRequest(login={mask_login(self.login)!r}, server={self.server!r})"
+
+
 class ModifyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     sl: float | None = Field(default=None, gt=0)
@@ -149,6 +169,7 @@ def mask_login(login: object) -> str | None:
 
 
 log = logging.getLogger("maq_mt5_gateway.writes")
+admin_log = logging.getLogger("maq_mt5_gateway.admin")
 
 #: Writes the gateway kill switch refuses. Close and cancel reduce risk and stay allowed.
 KILL_SWITCH_REFUSES = frozenset({WriteAction.SUBMIT, WriteAction.MODIFY})
@@ -222,6 +243,9 @@ def create_app(
     account_check_ttl: float = 30.0,
     server_clock: ServerClock | None = None,
     kill_switch: GatewayKillSwitch | None = None,
+    admin_token: str | None = None,
+    bootstrap_account: tuple[int, str, str] | None = None,
+    on_fatal: Callable[[int], None] | None = None,
 ) -> FastAPI:
     """Build the API around a connected broker.
 
@@ -233,6 +257,11 @@ def create_app(
     clock = server_clock or ServerClock()
     if len(token) < 16:
         raise ValueError("the gateway token must be at least 16 characters")
+    if admin_token is not None:
+        if len(admin_token) < 16:
+            raise ValueError("the gateway admin token must be at least 16 characters")
+        if secrets.compare_digest(admin_token, token):
+            raise ValueError("the admin token must differ from the read token (one per origin)")
     events = EventLog(event_capacity)
     account_guard = AccountGuard(broker, allowed_account_kinds, account_check_ttl)
     started = time.monotonic()
@@ -264,6 +293,15 @@ def create_app(
 
     auth = [Depends(authorized)]
     data = [Depends(authorized), Depends(demo_only)]
+
+    async def admin_authorized(authorization: Annotated[str | None, Header()] = None) -> None:
+        scheme, _, given = (authorization or "").partition(" ")
+        if (admin_token is None or scheme.lower() != "bearer"
+                or not secrets.compare_digest(given, admin_token)):  # fmt: skip
+            raise HTTPException(status_code=401, detail="missing or wrong admin token")
+
+    session_lock = asyncio.Lock()
+    last_good: list[tuple[int, str, str]] = [bootstrap_account] if bootstrap_account else []
 
     @app.exception_handler(AccountNotAllowedError)
     async def _not_demo(_: Request, error: AccountNotAllowedError) -> JSONResponse:
@@ -347,6 +385,45 @@ def create_app(
     async def _unavailable(_: Request, error: BrokerConnectionError) -> JSONResponse:
         return JSONResponse({"error": "broker_unavailable", "detail": str(error)}, status_code=502)
 
+    if admin_token is not None:
+
+        @app.post("/admin/session", dependencies=[Depends(admin_authorized)])
+        async def admin_session(body: SessionRequest) -> JSONResponse:
+            login = getattr(broker, "login", None)
+            if login is None:
+                raise HTTPException(status_code=501, detail={"error": "not_supported"})
+            async with session_lock:  # one account switch at a time
+                try:
+                    account = await login(body.login, body.password, body.server)
+                except BrokerConnectionError as error:
+                    admin_log.warning("admin session: login to %s on %s failed",
+                                      mask_login(body.login), body.server)  # fmt: skip
+                    return JSONResponse({"error": "login_failed", "detail": str(error)[:200]}, 502)
+                kind = account.kind.value
+                if kind not in allowed_account_kinds:
+                    restored = False
+                    if last_good:
+                        try:
+                            back = await login(*last_good[-1])
+                            restored = back.kind.value in allowed_account_kinds
+                        except BrokerConnectionError:
+                            restored = False
+                    with contextlib.suppress(BrokerConnectionError):
+                        await account_guard.fresh()
+                    admin_log.warning("admin session: %s account refused (DEMO only); previous "
+                                      "account restored: %s", kind.upper(), restored)  # fmt: skip
+                    if not restored and on_fatal is not None:
+                        on_fatal(3)  # stop serving; the supervisor writes the non-DEMO sentinel
+                    return JSONResponse({"error": "account_not_demo", "account_kind": kind,
+                                         "restored_previous": restored}, 423)  # fmt: skip
+                await account_guard.fresh()
+                last_good[:] = [(body.login, body.password, body.server)]
+                admin_log.info("admin session: DEMO account %s on %s", mask_login(account.login),
+                               account.server)  # fmt: skip
+                return JSONResponse({"account_kind": kind, "server": account.server,
+                                     "login_masked": mask_login(account.login),
+                                     "currency": account.currency})  # fmt: skip
+
     @app.get("/health")
     async def health() -> dict[str, str]:
         return {
@@ -382,6 +459,7 @@ def create_app(
             "allowed_account_kinds": sorted(allowed_account_kinds),
             "platform": platform.system() or "unknown",
             "server_time": clock.view(),
+            "admin_session": admin_token is not None,  # ADR-0018 §5 route present
         }
         try:
             acct = await broker.account()

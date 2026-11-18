@@ -98,6 +98,14 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     # Settings → AI Providers (ADR-0018): every write also needs password + TOTP (reauth)
     ("GET", f"{API}/config/ai-providers"): _R,
     ("PUT", f"{API}/config/paid-analysis"): _K,
+    # Settings → MT5 accounts (ADR-0018 §5)
+    ("GET", f"{API}/config/mt5-accounts"): _R,
+    ("POST", f"{API}/config/mt5-accounts"): _K,
+    ("PUT", f"{API}/config/mt5-accounts/{{account_id}}"): _K,
+    ("PUT", f"{API}/config/mt5-accounts/{{account_id}}/password"): _K,
+    ("POST", f"{API}/config/mt5-accounts/{{account_id}}/activate"): _K,
+    ("POST", f"{API}/config/mt5-accounts/{{account_id}}/deactivate"): _K,
+    ("POST", f"{API}/config/mt5-accounts/{{account_id}}/delete"): _K,
     ("GET", f"{API}/config/ai-accounts"): _R,
     ("GET", f"{API}/config/ai-accounts/{{account_id}}"): _R,
     ("POST", f"{API}/config/ai-accounts"): _K,

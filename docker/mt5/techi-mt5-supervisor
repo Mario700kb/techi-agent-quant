@@ -11,6 +11,7 @@
 #   TECHI_MT5_LOGIN / TECHI_MT5_SERVER   DEMO account and trade server (optional, together)
 #   TECHI_MT5_SERVER_OFFSET  trade-server UTC offset or "auto" (default auto)
 #   MAQ_GATEWAY_TOKEN_FILE, MAQ_MT5_PASSWORD_FILE   file secrets (the password is optional)
+#   MAQ_GATEWAY_ADMIN_TOKEN_FILE   optional admin token: enables POST /admin/session (ADR-0018 §5)
 #   TECHI_MT5_TLS_CERT, TECHI_MT5_TLS_KEY           gateway TLS (required)
 #   TECHI_MT5_TERMINAL       Windows path of terminal64.exe (default: C:\Program Files\MetaTrader 5)
 set -eu
@@ -30,6 +31,9 @@ for var in MAQ_GATEWAY_TOKEN_FILE TECHI_MT5_TLS_CERT TECHI_MT5_TLS_KEY; do
 done
 if [ -n "${MAQ_MT5_PASSWORD_FILE:-}" ] && [ ! -r "$MAQ_MT5_PASSWORD_FILE" ]; then
   log "MAQ_MT5_PASSWORD_FILE is not readable"; exit 2
+fi
+if [ -n "${MAQ_GATEWAY_ADMIN_TOKEN_FILE:-}" ] && [ ! -r "$MAQ_GATEWAY_ADMIN_TOKEN_FILE" ]; then
+  log "MAQ_GATEWAY_ADMIN_TOKEN_FILE is not readable"; exit 2
 fi
 if [ -n "${TECHI_MT5_LOGIN:-}" ] && [ -z "${TECHI_MT5_SERVER:-}" ]; then
   log "TECHI_MT5_LOGIN needs TECHI_MT5_SERVER"; exit 2
@@ -68,7 +72,10 @@ MAQ_GATEWAY_TOKEN_FILE=$(winpath "$MAQ_GATEWAY_TOKEN_FILE"); export MAQ_GATEWAY_
 if [ -n "${MAQ_MT5_PASSWORD_FILE:-}" ]; then
   MAQ_MT5_PASSWORD_FILE=$(winpath "$MAQ_MT5_PASSWORD_FILE"); export MAQ_MT5_PASSWORD_FILE
 fi
-unset MAQ_GATEWAY_TOKEN MAQ_MT5_PASSWORD
+if [ -n "${MAQ_GATEWAY_ADMIN_TOKEN_FILE:-}" ]; then
+  MAQ_GATEWAY_ADMIN_TOKEN_FILE=$(winpath "$MAQ_GATEWAY_ADMIN_TOKEN_FILE"); export MAQ_GATEWAY_ADMIN_TOKEN_FILE
+fi
+unset MAQ_GATEWAY_TOKEN MAQ_MT5_PASSWORD MAQ_GATEWAY_ADMIN_TOKEN
 set -- --host "$TECHI_MT5_GATEWAY_HOST" --port "${TECHI_MT5_GATEWAY_PORT:-8765}" \
   --terminal "$TERMINAL_WIN" --portable --require-secret-files \
   --ssl-certfile "$(winpath "$TECHI_MT5_TLS_CERT")" --ssl-keyfile "$(winpath "$TECHI_MT5_TLS_KEY")" \

@@ -7,14 +7,14 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, ShieldCheck } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ApiError, aiConfig } from "../api/client";
+import { useEffect, useState, type FormEvent } from "react";
+import { aiConfig } from "../api/client";
+import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { useAiAccounts, useAiProviders } from "../api/hooks";
-import type { AiAccountSettings, AiAccountView, AiProviderInfo, AiProvidersView, Reauth } from "../api/types";
-import { Badge, Button, Card, Grid, KeyValue, Modal, PageHeader, QueryView, Timestamp } from "../components/ui";
+import type { AiAccountSettings, AiAccountView, AiProviderInfo, AiProvidersView } from "../api/types";
+import { Badge, Button, Card, Grid, KeyValue, PageHeader, QueryView, Timestamp } from "../components/ui";
 import type { Tone } from "../lib/status";
 
-const FIELD = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
 
 const UNTESTED = { tone: "neutral" as Tone, label: "NOT TESTED" };
 const STATUS: Record<string, { tone: Tone; label: string }> = {
@@ -24,135 +24,13 @@ const STATUS: Record<string, { tone: Tone; label: string }> = {
   untested: { tone: "neutral", label: "NOT TESTED" },
 };
 
-export function errorText(error: unknown): string {
-  if (error instanceof ApiError) {
-    const detail = (error.detail ?? {}) as { error?: string; message?: string };
-    if (error.status === 401) {
-      return "Password or code not accepted. A code works only once: wait for the next code and try again.";
-    }
-    if (error.status === 429) return "Too many attempts. Wait a minute and try again.";
-    if (error.status === 503) return "The credential store is unavailable on the server.";
-    if (detail.message) return detail.message;
-    if (detail.error === "invalid_request") return "The values were not accepted (check the fields).";
-    return `The API refused the change (${detail.error ?? error.status}).`;
-  }
-  return "The request failed. Check the connection to the API.";
-}
-
-// ---------------------------------------------------------------- reauth dialog
-interface Pending {
-  title: string;
-  detail?: ReactNode;
-  confirmLabel: string;
-  danger?: boolean;
-  run: (reauth: Reauth) => Promise<unknown>;
-  done?: () => void;
-}
-
-interface Open extends Pending {
-  credentials: boolean;
-  error?: string;
-}
-
-function reauthRequired(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 403 && (error.detail as { error?: string } | null)?.error === "reauth_required";
-}
-
-/** True while this session's reauth window is open (re-evaluated every few seconds). */
-function useWindowOpen(until: string | null): boolean {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 5000);
-    return () => clearInterval(timer);
-  }, []);
-  return until !== null && Date.parse(until) > now;
-}
-
-function useReauth(windowOpen: boolean) {
-  const client = useQueryClient();
-  const [open, setOpen] = useState<Open | null>(null);
-  const finish = (pending: Pending) => {
-    pending.done?.();
-    setOpen(null);
-    void client.invalidateQueries({ queryKey: ["ai-accounts"] });
-    void client.invalidateQueries({ queryKey: ["analysis-config"] });
-    void client.invalidateQueries({ queryKey: ["agents"] });
-  };
-  const ask = (pending: Pending) => {
-    if (!windowOpen) return setOpen({ ...pending, credentials: true });
-    if (pending.danger) return setOpen({ ...pending, credentials: false });
-    pending.run({}).then(
-      () => finish(pending),
-      (error: unknown) => setOpen({ ...pending, credentials: reauthRequired(error), error: reauthRequired(error) ? undefined : errorText(error) }),
-    );
-  };
-  const dialog = open ? <ReauthDialog open={open} onClose={() => setOpen(null)} onDone={() => finish(open)}
-    onExpired={() => setOpen({ ...open, credentials: true, error: undefined })} /> : null;
-  return { ask, dialog };
-}
-
-function ReauthDialog({ open, onClose, onDone, onExpired }: { open: Open; onClose: () => void; onDone: () => void; onExpired: () => void }) {
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(open.error ?? null);
-  useEffect(() => setError(open.error ?? null), [open.error, open.credentials]);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await open.run(open.credentials ? { password, code: code.trim() } : {});
-      setPassword("");
-      onDone();
-    } catch (failure) {
-      if (!open.credentials && reauthRequired(failure)) onExpired();
-      else setError(errorText(failure));
-      setCode("");
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal title={open.title} onClose={onClose} labelledBy="reauth-title">
-      <form onSubmit={submit} aria-label="Confirm with password and code" className="space-y-3">
-        {open.detail && <div className="text-sm text-ink-2">{open.detail}</div>}
-        {open.credentials ? (
-          <>
-            <p className="text-xs text-ink-3">
-              Confirm with your password and a code from your authenticator app. Further changes in this session need no code for 5 minutes.
-            </p>
-            <label className="block text-xs text-ink-3">Password
-              <input type="password" autoComplete="current-password" required className={FIELD} value={password}
-                onChange={(e) => setPassword(e.target.value)} />
-            </label>
-            <label className="block text-xs text-ink-3">Authenticator code
-              <input inputMode="numeric" autoComplete="one-time-code" required maxLength={8} className={FIELD} value={code}
-                onChange={(e) => setCode(e.target.value)} />
-            </label>
-          </>
-        ) : (
-          <p className="text-xs text-ink-3">You confirmed with your password and code a moment ago; no code is needed.</p>
-        )}
-        {error && <p role="alert" className="text-xs text-rose-500">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" tone={open.danger ? "danger" : "primary"} disabled={busy || (open.credentials && (!password || !code))}>
-            {busy ? "Working…" : open.confirmLabel}
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 // ---------------------------------------------------------------- page
 export function AiProvidersPage() {
   const providers = useAiProviders();
   const accounts = useAiAccounts();
   const until = accounts.data?.reauth_expires_at ?? null;
   const windowOpen = useWindowOpen(until);
-  const reauth = useReauth(windowOpen);
+  const reauth = useReauth(windowOpen, [["ai-accounts"], ["analysis-config"], ["agents"]]);
   return (
     <>
       <PageHeader
@@ -191,7 +69,6 @@ export function AiProvidersPage() {
   );
 }
 
-type Ask = (pending: Pending) => void;
 
 function PaidAnalysisCard({ info, ask }: { info: AiProvidersView; ask: Ask }) {
   const on = info.paid_analysis_switch.enabled;
