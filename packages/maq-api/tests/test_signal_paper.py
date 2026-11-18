@@ -153,6 +153,7 @@ def test_the_view_reports_paper_results(env: Any, client: TestClient) -> None:
     curve = body["equity_curve"]
     assert curve[0]["balance"] == 10_000.0 and curve[1]["balance"] == pytest.approx(10_205.0)
     assert curve[-1]["equity"] == pytest.approx(10_205.0)  # nothing open: equity = balance
+    assert body["equity_marks"][0]["balance_after"] == pytest.approx(10_205.0)  # marker level
     with env[0].session() as session:
         codes = [e.code for e in session.scalars(select(SystemEvent))]
         assert "paper_trade_opened" in codes and "paper_trade_closed" in codes

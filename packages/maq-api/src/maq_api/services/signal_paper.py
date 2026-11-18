@@ -394,9 +394,14 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
         curve.append(
             {"ts": stamp, "balance": round(realized, 2), "equity": round(realized + floating, 2)}
         )
-    marks = [{"ts": _aware(t.closed_at).isoformat(), "profit": round(t.profit or 0, 2),
-              "reason": t.close_reason, "instrument": t.instrument, "side": t.side}
-             for t in trades if t.status == "closed" and t.closed_at]  # fmt: skip
+    marks: list[dict[str, Any]] = []
+    running = INITIAL_BALANCE
+    for t in sorted((t for t in trades if t.status == "closed" and t.closed_at),
+                    key=lambda t: _aware(t.closed_at or t.opened_at)):  # fmt: skip
+        running += t.profit or 0
+        marks.append({"ts": _aware(t.closed_at or t.opened_at).isoformat(),
+                      "profit": round(t.profit or 0, 2), "balance_after": round(running, 2),
+                      "reason": t.close_reason, "instrument": t.instrument, "side": t.side})  # fmt: skip
     _CURVE_CACHE.clear()
     _CURVE_CACHE[key] = (curve, marks)
     return curve, marks

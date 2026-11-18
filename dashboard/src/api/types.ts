@@ -955,7 +955,7 @@ export interface SignalPaperView {
   /** Balance after each close, then "now" with the open positions (equity). */
   equity_curve?: { ts: string; balance: number; equity: number }[];
   /** One per closed position, for chart markers. */
-  equity_marks?: { ts: string; profit: number; reason: string | null; instrument: string; side: string }[];
+  equity_marks?: { ts: string; profit: number; reason: string | null; instrument: string; side: string; balance_after?: number }[];
   notice: string;
 }
 

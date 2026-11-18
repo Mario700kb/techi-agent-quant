@@ -608,7 +608,11 @@ class AnalysisService:
         snap = self.monitor.snapshot
         now = datetime.now(UTC)
         verdict = classify(
-            instrument, tick.time, now=now, threshold_seconds=self.monitor.threshold(instrument)
+            instrument,
+            tick.time,
+            now=now,
+            threshold_seconds=self.monitor.threshold(instrument),
+            server_offset_hours=self.monitor.server_offset_hours(),
         )
         last_bar = bars[-1].time if bars else None
         if verdict.current:

@@ -386,7 +386,13 @@ class MarketMonitor:
             now=now,
             threshold_seconds=self.threshold(instrument),
             connected=connected and quote is not None and quote.error is None,
+            server_offset_hours=self.server_offset_hours(),
         )
+
+    def server_offset_hours(self) -> float | None:
+        """The trade server's UTC offset the gateway uses (for the metals' daily break)."""
+        value = (self.snapshot.server_time or {}).get("configured_offset_hours")
+        return float(value) if isinstance(value, int | float) else None
 
     def threshold(self, instrument: str) -> int:
         return threshold_for(
@@ -509,7 +515,8 @@ class MarketMonitor:
                     )
                     return steps
                 when = datetime.fromisoformat(str(data["time"]).replace("Z", "+00:00"))
-                verdict = classify(first, when, threshold_seconds=self.threshold(first))
+                verdict = classify(first, when, threshold_seconds=self.threshold(first),
+                                   server_offset_hours=self.server_offset_hours())  # fmt: skip
                 step("market data", verdict.state is not Freshness.UNAVAILABLE,
                      f"{first} → {name}: bid {data.get('bid')} ask {data.get('ask')} — "
                      f"{verdict.state.value.upper().replace('_', ' ')}: {verdict.detail}")  # fmt: skip

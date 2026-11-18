@@ -2,7 +2,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { usePreferences } from "../lib/preferences";
 
 export interface EquityPointView { ts: string; balance: number; equity: number }
-export interface EquityMark { ts: string; profit: number; reason: string | null; instrument?: string; side?: string }
+export interface EquityMark { ts: string; profit: number; reason: string | null; instrument?: string; side?: string; balance_after?: number }
 
 const money = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const short = (v: number) => (Math.abs(v) >= 10_000 ? `${(v / 1000).toFixed(1)}K` : v.toLocaleString("en-US", { maximumFractionDigits: 0 }));
@@ -99,9 +99,10 @@ export function EquityChart({ points, marks = [], baseline, currency = "USD", he
         {marks.map((m) => {
           const t = Date.parse(m.ts);
           if (t < t0 || t > t1) return null;
-          const at = data.reduce((best, d) => (Math.abs(d.t - t) < Math.abs(best.t - t) ? d : best), data[0]!);
+          // At the balance *after* the close (the new step level), at the close time.
+          const level = m.balance_after ?? data.reduce((best, d) => (Math.abs(d.t - t) < Math.abs(best.t - t) ? d : best), data[0]!).b;
           return (
-            <circle key={m.ts} cx={x(t)} cy={y(at.b)} r={4.5} className={m.profit >= 0 ? "fill-emerald-400 stroke-surface" : "fill-rose-400 stroke-surface"} strokeWidth={2}>
+            <circle key={m.ts} cx={x(t)} cy={y(level)} r={4.5} className={m.profit >= 0 ? "fill-emerald-400 stroke-surface" : "fill-rose-400 stroke-surface"} strokeWidth={2}>
               <title>{`${m.side ?? ""} ${m.instrument ?? ""} closed (${m.reason ?? "?"}): ${m.profit >= 0 ? "+" : ""}${money(m.profit)}`}</title>
             </circle>
           );

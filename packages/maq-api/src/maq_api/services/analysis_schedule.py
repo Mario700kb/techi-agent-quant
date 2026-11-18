@@ -179,7 +179,28 @@ class AnalysisScheduler:
                 self._state(db, queue=[], last_result=f"skipped: {config['max_runs_per_day']} "
                             "scheduled runs today (the daily maximum)", last_checked_at=now.isoformat())  # fmt: skip
                 return "max_runs"
-            instrument = queue.pop(0)
+            # A closed market (weekend, holiday, the metals' daily break) is not a failed run:
+            # skip it without any call, and when nothing is open, restart at the reopening.
+            from maq_api.services.freshness import Freshness
+
+            closed: list[tuple[str, datetime | None]] = []
+            instrument = None
+            while queue:
+                candidate = queue.pop(0)
+                verdict = service.monitor.verdict(candidate, now=now)
+                if verdict.state is Freshness.MARKET_CLOSED:
+                    closed.append((candidate, verdict.session.opens_at))
+                    continue
+                instrument = candidate
+                break
+            if instrument is None:
+                reopen = min((at for _, at in closed if at is not None), default=None)
+                retry = max(reopen or now + timedelta(minutes=5), now + timedelta(minutes=1))
+                names = ", ".join(name for name, _ in closed)
+                self._state(db, queue=[], next_run_at=retry.isoformat(),
+                            last_result=f"waiting: market closed for {names}; next try "
+                            f"{retry:%H:%M} UTC (no AI call)", last_checked_at=now.isoformat())  # fmt: skip
+                return "market_closed"
             self._state(db, queue=queue)
         return await self._start(instrument, config, now)
 
@@ -190,8 +211,13 @@ class AnalysisScheduler:
         ctx, service = self.ctx, self.ctx.analysis
         try:
             market = await service.market_context(instrument, config["timeframe"], "research")
-        except AnalysisError as error:  # market closed, stale data, no gateway: skip, no cost
+        except AnalysisError as error:  # stale data, no gateway: skip, no cost; retry in 5 min
             with ctx.database.session() as db:
+                state = _get(db, STATE_KEY)
+                retry = now + timedelta(minutes=5)
+                due = state.get("next_run_at")
+                if not state.get("queue") and (due is None or datetime.fromisoformat(due) > retry):
+                    self._state(db, next_run_at=retry.isoformat())
                 self._state(db, last_result=f"skipped {instrument}: {error}"[:300],
                             last_checked_at=now.isoformat())  # fmt: skip
             return "skipped"

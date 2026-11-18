@@ -160,8 +160,14 @@ def _to_utc(ny_local: datetime) -> datetime:
     return (ny_local.replace(tzinfo=UTC) - new_york_offset(guess)).astimezone(UTC)
 
 
-def market_session(instrument: str, now: datetime) -> Session:
-    """The instrument's calendar session at ``now`` (UTC). Brokers may differ by minutes."""
+def market_session(instrument: str, now: datetime,
+                   server_offset_hours: float | None = None) -> Session:  # fmt: skip
+    """The instrument's calendar session at ``now`` (UTC). Brokers may differ by minutes.
+
+    Metals also pause at the broker's day change: MetaQuotes-Demo stops XAUUSD at 23:00 server
+    time (21:00 UTC in winter). With the gateway's server offset, 23:00-01:00 server time counts
+    as the daily break; a FRESH quote inside that window still counts as a price.
+    """
     kind = asset_class(instrument)
     if kind is AssetClass.CRYPTO:
         return Session("always_open")
@@ -184,6 +190,13 @@ def market_session(instrument: str, now: datetime) -> Session:
             "daily_break",
             _to_utc(local.replace(hour=18, minute=0, second=0, microsecond=0)),
         )
+    if kind is AssetClass.METAL and server_offset_hours is not None:
+        server = now.astimezone(UTC) + timedelta(hours=server_offset_hours)
+        if server.hour in (23, 0):
+            reopen = (server + timedelta(hours=1 if server.hour == 0 else 2)).replace(
+                minute=0, second=0, microsecond=0)  # fmt: skip
+            return Session("closed", "daily_break",
+                           (reopen - timedelta(hours=server_offset_hours)).replace(tzinfo=UTC))  # fmt: skip
     return Session("open")
 
 
@@ -195,10 +208,11 @@ def classify(
     now: datetime | None = None,
     threshold_seconds: int,
     connected: bool = True,
+    server_offset_hours: float | None = None,
 ) -> Verdict:
     """Classify one quote. ``connected`` is False when it was kept from before a disconnect."""
     now = now or datetime.now(UTC)
-    session = market_session(instrument, now)
+    session = market_session(instrument, now, server_offset_hours)
     if quote_time is None:
         return Verdict(Freshness.UNAVAILABLE, "no_quote", "no quote received", None,
                        threshold_seconds, session)  # fmt: skip

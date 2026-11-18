@@ -118,3 +118,24 @@ def test_the_daily_maximum_and_the_switches_stop_it(paid: TestClient) -> None:
 def test_the_server_ceiling_is_respected(client: TestClient) -> None:
     refused = enable(client)
     assert refused.status_code == 409 and refused.json()["error"] == "server_disabled"
+
+
+def test_a_closed_market_waits_for_the_reopening_without_a_call(paid: TestClient,
+                                                                monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    from maq_api.services.freshness import Freshness, Session, Verdict
+
+    enable(paid)
+    reopen = datetime.now(UTC) + timedelta(minutes=37)
+    monitor = paid.app.state.context.monitor  # type: ignore[attr-defined]
+    monkeypatch.setattr(monitor, "verdict", lambda instrument, now=None: Verdict(
+        Freshness.MARKET_CLOSED, "daily_break", "market closed (daily break)", 1400.0, 120,
+        Session("closed", "daily_break", reopen)))  # fmt: skip
+    assert tick(paid) == "market_closed"
+    state = paid.get(URL).json()["state"]
+    assert (
+        "market closed for EURUSD" in state["last_result"] and "no AI call" in state["last_result"]
+    )
+    assert datetime.fromisoformat(state["next_run_at"]) == reopen
+    with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        assert db.scalars(select(AnalysisRequest)).all() == []  # nothing was created
+    assert tick(paid) == "waiting"
