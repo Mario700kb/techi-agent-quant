@@ -40,7 +40,10 @@ services:
       # Keep EMPTY (R5-D P1-3); B1 §9.4 Path T sets it only for the enrolment window.
       MAQ_API_ADMIN_NETWORKS: ${TECHI_ADMIN_NETWORKS?set TECHI_ADMIN_NETWORKS (may be empty)}
       MAQ_API_REQUIRE_POSTGRES: "1"
-      MAQ_API_ENABLE_PAID_ANALYSIS: "0"
+      # Paid AI analysis (ADR-0011; ADR-0018 decision 1: a server switch, never a UI toggle).
+      # Off unless the host env sets TECHI_ENABLE_PAID_ANALYSIS=1; any other value stays off.
+      # Every run still needs an enabled account, a request and a one-time confirmation.
+      MAQ_API_ENABLE_PAID_ANALYSIS: ${TECHI_ENABLE_PAID_ANALYSIS:-0}
       MAQ_LOG_FORMAT: json
       MAQ_STATE_DIR: /var/lib/techi/state
       MAQ_DEPLOYMENT_TOPOLOGY: single_host   # one VM (INFRA-02)

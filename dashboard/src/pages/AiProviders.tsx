@@ -10,8 +10,8 @@ import { KeyRound, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, aiConfig } from "../api/client";
 import { useAiAccounts, useAiProviders } from "../api/hooks";
-import type { AiAccountSettings, AiAccountView, AiProviderInfo, Reauth } from "../api/types";
-import { Badge, Button, Card, Grid, KeyValue, Modal, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
+import type { AiAccountSettings, AiAccountView, AiProviderInfo, AiProvidersView, Reauth } from "../api/types";
+import { Badge, Button, Card, Grid, KeyValue, Modal, PageHeader, QueryView, Timestamp } from "../components/ui";
 import type { Tone } from "../lib/status";
 
 const FIELD = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
@@ -162,14 +162,7 @@ export function AiProvidersPage() {
       <QueryView query={providers}>
         {(info) => (
           <div className="space-y-4">
-            {info.paid_analysis_enabled ? (
-              <Notice tone="warn" title="Paid analysis is enabled on the server">{info.notice}</Notice>
-            ) : (
-              <Notice tone="info" title="Paid analysis is off on the server">
-                Keys can be stored and tested (free) now. Real analysis runs also need MAQ_API_ENABLE_PAID_ANALYSIS=1 on the
-                server, an enabled account and a confirmation for every run.
-              </Notice>
-            )}
+            <PaidAnalysisCard info={info} ask={reauth.ask} />
             <p className="flex items-center gap-1.5 text-xs text-ink-3">
               <ShieldCheck className="size-3.5" aria-hidden />
               Changes need your password and an authenticator code; after that, 5 minutes without a code in this
@@ -199,6 +192,43 @@ export function AiProvidersPage() {
 }
 
 type Ask = (pending: Pending) => void;
+
+function PaidAnalysisCard({ info, ask }: { info: AiProvidersView; ask: Ask }) {
+  const on = info.paid_analysis_switch.enabled;
+  const client = useQueryClient();
+  const toggle = () =>
+    ask({
+      title: on ? "Turn real AI analysis OFF" : "Turn real AI analysis ON",
+      detail: on
+        ? "No new paid run can be requested or confirmed. A run already in progress finishes."
+        : "Paid runs become possible: each one is started with a button and needs its own one-time confirmation, within each account's daily limit.",
+      confirmLabel: on ? "Turn OFF" : "Turn ON",
+      danger: !on,
+      run: (reauth) => aiConfig.setPaidAnalysis(reauth, !on),
+      done: () => void client.invalidateQueries({ queryKey: ["ai-providers"] }),
+    });
+  return (
+    <section aria-label="Real AI analysis" className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-4">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+          Real AI analysis
+          <Badge tone={info.paid_analysis_enabled ? "warn" : "neutral"}>{info.paid_analysis_enabled ? "ON" : "OFF"}</Badge>
+        </div>
+        <p className="mt-1 text-xs text-ink-3">
+          {!info.paid_analysis_allowed
+            ? "The server does not allow paid analysis (MAQ_API_ENABLE_PAID_ANALYSIS is not 1), so it cannot be turned on here."
+            : on
+              ? "Paid runs can be requested on the AI Agents page; each needs its own confirmation and counts against the daily limit."
+              : "Keys can be stored and tested for free. Turn this on to allow paid runs (each still needs its own confirmation)."}
+          {info.paid_analysis_switch.updated_at && <> Last change: <Timestamp iso={info.paid_analysis_switch.updated_at} />.</>}
+        </p>
+      </div>
+      <Button tone={on ? "neutral" : "primary"} disabled={!info.paid_analysis_allowed && !on} onClick={toggle}>
+        {on ? "Turn OFF" : "Turn ON"}
+      </Button>
+    </section>
+  );
+}
 
 function ProviderCard({ provider, accounts, ask }: { provider: AiProviderInfo; accounts: AiAccountView[]; ask: Ask }) {
   const [adding, setAdding] = useState(false);

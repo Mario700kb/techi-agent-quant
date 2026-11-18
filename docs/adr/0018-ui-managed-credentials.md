@@ -2,6 +2,7 @@
 
 - Status: **Accepted** (operator, 2026-11-17). The open points were decided the same day (below).
   Amendment 1 (2026-11-18): a 5-minute reauth window per session for AI-provider writes.
+  Amendment 2 (2026-11-18): real AI analysis on/off from the panel, within the server switch.
   Implementation: plan F3 (AI providers, all four) and F4 (MT5 accounts), each reported step by
   step; nothing below was implemented when this was accepted.
 - Date: 2026-11-17
@@ -173,7 +174,8 @@
 ## Decisions on the open points (operator, 2026-11-17)
 
 1. **The paid-analysis master switch stays on the server:** `MAQ_API_ENABLE_PAID_ANALYSIS=1`.
-   It is not a UI toggle.
+   It is not a UI toggle. *(Amended 2026-11-18, Amendment 2: the server switch is the ceiling;
+   a panel switch turns real analysis on/off within it.)*
 2. **MT5: one active account at a time.** Several DEMO accounts may be stored, but only one is
    logged in.
 3. **Providers: all four together** (Anthropic, OpenAI, Google, DeepSeek) on the Settings page,
@@ -207,6 +209,24 @@ change waited up to 30 seconds. Decision (operator choice "Dritare 5 min"):
   uses keep the full check every time.
 - Residual risk, accepted: for at most 5 minutes after the operator's own check, a stolen
   session cookie could change AI-provider settings. It can never read a key.
+
+## Amendment 2 (operator, 2026-11-18): real AI analysis on/off from the panel
+
+The operator asked to turn real AI analysis on and off from the dashboard. This amends
+decision 1 (server switch only):
+
+- Two switches, both needed:
+  - the **server switch** `MAQ_API_ENABLE_PAID_ANALYSIS=1` (on-prem: `TECHI_ENABLE_PAID_ANALYSIS`
+    in the host env, default off) stays the **ceiling**: without it nothing paid can run, and
+    the panel cannot turn it on;
+  - the **panel switch** (Settings → AI Providers → "Real AI analysis", `PUT
+    /api/v1/config/paid-analysis`) turns real analysis on or off within it. It is stored as the
+    `dashboard_settings` row `paid_analysis_switch`; absent or unreadable means **off**.
+- Changing the panel switch needs the admin reauth (password + TOTP, or the Amendment 1 window)
+  and writes `config.paid_analysis_enabled` / `config.paid_analysis_disabled` (severity warning).
+- Turning it off refuses new requests and confirmations; a run already in progress finishes.
+- Everything else in §4 is unchanged: an enabled account, a request and a one-time confirmation
+  per run, one call per agent, no retries, daily limits, provenance.
 
 ## Consequences
 

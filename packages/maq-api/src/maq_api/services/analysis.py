@@ -63,7 +63,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from maq_api.db.models import Agent, AiAccount, AnalysisRequest
+from maq_api.db.models import Agent, AiAccount, AnalysisRequest, DashboardSetting
 from maq_api.db.session import Database
 from maq_api.redaction import redact
 from maq_api.services import ai_accounts, api_agents
@@ -91,6 +91,7 @@ PROVIDERS = {
     "deepseek": ("NVIDIA NIM (DeepSeek)", "api"),
 }
 CONFIRMATION_TTL = timedelta(minutes=10)
+PAID_SWITCH_KEY = "paid_analysis_switch"  # dashboard_settings row; absent or unreadable = off
 TERMINAL_STATES = frozenset(
     {"completed", "partial", "failed", "discarded", "expired", "interrupted"}
 )
@@ -181,7 +182,7 @@ class AnalysisService:
         self.monitor = monitor
         self._config = config
         self.project_root = project_root
-        self.paid_enabled = paid_enabled
+        self.paid_allowed = paid_enabled  # the server switch: the ceiling (ADR-0018 Amendment 2)
         self._factory = agent_factory or self._default_factory
         self._on_change = on_change
         self._timeout_overrides = dict(provider_timeouts or {})
@@ -190,13 +191,60 @@ class AnalysisService:
         self._lock = threading.Lock()
         self.running: dict[str, str] = {}  # agent id -> running | done | failed (current run)
 
+    # ------------------------------------------------------------------ paid switch
+    def paid_switch(self) -> dict[str, Any]:
+        """The panel's on/off switch for real AI analysis (default off; ADR-0018 Amendment 2)."""
+        try:
+            with self.database.session() as session:
+                row = session.get(DashboardSetting, PAID_SWITCH_KEY)
+                value = dict(row.value) if row is not None else {}
+        except Exception:  # unreadable means off, never on
+            log.exception("could not read the paid-analysis switch")
+            value = {}
+        return {"enabled": value.get("enabled") is True, "updated_at": value.get("updated_at"),
+                "updated_by": value.get("updated_by")}  # fmt: skip
+
+    @property
+    def paid_enabled(self) -> bool:
+        """Real (paid) analysis runs only with the server switch AND the panel switch on."""
+        return self.paid_allowed and self.paid_switch()["enabled"]
+
+    def set_paid_switch(self, session: Session, enabled: bool, actor: str | None) -> None:
+        """Turn the panel switch on or off. Callers check reauth; this records the audit event."""
+        from maq_api.security import audit
+
+        if enabled and not self.paid_allowed:
+            raise AnalysisError("disabled", "the server does not allow paid analysis "
+                                "(MAQ_API_ENABLE_PAID_ANALYSIS is not 1)")  # fmt: skip
+        row = session.get(DashboardSetting, PAID_SWITCH_KEY)
+        before = row is not None and dict(row.value).get("enabled") is True
+        value = {
+            "enabled": enabled,
+            "updated_at": datetime.now(UTC).isoformat(),
+            "updated_by": actor,
+        }
+        if row is None:
+            session.add(DashboardSetting(key=PAID_SWITCH_KEY, value=value))
+        else:
+            row.value = value
+        if before != enabled:
+            audit.append(session, action="config.paid_analysis_" + ("enabled" if enabled else "disabled"),
+                         target_type="analysis", target_id=PAID_SWITCH_KEY, actor=actor,
+                         severity="warning", summary="real AI analysis turned " + ("ON" if enabled else "OFF"),
+                         details={"enabled": enabled})  # fmt: skip
+
     # ------------------------------------------------------------------ queries
     def disabled_reason(self, mode: str) -> str | None:
-        if MODES.get(mode) and not self.paid_enabled:
+        if MODES.get(mode) and not self.paid_allowed:
             return (
-                "Paid AI analysis is disabled. To allow it, the operator sets "
+                "Paid AI analysis is disabled on the server. To allow it, the operator sets "
                 "MAQ_API_ENABLE_PAID_ANALYSIS=1 on the API server after configuring provider access "
                 "and accepting possible provider costs. Each run still needs its own confirmation."
+            )
+        if MODES.get(mode) and not self.paid_switch()["enabled"]:
+            return (
+                "Real AI analysis is turned off in Settings → AI Providers. An admin turns it on "
+                "there (password + code). Each run still needs its own confirmation."
             )
         return None
 

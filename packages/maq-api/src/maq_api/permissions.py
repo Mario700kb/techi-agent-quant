@@ -97,6 +97,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", f"{API}/auth/recovery-codes"): _M,
     # Settings → AI Providers (ADR-0018): every write also needs password + TOTP (reauth)
     ("GET", f"{API}/config/ai-providers"): _R,
+    ("PUT", f"{API}/config/paid-analysis"): _K,
     ("GET", f"{API}/config/ai-accounts"): _R,
     ("GET", f"{API}/config/ai-accounts/{{account_id}}"): _R,
     ("POST", f"{API}/config/ai-accounts"): _K,

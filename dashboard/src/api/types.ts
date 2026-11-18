@@ -796,8 +796,19 @@ export interface AiProviderInfo {
   key_hint: string;
 }
 
+export interface PaidSwitch {
+  enabled: boolean;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
 export interface AiProvidersView {
   providers: AiProviderInfo[];
+  /** Server switch (MAQ_API_ENABLE_PAID_ANALYSIS): the ceiling. */
+  paid_analysis_allowed: boolean;
+  /** Panel switch (ADR-0018 Amendment 2). */
+  paid_analysis_switch: PaidSwitch;
+  /** Both on: real AI analysis can be requested (each run still needs its confirmation). */
   paid_analysis_enabled: boolean;
   notice: string;
 }

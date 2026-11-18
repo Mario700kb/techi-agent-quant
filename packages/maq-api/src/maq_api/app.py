@@ -61,6 +61,7 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/auth/recovery-codes"),
         # Settings → AI Providers (ADR-0018): reauth on every write; none reaches a broker
         ("POST", f"{API_PREFIX}/config/ai-accounts"),
+        ("PUT", f"{API_PREFIX}/config/paid-analysis"),
         ("PUT", f"{API_PREFIX}/config/ai-accounts/{{account_id}}"),
         ("PUT", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/key"),
         ("POST", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/test"),

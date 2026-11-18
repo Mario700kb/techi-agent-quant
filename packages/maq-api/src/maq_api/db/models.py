@@ -408,7 +408,9 @@ class MarketSnapshot(Base):
 
 
 class DashboardSetting(Base):
-    """UI preferences only. Risk limits and safety rules are never stored here."""
+    """UI preferences, plus the panel's paid-analysis switch (``paid_analysis_switch``; it can
+    only turn real AI analysis off or, within the server switch, on). Risk limits and safety
+    rules are never stored here."""
 
     __tablename__ = "dashboard_settings"
 

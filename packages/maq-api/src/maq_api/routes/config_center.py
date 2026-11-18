@@ -60,6 +60,10 @@ class AccountUpdate(Reauth):
     enabled: bool | None = None
 
 
+class PaidSwitchBody(Reauth):
+    enabled: bool
+
+
 class KeyBody(Reauth):
     api_key: SecretStr = Field(min_length=1, max_length=512)
 
@@ -139,7 +143,9 @@ def _account_response(ctx: Ctx, account_id: str, status: int = 200,
 def list_providers(ctx: Ctx) -> dict[str, Any]:
     return {
         "providers": [providers.info_view(p) for p in providers.PROVIDER_IDS],
-        "paid_analysis_enabled": ctx.settings.paid_analysis_enabled,
+        "paid_analysis_allowed": ctx.analysis.paid_allowed,  # the server switch (ceiling)
+        "paid_analysis_switch": ctx.analysis.paid_switch(),  # the panel switch
+        "paid_analysis_enabled": ctx.analysis.paid_enabled,  # both on
         "notice": ("A stored key never starts a paid call by itself. Paid analysis needs the "
                    "server switch, an enabled account, a request and a one-time confirmation."),
     }  # fmt: skip
@@ -159,6 +165,33 @@ def get_account(account_id: str, ctx: Ctx) -> JSONResponse:
 
 
 # --------------------------------------------------------------------------- writes
+@router.put("/paid-analysis")
+def set_paid_analysis(body: PaidSwitchBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """The panel switch for real AI analysis (ADR-0018 Amendment 2). Within the server switch."""
+    from maq_api.services.analysis import AnalysisError
+
+    refused: AuthError | None = None
+    blocked: AnalysisError | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            ctx.analysis.set_paid_switch(db, body.enabled, operator.id)
+        except AuthError as error:
+            refused = error
+        except AnalysisError as error:
+            blocked = error
+    if refused is not None:
+        return error_response(refused)
+    if blocked is not None:
+        return JSONResponse(
+            {"error": "server_disabled", "field": "enabled", "message": str(blocked)}, 409
+        )
+    ctx.bump()
+    return JSONResponse({"paid_analysis_allowed": ctx.analysis.paid_allowed,
+                         "paid_analysis_switch": ctx.analysis.paid_switch(),
+                         "paid_analysis_enabled": ctx.analysis.paid_enabled})  # fmt: skip
+
+
 @router.post("/ai-accounts")
 def create_account(body: AccountCreate, request: Request, ctx: Ctx) -> JSONResponse:
     refused: AuthError | ConfigError | CredentialError | None = None

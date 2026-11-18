@@ -120,8 +120,23 @@ class TestMergedConfiguration:
         env = compose_config(tmp_path)["services"]["api"]["environment"]
         assert env["MAQ_DEPLOYMENT_TOPOLOGY"] == "single_host"
         assert env["MAQ_API_REQUIRE_POSTGRES"] == "1"
-        assert env["MAQ_API_ENABLE_PAID_ANALYSIS"] == "0"
+        assert env["MAQ_API_ENABLE_PAID_ANALYSIS"] == "0"  # off unless the host turns it on
         assert env["MAQ_API_ADMIN_NETWORKS"] == ""
+
+    @pytest.mark.parametrize(("value", "expected"), [("1", "1"), ("0", "0"), ("yes", "yes")])
+    def test_paid_analysis_is_a_host_switch(self, tmp_path: Path, value: str,
+                                            expected: str) -> None:  # fmt: skip
+        """ADR-0018 decision 1: only the host env enables it; the api accepts exactly "1"."""
+        env = compose_config(tmp_path, TECHI_ENABLE_PAID_ANALYSIS=value)["services"]["api"][
+            "environment"
+        ]
+        assert env["MAQ_API_ENABLE_PAID_ANALYSIS"] == expected
+        from maq_api.settings import ApiSettings
+
+        enabled = ApiSettings.from_env(
+            {"MAQ_API_ENABLE_PAID_ANALYSIS": expected}
+        ).paid_analysis_enabled
+        assert enabled is (expected == "1")
 
     @pytest.mark.parametrize("missing", ["TECHI_PGDATA_DIR", "TECHI_API_IMAGE",
                                          "TECHI_INGRESS_SUBNET"])  # fmt: skip

@@ -30,7 +30,9 @@ describe("Settings → AI Providers", () => {
     expect(within(panel).getByText("KEY OK")).toBeInTheDocument();
     expect(within(panel).getByText("DISABLED")).toBeInTheDocument();
     expect(within(panel).getByRole("option", { name: "claude-sonnet-5-5" })).toBeInTheDocument();
-    expect(screen.getByText("Paid analysis is off on the server")).toBeInTheDocument();
+    const paid = screen.getByRole("region", { name: "Real AI analysis" });
+    expect(within(paid).getByText("OFF")).toBeInTheDocument();
+    expect(within(paid).getByRole("button", { name: "Turn ON" })).toBeDisabled(); // the server does not allow it
   });
 
   it("adds an account with password + code and never keeps the key", async () => {
@@ -136,5 +138,23 @@ describe("reauth window (5 minutes after one password + code check)", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByLabelText("Password")).toBeInTheDocument();
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("real AI analysis switch", () => {
+  it("turns real analysis on with password + code when the server allows it", async () => {
+    const providers = scenarios.loaded["config/ai-providers"] as object;
+    const { calls } = mockApi(scenarios.loaded, {
+      "config/ai-providers": { ...providers, paid_analysis_allowed: true },
+      "config/paid-analysis": json({ paid_analysis_allowed: true, paid_analysis_enabled: true,
+        paid_analysis_switch: { enabled: true, updated_at: "2026-11-18T12:00:00Z", updated_by: "op" } }),
+    });
+    renderApp("/settings/ai-providers");
+    const paid = await screen.findByRole("region", { name: "Real AI analysis" });
+    await userEvent.click(within(paid).getByRole("button", { name: "Turn ON" }));
+    const dialog = await reauthWith();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Turn ON" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url === "/api/v1/config/paid-analysis")).toBe(true));
+    expect(calls.find((c) => c.url === "/api/v1/config/paid-analysis")!.body).toMatchObject({ enabled: true, code: "123456" });
   });
 });

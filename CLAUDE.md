@@ -131,7 +131,8 @@ code reads, add it to the schema too.
 - Gateway: DEMO-only data routes (423 otherwise), `/status`, `/symbols`, login never served; the CLI
   refuses public binds and non-DEMO accounts. Mac side: `maq_api.services.endpoint` (URL policy) and
   `services.market` (backoff, `rejected` state, symbol resolution, `diagnose()`).
-- AI analysis: `maq_api.services.analysis` -- research runs need `MAQ_API_ENABLE_PAID_ANALYSIS=1`,
+- AI analysis: `maq_api.services.analysis` -- research runs need `MAQ_API_ENABLE_PAID_ANALYSIS=1`
+  (the ceiling) and the panel switch `paid_analysis_switch` (ADR-0018 Amendment 2; default off),
   a request and a one-time confirmation; every agent is called exactly once (no SDK retries, no
   repair, no tools). Never add retries or automatic paid calls. Agent statistics exclude
   simulated/fixture runs.

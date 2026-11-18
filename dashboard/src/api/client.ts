@@ -195,6 +195,9 @@ const account = (id: string) => `/config/ai-accounts/${encodeURIComponent(id)}`;
 export const aiConfig = {
   providers: () => get<AiProvidersView>("/config/ai-providers"),
   accounts: () => get<AiAccountsView>("/config/ai-accounts"),
+  setPaidAnalysis: (reauth: Reauth, enabled: boolean) =>
+    request<Pick<AiProvidersView, "paid_analysis_allowed" | "paid_analysis_switch" | "paid_analysis_enabled">>(
+      "PUT", "/config/paid-analysis", undefined, { enabled, ...reauth }),
   create: (reauth: Reauth, body: { provider: string; name: string; api_key?: string } & AiAccountSettings) =>
     request<AiAccountView>("POST", "/config/ai-accounts", undefined, { ...body, ...reauth }),
   update: (id: string, version: number, reauth: Reauth, changes: AiAccountSettings) =>

@@ -375,7 +375,44 @@ def test_providers_view(client: TestClient) -> None:
     assert ids == ["claude", "gpt", "gemini", "deepseek"]
     claude = body["providers"][0]
     assert claude["default_model"] == "claude-opus-5-5"
-    assert body["paid_analysis_enabled"] is False
+    assert body["paid_analysis_enabled"] is False and body["paid_analysis_allowed"] is False
+
+
+class TestPaidSwitch:
+    """ADR-0018 Amendment 2: the panel turns real analysis on/off, within the server switch."""
+
+    URL = f"{API}/config/paid-analysis"
+
+    def research(self, client: TestClient) -> httpx.Response:
+        return client.post(f"{API}/analysis/requests", json={
+            "instrument": "EURUSD", "timeframe": "M15", "mode": "research", "agents": ["claude"]})  # fmt: skip
+
+    def test_off_by_default_and_toggled_with_reauth(self, make_client: Any) -> None:
+        client = make_client(paid_analysis_enabled=True, paid_switch=False)
+        view = client.get(f"{API}/config/ai-providers").json()
+        assert view["paid_analysis_allowed"] is True and view["paid_analysis_enabled"] is False
+        refused = self.research(client)
+        assert refused.status_code == 403 and "Settings → AI Providers" in refused.text
+        assert client.put(self.URL, json={"enabled": True}).status_code == 403  # reauth_required
+        wrong = client.put(self.URL, json={"enabled": True, "password": "wrong-password-value",
+                                           "code": "000000"})  # fmt: skip
+        assert wrong.status_code == 401
+        on = client.put(self.URL, json={"enabled": True, **reauth(client)})
+        assert on.status_code == 200 and on.json()["paid_analysis_enabled"] is True
+        assert client.get(f"{API}/analysis/config").json()["paid_enabled"] is True
+        off = client.put(self.URL, json={"enabled": False})  # inside the 5-minute window
+        assert off.status_code == 200 and off.json()["paid_analysis_enabled"] is False
+        actions = [e.action for e in audit_rows(client)]
+        assert (
+            "config.paid_analysis_enabled" in actions and "config.paid_analysis_disabled" in actions
+        )
+
+    def test_the_server_switch_is_the_ceiling(self, client: TestClient) -> None:
+        refused = client.put(self.URL, json={"enabled": True, **reauth(client)})
+        assert refused.status_code == 409 and refused.json()["error"] == "server_disabled"
+        assert client.get(f"{API}/config/ai-providers").json()["paid_analysis_enabled"] is False
+        context = client.app.state.context  # type: ignore[attr-defined]
+        assert context.analysis.paid_switch()["enabled"] is False
 
 
 # --------------------------------------------------------------------------- analysis integration

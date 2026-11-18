@@ -78,7 +78,9 @@ def make_client(settings: ApiSettings) -> Iterator[Callable[..., TestClient]]:
     clients: list[TestClient] = []
 
     def make(broker_factory: BrokerFactory | None = None, *, authenticated: bool = True,
-             **overrides: Any) -> TestClient:  # fmt: skip
+             paid_switch: bool = True, **overrides: Any) -> TestClient:  # fmt: skip
+        """``paid_switch``: with ``paid_analysis_enabled=True``, also turn the panel switch on
+        (ADR-0018 Amendment 2); ``paid_switch=False`` leaves it off."""
         app = create_app(replace(settings, **overrides), broker_factory=broker_factory)
         client = TestClient(app, base_url=TEST_BASE_URL, client=LOOPBACK_CLIENT,
                             headers={"Origin": TEST_ORIGIN})  # fmt: skip
@@ -86,6 +88,10 @@ def make_client(settings: ApiSettings) -> Iterator[Callable[..., TestClient]]:
         clients.append(client)
         if authenticated:
             client.operator = authenticate(client)  # type: ignore[attr-defined]
+        context = app.state.context
+        if paid_switch and context.analysis.paid_allowed:
+            with context.database.session() as session:
+                context.analysis.set_paid_switch(session, True, None)
         return client
 
     yield make
