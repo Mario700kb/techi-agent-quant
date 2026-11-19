@@ -376,8 +376,8 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
     for t in trades:
         events.append(_aware(t.opened_at).timestamp())
         if t.closed_at:
-            closes = _aware(t.closed_at).timestamp()
-            events += [closes - 1.0, closes]
+            closed_ts = _aware(t.closed_at).timestamp()
+            events += [closed_ts - 1.0, closed_ts]
     grid = [start.timestamp() + k * bucket for k in range(int(span // bucket) + 1)]
     times = sorted({*grid, *(e for e in events if e <= now.timestamp()), now.timestamp()})
     curve: list[dict[str, Any]] = []
