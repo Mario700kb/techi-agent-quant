@@ -609,6 +609,19 @@ class TestAdapters:
         assert url.endswith("/models/gemini-3-pro:generateContent") and GEMINI_KEY not in url
         assert kwargs["headers"] == {"x-goog-api-key": GEMINI_KEY}
 
+    def test_a_gemini_error_carries_the_providers_reason(self,
+                                                         monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+        """Found live 2026-11-19: a bare "HTTP 404" hid "no longer available to new users"."""
+        from maq_api.services import api_agents
+
+        monkeypatch.setattr(httpx, "post", lambda url, **_: httpx.Response(404, json={"error": {
+            "code": 404, "status": "NOT_FOUND", "message": "This model models/gemini-2.5-flash "
+            "is no longer available to new users."}}))  # fmt: skip
+        with pytest.raises(api_agents.ProviderOutputError) as raised:
+            api_agents.gemini_completion(GEMINI_KEY, "gemini-2.5-flash", 30)("sys", "user")
+        assert "HTTP 404" in str(raised.value) and "no longer available" in str(raised.value)
+        assert GEMINI_KEY not in str(raised.value)
+
     def test_deepseek_uses_the_nvidia_endpoint_and_config(self,
                                                           monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
         from maq_api.services import api_agents

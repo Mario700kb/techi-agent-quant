@@ -172,3 +172,16 @@ def test_the_schema_validates_the_quorum() -> None:
         FusionConfig.model_validate({"quorum": {"min_agreeing_agents": 0}})
     with pytest.raises(ValueError):
         FusionConfig.model_validate({"quorum": {"unknown": 1}})
+
+
+def test_the_shipped_regime_threshold_passes_two_of_three_but_not_two_of_four() -> None:
+    """Operator decision 2026-11-19: min_agreement_ratio 0.66 in config/fusion_config.yaml."""
+    from pathlib import Path
+
+    import yaml
+
+    config = yaml.safe_load(
+        (Path(__file__).parents[1] / "config" / "fusion_config.yaml").read_text()
+    )
+    ratio = config["regime_agreement"]["min_agreement_ratio"]
+    assert 2 / 4 < ratio <= 2 / 3

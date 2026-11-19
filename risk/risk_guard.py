@@ -30,7 +30,9 @@ def apply_basic_risk(
 
     stop_loss_pips = float(risk.get("stop_loss_pips", 0.0))
     sl_price = output.get("sl_price", risk.get("stop_loss_price"))
-    if require_sl and stop_loss_pips <= 0.0 and not _has_valid_price(sl_price):
+    # A HOLD opens nothing, so it needs no stop (2026-11-19: a HOLD showed "missing_stop_loss").
+    trades = str(output.get("action", "")).upper() in ("BUY", "SELL")
+    if trades and require_sl and stop_loss_pips <= 0.0 and not _has_valid_price(sl_price):
         notes.append("missing_stop_loss")
         output["action"] = "HOLD"
 

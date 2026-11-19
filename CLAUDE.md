@@ -90,7 +90,7 @@ Risk Guards (trade/daily/account) → MT5 Executor
 
 - **orchestrator/cycle.py**: Main cycle logic orchestrating snapshot→agents→fusion→risk→execution
 - **agents/**: LLM wrappers (CLI agents for GPT/Claude/Gemini, API client for DeepSeek)
-- **fusion/fusion_engine.py**: 4-model weighted voting with regime agreement (3/4 threshold)
+- **fusion/fusion_engine.py**: 4-model weighted voting with regime agreement (`min_agreement_ratio` 0.66 since 2026-11-19: 2 of 3 or 3 of 4)
 - **risk/**: Three-layer guards (risk_guard, daily_guard, account_guard, exposure_guard, correlation_guard)
 - **execution/mt5_executor.py**: Order execution with safety checks (spread, liquidity, trade mode)
 - **deepseek/**: Auxiliary DeepSeek tasks (challenge arbitration, daily summary, regime analysis)

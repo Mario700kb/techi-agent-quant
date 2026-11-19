@@ -145,6 +145,7 @@ function ScheduleCard({ ask, paidEnabled }: { ask: Ask; paidEnabled: boolean }) 
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button tone="primary" disabled={!changed} onClick={() => save(draft, "Save the schedule", "Save")}>Save</Button>
+        {changed && <span className="text-xs font-medium text-amber-500">Unsaved changes: press Save (the server still uses {current.max_runs_per_day} a day, every {current.interval_minutes} min).</span>}
         {current.enabled ? (
           <Button onClick={() => save({ enabled: false }, "Turn scheduled analysis OFF", "Turn OFF")}>Turn OFF</Button>
         ) : (

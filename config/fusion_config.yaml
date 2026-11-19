@@ -4,9 +4,11 @@ models:
   - gemini
   - deepseek
 
+# Operator decision 2026-11-19: 0.66 (was 0.75). With 3 responding agents, 2 agreeing on the regime
+# pass (2/3 = 0.667); with 4, three must still agree (2/4 = 0.5 does not pass).
 regime_agreement:
   required: true
-  min_agreement_ratio: 0.75
+  min_agreement_ratio: 0.66
   fallback_action: "HOLD"
 
 voting:

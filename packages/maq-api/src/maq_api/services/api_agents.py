@@ -123,7 +123,14 @@ def gemini_completion(key: str, model: str, timeout: float) -> Complete:
                   "generationConfig": {"responseMimeType": "application/json"}},
         )  # fmt: skip
         if response.status_code != 200:
-            raise ProviderOutputError(f"the provider answered HTTP {response.status_code}")
+            from maq_api.services.providers import provider_message
+
+            try:  # Google says why, e.g. "gemini-2.5-flash is no longer available to new users"
+                reason = provider_message(response.json())
+            except ValueError:
+                reason = None
+            raise ProviderOutputError(f"the provider answered HTTP {response.status_code}"
+                                      + (f" ({reason})" if reason else ""))  # fmt: skip
         body = response.json()
         candidates = body.get("candidates") or []
         if not candidates:
