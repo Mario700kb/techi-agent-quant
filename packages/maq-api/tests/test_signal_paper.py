@@ -94,7 +94,7 @@ def test_a_buy_opens_at_the_ask_with_a_risk_sized_volume(env: Any) -> None:
 
 
 @pytest.mark.parametrize(("change", "reason"), [
-    ({"risk": {"stop_loss_pips": 0}}, "the signal has no stop loss"),
+    ({"risk": {"stop_loss_pips": 0}}, "the signal has no valid stop loss"),
     ({"action": "HOLD"}, "not a BUY/SELL signal"),
     ({"risk": {"risk_fraction_of_initial": 0.000001}}, "below the minimum lot"),
 ])  # fmt: skip
@@ -434,7 +434,7 @@ def test_f17_b3_a_stop_inside_the_swing_is_widened_and_the_size_shrinks(env: Any
         )
     ]
     cfg = {"enabled": True, "lookback_bars": 20, "buffer_atr": 0.1, "buffer_spread": 2.0,
-           "max_stop_atr": 4.0, "min_reward_risk": 1.0}  # fmt: skip
+           "max_stop_atr": 4.0}  # fmt: skip
     signal = research_signal(action="SELL", risk={"stop_loss_pips": 20, "take_profit_pips": 60})
     open_(env, signal, structure_bars=bars, structure_cfg=cfg)
     (trade,) = trades(env)
@@ -462,7 +462,7 @@ def test_f17_b3_a_buy_stop_inside_the_swing_low_is_widened(env: Any) -> None:
         )
     ]
     cfg = {"enabled": True, "lookback_bars": 20, "buffer_atr": 0.1, "buffer_spread": 2.0,
-           "max_stop_atr": 4.0, "min_reward_risk": 1.0}  # fmt: skip
+           "max_stop_atr": 4.0}  # fmt: skip
     open_(env, research_signal(risk={"stop_loss_pips": 20, "take_profit_pips": 60}),
           structure_bars=bars, structure_cfg=cfg)  # fmt: skip
     (trade,) = trades(env)
@@ -471,3 +471,112 @@ def test_f17_b3_a_buy_stop_inside_the_swing_low_is_widened(env: Any) -> None:
     assert trade.stop_loss == pytest.approx(1.09680)
     assert trade.volume == pytest.approx(0.30)  # 100 / 330 per lot, floored to 0.01
     assert trade.risk_money == pytest.approx(99.0) and trade.risk_money <= 100.0
+
+
+# --- release gate 2026-11-20: valid SL/TP and reward/risk >= 1 on every position -----------
+def rr_signal(action: str, sl: Any, tp: Any) -> dict[str, Any]:
+    signal = research_signal(action=action)
+    signal["risk"] = {
+        "stop_loss_pips": sl,
+        "take_profit_pips": tp,
+        "risk_fraction_of_initial": 0.01,
+    }
+    return signal
+
+
+@pytest.mark.parametrize("action", ["BUY", "SELL"])
+def test_reward_risk_at_one_opens_and_is_recorded(env: Any, action: str) -> None:
+    open_(env, rr_signal(action, 20, 20))
+    (trade,) = trades(env)
+    assert trade.side == action and trade.details["reward_risk"] == pytest.approx(1.0)
+    entry = 1.10010 if action == "BUY" else 1.10000  # the real entry: ask for BUY, bid for SELL
+    assert trade.entry_price == pytest.approx(entry)
+
+
+@pytest.mark.parametrize("action", ["BUY", "SELL"])
+def test_reward_risk_below_one_is_refused(env: Any, action: str) -> None:
+    reason = open_(env, rr_signal(action, 20, 19))
+    assert reason.startswith("reward/risk 0.95 below the minimum 1") and trades(env) == []
+
+
+@pytest.mark.parametrize("tp", [None, 0, "", "missing"])
+def test_a_missing_take_profit_is_refused(env: Any, tp: Any) -> None:
+    signal = rr_signal("SELL", 20, tp)
+    if tp == "missing":
+        del signal["risk"]["take_profit_pips"]
+    assert open_(env, signal) == "the signal has no valid take profit"
+    assert trades(env) == []
+
+
+@pytest.mark.parametrize("tp", [-40, "abc", float("nan"), float("inf"), True, [40]])
+def test_an_invalid_take_profit_is_refused(env: Any, tp: Any) -> None:
+    assert open_(env, rr_signal("BUY", 20, tp)) == "the signal has no valid take profit"
+
+
+@pytest.mark.parametrize("sl", [None, -20, "x", float("nan"), float("inf"), False])
+def test_an_invalid_stop_loss_is_refused(env: Any, sl: Any) -> None:
+    assert open_(env, rr_signal("BUY", sl, 40)) == "the signal has no valid stop loss"
+
+
+def test_a_take_profit_beyond_zero_price_is_refused(env: Any) -> None:
+    # SELL at 1.10000 with a take profit 12 000 pips (1.2) away would sit below zero
+    reason = open_(env, rr_signal("SELL", 20, 12_000))
+    assert reason.startswith("the take profit") and "not a valid price" in reason
+
+
+def test_the_modelled_commission_counts_in_reward_risk(env: Any) -> None:
+    """EURUSD: 1 pip = 10 per lot. TP 21 / SL 20 = 1.05, but with 20 per lot round trip
+    (210 - 20) / (200 + 20) = 0.86."""
+    assert open_(env, rr_signal("BUY", 20, 21), entry_cfg={"commission_per_lot": 20.0}).startswith(
+        "reward/risk 0.86 below the minimum 1"
+    )
+    open_(env, rr_signal("BUY", 20, 21))
+    (trade,) = trades(env)
+    assert trade.details["reward_risk"] == pytest.approx(1.05)
+
+
+def test_reward_risk_uses_the_final_widened_stop(env: Any) -> None:
+    """TP 30 pips is 1.5 x the proposed 20-pip stop but below the widened 32-pip stop."""
+    bars = [
+        {"time": str(i), "high": h, "low": low}
+        for i, (h, low) in enumerate(
+            [
+                (1.1010, 1.0990),
+                (1.1020, 1.0995),
+                (1.1030, 1.1000),
+                (1.1015, 1.0990),
+                (1.1005, 1.0985),
+            ]
+        )
+    ]
+    cfg = {"enabled": True, "lookback_bars": 20, "buffer_atr": 0.1, "buffer_spread": 2.0,
+           "max_stop_atr": 4.0}  # fmt: skip
+    reason = open_(env, rr_signal("SELL", 20, 30), structure_bars=bars, structure_cfg=cfg)
+    assert reason.startswith("reward/risk 0.94 below the minimum 1") and trades(env) == []
+
+
+def test_the_minimum_can_be_raised_but_never_below_one(env: Any) -> None:
+    from pydantic import ValidationError
+
+    from maq_core.config.models import PaperEntryChecks
+
+    with pytest.raises(ValidationError):
+        PaperEntryChecks(min_reward_risk=0.8)
+    assert open_(env, rr_signal("BUY", 20, 30), entry_cfg={"min_reward_risk": 2.0}).startswith(
+        "reward/risk 1.50 below the minimum 2"
+    )
+    # a value below 1 that reaches the code anyway is lifted to 1
+    assert open_(env, rr_signal("BUY", 20, 19), entry_cfg={"min_reward_risk": 0.5}).startswith(
+        "reward/risk 0.95"
+    )
+
+
+def test_the_shipped_config_requires_take_profit_and_one_to_one() -> None:
+    from pathlib import Path
+
+    from maq_core.config.loader import load_config
+
+    risk = load_config(Path(__file__).resolve().parents[3] / "config").risk
+    assert risk.paper_entry.require_take_profit is True
+    assert risk.paper_entry.min_reward_risk == 1.0
+    assert risk.structure_stop.enabled is True and risk.structure_stop.max_stop_atr == 3.0

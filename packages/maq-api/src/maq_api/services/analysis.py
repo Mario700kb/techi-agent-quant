@@ -885,6 +885,11 @@ class AnalysisService:
             per_trade = config.risk.trade_level.per_trade_risk if config is not None else None
             structure_cfg = (config.risk.structure_stop.model_dump(mode="json")
                              if config is not None else None)  # fmt: skip
+            # Release gate: valid SL and TP and reward/risk >= 1 for every position (strict
+            # defaults when the config cannot be read).
+            entry_cfg = ({**config.risk.paper_entry.model_dump(mode="json"),
+                          "commission_per_lot": config.risk.sizing.commission_per_lot}
+                         if config is not None else None)  # fmt: skip
             # F17-B3: the swing levels come from the completed bars and the forming bar.
             bars = list((snapshot or {}).get("rates") or [])
             if (snapshot or {}).get("forming_bar"):
@@ -898,7 +903,7 @@ class AnalysisService:
                     atr_value=atr((snapshot or {}).get("rates") or []),
                     timeframe=(snapshot or {}).get("timeframe"),
                     last_bar_time=_last_bar_time(snapshot),
-                    structure_bars=bars, structure_cfg=structure_cfg,
+                    structure_bars=bars, structure_cfg=structure_cfg, entry_cfg=entry_cfg,
                 )  # fmt: skip
         except Exception as error:  # paper trading never breaks a run
             log.exception("paper trade could not be opened")

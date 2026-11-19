@@ -69,13 +69,18 @@ breakers:
 # nearest intact swing (SELL: the swing high above the entry; BUY: the swing low below it).
 # A stop inside it is widened to the level + max(buffer_atr x ATR, buffer_spread x spread) and
 # the size shrinks so the loss at the stop stays within 1 %. Any stop (proposed or widened)
-# wider than max_stop_atr x ATR, or a take profit below min_reward_risk x the widened stop: no
-# position. A stop already beyond the
-# level is never changed. Every paper position records the proposed and the used stop.
+# wider than max_stop_atr x ATR: no position. A stop already beyond the level is never changed.
+# Every paper position records the proposed and the used stop.
 structure_stop:
   enabled: true
   lookback_bars: 20
   buffer_atr: 0.1
   buffer_spread: 2.0
   max_stop_atr: 3.0
+
+# Release gate (2026-11-20): every PAPER BUY/SELL needs a valid stop and take profit, and the
+# reward/risk at the real entry with the final stop (widened or not) and the modelled cost
+# (sizing.commission_per_lot, round trip) must reach min_reward_risk; it may never be set below 1.0.
+paper_entry:
+  require_take_profit: true
   min_reward_risk: 1.0

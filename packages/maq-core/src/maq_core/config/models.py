@@ -462,8 +462,8 @@ class StructureStop(StrictModel):
 
     A proposed stop inside that level is widened to the level plus a buffer and the size shrinks
     so the planned loss stays within the risk budget. Any stop (widened or proposed) beyond
-    ``max_stop_atr`` refuses the trade; so does a widened stop whose take profit falls below
-    ``min_reward_risk``. A stop already beyond the level is never changed.
+    ``max_stop_atr`` refuses the trade. A stop already beyond the level is never changed. The
+    reward/risk check (``paper_entry``) runs on the final stop.
     """
 
     enabled: bool = False
@@ -471,7 +471,15 @@ class StructureStop(StrictModel):
     buffer_atr: Annotated[float, Field(ge=0.0)] = 0.1  # buffer = max(buffer_atr x ATR,
     buffer_spread: Annotated[float, Field(ge=0.0)] = 2.0  #          buffer_spread x spread)
     max_stop_atr: Annotated[float, Field(gt=0.0)] = 3.0
-    min_reward_risk: Annotated[float, Field(ge=0.0)] = 1.0
+
+
+class PaperEntryChecks(StrictModel):
+    """Every PAPER BUY/SELL (release gate 2026-11-20): a valid stop (always) and take profit, and
+    a reward/risk of at least ``min_reward_risk`` at the real entry with the final stop and the
+    modelled cost (``sizing.commission_per_lot``). The minimum may never go below 1.0."""
+
+    require_take_profit: bool = True
+    min_reward_risk: Annotated[float, Field(ge=1.0)] = 1.0
 
 
 class RiskConfig(StrictModel):
@@ -485,6 +493,7 @@ class RiskConfig(StrictModel):
     sizing: SizingSettings = Field(default_factory=SizingSettings)
     breakers: BreakerSettings = Field(default_factory=BreakerSettings)
     structure_stop: StructureStop = Field(default_factory=StructureStop)
+    paper_entry: PaperEntryChecks = Field(default_factory=PaperEntryChecks)
 
 
 # =============================================================================

@@ -302,8 +302,9 @@ code reads, add it to the schema too.
   drawdown stop/throttle) reads the PAPER ledger (`signal_paper.risk_state`), never the MT5 DEMO account; the operator
   trades the DEMO account by hand. F17-B2: the snapshot carries `forming_bar` (not closed, built from M1 + bid),
   `recent_m5`, `quote` and `levels` (`services/bar_context.py`); `rates` stay completed bars (50). F17-B3:
-  `risk_config.yaml` `structure_stop` widens a paper stop that sits inside the nearest intact swing (smaller size,
-  refused beyond 3 ATR or below 1:1 reward).
+  `risk_config.yaml` `structure_stop` widens a paper stop that sits inside the nearest intact swing (smaller size;
+  any stop beyond 3 ATR is refused). `paper_entry`: every paper BUY/SELL needs a valid SL and TP and reward/risk >= 1.0
+  (never configurable below 1) at the real entry with the final stop and `sizing.commission_per_lot`.
 
 ## Code Conventions
 

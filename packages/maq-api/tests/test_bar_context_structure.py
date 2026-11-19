@@ -32,7 +32,7 @@ M1 = [SimpleNamespace(time=datetime(2026, 11, 19, 17, m, tzinfo=UTC), open=o, hi
                                                                        3674.17),
                              (11, 3674.17, 3677.25, 3672.27, 3674.14))]  # fmt: skip
 STRUCTURE = {"enabled": True, "lookback_bars": 20, "buffer_atr": 0.1, "buffer_spread": 2.0,
-             "max_stop_atr": 3.0, "min_reward_risk": 1.0}  # fmt: skip
+             "max_stop_atr": 3.0}  # fmt: skip
 
 
 def forming() -> dict[str, Any]:
@@ -79,7 +79,7 @@ def test_a_broken_swing_is_not_a_level() -> None:
 def test_the_1712_sell_stop_is_widened_beyond_the_swing() -> None:
     """Entry 3676.21, proposed stop 14.50 (3690.71) sat below the 3692.34 swing high."""
     bars = [*RATES, forming()]
-    record = structure_stop("SELL", 3676.21, 14.5, 29.0, 0.15, 11.0457, bars, STRUCTURE)
+    record = structure_stop("SELL", 3676.21, 14.5, 0.15, 11.0457, bars, STRUCTURE)
     assert isinstance(record, dict) and record["adjusted"] is True
     assert record["level"]["price"] == 3692.34
     assert record["used_distance"] == pytest.approx(3692.34 - 3676.21 + 1.10457)  # 17.24
@@ -87,28 +87,26 @@ def test_the_1712_sell_stop_is_widened_beyond_the_swing() -> None:
 
 
 def test_a_stop_already_beyond_the_swing_is_kept() -> None:
-    record = structure_stop("SELL", 3676.21, 18.0, 27.0, 0.15, 11.0457, [*RATES, forming()],
+    record = structure_stop("SELL", 3676.21, 18.0, 0.15, 11.0457, [*RATES, forming()],
                             STRUCTURE)  # DeepSeek's 18.00  # fmt: skip
     assert isinstance(record, dict) and record["adjusted"] is False
     assert record["used_distance"] == 18.0
 
 
-def test_too_far_or_too_little_reward_means_no_position() -> None:
+def test_a_swing_too_far_means_no_position() -> None:
     bars = [*RATES, forming()]
-    far = structure_stop("SELL", 3676.21, 14.5, 29.0, 0.15, 5.0, bars, STRUCTURE)
+    far = structure_stop("SELL", 3676.21, 14.5, 0.15, 5.0, bars, STRUCTURE)
     assert isinstance(far, str) and far.startswith("structure stop too far")
-    thin = structure_stop("SELL", 3676.21, 14.5, 15.0, 0.15, 11.0457, bars, STRUCTURE)
-    assert isinstance(thin, str) and "too little reward" in thin
 
 
 def test_a_buy_mirrors_on_the_swing_low_and_off_means_unchanged() -> None:
     bars = [{"time": str(i), "high": h, "low": low} for i, (h, low) in
             enumerate([(10, 8), (9.5, 7.5), (9, 6.0), (9.2, 7.0), (9.8, 7.6)])]  # fmt: skip
-    record = structure_stop("BUY", 7.8, 1.0, 3.0, 0.01, 1.0, bars, STRUCTURE)
+    record = structure_stop("BUY", 7.8, 1.0, 0.01, 1.0, bars, STRUCTURE)
     assert isinstance(record, dict) and record["level"]["price"] == 6.0
     assert record["used_distance"] == pytest.approx(1.8 + 0.1)
-    assert structure_stop("BUY", 7.8, 1.0, 3.0, 0.01, 1.0, bars, {"enabled": False}) is None
-    assert structure_stop("BUY", 7.8, 1.0, 3.0, 0.01, 1.0, None, STRUCTURE) is None
+    assert structure_stop("BUY", 7.8, 1.0, 0.01, 1.0, bars, {"enabled": False}) is None
+    assert structure_stop("BUY", 7.8, 1.0, 0.01, 1.0, None, STRUCTURE) is None
 
 
 def test_old_m1_history_means_no_forming_bar() -> None:
@@ -135,7 +133,7 @@ def test_the_forming_bar_never_uses_data_after_now() -> None:
 
 def test_any_stop_beyond_three_atr_is_refused() -> None:
     """The cap also applies to a proposed stop that needs no widening (35 > 3 x 11.05)."""
-    refused = structure_stop("SELL", 3676.21, 35.0, 70.0, 0.15, 11.0457, [*RATES, forming()],
+    refused = structure_stop("SELL", 3676.21, 35.0, 0.15, 11.0457, [*RATES, forming()],
                              STRUCTURE)  # fmt: skip
     assert isinstance(refused, str) and refused.startswith("stop too far")
-    assert structure_stop("SELL", 3676.21, 35.0, 70.0, 0.15, 11.0457, None, STRUCTURE) == refused
+    assert structure_stop("SELL", 3676.21, 35.0, 0.15, 11.0457, None, STRUCTURE) == refused

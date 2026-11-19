@@ -274,16 +274,31 @@ def _close(session: Session, recorder: EventRecorder, trade: SignalPaperTrade, p
                                      "profit": round(trade.profit, 2)})  # fmt: skip
 
 
-def structure_stop(side: str, entry: float, distance: float, tp_distance: float, spread: float,
-                   atr_value: float, bars: list[dict[str, Any]] | None,
+DEFAULT_ENTRY_CHECKS: dict[str, Any] = {"require_take_profit": True, "min_reward_risk": 1.0,
+                                        "commission_per_lot": 0.0}  # fmt: skip
+
+
+def _pips(value: Any) -> float | None:
+    """A positive, finite number of pips, or None (missing, zero, negative, NaN, text, bool)."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and number > 0 else None
+
+
+def structure_stop(side: str, entry: float, distance: float, spread: float, atr_value: float,
+                   bars: list[dict[str, Any]] | None,
                    cfg: dict[str, Any] | None) -> dict[str, Any] | str | None:  # fmt: skip
     """F17-B3: the stop distance after the swing rule, or why no position; None when off.
 
     Any stop wider than ``max_stop_atr`` x ATR means no position. A stop inside the nearest
     intact swing (SELL: high above the entry, BUY: low below) is widened to the swing plus a
-    buffer (refused when that is too far, or leaves less than ``min_reward_risk``); a stop
-    already beyond it is kept. Sizing then uses the used distance, so the loss at the stop stays
-    within the budget.
+    buffer (refused when that is too far); a stop already beyond it is kept. Sizing then uses
+    the used distance, so the loss at the stop stays within the budget. The reward/risk check of
+    ``open_from_signal`` then runs on the final stop, widened or not.
     """
     if not cfg or not cfg.get("enabled"):
         return None
@@ -310,10 +325,6 @@ def structure_stop(side: str, entry: float, distance: float, tp_distance: float,
     if required > max_atr * atr_value + RISK_EPSILON:
         return (f"structure stop too far: the swing at {level['price']:g} needs "
                 f"{required:g} from the entry, above {max_atr:g} x ATR {atr_value:g}")  # fmt: skip
-    min_rr = float(cfg.get("min_reward_risk", 1.0))
-    if tp_distance > 0 and tp_distance / required < min_rr:
-        return (f"structure stop leaves too little reward: take profit {tp_distance:g} vs "
-                f"stop {required:g} (minimum {min_rr:g} : 1)")  # fmt: skip
     record.update(adjusted=True, used_distance=required)
     return record
 
@@ -325,18 +336,27 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                      last_bar_time: datetime | None = None,
                      structure_bars: list[dict[str, Any]] | None = None,
                      structure_cfg: dict[str, Any] | None = None,
+                     entry_cfg: dict[str, Any] | None = None,
                      now: datetime | None = None) -> SignalPaperTrade | str:  # fmt: skip
-    """Open a paper position for an approved signal, or return why not (never raises)."""
+    """Open a paper position for an approved signal, or return why not (never raises).
+
+    Final release gate (2026-11-20): every BUY/SELL needs a valid stop and take profit, and the
+    reward/risk at the real entry, with the final stop and the modelled cost (commission per
+    lot, round trip), must reach ``min_reward_risk`` (at least 1.0), widened stop or not.
+    """
+    checks = {**DEFAULT_ENTRY_CHECKS, **(entry_cfg or {})}
     now = now or _now()
     side = str(final_signal.get("action") or "").upper()
     if side not in ("BUY", "SELL"):
         return "not a BUY/SELL signal"
     raw_risk = final_signal.get("risk")
     risk: dict[str, Any] = raw_risk if isinstance(raw_risk, dict) else {}
-    sl_pips = float(risk.get("stop_loss_pips") or 0)
-    tp_pips = float(risk.get("take_profit_pips") or 0)
-    if sl_pips <= 0:
-        return "the signal has no stop loss"
+    sl_value, tp_value = _pips(risk.get("stop_loss_pips")), _pips(risk.get("take_profit_pips"))
+    if sl_value is None:
+        return "the signal has no valid stop loss"
+    if tp_value is None and checks.get("require_take_profit", True):
+        return "the signal has no valid take profit"
+    sl_pips, tp_pips = sl_value, tp_value or 0.0
     quote = _fresh_quote(monitor, instrument)
     spec = monitor.snapshot.specs.get(instrument)
     if quote is None:
@@ -367,14 +387,16 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     if distance < minimum:
         return (f"stop too tight: {distance:g} from the entry, minimum {minimum:g} "
                 f"(5 x spread {spread:g}, 0.5 x ATR {atr_value:g}, broker stop level)")  # fmt: skip
-    structure = structure_stop(side, entry, distance, tp_pips * pip, spread, atr_value,
-                               structure_bars, structure_cfg)  # fmt: skip
+    structure = structure_stop(side, entry, distance, spread, atr_value, structure_bars,
+                               structure_cfg)  # fmt: skip
     if isinstance(structure, str):
         return structure
     if structure is not None:
         distance = structure["used_distance"]
     stop = entry - direction * distance
     target = entry + direction * tp_pips * pip if tp_pips > 0 else None
+    if target is not None and target <= 0:
+        return f"the take profit ({target:g}) is not a valid price"
     fraction = min(float(risk.get("risk_fraction_of_initial") or DEFAULT_RISK_FRACTION),
                    per_trade_risk or DEFAULT_RISK_FRACTION, MAX_RISK_FRACTION)  # fmt: skip
     currency = _account_currency(monitor)
@@ -384,6 +406,21 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     one_lot_loss = money(spec, distance, 1.0, tick_value)
     if not one_lot_loss or one_lot_loss <= 0 or fraction <= 0:
         return "cannot size: no tick value"
+    # Reward/risk per lot from the real entry, the final stop and the modelled cost. Exits are
+    # measured on the closing side (SELL: ask, BUY: bid) from an entry taken on the opening side,
+    # so the spread is already inside both distances.
+    commission = max(float(checks.get("commission_per_lot") or 0.0), 0.0)
+    min_rr = max(float(checks.get("min_reward_risk") or 1.0), 1.0)
+    reward_risk: float | None = None
+    if target is not None:
+        gross = money(spec, tp_pips * pip, 1.0, tick_value)
+        if gross is None:
+            return "cannot value the take profit: no tick value"
+        reward_risk = (gross - commission) / (one_lot_loss + commission)
+        if reward_risk + 1e-9 < min_rr:
+            return (f"reward/risk {reward_risk:.2f} below the minimum {min_rr:g}: take profit "
+                    f"{tp_pips * pip:g} and stop {distance:g} from the entry {entry:g}"
+                    + (f" (commission {commission:g} per lot)" if commission else ""))  # fmt: skip
     account = balance(session)
     budget = account * fraction
     step = float(spec.get("volume_step") or 0.01)
@@ -425,6 +462,8 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                  "proposed_sl_distance": round(structure["proposed_distance"] if structure
                                                else distance, 10),
                  "used_sl_distance": round(distance, 10),
+                 "reward_risk": round(reward_risk, 4) if reward_risk is not None else None,
+                 "commission_per_lot": commission,
                  "structure_stop": structure,
                  "minimum_sl_distance": round(minimum, 10), **facts},
     )  # fmt: skip
