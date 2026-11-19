@@ -281,8 +281,9 @@ async def _schedule_loop(context: AppContext, seconds: int = 20) -> None:
     while True:
         try:
             await context.scheduler.tick()
-        except Exception:
+        except Exception as error:
             log.exception("scheduled analysis tick failed")
+            context.scheduler.record_failure(error)
         await asyncio.sleep(seconds)
 
 

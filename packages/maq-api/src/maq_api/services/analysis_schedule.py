@@ -130,6 +130,8 @@ def update(db: Session, actor: str, clean: dict[str, Any], *, paid_allowed: bool
     if after["enabled"] != before["enabled"]:
         _put(db, STATE_KEY, {**_get(db, STATE_KEY), "next_run_at": _now().isoformat()
                              if after["enabled"] else None, "queue": []})  # fmt: skip
+    elif after["enabled"] and after["interval_minutes"] != before["interval_minutes"]:
+        _reschedule(db, before["interval_minutes"], after["interval_minutes"])
     action = ("config.analysis_schedule_enabled" if after["enabled"] and not before["enabled"]
               else "config.analysis_schedule_disabled" if before["enabled"] and not after["enabled"]
               else "config.analysis_schedule_updated")  # fmt: skip
@@ -142,6 +144,21 @@ def update(db: Session, actor: str, clean: dict[str, Any], *, paid_allowed: bool
     return after
 
 
+def _reschedule(db: Session, old_minutes: int, new_minutes: int) -> None:
+    """A new interval applies to the planned cycle at once (found live 2026-11-19: 61 -> 20 min
+    left the next run 61 min after the last one). A retry planned earlier (stale data, a closed
+    market) is kept."""
+    state = _get(db, STATE_KEY)
+    started, due = state.get("cycle_started_at"), state.get("next_run_at")
+    if state.get("queue") or not started or not due:
+        return
+    start = datetime.fromisoformat(started)
+    if datetime.fromisoformat(due) < start + timedelta(minutes=old_minutes) - timedelta(seconds=1):
+        return  # a retry, not the interval
+    new_due = max(start + timedelta(minutes=new_minutes), _now())
+    _put(db, STATE_KEY, {**state, "next_run_at": new_due.isoformat()})
+
+
 class AnalysisScheduler:
     """Starts due scheduled runs; ``tick`` is called every ~20 s by the app."""
 
@@ -151,6 +168,29 @@ class AnalysisScheduler:
     def _state(self, db: Session, **changes: Any) -> None:
         _put(db, STATE_KEY, {**_get(db, STATE_KEY), **changes})
 
+    def _outcome(self, db: Session, result: str, now: datetime, *, repeat: bool = True,
+                 warning: bool = False, **changes: Any) -> None:  # fmt: skip
+        """Store the result and keep it in the event history (``last_result`` is overwritten).
+
+        With ``repeat=False`` an unchanged result is not recorded again (checked every 20 s).
+        """
+        previous = _get(db, STATE_KEY).get("last_result")
+        self._state(db, last_result=result[:300], last_checked_at=now.isoformat(), **changes)
+        if repeat or result[:300] != previous:
+            self.ctx.recorder.record(db, EventCategory.ANALYSIS,
+                                     Severity.WARNING if warning else Severity.INFO,
+                                     "analysis_schedule_skipped", f"scheduled analysis: {result}"[:500])  # fmt: skip
+
+    def record_failure(self, error: Exception) -> None:
+        """An unexpected error in a tick: visible in the card and the events, not only the log."""
+        now = _now()
+        try:
+            with self.ctx.database.session() as db:
+                self._outcome(db, f"error: {type(error).__name__} (see the api log)", now,
+                              repeat=False, warning=True)  # fmt: skip
+        except Exception:
+            log.exception("could not record the scheduled analysis error")
+
     async def tick(self, now: datetime | None = None) -> str:
         ctx, service = self.ctx, self.ctx.analysis
         now = now or _now()
@@ -159,11 +199,7 @@ class AnalysisScheduler:
             if not config["enabled"]:
                 return "off"
             if not service.paid_enabled:
-                self._state(
-                    db,
-                    last_result="skipped: real AI analysis is off",
-                    last_checked_at=now.isoformat(),
-                )
+                self._outcome(db, "skipped: real AI analysis is off", now, repeat=False)
                 return "paid_off"
             if service.active(db) is not None:
                 return "busy"
@@ -176,8 +212,8 @@ class AnalysisScheduler:
                 self._state(db, queue=queue, cycle_started_at=now.isoformat(),
                             next_run_at=(now + timedelta(minutes=config["interval_minutes"])).isoformat())  # fmt: skip
             if runs_today(db, now) >= config["max_runs_per_day"]:
-                self._state(db, queue=[], last_result=f"skipped: {config['max_runs_per_day']} "
-                            "scheduled runs today (the daily maximum)", last_checked_at=now.isoformat())  # fmt: skip
+                self._outcome(db, f"skipped: {config['max_runs_per_day']} scheduled runs today "
+                              "(the daily maximum)", now, repeat=False, queue=[])  # fmt: skip
                 return "max_runs"
             # A closed market (weekend, holiday, the metals' daily break) is not a failed run:
             # skip it without any call, and when nothing is open, restart at the reopening.
@@ -197,9 +233,8 @@ class AnalysisScheduler:
                 reopen = min((at for _, at in closed if at is not None), default=None)
                 retry = max(reopen or now + timedelta(minutes=5), now + timedelta(minutes=1))
                 names = ", ".join(name for name, _ in closed)
-                self._state(db, queue=[], next_run_at=retry.isoformat(),
-                            last_result=f"waiting: market closed for {names}; next try "
-                            f"{retry:%H:%M} UTC (no AI call)", last_checked_at=now.isoformat())  # fmt: skip
+                self._outcome(db, f"waiting: market closed for {names}; next try {retry:%H:%M} UTC "
+                              "(no AI call)", now, queue=[], next_run_at=retry.isoformat())  # fmt: skip
                 return "market_closed"
             self._state(db, queue=queue)
         return await self._start(instrument, config, now)
@@ -218,8 +253,7 @@ class AnalysisScheduler:
                 due = state.get("next_run_at")
                 if not state.get("queue") and (due is None or datetime.fromisoformat(due) > retry):
                     self._state(db, next_run_at=retry.isoformat())
-                self._state(db, last_result=f"skipped {instrument}: {error}"[:300],
-                            last_checked_at=now.isoformat())  # fmt: skip
+                self._outcome(db, f"skipped {instrument}: {error}", now, warning=True)
             return "skipped"
         with ctx.database.session() as db:
             try:
@@ -242,8 +276,7 @@ class AnalysisScheduler:
                             last_result=f"started {instrument}", last_checked_at=now.isoformat())  # fmt: skip
             except AnalysisError as error:  # e.g. a daily account limit: recorded, no call made
                 db.rollback()
-                self._state(db, last_result=f"not started {instrument}: {error}"[:300],
-                            last_checked_at=now.isoformat())  # fmt: skip
+                self._outcome(db, f"not started {instrument}: {error}", now, warning=True)
                 return "refused"
         service.submit(request_id, market)
         ctx.bump()

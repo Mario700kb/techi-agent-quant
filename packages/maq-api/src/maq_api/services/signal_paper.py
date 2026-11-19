@@ -370,9 +370,16 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
         bid, ask = quotes[index]
         return bid if side == "BUY" else ask
 
-    times = [start.timestamp() + k * bucket for k in range(int(span // bucket) + 1)] + [
-        now.timestamp()
-    ]
+    # Plus the exact open and close times (and a second before each close), so the balance step
+    # and its mark fall on the same time instead of the next 5-minute sample.
+    events: list[float] = []
+    for t in trades:
+        events.append(_aware(t.opened_at).timestamp())
+        if t.closed_at:
+            closes = _aware(t.closed_at).timestamp()
+            events += [closes - 1.0, closes]
+    grid = [start.timestamp() + k * bucket for k in range(int(span // bucket) + 1)]
+    times = sorted({*grid, *(e for e in events if e <= now.timestamp()), now.timestamp()})
     curve: list[dict[str, Any]] = []
     for at in times:
         realized = INITIAL_BALANCE + sum(t.profit or 0 for t in trades if t.status == "closed"

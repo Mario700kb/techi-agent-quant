@@ -151,9 +151,15 @@ def test_the_view_reports_paper_results(env: Any, client: TestClient) -> None:
     assert body["win_rate"] == 1.0 and body["realized_pnl"] == pytest.approx(205.0)
     assert body["balance"] == pytest.approx(10_205.0) and body["by_reason"]["take_profit"] == 1
     curve = body["equity_curve"]
-    assert curve[0]["balance"] == 10_000.0 and curve[1]["balance"] == pytest.approx(10_205.0)
+    assert curve[0]["balance"] == 10_000.0 and curve[-1]["balance"] == pytest.approx(10_205.0)
     assert curve[-1]["equity"] == pytest.approx(10_205.0)  # nothing open: equity = balance
-    assert body["equity_marks"][0]["balance_after"] == pytest.approx(10_205.0)  # marker level
+    mark = body["equity_marks"][0]
+    assert mark["balance_after"] == pytest.approx(10_205.0)  # marker level
+    # The step falls on the close time itself (the mark), not on the next 5-minute sample.
+    at_close = [p for p in curve if p["ts"] == mark["ts"]]
+    assert at_close and at_close[0]["balance"] == pytest.approx(10_205.0)
+    before = curve[curve.index(at_close[0]) - 1]
+    assert before["balance"] == 10_000.0
     with env[0].session() as session:
         codes = [e.code for e in session.scalars(select(SystemEvent))]
         assert "paper_trade_opened" in codes and "paper_trade_closed" in codes

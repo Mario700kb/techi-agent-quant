@@ -139,3 +139,50 @@ def test_a_closed_market_waits_for_the_reopening_without_a_call(paid: TestClient
     with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
         assert db.scalars(select(AnalysisRequest)).all() == []  # nothing was created
     assert tick(paid) == "waiting"
+
+
+def test_a_new_interval_applies_to_the_planned_cycle(paid: TestClient) -> None:
+    # Found live 2026-11-19: 61 -> 20 minutes left the next run 61 minutes after the last one.
+    enable(paid, interval_minutes=60)
+    assert tick(paid) == "started"
+    wait_idle(paid)
+    state = paid.get(URL).json()["state"]
+    started = datetime.fromisoformat(state["cycle_started_at"])
+    assert datetime.fromisoformat(state["next_run_at"]) == started + timedelta(minutes=60)
+    shorter = paid.put(URL, json={"interval_minutes": 20})  # inside the reauth window
+    assert shorter.status_code == 200
+    due = datetime.fromisoformat(paid.get(URL).json()["state"]["next_run_at"])
+    assert due == started + timedelta(minutes=20)
+    assert tick(paid, started + timedelta(minutes=21)) == "started"
+
+
+def test_a_skip_or_refusal_stays_in_the_event_history(paid: TestClient,
+                                                      monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    from maq_api.db.models import SystemEvent
+    from maq_api.services.analysis import AnalysisError
+
+    enable(paid)
+    service = paid.app.state.context.analysis  # type: ignore[attr-defined]
+
+    async def stale(*_: Any) -> Any:
+        raise AnalysisError("stale", "the XAUUSD quote is 400 s old")
+
+    monkeypatch.setattr(service, "market_context", stale)
+    assert tick(paid) == "skipped"
+    with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        events = [e.message for e in db.scalars(
+            select(SystemEvent).where(SystemEvent.code == "analysis_schedule_skipped"))]  # fmt: skip
+    assert any("skipped EURUSD" in m and "400 s old" in m for m in events)
+
+
+def test_an_unexpected_error_is_visible(paid: TestClient) -> None:
+    from maq_api.db.models import SystemEvent
+
+    enable(paid)
+    scheduler = paid.app.state.context.scheduler  # type: ignore[attr-defined]
+    scheduler.record_failure(KeyError("x"))
+    scheduler.record_failure(KeyError("x"))  # the same error is recorded once
+    assert "error: KeyError" in paid.get(URL).json()["state"]["last_result"]
+    with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        assert len(db.scalars(select(SystemEvent).where(
+            SystemEvent.code == "analysis_schedule_skipped")).all()) == 1  # fmt: skip
