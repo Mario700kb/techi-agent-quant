@@ -358,6 +358,16 @@ function SignalPaperCard() {
               <KeyValue items={[["Win rate", p.win_rate === null ? DASH : formatPercent(p.win_rate)]]} />
               <KeyValue items={[["Open", p.open.length]]} />
             </div>
+            {p.risk && (
+              <p className="border-b border-line px-4 py-2 text-xs text-ink-3" title="F17-B1: the PAPER risk guards (daily loss, trades per day, open positions and risk, drawdown) read only this ledger; trades placed by hand on the DEMO account never count.">
+                PAPER risk ({p.risk.day} UTC): P&L today <Money value={p.risk.pnl_today} origin="paper" signed />
+                {p.risk.pnl_today_fraction !== null && <> ({formatPercent(p.risk.pnl_today_fraction, 2)})</>}
+                {" · "}trades today {p.risk.trades_today}
+                {" · "}open {p.risk.open_positions} at risk {formatNumber(p.risk.open_risk, 2)}
+                {p.risk.open_risk_fraction !== null && <> ({formatPercent(p.risk.open_risk_fraction, 2)})</>}
+                {" · "}drawdown {formatPercent(p.risk.drawdown, 2)}
+              </p>
+            )}
             {(p.equity_curve?.length ?? 0) >= 2 && (
               <div className="border-b border-line p-4">
                 <EquityChart points={p.equity_curve!} marks={p.equity_marks ?? []} baseline={p.initial_balance} height={200} />
@@ -387,6 +397,9 @@ function SignalPaperCard() {
                     <span className="num text-xs" title={[
                       `contract ${t.sizing.contract_size ?? "?"} · tick ${t.sizing.tick_size ?? "?"} · tick value used ${t.sizing.tick_value_used ?? "?"} (reported ${t.sizing.tick_value_reported ?? "?"}; ${t.sizing.tick_value_source ?? "?"})`,
                       `SL distance ${t.sizing.proposed_sl_distance ?? "?"} (minimum ${t.sizing.minimum_sl_distance ?? "?"}) · spread ${t.sizing.spread_at_entry ?? "?"} · ATR(14) ${t.sizing.atr_at_entry ?? "?"}`,
+                      ...(t.sizing.structure_stop ? [t.sizing.structure_stop.adjusted
+                        ? `Structure stop: widened to ${t.sizing.used_sl_distance ?? "?"} beyond the swing at ${t.sizing.structure_stop.level?.price ?? "?"} (size reduced)`
+                        : `Structure stop: kept (${t.sizing.structure_stop.level ? `swing at ${t.sizing.structure_stop.level.price}` : t.sizing.structure_stop.note ?? "no swing"})`] : []),
                     ].join("\n")}>
                       {formatNumber(t.sizing.loss_at_stop, 2)} ({t.sizing.risk_pct == null ? DASH : formatPercent(t.sizing.risk_pct, 2)})
                     </span>

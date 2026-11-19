@@ -935,6 +935,9 @@ export interface SignalPaperTradeView {
     tick_value_used: number | null; loss_at_stop: number | null; risk_pct: number | null; account_currency: string | null;
     tick_value_source?: string | null; spread_at_entry?: number | null; atr_at_entry?: number | null;
     proposed_sl_distance?: number | null; minimum_sl_distance?: number | null;
+    /** F17-B3: the stop distance used after the swing rule, and the rule's record. */
+    used_sl_distance?: number | null;
+    structure_stop?: { adjusted: boolean; level: { price: number; time: string | null } | null; required_distance?: number; note?: string } | null;
     /** Price beyond the SL/TP when the close was seen (positive = worse). */
     exit_slippage?: number | null;
   };
@@ -956,7 +959,25 @@ export interface SignalPaperView {
   equity_curve?: { ts: string; balance: number; equity: number }[];
   /** One per closed position, for chart markers. */
   equity_marks?: { ts: string; profit: number; reason: string | null; instrument: string; side: string; balance_after?: number }[];
+  /** F17-B1: the PAPER ledger the risk guards decide on (manual DEMO trades never enter it). */
+  risk?: SignalPaperRisk;
   notice: string;
+}
+
+export interface SignalPaperRisk {
+  source: string;
+  day: string;
+  balance: number;
+  start_balance: number;
+  pnl_today: number;
+  pnl_today_fraction: number | null;
+  trades_today: number;
+  volume_today: number;
+  open_positions: number;
+  open_risk: number;
+  open_risk_fraction: number | null;
+  peak_balance: number;
+  drawdown: number;
 }
 
 // ---------------------------------------------------------------- symbol diagnostics (read-only)

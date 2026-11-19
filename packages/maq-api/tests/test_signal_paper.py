@@ -189,9 +189,16 @@ def test_a_real_analysis_with_two_agreeing_agents_opens_a_paper_position(
 
         def generate_signal(self, snapshot: dict[str, Any]) -> dict[str, Any]:
             seen.append(snapshot.get("stop_units"))
-            return research_signal(model=self.name, context={"regime": "trending_up"})
+            snapshots.append(snapshot)
+            # 10 pips = 2.5 x the simulated ATR (F17-B3 refuses a stop beyond 3 x ATR)
+            return research_signal(
+                model=self.name,
+                context={"regime": "trending_up"},
+                risk={"stop_loss_pips": 10, "take_profit_pips": 40},
+            )
 
     seen: list[Any] = []
+    snapshots: list[dict[str, Any]] = []
     service._factory = lambda mode, ids: [Agent(i) for i in ids]
     monkeypatch.setattr(service, "selectable_agents", lambda: dict.fromkeys(("gpt", "deepseek")))
     created = client.post("/api/v1/analysis/requests", json={
@@ -207,6 +214,15 @@ def test_a_real_analysis_with_two_agreeing_agents_opens_a_paper_position(
     assert state["state"] == "completed", state
     assert seen and seen[0]["pip_size"] == pytest.approx(0.0001)  # the models get the unit
     assert "1 pip = 0.0001" in seen[0]["definition"]
+    # F17-B2: 50 completed bars, the live quote and the levels reach the models
+    snap = snapshots[0]
+    assert len(snap["rates"]) == 50 and snap["quote"]["bid"] == pytest.approx(1.08500)
+    assert snap["quote"]["spread_price"] == pytest.approx(0.00012)
+    assert set(snap["levels"]) >= {"atr14", "swing_high_above", "swing_low_below", "window_low"}
+    # F17-B1: the models see the PAPER account, never the DEMO balance/equity/margin
+    assert snap["account"]["kind"] == "paper" and snap["account"]["balance"] == 10_000.0
+    assert "equity" not in snap["account"] and "margin_free" not in snap["account"]
+    assert "forming_bar" in snap and "recent_m5" in snap
     paper = state["provenance"]["paper_trade"]
     assert paper["opened"] is True, paper
     run = client.get(f"/api/v1/analysis-runs/{state['run_id']}").json()
@@ -401,3 +417,57 @@ def test_the_equity_curve_follows_the_recorded_quotes(env: Any) -> None:
     # 0.50 lot, 1 USD per point per lot: (bid - 1.10010) / 0.00001 * 0.5
     assert equities[:3] == [-5.0, 45.0, -30.0]
     assert all(p["balance"] == 10_000.0 for p in curve) and marks == []
+
+
+def test_f17_b3_a_stop_inside_the_swing_is_widened_and_the_size_shrinks(env: Any) -> None:
+    """SELL at the bid 1.10000 with a 20-pip stop; the swing high at 1.10300 needs 30 pips."""
+    bars = [
+        {"time": str(i), "high": h, "low": low}
+        for i, (h, low) in enumerate(
+            [
+                (1.1010, 1.0990),
+                (1.1020, 1.0995),
+                (1.1030, 1.1000),
+                (1.1015, 1.0990),
+                (1.1005, 1.0985),
+            ]
+        )
+    ]
+    cfg = {"enabled": True, "lookback_bars": 20, "buffer_atr": 0.1, "buffer_spread": 2.0,
+           "max_stop_atr": 4.0, "min_reward_risk": 1.0}  # fmt: skip
+    signal = research_signal(action="SELL", risk={"stop_loss_pips": 20, "take_profit_pips": 60})
+    open_(env, signal, structure_bars=bars, structure_cfg=cfg)
+    (trade,) = trades(env)
+    # buffer = max(0.1 x ATR 0.0010, 2 x spread 0.0001) = 0.0002 -> 0.0032 from the bid
+    assert trade.stop_loss == pytest.approx(1.10320)
+    assert trade.volume == pytest.approx(0.31)  # 100 / 320 per lot, floored (was 0.50 at 20 pips)
+    assert trade.risk_money <= 100.0
+    assert trade.details["structure_stop"]["adjusted"] is True
+    assert trade.details["proposed_sl_distance"] == pytest.approx(0.0020)
+    assert trade.details["used_sl_distance"] == pytest.approx(0.0032)
+
+
+def test_f17_b3_a_buy_stop_inside_the_swing_low_is_widened(env: Any) -> None:
+    """BUY at the ask 1.10010 with a 20-pip stop; the intact swing low 1.09700 needs 33 pips."""
+    bars = [
+        {"time": str(i), "high": h, "low": low}
+        for i, (h, low) in enumerate(
+            [
+                (1.1000, 1.0985),
+                (1.0995, 1.0980),
+                (1.0990, 1.0970),
+                (1.1000, 1.0978),
+                (1.1005, 1.0990),
+            ]
+        )
+    ]
+    cfg = {"enabled": True, "lookback_bars": 20, "buffer_atr": 0.1, "buffer_spread": 2.0,
+           "max_stop_atr": 4.0, "min_reward_risk": 1.0}  # fmt: skip
+    open_(env, research_signal(risk={"stop_loss_pips": 20, "take_profit_pips": 60}),
+          structure_bars=bars, structure_cfg=cfg)  # fmt: skip
+    (trade,) = trades(env)
+    assert trade.side == "BUY" and trade.entry_price == pytest.approx(1.10010)
+    # 1.10010 - 1.09700 + max(0.0001, 0.0002) = 0.0033 -> stop 1.09680
+    assert trade.stop_loss == pytest.approx(1.09680)
+    assert trade.volume == pytest.approx(0.30)  # 100 / 330 per lot, floored to 0.01
+    assert trade.risk_money == pytest.approx(99.0) and trade.risk_money <= 100.0

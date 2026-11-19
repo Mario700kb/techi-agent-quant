@@ -298,6 +298,12 @@ code reads, add it to the schema too.
 - The risk kernel always requires a stop loss, rejects sizes below the minimum lot, and needs a valid mandate for real-money accounts. Do not weaken these to make a test pass.
 - Every order goes through `OrderManager.submit` in new code: it writes the order to the event log before sending. Never call `broker.submit` directly from strategy code.
 - `daily_loss_limit` / `daily_profit_target` are fractions of the day's starting balance (`risk/daily_guard.py`), not money.
+- F17-B1 (2026-11-19): in the API's analysis path every risk guard (daily loss, trades per day, exposure, `max_open_risk`,
+  drawdown stop/throttle) reads the PAPER ledger (`signal_paper.risk_state`), never the MT5 DEMO account; the operator
+  trades the DEMO account by hand. F17-B2: the snapshot carries `forming_bar` (not closed, built from M1 + bid),
+  `recent_m5`, `quote` and `levels` (`services/bar_context.py`); `rates` stay completed bars (50). F17-B3:
+  `risk_config.yaml` `structure_stop` widens a paper stop that sits inside the nearest intact swing (smaller size,
+  refused beyond 3 ATR or below 1:1 reward).
 
 ## Code Conventions
 
