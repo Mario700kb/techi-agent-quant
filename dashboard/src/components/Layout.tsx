@@ -1,6 +1,6 @@
 import { Activity, Bot, Gauge, KeyRound, LayoutDashboard, LineChart, Menu, Monitor, MonitorCog, Settings, ShieldCheck, Signal, X } from "lucide-react";
 import { CredentialStoreBanner, SessionControls } from "../lib/auth";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
 import { useBroker, useHealth, useLiveUpdates } from "../api/hooks";
 import { managementNote } from "../api/types";
@@ -59,6 +59,31 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+/** A live UTC clock (2026-11-20): the paper day, the trade limits and the schedule count in UTC. */
+export function UtcClock({ now: fixed }: { now?: Date } = {}) {
+  const [now, setNow] = useState(() => fixed ?? new Date());
+  useEffect(() => {
+    if (fixed) return;
+    const id = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, [fixed]);
+  const time = now.toISOString().slice(11, 19);
+  const date = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "2-digit", month: "short" }).format(now);
+  const local = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(now);
+  return (
+    <span
+      className="inline-flex items-baseline gap-1.5 rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-xs text-ink"
+      title={`UTC ${date} ${time} · local ${local} (${localZoneName()}). The paper day, its daily loss and trade limits and the scheduled runs reset at 00:00 UTC.`}
+      aria-label={`UTC time ${time}, ${date}`}
+      data-testid="utc-clock"
+    >
+      <span className="num font-semibold">{time}</span>
+      <span className="text-[10px] font-medium text-ink-3">UTC</span>
+      <span className="hidden text-[10px] text-ink-3 sm:inline">{date}</span>
+    </span>
+  );
+}
+
 function SidebarFooter() {
   return (
     <div className="mt-auto space-y-2 border-t border-line p-4 text-[11px] text-ink-3">
@@ -113,6 +138,7 @@ export function Layout({ children }: { children: ReactNode }) {
             <Menu className="size-5" />
           </button>
           <div className="text-sm font-medium text-ink-2">{current?.label ?? "TECHI Agent Quant"}</div>
+          <UtcClock />
           <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
             <span className="hidden md:inline-flex"><ExecutionDisabledBadge /></span>
             <span className="md:hidden"><ExecutionDisabledBadge compact /></span>
