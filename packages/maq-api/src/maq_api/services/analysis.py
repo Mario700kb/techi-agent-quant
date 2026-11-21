@@ -633,9 +633,11 @@ class AnalysisService:
 
         with self.database.session() as session:
             state = signal_paper.risk_state(session)
+            positions = signal_paper.open_positions_view(session)  # F18-C1: which ones, not a count
         return {
             "kind": "paper", "balance": state["balance"], "currency": currency,
-            "open_positions": state["open_positions"], "open_risk": state["open_risk"],
+            "open_positions": state["open_positions"], "positions": positions,
+            "open_risk": state["open_risk"],
             "pnl_today": state["pnl_today"],
             "note": ("PAPER account: positions are simulated from live DEMO quotes and sized by "
                      "the system (at most 1 % risk at the stop); never a broker order."),

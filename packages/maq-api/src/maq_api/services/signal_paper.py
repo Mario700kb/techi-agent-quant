@@ -42,7 +42,7 @@ import math
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import SignalPaperTrade
@@ -195,6 +195,33 @@ def risk_state(session: Session, now: datetime | None = None) -> dict[str, Any]:
     }  # fmt: skip
 
 
+def open_positions_view(session: Session) -> list[dict[str, Any]]:
+    """The open PAPER positions as the research agents see them (F18-C1, F17 audit matrix #3).
+
+    The snapshot used to carry only their number; 13 GPT HOLDs cited an unknown position. Facts
+    only (side, entry, stop, target, size, times), no advice; ``sizing_error`` rows are left out.
+    """
+    rows = session.scalars(
+        select(SignalPaperTrade)
+        .where(SignalPaperTrade.status == "open")
+        .order_by(SignalPaperTrade.opened_at)
+    )
+    return [
+        {
+            "symbol": t.instrument,
+            "side": t.side,
+            "entry_price": t.entry_price,
+            "stop_loss": t.stop_loss,
+            "take_profit": t.take_profit,
+            "volume": t.volume,
+            "opened_at": _aware(t.opened_at).isoformat(),
+            "expires_at": _aware(t.expires_at).isoformat(),
+        }
+        for t in rows
+        if t.close_reason not in EXCLUDED_REASONS
+    ]
+
+
 def account_checks(state: dict[str, Any], account_level: dict[str, Any], new_trade_risk: float,
                    daily_loss_limit: float | None = None) -> tuple[list[str], float]:  # fmt: skip
     """Worst-case daily loss, drawdown hard stop, open-risk cap and throttle (F17-B1).
@@ -245,33 +272,73 @@ def _fresh_quote(monitor: Any, instrument: str) -> tuple[float, float, str | Non
     return float(quote.bid), float(quote.ask), quote.broker_symbol
 
 
+def _quote_evidence(monitor: Any, instrument: str, now: datetime, bid: float,
+                    ask: float) -> dict[str, Any]:  # fmt: skip
+    """The facts of the quote a poll decided on (F18-C1): the poll's ``now``, when the quote was
+    read, the broker quote time and when the monitor observed it (the MarketSnapshot row)."""
+    quote = monitor.snapshot.quotes.get(instrument)
+
+    def iso(value: Any) -> str | None:
+        return _aware(value).isoformat() if isinstance(value, datetime) else None
+
+    return {
+        "poll_now": now.isoformat(), "read_at": datetime.now(UTC).isoformat(),
+        "quote_time": iso(getattr(quote, "quote_time", None)),
+        "quote_observed_at": iso(getattr(quote, "observed_at", None)), "bid": bid, "ask": ask,
+    }  # fmt: skip
+
+
 def _record(recorder: EventRecorder, session: Session, code: str, message: str,
             details: dict[str, Any], severity: Severity = Severity.INFO) -> None:  # fmt: skip
     recorder.record(session, EventCategory.ANALYSIS, severity, code, message, details=details)
 
 
 def _close(session: Session, recorder: EventRecorder, trade: SignalPaperTrade, price: float,
-           reason: str, spec: dict[str, Any] | None, now: datetime) -> None:  # fmt: skip
+           reason: str, spec: dict[str, Any] | None, now: datetime,
+           evidence: dict[str, Any] | None = None) -> bool:  # fmt: skip
+    """Close ``trade`` unless another session closed it first; returns whether this call closed it.
+
+    F18-C1: a compare-and-set (``UPDATE ... WHERE id = ? AND status = 'open'``). ``paper_tick``
+    and an opposite-signal decision run in different sessions; without the condition the later
+    commit overwrote the earlier close (a double close). On PostgreSQL the second UPDATE waits for
+    the first transaction and then finds the row closed; on SQLite writers are serialised.
+    ``evidence`` (the poll and quote facts of the exit) is kept in ``details``.
+    """
     direction = 1.0 if trade.side == "BUY" else -1.0
+    details = {**(trade.details or {})}
     level = {"stop_loss": trade.stop_loss, "take_profit": trade.take_profit}.get(reason)
     if level is not None:  # price beyond the level when it was seen (positive = worse)
         slippage = (level - price) * direction
-        trade.details = {**(trade.details or {}), "exit_level": level,
-                         "exit_slippage": round(slippage, 10)}  # fmt: skip
-    trade.status, trade.exit_price, trade.closed_at = "closed", price, now
-    trade.close_reason, trade.last_price, trade.last_checked_at = reason, price, now
+        details.update(exit_level=level, exit_slippage=round(slippage, 10))
+    if evidence:
+        details["exit_evidence"] = evidence
+    profit: float | None
     if reason in EXCLUDED_REASONS:
-        trade.profit = 0.0  # never counted: the size was wrong
+        profit = 0.0  # never counted: the size was wrong
     else:
-        trade.profit = money(spec or {}, (price - trade.entry_price) * direction, trade.volume,
-                             _trade_tick_value(trade))  # fmt: skip
-    if trade.profit is None:
-        trade.profit = 0.0
-        trade.details = {**(trade.details or {}), "profit_unknown": "no tick value"}
+        profit = money(spec or {}, (price - trade.entry_price) * direction, trade.volume,
+                       _trade_tick_value(trade))  # fmt: skip
+    if profit is None:
+        profit = 0.0
+        details["profit_unknown"] = "no tick value"
+    session.flush()  # pending changes of this row first (last price), then the conditional close
+    result = session.execute(
+        update(SignalPaperTrade)
+        .where(SignalPaperTrade.id == trade.id, SignalPaperTrade.status == "open")
+        .values(status="closed", exit_price=price, closed_at=now, close_reason=reason,
+                last_price=price, last_checked_at=now, profit=profit, details=details)
+        .execution_options(synchronize_session=False)
+    )  # fmt: skip
+    session.refresh(trade)
+    if result.rowcount != 1:  # type: ignore[attr-defined]
+        log.warning("paper trade %s was already closed (%s); not closed again as %s",
+                    trade.id, trade.close_reason, reason)  # fmt: skip
+        return False
     _record(recorder, session, "paper_trade_closed",
             f"PAPER {trade.side} {trade.instrument} closed ({reason}) at {price:g}: "
             f"{trade.profit:+.2f}", {"trade_id": trade.id, "reason": reason,
-                                     "profit": round(trade.profit, 2)})  # fmt: skip
+                                     "profit": round(trade.profit or 0.0, 2)})  # fmt: skip
+    return True
 
 
 DEFAULT_ENTRY_CHECKS: dict[str, Any] = {"require_take_profit": True, "min_reward_risk": 1.0,
@@ -481,17 +548,19 @@ def evaluate(session: Session, recorder: EventRecorder, monitor: Any,
     """Close open paper positions on SL / TP / time limit. Returns how many were closed."""
     now = now or _now()
     closed = 0
-    for trade in session.scalars(select(SignalPaperTrade).where(SignalPaperTrade.status == "open")):
+    open_rows = select(SignalPaperTrade).where(SignalPaperTrade.status == "open")
+    for trade in session.scalars(open_rows.order_by(SignalPaperTrade.opened_at)):
         if (trade.details or {}).get("sizing_version") != SIZING_VERSION:
             # Sized before the tick-value check: its size cannot be trusted (2026-11-18).
-            _close(session, recorder, trade, trade.last_price or trade.entry_price,
-                   "sizing_error", None, now)  # fmt: skip
-            closed += 1
+            if _close(session, recorder, trade, trade.last_price or trade.entry_price,
+                      "sizing_error", None, now):  # fmt: skip
+                closed += 1
             continue
         quote = _fresh_quote(monitor, trade.instrument)
         if quote is None:
             continue  # market closed or no data: decide on the next fresh quote
         bid, ask, _ = quote
+        evidence = _quote_evidence(monitor, trade.instrument, now, bid, ask)
         price = bid if trade.side == "BUY" else ask
         trade.last_price, trade.last_checked_at = price, now
         spec = monitor.snapshot.specs.get(trade.instrument)
@@ -506,8 +575,8 @@ def evaluate(session: Session, recorder: EventRecorder, monitor: Any,
         )
         reason = ("stop_loss" if hit_stop else "take_profit" if hit_target
                   else "expired" if now >= expires else None)  # fmt: skip
-        if reason is not None:
-            _close(session, recorder, trade, price, reason, spec, now)
+        if reason is not None and _close(session, recorder, trade, price, reason, spec, now,
+                                         evidence):  # fmt: skip
             closed += 1
     return closed
 

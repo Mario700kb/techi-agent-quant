@@ -573,6 +573,7 @@ class TestAdapters:
         call = api_agents.claude_completion(CLAUDE_KEY, "claude-opus-5-5", 30)("sys", "user")
         assert call.text == '{"action": "HOLD"}' and call.model == "claude-opus-5-5"
         assert call.usage == {"prompt_tokens": 10, "completion_tokens": 5}
+        assert call.meta == {"finish_reason": "end_turn"}
         body = seen[0]
         assert body["model"] == "claude-opus-5-5" and body["system"] == "sys"
         assert body["messages"] == [{"role": "user", "content": "user"}]
@@ -587,6 +588,92 @@ class TestAdapters:
         with pytest.raises(api_agents.ProviderOutputError):
             api_agents.claude_completion(CLAUDE_KEY, "claude-opus-5-5", 30)("sys", "user")
         assert len(seen) == 1  # never retried
+
+    def openai(self, monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any]) -> list[Any]:
+        import httpx2
+        import openai
+
+        seen: list[Any] = []
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            seen.append(json.loads(request.content))
+            usage: dict[str, Any] = {"prompt_tokens": 11, "completion_tokens": answer["completion"],
+                                     "total_tokens": 11 + answer["completion"]}  # fmt: skip
+            if answer.get("reasoning") is not None:
+                usage["completion_tokens_details"] = {"reasoning_tokens": answer["reasoning"]}
+            return httpx2.Response(200, json={
+                "id": "c1", "object": "chat.completion", "created": 0, "model": "deepseek-v3.2",
+                "choices": [{"index": 0, "finish_reason": answer["finish"],
+                             "message": {"role": "assistant", "content": answer["content"]}}],
+                "usage": usage})  # fmt: skip
+
+        real = openai.OpenAI
+
+        def client(**kwargs: Any) -> Any:
+            assert kwargs["max_retries"] == 0
+            return real(
+                **kwargs, http_client=httpx2.Client(transport=httpx2.MockTransport(handler))
+            )
+
+        monkeypatch.setattr(openai, "OpenAI", client)
+        return seen
+
+    def test_openai_call_reports_finish_reason_and_reasoning_tokens(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from maq_api.services import api_agents
+
+        self.openai(monkeypatch, {"finish": "stop", "content": '{"action": "SELL"}',
+                                  "completion": 900, "reasoning": 700})  # fmt: skip
+        call = api_agents.openai_completion("sk-test", "deepseek-v3.2", 30)("sys", "user")
+        assert call.text == '{"action": "SELL"}'
+        assert call.usage == {"prompt_tokens": 11, "completion_tokens": 900}
+        assert call.meta == {"finish_reason": "stop", "completion_tokens": 900,
+                             "reasoning_tokens": 700}  # fmt: skip
+
+    def test_an_exhausted_token_budget_is_a_cut_off_not_no_content(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """F17 audit: DeepSeek spent the budget on reasoning; the empty answer read "no content"."""
+        from maq_api.services import api_agents
+
+        seen = self.openai(monkeypatch, {"finish": "length", "content": "",
+                                         "completion": 8192, "reasoning": 8192})  # fmt: skip
+        with pytest.raises(api_agents.ProviderOutputError) as raised:
+            api_agents.openai_completion("sk-test", "deepseek-v3.2", 30)("sys", "user")
+        text = str(raised.value)
+        assert "cut off" in text and "finish_reason: length" in text and "no content" not in text
+        assert "completion_tokens: 8192" in text and "reasoning_tokens: 8192" in text
+        assert len(seen) == 1  # never retried
+
+    def test_empty_content_names_its_finish_reason(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from maq_api.services import api_agents
+
+        seen = self.openai(monkeypatch, {"finish": "content_filter", "content": "",
+                                         "completion": 0, "reasoning": None})  # fmt: skip
+        with pytest.raises(api_agents.ProviderOutputError) as raised:
+            api_agents.openai_completion("sk-test", "deepseek-v3.2", 30)("sys", "user")
+        assert "no content (finish_reason: content_filter" in str(raised.value)
+        assert len(seen) == 1
+
+    def test_the_signal_keeps_the_provider_meta(self) -> None:
+        from maq_api.services import api_agents
+
+        account = api_agents.ResolvedAccount("a1", "deepseek", "deepseek-v3.2", 30, "sk-test")
+        call = api_agents.ApiCall('{"action": "HOLD"}', "deepseek-v3.2", None,
+                                  {"finish_reason": "stop", "reasoning_tokens": 12})  # fmt: skip
+        agent = api_agents.ApiSignalAgent(
+            name="deepseek",
+            account=account,
+            provider_label="DeepSeek API",
+            complete=lambda system, prompt: call,
+            system_prompt="sys",
+            prompt_for=lambda snapshot: "user",
+            parse=lambda text: {"action": "HOLD"},
+        )
+        signal = agent.generate_signal({})
+        assert signal["provider_meta"] == {"finish_reason": "stop", "reasoning_tokens": 12}
+        assert signal["model"] == "deepseek"
 
     def test_gemini_generate_content(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from maq_api.services import api_agents
@@ -605,6 +692,7 @@ class TestAdapters:
         call = api_agents.gemini_completion(GEMINI_KEY, "gemini-3-pro", 30)("sys", "user")
         assert call.text == '{"action": "SELL"}' and call.usage == {"prompt_tokens": 7,
                                                                     "completion_tokens": 3}  # fmt: skip
+        assert call.meta == {"finish_reason": "STOP", "reasoning_tokens": None}
         url, kwargs = seen[0]
         assert url.endswith("/models/gemini-3-pro:generateContent") and GEMINI_KEY not in url
         assert kwargs["headers"] == {"x-goog-api-key": GEMINI_KEY}

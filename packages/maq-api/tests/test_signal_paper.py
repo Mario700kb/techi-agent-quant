@@ -222,6 +222,7 @@ def test_a_real_analysis_with_two_agreeing_agents_opens_a_paper_position(
     # F17-B1: the models see the PAPER account, never the DEMO balance/equity/margin
     assert snap["account"]["kind"] == "paper" and snap["account"]["balance"] == 10_000.0
     assert "equity" not in snap["account"] and "margin_free" not in snap["account"]
+    assert snap["account"]["positions"] == []  # F18-C1: the open PAPER positions, by value
     assert "forming_bar" in snap and "recent_m5" in snap
     paper = state["provenance"]["paper_trade"]
     assert paper["opened"] is True, paper
@@ -580,3 +581,76 @@ def test_the_shipped_config_requires_take_profit_and_one_to_one() -> None:
     assert risk.paper_entry.require_take_profit is True
     assert risk.paper_entry.min_reward_risk == 1.0
     assert risk.structure_stop.enabled is True and risk.structure_stop.max_stop_atr == 3.0
+
+
+# ---------------------------------------------------------------- F18-C1
+def test_the_agents_see_which_paper_positions_are_open(env: Any) -> None:
+    """F17 audit matrix #3: the snapshot carried only a count; GPT HOLDs cited "position unknown"."""
+    database = env[0]
+    with database.session() as session:
+        assert signal_paper.open_positions_view(session) == []
+    open_(env, research_signal())
+    with database.session() as session:
+        (position,) = signal_paper.open_positions_view(session)
+    (trade,) = trades(env)
+    assert position == {
+        "symbol": "EURUSD", "side": "BUY", "entry_price": trade.entry_price,
+        "stop_loss": trade.stop_loss, "take_profit": trade.take_profit, "volume": trade.volume,
+        "opened_at": NOW.isoformat(), "expires_at": (NOW + timedelta(minutes=60)).isoformat(),
+    }  # fmt: skip
+    env[2].quote(1.10420, 1.10430)
+    assert tick(env, NOW + timedelta(minutes=3)) == 1  # take profit
+    with database.session() as session:
+        assert signal_paper.open_positions_view(session) == []
+
+
+def test_a_position_closed_by_another_session_is_not_closed_again(env: Any) -> None:
+    """F18-B6 commit race: paper_tick and an opposite-signal decision run in different sessions.
+    The later close must not overwrite the earlier one (compare-and-set on status = 'open')."""
+    database, recorder, _monitor = env
+    open_(env, research_signal())
+    with database.session() as stale:  # the decision read the position while it was open ...
+        late = stale.scalars(select(SignalPaperTrade)).one()
+        with database.session() as other:  # ... and paper_tick closed it at the stop first
+            first = other.scalars(select(SignalPaperTrade)).one()
+            assert signal_paper._close(other, recorder, first, 1.10200, "stop_loss",
+                                       dict(EURUSD), NOW + timedelta(minutes=1))  # fmt: skip
+        assert not signal_paper._close(stale, recorder, late, 1.10300, "opposite_signal",
+                                       dict(EURUSD), NOW + timedelta(minutes=1))  # fmt: skip
+        assert late.close_reason == "stop_loss"  # the session now holds the committed close
+    (trade,) = trades(env)
+    assert trade.close_reason == "stop_loss" and trade.exit_price == 1.10200
+    with database.session() as session:
+        closes = session.scalars(
+            select(SystemEvent).where(SystemEvent.code == "paper_trade_closed")
+        ).all()
+        assert len(closes) == 1
+
+
+def test_an_opposite_signal_after_a_concurrent_close_still_opens(env: Any) -> None:
+    open_(env, research_signal())
+    database, recorder, _monitor = env
+    with database.session() as other:  # paper_tick closes it between the decision's reads
+        row = other.scalars(select(SignalPaperTrade)).one()
+        signal_paper._close(other, recorder, row, 1.10200, "stop_loss", dict(EURUSD),
+                            NOW + timedelta(minutes=1))  # fmt: skip
+    env[2].quote(1.10100, 1.10110)
+    open_(env, research_signal(action="SELL"), NOW + timedelta(minutes=2))
+    first, second = trades(env)
+    assert first.close_reason == "stop_loss" and second.side == "SELL" and second.status == "open"
+
+
+def test_an_exit_records_the_quote_it_was_decided_on(env: Any) -> None:
+    open_(env, research_signal())
+    quote_time = NOW + timedelta(minutes=2, seconds=50)
+    env[2].quote(1.10420, 1.10430)
+    q = env[2].snapshot.quotes["EURUSD"]
+    q.quote_time, q.observed_at = quote_time, quote_time + timedelta(seconds=0.1)
+    assert tick(env, NOW + timedelta(minutes=3)) == 1
+    (trade,) = trades(env)
+    evidence = trade.details["exit_evidence"]
+    assert evidence["poll_now"] == (NOW + timedelta(minutes=3)).isoformat()
+    assert evidence["quote_time"] == quote_time.isoformat()
+    assert evidence["quote_observed_at"] == (quote_time + timedelta(seconds=0.1)).isoformat()
+    assert evidence["bid"] == 1.10420 and evidence["ask"] == 1.10430
+    assert datetime.fromisoformat(evidence["read_at"]) <= datetime.now(UTC)

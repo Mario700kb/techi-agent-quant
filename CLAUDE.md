@@ -305,6 +305,12 @@ code reads, add it to the schema too.
   `risk_config.yaml` `structure_stop` widens a paper stop that sits inside the nearest intact swing (smaller size;
   any stop beyond 3 ATR is refused). `paper_entry`: every paper BUY/SELL needs a valid SL and TP and reward/risk >= 1.0
   (never configurable below 1) at the real entry with the final stop and `sizing.commission_per_lot`.
+- F18-C1 (2026-11-21): `signal_paper._close` is a compare-and-set (`UPDATE ... WHERE status = 'open'`) and returns
+  whether it closed the row: paper_tick and an opposite-signal decision run in different sessions, so never close a
+  paper row by plain attribute writes. Every exit keeps `details.exit_evidence` (poll time, read time, broker quote
+  time, observed_at, bid/ask). The snapshot's `account.positions` lists the open PAPER positions by value. API agents
+  report `provider_meta` (finish reason, reasoning tokens) in the signal; a `length` finish is a cut-off, never
+  "no content".
 
 ## Code Conventions
 
