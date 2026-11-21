@@ -1,7 +1,9 @@
 import { useBroker, useEvents } from "../api/hooks";
 import type { BrokerView, EventView } from "../api/types";
 import { Link } from "react-router";
-import { Badge, Card, DataTable, EmptyState, Grid, KeyValue, Money, Notice, PageHeader, QueryView, Stat, StatusPill, Timestamp } from "../components/ui";
+import { Lock } from "lucide-react";
+import { Ribbon } from "../components/kit";
+import { Badge, Card, DataTable, EmptyState, Grid, KeyValue, Money, Notice, PageHeader, QueryView, StatusPill, Timestamp } from "../components/ui";
 import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, titleCase } from "../lib/format";
 import { GatewayDiagnosticsCard } from "./Health";
 import { DealsCard, PositionsCard, SpecsCard } from "./Trading";
@@ -30,6 +32,12 @@ export function Mt5Page() {
                   No gateway is configured for this server. The rest of the dashboard works without one.
                 </Notice>
               )}
+              <Ribbon label="MT5 link" items={[
+                { label: "Gateway link", value: <StatusPill state={b.state} />, hint: b.detail ?? (b.endpoint_transport ? titleCase(b.endpoint_transport) : "not configured") },
+                { label: "MT5 terminal", value: <StatusPill state={b.terminal_connected === null ? "unknown" : b.terminal_connected ? "connected" : "disconnected"} label={b.terminal_connected === null ? "Unknown" : b.terminal_connected ? "Trade server connected" : "Not connected"} />, hint: b.terminal_build ? `build ${b.terminal_build} · ping ${formatLatency(b.terminal_ping_ms)}` : "terminal status unknown" },
+                { label: "Write routes", value: <Badge tone="bad"><Lock className="size-3" aria-hidden />LOCKED</Badge>, hint: b.gateway_execution ? `gateway execution: ${titleCase(b.gateway_execution)}` : "broker writes are locked in code" },
+                { label: "Account", value: b.account ? <Badge tone={b.account.kind === "demo" ? "info" : "bad"}>{b.account.kind.toUpperCase()}</Badge> : <Badge tone="neutral">NONE</Badge>, hint: b.account ? `${b.account.server ?? DASH} · ${b.account.login_masked ?? ""}` : "no account data" },
+              ]} />
               <AccountTiles b={b} />
               <Grid className="lg:grid-cols-2">
                 <TerminalCard b={b} />
@@ -68,14 +76,22 @@ function AccountTiles({ b }: { b: BrokerView }) {
           <Notice tone="bad" title={`${a.kind.toUpperCase()} account`}>Shown read-only. Only DEMO accounts are ever eligible for execution.</Notice>
         </div>
       )}
-      <Grid className="sm:grid-cols-3 xl:grid-cols-6">
-        <Stat label="MT5 account" value={<span className="font-mono">{a.login_masked ?? DASH}</span>} hint={<>{a.server ?? DASH} · <Badge tone={a.kind === "demo" ? "ok" : "bad"}>{a.kind.toUpperCase()}</Badge></>} />
-        <Stat label="Balance" value={<Money value={a.balance} currency={a.currency} origin={a.origin} />} />
-        <Stat label="Equity" value={<Money value={a.equity} currency={a.currency} origin={a.origin} />} hint={equityChange === null ? undefined : `${equityChange >= 0 ? "+" : ""}${formatNumber(equityChange, 2)}% vs balance`} />
-        <Stat label="Open P/L" value={<Money value={openPnl} currency={a.currency} origin={a.origin} signed />} tone={openPnl > 0 ? "ok" : openPnl < 0 ? "bad" : undefined} />
-        <Stat label="Free margin" value={<Money value={a.margin_free} currency={a.currency} origin={a.origin} />} hint={freeShare === null ? undefined : `${formatPercent(freeShare, 1)} of equity`} />
-        <Stat label="Margin level" value={a.margin_level === null ? DASH : `${formatNumber(a.margin_level, 0)}%`} hint={`leverage 1:${a.leverage}`} />
-      </Grid>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+        {([
+          ["MT5 account", <span key="a" className="font-mono">{a.login_masked ?? DASH}</span>, <>{a.server ?? DASH} · <Badge tone={a.kind === "demo" ? "ok" : "bad"}>{a.kind.toUpperCase()}</Badge></>],
+          ["Balance", <Money key="b" value={a.balance} currency={a.currency} origin={a.origin} />, null],
+          ["Equity", <Money key="e" value={a.equity} currency={a.currency} origin={a.origin} />, equityChange === null ? null : `${equityChange >= 0 ? "+" : ""}${formatNumber(equityChange, 2)}% vs balance`],
+          ["Open P/L", <span key="p" className={openPnl > 0 ? "text-emerald-400" : openPnl < 0 ? "text-rose-400" : undefined}><Money value={openPnl} currency={a.currency} origin={a.origin} signed /></span>, null],
+          ["Free margin", <Money key="f" value={a.margin_free} currency={a.currency} origin={a.origin} />, freeShare === null ? null : `${formatPercent(freeShare, 1)} of equity`],
+          ["Margin level", a.margin_level === null ? DASH : `${formatNumber(a.margin_level, 0)}%`, `leverage 1:${a.leverage}`],
+        ] as Array<[string, React.ReactNode, React.ReactNode]>).map(([label, value, hint]) => (
+          <div key={label} className="min-w-0 rounded-lg bg-surface-2 p-2.5 sm:p-3">
+            <div className="text-xs text-ink-3">{label}</div>
+            <div className="mt-1 text-base font-semibold text-ink [&_.num]:text-base">{value}</div>
+            {hint && <div className="mt-0.5 text-[11px] text-ink-3">{hint}</div>}
+          </div>
+        ))}
+      </div>
       <p className="mt-3 text-[11px] text-ink-3">
         As of <Timestamp iso={a.as_of} /> · broker allows trading: {a.trade_allowed_by_broker ? "yes" : "no"} · this platform: <strong>DISABLED</strong>
       </p>

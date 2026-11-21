@@ -17,11 +17,11 @@ import {
   PageHeader,
   QueryView,
   ReadinessPill,
-  Stat,
   StatusPill,
   Timestamp,
 } from "../components/ui";
 import { DASH, formatDuration, formatLatency, titleCase } from "../lib/format";
+import { Ribbon } from "../components/kit";
 import { ActivityTable } from "./Overview";
 
 const CATEGORIES = ["", "safety", "kill_switch", "broker", "ingest", "analysis", "system", "config"];
@@ -61,18 +61,32 @@ export function HealthPage() {
       <QueryView query={health}>
         {(h) => (
           <div className="space-y-4">
-            <Grid className="grid-cols-2 md:grid-cols-4">
-              <Card><Stat label="Overall" value={<StatusPill state={h.status} />} hint={`up ${formatDuration(h.uptime_seconds)}`} /></Card>
-              <Card>
-                <Stat
-                  label="Build"
-                  value={<span className="font-mono text-base">{h.build?.build ?? h.version}</span>}
-                  hint={h.build?.commit ? `${h.build.branch ?? "detached"} · ${h.build.short_commit}${h.build.dirty ? " · modified" : ""} (${h.build.source})` : "commit UNKNOWN (no git metadata)"}
-                />
-              </Card>
-              <Card><Stat label="Last real AI analysis" value={<Timestamp iso={h.last_successful_analysis_at} />} hint={h.last_simulated_analysis_at ? <>simulated: <Timestamp iso={h.last_simulated_analysis_at} /></> : "simulated runs are not counted"} /></Card>
-              <Card><Stat label="Database" value={h.database} hint={`schema ${h.schema_revision ?? "?"} (head ${h.schema_head ?? "?"})`} /></Card>
-            </Grid>
+            <Ribbon label="System state" items={[
+              { label: "Overall", value: <StatusPill state={h.status} />, hint: `up ${formatDuration(h.uptime_seconds)}` },
+              { label: "Build", value: <span className="font-mono text-sm text-ink">{h.build?.build ?? h.version}</span>,
+                hint: h.build?.commit ? `${h.build.branch ?? "detached"} · ${h.build.short_commit}${h.build.dirty ? " · modified" : ""} (${h.build.source})` : "commit UNKNOWN (no git metadata)" },
+              { label: "Last real AI analysis", value: <span className="text-sm text-ink"><Timestamp iso={h.last_successful_analysis_at} /></span>,
+                hint: h.last_simulated_analysis_at ? <>simulated: <Timestamp iso={h.last_simulated_analysis_at} /></> : "simulated runs are not counted" },
+              { label: "Database", value: <span className="text-sm text-ink">{h.database}</span>, hint: `schema ${h.schema_revision ?? "?"} (head ${h.schema_head ?? "?"})` },
+            ]} />
+            <section aria-labelledby="components-title">
+              <h2 id="components-title" className="mb-2 text-sm font-semibold text-ink">Components</h2>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {h.components.map((c) => (
+                  <div key={c.name} className="min-w-0 rounded-xl border border-line bg-surface p-3 sm:p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-semibold text-ink">{titleCase(c.name)}</span>
+                      <StatusPill state={c.state} />
+                    </div>
+                    <div className="mt-2 flex items-end justify-between gap-2 text-xs text-ink-3">
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{c.detail ?? DASH}</span>
+                      <span className="num shrink-0 text-ink-2">{formatLatency(c.latency_ms)}</span>
+                    </div>
+                    <div className="mt-1 text-[11px] text-ink-3">checked <Timestamp iso={c.checked_at} /></div>
+                  </div>
+                ))}
+              </div>
+            </section>
             {h.schema_revision !== h.schema_head && <Notice tone="warn" title="Database schema is not at head">Run <code>uv run maq-api db upgrade</code>.</Notice>}
             {h.restart_required && (
               <Notice tone="warn" title="Restart the API to run the checked-out code">
@@ -84,20 +98,7 @@ export function HealthPage() {
               <GatewayDiagnosticsCard />
               <ProvidersCard />
             </Grid>
-            <Grid className="lg:grid-cols-2">
-              <Card title="Components" padded={false}>
-                <DataTable
-                  rows={h.components}
-                  rowKey={(c) => c.name}
-                  columns={[
-                    { key: "name", header: "Component", cell: (c) => <span className="font-medium text-ink">{titleCase(c.name)}</span> },
-                    { key: "state", header: "State", cell: (c) => <StatusPill state={c.state} /> },
-                    { key: "latency", header: "Latency", align: "right", cell: (c) => <span className="num">{formatLatency(c.latency_ms)}</span> },
-                    { key: "detail", header: "Detail", cell: (c) => <span className="text-xs">{c.detail ?? DASH}</span> },
-                    { key: "checked", header: "Checked", cell: (c) => <Timestamp iso={c.checked_at} /> },
-                  ]}
-                />
-              </Card>
+            <Grid>
               <Card title="AI provider configuration" subtitle="Configuration only (CLI on PATH / key variable set); key values are never shown" padded={false}>
                 <DataTable
                   rows={h.providers}

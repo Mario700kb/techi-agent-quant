@@ -69,7 +69,7 @@ export function TradingPage() {
                         <li key={q.instrument}>
                           <button type="button" onClick={() => setPicked(q.instrument)} aria-pressed={q.instrument === selected}
                             title={q.quote_time ? `quote ${q.quote_time} · limit ${q.threshold_seconds ?? "?"}s` : undefined}
-                            className={cx("grid w-full grid-cols-[1fr_auto] gap-x-2 gap-y-0.5 px-3 py-2.5 text-left hover:bg-surface-2", q.instrument === selected && "bg-sky-500/8 shadow-[inset_2px_0_0] shadow-sky-500")}>
+                            className={cx("grid w-full grid-cols-[1fr_auto] gap-x-2 gap-y-0.5 px-3 py-2.5 text-left hover:bg-surface-2", q.instrument === selected && "bg-sky-500/8")}>
                             <span className="min-w-0">
                               <span className="block text-sm font-semibold text-ink">{q.instrument}</span>
                               <span className="block truncate font-mono text-[11px] text-ink-3">{q.broker_symbol ?? DASH} · spread {formatPrice(q.spread, q.instrument)}</span>

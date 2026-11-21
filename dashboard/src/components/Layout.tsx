@@ -80,7 +80,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
                 cx(
                   "flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
                   collapsed && "justify-center px-0",
-                  isActive ? "bg-sky-500/12 font-medium text-ink shadow-[inset_2px_0_0] shadow-sky-500" : "text-ink-2 hover:bg-surface-2 hover:text-ink",
+                  isActive ? "bg-sky-500/12 font-medium text-ink" : "text-ink-2 hover:bg-surface-2 hover:text-ink",
                 )
               }
             >
