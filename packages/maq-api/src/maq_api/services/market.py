@@ -178,6 +178,10 @@ class MarketMonitor:
             initial, detail = ConnectionState.DISCONNECTED, "not polled yet"
         self.snapshot = BrokerSnapshot(state=initial, detail=detail)
         self._last_recorded_state: str | None = None
+        self._deals_read_at: datetime | None = None  # the 7-day history is re-read less often
+        self._snapshot_written_at: datetime | None = (
+            None  # quotes go to the database at most every N s
+        )
         self._lock = asyncio.Lock()
 
     @property
@@ -288,10 +292,21 @@ class MarketMonitor:
             snap.positions, snap.positions_error = await broker.positions(), None
         except BrokerError as error:
             snap.positions, snap.positions_error = None, str(error)  # unknown, not empty
-        try:
-            snap.deals, snap.deals_error = await broker.closed_trades(now - timedelta(days=7)), None
-        except BrokerError as error:
-            snap.deals, snap.deals_error = None, str(error)
+        deals_due = (
+            force
+            or self._deals_read_at is None
+            or snap.deals is None
+            or (now - self._deals_read_at).total_seconds() >= self.settings.deals_poll_seconds
+        )
+        if deals_due:
+            try:
+                snap.deals, snap.deals_error = (
+                    await broker.closed_trades(now - timedelta(days=7)),
+                    None,
+                )
+                self._deals_read_at = now
+            except BrokerError as error:
+                snap.deals, snap.deals_error = None, str(error)
         for instrument in self._instruments:
             quote = snap.quotes.setdefault(instrument, QuoteState(instrument))
             symbol = resolve_symbol(instrument, snap.available_symbols, self.settings.symbol_map)
@@ -570,6 +585,14 @@ class MarketMonitor:
                 self._last_recorded_state = snap.state.value
             self._note_terminal_build(session, snap)
             origin = snap.origin.value
+            now = snap.checked_at or datetime.now(UTC)
+            if (
+                self._snapshot_written_at is not None
+                and (now - self._snapshot_written_at).total_seconds()
+                < self.settings.snapshot_persist_seconds
+            ):
+                return  # the broker link is polled every 2 s; the recorded history keeps its pace
+            self._snapshot_written_at = now
             for quote in snap.quotes.values():
                 if quote.observed_at == snap.checked_at and quote.bid and quote.ask:
                     assert quote.quote_time is not None

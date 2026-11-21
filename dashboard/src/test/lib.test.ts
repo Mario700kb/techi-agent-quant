@@ -63,3 +63,16 @@ describe("api client", () => {
     expect(Object.keys(api).filter((k) => /order|submit|execute|close|modify|cancel|flatten/i.test(k))).toEqual([]);
   });
 });
+
+describe("live updates (2026-11-22)", () => {
+  it("refetches everything only when the data changed, the broker views after a broker poll", async () => {
+    const { refetchFor, isMarketQuery } = await import("../api/hooks");
+    expect(refetchFor(null, null, { version: 3, market: 10 })).toBeNull(); // first tick
+    expect(refetchFor(3, 10, { version: 3, market: 10 })).toBeNull();
+    expect(refetchFor(3, 10, { version: 3, market: 11 })).toBe("market");
+    expect(refetchFor(3, 10, { version: 4, market: 11 })).toBe("all");
+    expect(refetchFor(3, null, { version: 3 })).toBeNull(); // an older API without the market counter
+    for (const key of ["broker", "market", "positions", "deals", "overview"]) expect(isMarketQuery([key])).toBe(true);
+    for (const key of ["signals", "agents", "risk", "settings", "signal-paper", "events"]) expect(isMarketQuery([key])).toBe(false);
+  });
+});

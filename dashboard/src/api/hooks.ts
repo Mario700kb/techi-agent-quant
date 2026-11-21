@@ -83,23 +83,41 @@ export const useAiAccounts = () => useQuery({ queryKey: ["ai-accounts"], queryFn
 
 export type LiveState = "live" | "polling";
 
+/** Queries that show the broker link; they follow its 2 s poll (the "market" counter). */
+const MARKET_KEYS = new Set(["broker", "market", "positions", "deals", "overview"]);
+
+export const isMarketQuery = (key: readonly unknown[]) => MARKET_KEYS.has(String(key[0]));
+
+/** What a stream tick asks for: "all" when the data changed, "market" after a broker poll only. */
+export function refetchFor(last: number | null, lastMarket: number | null, tick: { version: number; market?: number }): "all" | "market" | null {
+  if (last !== null && tick.version !== last) return "all";
+  if (lastMarket !== null && tick.market !== undefined && tick.market !== lastMarket) return "market";
+  return null;
+}
+
 /**
- * Server-sent events from /api/v1/stream: when the API reports a change, every query is
- * refetched. If the stream is unavailable the dashboard keeps polling on its interval.
+ * Server-sent events from /api/v1/stream: when the data changes every query is refetched; when
+ * only the broker link was polled, only the broker views are. Without the stream the dashboard
+ * keeps polling on its interval.
  */
 export function useLiveUpdates(): LiveState {
   const client = useQueryClient();
   const [state, setState] = useState<LiveState>("polling");
   useEffect(() => {
     if (typeof EventSource === "undefined") return;
-    const source = new EventSource(`${API_BASE}/stream`);
+    const source = new EventSource(`${API_BASE}/stream?interval=2`);
     let last: number | null = null;
+    let lastMarket: number | null = null;
     source.addEventListener("tick", (event) => {
       setState("live");
       try {
-        const data = JSON.parse((event as MessageEvent<string>).data) as { version: number };
-        if (last !== null && data.version !== last) void client.invalidateQueries();
+        const data = JSON.parse((event as MessageEvent<string>).data) as { version: number; market?: number };
+        const what = refetchFor(last, lastMarket, data);
+        if (what === "all") void client.invalidateQueries(); // the data changed: refetch everything
+        // a broker-link poll: refetch only the broker views, not every query on the page
+        else if (what === "market") void client.invalidateQueries({ predicate: (query) => isMarketQuery(query.queryKey) });
         last = data.version;
+        if (data.market !== undefined) lastMarket = data.market;
       } catch {
         /* ignore a malformed tick */
       }

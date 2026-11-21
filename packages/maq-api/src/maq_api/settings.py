@@ -211,7 +211,11 @@ class ApiSettings:
     secret_sources: dict[str, str] = field(default_factory=dict)
     instruments: tuple[str, ...] = DEFAULT_INSTRUMENTS
     symbol_map: dict[str, str] = field(default_factory=dict)
-    market_poll_seconds: int = 10
+    # 2026-11-22: the broker link (account, positions, quotes) is read every 2 s; the 7-day deal
+    # history every 30 s; quotes are written to the database at most every 10 s (as before).
+    market_poll_seconds: int = 2
+    deals_poll_seconds: int = 30
+    snapshot_persist_seconds: int = 10
     ingest_poll_seconds: int = 30
     stale_after_seconds: int = 120
     stale_overrides: dict[str, int] = field(default_factory=dict)
@@ -349,7 +353,9 @@ class ApiSettings:
                 )
                 if k.strip() and v.strip()
             },
-            market_poll_seconds=_int(env, "MAQ_API_MARKET_POLL_SECONDS", 10, 2, 3600),
+            market_poll_seconds=_int(env, "MAQ_API_MARKET_POLL_SECONDS", 2, 2, 3600),
+            deals_poll_seconds=_int(env, "MAQ_API_DEALS_POLL_SECONDS", 30, 2, 3600),
+            snapshot_persist_seconds=_int(env, "MAQ_API_SNAPSHOT_PERSIST_SECONDS", 10, 1, 3600),
             ingest_poll_seconds=_int(env, "MAQ_API_INGEST_POLL_SECONDS", 30, 5, 3600),
             stale_after_seconds=_int(env, "MAQ_API_STALE_SECONDS", 120, 5, 86_400),
             stale_overrides=_int_map(env, "MAQ_API_STALE_SECONDS_MAP", 5, 86_400),

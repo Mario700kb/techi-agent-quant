@@ -53,6 +53,9 @@ class AppContext:
     head: HeadWatcher = field(init=False)
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     change_counter: int = 0
+    # 2026-11-22: broker-link polls (every 2 s) move only this counter, so the dashboard refetches
+    # the broker views on them and everything else only when the data really changed
+    market_counter: int = 0
     last_ingest_at: datetime | None = None
     _config: AppConfig | None = None
     _config_error: str | None = None
@@ -80,7 +83,7 @@ class AppContext:
                 transport=gateway_transport,
             ),
         )  # fmt: skip
-        context.monitor._on_change = context.bump
+        context.monitor._on_change = context.bump_market
         # The commit this process runs, captured once (a later `git pull` shows up as drift).
         context.build = read_build_info(settings.project_root, settings)
         context.head = HeadWatcher(settings.project_root)
@@ -184,6 +187,9 @@ class AppContext:
     # ------------------------------------------------------------------ jobs
     def bump(self) -> None:
         self.change_counter += 1
+
+    def bump_market(self) -> None:
+        self.market_counter += 1
 
     def startup(self) -> None:
         if self.settings.auto_migrate:

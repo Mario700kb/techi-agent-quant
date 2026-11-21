@@ -292,6 +292,7 @@ async def stream(
                 "type": "tick",
                 "ts": datetime.now(UTC).isoformat(),
                 "version": ctx.change_counter,
+                "market": ctx.market_counter,
                 "broker": ctx.monitor.snapshot.state.value,
                 "changed": ctx.change_counter != last,
             }

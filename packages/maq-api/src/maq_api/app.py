@@ -144,7 +144,9 @@ def create_app(
                 asyncio.create_task(_repeat(context.ingest, app_settings.ingest_poll_seconds))
             )
             tasks.append(asyncio.create_task(context.monitor.run_forever()))
-            tasks.append(asyncio.create_task(_repeat(context.paper_tick, 10)))  # PAPER only
+            # PAPER only: SL / TP / time limit checked as often as the broker link is read
+            paper_every = max(2, min(10, app_settings.market_poll_seconds))
+            tasks.append(asyncio.create_task(_repeat(context.paper_tick, paper_every)))
             tasks.append(asyncio.create_task(_schedule_loop(context)))  # off unless enabled
             if context.gateway_admin.configured:  # keep the gateway on the active DEMO account
                 tasks.append(asyncio.create_task(_repeat(context.mt5_reconciler.tick, 30)))

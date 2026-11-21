@@ -1,6 +1,7 @@
 // Albanian translations of the dashboard (2026-11-21). Key = the English text in the code.
 // Missing keys fall back to English. Trading terms (BUY, SELL, HOLD, DEMO, PAPER, EMA, SL/TP, P&L) stay as they are.
 export const SQ: Record<string, string> = {
+  "Last read from the broker {s}s ago (read every 2 s)": "Leximi i fundit nga brokeri para {s}s (lexohet çdo 2 s)",
   "A risk approval here never authorises an order. Broker writes are locked; nothing from this run was or can be sent to a broker.": "Një miratim rreziku këtu nuk autorizon kurrë urdhër. Shkrimet te brokeri janë të bllokuara; asgjë nga ky ekzekutim nuk u dërgua dhe nuk mund të dërgohet te brokeri.",
   "AI Agents": "Agjentët AI",
   "AI Providers": "Ofruesit AI",

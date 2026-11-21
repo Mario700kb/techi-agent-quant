@@ -148,6 +148,26 @@ function readCollapsed(): boolean {
   }
 }
 
+/** How long ago the API last read the broker (it polls every 2 s); amber after 10 s. */
+function BrokerAge({ checkedAt }: { checkedAt: string | null | undefined }) {
+  const t = useT();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  if (!checkedAt) return null;
+  const age = Math.max(0, Math.round((now - Date.parse(checkedAt)) / 1000));
+  const fresh = age <= 10;
+  return (
+    <span title={t("Last read from the broker {s}s ago (read every 2 s)", { s: age })}
+      className={cx("inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[11px]", fresh ? "border-emerald-500/40 text-emerald-400" : "border-amber-500/50 text-amber-400")}>
+      <i className={cx("size-1.5 rounded-full", fresh ? "bg-emerald-400" : "bg-amber-400")} />
+      {age < 600 ? `${age}s` : `${Math.round(age / 60)}m`}
+    </span>
+  );
+}
+
 /** SQ / EN switch: stored in the operator's preferences on the server (every device follows). */
 function LanguageSwitch() {
   const language = useLanguage();
@@ -258,6 +278,7 @@ export function Layout({ children }: { children: ReactNode }) {
                     : broker.data?.detail ?? undefined}
                 />
               </span>
+              {broker.data?.state === "connected" && <BrokerAge checkedAt={broker.data.checked_at} />}
               <span className="inline-flex shrink-0"><Badge tone={api.tone} title={api.title}>{api.text}</Badge></span>
             </div>
           </div>
