@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../api/client";
-import { useAgents, useBars, useBroker, useDeals, useMarket, useMarketHistory, usePaper, usePositions, useSignalPaper, useSignals, useSpecs } from "../api/hooks";
+import { useAgents, useBars, useBroker, useLiveTick, useLiveTicks, useDeals, useMarket, useMarketHistory, usePaper, usePositions, useSignalPaper, useSignals, useSpecs } from "../api/hooks";
 import { CandleLegend } from "../components/CandleChart";
 import { agentColor, InstrumentChart, TIMEFRAMES, type ChartTimeframe } from "../components/market";
 import type { MarketView, ServerTime } from "../api/types";
@@ -33,6 +33,8 @@ import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, forma
 
 export function TradingPage() {
   const market = useMarket();
+  const liveTicks = useLiveTicks();
+  const live = (instrument: string) => liveTicks.data?.ticks.find((t) => t.instrument === instrument && t.available);
   const [picked, setPicked] = useState<string | undefined>();
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("M15");
   const [showEma, setShowEma] = useState(true);
@@ -52,7 +54,7 @@ export function TradingPage() {
               <button key={q.instrument} type="button" role="tab" aria-selected={q.instrument === selected} onClick={() => setPicked(q.instrument)}
                 className={cx("min-h-10 shrink-0 rounded-lg border px-3 text-left text-xs", q.instrument === selected ? "border-sky-500/60 bg-sky-500/10 text-ink" : "border-line bg-surface text-ink-2")}>
                 <span className="block font-semibold">{q.instrument}</span>
-                <span className="num block text-[11px] text-ink-3">{formatPrice(q.bid, q.instrument)}</span>
+                <span className="num block text-[11px] text-ink-3">{formatPrice(live(q.instrument)?.bid ?? q.bid, q.instrument)}</span>
               </button>
             ))}
           </div>
@@ -75,8 +77,8 @@ export function TradingPage() {
                               <span className="block truncate font-mono text-[11px] text-ink-3">{q.broker_symbol ?? DASH} · spread {formatPrice(q.spread, q.instrument)}</span>
                             </span>
                             <span className="text-right">
-                              <span className="num block text-sm text-ink">{formatPrice(q.bid, q.instrument)}</span>
-                              <span className="num block text-[11px] text-ink-3">{formatPrice(q.ask, q.instrument)}</span>
+                              <span className="num block text-sm text-ink">{formatPrice(live(q.instrument)?.bid ?? q.bid, q.instrument)}</span>
+                              <span className="num block text-[11px] text-ink-3">{formatPrice(live(q.instrument)?.ask ?? q.ask, q.instrument)}</span>
                             </span>
                             <span className="col-span-2 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
                               <FreshnessBadge freshness={q.freshness} detail={q.freshness_detail ?? q.error} />
@@ -136,7 +138,9 @@ function ChartCard({ instrument, timeframe, onTimeframe, showEma, showVolume, on
 }) {
   const market = useMarket();
   const day = useBars(instrument, "H1", 48, 60_000);
-  const q = market.data?.instruments.find((x) => x.instrument === instrument);
+  const tick = useLiveTick(instrument);
+  const quote = market.data?.instruments.find((x) => x.instrument === instrument);
+  const q = quote && tick?.available && tick.bid !== null ? { ...quote, bid: tick.bid, ask: tick.ask, spread: tick.ask !== null ? tick.ask - tick.bid : quote.spread } : quote;
   const today = new Date().toISOString().slice(0, 10);
   const first = day.data?.bars.find((b) => b.time.slice(0, 10) === today);
   const change = first && q?.bid ? q.bid / first.open - 1 : null;
@@ -178,7 +182,7 @@ function ChartCard({ instrument, timeframe, onTimeframe, showEma, showVolume, on
         <ResponsiveChart instrument={instrument} timeframe={timeframe} showEma={showEma} showVolume={showVolume} />
         <div className="mt-2 space-y-1">
           <CandleLegend />
-          <p className="text-[11px] text-ink-3">Scroll or use + / − to zoom, drag to pan, hover or tap a candle for its values. Completed bars only; the line at the right is the live bid.</p>
+          <p className="text-[11px] text-ink-3">Scroll or use + / − to zoom, drag to pan, hover or tap a candle for its values. The last candle moves with the live DEMO bid (read about once a second); the bars before it are completed.</p>
         </div>
       </div>
     </Card>

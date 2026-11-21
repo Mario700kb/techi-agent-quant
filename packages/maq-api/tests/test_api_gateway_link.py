@@ -185,6 +185,15 @@ class TestOverTheWire:
             client.get("/api/v1/market/EURUSD/bars", params={"timeframe": "W1"}).status_code == 422
         )
         assert client.get("/api/v1/market/EURUSD/bars", params={"count": 5000}).status_code == 422
+        # old history: no forming bar is invented
+        assert body["forming"] is None
+        # live ticks, read from the terminal at request time
+        live = client.get("/api/v1/market/ticks").json()
+        assert live["origin"] == "demo" and live["state"] == "connected"
+        ticks = {t["instrument"]: t for t in live["ticks"]}
+        assert ticks["EURUSD"]["available"] and ticks["EURUSD"]["bid"] == pytest.approx(1.085)
+        assert ticks["XAUUSD"]["broker_symbol"] == "XAUUSD.a" and ticks["XAUUSD"]["ask"] == 2650.45
+        assert ticks["GBPUSD"]["available"] is False and ticks["GBPUSD"]["bid"] is None
         assert gateway.sim.sent_requests == []
 
     def test_gateway_loss_is_unavailable_then_recovers(

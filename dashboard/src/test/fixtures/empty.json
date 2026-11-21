@@ -606,7 +606,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-21T15:46:32.590782Z"
+      "ts": "2026-11-21T21:35:42.307387Z"
     }
   ],
   "events/engine": {
@@ -619,7 +619,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-11-21T15:46:32.828415Z",
+    "ran_at": "2026-11-21T21:35:42.551184Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -649,16 +649,16 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-21T15:46:32.668641Z",
+        "checked_at": "2026-11-21T21:35:42.394687Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-21T15:46:32.668641Z",
+        "checked_at": "2026-11-21T21:35:42.394687Z",
         "detail": "sqlite",
-        "latency_ms": 0.08312499267049134,
+        "latency_ms": 0.0914999982342124,
         "name": "database",
         "state": "ok"
       },
@@ -670,14 +670,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-21T15:46:32.668641Z",
+        "checked_at": "2026-11-21T21:35:42.394687Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-21T15:46:32.668641Z",
+        "checked_at": "2026-11-21T21:35:42.394687Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -751,9 +751,9 @@
     "restart_required": null,
     "schema_head": "0006",
     "schema_revision": "0006",
-    "started_at": "2026-11-21T15:46:32.485230Z",
+    "started_at": "2026-11-21T21:35:42.195374Z",
     "status": "ok",
-    "uptime_seconds": 0.183409,
+    "uptime_seconds": 0.199311,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -917,6 +917,7 @@
     "bars": [],
     "broker_symbol": null,
     "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+    "forming": null,
     "instrument": "EURUSD",
     "origin": "unavailable",
     "state": "not_configured",
@@ -1069,6 +1070,93 @@
       "volume_step": null
     }
   ],
+  "market/ticks": {
+    "observed_at": "2026-11-21T21:35:42.482957Z",
+    "origin": "unavailable",
+    "state": "not_configured",
+    "ticks": [
+      {
+        "age_seconds": null,
+        "ask": null,
+        "available": false,
+        "bid": null,
+        "broker_symbol": null,
+        "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+        "instrument": "XAUUSD",
+        "time": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "available": false,
+        "bid": null,
+        "broker_symbol": null,
+        "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+        "instrument": "EURUSD",
+        "time": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "available": false,
+        "bid": null,
+        "broker_symbol": null,
+        "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+        "instrument": "GBPUSD",
+        "time": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "available": false,
+        "bid": null,
+        "broker_symbol": null,
+        "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+        "instrument": "USDJPY",
+        "time": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "available": false,
+        "bid": null,
+        "broker_symbol": null,
+        "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+        "instrument": "USDCHF",
+        "time": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "available": false,
+        "bid": null,
+        "broker_symbol": null,
+        "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+        "instrument": "AUDUSD",
+        "time": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "available": false,
+        "bid": null,
+        "broker_symbol": null,
+        "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+        "instrument": "USDCAD",
+        "time": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "available": false,
+        "bid": null,
+        "broker_symbol": null,
+        "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+        "instrument": "NZDUSD",
+        "time": null
+      }
+    ]
+  },
   "overview": {
     "agents": {
       "configured": 0,
@@ -1128,7 +1216,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-21T15:46:32.661577Z",
+    "generated_at": "2026-11-21T21:35:42.387680Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -1168,22 +1256,22 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-21T15:46:32.590782Z"
+        "ts": "2026-11-21T21:35:42.307387Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-21T15:46:32.660538Z",
+        "checked_at": "2026-11-21T21:35:42.386020Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-21T15:46:32.660538Z",
+        "checked_at": "2026-11-21T21:35:42.386020Z",
         "detail": "sqlite",
-        "latency_ms": 0.5332909931894392,
+        "latency_ms": 0.7309590000659227,
         "name": "database",
         "state": "ok"
       },
@@ -1195,14 +1283,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-21T15:46:32.660538Z",
+        "checked_at": "2026-11-21T21:35:42.386020Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-21T15:46:32.660538Z",
+        "checked_at": "2026-11-21T21:35:42.386020Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -1348,7 +1436,7 @@
       "daily_level": {
         "daily_loss_limit": 0.03,
         "daily_profit_target": null,
-        "max_daily_trades": 10,
+        "max_daily_trades": null,
         "max_daily_volume": null
       },
       "trade_level": {
@@ -1398,9 +1486,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-11-21T15:46:32.798953Z",
+    "generated_at": "2026-11-21T21:35:42.523411Z",
     "restart_required": null,
-    "started_at": "2026-11-21T15:46:32.485230Z",
+    "started_at": "2026-11-21T21:35:42.195374Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -1446,7 +1534,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.313723
+    "uptime_seconds": 0.328037
   },
   "settings": {
     "agents": [
@@ -1586,7 +1674,7 @@
       "daily_level": {
         "daily_loss_limit": 0.03,
         "daily_profit_target": null,
-        "max_daily_trades": 10,
+        "max_daily_trades": null,
         "max_daily_volume": null
       },
       "enforcement": {

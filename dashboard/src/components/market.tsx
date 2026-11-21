@@ -1,10 +1,11 @@
 // Shared market widgets: the instrument candle chart with its AI markers and PAPER levels,
 // the agent consensus heatmap and the semicircle limit gauge.
 import { Link } from "react-router";
-import { useAgents, useBars, useMarket, useSignalPaper, useSignals } from "../api/hooks";
-import type { SignalPaperTradeView, SignalView } from "../api/types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useAgents, useBars, useLiveTick, useSignalPaper, useSignals } from "../api/hooks";
+import type { LiveTickView, SignalPaperTradeView, SignalView } from "../api/types";
 import { formatPercent, priceDigits } from "../lib/format";
-import { CandleChart, toCandles, type ChartLevels, type ChartMarker } from "./CandleChart";
+import { CandleChart, toCandles, type Candle, type ChartLevels, type ChartMarker } from "./CandleChart";
 import { cx, EmptyState, Loading } from "./ui";
 
 export const TIMEFRAMES = ["M5", "M15", "H1", "H4", "D1"] as const;
@@ -31,8 +32,59 @@ export function paperLevels(open: SignalPaperTradeView[] | undefined, instrument
 }
 
 /**
- * The candle chart of one instrument: completed DEMO bars, the live bid, the AI signals and the
- * open PAPER positions. Unavailable bars show the API's reason, never an empty chart.
+ * Completed bars + the forming bar + the live tick: the last candle moves with every tick, and a
+ * new one opens when the tick falls into the next period. Old ticks (market closed) change nothing.
+ */
+export function useLiveCandles(instrument: string, timeframe: string, completed: Candle[], forming: Candle | null, tick: LiveTickView | undefined): { candles: Candle[]; live: boolean } {
+  const p = (TF_MINUTES[timeframe] ?? 15) * 60_000;
+  const [live, setLive] = useState<Candle | null>(null);
+  const key = `${instrument}:${timeframe}`;
+  const keyRef = useRef(key);
+  const last = completed[completed.length - 1];
+  const tickT = tick?.time ? Date.parse(tick.time) : null;
+  const fresh = Boolean(tick?.available && tick.bid !== null && tickT !== null && tick.age_seconds !== null && tick.age_seconds < 120);
+  useEffect(() => {
+    if (keyRef.current !== key) {
+      keyRef.current = key;
+      setLive(null);
+    }
+  }, [key]);
+  useEffect(() => {
+    if (!fresh || !last || tickT === null || tick?.bid === null || tick?.bid === undefined) return;
+    const bid = tick.bid;
+    const periodStart = forming?.t ?? last.t + p;
+    if (tickT < periodStart) return;
+    const start = periodStart + Math.floor((tickT - periodStart) / p) * p;
+    setLive((prev) => {
+      const seed = forming && forming.t === start ? forming : null;
+      if (prev && prev.t === start) {
+        return { ...prev, h: Math.max(prev.h, bid, seed?.h ?? bid), l: Math.min(prev.l, bid, seed?.l ?? bid), c: bid, v: Math.max(prev.v, seed?.v ?? 0) };
+      }
+      return seed ? { ...seed, h: Math.max(seed.h, bid), l: Math.min(seed.l, bid), c: bid } : { t: start, o: bid, h: bid, l: bid, c: bid, v: 0 };
+    });
+  }, [fresh, tickT, tick?.bid, last?.t, forming?.t, forming?.h, forming?.l, forming?.v, p]);
+  const out = [...completed];
+  if (forming && (!live || live.t > forming.t)) out.push(forming);
+  if (live && (!last || live.t > last.t)) out.push(live);
+  return { candles: out, live: fresh };
+}
+
+export function LiveBadge({ tick }: { tick: LiveTickView | undefined }) {
+  if (!tick) return null;
+  const fresh = tick.available && tick.age_seconds !== null && tick.age_seconds < 10;
+  const age = tick.age_seconds;
+  return (
+    <span className={cx("inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2 text-[11px] font-semibold", fresh ? "border-emerald-500/40 text-emerald-400" : "border-line text-ink-3")}
+      title={tick.available ? `last tick ${tick.time ?? "?"} (${age?.toFixed(1)}s ago)` : tick.detail ?? "no live quote"}>
+      <i className={cx("size-2 rounded-full", fresh ? "animate-pulse bg-emerald-400 motion-reduce:animate-none" : "bg-ink-3")} />
+      {fresh ? "LIVE PRICE" : tick.available && age !== null ? `last tick ${age < 3600 ? `${Math.round(age / 60)} min` : `${Math.round(age / 3600)} h`} ago` : "no live ticks"}
+    </span>
+  );
+}
+
+/**
+ * The candle chart of one instrument: completed DEMO bars, the forming bar moved by the live
+ * tick, the AI signals and the open PAPER positions. Unavailable bars show the API's reason.
  */
 export function InstrumentChart({ instrument, timeframe = "M15", height, compact = false, count = 200, initialCount, focusT, markT, showEma = true, showVolume = true, toolbar }: {
   instrument: string;
@@ -47,12 +99,14 @@ export function InstrumentChart({ instrument, timeframe = "M15", height, compact
   showVolume?: boolean;
   toolbar?: React.ReactNode;
 }) {
-  const bars = useBars(instrument, timeframe, count, compact ? 60_000 : 30_000);
-  const market = useMarket();
+  const bars = useBars(instrument, timeframe, count, compact ? 60_000 : 15_000);
+  const tick = useLiveTick(instrument);
   const paper = useSignalPaper();
   const signals = useSignals({ instrument, limit: 100 });
-  const quote = market.data?.instruments.find((q) => q.instrument === instrument);
-  const live = quote?.freshness === "fresh" ? quote.bid : null;
+  const completed = useMemo(() => toCandles(bars.data?.bars ?? []), [bars.data]);
+  const forming = useMemo(() => (bars.data?.forming ? toCandles([bars.data.forming])[0] ?? null : null), [bars.data]);
+  const { candles } = useLiveCandles(instrument, timeframe, completed, forming, tick);
+  const livePrice = tick?.available && tick.bid !== null ? tick.bid : null;
   if (bars.isPending) return compact ? <div style={{ height }} /> : <Loading label="Loading bars" />;
   if (bars.isError || !bars.data) {
     return compact
@@ -70,7 +124,7 @@ export function InstrumentChart({ instrument, timeframe = "M15", height, compact
   }
   return (
     <CandleChart
-      candles={toCandles(bars.data.bars)}
+      candles={candles}
       digits={priceDigits(instrument)}
       tfMinutes={TF_MINUTES[timeframe] ?? 15}
       height={height}
@@ -79,12 +133,12 @@ export function InstrumentChart({ instrument, timeframe = "M15", height, compact
       showVolume={showVolume}
       markers={signalMarkers(signals.data?.items)}
       levels={paperLevels(paper.data?.open, instrument)}
-      livePrice={live}
+      livePrice={livePrice}
       focusT={focusT}
       markT={markT}
       initialCount={initialCount ?? (compact ? 48 : 110)}
       label={`${instrument} ${timeframe} candlestick chart, DEMO bars`}
-      toolbar={toolbar}
+      toolbar={<>{!compact && <LiveBadge tick={tick} />}{toolbar}</>}
     />
   );
 }

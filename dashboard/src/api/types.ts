@@ -405,6 +405,27 @@ export interface BarsView {
   available: boolean;
   detail: string | null;
   bars: BarView[];
+  /** The bar still forming (completed M1 bars + the live bid); null when it cannot be built honestly. */
+  forming?: BarView | null;
+}
+
+/** One quote read from the terminal at request time (never stored). */
+export interface LiveTickView {
+  instrument: string;
+  broker_symbol: string | null;
+  bid: number | null;
+  ask: number | null;
+  time: string | null;
+  age_seconds: number | null;
+  available: boolean;
+  detail: string | null;
+}
+
+export interface LiveTicksView {
+  state: ConnectionState;
+  origin: DataOrigin;
+  observed_at: string;
+  ticks: LiveTickView[];
 }
 
 export interface PositionView {

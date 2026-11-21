@@ -396,6 +396,28 @@ class BarsView(Model):
     available: bool
     detail: str | None
     bars: list[BarView]
+    # the bar still forming (completed M1 bars since its open + the live bid); None when unknown
+    forming: BarView | None = None
+
+
+class LiveTickView(Model):
+    """One fresh quote read from the terminal at request time (read-only, never stored)."""
+
+    instrument: str
+    broker_symbol: str | None
+    bid: float | None
+    ask: float | None
+    time: datetime | None
+    age_seconds: float | None
+    available: bool
+    detail: str | None
+
+
+class LiveTicksView(Model):
+    state: str
+    origin: str
+    observed_at: datetime
+    ticks: list[LiveTickView]
 
 
 class PositionView(Model):

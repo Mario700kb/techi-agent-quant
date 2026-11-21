@@ -1,6 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CandleChart, candleColors, toCandles, type Candle } from "../components/CandleChart";
+import type { LiveTickView } from "../api/types";
+import { useLiveCandles } from "../components/market";
 import { mockApi, renderApp, scenarios } from "./render";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -59,5 +61,41 @@ describe("candles", () => {
     await screen.findByText("Trading terminal", { selector: "h1" });
     await vi.waitFor(() => expect(calls.some((c) => /\/market\/[A-Z]+\/bars\?timeframe=M15/.test(c.url))).toBe(true));
     expect(calls.filter((c) => c.url.includes("/bars")).every((c) => c.method === "GET")).toBe(true);
+  });
+});
+
+describe("live candles", () => {
+  const M15 = 15 * 60_000;
+  const t0 = Date.UTC(2026, 10, 20, 10, 0);
+  const completed: Candle[] = [
+    { t: t0, o: 1.08, h: 1.081, l: 1.079, c: 1.0805, v: 10 },
+    { t: t0 + M15, o: 1.0805, h: 1.082, l: 1.08, c: 1.0815, v: 12 },
+  ];
+  const forming: Candle = { t: t0 + 2 * M15, o: 1.0815, h: 1.0818, l: 1.0812, c: 1.0816, v: 5 };
+  const tick = (iso: number, bid: number, age = 0.4): LiveTickView => ({
+    instrument: "EURUSD", broker_symbol: "EURUSD", bid, ask: bid + 0.0001, time: new Date(iso).toISOString(), age_seconds: age, available: true, detail: null,
+  });
+
+  it("moves the forming candle with each tick and keeps its high and low", () => {
+    const { result, rerender } = renderHook(({ t }) => useLiveCandles("EURUSD", "M15", completed, forming, t), { initialProps: { t: tick(t0 + 2 * M15 + 60_000, 1.0825) } });
+    let last = result.current.candles.at(-1)!;
+    expect(result.current.candles).toHaveLength(3);
+    expect(last).toMatchObject({ t: forming.t, o: 1.0815, h: 1.0825, l: 1.0812, c: 1.0825 });
+    rerender({ t: tick(t0 + 2 * M15 + 120_000, 1.081) });
+    last = result.current.candles.at(-1)!;
+    expect(last).toMatchObject({ h: 1.0825, l: 1.081, c: 1.081 });
+    expect(result.current.live).toBe(true);
+  });
+
+  it("opens a new candle when the tick falls into the next period", () => {
+    const { result } = renderHook(() => useLiveCandles("EURUSD", "M15", completed, forming, tick(t0 + 3 * M15 + 5_000, 1.083)));
+    expect(result.current.candles).toHaveLength(4); // forming kept, then the new one
+    expect(result.current.candles.at(-1)).toMatchObject({ t: t0 + 3 * M15, o: 1.083, h: 1.083, l: 1.083, c: 1.083 });
+  });
+
+  it("ignores an old tick (market closed): nothing is invented", () => {
+    const { result } = renderHook(() => useLiveCandles("EURUSD", "M15", completed, null, tick(t0 + 5 * M15, 1.09, 3600)));
+    expect(result.current.candles).toEqual(completed);
+    expect(result.current.live).toBe(false);
   });
 });

@@ -9,7 +9,7 @@ trade_level:
 
 daily_level:
   daily_loss_limit: 0.03
-  max_daily_trades: 10
+  max_daily_trades: null        # operator decision 2026-11-21: no daily trade count limit (loss, open-risk and position limits stay)
   daily_profit_target: null
   max_daily_volume: null
 

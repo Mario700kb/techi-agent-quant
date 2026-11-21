@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { BarsView,
+import type { BarsView, LiveTicksView,
   AgentDetail,
   AiAccountSettings,
   AiAccountsView,
@@ -164,6 +164,7 @@ export const api = {
     get<SnapshotView[]>(`/market/${encodeURIComponent(instrument)}/history`, { limit }),
   bars: (instrument: string, timeframe = "M15", count = 200) =>
     get<BarsView>(`/market/${encodeURIComponent(instrument)}/bars`, { timeframe, count }),
+  ticks: () => get<LiveTicksView>("/market/ticks"),
   positions: () => get<PositionsView>("/trading/positions"),
   deals: () => get<DealsView>("/trading/deals"),
   paper: () => get<PaperView>("/paper"),

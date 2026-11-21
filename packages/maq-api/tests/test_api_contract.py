@@ -33,7 +33,7 @@ UPDATE = os.environ.get("UPDATE_DASHBOARD_FIXTURES") == "1"
 ROUTES = [
     "overview", "health", "agents", "analysis-runs", "signals", "fusion-decisions",
     "instruments/analysed", "risk", "broker", "market", "market/EURUSD/history",
-    "market/EURUSD/bars",
+    "market/EURUSD/bars", "market/ticks",
     "trading/positions", "trading/deals", "paper", "events", "events/engine", "settings",
     "market/specs", "timeframes/analysed", "analysis/config", "analysis/requests", "runtime",
     "config/ai-providers", "config/ai-accounts", "config/mt5-accounts", "paper/signals",

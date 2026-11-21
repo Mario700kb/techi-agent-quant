@@ -106,7 +106,19 @@ def test_paper_losses_today_stop_paper_trading(client: TestClient, database: Any
     assert "daily_loss_limit_reached" in payload["risk_notes"]
 
 
-def test_the_paper_daily_trade_limit(client: TestClient, database: Any) -> None:
+def test_no_daily_trade_count_limit_by_default(client: TestClient, database: Any) -> None:
+    """Operator decision 2026-11-21: risk_config.yaml has max_daily_trades: null."""
+    for minute in range(12):
+        add(database, profit=1.0, opened=DAY + timedelta(minutes=minute))
+    payload = check(client)
+    assert "max_daily_trades_reached" not in payload["risk_notes"]
+    assert payload["final_signal"]["action"] == "BUY", payload["risk_notes"]
+
+
+def test_the_paper_daily_trade_limit_when_configured(
+    client: TestClient, database: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MAQ_RISK__DAILY_LEVEL__MAX_DAILY_TRADES", "10")
     for minute in range(10):
         add(database, profit=1.0, opened=DAY + timedelta(minutes=minute))
     payload = check(client)

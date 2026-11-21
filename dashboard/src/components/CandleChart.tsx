@@ -202,6 +202,20 @@ export function CandleChart({
     const i = indexOf(m.t);
     if (i >= 0) markerAt.set(i, m);
   }
+  // labels only where there is room: a dense run of signals keeps its triangles, not a pile of text
+  const labelled = new Set<number>();
+  if (geo && !compact) {
+    const lastX: Record<string, number> = { BUY: -Infinity, SELL: -Infinity };
+    for (const i of [...markerAt.keys()].sort((a, b) => a - b)) {
+      if (i < start || i >= stop) continue;
+      const m = markerAt.get(i)!;
+      const x = geo.x(i);
+      if (x - lastX[m.action]! >= 72) {
+        labelled.add(i);
+        lastX[m.action] = x;
+      }
+    }
+  }
   const shown = (hover ? candles[hover.i] : candles[stop - 1]) ?? candles[n - 1]!;
   const shownMarker = hover ? markerAt.get(hover.i) : markerAt.get(stop - 1);
 
@@ -390,7 +404,7 @@ export function CandleChart({
               return (
                 <g key={`m${i}`}>
                   <path d={d} fill={m.approved ? c : "var(--color-surface)"} stroke={c} strokeWidth={1.6} strokeLinejoin="round" />
-                  {!compact && geo.step > 5 && (
+                  {labelled.has(i) && (
                     <text x={xx} y={buy ? yy + sz + 13 : yy - sz - 5} textAnchor="middle" fontSize={11} fontWeight={600} className="fill-ink-2">AI {m.action}{m.approved ? "" : " ✕"}</text>
                   )}
                 </g>

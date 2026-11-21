@@ -26,6 +26,8 @@ from maq_api.schemas import (
     DealView,
     DiagnosticStep,
     GatewayDiagnostics,
+    LiveTicksView,
+    LiveTickView,
     MarketView,
     PaperView,
     PositionsView,
@@ -256,8 +258,78 @@ async def market_bars(
         return missing(f"bars unavailable ({type(error).__name__})", quote.broker_symbol)
     bars = [BarView(time=b.time, open=b.open, high=b.high, low=b.low, close=b.close,
                     tick_volume=b.tick_volume) for b in rows]  # fmt: skip
+    forming = await _forming_bar(broker, quote.broker_symbol, timeframe, bars)
     return BarsView(instrument=name, broker_symbol=quote.broker_symbol, timeframe=timeframe,
-                    state=state, origin=origin, available=True, detail=None, bars=bars)  # fmt: skip
+                    state=state, origin=origin, available=True, detail=None, bars=bars,
+                    forming=forming)  # fmt: skip
+
+
+async def _forming_bar(
+    broker: Any, symbol: str, timeframe: str, bars: list[BarView]
+) -> BarView | None:
+    """The bar still open after the last completed one (bar_context.forming_bar), or None.
+
+    Built from the completed M1 bars since its open and the live bid; any failure leaves it out.
+    """
+    from maq_api.services import bar_context
+
+    minutes = bar_context.timeframe_minutes(timeframe)
+    if not bars or minutes is None or minutes > bar_context.MAX_FORMING_MINUTES:
+        return None
+    try:
+        tick = await broker.tick(symbol)
+        m1 = await broker.bars(symbol, Timeframe.M1, minutes) if minutes > 1 else []
+    except Exception:
+        return None
+    built = bar_context.forming_bar(bars[-1].time, timeframe, m1, tick.bid, tick.time)
+    if built is None:
+        return None
+    return BarView(time=built["time"], open=built["open"], high=built["high"], low=built["low"],
+                   close=built["close"], tick_volume=built["tick_volume"])  # fmt: skip
+
+
+@router.get("/market/ticks", response_model=LiveTicksView)
+async def market_ticks(ctx: Ctx) -> LiveTicksView:
+    """Fresh quotes of every monitored instrument, read from the terminal now (read-only).
+
+    The dashboard polls this about once a second to draw the live price on its charts; the
+    monitor's own snapshot (``/market``) keeps its slower poll and its freshness rules.
+    """
+    connected, state, origin = _live(ctx)
+    snap = ctx.monitor.snapshot
+    now = datetime.now(UTC)
+    broker = ctx.monitor._broker  # the monitor's ReadOnlyBroker
+    usable = (
+        connected
+        and broker is not None
+        and snap.account is not None
+        and snap.account.kind.value == "demo"
+    )
+    ticks: list[LiveTickView] = []
+    for name in ctx.monitor.instruments:
+        quote = snap.quotes.get(name)
+        symbol = quote.broker_symbol if quote else None
+
+        def missing(detail: str, symbol: str | None = symbol, name: str = name) -> LiveTickView:
+            return LiveTickView(instrument=name, broker_symbol=symbol, bid=None, ask=None, time=None,
+                                age_seconds=None, available=False, detail=detail)  # fmt: skip
+
+        if not usable:
+            ticks.append(missing(snap.detail or f"the MT5 gateway is {state.replace('_', ' ')}"))
+            continue
+        if not symbol:
+            ticks.append(missing(f"{name} is not offered by the broker"))
+            continue
+        try:
+            tick = await broker.tick(symbol)  # type: ignore[union-attr]
+        except Exception as error:
+            ticks.append(missing(f"tick unavailable ({type(error).__name__})"))
+            continue
+        ticks.append(LiveTickView(instrument=name, broker_symbol=symbol, bid=tick.bid, ask=tick.ask,
+                                  time=tick.time, available=True, detail=None,
+                                  age_seconds=round((now - tick.time).total_seconds(), 3)))  # fmt: skip
+    return LiveTicksView(state=state, origin=origin if usable else DataOrigin.UNAVAILABLE.value,
+                         observed_at=now, ticks=ticks)  # fmt: skip
 
 
 def _live(ctx: Ctx) -> tuple[bool, str, str]:

@@ -1,10 +1,10 @@
 import { Lock, Play } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { useAnalysisConfig, useAnalysisRequests, useEvents, useMarket, useOverview, useRisk, useSignalPaper, useSignals } from "../api/hooks";
+import { useAnalysisConfig, useAnalysisRequests, useEvents, useLiveTick, useLiveTicks, useMarket, useOverview, useRisk, useSignalPaper, useSignals } from "../api/hooks";
 import { isActive } from "../components/Analysis";
 import { managementNote } from "../api/types";
-import type { EventView, Overview, SignalPaperView } from "../api/types";
+import type { EventView, LiveTicksView, Overview, SignalPaperView } from "../api/types";
 import { CandleLegend } from "../components/CandleChart";
 import { EquityChart } from "../components/EquityChart";
 import { LineChart } from "../components/LineChart";
@@ -53,13 +53,25 @@ export function OverviewPage() {
   );
 }
 
-function paperStats(sp: SignalPaperView | undefined) {
+/** Unrealized P&L of an open PAPER position at the live quote, from its recorded sizing; null when unknown. */
+function liveProfit(p: SignalPaperView["open"][number], ticks: LiveTicksView | undefined): number | null {
+  const t = ticks?.ticks.find((x) => x.instrument === p.instrument && x.available);
+  const size = p.sizing;
+  if (!t || t.bid === null || t.ask === null || !size?.tick_size || !size.tick_value_used) return null;
+  const close = p.side === "BUY" ? t.bid : t.ask;
+  const dir = p.side === "BUY" ? 1 : -1;
+  return (dir * (close - p.entry_price) / size.tick_size) * size.tick_value_used * p.volume;
+}
+
+function paperStats(sp: SignalPaperView | undefined, ticks?: LiveTicksView) {
   if (!sp) return null;
   const has = sp.closed_trades > 0 || sp.open.length > 0;
-  const openPnl = sp.open.reduce((s, p) => s + (p.profit ?? 0), 0);
-  const curve = sp.equity_curve ?? [];
-  const equity = curve.length ? curve[curve.length - 1]!.equity : sp.balance + openPnl;
-  return { has, openPnl, equity, curve };
+  const openPnl = sp.open.reduce((s, p) => s + (liveProfit(p, ticks) ?? p.profit ?? 0), 0);
+  let curve = sp.equity_curve ?? [];
+  const live = sp.open.length > 0 && sp.open.some((p) => liveProfit(p, ticks) !== null);
+  if (live) curve = [...curve, { ts: new Date().toISOString(), balance: sp.balance, equity: sp.balance + openPnl }];
+  const equity = live ? sp.balance + openPnl : curve.length ? curve[curve.length - 1]!.equity : sp.balance + openPnl;
+  return { has, openPnl, equity, curve, live };
 }
 
 function OverviewBody({ data }: { data: Overview }) {
@@ -67,7 +79,8 @@ function OverviewBody({ data }: { data: Overview }) {
   const market = useMarket();
   const risk = useRisk();
   const sp = signalPaper.data;
-  const stats = paperStats(sp);
+  const liveTicks = useLiveTicks();
+  const stats = paperStats(sp, liveTicks.data);
   const account = data.broker.account;
   const instruments = (market.data?.instruments ?? []).filter((q) => q.freshness !== "unavailable" || q.broker_symbol);
   const [selected, setSelected] = useState<string | null>(null);
@@ -163,10 +176,11 @@ function OverviewBody({ data }: { data: Overview }) {
         <Card className="lg:col-span-8" title="Paper equity & drawdown"
           subtitle={(stats?.curve.length ?? 0) >= 2 ? "PAPER positions from approved AI signals, valued on recorded DEMO quotes" : "Recorded paper-trading equity points only"}
           actions={<OriginBadge origin="paper" />}>
-          {sp && (sp.equity_curve?.length ?? 0) >= 2 ? (
+          {sp && stats && stats.curve.length >= 2 ? (
             <div className="space-y-2">
-              <EquityChart points={sp.equity_curve!} marks={sp.equity_marks ?? []} baseline={sp.initial_balance} />
-              <DrawdownChart points={sp.equity_curve!} />
+              {stats.live && <p className="text-[11px] text-emerald-400">Live: the last point values the open PAPER positions at the current DEMO quote (tick value from each position's sizing).</p>}
+              <EquityChart points={stats.curve} marks={sp.equity_marks ?? []} baseline={sp.initial_balance} />
+              <DrawdownChart points={stats.curve} />
             </div>
           ) : data.paper.equity_curve.length ? (
             <LineChart
@@ -292,6 +306,7 @@ function MiniMarket({ instrument, active, onSelect }: { instrument: string; acti
   const market = useMarket();
   const signals = useSignals({ instrument, limit: 100 });
   const q = market.data?.instruments.find((x) => x.instrument === instrument);
+  const tick = useLiveTick(instrument);
   const last = signals.data?.items.find((s) => !s.simulated);
   return (
     <section className={cx("relative flex min-w-0 flex-col gap-1.5 rounded-xl border bg-surface p-3", active ? "border-sky-500/60 ring-1 ring-sky-500/25" : "border-line")}>
@@ -300,7 +315,10 @@ function MiniMarket({ instrument, active, onSelect }: { instrument: string; acti
         {last && <ActionBadge action={last.research_action} />}
         <span className="ml-auto"><FreshnessBadge freshness={q?.freshness} detail={q?.freshness_detail} /></span>
       </div>
-      <div className="num text-base font-semibold text-ink">{formatPrice(q?.bid, instrument)}</div>
+      <div className="flex items-baseline gap-2">
+        <span className="num text-base font-semibold text-ink">{formatPrice(tick?.available ? tick.bid : q?.bid, instrument)}</span>
+        {tick?.available && tick.age_seconds !== null && tick.age_seconds < 10 && <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400"><i className="size-1.5 animate-pulse rounded-full bg-emerald-400 motion-reduce:animate-none" />live price</span>}
+      </div>
       <InstrumentChart instrument={instrument} height={64} compact count={60} />
       <button type="button" onClick={onSelect} aria-label={`Show ${instrument} on the main chart`} className="absolute inset-0 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500" />
     </section>
