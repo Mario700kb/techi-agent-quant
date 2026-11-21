@@ -385,6 +385,49 @@ export interface SnapshotView {
   data_origin: DataOrigin;
 }
 
+/** One completed OHLC bar from the DEMO account (open time, UTC). */
+export interface BarView {
+  time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  tick_volume: number;
+}
+
+/** Completed bars read through the gateway; never stored, never invented (available=false + detail). */
+export interface BarsView {
+  instrument: string;
+  broker_symbol: string | null;
+  timeframe: string;
+  state: ConnectionState;
+  origin: DataOrigin;
+  available: boolean;
+  detail: string | null;
+  bars: BarView[];
+  /** The bar still forming (completed M1 bars + the live bid); null when it cannot be built honestly. */
+  forming?: BarView | null;
+}
+
+/** One quote read from the terminal at request time (never stored). */
+export interface LiveTickView {
+  instrument: string;
+  broker_symbol: string | null;
+  bid: number | null;
+  ask: number | null;
+  time: string | null;
+  age_seconds: number | null;
+  available: boolean;
+  detail: string | null;
+}
+
+export interface LiveTicksView {
+  state: ConnectionState;
+  origin: DataOrigin;
+  observed_at: string;
+  ticks: LiveTickView[];
+}
+
 export interface PositionView {
   position_id: string;
   symbol: string;
@@ -935,6 +978,9 @@ export interface SignalPaperTradeView {
     tick_value_used: number | null; loss_at_stop: number | null; risk_pct: number | null; account_currency: string | null;
     tick_value_source?: string | null; spread_at_entry?: number | null; atr_at_entry?: number | null;
     proposed_sl_distance?: number | null; minimum_sl_distance?: number | null;
+    /** F17-B3: the stop distance used after the swing rule, and the rule's record. */
+    used_sl_distance?: number | null;
+    structure_stop?: { adjusted: boolean; level: { price: number; time: string | null } | null; required_distance?: number; note?: string } | null;
     /** Price beyond the SL/TP when the close was seen (positive = worse). */
     exit_slippage?: number | null;
   };
@@ -956,7 +1002,25 @@ export interface SignalPaperView {
   equity_curve?: { ts: string; balance: number; equity: number }[];
   /** One per closed position, for chart markers. */
   equity_marks?: { ts: string; profit: number; reason: string | null; instrument: string; side: string; balance_after?: number }[];
+  /** F17-B1: the PAPER ledger the risk guards decide on (manual DEMO trades never enter it). */
+  risk?: SignalPaperRisk;
   notice: string;
+}
+
+export interface SignalPaperRisk {
+  source: string;
+  day: string;
+  balance: number;
+  start_balance: number;
+  pnl_today: number;
+  pnl_today_fraction: number | null;
+  trades_today: number;
+  volume_today: number;
+  open_positions: number;
+  open_risk: number;
+  open_risk_fraction: number | null;
+  peak_balance: number;
+  drawdown: number;
 }
 
 // ---------------------------------------------------------------- symbol diagnostics (read-only)

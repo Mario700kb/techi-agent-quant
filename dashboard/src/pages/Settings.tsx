@@ -1,3 +1,4 @@
+import { SettingsTabs } from "../components/kit";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
@@ -20,6 +21,7 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings" description="Display preferences can be changed here. Everything else is shown read-only." />
+      <SettingsTabs />
       <QueryView query={settings}>{(data) => <SettingsBody data={data} />}</QueryView>
     </>
   );

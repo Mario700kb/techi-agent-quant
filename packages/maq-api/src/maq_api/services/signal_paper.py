@@ -26,6 +26,13 @@
   confirmed the contract value for XAUUSD). After sizing, the loss at the stop is recomputed
   from the contract size and must stay within the risk budget. Positions sized before
   this check are closed as ``sizing_error`` and left out of every statistic.
+* **Own risk ledger (F17-B1, 2026-11-19).** ``risk_state`` is the PAPER account's balance, today's
+  paper trades and P&L, open positions and risk, and drawdown; every risk guard of the analysis
+  path reads it. Trades placed by hand on the MT5 DEMO account never enter a PAPER decision.
+* **Structure stop (F17-B3, 2026-11-19).** ``structure_stop`` widens a stop that sits inside the
+  nearest intact swing (SELL: high above, BUY: low below) to the swing plus a buffer, so the
+  size shrinks; too far (ATR cap) or too little reward means no position. Both the proposed and
+  the used stop are recorded.
 """
 
 from __future__ import annotations
@@ -35,7 +42,7 @@ import math
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import SignalPaperTrade
@@ -136,6 +143,124 @@ def balance(session: Session) -> float:
     return INITIAL_BALANCE + float(realized)
 
 
+def risk_state(session: Session, now: datetime | None = None) -> dict[str, Any]:
+    """The PAPER account's own risk state (F17-B1, operator decision 2026-11-19).
+
+    Built only from ``signal_paper_trades``: trades placed by hand on the MT5 DEMO account never
+    enter it. The day is the UTC day. ``pnl_today`` is the P&L realized today (closed paper
+    trades), relative to the balance at the start of the day; open positions count through
+    ``open_risk`` (their planned loss at the stop). The drawdown is the larger of the fall from
+    the peak balance and the fall from the initial balance. Positions closed as
+    ``sizing_error`` are left out, as in every statistic.
+    """
+    now = now or _now()
+    day = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    rows = [t for t in session.scalars(select(SignalPaperTrade).order_by(SignalPaperTrade.opened_at))
+            if t.close_reason not in EXCLUDED_REASONS]  # fmt: skip
+    closed = sorted((t for t in rows if t.status == "closed" and t.closed_at is not None),
+                    key=lambda t: _aware(t.closed_at))  # type: ignore[arg-type]  # fmt: skip
+    running = peak = INITIAL_BALANCE
+    start_of_day = INITIAL_BALANCE
+    pnl_today = 0.0
+    for trade in closed:
+        profit = float(trade.profit or 0.0)
+        if _aware(trade.closed_at) < day:  # type: ignore[arg-type]
+            start_of_day += profit
+        else:
+            pnl_today += profit
+        running += profit
+        peak = max(peak, running)
+    current = running
+    opened_today = [t for t in rows if _aware(t.opened_at) >= day]
+    open_rows = [t for t in rows if t.status == "open"]
+    open_risk = sum(float(t.risk_money or 0.0) for t in open_rows)
+    drawdown = max((peak - current) / peak if peak > 0 else 0.0,
+                   (INITIAL_BALANCE - current) / INITIAL_BALANCE)  # fmt: skip
+    return {
+        "source": "paper ledger",
+        "day": day.date().isoformat(),
+        "balance": round(current, 2),
+        "start_balance": round(start_of_day, 2),
+        "pnl_today": round(pnl_today, 2),
+        "pnl_today_fraction": pnl_today / start_of_day if start_of_day > 0 else None,
+        "trades_today": len(opened_today),
+        "volume_today": round(sum(float(t.volume) for t in opened_today), 8),
+        "open_positions": len(open_rows),
+        "open_risk": round(open_risk, 2),
+        "open_risk_fraction": open_risk / current if current > 0 else None,
+        "peak_balance": round(peak, 2),
+        "drawdown": max(drawdown, 0.0),
+        "positions": [{"symbol": t.instrument, "type": 0 if t.side == "BUY" else 1,
+                       "volume": t.volume} for t in open_rows],
+    }  # fmt: skip
+
+
+def open_positions_view(session: Session) -> list[dict[str, Any]]:
+    """The open PAPER positions as the research agents see them (F18-C1, F17 audit matrix #3).
+
+    The snapshot used to carry only their number; 13 GPT HOLDs cited an unknown position. Facts
+    only (side, entry, stop, target, size, times), no advice; ``sizing_error`` rows are left out.
+    """
+    rows = session.scalars(
+        select(SignalPaperTrade)
+        .where(SignalPaperTrade.status == "open")
+        .order_by(SignalPaperTrade.opened_at)
+    )
+    return [
+        {
+            "symbol": t.instrument,
+            "side": t.side,
+            "entry_price": t.entry_price,
+            "stop_loss": t.stop_loss,
+            "take_profit": t.take_profit,
+            "volume": t.volume,
+            "opened_at": _aware(t.opened_at).isoformat(),
+            "expires_at": _aware(t.expires_at).isoformat(),
+        }
+        for t in rows
+        if t.close_reason not in EXCLUDED_REASONS
+    ]
+
+
+def account_checks(state: dict[str, Any], account_level: dict[str, Any], new_trade_risk: float,
+                   daily_loss_limit: float | None = None) -> tuple[list[str], float]:  # fmt: skip
+    """Worst-case daily loss, drawdown hard stop, open-risk cap and throttle (F17-B1).
+
+    Worst-case daily loss: today's realized P&L minus the planned loss at the stop of every open
+    position and of the new one must stay within ``daily_loss_limit`` of the balance at the
+    start of the day, so a new position can never take the day past the limit (slippage aside).
+    Returns the reasons a new position is refused and the size multiplier of the throttle.
+    """
+    notes: list[str] = []
+    if daily_loss_limit is not None:
+        start = float(state.get("start_balance") or 0.0)
+        balance_now = float(state.get("balance") or 0.0)
+        if start <= 0:
+            notes.append("daily_loss_limit_unchecked:no_balance")
+        else:
+            worst = (float(state.get("pnl_today") or 0.0) - float(state.get("open_risk") or 0.0)
+                     - new_trade_risk * balance_now)  # fmt: skip
+            if worst / start < -abs(float(daily_loss_limit)) - RISK_EPSILON:
+                notes.append("daily_loss_limit_would_be_exceeded")
+    drawdown = float(state.get("drawdown") or 0.0)
+    max_drawdown = account_level.get("max_drawdown")
+    if max_drawdown is not None and drawdown >= float(max_drawdown):
+        notes.append("max_drawdown_reached")
+    max_open = account_level.get("max_open_risk")
+    open_fraction = state.get("open_risk_fraction")
+    if max_open is not None:
+        if open_fraction is None:
+            notes.append("max_open_risk_unchecked:no_balance")
+        elif float(open_fraction) + new_trade_risk > float(max_open) + RISK_EPSILON:
+            notes.append("max_open_risk_reached")
+    multiplier = 1.0
+    throttle = account_level.get("drawdown_throttle") or {}
+    for level in sorted(throttle, key=float):
+        if drawdown >= float(level):
+            multiplier = min(multiplier, float(throttle[level]))
+    return notes, multiplier
+
+
 def _fresh_quote(monitor: Any, instrument: str) -> tuple[float, float, str | None] | None:
     from maq_api.services.freshness import Freshness
 
@@ -147,33 +272,128 @@ def _fresh_quote(monitor: Any, instrument: str) -> tuple[float, float, str | Non
     return float(quote.bid), float(quote.ask), quote.broker_symbol
 
 
+def _quote_evidence(monitor: Any, instrument: str, now: datetime, bid: float,
+                    ask: float) -> dict[str, Any]:  # fmt: skip
+    """The facts of the quote a poll decided on (F18-C1): the poll's ``now``, when the quote was
+    read, the broker quote time and when the monitor observed it (the MarketSnapshot row)."""
+    quote = monitor.snapshot.quotes.get(instrument)
+
+    def iso(value: Any) -> str | None:
+        return _aware(value).isoformat() if isinstance(value, datetime) else None
+
+    return {
+        "poll_now": now.isoformat(), "read_at": datetime.now(UTC).isoformat(),
+        "quote_time": iso(getattr(quote, "quote_time", None)),
+        "quote_observed_at": iso(getattr(quote, "observed_at", None)), "bid": bid, "ask": ask,
+    }  # fmt: skip
+
+
 def _record(recorder: EventRecorder, session: Session, code: str, message: str,
             details: dict[str, Any], severity: Severity = Severity.INFO) -> None:  # fmt: skip
     recorder.record(session, EventCategory.ANALYSIS, severity, code, message, details=details)
 
 
 def _close(session: Session, recorder: EventRecorder, trade: SignalPaperTrade, price: float,
-           reason: str, spec: dict[str, Any] | None, now: datetime) -> None:  # fmt: skip
+           reason: str, spec: dict[str, Any] | None, now: datetime,
+           evidence: dict[str, Any] | None = None) -> bool:  # fmt: skip
+    """Close ``trade`` unless another session closed it first; returns whether this call closed it.
+
+    F18-C1: a compare-and-set (``UPDATE ... WHERE id = ? AND status = 'open'``). ``paper_tick``
+    and an opposite-signal decision run in different sessions; without the condition the later
+    commit overwrote the earlier close (a double close). On PostgreSQL the second UPDATE waits for
+    the first transaction and then finds the row closed; on SQLite writers are serialised.
+    ``evidence`` (the poll and quote facts of the exit) is kept in ``details``.
+    """
     direction = 1.0 if trade.side == "BUY" else -1.0
+    details = {**(trade.details or {})}
     level = {"stop_loss": trade.stop_loss, "take_profit": trade.take_profit}.get(reason)
     if level is not None:  # price beyond the level when it was seen (positive = worse)
         slippage = (level - price) * direction
-        trade.details = {**(trade.details or {}), "exit_level": level,
-                         "exit_slippage": round(slippage, 10)}  # fmt: skip
-    trade.status, trade.exit_price, trade.closed_at = "closed", price, now
-    trade.close_reason, trade.last_price, trade.last_checked_at = reason, price, now
+        details.update(exit_level=level, exit_slippage=round(slippage, 10))
+    if evidence:
+        details["exit_evidence"] = evidence
+    profit: float | None
     if reason in EXCLUDED_REASONS:
-        trade.profit = 0.0  # never counted: the size was wrong
+        profit = 0.0  # never counted: the size was wrong
     else:
-        trade.profit = money(spec or {}, (price - trade.entry_price) * direction, trade.volume,
-                             _trade_tick_value(trade))  # fmt: skip
-    if trade.profit is None:
-        trade.profit = 0.0
-        trade.details = {**(trade.details or {}), "profit_unknown": "no tick value"}
+        profit = money(spec or {}, (price - trade.entry_price) * direction, trade.volume,
+                       _trade_tick_value(trade))  # fmt: skip
+    if profit is None:
+        profit = 0.0
+        details["profit_unknown"] = "no tick value"
+    session.flush()  # pending changes of this row first (last price), then the conditional close
+    result = session.execute(
+        update(SignalPaperTrade)
+        .where(SignalPaperTrade.id == trade.id, SignalPaperTrade.status == "open")
+        .values(status="closed", exit_price=price, closed_at=now, close_reason=reason,
+                last_price=price, last_checked_at=now, profit=profit, details=details)
+        .execution_options(synchronize_session=False)
+    )  # fmt: skip
+    session.refresh(trade)
+    if result.rowcount != 1:  # type: ignore[attr-defined]
+        log.warning("paper trade %s was already closed (%s); not closed again as %s",
+                    trade.id, trade.close_reason, reason)  # fmt: skip
+        return False
     _record(recorder, session, "paper_trade_closed",
             f"PAPER {trade.side} {trade.instrument} closed ({reason}) at {price:g}: "
             f"{trade.profit:+.2f}", {"trade_id": trade.id, "reason": reason,
-                                     "profit": round(trade.profit, 2)})  # fmt: skip
+                                     "profit": round(trade.profit or 0.0, 2)})  # fmt: skip
+    return True
+
+
+DEFAULT_ENTRY_CHECKS: dict[str, Any] = {"require_take_profit": True, "min_reward_risk": 1.0,
+                                        "commission_per_lot": 0.0}  # fmt: skip
+
+
+def _pips(value: Any) -> float | None:
+    """A positive, finite number of pips, or None (missing, zero, negative, NaN, text, bool)."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and number > 0 else None
+
+
+def structure_stop(side: str, entry: float, distance: float, spread: float, atr_value: float,
+                   bars: list[dict[str, Any]] | None,
+                   cfg: dict[str, Any] | None) -> dict[str, Any] | str | None:  # fmt: skip
+    """F17-B3: the stop distance after the swing rule, or why no position; None when off.
+
+    Any stop wider than ``max_stop_atr`` x ATR means no position. A stop inside the nearest
+    intact swing (SELL: high above the entry, BUY: low below) is widened to the swing plus a
+    buffer (refused when that is too far); a stop already beyond it is kept. Sizing then uses
+    the used distance, so the loss at the stop stays within the budget. The reward/risk check of
+    ``open_from_signal`` then runs on the final stop, widened or not.
+    """
+    if not cfg or not cfg.get("enabled"):
+        return None
+    max_atr = float(cfg.get("max_stop_atr", 3.0))
+    if distance > max_atr * atr_value + RISK_EPSILON:  # any stop, widened or not
+        return (f"stop too far: {distance:g} from the entry, above {max_atr:g} x ATR "
+                f"{atr_value:g}")  # fmt: skip
+    if not bars:
+        return None
+    from maq_api.services.bar_context import nearest_level
+
+    level = nearest_level(bars, side, entry, int(cfg.get("lookback_bars") or 20))
+    record: dict[str, Any] = {"proposed_distance": round(distance, 10), "level": level,
+                              "adjusted": False, "used_distance": distance}  # fmt: skip
+    if level is None:
+        record["note"] = "no intact swing beyond the entry: proposed stop kept"
+        return record
+    buffer = max(float(cfg.get("buffer_atr", 0.1)) * atr_value,
+                 float(cfg.get("buffer_spread", 2.0)) * spread)  # fmt: skip
+    required = abs(float(level["price"]) - entry) + buffer
+    record.update(buffer=round(buffer, 10), required_distance=round(required, 10))
+    if distance >= required:
+        return record
+    if required > max_atr * atr_value + RISK_EPSILON:
+        return (f"structure stop too far: the swing at {level['price']:g} needs "
+                f"{required:g} from the entry, above {max_atr:g} x ATR {atr_value:g}")  # fmt: skip
+    record.update(adjusted=True, used_distance=required)
+    return record
 
 
 def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
@@ -181,18 +401,29 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                      final_signal: dict[str, Any], per_trade_risk: float | None,
                      atr_value: float | None = None, timeframe: str | None = None,
                      last_bar_time: datetime | None = None,
+                     structure_bars: list[dict[str, Any]] | None = None,
+                     structure_cfg: dict[str, Any] | None = None,
+                     entry_cfg: dict[str, Any] | None = None,
                      now: datetime | None = None) -> SignalPaperTrade | str:  # fmt: skip
-    """Open a paper position for an approved signal, or return why not (never raises)."""
+    """Open a paper position for an approved signal, or return why not (never raises).
+
+    Final release gate (2026-11-20): every BUY/SELL needs a valid stop and take profit, and the
+    reward/risk at the real entry, with the final stop and the modelled cost (commission per
+    lot, round trip), must reach ``min_reward_risk`` (at least 1.0), widened stop or not.
+    """
+    checks = {**DEFAULT_ENTRY_CHECKS, **(entry_cfg or {})}
     now = now or _now()
     side = str(final_signal.get("action") or "").upper()
     if side not in ("BUY", "SELL"):
         return "not a BUY/SELL signal"
     raw_risk = final_signal.get("risk")
     risk: dict[str, Any] = raw_risk if isinstance(raw_risk, dict) else {}
-    sl_pips = float(risk.get("stop_loss_pips") or 0)
-    tp_pips = float(risk.get("take_profit_pips") or 0)
-    if sl_pips <= 0:
-        return "the signal has no stop loss"
+    sl_value, tp_value = _pips(risk.get("stop_loss_pips")), _pips(risk.get("take_profit_pips"))
+    if sl_value is None:
+        return "the signal has no valid stop loss"
+    if tp_value is None and checks.get("require_take_profit", True):
+        return "the signal has no valid take profit"
+    sl_pips, tp_pips = sl_value, tp_value or 0.0
     quote = _fresh_quote(monitor, instrument)
     spec = monitor.snapshot.specs.get(instrument)
     if quote is None:
@@ -223,8 +454,16 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     if distance < minimum:
         return (f"stop too tight: {distance:g} from the entry, minimum {minimum:g} "
                 f"(5 x spread {spread:g}, 0.5 x ATR {atr_value:g}, broker stop level)")  # fmt: skip
+    structure = structure_stop(side, entry, distance, spread, atr_value, structure_bars,
+                               structure_cfg)  # fmt: skip
+    if isinstance(structure, str):
+        return structure
+    if structure is not None:
+        distance = structure["used_distance"]
     stop = entry - direction * distance
     target = entry + direction * tp_pips * pip if tp_pips > 0 else None
+    if target is not None and target <= 0:
+        return f"the take profit ({target:g}) is not a valid price"
     fraction = min(float(risk.get("risk_fraction_of_initial") or DEFAULT_RISK_FRACTION),
                    per_trade_risk or DEFAULT_RISK_FRACTION, MAX_RISK_FRACTION)  # fmt: skip
     currency = _account_currency(monitor)
@@ -234,6 +473,21 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     one_lot_loss = money(spec, distance, 1.0, tick_value)
     if not one_lot_loss or one_lot_loss <= 0 or fraction <= 0:
         return "cannot size: no tick value"
+    # Reward/risk per lot from the real entry, the final stop and the modelled cost. Exits are
+    # measured on the closing side (SELL: ask, BUY: bid) from an entry taken on the opening side,
+    # so the spread is already inside both distances.
+    commission = max(float(checks.get("commission_per_lot") or 0.0), 0.0)
+    min_rr = max(float(checks.get("min_reward_risk") or 1.0), 1.0)
+    reward_risk: float | None = None
+    if target is not None:
+        gross = money(spec, tp_pips * pip, 1.0, tick_value)
+        if gross is None:
+            return "cannot value the take profit: no tick value"
+        reward_risk = (gross - commission) / (one_lot_loss + commission)
+        if reward_risk + 1e-9 < min_rr:
+            return (f"reward/risk {reward_risk:.2f} below the minimum {min_rr:g}: take profit "
+                    f"{tp_pips * pip:g} and stop {distance:g} from the entry {entry:g}"
+                    + (f" (commission {commission:g} per lot)" if commission else ""))  # fmt: skip
     account = balance(session)
     budget = account * fraction
     step = float(spec.get("volume_step") or 0.01)
@@ -272,7 +526,12 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                  "risk_at_sl": round(loss_at_stop, 2), "pip_size": pip,
                  "spread_at_entry": round(spread, 10),
                  "atr_at_entry": round(atr_value, 10) if atr_value else None,
-                 "proposed_sl_distance": round(distance, 10),
+                 "proposed_sl_distance": round(structure["proposed_distance"] if structure
+                                               else distance, 10),
+                 "used_sl_distance": round(distance, 10),
+                 "reward_risk": round(reward_risk, 4) if reward_risk is not None else None,
+                 "commission_per_lot": commission,
+                 "structure_stop": structure,
                  "minimum_sl_distance": round(minimum, 10), **facts},
     )  # fmt: skip
     session.add(trade)
@@ -289,17 +548,19 @@ def evaluate(session: Session, recorder: EventRecorder, monitor: Any,
     """Close open paper positions on SL / TP / time limit. Returns how many were closed."""
     now = now or _now()
     closed = 0
-    for trade in session.scalars(select(SignalPaperTrade).where(SignalPaperTrade.status == "open")):
+    open_rows = select(SignalPaperTrade).where(SignalPaperTrade.status == "open")
+    for trade in session.scalars(open_rows.order_by(SignalPaperTrade.opened_at)):
         if (trade.details or {}).get("sizing_version") != SIZING_VERSION:
             # Sized before the tick-value check: its size cannot be trusted (2026-11-18).
-            _close(session, recorder, trade, trade.last_price or trade.entry_price,
-                   "sizing_error", None, now)  # fmt: skip
-            closed += 1
+            if _close(session, recorder, trade, trade.last_price or trade.entry_price,
+                      "sizing_error", None, now):  # fmt: skip
+                closed += 1
             continue
         quote = _fresh_quote(monitor, trade.instrument)
         if quote is None:
             continue  # market closed or no data: decide on the next fresh quote
         bid, ask, _ = quote
+        evidence = _quote_evidence(monitor, trade.instrument, now, bid, ask)
         price = bid if trade.side == "BUY" else ask
         trade.last_price, trade.last_checked_at = price, now
         spec = monitor.snapshot.specs.get(trade.instrument)
@@ -314,8 +575,8 @@ def evaluate(session: Session, recorder: EventRecorder, monitor: Any,
         )
         reason = ("stop_loss" if hit_stop else "take_profit" if hit_target
                   else "expired" if now >= expires else None)  # fmt: skip
-        if reason is not None:
-            _close(session, recorder, trade, price, reason, spec, now)
+        if reason is not None and _close(session, recorder, trade, price, reason, spec, now,
+                                         evidence):  # fmt: skip
             closed += 1
     return closed
 
@@ -446,7 +707,8 @@ def view(session: Session, monitor: Any, recent: int = 30) -> dict[str, Any]:
                     "contract_size", "tick_size", "tick_value_reported", "tick_value_used",
                     "tick_value_source", "loss_at_stop", "risk_pct", "account_currency",
                     "spread_at_entry", "atr_at_entry", "proposed_sl_distance",
-                    "minimum_sl_distance", "exit_slippage")}}  # fmt: skip
+                    "minimum_sl_distance", "used_sl_distance", "structure_stop",
+                    "exit_slippage")}}  # fmt: skip
 
     curve, marks = equity_curve(session, [*closed, *open_])
 
@@ -464,6 +726,8 @@ def view(session: Session, monitor: Any, recent: int = 30) -> dict[str, Any]:
         "open": [row(t) for t in open_],
         "recent_closed": [row(t) for t in closed[:recent]],
         "excluded": [row(t) for t in excluded[:recent]],
+        # F17-B1: the state the PAPER risk guards decide on (manual DEMO trades never enter it)
+        "risk": {k: v for k, v in risk_state(session).items() if k != "positions"},
         "notice": ("PAPER positions from approved real AI signals: simulated from live DEMO "
                    "quotes, never sent to a broker."),
     }  # fmt: skip

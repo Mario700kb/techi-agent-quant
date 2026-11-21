@@ -1,5 +1,6 @@
 import { Lock } from "lucide-react";
-import { useRisk } from "../api/hooks";
+import { useRisk, useSignalPaper } from "../api/hooks";
+import { Meter, Ribbon } from "../components/kit";
 import type { RiskOverview } from "../api/types";
 import {
   Badge,
@@ -108,47 +109,86 @@ function ReasonBars({ reasons }: { reasons: Record<string, number> }) {
   );
 }
 
+function PaperLedgerCard({ data }: { data: RiskOverview }) {
+  const paper = useSignalPaper();
+  const r = paper.data?.risk;
+  const lim = data.limits;
+  const num = (v: unknown) => (typeof v === "number" ? v : null);
+  const pct = (v: number) => `${(v * 100).toFixed(2)}%`;
+  return (
+    <Card title="PAPER ledger" subtitle="What the risk guards decide on (F17-B1) · resets 00:00 UTC" actions={<OriginBadge origin="paper" />}>
+      {r ? (
+        <div>
+          <Meter label="PAPER daily loss" used={Math.max(0, -(r.pnl_today_fraction ?? 0))} limit={num(lim?.daily_level?.daily_loss_limit)} format={pct} />
+          <Meter label="PAPER trades today" used={r.trades_today} limit={num(lim?.daily_level?.max_daily_trades)} format={(v) => String(Math.round(v))} />
+          <Meter label="PAPER open positions" used={r.open_positions} limit={num(lim?.account_level?.max_concurrent_positions)} format={(v) => String(Math.round(v))} />
+          <Meter label="PAPER open risk at stops" used={r.open_risk_fraction} limit={num(lim?.account_level?.max_open_risk)} format={pct} />
+          <Meter label="PAPER drawdown" used={r.drawdown} limit={num(lim?.account_level?.max_drawdown)} format={pct} note="hard stop" />
+        </div>
+      ) : (
+        <EmptyState compact title="PAPER ledger unavailable" />
+      )}
+    </Card>
+  );
+}
+
+function ThrottleCard({ data }: { data: RiskOverview }) {
+  const throttle = (data.limits?.account_level?.drawdown_throttle ?? {}) as Record<string, number>;
+  const paper = useSignalPaper();
+  const dd = paper.data?.risk?.drawdown ?? null;
+  const steps = Object.entries(throttle).map(([k, v]) => [Number(k), v] as const).sort((a, b) => a[0] - b[0]);
+  const maxDd = typeof data.limits?.account_level?.max_drawdown === "number" ? (data.limits.account_level.max_drawdown as number) : null;
+  const rows: Array<[string, string, boolean]> = [];
+  let from = 0;
+  let mult = 1;
+  for (const [at, m] of steps) {
+    rows.push([`${Math.round(from * 100)} – ${Math.round(at * 100)}%`, `${mult.toFixed(2)}×`, dd !== null && dd >= from && dd < at]);
+    from = at;
+    mult = m;
+  }
+  if (steps.length) rows.push([`${Math.round(from * 100)}%${maxDd ? ` – ${Math.round(maxDd * 100)}%` : "+"}`, `${mult.toFixed(2)}×`, dd !== null && dd >= from && (maxDd === null || dd < maxDd)]);
+  if (maxDd !== null) rows.push([`≥ ${Math.round(maxDd * 100)}%`, "halt", dd !== null && dd >= maxDd]);
+  return (
+    <Card title="Drawdown throttle" subtitle="Position size multiplier by drawdown from the peak">
+      {rows.length ? (
+        <ul className="divide-y divide-line text-sm">
+          {rows.map(([band, m, current]) => (
+            <li key={band} className="flex items-center justify-between gap-2 py-2">
+              <span className={current ? "text-ink" : "text-ink-3"}>{band}</span>
+              <span className="flex items-center gap-2"><span className="num">{m}</span>{current && <StatusPill state="ok" label="Current" />}</span>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="text-sm text-ink-3">No throttle configured.</p>}
+    </Card>
+  );
+}
+
 function RiskBody({ data }: { data: RiskOverview }) {
   const exec = data.execution;
   const ks = data.kill_switch;
   return (
     <div className="space-y-4">
       {data.config_error && <Notice tone="bad" title="Configuration is invalid">{data.config_error}. Run <code>uv run maq config validate</code>.</Notice>}
-      <Grid className="md:grid-cols-2 xl:grid-cols-4">
-        <Card title="Execution authorization" actions={<Lock className="size-4 text-rose-500" aria-hidden />}>
-          <Stat label="Broker writes" value={<Badge tone="bad">DISABLED</Badge>} hint={`${exec.phase} · mode ${exec.mode}`} />
-          <ul className="mt-3 space-y-1 text-xs text-ink-2">
-            {exec.rules.map((rule) => <li key={rule}>• {rule}</li>)}
-          </ul>
-        </Card>
-        <Card title="Kill switch">
-          <Stat label="State" value={<StatusPill state={ks.engaged ? "halted" : "ok"} label={ks.engaged ? `Engaged (${ks.mode})` : "Released"} />} hint={ks.engaged ? ks.reason : `file ${ks.file}`} />
-          {ks.engaged && <div className="mt-2 text-xs text-ink-3">by {ks.engaged_by} · <Timestamp iso={ks.engaged_at} /></div>}
-          <p className="mt-3 text-xs text-ink-3">Operated from the command line only: <code>uv run maq kill-switch engage|release|status</code>.</p>
-        </Card>
-        <Card title="Risk enforcement">
-          <Stat label="Guards" value={<StatusPill state={data.enforcement_enabled === null ? "unknown" : data.enforcement_enabled ? "enforced" : "enforcement_off"} />} hint="risk_config.yaml · enforcement.enabled" />
-          <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-            <Stat label="Approved" value={data.decisions_today.approved} />
-            <Stat label="Rejected" value={data.decisions_today.rejected} />
-            <Stat label="Hold" value={data.decisions_today.not_applicable} />
-          </div>
-          <p className="mt-2 text-[11px] text-ink-3">Risk decisions today (UTC).</p>
-        </Card>
-        <Card title="Safety violations">
-          <div className="space-y-4">
-            <Stat label="Refused executions" value={data.refused_executions} hint="recorded in cycle files" />
-            <Stat label="Safety events" value={data.safety_events.length} hint="refusals, non-demo accounts, kill switch" />
-          </div>
-        </Card>
-      </Grid>
+      <Ribbon label="Risk state" items={[
+        { label: "Risk enforcement", value: <StatusPill state={data.enforcement_enabled === null ? "unknown" : data.enforcement_enabled ? "enforced" : "enforcement_off"} />, hint: "risk_config.yaml · enforcement.enabled" },
+        { label: "Kill switch", value: <StatusPill state={ks.engaged ? "halted" : "ok"} label={ks.engaged ? `Engaged (${ks.mode})` : "Released"} />, hint: ks.engaged ? ks.reason : "operated from the host CLI only" },
+        { label: "Broker writes", value: <Badge tone="bad"><Lock className="size-3" aria-hidden />DISABLED</Badge>, hint: `${exec.phase} · mode ${exec.mode}` },
+        { label: "Decisions today (UTC)", value: <span className="text-sm text-ink"><b className="text-emerald-400">{data.decisions_today.approved}</b> approved · <b className="text-rose-400">{data.decisions_today.rejected}</b> rejected · {data.decisions_today.not_applicable} hold</span>, hint: `${data.refused_executions} refused execution(s) · ${data.safety_events.length} safety event(s)` },
+      ]} />
 
       <Grid className="lg:grid-cols-3">
         <RiskStatusCard data={data} />
-        <Card title="Rejection reasons" subtitle="Why the risk layer turned BUY/SELL into HOLD (last 7 days)">
+        <PaperLedgerCard data={data} />
+        <LimitTable title="Trade level" values={data.limits?.trade_level} />
+      </Grid>
+
+      <Grid className="lg:grid-cols-12">
+        <Card className="lg:col-span-5" title="Rejection reasons" subtitle="Why the risk layer turned BUY/SELL into HOLD (last 7 days)">
           <ReasonBars reasons={data.rejection_reasons} />
         </Card>
-        <Card title="Safety timeline" subtitle="Refusals, non-DEMO accounts, kill switch">
+        <div className="lg:col-span-3"><ThrottleCard data={data} /></div>
+        <Card className="lg:col-span-4" title="Safety timeline" subtitle="Refusals, non-DEMO accounts, kill switch">
           <Timeline
             items={data.safety_events.slice(0, 8).map((e) => ({
               id: e.id,
@@ -162,8 +202,23 @@ function RiskBody({ data }: { data: RiskOverview }) {
         </Card>
       </Grid>
 
+      <Card title="Recent risk decisions" padded={false}>
+        <DataTable
+          rows={data.recent_decisions}
+          rowKey={(r) => r.id}
+          dense
+          empty={<EmptyState title="No risk decisions recorded" />}
+          columns={[
+            { key: "when", header: "Time", cell: (r) => <Timestamp iso={r.created_at} /> },
+            { key: "instrument", header: "Instrument", cell: (r) => <span className="font-semibold text-ink">{r.instrument}</span> },
+            { key: "outcome", header: "Decision", cell: (r) => <StatusPill state={r.outcome} /> },
+            { key: "notes", header: "Notes", wrap: true, cell: (r) => <span className="text-xs">{r.notes?.notes?.join(", ") || DASH}</span> },
+          ]}
+        />
+      </Card>
+
       <Grid className="lg:grid-cols-3">
-        <Card title="Current exposure" actions={<OriginBadge origin={data.exposure.origin} />}>
+        <Card title="Current exposure" subtitle="MT5 DEMO account (operator trades)" actions={<OriginBadge origin={data.exposure.origin} />}>
           {data.exposure.available ? (
             <KeyValue
               items={[
@@ -207,28 +262,16 @@ function RiskBody({ data }: { data: RiskOverview }) {
       </Grid>
 
       <Grid className="md:grid-cols-2 xl:grid-cols-4">
-        <LimitTable title="Trade level" values={data.limits?.trade_level} />
+        <Card title="Execution authorization" actions={<Lock className="size-4 text-rose-500" aria-hidden />}>
+          <Stat label="Broker writes" value={<Badge tone="bad">DISABLED</Badge>} hint={`${exec.phase} · mode ${exec.mode}`} />
+          <ul className="mt-3 space-y-1 text-xs text-ink-2">
+            {exec.rules.map((rule) => <li key={rule}>• {rule}</li>)}
+          </ul>
+        </Card>
         <LimitTable title="Daily level" values={data.limits?.daily_level} />
         <LimitTable title="Account level" values={data.limits?.account_level} />
         <Card title="Hard limits (code)" subtitle="Config may only tighten these">
           <KeyValue items={Object.entries(data.hard_limits).map(([k, v]) => [titleCase(k), <span key={k} className="num">{formatPercent(v, 0)}</span>])} />
-        </Card>
-      </Grid>
-
-      <Grid>
-        <Card title="Recent risk decisions" padded={false}>
-          <DataTable
-            rows={data.recent_decisions}
-            rowKey={(r) => r.id}
-            dense
-            empty={<EmptyState title="No risk decisions recorded" />}
-            columns={[
-              { key: "when", header: "Time", cell: (r) => <Timestamp iso={r.created_at} /> },
-              { key: "instrument", header: "Instrument", cell: (r) => r.instrument },
-              { key: "outcome", header: "Decision", cell: (r) => <StatusPill state={r.outcome} /> },
-              { key: "notes", header: "Notes", wrap: true, cell: (r) => <span className="text-xs">{r.notes?.notes?.join(", ") || DASH}</span> },
-            ]}
-          />
         </Card>
       </Grid>
     </div>

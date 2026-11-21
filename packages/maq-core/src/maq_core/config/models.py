@@ -392,6 +392,9 @@ class AccountLevelRisk(StrictModel):
     max_positions_per_symbol: PositiveInt | None = None
     max_same_direction: PositiveInt | None = None
     max_correlation: Annotated[float, Field(gt=0.0, le=1.0)] | None = None
+    # Sum of the planned losses at the stop of all open positions, new one included, as a
+    # fraction of the balance (0.03 = 3 %). None: not limited.
+    max_open_risk: Annotated[float, Field(gt=0.0, le=1.0)] | None = None
     # drawdown level -> size multiplier, e.g. {0.10: 0.75, 0.25: 0.5}
     drawdown_throttle: dict[
         Annotated[float, Field(gt=0.0, lt=1.0)], Annotated[float, Field(ge=0.0, le=1.0)]
@@ -454,6 +457,31 @@ class BreakerSettings(StrictModel):
     llm_daily_budget_usd: Annotated[float, Field(gt=0.0)] | None = None
 
 
+class StructureStop(StrictModel):
+    """F17-B3: a PAPER stop must clear the nearest intact swing (SELL: high above, BUY: low below).
+
+    A proposed stop inside that level is widened to the level plus a buffer and the size shrinks
+    so the planned loss stays within the risk budget. Any stop (widened or proposed) beyond
+    ``max_stop_atr`` refuses the trade. A stop already beyond the level is never changed. The
+    reward/risk check (``paper_entry``) runs on the final stop.
+    """
+
+    enabled: bool = False
+    lookback_bars: PositiveInt = 20
+    buffer_atr: Annotated[float, Field(ge=0.0)] = 0.1  # buffer = max(buffer_atr x ATR,
+    buffer_spread: Annotated[float, Field(ge=0.0)] = 2.0  #          buffer_spread x spread)
+    max_stop_atr: Annotated[float, Field(gt=0.0)] = 3.0
+
+
+class PaperEntryChecks(StrictModel):
+    """Every PAPER BUY/SELL (release gate 2026-11-20): a valid stop (always) and take profit, and
+    a reward/risk of at least ``min_reward_risk`` at the real entry with the final stop and the
+    modelled cost (``sizing.commission_per_lot``). The minimum may never go below 1.0."""
+
+    require_take_profit: bool = True
+    min_reward_risk: Annotated[float, Field(ge=1.0)] = 1.0
+
+
 class RiskConfig(StrictModel):
     """risk_config.yaml"""
 
@@ -464,6 +492,8 @@ class RiskConfig(StrictModel):
     pre_trade: PreTradeChecks = Field(default_factory=PreTradeChecks)
     sizing: SizingSettings = Field(default_factory=SizingSettings)
     breakers: BreakerSettings = Field(default_factory=BreakerSettings)
+    structure_stop: StructureStop = Field(default_factory=StructureStop)
+    paper_entry: PaperEntryChecks = Field(default_factory=PaperEntryChecks)
 
 
 # =============================================================================

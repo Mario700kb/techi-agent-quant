@@ -101,7 +101,10 @@ TIMEOUT_GRACE_SECONDS = 15  # the provider's own timeout should fire first
 _SYMBOL = re.compile(r"^[A-Z0-9._#-]{2,20}$")
 _IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 _ACTIONS = {"BUY", "SELL", "HOLD"}
-BARS = 100
+BARS = 100  # synthetic bars (offline simulation)
+# F17-B2 (operator decision 2026-11-19): 50 completed bars of the analysed timeframe go to the
+# models (was 100), plus the forming bar, the last M5 bars and the levels (bar_context).
+PROMPT_BARS = 50
 
 EXECUTION_NOTE = (
     "Analysis only. Broker writes are locked; a risk approval is not an execution permission "
@@ -578,7 +581,7 @@ class AnalysisService:
                 try:
                     spec = await broker.symbol_spec(symbol)
                     tick = await broker.tick(symbol)
-                    bars = await broker.bars(symbol, Timeframe(timeframe), BARS)
+                    bars = await broker.bars(symbol, Timeframe(timeframe), PROMPT_BARS)
                 except Exception as error:
                     if paid:
                         raise AnalysisError(
@@ -586,7 +589,9 @@ class AnalysisService:
                         ) from error
                     why_synthetic = f"Demo market data unavailable ({type(error).__name__})"
                 else:
-                    return self._demo_context(instrument, timeframe, paid, symbol, spec, tick, bars)
+                    extra = await self._fresh_extras(broker, symbol, timeframe)
+                    return self._demo_context(instrument, timeframe, paid, symbol, spec, tick, bars,
+                                              extra)  # fmt: skip
         if paid:
             raise AnalysisError("no_data", "market data unavailable: the MT5 Demo gateway is not connected "
                                 f"({snap.state.value}); research runs need live, fresh DEMO data")  # fmt: skip
@@ -601,9 +606,46 @@ class AnalysisService:
             },
         )  # fmt: skip
 
+    @staticmethod
+    async def _fresh_extras(broker: Any, symbol: str, timeframe: str) -> dict[str, Any]:
+        """F17-B2: the M1 bars for the forming bar and the last completed M5 bars.
+
+        Context only: a failure leaves them out (recorded) and never stops the run.
+        """
+        from maq_api.services import bar_context
+
+        out: dict[str, Any] = {"m1": [], "m5": [], "errors": []}
+        minutes = bar_context.timeframe_minutes(timeframe)
+        if minutes and 1 < minutes <= bar_context.MAX_FORMING_MINUTES:
+            try:
+                out["m1"] = await broker.bars(symbol, Timeframe.M1, minutes)
+            except Exception as error:
+                out["errors"].append(f"M1 bars unavailable ({type(error).__name__})")
+        if minutes and minutes > 5:
+            try:
+                out["m5"] = await broker.bars(symbol, Timeframe.M5, bar_context.RECENT_M5)
+            except Exception as error:
+                out["errors"].append(f"M5 bars unavailable ({type(error).__name__})")
+        return out
+
+    def _paper_account(self, currency: str | None) -> dict[str, Any]:
+        from maq_api.services import signal_paper
+
+        with self.database.session() as session:
+            state = signal_paper.risk_state(session)
+            positions = signal_paper.open_positions_view(session)  # F18-C1: which ones, not a count
+        return {
+            "kind": "paper", "balance": state["balance"], "currency": currency,
+            "open_positions": state["open_positions"], "positions": positions,
+            "open_risk": state["open_risk"],
+            "pnl_today": state["pnl_today"],
+            "note": ("PAPER account: positions are simulated from live DEMO quotes and sized by "
+                     "the system (at most 1 % risk at the stop); never a broker order."),
+        }  # fmt: skip
+
     def _demo_context(
         self, instrument: str, timeframe: str, paid: bool, symbol: str, spec: Any, tick: Any,
-        bars: list[Any],
+        bars: list[Any], extra: dict[str, Any] | None = None,
     ) -> MarketContext:  # fmt: skip
         snap = self.monitor.snapshot
         now = datetime.now(UTC)
@@ -634,16 +676,19 @@ class AnalysisService:
             )
         account = snap.account
         assert account is not None
+        snapshot_rates: list[dict[str, Any]] = [
+            {"time": _iso(b.time), "open": b.open, "high": b.high, "low": b.low,
+             "close": b.close, "tick_volume": b.tick_volume}
+            for b in bars
+        ]  # fmt: skip
         snapshot = {
             "timestamp": _iso(now),
             "symbol": instrument,
             "broker_symbol": symbol,
             "timeframe": timeframe,
-            "account": {  # never the login
-                "balance": account.balance, "equity": account.equity,
-                "margin_free": account.margin_free, "leverage": account.leverage,
-                "currency": account.currency,
-            },
+            # F17-B1: the PAPER account the system trades, never the MT5 DEMO account (the
+            # operator also trades that one by hand); the DEMO account only supplies the quotes.
+            "account": self._paper_account(account.currency),
             "symbol_info": {
                 "name": spec.symbol, "digits": spec.digits, "point": spec.point,
                 "spread": round((tick.ask - tick.bid) / spec.point) if spec.point else None,
@@ -651,17 +696,15 @@ class AnalysisService:
                 "volume_max": spec.volume_max,
             },
             "tick": {"bid": tick.bid, "ask": tick.ask, "time": _iso(tick.time)},
-            "rates": [
-                {"time": _iso(b.time), "open": b.open, "high": b.high, "low": b.low,
-                 "close": b.close, "tick_volume": b.tick_volume}
-                for b in bars
-            ],
+            "rates": snapshot_rates,
         }  # fmt: skip
         from maq_api.services.stops import stop_units
 
         # The unit of stop_loss_pips / take_profit_pips, the spread and the ATR (2026-11-18).
         rates = [{"high": b.high, "low": b.low, "close": b.close} for b in bars]
         snapshot["stop_units"] = stop_units(spec.digits, spec.point, tick.bid, tick.ask, rates)
+        snapshot.update(_fresh_context(instrument, timeframe, snapshot_rates, last_bar, tick,
+                                       extra or {}, now))  # fmt: skip
         current = verdict.current and bars_ok
         provenance = {
             "kind": "live_demo" if current else "historical_demo",
@@ -842,6 +885,17 @@ class AnalysisService:
         try:
             config = self._config()
             per_trade = config.risk.trade_level.per_trade_risk if config is not None else None
+            structure_cfg = (config.risk.structure_stop.model_dump(mode="json")
+                             if config is not None else None)  # fmt: skip
+            # Release gate: valid SL and TP and reward/risk >= 1 for every position (strict
+            # defaults when the config cannot be read).
+            entry_cfg = ({**config.risk.paper_entry.model_dump(mode="json"),
+                          "commission_per_lot": config.risk.sizing.commission_per_lot}
+                         if config is not None else None)  # fmt: skip
+            # F17-B3: the swing levels come from the completed bars and the forming bar.
+            bars = list((snapshot or {}).get("rates") or [])
+            if (snapshot or {}).get("forming_bar"):
+                bars.append(snapshot["forming_bar"])  # type: ignore[index]
             with session.begin_nested():
                 from maq_api.services.stops import atr
 
@@ -851,6 +905,7 @@ class AnalysisService:
                     atr_value=atr((snapshot or {}).get("rates") or []),
                     timeframe=(snapshot or {}).get("timeframe"),
                     last_bar_time=_last_bar_time(snapshot),
+                    structure_bars=bars, structure_cfg=structure_cfg, entry_cfg=entry_cfg,
                 )  # fmt: skip
         except Exception as error:  # paper trading never breaks a run
             log.exception("paper trade could not be opened")
@@ -976,26 +1031,46 @@ class AnalysisService:
         }
         risk_cfg = tools.load_yaml(config_dir / "risk_config.yaml")
         notes: list[str] = []
+        # F17-B1 (operator decision 2026-11-19): the only consumer of a BUY/SELL is the PAPER
+        # account (broker writes are locked), so every guard reads the PAPER ledger: its open
+        # positions, today's paper trades and P&L, its open risk and drawdown. Trades placed by
+        # hand on the MT5 DEMO account never enter a PAPER decision.
+        from maq_api.services import signal_paper
+
+        with self.database.session() as session:
+            paper = signal_paper.risk_state(session)
+        final = {**final, "symbol": final.get("symbol") or instrument}
         if risk_cfg.get("enforcement", {}).get("enabled", True):
             final, notes = legacy("risk.risk_guard", root).apply_basic_risk(final, risk_cfg)
-            account_level = risk_cfg.get("account_level", {})
-            if market.positions is None:
-                if final.get("action") in ("BUY", "SELL"):
-                    notes.append("exposure_unchecked:positions_unknown")
-                    final = {**final, "action": "HOLD"}
-            else:
-                exposure = legacy("risk.exposure_guard", root).check_exposure_limits(
-                    final, market.positions, account_level
-                )
-                if exposure:
-                    final, notes = {**final, "action": "HOLD"}, notes + exposure
+            account_level = risk_cfg.get("account_level", {}) or {}
+            exposure = legacy("risk.exposure_guard", root).check_exposure_limits(
+                final, paper["positions"], account_level
+            )
+            if exposure:
+                final, notes = {**final, "action": "HOLD"}, notes + exposure
             daily = legacy("risk.daily_guard", root).check_daily_limits(
-                final, market.daily_stats, risk_cfg.get("daily_level", {})
+                final, paper, risk_cfg.get("daily_level", {}) or {}
             )
             if daily:
                 final, notes = {**final, "action": "HOLD"}, notes + daily
+            if final.get("action") in ("BUY", "SELL"):
+                per_trade = float((risk_cfg.get("trade_level") or {}).get("per_trade_risk") or 0.01)
+                limit = (risk_cfg.get("daily_level") or {}).get("daily_loss_limit")
+                account, multiplier = signal_paper.account_checks(
+                    paper, account_level, per_trade,
+                    float(limit) if limit is not None else None)  # fmt: skip
+                if account:
+                    final, notes = {**final, "action": "HOLD"}, notes + account
+                elif multiplier < 1.0:
+                    risk = dict(final.get("risk") or {})
+                    wanted = float(risk.get("risk_fraction_of_initial") or per_trade)
+                    risk["risk_fraction_of_initial"] = min(wanted, per_trade) * multiplier
+                    final = {**final, "risk": risk}
+                    notes.append(f"drawdown_throttle:{multiplier:g}")
+        ledger = {k: v for k, v in paper.items() if k != "positions"}
         return {**base, "fusion": fused, "final_signal": final, "risk_notes": notes,
-                "daily_stats": market.daily_stats or None}  # fmt: skip
+                "daily_stats": ledger, "risk_ledger": "paper",
+                "demo_daily_stats": market.daily_stats or None}  # fmt: skip
 
     # ------------------------------------------------------------------ agents
     def _default_factory(self, mode: str, agent_ids: list[str]) -> list[SignalAgent]:
@@ -1034,6 +1109,32 @@ class AnalysisService:
 
     def shutdown(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)
+
+
+def _fresh_context(instrument: str, timeframe: str, rates: list[dict[str, Any]],
+                   last_bar: datetime | None, tick: Any, extra: dict[str, Any],
+                   now: datetime) -> dict[str, Any]:  # fmt: skip
+    """F17-B2: the forming bar, the last M5 bars, the quote and the levels for the models."""
+    from maq_api.services import bar_context
+
+    m1 = [b for b in extra.get("m1") or [] if b is not None]
+    forming = bar_context.forming_bar(last_bar, timeframe, m1, tick.bid, now)
+    m5 = list(extra.get("m5") or [])
+    m5_current = bool(m5) and bars_current(instrument, "M5", m5[-1].time, now=now)[0]
+    notes = list(extra.get("errors") or [])
+    if m5 and not m5_current:
+        notes.append("M5 bars not current: left out")
+    if forming is None and bar_context.timeframe_minutes(timeframe):
+        notes.append("no forming bar (session gap, bars behind, or timeframe above H4)")
+    return {
+        "forming_bar": forming,
+        "recent_m5": bar_context.recent_closed(m5, m5_current),
+        "quote": {"bid": tick.bid, "ask": tick.ask, "spread_price": round(tick.ask - tick.bid, 10),
+                  "time": _iso(tick.time),
+                  "age_seconds": round((now - tick.time).total_seconds(), 1)},
+        "levels": bar_context.levels(rates, forming, tick.bid, now),
+        "context_notes": notes or None,
+    }  # fmt: skip
 
 
 def _last_bar_time(snapshot: dict[str, Any] | None) -> datetime | None:

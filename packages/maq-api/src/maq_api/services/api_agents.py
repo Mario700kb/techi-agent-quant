@@ -14,12 +14,16 @@ caller (``AnalysisService._call_once``) owns the overall timeout and records the
 
 The prompt is the legacy one (system prompt + snapshot + schema), the output goes through the
 legacy JSON extraction and schema validation, so API and CLI agents produce the same signal.
+
+Every call also reports ``meta`` (F18-C1 diagnostics): the provider's stop/finish reason and,
+when the provider gives them, the reasoning (thinking) tokens. A cut-off answer is reported as a
+cut-off even when its visible text is empty (an exhausted token budget is not "no content").
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 CLAUDE_MAX_TOKENS = 16_000
@@ -31,6 +35,7 @@ class ApiCall:
     text: str
     model: str
     usage: dict[str, int] | None
+    meta: dict[str, Any] = field(default_factory=dict)  # finish reason, reasoning tokens
 
 
 @dataclass(frozen=True)
@@ -67,6 +72,30 @@ def _usage(prompt: Any, completion: Any) -> dict[str, int]:
     return {"prompt_tokens": int(prompt or 0), "completion_tokens": int(completion or 0)}
 
 
+def _int_or_none(value: Any) -> int | None:
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _openai_meta(choice: Any, usage: Any) -> dict[str, Any]:
+    """The finish reason and token counts of a Chat Completions answer (reasoning tokens when
+    the provider reports them in ``completion_tokens_details``)."""
+    details = getattr(usage, "completion_tokens_details", None) if usage is not None else None
+    return {
+        "finish_reason": getattr(choice, "finish_reason", None) if choice is not None else None,
+        "completion_tokens": _int_or_none(getattr(usage, "completion_tokens", None)),
+        "reasoning_tokens": _int_or_none(getattr(details, "reasoning_tokens", None)),
+    }
+
+
+def _tokens(meta: dict[str, Any]) -> str:
+    parts = [f"{k}: {meta[k]}" for k in ("completion_tokens", "reasoning_tokens")
+             if meta.get(k) is not None]  # fmt: skip
+    return ("; " + ", ".join(parts)) if parts else ""
+
+
 def claude_completion(key: str, model: str, timeout: float) -> Complete:
     import anthropic
 
@@ -83,7 +112,7 @@ def claude_completion(key: str, model: str, timeout: float) -> Complete:
             raise ProviderOutputError(f"the answer was cut off at {CLAUDE_MAX_TOKENS} tokens")
         text = "".join(block.text for block in response.content if block.type == "text")
         usage = _usage(response.usage.input_tokens, response.usage.output_tokens)
-        return ApiCall(text, response.model, usage)
+        return ApiCall(text, response.model, usage, {"finish_reason": response.stop_reason})
 
     return complete
 
@@ -101,13 +130,21 @@ def openai_completion(key: str, model: str, timeout: float, *, base_url: str | N
             **(extra or {}),
         )  # fmt: skip
         choice = response.choices[0] if response.choices else None
-        if choice is None or not choice.message.content:
-            raise ProviderOutputError("the provider returned no content")
-        if choice.finish_reason == "length":
-            raise ProviderOutputError("the answer was cut off (finish_reason: length)")
         usage = response.usage
         tokens = _usage(usage.prompt_tokens, usage.completion_tokens) if usage else None
-        return ApiCall(choice.message.content, response.model or model, tokens)
+        meta = _openai_meta(choice, usage)
+        # The cut-off check comes first: a reasoning model that spends the whole token budget on
+        # thinking returns empty content with finish_reason "length" (F17 audit: DeepSeek).
+        if meta["finish_reason"] == "length":
+            raise ProviderOutputError(
+                f"the answer was cut off (finish_reason: length{_tokens(meta)})"
+            )
+        if choice is None or not choice.message.content:
+            raise ProviderOutputError(
+                f"the provider returned no content (finish_reason: {meta['finish_reason']}"
+                f"{_tokens(meta)})"
+            )
+        return ApiCall(choice.message.content, response.model or model, tokens, meta)
 
     return complete
 
@@ -143,7 +180,9 @@ def gemini_completion(key: str, model: str, timeout: float) -> Complete:
         text = "".join(str(p.get("text", "")) for p in parts if not p.get("thought"))
         meta = body.get("usageMetadata") or {}
         usage = _usage(meta.get("promptTokenCount"), meta.get("candidatesTokenCount"))
-        return ApiCall(text, str(body.get("modelVersion") or model), usage)
+        info = {"finish_reason": first.get("finishReason"),
+                "reasoning_tokens": _int_or_none(meta.get("thoughtsTokenCount"))}  # fmt: skip
+        return ApiCall(text, str(body.get("modelVersion") or model), usage, info)
 
     return complete
 
@@ -197,4 +236,6 @@ class ApiSignalAgent:
         self.model, self.last_usage = call.model, call.usage
         signal = self._parse(call.text)
         signal["model"] = self.name
+        if call.meta:  # kept in AgentOutput.payload (no schema change, after validation)
+            signal["provider_meta"] = dict(call.meta)
         return signal

@@ -36,6 +36,27 @@ export const useMarketHistory = (instrument: string | undefined) =>
     enabled: Boolean(instrument),
     refetchInterval: useRefresh(),
   });
+/** Completed OHLC bars (read-only, through the gateway). Bars change at most once per period. */
+export const useBars = (instrument: string | undefined, timeframe = "M15", count = 200, refetchMs = 30_000) =>
+  useQuery({
+    queryKey: ["bars", instrument, timeframe, count],
+    queryFn: () => api.bars(instrument!, timeframe, count),
+    enabled: Boolean(instrument),
+    refetchInterval: refetchMs,
+  });
+/** Live quotes for the charts: read from the terminal about once a second while the page is visible. */
+export const useLiveTicks = (intervalMs = 1000) =>
+  useQuery({
+    queryKey: ["live-ticks"],
+    queryFn: api.ticks,
+    refetchInterval: intervalMs,
+    refetchIntervalInBackground: false,
+    staleTime: 0,
+  });
+export const useLiveTick = (instrument: string | undefined) => {
+  const ticks = useLiveTicks();
+  return ticks.data?.ticks.find((t) => t.instrument === instrument);
+};
 export const usePositions = () => useQuery({ queryKey: ["positions"], queryFn: api.positions, refetchInterval: useRefresh() });
 export const useDeals = () => useQuery({ queryKey: ["deals"], queryFn: api.deals, refetchInterval: useRefresh() });
 export const useSignalPaper = () => useQuery({ queryKey: ["signal-paper"], queryFn: api.signalPaper, refetchInterval: useRefresh() });

@@ -19,11 +19,15 @@ from maq_api.context import file_json
 from maq_api.db.models import MarketSnapshot, RiskEvaluation, Signal, SystemEvent
 from maq_api.routes.deps import Ctx, Db
 from maq_api.schemas import (
+    BarsView,
+    BarView,
     BrokerView,
     DealsView,
     DealView,
     DiagnosticStep,
     GatewayDiagnostics,
+    LiveTicksView,
+    LiveTickView,
     MarketView,
     PaperView,
     PositionsView,
@@ -44,6 +48,7 @@ from maq_api.views import (
     start_of_day,
 )
 from maq_core.config import HARD_LIMITS
+from maq_core.domain import Timeframe
 
 router = APIRouter(tags=["trading monitor"])
 
@@ -211,6 +216,120 @@ def market_history(
         .limit(limit)
     )
     return [SnapshotView.model_validate(row) for row in reversed(list(rows))]
+
+
+BAR_TIMEFRAMES = "^(M1|M5|M15|M30|H1|H4|D1)$"
+
+
+@router.get("/market/{instrument}/bars", response_model=BarsView)
+async def market_bars(
+    instrument: str,
+    ctx: Ctx,
+    timeframe: Annotated[str, Query(pattern=BAR_TIMEFRAMES)] = "M15",
+    count: Annotated[int, Query(ge=10, le=500)] = 200,
+) -> BarsView:
+    """Completed OHLC bars of the MT5 DEMO account, read through the monitor's read-only broker.
+
+    Nothing is stored and no order path is involved (the broker is a ``ReadOnlyBroker``).
+    Without a connected DEMO account the answer is ``available: false`` with the reason.
+    """
+    connected, state, origin = _live(ctx)
+    snap = ctx.monitor.snapshot
+    name = instrument.upper()
+    quote = snap.quotes.get(name)
+
+    def missing(detail: str, symbol: str | None = None) -> BarsView:
+        return BarsView(instrument=name, broker_symbol=symbol, timeframe=timeframe, state=state,
+                        origin=DataOrigin.UNAVAILABLE.value, available=False, detail=detail,
+                        bars=[])  # fmt: skip
+
+    if not connected:
+        return missing(snap.detail or f"the MT5 gateway is {state.replace('_', ' ')}")
+    if snap.account is None or snap.account.kind.value != "demo":
+        return missing("bars are read from a DEMO account only")
+    if quote is None or not quote.broker_symbol:
+        return missing(f"{name} is not offered by the broker")
+    broker = ctx.monitor._broker  # the monitor's ReadOnlyBroker (as the analysis uses it)
+    if broker is None:
+        return missing("the MT5 link is not open yet", quote.broker_symbol)
+    try:
+        rows = await broker.bars(quote.broker_symbol, Timeframe(timeframe), count)
+    except Exception as error:  # the reason, never an empty series shown as data
+        return missing(f"bars unavailable ({type(error).__name__})", quote.broker_symbol)
+    bars = [BarView(time=b.time, open=b.open, high=b.high, low=b.low, close=b.close,
+                    tick_volume=b.tick_volume) for b in rows]  # fmt: skip
+    forming = await _forming_bar(broker, quote.broker_symbol, timeframe, bars)
+    return BarsView(instrument=name, broker_symbol=quote.broker_symbol, timeframe=timeframe,
+                    state=state, origin=origin, available=True, detail=None, bars=bars,
+                    forming=forming)  # fmt: skip
+
+
+async def _forming_bar(
+    broker: Any, symbol: str, timeframe: str, bars: list[BarView]
+) -> BarView | None:
+    """The bar still open after the last completed one (bar_context.forming_bar), or None.
+
+    Built from the completed M1 bars since its open and the live bid; any failure leaves it out.
+    """
+    from maq_api.services import bar_context
+
+    minutes = bar_context.timeframe_minutes(timeframe)
+    if not bars or minutes is None or minutes > bar_context.MAX_FORMING_MINUTES:
+        return None
+    try:
+        tick = await broker.tick(symbol)
+        m1 = await broker.bars(symbol, Timeframe.M1, minutes) if minutes > 1 else []
+    except Exception:
+        return None
+    built = bar_context.forming_bar(bars[-1].time, timeframe, m1, tick.bid, tick.time)
+    if built is None:
+        return None
+    return BarView(time=built["time"], open=built["open"], high=built["high"], low=built["low"],
+                   close=built["close"], tick_volume=built["tick_volume"])  # fmt: skip
+
+
+@router.get("/market/ticks", response_model=LiveTicksView)
+async def market_ticks(ctx: Ctx) -> LiveTicksView:
+    """Fresh quotes of every monitored instrument, read from the terminal now (read-only).
+
+    The dashboard polls this about once a second to draw the live price on its charts; the
+    monitor's own snapshot (``/market``) keeps its slower poll and its freshness rules.
+    """
+    connected, state, origin = _live(ctx)
+    snap = ctx.monitor.snapshot
+    now = datetime.now(UTC)
+    broker = ctx.monitor._broker  # the monitor's ReadOnlyBroker
+    usable = (
+        connected
+        and broker is not None
+        and snap.account is not None
+        and snap.account.kind.value == "demo"
+    )
+    ticks: list[LiveTickView] = []
+    for name in ctx.monitor.instruments:
+        quote = snap.quotes.get(name)
+        symbol = quote.broker_symbol if quote else None
+
+        def missing(detail: str, symbol: str | None = symbol, name: str = name) -> LiveTickView:
+            return LiveTickView(instrument=name, broker_symbol=symbol, bid=None, ask=None, time=None,
+                                age_seconds=None, available=False, detail=detail)  # fmt: skip
+
+        if not usable:
+            ticks.append(missing(snap.detail or f"the MT5 gateway is {state.replace('_', ' ')}"))
+            continue
+        if not symbol:
+            ticks.append(missing(f"{name} is not offered by the broker"))
+            continue
+        try:
+            tick = await broker.tick(symbol)  # type: ignore[union-attr]
+        except Exception as error:
+            ticks.append(missing(f"tick unavailable ({type(error).__name__})"))
+            continue
+        ticks.append(LiveTickView(instrument=name, broker_symbol=symbol, bid=tick.bid, ask=tick.ask,
+                                  time=tick.time, available=True, detail=None,
+                                  age_seconds=round((now - tick.time).total_seconds(), 3)))  # fmt: skip
+    return LiveTicksView(state=state, origin=origin if usable else DataOrigin.UNAVAILABLE.value,
+                         observed_at=now, ticks=ticks)  # fmt: skip
 
 
 def _live(ctx: Ctx) -> tuple[bool, str, str]:

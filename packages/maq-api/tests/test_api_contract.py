@@ -33,6 +33,7 @@ UPDATE = os.environ.get("UPDATE_DASHBOARD_FIXTURES") == "1"
 ROUTES = [
     "overview", "health", "agents", "analysis-runs", "signals", "fusion-decisions",
     "instruments/analysed", "risk", "broker", "market", "market/EURUSD/history",
+    "market/EURUSD/bars", "market/ticks",
     "trading/positions", "trading/deals", "paper", "events", "events/engine", "settings",
     "market/specs", "timeframes/analysed", "analysis/config", "analysis/requests", "runtime",
     "config/ai-providers", "config/ai-accounts", "config/mt5-accounts", "paper/signals",
@@ -143,6 +144,9 @@ def test_loaded_contract(
     terminal = SimulatedTerminal(now=now)
     terminal.add_symbol("EURUSD", bid=1.08500, ask=1.08512)
     terminal.add_symbol("XAUUSD", bid=2650.10, ask=2650.45, digits=2, point=0.01)
+    terminal.set_rates(
+        "EURUSD", [1.0800 + 0.0002 * ((i * 7) % 11) + 0.00003 * i for i in range(60)]
+    )
     client = make_client(broker_factory=lambda: Mt5Broker(terminal, clock=ManualClock(now)))
     add_ai_account(client)
     client.post("/api/v1/ingest")

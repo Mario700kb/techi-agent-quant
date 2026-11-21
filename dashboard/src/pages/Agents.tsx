@@ -6,16 +6,18 @@ import { api } from "../api/client";
 import { useAgent, useAgents, useRuns } from "../api/hooks";
 import type { AgentOutputView, AgentView, ReadinessKey, RunFilters } from "../api/types";
 import { AnalysisHistory, AnalysisPanel } from "../components/Analysis";
+import { Drawer, KpiRow, KpiTile, SectionTitle, StackBar, TechDetails } from "../components/kit";
+import { agentColor } from "../components/market";
 import {
   ActionBadge,
   Badge,
   Button,
   Card,
   ConfidenceBar,
+  cx,
   DataTable,
   Dimension,
   EmptyState,
-  Grid,
   KeyValue,
   Notice,
   OriginBadge,
@@ -33,12 +35,17 @@ export function AgentsPage() {
   const { agentId } = useParams();
   const agents = useAgents();
   const client = useQueryClient();
+  const navigate = useNavigate();
   const probe = useMutation({ mutationFn: api.probeAgents, onSuccess: () => void client.invalidateQueries() });
+  const rows = agents.data ?? [];
+  const research = rows.filter((a) => a.role === "research");
+  const rates = research.map((a) => a.stats.success_rate).filter((v): v is number => v !== null);
+  const lat = research.map((a) => a.stats.avg_latency_ms).filter((v): v is number => v !== null);
   return (
     <>
       <PageHeader
         title="AI Agents"
-        description="Configuration, provider connectivity, activity and results of every agent. Opening this page never calls a provider."
+        description="Research agents, their readiness and results. Run an analysis on demand; results are recorded and nothing is sent to a broker. Opening this page never calls a provider."
         actions={
           <Button onClick={() => probe.mutate()} disabled={probe.isPending} title="Free checks only: `<cli> --version`, `codex login status`, an unauthenticated GET to each provider's host and the NVIDIA /models listing. No prompt, no tokens.">
             <PlugZap className="size-3.5" aria-hidden /> {probe.isPending ? "Checking…" : "Check connectivity (free)"}
@@ -46,27 +53,58 @@ export function AgentsPage() {
         }
       />
       <div className="space-y-4">
-        <Notice tone="info" title="Readiness is checked one question at a time">
-          <strong>Installed</strong> (the CLI runs), <strong>signed in</strong>, <strong>reachable</strong> (network path to the provider),{" "}
-          <strong>model</strong> (accessible), <strong>enabled</strong> (config), <strong>running</strong> and the <strong>last real success</strong>.
-          A free check cannot prove everything: what it cannot prove is shown as <em>UNVERIFIED</em>, never as yes. <code>--version</code> does not prove sign-in.
-        </Notice>
+        <KpiRow>
+          <KpiTile label="Research agents enabled" value={agents.data ? `${research.filter((a) => a.enabled).length} / ${research.length}` : DASH} hint={`${research.filter((a) => a.configured).length} configured`} />
+          <KpiTile label="Healthy now" value={agents.data ? String(research.filter((a) => a.enabled && a.activity !== "error").length) : DASH} hint={`${research.filter((a) => a.activity === "error").length} with a failed last run`} />
+          <KpiTile label="Success rate (real runs)" value={rates.length ? formatPercent(rates.reduce((x, y) => x + y, 0) / rates.length) : DASH} hint="average over the agents with outputs" />
+          <KpiTile label="Average latency" value={lat.length ? formatLatency(lat.reduce((x, y) => x + y, 0) / lat.length) : DASH} hint="per call, real runs only" />
+        </KpiRow>
         {probe.isError && <Notice tone="bad" title="Connectivity check failed">The API could not run the check.</Notice>}
         <QueryView query={agents}>
-          {(rows) => (
-            <Grid className="sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
-              {rows.map((agent) => <AgentCard key={agent.id} agent={agent} selected={agent.id === agentId} />)}
-            </Grid>
+          {(list) => (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {list.map((agent) => <AgentCard key={agent.id} agent={agent} selected={agent.id === agentId} />)}
+            </div>
           )}
         </QueryView>
-        {agentId && <AgentDetailPanel agentId={agentId} />}
-        <AnalysisPanel />
+        <TechDetails summary="How readiness is checked">
+          <Notice tone="info" title="Readiness is checked one question at a time">
+            <strong>Installed</strong> (the CLI runs), <strong>signed in</strong>, <strong>reachable</strong> (network path to the provider),{" "}
+            <strong>model</strong> (accessible), <strong>enabled</strong> (config), <strong>running</strong> and the <strong>last real success</strong>.
+            A free check cannot prove everything: what it cannot prove is shown as <em>UNVERIFIED</em>, never as yes. <code>--version</code> does not prove sign-in.
+          </Notice>
+        </TechDetails>
+        <div className="grid gap-4 2xl:grid-cols-12">
+          <div className="min-w-0 2xl:col-span-7"><AnalysisPanel /></div>
+          <Card className="2xl:col-span-5" title="Reliability per agent" subtitle="Real outputs recorded: successes and failures, average latency">
+            {research.length ? (
+              <ul className="space-y-4">
+                {research.map((a) => (
+                  <li key={a.id}>
+                    <div className="mb-1.5 flex items-center justify-between gap-2 text-sm">
+                      <span className="inline-flex items-center gap-2 text-ink"><i className="size-2.5 rounded-sm" style={{ background: agentColor(a.id) }} />{a.display_name}</span>
+                      <span className="num text-xs text-ink-3">{formatLatency(a.stats.avg_latency_ms)} · {formatPercent(a.stats.success_rate)}</span>
+                    </div>
+                    <StackBar label={`${a.display_name} outputs`} parts={[
+                      { label: "ok", value: a.stats.successes, className: "bg-emerald-500" },
+                      { label: "failed", value: a.stats.failures, className: "bg-rose-500" },
+                    ]} />
+                  </li>
+                ))}
+              </ul>
+            ) : <EmptyState title="No research agents configured" compact />}
+          </Card>
+        </div>
         <AnalysisHistory />
-        {!agentId && <RecentRuns />}
+        <RecentRuns />
       </div>
+      {agentId && <AgentDetailPanel agentId={agentId} onClose={() => navigate("/agents")} />}
     </>
   );
 }
+
+const STATUS_OF = (agent: AgentView): [string, string] =>
+  !agent.enabled ? ["disabled", "Disabled"] : !agent.configured ? ["warning", "Not configured"] : agent.activity === "error" ? ["error", "Last run failed"] : agent.activity === "running" ? ["running", "Running"] : ["ok", "Ready"];
 
 const ACTIVITY: Record<AgentView["activity"], [string, Tone]> = {
   running: ["Running", "info"],
@@ -99,68 +137,99 @@ export function ReadinessList({ agent }: { agent: AgentView }) {
 
 function AgentCard({ agent, selected }: { agent: AgentView; selected: boolean }) {
   const [activity, activityTone] = ACTIVITY[agent.activity];
+  const [state, stateLabel] = STATUS_OF(agent);
   return (
     <Link to={selected ? "/agents" : `/agents/${agent.id}`} className="block min-w-0 focus:outline-none" aria-current={selected ? "true" : undefined}>
-      <Card className={selected ? "h-full ring-2 ring-sky-500/50" : "h-full hover:border-sky-500/40"}>
-        <div className="min-w-0">
-          <div className="text-sm font-semibold leading-snug text-ink">{agent.display_name}</div>
-          <div className="text-xs text-ink-3 [overflow-wrap:anywhere]">{agent.provider}</div>
-          <div className="mt-1 font-mono text-[11px] text-ink-2 [overflow-wrap:anywhere]" title={agent.model}>{agent.model}</div>
+      <section className={cx("flex h-full flex-col gap-3 rounded-xl border bg-surface p-3 sm:p-4", selected ? "border-sky-500/60 ring-1 ring-sky-500/30" : "border-line hover:border-sky-500/40")}>
+        <div className="flex items-start gap-2.5">
+          <i className="mt-1.5 size-2.5 shrink-0 rounded-sm" style={{ background: agentColor(agent.id) }} />
+          <div className="min-w-0 flex-1">
+            <div className="text-[15px] font-semibold leading-snug text-ink">{agent.display_name}</div>
+            <div className="text-xs text-ink-3 [overflow-wrap:anywhere]">{agent.provider} · {agent.transport.toUpperCase()}</div>
+            <div className="mt-0.5 font-mono text-[11px] text-ink-2 [overflow-wrap:anywhere]" title={agent.model}>{agent.model}</div>
+          </div>
+          <StatusPill state={state} label={stateLabel} />
         </div>
-        <div className="mt-3 grid gap-1">
+        <div className="grid grid-cols-3 gap-2">
+          {[
+            ["Success", formatPercent(agent.stats.success_rate)],
+            ["Latency", formatLatency(agent.stats.avg_latency_ms ?? agent.last_latency_ms)],
+            ["Outputs", String(agent.stats.outputs)],
+          ].map(([k, v]) => (
+            <div key={k} className="min-w-0 rounded-lg bg-surface-2 px-2.5 py-2">
+              <div className="truncate text-[11px] text-ink-3">{k}</div>
+              <div className="num truncate text-sm font-semibold text-ink">{v}</div>
+            </div>
+          ))}
+        </div>
+        <StackBar label={`${agent.display_name} calls`} parts={[
+          { label: "ok", value: agent.stats.successes, className: "bg-emerald-500" },
+          { label: "failed", value: agent.stats.failures, className: "bg-rose-500" },
+        ]} />
+        <div className="grid gap-1">
           <Dimension label="Enabled" value={agent.enabled ? "Yes" : "No"} tone={agent.enabled ? "ok" : "neutral"} />
           <Dimension label="Configured" value={agent.configured ? "Yes" : "Missing"} tone={agent.configured ? "ok" : "warn"} title={agent.configuration_detail ?? undefined} />
           <Dimension label="Activity" value={activity} tone={activityTone} />
         </div>
-        <div className="mt-2 border-t border-line pt-2">
+        <div className="border-t border-line pt-2">
           <ReadinessList agent={agent} />
         </div>
-        <dl className="mt-3 space-y-1 text-xs">
-          {[
-            ["Last real success", <Timestamp key="s" iso={agent.last_success_at} />],
-            ["Last failure", <Timestamp key="f" iso={agent.last_failure_at} />],
-            ["Latency", <span key="l" className="num">{formatLatency(agent.last_latency_ms)}</span>],
-            ["Success rate", <span key="r" className="num">{formatPercent(agent.stats.success_rate)}</span>],
-          ].map(([k, v], i) => (
-            <div key={i} className="flex justify-between gap-2"><dt className="text-ink-3">{k}</dt><dd className="text-ink-2">{v}</dd></div>
-          ))}
-        </dl>
-        {agent.role !== "research" && <p className="mt-2 text-[11px] text-ink-3">{agent.analysis_reason}</p>}
-      </Card>
+        <div className="mt-auto flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-ink-3">
+          <span>Last real success <Timestamp iso={agent.last_success_at} /></span>
+          {agent.last_failure_at && <span>Last failure <Timestamp iso={agent.last_failure_at} /></span>}
+        </div>
+        {agent.role !== "research" && <p className="text-[11px] text-ink-3">{agent.analysis_reason}</p>}
+      </section>
     </Link>
   );
 }
 
-function AgentDetailPanel({ agentId }: { agentId: string }) {
+function AgentDetailPanel({ agentId, onClose }: { agentId: string; onClose: () => void }) {
   const query = useAgent(agentId);
   const navigate = useNavigate();
+  const agent = query.data?.agent;
   return (
-    <QueryView query={query}>
-      {({ agent, recent_outputs }) => (
-        <Grid className="lg:grid-cols-3">
-          <Card title={agent.display_name} subtitle={agent.configuration_detail ?? undefined}>
-            <KeyValue
-              items={[
-                ["Provider", agent.provider],
-                ["Model", <span key="m" className="font-mono text-xs [overflow-wrap:anywhere]">{agent.model}</span>],
-                ["Connectivity", agent.availability_detail ?? "not checked yet"],
-                ...READINESS_ROWS.map(([key, label]): [string, ReactNode] => [label, agent.readiness?.[key]?.detail ?? "not checked"]),
-                ["Checked", <Timestamp key="c" iso={agent.readiness_checked_at ?? agent.availability_checked_at} />],
-                ["Real outputs recorded", agent.stats.outputs],
-                ["Successes / failures", `${agent.stats.successes} / ${agent.stats.failures}`],
-                ["Avg latency", formatLatency(agent.stats.avg_latency_ms)],
-                ["Tokens in / out", agent.stats.tokens_in === null ? "not recorded" : `${agent.stats.tokens_in} / ${agent.stats.tokens_out ?? DASH}`],
-                ["Cost (estimates)", agent.stats.cost_usd === null ? "not recorded" : `$${formatNumber(agent.stats.cost_usd, 4)}`],
-                ["Last failure", agent.last_failure ? <span key="e" className="text-rose-500 [overflow-wrap:anywhere]">{agent.last_failure}</span> : DASH],
-              ]}
-            />
-          </Card>
-          <Card title="Recent outputs and provider errors" className="lg:col-span-2" padded={false}>
-            <OutputsTable outputs={recent_outputs} onOpen={(o) => navigate(`/runs/${o.run_id}`)} showInstrument />
-          </Card>
-        </Grid>
-      )}
-    </QueryView>
+    <Drawer label="Agent details" onClose={onClose}
+      title={<>{agent ? <><i className="size-2.5 rounded-sm" style={{ background: agentColor(agent.id) }} />{agent.display_name}</> : "Agent"}</>}
+      subtitle={agent?.configuration_detail ?? undefined}>
+      <QueryView query={query}>
+        {({ agent, recent_outputs }) => (
+          <>
+            <section>
+              <SectionTitle>Configuration and readiness</SectionTitle>
+              <KeyValue
+                items={[
+                  ["Provider", agent.provider],
+                  ["Model", <span key="m" className="font-mono text-xs [overflow-wrap:anywhere]">{agent.model}</span>],
+                  ["Connectivity", agent.availability_detail ?? "not checked yet"],
+                  ...READINESS_ROWS.map(([key, label]): [string, ReactNode] => [label, agent.readiness?.[key]?.detail ?? "not checked"]),
+                  ["Checked", <Timestamp key="c" iso={agent.readiness_checked_at ?? agent.availability_checked_at} />],
+                ]}
+              />
+            </section>
+            <section>
+              <SectionTitle>Results (real runs)</SectionTitle>
+              <KeyValue
+                items={[
+                  ["Real outputs recorded", agent.stats.outputs],
+                  ["Successes / failures", `${agent.stats.successes} / ${agent.stats.failures}`],
+                  ["Avg latency", formatLatency(agent.stats.avg_latency_ms)],
+                  ["Tokens in / out", agent.stats.tokens_in === null ? "not recorded" : `${agent.stats.tokens_in} / ${agent.stats.tokens_out ?? DASH}`],
+                  ["Cost (estimates)", agent.stats.cost_usd === null ? "not recorded" : `$${formatNumber(agent.stats.cost_usd, 4)}`],
+                  ["Last failure", agent.last_failure ? <span key="e" className="text-rose-500 [overflow-wrap:anywhere]">{agent.last_failure}</span> : DASH],
+                ]}
+              />
+            </section>
+            <section>
+              <SectionTitle>Recent outputs and provider errors</SectionTitle>
+              <div className="overflow-hidden rounded-lg border border-line">
+                <OutputsTable outputs={recent_outputs} onOpen={(o) => navigate(`/runs/${o.run_id}`)} showInstrument />
+              </div>
+            </section>
+          </>
+        )}
+      </QueryView>
+    </Drawer>
   );
 }
 

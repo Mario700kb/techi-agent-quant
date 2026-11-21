@@ -76,6 +76,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("GET", f"{API}/market/specs/{{instrument}}/diagnostics"): _R,
     ("POST", f"{API}/gateway/diagnostics"): _O,
     ("GET", f"{API}/market/{{instrument}}/history"): _R,
+    ("GET", f"{API}/market/{{instrument}}/bars"): _R,
+    ("GET", f"{API}/market/ticks"): _R,
     ("GET", f"{API}/trading/positions"): _R,
     ("GET", f"{API}/trading/deals"): _R,
     ("GET", f"{API}/paper"): _R,

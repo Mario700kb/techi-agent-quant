@@ -94,7 +94,7 @@ def test_a_buy_opens_at_the_ask_with_a_risk_sized_volume(env: Any) -> None:
 
 
 @pytest.mark.parametrize(("change", "reason"), [
-    ({"risk": {"stop_loss_pips": 0}}, "the signal has no stop loss"),
+    ({"risk": {"stop_loss_pips": 0}}, "the signal has no valid stop loss"),
     ({"action": "HOLD"}, "not a BUY/SELL signal"),
     ({"risk": {"risk_fraction_of_initial": 0.000001}}, "below the minimum lot"),
 ])  # fmt: skip
@@ -189,9 +189,16 @@ def test_a_real_analysis_with_two_agreeing_agents_opens_a_paper_position(
 
         def generate_signal(self, snapshot: dict[str, Any]) -> dict[str, Any]:
             seen.append(snapshot.get("stop_units"))
-            return research_signal(model=self.name, context={"regime": "trending_up"})
+            snapshots.append(snapshot)
+            # 10 pips = 2.5 x the simulated ATR (F17-B3 refuses a stop beyond 3 x ATR)
+            return research_signal(
+                model=self.name,
+                context={"regime": "trending_up"},
+                risk={"stop_loss_pips": 10, "take_profit_pips": 40},
+            )
 
     seen: list[Any] = []
+    snapshots: list[dict[str, Any]] = []
     service._factory = lambda mode, ids: [Agent(i) for i in ids]
     monkeypatch.setattr(service, "selectable_agents", lambda: dict.fromkeys(("gpt", "deepseek")))
     created = client.post("/api/v1/analysis/requests", json={
@@ -207,6 +214,16 @@ def test_a_real_analysis_with_two_agreeing_agents_opens_a_paper_position(
     assert state["state"] == "completed", state
     assert seen and seen[0]["pip_size"] == pytest.approx(0.0001)  # the models get the unit
     assert "1 pip = 0.0001" in seen[0]["definition"]
+    # F17-B2: 50 completed bars, the live quote and the levels reach the models
+    snap = snapshots[0]
+    assert len(snap["rates"]) == 50 and snap["quote"]["bid"] == pytest.approx(1.08500)
+    assert snap["quote"]["spread_price"] == pytest.approx(0.00012)
+    assert set(snap["levels"]) >= {"atr14", "swing_high_above", "swing_low_below", "window_low"}
+    # F17-B1: the models see the PAPER account, never the DEMO balance/equity/margin
+    assert snap["account"]["kind"] == "paper" and snap["account"]["balance"] == 10_000.0
+    assert "equity" not in snap["account"] and "margin_free" not in snap["account"]
+    assert snap["account"]["positions"] == []  # F18-C1: the open PAPER positions, by value
+    assert "forming_bar" in snap and "recent_m5" in snap
     paper = state["provenance"]["paper_trade"]
     assert paper["opened"] is True, paper
     run = client.get(f"/api/v1/analysis-runs/{state['run_id']}").json()
@@ -401,3 +418,239 @@ def test_the_equity_curve_follows_the_recorded_quotes(env: Any) -> None:
     # 0.50 lot, 1 USD per point per lot: (bid - 1.10010) / 0.00001 * 0.5
     assert equities[:3] == [-5.0, 45.0, -30.0]
     assert all(p["balance"] == 10_000.0 for p in curve) and marks == []
+
+
+def test_f17_b3_a_stop_inside_the_swing_is_widened_and_the_size_shrinks(env: Any) -> None:
+    """SELL at the bid 1.10000 with a 20-pip stop; the swing high at 1.10300 needs 30 pips."""
+    bars = [
+        {"time": str(i), "high": h, "low": low}
+        for i, (h, low) in enumerate(
+            [
+                (1.1010, 1.0990),
+                (1.1020, 1.0995),
+                (1.1030, 1.1000),
+                (1.1015, 1.0990),
+                (1.1005, 1.0985),
+            ]
+        )
+    ]
+    cfg = {"enabled": True, "lookback_bars": 20, "buffer_atr": 0.1, "buffer_spread": 2.0,
+           "max_stop_atr": 4.0}  # fmt: skip
+    signal = research_signal(action="SELL", risk={"stop_loss_pips": 20, "take_profit_pips": 60})
+    open_(env, signal, structure_bars=bars, structure_cfg=cfg)
+    (trade,) = trades(env)
+    # buffer = max(0.1 x ATR 0.0010, 2 x spread 0.0001) = 0.0002 -> 0.0032 from the bid
+    assert trade.stop_loss == pytest.approx(1.10320)
+    assert trade.volume == pytest.approx(0.31)  # 100 / 320 per lot, floored (was 0.50 at 20 pips)
+    assert trade.risk_money <= 100.0
+    assert trade.details["structure_stop"]["adjusted"] is True
+    assert trade.details["proposed_sl_distance"] == pytest.approx(0.0020)
+    assert trade.details["used_sl_distance"] == pytest.approx(0.0032)
+
+
+def test_f17_b3_a_buy_stop_inside_the_swing_low_is_widened(env: Any) -> None:
+    """BUY at the ask 1.10010 with a 20-pip stop; the intact swing low 1.09700 needs 33 pips."""
+    bars = [
+        {"time": str(i), "high": h, "low": low}
+        for i, (h, low) in enumerate(
+            [
+                (1.1000, 1.0985),
+                (1.0995, 1.0980),
+                (1.0990, 1.0970),
+                (1.1000, 1.0978),
+                (1.1005, 1.0990),
+            ]
+        )
+    ]
+    cfg = {"enabled": True, "lookback_bars": 20, "buffer_atr": 0.1, "buffer_spread": 2.0,
+           "max_stop_atr": 4.0}  # fmt: skip
+    open_(env, research_signal(risk={"stop_loss_pips": 20, "take_profit_pips": 60}),
+          structure_bars=bars, structure_cfg=cfg)  # fmt: skip
+    (trade,) = trades(env)
+    assert trade.side == "BUY" and trade.entry_price == pytest.approx(1.10010)
+    # 1.10010 - 1.09700 + max(0.0001, 0.0002) = 0.0033 -> stop 1.09680
+    assert trade.stop_loss == pytest.approx(1.09680)
+    assert trade.volume == pytest.approx(0.30)  # 100 / 330 per lot, floored to 0.01
+    assert trade.risk_money == pytest.approx(99.0) and trade.risk_money <= 100.0
+
+
+# --- release gate 2026-11-20: valid SL/TP and reward/risk >= 1 on every position -----------
+def rr_signal(action: str, sl: Any, tp: Any) -> dict[str, Any]:
+    signal = research_signal(action=action)
+    signal["risk"] = {
+        "stop_loss_pips": sl,
+        "take_profit_pips": tp,
+        "risk_fraction_of_initial": 0.01,
+    }
+    return signal
+
+
+@pytest.mark.parametrize("action", ["BUY", "SELL"])
+def test_reward_risk_at_one_opens_and_is_recorded(env: Any, action: str) -> None:
+    open_(env, rr_signal(action, 20, 20))
+    (trade,) = trades(env)
+    assert trade.side == action and trade.details["reward_risk"] == pytest.approx(1.0)
+    entry = 1.10010 if action == "BUY" else 1.10000  # the real entry: ask for BUY, bid for SELL
+    assert trade.entry_price == pytest.approx(entry)
+
+
+@pytest.mark.parametrize("action", ["BUY", "SELL"])
+def test_reward_risk_below_one_is_refused(env: Any, action: str) -> None:
+    reason = open_(env, rr_signal(action, 20, 19))
+    assert reason.startswith("reward/risk 0.95 below the minimum 1") and trades(env) == []
+
+
+@pytest.mark.parametrize("tp", [None, 0, "", "missing"])
+def test_a_missing_take_profit_is_refused(env: Any, tp: Any) -> None:
+    signal = rr_signal("SELL", 20, tp)
+    if tp == "missing":
+        del signal["risk"]["take_profit_pips"]
+    assert open_(env, signal) == "the signal has no valid take profit"
+    assert trades(env) == []
+
+
+@pytest.mark.parametrize("tp", [-40, "abc", float("nan"), float("inf"), True, [40]])
+def test_an_invalid_take_profit_is_refused(env: Any, tp: Any) -> None:
+    assert open_(env, rr_signal("BUY", 20, tp)) == "the signal has no valid take profit"
+
+
+@pytest.mark.parametrize("sl", [None, -20, "x", float("nan"), float("inf"), False])
+def test_an_invalid_stop_loss_is_refused(env: Any, sl: Any) -> None:
+    assert open_(env, rr_signal("BUY", sl, 40)) == "the signal has no valid stop loss"
+
+
+def test_a_take_profit_beyond_zero_price_is_refused(env: Any) -> None:
+    # SELL at 1.10000 with a take profit 12 000 pips (1.2) away would sit below zero
+    reason = open_(env, rr_signal("SELL", 20, 12_000))
+    assert reason.startswith("the take profit") and "not a valid price" in reason
+
+
+def test_the_modelled_commission_counts_in_reward_risk(env: Any) -> None:
+    """EURUSD: 1 pip = 10 per lot. TP 21 / SL 20 = 1.05, but with 20 per lot round trip
+    (210 - 20) / (200 + 20) = 0.86."""
+    assert open_(env, rr_signal("BUY", 20, 21), entry_cfg={"commission_per_lot": 20.0}).startswith(
+        "reward/risk 0.86 below the minimum 1"
+    )
+    open_(env, rr_signal("BUY", 20, 21))
+    (trade,) = trades(env)
+    assert trade.details["reward_risk"] == pytest.approx(1.05)
+
+
+def test_reward_risk_uses_the_final_widened_stop(env: Any) -> None:
+    """TP 30 pips is 1.5 x the proposed 20-pip stop but below the widened 32-pip stop."""
+    bars = [
+        {"time": str(i), "high": h, "low": low}
+        for i, (h, low) in enumerate(
+            [
+                (1.1010, 1.0990),
+                (1.1020, 1.0995),
+                (1.1030, 1.1000),
+                (1.1015, 1.0990),
+                (1.1005, 1.0985),
+            ]
+        )
+    ]
+    cfg = {"enabled": True, "lookback_bars": 20, "buffer_atr": 0.1, "buffer_spread": 2.0,
+           "max_stop_atr": 4.0}  # fmt: skip
+    reason = open_(env, rr_signal("SELL", 20, 30), structure_bars=bars, structure_cfg=cfg)
+    assert reason.startswith("reward/risk 0.94 below the minimum 1") and trades(env) == []
+
+
+def test_the_minimum_can_be_raised_but_never_below_one(env: Any) -> None:
+    from pydantic import ValidationError
+
+    from maq_core.config.models import PaperEntryChecks
+
+    with pytest.raises(ValidationError):
+        PaperEntryChecks(min_reward_risk=0.8)
+    assert open_(env, rr_signal("BUY", 20, 30), entry_cfg={"min_reward_risk": 2.0}).startswith(
+        "reward/risk 1.50 below the minimum 2"
+    )
+    # a value below 1 that reaches the code anyway is lifted to 1
+    assert open_(env, rr_signal("BUY", 20, 19), entry_cfg={"min_reward_risk": 0.5}).startswith(
+        "reward/risk 0.95"
+    )
+
+
+def test_the_shipped_config_requires_take_profit_and_one_to_one() -> None:
+    from pathlib import Path
+
+    from maq_core.config.loader import load_config
+
+    risk = load_config(Path(__file__).resolve().parents[3] / "config").risk
+    assert risk.paper_entry.require_take_profit is True
+    assert risk.paper_entry.min_reward_risk == 1.0
+    assert risk.structure_stop.enabled is True and risk.structure_stop.max_stop_atr == 3.0
+
+
+# ---------------------------------------------------------------- F18-C1
+def test_the_agents_see_which_paper_positions_are_open(env: Any) -> None:
+    """F17 audit matrix #3: the snapshot carried only a count; GPT HOLDs cited "position unknown"."""
+    database = env[0]
+    with database.session() as session:
+        assert signal_paper.open_positions_view(session) == []
+    open_(env, research_signal())
+    with database.session() as session:
+        (position,) = signal_paper.open_positions_view(session)
+    (trade,) = trades(env)
+    assert position == {
+        "symbol": "EURUSD", "side": "BUY", "entry_price": trade.entry_price,
+        "stop_loss": trade.stop_loss, "take_profit": trade.take_profit, "volume": trade.volume,
+        "opened_at": NOW.isoformat(), "expires_at": (NOW + timedelta(minutes=60)).isoformat(),
+    }  # fmt: skip
+    env[2].quote(1.10420, 1.10430)
+    assert tick(env, NOW + timedelta(minutes=3)) == 1  # take profit
+    with database.session() as session:
+        assert signal_paper.open_positions_view(session) == []
+
+
+def test_a_position_closed_by_another_session_is_not_closed_again(env: Any) -> None:
+    """F18-B6 commit race: paper_tick and an opposite-signal decision run in different sessions.
+    The later close must not overwrite the earlier one (compare-and-set on status = 'open')."""
+    database, recorder, _monitor = env
+    open_(env, research_signal())
+    with database.session() as stale:  # the decision read the position while it was open ...
+        late = stale.scalars(select(SignalPaperTrade)).one()
+        with database.session() as other:  # ... and paper_tick closed it at the stop first
+            first = other.scalars(select(SignalPaperTrade)).one()
+            assert signal_paper._close(other, recorder, first, 1.10200, "stop_loss",
+                                       dict(EURUSD), NOW + timedelta(minutes=1))  # fmt: skip
+        assert not signal_paper._close(stale, recorder, late, 1.10300, "opposite_signal",
+                                       dict(EURUSD), NOW + timedelta(minutes=1))  # fmt: skip
+        assert late.close_reason == "stop_loss"  # the session now holds the committed close
+    (trade,) = trades(env)
+    assert trade.close_reason == "stop_loss" and trade.exit_price == 1.10200
+    with database.session() as session:
+        closes = session.scalars(
+            select(SystemEvent).where(SystemEvent.code == "paper_trade_closed")
+        ).all()
+        assert len(closes) == 1
+
+
+def test_an_opposite_signal_after_a_concurrent_close_still_opens(env: Any) -> None:
+    open_(env, research_signal())
+    database, recorder, _monitor = env
+    with database.session() as other:  # paper_tick closes it between the decision's reads
+        row = other.scalars(select(SignalPaperTrade)).one()
+        signal_paper._close(other, recorder, row, 1.10200, "stop_loss", dict(EURUSD),
+                            NOW + timedelta(minutes=1))  # fmt: skip
+    env[2].quote(1.10100, 1.10110)
+    open_(env, research_signal(action="SELL"), NOW + timedelta(minutes=2))
+    first, second = trades(env)
+    assert first.close_reason == "stop_loss" and second.side == "SELL" and second.status == "open"
+
+
+def test_an_exit_records_the_quote_it_was_decided_on(env: Any) -> None:
+    open_(env, research_signal())
+    quote_time = NOW + timedelta(minutes=2, seconds=50)
+    env[2].quote(1.10420, 1.10430)
+    q = env[2].snapshot.quotes["EURUSD"]
+    q.quote_time, q.observed_at = quote_time, quote_time + timedelta(seconds=0.1)
+    assert tick(env, NOW + timedelta(minutes=3)) == 1
+    (trade,) = trades(env)
+    evidence = trade.details["exit_evidence"]
+    assert evidence["poll_now"] == (NOW + timedelta(minutes=3)).isoformat()
+    assert evidence["quote_time"] == quote_time.isoformat()
+    assert evidence["quote_observed_at"] == (quote_time + timedelta(seconds=0.1)).isoformat()
+    assert evidence["bid"] == 1.10420 and evidence["ask"] == 1.10430
+    assert datetime.fromisoformat(evidence["read_at"]) <= datetime.now(UTC)

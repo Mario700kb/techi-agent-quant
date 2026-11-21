@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 
 from maq_api.services.endpoint import check_gateway_url
 from maq_api.services.market import MarketMonitor, resolve_symbol
+from maq_brokers.gateway import Mt5GatewayBroker
 from maq_brokers.mt5 import Mt5Broker
 from maq_core.clock import ManualClock
 from maq_mt5_gateway.app import create_app as create_gateway
@@ -151,6 +152,48 @@ class TestOverTheWire:
         for path in ("/api/v1/broker", "/api/v1/overview", "/api/v1/health", "/api/v1/events"):
             body = client.get(path).text
             assert "99887766" not in body and TOKEN not in body
+        assert gateway.sim.sent_requests == []
+
+    def test_bars_are_read_through_the_gateway_and_never_invented(
+        self, make_client: Callable[..., TestClient], gateway: FakeGateway
+    ) -> None:
+        closes = [1.08 + i * 0.0001 for i in range(40)]
+        gateway.sim.set_rates("EURUSD", closes)
+        # the real gateway client over HTTP, opened on the app's own event loop (as in production,
+        # where the monitor and the routes share uvicorn's loop)
+        client = make_client(broker_factory=lambda: Mt5GatewayBroker(
+            gateway.url, token=TOKEN, follow_events=False, timeout=2.0))  # fmt: skip
+        client.post("/api/v1/gateway/diagnostics")
+        body = client.get(
+            "/api/v1/market/EURUSD/bars", params={"timeframe": "M15", "count": 20}
+        ).json()
+        assert body["available"] is True and body["detail"] is None, body["detail"]
+        assert body["origin"] == "demo" and body["broker_symbol"] == "EURUSD"
+        assert len(body["bars"]) == 20
+        # completed bars only: the adapter leaves out the forming (last) bar
+        assert body["bars"][-1]["close"] == pytest.approx(closes[-2])
+        assert all(b["low"] <= min(b["open"], b["close"]) <= max(b["open"], b["close"]) <= b["high"]
+                   for b in body["bars"])  # fmt: skip
+        # not offered by the broker: unavailable with the reason, not an empty "chart"
+        gbp = client.get("/api/v1/market/GBPUSD/bars").json()
+        assert gbp["available"] is False and gbp["bars"] == [] and "not offered" in gbp["detail"]
+        assert gbp["origin"] == "unavailable"
+        # no rates on the terminal: the gateway's error is passed on, nothing is made up
+        xau = client.get("/api/v1/market/XAUUSD/bars").json()
+        assert xau["available"] is False and xau["bars"] == []
+        assert (
+            client.get("/api/v1/market/EURUSD/bars", params={"timeframe": "W1"}).status_code == 422
+        )
+        assert client.get("/api/v1/market/EURUSD/bars", params={"count": 5000}).status_code == 422
+        # old history: no forming bar is invented
+        assert body["forming"] is None
+        # live ticks, read from the terminal at request time
+        live = client.get("/api/v1/market/ticks").json()
+        assert live["origin"] == "demo" and live["state"] == "connected"
+        ticks = {t["instrument"]: t for t in live["ticks"]}
+        assert ticks["EURUSD"]["available"] and ticks["EURUSD"]["bid"] == pytest.approx(1.085)
+        assert ticks["XAUUSD"]["broker_symbol"] == "XAUUSD.a" and ticks["XAUUSD"]["ask"] == 2650.45
+        assert ticks["GBPUSD"]["available"] is False and ticks["GBPUSD"]["bid"] is None
         assert gateway.sim.sent_requests == []
 
     def test_gateway_loss_is_unavailable_then_recovers(

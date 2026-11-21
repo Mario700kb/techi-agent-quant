@@ -1,0 +1,145 @@
+// UI v3 building blocks shared by the pages: KPI tiles, the status ribbon, a side drawer,
+// limit meters, stacked outcome bars and collapsible technical details.
+import { ChevronRight, X } from "lucide-react";
+import { useEffect, type ReactNode } from "react";
+import { NavLink } from "react-router";
+import { cx, OriginBadge } from "./ui";
+
+export function KpiTile({ label, value, hint, origin, className }: { label: string; value: ReactNode; hint?: ReactNode; origin?: string; className?: string }) {
+  return (
+    <section className={cx("flex min-w-0 flex-col rounded-xl border border-line bg-surface p-3 sm:p-4", className)}>
+      <div className="flex items-center justify-between gap-2 text-xs text-ink-3">
+        <span className="truncate">{label}</span>
+        {origin && <OriginBadge origin={origin} />}
+      </div>
+      <div className="num mt-1 truncate text-xl font-semibold text-ink sm:text-2xl">{value}</div>
+      {hint && <div className="mt-0.5 text-xs text-ink-3">{hint}</div>}
+    </section>
+  );
+}
+
+export function KpiRow({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx("grid grid-cols-2 gap-3 lg:grid-cols-4", className)}>{children}</div>;
+}
+
+/** A row of labelled states (the first thing to read on a page). */
+export function Ribbon({ items, label }: { items: Array<{ label: string; value: ReactNode; hint?: ReactNode }>; label: string }) {
+  return (
+    <section aria-label={label} className="grid grid-cols-1 overflow-hidden rounded-xl border border-line bg-surface min-[480px]:grid-cols-2 lg:grid-cols-4">
+      {items.map((item, i) => (
+        <div key={item.label} className={cx("min-w-0 border-line p-3", i > 0 && "border-t min-[480px]:border-t-0", i % 2 === 1 && "min-[480px]:border-l", i >= 2 && "min-[480px]:border-t lg:border-t-0", i % 4 !== 0 && "lg:border-l")}>
+          <div className="text-xs text-ink-3">{item.label}</div>
+          <div className="mt-1">{item.value}</div>
+          {item.hint && <div className="mt-1 truncate text-xs text-ink-3">{item.hint}</div>}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** A right-hand panel on wide screens, a full-height sheet on phones. Escape or the backdrop closes it. */
+export function Drawer({ title, subtitle, actions, onClose, children, label }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; onClose: () => void; children: ReactNode; label: string }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={label}>
+      <button type="button" aria-label="Close panel backdrop" className="absolute inset-0 bg-black/55" onClick={onClose} />
+      <aside className="absolute inset-y-0 right-0 flex w-full flex-col border-l border-line bg-surface shadow-2xl sm:max-w-2xl">
+        <header className="flex items-start gap-3 border-b border-line px-4 py-3 sm:px-5 sm:py-4">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 text-lg font-semibold text-ink">{title}</div>
+            {subtitle && <div className="mt-0.5 text-xs text-ink-3">{subtitle}</div>}
+          </div>
+          {actions}
+          <button type="button" onClick={onClose} aria-label="Close details" className="grid size-10 shrink-0 place-items-center rounded-md text-ink-2 hover:bg-surface-2">
+            <X className="size-5" />
+          </button>
+        </header>
+        <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:px-5">{children}</div>
+      </aside>
+    </div>
+  );
+}
+
+export function SectionTitle({ children }: { children: ReactNode }) {
+  return <h3 className="mb-2 text-sm font-semibold text-ink-2">{children}</h3>;
+}
+
+/** Used share of a limit; the fill turns amber at 2/3 and red at 90 %. Unknown is said, never drawn as 0. */
+export function Meter({ label, used, limit, format, note }: { label: string; used: number | null | undefined; limit: number | null | undefined; format: (v: number) => string; note?: string }) {
+  const known = used !== null && used !== undefined && Number.isFinite(used) && limit !== null && limit !== undefined && limit > 0;
+  const r = known ? Math.min(1, Math.max(0, used / limit)) : 0;
+  const fill = r >= 0.9 ? "bg-rose-500" : r >= 0.66 ? "bg-amber-400" : "bg-sky-500";
+  return (
+    <div className="border-b border-line py-2.5 last:border-b-0">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="text-ink-2">{label}{note && <span className="ml-1 text-xs text-ink-3">{note}</span>}</span>
+        <span className="num text-xs text-ink">{known ? format(used) : "unknown"} <span className="text-ink-3">/ {limit !== null && limit !== undefined ? format(limit) : "?"}</span></span>
+      </div>
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={label} aria-valuenow={known ? used : undefined} aria-valuemin={0} aria-valuemax={limit ?? undefined}>
+        {known && <div className={cx("h-full rounded-full", fill)} style={{ width: `${Math.max(r * 100, 1.5)}%` }} />}
+      </div>
+    </div>
+  );
+}
+
+/** Outcomes of a set of calls as one stacked bar with a legend (counts, never colour alone). */
+export function StackBar({ parts, label }: { parts: Array<{ label: string; value: number; className: string }>; label: string }) {
+  const total = parts.reduce((s, p) => s + p.value, 0);
+  return (
+    <div>
+      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-surface-2" role="img" aria-label={`${label}: ${parts.map((p) => `${p.value} ${p.label}`).join(", ")}`}>
+        {total > 0 && parts.filter((p) => p.value > 0).map((p) => <span key={p.label} className={p.className} style={{ flex: p.value }} />)}
+      </div>
+      <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-3">
+        {parts.map((p) => <span key={p.label} className="inline-flex items-center gap-1"><i className={cx("size-2 rounded-full", p.className)} />{p.value} {p.label}</span>)}
+      </div>
+    </div>
+  );
+}
+
+/** Technical details, folded away by default. */
+export function TechDetails({ summary, children, defaultOpen = false }: { summary: ReactNode; children: ReactNode; defaultOpen?: boolean }) {
+  return (
+    <details className="group rounded-lg border border-line bg-surface-2/60" open={defaultOpen}>
+      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium text-ink-2 [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden />
+        {summary}
+      </summary>
+      <div className="px-3 pb-3 text-sm">{children}</div>
+    </details>
+  );
+}
+
+/** One step of a decision path (e.g. Fusion → Risk → Outcome). */
+export function PathStep({ step, title, value, detail }: { step: number; title: string; value: ReactNode; detail?: ReactNode }) {
+  return (
+    <div className="min-w-0 rounded-lg border border-line bg-surface-2/50 p-3">
+      <div className="text-xs text-ink-3">{step} · {title}</div>
+      <div className="mt-1.5">{value}</div>
+      {detail && <div className="mt-1.5 text-xs text-ink-3 [overflow-wrap:anywhere]">{detail}</div>}
+    </div>
+  );
+}
+
+/** The configuration pages as one set of tabs (each tab is its own route). */
+export function SettingsTabs() {
+  const tabs = [
+    { to: "/settings", label: "General & read-only config" },
+    { to: "/settings/ai-providers", label: "AI providers" },
+    { to: "/settings/mt5-accounts", label: "MT5 accounts" },
+  ];
+  return (
+    <nav aria-label="Settings sections" className="-mx-1 mb-4 flex gap-1 overflow-x-auto border-b border-line px-1">
+      {tabs.map((t) => (
+        <NavLink key={t.to} to={t.to} end
+          className={({ isActive }) => cx("-mb-px min-h-10 shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium", isActive ? "border-sky-500 text-ink" : "border-transparent text-ink-3 hover:text-ink")}>
+          {t.label}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}

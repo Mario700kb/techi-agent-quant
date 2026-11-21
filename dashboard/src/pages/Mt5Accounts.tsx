@@ -4,6 +4,7 @@
 // admin route; a REAL account is refused and never kept. The password is write-only: typed
 // here, sent once, then cleared. The login is only ever shown masked. Orders stay locked.
 
+import { SettingsTabs } from "../components/kit";
 import { useQueryClient } from "@tanstack/react-query";
 import { MonitorCog, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
@@ -33,6 +34,7 @@ export function Mt5AccountsPage() {
         title="MT5 accounts"
         description="DEMO accounts for the MetaTrader 5 terminal. Passwords are stored encrypted on the server and never shown again."
       />
+      <SettingsTabs />
       <TerminalNotice broker={broker.data} />
       <QueryView query={accounts}>{(data) => <Body data={data} ask={reauth.ask} windowOpen={windowOpen} />}</QueryView>
       {reauth.dialog}

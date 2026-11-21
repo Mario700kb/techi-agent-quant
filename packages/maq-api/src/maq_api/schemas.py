@@ -370,6 +370,56 @@ class SnapshotView(Model):
     data_origin: str
 
 
+class BarView(Model):
+    """One completed OHLC bar; ``time`` is the bar's open time (UTC)."""
+
+    time: datetime
+    open: float
+    high: float
+    low: float
+    close: float
+    tick_volume: float = 0.0
+
+
+class BarsView(Model):
+    """Completed bars read through the gateway (read-only, never stored).
+
+    ``available`` is false with a ``detail`` whenever no DEMO data could be read:
+    an unknown series is never shown as an empty chart.
+    """
+
+    instrument: str
+    broker_symbol: str | None
+    timeframe: str
+    state: str
+    origin: str
+    available: bool
+    detail: str | None
+    bars: list[BarView]
+    # the bar still forming (completed M1 bars since its open + the live bid); None when unknown
+    forming: BarView | None = None
+
+
+class LiveTickView(Model):
+    """One fresh quote read from the terminal at request time (read-only, never stored)."""
+
+    instrument: str
+    broker_symbol: str | None
+    bid: float | None
+    ask: float | None
+    time: datetime | None
+    age_seconds: float | None
+    available: bool
+    detail: str | None
+
+
+class LiveTicksView(Model):
+    state: str
+    origin: str
+    observed_at: datetime
+    ticks: list[LiveTickView]
+
+
 class PositionView(Model):
     position_id: str
     symbol: str
