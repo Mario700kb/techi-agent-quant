@@ -1,3 +1,4 @@
+import { T, useT } from "../lib/i18n";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Bot, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -104,7 +105,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
           </select>
         </label>
         <fieldset className="text-xs text-ink-3 md:col-span-2">
-          <legend>Mode</legend>
+          <legend><T>Mode</T></legend>
           <div className="mt-1 grid gap-2 sm:grid-cols-2">
             {config.modes.map((m) => (
               <label key={m.id} className={cx("flex cursor-pointer gap-2 rounded-md border p-2", mode === m.id ? "border-sky-500/60 bg-sky-500/5" : "border-line", !m.available && "opacity-60")}>
@@ -118,7 +119,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
           </div>
         </fieldset>
         <fieldset className="text-xs text-ink-3 md:col-span-2 xl:col-span-4">
-          <legend>Agents</legend>
+          <legend><T>Agents</T></legend>
           <div className="mt-1 flex flex-wrap gap-2">
             {config.agents.map((a) => {
               const disabled = a.id === "trading" || (paid && !a.selectable);
@@ -136,7 +137,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
             })}
           </div>
           {paid && config.agents.some((a) => a.id !== "trading" && !a.selectable) && (
-            <p className="mt-1 text-[11px] text-ink-3">Greyed-out agents are not configured on the API server (hover for the reason).</p>
+            <p className="mt-1 text-[11px] text-ink-3"><T>Greyed-out agents are not configured on the API server (hover for the reason).</T></p>
           )}
         </fieldset>
         <div className="flex flex-wrap items-center gap-3 md:col-span-2 xl:col-span-4">
@@ -146,7 +147,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
           <span className="text-[11px] text-ink-3">Market data: {config.market_data}</span>
           {busy && <Badge tone="info">A run is {config.active_request?.state}</Badge>}
           {create.isError && <span className="text-xs text-rose-500" role="alert">{errorMessage(create.error)}</span>}
-          {replayed && <span className="text-xs text-amber-500" role="status">Already submitted: the existing request was returned and nothing new was started.</span>}
+          {replayed && <span className="text-xs text-amber-500" role="status"><T>Already submitted: the existing request was returned and nothing new was started.</T></span>}
         </div>
       </form>
       {config.active_request && <RunProgress request={config.active_request} />}
@@ -204,16 +205,16 @@ function ConfirmDialog({ request, onClose }: { request: AnalysisRequestCreated; 
           </span>
         </div>
         <dl className="grid grid-cols-2 gap-1 text-xs">
-          <dt className="text-ink-3">Instrument</dt><dd className="text-ink">{request.instrument} · {request.timeframe}</dd>
-          <dt className="text-ink-3">Estimated cost</dt>
+          <dt className="text-ink-3"><T>Instrument</T></dt><dd className="text-ink">{request.instrument} · {request.timeframe}</dd>
+          <dt className="text-ink-3"><T>Estimated cost</T></dt>
           <dd className="text-ink">{request.estimated_cost_usd === null ? "unknown (set per-call estimates in Settings)" : `~$${formatNumber(request.estimated_cost_usd, 3)} (operator estimate)`}</dd>
-          <dt className="text-ink-3">Code expires</dt><dd className="text-ink"><Timestamp iso={request.confirmation_expires_at} relative={false} /></dd>
+          <dt className="text-ink-3"><T>Code expires</T></dt><dd className="text-ink"><Timestamp iso={request.confirmation_expires_at} relative={false} /></dd>
           {request.provenance?.agents?.map((a) => (
             <span key={a.agent} className="contents"><dt className="text-ink-3">Timeout · {a.agent}</dt><dd className="text-ink">{a.timeout_seconds}s</dd></span>
           ))}
         </dl>
         <div className="rounded-md border border-line p-2 text-center">
-          <div className="text-[11px] uppercase tracking-wider text-ink-3">One-time confirmation code</div>
+          <div className="text-[11px] uppercase tracking-wider text-ink-3"><T>One-time confirmation code</T></div>
           <div className="font-mono text-2xl font-bold tracking-[0.3em] text-ink" data-testid="confirmation-code">{request.confirmation_code}</div>
         </div>
         <label className="block text-xs text-ink-3">Type the code to confirm
@@ -225,7 +226,7 @@ function ConfirmDialog({ request, onClose }: { request: AnalysisRequestCreated; 
         </label>
         {confirm.isError && <p className="text-xs text-rose-500" role="alert">{errorMessage(confirm.error)}</p>}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button onClick={() => discard.mutate()} disabled={discard.isPending}>Discard request</Button>
+          <Button onClick={() => discard.mutate()} disabled={discard.isPending}><T>Discard request</T></Button>
           <Button tone="danger" onClick={() => confirm.mutate()} disabled={!ack || code.trim().length < 6 || confirm.isPending}>
             Confirm and run
           </Button>
@@ -238,6 +239,7 @@ function ConfirmDialog({ request, onClose }: { request: AnalysisRequestCreated; 
 const filterSelect = "rounded-md border border-line bg-surface-2 px-2 py-1 text-xs";
 
 export function AnalysisHistory({ limit }: { limit?: number }) {
+  const t = useT();
   const config = useAnalysisConfig();
   const requests = useAnalysisRequests(Boolean(config.data?.active_request));
   const [modeFilter, setModeFilter] = useState("");
@@ -250,12 +252,12 @@ export function AnalysisHistory({ limit }: { limit?: number }) {
       actions={
         <div className="flex gap-1.5">
           <select aria-label="History mode" className={filterSelect} value={modeFilter} onChange={(e) => setModeFilter(e.target.value)}>
-            <option value="">All modes</option>
-            <option value="research">Research (real AI)</option>
-            <option value="offline_simulation">Simulation</option>
+            <option value="">{t("All modes")}</option>
+            <option value="research">{t("Research (real AI)")}</option>
+            <option value="offline_simulation">{t("Simulation")}</option>
           </select>
           <select aria-label="History state" className={filterSelect} value={stateFilter} onChange={(e) => setStateFilter(e.target.value)}>
-            <option value="">Any state</option>
+            <option value="">{t("Any state")}</option>
             {["completed", "partial", "failed", "interrupted", "awaiting_confirmation", "discarded", "expired"].map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
           </select>
         </div>
@@ -268,7 +270,7 @@ export function AnalysisHistory({ limit }: { limit?: number }) {
           <DataTable
             rows={limit ? rows.slice(0, limit) : rows}
             rowKey={(r) => r.id}
-            empty={<EmptyState title="No operator analysis yet">Start an offline simulation or, once enabled, a paid research run.</EmptyState>}
+            empty={<EmptyState title="No operator analysis yet"><T>Start an offline simulation or, once enabled, a paid research run.</T></EmptyState>}
             columns={[
               { key: "when", header: "Requested", cell: (r) => <Timestamp iso={r.created_at} /> },
               { key: "what", header: "Instrument", cell: (r) => <span className="font-medium text-ink">{r.instrument} <span className="text-ink-3">{r.timeframe}</span></span> },

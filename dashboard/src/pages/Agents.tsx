@@ -1,3 +1,4 @@
+import { T, useT } from "../lib/i18n";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PlugZap } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -32,6 +33,7 @@ import { DASH, formatLatency, formatNumber, formatPercent, titleCase } from "../
 import type { Tone } from "../lib/status";
 
 export function AgentsPage() {
+  const t = useT();
   const { agentId } = useParams();
   const agents = useAgents();
   const client = useQueryClient();
@@ -54,12 +56,12 @@ export function AgentsPage() {
       />
       <div className="space-y-4">
         <KpiRow>
-          <KpiTile label="Research agents enabled" value={agents.data ? `${research.filter((a) => a.enabled).length} / ${research.length}` : DASH} hint={`${research.filter((a) => a.configured).length} configured`} />
-          <KpiTile label="Healthy now" value={agents.data ? String(research.filter((a) => a.enabled && a.activity !== "error").length) : DASH} hint={`${research.filter((a) => a.activity === "error").length} with a failed last run`} />
+          <KpiTile label="Research agents enabled" value={agents.data ? `${research.filter((a) => a.enabled).length} / ${research.length}` : DASH} hint={t("{n} configured", { n: research.filter((a) => a.configured).length })} />
+          <KpiTile label="Healthy now" value={agents.data ? String(research.filter((a) => a.enabled && a.activity !== "error").length) : DASH} hint={t("{n} with a failed last run", { n: research.filter((a) => a.activity === "error").length })} />
           <KpiTile label="Success rate (real runs)" value={rates.length ? formatPercent(rates.reduce((x, y) => x + y, 0) / rates.length) : DASH} hint="average over the agents with outputs" />
           <KpiTile label="Average latency" value={lat.length ? formatLatency(lat.reduce((x, y) => x + y, 0) / lat.length) : DASH} hint="per call, real runs only" />
         </KpiRow>
-        {probe.isError && <Notice tone="bad" title="Connectivity check failed">The API could not run the check.</Notice>}
+        {probe.isError && <Notice tone="bad" title="Connectivity check failed"><T>The API could not run the check.</T></Notice>}
         <QueryView query={agents}>
           {(list) => (
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -69,8 +71,8 @@ export function AgentsPage() {
         </QueryView>
         <TechDetails summary="How readiness is checked">
           <Notice tone="info" title="Readiness is checked one question at a time">
-            <strong>Installed</strong> (the CLI runs), <strong>signed in</strong>, <strong>reachable</strong> (network path to the provider),{" "}
-            <strong>model</strong> (accessible), <strong>enabled</strong> (config), <strong>running</strong> and the <strong>last real success</strong>.
+            <strong>Installed</strong> (the CLI runs), <strong><T>signed in</T></strong>, <strong>reachable</strong> (network path to the provider),{" "}
+            <strong>model</strong> (accessible), <strong>enabled</strong> (config), <strong>running</strong> <T>and the</T> <strong><T>last real success</T></strong>.
             A free check cannot prove everything: what it cannot prove is shown as <em>UNVERIFIED</em>, never as yes. <code>--version</code> does not prove sign-in.
           </Notice>
         </TechDetails>
@@ -175,8 +177,8 @@ function AgentCard({ agent, selected }: { agent: AgentView; selected: boolean })
           <ReadinessList agent={agent} />
         </div>
         <div className="mt-auto flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-ink-3">
-          <span>Last real success <Timestamp iso={agent.last_success_at} /></span>
-          {agent.last_failure_at && <span>Last failure <Timestamp iso={agent.last_failure_at} /></span>}
+          <span><T>Last real success</T> <Timestamp iso={agent.last_success_at} /></span>
+          {agent.last_failure_at && <span><T>Last failure</T> <Timestamp iso={agent.last_failure_at} /></span>}
         </div>
         {agent.role !== "research" && <p className="text-[11px] text-ink-3">{agent.analysis_reason}</p>}
       </section>
@@ -196,7 +198,7 @@ function AgentDetailPanel({ agentId, onClose }: { agentId: string; onClose: () =
         {({ agent, recent_outputs }) => (
           <>
             <section>
-              <SectionTitle>Configuration and readiness</SectionTitle>
+              <SectionTitle><T>Configuration and readiness</T></SectionTitle>
               <KeyValue
                 items={[
                   ["Provider", agent.provider],
@@ -208,7 +210,7 @@ function AgentDetailPanel({ agentId, onClose }: { agentId: string; onClose: () =
               />
             </section>
             <section>
-              <SectionTitle>Results (real runs)</SectionTitle>
+              <SectionTitle><T>Results (real runs)</T></SectionTitle>
               <KeyValue
                 items={[
                   ["Real outputs recorded", agent.stats.outputs],
@@ -221,7 +223,7 @@ function AgentDetailPanel({ agentId, onClose }: { agentId: string; onClose: () =
               />
             </section>
             <section>
-              <SectionTitle>Recent outputs and provider errors</SectionTitle>
+              <SectionTitle><T>Recent outputs and provider errors</T></SectionTitle>
               <div className="overflow-hidden rounded-lg border border-line">
                 <OutputsTable outputs={recent_outputs} onOpen={(o) => navigate(`/runs/${o.run_id}`)} showInstrument />
               </div>
@@ -243,7 +245,7 @@ export function OutputsTable({ outputs, onOpen, showInstrument }: {
       rows={outputs}
       rowKey={(o) => o.id}
       onRowClick={onOpen}
-      empty={<EmptyState title="No outputs recorded for this agent">Outputs appear after an analysis cycle or an operator analysis run.</EmptyState>}
+      empty={<EmptyState title="No outputs recorded for this agent"><T>Outputs appear after an analysis cycle or an operator analysis run.</T></EmptyState>}
       columns={[
         { key: "when", header: "When", cell: (o) => <Timestamp iso={o.created_at} /> },
         ...(showInstrument ? [{ key: "instrument", header: "Instrument", cell: (o: AgentOutputView) => <span className="font-medium text-ink">{o.instrument ?? DASH}</span> }] : []),
@@ -263,6 +265,7 @@ export function OutputsTable({ outputs, onOpen, showInstrument }: {
 const select = "rounded-md border border-line bg-surface-2 px-2 py-1 text-xs";
 
 function RecentRuns() {
+  const t = useT();
   const [filters, setFilters] = useState<RunFilters>({ kind: "", source: "", status: "", timeframe: "" });
   const runs = useRuns({ ...filters, limit: 50 });
   const navigate = useNavigate();
@@ -275,24 +278,24 @@ function RecentRuns() {
       actions={
         <div className="flex flex-wrap gap-1.5">
           <select aria-label="Run kind" className={select} value={filters.kind} onChange={(e) => set({ kind: e.target.value as RunFilters["kind"] })}>
-            <option value="">Real and simulated</option>
-            <option value="real">Real only</option>
-            <option value="simulated">Simulated only</option>
+            <option value="">{t("Real and simulated")}</option>
+            <option value="real">{t("Real only")}</option>
+            <option value="simulated">{t("Simulated only")}</option>
           </select>
           <select aria-label="Run source" className={select} value={filters.source} onChange={(e) => set({ source: e.target.value as RunFilters["source"] })}>
-            <option value="">All sources</option>
-            <option value="operator">Operator</option>
-            <option value="cycle_file">Engine cycles</option>
-            <option value="fixture">Fixtures</option>
+            <option value="">{t("All sources")}</option>
+            <option value="operator">{t("Operator")}</option>
+            <option value="cycle_file">{t("Engine cycles")}</option>
+            <option value="fixture">{t("Fixtures")}</option>
           </select>
           <select aria-label="Run status" className={select} value={filters.status} onChange={(e) => set({ status: e.target.value })}>
-            <option value="">Any status</option>
-            <option value="completed">Completed</option>
-            <option value="partial">Partial</option>
-            <option value="failed">Failed</option>
+            <option value="">{t("Any status")}</option>
+            <option value="completed">{t("Completed")}</option>
+            <option value="partial">{t("Partial")}</option>
+            <option value="failed">{t("Failed")}</option>
           </select>
           <select aria-label="Run timeframe" className={select} value={filters.timeframe} onChange={(e) => set({ timeframe: e.target.value })}>
-            <option value="">Any timeframe</option>
+            <option value="">{t("Any timeframe")}</option>
             {["M5", "M15", "M30", "H1", "H4", "D1"].map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
           <input aria-label="Instrument filter" placeholder="Instrument" className={`${select} w-24 uppercase`} value={filters.instrument ?? ""} onChange={(e) => set({ instrument: e.target.value.trim().toUpperCase() || undefined })} />
@@ -305,7 +308,7 @@ function RecentRuns() {
             rows={page.items}
             rowKey={(r) => r.id}
             onRowClick={(r) => navigate(`/runs/${r.id}`)}
-            empty={<EmptyState title="No analysis runs match">Cycle files in logs/cycles are ingested automatically, or start an analysis above. Clear the filters to see everything.</EmptyState>}
+            empty={<EmptyState title="No analysis runs match"><T>Cycle files in logs/cycles are ingested automatically, or start an analysis above. Clear the filters to see everything.</T></EmptyState>}
             columns={[
               { key: "when", header: "Started", cell: (r) => <Timestamp iso={r.started_at} /> },
               { key: "instrument", header: "Instrument", cell: (r) => <span className="font-medium text-ink">{r.instrument}</span> },

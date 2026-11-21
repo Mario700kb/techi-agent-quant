@@ -1,3 +1,4 @@
+import { T, useT } from "../lib/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
@@ -85,7 +86,7 @@ export function TradingPage() {
                               {q.origin !== "unavailable" && <OriginBadge origin={q.origin} />}
                               <span className="num">{formatDuration(q.age_seconds)}</span>
                               {q.freshness !== "fresh" && (q.freshness_detail ?? q.error) && <span className="w-full [overflow-wrap:anywhere]">{q.freshness_detail ?? q.error}</span>}
-                              {q.freshness === "market_closed" && q.next_open_at && <span>opens <Timestamp iso={q.next_open_at} /></span>}
+                              {q.freshness === "market_closed" && q.next_open_at && <span><T>opens</T> <Timestamp iso={q.next_open_at} /></span>}
                             </span>
                           </button>
                         </li>
@@ -158,8 +159,8 @@ function ChartCard({ instrument, timeframe, onTimeframe, showEma, showVolume, on
           </div>
         </div>
         <dl className="hidden grid-cols-[auto_auto] gap-x-2 text-xs sm:grid">
-          <dt className="text-ink-3">Ask</dt><dd className="num text-ink">{formatPrice(q?.ask, instrument)}</dd>
-          <dt className="text-ink-3">Spread</dt><dd className="num text-ink">{formatPrice(q?.spread, instrument)}</dd>
+          <dt className="text-ink-3"><T>Ask</T></dt><dd className="num text-ink">{formatPrice(q?.ask, instrument)}</dd>
+          <dt className="text-ink-3"><T>Spread</T></dt><dd className="num text-ink">{formatPrice(q?.spread, instrument)}</dd>
         </dl>
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <FreshnessBadge freshness={q?.freshness} detail={q?.freshness_detail} />
@@ -176,13 +177,13 @@ function ChartCard({ instrument, timeframe, onTimeframe, showEma, showVolume, on
           ))}
         </div>
         <button type="button" onClick={onEma} aria-pressed={showEma} className={cx("min-h-8 rounded-md border border-line px-2.5 text-xs font-medium", showEma ? "bg-surface-2 text-ink" : "text-ink-3")}>EMA 20 / 50</button>
-        <button type="button" onClick={onVolume} aria-pressed={showVolume} className={cx("min-h-8 rounded-md border border-line px-2.5 text-xs font-medium", showVolume ? "bg-surface-2 text-ink" : "text-ink-3")}>Volume</button>
+        <button type="button" onClick={onVolume} aria-pressed={showVolume} className={cx("min-h-8 rounded-md border border-line px-2.5 text-xs font-medium", showVolume ? "bg-surface-2 text-ink" : "text-ink-3")}><T>Volume</T></button>
       </div>
       <div className="p-3 sm:p-4">
         <ResponsiveChart instrument={instrument} timeframe={timeframe} showEma={showEma} showVolume={showVolume} />
         <div className="mt-2 space-y-1">
           <CandleLegend />
-          <p className="text-[11px] text-ink-3">Scroll or use + / − to zoom, drag to pan, hover or tap a candle for its values. The last candle moves with the live DEMO bid (read about once a second); the bars before it are completed.</p>
+          <p className="text-[11px] text-ink-3"><T>Scroll or use + / − to zoom, drag to pan, hover or tap a candle for its values. The last candle moves with the live DEMO bid (read about once a second); the bars before it are completed.</T></p>
         </div>
       </div>
     </Card>
@@ -201,6 +202,7 @@ function ResponsiveChart(props: { instrument: string; timeframe: string; showEma
 }
 
 function AiPanel({ instrument }: { instrument: string }) {
+  const t = useT();
   const signals = useSignals({ instrument, limit: 100 });
   const paper = useSignalPaper();
   const agents = useAgents();
@@ -210,16 +212,16 @@ function AiPanel({ instrument }: { instrument: string }) {
   const agreeing = s ? s.agents.filter((a) => a.action === s.research_action).length : 0;
   return (
     <>
-      <Card title="AI consensus" subtitle={`${instrument} · latest real decision`} actions={s && <OriginBadge origin={s.data_origin} />}>
+      <Card title="AI consensus" subtitle={`${instrument} · ${t("latest real decision")}`} actions={s && <OriginBadge origin={s.data_origin} />}>
         {!s ? (
-          <EmptyState title={`No real AI decision for ${instrument} yet`} compact>Run an analysis from AI Agents; simulated runs are never shown here.</EmptyState>
+          <EmptyState title={t("No real AI decision for {instrument} yet", { instrument })} compact><T>Run an analysis from AI Agents; simulated runs are never shown here.</T></EmptyState>
         ) : (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-3">
               <span className="rounded-md border border-line px-2 py-1 text-base"><ActionBadge action={s.research_action} /></span>
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-ink">{agreeing} of {s.agents.length} agents agree</div>
-                <div className="text-xs text-ink-3">{s.fusion ? `${formatPercent(s.fusion.agreement_ratio)} agreement · ${titleCase(s.fusion.regime)}` : "no fusion record"} · <Timestamp iso={s.created_at} /></div>
+                <div className="text-sm font-semibold text-ink">{t("{a} of {n} agents agree", { a: agreeing, n: s.agents.length })}</div>
+                <div className="text-xs text-ink-3">{s.fusion ? `${formatPercent(s.fusion.agreement_ratio)} ${t("agreement")} · ${t(titleCase(s.fusion.regime))}` : "no fusion record"} · <Timestamp iso={s.created_at} /></div>
               </div>
             </div>
             <div className="flex h-2 gap-0.5" aria-hidden>
@@ -258,7 +260,7 @@ function AiPanel({ instrument }: { instrument: string }) {
           </div>
         )}
       </Card>
-      <Card title="Paper position" subtitle={`${instrument} · PAPER ledger, never sent to a broker`} actions={<OriginBadge origin="paper" />}>
+      <Card title="Paper position" subtitle={`${instrument} · ${t("PAPER ledger, never sent to a broker")}`} actions={<OriginBadge origin="paper" />}>
         {positions.length ? (
           <div className="space-y-3">
             {positions.map((p) => (
@@ -273,7 +275,7 @@ function AiPanel({ instrument }: { instrument: string }) {
             ))}
           </div>
         ) : (
-          <EmptyState title={`No open PAPER position on ${instrument}`} compact />
+          <EmptyState title={t("No open PAPER position on {instrument}", { instrument })} compact />
         )}
       </Card>
     </>
@@ -289,7 +291,7 @@ function MarketSummary({ market }: { market: MarketView }) {
         {order.filter((k) => counts[k]).map((k) => (
           <span key={k} className="inline-flex items-center gap-1"><FreshnessBadge freshness={k} /> <span className="num">{counts[k]}</span></span>
         ))}
-        {!order.some((k) => counts[k]) && <span>No instruments monitored.</span>}
+        {!order.some((k) => counts[k]) && <span><T>No instruments monitored.</T></span>}
       </div>
       <ServerTimeNotice serverTime={market.server_time} />
     </div>
@@ -343,14 +345,14 @@ export function BrokerCard() {
           <Card title="Account" subtitle="Read from the broker; never edited here" actions={b.account ? <OriginBadge origin={b.account.origin} /> : <OriginBadge origin="unavailable" />} className="lg:col-span-2">
             {b.account ? (
               <>
-                {b.account.kind !== "demo" && <div className="mb-3"><Notice tone="bad" title={`${b.account.kind.toUpperCase()} account`}>Shown read-only. Only DEMO accounts are ever eligible for execution.</Notice></div>}
+                {b.account.kind !== "demo" && <div className="mb-3"><Notice tone="bad" title={`${b.account.kind.toUpperCase()} account`}><T>Shown read-only. Only DEMO accounts are ever eligible for execution.</T></Notice></div>}
                 <Grid className="sm:grid-cols-2 xl:grid-cols-4">
                   <KeyValue items={[["Balance", <Money key="b" value={b.account.balance} currency={b.account.currency} origin={b.account.origin} />], ["Equity", <Money key="e" value={b.account.equity} currency={b.account.currency} origin={b.account.origin} />]]} />
                   <KeyValue items={[["Margin", <Money key="m" value={b.account.margin} origin={b.account.origin} />], ["Free margin", <Money key="f" value={b.account.margin_free} origin={b.account.origin} />]]} />
                   <KeyValue items={[["Margin level", b.account.margin_level === null ? DASH : `${formatNumber(b.account.margin_level, 0)}%`], ["Leverage", `1:${b.account.leverage}`]]} />
                   <KeyValue items={[["Login", <span key="l" className="font-mono">{b.account.login_masked ?? DASH}</span>], ["Server", b.account.server ?? DASH]]} />
                 </Grid>
-                <p className="mt-3 text-[11px] text-ink-3">As of <Timestamp iso={b.account.as_of} /> · broker allows trading: {b.account.trade_allowed_by_broker ? "yes" : "no"} · this platform: <strong>DISABLED</strong></p>
+                <p className="mt-3 text-[11px] text-ink-3"><T>As of</T> <Timestamp iso={b.account.as_of} /> · broker allows trading: {b.account.trade_allowed_by_broker ? "yes" : "no"} · this platform: <strong>DISABLED</strong></p>
               </>
             ) : (
               <EmptyState title={b.state === "rejected" ? `${(b.rejected_account_kind ?? "non-demo").toUpperCase()} account rejected` : "No account data"}>
@@ -397,7 +399,7 @@ export function SpecsCard() {
                 ) },
               { key: "origin", header: "Origin", cell: (s) => <OriginBadge origin={s.origin} /> },
               { key: "diag", header: "", cell: (s) => s.available
-                ? <Button onClick={() => setDiagnose(s.instrument)} title="Read-only: MT5's tick-value fields and order_calc_profit; no order">Diagnose</Button>
+                ? <Button onClick={() => setDiagnose(s.instrument)} title="Read-only: MT5's tick-value fields and order_calc_profit; no order"><T>Diagnose</T></Button>
                 : null },
             ]}
           />
@@ -425,7 +427,7 @@ function DiagnosticsDialog({ instrument, onClose }: { instrument: string; onClos
               ["MT5 order_calc_profit implies", d.tick_value_mt5_calc === null ? DASH : formatNumber(d.tick_value_mt5_calc, 4)],
             ]} />
             <table className="w-full text-right">
-              <thead className="text-ink-3"><tr><th className="text-left">Side</th><th>Lots</th><th>Open → close</th><th>MT5 profit</th><th>Implied tick value</th></tr></thead>
+              <thead className="text-ink-3"><tr><th className="text-left"><T>Side</T></th><th><T>Lots</T></th><th><T>Open → close</T></th><th><T>MT5 profit</T></th><th><T>Implied tick value</T></th></tr></thead>
               <tbody>
                 {d.calc.map((r) => (
                   <tr key={`${r.side}-${r.volume}`} className="num">
@@ -576,7 +578,7 @@ function SignalPaperCard() {
                 { key: "sl", header: "SL / TP", align: "right", hideBelow: "md",
                   cell: (t) => <span className="num text-xs">{formatPrice(t.stop_loss, t.instrument)} / {t.take_profit === null ? DASH : formatPrice(t.take_profit, t.instrument)}</span> },
                 { key: "status", header: "Status", cell: (t) => t.status === "open"
-                  ? <span className="text-xs">open · until <Timestamp iso={t.expires_at} /></span>
+                  ? <span className="text-xs"><T>open · until</T> <Timestamp iso={t.expires_at} /></span>
                   : <span className="text-xs">{REASONS[t.close_reason ?? ""] ?? t.close_reason} at {t.exit_price === null ? DASH : formatPrice(t.exit_price, t.instrument)}
                       {t.sizing?.exit_slippage != null && Math.abs(t.sizing.exit_slippage) > 0 && (
                         <span className={t.sizing.exit_slippage > 0 ? "text-amber-500" : "text-ink-3"}> · slippage {formatPrice(t.sizing.exit_slippage, t.instrument)}</span>

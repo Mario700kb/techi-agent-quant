@@ -1,3 +1,4 @@
+import { T } from "./i18n";
 // Operator sign-in for the dashboard (Phase 3.2a / M5, ADR-0015 §1-3).
 //
 // password -> TOTP (or a single-use recovery code) -> full session. An operator without TOTP
@@ -100,12 +101,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
   return (
     <AuthShell>
-      {phase.kind === "checking" && <p className="text-sm text-ink-3">Checking the session…</p>}
-      {phase.kind === "unreachable" && <p className="text-sm text-rose-600 dark:text-rose-300" role="alert">The dashboard cannot reach maq-api.</p>}
+      {phase.kind === "checking" && <p className="text-sm text-ink-3"><T>Checking the session…</T></p>}
+      {phase.kind === "unreachable" && <p className="text-sm text-rose-600 dark:text-rose-300" role="alert"><T>The dashboard cannot reach maq-api.</T></p>}
       {phase.kind === "not_configured" && (
         <div className="space-y-2 text-sm text-ink-2">
-          <p className="font-medium text-ink">No operator account exists yet.</p>
-          <p>On the host, run <code>maq-api secrets init</code> (once) and then <code>maq-api admin create --username &lt;name&gt;</code>. Then reload this page.</p>
+          <p className="font-medium text-ink"><T>No operator account exists yet.</T></p>
+          <p><T>On the host, run</T> <code>maq-api secrets init</code> (once) and then <code>maq-api admin create --username &lt;name&gt;</code>. Then reload this page.</p>
         </div>
       )}
       {phase.kind === "signed_out" && (
@@ -146,7 +147,7 @@ function AuthShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
       <div className="w-full max-w-sm rounded-xl border border-line bg-surface p-6 shadow-sm">
         <div className="mb-1 text-lg font-semibold text-ink">TECHI Agent Quant</div>
-        <div className="mb-5 text-xs text-ink-3">Operator sign-in · trading execution is disabled</div>
+        <div className="mb-5 text-xs text-ink-3"><T>Operator sign-in · trading execution is disabled</T></div>
         {children}
       </div>
     </div>
@@ -190,7 +191,7 @@ function PasswordStep({ message, onTotp, onEnrolment }: {
         <input className={field} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
       </label>
       {error && <p className="text-xs text-rose-600 dark:text-rose-300" role="alert">{error}</p>}
-      <button type="submit" className={primary} disabled={busy}>Continue</button>
+      <button type="submit" className={primary} disabled={busy}><T>Continue</T></button>
     </form>
   );
 }
@@ -227,7 +228,7 @@ function SecondFactorStep({ preAuthToken, onDone, onRestart }: {
           value={value} onChange={(e) => setValue(e.target.value)} required autoFocus />
       </label>
       {error && <p className="text-xs text-rose-600 dark:text-rose-300" role="alert">{error}</p>}
-      <button type="submit" className={primary} disabled={busy}>Sign in</button>
+      <button type="submit" className={primary} disabled={busy}><T>Sign in</T></button>
       <button type="button" className="text-xs text-ink-3 underline" onClick={() => { setUseRecovery(!useRecovery); setValue(""); }}>
         {useRecovery ? "Use an authenticator code" : "Use a recovery code instead"}
       </button>
@@ -269,17 +270,17 @@ function EnrolmentStep({ onDone }: { onDone: (csrf: string, codes: string[]) => 
   };
   return (
     <div className="space-y-3 text-sm" aria-label="Authenticator enrolment">
-      <p className="text-ink-2">This account has no authenticator yet. A second factor is mandatory.</p>
-      {!enrolment && <button type="button" className={primary} onClick={start} disabled={busy}>Set up an authenticator</button>}
+      <p className="text-ink-2"><T>This account has no authenticator yet. A second factor is mandatory.</T></p>
+      {!enrolment && <button type="button" className={primary} onClick={start} disabled={busy}><T>Set up an authenticator</T></button>}
       {enrolment && (
         <form onSubmit={confirm} className="space-y-3">
-          <p className="text-xs text-amber-600 dark:text-amber-300">Shown once. Add it to your authenticator app now.</p>
+          <p className="text-xs text-amber-600 dark:text-amber-300"><T>Shown once. Add it to your authenticator app now.</T></p>
           <div className="rounded-md bg-surface-2 p-2 font-mono text-xs break-all" aria-label="Authenticator secret">{enrolment.secret}</div>
-          <a className="text-xs text-accent underline break-all" href={enrolment.uri}>Open in an authenticator app</a>
+          <a className="text-xs text-accent underline break-all" href={enrolment.uri}><T>Open in an authenticator app</T></a>
           <label className="block text-xs text-ink-2">Code from the app
             <input className={field} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} required />
           </label>
-          <button type="submit" className={primary} disabled={busy}>Confirm</button>
+          <button type="submit" className={primary} disabled={busy}><T>Confirm</T></button>
         </form>
       )}
       {error && <p className="text-xs text-rose-600 dark:text-rose-300" role="alert">{error}</p>}
@@ -291,15 +292,15 @@ function RecoveryCodes({ codes, onContinue }: { codes: string[]; onContinue: () 
   const [saved, setSaved] = useState(false);
   return (
     <div className="space-y-3 text-sm" aria-label="Recovery codes">
-      <p className="font-medium text-ink">Recovery codes (shown once)</p>
-      <p className="text-xs text-ink-2">Each code works once, also when the credential store is unavailable. Store them offline.</p>
+      <p className="font-medium text-ink"><T>Recovery codes (shown once)</T></p>
+      <p className="text-xs text-ink-2"><T>Each code works once, also when the credential store is unavailable. Store them offline.</T></p>
       <ul className="grid grid-cols-2 gap-1 rounded-md bg-surface-2 p-2 font-mono text-xs">
         {codes.map((c) => <li key={c}>{c}</li>)}
       </ul>
       <label className="flex items-center gap-2 text-xs text-ink-2">
-        <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} /> I have stored these codes
+        <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} /> <T>I have stored these codes</T>
       </label>
-      <button type="button" className={primary} disabled={!saved} onClick={onContinue}>Continue to the dashboard</button>
+      <button type="button" className={primary} disabled={!saved} onClick={onContinue}><T>Continue to the dashboard</T></button>
     </div>
   );
 }
@@ -310,7 +311,7 @@ export function SessionControls() {
   return (
     <button type="button" onClick={() => void signOut()} title={`Signed in as ${session.operator.username}`}
       className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-ink-2 hover:bg-surface-2">
-      <LogOut className="size-3.5" /> Sign out
+      <LogOut className="size-3.5" /> <T>Sign out</T>
     </button>
   );
 }

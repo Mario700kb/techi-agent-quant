@@ -1,3 +1,4 @@
+import { T } from "../lib/i18n";
 // Admin confirmation for credential settings (ADR-0018): password + an authenticator code, or
 // nothing inside the session's 5-minute window (Amendment 1). Shared by Settings → AI Providers
 // and Settings → MT5 accounts. Secrets typed here live in component state only.
@@ -116,11 +117,11 @@ function ReauthDialog({ open, onClose, onDone, onExpired }: { open: Open; onClos
             </label>
           </>
         ) : (
-          <p className="text-xs text-ink-3">You confirmed with your password and code a moment ago; no code is needed.</p>
+          <p className="text-xs text-ink-3"><T>You confirmed with your password and code a moment ago; no code is needed.</T></p>
         )}
         {error && <p role="alert" className="text-xs text-rose-500">{error}</p>}
         <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose}><T>Cancel</T></Button>
           <Button type="submit" tone={open.danger ? "danger" : "primary"} disabled={busy || (open.credentials && (!password || !code))}>
             {busy ? "Working…" : open.confirmLabel}
           </Button>

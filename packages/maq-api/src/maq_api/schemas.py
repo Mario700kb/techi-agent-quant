@@ -630,6 +630,8 @@ class Preferences(Model):
     refresh_seconds: int = Field(default=15, ge=5, le=300)
     instruments: list[str] = Field(default_factory=list, max_length=30)
     timezone: Literal["utc", "local"] = "utc"
+    # dashboard language (2026-11-21): English by default, Albanian on request
+    language: Literal["en", "sq"] = "en"
 
     @field_validator("instruments")
     @classmethod
@@ -645,6 +647,7 @@ class PreferencesUpdate(Model):
     refresh_seconds: int | None = Field(default=None, ge=5, le=300)
     instruments: list[str] | None = Field(default=None, max_length=30)
     timezone: Literal["utc", "local"] | None = None
+    language: Literal["en", "sq"] | None = None
 
     @field_validator("instruments")
     @classmethod

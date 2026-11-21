@@ -1,8 +1,9 @@
 import { AlertTriangle, Inbox, Loader2, Lock, RefreshCw } from "lucide-react";
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 import { ApiError } from "../api/client";
 import { DASH, formatPercent, formatTimestamp, localZoneName, relativeTime, titleCase } from "../lib/format";
 import { actionTone, usePreferences } from "../lib/preferences";
+import { localizeRelative, useLanguage, useT, useTr } from "../lib/i18n";
 import { DOT_CLASSES, FRESHNESS, originStyle, readinessStyle, statusStyle, TONE_CLASSES, type Tone } from "../lib/status";
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
@@ -18,13 +19,14 @@ export function Card({ title, subtitle, actions, children, className, padded = t
   className?: string;
   padded?: boolean;
 }) {
+  const tr = useTr();
   return (
     <section className={cx("min-w-0 rounded-xl border border-line bg-surface shadow-sm shadow-black/5", className)}>
       {(title || actions) && (
         <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-line px-3 py-3 sm:px-4">
           <div className="min-w-0">
-            {title && <h2 className="truncate text-[15px] font-semibold tracking-tight text-ink">{title}</h2>}
-            {subtitle && <p className="mt-0.5 text-xs leading-relaxed text-ink-3">{subtitle}</p>}
+            {title && <h2 className="truncate text-[15px] font-semibold tracking-tight text-ink">{tr(title)}</h2>}
+            {subtitle && <p className="mt-0.5 text-xs leading-relaxed text-ink-3">{tr(subtitle)}</p>}
           </div>
           {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
         </header>
@@ -35,11 +37,12 @@ export function Card({ title, subtitle, actions, children, className, padded = t
 }
 
 export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
+  const tr = useTr();
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">{title}</h1>
-        {description && <p className="mt-1 max-w-3xl text-sm leading-relaxed text-ink-3">{description}</p>}
+        <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">{tr(title)}</h1>
+        {description && <p className="mt-1 max-w-3xl text-sm leading-relaxed text-ink-3">{tr(description)}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -57,6 +60,7 @@ export function Badge({ tone = "neutral", children, title, className }: {
   title?: string;
   className?: string;
 }) {
+  const tr = useTr();
   return (
     <span
       title={title}
@@ -66,7 +70,7 @@ export function Badge({ tone = "neutral", children, title, className }: {
         className,
       )}
     >
-      {children}
+      {tr(children)}
     </span>
   );
 }
@@ -77,10 +81,11 @@ export function StatusDot({ tone }: { tone: Tone }) {
 
 export function StatusPill({ state, label, title }: { state: string | null | undefined; label?: string; title?: string }) {
   const style = statusStyle(state);
+  const t = useT();
   return (
     <Badge tone={style.tone} title={title}>
       <StatusDot tone={style.tone} />
-      {label ?? style.label}
+      {t(label ?? style.label)}
     </Badge>
   );
 }
@@ -101,10 +106,11 @@ export function ActionBadge({ action }: { action: string | null | undefined }) {
 }
 
 export function ExecutionDisabledBadge({ compact = false }: { compact?: boolean }) {
+  const t = useT();
   return (
-    <Badge tone="bad" title="Broker writes are locked in code. No order can be sent.">
+    <Badge tone="bad" title={t("Broker writes are locked in code. No order can be sent.")}>
       <Lock className="size-3" aria-hidden />
-      {compact ? "EXECUTION DISABLED" : "TRADING EXECUTION: DISABLED"}
+      {t(compact ? "EXECUTION DISABLED" : "TRADING EXECUTION: DISABLED")}
     </Badge>
   );
 }
@@ -117,22 +123,24 @@ export function Stat({ label, value, hint, tone, children }: {
   tone?: Tone;
   children?: ReactNode;
 }) {
+  const tr = useTr();
   return (
     <div className="min-w-0">
-      <div className="text-xs font-medium text-ink-3">{label}</div>
+      <div className="text-xs font-medium text-ink-3">{tr(label)}</div>
       <div className={cx("mt-1 text-lg font-semibold text-ink", tone && "num")}>{value}</div>
-      {hint && <div className="mt-0.5 line-clamp-2 text-xs text-ink-3 [overflow-wrap:anywhere]">{hint}</div>}
+      {hint && <div className="mt-0.5 line-clamp-2 text-xs text-ink-3 [overflow-wrap:anywhere]">{tr(hint)}</div>}
       {children}
     </div>
   );
 }
 
 export function KeyValue({ items }: { items: Array<[ReactNode, ReactNode]> }) {
+  const tr = useTr();
   return (
     <dl className="divide-y divide-line text-sm">
       {items.map(([key, value], index) => (
         <div key={index} className="flex items-start justify-between gap-4 py-2 first:pt-0 last:pb-0">
-          <dt className="shrink-0 text-ink-3">{key}</dt>
+          <dt className="shrink-0 text-ink-3">{tr(key)}</dt>
           <dd className="min-w-0 text-right text-ink [overflow-wrap:anywhere]">{value ?? DASH}</dd>
         </div>
       ))}
@@ -142,13 +150,14 @@ export function KeyValue({ items }: { items: Array<[ReactNode, ReactNode]> }) {
 
 export function Timestamp({ iso, relative = true }: { iso: string | null | undefined; relative?: boolean }) {
   const { timezone } = usePreferences();
+  const language = useLanguage();
   if (!iso) return <span className="text-ink-3">{DASH}</span>;
   const absolute = formatTimestamp(iso, timezone);
   // The tooltip always carries both zones, so a reader never has to guess which one is shown.
   const both = `${formatTimestamp(iso, "utc")} · local ${formatTimestamp(iso, "local")} (${localZoneName()})`;
   return (
     <time dateTime={iso} title={both} className="whitespace-nowrap">
-      {relative ? relativeTime(iso) : absolute}
+      {relative ? localizeRelative(language, relativeTime(iso)) : absolute}
     </time>
   );
 }
@@ -166,16 +175,21 @@ export function ConfidenceBar({ value, basis }: { value: number | null | undefin
         <div className={cx("h-full rounded-full", heuristic ? "bg-slate-500" : "bg-accent")} style={{ width: `${pct * 100}%` }} />
       </div>
       <span className="num text-xs text-ink-2">{formatPercent(pct)}</span>
-      {heuristic && <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-3">heuristic</span>}
+      {heuristic && <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-3"><HeuristicLabel /></span>}
     </div>
   );
+}
+
+function HeuristicLabel() {
+  const t = useT();
+  return <>{t("heuristic")}</>;
 }
 
 /** Marks anything produced by simulated agents. Never omitted for simulated results. */
 export function SimulatedBadge({ title }: { title?: string }) {
   return (
     <Badge tone="warn" title={title ?? "Simulated agents (no AI provider). Not real AI analysis."}>
-      SIMULATED
+      {"SIMULATED"}
     </Badge>
   );
 }
@@ -204,17 +218,19 @@ export function EmptyState({ title, children, icon, action, compact }: {
   action?: ReactNode;
   compact?: boolean;
 }) {
+  const tr = useTr();
   return (
     <div className={cx("flex flex-col items-center justify-center gap-2 px-4 text-center", compact ? "py-5" : "py-10")} role="status">
       <div className="grid size-9 place-items-center rounded-full bg-surface-2 text-ink-3">{icon ?? <Inbox className="size-4" aria-hidden />}</div>
-      <div className="text-sm font-medium text-ink-2">{title}</div>
-      {children && <div className="max-w-md text-xs leading-relaxed text-ink-3 [overflow-wrap:anywhere]">{children}</div>}
+      <div className="text-sm font-medium text-ink-2">{tr(title)}</div>
+      {children && <div className="max-w-md text-xs leading-relaxed text-ink-3 [overflow-wrap:anywhere]">{tr(children)}</div>}
       {action && <div className="mt-1">{action}</div>}
     </div>
   );
 }
 
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  const t = useT();
   const message =
     error instanceof ApiError
       ? error.status === 0 || error.status >= 500
@@ -224,11 +240,11 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
   return (
     <div className="flex flex-col items-center gap-2 px-4 py-8 text-center" role="alert">
       <AlertTriangle className="size-6 text-rose-500" aria-hidden />
-      <div className="text-sm font-medium text-ink">Could not load this data</div>
-      <div className="max-w-md text-xs text-ink-3">{message}</div>
+      <div className="text-sm font-medium text-ink">{t("Could not load this data")}</div>
+      <div className="max-w-md text-xs text-ink-3">{t(message)}</div>
       {onRetry && (
         <button type="button" onClick={onRetry} className="mt-1 inline-flex items-center gap-1 rounded-md border border-line px-2 py-1 text-xs text-ink-2 hover:bg-surface-2">
-          <RefreshCw className="size-3" aria-hidden /> Retry
+          <RefreshCw className="size-3" aria-hidden /> {t("Retry")}
         </button>
       )}
     </div>
@@ -236,9 +252,10 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
 }
 
 export function Loading({ label = "Loading" }: { label?: string }) {
+  const t = useT();
   return (
     <div className="flex items-center justify-center gap-2 py-10 text-sm text-ink-3" role="status" aria-live="polite">
-      <Loader2 className="size-4 animate-spin" aria-hidden /> {label}…
+      <Loader2 className="size-4 animate-spin" aria-hidden /> {t(label)}…
     </div>
   );
 }
@@ -281,6 +298,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense }
   onRowClick?: (row: T) => void;
   dense?: boolean;
 }) {
+  const tr = useTr();
   if (rows.length === 0) return <>{empty ?? <EmptyState title="Nothing recorded yet" />}</>;
   return (
     <div className="max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:thin]" role="region" aria-label="Scrollable table" tabIndex={0}>
@@ -289,7 +307,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense }
           <tr className="border-b border-line text-left text-xs text-ink-3">
             {columns.map((column) => (
               <th key={column.key} scope="col" className={cx("whitespace-nowrap px-3 py-2 font-medium", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow])}>
-                {column.header}
+                {tr(column.header)}
               </th>
             ))}
           </tr>
@@ -317,10 +335,11 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense }
 }
 
 export function Notice({ tone = "info", title, children }: { tone?: Tone; title: string; children?: ReactNode }) {
+  const tr = useTr();
   return (
     <div className={cx("rounded-lg px-3 py-2 text-xs ring-1 ring-inset", TONE_CLASSES[tone])} role="note">
-      <div className="font-semibold">{title}</div>
-      {children && <div className="mt-0.5 opacity-90">{children}</div>}
+      <div className="font-semibold">{tr(title)}</div>
+      {children && <div className="mt-0.5 opacity-90">{tr(children)}</div>}
     </div>
   );
 }
@@ -364,12 +383,13 @@ export function Freshness({ ageSeconds, staleAfter, label = "updated" }: { ageSe
 
 /** One labelled status dimension, e.g. "Configured: yes". */
 export function Dimension({ label, value, tone, title }: { label: string; value: string; tone: Tone; title?: string }) {
+  const t = useT();
   return (
     <div className="flex min-w-0 items-center justify-between gap-2 rounded-md bg-surface-2 px-2 py-1" title={title}>
-      <span className="text-[10px] font-medium uppercase tracking-wider text-ink-3">{label}</span>
+      <span className="text-[10px] font-medium uppercase tracking-wider text-ink-3">{t(label)}</span>
       <span className={cx("inline-flex items-center gap-1 text-[11px] font-semibold", TEXT_TONE[tone])}>
         <StatusDot tone={tone} />
-        {value}
+        {t(value)}
       </span>
     </div>
   );
@@ -389,16 +409,18 @@ export function LimitGauge({ label, used, limitLabel, detail }: { label: string;
   const known = used !== null && used !== undefined && Number.isFinite(used);
   const pct = known ? Math.max(0, Math.min(1, used)) : 0;
   const tone: Tone = !known ? "neutral" : pct >= 1 ? "bad" : pct >= 0.7 ? "warn" : "ok";
+  const t = useT();
+  const tr = useTr();
   return (
     <div className="space-y-1.5">
       <div className="flex items-baseline justify-between gap-2 text-xs">
-        <span className="font-medium text-ink-2">{label}</span>
-        <span className="num text-ink-3">{known ? `${Math.round((used as number) * 100)}% of ${limitLabel}` : `unknown · ${limitLabel}`}</span>
+        <span className="font-medium text-ink-2">{t(label)}</span>
+        <span className="num text-ink-3">{known ? t("{p}% of {limit}", { p: Math.round((used as number) * 100), limit: t(limitLabel) }) : `${t("unknown")} · ${t(limitLabel)}`}</span>
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={1} aria-valuenow={known ? pct : undefined}>
         <div className={cx("h-full rounded-full", DOT_CLASSES[tone], !known && "opacity-0")} style={{ width: `${pct * 100}%` }} />
       </div>
-      {detail && <div className="text-[11px] text-ink-3">{detail}</div>}
+      {detail && <div className="text-[11px] text-ink-3">{tr(detail)}</div>}
     </div>
   );
 }
@@ -427,11 +449,16 @@ export function Modal({ title, children, onClose, labelledBy = "modal-title" }: 
     <div className="fixed inset-0 z-50 grid place-items-center p-4" role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
       <button type="button" aria-label="Close dialog" className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-line bg-surface p-4 shadow-2xl sm:p-5">
-        <h2 id={labelledBy} className="text-base font-semibold text-ink">{title}</h2>
+        <h2 id={labelledBy} className="text-base font-semibold text-ink"><TitleText text={title} /></h2>
         <div className="mt-3">{children}</div>
       </div>
     </div>
   );
+}
+
+function TitleText({ text }: { text: string }) {
+  const t = useT();
+  return <>{t(text)}</>;
 }
 
 export function Button({ children, onClick, disabled, tone = "neutral", type = "button", title }: {
@@ -447,10 +474,11 @@ export function Button({ children, onClick, disabled, tone = "neutral", type = "
     primary: "bg-sky-600 text-white hover:bg-sky-500",
     danger: "bg-rose-600 text-white hover:bg-rose-500",
   }[tone];
+  const tr = useTr();
   return (
     <button type={type} onClick={onClick} disabled={disabled} title={title}
       className={cx("inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50", styles)}>
-      {children}
+      {Children.map(children, (c) => tr(c))}
     </button>
   );
 }

@@ -9,6 +9,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   refresh_seconds: 15,
   instruments: [],
   timezone: "utc",
+  language: "en",
 };
 
 const PreferencesContext = createContext<Preferences>(DEFAULT_PREFERENCES);
@@ -19,6 +20,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     document.documentElement.classList.toggle("dark", preferences.theme === "dark");
   }, [preferences.theme]);
+  useEffect(() => {
+    document.documentElement.lang = preferences.language === "sq" ? "sq" : "en";
+  }, [preferences.language]);
   return <PreferencesContext.Provider value={preferences}>{children}</PreferencesContext.Provider>;
 }
 

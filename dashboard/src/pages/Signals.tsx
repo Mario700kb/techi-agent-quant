@@ -1,3 +1,4 @@
+import { T, useT } from "../lib/i18n";
 import { Drawer, KpiRow, KpiTile, PathStep, SectionTitle, TechDetails } from "../components/kit";
 import { agentColor, InstrumentChart } from "../components/market";
 import { CheckCircle2, Circle, X, XCircle } from "lucide-react";
@@ -36,6 +37,7 @@ export function filtersFromSearch(search: URLSearchParams): SignalFilters {
 }
 
 export function SignalsPage() {
+  const t = useT();
   const { signalId } = useParams();
   const [search, setSearch] = useSearchParams();
   const filters = useMemo(() => filtersFromSearch(search), [search]);
@@ -56,7 +58,7 @@ export function SignalsPage() {
       <div className="space-y-4">
         <SignalKpis />
         <Filters filters={filters} onChange={update} onReset={() => setSearch(new URLSearchParams(), { replace: true })} />
-        <Card title="Signal history" subtitle={signals.data ? `${signals.data.total} signal(s) · select a row for the decision path` : undefined} padded={false}>
+        <Card title="Signal history" subtitle={signals.data ? t("{n} signal(s) · select a row for the decision path", { n: signals.data.total }) : undefined} padded={false}>
           <QueryView query={signals}>
             {(page) => (
               <>
@@ -64,7 +66,7 @@ export function SignalsPage() {
                   rows={page.items}
                   rowKey={(s) => s.id}
                   onRowClick={(s) => navigate(`/signals/${s.id}?${search.toString()}`)}
-                  empty={<EmptyState title="No signals match">Signals appear once analysis cycles have been recorded.</EmptyState>}
+                  empty={<EmptyState title="No signals match"><T>Signals appear once analysis cycles have been recorded.</T></EmptyState>}
                   columns={[
                     { key: "when", header: "Time", cell: (s) => <Timestamp iso={s.created_at} /> },
                     { key: "instrument", header: "Instrument", cell: (s) => <span className="font-semibold text-ink">{s.instrument}{s.simulated && <span className="ml-1.5 align-middle"><Badge tone="warn">SIM</Badge></span>}</span> },
@@ -92,6 +94,7 @@ export function SignalsPage() {
 
 /** Totals from the API (one row each), real AI runs only. */
 function SignalKpis() {
+  const t = useT();
   const all = useSignals({ kind: "real", limit: 1 });
   const approved = useSignals({ kind: "real", risk: "approved", limit: 1 });
   const rejected = useSignals({ kind: "real", risk: "rejected", limit: 1 });
@@ -102,7 +105,7 @@ function SignalKpis() {
   return (
     <KpiRow>
       <KpiTile label="Real AI signals" value={show(n(all))} hint="simulated runs excluded" />
-      <KpiTile label="Directional (BUY / SELL)" value={show(directional)} hint={n(all) ? `${formatPercent((directional ?? 0) / n(all)!)} of fused decisions` : "—"} />
+      <KpiTile label="Directional (BUY / SELL)" value={show(directional)} hint={n(all) ? t("{p} of fused decisions", { p: formatPercent((directional ?? 0) / n(all)!) }) : "—"} />
       <KpiTile label="Approved by risk" value={show(n(approved))} hint="analysis only: never an execution permission" />
       <KpiTile label="Rejected by risk" value={show(n(rejected))} hint={<Link to="/risk" className="text-accent hover:underline">reasons in Risk Center →</Link>} />
     </KpiRow>
@@ -112,6 +115,7 @@ function SignalKpis() {
 const FILTER_LABELS: Record<string, string> = { instrument: "Instrument", timeframe: "Timeframe", agent: "Agent", outcome: "Outcome", risk: "Risk", date_from: "From", date_to: "To" };
 
 function Filters({ filters, onChange, onReset }: { filters: SignalFilters; onChange: (key: string, value: string) => void; onReset: () => void }) {
+  const t = useT();
   const instruments = useAnalysedInstruments();
   const timeframes = useAnalysedTimeframes();
   const agents = useAgents();
@@ -122,30 +126,30 @@ function Filters({ filters, onChange, onReset }: { filters: SignalFilters; onCha
       <form className="grid grid-cols-2 gap-3 p-3 sm:p-4 md:grid-cols-4 xl:grid-cols-8" onSubmit={(e) => e.preventDefault()} aria-label="Signal filters">
         <label className="text-xs font-medium text-ink-3">Instrument
           <select className={field} value={filters.instrument ?? ""} onChange={(e) => onChange("instrument", e.target.value)}>
-            <option value="">All</option>
+            <option value="">{t("All")}</option>
             {(instruments.data ?? []).map((i) => <option key={i} value={i}>{i}</option>)}
           </select>
         </label>
         <label className="text-xs font-medium text-ink-3">Timeframe
           <select className={field} value={filters.timeframe ?? ""} onChange={(e) => onChange("timeframe", e.target.value)}>
-            <option value="">All</option>
+            <option value="">{t("All")}</option>
             {(timeframes.data ?? []).map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </label>
         <label className="text-xs font-medium text-ink-3">Agent
           <select className={field} value={filters.agent ?? ""} onChange={(e) => onChange("agent", e.target.value)}>
-            <option value="">All</option>
+            <option value="">{t("All")}</option>
             {(agents.data ?? []).filter((a) => a.role === "research").map((a) => <option key={a.id} value={a.id}>{a.display_name}</option>)}
           </select>
         </label>
         <label className="text-xs font-medium text-ink-3">Outcome
           <select className={field} value={filters.outcome ?? ""} onChange={(e) => onChange("outcome", e.target.value)}>
-            <option value="">All</option><option value="BUY">BUY</option><option value="SELL">SELL</option><option value="HOLD">HOLD</option>
+            <option value="">{t("All")}</option><option value="BUY">BUY</option><option value="SELL">SELL</option><option value="HOLD">HOLD</option>
           </select>
         </label>
         <label className="text-xs font-medium text-ink-3">Risk
           <select className={field} value={filters.risk ?? ""} onChange={(e) => onChange("risk", e.target.value)}>
-            <option value="">All</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="not_applicable">N/A (hold)</option>
+            <option value="">{t("All")}</option><option value="approved">{t("Approved")}</option><option value="rejected">{t("Rejected")}</option><option value="not_applicable">{t("N/A (hold)")}</option>
           </select>
         </label>
         <label className="text-xs font-medium text-ink-3">From (UTC)
@@ -155,14 +159,14 @@ function Filters({ filters, onChange, onReset }: { filters: SignalFilters; onCha
           <input type="date" className={field} value={filters.date_to ?? ""} onChange={(e) => onChange("date_to", e.target.value)} />
         </label>
         <div className="flex items-end">
-          <button type="button" onClick={onReset} className="min-h-9 w-full rounded-md border border-line px-2 py-1.5 text-sm text-ink-2 hover:bg-surface-2">Reset filters</button>
+          <button type="button" onClick={onReset} className="min-h-9 w-full rounded-md border border-line px-2 py-1.5 text-sm text-ink-2 hover:bg-surface-2"><T>Reset filters</T></button>
         </div>
       </form>
       <div className="flex flex-wrap items-center gap-1.5 border-t border-line px-3 py-2 text-xs text-ink-3 sm:px-4">
-        <span>{active.length ? "Active filters" : "No filters: all signals"}</span>
+        <span>{t(active.length ? "Active filters" : "No filters: all signals")}</span>
         {active.map((k) => (
           <span key={k} className="inline-flex items-center gap-1 rounded-md bg-surface-2 py-0.5 pl-2 pr-0.5 text-ink-2">
-            {FILTER_LABELS[k]}: {String((filters as Record<string, unknown>)[k])}
+            {t(FILTER_LABELS[k]!)}: {String((filters as Record<string, unknown>)[k])}
             <button type="button" onClick={() => onChange(k, "")} aria-label={`Remove the ${FILTER_LABELS[k]} filter`} className="grid size-6 place-items-center rounded hover:bg-line">
               <X className="size-3" aria-hidden />
             </button>
@@ -254,8 +258,8 @@ function Pager({ total, offset, onPage }: { total: number; offset: number; onPag
     <div className="flex items-center justify-between border-t border-line px-4 py-2 text-xs text-ink-3">
       <span>{offset + 1}–{Math.min(offset + PAGE, total)} of {total}</span>
       <div className="flex gap-2">
-        <button type="button" disabled={offset === 0} onClick={() => onPage(Math.max(0, offset - PAGE))} className="rounded border border-line px-2 py-1 disabled:opacity-40">Previous</button>
-        <button type="button" disabled={offset + PAGE >= total} onClick={() => onPage(offset + PAGE)} className="rounded border border-line px-2 py-1 disabled:opacity-40">Next</button>
+        <button type="button" disabled={offset === 0} onClick={() => onPage(Math.max(0, offset - PAGE))} className="rounded border border-line px-2 py-1 disabled:opacity-40"><T>Previous</T></button>
+        <button type="button" disabled={offset + PAGE >= total} onClick={() => onPage(offset + PAGE)} className="rounded border border-line px-2 py-1 disabled:opacity-40"><T>Next</T></button>
       </div>
     </div>
   );
@@ -276,7 +280,7 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
         {(signal) => (
           <>
             <section>
-              <SectionTitle>Decision path</SectionTitle>
+              <SectionTitle><T>Decision path</T></SectionTitle>
               <div className="grid gap-2 sm:grid-cols-3">
                 <PathStep step={1} title="Fusion" value={<ActionBadge action={signal.research_action} />}
                   detail={<>agreement {formatPercent(signal.fusion?.agreement_ratio)} · score {formatNumber(signal.fusion?.directional_score)}</>} />
@@ -291,17 +295,17 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
                 <div className="rounded-lg border border-line p-2">
                   <InstrumentChart instrument={signal.instrument} timeframe="M15" count={400} height={280} initialCount={70} focusT={Date.parse(signal.created_at)} markT={Date.parse(signal.created_at)} showVolume={false} />
                 </div>
-                <p className="mt-1.5 text-[11px] text-ink-3">The last 400 M15 DEMO bars are loaded; an older signal has no candle to mark.</p>
+                <p className="mt-1.5 text-[11px] text-ink-3"><T>The last 400 M15 DEMO bars are loaded; an older signal has no candle to mark.</T></p>
               </section>
             )}
             <section>
-              <SectionTitle>Voting and fusion</SectionTitle>
+              <SectionTitle><T>Voting and fusion</T></SectionTitle>
               <VoteBar signal={signal} large />
               <p className="mt-3 text-sm leading-relaxed text-ink-2" data-testid="fusion-explanation">{explainFusion(signal)}</p>
               <div className="mt-3"><Lifecycle signal={signal} /></div>
             </section>
             <section>
-              <SectionTitle>Agent votes</SectionTitle>
+              <SectionTitle><T>Agent votes</T></SectionTitle>
               <div className="overflow-hidden rounded-lg border border-line">
                 <DataTable
                   rows={signal.agents}
@@ -318,13 +322,13 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
               </div>
             </section>
             <section>
-              <SectionTitle>Reasons and warnings</SectionTitle>
+              <SectionTitle><T>Reasons and warnings</T></SectionTitle>
               {signal.warnings?.items?.length ? (
                 <ul className="mb-3 flex flex-wrap gap-1.5 text-sm">
                   {signal.warnings.items.map((w) => <li key={w}><Badge tone="warn">{w}</Badge></li>)}
                 </ul>
               ) : (
-                <p className="mb-3 text-sm text-ink-3">No risk notes or warnings recorded.</p>
+                <p className="mb-3 text-sm text-ink-3"><T>No risk notes or warnings recorded.</T></p>
               )}
               <div className="space-y-2">
                 {signal.agents.map((a) => (
@@ -345,7 +349,7 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
                 ["Data origin", <OriginBadge key="o" origin={signal.data_origin} />],
               ]} />
             </TechDetails>
-            <Notice tone="info" title="Analysis only — not an execution permission">Broker writes are locked in code. An approved signal can only open a PAPER position.</Notice>
+            <Notice tone="info" title="Analysis only — not an execution permission"><T>Broker writes are locked in code. An approved signal can only open a PAPER position.</T></Notice>
           </>
         )}
       </QueryView>
@@ -355,7 +359,7 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
 
 export function Lifecycle({ signal }: { signal: SignalView }) {
   const stages = signal.lifecycle?.stages ?? [];
-  if (!stages.length) return <p className="text-sm text-ink-3">No lifecycle recorded.</p>;
+  if (!stages.length) return <p className="text-sm text-ink-3"><T>No lifecycle recorded.</T></p>;
   return (
     <ol className="space-y-2" aria-label="Signal lifecycle">
       {stages.map((stage) => {
@@ -394,7 +398,7 @@ function FusionHistory({ instrument }: { instrument?: string }) {
               { key: "agreement", header: "Agreement", align: "right", cell: (f) => <span className="num">{formatPercent(f.agreement_ratio)}</span> },
               { key: "score", header: "Score", align: "right", cell: (f) => <span className="num">{formatNumber(f.directional_score)}</span> },
               { key: "confidence", header: "Avg confidence", cell: (f) => <ConfidenceBar value={f.average_confidence} /> },
-              { key: "regime", header: "Regime", cell: (f) => <>{titleCase(f.regime)} {f.regime_ok === false && <Badge tone="warn">no agreement</Badge>}</> },
+              { key: "regime", header: "Regime", cell: (f) => <>{titleCase(f.regime)} {f.regime_ok === false && <Badge tone="warn"><T>no agreement</T></Badge>}</> },
             ]}
           />
         )}

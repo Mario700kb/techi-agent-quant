@@ -317,6 +317,19 @@ def test_preferences_validate_and_persist(client: TestClient) -> None:
     assert "one-time code" in settings["schedules"]["manual_analysis_trigger"]
 
 
+def test_the_dashboard_language_is_a_stored_preference(client: TestClient) -> None:
+    assert client.get("/api/v1/settings").json()["preferences"]["language"] == "en"  # default
+    ok = client.put("/api/v1/settings/preferences", json={"language": "sq"})
+    assert ok.status_code == 200 and ok.json()["language"] == "sq"
+    assert client.get("/api/v1/settings").json()["preferences"]["language"] == "sq"
+    # other preferences are kept, and only the two languages are accepted
+    assert (
+        client.put("/api/v1/settings/preferences", json={"refresh_seconds": 20}).json()["language"]
+        == "sq"
+    )
+    assert client.put("/api/v1/settings/preferences", json={"language": "fr"}).status_code == 422
+
+
 def test_fixtures_are_labelled_and_removable(client: TestClient) -> None:
     from maq_api import fixtures
 

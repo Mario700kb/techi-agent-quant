@@ -1,3 +1,4 @@
+import { T } from "../lib/i18n";
 import { ArrowLeft } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { useRun } from "../api/hooks";
@@ -39,7 +40,7 @@ export function RunPage() {
     <>
       <PageHeader
         title="Analysis result"
-        actions={<Link to="/agents" className="inline-flex items-center gap-1 text-xs text-accent hover:underline"><ArrowLeft className="size-3" /> Agents</Link>}
+        actions={<Link to="/agents" className="inline-flex items-center gap-1 text-xs text-accent hover:underline"><ArrowLeft className="size-3" /> <T>Agents</T></Link>}
       />
       <QueryView query={query}>{(detail) => <RunBody detail={detail} />}</QueryView>
     </>
@@ -94,7 +95,7 @@ function RunBody({ detail }: { detail: RunDetail }) {
               />
             </div>
           ) : (
-            <p className="text-sm text-ink-3">No fusion decision: the run produced no usable agent signal.</p>
+            <p className="text-sm text-ink-3"><T>No fusion decision: the run produced no usable agent signal.</T></p>
           )}
           {detail.fusion_explanation.length > 0 && (
             <ul className="mt-3 list-disc space-y-1 pl-4 text-xs text-ink-2" aria-label="Fusion explanation">
@@ -131,7 +132,7 @@ function RunBody({ detail }: { detail: RunDetail }) {
               <Lifecycle signal={signal} />
             </div>
           ) : (
-            <p className="text-sm text-ink-3">No signal for this run.</p>
+            <p className="text-sm text-ink-3"><T>No signal for this run.</T></p>
           )}
         </Card>
       </Grid>
@@ -160,7 +161,7 @@ export function VotesCard({ votes, simulated }: { votes: Vote[]; simulated: bool
       actions={simulated ? <SimulatedBadge /> : undefined}
     >
       {votes.length === 0 ? (
-        <p className="text-sm text-ink-3">No agent took part in this run.</p>
+        <p className="text-sm text-ink-3"><T>No agent took part in this run.</T></p>
       ) : (
         <div className="space-y-3">
           {total > 0 && (
@@ -177,7 +178,7 @@ export function VotesCard({ votes, simulated }: { votes: Vote[]; simulated: bool
               return (
                 <div key={action} className="rounded-md border border-line p-2">
                   <div className={cx("mb-1 font-mono text-xs font-bold", actionTone(action, price_colors))}>{action} · {group.length}</div>
-                  {group.length === 0 ? <p className="text-[11px] text-ink-3">no votes</p> : (
+                  {group.length === 0 ? <p className="text-[11px] text-ink-3"><T>no votes</T></p> : (
                     <ul className="space-y-1">
                       {group.map((v) => (
                         <li key={v.agent_id} className="flex items-center justify-between gap-2 text-xs">
@@ -214,7 +215,7 @@ function ProvenanceCard({ provenance }: { provenance: RunProvenance }) {
             ["Cost acknowledged", provenance.cost_acknowledged ? "yes" : "no"],
             ["Automatic retries", String(provenance.retries)],
             ["Paper trade", !provenance.paper_trade ? DASH : provenance.paper_trade.opened
-              ? <Link key="p" to="/trading" className="text-xs text-sky-500 hover:underline">opened (PAPER)</Link>
+              ? <Link key="p" to="/trading" className="text-xs text-sky-500 hover:underline"><T>opened (PAPER)</T></Link>
               : <span key="p" className="text-xs text-ink-3">not opened: {provenance.paper_trade.reason}</span>],
             ["Code", provenance.code ? <span key="b" className="font-mono text-xs">{provenance.code.build}{provenance.code.branch ? ` (${provenance.code.branch})` : ""}</span> : "UNKNOWN"],
           ]}

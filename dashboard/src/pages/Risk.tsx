@@ -1,3 +1,4 @@
+import { T, useT } from "../lib/i18n";
 import { Lock } from "lucide-react";
 import { useRisk, useSignalPaper } from "../api/hooks";
 import { Meter, Ribbon } from "../components/kit";
@@ -48,18 +49,19 @@ function LimitTable({ title, values }: { title: string; values: Record<string, u
           items={entries.map(([key, value]) => [
             titleCase(key),
             <span key={key} className="num">
-              {value === null ? "not set" : typeof value === "number" ? (value < 1 && value > 0 ? fraction(value) : formatNumber(value, value % 1 ? 2 : 0)) : String(value)}
+              {value === null ? <T>not set</T> : typeof value === "number" ? (value < 1 && value > 0 ? fraction(value) : formatNumber(value, value % 1 ? 2 : 0)) : String(value)}
             </span>,
           ])}
         />
       ) : (
-        <p className="text-sm text-ink-3">Not available.</p>
+        <p className="text-sm text-ink-3"><T>Not available.</T></p>
       )}
     </Card>
   );
 }
 
 function RiskStatusCard({ data }: { data: RiskOverview }) {
+  const t = useT();
   const live = data.live_daily;
   const limit = live?.daily_loss_limit ?? (data.limits?.daily_level?.daily_loss_limit as number | undefined) ?? null;
   const loss = live?.pnl_today_fraction !== null && live?.pnl_today_fraction !== undefined ? Math.max(0, -live.pnl_today_fraction) : null;
@@ -73,19 +75,19 @@ function RiskStatusCard({ data }: { data: RiskOverview }) {
         <LimitGauge
           label="Daily loss"
           used={loss !== null && limit ? loss / limit : null}
-          limitLabel={limit ? `${formatPercent(limit, 1)} limit` : "no limit set"}
-          detail={live ? <span className="inline-flex flex-wrap items-center gap-1">P&L today <Money value={live.pnl_today} origin={live.origin} signed /> · {live.trades_today} closed trade(s)</span> : "No DEMO deal history (gateway not connected): the daily-loss check fails closed."}
+          limitLabel={limit ? t("{p} limit", { p: formatPercent(limit, 1) }) : "no limit set"}
+          detail={live ? <span className="inline-flex flex-wrap items-center gap-1"><T>P&L today</T> <Money value={live.pnl_today} origin={live.origin} signed /> · {live.trades_today} closed trade(s)</span> : "No DEMO deal history (gateway not connected): the daily-loss check fails closed."}
         />
         <LimitGauge
           label="Drawdown from initial balance"
           used={dd !== null && maxDd ? dd / maxDd : null}
-          limitLabel={maxDd ? `${formatPercent(maxDd, 0)} hard stop` : "not set"}
+          limitLabel={maxDd ? t("{p} hard stop", { p: formatPercent(maxDd, 0) }) : "not set"}
           detail={data.account_state ? `from ${String(data.account_state.source)}` : "No account state recorded yet."}
         />
         <LimitGauge
           label="Open positions"
           used={open !== null && maxPos ? open / maxPos : null}
-          limitLabel={maxPos ? `max ${maxPos}` : "no maximum set"}
+          limitLabel={maxPos ? t("max {n}", { n: maxPos }) : "no maximum set"}
           detail={open === null ? "Positions unknown (not shown as zero)." : `${open} open (${data.exposure.origin.toUpperCase()})`}
         />
       </div>
@@ -101,7 +103,7 @@ function ReasonBars({ reasons }: { reasons: Record<string, number> }) {
     <ul className="space-y-2" aria-label="Rejection reasons">
       {entries.map(([reason, count]) => (
         <li key={reason} className="text-xs">
-          <div className="flex justify-between gap-2"><span className="text-ink-2 [overflow-wrap:anywhere]">{titleCase(reason)}</span><span className="num text-ink-3">{count}</span></div>
+          <div className="flex justify-between gap-2"><span className="text-ink-2 [overflow-wrap:anywhere]"><T>{titleCase(reason)}</T></span><span className="num text-ink-3">{count}</span></div>
           <div className="mt-1 h-1.5 rounded-full bg-surface-2"><div className="h-full rounded-full bg-rose-500/80" style={{ width: `${(count / max) * 100}%` }} /></div>
         </li>
       ))}
@@ -159,12 +161,13 @@ function ThrottleCard({ data }: { data: RiskOverview }) {
             </li>
           ))}
         </ul>
-      ) : <p className="text-sm text-ink-3">No throttle configured.</p>}
+      ) : <p className="text-sm text-ink-3"><T>No throttle configured.</T></p>}
     </Card>
   );
 }
 
 function RiskBody({ data }: { data: RiskOverview }) {
+  const t = useT();
   const exec = data.execution;
   const ks = data.kill_switch;
   return (
@@ -173,8 +176,8 @@ function RiskBody({ data }: { data: RiskOverview }) {
       <Ribbon label="Risk state" items={[
         { label: "Risk enforcement", value: <StatusPill state={data.enforcement_enabled === null ? "unknown" : data.enforcement_enabled ? "enforced" : "enforcement_off"} />, hint: "risk_config.yaml · enforcement.enabled" },
         { label: "Kill switch", value: <StatusPill state={ks.engaged ? "halted" : "ok"} label={ks.engaged ? `Engaged (${ks.mode})` : "Released"} />, hint: ks.engaged ? ks.reason : "operated from the host CLI only" },
-        { label: "Broker writes", value: <Badge tone="bad"><Lock className="size-3" aria-hidden />DISABLED</Badge>, hint: `${exec.phase} · mode ${exec.mode}` },
-        { label: "Decisions today (UTC)", value: <span className="text-sm text-ink"><b className="text-emerald-400">{data.decisions_today.approved}</b> approved · <b className="text-rose-400">{data.decisions_today.rejected}</b> rejected · {data.decisions_today.not_applicable} hold</span>, hint: `${data.refused_executions} refused execution(s) · ${data.safety_events.length} safety event(s)` },
+        { label: "Broker writes", value: <Badge tone="bad"><Lock className="size-3" aria-hidden /><T>DISABLED</T></Badge>, hint: `${exec.phase} · ${t("mode")} ${exec.mode}` },
+        { label: "Decisions today (UTC)", value: <span className="text-sm text-ink"><b className="text-emerald-400">{data.decisions_today.approved}</b> {t("approved")} · <b className="text-rose-400">{data.decisions_today.rejected}</b> {t("rejected")} · {data.decisions_today.not_applicable} HOLD</span>, hint: t("{r} refused execution(s) · {s} safety event(s)", { r: data.refused_executions, s: data.safety_events.length }) },
       ]} />
 
       <Grid className="lg:grid-cols-3">
@@ -197,7 +200,7 @@ function RiskBody({ data }: { data: RiskOverview }) {
               title: e.message,
               detail: e.category,
             }))}
-            empty={<EmptyState compact title="No safety events">No refusals, non-DEMO accounts or kill-switch changes recorded.</EmptyState>}
+            empty={<EmptyState compact title="No safety events"><T>No refusals, non-DEMO accounts or kill-switch changes recorded.</T></EmptyState>}
           />
         </Card>
       </Grid>
@@ -242,7 +245,7 @@ function RiskBody({ data }: { data: RiskOverview }) {
               ]}
             />
           ) : (
-            <EmptyState title="No daily state recorded">Written by the trading loop (logs/daily_state.json).</EmptyState>
+            <EmptyState title="No daily state recorded"><T>Written by the trading loop (logs/daily_state.json).</T></EmptyState>
           )}
         </Card>
         <Card title="Position sizing">
@@ -256,14 +259,14 @@ function RiskBody({ data }: { data: RiskOverview }) {
               ]}
             />
           ) : (
-            <p className="text-sm text-ink-3">Not available.</p>
+            <p className="text-sm text-ink-3"><T>Not available.</T></p>
           )}
         </Card>
       </Grid>
 
       <Grid className="md:grid-cols-2 xl:grid-cols-4">
         <Card title="Execution authorization" actions={<Lock className="size-4 text-rose-500" aria-hidden />}>
-          <Stat label="Broker writes" value={<Badge tone="bad">DISABLED</Badge>} hint={`${exec.phase} · mode ${exec.mode}`} />
+          <Stat label="Broker writes" value={<Badge tone="bad">DISABLED</Badge>} hint={`${exec.phase} · ${t("mode")} ${exec.mode}`} />
           <ul className="mt-3 space-y-1 text-xs text-ink-2">
             {exec.rules.map((rule) => <li key={rule}>• {rule}</li>)}
           </ul>

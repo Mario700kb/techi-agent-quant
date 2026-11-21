@@ -1,3 +1,4 @@
+import { T, useT } from "../lib/i18n";
 import { SettingsTabs } from "../components/kit";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
@@ -46,7 +47,7 @@ function SettingsBody({ data }: { data: SettingsView }) {
               ["Eligible account types", data.execution.allowed_account_kinds.map((k) => k.toUpperCase()).join(", ")],
             ]}
           />
-          <p className="mt-3 text-xs text-ink-3">These protections are mandatory and cannot be changed from the dashboard.</p>
+          <p className="mt-3 text-xs text-ink-3"><T>These protections are mandatory and cannot be changed from the dashboard.</T></p>
         </Card>
       </Grid>
       <Grid className="lg:grid-cols-3">
@@ -60,7 +61,7 @@ function SettingsBody({ data }: { data: SettingsView }) {
               </span>,
             ])}
           />
-          <p className="mt-3 text-xs text-ink-3">CLI agents: config/model_config.yaml and config/deepseek_config.yaml. API keys: <Link to="/settings/ai-providers" className="text-sky-500 hover:underline">Settings → AI Providers</Link>.</p>
+          <p className="mt-3 text-xs text-ink-3"><T>CLI agents: config/model_config.yaml and config/deepseek_config.yaml. API keys:</T> <Link to="/settings/ai-providers" className="text-sky-500 hover:underline"><T>Settings → AI Providers</T></Link>.</p>
         </Card>
         <Card title="Analysis schedules">
           <KeyValue items={Object.entries(data.schedules).map(([k, v]) => [titleCase(k), <span key={k} className="text-xs">{v === null ? DASH : String(v)}</span>])} />
@@ -70,7 +71,7 @@ function SettingsBody({ data }: { data: SettingsView }) {
         </Card>
       </Grid>
       <Card title="Risk parameters" subtitle="config/risk_config.yaml (validated; capped by the hard limits in code)">
-        {data.risk ? <RiskParams risk={data.risk} /> : <p className="text-sm text-ink-3">Not available.</p>}
+        {data.risk ? <RiskParams risk={data.risk} /> : <p className="text-sm text-ink-3"><T>Not available.</T></p>}
       </Card>
     </div>
   );
@@ -113,37 +114,43 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
     event.preventDefault();
     save.mutate({ ...draft, instruments: instruments.split(/[\s,]+/).filter(Boolean) });
   };
-  const field = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
-  const error = save.error instanceof ApiError ? "The API rejected these values (check the instrument symbols and the refresh interval)." : save.error ? "Could not save." : null;
+  const t = useT();
+  const field = "mt-1 min-h-9 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
+  const error = save.error instanceof ApiError ? t("The API rejected these values (check the instrument symbols and the refresh interval).") : save.error ? t("Could not save.") : null;
   return (
     <Card title="Display preferences">
       <form onSubmit={submit} className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-label="Display preferences">
-        <label className="text-xs text-ink-3">Theme
+        <label className="text-xs text-ink-3">{t("Language")}
+          <select className={field} value={draft.language ?? "en"} onChange={(e) => setDraft({ ...draft, language: e.target.value as NonNullable<Preferences["language"]> })}>
+            <option value="en">English</option><option value="sq">Shqip</option>
+          </select>
+        </label>
+        <label className="text-xs text-ink-3">{t("Theme")}
           <select className={field} value={draft.theme} onChange={(e) => setDraft({ ...draft, theme: e.target.value as Preferences["theme"] })}>
-            <option value="dark">Dark</option><option value="light">Light</option>
+            <option value="dark">{t("Dark")}</option><option value="light">{t("Light")}</option>
           </select>
         </label>
-        <label className="text-xs text-ink-3">Up / down colours
+        <label className="text-xs text-ink-3">{t("Up / down colours")}
           <select className={field} value={draft.price_colors} onChange={(e) => setDraft({ ...draft, price_colors: e.target.value as Preferences["price_colors"] })}>
-            <option value="green_up">Green up / red down</option><option value="red_up">Red up / green down</option><option value="colorblind">Colour-blind (blue / orange)</option>
+            <option value="green_up">{t("Green up / red down")}</option><option value="red_up">{t("Red up / green down")}</option><option value="colorblind">{t("Colour-blind (blue / orange)")}</option>
           </select>
         </label>
-        <label className="text-xs text-ink-3">Time zone
+        <label className="text-xs text-ink-3">{t("Time zone")}
           <select className={field} value={draft.timezone} onChange={(e) => setDraft({ ...draft, timezone: e.target.value as Preferences["timezone"] })}>
-            <option value="utc">UTC</option><option value="local">Browser local time</option>
+            <option value="utc">UTC</option><option value="local">{t("Browser local time")}</option>
           </select>
         </label>
-        <label className="text-xs text-ink-3">Refresh interval (seconds, 5–300)
+        <label className="text-xs text-ink-3">{t("Refresh interval (seconds, 5–300)")}
           <input type="number" min={5} max={300} className={field} value={draft.refresh_seconds} onChange={(e) => setDraft({ ...draft, refresh_seconds: Number(e.target.value) })} />
         </label>
-        <label className="text-xs text-ink-3 sm:col-span-2">Monitored instruments (comma-separated)
+        <label className="text-xs text-ink-3 sm:col-span-2">{t("Monitored instruments (comma-separated)")}
           <input className={field} value={instruments} onChange={(e) => setInstruments(e.target.value)} placeholder="XAUUSD, EURUSD, GBPUSD" />
         </label>
         <div className="flex items-center gap-3 sm:col-span-2">
-          <button type="submit" disabled={save.isPending} className="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50">
-            Save preferences
+          <button type="submit" disabled={save.isPending} className="min-h-9 rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50">
+            {t("Save preferences")}
           </button>
-          {save.isSuccess && <span className="text-xs text-emerald-500">Saved.</span>}
+          {save.isSuccess && <span className="text-xs text-emerald-500">{t("Saved.")}</span>}
           {error && <span className="text-xs text-rose-500" role="alert">{error}</span>}
         </div>
       </form>
@@ -161,6 +168,7 @@ function AnalysisPreferencesPanel() {
 }
 
 function AnalysisPreferencesForm({ config }: { config: AnalysisConfigView }) {
+  const t = useT();
   const client = useQueryClient();
   const [draft, setDraft] = useState<AnalysisPreferences>(config.preferences);
   useEffect(() => setDraft(config.preferences), [config.preferences]);
@@ -174,8 +182,8 @@ function AnalysisPreferencesForm({ config }: { config: AnalysisConfigView }) {
     <form onSubmit={submit} aria-label="AI analysis preferences" className="grid gap-3 sm:grid-cols-2">
       <label className="text-xs text-ink-3">Default mode
         <select className={field} value={draft.default_mode} onChange={(e) => setDraft({ ...draft, default_mode: e.target.value as AnalysisPreferences["default_mode"] })}>
-          <option value="offline_simulation">Offline simulation (free)</option>
-          <option value="research">Research (paid providers)</option>
+          <option value="offline_simulation">{t("Offline simulation (free)")}</option>
+          <option value="research">{t("Research (paid providers)")}</option>
         </select>
       </label>
       <label className="text-xs text-ink-3">Default timeframe
@@ -184,7 +192,7 @@ function AnalysisPreferencesForm({ config }: { config: AnalysisConfigView }) {
         </select>
       </label>
       <fieldset className="text-xs text-ink-3 sm:col-span-2">
-        <legend>Default agents and estimated cost per call (USD)</legend>
+        <legend><T>Default agents and estimated cost per call (USD)</T></legend>
         <div className="mt-1 grid gap-2 sm:grid-cols-2">
           {RESEARCH.map(([id, label]) => (
             <div key={id} className="flex items-center gap-2 rounded-md border border-line px-2 py-1.5">
@@ -205,12 +213,12 @@ function AnalysisPreferencesForm({ config }: { config: AnalysisConfigView }) {
             </div>
           ))}
         </div>
-        <p className="mt-1 text-[11px] text-ink-3">Estimates are shown in the confirmation dialog; they do not enable or limit anything. Paid analysis itself is enabled only on the server.</p>
+        <p className="mt-1 text-[11px] text-ink-3"><T>Estimates are shown in the confirmation dialog; they do not enable or limit anything. Paid analysis itself is enabled only on the server.</T></p>
       </fieldset>
       <div className="flex items-center gap-3 sm:col-span-2">
-        <button type="submit" disabled={save.isPending} className="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50">Save analysis preferences</button>
-        {save.isSuccess && <span className="text-xs text-emerald-500">Saved.</span>}
-        {save.isError && <span className="text-xs text-rose-500" role="alert">The API rejected these values.</span>}
+        <button type="submit" disabled={save.isPending} className="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-50"><T>Save analysis preferences</T></button>
+        {save.isSuccess && <span className="text-xs text-emerald-500"><T>Saved.</T></span>}
+        {save.isError && <span className="text-xs text-rose-500" role="alert"><T>The API rejected these values.</T></span>}
       </div>
     </form>
   );

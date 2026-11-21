@@ -1,3 +1,4 @@
+import { T, useT } from "../lib/i18n";
 // Settings → AI Providers (ADR-0018, plan F3).
 //
 // API keys are write-only: a key typed here is sent once and never comes back (the API serves
@@ -98,7 +99,7 @@ function ScheduleCard({ ask, paidEnabled }: { ask: Ask; paidEnabled: boolean }) 
       <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
         Scheduled analysis
         <Badge tone={current.enabled ? "warn" : "neutral"}>{current.enabled ? `ON · every ${current.interval_minutes} min` : "OFF"}</Badge>
-        {current.enabled && !paidEnabled && <Badge tone="bad">PAUSED: real AI analysis is OFF</Badge>}
+        {current.enabled && !paidEnabled && <Badge tone="bad"><T>PAUSED: real AI analysis is OFF</T></Badge>}
       </div>
       <p className="text-xs text-ink-3">
         Runs a real (paid) analysis on a schedule, through the same checks as a manual run: fresh DEMO data only (a closed market is skipped),
@@ -133,7 +134,7 @@ function ScheduleCard({ ask, paidEnabled }: { ask: Ask; paidEnabled: boolean }) 
         </div>
       </fieldset>
       <fieldset className="text-xs text-ink-3">
-        <legend>Agents</legend>
+        <legend><T>Agents</T></legend>
         <div className="mt-1 flex flex-wrap gap-2">
           {["claude", "gpt", "gemini", "deepseek"].map((a) => (
             <label key={a} className="flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-sm text-ink">
@@ -149,7 +150,7 @@ function ScheduleCard({ ask, paidEnabled }: { ask: Ask; paidEnabled: boolean }) 
         <Button tone="primary" disabled={!changed} onClick={() => save(draft, "Save the schedule", "Save")}>Save</Button>
         {changed && <span className="text-xs font-medium text-amber-500">Unsaved changes: press Save (the server still uses {current.max_runs_per_day} a day, every {current.interval_minutes} min).</span>}
         {current.enabled ? (
-          <Button onClick={() => save({ enabled: false }, "Turn scheduled analysis OFF", "Turn OFF")}>Turn OFF</Button>
+          <Button onClick={() => save({ enabled: false }, "Turn scheduled analysis OFF", "Turn OFF")}><T>Turn OFF</T></Button>
         ) : (
           <Button tone="primary" disabled={!value.instruments.length || !value.agents.length}
             onClick={() => save({ ...draft, enabled: true }, "Turn scheduled analysis ON", "Turn ON and confirm costs", true,
@@ -193,7 +194,7 @@ function PaidAnalysisCard({ info, ask }: { info: AiProvidersView; ask: Ask }) {
             : on
               ? "Paid runs can be requested on the AI Agents page; each needs its own confirmation and counts against the daily limit."
               : "Keys can be stored and tested for free. Turn this on to allow paid runs (each still needs its own confirmation)."}
-          {info.paid_analysis_switch.updated_at && <> Last change: <Timestamp iso={info.paid_analysis_switch.updated_at} />.</>}
+          {info.paid_analysis_switch.updated_at && <> <T>Last change:</T> <Timestamp iso={info.paid_analysis_switch.updated_at} />.</>}
         </p>
       </div>
       <Button tone={on ? "neutral" : "primary"} disabled={!info.paid_analysis_allowed && !on} onClick={toggle}>
@@ -204,9 +205,10 @@ function PaidAnalysisCard({ info, ask }: { info: AiProvidersView; ask: Ask }) {
 }
 
 function ProviderCard({ provider, accounts, ask }: { provider: AiProviderInfo; accounts: AiAccountView[]; ask: Ask }) {
+  const t = useT();
   const [adding, setAdding] = useState(false);
   return (
-    <Card title={provider.label} subtitle={`API key ${provider.key_hint}`} actions={<KeyRound className="size-4 text-ink-3" aria-hidden />}>
+    <Card title={provider.label} subtitle={`${t("API key")} ${provider.key_hint}`} actions={<KeyRound className="size-4 text-ink-3" aria-hidden />}>
       <div className="space-y-4">
         {accounts.map((account) => <AccountPanel key={account.id} account={account} ask={ask} />)}
         {accounts.length === 0 || adding ? (
@@ -263,6 +265,7 @@ function modelOptions(account: AiAccountView): string[] {
 }
 
 function AccountPanel({ account, ask }: { account: AiAccountView; ask: Ask }) {
+  const t = useT();
   const [draft, setDraft] = useState<AiAccountSettings>({});
   const [newKey, setNewKey] = useState<string | null>(null);
   // Reset the draft when the account changes on the server (not on every poll).
@@ -298,7 +301,7 @@ function AccountPanel({ account, ask }: { account: AiAccountView; ask: Ask }) {
         <label className="text-xs text-ink-3">Model
           {options.length > 0 ? (
             <select className={FIELD} value={model ?? ""} onChange={(e) => setDraft({ ...draft, default_model: e.target.value || null })}>
-              {!model && <option value="">Choose a model</option>}
+              {!model && <option value="">{t("Choose a model")}</option>}
               {options.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
           ) : (
@@ -330,11 +333,11 @@ function AccountPanel({ account, ask }: { account: AiAccountView; ask: Ask }) {
               onChange={(e) => setNewKey(e.target.value)} />
           </label>
           <Button type="submit" tone="primary" disabled={!newKey.trim()}>Replace</Button>
-          <Button onClick={() => setNewKey(null)}>Cancel</Button>
+          <Button onClick={() => setNewKey(null)}><T>Cancel</T></Button>
         </form>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button tone="primary" disabled={!changed} onClick={() => update("Save account settings", draft, "Save")}>Save settings</Button>
+        <Button tone="primary" disabled={!changed} onClick={() => update("Save account settings", draft, "Save")}><T>Save settings</T></Button>
         {account.enabled ? (
           <Button onClick={() => update(`Disable ${account.name}`, { enabled: false }, "Disable")}>Disable</Button>
         ) : (
@@ -345,20 +348,20 @@ function AccountPanel({ account, ask }: { account: AiAccountView; ask: Ask }) {
           title: `Test the ${account.provider_label} key`, confirmLabel: "Run free test",
           detail: "Lists the provider's models. No prompt is sent and nothing is charged.",
           run: (r) => aiConfig.test(account.id, r),
-        })}>Test connection</Button>
+        })}><T>Test connection</T></Button>
         <Button onClick={() => setNewKey("")}>{account.key ? "Replace key" : "Add key"}</Button>
         {account.key && (
           <Button tone="danger" onClick={() => ask({
             title: `Delete the ${account.provider_label} key`, confirmLabel: "Delete key", danger: true,
             detail: "The account is disabled until a new key is stored.",
             run: (r) => aiConfig.deleteKey(account.id, r),
-          })}>Delete key</Button>
+          })}><T>Delete key</T></Button>
         )}
         <Button tone="danger" onClick={() => ask({
           title: `Delete account ${account.name}`, confirmLabel: "Delete account", danger: true,
           detail: "The account and its key are removed. Past analysis results stay.",
           run: (r) => aiConfig.remove(account.id, r),
-        })}>Delete account</Button>
+        })}><T>Delete account</T></Button>
       </div>
     </section>
   );

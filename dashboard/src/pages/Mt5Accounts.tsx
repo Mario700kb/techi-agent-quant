@@ -1,3 +1,4 @@
+import { T } from "../lib/i18n";
 // Settings → MT5 accounts (ADR-0018 §5, plan F4).
 //
 // DEMO accounts only. "Activate" logs the MT5 terminal into the account through the gateway's
@@ -130,7 +131,7 @@ function AddAccountForm({ ask, first }: { ask: Ask; first: boolean }) {
             onChange={(e) => setPassword(e.target.value)} />
         </label>
         <div className="sm:col-span-2">
-          <Button type="submit" tone="primary" disabled={!label.trim() || !server.trim() || !login.trim() || !password}>Store account</Button>
+          <Button type="submit" tone="primary" disabled={!label.trim() || !server.trim() || !login.trim() || !password}><T>Store account</T></Button>
         </div>
       </form>
     </Card>
@@ -174,7 +175,7 @@ function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; 
         <Button disabled={label.trim() === account.label || !label.trim()} onClick={() => ask({
           title: "Rename account", confirmLabel: "Save",
           run: (r) => mt5Config.update(account.id, account.version, r, { label: label.trim() }),
-        })}>Save label</Button>
+        })}><T>Save label</T></Button>
       </div>
       {newPassword !== null && (
         <form aria-label="Replace MT5 password" className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
@@ -191,7 +192,7 @@ function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; 
               onChange={(e) => setNewPassword(e.target.value)} />
           </label>
           <Button type="submit" tone="primary" disabled={!newPassword}>Replace</Button>
-          <Button onClick={() => setNewPassword(null)}>Cancel</Button>
+          <Button onClick={() => setNewPassword(null)}><T>Cancel</T></Button>
         </form>
       )}
       <div className="flex flex-wrap gap-2">
@@ -200,7 +201,7 @@ function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; 
             title: `Stop managing ${account.label}`, confirmLabel: "Stop managing",
             detail: "The terminal stays logged in as it is; the api stops restoring this account after restarts.",
             run: (r) => mt5Config.deactivate(account.id, r),
-          })}>Stop managing</Button>
+          })}><T>Stop managing</T></Button>
         ) : (
           <Button tone="primary" disabled={!gatewayAdmin || !account.password}
             title={!gatewayAdmin ? "The gateway admin route is not configured" : !account.password ? "Store a password first" : undefined}
@@ -211,7 +212,7 @@ function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; 
               done: () => void client.invalidateQueries({ queryKey: ["market"] }),
             })}>Activate</Button>
         )}
-        <Button onClick={() => setNewPassword("")}>Replace password</Button>
+        <Button onClick={() => setNewPassword("")}><T>Replace password</T></Button>
         <Button tone="danger" onClick={() => ask({
           title: `Delete ${account.label}`, confirmLabel: "Delete account", danger: true,
           detail: account.is_active ? "This is the active account: the terminal stays logged in, but the api stops managing it." : "The account and its password are removed.",

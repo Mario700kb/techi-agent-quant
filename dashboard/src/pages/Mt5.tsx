@@ -1,3 +1,4 @@
+import { T } from "../lib/i18n";
 import { useBroker, useEvents } from "../api/hooks";
 import type { BrokerView, EventView } from "../api/types";
 import { Link } from "react-router";
@@ -18,7 +19,7 @@ export function Mt5Page() {
         description="The MetaTrader 5 DEMO account through the TECHI gateway — read-only. Nothing on this page can send anything to the broker."
         actions={
           <span className="flex items-center gap-2">
-            <Link to="/settings/mt5-accounts" className="text-xs text-sky-500 hover:underline">Manage DEMO accounts</Link>
+            <Link to="/settings/mt5-accounts" className="text-xs text-sky-500 hover:underline"><T>Manage DEMO accounts</T></Link>
             {broker.data && <StatusPill state={broker.data.state} />}
           </span>
         }
@@ -35,7 +36,7 @@ export function Mt5Page() {
               <Ribbon label="MT5 link" items={[
                 { label: "Gateway link", value: <StatusPill state={b.state} />, hint: b.detail ?? (b.endpoint_transport ? titleCase(b.endpoint_transport) : "not configured") },
                 { label: "MT5 terminal", value: <StatusPill state={b.terminal_connected === null ? "unknown" : b.terminal_connected ? "connected" : "disconnected"} label={b.terminal_connected === null ? "Unknown" : b.terminal_connected ? "Trade server connected" : "Not connected"} />, hint: b.terminal_build ? `build ${b.terminal_build} · ping ${formatLatency(b.terminal_ping_ms)}` : "terminal status unknown" },
-                { label: "Write routes", value: <Badge tone="bad"><Lock className="size-3" aria-hidden />LOCKED</Badge>, hint: b.gateway_execution ? `gateway execution: ${titleCase(b.gateway_execution)}` : "broker writes are locked in code" },
+                { label: "Write routes", value: <Badge tone="bad"><Lock className="size-3" aria-hidden /><T>LOCKED</T></Badge>, hint: b.gateway_execution ? `gateway execution: ${titleCase(b.gateway_execution)}` : "broker writes are locked in code" },
                 { label: "Account", value: b.account ? <Badge tone={b.account.kind === "demo" ? "info" : "bad"}>{b.account.kind.toUpperCase()}</Badge> : <Badge tone="neutral">NONE</Badge>, hint: b.account ? `${b.account.server ?? DASH} · ${b.account.login_masked ?? ""}` : "no account data" },
               ]} />
               <AccountTiles b={b} />
@@ -73,7 +74,7 @@ function AccountTiles({ b }: { b: BrokerView }) {
     <Card title="Account" subtitle="Read from the broker; never edited here">
       {a.kind !== "demo" && (
         <div className="mb-3">
-          <Notice tone="bad" title={`${a.kind.toUpperCase()} account`}>Shown read-only. Only DEMO accounts are ever eligible for execution.</Notice>
+          <Notice tone="bad" title={`${a.kind.toUpperCase()} account`}><T>Shown read-only. Only DEMO accounts are ever eligible for execution.</T></Notice>
         </div>
       )}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">

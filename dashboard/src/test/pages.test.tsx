@@ -217,7 +217,7 @@ describe("Settings", () => {
     const put = calls.find((c) => c.method === "PUT")!;
     expect(put.url).toBe("/api/v1/settings/preferences");
     expect(put.body).toMatchObject({ theme: "light", instruments: ["XAUUSD", "EURUSD"] });
-    expect(Object.keys(put.body as object).sort()).toEqual(["instruments", "price_colors", "refresh_seconds", "theme", "timezone"]);
+    expect(Object.keys(put.body as object).sort()).toEqual(["instruments", "language", "price_colors", "refresh_seconds", "theme", "timezone"]);
     expect(screen.getByText(/cannot be changed from the dashboard/)).toBeInTheDocument();
     // The only writes the UI ever makes:
     expect(calls.filter((c) => c.method !== "GET").every((c) => c.url === "/api/v1/settings/preferences")).toBe(true);

@@ -1,3 +1,4 @@
+import { T } from "../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, CircleDashed, PlugZap, RefreshCw, XCircle } from "lucide-react";
 import { useState } from "react";
@@ -47,7 +48,7 @@ export function HealthPage() {
             title="Re-read logs/cycles and the paper state now (local files only; no AI call, no MT5)"
             className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-2 hover:bg-surface-2 disabled:opacity-50"
           >
-            <RefreshCw className="size-3.5" aria-hidden /> Re-read engine output
+            <RefreshCw className="size-3.5" aria-hidden /> <T>Re-read engine output</T>
           </button>
         }
       />
@@ -148,7 +149,7 @@ export function HealthPage() {
                   ]}
                 />
               ) : (
-                <EmptyState title="No engine event log yet">Created by the engine pipeline (maq-engine) when it first records an event.</EmptyState>
+                <EmptyState title="No engine event log yet"><T>Created by the engine pipeline (maq-engine) when it first records an event.</T></EmptyState>
               )
             }
           </QueryView>
@@ -213,7 +214,7 @@ function ConnectionMap({ health }: { health: Health }) {
         <Hop title="Dashboard" state="ok" detail={`this browser · ${nodes.dashboard?.location ?? "read-only towards brokers"}`} />
       </div>
       {topology?.warnings.map((w) => <p key={w} className="mt-2 text-[11px] text-amber-500">{w}</p>)}
-      <p className="mt-2 text-[11px] text-ink-3">The gateway token stays on the backend; the browser only talks to the API. All API times are UTC.</p>
+      <p className="mt-2 text-[11px] text-ink-3"><T>The gateway token stays on the backend; the browser only talks to the API. All API times are UTC.</T></p>
     </Card>
   );
 }
@@ -237,9 +238,9 @@ export function GatewayDiagnosticsCard() {
           <li className="pt-1 text-xs"><Badge tone={report.data.passed ? "ok" : "bad"}>{report.data.passed ? "ALL CHECKS PASSED" : "CHECK FAILED"}</Badge> <span className="text-ink-3"><Timestamp iso={report.data.ran_at} /></span></li>
         </ol>
       ) : report.isError ? (
-        <Notice tone="bad" title="Diagnostics could not run">The API did not answer.</Notice>
+        <Notice tone="bad" title="Diagnostics could not run"><T>The API did not answer.</T></Notice>
       ) : (
-        <EmptyState compact title="Not run yet">Runs configuration, endpoint policy, reachability, execution lock, token, terminal, account type and a quote check.</EmptyState>
+        <EmptyState compact title="Not run yet"><T>Runs configuration, endpoint policy, reachability, execution lock, token, terminal, account type and a quote check.</T></EmptyState>
       )}
     </Card>
   );

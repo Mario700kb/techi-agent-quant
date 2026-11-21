@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAgents, useBars, useLiveTick, useSignalPaper, useSignals } from "../api/hooks";
 import type { LiveTickView, SignalPaperTradeView, SignalView } from "../api/types";
 import { formatPercent, priceDigits } from "../lib/format";
+import { T, useT } from "../lib/i18n";
 import { CandleChart, toCandles, type Candle, type ChartLevels, type ChartMarker } from "./CandleChart";
 import { cx, EmptyState, Loading } from "./ui";
 
@@ -70,6 +71,7 @@ export function useLiveCandles(instrument: string, timeframe: string, completed:
 }
 
 export function LiveBadge({ tick }: { tick: LiveTickView | undefined }) {
+  const t = useT();
   if (!tick) return null;
   const fresh = tick.available && tick.age_seconds !== null && tick.age_seconds < 10;
   const age = tick.age_seconds;
@@ -77,7 +79,7 @@ export function LiveBadge({ tick }: { tick: LiveTickView | undefined }) {
     <span className={cx("inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2 text-[11px] font-semibold", fresh ? "border-emerald-500/40 text-emerald-400" : "border-line text-ink-3")}
       title={tick.available ? `last tick ${tick.time ?? "?"} (${age?.toFixed(1)}s ago)` : tick.detail ?? "no live quote"}>
       <i className={cx("size-2 rounded-full", fresh ? "animate-pulse bg-emerald-400 motion-reduce:animate-none" : "bg-ink-3")} />
-      {fresh ? "LIVE PRICE" : tick.available && age !== null ? `last tick ${age < 3600 ? `${Math.round(age / 60)} min` : `${Math.round(age / 3600)} h`} ago` : "no live ticks"}
+      {fresh ? t("LIVE PRICE") : tick.available && age !== null ? t("last tick {age} ago", { age: age < 3600 ? `${Math.round(age / 60)} min` : `${Math.round(age / 3600)} h` }) : t("no live ticks")}
     </span>
   );
 }
@@ -107,18 +109,19 @@ export function InstrumentChart({ instrument, timeframe = "M15", height, compact
   const forming = useMemo(() => (bars.data?.forming ? toCandles([bars.data.forming])[0] ?? null : null), [bars.data]);
   const { candles } = useLiveCandles(instrument, timeframe, completed, forming, tick);
   const livePrice = tick?.available && tick.bid !== null ? tick.bid : null;
+  const t = useT();
   if (bars.isPending) return compact ? <div style={{ height }} /> : <Loading label="Loading bars" />;
   if (bars.isError || !bars.data) {
     return compact
-      ? <div className="grid place-items-center text-[11px] text-ink-3" style={{ height }}>bars unavailable</div>
-      : <EmptyState title="Bars unavailable">The API could not be reached for {instrument} bars.</EmptyState>;
+      ? <div className="grid place-items-center text-[11px] text-ink-3" style={{ height }}>{t("bars unavailable")}</div>
+      : <EmptyState title="Bars unavailable">{t("The API could not be reached for {instrument} bars.", { instrument })}</EmptyState>;
   }
   if (!bars.data.available || bars.data.bars.length < 2) {
     return compact
-      ? <div className="grid place-items-center px-2 text-center text-[11px] text-ink-3" style={{ height }} title={bars.data.detail ?? undefined}>no bars · {bars.data.detail ?? "unavailable"}</div>
+      ? <div className="grid place-items-center px-2 text-center text-[11px] text-ink-3" style={{ height }} title={bars.data.detail ?? undefined}>{t("no bars")} · {bars.data.detail ?? t("unavailable")}</div>
       : (
-        <EmptyState title={`No ${timeframe} bars for ${instrument}`} compact>
-          {bars.data.detail ?? "The DEMO account returned no bars."} Bars are read from the MT5 DEMO account only; nothing is drawn without them.
+        <EmptyState title={t("No {timeframe} bars for {instrument}", { timeframe, instrument })} compact>
+          {bars.data.detail ?? t("The DEMO account returned no bars.")} {t("Bars are read from the MT5 DEMO account only; nothing is drawn without them.")}
         </EmptyState>
       );
   }
@@ -159,7 +162,7 @@ export function ConsensusHeatmap({ limit = 12 }: { limit?: number }) {
   const agents = useAgents();
   const rows = (signals.data?.items ?? []).filter((s) => !s.simulated).slice(0, limit).reverse();
   if (signals.isPending) return <Loading />;
-  if (!rows.length) return <EmptyState title="No real AI decisions yet" compact>Each analysis run adds a column here.</EmptyState>;
+  if (!rows.length) return <EmptyState title="No real AI decisions yet" compact>{"Each analysis run adds a column here."}</EmptyState>;
   const ids = [...new Set([...AGENT_ORDER, ...rows.flatMap((s) => s.agents.map((a) => a.agent_id))])].filter((id) => rows.some((s) => s.agents.some((a) => a.agent_id === id)) || AGENT_ORDER.includes(id));
   const name = (id: string) => agents.data?.find((a) => a.id === id)?.display_name ?? id;
   const cols = `minmax(4.5rem,auto) repeat(${rows.length}, minmax(1.4rem, 1fr))`;
@@ -183,7 +186,7 @@ export function ConsensusHeatmap({ limit = 12 }: { limit?: number }) {
               })}
             </Row>
           ))}
-          <Row label={<b className="text-ink">Fusion</b>}>
+          <Row label={<b className="text-ink"><T>Fusion</T></b>}>
             {rows.map((s) => (
               <Link key={s.id} to={`/signals/${s.id}`} title={`Open ${s.instrument} ${s.research_action}`}
                 className={cx("grid h-7 place-items-center rounded font-mono text-[11px] font-semibold ring-1 ring-inset ring-white/25 hover:ring-white/60", CELL[s.research_action])}>
@@ -191,7 +194,7 @@ export function ConsensusHeatmap({ limit = 12 }: { limit?: number }) {
               </Link>
             ))}
           </Row>
-          <Row label="Risk">
+          <Row label={<T>Risk</T>}>
             {rows.map((s) => (
               <span key={s.id} className={cx("text-center text-xs font-bold", s.risk_outcome === "approved" ? "text-emerald-400" : s.risk_outcome === "rejected" ? "text-rose-400" : "text-ink-3")}
                 title={s.risk_outcome}>{s.risk_outcome === "approved" ? "✓" : s.risk_outcome === "rejected" ? "✕" : "·"}</span>
@@ -200,10 +203,10 @@ export function ConsensusHeatmap({ limit = 12 }: { limit?: number }) {
         </div>
       </div>
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-3">
-        <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-emerald-500/75" />B buy</span>
-        <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-rose-500/75" />S sell</span>
-        <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-slate-600/60" />H hold</span>
-        <span>– abstained · ✓ approved · ✕ rejected · click Fusion to open</span>
+        <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-emerald-500/75" />B BUY</span>
+        <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-rose-500/75" />S SELL</span>
+        <span className="inline-flex items-center gap-1"><i className="size-2.5 rounded-sm bg-slate-600/60" />H HOLD</span>
+        <span><T>– abstained · ✓ approved · ✕ rejected · click Fusion to open</T></span>
       </div>
     </div>
   );
@@ -220,6 +223,7 @@ function Row({ label, children }: { label: React.ReactNode; children: React.Reac
 
 /** A semicircle gauge of a used limit; unknown is drawn empty and says so. */
 export function SemiGauge({ value, max, format, label }: { value: number | null | undefined; max: number | null | undefined; format: (v: number) => string; label: string }) {
+  const t = useT();
   const known = value !== null && value !== undefined && max !== null && max !== undefined && max > 0;
   const r = known ? Math.min(1, Math.max(0, value / max)) : 0;
   const tone = !known ? "var(--color-ink-3)" : r >= 0.9 ? "#e5534b" : r >= 0.66 ? "#e0a526" : "var(--color-accent)";
@@ -232,9 +236,9 @@ export function SemiGauge({ value, max, format, label }: { value: number | null 
         <path d={`M${cx0 - R},${cy}A${R},${R} 0 0 1 ${cx0 + R},${cy}`} fill="none" className="stroke-surface-2" strokeWidth={13} strokeLinecap="round" />
         {known && <path d={`M${cx0 - R},${cy}A${R},${R} 0 0 1 ${ex.toFixed(1)},${ey.toFixed(1)}`} fill="none" stroke={tone} strokeWidth={13} strokeLinecap="round" />}
         <text x={cx0} y={cy - 14} textAnchor="middle" fontSize={30} fontWeight={650} className="fill-ink">{known ? format(value) : "—"}</text>
-        <text x={cx0} y={cy + 10} textAnchor="middle" fontSize={16} className="fill-ink-3">{known ? `of ${format(max)}` : "unknown"}</text>
+        <text x={cx0} y={cy + 10} textAnchor="middle" fontSize={16} className="fill-ink-3">{known ? t("of {max}", { max: format(max) }) : t("unknown")}</text>
       </svg>
-      <figcaption className="-mt-1 text-xs text-ink-2">{label}</figcaption>
+      <figcaption className="-mt-1 text-xs text-ink-2">{t(label)}</figcaption>
     </figure>
   );
 }

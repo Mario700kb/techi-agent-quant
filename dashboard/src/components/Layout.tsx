@@ -6,6 +6,9 @@ import { useBroker, useHealth, useLiveUpdates } from "../api/hooks";
 import { managementNote } from "../api/types";
 import { localZoneName } from "../lib/format";
 import { usePreferences } from "../lib/preferences";
+import { useLanguage, useT } from "../lib/i18n";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api } from "../api/client";
 import { Badge, cx, ExecutionDisabledBadge, StatusPill } from "./ui";
 
 export interface NavItem {
@@ -62,11 +65,12 @@ function Brand({ collapsed = false }: { collapsed?: boolean }) {
 }
 
 function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
+  const t = useT();
   return (
     <nav aria-label="Main" className="flex flex-1 flex-col overflow-y-auto px-2 py-2">
       {NAV_GROUPS.map(({ group, items }) => (
         <div key={group} className="mb-2">
-          {!collapsed && <div className="px-3 pb-1 pt-2 text-[11px] font-semibold tracking-wide text-ink-3/80">{group}</div>}
+          {!collapsed && <div className="px-3 pb-1 pt-2 text-[11px] font-semibold tracking-wide text-ink-3/80">{t(group)}</div>}
           {collapsed && <div className="mx-3 my-2 border-t border-line" aria-hidden />}
           {items.map(({ to, label, icon: Icon }) => (
             <NavLink
@@ -74,8 +78,8 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
               to={to}
               end={to === "/" || to === "/settings"}
               onClick={onNavigate}
-              title={collapsed ? label : undefined}
-              aria-label={collapsed ? label : undefined}
+              title={collapsed ? t(label) : undefined}
+              aria-label={collapsed ? t(label) : undefined}
               className={({ isActive }) =>
                 cx(
                   "flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
@@ -85,7 +89,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
               }
             >
               <Icon className="size-4 shrink-0" aria-hidden />
-              {!collapsed && label}
+              {!collapsed && t(label)}
             </NavLink>
           ))}
         </div>
@@ -120,15 +124,16 @@ export function UtcClock({ now: fixed }: { now?: Date } = {}) {
 }
 
 function SidebarFooter({ collapsed, onToggle }: { collapsed: boolean; onToggle?: () => void }) {
+  const t = useT();
   return (
     <div className="space-y-2 border-t border-line p-3 text-[11px] text-ink-3">
       {!collapsed && <ExecutionDisabledBadge compact />}
-      {!collapsed && <p>Monitoring, paper and AI analysis only. No order can be sent from this dashboard.</p>}
+      {!collapsed && <p>{t("Monitoring, paper and AI analysis only. No order can be sent from this dashboard.")}</p>}
       {onToggle && (
-        <button type="button" onClick={onToggle} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+        <button type="button" onClick={onToggle} aria-label={t(collapsed ? "Expand sidebar" : "Collapse sidebar")}
           className={cx("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs text-ink-3 hover:bg-surface-2 hover:text-ink", collapsed && "justify-center")}>
           <ChevronsLeft className={cx("size-4 transition-transform", collapsed && "rotate-180")} aria-hidden />
-          {!collapsed && "Collapse sidebar"}
+          {!collapsed && t("Collapse sidebar")}
         </button>
       )}
     </div>
@@ -143,7 +148,26 @@ function readCollapsed(): boolean {
   }
 }
 
+/** SQ / EN switch: stored in the operator's preferences on the server (every device follows). */
+function LanguageSwitch() {
+  const language = useLanguage();
+  const client = useQueryClient();
+  const save = useMutation({ mutationFn: api.updatePreferences, onSuccess: () => void client.invalidateQueries({ queryKey: ["settings"] }) });
+  const next = language === "sq" ? "en" : "sq";
+  return (
+    <button type="button" onClick={() => save.mutate({ language: next })} disabled={save.isPending}
+      aria-label={language === "sq" ? "Switch the dashboard to English" : "Kalo dashboard-in në shqip"}
+      title={language === "sq" ? "English" : "Shqip"}
+      className="inline-flex min-h-8 items-center gap-1 rounded-md border border-line px-2 font-mono text-[11px] font-semibold text-ink-2 hover:bg-surface-2">
+      <span className={language === "sq" ? "text-ink" : "text-ink-3"}>SQ</span>
+      <span className="text-ink-3">/</span>
+      <span className={language === "en" ? "text-ink" : "text-ink-3"}>EN</span>
+    </button>
+  );
+}
+
 export function Layout({ children }: { children: ReactNode }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const live = useLiveUpdates();
@@ -170,7 +194,7 @@ export function Layout({ children }: { children: ReactNode }) {
       return !value;
     });
   };
-  const brokerLabel = broker.data ? `MT5 ${broker.data.state.replace("_", " ")}${managementNote(broker.data) ? ` · ${managementNote(broker.data)}` : ""}` : "MT5 …";
+  const brokerLabel = broker.data ? `MT5 ${t(broker.data.state.replace("_", " "))}${managementNote(broker.data) ? ` · ${t(managementNote(broker.data)!)}` : ""}` : "MT5 …";
   return (
     <div className="flex min-h-full">
       {/* tablet: icon rail; desktop: full sidebar unless collapsed */}
@@ -211,16 +235,17 @@ export function Layout({ children }: { children: ReactNode }) {
             <button type="button" aria-label="Open navigation" onClick={() => setOpen(true)} className="grid size-10 place-items-center rounded-md text-ink-2 hover:bg-surface-2 md:hidden">
               <Menu className="size-5" />
             </button>
-            <div className="min-w-0 truncate text-sm font-medium text-ink-2">{current?.label ?? "TECHI Agent Quant"}</div>
+            <div className="min-w-0 truncate text-sm font-medium text-ink-2">{current ? t(current.label) : "TECHI Agent Quant"}</div>
             <div className="ml-auto flex items-center gap-1.5 sm:order-last sm:ml-0">
               <span className="hidden lg:inline-flex"><ExecutionDisabledBadge /></span>
               <span className="lg:hidden"><ExecutionDisabledBadge compact /></span>
+              <LanguageSwitch />
               <span className="hidden sm:inline-flex"><SessionControls /></span>
             </div>
             {/* the link states: their own scrollable row on a phone, inline from sm up; never hidden */}
             <div className="order-last -mx-1 flex w-full items-center gap-1.5 overflow-x-auto px-1 sm:order-none sm:mx-0 sm:ml-auto sm:w-auto sm:gap-2 sm:px-0">
               <UtcClock />
-              <span className="hidden 2xl:inline-flex"><Badge tone="neutral">MONITORING ONLY</Badge></span>
+              <span className="hidden 2xl:inline-flex"><Badge tone="neutral">{t("MONITORING ONLY")}</Badge></span>
               <span className="hidden xl:inline-flex">
                 <Badge tone="neutral" title="Times are shown in this zone; hover a time for both UTC and local">{timezone === "utc" ? "UTC" : localZoneName()}</Badge>
               </span>
@@ -245,8 +270,8 @@ export function Layout({ children }: { children: ReactNode }) {
           <span className="font-mono" title={build?.commit ?? "no git metadata"}>
             {build ? `${build.build}${build.branch ? ` (${build.branch})` : ""}` : health.data ? "build UNKNOWN" : "build …"}
           </span>
-          {health.data?.restart_required && <span className="text-amber-500">· restart required</span>}
-          <span>· based on multi-agent-quant (MIT) · trading execution disabled</span>
+          {health.data?.restart_required && <span className="text-amber-500">· {t("restart required")}</span>}
+          <span>· {t("based on multi-agent-quant (MIT) · trading execution disabled")}</span>
         </footer>
       </div>
 
@@ -256,12 +281,12 @@ export function Layout({ children }: { children: ReactNode }) {
           <NavLink key={to} to={to} end={to === "/"}
             className={({ isActive }) => cx("flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium", isActive ? "text-sky-400" : "text-ink-3")}>
             <Icon className="size-5" aria-hidden />
-            {label}
+            {t(label)}
           </NavLink>
         ))}
         <button type="button" onClick={() => setOpen(true)} className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-ink-3">
           <MoreHorizontal className="size-5" aria-hidden />
-          More
+          {t("More")}
         </button>
       </nav>
     </div>

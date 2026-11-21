@@ -2,6 +2,7 @@ import { Minus, Plus, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BarView, Preferences } from "../api/types";
 import { usePreferences } from "../lib/preferences";
+import { useT } from "../lib/i18n";
 
 /** One OHLC candle, open time in epoch ms. */
 export interface Candle {
@@ -105,6 +106,7 @@ export function CandleChart({
   livePrice, focusT, markT, initialCount = 100, label, toolbar,
 }: CandleChartProps) {
   const { price_colors, timezone } = usePreferences();
+  const t = useT();
   const colors = candleColors(price_colors);
   const [boxRef, width] = useWidth<HTMLDivElement>();
   const [count, setCount] = useState(initialCount);
@@ -278,7 +280,7 @@ export function CandleChart({
           <span>L <b className="font-medium text-ink">{fmt(shown.l)}</b></span>
           <span>C <b className="font-medium text-ink">{fmt(shown.c)}</b></span>
           <span style={{ color: shown.c >= shown.o ? colors.up : colors.down }}>{shown.c >= shown.o ? "+" : "−"}{Math.abs((shown.c / shown.o - 1) * 100).toFixed(2)}%</span>
-          <span className="hidden sm:inline">Vol <b className="font-medium text-ink">{Math.round(shown.v).toLocaleString("en-US")}</b></span>
+          <span className="hidden sm:inline">{t("Vol")} <b className="font-medium text-ink">{Math.round(shown.v).toLocaleString("en-US")}</b></span>
           {geo?.e20 && geo.e50 && (
             <>
               <span className="hidden md:inline" style={{ color: "#e3b341" }}>EMA 20 {fmt(geo.e20[hover?.i ?? stop - 1] ?? 0)}</span>
@@ -287,14 +289,14 @@ export function CandleChart({
           )}
           {shownMarker && (
             <span className="font-sans font-semibold" style={{ color: shownMarker.action === "BUY" ? colors.up : colors.down }}>
-              AI {shownMarker.action} · {shownMarker.approved ? "approved" : "rejected by risk"}{shownMarker.detail ? ` · ${shownMarker.detail}` : ""}
+              AI {shownMarker.action} · {t(shownMarker.approved ? "approved" : "rejected by risk")}{shownMarker.detail ? ` · ${shownMarker.detail}` : ""}
             </span>
           )}
           <span className="ml-auto flex items-center gap-1 font-sans">
             {toolbar}
-            <button type="button" onClick={() => zoom(0.8)} aria-label="Zoom in" className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><Plus className="size-3.5" /></button>
-            <button type="button" onClick={() => zoom(1.25)} aria-label="Zoom out" className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><Minus className="size-3.5" /></button>
-            <button type="button" onClick={reset} aria-label="Reset chart view" className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><RotateCcw className="size-3.5" /></button>
+            <button type="button" onClick={() => zoom(0.8)} aria-label={t("Zoom in")} className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><Plus className="size-3.5" /></button>
+            <button type="button" onClick={() => zoom(1.25)} aria-label={t("Zoom out")} className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><Minus className="size-3.5" /></button>
+            <button type="button" onClick={reset} aria-label={t("Reset chart view")} className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><RotateCcw className="size-3.5" /></button>
           </span>
         </div>
       )}
@@ -417,7 +419,7 @@ export function CandleChart({
                 <g>
                   <line x1={geo.x(mi)} x2={geo.x(mi)} y1={0} y2={plotH - 22} stroke="var(--color-accent)" strokeWidth={1.5} opacity={0.8} />
                   <rect x={geo.x(mi) - 36} y={plotH - 22} width={72} height={18} rx={4} fill="var(--color-accent)" />
-                  <text x={geo.x(mi)} y={plotH - 9} textAnchor="middle" fontSize={11} fontWeight={600} fill="#fff">this signal</text>
+                  <text x={geo.x(mi)} y={plotH - 9} textAnchor="middle" fontSize={11} fontWeight={600} fill="#fff">{t("this signal")}</text>
                 </g>
               );
             })()}
@@ -456,15 +458,16 @@ export function CandleChart({
 /** A chart legend row shared by the pages. */
 export function CandleLegend({ compact = false }: { compact?: boolean }) {
   const { price_colors } = usePreferences();
+  const t = useT();
   const { up, down } = candleColors(price_colors);
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-3">
       {!compact && <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-3.5 rounded" style={{ background: "#e3b341" }} />EMA 20</span>}
       {!compact && <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-3.5 rounded" style={{ background: "#a78bfa" }} />EMA 50</span>}
-      <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill={up} /></svg>AI signal approved</span>
-      <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill="none" stroke={up} strokeWidth="1.4" /></svg>rejected by risk</span>
-      <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm" style={{ background: up, opacity: 0.45 }} />to TP</span>
-      <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm" style={{ background: down, opacity: 0.45 }} />to SL</span>
+      <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill={up} /></svg>{t("AI signal approved")}</span>
+      <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill="none" stroke={up} strokeWidth="1.4" /></svg>{t("rejected by risk")}</span>
+      <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm" style={{ background: up, opacity: 0.45 }} />{t("to TP")}</span>
+      <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm" style={{ background: down, opacity: 0.45 }} />{t("to SL")}</span>
     </div>
   );
 }

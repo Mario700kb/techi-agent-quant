@@ -660,6 +660,8 @@ export interface Preferences {
   refresh_seconds: number;
   instruments: string[];
   timezone: "utc" | "local";
+  /** Dashboard language; English by default. */
+  language?: "en" | "sq";
 }
 
 export interface SettingsView {
