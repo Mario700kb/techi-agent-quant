@@ -8,6 +8,7 @@ import { ApiError, api } from "../api/client";
 import { useAnalysisConfig, useSettings } from "../api/hooks";
 import type { AnalysisConfigView, AnalysisPreferences, Preferences, SettingsView } from "../api/types";
 import { Badge, Card, Grid, KeyValue, Notice, PageHeader, QueryView } from "../components/ui";
+import { InstallAppButton, isStandalone, useInstallPrompt } from "../components/InstallApp";
 
 const RESEARCH = [
   ["gpt", "GPT / Codex"],
@@ -49,6 +50,7 @@ function SettingsBody({ data }: { data: SettingsView }) {
           />
           <p className="mt-3 text-xs text-ink-3"><T>These protections are mandatory and cannot be changed from the dashboard.</T></p>
         </Card>
+        <InstallAppCard />
       </Grid>
       <Grid className="lg:grid-cols-3">
         <Card title="AI agents">
@@ -74,6 +76,28 @@ function SettingsBody({ data }: { data: SettingsView }) {
         {data.risk ? <RiskParams risk={data.risk} /> : <p className="text-sm text-ink-3"><T>Not available.</T></p>}
       </Card>
     </div>
+  );
+}
+
+function InstallAppCard() {
+  const { available } = useInstallPrompt();
+  const installed = isStandalone();
+  return (
+    <Card title="Install the app" subtitle="Open TECHI from the desktop, the taskbar or the phone home screen">
+      {installed ? (
+        <p className="text-sm text-ink-2"><T>TECHI is running as an installed app on this device.</T></p>
+      ) : (
+        <div className="space-y-3 text-sm text-ink-2">
+          {available && <InstallAppButton className="w-auto justify-center py-2 text-sm" />}
+          <ul className="list-disc space-y-1.5 pl-5 text-xs text-ink-3">
+            <li><T>Chrome or Edge (computer, Android): the install icon in the address bar, or menu → Install app.</T></li>
+            <li><T>iPhone or iPad (Safari): Share → Add to Home Screen.</T></li>
+            <li><T>The device must trust the TECHI certificate (internal CA); otherwise the browser does not offer installation.</T></li>
+          </ul>
+          <p className="text-xs text-ink-3"><T>The app stores no trading data on the device: prices, positions and analyses always come live from the server.</T></p>
+        </div>
+      )}
+    </Card>
   );
 }
 

@@ -869,4 +869,12 @@ export const SQ: Record<string, string> = {
   "{p}% of {limit}": "{p}% e {limit}",
   "{r} refused execution(s) · {s} safety event(s)": "{r} ekzekutime të refuzuara · {s} ngjarje sigurie",
   "– abstained · ✓ approved · ✕ rejected · click Fusion to open": "– abstenoi · ✓ miratuar · ✕ refuzuar · kliko Fusion për ta hapur",
+  "Install app": "Instalo aplikacionin",
+  "Install the app": "Instalo aplikacionin",
+  "Open TECHI from the desktop, the taskbar or the phone home screen": "Hap TECHI nga desktopi, shiriti i detyrave ose ekrani kryesor i telefonit",
+  "TECHI is running as an installed app on this device.": "TECHI po punon si aplikacion i instaluar në këtë pajisje.",
+  "Chrome or Edge (computer, Android): the install icon in the address bar, or menu → Install app.": "Chrome ose Edge (kompjuter, Android): ikona e instalimit në shiritin e adresës, ose menuja → Instalo aplikacionin.",
+  "iPhone or iPad (Safari): Share → Add to Home Screen.": "iPhone ose iPad (Safari): Ndaj → Shto në ekranin kryesor.",
+  "The device must trust the TECHI certificate (internal CA); otherwise the browser does not offer installation.": "Pajisja duhet t'i besojë certifikatës TECHI (CA e brendshme); përndryshe shfletuesi nuk e ofron instalimin.",
+  "The app stores no trading data on the device: prices, positions and analyses always come live from the server.": "Aplikacioni nuk ruan të dhëna tregtimi në pajisje: çmimet, pozicionet dhe analizat vijnë gjithmonë live nga serveri.",
 };

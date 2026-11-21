@@ -405,6 +405,29 @@ def test_spa_is_served_without_path_traversal(
     assert client.get("/api/v1/nothing").status_code == 404
 
 
+def test_installable_app_files_are_served_with_the_right_types(
+    make_client: Callable[..., TestClient], tmp_path: Path
+) -> None:
+    """2026-11-22 PWA: browsers refuse a manifest or worker served as HTML (the SPA fallback)."""
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html>TECHI</html>")
+    (dist / "manifest.json").write_text('{"name": "TECHI Agent Quant"}')
+    (dist / "sw.js").write_text("self.addEventListener('fetch', () => {});")
+    (dist / "icon-192.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    client = make_client(static_dir=dist)
+    assert client.get("/manifest.json").headers["content-type"].startswith("application/json")
+    worker = client.get("/sw.js")
+    assert worker.headers["content-type"].split(";")[0] in (
+        "text/javascript",
+        "application/javascript",
+    )
+    assert worker.headers["x-content-type-options"] == "nosniff"
+    assert client.get("/icon-192.png").headers["content-type"] == "image/png"
+    # the worker and manifest are same-origin, so the existing CSP already allows them
+    assert "default-src 'self'" in client.get("/").headers["content-security-policy"]
+
+
 def test_agent_timing_and_account_type_from_new_cycle_files(
     client: TestClient, samples: Any
 ) -> None:

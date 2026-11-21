@@ -1,4 +1,4 @@
-import { type LucideIcon, Activity, Bot, CandlestickChart, ChevronsLeft, Gauge, KeyRound, LayoutDashboard, Menu, Monitor, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, X } from "lucide-react";
+import { type LucideIcon, Activity, Bot, CandlestickChart, ChevronsLeft, KeyRound, LayoutDashboard, Menu, Monitor, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, X } from "lucide-react";
 import { CredentialStoreBanner, SessionControls } from "../lib/auth";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
@@ -10,6 +10,8 @@ import { useLanguage, useT } from "../lib/i18n";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { Badge, cx, ExecutionDisabledBadge, StatusPill } from "./ui";
+import { BrandMark } from "./BrandMark";
+import { InstallAppButton } from "./InstallApp";
 
 export interface NavItem {
   to: string;
@@ -51,9 +53,7 @@ const COLLAPSE_KEY = "techi.sidebar.collapsed";
 function Brand({ collapsed = false }: { collapsed?: boolean }) {
   return (
     <div className={cx("flex h-14 items-center gap-2.5 border-b border-line", collapsed ? "justify-center px-2" : "px-4")}>
-      <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-sky-500/15 ring-1 ring-sky-500/30">
-        <Gauge className="size-4 text-sky-400" aria-hidden />
-      </div>
+      <BrandMark className="size-9 shrink-0" glow={false} />
       {!collapsed && (
         <div className="leading-tight">
           <div className="text-sm font-bold tracking-wide text-ink">TECHI</div>
@@ -127,6 +127,7 @@ function SidebarFooter({ collapsed, onToggle }: { collapsed: boolean; onToggle?:
   const t = useT();
   return (
     <div className="space-y-2 border-t border-line p-3 text-[11px] text-ink-3">
+      {!collapsed && <InstallAppButton />}
       {!collapsed && <ExecutionDisabledBadge compact />}
       {!collapsed && <p>{t("Monitoring, paper and AI analysis only. No order can be sent from this dashboard.")}</p>}
       {onToggle && (
