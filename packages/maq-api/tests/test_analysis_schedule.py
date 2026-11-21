@@ -66,6 +66,18 @@ def wait_idle(client: TestClient) -> None:
     raise AssertionError("the scheduled run did not finish")
 
 
+def quote_check_at_the_real_time(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the quote check on the wall clock while a test moves the schedule's clock forward.
+
+    The simulated quote is stamped "now"; asked about now + 16 min it looks 16 min old, which
+    on a weekend is classified as a closed market. These tests then failed every Saturday and
+    Sunday ('market_closed' != 'started'). The schedule's own due times still use the moved clock.
+    """
+    monitor = client.app.state.context.monitor  # type: ignore[attr-defined]
+    real = monitor.verdict
+    monkeypatch.setattr(monitor, "verdict", lambda instrument, now=None: real(instrument))
+
+
 def enable(client: TestClient, **extra: Any) -> Any:
     body = {"enabled": True, "interval_minutes": 15, "instruments": ["EURUSD"], "timeframe": "M15",
             "agents": ["gpt", "deepseek"], "max_runs_per_day": 40, **extra, **reauth(client)}  # fmt: skip
@@ -86,7 +98,9 @@ def test_off_by_default_and_turning_on_needs_reauth(paid: TestClient) -> None:
     assert "config.analysis_schedule_enabled" in actions
 
 
-def test_runs_when_due_then_waits_for_the_interval(paid: TestClient) -> None:
+def test_runs_when_due_then_waits_for_the_interval(paid: TestClient,
+                                                   monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    quote_check_at_the_real_time(paid, monkeypatch)
     enable(paid)
     assert tick(paid) == "started"
     wait_idle(paid)
@@ -141,8 +155,10 @@ def test_a_closed_market_waits_for_the_reopening_without_a_call(paid: TestClient
     assert tick(paid) == "waiting"
 
 
-def test_a_new_interval_applies_to_the_planned_cycle(paid: TestClient) -> None:
+def test_a_new_interval_applies_to_the_planned_cycle(paid: TestClient,
+                                                    monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
     # Found live 2026-11-19: 61 -> 20 minutes left the next run 61 minutes after the last one.
+    quote_check_at_the_real_time(paid, monkeypatch)
     enable(paid, interval_minutes=60)
     assert tick(paid) == "started"
     wait_idle(paid)
