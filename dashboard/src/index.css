@@ -14,14 +14,14 @@
 }
 
 .dark {
-  --canvas: #080d17;
-  --surface: #0e1524;
-  --surface-2: #131c2e;
-  --line: #1e293c;
-  --ink: #e6edf7;
-  --ink-2: #a3b1c6;
-  --ink-3: #6b7a90;
-  --accent: #38bdf8;
+  --canvas: #0a0e15;
+  --surface: #10151f;
+  --surface-2: #161d2a;
+  --line: #222b3a;
+  --ink: #e6ebf2;
+  --ink-2: #aeb8c7;
+  --ink-3: #818c9e;
+  --accent: #5b9bff;
 }
 
 @theme inline {
@@ -45,6 +45,7 @@ body,
 
 body {
   @apply bg-canvas text-ink font-sans antialiased;
+  -webkit-tap-highlight-color: transparent;
   font-feature-settings: "cv11", "ss01";
 }
 

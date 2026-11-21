@@ -1,13 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import { api } from "../api/client";
-import { useBroker, useDeals, useMarket, useMarketHistory, usePaper, usePositions, useSignalPaper, useSpecs } from "../api/hooks";
+import { useAgents, useBars, useBroker, useDeals, useMarket, useMarketHistory, usePaper, usePositions, useSignalPaper, useSignals, useSpecs } from "../api/hooks";
+import { CandleLegend } from "../components/CandleChart";
+import { agentColor, InstrumentChart, TIMEFRAMES, type ChartTimeframe } from "../components/market";
 import type { MarketView, ServerTime } from "../api/types";
 import { EquityChart } from "../components/EquityChart";
 import { LineChart } from "../components/LineChart";
 import {
   ActionBadge,
   Badge,
+  ConfidenceBar,
   Modal,
   Button,
   Card,
@@ -29,63 +33,245 @@ import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, forma
 
 export function TradingPage() {
   const market = useMarket();
-  const [selected, setSelected] = useState<string | undefined>();
+  const [picked, setPicked] = useState<string | undefined>();
+  const [timeframe, setTimeframe] = useState<ChartTimeframe>("M15");
+  const [showEma, setShowEma] = useState(true);
+  const [showVolume, setShowVolume] = useState(true);
+  const instruments = market.data?.instruments ?? [];
+  const selected = picked ?? instruments.find((q) => q.freshness === "fresh")?.instrument ?? instruments.find((q) => q.broker_symbol)?.instrument ?? instruments[0]?.instrument;
   return (
     <>
       <PageHeader
-        title="Trading Monitor"
-        description="Quotes, the MT5 demo account, positions and deals — read-only. Every value is labelled DEMO, PAPER or UNAVAILABLE."
+        title="Trading terminal"
+        description="Candles from the MT5 DEMO account, AI signals and PAPER positions — read-only. Every value is labelled DEMO, PAPER or UNAVAILABLE; nothing here can send an order."
       />
       <div className="space-y-4">
-        <BrokerCard />
-        <Card
-          title="Instruments"
-          subtitle="Only FRESH quotes are current prices. Thresholds are per symbol; times are UTC (hover for local)."
-          padded={false}
-        >
-          <QueryView query={market}>
-            {(data) => (
-              <>
-              <MarketSummary market={data} />
-              <DataTable
-                rows={data.instruments}
-                rowKey={(q) => q.instrument}
-                onRowClick={(q) => setSelected(q.instrument === selected ? undefined : q.instrument)}
-                columns={[
-                  { key: "instrument", header: "Instrument", cell: (q) => <span className={cx("font-medium", q.instrument === selected ? "text-accent" : "text-ink")}>{q.instrument}</span> },
-                  { key: "symbol", header: "Broker symbol", cell: (q) => <span className="font-mono text-xs text-ink-3">{q.broker_symbol ?? "—"}</span>, hideBelow: "md" },
-                  { key: "bid", header: "Bid", align: "right", cell: (q) => <span className="num text-ink">{formatPrice(q.bid, q.instrument)}</span> },
-                  { key: "ask", header: "Ask", align: "right", cell: (q) => <span className="num text-ink">{formatPrice(q.ask, q.instrument)}</span> },
-                  { key: "spread", header: "Spread", align: "right", cell: (q) => <span className="num">{formatPrice(q.spread, q.instrument)}</span> },
-                  { key: "time", header: "Quote time", cell: (q) => <Timestamp iso={q.quote_time} relative={false} />, hideBelow: "lg" },
-                  { key: "age", header: "Age", align: "right", cell: (q) => <span className="num">{formatDuration(q.age_seconds)}</span> },
-                  { key: "limit", header: "Limit", align: "right", cell: (q) => <span className="num text-xs text-ink-3">{q.threshold_seconds === null ? DASH : `${q.threshold_seconds}s`}</span>, hideBelow: "lg" },
-                  { key: "fresh", header: "Freshness", cell: (q) => <FreshnessBadge freshness={q.freshness} detail={q.freshness_detail ?? q.error} /> },
-                  {
-                    key: "why", header: "Detail", wrap: true, hideBelow: "md",
-                    cell: (q) => (
-                      <span className="text-xs text-ink-3">
-                        {q.freshness === "fresh" ? DASH : q.freshness_detail ?? q.error ?? DASH}
-                        {q.freshness === "market_closed" && q.next_open_at && <> · opens <Timestamp iso={q.next_open_at} /></>}
-                      </span>
-                    ),
-                  },
-                  { key: "origin", header: "Origin", cell: (q) => <OriginBadge origin={q.origin} /> },
-                ]}
-              />
-              </>
+        {instruments.length > 1 && (
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden" role="tablist" aria-label="Instrument">
+            {instruments.map((q) => (
+              <button key={q.instrument} type="button" role="tab" aria-selected={q.instrument === selected} onClick={() => setPicked(q.instrument)}
+                className={cx("min-h-10 shrink-0 rounded-lg border px-3 text-left text-xs", q.instrument === selected ? "border-sky-500/60 bg-sky-500/10 text-ink" : "border-line bg-surface text-ink-2")}>
+                <span className="block font-semibold">{q.instrument}</span>
+                <span className="num block text-[11px] text-ink-3">{formatPrice(q.bid, q.instrument)}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)] 2xl:grid-cols-[18rem_minmax(0,1fr)_22rem]">
+          <div className="order-3 min-w-0 lg:order-none lg:row-span-2 2xl:row-span-1">
+            <Card title="Instruments" subtitle="Only FRESH quotes are current prices. Times are UTC (hover for local)." padded={false}>
+              <QueryView query={market}>
+                {(data) => (
+                  <>
+                    <MarketSummary market={data} />
+                    <ul className="divide-y divide-line">
+                      {data.instruments.map((q) => (
+                        <li key={q.instrument}>
+                          <button type="button" onClick={() => setPicked(q.instrument)} aria-pressed={q.instrument === selected}
+                            title={q.quote_time ? `quote ${q.quote_time} · limit ${q.threshold_seconds ?? "?"}s` : undefined}
+                            className={cx("grid w-full grid-cols-[1fr_auto] gap-x-2 gap-y-0.5 px-3 py-2.5 text-left hover:bg-surface-2", q.instrument === selected && "bg-sky-500/8 shadow-[inset_2px_0_0] shadow-sky-500")}>
+                            <span className="min-w-0">
+                              <span className="block text-sm font-semibold text-ink">{q.instrument}</span>
+                              <span className="block truncate font-mono text-[11px] text-ink-3">{q.broker_symbol ?? DASH} · spread {formatPrice(q.spread, q.instrument)}</span>
+                            </span>
+                            <span className="text-right">
+                              <span className="num block text-sm text-ink">{formatPrice(q.bid, q.instrument)}</span>
+                              <span className="num block text-[11px] text-ink-3">{formatPrice(q.ask, q.instrument)}</span>
+                            </span>
+                            <span className="col-span-2 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
+                              <FreshnessBadge freshness={q.freshness} detail={q.freshness_detail ?? q.error} />
+                              {q.origin !== "unavailable" && <OriginBadge origin={q.origin} />}
+                              <span className="num">{formatDuration(q.age_seconds)}</span>
+                              {q.freshness !== "fresh" && (q.freshness_detail ?? q.error) && <span className="w-full [overflow-wrap:anywhere]">{q.freshness_detail ?? q.error}</span>}
+                              {q.freshness === "market_closed" && q.next_open_at && <span>opens <Timestamp iso={q.next_open_at} /></span>}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </QueryView>
+            </Card>
+          </div>
+          <div className="order-1 min-w-0 lg:order-none">
+            {selected ? (
+              <ChartCard instrument={selected} timeframe={timeframe} onTimeframe={setTimeframe} showEma={showEma} showVolume={showVolume}
+                onEma={() => setShowEma((v) => !v)} onVolume={() => setShowVolume((v) => !v)} />
+            ) : (
+              <Card title="Chart"><EmptyState title="No instruments monitored" /></Card>
             )}
-          </QueryView>
-        </Card>
-        {selected ? <QuoteHistory instrument={selected} /> : <p className="text-[11px] text-ink-3">Select an instrument to chart its recorded quotes.</p>}
-        <SpecsCard />
+          </div>
+          <div className="order-2 grid min-w-0 gap-4 md:grid-cols-2 lg:order-none lg:col-start-2 2xl:col-start-auto 2xl:grid-cols-1 2xl:content-start">
+            {selected && <AiPanel instrument={selected} />}
+          </div>
+        </div>
+        {selected && (
+          <details className="group rounded-xl border border-line bg-surface">
+            <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium text-ink-2">Recorded quotes · {selected} <span className="text-xs text-ink-3">(bid per poll, from the database)</span></summary>
+            <div className="border-t border-line p-2"><QuoteHistory instrument={selected} /></div>
+          </details>
+        )}
+        <SignalPaperCard />
+        <BrokerCard />
         <Grid className="xl:grid-cols-2">
           <PositionsCard />
           <DealsCard />
         </Grid>
-        <SignalPaperCard />
+        <SpecsCard />
         <PaperCard />
       </div>
+    </>
+  );
+}
+
+function ChartCard({ instrument, timeframe, onTimeframe, showEma, showVolume, onEma, onVolume }: {
+  instrument: string;
+  timeframe: ChartTimeframe;
+  onTimeframe: (tf: ChartTimeframe) => void;
+  showEma: boolean;
+  showVolume: boolean;
+  onEma: () => void;
+  onVolume: () => void;
+}) {
+  const market = useMarket();
+  const day = useBars(instrument, "H1", 48, 60_000);
+  const q = market.data?.instruments.find((x) => x.instrument === instrument);
+  const today = new Date().toISOString().slice(0, 10);
+  const first = day.data?.bars.find((b) => b.time.slice(0, 10) === today);
+  const change = first && q?.bid ? q.bid / first.open - 1 : null;
+  return (
+    <Card padded={false}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-3 py-3 sm:px-4">
+        <div className="min-w-0">
+          <div className="text-lg font-semibold text-ink sm:text-xl">{instrument}</div>
+          <div className="text-xs text-ink-3">{q?.broker_symbol ?? DASH} · MT5 DEMO quotes</div>
+        </div>
+        <div>
+          <div className="num text-xl font-semibold text-ink sm:text-2xl">{formatPrice(q?.bid, instrument)}</div>
+          <div className={cx("num text-xs", change === null ? "text-ink-3" : change >= 0 ? "text-emerald-400" : "text-rose-400")}>
+            {change === null ? "day change —" : `${change >= 0 ? "+" : "−"}${Math.abs(change * 100).toFixed(2)}% today (UTC)`}
+          </div>
+        </div>
+        <dl className="hidden grid-cols-[auto_auto] gap-x-2 text-xs sm:grid">
+          <dt className="text-ink-3">Ask</dt><dd className="num text-ink">{formatPrice(q?.ask, instrument)}</dd>
+          <dt className="text-ink-3">Spread</dt><dd className="num text-ink">{formatPrice(q?.spread, instrument)}</dd>
+        </dl>
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          <FreshnessBadge freshness={q?.freshness} detail={q?.freshness_detail} />
+          <OriginBadge origin="demo" />
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 px-3 pt-3 sm:px-4">
+        <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="tablist" aria-label="Timeframe">
+          {TIMEFRAMES.map((tf) => (
+            <button key={tf} type="button" role="tab" aria-selected={tf === timeframe} onClick={() => onTimeframe(tf)}
+              className={cx("min-h-8 rounded-md px-2.5 text-xs font-semibold", tf === timeframe ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink")}>
+              {tf}
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={onEma} aria-pressed={showEma} className={cx("min-h-8 rounded-md border border-line px-2.5 text-xs font-medium", showEma ? "bg-surface-2 text-ink" : "text-ink-3")}>EMA 20 / 50</button>
+        <button type="button" onClick={onVolume} aria-pressed={showVolume} className={cx("min-h-8 rounded-md border border-line px-2.5 text-xs font-medium", showVolume ? "bg-surface-2 text-ink" : "text-ink-3")}>Volume</button>
+      </div>
+      <div className="p-3 sm:p-4">
+        <ResponsiveChart instrument={instrument} timeframe={timeframe} showEma={showEma} showVolume={showVolume} />
+        <div className="mt-2 space-y-1">
+          <CandleLegend />
+          <p className="text-[11px] text-ink-3">Scroll or use + / − to zoom, drag to pan, hover or tap a candle for its values. Completed bars only; the line at the right is the live bid.</p>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/** Taller on large screens, shorter on phones. */
+function ResponsiveChart(props: { instrument: string; timeframe: string; showEma: boolean; showVolume: boolean }) {
+  const [height, setHeight] = useState(() => (typeof window === "undefined" ? 460 : window.innerWidth < 640 ? 320 : window.innerWidth < 1024 ? 400 : 480));
+  useEffect(() => {
+    const onResize = () => setHeight(window.innerWidth < 640 ? 320 : window.innerWidth < 1024 ? 400 : 480);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  return <InstrumentChart {...props} height={height} />;
+}
+
+function AiPanel({ instrument }: { instrument: string }) {
+  const signals = useSignals({ instrument, limit: 100 });
+  const paper = useSignalPaper();
+  const agents = useAgents();
+  const s = signals.data?.items.find((x) => !x.simulated);
+  const positions = (paper.data?.open ?? []).filter((p) => p.instrument === instrument);
+  const name = (id: string) => agents.data?.find((a) => a.id === id)?.display_name ?? id;
+  const agreeing = s ? s.agents.filter((a) => a.action === s.research_action).length : 0;
+  return (
+    <>
+      <Card title="AI consensus" subtitle={`${instrument} · latest real decision`} actions={s && <OriginBadge origin={s.data_origin} />}>
+        {!s ? (
+          <EmptyState title={`No real AI decision for ${instrument} yet`} compact>Run an analysis from AI Agents; simulated runs are never shown here.</EmptyState>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="rounded-md border border-line px-2 py-1 text-base"><ActionBadge action={s.research_action} /></span>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-ink">{agreeing} of {s.agents.length} agents agree</div>
+                <div className="text-xs text-ink-3">{s.fusion ? `${formatPercent(s.fusion.agreement_ratio)} agreement · ${titleCase(s.fusion.regime)}` : "no fusion record"} · <Timestamp iso={s.created_at} /></div>
+              </div>
+            </div>
+            <div className="flex h-2 gap-0.5" aria-hidden>
+              {s.agents.map((a) => (
+                <span key={a.id} className={cx("flex-1 rounded-sm", a.action === "BUY" ? "bg-emerald-500" : a.action === "SELL" ? "bg-rose-500" : a.action === "HOLD" ? "bg-slate-500" : "bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_3px,var(--color-line)_3px_6px)]")} />
+              ))}
+            </div>
+            <ul className="divide-y divide-line text-sm">
+              {s.agents.map((a) => (
+                <li key={a.id} className="flex items-center gap-2 py-2">
+                  <i className="size-2 shrink-0 rounded-sm" style={{ background: agentColor(a.agent_id) }} />
+                  <span className="min-w-0 flex-1 truncate text-ink-2">{name(a.agent_id)}</span>
+                  {a.action ? <ActionBadge action={a.action} /> : <StatusPill state={a.status} />}
+                  <span className="w-28 shrink-0"><ConfidenceBar value={a.confidence} basis={a.confidence_basis} /></span>
+                </li>
+              ))}
+            </ul>
+            <Link to={`/signals/${s.id}`} className="inline-block text-xs font-medium text-accent hover:underline">Open signal details →</Link>
+          </div>
+        )}
+      </Card>
+      <Card title="Risk decision" subtitle="Analysis only — not an execution permission" actions={s && <StatusPill state={s.risk_outcome} />}>
+        {!s ? (
+          <EmptyState title="Nothing evaluated" compact />
+        ) : (
+          <div className="space-y-2 text-sm">
+            <KeyValue items={[
+              ["Fusion", <ActionBadge key="f" action={s.research_action} />],
+              ["After risk", <ActionBadge key="r" action={s.final_action} />],
+            ]} />
+            {(s.warnings?.items ?? []).length > 0 && (
+              <ul className="space-y-1 border-t border-line pt-2 text-xs text-ink-2">
+                {(s.warnings?.items ?? []).map((w) => <li key={w} className="[overflow-wrap:anywhere]">• {w}</li>)}
+              </ul>
+            )}
+          </div>
+        )}
+      </Card>
+      <Card title="Paper position" subtitle={`${instrument} · PAPER ledger, never sent to a broker`} actions={<OriginBadge origin="paper" />}>
+        {positions.length ? (
+          <div className="space-y-3">
+            {positions.map((p) => (
+              <KeyValue key={p.id} items={[
+                ["Side · lots", <span key="s" className="inline-flex items-center gap-2"><ActionBadge action={p.side} /><span className="num">{p.volume.toFixed(2)}</span></span>],
+                ["Entry", <span key="e" className="num">{formatPrice(p.entry_price, p.instrument)}</span>],
+                ["Stop loss", <span key="sl" className="num">{formatPrice(p.stop_loss, p.instrument)}</span>],
+                ["Take profit", <span key="tp" className="num">{formatPrice(p.take_profit, p.instrument)}</span>],
+                ["Risk at stop", <Money key="r" value={p.risk_money} origin="paper" />],
+                ["P&L", <Money key="p" value={p.profit} origin="paper" signed />],
+              ]} />
+            ))}
+          </div>
+        ) : (
+          <EmptyState title={`No open PAPER position on ${instrument}`} compact />
+        )}
+      </Card>
     </>
   );
 }

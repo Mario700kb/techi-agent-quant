@@ -370,6 +370,34 @@ class SnapshotView(Model):
     data_origin: str
 
 
+class BarView(Model):
+    """One completed OHLC bar; ``time`` is the bar's open time (UTC)."""
+
+    time: datetime
+    open: float
+    high: float
+    low: float
+    close: float
+    tick_volume: float = 0.0
+
+
+class BarsView(Model):
+    """Completed bars read through the gateway (read-only, never stored).
+
+    ``available`` is false with a ``detail`` whenever no DEMO data could be read:
+    an unknown series is never shown as an empty chart.
+    """
+
+    instrument: str
+    broker_symbol: str | None
+    timeframe: str
+    state: str
+    origin: str
+    available: bool
+    detail: str | None
+    bars: list[BarView]
+
+
 class PositionView(Model):
     position_id: str
     symbol: str

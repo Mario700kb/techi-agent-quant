@@ -19,6 +19,8 @@ from maq_api.context import file_json
 from maq_api.db.models import MarketSnapshot, RiskEvaluation, Signal, SystemEvent
 from maq_api.routes.deps import Ctx, Db
 from maq_api.schemas import (
+    BarsView,
+    BarView,
     BrokerView,
     DealsView,
     DealView,
@@ -44,6 +46,7 @@ from maq_api.views import (
     start_of_day,
 )
 from maq_core.config import HARD_LIMITS
+from maq_core.domain import Timeframe
 
 router = APIRouter(tags=["trading monitor"])
 
@@ -211,6 +214,50 @@ def market_history(
         .limit(limit)
     )
     return [SnapshotView.model_validate(row) for row in reversed(list(rows))]
+
+
+BAR_TIMEFRAMES = "^(M1|M5|M15|M30|H1|H4|D1)$"
+
+
+@router.get("/market/{instrument}/bars", response_model=BarsView)
+async def market_bars(
+    instrument: str,
+    ctx: Ctx,
+    timeframe: Annotated[str, Query(pattern=BAR_TIMEFRAMES)] = "M15",
+    count: Annotated[int, Query(ge=10, le=500)] = 200,
+) -> BarsView:
+    """Completed OHLC bars of the MT5 DEMO account, read through the monitor's read-only broker.
+
+    Nothing is stored and no order path is involved (the broker is a ``ReadOnlyBroker``).
+    Without a connected DEMO account the answer is ``available: false`` with the reason.
+    """
+    connected, state, origin = _live(ctx)
+    snap = ctx.monitor.snapshot
+    name = instrument.upper()
+    quote = snap.quotes.get(name)
+
+    def missing(detail: str, symbol: str | None = None) -> BarsView:
+        return BarsView(instrument=name, broker_symbol=symbol, timeframe=timeframe, state=state,
+                        origin=DataOrigin.UNAVAILABLE.value, available=False, detail=detail,
+                        bars=[])  # fmt: skip
+
+    if not connected:
+        return missing(snap.detail or f"the MT5 gateway is {state.replace('_', ' ')}")
+    if snap.account is None or snap.account.kind.value != "demo":
+        return missing("bars are read from a DEMO account only")
+    if quote is None or not quote.broker_symbol:
+        return missing(f"{name} is not offered by the broker")
+    broker = ctx.monitor._broker  # the monitor's ReadOnlyBroker (as the analysis uses it)
+    if broker is None:
+        return missing("the MT5 link is not open yet", quote.broker_symbol)
+    try:
+        rows = await broker.bars(quote.broker_symbol, Timeframe(timeframe), count)
+    except Exception as error:  # the reason, never an empty series shown as data
+        return missing(f"bars unavailable ({type(error).__name__})", quote.broker_symbol)
+    bars = [BarView(time=b.time, open=b.open, high=b.high, low=b.low, close=b.close,
+                    tick_volume=b.tick_volume) for b in rows]  # fmt: skip
+    return BarsView(instrument=name, broker_symbol=quote.broker_symbol, timeframe=timeframe,
+                    state=state, origin=origin, available=True, detail=None, bars=bars)  # fmt: skip
 
 
 def _live(ctx: Ctx) -> tuple[bool, str, str]:

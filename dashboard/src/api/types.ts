@@ -385,6 +385,28 @@ export interface SnapshotView {
   data_origin: DataOrigin;
 }
 
+/** One completed OHLC bar from the DEMO account (open time, UTC). */
+export interface BarView {
+  time: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  tick_volume: number;
+}
+
+/** Completed bars read through the gateway; never stored, never invented (available=false + detail). */
+export interface BarsView {
+  instrument: string;
+  broker_symbol: string | null;
+  timeframe: string;
+  state: ConnectionState;
+  origin: DataOrigin;
+  available: boolean;
+  detail: string | null;
+  bars: BarView[];
+}
+
 export interface PositionView {
   position_id: string;
   symbol: string;

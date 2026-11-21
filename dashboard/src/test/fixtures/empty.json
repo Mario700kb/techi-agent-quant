@@ -606,7 +606,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-19T22:45:37.664371Z"
+      "ts": "2026-11-21T15:46:32.590782Z"
     }
   ],
   "events/engine": {
@@ -619,7 +619,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-11-19T22:45:37.904558Z",
+    "ran_at": "2026-11-21T15:46:32.828415Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -649,16 +649,16 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-19T22:45:37.751380Z",
+        "checked_at": "2026-11-21T15:46:32.668641Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-19T22:45:37.751380Z",
+        "checked_at": "2026-11-21T15:46:32.668641Z",
         "detail": "sqlite",
-        "latency_ms": 0.11262499901931733,
+        "latency_ms": 0.08312499267049134,
         "name": "database",
         "state": "ok"
       },
@@ -670,14 +670,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-19T22:45:37.751380Z",
+        "checked_at": "2026-11-21T15:46:32.668641Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-19T22:45:37.751380Z",
+        "checked_at": "2026-11-21T15:46:32.668641Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -751,9 +751,9 @@
     "restart_required": null,
     "schema_head": "0006",
     "schema_revision": "0006",
-    "started_at": "2026-11-19T22:45:37.549211Z",
+    "started_at": "2026-11-21T15:46:32.485230Z",
     "status": "ok",
-    "uptime_seconds": 0.202166,
+    "uptime_seconds": 0.183409,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -770,7 +770,7 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "XAUUSD",
-        "next_open_at": "2026-11-19T23:00:00Z",
+        "next_open_at": "2026-11-22T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
@@ -788,11 +788,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "EURUSD",
-        "next_open_at": null,
+        "next_open_at": "2026-11-22T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "open",
+        "session": "closed",
         "spread": null,
         "threshold_seconds": 120
       },
@@ -806,11 +806,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "GBPUSD",
-        "next_open_at": null,
+        "next_open_at": "2026-11-22T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "open",
+        "session": "closed",
         "spread": null,
         "threshold_seconds": 120
       },
@@ -824,11 +824,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "USDJPY",
-        "next_open_at": null,
+        "next_open_at": "2026-11-22T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "open",
+        "session": "closed",
         "spread": null,
         "threshold_seconds": 120
       },
@@ -842,11 +842,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "USDCHF",
-        "next_open_at": null,
+        "next_open_at": "2026-11-22T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "open",
+        "session": "closed",
         "spread": null,
         "threshold_seconds": 120
       },
@@ -860,11 +860,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "AUDUSD",
-        "next_open_at": null,
+        "next_open_at": "2026-11-22T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "open",
+        "session": "closed",
         "spread": null,
         "threshold_seconds": 120
       },
@@ -878,11 +878,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "USDCAD",
-        "next_open_at": null,
+        "next_open_at": "2026-11-22T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "open",
+        "session": "closed",
         "spread": null,
         "threshold_seconds": 120
       },
@@ -896,11 +896,11 @@
         "freshness_detail": "no quote received",
         "freshness_reason": "no_quote",
         "instrument": "NZDUSD",
-        "next_open_at": null,
+        "next_open_at": "2026-11-22T22:00:00Z",
         "observed_at": null,
         "origin": "unavailable",
         "quote_time": null,
-        "session": "open",
+        "session": "closed",
         "spread": null,
         "threshold_seconds": 120
       }
@@ -911,6 +911,16 @@
       "unavailable": 8
     },
     "timezone": "UTC"
+  },
+  "market/EURUSD/bars": {
+    "available": false,
+    "bars": [],
+    "broker_symbol": null,
+    "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+    "instrument": "EURUSD",
+    "origin": "unavailable",
+    "state": "not_configured",
+    "timeframe": "M15"
   },
   "market/EURUSD/history": [],
   "market/specs": [
@@ -1118,7 +1128,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-19T22:45:37.744472Z",
+    "generated_at": "2026-11-21T15:46:32.661577Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -1158,22 +1168,22 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-19T22:45:37.664371Z"
+        "ts": "2026-11-21T15:46:32.590782Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-19T22:45:37.743033Z",
+        "checked_at": "2026-11-21T15:46:32.660538Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-19T22:45:37.743033Z",
+        "checked_at": "2026-11-21T15:46:32.660538Z",
         "detail": "sqlite",
-        "latency_ms": 0.7209579925984144,
+        "latency_ms": 0.5332909931894392,
         "name": "database",
         "state": "ok"
       },
@@ -1185,14 +1195,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-19T22:45:37.743033Z",
+        "checked_at": "2026-11-21T15:46:32.660538Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-19T22:45:37.743033Z",
+        "checked_at": "2026-11-21T15:46:32.660538Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -1244,7 +1254,7 @@
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-11-19",
+      "day": "2026-11-21",
       "drawdown": 0.0,
       "open_positions": 0,
       "open_risk": 0,
@@ -1388,9 +1398,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-11-19T22:45:37.877472Z",
+    "generated_at": "2026-11-21T15:46:32.798953Z",
     "restart_required": null,
-    "started_at": "2026-11-19T22:45:37.549211Z",
+    "started_at": "2026-11-21T15:46:32.485230Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -1436,7 +1446,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.328261
+    "uptime_seconds": 0.313723
   },
   "settings": {
     "agents": [

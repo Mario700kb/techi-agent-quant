@@ -1,4 +1,4 @@
-import { Activity, Bot, Gauge, KeyRound, LayoutDashboard, LineChart, Menu, Monitor, MonitorCog, Settings, ShieldCheck, Signal, X } from "lucide-react";
+import { type LucideIcon, Activity, Bot, CandlestickChart, ChevronsLeft, Gauge, KeyRound, LayoutDashboard, Menu, Monitor, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, X } from "lucide-react";
 import { CredentialStoreBanner, SessionControls } from "../lib/auth";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
@@ -8,52 +8,87 @@ import { localZoneName } from "../lib/format";
 import { usePreferences } from "../lib/preferences";
 import { Badge, cx, ExecutionDisabledBadge, StatusPill } from "./ui";
 
-export const NAV = [
+export interface NavItem {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+}
+
+export const NAV_GROUPS: Array<{ group: string; items: NavItem[] }> = [
+  { group: "Monitor", items: [
+    { to: "/", label: "Overview", icon: LayoutDashboard },
+    { to: "/trading", label: "Trading terminal", icon: CandlestickChart },
+    { to: "/signals", label: "Signals & Fusion", icon: Signal },
+  ] },
+  { group: "Intelligence", items: [{ to: "/agents", label: "AI Agents", icon: Bot }] },
+  { group: "Risk", items: [{ to: "/risk", label: "Risk Center", icon: ShieldCheck }] },
+  { group: "Infrastructure", items: [
+    { to: "/mt5", label: "MT5", icon: Monitor },
+    { to: "/health", label: "System Health", icon: Activity },
+  ] },
+  { group: "Configuration", items: [
+    { to: "/settings", label: "Settings", icon: Settings },
+    { to: "/settings/ai-providers", label: "AI Providers", icon: KeyRound },
+    { to: "/settings/mt5-accounts", label: "MT5 Accounts", icon: MonitorCog },
+  ] },
+];
+
+export const NAV: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
+
+/** The phone tab bar: the four daily pages, everything else under "More". */
+const MOBILE_TABS = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
-  { to: "/agents", label: "AI Agents", icon: Bot },
-  { to: "/signals", label: "Signals & Fusion", icon: Signal },
-  { to: "/risk", label: "Risk Center", icon: ShieldCheck },
-  { to: "/trading", label: "Trading Monitor", icon: LineChart },
-  { to: "/mt5", label: "MT5", icon: Monitor },
-  { to: "/health", label: "System Health", icon: Activity },
-  { to: "/settings", label: "Settings", icon: Settings },
-  { to: "/settings/ai-providers", label: "AI Providers", icon: KeyRound },
-  { to: "/settings/mt5-accounts", label: "MT5 Accounts", icon: MonitorCog },
+  { to: "/trading", label: "Trading", icon: CandlestickChart },
+  { to: "/signals", label: "Signals", icon: Signal },
+  { to: "/risk", label: "Risk", icon: ShieldCheck },
 ] as const;
 
-function Brand() {
+const COLLAPSE_KEY = "techi.sidebar.collapsed";
+
+function Brand({ collapsed = false }: { collapsed?: boolean }) {
   return (
-    <div className="flex items-center gap-2.5 px-4 py-4">
-      <div className="grid size-8 place-items-center rounded-lg bg-sky-500/15 ring-1 ring-sky-500/30">
+    <div className={cx("flex h-14 items-center gap-2.5 border-b border-line", collapsed ? "justify-center px-2" : "px-4")}>
+      <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-sky-500/15 ring-1 ring-sky-500/30">
         <Gauge className="size-4 text-sky-400" aria-hidden />
       </div>
-      <div className="leading-tight">
-        <div className="text-sm font-bold tracking-wide text-ink">TECHI</div>
-        <div className="text-[11px] font-medium tracking-wider text-ink-3">AGENT QUANT</div>
-      </div>
+      {!collapsed && (
+        <div className="leading-tight">
+          <div className="text-sm font-bold tracking-wide text-ink">TECHI</div>
+          <div className="text-[11px] font-medium tracking-wider text-ink-3">AGENT QUANT</div>
+        </div>
+      )}
     </div>
   );
 }
 
-function NavItems({ onNavigate }: { onNavigate?: () => void }) {
+function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
   return (
-    <nav aria-label="Main" className="flex flex-col gap-0.5 px-2">
-      {NAV.map(({ to, label, icon: Icon }) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={to === "/" || to === "/settings"}
-          onClick={onNavigate}
-          className={({ isActive }) =>
-            cx(
-              "flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
-              isActive ? "bg-sky-500/12 font-medium text-ink ring-1 ring-inset ring-sky-500/25" : "text-ink-2 hover:bg-surface-2 hover:text-ink",
-            )
-          }
-        >
-          <Icon className="size-4 shrink-0" aria-hidden />
-          {label}
-        </NavLink>
+    <nav aria-label="Main" className="flex flex-1 flex-col overflow-y-auto px-2 py-2">
+      {NAV_GROUPS.map(({ group, items }) => (
+        <div key={group} className="mb-2">
+          {!collapsed && <div className="px-3 pb-1 pt-2 text-[11px] font-semibold tracking-wide text-ink-3/80">{group}</div>}
+          {collapsed && <div className="mx-3 my-2 border-t border-line" aria-hidden />}
+          {items.map(({ to, label, icon: Icon }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={to === "/" || to === "/settings"}
+              onClick={onNavigate}
+              title={collapsed ? label : undefined}
+              aria-label={collapsed ? label : undefined}
+              className={({ isActive }) =>
+                cx(
+                  "flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
+                  collapsed && "justify-center px-0",
+                  isActive ? "bg-sky-500/12 font-medium text-ink shadow-[inset_2px_0_0] shadow-sky-500" : "text-ink-2 hover:bg-surface-2 hover:text-ink",
+                )
+              }
+            >
+              <Icon className="size-4 shrink-0" aria-hidden />
+              {!collapsed && label}
+            </NavLink>
+          ))}
+        </div>
       ))}
     </nav>
   );
@@ -84,17 +119,33 @@ export function UtcClock({ now: fixed }: { now?: Date } = {}) {
   );
 }
 
-function SidebarFooter() {
+function SidebarFooter({ collapsed, onToggle }: { collapsed: boolean; onToggle?: () => void }) {
   return (
-    <div className="mt-auto space-y-2 border-t border-line p-4 text-[11px] text-ink-3">
-      <ExecutionDisabledBadge compact />
-      <p>Monitoring, paper and AI analysis only. No order can be sent from this dashboard.</p>
+    <div className="space-y-2 border-t border-line p-3 text-[11px] text-ink-3">
+      {!collapsed && <ExecutionDisabledBadge compact />}
+      {!collapsed && <p>Monitoring, paper and AI analysis only. No order can be sent from this dashboard.</p>}
+      {onToggle && (
+        <button type="button" onClick={onToggle} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          className={cx("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs text-ink-3 hover:bg-surface-2 hover:text-ink", collapsed && "justify-center")}>
+          <ChevronsLeft className={cx("size-4 transition-transform", collapsed && "rotate-180")} aria-hidden />
+          {!collapsed && "Collapse sidebar"}
+        </button>
+      )}
     </div>
   );
 }
 
+function readCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(COLLAPSE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function Layout({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
   const live = useLiveUpdates();
   const broker = useBroker();
   const health = useHealth();
@@ -108,58 +159,87 @@ export function Layout({ children }: { children: ReactNode }) {
   const { timezone } = usePreferences();
   const build = health.data?.build;
   const current = NAV.find((item) => (item.to === "/" ? location.pathname === "/" : location.pathname.startsWith(item.to)));
+  useEffect(() => setOpen(false), [location.pathname]);
+  const toggle = () => {
+    setCollapsed((value) => {
+      try {
+        window.localStorage.setItem(COLLAPSE_KEY, value ? "0" : "1");
+      } catch {
+        /* the preference is a convenience only */
+      }
+      return !value;
+    });
+  };
+  const brokerLabel = broker.data ? `MT5 ${broker.data.state.replace("_", " ")}${managementNote(broker.data) ? ` · ${managementNote(broker.data)}` : ""}` : "MT5 …";
   return (
     <div className="flex min-h-full">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-surface lg:flex">
-        <Brand />
-        <NavItems />
-        <SidebarFooter />
+      {/* tablet: icon rail; desktop: full sidebar unless collapsed */}
+      <aside className={cx("sticky top-0 hidden h-screen shrink-0 flex-col border-r border-line bg-surface md:flex", collapsed ? "w-16" : "w-16 xl:w-60")}>
+        <div className={cx(!collapsed && "xl:hidden")}><Brand collapsed /></div>
+        {!collapsed && <div className="hidden xl:block"><Brand /></div>}
+        <div className={cx("flex flex-1 flex-col overflow-hidden", !collapsed && "xl:hidden")}>
+          <NavItems collapsed />
+          <SidebarFooter collapsed onToggle={collapsed ? toggle : undefined} />
+        </div>
+        {!collapsed && (
+          <div className="hidden flex-1 flex-col overflow-hidden xl:flex">
+            <NavItems />
+            <SidebarFooter collapsed={false} onToggle={toggle} />
+          </div>
+        )}
       </aside>
 
       {open && (
-        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
-          <button type="button" aria-label="Close navigation" className="absolute inset-0 bg-black/50" onClick={() => setOpen(false)} />
-          <aside className="relative flex h-full w-64 flex-col border-r border-line bg-surface">
-            <div className="flex items-center justify-between pr-3">
+        <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+          <button type="button" aria-label="Close navigation" className="absolute inset-0 bg-black/60" onClick={() => setOpen(false)} />
+          <aside className="relative flex h-full w-72 max-w-[85vw] flex-col border-r border-line bg-surface pb-[env(safe-area-inset-bottom)]">
+            <div className="flex items-center justify-between pr-2">
               <Brand />
-              <button type="button" aria-label="Close navigation" onClick={() => setOpen(false)} className="rounded-md p-1.5 text-ink-2 hover:bg-surface-2">
-                <X className="size-4" />
+              <button type="button" aria-label="Close navigation" onClick={() => setOpen(false)} className="grid size-10 place-items-center rounded-md text-ink-2 hover:bg-surface-2">
+                <X className="size-5" />
               </button>
             </div>
             <NavItems onNavigate={() => setOpen(false)} />
-            <SidebarFooter />
+            <SidebarFooter collapsed={false} />
           </aside>
         </div>
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-canvas/85 px-4 py-2.5 backdrop-blur md:px-6">
-          <button type="button" aria-label="Open navigation" onClick={() => setOpen(true)} className="rounded-md p-1.5 text-ink-2 hover:bg-surface-2 lg:hidden">
-            <Menu className="size-5" />
-          </button>
-          <div className="text-sm font-medium text-ink-2">{current?.label ?? "TECHI Agent Quant"}</div>
-          <UtcClock />
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
-            <span className="hidden md:inline-flex"><ExecutionDisabledBadge /></span>
-            <span className="md:hidden"><ExecutionDisabledBadge compact /></span>
-            <span className="hidden lg:inline-flex"><Badge tone="neutral">MONITORING ONLY</Badge></span>
-            <span className="hidden xl:inline-flex">
-              <Badge tone="neutral" title="Times are shown in this zone; hover a time for both UTC and local">{timezone === "utc" ? "UTC" : localZoneName()}</Badge>
-            </span>
-            <StatusPill
-              state={broker.data?.state ?? (broker.isError ? "error" : null)}
-              label={broker.data ? `MT5 ${broker.data.state.replace("_", " ")}${managementNote(broker.data) ? ` · ${managementNote(broker.data)}` : ""}` : "MT5 …"}
-              title={managementNote(broker.data) === "not managed"
-                ? "No MT5 account is active in Settings → MT5 Accounts: the terminal keeps its last login"
-                : broker.data?.detail ?? undefined}
-            />
-            <Badge tone={api.tone} title={api.title}>{api.text}</Badge>
-            <SessionControls />
+        <header className="sticky top-0 z-30 border-b border-line bg-canvas/90 backdrop-blur">
+          <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4 lg:px-6">
+            <button type="button" aria-label="Open navigation" onClick={() => setOpen(true)} className="grid size-10 place-items-center rounded-md text-ink-2 hover:bg-surface-2 md:hidden">
+              <Menu className="size-5" />
+            </button>
+            <div className="min-w-0 truncate text-sm font-medium text-ink-2">{current?.label ?? "TECHI Agent Quant"}</div>
+            <div className="ml-auto flex items-center gap-1.5 sm:order-last sm:ml-0">
+              <span className="hidden lg:inline-flex"><ExecutionDisabledBadge /></span>
+              <span className="lg:hidden"><ExecutionDisabledBadge compact /></span>
+              <span className="hidden sm:inline-flex"><SessionControls /></span>
+            </div>
+            {/* the link states: their own scrollable row on a phone, inline from sm up; never hidden */}
+            <div className="order-last -mx-1 flex w-full items-center gap-1.5 overflow-x-auto px-1 sm:order-none sm:mx-0 sm:ml-auto sm:w-auto sm:gap-2 sm:px-0">
+              <UtcClock />
+              <span className="hidden 2xl:inline-flex"><Badge tone="neutral">MONITORING ONLY</Badge></span>
+              <span className="hidden xl:inline-flex">
+                <Badge tone="neutral" title="Times are shown in this zone; hover a time for both UTC and local">{timezone === "utc" ? "UTC" : localZoneName()}</Badge>
+              </span>
+              <span className="inline-flex shrink-0">
+                <StatusPill
+                  state={broker.data?.state ?? (broker.isError ? "error" : null)}
+                  label={brokerLabel}
+                  title={managementNote(broker.data) === "not managed"
+                    ? "No MT5 account is active in Settings → MT5 Accounts: the terminal keeps its last login"
+                    : broker.data?.detail ?? undefined}
+                />
+              </span>
+              <span className="inline-flex shrink-0"><Badge tone={api.tone} title={api.title}>{api.text}</Badge></span>
+            </div>
           </div>
         </header>
         <CredentialStoreBanner />
-        <main className="mx-auto w-full max-w-[1500px] flex-1 px-4 py-5 md:px-6">{children}</main>
-        <footer className="flex flex-wrap gap-x-2 border-t border-line px-6 py-3 text-[11px] text-ink-3">
+        <main className="w-full max-w-[2400px] flex-1 px-3 py-4 pb-24 sm:px-4 md:pb-6 lg:px-6 lg:py-5">{children}</main>
+        <footer className="hidden flex-wrap gap-x-2 border-t border-line px-6 py-3 text-[11px] text-ink-3 md:flex">
           <span>TECHI Agent Quant</span>
           <span>·</span>
           <span className="font-mono" title={build?.commit ?? "no git metadata"}>
@@ -169,6 +249,21 @@ export function Layout({ children }: { children: ReactNode }) {
           <span>· based on multi-agent-quant (MIT) · trading execution disabled</span>
         </footer>
       </div>
+
+      {/* phone tab bar */}
+      <nav aria-label="Quick navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+        {MOBILE_TABS.map(({ to, label, icon: Icon }) => (
+          <NavLink key={to} to={to} end={to === "/"}
+            className={({ isActive }) => cx("flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium", isActive ? "text-sky-400" : "text-ink-3")}>
+            <Icon className="size-5" aria-hidden />
+            {label}
+          </NavLink>
+        ))}
+        <button type="button" onClick={() => setOpen(true)} className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-ink-3">
+          <MoreHorizontal className="size-5" aria-hidden />
+          More
+        </button>
+      </nav>
     </div>
   );
 }

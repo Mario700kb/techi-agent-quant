@@ -1,3 +1,4 @@
+import { InstrumentChart } from "../components/market";
 import { CheckCircle2, Circle, XCircle } from "lucide-react";
 import { useMemo } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -230,6 +231,7 @@ function SignalDetail({ signalId }: { signalId: string }) {
   return (
     <QueryView query={query}>
       {(signal) => (
+        <div className="space-y-4">
         <Grid className="lg:grid-cols-3">
           <Card title={`${signal.instrument} signal`} subtitle={<Timestamp iso={signal.created_at} relative={false} />} actions={<OriginBadge origin={signal.data_origin} />}>
             <KeyValue
@@ -269,6 +271,17 @@ function SignalDetail({ signalId }: { signalId: string }) {
             </div>
           </Card>
         </Grid>
+        <Card title={`Chart at signal time · ${signal.instrument} M15`} subtitle="Completed DEMO bars around the decision; the blue line marks this signal" actions={<OriginBadge origin="demo" />}>
+          {signal.simulated ? (
+            <EmptyState title="Simulated signal" compact>Simulated runs use synthetic data, so no market chart is drawn for them.</EmptyState>
+          ) : (
+            <>
+              <InstrumentChart instrument={signal.instrument} timeframe="M15" count={400} height={320} initialCount={80} focusT={Date.parse(signal.created_at)} markT={Date.parse(signal.created_at)} />
+              <p className="mt-2 text-[11px] text-ink-3">The last 400 M15 bars (about four trading days) are loaded; an older signal has no candle to mark.</p>
+            </>
+          )}
+        </Card>
+        </div>
       )}
     </QueryView>
   );

@@ -19,17 +19,17 @@ export function Card({ title, subtitle, actions, children, className, padded = t
   padded?: boolean;
 }) {
   return (
-    <section className={cx("rounded-xl border border-line bg-surface shadow-sm shadow-black/5", className)}>
+    <section className={cx("min-w-0 rounded-xl border border-line bg-surface shadow-sm shadow-black/5", className)}>
       {(title || actions) && (
-        <header className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
+        <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-b border-line px-3 py-3 sm:px-4">
           <div className="min-w-0">
-            {title && <h2 className="truncate text-sm font-semibold tracking-tight text-ink">{title}</h2>}
-            {subtitle && <p className="mt-0.5 text-xs text-ink-3">{subtitle}</p>}
+            {title && <h2 className="truncate text-[15px] font-semibold tracking-tight text-ink">{title}</h2>}
+            {subtitle && <p className="mt-0.5 text-xs leading-relaxed text-ink-3">{subtitle}</p>}
           </div>
-          {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+          {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
         </header>
       )}
-      <div className={padded ? "p-4" : undefined}>{children}</div>
+      <div className={padded ? "p-3 sm:p-4" : undefined}>{children}</div>
     </section>
   );
 }
@@ -38,10 +38,10 @@ export function PageHeader({ title, description, actions }: { title: string; des
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight text-ink">{title}</h1>
-        {description && <p className="mt-1 max-w-3xl text-sm text-ink-3">{description}</p>}
+        <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">{title}</h1>
+        {description && <p className="mt-1 max-w-3xl text-sm leading-relaxed text-ink-3">{description}</p>}
       </div>
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
@@ -119,7 +119,7 @@ export function Stat({ label, value, hint, tone, children }: {
 }) {
   return (
     <div className="min-w-0">
-      <div className="text-[11px] font-medium uppercase tracking-wider text-ink-3">{label}</div>
+      <div className="text-xs font-medium text-ink-3">{label}</div>
       <div className={cx("mt-1 text-lg font-semibold text-ink", tone && "num")}>{value}</div>
       {hint && <div className="mt-0.5 line-clamp-2 text-xs text-ink-3 [overflow-wrap:anywhere]">{hint}</div>}
       {children}
@@ -286,7 +286,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense }
     <div className="max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:thin]" role="region" aria-label="Scrollable table" tabIndex={0}>
       <table className="w-full min-w-full border-collapse text-sm">
         <thead>
-          <tr className="border-b border-line text-left text-[11px] uppercase tracking-wider text-ink-3">
+          <tr className="border-b border-line text-left text-xs text-ink-3">
             {columns.map((column) => (
               <th key={column.key} scope="col" className={cx("whitespace-nowrap px-3 py-2 font-medium", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow])}>
                 {column.header}
@@ -426,7 +426,7 @@ export function Modal({ title, children, onClose, labelledBy = "modal-title" }: 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center p-4" role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
       <button type="button" aria-label="Close dialog" className="absolute inset-0 bg-black/60" onClick={onClose} />
-      <div className="relative w-full max-w-lg rounded-xl border border-line bg-surface p-5 shadow-2xl">
+      <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-line bg-surface p-4 shadow-2xl sm:p-5">
         <h2 id={labelledBy} className="text-base font-semibold text-ink">{title}</h2>
         <div className="mt-3">{children}</div>
       </div>
@@ -449,7 +449,7 @@ export function Button({ children, onClick, disabled, tone = "neutral", type = "
   }[tone];
   return (
     <button type={type} onClick={onClick} disabled={disabled} title={title}
-      className={cx("inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50", styles)}>
+      className={cx("inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50", styles)}>
       {children}
     </button>
   );

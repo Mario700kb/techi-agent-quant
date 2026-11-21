@@ -1,0 +1,456 @@
+import { Minus, Plus, RotateCcw } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { BarView, Preferences } from "../api/types";
+import { usePreferences } from "../lib/preferences";
+
+/** One OHLC candle, open time in epoch ms. */
+export interface Candle {
+  t: number;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  v: number;
+}
+
+/** An AI signal drawn on the candle that contains ``t``. */
+export interface ChartMarker {
+  t: number;
+  action: "BUY" | "SELL";
+  approved: boolean;
+  detail?: string;
+}
+
+/** A PAPER position: entry / stop / target from the entry candle to the right edge. */
+export interface ChartLevels {
+  t: number;
+  side: "BUY" | "SELL";
+  entry: number;
+  sl: number;
+  tp: number | null;
+  label: string;
+}
+
+export function toCandles(bars: BarView[]): Candle[] {
+  return bars.map((b) => ({ t: Date.parse(b.time), o: b.open, h: b.high, l: b.low, c: b.close, v: b.tick_volume }));
+}
+
+/** Candle colours follow the operator's BUY/SELL colour preference (incl. the colour-blind scheme). */
+export function candleColors(scheme: Preferences["price_colors"]): { up: string; down: string } {
+  const green = "#22ab76";
+  const red = "#e5534b";
+  if (scheme === "colorblind") return { up: "#38bdf8", down: "#f97316" };
+  if (scheme === "red_up") return { up: red, down: green };
+  return { up: green, down: red };
+}
+
+function ema(values: number[], n: number): number[] {
+  const a = 2 / (n + 1);
+  let e = values[0] ?? 0;
+  return values.map((v) => (e = v * a + e * (1 - a)));
+}
+
+function niceTicks(lo: number, hi: number, n: number): number[] {
+  const raw = (hi - lo || 1) / n;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag;
+  const out: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(Number(v.toFixed(10)));
+  return out;
+}
+
+function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+  const ref = useRef<T | null>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setWidth(el.clientWidth);
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width];
+}
+
+export interface CandleChartProps {
+  candles: Candle[];
+  digits: number;
+  /** Bar length in minutes (to place markers and positions on the right candle). */
+  tfMinutes: number;
+  height: number;
+  compact?: boolean;
+  showEma?: boolean;
+  showVolume?: boolean;
+  markers?: ChartMarker[];
+  levels?: ChartLevels[];
+  /** The live bid (the last completed bar can be up to one period old). */
+  livePrice?: number | null;
+  /** Open the view so that this time is visible (e.g. a signal's time). */
+  focusT?: number;
+  /** Draw a vertical "this signal" marker at this time. */
+  markT?: number;
+  initialCount?: number;
+  label: string;
+  toolbar?: ReactNode;
+}
+
+const PAD_TOP = 8;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const two = (x: number) => String(x).padStart(2, "0");
+
+export function CandleChart({
+  candles, digits, tfMinutes, height, compact = false, showEma = true, showVolume = true, markers = [], levels = [],
+  livePrice, focusT, markT, initialCount = 100, label, toolbar,
+}: CandleChartProps) {
+  const { price_colors, timezone } = usePreferences();
+  const colors = candleColors(price_colors);
+  const [boxRef, width] = useWidth<HTMLDivElement>();
+  const [count, setCount] = useState(initialCount);
+  const [end, setEnd] = useState<number | null>(null);
+  const [hover, setHover] = useState<{ i: number; y: number } | null>(null);
+  const drag = useRef<{ x: number; end: number; moved: boolean; touch: boolean } | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const n = candles.length;
+  const tfMs = tfMinutes * 60_000;
+
+  const indexOf = (t: number) => candles.findIndex((k) => t >= k.t && t < k.t + tfMs);
+
+  // reset the view when the series changes (instrument / timeframe)
+  const first = candles[0]?.t;
+  useEffect(() => {
+    setEnd(null);
+    setHover(null);
+    setCount(initialCount);
+  }, [first, tfMinutes, initialCount]);
+
+  const visibleCount = Math.max(1, Math.min(count, n));
+  const defaultEnd = useMemo(() => {
+    if (focusT !== undefined) {
+      const fi = candles.findIndex((k) => focusT >= k.t && focusT < k.t + tfMs);
+      if (fi >= 0) return Math.min(n, fi + Math.round(visibleCount * 0.3));
+    }
+    return n;
+  }, [candles, focusT, n, tfMs, visibleCount]);
+  const stop = Math.min(n, Math.max(visibleCount, end ?? defaultEnd));
+  const start = Math.max(0, stop - visibleCount);
+
+  const axisW = compact ? 0 : width < 520 ? 64 : 80;
+  const bottom = compact ? 0 : 24;
+  const volH = !compact && showVolume ? Math.round(height * 0.15) : 0;
+  const gap = volH ? 8 : 0;
+  const plotW = Math.max(10, width - axisW);
+  const plotH = height - bottom - volH - gap;
+
+  const geo = useMemo(() => {
+    const vis = candles.slice(start, stop);
+    if (!vis.length) return null;
+    let lo = Math.min(...vis.map((k) => k.l));
+    let hi = Math.max(...vis.map((k) => k.h));
+    for (const lv of levels) {
+      lo = Math.min(lo, lv.sl, lv.entry, lv.tp ?? lv.entry);
+      hi = Math.max(hi, lv.sl, lv.entry, lv.tp ?? lv.entry);
+    }
+    if (livePrice !== null && livePrice !== undefined) {
+      lo = Math.min(lo, livePrice);
+      hi = Math.max(hi, livePrice);
+    }
+    const pad = (hi - lo) * 0.07 || hi * 0.001 || 1;
+    lo -= pad;
+    hi += pad;
+    const step = plotW / visibleCount;
+    const bw = Math.max(1, Math.min(14, step * 0.66));
+    const x = (i: number) => (i - start + 0.5) * step;
+    const y = (v: number) => PAD_TOP + (plotH - 2 * PAD_TOP) * (1 - (v - lo) / (hi - lo));
+    const closes = candles.map((k) => k.c);
+    return { vis, lo, hi, step, bw, x, y, e20: showEma && !compact ? ema(closes, 20) : null, e50: showEma && !compact ? ema(closes, 50) : null };
+  }, [candles, start, stop, levels, livePrice, plotW, plotH, visibleCount, showEma, compact]);
+
+  // mouse-wheel zoom (a non-passive listener so the page does not scroll)
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || compact) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      setCount((c) => Math.round(Math.min(n, Math.max(20, c * (event.deltaY > 0 ? 1.12 : 0.89)))));
+    };
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", onWheel);
+  }, [compact, n]);
+
+  const fmt = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const parts = (t: number) => {
+    const d = new Date(t);
+    return timezone === "utc"
+      ? { h: d.getUTCHours(), m: d.getUTCMinutes(), mo: d.getUTCMonth(), day: d.getUTCDate() }
+      : { h: d.getHours(), m: d.getMinutes(), mo: d.getMonth(), day: d.getDate() };
+  };
+  const timeLabel = (t: number) => {
+    const p = parts(t);
+    return tfMinutes >= 1440 ? `${MONTHS[p.mo]} ${p.day}` : `${two(p.h)}:${two(p.m)}`;
+  };
+  const hoverLabel = (t: number) => {
+    const p = parts(t);
+    return `${MONTHS[p.mo]} ${p.day} ${two(p.h)}:${two(p.m)}`;
+  };
+
+  if (!n) return null;
+
+  const markerAt = new Map<number, ChartMarker>();
+  for (const m of markers) {
+    const i = indexOf(m.t);
+    if (i >= 0) markerAt.set(i, m);
+  }
+  const shown = (hover ? candles[hover.i] : candles[stop - 1]) ?? candles[n - 1]!;
+  const shownMarker = hover ? markerAt.get(hover.i) : markerAt.get(stop - 1);
+
+  const pointerIndex = (clientX: number) => {
+    const rect = svgRef.current?.getBoundingClientRect();
+    if (!rect || !geo) return null;
+    const mx = clientX - rect.left;
+    if (mx > plotW) return null;
+    return Math.min(stop - 1, Math.max(start, start + Math.floor(mx / geo.step)));
+  };
+
+  const onPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (compact) return;
+    drag.current = { x: event.clientX, end: stop, moved: false, touch: event.pointerType !== "mouse" };
+    (event.target as Element).setPointerCapture?.(event.pointerId);
+    const i = pointerIndex(event.clientX);
+    if (i !== null && event.pointerType !== "mouse") setHover({ i, y: event.clientY - (svgRef.current?.getBoundingClientRect().top ?? 0) });
+  };
+  const onPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (compact || !geo) return;
+    const d = drag.current;
+    if (d) {
+      const dx = event.clientX - d.x;
+      if (Math.abs(dx) > 6) d.moved = true;
+      if (d.moved) {
+        setHover(null);
+        setEnd(Math.min(n, Math.max(visibleCount, d.end - Math.round(dx / geo.step))));
+        return;
+      }
+    }
+    if (event.pointerType === "mouse" || d) {
+      const i = pointerIndex(event.clientX);
+      const rect = svgRef.current?.getBoundingClientRect();
+      if (i !== null && rect) setHover({ i, y: event.clientY - rect.top });
+    }
+  };
+  const onPointerUp = () => {
+    drag.current = null;
+  };
+
+  const zoom = (factor: number) => setCount((c) => Math.round(Math.min(n, Math.max(20, c * factor))));
+  const reset = () => {
+    setCount(initialCount);
+    setEnd(null);
+    setHover(null);
+  };
+
+  const last = candles[n - 1]!;
+  const priceNow = livePrice ?? last.c;
+  const lastUp = priceNow >= last.o;
+  const ticks = geo ? niceTicks(geo.lo, geo.hi, Math.max(3, Math.floor(plotH / 56))) : [];
+  const every = geo ? Math.max(1, Math.ceil((width < 520 ? 70 : 96) / geo.step)) : 1;
+
+  return (
+    <div className="min-w-0">
+      {!compact && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-1.5 font-mono text-xs text-ink-3" aria-live="polite">
+          <span>O <b className="font-medium text-ink">{fmt(shown.o)}</b></span>
+          <span>H <b className="font-medium text-ink">{fmt(shown.h)}</b></span>
+          <span>L <b className="font-medium text-ink">{fmt(shown.l)}</b></span>
+          <span>C <b className="font-medium text-ink">{fmt(shown.c)}</b></span>
+          <span style={{ color: shown.c >= shown.o ? colors.up : colors.down }}>{shown.c >= shown.o ? "+" : "−"}{Math.abs((shown.c / shown.o - 1) * 100).toFixed(2)}%</span>
+          <span className="hidden sm:inline">Vol <b className="font-medium text-ink">{Math.round(shown.v).toLocaleString("en-US")}</b></span>
+          {geo?.e20 && geo.e50 && (
+            <>
+              <span className="hidden md:inline" style={{ color: "#e3b341" }}>EMA 20 {fmt(geo.e20[hover?.i ?? stop - 1] ?? 0)}</span>
+              <span className="hidden md:inline" style={{ color: "#a78bfa" }}>EMA 50 {fmt(geo.e50[hover?.i ?? stop - 1] ?? 0)}</span>
+            </>
+          )}
+          {shownMarker && (
+            <span className="font-sans font-semibold" style={{ color: shownMarker.action === "BUY" ? colors.up : colors.down }}>
+              AI {shownMarker.action} · {shownMarker.approved ? "approved" : "rejected by risk"}{shownMarker.detail ? ` · ${shownMarker.detail}` : ""}
+            </span>
+          )}
+          <span className="ml-auto flex items-center gap-1 font-sans">
+            {toolbar}
+            <button type="button" onClick={() => zoom(0.8)} aria-label="Zoom in" className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><Plus className="size-3.5" /></button>
+            <button type="button" onClick={() => zoom(1.25)} aria-label="Zoom out" className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><Minus className="size-3.5" /></button>
+            <button type="button" onClick={reset} aria-label="Reset chart view" className="grid size-8 place-items-center rounded-md border border-line text-ink-2 hover:bg-surface-2"><RotateCcw className="size-3.5" /></button>
+          </span>
+        </div>
+      )}
+      <div ref={boxRef} className="relative w-full select-none" style={{ height, touchAction: compact ? "auto" : "pan-y" }}>
+        {width > 0 && geo && (
+          <svg
+            ref={svgRef}
+            width={width}
+            height={height}
+            role="img"
+            aria-label={label}
+            className={compact ? undefined : "cursor-crosshair"}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            onPointerLeave={(event) => { if (event.pointerType === "mouse") { setHover(null); drag.current = null; } }}
+          >
+            {!compact && ticks.map((tv) => {
+              const yy = geo.y(tv);
+              if (yy < 2 || yy > plotH - 2) return null;
+              return (
+                <g key={tv}>
+                  <line x1={0} x2={plotW} y1={yy} y2={yy} className="stroke-line" strokeWidth={1} />
+                  <text x={plotW + 8} y={yy + 4} className="fill-ink-3 font-mono" fontSize={11}>{fmt(tv)}</text>
+                </g>
+              );
+            })}
+            {!compact && geo.vis.map((k, j) => {
+              const i = start + j;
+              if (i % every || geo.x(i) < 24 || geo.x(i) > plotW - 24) return null;
+              return (
+                <g key={`t${k.t}`}>
+                  <line x1={geo.x(i)} x2={geo.x(i)} y1={0} y2={plotH} className="stroke-line" strokeWidth={1} opacity={0.5} />
+                  <text x={geo.x(i)} y={height - 7} textAnchor="middle" className="fill-ink-3 font-mono" fontSize={11}>{timeLabel(k.t)}</text>
+                </g>
+              );
+            })}
+            {levels.map((lv) => {
+              let ei = indexOf(lv.t);
+              if (ei < 0) ei = lv.t < (candles[0]?.t ?? 0) ? 0 : n - 1;
+              if (ei >= stop) return null;
+              const xs = Math.max(0, geo.x(Math.max(ei, start)) - geo.step / 2);
+              const yE = geo.y(lv.entry);
+              const yS = geo.y(lv.sl);
+              const rows: Array<[number, string, string]> = [[lv.entry, "var(--color-ink-2)", "Entry"], [lv.sl, colors.down, "SL"]];
+              if (lv.tp !== null) rows.unshift([lv.tp, colors.up, "TP"]);
+              return (
+                <g key={`lv${lv.t}${lv.entry}`}>
+                  {lv.tp !== null && <rect x={xs} y={Math.min(geo.y(lv.tp), yE)} width={plotW - xs} height={Math.abs(yE - geo.y(lv.tp))} fill={colors.up} opacity={0.09} />}
+                  <rect x={xs} y={Math.min(yS, yE)} width={plotW - xs} height={Math.abs(yE - yS)} fill={colors.down} opacity={0.09} />
+                  {rows.map(([v, c, name]) => {
+                    const yy = geo.y(v);
+                    const text = `${name}${compact ? "" : ` · ${lv.label}`}`;
+                    const tw = text.length * 6.6 + 10;
+                    const narrow = plotW - xs < tw + 20;
+                    const tx = narrow ? Math.max(0, xs - tw - 6) : xs + 6;
+                    return (
+                      <g key={name}>
+                        <line x1={xs} x2={plotW} y1={yy} y2={yy} stroke={c} strokeWidth={1.2} />
+                        {!compact && (
+                          <>
+                            {narrow && <line x1={tx + tw} x2={xs} y1={yy} y2={yy} stroke={c} strokeWidth={1} />}
+                            <rect x={tx} y={yy - 10} width={tw} height={20} rx={4} className="fill-surface-2" stroke={c} />
+                            <text x={tx + 5} y={yy + 4} fontSize={11.5} fontWeight={600} className="fill-ink">{text}</text>
+                            <rect x={plotW + 2} y={yy - 10} width={axisW - 4} height={20} rx={4} className="fill-surface" stroke={c} />
+                            <text x={plotW + 8} y={yy + 4} fontSize={11} className="fill-ink font-mono">{fmt(v)}</text>
+                          </>
+                        )}
+                      </g>
+                    );
+                  })}
+                </g>
+              );
+            })}
+            {volH > 0 && (() => {
+              const vmax = Math.max(...geo.vis.map((k) => k.v), 1);
+              return geo.vis.map((k, j) => {
+                const h = Math.max(1, (k.v / vmax) * volH);
+                return <rect key={`v${k.t}`} x={geo.x(start + j) - geo.bw / 2} y={plotH + gap + volH - h} width={geo.bw} height={h} fill={k.c >= k.o ? colors.up : colors.down} opacity={0.32} />;
+              });
+            })()}
+            {geo.e20 && geo.e50 && [[geo.e20, "#e3b341"], [geo.e50, "#a78bfa"]].map(([series, color]) => (
+              <path key={color as string} d={geo.vis.map((_, j) => `${j ? "L" : "M"}${geo.x(start + j).toFixed(1)},${geo.y((series as number[])[start + j] ?? 0).toFixed(1)}`).join("")} fill="none" stroke={color as string} strokeWidth={1.6} strokeLinejoin="round" />
+            ))}
+            {geo.vis.map((k, j) => {
+              const i = start + j;
+              const c = k.c >= k.o ? colors.up : colors.down;
+              const yo = geo.y(k.o);
+              const yc = geo.y(k.c);
+              return (
+                <g key={`c${k.t}`}>
+                  <line x1={geo.x(i)} x2={geo.x(i)} y1={geo.y(k.h)} y2={geo.y(k.l)} stroke={c} strokeWidth={1} />
+                  <rect x={geo.x(i) - geo.bw / 2} y={Math.min(yo, yc)} width={geo.bw} height={Math.max(1, Math.abs(yc - yo))} fill={c} />
+                </g>
+              );
+            })}
+            {[...markerAt.entries()].map(([i, m]) => {
+              if (i < start || i >= stop) return null;
+              const k = candles[i]!;
+              const buy = m.action === "BUY";
+              const c = buy ? colors.up : colors.down;
+              const xx = geo.x(i);
+              const sz = compact ? 4 : 6;
+              const yy = buy ? geo.y(k.l) + 8 + sz : geo.y(k.h) - 8 - sz;
+              const d = buy ? `M${xx},${yy - sz}L${xx + sz},${yy + sz}L${xx - sz},${yy + sz}Z` : `M${xx},${yy + sz}L${xx + sz},${yy - sz}L${xx - sz},${yy - sz}Z`;
+              return (
+                <g key={`m${i}`}>
+                  <path d={d} fill={m.approved ? c : "var(--color-surface)"} stroke={c} strokeWidth={1.6} strokeLinejoin="round" />
+                  {!compact && geo.step > 5 && (
+                    <text x={xx} y={buy ? yy + sz + 13 : yy - sz - 5} textAnchor="middle" fontSize={11} fontWeight={600} className="fill-ink-2">AI {m.action}{m.approved ? "" : " ✕"}</text>
+                  )}
+                </g>
+              );
+            })}
+            {markT !== undefined && (() => {
+              const mi = indexOf(markT);
+              if (mi < start || mi >= stop) return null;
+              return (
+                <g>
+                  <line x1={geo.x(mi)} x2={geo.x(mi)} y1={0} y2={plotH - 22} stroke="var(--color-accent)" strokeWidth={1.5} opacity={0.8} />
+                  <rect x={geo.x(mi) - 36} y={plotH - 22} width={72} height={18} rx={4} fill="var(--color-accent)" />
+                  <text x={geo.x(mi)} y={plotH - 9} textAnchor="middle" fontSize={11} fontWeight={600} fill="#fff">this signal</text>
+                </g>
+              );
+            })()}
+            {stop === n && (
+              <g>
+                <line x1={0} x2={plotW} y1={geo.y(priceNow)} y2={geo.y(priceNow)} stroke={lastUp ? colors.up : colors.down} strokeWidth={1} opacity={0.7} />
+                {!compact && (
+                  <>
+                    <rect x={plotW + 2} y={geo.y(priceNow) - 10} width={axisW - 4} height={20} rx={4} fill={lastUp ? colors.up : colors.down} />
+                    <text x={plotW + 8} y={geo.y(priceNow) + 4} fontSize={11} fontWeight={600} fill="#fff" className="font-mono">{fmt(priceNow)}</text>
+                  </>
+                )}
+              </g>
+            )}
+            {hover && !compact && (
+              <g pointerEvents="none">
+                <line x1={geo.x(hover.i)} x2={geo.x(hover.i)} y1={0} y2={plotH + gap + volH} className="stroke-ink-3" strokeWidth={1} />
+                {hover.y < plotH && (
+                  <>
+                    <line x1={0} x2={plotW} y1={hover.y} y2={hover.y} className="stroke-ink-3" strokeWidth={1} />
+                    <rect x={plotW + 2} y={hover.y - 10} width={axisW - 4} height={20} rx={4} fill="#2a3446" />
+                    <text x={plotW + 8} y={hover.y + 4} fontSize={11} className="fill-ink font-mono">{fmt(geo.lo + (1 - (hover.y - PAD_TOP) / (plotH - 2 * PAD_TOP)) * (geo.hi - geo.lo))}</text>
+                  </>
+                )}
+                <rect x={geo.x(hover.i) - 48} y={height - bottom + 3} width={96} height={19} rx={4} fill="#2a3446" />
+                <text x={geo.x(hover.i)} y={height - 8} textAnchor="middle" fontSize={11} className="fill-ink font-mono">{hoverLabel(candles[hover.i]?.t ?? last.t)}</text>
+              </g>
+            )}
+          </svg>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A chart legend row shared by the pages. */
+export function CandleLegend({ compact = false }: { compact?: boolean }) {
+  const { price_colors } = usePreferences();
+  const { up, down } = candleColors(price_colors);
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-3">
+      {!compact && <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-3.5 rounded" style={{ background: "#e3b341" }} />EMA 20</span>}
+      {!compact && <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-3.5 rounded" style={{ background: "#a78bfa" }} />EMA 50</span>}
+      <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill={up} /></svg>AI signal approved</span>
+      <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill="none" stroke={up} strokeWidth="1.4" /></svg>rejected by risk</span>
+      <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm" style={{ background: up, opacity: 0.45 }} />to TP</span>
+      <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm" style={{ background: down, opacity: 0.45 }} />to SL</span>
+    </div>
+  );
+}

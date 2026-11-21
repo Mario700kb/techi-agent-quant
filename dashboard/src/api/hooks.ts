@@ -36,6 +36,14 @@ export const useMarketHistory = (instrument: string | undefined) =>
     enabled: Boolean(instrument),
     refetchInterval: useRefresh(),
   });
+/** Completed OHLC bars (read-only, through the gateway). Bars change at most once per period. */
+export const useBars = (instrument: string | undefined, timeframe = "M15", count = 200, refetchMs = 30_000) =>
+  useQuery({
+    queryKey: ["bars", instrument, timeframe, count],
+    queryFn: () => api.bars(instrument!, timeframe, count),
+    enabled: Boolean(instrument),
+    refetchInterval: refetchMs,
+  });
 export const usePositions = () => useQuery({ queryKey: ["positions"], queryFn: api.positions, refetchInterval: useRefresh() });
 export const useDeals = () => useQuery({ queryKey: ["deals"], queryFn: api.deals, refetchInterval: useRefresh() });
 export const useSignalPaper = () => useQuery({ queryKey: ["signal-paper"], queryFn: api.signalPaper, refetchInterval: useRefresh() });
