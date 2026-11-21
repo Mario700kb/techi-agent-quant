@@ -8,3 +8,5 @@ eb838ad5899b4c93b1cfee0758212ca17f3fe8d5:packages/maq-brokers/tests/test_mt5_bro
 # matched by the ARG names WINEHQ_KEY_*; renamed to WINEHQ_SIGNER_* afterwards (D-60)
 079a7f8fc579a751f419fb9b270a327b51dcd443:docker/mt5/Dockerfile:generic-api-key:58
 079a7f8fc579a751f419fb9b270a327b51dcd443:docker/mt5/Dockerfile:generic-api-key:59
+# fixture route name ("key = \"market/EURUSD/bars\""), not a credential
+f17d5252e4df46861c07288eafdeec0b5033d581:dashboard/src/test/render.tsx:generic-api-key:63
