@@ -26,6 +26,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   return <PreferencesContext.Provider value={preferences}>{children}</PreferencesContext.Provider>;
 }
 
+/** The sign-in screens run before the preferences can be read: they choose the language locally. */
+export function LanguageScope({ language, children }: { language: "en" | "sq"; children: ReactNode }) {
+  return <PreferencesContext.Provider value={{ ...DEFAULT_PREFERENCES, language }}>{children}</PreferencesContext.Provider>;
+}
+
 export function usePreferences(): Preferences {
   return useContext(PreferencesContext);
 }

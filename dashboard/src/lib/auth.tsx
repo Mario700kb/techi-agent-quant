@@ -1,4 +1,5 @@
 import { T } from "./i18n";
+import { LanguageScope } from "./preferences";
 // Operator sign-in for the dashboard (Phase 3.2a / M5, ADR-0015 §1-3).
 //
 // password -> TOTP (or a single-use recovery code) -> full session. An operator without TOTP
@@ -101,11 +102,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
   return (
     <AuthShell>
-      {phase.kind === "checking" && <p className="text-sm text-ink-3"><T>Checking the session…</T></p>}
-      {phase.kind === "unreachable" && <p className="text-sm text-rose-600 dark:text-rose-300" role="alert"><T>The dashboard cannot reach maq-api.</T></p>}
+      {phase.kind === "checking" && <p className="text-sm text-[#a39e99]"><T>Checking the session…</T></p>}
+      {phase.kind === "unreachable" && <p className="text-sm text-rose-300" role="alert"><T>The dashboard cannot reach maq-api.</T></p>}
       {phase.kind === "not_configured" && (
-        <div className="space-y-2 text-sm text-ink-2">
-          <p className="font-medium text-ink"><T>No operator account exists yet.</T></p>
+        <div className="space-y-2 text-sm text-[#b3ada7]">
+          <p className="font-medium text-[#f4f1ee]"><T>No operator account exists yet.</T></p>
           <p><T>On the host, run</T> <code>maq-api secrets init</code> (once) and then <code>maq-api admin create --username &lt;name&gt;</code>. Then reload this page.</p>
         </div>
       )}
@@ -142,20 +143,118 @@ export function AuthGate({ children }: { children: ReactNode }) {
   );
 }
 
-function AuthShell({ children }: { children: ReactNode }) {
+const LOGIN_LANGUAGE_KEY = "techi.login.language";
+
+function readLoginLanguage(): "en" | "sq" {
+  try {
+    return window.localStorage.getItem(LOGIN_LANGUAGE_KEY) === "sq" ? "sq" : "en";
+  } catch {
+    return "en";
+  }
+}
+
+/** The product mark: a candle chart inside an eye, in the accent orange (original artwork). */
+function BrandMark() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
-      <div className="w-full max-w-sm rounded-xl border border-line bg-surface p-6 shadow-sm">
-        <div className="mb-1 text-lg font-semibold text-ink">TECHI Agent Quant</div>
-        <div className="mb-5 text-xs text-ink-3"><T>Operator sign-in · trading execution is disabled</T></div>
-        {children}
-      </div>
-    </div>
+    <svg viewBox="0 0 48 48" className="size-12 drop-shadow-[0_0_14px_rgba(226,96,63,0.45)]" aria-hidden>
+      <path d="M4 24c5-9 12-14 20-14s15 5 20 14c-5 9-12 14-20 14S9 33 4 24Z" fill="none" stroke="#e2603f" strokeWidth="2.4" strokeLinejoin="round" />
+      <path d="M18 17v14M24 14v20M30 19v10" stroke="#e2603f" strokeWidth="1.6" strokeLinecap="round" />
+      <rect x="15.6" y="20" width="4.8" height="7" rx="1" fill="#e2603f" />
+      <rect x="21.6" y="18" width="4.8" height="10" rx="1" fill="#f08a6c" />
+      <rect x="27.6" y="21" width="4.8" height="5" rx="1" fill="#e2603f" />
+    </svg>
   );
 }
 
-const field = "w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm text-ink outline-none focus:border-accent";
-const primary = "w-full rounded-md bg-accent px-3 py-2 text-sm font-medium text-white disabled:opacity-50";
+const FEATURES: Array<[string, ReactNode]> = [
+  ["Consensus of four AI agents on every decision", <path key="a" d="M12 3v3M5.6 5.6l2.1 2.1M3 12h3M18.4 5.6l-2.1 2.1M21 12h-3M8 16a4 4 0 1 1 8 0v2H8z" />],
+  ["Live candlestick charts from the MT5 DEMO account", <path key="b" d="M7 4v16M17 4v16M5 8h4v7H5zM15 6h4v9h-4z" />],
+  ["Risk limits enforced; order sending locked in code", <path key="c" d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zM9 12l2 2 4-4" />],
+];
+
+function AuthShell({ children }: { children: ReactNode }) {
+  const [language, setLanguage] = useState<"en" | "sq">(readLoginLanguage);
+  const toggle = () => {
+    const next = language === "sq" ? "en" : "sq";
+    setLanguage(next);
+    try {
+      window.localStorage.setItem(LOGIN_LANGUAGE_KEY, next);
+    } catch {
+      /* a convenience only */
+    }
+  };
+  return (
+    <LanguageScope language={language}>
+      <div className="grid min-h-screen bg-[#0a0a0b] text-[#f4f1ee] lg:grid-cols-2">
+        <main className="flex items-center justify-center px-5 py-10 sm:px-10">
+          <div className="w-full max-w-md">
+            <div className="mb-10 flex items-center gap-4">
+              <BrandMark />
+              <div className="leading-tight">
+                <div className="text-lg font-semibold tracking-tight">TECHI Agent Quant</div>
+                <div className="text-sm text-[#a39e99]"><T>Trading analysis workspace</T></div>
+              </div>
+            </div>
+            {children}
+            <p className="mt-10 text-center text-sm text-[#8f8a85]"><T>Powered by</T> <b className="font-semibold text-[#d8d3ce]">Techi</b></p>
+          </div>
+        </main>
+        <aside className="relative hidden overflow-hidden bg-[radial-gradient(120%_90%_at_100%_0%,#2b2622_0%,#1b1a1d_45%,#151417_100%)] lg:flex lg:items-center lg:px-14 xl:px-20">
+          <div className="max-w-xl">
+            <span className="inline-flex items-center gap-2 rounded-full bg-black/35 px-3 py-1.5 text-sm text-[#d8d3ce] ring-1 ring-white/5">
+              <i className="size-2.5 rounded-full bg-emerald-400/90 shadow-[0_0_8px_rgba(52,211,153,0.6)]" />DEMO · PAPER · V3
+            </span>
+            <h2 className="mt-7 text-5xl font-bold leading-[1.05] tracking-tight xl:text-6xl">
+              <T>AI market analysis and risk control</T>{" "}
+              <span className="text-[#e2603f]"><T>for disciplined trading.</T></span>
+            </h2>
+            <p className="mt-7 text-lg leading-relaxed text-[#b3ada7]">
+              <T>Four AI agents read the MT5 DEMO markets, the risk layer decides, and PAPER positions measure the result — from one panel, read-only towards any broker.</T>
+            </p>
+            <ul className="mt-10 space-y-5">
+              {FEATURES.map(([text, icon]) => (
+                <li key={text} className="flex items-center gap-4">
+                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#e2603f]/12 ring-1 ring-[#e2603f]/20">
+                    <svg viewBox="0 0 24 24" className="size-5 fill-none stroke-[#e2603f]" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{icon}</svg>
+                  </span>
+                  <span className="text-lg font-semibold"><T>{text}</T></span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
+        <button type="button" onClick={toggle} aria-label={language === "sq" ? "Switch to English" : "Kalo në shqip"}
+          className="fixed right-4 top-4 inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-sm font-semibold text-[#d8d3ce] hover:bg-white/5">
+          <svg viewBox="0 0 24 24" className="size-4 fill-none stroke-current" strokeWidth={1.8} strokeLinecap="round" aria-hidden><path d="M4 5h9M8.5 3v2M6 5c0 4 3 7 6 8M11 5c-1 4-4 7-7 8M13 21l4-9 4 9M14.5 18h5" /></svg>
+          {language === "sq" ? "SQ" : "EN"}
+        </button>
+      </div>
+    </LanguageScope>
+  );
+}
+
+/** A labelled input with a leading icon (and an optional trailing control). */
+function Field({ label, icon, children, trailing }: { label: ReactNode; icon: ReactNode; children: ReactNode; trailing?: ReactNode }) {
+  return (
+    <label className="block text-sm font-medium text-[#d8d3ce]">
+      {label}
+      <span className="mt-2 flex items-center gap-3 rounded-xl border border-[#2f3546] bg-[#1d2232] px-4 focus-within:border-[#e2603f] focus-within:ring-2 focus-within:ring-[#e2603f]/25">
+        <svg viewBox="0 0 24 24" className="size-5 shrink-0 fill-none stroke-[#9aa1b2]" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>{icon}</svg>
+        {children}
+        {trailing}
+      </span>
+    </label>
+  );
+}
+
+const USER_ICON = <path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4 21a8 8 0 0 1 16 0" />;
+const LOCK_ICON = <path d="M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4" />;
+const SHIELD_ICON = <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" />;
+
+const field = "min-h-12 w-full bg-transparent text-base text-[#f4f1ee] outline-none placeholder:text-[#7d8496]";
+const plainField = "mt-2 min-h-12 w-full rounded-xl border border-[#2f3546] bg-[#1d2232] px-4 text-base text-[#f4f1ee] outline-none focus:border-[#e2603f] focus:ring-2 focus:ring-[#e2603f]/25";
+const primary = "min-h-12 w-full rounded-xl bg-[#c4523a] px-4 text-base font-medium text-white transition-colors hover:bg-[#d25e44] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2603f] disabled:opacity-50";
+const heading = "text-4xl font-bold tracking-tight";
 
 function PasswordStep({ message, onTotp, onEnrolment }: {
   message?: string;
@@ -164,6 +263,7 @@ function PasswordStep({ message, onTotp, onEnrolment }: {
 }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const submit = async (event: FormEvent) => {
@@ -182,15 +282,26 @@ function PasswordStep({ message, onTotp, onEnrolment }: {
     }
   };
   return (
-    <form onSubmit={submit} className="space-y-3" aria-label="Sign in">
-      {message && <p className="text-xs text-amber-600 dark:text-amber-300">{message}</p>}
-      <label className="block text-xs text-ink-2">Username
+    <form onSubmit={submit} className="space-y-5" aria-label="Sign in">
+      <div>
+        <h1 className={heading}><T>Welcome back</T></h1>
+        <p className="mt-2 text-base text-[#a39e99]"><T>Sign in to your operator account to continue.</T></p>
+      </div>
+      {message && <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-300"><T>{message}</T></p>}
+      <Field label={<T>Username</T>} icon={USER_ICON}>
         <input className={field} autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
-      </label>
-      <label className="block text-xs text-ink-2">Password
-        <input className={field} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-      </label>
-      {error && <p className="text-xs text-rose-600 dark:text-rose-300" role="alert">{error}</p>}
+      </Field>
+      <Field label={<T>Password</T>} icon={LOCK_ICON}
+        trailing={<button type="button" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} className="grid size-9 place-items-center rounded-md text-[#9aa1b2] hover:text-[#f4f1ee]">
+          <svg viewBox="0 0 24 24" className="size-5 fill-none stroke-current" strokeWidth={1.7} strokeLinecap="round" aria-hidden>{show ? <path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A9.8 9.8 0 0 1 12 5c5 0 9 4 10 7a11 11 0 0 1-3 4.2M6.1 6.1A11 11 0 0 0 2 12c1 3 5 7 10 7 1.7 0 3.3-.4 4.6-1.2" /> : <path d="M2 12c1-3 5-7 10-7s9 4 10 7c-1 3-5 7-10 7S3 15 2 12ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />}</svg>
+        </button>}>
+        <input className={field} type={show ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+      </Field>
+      <p className="flex items-center gap-2 text-sm text-[#8f8a85]">
+        <svg viewBox="0 0 24 24" className="size-4 fill-none stroke-current" strokeWidth={1.7} aria-hidden>{SHIELD_ICON}</svg>
+        <T>Step 1 of 2 · the authenticator code follows</T>
+      </p>
+      {error && <p className="rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-300" role="alert"><T>{error}</T></p>}
       <button type="submit" className={primary} disabled={busy}><T>Continue</T></button>
     </form>
   );
@@ -221,16 +332,20 @@ function SecondFactorStep({ preAuthToken, onDone, onRestart }: {
     }
   };
   return (
-    <form onSubmit={submit} className="space-y-3" aria-label="Second factor">
-      <label className="block text-xs text-ink-2">
-        {useRecovery ? "Recovery code" : "Authenticator code"}
+    <form onSubmit={submit} className="space-y-5" aria-label="Second factor">
+      <div>
+        <h1 className={heading}><T>Second factor</T></h1>
+        <p className="mt-2 text-base text-[#a39e99]"><T>Step 2 of 2 · enter the 6-digit code from your authenticator app.</T></p>
+      </div>
+      <Field label={<T>{useRecovery ? "Recovery code" : "Authenticator code"}</T>} icon={SHIELD_ICON}>
         <input className={field} inputMode={useRecovery ? "text" : "numeric"} autoComplete="one-time-code"
+          placeholder={useRecovery ? "XXXXX-XXXXX" : "123456"}
           value={value} onChange={(e) => setValue(e.target.value)} required autoFocus />
-      </label>
-      {error && <p className="text-xs text-rose-600 dark:text-rose-300" role="alert">{error}</p>}
+      </Field>
+      {error && <p className="rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-300" role="alert"><T>{error}</T></p>}
       <button type="submit" className={primary} disabled={busy}><T>Sign in</T></button>
-      <button type="button" className="text-xs text-ink-3 underline" onClick={() => { setUseRecovery(!useRecovery); setValue(""); }}>
-        {useRecovery ? "Use an authenticator code" : "Use a recovery code instead"}
+      <button type="button" className="w-full text-center text-sm text-[#a39e99] underline-offset-4 hover:text-[#f4f1ee] hover:underline" onClick={() => { setUseRecovery(!useRecovery); setValue(""); }}>
+        <T>{useRecovery ? "Use an authenticator code" : "Use a recovery code instead"}</T>
       </button>
     </form>
   );
@@ -269,21 +384,22 @@ function EnrolmentStep({ onDone }: { onDone: (csrf: string, codes: string[]) => 
     }
   };
   return (
-    <div className="space-y-3 text-sm" aria-label="Authenticator enrolment">
-      <p className="text-ink-2"><T>This account has no authenticator yet. A second factor is mandatory.</T></p>
+    <div className="space-y-5 text-sm" aria-label="Authenticator enrolment">
+      <h1 className={heading}><T>Set up an authenticator</T></h1>
+      <p className="text-base text-[#b3ada7]"><T>This account has no authenticator yet. A second factor is mandatory.</T></p>
       {!enrolment && <button type="button" className={primary} onClick={start} disabled={busy}><T>Set up an authenticator</T></button>}
       {enrolment && (
         <form onSubmit={confirm} className="space-y-3">
-          <p className="text-xs text-amber-600 dark:text-amber-300"><T>Shown once. Add it to your authenticator app now.</T></p>
-          <div className="rounded-md bg-surface-2 p-2 font-mono text-xs break-all" aria-label="Authenticator secret">{enrolment.secret}</div>
-          <a className="text-xs text-accent underline break-all" href={enrolment.uri}><T>Open in an authenticator app</T></a>
-          <label className="block text-xs text-ink-2">Code from the app
-            <input className={field} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} required />
+          <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-300"><T>Shown once. Add it to your authenticator app now.</T></p>
+          <div className="rounded-xl border border-[#2f3546] bg-[#1d2232] p-3 font-mono text-sm break-all" aria-label="Authenticator secret">{enrolment.secret}</div>
+          <a className="text-sm text-[#e2603f] underline break-all" href={enrolment.uri}><T>Open in an authenticator app</T></a>
+          <label className="block text-sm font-medium text-[#d8d3ce]"><T>Code from the app</T>
+            <input className={plainField} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} required />
           </label>
           <button type="submit" className={primary} disabled={busy}><T>Confirm</T></button>
         </form>
       )}
-      {error && <p className="text-xs text-rose-600 dark:text-rose-300" role="alert">{error}</p>}
+      {error && <p className="rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-300" role="alert"><T>{error}</T></p>}
     </div>
   );
 }
@@ -291,14 +407,14 @@ function EnrolmentStep({ onDone }: { onDone: (csrf: string, codes: string[]) => 
 function RecoveryCodes({ codes, onContinue }: { codes: string[]; onContinue: () => void }) {
   const [saved, setSaved] = useState(false);
   return (
-    <div className="space-y-3 text-sm" aria-label="Recovery codes">
-      <p className="font-medium text-ink"><T>Recovery codes (shown once)</T></p>
-      <p className="text-xs text-ink-2"><T>Each code works once, also when the credential store is unavailable. Store them offline.</T></p>
-      <ul className="grid grid-cols-2 gap-1 rounded-md bg-surface-2 p-2 font-mono text-xs">
+    <div className="space-y-5 text-sm" aria-label="Recovery codes">
+      <h1 className={heading}><T>Recovery codes (shown once)</T></h1>
+      <p className="text-base text-[#b3ada7]"><T>Each code works once, also when the credential store is unavailable. Store them offline.</T></p>
+      <ul className="grid grid-cols-2 gap-2 rounded-xl border border-[#2f3546] bg-[#1d2232] p-3 font-mono text-sm">
         {codes.map((c) => <li key={c}>{c}</li>)}
       </ul>
-      <label className="flex items-center gap-2 text-xs text-ink-2">
-        <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} /> <T>I have stored these codes</T>
+      <label className="flex items-center gap-2 text-sm text-[#d8d3ce]">
+        <input type="checkbox" className="size-4 accent-[#c4523a]" checked={saved} onChange={(e) => setSaved(e.target.checked)} /> <T>I have stored these codes</T>
       </label>
       <button type="button" className={primary} disabled={!saved} onClick={onContinue}><T>Continue to the dashboard</T></button>
     </div>
