@@ -384,10 +384,18 @@ def get_paper(ctx: Ctx, db: Db) -> PaperView:
 
 
 @router.get("/paper/signals")
-def get_signal_paper(ctx: Ctx, db: Db) -> dict[str, Any]:
-    """PAPER positions opened from approved real AI signals (plan step 3). Never broker orders."""
+def get_signal_paper(
+    ctx: Ctx, db: Db, engine: Annotated[str, Query(pattern="^(mt5|binance_spot)$")] = "mt5"
+) -> dict[str, Any]:
+    """PAPER positions opened from approved real AI signals (plan step 3). Never broker orders.
+
+    ``engine=binance_spot``: the separate crypto PAPER ledger (Phase 3.5, long only, USDT).
+    """
     from maq_api.services import signal_paper
 
+    if engine == signal_paper.BINANCE_SPOT:
+        market = ctx.analysis.crypto or ctx.monitor
+        return signal_paper.view(db, market, engine=engine)
     return signal_paper.view(db, ctx.monitor)
 
 

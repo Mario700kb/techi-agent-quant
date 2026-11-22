@@ -194,7 +194,7 @@ def set_schedule(body: ScheduleBody, request: Request, ctx: Ctx) -> JSONResponse
         try:
             operator = _reauth(ctx, request, db, body)
             clean = analysis_schedule.validate(
-                changes, instruments=list(ctx.monitor.instruments), timeframes=list(TIMEFRAMES),
+                changes, instruments=ctx.analysis.instruments(), timeframes=list(TIMEFRAMES),
                 agents=list(RESEARCH_AGENTS))  # fmt: skip
             analysis_schedule.update(db, operator.id, clean, paid_allowed=ctx.analysis.paid_allowed)
         except (AuthError, ConfigError) as error:

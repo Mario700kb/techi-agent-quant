@@ -140,7 +140,7 @@ class TestTopology:
     def test_runtime_endpoint(self, client: TestClient) -> None:
         runtime = client.get("/api/v1/runtime").json()
         assert runtime["topology"]["kind"] == "backend_only"
-        assert runtime["database"]["revision"] == runtime["database"]["head"] == "0007"
+        assert runtime["database"]["revision"] == runtime["database"]["head"] == "0008"
         assert runtime["timezone"]["api"] == "UTC"
         assert runtime["gateway"]["configured"] is False
         assert "Mac" not in str(runtime)  # nothing hard-coded about the operator's machines
@@ -273,7 +273,7 @@ def test_0003_marks_earlier_simulations_as_simulated(tmp_path: Path) -> None:
     assert {k: bool(v) for k, v in flags.items()} == {
         "sim-demo": True, "research": False, "cycle": False, "fixture": True,
     }  # fmt: skip
-    assert db.current_revision() == "0007"  # head (0003 data migration verified above)
+    assert db.current_revision() == "0008"  # head (0003 data migration verified above)
     with db.session() as session:
         session.add(Agent(id="x", display_name="x", role="research", provider="p", model="m",
                           transport="cli", readiness={"installed": {"state": "yes"}}))  # fmt: skip

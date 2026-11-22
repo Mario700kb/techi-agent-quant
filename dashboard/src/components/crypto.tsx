@@ -3,13 +3,13 @@
 // this. Values carry the origin "market" (BINANCE · PUBLIC); with the feed off or failing the
 // API's reason is shown, never an empty chart or a zero price.
 import { useEffect, useMemo, useState } from "react";
-import { useCryptoBars, useCryptoHealth, useCryptoInstruments, useCryptoTick } from "../api/hooks";
+import { useCryptoBars, useCryptoHealth, useCryptoInstruments, useCryptoPaper, useCryptoTick, useSignals } from "../api/hooks";
 import type { CryptoHealth, CryptoInstrumentView } from "../api/types";
 import { DASH, formatDuration, formatNumber, formatPercent } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { CandleChart, CandleLegend, toCandles } from "./CandleChart";
-import { LiveBadge, TF_MINUTES, TIMEFRAMES, useLiveCandles, type ChartTimeframe } from "./market";
-import { Badge, Card, cx, EmptyState, FreshnessBadge, KeyValue, Loading, Notice, OriginBadge, QueryView, StatusPill, Timestamp } from "./ui";
+import { LiveBadge, paperLevels, signalMarkers, TF_MINUTES, TIMEFRAMES, useLiveCandles, type ChartTimeframe } from "./market";
+import { ActionBadge, Badge, Card, cx, DataTable, EmptyState, FreshnessBadge, KeyValue, Loading, Notice, OriginBadge, QueryView, StatusPill, Timestamp } from "./ui";
 
 /** Decimal places from Binance's tick size (0.01 -> 2); 2 when unknown. */
 export function tickDigits(tick: number | null | undefined): number {
@@ -73,7 +73,63 @@ export function CryptoTerminal() {
           {health.data && <FeedCard health={health.data} />}
         </div>
       </div>
+      <CryptoPaperCard />
     </div>
+  );
+}
+
+const usdt = (value: number | null | undefined, signed = false) =>
+  value === null || value === undefined ? DASH : `${signed && value > 0 ? "+" : ""}${formatNumber(value, 2)} USDT`;
+
+const CLOSE_REASONS: Record<string, string> = { take_profit: "take profit", stop_loss: "stop loss", expired: "time limit", opposite_signal: "SELL signal" };
+
+/** Phase 3.5: the separate crypto PAPER ledger (Binance Spot rules: long only, no leverage, fees). */
+export function CryptoPaperCard() {
+  const t = useT();
+  const paper = useCryptoPaper();
+  return (
+    <Card title="Crypto paper trading" subtitle="Approved real AI signals on Binance prices · Spot rules: long only, no leverage, 0.1 % fee per side · never sent to an exchange"
+      actions={<OriginBadge origin="paper" />} padded={false}>
+      <QueryView query={paper}>
+        {(p) => p.open.length === 0 && p.closed_trades === 0 ? (
+          <div className="p-4">
+            <EmptyState title="No crypto paper positions yet" compact>
+              {t("A real analysis of BTCUSDT or ETHUSDT whose final signal is BUY (two agreeing agents, approved by the risk layer) opens one here. A SELL only closes an open position.")}
+            </EmptyState>
+          </div>
+        ) : (
+          <div>
+            <div className="grid grid-cols-2 gap-4 border-b border-line p-4 md:grid-cols-5">
+              <KeyValue items={[["Balance", <span key="b" className="num">{usdt(p.balance)}</span>]]} />
+              <KeyValue items={[["Realized P&L", <span key="r" className={cx("num", p.realized_pnl > 0 ? "text-emerald-400" : p.realized_pnl < 0 ? "text-rose-400" : "")}>{usdt(p.realized_pnl, true)}</span>]]} />
+              <KeyValue items={[["Closed", p.closed_trades]]} />
+              <KeyValue items={[["Win rate", p.win_rate === null ? DASH : formatPercent(p.win_rate)]]} />
+              <KeyValue items={[["Open", p.open.length]]} />
+            </div>
+            <DataTable
+              rows={[...p.open, ...p.recent_closed]}
+              rowKey={(row) => row.id}
+              dense
+              columns={[
+                { key: "opened", header: "Opened", cell: (row) => <Timestamp iso={row.opened_at} /> },
+                { key: "instrument", header: "Instrument", cell: (row) => <span className="font-medium text-ink">{row.instrument}</span> },
+                { key: "side", header: "Side", cell: (row) => <ActionBadge action={row.side} /> },
+                { key: "qty", header: "Quantity", align: "right", cell: (row) => <span className="num">{row.volume}</span> },
+                { key: "entry", header: "Entry", align: "right", cell: (row) => <span className="num">{formatCrypto(row.entry_price, 2)}</span> },
+                { key: "sl", header: "SL / TP", align: "right", hideBelow: "md",
+                  cell: (row) => <span className="num text-xs">{formatCrypto(row.stop_loss, 2)} / {row.take_profit === null ? DASH : formatCrypto(row.take_profit, 2)}</span> },
+                { key: "status", header: "Status", cell: (row) => row.status === "open"
+                  ? <span className="text-xs"><T>open · until</T> <Timestamp iso={row.expires_at} /></span>
+                  : <span className="text-xs">{t(CLOSE_REASONS[row.close_reason ?? ""] ?? row.close_reason ?? "")} · {formatCrypto(row.exit_price, 2)}</span> },
+                { key: "pnl", header: "P&L (after fees)", align: "right",
+                  cell: (row) => <span className={cx("num", (row.profit ?? 0) > 0 ? "text-emerald-400" : (row.profit ?? 0) < 0 ? "text-rose-400" : "text-ink-3")}>{usdt(row.profit, true)}</span> },
+              ]}
+            />
+            <p className="px-4 py-2 text-[11px] text-ink-3">{t(p.notice)}</p>
+          </div>
+        )}
+      </QueryView>
+    </Card>
   );
 }
 
@@ -158,7 +214,7 @@ function CryptoChartCard({ row, timeframe, onTimeframe, showEma, showVolume, onE
       <div className="p-3 sm:p-4">
         <CryptoChart symbol={row.symbol} timeframe={timeframe} digits={digits} showEma={showEma} showVolume={showVolume} />
         <div className="mt-2 space-y-1">
-          <CandleLegend signals={false} />
+          <CandleLegend />
           <p className="text-[11px] text-ink-3"><T>Candles and prices come from Binance's public market data (no key, no account). The last candle moves with the live bid, read every 2 s; the bars before it are closed.</T></p>
         </div>
       </div>
@@ -182,6 +238,8 @@ export function CryptoChart({ symbol, timeframe, digits, showEma, showVolume }: 
   const height = useChartHeight();
   const bars = useCryptoBars(symbol, timeframe, 200);
   const tick = useCryptoTick(symbol);
+  const signals = useSignals({ instrument: symbol, limit: 100 });
+  const paper = useCryptoPaper();
   const completed = useMemo(() => toCandles(bars.data?.bars ?? []), [bars.data]);
   const forming = useMemo(() => (bars.data?.forming ? toCandles([bars.data.forming])[0] ?? null : null), [bars.data]);
   const { candles } = useLiveCandles(symbol, timeframe, completed, forming, tick);
@@ -197,6 +255,7 @@ export function CryptoChart({ symbol, timeframe, digits, showEma, showVolume }: 
   return (
     <CandleChart candles={candles} digits={digits} tfMinutes={TF_MINUTES[timeframe] ?? 15} height={height} showEma={showEma} showVolume={showVolume}
       livePrice={tick?.available && tick.bid !== null ? tick.bid : null} initialCount={110}
+      markers={signalMarkers(signals.data?.items)} levels={paperLevels(paper.data?.open, symbol)}
       label={`${symbol} ${timeframe} candlestick chart, Binance public data`} toolbar={<LiveBadge tick={tick} />} />
   );
 }

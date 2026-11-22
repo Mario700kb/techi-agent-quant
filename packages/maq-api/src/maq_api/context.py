@@ -114,7 +114,7 @@ class AppContext:
             project_root=str(settings.project_root), paid_enabled=settings.paid_analysis_enabled,
             agent_factory=agent_factory, on_change=context.bump,
             provider_timeouts=settings.provider_timeouts, build_info=context.build.as_dict,
-            secret_store=lambda: context.auth.store(),
+            secret_store=lambda: context.auth.store(), binance=context.binance,
         )  # fmt: skip
         return context
 
@@ -232,7 +232,12 @@ class AppContext:
         from maq_api.services import signal_paper
 
         with self.database.session() as session:
-            if signal_paper.evaluate(session, self.recorder, self.monitor):
+            closed = signal_paper.evaluate(session, self.recorder, self.monitor)
+            crypto = self.analysis.crypto
+            if crypto is not None and crypto.feed.active:  # Phase 3.5: the crypto PAPER ledger
+                closed += signal_paper.evaluate(session, self.recorder, crypto,
+                                                engine=signal_paper.BINANCE_SPOT)  # fmt: skip
+            if closed:
                 self.bump()
 
     def sync_agents(self, session: Session) -> None:

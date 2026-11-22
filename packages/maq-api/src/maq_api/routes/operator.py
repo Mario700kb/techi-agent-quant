@@ -132,7 +132,7 @@ def analysis_config(ctx: Ctx, db: Db) -> AnalysisConfigView:
             ),
         ],
         timeframes=list(TIMEFRAMES),
-        instruments=list(ctx.monitor.instruments),
+        instruments=ctx.analysis.instruments(),  # MT5 + Binance symbols while the feed runs
         agents=[
             *[
                 AnalysisAgentOption(

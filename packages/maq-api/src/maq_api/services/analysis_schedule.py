@@ -223,7 +223,7 @@ class AnalysisScheduler:
             instrument = None
             while queue:
                 candidate = queue.pop(0)
-                verdict = service.monitor.verdict(candidate, now=now)
+                verdict = service.verdict(candidate, now=now)  # MT5 or Binance (Phase 3.5)
                 if verdict.state is Freshness.MARKET_CLOSED:
                     closed.append((candidate, verdict.session.opens_at))
                     continue

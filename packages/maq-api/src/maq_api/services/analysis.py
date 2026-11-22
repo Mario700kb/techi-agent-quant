@@ -69,7 +69,7 @@ from maq_api.redaction import redact
 from maq_api.services import ai_accounts, api_agents
 from maq_api.services import providers as ai_providers
 from maq_api.services.events import EventRecorder
-from maq_api.services.freshness import bars_current, classify
+from maq_api.services.freshness import Verdict, bars_current, classify
 from maq_api.services.ingest import CycleIngestor
 from maq_api.services.market import MarketMonitor, resolve_symbol
 from maq_api.status import ConnectionState, DataOrigin, EventCategory, Severity
@@ -178,8 +178,14 @@ class AnalysisService:
         provider_timeouts: dict[str, int] | None = None,
         build_info: Callable[[], dict[str, Any]] | None = None,
         secret_store: Callable[[], SecretStore | None] | None = None,
+        binance: Any = None,
     ) -> None:
         self.database = database
+        # Phase 3.5: BTCUSDT / ETHUSDT ... are analysed on Binance public data and traded on the
+        # separate crypto PAPER ledger (long only); every other instrument stays on MT5.
+        from maq_api.services.crypto_market import CryptoMarket
+
+        self.crypto = CryptoMarket(binance) if binance is not None else None
         self._secret_store = secret_store
         self.recorder = recorder
         self.monitor = monitor
@@ -554,6 +560,26 @@ class AnalysisService:
             raise AnalysisError("not_found", "unknown analysis request")
         return request
 
+    # ------------------------------------------------------------------ markets (Phase 3.5)
+    def market_for(self, instrument: str) -> tuple[str, Any]:
+        """(PAPER ledger, market) of an instrument: Binance Spot symbols, else MT5."""
+        from maq_api.services.signal_paper import BINANCE_SPOT, MT5
+
+        if self.crypto is not None and self.crypto.handles(instrument):
+            return BINANCE_SPOT, self.crypto
+        return MT5, self.monitor
+
+    def verdict(self, instrument: str, *, now: datetime | None = None) -> Verdict:
+        verdict: Verdict = self.market_for(instrument)[1].verdict(instrument, now=now)
+        return verdict
+
+    def instruments(self) -> list[str]:
+        """What can be analysed: the MT5 instruments, plus Binance symbols while the feed runs."""
+        names = list(self.monitor.instruments)
+        if self.crypto is not None and self.crypto.feed.active:
+            names += [s for s in self.crypto.feed.symbols if s not in names]
+        return names
+
     # ------------------------------------------------------------------ market data
     async def market_context(self, instrument: str, timeframe: str, mode: str) -> MarketContext:
         """Build the snapshot from the read-only gateway; synthetic only for offline simulation.
@@ -562,6 +588,13 @@ class AnalysisService:
         whatever their freshness (labelled), or synthetic bars when there is no Demo link.
         """
         paid = MODES[mode]
+        if self.crypto is not None and self.crypto.handles(instrument):
+            crypto = await self._crypto_context(instrument, timeframe, paid)
+            if crypto is not None:
+                return crypto
+            return self._synthetic_context(
+                instrument, timeframe, "the Binance feed is not connected"
+            )
         snap = self.monitor.snapshot
         broker = self.monitor._broker
         live = (
@@ -595,6 +628,10 @@ class AnalysisService:
         if paid:
             raise AnalysisError("no_data", "market data unavailable: the MT5 Demo gateway is not connected "
                                 f"({snap.state.value}); research runs need live, fresh DEMO data")  # fmt: skip
+        return self._synthetic_context(instrument, timeframe, why_synthetic)
+
+    @staticmethod
+    def _synthetic_context(instrument: str, timeframe: str, why_synthetic: str) -> MarketContext:
         snapshot = _synthetic_snapshot(instrument, timeframe)
         return MarketContext(
             snapshot, "synthetic", None, DataOrigin.SYNTHETIC,
@@ -628,20 +665,146 @@ class AnalysisService:
                 out["errors"].append(f"M5 bars unavailable ({type(error).__name__})")
         return out
 
-    def _paper_account(self, currency: str | None) -> dict[str, Any]:
+    def _paper_account(self, currency: str | None, engine: str = "mt5") -> dict[str, Any]:
         from maq_api.services import signal_paper
 
         with self.database.session() as session:
-            state = signal_paper.risk_state(session)
-            positions = signal_paper.open_positions_view(session)  # F18-C1: which ones, not a count
+            state = signal_paper.risk_state(session, engine=engine)
+            # F18-C1: which ones, not a count
+            positions = signal_paper.open_positions_view(session, engine=engine)
+        spot = engine == signal_paper.BINANCE_SPOT
         return {
             "kind": "paper", "balance": state["balance"], "currency": currency,
             "open_positions": state["open_positions"], "positions": positions,
             "open_risk": state["open_risk"],
             "pnl_today": state["pnl_today"],
-            "note": ("PAPER account: positions are simulated from live DEMO quotes and sized by "
+            **({"free_cash": round(state["balance"] - state["open_notional"], 2)} if spot else {}),
+            "note": ("Crypto PAPER account (USDT): positions are simulated on Binance public prices "
+                     "under Binance Spot rules (long only, no leverage, 0.1 % fee per side) and "
+                     "sized by the system (at most 1 % risk at the stop); never an exchange order."
+                     if spot else
+                     "PAPER account: positions are simulated from live DEMO quotes and sized by "
                      "the system (at most 1 % risk at the stop); never a broker order."),
         }  # fmt: skip
+
+    async def _crypto_context(self, instrument: str, timeframe: str,
+                              paid: bool) -> MarketContext | None:  # fmt: skip
+        """Binance Spot public data for the models (Phase 3.5); None: use synthetic bars (free).
+
+        The same gates as the DEMO path: a FRESH quote and current completed bars, otherwise a
+        real analysis is refused before any provider call.
+        """
+        from types import SimpleNamespace
+
+        from maq_api.services import bar_context
+        from maq_api.services.crypto_market import LEDGER_CURRENCY, spot_spec
+        from maq_api.services.signal_paper import BINANCE_SPOT, SPOT_FEE_RATE
+        from maq_api.services.stops import stop_units
+        from maq_markets.binance import BinanceError
+
+        assert self.crypto is not None
+        feed = self.crypto.feed
+        snap = feed.snapshot
+        if not feed.active or snap.state is not ConnectionState.CONNECTED:
+            if paid:
+                raise AnalysisError("no_data", f"market data unavailable: the Binance feed is "
+                                    f"{snap.state.value.replace('_', ' ')} ({snap.detail}); "
+                                    "nothing was sent to a provider")  # fmt: skip
+            return None
+        rule = snap.rules.get(instrument)
+        spec = spot_spec(rule) if rule is not None else None
+        quote = snap.quotes.get(instrument)
+        if spec is None or quote is None:
+            if paid:
+                raise AnalysisError("no_data", f"{instrument}: no Binance rules or quote for the "
+                                    f"{LEDGER_CURRENCY} PAPER ledger yet")  # fmt: skip
+            return None
+
+        def bar(c: Any) -> Any:
+            return SimpleNamespace(time=c.open_time, open=float(c.open), high=float(c.high),
+                                   low=float(c.low), close=float(c.close),
+                                   tick_volume=float(c.volume))  # fmt: skip
+
+        minutes = bar_context.timeframe_minutes(timeframe)
+        extra: dict[str, Any] = {"m1": [], "m5": [], "errors": []}
+        try:
+            closed, _ = await feed.live_bars(instrument, timeframe, PROMPT_BARS)
+            if minutes and 1 < minutes <= bar_context.MAX_FORMING_MINUTES:
+                m1, _ = await feed.live_bars(instrument, "M1", minutes)
+                extra["m1"] = [bar(c) for c in m1]
+            if minutes and minutes > 5:
+                m5, _ = await feed.live_bars(instrument, "M5", bar_context.RECENT_M5)
+                extra["m5"] = [bar(c) for c in m5]
+        except BinanceError as error:
+            if paid:
+                raise AnalysisError("no_data", f"Binance candles unavailable: {error}") from error
+            return None
+        bars = [bar(c) for c in closed]
+        now = datetime.now(UTC)
+        tick = SimpleNamespace(bid=quote.bid, ask=quote.ask, time=quote.time)
+        verdict = feed.verdict(instrument, now=now)
+        last_bar = bars[-1].time if bars else None
+        if verdict.current:
+            bars_ok, bars_why = bars_current(instrument, timeframe, last_bar, now=now)
+        else:
+            bars_ok, bars_why = False, "quote not current"
+        label = verdict.state.value.replace("_", " ").upper()
+        if paid and not verdict.current:
+            raise AnalysisError("no_data", f"real AI analysis refuses stale market data: the "
+                                f"{instrument} quote is {label} ({verdict.detail}); nothing was "
+                                "sent to a provider")  # fmt: skip
+        if paid and not bars_ok:
+            raise AnalysisError("no_data", f"real AI analysis refuses stale market data: "
+                                f"{instrument} {timeframe} candles are not current ({bars_why}); "
+                                "nothing was sent to a provider")  # fmt: skip
+        rates = [{"time": _iso(b.time), "open": b.open, "high": b.high, "low": b.low,
+                  "close": b.close, "tick_volume": b.tick_volume} for b in bars]  # fmt: skip
+        snapshot: dict[str, Any] = {
+            "timestamp": _iso(now), "symbol": instrument, "broker_symbol": instrument,
+            "timeframe": timeframe,
+            "market": {"venue": "Binance Spot", "data": "public market data (no account)",
+                       "trades": "24/7"},
+            "account": self._paper_account(LEDGER_CURRENCY, BINANCE_SPOT),
+            # Binance Spot rules the PAPER ledger applies (operator decisions 2026-11-22)
+            "trading_rules": {
+                "long_only": True,
+                "meaning_of_BUY": "open a long position (buy the coin)",
+                "meaning_of_SELL": ("close an open long position; with no open position a SELL "
+                                    "opens nothing (no short selling on Binance Spot)"),
+                "leverage": "none: a position never exceeds the free cash",
+                "fee_per_side": SPOT_FEE_RATE,
+                "min_order_value": spec["min_notional"], "quantity_step": spec["volume_step"],
+            },
+            "symbol_info": {
+                "name": instrument, "digits": spec["digits"], "point": spec["point"],
+                "spread": round((tick.ask - tick.bid) / spec["point"]) if spec["point"] else None,
+                "volume_min": spec["volume_min"], "volume_step": spec["volume_step"],
+                "volume_max": spec["volume_max"],
+            },
+            "tick": {"bid": tick.bid, "ask": tick.ask, "time": _iso(tick.time)},
+            "rates": rates,
+        }  # fmt: skip
+        snapshot["stop_units"] = stop_units(spec["digits"], spec["point"], tick.bid, tick.ask,
+                                            [{"high": b.high, "low": b.low, "close": b.close}
+                                             for b in bars])  # fmt: skip
+        snapshot.update(_fresh_context(instrument, timeframe, rates, last_bar, tick, extra, now))
+        current = verdict.current and bars_ok
+        provenance = {
+            "kind": "live_market" if current else "historical_market",
+            "label": "Live Binance public market data" if current
+            else f"Binance candles (not current: {label.lower()})",
+            "source": "binance", "origin": DataOrigin.MARKET.value, "broker_symbol": instrument,
+            "account_kind": "paper", "ledger": BINANCE_SPOT,
+            "quote_time": _iso(tick.time), "quote_age_seconds": verdict.age_seconds,
+            "freshness": verdict.state.value, "freshness_detail": verdict.detail,
+            "threshold_seconds": verdict.threshold_seconds, "session": verdict.session.state,
+            "bars": len(bars), "first_bar_time": _iso(bars[0].time) if bars else None,
+            "last_bar_time": _iso(last_bar), "bars_current": bars_ok, "bars_detail": bars_why,
+            "snapshot_taken_at": _iso(now),
+        }  # fmt: skip
+        return MarketContext(
+            snapshot, "binance", verdict.age_seconds, DataOrigin.MARKET, provenance=provenance
+        )
 
     def _demo_context(
         self, instrument: str, timeframe: str, paid: bool, symbol: str, spec: Any, tick: Any,
@@ -896,11 +1059,12 @@ class AnalysisService:
             bars = list((snapshot or {}).get("rates") or [])
             if (snapshot or {}).get("forming_bar"):
                 bars.append(snapshot["forming_bar"])  # type: ignore[index]
+            engine, market = self.market_for(instrument)
             with session.begin_nested():
                 from maq_api.services.stops import atr
 
                 result = signal_paper.open_from_signal(
-                    session, self.recorder, self.monitor, run_id=run_id, request_id=request_id,
+                    session, self.recorder, market, run_id=run_id, request_id=request_id, engine=engine,
                     instrument=instrument, final_signal=final, per_trade_risk=per_trade,
                     atr_value=atr((snapshot or {}).get("rates") or []),
                     timeframe=(snapshot or {}).get("timeframe"),
@@ -1037,8 +1201,9 @@ class AnalysisService:
         # hand on the MT5 DEMO account never enter a PAPER decision.
         from maq_api.services import signal_paper
 
+        engine = self.market_for(instrument)[0]
         with self.database.session() as session:
-            paper = signal_paper.risk_state(session)
+            paper = signal_paper.risk_state(session, engine=engine)
         final = {**final, "symbol": final.get("symbol") or instrument}
         if risk_cfg.get("enforcement", {}).get("enabled", True):
             final, notes = legacy("risk.risk_guard", root).apply_basic_risk(final, risk_cfg)
@@ -1069,7 +1234,7 @@ class AnalysisService:
                     notes.append(f"drawdown_throttle:{multiplier:g}")
         ledger = {k: v for k, v in paper.items() if k != "positions"}
         return {**base, "fusion": fused, "final_signal": final, "risk_notes": notes,
-                "daily_stats": ledger, "risk_ledger": "paper",
+                "daily_stats": ledger, "risk_ledger": "paper" if engine == "mt5" else f"paper:{engine}",
                 "demo_daily_stats": market.daily_stats or None}  # fmt: skip
 
     # ------------------------------------------------------------------ agents

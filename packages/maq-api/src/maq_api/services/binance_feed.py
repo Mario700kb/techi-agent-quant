@@ -30,7 +30,7 @@ from typing import Any
 import httpx
 from sqlalchemy import delete, select
 
-from maq_api.db.models import MarketCandle, MarketInstrument, ProviderStatus
+from maq_api.db.models import MarketCandle, MarketInstrument, MarketSnapshot, ProviderStatus
 from maq_api.db.session import Database
 from maq_api.services.events import EventRecorder
 from maq_api.services.freshness import BINANCE_SPOT, Verdict, classify, threshold_for
@@ -116,6 +116,7 @@ class BinanceFeed:
         self._client: BinancePublicClient | None = None
         self._loaded: set[str] = set()
         self._retention_at: datetime | None = None
+        self._snapshot_at: datetime | None = None
         self._recorded: tuple[str, str] | None = None
         self._bars_cache: dict[tuple[str, str, int], tuple[float, list[Candle], Candle | None]] = {}
         self._lock = asyncio.Lock()
@@ -272,6 +273,20 @@ class BinanceFeed:
         for symbol, quote in quotes.items():
             self.snapshot.quotes[symbol] = CryptoQuote(float(quote.bid), float(quote.ask),
                                                        quote.received_at)  # fmt: skip
+        # Phase 3.5: the quote history (as for MT5, at most every snapshot_persist_seconds) marks
+        # open crypto PAPER positions on the equity curve.
+        due = (
+            self._snapshot_at is None
+            or (now - self._snapshot_at).total_seconds() >= self.settings.snapshot_persist_seconds
+        )
+        if quotes and due:
+            self._snapshot_at = now
+            with self.database.session() as session:
+                for symbol, quote in quotes.items():
+                    session.add(MarketSnapshot(instrument=symbol, bid=float(quote.bid),
+                                               ask=float(quote.ask), quote_time=quote.received_at,
+                                               observed_at=quote.received_at, source="binance",
+                                               data_origin="market"))  # fmt: skip
 
     # ------------------------------------------------------------------ candles
     def _stored_opens(self, symbol: str) -> dict[datetime, Candle]:

@@ -176,7 +176,7 @@ export const api = {
   positions: () => get<PositionsView>("/trading/positions"),
   deals: () => get<DealsView>("/trading/deals"),
   paper: () => get<PaperView>("/paper"),
-  signalPaper: () => get<SignalPaperView>("/paper/signals"),
+  signalPaper: (engine?: "binance_spot") => get<SignalPaperView>("/paper/signals", engine ? { engine } : undefined),
   events: (params: { category?: string; severity?: string; limit?: number } = {}) => get<EventView[]>("/events", params),
   engineEvents: (params: { kind?: string; limit?: number } = {}) => get<EngineEvents>("/events/engine", params),
   settings: () => get<SettingsView>("/settings"),

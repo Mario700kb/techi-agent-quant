@@ -74,7 +74,10 @@ export const useCryptoHealth = (refetchMs = 5000) =>
   useQuery({ queryKey: ["crypto-health"], queryFn: api.cryptoHealth, refetchInterval: refetchMs });
 export const usePositions = () => useQuery({ queryKey: ["positions"], queryFn: api.positions, refetchInterval: useRefresh() });
 export const useDeals = () => useQuery({ queryKey: ["deals"], queryFn: api.deals, refetchInterval: useRefresh() });
-export const useSignalPaper = () => useQuery({ queryKey: ["signal-paper"], queryFn: api.signalPaper, refetchInterval: useRefresh() });
+export const useSignalPaper = () => useQuery({ queryKey: ["signal-paper"], queryFn: () => api.signalPaper(), refetchInterval: useRefresh() });
+/** Phase 3.5: the separate crypto PAPER ledger (Binance Spot rules, USDT). */
+export const useCryptoPaper = () =>
+  useQuery({ queryKey: ["signal-paper", "binance_spot"], queryFn: () => api.signalPaper("binance_spot"), refetchInterval: 5000 });
 export const usePaper = () => useQuery({ queryKey: ["paper"], queryFn: api.paper, refetchInterval: useRefresh() });
 export const useEvents = (params: { category?: string; severity?: string; limit?: number }) =>
   useQuery({ queryKey: ["events", params], queryFn: () => api.events(params), refetchInterval: useRefresh() });

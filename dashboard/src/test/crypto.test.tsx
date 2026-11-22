@@ -45,6 +45,16 @@ describe("Trading terminal · Binance", () => {
     }
   });
 
+  it("shows the separate crypto PAPER ledger in USDT, long only", async () => {
+    const { calls } = mockApi(scenarios.loaded);
+    renderApp("/trading");
+    await openBinance();
+    expect(await screen.findByText("Crypto paper trading")).toBeInTheDocument();
+    expect(await screen.findByText("10,000.00 USDT")).toBeInTheDocument();
+    expect(screen.getAllByText("BUY").length).toBeGreaterThan(0);
+    expect(calls.some((c) => c.url === "/api/v1/paper/signals?engine=binance_spot")).toBe(true);
+  });
+
   it("says the feed is off instead of drawing anything", async () => {
     mockApi(scenarios.empty);
     renderApp("/trading");

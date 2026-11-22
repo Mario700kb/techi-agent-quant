@@ -27,6 +27,7 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
     calls.push({ method, url: url.pathname + url.search, body, headers: { ...((init?.headers as Record<string, string> | undefined) ?? {}) } });
     const path = url.pathname.replace(/^\/api\/v1\//, "");
     let key = path;
+    if (path === "paper/signals" && url.searchParams.get("engine")) key = `paper/signals:${url.searchParams.get("engine")}`;
     // Signed in by default (tests of the sign-in flow override these keys).
     if (path === "auth/status" && !("auth/status" in data)) return json({ auth_configured: true, stage: "full" });
     if (path === "auth/session" && !("auth/session" in data)) return json(SIGNED_IN_SESSION);

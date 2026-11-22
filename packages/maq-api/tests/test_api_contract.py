@@ -50,6 +50,9 @@ def capture(client: TestClient) -> dict[str, Any]:
     out.update({path: client.post(f"/api/v1/{path}").json() for path in POST_ROUTES})
     out["agents/gpt"] = client.get("/api/v1/agents/gpt").json()
     out["crypto/BTCUSDT/bars"] = client.get("/api/v1/crypto/BTCUSDT/bars").json()
+    out["paper/signals:binance_spot"] = client.get(
+        "/api/v1/paper/signals", params={"engine": "binance_spot"}
+    ).json()
     runs = out["analysis-runs"]["items"]
     signals = out["signals"]["items"]
     if runs:
@@ -89,6 +92,25 @@ def check(name: str, data: dict[str, Any]) -> None:
 
 def test_empty_install_contract(client: TestClient) -> None:
     check("empty", capture(client))
+
+
+def add_crypto_paper_trade(client: TestClient) -> None:
+    """One open crypto PAPER position (Phase 3.5) so the dashboard fixture shows the ledger."""
+    from datetime import UTC, datetime, timedelta
+
+    from maq_api.db.models import SignalPaperTrade
+
+    now = datetime.now(UTC)
+    with client.app.state.context.database.session() as session:  # type: ignore[attr-defined]
+        session.add(SignalPaperTrade(
+            instrument="BTCUSDT", broker_symbol="BTCUSDT", side="BUY", volume=0.11111,
+            entry_price=60300.01, stop_loss=59400.0, take_profit=62300.0, risk_money=100.0,
+            confidence=0.7, opened_at=now - timedelta(minutes=40),
+            expires_at=now + timedelta(hours=3), status="open", last_price=60350.0,
+            last_checked_at=now, data_origin="paper", engine="binance_spot",
+            details={"sizing_version": 2, "engine": "binance_spot", "fee_rate": 0.001,
+                     "notional": 6700.0, "tick_size": 0.01, "tick_value_used": 0.01},
+        ))  # fmt: skip
 
 
 def add_ai_account(client: TestClient) -> None:
@@ -156,6 +178,7 @@ def test_loaded_contract(
                          binance_transport=binance.transport(), binance_enabled=True,
                          binance_reachability_passed="2026-11-22")  # fmt: skip
     client.portal.call(client.app.state.context.binance.poll_once)  # type: ignore[attr-defined, union-attr]
+    add_crypto_paper_trade(client)
     add_ai_account(client)
     client.post("/api/v1/ingest")
     client.post("/api/v1/gateway/diagnostics")  # connects on the app's own event loop

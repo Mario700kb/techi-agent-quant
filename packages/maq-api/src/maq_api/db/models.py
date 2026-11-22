@@ -672,8 +672,10 @@ class SignalPaperTrade(Base):
         CheckConstraint("status IN ('open', 'closed')", name="ck_signal_paper_status"),
         CheckConstraint("data_origin = 'paper'", name="ck_signal_paper_origin"),
         CheckConstraint("volume > 0", name="ck_signal_paper_volume"),
+        CheckConstraint("engine IN ('mt5', 'binance_spot')", name="ck_signal_paper_engine"),
         Index("ix_signal_paper_status", "status", "opened_at"),
         Index("ix_signal_paper_instrument", "instrument", "opened_at"),
+        Index("ix_signal_paper_engine_status", "engine", "status"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
@@ -699,6 +701,8 @@ class SignalPaperTrade(Base):
     last_checked_at: Mapped[datetime | None]
     details: Mapped[dict[str, Any] | None]
     data_origin: Mapped[str] = mapped_column(String(16), default="paper")
+    # 0008 (Phase 3.5): which PAPER ledger: "mt5" or "binance_spot" (crypto, long only)
+    engine: Mapped[str] = mapped_column(String(16), default="mt5", server_default="mt5")
 
 
 # =========================================================================== 0007 market data

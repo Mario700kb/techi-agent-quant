@@ -29,6 +29,12 @@
 * **Own risk ledger (F17-B1, 2026-11-19).** ``risk_state`` is the PAPER account's balance, today's
   paper trades and P&L, open positions and risk, and drawdown; every risk guard of the analysis
   path reads it. Trades placed by hand on the MT5 DEMO account never enter a PAPER decision.
+* **Two ledgers (Phase 3.5, operator decisions 2026-11-22).** ``engine`` separates the MT5 PAPER
+  ledger (``mt5``, every position before 3.5) from the crypto one (``binance_spot``): each has its
+  own 10,000 balance (USD / USDT) and its own risk state. Crypto positions follow Binance Spot:
+  **long only** (a SELL closes an open BUY or opens nothing), never more than the free cash (no
+  leverage), at least the symbol's minimum order value, and Binance's 0.1 % taker fee on each
+  side is charged in the result and counted in the reward/risk check.
 * **Structure stop (F17-B3, 2026-11-19).** ``structure_stop`` widens a stop that sits inside the
   nearest intact swing (SELL: high above, BUY: low below) to the swing plus a buffer, so the
   size shrinks; too far (ATR cap) or too little reward means no position. Both the proposed and
@@ -60,6 +66,9 @@ TICK_VALUE_TOLERANCE = 0.10  # reported vs contract-derived tick value
 MAX_RISK_FRACTION = 0.01  # absolute: the planned loss at the stop never exceeds 1 % (2026-11-18)
 RISK_EPSILON = 1e-9  # float noise only; no tolerance above the budget
 EXCLUDED_REASONS = frozenset({"sizing_error"})
+MT5 = "mt5"
+BINANCE_SPOT = "binance_spot"
+SPOT_FEE_RATE = 0.001  # Binance Spot taker fee per side (0.1 %), charged on entry and exit
 
 
 def _now() -> datetime:
@@ -136,14 +145,15 @@ def _trade_tick_value(trade: SignalPaperTrade) -> float | None:
     return float(value) if isinstance(value, int | float) and value > 0 else None
 
 
-def balance(session: Session) -> float:
+def balance(session: Session, engine: str = MT5) -> float:
     realized = session.scalar(select(func.sum(SignalPaperTrade.profit)).where(
-        SignalPaperTrade.status == "closed",
+        SignalPaperTrade.engine == engine, SignalPaperTrade.status == "closed",
         SignalPaperTrade.close_reason.not_in(EXCLUDED_REASONS))) or 0.0  # fmt: skip
     return INITIAL_BALANCE + float(realized)
 
 
-def risk_state(session: Session, now: datetime | None = None) -> dict[str, Any]:
+def risk_state(session: Session, now: datetime | None = None,
+               engine: str = MT5) -> dict[str, Any]:  # fmt: skip
     """The PAPER account's own risk state (F17-B1, operator decision 2026-11-19).
 
     Built only from ``signal_paper_trades``: trades placed by hand on the MT5 DEMO account never
@@ -155,7 +165,9 @@ def risk_state(session: Session, now: datetime | None = None) -> dict[str, Any]:
     """
     now = now or _now()
     day = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    rows = [t for t in session.scalars(select(SignalPaperTrade).order_by(SignalPaperTrade.opened_at))
+    rows = [t for t in session.scalars(select(SignalPaperTrade)
+                                       .where(SignalPaperTrade.engine == engine)
+                                       .order_by(SignalPaperTrade.opened_at))
             if t.close_reason not in EXCLUDED_REASONS]  # fmt: skip
     closed = sorted((t for t in rows if t.status == "closed" and t.closed_at is not None),
                     key=lambda t: _aware(t.closed_at))  # type: ignore[arg-type]  # fmt: skip
@@ -178,6 +190,8 @@ def risk_state(session: Session, now: datetime | None = None) -> dict[str, Any]:
                    (INITIAL_BALANCE - current) / INITIAL_BALANCE)  # fmt: skip
     return {
         "source": "paper ledger",
+        "engine": engine,
+        "open_notional": round(sum(float(t.entry_price) * float(t.volume) for t in open_rows), 2),
         "day": day.date().isoformat(),
         "balance": round(current, 2),
         "start_balance": round(start_of_day, 2),
@@ -195,7 +209,7 @@ def risk_state(session: Session, now: datetime | None = None) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def open_positions_view(session: Session) -> list[dict[str, Any]]:
+def open_positions_view(session: Session, engine: str = MT5) -> list[dict[str, Any]]:
     """The open PAPER positions as the research agents see them (F18-C1, F17 audit matrix #3).
 
     The snapshot used to carry only their number; 13 GPT HOLDs cited an unknown position. Facts
@@ -203,7 +217,7 @@ def open_positions_view(session: Session) -> list[dict[str, Any]]:
     """
     rows = session.scalars(
         select(SignalPaperTrade)
-        .where(SignalPaperTrade.status == "open")
+        .where(SignalPaperTrade.status == "open", SignalPaperTrade.engine == engine)
         .order_by(SignalPaperTrade.opened_at)
     )
     return [
@@ -321,6 +335,11 @@ def _close(session: Session, recorder: EventRecorder, trade: SignalPaperTrade, p
     if profit is None:
         profit = 0.0
         details["profit_unknown"] = "no tick value"
+    fee_rate = float(details.get("fee_rate") or 0.0)
+    if fee_rate > 0 and reason not in EXCLUDED_REASONS:  # Binance Spot: taker fee on both sides
+        fees = fee_rate * (float(trade.entry_price) + price) * float(trade.volume)
+        details["fees"] = round(fees, 8)
+        profit -= fees
     session.flush()  # pending changes of this row first (last price), then the conditional close
     result = session.execute(
         update(SignalPaperTrade)
@@ -404,7 +423,8 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                      structure_bars: list[dict[str, Any]] | None = None,
                      structure_cfg: dict[str, Any] | None = None,
                      entry_cfg: dict[str, Any] | None = None,
-                     now: datetime | None = None) -> SignalPaperTrade | str:  # fmt: skip
+                     now: datetime | None = None,
+                     engine: str = MT5) -> SignalPaperTrade | str:  # fmt: skip
     """Open a paper position for an approved signal, or return why not (never raises).
 
     Final release gate (2026-11-20): every BUY/SELL needs a valid stop and take profit, and the
@@ -413,9 +433,22 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     """
     checks = {**DEFAULT_ENTRY_CHECKS, **(entry_cfg or {})}
     now = now or _now()
+    spot = engine == BINANCE_SPOT
     side = str(final_signal.get("action") or "").upper()
     if side not in ("BUY", "SELL"):
         return "not a BUY/SELL signal"
+    if spot and side == "SELL":  # Binance Spot: no short selling (operator decision 2026-11-22)
+        held = session.scalars(select(SignalPaperTrade).where(
+            SignalPaperTrade.engine == engine, SignalPaperTrade.instrument == instrument,
+            SignalPaperTrade.status == "open")).first()  # fmt: skip
+        if held is None:
+            return "spot: a SELL opens nothing (no short selling on Binance Spot)"
+        quote_now = _fresh_quote(monitor, instrument)
+        if quote_now is None:
+            return "spot: a SELL would close the open BUY, but there is no fresh quote"
+        _close(session, recorder, held, quote_now[0], "opposite_signal",
+               monitor.snapshot.specs.get(instrument), now)  # fmt: skip
+        return "spot: the SELL closed the open BUY (no short selling on Binance Spot)"
     raw_risk = final_signal.get("risk")
     risk: dict[str, Any] = raw_risk if isinstance(raw_risk, dict) else {}
     sl_value, tp_value = _pips(risk.get("stop_loss_pips")), _pips(risk.get("take_profit_pips"))
@@ -477,6 +510,8 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     # measured on the closing side (SELL: ask, BUY: bid) from an entry taken on the opening side,
     # so the spread is already inside both distances.
     commission = max(float(checks.get("commission_per_lot") or 0.0), 0.0)
+    if spot:  # one unit (lot = 1 coin): taker fee on entry and exit
+        commission = max(commission, 2 * SPOT_FEE_RATE * entry)
     min_rr = max(float(checks.get("min_reward_risk") or 1.0), 1.0)
     reward_risk: float | None = None
     if target is not None:
@@ -488,13 +523,32 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
             return (f"reward/risk {reward_risk:.2f} below the minimum {min_rr:g}: take profit "
                     f"{tp_pips * pip:g} and stop {distance:g} from the entry {entry:g}"
                     + (f" (commission {commission:g} per lot)" if commission else ""))  # fmt: skip
-    account = balance(session)
+    account = balance(session, engine)
     budget = account * fraction
     step = float(spec.get("volume_step") or 0.01)
     volume = math.floor((budget / one_lot_loss) / step + 1e-9) * step
     volume = min(round(volume, 8), float(spec.get("volume_max") or volume))
+    spot_facts: dict[str, Any] = {}
+    if spot:  # no leverage: never more than the free cash (balance minus open positions)
+        held_value = sum(float(t.entry_price) * float(t.volume) for t in session.scalars(
+            select(SignalPaperTrade).where(SignalPaperTrade.engine == engine,
+                                           SignalPaperTrade.status == "open")))  # fmt: skip
+        cash = max(account - held_value, 0.0)
+        affordable = math.floor(cash / (entry * (1 + SPOT_FEE_RATE)) / step + 1e-9) * step
+        spot_facts = {"engine": engine, "fee_rate": SPOT_FEE_RATE, "free_cash": round(cash, 2),
+                      "risk_volume": round(volume, 8)}  # fmt: skip
+        if affordable < volume:
+            volume = round(affordable, 8)
+            spot_facts["capped_by_cash"] = True
     if volume < float(spec.get("volume_min") or step) or volume <= 0:
-        return "the risk-sized volume is below the minimum lot"
+        return ("the free cash buys less than the minimum quantity" if spot_facts.get("capped_by_cash")
+                else "the risk-sized volume is below the minimum lot")  # fmt: skip
+    if spot:
+        notional = volume * entry
+        minimum_value = float(spec.get("min_notional") or 0.0)
+        if notional < minimum_value:
+            return f"order value {notional:.2f} below Binance's minimum {minimum_value:g}"
+        spot_facts["notional"] = round(notional, 2)
     loss_at_stop = volume * one_lot_loss
     # Independent check from the contract size (no tick value involved).
     derived = contract_tick_value(spec, currency, (bid + ask) / 2)
@@ -504,7 +558,8 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
             return (f"sizing check failed: the loss at the stop ({loss:.2f}) exceeds the risk "
                     f"budget ({budget:.2f})")  # fmt: skip
     open_trade = session.scalars(select(SignalPaperTrade).where(
-        SignalPaperTrade.instrument == instrument, SignalPaperTrade.status == "open")).first()  # fmt: skip
+        SignalPaperTrade.engine == engine, SignalPaperTrade.instrument == instrument,
+        SignalPaperTrade.status == "open")).first()  # fmt: skip
     if open_trade is not None:
         if open_trade.side == side:
             return f"a PAPER {side} {instrument} position is already open"
@@ -517,7 +572,7 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
         side=side, volume=volume, entry_price=entry, stop_loss=stop, take_profit=target,
         risk_money=round(loss_at_stop, 2), confidence=final_signal.get("confidence"),
         opened_at=now, expires_at=now + timedelta(minutes=ttl), status="open",
-        last_price=entry, last_checked_at=now, data_origin="paper",
+        last_price=entry, last_checked_at=now, data_origin="paper", engine=engine,
         details={"sizing_version": SIZING_VERSION, "stop_loss_pips": sl_pips,
                  "take_profit_pips": tp_pips, "ttl_minutes": ttl, "risk_fraction": fraction,
                  "balance_at_open": round(account, 2), "account_currency": currency,
@@ -532,7 +587,7 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                  "reward_risk": round(reward_risk, 4) if reward_risk is not None else None,
                  "commission_per_lot": commission,
                  "structure_stop": structure,
-                 "minimum_sl_distance": round(minimum, 10), **facts},
+                 "minimum_sl_distance": round(minimum, 10), **facts, **spot_facts},
     )  # fmt: skip
     session.add(trade)
     session.flush()
@@ -544,11 +599,12 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
 
 
 def evaluate(session: Session, recorder: EventRecorder, monitor: Any,
-             now: datetime | None = None) -> int:  # fmt: skip
-    """Close open paper positions on SL / TP / time limit. Returns how many were closed."""
+             now: datetime | None = None, engine: str = MT5) -> int:  # fmt: skip
+    """Close open paper positions of one ledger on SL / TP / time limit; returns how many."""
     now = now or _now()
     closed = 0
-    open_rows = select(SignalPaperTrade).where(SignalPaperTrade.status == "open")
+    open_rows = select(SignalPaperTrade).where(SignalPaperTrade.status == "open",
+                                               SignalPaperTrade.engine == engine)  # fmt: skip
     for trade in session.scalars(open_rows.order_by(SignalPaperTrade.opened_at)):
         if (trade.details or {}).get("sizing_version") != SIZING_VERSION:
             # Sized before the tick-value check: its size cannot be trusted (2026-11-18).
@@ -675,8 +731,9 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
     return curve, marks
 
 
-def view(session: Session, monitor: Any, recent: int = 30) -> dict[str, Any]:
+def view(session: Session, monitor: Any, recent: int = 30, engine: str = MT5) -> dict[str, Any]:
     trades = list(session.scalars(select(SignalPaperTrade)
+                                  .where(SignalPaperTrade.engine == engine)
                                   .order_by(SignalPaperTrade.opened_at.desc()).limit(500)))  # fmt: skip
     excluded = [t for t in trades if t.close_reason in EXCLUDED_REASONS]
     closed = [t for t in trades if t.status == "closed" and t.close_reason not in EXCLUDED_REASONS]
@@ -687,10 +744,16 @@ def view(session: Session, monitor: Any, recent: int = 30) -> dict[str, Any]:
     def unrealized(t: SignalPaperTrade) -> float | None:
         if t.last_price is None:
             return None
-        spec = monitor.snapshot.specs.get(t.instrument) or {}
+        # the live spec, else the facts the position was sized with (feed or gateway down)
+        spec = monitor.snapshot.specs.get(t.instrument) or {
+            "tick_size": (t.details or {}).get("tick_size")}  # fmt: skip
         direction = 1.0 if t.side == "BUY" else -1.0
-        return money(spec, (t.last_price - t.entry_price) * direction, t.volume,
-                     _trade_tick_value(t))  # fmt: skip
+        value = money(spec, (t.last_price - t.entry_price) * direction, t.volume,
+                      _trade_tick_value(t))  # fmt: skip
+        fee_rate = float((t.details or {}).get("fee_rate") or 0.0)
+        if value is not None and fee_rate > 0:  # crypto: as if closed now, both fees included
+            value -= fee_rate * (t.entry_price + t.last_price) * t.volume
+        return value
 
     def row(t: SignalPaperTrade) -> dict[str, Any]:
         return {"id": t.id, "run_id": t.run_id, "instrument": t.instrument, "side": t.side,
@@ -708,12 +771,14 @@ def view(session: Session, monitor: Any, recent: int = 30) -> dict[str, Any]:
                     "tick_value_source", "loss_at_stop", "risk_pct", "account_currency",
                     "spread_at_entry", "atr_at_entry", "proposed_sl_distance",
                     "minimum_sl_distance", "used_sl_distance", "structure_stop",
-                    "exit_slippage")}}  # fmt: skip
+                    "exit_slippage", "fees", "notional", "capped_by_cash")}}  # fmt: skip
 
     curve, marks = equity_curve(session, [*closed, *open_])
 
     return {
         "data_origin": "paper",
+        "engine": engine,
+        "currency": "USDT" if engine == BINANCE_SPOT else None,
         "equity_curve": curve,
         "equity_marks": marks,
         "initial_balance": INITIAL_BALANCE,
@@ -727,7 +792,10 @@ def view(session: Session, monitor: Any, recent: int = 30) -> dict[str, Any]:
         "recent_closed": [row(t) for t in closed[:recent]],
         "excluded": [row(t) for t in excluded[:recent]],
         # F17-B1: the state the PAPER risk guards decide on (manual DEMO trades never enter it)
-        "risk": {k: v for k, v in risk_state(session).items() if k != "positions"},
-        "notice": ("PAPER positions from approved real AI signals: simulated from live DEMO "
+        "risk": {k: v for k, v in risk_state(session, engine=engine).items() if k != "positions"},
+        "notice": ("Crypto PAPER positions from approved real AI signals: simulated on Binance "
+                   "public prices (Spot rules: long only, no leverage, 0.1 % fee per side), never "
+                   "sent to an exchange." if engine == BINANCE_SPOT else
+                   "PAPER positions from approved real AI signals: simulated from live DEMO "
                    "quotes, never sent to a broker."),
     }  # fmt: skip

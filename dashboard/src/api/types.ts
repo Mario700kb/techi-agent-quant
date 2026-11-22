@@ -1031,6 +1031,9 @@ export interface SignalPaperTradeView {
 
 export interface SignalPaperView {
   data_origin: "paper";
+  /** Phase 3.5: which PAPER ledger ("mt5" or the crypto "binance_spot"). */
+  engine?: "mt5" | "binance_spot";
+  currency?: string | null;
   initial_balance: number;
   balance: number;
   realized_pnl: number;
