@@ -10,6 +10,8 @@ dependencies = [
     "maq-brokers",
     "maq-risk",
     "maq-engine",
+    # Phase 3.4: Binance Spot public market data (no key, no account, no order path)
+    "maq-markets",
     "fastapi>=0.115",
     "uvicorn>=0.32",
     "httpx>=0.28",
@@ -39,6 +41,7 @@ maq-core = { workspace = true }
 maq-brokers = { workspace = true }
 maq-risk = { workspace = true }
 maq-engine = { workspace = true }
+maq-markets = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.11,<0.14"]

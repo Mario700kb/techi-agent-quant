@@ -44,6 +44,11 @@ services:
       # Off unless the host env sets TECHI_ENABLE_PAID_ANALYSIS=1; any other value stays off.
       # Every run still needs an enabled account, a request and a one-time confirmation.
       MAQ_API_ENABLE_PAID_ANALYSIS: ${TECHI_ENABLE_PAID_ANALYSIS:-0}
+      # Phase 3.4: Binance Spot PUBLIC market data (no key, no account, no orders). Off unless
+      # the host env sets TECHI_ENABLE_BINANCE=1; the feed also refuses to start until the
+      # reachability gate T-BINR-01 date is recorded (TECHI_BINANCE_REACHABILITY_PASSED).
+      MAQ_BINANCE_ENABLED: ${TECHI_ENABLE_BINANCE:-0}
+      MAQ_BINANCE_REACHABILITY_PASSED: ${TECHI_BINANCE_REACHABILITY_PASSED:-}
       MAQ_LOG_FORMAT: json
       MAQ_STATE_DIR: /var/lib/techi/state
       MAQ_DEPLOYMENT_TOPOLOGY: single_host   # one VM (INFRA-02)

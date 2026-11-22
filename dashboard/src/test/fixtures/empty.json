@@ -592,6 +592,119 @@
     "reauth_expires_at": null,
     "reauth_window_seconds": 300
   },
+  "crypto/BTCUSDT/bars": {
+    "available": false,
+    "bars": [],
+    "broker_symbol": "BTCUSDT",
+    "detail": "off (MAQ_BINANCE_ENABLED is not 1)",
+    "forming": null,
+    "instrument": "BTCUSDT",
+    "origin": "unavailable",
+    "state": "not_configured",
+    "timeframe": "M15"
+  },
+  "crypto/health": {
+    "candles_stored": 0,
+    "checked_at": null,
+    "clock_skew_ms": null,
+    "conflicts": 0,
+    "deferred": null,
+    "detail": "off (MAQ_BINANCE_ENABLED is not 1)",
+    "enabled": false,
+    "engine": "binance_spot",
+    "gaps": {},
+    "gate_passed_on": null,
+    "host": "data-api.binance.vision",
+    "invalid_rows": 0,
+    "last_success_at": null,
+    "latency_ms": null,
+    "next_attempt_at": null,
+    "rate_limit": null,
+    "state": "not_configured",
+    "symbols": [
+      "BTCUSDT",
+      "ETHUSDT"
+    ]
+  },
+  "crypto/instruments": [
+    {
+      "ask": null,
+      "base_asset": null,
+      "bid": null,
+      "engine": "binance_spot",
+      "freshness": {
+        "age_seconds": null,
+        "detail": "no quote received",
+        "reason": "no_quote",
+        "session": "closed",
+        "state": "unavailable",
+        "threshold_seconds": 300
+      },
+      "last_closed_candle": null,
+      "min_notional": null,
+      "open_gaps": 0,
+      "origin": "unavailable",
+      "quote_asset": null,
+      "quote_time": null,
+      "status": null,
+      "step_size": null,
+      "symbol": "BTCUSDT",
+      "tick_size": null,
+      "unknown_filters": []
+    },
+    {
+      "ask": null,
+      "base_asset": null,
+      "bid": null,
+      "engine": "binance_spot",
+      "freshness": {
+        "age_seconds": null,
+        "detail": "no quote received",
+        "reason": "no_quote",
+        "session": "closed",
+        "state": "unavailable",
+        "threshold_seconds": 300
+      },
+      "last_closed_candle": null,
+      "min_notional": null,
+      "open_gaps": 0,
+      "origin": "unavailable",
+      "quote_asset": null,
+      "quote_time": null,
+      "status": null,
+      "step_size": null,
+      "symbol": "ETHUSDT",
+      "tick_size": null,
+      "unknown_filters": []
+    }
+  ],
+  "crypto/ticks": {
+    "observed_at": "2026-11-22T00:56:48.261802Z",
+    "origin": "unavailable",
+    "state": "not_configured",
+    "ticks": [
+      {
+        "age_seconds": null,
+        "ask": null,
+        "available": false,
+        "bid": null,
+        "broker_symbol": "BTCUSDT",
+        "detail": "off (MAQ_BINANCE_ENABLED is not 1)",
+        "instrument": "BTCUSDT",
+        "time": null
+      },
+      {
+        "age_seconds": null,
+        "ask": null,
+        "available": false,
+        "bid": null,
+        "broker_symbol": "ETHUSDT",
+        "detail": "off (MAQ_BINANCE_ENABLED is not 1)",
+        "instrument": "ETHUSDT",
+        "time": null
+      }
+    ]
+  },
   "events": [
     {
       "category": "system",
@@ -606,7 +719,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-21T22:26:22.322938Z"
+      "ts": "2026-11-22T00:56:47.994172Z"
     }
   ],
   "events/engine": {
@@ -619,7 +732,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-11-21T22:26:22.635840Z",
+    "ran_at": "2026-11-22T00:56:48.267670Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -649,16 +762,16 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-21T22:26:22.416171Z",
+        "checked_at": "2026-11-22T00:56:48.093289Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-21T22:26:22.416171Z",
+        "checked_at": "2026-11-22T00:56:48.093289Z",
         "detail": "sqlite",
-        "latency_ms": 0.0855419784784317,
+        "latency_ms": 0.10612502228468657,
         "name": "database",
         "state": "ok"
       },
@@ -670,14 +783,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-21T22:26:22.416171Z",
+        "checked_at": "2026-11-22T00:56:48.093289Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-21T22:26:22.416171Z",
+        "checked_at": "2026-11-22T00:56:48.093289Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -749,11 +862,11 @@
     ],
     "recent_errors": [],
     "restart_required": null,
-    "schema_head": "0006",
-    "schema_revision": "0006",
-    "started_at": "2026-11-21T22:26:22.204256Z",
+    "schema_head": "0007",
+    "schema_revision": "0007",
+    "started_at": "2026-11-22T00:56:47.866336Z",
     "status": "ok",
-    "uptime_seconds": 0.211913,
+    "uptime_seconds": 0.226949,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -1071,7 +1184,7 @@
     }
   ],
   "market/ticks": {
-    "observed_at": "2026-11-21T22:26:22.555793Z",
+    "observed_at": "2026-11-22T00:56:48.187120Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -1216,7 +1329,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-21T22:26:22.409021Z",
+    "generated_at": "2026-11-22T00:56:48.086228Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -1256,22 +1369,22 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-21T22:26:22.322938Z"
+        "ts": "2026-11-22T00:56:47.994172Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-21T22:26:22.407570Z",
+        "checked_at": "2026-11-22T00:56:48.084775Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-21T22:26:22.407570Z",
+        "checked_at": "2026-11-22T00:56:48.084775Z",
         "detail": "sqlite",
-        "latency_ms": 0.7257090182974935,
+        "latency_ms": 0.7257919933181256,
         "name": "database",
         "state": "ok"
       },
@@ -1283,14 +1396,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-21T22:26:22.407570Z",
+        "checked_at": "2026-11-22T00:56:48.084775Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-21T22:26:22.407570Z",
+        "checked_at": "2026-11-22T00:56:48.084775Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -1342,7 +1455,7 @@
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-11-21",
+      "day": "2026-11-22",
       "drawdown": 0.0,
       "open_positions": 0,
       "open_risk": 0,
@@ -1474,8 +1587,8 @@
     },
     "database": {
       "backend": "sqlite",
-      "head": "0006",
-      "revision": "0006"
+      "head": "0007",
+      "revision": "0007"
     },
     "gateway": {
       "configured": false,
@@ -1486,9 +1599,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-11-21T22:26:22.599594Z",
+    "generated_at": "2026-11-22T00:56:48.231190Z",
     "restart_required": null,
-    "started_at": "2026-11-21T22:26:22.204256Z",
+    "started_at": "2026-11-22T00:56:47.866336Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -1534,7 +1647,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.395338
+    "uptime_seconds": 0.364854
   },
   "settings": {
     "agents": [
@@ -1642,7 +1755,7 @@
     "refresh": {
       "dashboard_refresh_seconds": 15,
       "ingest_poll_seconds": 30,
-      "market_poll_seconds": 10,
+      "market_poll_seconds": 2,
       "stale_after_seconds": 120
     },
     "risk": {

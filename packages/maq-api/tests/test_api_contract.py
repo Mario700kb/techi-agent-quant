@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient
 
 from maq_brokers.mt5 import Mt5Broker
 from maq_core.clock import ManualClock
+from maq_markets.binance.testing import FakeBinance
 from tests.fakes.mt5_server import SimulatedTerminal
 
 FIXTURES = Path(__file__).resolve().parents[3] / "dashboard" / "src" / "test" / "fixtures"
@@ -38,6 +39,8 @@ ROUTES = [
     "market/specs", "timeframes/analysed", "analysis/config", "analysis/requests", "runtime",
     "config/ai-providers", "config/ai-accounts", "config/mt5-accounts", "paper/signals",
     "config/analysis-schedule",
+    # Phase 3.4: Binance public market data
+    "crypto/instruments", "crypto/ticks", "crypto/health",
 ]  # fmt: skip
 POST_ROUTES = ["gateway/diagnostics"]  # records an event, so it is not a GET (ADR-0015 §3)
 
@@ -46,6 +49,7 @@ def capture(client: TestClient) -> dict[str, Any]:
     out: dict[str, Any] = {path: client.get(f"/api/v1/{path}").json() for path in ROUTES}
     out.update({path: client.post(f"/api/v1/{path}").json() for path in POST_ROUTES})
     out["agents/gpt"] = client.get("/api/v1/agents/gpt").json()
+    out["crypto/BTCUSDT/bars"] = client.get("/api/v1/crypto/BTCUSDT/bars").json()
     runs = out["analysis-runs"]["items"]
     signals = out["signals"]["items"]
     if runs:
@@ -147,7 +151,11 @@ def test_loaded_contract(
     terminal.set_rates(
         "EURUSD", [1.0800 + 0.0002 * ((i * 7) % 11) + 0.00003 * i for i in range(60)]
     )
-    client = make_client(broker_factory=lambda: Mt5Broker(terminal, clock=ManualClock(now)))
+    binance = FakeBinance(lambda: int(time.time() * 1000))
+    client = make_client(broker_factory=lambda: Mt5Broker(terminal, clock=ManualClock(now)),
+                         binance_transport=binance.transport(), binance_enabled=True,
+                         binance_reachability_passed="2026-11-22")  # fmt: skip
+    client.portal.call(client.app.state.context.binance.poll_once)  # type: ignore[attr-defined, union-attr]
     add_ai_account(client)
     client.post("/api/v1/ingest")
     client.post("/api/v1/gateway/diagnostics")  # connects on the app's own event loop
@@ -167,5 +175,8 @@ def test_loaded_contract(
     data = capture(client)
     assert data["analysis/requests"][0]["state"] == "completed"
     assert data["broker"]["state"] == "connected"
+    assert (
+        data["crypto/health"]["state"] == "connected" and data["crypto/BTCUSDT/bars"]["available"]
+    )
     assert data["signals"]["total"] == 3  # two cycles + the operator simulation
     check("loaded", data)

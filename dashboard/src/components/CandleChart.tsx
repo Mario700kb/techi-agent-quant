@@ -138,7 +138,10 @@ export function CandleChart({
   const stop = Math.min(n, Math.max(visibleCount, end ?? defaultEnd));
   const start = Math.max(0, stop - visibleCount);
 
-  const axisW = compact ? 0 : width < 520 ? 64 : 80;
+  // wide enough for the longest price label (crypto prices such as 60,400.00 are longer than FX)
+  const widest = candles.reduce((m, k) => Math.max(m, k.h), livePrice ?? 0);
+  const labelW = widest.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }).length * 6.8 + 14;
+  const axisW = compact ? 0 : Math.max(width < 520 ? 64 : 80, Math.ceil(labelW));
   const bottom = compact ? 0 : 24;
   const volH = !compact && showVolume ? Math.round(height * 0.15) : 0;
   const gap = volH ? 8 : 0;
@@ -456,7 +459,7 @@ export function CandleChart({
 }
 
 /** A chart legend row shared by the pages. */
-export function CandleLegend({ compact = false }: { compact?: boolean }) {
+export function CandleLegend({ compact = false, signals = true }: { compact?: boolean; signals?: boolean }) {
   const { price_colors } = usePreferences();
   const t = useT();
   const { up, down } = candleColors(price_colors);
@@ -464,10 +467,10 @@ export function CandleLegend({ compact = false }: { compact?: boolean }) {
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-3">
       {!compact && <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-3.5 rounded" style={{ background: "#e3b341" }} />EMA 20</span>}
       {!compact && <span className="inline-flex items-center gap-1.5"><i className="h-0.5 w-3.5 rounded" style={{ background: "#a78bfa" }} />EMA 50</span>}
-      <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill={up} /></svg>{t("AI signal approved")}</span>
-      <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill="none" stroke={up} strokeWidth="1.4" /></svg>{t("rejected by risk")}</span>
-      <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm" style={{ background: up, opacity: 0.45 }} />{t("to TP")}</span>
-      <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm" style={{ background: down, opacity: 0.45 }} />{t("to SL")}</span>
+      {signals && <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill={up} /></svg>{t("AI signal approved")}</span>}
+      {signals && <span className="inline-flex items-center gap-1.5"><svg width="11" height="11" aria-hidden><path d="M5.5 1 10 10H1z" fill="none" stroke={up} strokeWidth="1.4" /></svg>{t("rejected by risk")}</span>}
+      {signals && <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm" style={{ background: up, opacity: 0.45 }} />{t("to TP")}</span>}
+      {signals && <span className="inline-flex items-center gap-1.5"><i className="size-2.5 rounded-sm" style={{ background: down, opacity: 0.45 }} />{t("to SL")}</span>}
     </div>
   );
 }

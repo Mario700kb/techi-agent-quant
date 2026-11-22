@@ -38,7 +38,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )  # fmt: skip
     serve.add_argument("--workers", type=int, default=1, help="must be 1 (in-process state)")
     db = sub.add_parser("db", help="database migrations and the SQLite -> PostgreSQL copy")
-    db.add_argument("action", choices=["upgrade", "current", "copy"])
+    db.add_argument("action", choices=["upgrade", "current", "copy", "downgrade"])
+    db.add_argument("--to", dest="to_revision",
+                    help="downgrade: the older revision to return to (e.g. 0006 before an image rollback)")  # fmt: skip
     db.add_argument("--source", help="copy: SQLite URL of a COPY of the source database")
     db.add_argument("--target", help="copy: URL of an EMPTY target database")
     db.add_argument("--dry-run", action="store_true", help="copy: inspect only")
@@ -115,6 +117,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "db" and args.action == "copy":
         return _db_copy(args)
+    if args.command == "db" and args.action == "downgrade":
+        return _db_downgrade(args, settings)
     if args.command == "secrets":
         return secrets_cli.run(args, settings)
     if args.command == "admin":
@@ -308,3 +312,23 @@ def _public_admin_networks(networks: Sequence[str]) -> list[str]:
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())
+
+
+def _db_downgrade(args: argparse.Namespace, settings: ApiSettings) -> int:
+    """Return the schema to an older revision before an image rollback (PHASE_3_4_BINANCE_PLAN §4)."""
+    from maq_api.db.session import Database
+
+    if not args.to_revision:
+        print("db downgrade needs --to <revision>", file=sys.stderr)
+        return 2
+    database = Database(settings.database_url, connect_timeout=settings.db_connect_timeout)
+    try:
+        before = database.current_revision()
+        database.downgrade(args.to_revision)
+        print(f"revision: {database.current_revision()} (was {before})")
+        return 0
+    except ValueError as error:
+        print(f"db downgrade refused: {error}", file=sys.stderr)
+        return 2
+    finally:
+        database.dispose()

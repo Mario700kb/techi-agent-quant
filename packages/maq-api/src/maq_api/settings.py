@@ -62,6 +62,15 @@
 ``MAQ_API_DB_CONNECT_TIMEOUT``     PostgreSQL connect timeout in seconds (default 5).
 ``MAQ_LOG_FORMAT``                 ``json`` (cloud) or ``text`` (default): see
                                    ``maq_api.logging_setup``.
+``MAQ_BINANCE_ENABLED``            ``1`` starts the Binance Spot **public** market-data feed
+                                   (Phase 3.4; no key, no account, no orders). Default off.
+``MAQ_BINANCE_REACHABILITY_PASSED`` The date the reachability gate T-BINR-01 passed from this
+                                   host (e.g. ``2026-11-22``). Unset: the feed refuses to
+                                   start (``region_gate_not_passed``, T-BINR-04).
+``MAQ_BINANCE_HOST``               Public-data host (default ``data-api.binance.vision``);
+                                   only the allowlisted Binance hosts are accepted.
+``MAQ_BINANCE_SYMBOLS``            Spot symbols (default ``BTCUSDT,ETHUSDT``).
+``MAQ_BINANCE_CANDLE_RETENTION_DAYS`` Closed M15 candles kept (default 90 days).
 =================================  =====================================================
 """
 
@@ -69,8 +78,10 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -89,6 +100,19 @@ DEFAULT_INSTRUMENTS = (
     "USDCAD",
     "NZDUSD",
 )
+
+
+_BINANCE_SYMBOL = re.compile(r"[A-Z0-9]{5,20}")
+
+
+def _iso_date(value: str | None) -> str | None:
+    """A recorded gate date (YYYY-MM-DD); anything else counts as not recorded."""
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value.strip()).isoformat()
+    except ValueError:
+        return None
 
 
 def _int(env: Mapping[str, str], key: str, default: int, low: int, high: int) -> int:
@@ -231,6 +255,12 @@ class ApiSettings:
     # MAQ_API_DATABASE_URL or its _FILE was set (False: the SQLite default is in use).
     database_url_configured: bool = False
     db_connect_timeout: int = 5
+    # Phase 3.4: Binance Spot public market data (no key, no account, no order path)
+    binance_enabled: bool = False
+    binance_reachability_passed: str | None = None
+    binance_host: str = "data-api.binance.vision"
+    binance_symbols: tuple[str, ...] = ("BTCUSDT", "ETHUSDT")
+    binance_candle_retention_days: int = 90
 
     @property
     def gateway_configured(self) -> bool:
@@ -376,6 +406,18 @@ class ApiSettings:
             static_dir=static if static.is_dir() else None,
             database_url_configured=database.value is not None,
             db_connect_timeout=_int(env, "MAQ_API_DB_CONNECT_TIMEOUT", 5, 1, 60),
+            binance_enabled=env.get("MAQ_BINANCE_ENABLED", "0") == "1",
+            binance_reachability_passed=_iso_date(env.get("MAQ_BINANCE_REACHABILITY_PASSED")),
+            binance_host=(env.get("MAQ_BINANCE_HOST") or "data-api.binance.vision").strip().lower(),
+            binance_symbols=tuple(
+                s.upper()
+                for s in _list(env, "MAQ_BINANCE_SYMBOLS", ("BTCUSDT", "ETHUSDT"))
+                if _BINANCE_SYMBOL.fullmatch(s.upper())
+            )
+            or ("BTCUSDT", "ETHUSDT"),
+            binance_candle_retention_days=_int(
+                env, "MAQ_BINANCE_CANDLE_RETENTION_DAYS", 90, 7, 3650
+            ),
         )
 
 

@@ -122,6 +122,21 @@ class TestMergedConfiguration:
         assert env["MAQ_API_REQUIRE_POSTGRES"] == "1"
         assert env["MAQ_API_ENABLE_PAID_ANALYSIS"] == "0"  # off unless the host turns it on
         assert env["MAQ_API_ADMIN_NETWORKS"] == ""
+        assert env["MAQ_BINANCE_ENABLED"] == "0"  # Phase 3.4: off unless the host turns it on
+        assert env["MAQ_BINANCE_REACHABILITY_PASSED"] == ""
+
+    def test_binance_feed_is_a_host_switch_behind_the_gate(self, tmp_path: Path) -> None:
+        from maq_api.settings import ApiSettings
+
+        env = compose_config(tmp_path, TECHI_ENABLE_BINANCE="1",
+                             TECHI_BINANCE_REACHABILITY_PASSED="2026-11-22")["services"]["api"][
+            "environment"
+        ]  # fmt: skip
+        settings = ApiSettings.from_env(
+            {k: env[k] for k in ("MAQ_BINANCE_ENABLED", "MAQ_BINANCE_REACHABILITY_PASSED")}
+        )
+        assert settings.binance_enabled and settings.binance_reachability_passed == "2026-11-22"
+        assert not ApiSettings.from_env({"MAQ_BINANCE_ENABLED": "yes"}).binance_enabled
 
     @pytest.mark.parametrize(("value", "expected"), [("1", "1"), ("0", "0"), ("yes", "yes")])
     def test_paid_analysis_is_a_host_switch(self, tmp_path: Path, value: str,

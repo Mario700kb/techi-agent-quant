@@ -1,0 +1,14 @@
+[project]
+name = "maq-markets"
+version = "0.1.0"
+description = "Public market data feeds for multi-agent-quant (Phase 3.4: Binance Spot public data). No account, no keys, no order path."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.28",
+]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.14"]
+build-backend = "uv_build"

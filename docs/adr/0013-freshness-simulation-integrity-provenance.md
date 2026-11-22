@@ -63,3 +63,23 @@ completed. Reviewing it before any paid run showed four problems:
 - Readiness shows more `UNVERIFIED` than before. It is honest: only a (paid) model call can prove
   sign-in for Claude Code and Gemini, or key validity for NVIDIA.
 - `BROKER_WRITES_LOCKED` and every Phase 1/2 refusal are unchanged.
+
+## Amendment 1 (2026-11-22): freshness is classified per engine (Phase 3.4, decision B-4)
+
+- Accepted by the operator on 2026-11-22 with the Phase 3.4 decisions B-1..B-6
+  ([PHASE_3_4_BINANCE_PLAN](../phase-3/PHASE_3_4_BINANCE_PLAN.md)).
+- **Why.** The classifier treated any symbol starting with BTC / ETH / LTC ... as crypto and
+  "always open". On MetaQuotes-Demo those names (`BTC`, `ETH`, `GBTC`, `ETHA` ...) are US stocks
+  and ETFs, so a weekend quote could have been called current.
+- **Decision.** `classify`, `market_session`, `asset_class` and `threshold_for` take an `engine`
+  (`mt5` by default, or `binance_spot`).
+  - `mt5`: a BTC / ETH name is **not** crypto; its session is `unknown` (age threshold only,
+    never `always_open`, never a weekend excuse) — T-FRESH-05.
+  - `binance_spot`: the instrument is crypto and `always_open` **only while** Binance's
+    `exchangeInfo` reports it `TRADING`; otherwise the session is `closed`, reason `halted`, and
+    the quote is `market_closed`, however recent — T-FRESH-03 / T-FRESH-06.
+  - An HTTP 200 with old data is `stale`, never fresh — T-FRESH-02. A Binance quote can be
+    fresh at the weekend — T-FRESH-04.
+- **Consequences.** No change for the instruments monitored on MT5 today (FX majors, metals):
+  their classification and thresholds are identical. The threshold factor of an MT5 BTC / ETH
+  name stays 2.5 (now as `other`).

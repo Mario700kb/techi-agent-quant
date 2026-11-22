@@ -67,14 +67,18 @@ class TestCalendar:
         assert christmas.state == "closed" and christmas.reason == "holiday"
 
     def test_crypto_never_closes_and_unknown_classes_have_no_calendar(self) -> None:
-        assert market_session("BTCUSD", SATURDAY).state == "always_open"
+        # B-4 / T-FRESH-05: an MT5 "BTCUSD" has no calendar of its own (unknown), only Binance
+        # Spot symbols that are TRADING are always open.
+        assert market_session("BTCUSD", SATURDAY).state == "unknown"
+        assert market_session("BTCUSDT", SATURDAY, engine="binance_spot",
+                              exchange_status="TRADING").state == "always_open"  # fmt: skip
         assert market_session("US500", SATURDAY).state == "unknown"
 
     @pytest.mark.parametrize(
         ("symbol", "kind"),
         [("EURUSD", AssetClass.FX_MAJOR), ("XAUUSD.a", AssetClass.METAL),
          ("EURGBP", AssetClass.FX), ("#EURUSDm", AssetClass.FX_MAJOR),
-         ("BTCUSD", AssetClass.CRYPTO), ("GER40", AssetClass.OTHER)],
+         ("BTCUSD", AssetClass.OTHER), ("GER40", AssetClass.OTHER)],  # BTCUSD on MT5: B-4
     )  # fmt: skip
     def test_asset_classes(self, symbol: str, kind: AssetClass) -> None:
         assert asset_class(symbol) is kind

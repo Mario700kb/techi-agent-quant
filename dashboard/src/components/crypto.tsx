@@ -1,0 +1,251 @@
+// Phase 3.4: Binance Spot public market data in the Trading terminal (read-only).
+// Public prices only: no Binance key, no account, no balance and no order path behind any of
+// this. Values carry the origin "market" (BINANCE · PUBLIC); with the feed off or failing the
+// API's reason is shown, never an empty chart or a zero price.
+import { useEffect, useMemo, useState } from "react";
+import { useCryptoBars, useCryptoHealth, useCryptoInstruments, useCryptoTick } from "../api/hooks";
+import type { CryptoHealth, CryptoInstrumentView } from "../api/types";
+import { DASH, formatDuration, formatNumber, formatPercent } from "../lib/format";
+import { T, useT } from "../lib/i18n";
+import { CandleChart, CandleLegend, toCandles } from "./CandleChart";
+import { LiveBadge, TF_MINUTES, TIMEFRAMES, useLiveCandles, type ChartTimeframe } from "./market";
+import { Badge, Card, cx, EmptyState, FreshnessBadge, KeyValue, Loading, Notice, OriginBadge, QueryView, StatusPill, Timestamp } from "./ui";
+
+/** Decimal places from Binance's tick size (0.01 -> 2); 2 when unknown. */
+export function tickDigits(tick: number | null | undefined): number {
+  if (!tick || tick <= 0) return 2;
+  return Math.min(8, Math.max(0, Math.round(-Math.log10(tick))));
+}
+
+export function formatCrypto(value: number | null | undefined, digits: number): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
+  return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+export function CryptoTerminal() {
+  const t = useT();
+  const instruments = useCryptoInstruments();
+  const health = useCryptoHealth();
+  const [picked, setPicked] = useState<string | undefined>();
+  const [timeframe, setTimeframe] = useState<ChartTimeframe>("M15");
+  const [showEma, setShowEma] = useState(true);
+  const [showVolume, setShowVolume] = useState(true);
+  const rows = instruments.data ?? [];
+  const selected = rows.find((r) => r.symbol === picked) ?? rows.find((r) => r.freshness.state === "fresh") ?? rows[0];
+  return (
+    <div className="space-y-4">
+      {health.data && <FeedNotice health={health.data} />}
+      {rows.length > 1 && (
+        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden" role="tablist" aria-label={t("Crypto instruments")}>
+          {rows.map((r) => (
+            <button key={r.symbol} type="button" role="tab" aria-selected={r.symbol === selected?.symbol} onClick={() => setPicked(r.symbol)}
+              className={cx("min-h-10 shrink-0 rounded-lg border px-3 text-left text-xs", r.symbol === selected?.symbol ? "border-sky-500/60 bg-sky-500/10 text-ink" : "border-line bg-surface text-ink-2")}>
+              <span className="block font-semibold">{r.symbol}</span>
+              <span className="num block text-[11px] text-ink-3">{formatCrypto(r.bid, tickDigits(r.tick_size))}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="grid gap-4 lg:grid-cols-[17rem_minmax(0,1fr)] 2xl:grid-cols-[18rem_minmax(0,1fr)_22rem]">
+        <div className="order-3 min-w-0 lg:order-none lg:row-span-2 2xl:row-span-1">
+          <Card title="Crypto instruments" subtitle="Binance Spot public prices. Only FRESH quotes are current prices. Times are UTC." padded={false}>
+            <QueryView query={instruments}>
+              {(data) => (
+                <ul className="divide-y divide-line">
+                  {data.map((r) => (
+                    <li key={r.symbol}>
+                      <InstrumentRow row={r} active={r.symbol === selected?.symbol} onPick={() => setPicked(r.symbol)} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </QueryView>
+          </Card>
+        </div>
+        <div className="order-1 min-w-0 lg:order-none">
+          {selected ? (
+            <CryptoChartCard row={selected} timeframe={timeframe} onTimeframe={setTimeframe} showEma={showEma} showVolume={showVolume}
+              onEma={() => setShowEma((v) => !v)} onVolume={() => setShowVolume((v) => !v)} />
+          ) : instruments.isPending ? <Loading /> : <Card title="Chart"><EmptyState title="No crypto instruments configured" /></Card>}
+        </div>
+        <div className="order-2 grid min-w-0 gap-4 md:grid-cols-2 lg:order-none lg:col-start-2 2xl:col-start-auto 2xl:grid-cols-1 2xl:content-start">
+          {selected && <RulesCard row={selected} />}
+          {health.data && <FeedCard health={health.data} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InstrumentRow({ row, active, onPick }: { row: CryptoInstrumentView; active: boolean; onPick: () => void }) {
+  const tick = useCryptoTick(row.symbol);
+  const digits = tickDigits(row.tick_size);
+  const bid = tick?.available ? tick.bid : row.bid;
+  const ask = tick?.available ? tick.ask : row.ask;
+  return (
+    <button type="button" onClick={onPick} aria-pressed={active}
+      className={cx("grid w-full grid-cols-[1fr_auto] gap-x-2 gap-y-0.5 px-3 py-2.5 text-left hover:bg-surface-2", active && "bg-sky-500/8")}>
+      <span className="min-w-0">
+        <span className="block text-sm font-semibold text-ink">{row.symbol}</span>
+        <span className="block truncate font-mono text-[11px] text-ink-3">{row.base_asset ?? DASH} / {row.quote_asset ?? DASH} · {row.status ?? DASH}</span>
+      </span>
+      <span className="text-right">
+        <span className="num block text-sm text-ink">{formatCrypto(bid, digits)}</span>
+        <span className="num block text-[11px] text-ink-3">{formatCrypto(ask, digits)}</span>
+      </span>
+      <span className="col-span-2 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-3">
+        <FreshnessBadge freshness={row.freshness.state} detail={row.freshness.detail} />
+        {row.origin !== "unavailable" && <OriginBadge origin={row.origin} />}
+        <span className="num">{formatDuration(row.freshness.age_seconds)}</span>
+        {row.freshness.state !== "fresh" && <span className="w-full [overflow-wrap:anywhere]">{row.freshness.detail}</span>}
+      </span>
+    </button>
+  );
+}
+
+function CryptoChartCard({ row, timeframe, onTimeframe, showEma, showVolume, onEma, onVolume }: {
+  row: CryptoInstrumentView;
+  timeframe: ChartTimeframe;
+  onTimeframe: (tf: ChartTimeframe) => void;
+  showEma: boolean;
+  showVolume: boolean;
+  onEma: () => void;
+  onVolume: () => void;
+}) {
+  const t = useT();
+  const tick = useCryptoTick(row.symbol);
+  const day = useCryptoBars(row.symbol, "H1", 48, 60_000);
+  const digits = tickDigits(row.tick_size);
+  const bid = tick?.available ? tick.bid : row.bid;
+  const ask = tick?.available ? tick.ask : row.ask;
+  const today = new Date().toISOString().slice(0, 10);
+  const first = day.data?.bars.find((b) => b.time.slice(0, 10) === today);
+  const change = first && bid ? bid / first.open - 1 : null;
+  return (
+    <Card padded={false}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-3 py-3 sm:px-4">
+        <div className="min-w-0">
+          <div className="text-lg font-semibold text-ink sm:text-xl">{row.symbol}</div>
+          <div className="text-xs text-ink-3"><T>Binance Spot · public market data · no account</T></div>
+        </div>
+        <div>
+          <div className="num text-xl font-semibold text-ink sm:text-2xl">{formatCrypto(bid, digits)}</div>
+          <div className={cx("num text-xs", change === null ? "text-ink-3" : change >= 0 ? "text-emerald-400" : "text-rose-400")}>
+            {change === null ? t("day change —") : t("{change} today (UTC)", { change: `${change >= 0 ? "+" : "−"}${Math.abs(change * 100).toFixed(2)}%` })}
+          </div>
+        </div>
+        <dl className="hidden grid-cols-[auto_auto] gap-x-2 text-xs sm:grid">
+          <dt className="text-ink-3"><T>Ask</T></dt><dd className="num text-ink">{formatCrypto(ask, digits)}</dd>
+          <dt className="text-ink-3"><T>Spread</T></dt><dd className="num text-ink">{bid !== null && ask !== null ? formatCrypto(ask - bid, digits) : DASH}</dd>
+        </dl>
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
+          <FreshnessBadge freshness={row.freshness.state} detail={row.freshness.detail} />
+          <OriginBadge origin="market" />
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 px-3 pt-3 sm:px-4">
+        <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="tablist" aria-label={t("Timeframe")}>
+          {TIMEFRAMES.map((tf) => (
+            <button key={tf} type="button" role="tab" aria-selected={tf === timeframe} onClick={() => onTimeframe(tf)}
+              className={cx("min-h-8 rounded-md px-2.5 text-xs font-semibold", tf === timeframe ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink")}>
+              {tf}
+            </button>
+          ))}
+        </div>
+        <button type="button" onClick={onEma} aria-pressed={showEma} className={cx("min-h-8 rounded-md border border-line px-2.5 text-xs font-medium", showEma ? "bg-surface-2 text-ink" : "text-ink-3")}>EMA 20 / 50</button>
+        <button type="button" onClick={onVolume} aria-pressed={showVolume} className={cx("min-h-8 rounded-md border border-line px-2.5 text-xs font-medium", showVolume ? "bg-surface-2 text-ink" : "text-ink-3")}><T>Volume</T></button>
+      </div>
+      <div className="p-3 sm:p-4">
+        <CryptoChart symbol={row.symbol} timeframe={timeframe} digits={digits} showEma={showEma} showVolume={showVolume} />
+        <div className="mt-2 space-y-1">
+          <CandleLegend signals={false} />
+          <p className="text-[11px] text-ink-3"><T>Candles and prices come from Binance's public market data (no key, no account). The last candle moves with the live bid, read every 2 s; the bars before it are closed.</T></p>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function useChartHeight(): number {
+  const pick = () => (typeof window === "undefined" ? 460 : window.innerWidth < 640 ? 320 : window.innerWidth < 1024 ? 400 : 480);
+  const [height, setHeight] = useState(pick);
+  useEffect(() => {
+    const onResize = () => setHeight(pick());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  return height;
+}
+
+export function CryptoChart({ symbol, timeframe, digits, showEma, showVolume }: { symbol: string; timeframe: string; digits: number; showEma: boolean; showVolume: boolean }) {
+  const t = useT();
+  const height = useChartHeight();
+  const bars = useCryptoBars(symbol, timeframe, 200);
+  const tick = useCryptoTick(symbol);
+  const completed = useMemo(() => toCandles(bars.data?.bars ?? []), [bars.data]);
+  const forming = useMemo(() => (bars.data?.forming ? toCandles([bars.data.forming])[0] ?? null : null), [bars.data]);
+  const { candles } = useLiveCandles(symbol, timeframe, completed, forming, tick);
+  if (bars.isPending) return <Loading label="Loading candles" />;
+  if (bars.isError || !bars.data) return <EmptyState title="Candles unavailable">{t("The API could not be reached for {instrument} candles.", { instrument: symbol })}</EmptyState>;
+  if (!bars.data.available || bars.data.bars.length < 2) {
+    return (
+      <EmptyState title={t("No {timeframe} candles for {instrument}", { timeframe, instrument: symbol })} compact>
+        {bars.data.detail ?? t("Binance returned no candles.")} {t("Nothing is drawn without real candles.")}
+      </EmptyState>
+    );
+  }
+  return (
+    <CandleChart candles={candles} digits={digits} tfMinutes={TF_MINUTES[timeframe] ?? 15} height={height} showEma={showEma} showVolume={showVolume}
+      livePrice={tick?.available && tick.bid !== null ? tick.bid : null} initialCount={110}
+      label={`${symbol} ${timeframe} candlestick chart, Binance public data`} toolbar={<LiveBadge tick={tick} />} />
+  );
+}
+
+function RulesCard({ row }: { row: CryptoInstrumentView }) {
+  const t = useT();
+  return (
+    <Card title={t("{symbol} · exchange rules", { symbol: row.symbol })} subtitle="From Binance exchangeInfo, refreshed every 6 h">
+      <KeyValue items={[
+        ["Status", row.status ? <Badge key="s" tone={row.status === "TRADING" ? "ok" : "warn"}>{row.status}</Badge> : DASH],
+        ["Tick size", <span key="t" className="num">{row.tick_size ?? DASH}</span>],
+        ["Lot step", <span key="l" className="num">{row.step_size ?? DASH}</span>],
+        ["Minimum order value", <span key="m" className="num">{row.min_notional !== null ? `${formatNumber(row.min_notional)} ${row.quote_asset ?? ""}` : DASH}</span>],
+        ["Last closed M15 candle", row.last_closed_candle ? <Timestamp key="c" iso={row.last_closed_candle} /> : DASH],
+        ["Open gaps", <span key="g" className="num">{row.open_gaps}</span>],
+        ...(row.unknown_filters.length ? [["Other filters", <span key="u" className="font-mono text-[11px]">{row.unknown_filters.join(", ")}</span>] as [string, React.ReactNode]] : []),
+      ]} />
+    </Card>
+  );
+}
+
+export function FeedCard({ health }: { health: CryptoHealth }) {
+  const t = useT();
+  const share = health.rate_limit?.used_share;
+  return (
+    <Card title="Binance feed" subtitle="Public market data only: no key, no account, no orders">
+      <KeyValue items={[
+        ["State", <StatusPill key="s" state={health.state} />],
+        ["Detail", <span key="d" className="text-xs [overflow-wrap:anywhere]">{health.detail}</span>],
+        ["Host", <span key="h" className="font-mono text-[11px]">{health.host}</span>],
+        ["Reachability check", health.gate_passed_on ?? t("not recorded")],
+        ["Request weight used", share !== undefined && share !== null ? `${formatPercent(share)} ${t("of")} ${health.rate_limit?.limit ?? "?"}/min` : DASH],
+        ["Clock difference", health.clock_skew_ms !== null ? `${health.clock_skew_ms} ms` : DASH],
+        ["Last answer", health.last_success_at ? <Timestamp key="a" iso={health.last_success_at} /> : DASH],
+        ["Closed candles stored", <span key="c" className="num">{health.candles_stored}</span>],
+      ]} />
+    </Card>
+  );
+}
+
+function FeedNotice({ health }: { health: CryptoHealth }) {
+  const t = useT();
+  if (!health.enabled) {
+    return (
+      <Notice tone="info" title={t("The Binance feed is off")}>
+        {t("Crypto prices appear here once the operator enables the Binance public market-data feed on the server (MAQ_BINANCE_ENABLED=1). It needs no key and cannot place orders.")}
+      </Notice>
+    );
+  }
+  if (health.state === "connected") return null;
+  return <Notice tone={health.state === "error" ? "bad" : "warn"} title={t("Binance feed: {state}", { state: health.state.replace("_", " ") })}>{health.detail}</Notice>;
+}

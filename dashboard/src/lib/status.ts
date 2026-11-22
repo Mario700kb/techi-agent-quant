@@ -67,6 +67,7 @@ const ORIGINS: Record<string, StatusStyle> = {
   paper: { tone: "accent", label: "PAPER" },
   synthetic: { tone: "warn", label: "SYNTHETIC" },
   fixture: { tone: "warn", label: "FIXTURE" },
+  market: { tone: "info", label: "BINANCE · PUBLIC" },
   unknown: { tone: "neutral", label: "SOURCE UNKNOWN" },
   unavailable: { tone: "neutral", label: "UNAVAILABLE" },
 };

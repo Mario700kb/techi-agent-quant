@@ -24,8 +24,15 @@ up here as a future timestamp (never silently as "fresh").
 Calendar: the FX week runs from Sunday 17:00 to Friday 17:00 New York time
 (US daylight saving applied, computed here without a tz database so it
 works on Windows without ``tzdata``). Metals also pause 17:00-18:00 New York
-on weekdays. Crypto trades around the clock. For anything else the session
-is ``unknown`` and only the age threshold applies.
+on weekdays. For anything else the session is ``unknown`` and only the age
+threshold applies.
+
+Engines (ADR-0013 amendment, Phase 3.4 decision B-4): the classification depends on where
+the quote comes from. ``binance_spot`` instruments are crypto and trade around the clock, but
+only while Binance reports the symbol ``TRADING`` (otherwise the session is closed, reason
+``halted``). On the ``mt5`` engine a name starting with BTC / ETH is **not** crypto: on
+MetaQuotes-Demo those are US stocks and ETFs (GBTC, ETHA ...), so their session is ``unknown``
+and never ``always_open`` (T-FRESH-05 / T-FRESH-06).
 """
 
 from __future__ import annotations
@@ -46,8 +53,12 @@ _CURRENCIES = frozenset((
 # fmt: on
 _MAJORS = frozenset(("EUR", "GBP", "JPY", "CHF", "AUD", "CAD", "NZD"))
 _METALS = ("XAU", "XAG", "XPT", "XPD")
-_CRYPTO = ("BTC", "ETH", "LTC", "XRP", "BCH", "SOL", "ADA", "DOT", "DOGE")
 _LETTERS = re.compile(r"[A-Z]+")
+
+
+MT5 = "mt5"
+BINANCE_SPOT = "binance_spot"
+ENGINES = (MT5, BINANCE_SPOT)
 
 
 class Freshness(StrEnum):
@@ -68,7 +79,7 @@ class AssetClass(StrEnum):
 @dataclass(frozen=True)
 class Session:
     state: str  # open | closed | always_open | unknown
-    reason: str | None = None  # weekend | daily_break | holiday
+    reason: str | None = None  # weekend | daily_break | holiday | halted
     opens_at: datetime | None = None  # next open (UTC) when closed
 
 
@@ -93,12 +104,18 @@ def base_symbol(instrument: str) -> str:
     return match.group(0) if match else instrument.upper()
 
 
-def asset_class(instrument: str) -> AssetClass:
+def _engine(engine: str) -> str:
+    if engine not in ENGINES:
+        raise ValueError(f"unknown engine {engine!r}")
+    return engine
+
+
+def asset_class(instrument: str, engine: str = MT5) -> AssetClass:
+    if _engine(engine) == BINANCE_SPOT:
+        return AssetClass.CRYPTO
     name = base_symbol(instrument)
     if name.startswith(_METALS):
         return AssetClass.METAL
-    if name.startswith(_CRYPTO):
-        return AssetClass.CRYPTO
     if len(name) >= 6 and name[:3] in _CURRENCIES and name[3:6] in _CURRENCIES:
         pair = {name[:3], name[3:6]}
         return AssetClass.FX_MAJOR if "USD" in pair and pair & _MAJORS else AssetClass.FX
@@ -116,7 +133,11 @@ _CLASS_FACTOR = {
 
 
 def threshold_for(
-    instrument: str, base_seconds: int, overrides: dict[str, int] | None = None
+    instrument: str,
+    base_seconds: int,
+    overrides: dict[str, int] | None = None,
+    *,
+    engine: str = MT5,
 ) -> int:
     """Seconds after which a quote of ``instrument`` is no longer current.
 
@@ -127,7 +148,7 @@ def threshold_for(
         for key in (instrument.upper(), base_symbol(instrument)):
             if key in overrides:
                 return overrides[key]
-    return max(5, round(base_seconds * _CLASS_FACTOR[asset_class(instrument)]))
+    return max(5, round(base_seconds * _CLASS_FACTOR[asset_class(instrument, engine)]))
 
 
 # --------------------------------------------------------------------------- calendar
@@ -160,17 +181,19 @@ def _to_utc(ny_local: datetime) -> datetime:
     return (ny_local.replace(tzinfo=UTC) - new_york_offset(guess)).astimezone(UTC)
 
 
-def market_session(instrument: str, now: datetime,
-                   server_offset_hours: float | None = None) -> Session:  # fmt: skip
+def market_session(instrument: str, now: datetime, server_offset_hours: float | None = None, *,
+                   engine: str = MT5, exchange_status: str | None = None) -> Session:  # fmt: skip
     """The instrument's calendar session at ``now`` (UTC). Brokers may differ by minutes.
 
     Metals also pause at the broker's day change: MetaQuotes-Demo stops XAUUSD at 23:00 server
     time (21:00 UTC in winter). With the gateway's server offset, 23:00-01:00 server time counts
     as the daily break; a FRESH quote inside that window still counts as a price.
     """
-    kind = asset_class(instrument)
-    if kind is AssetClass.CRYPTO:
-        return Session("always_open")
+    if _engine(engine) == BINANCE_SPOT:  # T-FRESH-06: 24/7 only while Binance says TRADING
+        return (
+            Session("always_open") if exchange_status == "TRADING" else Session("closed", "halted")
+        )
+    kind = asset_class(instrument, engine)
     if kind is AssetClass.OTHER:
         return Session("unknown")
     local = _ny(now)
@@ -209,10 +232,16 @@ def classify(
     threshold_seconds: int,
     connected: bool = True,
     server_offset_hours: float | None = None,
+    engine: str = MT5,
+    exchange_status: str | None = None,
 ) -> Verdict:
-    """Classify one quote. ``connected`` is False when it was kept from before a disconnect."""
+    """Classify one quote. ``connected`` is False when it was kept from before a disconnect.
+
+    A Binance symbol that is not ``TRADING`` is never fresh, however recent its quote.
+    """
     now = now or datetime.now(UTC)
-    session = market_session(instrument, now, server_offset_hours)
+    session = market_session(instrument, now, server_offset_hours, engine=engine,
+                             exchange_status=exchange_status)  # fmt: skip
     if quote_time is None:
         return Verdict(Freshness.UNAVAILABLE, "no_quote", "no quote received", None,
                        threshold_seconds, session)  # fmt: skip
@@ -226,13 +255,19 @@ def classify(
         )  # fmt: skip
     age = max(age, 0.0)
     if not connected:
+        source = "the Binance feed" if engine == BINANCE_SPOT else "the gateway link"
         return Verdict(Freshness.STALE, "not_connected",
-                       "kept from before the gateway link dropped", age, threshold_seconds, session)  # fmt: skip
+                       f"kept from before {source} dropped", age, threshold_seconds, session)  # fmt: skip
+    if session.reason == "halted":
+        return Verdict(Freshness.MARKET_CLOSED, "halted",
+                       f"Binance reports the symbol as {exchange_status or 'unknown'} (not TRADING)",
+                       age, threshold_seconds, session)  # fmt: skip
     if age <= threshold_seconds:
         return Verdict(Freshness.FRESH, "ok", f"{age:.0f}s old (limit {threshold_seconds}s)",
                        age, threshold_seconds, session)  # fmt: skip
     if session.state == "closed":
-        label = {"weekend": "weekend", "holiday": "holiday", "daily_break": "daily break"}
+        label = {"weekend": "weekend", "holiday": "holiday", "daily_break": "daily break",
+                 "halted": "halted"}  # fmt: skip
         return Verdict(
             Freshness.MARKET_CLOSED, session.reason or "closed",
             f"market closed ({label.get(session.reason or '', 'closed')}); last quote {age:.0f}s old",

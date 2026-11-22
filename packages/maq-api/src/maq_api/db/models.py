@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any, ClassVar
 
 from sqlalchemy import (
@@ -33,9 +34,11 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
+    Numeric,
     String,
     Text,
     TypeDecorator,
+    UniqueConstraint,
     event,
     false,
     text,
@@ -696,3 +699,77 @@ class SignalPaperTrade(Base):
     last_checked_at: Mapped[datetime | None]
     details: Mapped[dict[str, Any] | None]
     data_origin: Mapped[str] = mapped_column(String(16), default="paper")
+
+
+# =========================================================================== 0007 market data
+# Phase 3.4 (PHASE_3_4_BINANCE_PLAN): Binance Spot public market data. Public prices only: no
+# account, no balances, nothing here is ever a broker or paper record. ``engine`` replaces the
+# planned connection foreign key (decision B-5: the engine tables were never built).
+PRICE = Numeric(28, 10)
+
+
+class MarketInstrument(Base):
+    """An instrument of a market-data engine and the exchange's rules for it (exchangeInfo)."""
+
+    __tablename__ = "instruments"
+    __table_args__ = (
+        UniqueConstraint("engine", "symbol", name="uq_instruments_engine_symbol"),
+        CheckConstraint("engine IN ('mt5', 'binance_spot')", name="ck_instruments_engine"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # "<engine>:<symbol>"
+    engine: Mapped[str] = mapped_column(String(16))
+    symbol: Mapped[str] = mapped_column(String(32))
+    broker_symbol: Mapped[str | None] = mapped_column(String(32))
+    asset_class: Mapped[str] = mapped_column(String(16))
+    base_asset: Mapped[str | None] = mapped_column(String(16))
+    quote_asset: Mapped[str | None] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    filters: Mapped[dict[str, Any] | None]
+    metadata_fetched_at: Mapped[datetime]
+
+
+class MarketCandle(Base):
+    """A **closed**, validated candle. The forming candle is never stored (kept in memory)."""
+
+    __tablename__ = "market_candles"
+    __table_args__ = (
+        UniqueConstraint(
+            "engine", "symbol", "timeframe", "open_time", name="uq_market_candles_key"
+        ),
+        CheckConstraint("engine IN ('mt5', 'binance_spot')", name="ck_market_candles_engine"),
+        CheckConstraint("source IN ('rest', 'ws')", name="ck_market_candles_source"),
+        CheckConstraint("low <= high AND low > 0", name="ck_market_candles_ohlc"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    engine: Mapped[str] = mapped_column(String(16))
+    symbol: Mapped[str] = mapped_column(String(32))
+    timeframe: Mapped[str] = mapped_column(String(8))
+    open_time: Mapped[datetime]
+    close_time: Mapped[datetime]
+    open: Mapped[Decimal] = mapped_column(PRICE)
+    high: Mapped[Decimal] = mapped_column(PRICE)
+    low: Mapped[Decimal] = mapped_column(PRICE)
+    close: Mapped[Decimal] = mapped_column(PRICE)
+    volume: Mapped[Decimal] = mapped_column(PRICE)
+    quote_volume: Mapped[Decimal | None] = mapped_column(PRICE)
+    trades: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(8))
+    received_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ProviderStatus(Base):
+    """State changes of a market-data provider (not every poll): transport, clock, rules."""
+
+    __tablename__ = "provider_status"
+    __table_args__ = (Index("ix_provider_status_engine_ts", "engine", "ts"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ts: Mapped[datetime] = mapped_column(default=utcnow)
+    engine: Mapped[str] = mapped_column(String(16))
+    component: Mapped[str] = mapped_column(String(16))  # rest | clock | rules | candles
+    state: Mapped[str] = mapped_column(String(16))
+    detail: Mapped[str | None] = mapped_column(Text)
+    latency_ms: Mapped[float | None] = mapped_column(Float)
+    rate_limit: Mapped[dict[str, Any] | None]

@@ -57,6 +57,21 @@ export const useLiveTick = (instrument: string | undefined) => {
   const ticks = useLiveTicks();
   return ticks.data?.ticks.find((t) => t.instrument === instrument);
 };
+/** Phase 3.4: Binance public market data. The feed reads Binance every 2 s; these follow it. */
+export const useCryptoInstruments = () =>
+  useQuery({ queryKey: ["crypto-instruments"], queryFn: api.cryptoInstruments, refetchInterval: 2000, refetchIntervalInBackground: false });
+export const useCryptoBars = (symbol: string | undefined, timeframe = "M15", count = 200, refetchMs = 15_000) =>
+  useQuery({
+    queryKey: ["crypto-bars", symbol, timeframe, count],
+    queryFn: () => api.cryptoBars(symbol!, timeframe, count),
+    enabled: Boolean(symbol),
+    refetchInterval: refetchMs,
+  });
+export const useCryptoTicks = (intervalMs = 1000) =>
+  useQuery({ queryKey: ["crypto-ticks"], queryFn: api.cryptoTicks, refetchInterval: intervalMs, refetchIntervalInBackground: false, staleTime: 0 });
+export const useCryptoTick = (symbol: string | undefined) => useCryptoTicks().data?.ticks.find((t) => t.instrument === symbol);
+export const useCryptoHealth = (refetchMs = 5000) =>
+  useQuery({ queryKey: ["crypto-health"], queryFn: api.cryptoHealth, refetchInterval: refetchMs });
 export const usePositions = () => useQuery({ queryKey: ["positions"], queryFn: api.positions, refetchInterval: useRefresh() });
 export const useDeals = () => useQuery({ queryKey: ["deals"], queryFn: api.deals, refetchInterval: useRefresh() });
 export const useSignalPaper = () => useQuery({ queryKey: ["signal-paper"], queryFn: api.signalPaper, refetchInterval: useRefresh() });
@@ -84,7 +99,7 @@ export const useAiAccounts = () => useQuery({ queryKey: ["ai-accounts"], queryFn
 export type LiveState = "live" | "polling";
 
 /** Queries that show the broker link; they follow its 2 s poll (the "market" counter). */
-const MARKET_KEYS = new Set(["broker", "market", "positions", "deals", "overview"]);
+const MARKET_KEYS = new Set(["broker", "market", "positions", "deals", "overview", "crypto-instruments", "crypto-health"]);
 
 export const isMarketQuery = (key: readonly unknown[]) => MARKET_KEYS.has(String(key[0]));
 

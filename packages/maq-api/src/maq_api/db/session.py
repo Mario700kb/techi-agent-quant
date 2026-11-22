@@ -70,6 +70,25 @@ class Database:
             config.attributes["connection"] = connection
             command.upgrade(config, "head")
 
+    def downgrade(self, target: str) -> None:
+        """``alembic downgrade <target>``: only to a known, older revision (PHASE_3_4 §4 rollback).
+
+        Used before switching back to an older image, which refuses a newer schema.
+        """
+        script = ScriptDirectory.from_config(alembic_config(self.url))
+        known = [rev.revision for rev in script.walk_revisions("base", "heads")]
+        if target not in known:
+            raise ValueError(f"unknown revision {target!r}")
+        current = self.current_revision()
+        if current is None or current == target:
+            return
+        if known.index(target) < known.index(current):  # walk_revisions lists newest first
+            raise ValueError(f"{target} is newer than the current revision {current}")
+        with self.engine.begin() as connection:
+            config = alembic_config(self.url)
+            config.attributes["connection"] = connection
+            command.downgrade(config, target)
+
     def current_revision(self) -> str | None:
         with self.engine.connect() as connection:
             return MigrationContext.configure(connection).get_current_revision()

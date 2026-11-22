@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, CircleDashed, PlugZap, RefreshCw, XCircle } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
-import { useAgents, useBroker, useEngineEvents, useEvents, useHealth, useRuntime } from "../api/hooks";
+import { useAgents, useBroker, useCryptoHealth, useEngineEvents, useEvents, useHealth, useRuntime } from "../api/hooks";
+import { FeedCard } from "../components/crypto";
 import type { BrokerView, Health, RuntimeView, TopologyNode } from "../api/types";
 import {
   Badge,
@@ -25,7 +26,7 @@ import { DASH, formatDuration, formatLatency, titleCase } from "../lib/format";
 import { Ribbon } from "../components/kit";
 import { ActivityTable } from "./Overview";
 
-const CATEGORIES = ["", "safety", "kill_switch", "broker", "ingest", "analysis", "system", "config"];
+const CATEGORIES = ["", "safety", "kill_switch", "broker", "market_data", "ingest", "analysis", "system", "config"];
 
 export function HealthPage() {
   const health = useHealth();
@@ -99,6 +100,7 @@ export function HealthPage() {
               <GatewayDiagnosticsCard />
               <ProvidersCard />
             </Grid>
+            <BinanceHealth />
             <Grid>
               <Card title="AI provider configuration" subtitle="Configuration only (CLI on PATH / key variable set); key values are never shown" padded={false}>
                 <DataTable
@@ -294,4 +296,11 @@ function SyncCard({ health }: { health: Health }) {
       />
     </Card>
   );
+}
+
+/** Phase 3.4: the Binance public market-data feed (shown once the server enables it). */
+function BinanceHealth() {
+  const health = useCryptoHealth(10_000);
+  if (!health.data?.enabled) return null;
+  return <FeedCard health={health.data} />;
 }

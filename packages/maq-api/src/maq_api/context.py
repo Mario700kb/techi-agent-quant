@@ -24,6 +24,7 @@ from maq_api.services.agents import (
     with_accounts,
 )
 from maq_api.services.analysis import AgentFactory, AnalysisService
+from maq_api.services.binance_feed import BinanceFeed
 from maq_api.services.events import EventRecorder
 from maq_api.services.ingest import CycleIngestor
 from maq_api.services.market import BrokerFactory, MarketMonitor
@@ -44,6 +45,7 @@ class AppContext:
     database: Database
     recorder: EventRecorder
     monitor: MarketMonitor
+    binance: BinanceFeed = field(init=False)  # Phase 3.4: public market data, off by default
     analysis: AnalysisService = field(init=False)
     gateway_admin: Any = field(init=False)  # services.mt5_accounts.GatewayAdmin (ADR-0018 §5)
     mt5_reconciler: Any = field(init=False)
@@ -71,6 +73,7 @@ class AppContext:
         gateway_transport: httpx.AsyncBaseTransport | None = None,
         agent_factory: AgentFactory | None = None,
         behind_proxy: bool = False,
+        binance_transport: httpx.AsyncBaseTransport | None = None,
     ) -> AppContext:
         database = Database(settings.database_url, connect_timeout=settings.db_connect_timeout)
         recorder = EventRecorder(settings.event_retention)
@@ -84,6 +87,8 @@ class AppContext:
             ),
         )  # fmt: skip
         context.monitor._on_change = context.bump_market
+        context.binance = BinanceFeed(settings, database, recorder, transport=binance_transport,
+                                      on_change=context.bump_market)  # fmt: skip
         # The commit this process runs, captured once (a later `git pull` shows up as drift).
         context.build = read_build_info(settings.project_root, settings)
         context.head = HeadWatcher(settings.project_root)

@@ -1,0 +1,82 @@
+// Phase 3.4: the Binance view of the Trading terminal (public market data, read-only).
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { tickDigits } from "../components/crypto";
+import { mockApi, renderApp, scenarios, type Scenario } from "./render";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+});
+
+const FORBIDDEN = /\b(buy|sell|order|execute|place|trade now|close position|flatten|go live|enable trading|unlock)\b/i;
+
+async function openBinance() {
+  await userEvent.click(await screen.findByRole("tab", { name: "Binance · crypto" }));
+}
+
+describe("Trading terminal · Binance", () => {
+  it("keeps MT5 as the default and remembers the operator's choice", async () => {
+    mockApi(scenarios.loaded);
+    renderApp("/trading");
+    expect(await screen.findByRole("tab", { name: "MT5 · DEMO" })).toHaveAttribute("aria-selected", "true");
+    await openBinance();
+    expect(window.localStorage.getItem("techi.trading.venue")).toBe("binance");
+    expect(await screen.findByText("Crypto instruments")).toBeInTheDocument();
+  });
+
+  it("shows public Binance prices, candles, exchange rules and the feed state", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800); // jsdom has no layout
+    const { calls } = mockApi(scenarios.loaded);
+    renderApp("/trading");
+    await openBinance();
+    expect((await screen.findAllByText("BTCUSDT")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("ETHUSDT").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("BINANCE · PUBLIC").length).toBeGreaterThan(0);
+    expect(await screen.findByRole("img", { name: /BTCUSDT M15 candlestick chart, Binance public data/ })).toBeInTheDocument();
+    expect(screen.getByText("BTCUSDT · exchange rules")).toBeInTheDocument();
+    expect(screen.getByText("Binance feed")).toBeInTheDocument();
+    expect(calls.some((c) => c.url.startsWith("/api/v1/crypto/BTCUSDT/bars"))).toBe(true);
+    expect(calls.every((c) => c.method === "GET" || !c.url.includes("crypto"))).toBe(true);
+    for (const button of screen.queryAllByRole("button")) {
+      expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
+    }
+  });
+
+  it("says the feed is off instead of drawing anything", async () => {
+    mockApi(scenarios.empty);
+    renderApp("/trading");
+    await openBinance();
+    expect(await screen.findByText("The Binance feed is off")).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /candlestick chart, Binance/ })).toBeNull();
+    expect(await screen.findByText(/No M15 candles for BTCUSDT/)).toBeInTheDocument();
+  });
+
+  it("speaks Albanian when the operator chose it", async () => {
+    const data = JSON.parse(JSON.stringify(scenarios.empty)) as Scenario;
+    (data.settings as { preferences: Record<string, unknown> }).preferences.language = "sq";
+    mockApi(data);
+    renderApp("/trading");
+    await openBinance();
+    expect(await screen.findByText("Lidhja me Binance është e fikur")).toBeInTheDocument();
+    expect(screen.getByText("Instrumentet crypto")).toBeInTheDocument();
+  });
+
+  it("shows the Binance feed on System health only when it is enabled", async () => {
+    mockApi(scenarios.loaded);
+    renderApp("/health");
+    expect(await screen.findByText("Binance feed")).toBeInTheDocument();
+    expect(await screen.findByText("data-api.binance.vision")).toBeInTheDocument();
+  });
+});
+
+describe("tickDigits", () => {
+  it("derives decimals from Binance's tick size", () => {
+    expect(tickDigits(0.01)).toBe(2);
+    expect(tickDigits(0.00001)).toBe(5);
+    expect(tickDigits(1)).toBe(0);
+    expect(tickDigits(null)).toBe(2);
+  });
+});

@@ -61,6 +61,7 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
       else if (/^agents\/[^/]+$/.test(path)) key = "agents/gpt";
       else if (/^market\/[^/]+\/history$/.test(path)) key = "market/EURUSD/history";
       else if (/^market\/[^/]+\/bars$/.test(path)) key = "market/EURUSD/bars"; // gitleaks:allow (a fixture name, not a credential)
+      else if (/^crypto\/[^/]+\/bars$/.test(path)) key = "crypto/BTCUSDT/bars"; // gitleaks:allow (a fixture name, not a credential)
     }
     if (!(key in data)) return new Response(JSON.stringify({ detail: "Not Found" }), { status: 404 });
     const value = data[key];

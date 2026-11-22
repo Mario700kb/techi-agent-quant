@@ -7,6 +7,7 @@ import { useAgents, useBars, useBroker, useLiveTick, useLiveTicks, useDeals, use
 import { CandleLegend } from "../components/CandleChart";
 import { agentColor, InstrumentChart, TIMEFRAMES, type ChartTimeframe } from "../components/market";
 import type { MarketView, ServerTime } from "../api/types";
+import { CryptoTerminal } from "../components/crypto";
 import { EquityChart } from "../components/EquityChart";
 import { LineChart } from "../components/LineChart";
 import {
@@ -32,7 +33,48 @@ import {
 } from "../components/ui";
 import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, formatPrice, formatUtcOffset, priceDigits, titleCase } from "../lib/format";
 
+type Venue = "mt5" | "binance";
+const VENUE_KEY = "techi.trading.venue";
+
 export function TradingPage() {
+  const t = useT();
+  const [venue, setVenue] = useState<Venue>(() => {
+    try {
+      return window.localStorage.getItem(VENUE_KEY) === "binance" ? "binance" : "mt5";
+    } catch {
+      return "mt5";
+    }
+  });
+  const choose = (next: Venue) => {
+    setVenue(next);
+    try {
+      window.localStorage.setItem(VENUE_KEY, next);
+    } catch {
+      /* private mode: the choice lasts for this page only */
+    }
+  };
+  return (
+    <>
+      <PageHeader
+        title="Trading terminal"
+        description={venue === "binance"
+          ? "Binance Spot public prices: candles and live quotes, read-only. No key, no account; nothing here can send an order."
+          : "Candles from the MT5 DEMO account, AI signals and PAPER positions — read-only. Every value is labelled DEMO, PAPER or UNAVAILABLE; nothing here can send an order."}
+      />
+      <div className="mb-4 inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="tablist" aria-label={t("Market")}>
+        {([["mt5", "MT5 · DEMO"], ["binance", "Binance · crypto"]] as const).map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={venue === key} onClick={() => choose(key)}
+            className={cx("min-h-9 rounded-md px-3 text-sm font-semibold", venue === key ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink")}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {venue === "binance" ? <CryptoTerminal /> : <Mt5Terminal />}
+    </>
+  );
+}
+
+function Mt5Terminal() {
   const market = useMarket();
   const liveTicks = useLiveTicks();
   const live = (instrument: string) => liveTicks.data?.ticks.find((t) => t.instrument === instrument && t.available);
@@ -44,10 +86,6 @@ export function TradingPage() {
   const selected = picked ?? instruments.find((q) => q.freshness === "fresh")?.instrument ?? instruments.find((q) => q.broker_symbol)?.instrument ?? instruments[0]?.instrument;
   return (
     <>
-      <PageHeader
-        title="Trading terminal"
-        description="Candles from the MT5 DEMO account, AI signals and PAPER positions — read-only. Every value is labelled DEMO, PAPER or UNAVAILABLE; nothing here can send an order."
-      />
       <div className="space-y-4">
         {instruments.length > 1 && (
           <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden" role="tablist" aria-label="Instrument">

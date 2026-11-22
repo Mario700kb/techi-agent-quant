@@ -37,6 +37,7 @@ class DataOrigin(StrEnum):
     PAPER = "paper"  # simulated locally (PaperTrader / PaperBroker)
     SYNTHETIC = "synthetic"  # generated bars for an offline simulation (no broker data at all)
     FIXTURE = "fixture"  # sample data seeded on purpose for UI development
+    MARKET = "market"  # public exchange market data (Binance Spot), no account behind it
     UNKNOWN = "unknown"  # recorded by a cycle whose account type was not recorded
     UNAVAILABLE = "unavailable"  # there is no data
 
@@ -87,6 +88,7 @@ class EventCategory(StrEnum):
     ANALYSIS = "analysis"
     SYSTEM = "system"
     CONFIG = "config"
+    MARKET_DATA = "market_data"  # Phase 3.4: the Binance public market-data feed
 
 
 def origin_of_account_kind(kind: str | None) -> DataOrigin:

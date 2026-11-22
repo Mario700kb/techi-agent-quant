@@ -1,5 +1,9 @@
 # Phase 3 — Binance Spot Integration
 
+> **2026-11-22:** the reachability gate T-BINR-01 passed **on-prem** (Hyper-V VM techi-bot, not
+> Frankfurt) and phase 3.4a is implemented as planned in
+> [PHASE_3_4_BINANCE_PLAN](PHASE_3_4_BINANCE_PLAN.md) (decisions B-1..B-6 accepted).
+
 > **Phase 3.1B update (2026-11-14, cloud-first; ADR-0014 accepted at the 3.1B closure, architecture only).** The design is unchanged for the cloud. It now runs in revised phase **3.4**. Region **Frankfurt** was approved (OD-2). The no-key reachability test T-BINR-01 from the real VM is **mandatory and blocking**: a failure blocks Binance activation and triggers a region review (LINODE_DEPLOYMENT_DESIGN §2, D-27). Binance's restricted-location list was **not** verifiable on 2026-11-14. Freshness failures raise email alerts (D-43).
 
 - Status: **Phase 3.1 final review** (2026-11-14); Q3 (read-only keys, fail closed) applied

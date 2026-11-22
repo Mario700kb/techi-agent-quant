@@ -48,6 +48,8 @@ import type { BarsView, LiveTicksView,
   SignalFilters,
   SignalView,
   SnapshotView,
+  CryptoHealth,
+  CryptoInstrumentView,
 } from "./types";
 
 export const API_BASE = "/api/v1";
@@ -165,6 +167,12 @@ export const api = {
   bars: (instrument: string, timeframe = "M15", count = 200) =>
     get<BarsView>(`/market/${encodeURIComponent(instrument)}/bars`, { timeframe, count }),
   ticks: () => get<LiveTicksView>("/market/ticks"),
+  // Phase 3.4: Binance Spot public market data (read-only; no key, no account, no order)
+  cryptoInstruments: () => get<CryptoInstrumentView[]>("/crypto/instruments"),
+  cryptoBars: (symbol: string, timeframe = "M15", count = 200) =>
+    get<BarsView>(`/crypto/${encodeURIComponent(symbol)}/bars`, { timeframe, count }),
+  cryptoTicks: () => get<LiveTicksView>("/crypto/ticks"),
+  cryptoHealth: () => get<CryptoHealth>("/crypto/health"),
   positions: () => get<PositionsView>("/trading/positions"),
   deals: () => get<DealsView>("/trading/deals"),
   paper: () => get<PaperView>("/paper"),

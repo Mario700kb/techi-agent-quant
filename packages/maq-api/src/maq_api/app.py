@@ -29,6 +29,7 @@ from maq_api.routes import (
     analysis,
     auth,
     config_center,
+    crypto,
     mt5_accounts,
     operator,
     settings,
@@ -109,6 +110,7 @@ def create_app(
     gateway_transport: httpx.AsyncBaseTransport | None = None,
     agent_factory: AgentFactory | None = None,
     behind_proxy: bool | None = None,
+    binance_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     app_settings = app_settings or ApiSettings.from_env()
     if behind_proxy is None:  # `maq-api serve --behind-proxy` passes it through the environment
@@ -118,6 +120,7 @@ def create_app(
     context = AppContext.create(
         app_settings, broker_factory=broker_factory, gateway_transport=gateway_transport,
         agent_factory=agent_factory, behind_proxy=behind_proxy,
+        binance_transport=binance_transport,
     )  # fmt: skip
 
     @asynccontextmanager
@@ -144,6 +147,8 @@ def create_app(
                 asyncio.create_task(_repeat(context.ingest, app_settings.ingest_poll_seconds))
             )
             tasks.append(asyncio.create_task(context.monitor.run_forever()))
+            # Phase 3.4: returns at once unless MAQ_BINANCE_ENABLED=1 and the gate is recorded
+            tasks.append(asyncio.create_task(context.binance.run_forever()))
             # PAPER only: SL / TP / time limit checked as often as the broker link is read
             paper_every = max(2, min(10, app_settings.market_poll_seconds))
             tasks.append(asyncio.create_task(_repeat(context.paper_tick, paper_every)))
@@ -159,6 +164,7 @@ def create_app(
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await context.monitor.close()
+            await context.binance.close()
             context.analysis.shutdown()
             context.auth.close()
             context.database.dispose()
@@ -253,6 +259,7 @@ def create_app(
         system.router,
         analysis.router,
         trading.router,
+        crypto.router,
         settings.router,
         operator.router,
         config_center.router,

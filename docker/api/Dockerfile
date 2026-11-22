@@ -44,7 +44,7 @@ FROM build AS test
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv
 RUN uv sync --locked --all-packages --extra postgres --no-editable
 COPY . /app
-RUN uv run --no-sync pytest -q -p no:cacheprovider packages/maq-api packages/maq-core tests/test_cli_agent.py
+RUN uv run --no-sync pytest -q -p no:cacheprovider packages/maq-api packages/maq-core packages/maq-markets tests/test_cli_agent.py tests/test_no_live_order_paths.py
 
 # The runtime stage is LAST, so it is the default build target (never the test image).
 # ---------------------------------------------------------------- runtime

@@ -420,6 +420,36 @@ class LiveTicksView(Model):
     ticks: list[LiveTickView]
 
 
+class FreshnessView(Model):
+    state: str  # fresh | stale | market_closed | unavailable
+    reason: str
+    detail: str
+    age_seconds: float | None
+    threshold_seconds: int
+    session: str  # always_open | closed | open | unknown
+
+
+class CryptoInstrumentView(Model):
+    """A Binance Spot symbol: public market data only (no account, no balance, no order)."""
+
+    symbol: str
+    engine: str
+    base_asset: str | None
+    quote_asset: str | None
+    status: str | None  # Binance's exchangeInfo status (TRADING, HALT, BREAK ...)
+    tick_size: float | None
+    step_size: float | None
+    min_notional: float | None
+    unknown_filters: list[str]
+    bid: float | None
+    ask: float | None
+    quote_time: datetime | None
+    freshness: FreshnessView
+    last_closed_candle: datetime | None
+    open_gaps: int
+    origin: str
+
+
 class PositionView(Model):
     position_id: str
     symbol: str

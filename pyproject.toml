@@ -20,6 +20,7 @@ dependencies = [
     "maq-engine",
     "maq-mt5-gateway",
     "maq-api",
+    "maq-markets",
 ]
 
 [dependency-groups]
@@ -52,6 +53,7 @@ maq-risk = { workspace = true }
 maq-engine = { workspace = true }
 maq-mt5-gateway = { workspace = true }
 maq-api = { workspace = true }
+maq-markets = { workspace = true }
 
 # --------------------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
@@ -79,6 +81,7 @@ source = [
     "maq_engine",
     "maq_mt5_gateway",
     "maq_api",
+    "maq_markets",
     # Legacy top-level packages
     "agents",
     "data",
@@ -152,6 +155,7 @@ known-first-party = [
     "maq_engine",
     "maq_mt5_gateway",
     "maq_api",
+    "maq_markets",
     "agents",
     "data",
     "deepseek",
@@ -180,6 +184,7 @@ files = [
     "packages/maq-engine/src",
     "services/mt5-gateway/src",
     "packages/maq-api/src",
+    "packages/maq-markets/src",
     # R5-B4..B7 host tools (standard library only)
     "deploy/techi_ops",
     "tools/release",

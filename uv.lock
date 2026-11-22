@@ -15,6 +15,7 @@ members = [
     "maq-cli",
     "maq-core",
     "maq-engine",
+    "maq-markets",
     "maq-mt5-gateway",
     "maq-risk",
     "multi-agent-quant",
@@ -1032,6 +1033,7 @@ dependencies = [
     { name = "maq-brokers" },
     { name = "maq-core" },
     { name = "maq-engine" },
+    { name = "maq-markets" },
     { name = "maq-risk" },
     { name = "sqlalchemy" },
     { name = "uvicorn" },
@@ -1053,6 +1055,7 @@ requires-dist = [
     { name = "maq-brokers", editable = "packages/maq-brokers" },
     { name = "maq-core", editable = "packages/maq-core" },
     { name = "maq-engine", editable = "packages/maq-engine" },
+    { name = "maq-markets", editable = "packages/maq-markets" },
     { name = "maq-risk", editable = "packages/maq-risk" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
     { name = "sqlalchemy", specifier = ">=2.0" },
@@ -1129,6 +1132,17 @@ requires-dist = [
     { name = "maq-core", editable = "packages/maq-core" },
     { name = "maq-risk", editable = "packages/maq-risk" },
 ]
+
+[[package]]
+name = "maq-markets"
+version = "0.1.0"
+source = { editable = "packages/maq-markets" }
+dependencies = [
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "httpx", specifier = ">=0.28" }]
 
 [[package]]
 name = "maq-mt5-gateway"
@@ -1337,6 +1351,7 @@ dependencies = [
     { name = "maq-cli" },
     { name = "maq-core" },
     { name = "maq-engine" },
+    { name = "maq-markets" },
     { name = "maq-mt5-gateway" },
     { name = "maq-risk" },
     { name = "metatrader5", marker = "sys_platform == 'win32'" },
@@ -1365,6 +1380,7 @@ requires-dist = [
     { name = "maq-cli", editable = "packages/maq-cli" },
     { name = "maq-core", editable = "packages/maq-core" },
     { name = "maq-engine", editable = "packages/maq-engine" },
+    { name = "maq-markets", editable = "packages/maq-markets" },
     { name = "maq-mt5-gateway", editable = "services/mt5-gateway" },
     { name = "maq-risk", editable = "packages/maq-risk" },
     { name = "metatrader5", marker = "sys_platform == 'win32'", specifier = ">=5.0.5509" },

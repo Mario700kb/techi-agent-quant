@@ -3,7 +3,7 @@
 
 export type ConnectionState = "connected" | "disconnected" | "stale" | "error" | "not_configured" | "rejected";
 export type ServiceState = "ok" | "degraded" | "down" | "not_configured";
-export type DataOrigin = "demo" | "real" | "contest" | "paper" | "synthetic" | "fixture" | "unknown" | "unavailable";
+export type DataOrigin = "demo" | "real" | "contest" | "paper" | "synthetic" | "fixture" | "market" | "unknown" | "unavailable";
 export type AgentState = "ok" | "error" | "timeout" | "unavailable" | "disabled" | "never_run";
 export type Action = "BUY" | "SELL" | "HOLD";
 export type RiskOutcome = "approved" | "rejected" | "not_applicable";
@@ -419,6 +419,47 @@ export interface LiveTickView {
   age_seconds: number | null;
   available: boolean;
   detail: string | null;
+}
+
+/** Phase 3.4: a Binance Spot symbol, public market data only (no account, no order). */
+export interface CryptoInstrumentView {
+  symbol: string;
+  engine: "binance_spot";
+  base_asset: string | null;
+  quote_asset: string | null;
+  status: string | null;
+  tick_size: number | null;
+  step_size: number | null;
+  min_notional: number | null;
+  unknown_filters: string[];
+  bid: number | null;
+  ask: number | null;
+  quote_time: string | null;
+  freshness: { state: Freshness; reason: string; detail: string; age_seconds: number | null; threshold_seconds: number; session: string };
+  last_closed_candle: string | null;
+  open_gaps: number;
+  origin: DataOrigin;
+}
+
+export interface CryptoHealth {
+  engine: "binance_spot";
+  enabled: boolean;
+  gate_passed_on: string | null;
+  host: string;
+  state: ConnectionState;
+  detail: string;
+  checked_at: string | null;
+  last_success_at: string | null;
+  next_attempt_at: string | null;
+  clock_skew_ms: number | null;
+  latency_ms: number | null;
+  rate_limit: { used_share: number; limit: number; budget: string; blocked_until: string | null } | null;
+  deferred: string | null;
+  candles_stored: number;
+  invalid_rows: number;
+  conflicts: number;
+  gaps: Record<string, number>;
+  symbols: string[];
 }
 
 export interface LiveTicksView {
