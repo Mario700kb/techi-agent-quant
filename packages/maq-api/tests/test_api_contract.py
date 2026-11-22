@@ -50,6 +50,9 @@ def capture(client: TestClient) -> dict[str, Any]:
     out.update({path: client.post(f"/api/v1/{path}").json() for path in POST_ROUTES})
     out["agents/gpt"] = client.get("/api/v1/agents/gpt").json()
     out["crypto/BTCUSDT/bars"] = client.get("/api/v1/crypto/BTCUSDT/bars").json()
+    out["config/analysis-schedule:binance_spot"] = client.get(
+        "/api/v1/config/analysis-schedule", params={"profile": "binance_spot"}
+    ).json()
     out["paper/signals:binance_spot"] = client.get(
         "/api/v1/paper/signals", params={"engine": "binance_spot"}
     ).json()

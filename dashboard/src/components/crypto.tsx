@@ -2,14 +2,17 @@
 // Public prices only: no Binance key, no account, no balance and no order path behind any of
 // this. Values carry the origin "market" (BINANCE · PUBLIC); with the feed off or failing the
 // API's reason is shown, never an empty chart or a zero price.
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import { aiConfig } from "../api/client";
 import { useCryptoBars, useCryptoHealth, useCryptoInstruments, useCryptoPaper, useCryptoTick, useSignals } from "../api/hooks";
 import type { CryptoHealth, CryptoInstrumentView } from "../api/types";
 import { DASH, formatDuration, formatNumber, formatPercent } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { CandleChart, CandleLegend, toCandles } from "./CandleChart";
 import { LiveBadge, paperLevels, signalMarkers, TF_MINUTES, TIMEFRAMES, useLiveCandles, type ChartTimeframe } from "./market";
-import { ActionBadge, Badge, Card, cx, DataTable, EmptyState, FreshnessBadge, KeyValue, Loading, Notice, OriginBadge, QueryView, StatusPill, Timestamp } from "./ui";
+import { ActionBadge, Badge, Button, Card, cx, DataTable, EmptyState, FreshnessBadge, KeyValue, Loading, Modal, Notice, OriginBadge, QueryView, StatusPill, Timestamp } from "./ui";
+import { errorText, useReauth } from "./reauth";
 
 /** Decimal places from Binance's tick size (0.01 -> 2); 2 when unknown. */
 export function tickDigits(tick: number | null | undefined): number {
@@ -69,6 +72,7 @@ export function CryptoTerminal() {
           ) : instruments.isPending ? <Loading /> : <Card title="Chart"><EmptyState title="No crypto instruments configured" /></Card>}
         </div>
         <div className="order-2 grid min-w-0 gap-4 md:grid-cols-2 lg:order-none lg:col-start-2 2xl:col-start-auto 2xl:grid-cols-1 2xl:content-start">
+          {health.data && <EngineCard health={health.data} />}
           {selected && <RulesCard row={selected} />}
           {health.data && <FeedCard health={health.data} />}
         </div>
@@ -307,4 +311,66 @@ function FeedNotice({ health }: { health: CryptoHealth }) {
   }
   if (health.state === "connected") return null;
   return <Notice tone={health.state === "error" ? "bad" : "warn"} title={t("Binance feed: {state}", { state: health.state.replace("_", " ") })}>{health.detail}</Notice>;
+}
+
+/** Crypto plan phase 0: the crypto engine's own kill switch (MT5 is never touched from here). */
+export function EngineCard({ health }: { health: CryptoHealth }) {
+  const t = useT();
+  const client = useQueryClient();
+  const reauth = useReauth(false, [["crypto-health"]]);
+  const [stopping, setStopping] = useState(false);
+  const [mode, setMode] = useState<"halt_new" | "flatten">("halt_new");
+  const [error, setError] = useState<string | null>(null);
+  const halt = health.halt;
+  const state = halt?.crypto ?? halt?.global ?? null;
+  const stop = async () => {
+    setError(null);
+    try {
+      await aiConfig.setCryptoHalt({}, true, mode, "stopped from the dashboard");
+      setStopping(false);
+      void client.invalidateQueries({ queryKey: ["crypto-health"] });
+    } catch (failure) {
+      setError(errorText(failure));
+    }
+  };
+  const resume = () => reauth.ask({
+    title: "Resume the crypto engine", confirmLabel: "Resume", danger: true,
+    detail: t("New crypto analyses and PAPER positions become possible again. MT5 is not affected."),
+    run: (r) => aiConfig.setCryptoHalt(r, false),
+  });
+  return (
+    <Card title="Crypto engine" subtitle="Separate from MT5: stopping crypto never stops MT5">
+      <div className="space-y-3 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          {halt?.halted
+            ? <Badge tone="bad">{state?.mode === "flatten" ? t("STOPPED · closing PAPER positions") : t("STOPPED · no new positions")}</Badge>
+            : <Badge tone="ok">{t("RUNNING")}</Badge>}
+          {halt?.global && <Badge tone="bad">{t("global kill switch")}</Badge>}
+        </div>
+        {state && <p className="text-xs text-ink-3">{state.reason} · <Timestamp iso={state.engaged_at} /></p>}
+        <div className="flex flex-wrap gap-2">
+          {!halt?.crypto && <Button onClick={() => setStopping(true)}>{t("Stop crypto")}</Button>}
+          {halt?.crypto && <Button tone="primary" onClick={resume}>{t("Resume crypto")}</Button>}
+        </div>
+        {halt?.global && <p className="text-xs text-ink-3">{t("The global kill switch stops every engine; it is released on the server, not from here.")}</p>}
+      </div>
+      {stopping && (
+        <Modal title="Stop the crypto engine" onClose={() => setStopping(false)}>
+          <div className="space-y-3 text-sm">
+            <p className="text-ink-2">{t("No new crypto analysis or PAPER position will start. MT5 keeps running.")}</p>
+            <label className="flex items-start gap-2"><input type="radio" checked={mode === "halt_new"} onChange={() => setMode("halt_new")} />
+              <span>{t("Stop new positions only (open ones keep their stop loss and take profit)")}</span></label>
+            <label className="flex items-start gap-2"><input type="radio" checked={mode === "flatten"} onChange={() => setMode("flatten")} />
+              <span>{t("Stop and also end the open crypto PAPER positions at the next fresh price")}</span></label>
+            {error && <p className="text-xs text-rose-400">{error}</p>}
+            <div className="flex justify-end gap-2">
+              <Button onClick={() => setStopping(false)}>{t("Cancel")}</Button>
+              <Button tone="primary" onClick={() => void stop()}>{t("Stop crypto")}</Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+      {reauth.dialog}
+    </Card>
+  );
 }

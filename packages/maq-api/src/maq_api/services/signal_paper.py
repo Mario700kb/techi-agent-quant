@@ -424,7 +424,9 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                      structure_cfg: dict[str, Any] | None = None,
                      entry_cfg: dict[str, Any] | None = None,
                      now: datetime | None = None,
-                     engine: str = MT5) -> SignalPaperTrade | str:  # fmt: skip
+                     engine: str = MT5,
+                     max_position_fraction: float | None = None,
+                     default_ttl_minutes: int = DEFAULT_TTL_MINUTES) -> SignalPaperTrade | str:  # fmt: skip
     """Open a paper position for an approved signal, or return why not (never raises).
 
     Final release gate (2026-11-20): every BUY/SELL needs a valid stop and take profit, and the
@@ -534,9 +536,12 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
             select(SignalPaperTrade).where(SignalPaperTrade.engine == engine,
                                            SignalPaperTrade.status == "open")))  # fmt: skip
         cash = max(account - held_value, 0.0)
+        if max_position_fraction is not None:  # engine profile: room for the other coin
+            cash = min(cash, account * max_position_fraction)
         affordable = math.floor(cash / (entry * (1 + SPOT_FEE_RATE)) / step + 1e-9) * step
         spot_facts = {"engine": engine, "fee_rate": SPOT_FEE_RATE, "free_cash": round(cash, 2),
-                      "risk_volume": round(volume, 8)}  # fmt: skip
+                      "risk_volume": round(volume, 8),
+                      "max_position_fraction": max_position_fraction}  # fmt: skip
         if affordable < volume:
             volume = round(affordable, 8)
             spot_facts["capped_by_cash"] = True
@@ -565,7 +570,7 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
             return f"a PAPER {side} {instrument} position is already open"
         _close(session, recorder, open_trade, bid if open_trade.side == "BUY" else ask,
                "opposite_signal", spec, now)  # fmt: skip
-    ttl = int(final_signal.get("ttl_minutes") or DEFAULT_TTL_MINUTES)
+    ttl = int(final_signal.get("ttl_minutes") or default_ttl_minutes)
     ttl = max(1, min(ttl, MAX_TTL_MINUTES))
     trade = SignalPaperTrade(
         run_id=run_id, request_id=request_id, instrument=instrument, broker_symbol=broker_symbol,
@@ -633,6 +638,27 @@ def evaluate(session: Session, recorder: EventRecorder, monitor: Any,
                   else "expired" if now >= expires else None)  # fmt: skip
         if reason is not None and _close(session, recorder, trade, price, reason, spec, now,
                                          evidence):  # fmt: skip
+            closed += 1
+    return closed
+
+
+def flatten(session: Session, recorder: EventRecorder, monitor: Any, *, engine: str = MT5,
+            now: datetime | None = None) -> int:  # fmt: skip
+    """Kill switch ``flatten``: close the ledger's open positions at fresh quotes (no quote, no
+    close yet: retried on the next tick). Returns how many were closed."""
+    now = now or _now()
+    closed = 0
+    rows = select(SignalPaperTrade).where(SignalPaperTrade.status == "open",
+                                          SignalPaperTrade.engine == engine)  # fmt: skip
+    for trade in session.scalars(rows.order_by(SignalPaperTrade.opened_at)):
+        quote = _fresh_quote(monitor, trade.instrument)
+        if quote is None:
+            continue
+        bid, ask, _ = quote
+        price = bid if trade.side == "BUY" else ask
+        if _close(session, recorder, trade, price, "kill_switch",
+                  monitor.snapshot.specs.get(trade.instrument), now,
+                  _quote_evidence(monitor, trade.instrument, now, bid, ask)):  # fmt: skip
             closed += 1
     return closed
 
@@ -787,7 +813,8 @@ def view(session: Session, monitor: Any, recent: int = 30, engine: str = MT5) ->
         "closed_trades": len(closed),
         "win_rate": (len(wins) / len(closed)) if closed else None,
         "by_reason": {r: sum(1 for t in closed if t.close_reason == r)
-                      for r in ("take_profit", "stop_loss", "expired", "opposite_signal")},
+                      for r in ("take_profit", "stop_loss", "expired", "opposite_signal",
+                                "kill_switch")},
         "open": [row(t) for t in open_],
         "recent_closed": [row(t) for t in closed[:recent]],
         "excluded": [row(t) for t in excluded[:recent]],

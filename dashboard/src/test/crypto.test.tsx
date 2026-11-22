@@ -1,5 +1,5 @@
 // Phase 3.4: the Binance view of the Trading terminal (public market data, read-only).
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { tickDigits } from "../components/crypto";
@@ -55,6 +55,21 @@ describe("Trading terminal · Binance", () => {
     expect(calls.some((c) => c.url === "/api/v1/paper/signals?engine=binance_spot")).toBe(true);
   });
 
+  it("runs the crypto engine separately and stops it without touching MT5", async () => {
+    const { calls } = mockApi(scenarios.loaded);
+    renderApp("/trading");
+    await openBinance();
+    expect(await screen.findByText("Crypto engine")).toBeInTheDocument();
+    expect(screen.getByText("RUNNING")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Stop crypto" }));
+    await userEvent.click(screen.getByLabelText(/end the open crypto PAPER positions/));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Stop crypto" }));
+    const put = calls.find((c) => c.method === "PUT" && c.url === "/api/v1/config/crypto-halt");
+    expect(put?.body).toMatchObject({ halted: true, mode: "flatten" });
+    expect(calls.some((c) => c.method !== "GET" && c.url.includes("kill"))).toBe(false);
+  });
+
   it("says the feed is off instead of drawing anything", async () => {
     mockApi(scenarios.empty);
     renderApp("/trading");
@@ -79,6 +94,18 @@ describe("Trading terminal · Binance", () => {
     renderApp("/health");
     expect(await screen.findByText("Binance feed")).toBeInTheDocument();
     expect(await screen.findByText("data-api.binance.vision")).toBeInTheDocument();
+  });
+});
+
+describe("AI Providers · two schedules", () => {
+  it("shows a separate crypto schedule with crypto instruments only", async () => {
+    mockApi(scenarios.loaded);
+    renderApp("/settings/ai-providers");
+    const crypto = await screen.findByRole("region", { name: "Scheduled crypto analysis" });
+    expect(within(crypto).getByLabelText("BTCUSDT")).toBeInTheDocument();
+    expect(within(crypto).queryByLabelText("EURUSD")).toBeNull();
+    const mt5 = screen.getByRole("region", { name: "Scheduled analysis" });
+    expect(within(mt5).queryByLabelText("BTCUSDT")).toBeNull();
   });
 });
 

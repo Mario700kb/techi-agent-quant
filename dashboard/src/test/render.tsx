@@ -28,6 +28,7 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
     const path = url.pathname.replace(/^\/api\/v1\//, "");
     let key = path;
     if (path === "paper/signals" && url.searchParams.get("engine")) key = `paper/signals:${url.searchParams.get("engine")}`;
+    if (path === "config/analysis-schedule" && url.searchParams.get("profile")) key = `config/analysis-schedule:${url.searchParams.get("profile")}`;
     // Signed in by default (tests of the sign-in flow override these keys).
     if (path === "auth/status" && !("auth/status" in data)) return json({ auth_configured: true, stage: "full" });
     if (path === "auth/session" && !("auth/session" in data)) return json(SIGNED_IN_SESSION);
@@ -37,6 +38,11 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
       return json({ ...base, ...(body as object) });
     }
     if (method === "PUT" && path === "settings/analysis") return json(body);
+    if (method === "PUT" && path === "config/crypto-halt") {
+      const b = body as { halted: boolean; mode: string; reason: string };
+      const health = data["crypto/health"] as Record<string, unknown>;
+      return json({ ...health, halt: { halted: b.halted, global: null, crypto: b.halted ? { mode: b.mode, reason: b.reason, engaged_at: "2026-11-22T10:00:00Z", engaged_by: "dashboard" } : null } });
+    }
     if (method === "POST" && path === "agents/probe") return json([]);
     if (method === "POST" && path === "analysis/requests") {
       const b = body as { mode: string; instrument: string; timeframe: string; agents: string[] };

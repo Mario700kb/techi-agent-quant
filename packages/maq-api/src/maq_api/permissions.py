@@ -109,6 +109,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("PUT", f"{API}/config/paid-analysis"): _K,
     ("GET", f"{API}/config/analysis-schedule"): _R,
     ("PUT", f"{API}/config/analysis-schedule"): _K,
+    ("PUT", f"{API}/config/crypto-halt"): _K,
     # Settings → MT5 accounts (ADR-0018 §5)
     ("GET", f"{API}/config/mt5-accounts"): _R,
     ("POST", f"{API}/config/mt5-accounts"): _K,

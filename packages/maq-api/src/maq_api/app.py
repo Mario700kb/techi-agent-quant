@@ -54,6 +54,8 @@ API_PREFIX = "/api/v1"
 ALLOWED_WRITE_ROUTES = frozenset(
     {
         ("PUT", f"{API_PREFIX}/settings/preferences"),
+        # crypto plan phase 0: stop / resume the crypto engine (stop: no reauth; resume: reauth)
+        ("PUT", f"{API_PREFIX}/config/crypto-halt"),
         ("PUT", f"{API_PREFIX}/settings/analysis"),
         ("POST", f"{API_PREFIX}/ingest"),
         ("POST", f"{API_PREFIX}/agents/probe"),

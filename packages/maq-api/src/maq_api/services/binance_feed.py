@@ -432,6 +432,7 @@ class BinanceFeed:
             "conflicts": snap.conflicts,
             "gaps": {s: len(g) for s, g in snap.gaps.items()},
             "symbols": list(self.symbols),
+            "halt": _halt_view(),
         }
 
     # ------------------------------------------------------------------ records
@@ -473,3 +474,18 @@ def _candle_of(row: MarketCandle) -> Candle:
         volume=row.volume, quote_volume=row.quote_volume, trades=row.trades, closed=True,
         source=row.source,
     )  # fmt: skip
+
+
+def _halt_view() -> dict[str, Any]:
+    """The kill switches that stop the crypto engine (crypto plan phase 0)."""
+    from maq_api.services.engine_guard import engine_switch, global_switch
+
+    def one(state: Any) -> dict[str, Any] | None:
+        if state is None:
+            return None
+        return {"mode": state.mode.value, "reason": state.reason,
+                "engaged_at": state.engaged_at, "engaged_by": state.engaged_by}  # fmt: skip
+
+    crypto, everything = engine_switch("binance_spot").state(), global_switch().state()
+    return {"halted": crypto is not None or everything is not None,
+            "crypto": one(crypto), "global": one(everything)}  # fmt: skip

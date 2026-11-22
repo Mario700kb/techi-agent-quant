@@ -13,12 +13,17 @@ other gate:
   Every scheduled request is marked (``idempotency_key`` ``sched-...``, provenance ``trigger``).
 * **Rotation.** Each due cycle runs the configured instruments one after another; the next
   cycle starts ``interval_minutes`` after the previous one started.
+* **Two profiles (crypto plan phase 0, 2026-11-22).** ``mt5`` (the original keys, unchanged)
+  and ``binance_spot`` (its own config, state, daily count and request prefix ``schedc-``).
+  Each profile only takes its own market's instruments. One analysis at a time stays global,
+  and a kill switch (global, or the engine's own) skips that profile without any AI call.
 """
 
 from __future__ import annotations
 
 import logging
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -36,6 +41,22 @@ STATE_KEY = "analysis_schedule_state"
 MIN_INTERVAL, MAX_INTERVAL = 15, 240
 MAX_RUNS_CAP = 200
 KEY_PREFIX = "sched-"
+
+
+@dataclass(frozen=True)
+class Profile:
+    name: str  # the engine: "mt5" | "binance_spot"
+    config_key: str
+    state_key: str
+    key_prefix: str
+    label: str
+
+
+MT5_PROFILE = Profile("mt5", CONFIG_KEY, STATE_KEY, KEY_PREFIX, "MT5")
+CRYPTO_PROFILE = Profile("binance_spot", "analysis_schedule_crypto",
+                         "analysis_schedule_crypto_state", "schedc-", "Binance crypto")  # fmt: skip
+PROFILES = {p.name: p for p in (MT5_PROFILE, CRYPTO_PROFILE)}
+
 DEFAULTS: dict[str, Any] = {"enabled": False, "interval_minutes": 15, "instruments": [],
                             "timeframe": "M15", "agents": [], "max_runs_per_day": 40}  # fmt: skip
 
@@ -57,21 +78,23 @@ def _put(db: Session, key: str, value: dict[str, Any]) -> None:
         row.value = value
 
 
-def load(db: Session) -> dict[str, Any]:
-    return {**DEFAULTS, **_get(db, CONFIG_KEY)}
+def load(db: Session, profile: Profile = MT5_PROFILE) -> dict[str, Any]:
+    return {**DEFAULTS, **_get(db, profile.config_key)}
 
 
-def runs_today(db: Session, now: datetime | None = None) -> int:
+def runs_today(db: Session, now: datetime | None = None, profile: Profile = MT5_PROFILE) -> int:
     start = (now or _now()).replace(hour=0, minute=0, second=0, microsecond=0)
     return int(db.scalar(select(func.count(AnalysisRequest.id)).where(
-        AnalysisRequest.idempotency_key.like(f"{KEY_PREFIX}%"),
+        AnalysisRequest.idempotency_key.like(f"{profile.key_prefix}%"),
         AnalysisRequest.created_at >= start)) or 0)  # fmt: skip
 
 
-def view(db: Session, paid_enabled: bool) -> dict[str, Any]:
-    config, state = load(db), _get(db, STATE_KEY)
-    return {"config": config, "state": state, "runs_today": runs_today(db),
-            "paid_analysis_enabled": paid_enabled,
+def view(db: Session, paid_enabled: bool, profile: Profile = MT5_PROFILE,
+         instruments: list[str] | None = None) -> dict[str, Any]:  # fmt: skip
+    config, state = load(db, profile), _get(db, profile.state_key)
+    return {"profile": profile.name, "label": profile.label, "config": config, "state": state,
+            "runs_today": runs_today(db, profile=profile), "paid_analysis_enabled": paid_enabled,
+            "instruments": instruments,
             "limits": {"min_interval": MIN_INTERVAL, "max_interval": MAX_INTERVAL,
                        "max_runs_cap": MAX_RUNS_CAP}}  # fmt: skip
 
@@ -113,10 +136,11 @@ def validate(changes: dict[str, Any], *, instruments: list[str], timeframes: lis
     return clean
 
 
-def update(db: Session, actor: str, clean: dict[str, Any], *, paid_allowed: bool) -> dict[str, Any]:
+def update(db: Session, actor: str, clean: dict[str, Any], *, paid_allowed: bool,
+           profile: Profile = MT5_PROFILE) -> dict[str, Any]:  # fmt: skip
     from maq_api.security import audit
 
-    before = load(db)
+    before = load(db, profile)
     after = {**before, **clean}
     if after["enabled"] and not before["enabled"]:
         if not paid_allowed:
@@ -126,29 +150,30 @@ def update(db: Session, actor: str, clean: dict[str, Any], *, paid_allowed: bool
             raise ConfigError(409, "incomplete", "choose instruments and agents first", "enabled")
         after["enabled_by"], after["enabled_at"] = actor, _now().isoformat()
     after["updated_by"], after["updated_at"] = actor, _now().isoformat()
-    _put(db, CONFIG_KEY, after)
+    _put(db, profile.config_key, after)
     if after["enabled"] != before["enabled"]:
-        _put(db, STATE_KEY, {**_get(db, STATE_KEY), "next_run_at": _now().isoformat()
-                             if after["enabled"] else None, "queue": []})  # fmt: skip
+        _put(db, profile.state_key, {**_get(db, profile.state_key), "next_run_at": _now().isoformat()
+                                     if after["enabled"] else None, "queue": []})  # fmt: skip
     elif after["enabled"] and after["interval_minutes"] != before["interval_minutes"]:
-        _reschedule(db, before["interval_minutes"], after["interval_minutes"])
+        _reschedule(db, before["interval_minutes"], after["interval_minutes"], profile)
     action = ("config.analysis_schedule_enabled" if after["enabled"] and not before["enabled"]
               else "config.analysis_schedule_disabled" if before["enabled"] and not after["enabled"]
               else "config.analysis_schedule_updated")  # fmt: skip
-    audit.append(db, action=action, target_type="analysis", target_id=CONFIG_KEY, actor=actor,
-                 severity="warning" if action.endswith("enabled") else "info",
-                 summary=f"scheduled analysis: every {after['interval_minutes']} min, "
+    audit.append(db, action=action, target_type="analysis", target_id=profile.config_key,
+                 actor=actor, severity="warning" if action.endswith("enabled") else "info",
+                 summary=f"scheduled analysis ({profile.label}): every {after['interval_minutes']} min, "
                  f"{', '.join(after['instruments']) or '-'} {after['timeframe']}, "
                  f"{'ON' if after['enabled'] else 'OFF'}",
                  details={k: after[k] for k in DEFAULTS})  # fmt: skip
     return after
 
 
-def _reschedule(db: Session, old_minutes: int, new_minutes: int) -> None:
+def _reschedule(db: Session, old_minutes: int, new_minutes: int,
+                profile: Profile = MT5_PROFILE) -> None:  # fmt: skip
     """A new interval applies to the planned cycle at once (found live 2026-11-19: 61 -> 20 min
     left the next run 61 min after the last one). A retry planned earlier (stale data, a closed
     market) is kept."""
-    state = _get(db, STATE_KEY)
+    state = _get(db, profile.state_key)
     started, due = state.get("cycle_started_at"), state.get("next_run_at")
     if state.get("queue") or not started or not due:
         return
@@ -156,7 +181,7 @@ def _reschedule(db: Session, old_minutes: int, new_minutes: int) -> None:
     if datetime.fromisoformat(due) < start + timedelta(minutes=old_minutes) - timedelta(seconds=1):
         return  # a retry, not the interval
     new_due = max(start + timedelta(minutes=new_minutes), _now())
-    _put(db, STATE_KEY, {**state, "next_run_at": new_due.isoformat()})
+    _put(db, profile.state_key, {**state, "next_run_at": new_due.isoformat()})
 
 
 class AnalysisScheduler:
@@ -164,9 +189,11 @@ class AnalysisScheduler:
 
     def __init__(self, context: Any) -> None:
         self.ctx = context
+        self._profile = MT5_PROFILE  # the profile the current tick works on
 
     def _state(self, db: Session, **changes: Any) -> None:
-        _put(db, STATE_KEY, {**_get(db, STATE_KEY), **changes})
+        key = self._profile.state_key
+        _put(db, key, {**_get(db, key), **changes})
 
     def _outcome(self, db: Session, result: str, now: datetime, *, repeat: bool = True,
                  warning: bool = False, **changes: Any) -> None:  # fmt: skip
@@ -174,12 +201,13 @@ class AnalysisScheduler:
 
         With ``repeat=False`` an unchanged result is not recorded again (checked every 20 s).
         """
-        previous = _get(db, STATE_KEY).get("last_result")
+        previous = _get(db, self._profile.state_key).get("last_result")
         self._state(db, last_result=result[:300], last_checked_at=now.isoformat(), **changes)
         if repeat or result[:300] != previous:
             self.ctx.recorder.record(db, EventCategory.ANALYSIS,
                                      Severity.WARNING if warning else Severity.INFO,
-                                     "analysis_schedule_skipped", f"scheduled analysis: {result}"[:500])  # fmt: skip
+                                     "analysis_schedule_skipped",
+                                     f"scheduled analysis ({self._profile.label}): {result}"[:500])  # fmt: skip
 
     def record_failure(self, error: Exception) -> None:
         """An unexpected error in a tick: visible in the card and the events, not only the log."""
@@ -192,12 +220,40 @@ class AnalysisScheduler:
             log.exception("could not record the scheduled analysis error")
 
     async def tick(self, now: datetime | None = None) -> str:
+        """Both profiles in turn (MT5 first); returns the MT5 profile's result."""
+        self._profile = MT5_PROFILE
+        result = await self._tick(now)
+        self._profile = CRYPTO_PROFILE
+        try:
+            await self._tick(now)
+        except Exception as error:  # the crypto profile never stops the MT5 one
+            log.exception("crypto scheduled analysis tick failed")
+            self.record_failure(error)
+        finally:
+            self._profile = MT5_PROFILE
+        return result
+
+    async def tick_profile(self, name: str, now: datetime | None = None) -> str:
+        self._profile = PROFILES[name]
+        try:
+            return await self._tick(now)
+        finally:
+            self._profile = MT5_PROFILE
+
+    async def _tick(self, now: datetime | None = None) -> str:
         ctx, service = self.ctx, self.ctx.analysis
         now = now or _now()
+        profile = self._profile
         with ctx.database.session() as db:
-            config, state = load(db), _get(db, STATE_KEY)
+            config, state = load(db, profile), _get(db, profile.state_key)
             if not config["enabled"]:
                 return "off"
+            from maq_api.services.engine_guard import halted
+
+            halt = halted(profile.name)
+            if halt is not None:  # crypto plan phase 0: a stopped engine costs nothing
+                self._outcome(db, f"skipped: {halt.reason()} (no AI call)", now, repeat=False)
+                return "halted"
             if not service.paid_enabled:
                 self._outcome(db, "skipped: real AI analysis is off", now, repeat=False)
                 return "paid_off"
@@ -211,7 +267,7 @@ class AnalysisScheduler:
                 queue = list(config["instruments"])
                 self._state(db, queue=queue, cycle_started_at=now.isoformat(),
                             next_run_at=(now + timedelta(minutes=config["interval_minutes"])).isoformat())  # fmt: skip
-            if runs_today(db, now) >= config["max_runs_per_day"]:
+            if runs_today(db, now, profile) >= config["max_runs_per_day"]:
                 self._outcome(db, f"skipped: {config['max_runs_per_day']} scheduled runs today "
                               "(the daily maximum)", now, repeat=False, queue=[])  # fmt: skip
                 return "max_runs"
@@ -240,6 +296,7 @@ class AnalysisScheduler:
         return await self._start(instrument, config, now)
 
     async def _start(self, instrument: str, config: dict[str, Any], now: datetime) -> str:
+        profile = self._profile
         from maq_api.routes.operator import analysis_preferences
         from maq_api.services.analysis import AnalysisError
 
@@ -248,7 +305,7 @@ class AnalysisScheduler:
             market = await service.market_context(instrument, config["timeframe"], "research")
         except AnalysisError as error:  # stale data, no gateway: skip, no cost; retry in 5 min
             with ctx.database.session() as db:
-                state = _get(db, STATE_KEY)
+                state = _get(db, profile.state_key)
                 retry = now + timedelta(minutes=5)
                 due = state.get("next_run_at")
                 if not state.get("queue") and (due is None or datetime.fromisoformat(due) > retry):
@@ -260,12 +317,13 @@ class AnalysisScheduler:
                 request, code = service.create(
                     db, instrument=instrument, timeframe=config["timeframe"], mode="research",
                     agents=config["agents"], cost_per_call=analysis_preferences(db).cost_per_call_usd,
-                    idempotency_key=f"{KEY_PREFIX}{uuid.uuid4().hex[:24]}",
+                    idempotency_key=f"{profile.key_prefix}{uuid.uuid4().hex[:24]}",
                 )  # fmt: skip
                 assert code is not None
                 request = service.confirm(db, request.id, code=code, acknowledge_costs=True)
                 request.provenance = {**(request.provenance or {}), "trigger": {
-                    "kind": "schedule", "interval_minutes": config["interval_minutes"],
+                    "kind": "schedule", "profile": profile.name,
+                    "interval_minutes": config["interval_minutes"],
                     "enabled_by": config.get("enabled_by"), "enabled_at": config.get("enabled_at")}}  # fmt: skip
                 request_id = request.id
                 service.recorder.record(db, EventCategory.ANALYSIS, Severity.INFO,

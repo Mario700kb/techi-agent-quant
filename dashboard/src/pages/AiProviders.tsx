@@ -45,6 +45,7 @@ export function AiProvidersPage() {
           <div className="space-y-4">
             <PaidAnalysisCard info={info} ask={reauth.ask} />
             <ScheduleCard ask={reauth.ask} paidEnabled={info.paid_analysis_enabled} />
+            <ScheduleCard ask={reauth.ask} paidEnabled={info.paid_analysis_enabled} profile="binance_spot" />
             <p className="flex items-center gap-1.5 text-xs text-ink-3">
               <ShieldCheck className="size-3.5" aria-hidden />
               Changes need your password and an authenticator code; after that, 5 minutes without a code in this
@@ -77,34 +78,51 @@ export function AiProvidersPage() {
 const AGENT_LABELS: Record<string, string> = { gpt: "GPT", claude: "Claude", gemini: "Gemini", deepseek: "DeepSeek" };
 
 /** Scheduled real analysis (ADR-0018 Amendment 3): off by default; turning it on is the cost confirmation. */
-function ScheduleCard({ ask, paidEnabled }: { ask: Ask; paidEnabled: boolean }) {
-  const schedule = useAnalysisSchedule();
+function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: boolean; profile?: "binance_spot" }) {
+  const t = useT();
+  const schedule = useAnalysisSchedule(profile);
+  const crypto = profile === "binance_spot";
   const config = useAnalysisConfig();
   const client = useQueryClient();
   const [draft, setDraft] = useState<Partial<AnalysisScheduleConfig>>({});
   const current = schedule.data?.config;
   useEffect(() => setDraft({}), [current?.updated_at]);
   if (!schedule.data || !config.data || !current) return null;
+  const choices = schedule.data.instruments ?? config.data.instruments;
+  if (crypto && choices.length === 0 && !current.enabled) {
+    return (
+      <section aria-label="Scheduled crypto analysis" className="rounded-xl border border-line bg-surface p-4 text-xs text-ink-3">
+        <div className="mb-1 text-sm font-semibold text-ink"><T>Scheduled analysis · Binance crypto</T></div>
+        <T>Available while the Binance feed runs on the server.</T>
+      </section>
+    );
+  }
   const value = { ...current, ...draft };
   const changed = Object.keys(draft).length > 0;
   const limits = schedule.data.limits;
   const state = schedule.data.state;
   const toggle = (list: string[], item: string) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
   const save = (changes: Partial<AnalysisScheduleConfig>, title: string, confirmLabel: string, danger = false, detail?: string) =>
-    ask({ title, confirmLabel, danger, detail, run: (r) => aiConfig.setSchedule(r, changes),
+    ask({ title, confirmLabel, danger, detail, run: (r) => aiConfig.setSchedule(r, changes, profile),
       done: () => void client.invalidateQueries({ queryKey: ["analysis-schedule"] }) });
   const perDay = Math.round((24 * 60) / value.interval_minutes) * value.instruments.length;
   return (
-    <section aria-label="Scheduled analysis" className="space-y-3 rounded-xl border border-line bg-surface p-4">
+    <section aria-label={crypto ? "Scheduled crypto analysis" : "Scheduled analysis"} className="space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
-        Scheduled analysis
+        {crypto ? t("Scheduled analysis · Binance crypto") : t("Scheduled analysis")}
         <Badge tone={current.enabled ? "warn" : "neutral"}>{current.enabled ? `ON · every ${current.interval_minutes} min` : "OFF"}</Badge>
         {current.enabled && !paidEnabled && <Badge tone="bad"><T>PAUSED: real AI analysis is OFF</T></Badge>}
       </div>
-      <p className="text-xs text-ink-3">
-        Runs a real (paid) analysis on a schedule, through the same checks as a manual run: fresh DEMO data only (a closed market is skipped),
-        one analysis at a time, each AI account's daily limit and the daily maximum below. Turning it on is your cost confirmation for these runs.
-      </p>
+      {crypto ? (
+        <p className="text-xs text-ink-3">
+          <T>Separate from the MT5 schedule: its own instruments, timeframe, interval and daily maximum. Fresh Binance data only, one analysis at a time across both schedules, and it stops while the crypto kill switch is on. Turning it on is your cost confirmation for these runs.</T>
+        </p>
+      ) : (
+        <p className="text-xs text-ink-3">
+          Runs a real (paid) analysis on a schedule, through the same checks as a manual run: fresh DEMO data only (a closed market is skipped),
+          one analysis at a time, each AI account's daily limit and the daily maximum below. Turning it on is your cost confirmation for these runs.
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-4">
         <label className="text-xs text-ink-3">Every (minutes)
           <input type="number" min={limits.min_interval} max={limits.max_interval} className={FIELD} value={value.interval_minutes}
@@ -126,7 +144,7 @@ function ScheduleCard({ ask, paidEnabled }: { ask: Ask; paidEnabled: boolean }) 
       <fieldset className="text-xs text-ink-3">
         <legend>Instruments</legend>
         <div className="mt-1 flex flex-wrap gap-2">
-          {config.data.instruments.map((i) => (
+          {choices.map((i) => (
             <label key={i} className="flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-sm text-ink">
               <input type="checkbox" checked={value.instruments.includes(i)} onChange={() => setDraft({ ...draft, instruments: toggle(value.instruments, i) })} />{i}
             </label>

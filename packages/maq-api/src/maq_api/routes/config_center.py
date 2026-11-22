@@ -16,9 +16,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.orm import Session
@@ -173,17 +173,31 @@ class ScheduleBody(Reauth):
     max_runs_per_day: int | None = None
 
 
+ScheduleProfile = Annotated[str, Query(pattern="^(mt5|binance_spot)$")]
+
+
+def _schedule_instruments(ctx: Ctx, profile: str) -> list[str]:
+    """Each schedule profile takes only its own market's instruments (crypto plan phase 0)."""
+    if profile == "binance_spot":
+        crypto = ctx.analysis.crypto
+        return list(crypto.feed.symbols) if crypto is not None and crypto.feed.active else []
+    return list(ctx.monitor.instruments)
+
+
 @router.get("/analysis-schedule")
-def get_schedule(ctx: Ctx) -> dict[str, Any]:
+def get_schedule(ctx: Ctx, profile: ScheduleProfile = "mt5") -> dict[str, Any]:
     from maq_api.services import analysis_schedule
 
     with ctx.database.session() as db:
-        return analysis_schedule.view(db, ctx.analysis.paid_enabled)
+        return analysis_schedule.view(db, ctx.analysis.paid_enabled,
+                                      analysis_schedule.PROFILES[profile],
+                                      _schedule_instruments(ctx, profile))  # fmt: skip
 
 
 # --------------------------------------------------------------------------- writes
 @router.put("/analysis-schedule")
-def set_schedule(body: ScheduleBody, request: Request, ctx: Ctx) -> JSONResponse:
+def set_schedule(body: ScheduleBody, request: Request, ctx: Ctx,
+                 profile: ScheduleProfile = "mt5") -> JSONResponse:  # fmt: skip
     """Scheduled real analysis (ADR-0018 Amendment 3). Turning it on is the cost confirmation."""
     from maq_api.services import analysis_schedule
     from maq_api.services.analysis import RESEARCH_AGENTS, TIMEFRAMES
@@ -194,9 +208,10 @@ def set_schedule(body: ScheduleBody, request: Request, ctx: Ctx) -> JSONResponse
         try:
             operator = _reauth(ctx, request, db, body)
             clean = analysis_schedule.validate(
-                changes, instruments=ctx.analysis.instruments(), timeframes=list(TIMEFRAMES),
-                agents=list(RESEARCH_AGENTS))  # fmt: skip
-            analysis_schedule.update(db, operator.id, clean, paid_allowed=ctx.analysis.paid_allowed)
+                changes, instruments=_schedule_instruments(ctx, profile),
+                timeframes=list(TIMEFRAMES), agents=list(RESEARCH_AGENTS))  # fmt: skip
+            analysis_schedule.update(db, operator.id, clean, paid_allowed=ctx.analysis.paid_allowed,
+                                     profile=analysis_schedule.PROFILES[profile])  # fmt: skip
         except (AuthError, ConfigError) as error:
             refused = error
     if isinstance(refused, AuthError):
@@ -205,7 +220,59 @@ def set_schedule(body: ScheduleBody, request: Request, ctx: Ctx) -> JSONResponse
         return _config_error(refused)
     ctx.bump()
     with ctx.database.session() as db:
-        return JSONResponse(analysis_schedule.view(db, ctx.analysis.paid_enabled))
+        return JSONResponse(analysis_schedule.view(db, ctx.analysis.paid_enabled,
+                                                   analysis_schedule.PROFILES[profile],
+                                                   _schedule_instruments(ctx, profile)))  # fmt: skip
+
+
+class CryptoHaltBody(Reauth):
+    halted: bool
+    mode: str = Field(default="halt_new", pattern="^(halt_new|flatten)$")
+    reason: str = Field(default="", max_length=200)
+
+
+@router.put("/crypto-halt")
+def set_crypto_halt(body: CryptoHaltBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """Stop or resume the Binance crypto engine only (crypto plan phase 0); MT5 is untouched.
+
+    Stopping needs no reauth (safety first). Resuming needs the admin reauth. Recorded in the
+    audit log and as a kill-switch event. The global kill switch is not changed from here.
+    """
+    from maq_api.security import audit
+    from maq_api.services.engine_guard import engine_switch
+    from maq_api.status import EventCategory, Severity
+    from maq_risk.models import KillSwitchMode
+
+    switch = engine_switch("binance_spot")
+    refused: AuthError | None = None
+    with ctx.database.session() as db:
+        row = db.get(OperatorSession, request.state.session_id)
+        try:
+            operator = _reauth(ctx, request, db, body) if not body.halted else None
+        except AuthError as error:
+            refused = error
+        else:
+            actor = operator.id if operator is not None else (row.operator_id if row else None)
+            if body.halted:
+                state = switch.engage(KillSwitchMode(body.mode), body.reason or "stopped from the dashboard",
+                                      by="dashboard")  # fmt: skip
+                summary = f"crypto engine stopped ({state.mode.value}): {state.reason}"
+            else:
+                switch.release()
+                summary = "crypto engine resumed"
+            audit.append(db, action="config.crypto_halt" if body.halted else "config.crypto_resume",
+                         target_type="engine", target_id="binance_spot", actor=actor,
+                         ip=client_ip(request), severity="warning", summary=summary)  # fmt: skip
+            ctx.recorder.record(db, EventCategory.KILL_SWITCH,
+                                Severity.CRITICAL if body.halted else Severity.WARNING,
+                                "crypto_engine_halted" if body.halted else "crypto_engine_resumed",
+                                summary)  # fmt: skip
+    if refused is not None:
+        return error_response(refused)
+    ctx.bump_market()
+    from fastapi.encoders import jsonable_encoder
+
+    return JSONResponse(jsonable_encoder(ctx.binance.health()))
 
 
 @router.put("/paid-analysis")

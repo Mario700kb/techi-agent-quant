@@ -230,13 +230,22 @@ class AppContext:
     def paper_tick(self) -> None:
         """Close PAPER positions on SL / TP / time limit from live quotes (plan step 3)."""
         from maq_api.services import signal_paper
+        from maq_api.services.engine_guard import halted
 
         with self.database.session() as session:
             closed = signal_paper.evaluate(session, self.recorder, self.monitor)
+            halt = halted(signal_paper.MT5)
+            if halt is not None and halt.flatten:
+                closed += signal_paper.flatten(session, self.recorder, self.monitor,
+                                               engine=signal_paper.MT5)  # fmt: skip
             crypto = self.analysis.crypto
             if crypto is not None and crypto.feed.active:  # Phase 3.5: the crypto PAPER ledger
                 closed += signal_paper.evaluate(session, self.recorder, crypto,
                                                 engine=signal_paper.BINANCE_SPOT)  # fmt: skip
+                halt = halted(signal_paper.BINANCE_SPOT)
+                if halt is not None and halt.flatten:  # crypto plan phase 0
+                    closed += signal_paper.flatten(session, self.recorder, crypto,
+                                                   engine=signal_paper.BINANCE_SPOT)  # fmt: skip
             if closed:
                 self.bump()
 

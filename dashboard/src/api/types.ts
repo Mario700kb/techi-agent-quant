@@ -460,6 +460,15 @@ export interface CryptoHealth {
   conflicts: number;
   gaps: Record<string, number>;
   symbols: string[];
+  /** Crypto plan phase 0: the kill switches that stop the crypto engine. */
+  halt?: { halted: boolean; crypto: KillSwitchState | null; global: KillSwitchState | null };
+}
+
+export interface KillSwitchState {
+  mode: "halt_new" | "flatten";
+  reason: string;
+  engaged_at: string;
+  engaged_by: string;
 }
 
 export interface LiveTicksView {
@@ -1100,6 +1109,11 @@ export interface AnalysisScheduleConfig {
 }
 
 export interface AnalysisScheduleView {
+  /** Crypto plan phase 0: "mt5" (the original schedule) or "binance_spot". */
+  profile?: "mt5" | "binance_spot";
+  label?: string;
+  /** The instruments this profile may schedule (its own market only). */
+  instruments?: string[] | null;
   config: AnalysisScheduleConfig;
   state: { next_run_at?: string | null; last_run_at?: string | null; last_result?: string | null; last_checked_at?: string | null; queue?: string[] };
   runs_today: number;

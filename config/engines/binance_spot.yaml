@@ -1,0 +1,23 @@
+# Binance Spot (crypto) engine profile: overrides on top of the shared fusion_config.yaml and
+# risk_config.yaml, applied ONLY to BTCUSDT / ETHUSDT ... on the crypto PAPER ledger.
+# MT5 instruments never read this file. Phase 0 of the crypto plan (2026-11-22, operator
+# approved): the structure is separate; the values move only with paper data or backtests.
+#
+# The merged result is validated with the same models as the shared files, so the code's hard
+# limits (maq_core.config.limits) still cap everything here: this file can only tighten them.
+
+# Fusion: identical to the shared file until paper/backtest data justify a change.
+fusion: {}
+
+risk:
+  account_level:
+    # BTC and ETH move together (correlation ~0.9): the crypto ledger's open risk is one
+    # exposure, capped below the shared 3 %.
+    max_open_risk: 0.02
+
+# Crypto PAPER ledger settings (Binance Spot mechanics)
+paper:
+  # no single position above this share of the ledger balance (room for the second coin)
+  max_position_fraction: 0.5
+  # time limit when a signal does not give one (minutes)
+  default_ttl_minutes: 240

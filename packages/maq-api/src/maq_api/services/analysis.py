@@ -405,6 +405,12 @@ class AnalysisService:
             raise AnalysisError("disabled", reason)
         paid = MODES[mode]
         if paid:
+            from maq_api.services.engine_guard import halted
+
+            halt = halted(self.market_for(instrument)[0])
+            if halt is not None:  # crypto plan phase 0: no paid call for a stopped engine
+                raise AnalysisError("halted", halt.reason())
+        if paid:
             limited = self.usage_limits(session, chosen)
             if limited:
                 raise AnalysisError(
@@ -568,6 +574,15 @@ class AnalysisService:
         if self.crypto is not None and self.crypto.handles(instrument):
             return BINANCE_SPOT, self.crypto
         return MT5, self.monitor
+
+    def _profile(self, engine: str) -> Any:
+        """The engine profile for Binance Spot (crypto plan phase 0); None: MT5 reads the shared
+        files exactly as before. An invalid crypto profile raises (no silent fallback)."""
+        from maq_api.services.engine_profile import BINANCE_SPOT, load_profile
+
+        if engine != BINANCE_SPOT:
+            return None
+        return load_profile(self.monitor.settings.config_dir, engine)
 
     def verdict(self, instrument: str, *, now: datetime | None = None) -> Verdict:
         verdict: Verdict = self.market_for(instrument)[1].verdict(instrument, now=now)
@@ -1045,21 +1060,34 @@ class AnalysisService:
         final = payload.get("final_signal") or {}
         if str(final.get("action") or "").upper() not in ("BUY", "SELL"):
             return {"opened": False, "reason": "the final signal is HOLD"}
+        from maq_api.services.engine_guard import halted
+
+        halt = halted(self.market_for(instrument)[0])
+        if halt is not None:  # engaged while the agents were answering
+            return {"opened": False, "reason": halt.reason()}
         try:
+            engine, market = self.market_for(instrument)
+            profile = self._profile(engine)
             config = self._config()
-            per_trade = config.risk.trade_level.per_trade_risk if config is not None else None
-            structure_cfg = (config.risk.structure_stop.model_dump(mode="json")
-                             if config is not None else None)  # fmt: skip
+            # crypto plan phase 0: the crypto ledger reads its own (merged, validated) risk values
+            risk_model = profile.risk_model if profile is not None else (
+                config.risk if config is not None else None)  # fmt: skip
+            per_trade = risk_model.trade_level.per_trade_risk if risk_model is not None else None
+            structure_cfg = (risk_model.structure_stop.model_dump(mode="json")
+                             if risk_model is not None else None)  # fmt: skip
             # Release gate: valid SL and TP and reward/risk >= 1 for every position (strict
             # defaults when the config cannot be read).
-            entry_cfg = ({**config.risk.paper_entry.model_dump(mode="json"),
-                          "commission_per_lot": config.risk.sizing.commission_per_lot}
-                         if config is not None else None)  # fmt: skip
+            entry_cfg = ({**risk_model.paper_entry.model_dump(mode="json"),
+                          "commission_per_lot": risk_model.sizing.commission_per_lot}
+                         if risk_model is not None else None)  # fmt: skip
+            paper_cfg: dict[str, Any] = ({
+                "max_position_fraction": profile.paper.max_position_fraction,
+                "default_ttl_minutes": profile.paper.default_ttl_minutes,
+            } if profile is not None else {})  # fmt: skip
             # F17-B3: the swing levels come from the completed bars and the forming bar.
             bars = list((snapshot or {}).get("rates") or [])
             if (snapshot or {}).get("forming_bar"):
                 bars.append(snapshot["forming_bar"])  # type: ignore[index]
-            engine, market = self.market_for(instrument)
             with session.begin_nested():
                 from maq_api.services.stops import atr
 
@@ -1070,6 +1098,7 @@ class AnalysisService:
                     timeframe=(snapshot or {}).get("timeframe"),
                     last_bar_time=_last_bar_time(snapshot),
                     structure_bars=bars, structure_cfg=structure_cfg, entry_cfg=entry_cfg,
+                    **paper_cfg,
                 )  # fmt: skip
         except Exception as error:  # paper trading never breaks a run
             log.exception("paper trade could not be opened")
@@ -1179,7 +1208,10 @@ class AnalysisService:
         tools = legacy("tools.config_loader", root)
         config_dir = self.monitor.settings.config_dir
         fusion = legacy("fusion.fusion_engine", root)
-        fusion_cfg = tools.load_yaml(config_dir / "fusion_config.yaml")
+        engine = self.market_for(instrument)[0]
+        profile = self._profile(engine)  # crypto plan phase 0: per-engine fusion / risk values
+        fusion_cfg = (profile.fusion if profile is not None
+                      else tools.load_yaml(config_dir / "fusion_config.yaml"))  # fmt: skip
         fused = fusion.fuse_signals(signals, fusion_cfg)
         final = fusion.decision_signal(fused)
         voting, regime_cfg = fusion_cfg.get("voting", {}), fusion_cfg.get("regime_agreement", {})
@@ -1193,7 +1225,8 @@ class AnalysisService:
             "regime_required": bool(regime_cfg.get("required", False)),
             "regime_min_agreement_ratio": regime_cfg.get("min_agreement_ratio"),
         }
-        risk_cfg = tools.load_yaml(config_dir / "risk_config.yaml")
+        risk_cfg = (profile.risk if profile is not None
+                    else tools.load_yaml(config_dir / "risk_config.yaml"))  # fmt: skip
         notes: list[str] = []
         # F17-B1 (operator decision 2026-11-19): the only consumer of a BUY/SELL is the PAPER
         # account (broker writes are locked), so every guard reads the PAPER ledger: its open
@@ -1201,7 +1234,6 @@ class AnalysisService:
         # hand on the MT5 DEMO account never enter a PAPER decision.
         from maq_api.services import signal_paper
 
-        engine = self.market_for(instrument)[0]
         with self.database.session() as session:
             paper = signal_paper.risk_state(session, engine=engine)
         final = {**final, "symbol": final.get("symbol") or instrument}
