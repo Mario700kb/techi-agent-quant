@@ -1,6 +1,7 @@
 import { T, useT } from "../lib/i18n";
 import { Drawer, KpiRow, KpiTile, PathStep, SectionTitle, TechDetails } from "../components/kit";
 import { agentColor, InstrumentChart } from "../components/market";
+import { CryptoChart } from "../components/crypto";
 import { CheckCircle2, Circle, X, XCircle } from "lucide-react";
 import { useMemo } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -293,9 +294,17 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
               <section>
                 <SectionTitle>Chart at signal time · {signal.instrument} M15</SectionTitle>
                 <div className="rounded-lg border border-line p-2">
-                  <InstrumentChart instrument={signal.instrument} timeframe="M15" count={400} height={280} initialCount={70} focusT={Date.parse(signal.created_at)} markT={Date.parse(signal.created_at)} showVolume={false} />
+                  {signal.data_origin === "market" ? (
+                    <CryptoChart symbol={signal.instrument} timeframe="M15" digits={2} showEma showVolume={false} />
+                  ) : (
+                    <InstrumentChart instrument={signal.instrument} timeframe="M15" count={400} height={280} initialCount={70} focusT={Date.parse(signal.created_at)} markT={Date.parse(signal.created_at)} showVolume={false} />
+                  )}
                 </div>
-                <p className="mt-1.5 text-[11px] text-ink-3"><T>The last 400 M15 DEMO bars are loaded; an older signal has no candle to mark.</T></p>
+                <p className="mt-1.5 text-[11px] text-ink-3">
+                  {signal.data_origin === "market"
+                    ? <T>Binance public M15 candles (the latest 200); an older signal has no candle to mark.</T>
+                    : <T>The last 400 M15 DEMO bars are loaded; an older signal has no candle to mark.</T>}
+                </p>
               </section>
             )}
             <section>

@@ -956,4 +956,5 @@ export const SQ: Record<string, string> = {
   "trend exit": "dalje e trendit",
   "kill switch": "kill switch",
   "Removed from this schedule (they belong to the other market's schedule): {list}": "U hoqën nga ky orar (i përkasin orarit të tregut tjetër): {list}",
+  "Binance public M15 candles (the latest 200); an older signal has no candle to mark.": "Qirinjtë publikë M15 të Binance (200 të fundit); një sinjal më i vjetër nuk ka qiri për t'u shënuar.",
 };

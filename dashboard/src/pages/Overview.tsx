@@ -85,7 +85,11 @@ function OverviewBody({ data }: { data: Overview }) {
   const account = data.broker.account;
   const instruments = (market.data?.instruments ?? []).filter((q) => q.freshness !== "unavailable" || q.broker_symbol);
   const [selected, setSelected] = useState<string | null>(null);
-  const symbol = selected ?? data.latest_signal?.instrument ?? instruments[0]?.instrument ?? market.data?.instruments[0]?.instrument ?? null;
+  // The main chart reads MT5 DEMO bars: the latest signal is its default only when it is an MT5
+  // instrument (a Binance signal such as ETHUSDT is shown in the Trading terminal → Binance view).
+  const latest = data.latest_signal?.instrument;
+  const latestMt5 = latest && market.data?.instruments.some((q) => q.instrument === latest) ? latest : undefined;
+  const symbol = selected ?? latestMt5 ?? instruments[0]?.instrument ?? market.data?.instruments[0]?.instrument ?? null;
   const limits = risk.data?.limits;
   const maxOpenRisk = Number(limits?.account_level?.max_open_risk ?? NaN);
   const dailyLoss = Number(limits?.daily_level?.daily_loss_limit ?? NaN);

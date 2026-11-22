@@ -133,6 +133,19 @@ describe("AI Providers · a crypto symbol left in the MT5 schedule", () => {
   });
 });
 
+describe("Overview · the latest signal is a Binance symbol", () => {
+  it("keeps the MT5 chart on an MT5 instrument instead of asking MT5 for ETHUSDT", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    const loaded = scenarios.loaded as Record<string, any>;
+    const overview = { ...loaded.overview, latest_signal: { ...loaded.overview.latest_signal, instrument: "ETHUSDT" } };
+    const { calls } = mockApi(scenarios.loaded, { overview });
+    renderApp("/");
+    expect((await screen.findAllByRole("img", { name: /XAUUSD M15 candlestick chart/ })).length).toBeGreaterThan(0);
+    expect(calls.some((c) => c.url.startsWith("/api/v1/market/ETHUSDT/bars"))).toBe(false);
+    expect(screen.queryByText(/ETHUSDT is not offered by the broker/)).toBeNull();
+  });
+});
+
 describe("tickDigits", () => {
   it("derives decimals from Binance's tick size", () => {
     expect(tickDigits(0.01)).toBe(2);
