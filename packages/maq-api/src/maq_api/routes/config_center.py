@@ -211,7 +211,8 @@ def set_schedule(body: ScheduleBody, request: Request, ctx: Ctx,
                 changes, instruments=_schedule_instruments(ctx, profile),
                 timeframes=list(TIMEFRAMES), agents=list(RESEARCH_AGENTS))  # fmt: skip
             analysis_schedule.update(db, operator.id, clean, paid_allowed=ctx.analysis.paid_allowed,
-                                     profile=analysis_schedule.PROFILES[profile])  # fmt: skip
+                                     profile=analysis_schedule.PROFILES[profile],
+                                     allowed=_schedule_instruments(ctx, profile))  # fmt: skip
         except (AuthError, ConfigError) as error:
             refused = error
     if isinstance(refused, AuthError):

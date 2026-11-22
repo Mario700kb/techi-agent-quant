@@ -122,6 +122,17 @@ describe("AI Providers · two schedules", () => {
   });
 });
 
+describe("AI Providers · a crypto symbol left in the MT5 schedule", () => {
+  it("is shown as removed and never offered or sent by the MT5 card", async () => {
+    const base = (scenarios.loaded as Record<string, any>)["config/analysis-schedule"];
+    mockApi(scenarios.loaded, { "config/analysis-schedule": { ...base, config: { ...base.config, instruments: [] }, dropped_instruments: ["BTCUSDT"] } });
+    renderApp("/settings/ai-providers");
+    const mt5 = await screen.findByRole("region", { name: "Scheduled analysis" });
+    expect(within(mt5).getByText(/Removed from this schedule .*BTCUSDT/)).toBeInTheDocument();
+    expect(within(mt5).queryByLabelText("BTCUSDT")).toBeNull();
+  });
+});
+
 describe("tickDigits", () => {
   it("derives decimals from Binance's tick size", () => {
     expect(tickDigits(0.01)).toBe(2);

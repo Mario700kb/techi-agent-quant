@@ -92,7 +92,12 @@ def runs_today(db: Session, now: datetime | None = None, profile: Profile = MT5_
 def view(db: Session, paid_enabled: bool, profile: Profile = MT5_PROFILE,
          instruments: list[str] | None = None) -> dict[str, Any]:  # fmt: skip
     config, state = load(db, profile), _get(db, profile.state_key)
+    foreign: list[str] = []
+    if instruments is not None:  # stored before the split (phase 0): shown as dropped, never run
+        foreign = [i for i in config["instruments"] if i not in instruments]
+        config = {**config, "instruments": [i for i in config["instruments"] if i in instruments]}
     return {"profile": profile.name, "label": profile.label, "config": config, "state": state,
+            "dropped_instruments": foreign,
             "runs_today": runs_today(db, profile=profile), "paid_analysis_enabled": paid_enabled,
             "instruments": instruments,
             "limits": {"min_interval": MIN_INTERVAL, "max_interval": MAX_INTERVAL,
@@ -137,11 +142,13 @@ def validate(changes: dict[str, Any], *, instruments: list[str], timeframes: lis
 
 
 def update(db: Session, actor: str, clean: dict[str, Any], *, paid_allowed: bool,
-           profile: Profile = MT5_PROFILE) -> dict[str, Any]:  # fmt: skip
+           profile: Profile = MT5_PROFILE, allowed: list[str] | None = None) -> dict[str, Any]:  # fmt: skip
     from maq_api.security import audit
 
     before = load(db, profile)
     after = {**before, **clean}
+    if allowed is not None:  # instruments of the other market stored before the split: dropped
+        after["instruments"] = [i for i in after["instruments"] if i in allowed]
     if after["enabled"] and not before["enabled"]:
         if not paid_allowed:
             raise ConfigError(409, "server_disabled", "the server does not allow paid analysis",
@@ -279,12 +286,18 @@ class AnalysisScheduler:
             instrument = None
             while queue:
                 candidate = queue.pop(0)
+                if service.market_for(candidate)[0] != profile.name:
+                    continue  # never run another market's instrument (stale config, phase 0)
                 verdict = service.verdict(candidate, now=now)  # MT5 or Binance (Phase 3.5)
                 if verdict.state is Freshness.MARKET_CLOSED:
                     closed.append((candidate, verdict.session.opens_at))
                     continue
                 instrument = candidate
                 break
+            if instrument is None and not closed:
+                self._outcome(db, f"skipped: no {profile.label} instrument in this schedule "
+                              "(no AI call)", now, repeat=False, queue=[])  # fmt: skip
+                return "no_instrument"
             if instrument is None:
                 reopen = min((at for _, at in closed if at is not None), default=None)
                 retry = max(reopen or now + timedelta(minutes=5), now + timedelta(minutes=1))

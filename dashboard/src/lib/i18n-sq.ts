@@ -955,4 +955,5 @@ export const SQ: Record<string, string> = {
   "The daily trend rule opens one here when at least 6 of its 12 rules are long, and closes it when fewer are, or at the stop.": "Rregulli ditor i trendit hap një pozicion këtu kur të paktën 6 nga 12 rregullat e tij janë long, dhe e mbyll kur janë më pak, ose te stop-i.",
   "trend exit": "dalje e trendit",
   "kill switch": "kill switch",
+  "Removed from this schedule (they belong to the other market's schedule): {list}": "U hoqën nga ky orar (i përkasin orarit të tregut tjetër): {list}",
 };

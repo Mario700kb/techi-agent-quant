@@ -1144,6 +1144,8 @@ export interface AnalysisScheduleView {
   label?: string;
   /** The instruments this profile may schedule (its own market only). */
   instruments?: string[] | null;
+  /** Instruments of the other market stored before the split: dropped, never run. */
+  dropped_instruments?: string[];
   config: AnalysisScheduleConfig;
   state: { next_run_at?: string | null; last_run_at?: string | null; last_result?: string | null; last_checked_at?: string | null; queue?: string[] };
   runs_today: number;

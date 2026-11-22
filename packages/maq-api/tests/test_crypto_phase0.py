@@ -237,3 +237,42 @@ def test_the_crypto_schedule_runs_with_its_own_prefix_and_stops_on_its_switch(
         assert analysis_schedule.runs_today(db, profile=analysis_schedule.CRYPTO_PROFILE) == 1
         assert analysis_schedule.runs_today(db) == 0  # the MT5 profile's count is separate
     assert len(keys) == 1 and keys[0].startswith("schedc-")
+
+
+def test_a_crypto_symbol_saved_in_the_mt5_schedule_before_the_split_is_dropped(
+    crypto_client: TestClient,
+) -> None:
+    """Found live 2026-11-22: the MT5 schedule kept BTCUSDT from before phase 0, the card hid it but
+    sent it back on every save, and the server refused ("unknown: BTCUSDT")."""
+    from maq_api.db.models import DashboardSetting
+    from maq_api.services import analysis_schedule
+
+    context = crypto_client.app.state.context  # type: ignore[attr-defined]
+    with context.database.session() as db:
+        db.add(DashboardSetting(key="analysis_schedule", value={
+            **analysis_schedule.DEFAULTS, "instruments": ["BTCUSDT"], "timeframe": "H1",
+            "agents": ["gpt", "deepseek"]}))  # fmt: skip
+    view = crypto_client.get(SCHEDULE).json()
+    assert view["config"]["instruments"] == [] and view["dropped_instruments"] == ["BTCUSDT"]
+    saved = crypto_client.put(SCHEDULE, json={"instruments": ["EURUSD"], "interval_minutes": 30,
+                                              **reauth(crypto_client)})  # fmt: skip
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["config"]["instruments"] == ["EURUSD"]
+    with context.database.session() as db:
+        stored = db.get(DashboardSetting, "analysis_schedule").value
+    assert stored["instruments"] == ["EURUSD"]  # the stale crypto symbol is gone for good
+
+
+def test_the_mt5_schedule_never_runs_a_crypto_symbol(crypto_client: TestClient) -> None:
+    from maq_api.db.models import DashboardSetting
+    from maq_api.services import analysis_schedule
+
+    context = crypto_client.app.state.context  # type: ignore[attr-defined]
+    with context.database.session() as db:  # a stale config, enabled
+        db.add(DashboardSetting(key="analysis_schedule", value={
+            **analysis_schedule.DEFAULTS, "enabled": True, "instruments": ["BTCUSDT"],
+            "timeframe": "H1", "agents": ["gpt", "deepseek"]}))  # fmt: skip
+    result = crypto_client.portal.call(context.scheduler.tick_profile, "mt5")  # type: ignore[union-attr]
+    assert result == "no_instrument"
+    with context.database.session() as db:
+        assert list(db.scalars(select(AnalysisRequest))) == []

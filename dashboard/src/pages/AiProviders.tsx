@@ -89,6 +89,7 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
   useEffect(() => setDraft({}), [current?.updated_at]);
   if (!schedule.data || !config.data || !current) return null;
   const choices = schedule.data.instruments ?? config.data.instruments;
+  const dropped = schedule.data.dropped_instruments ?? [];
   if (crypto && choices.length === 0 && !current.enabled) {
     return (
       <section aria-label="Scheduled crypto analysis" className="rounded-xl border border-line bg-surface p-4 text-xs text-ink-3">
@@ -98,6 +99,8 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
     );
   }
   const value = { ...current, ...draft };
+  // only this market's instruments are ever sent back (crypto plan phase 0: separate schedules)
+  const mine = (list: string[]) => list.filter((i) => (schedule.data?.instruments ?? config.data?.instruments ?? []).includes(i));
   const changed = Object.keys(draft).length > 0;
   const limits = schedule.data.limits;
   const state = schedule.data.state;
@@ -146,11 +149,16 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
         <div className="mt-1 flex flex-wrap gap-2">
           {choices.map((i) => (
             <label key={i} className="flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-sm text-ink">
-              <input type="checkbox" checked={value.instruments.includes(i)} onChange={() => setDraft({ ...draft, instruments: toggle(value.instruments, i) })} />{i}
+              <input type="checkbox" checked={value.instruments.includes(i)} onChange={() => setDraft({ ...draft, instruments: toggle(mine(value.instruments), i) })} />{i}
             </label>
           ))}
         </div>
       </fieldset>
+      {dropped.length > 0 && (
+        <p className="text-xs text-amber-500">
+          {t("Removed from this schedule (they belong to the other market's schedule): {list}", { list: dropped.join(", ") })}
+        </p>
+      )}
       <fieldset className="text-xs text-ink-3">
         <legend><T>Agents</T></legend>
         <div className="mt-1 flex flex-wrap gap-2">
