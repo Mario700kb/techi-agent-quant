@@ -76,8 +76,10 @@ export const usePositions = () => useQuery({ queryKey: ["positions"], queryFn: a
 export const useDeals = () => useQuery({ queryKey: ["deals"], queryFn: api.deals, refetchInterval: useRefresh() });
 export const useSignalPaper = () => useQuery({ queryKey: ["signal-paper"], queryFn: () => api.signalPaper(), refetchInterval: useRefresh() });
 /** Phase 3.5: the separate crypto PAPER ledger (Binance Spot rules, USDT). */
-export const useCryptoPaper = () =>
-  useQuery({ queryKey: ["signal-paper", "binance_spot"], queryFn: () => api.signalPaper("binance_spot"), refetchInterval: 5000 });
+export const useCryptoPaper = (ledger: "binance_spot" | "binance_rule" | "binance_veto" = "binance_spot") =>
+  useQuery({ queryKey: ["signal-paper", ledger], queryFn: () => api.signalPaper(ledger), refetchInterval: 5000 });
+/** Crypto plan phase 2: the trend ensemble's daily decision and the three ledgers. */
+export const useCryptoStrategy = () => useQuery({ queryKey: ["crypto-strategy"], queryFn: api.cryptoStrategy, refetchInterval: 15_000 });
 export const usePaper = () => useQuery({ queryKey: ["paper"], queryFn: api.paper, refetchInterval: useRefresh() });
 export const useEvents = (params: { category?: string; severity?: string; limit?: number }) =>
   useQuery({ queryKey: ["events", params], queryFn: () => api.events(params), refetchInterval: useRefresh() });

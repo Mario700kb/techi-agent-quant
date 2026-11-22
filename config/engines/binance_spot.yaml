@@ -21,3 +21,21 @@ paper:
   max_position_fraction: 0.5
   # time limit when a signal does not give one (minutes)
   default_ttl_minutes: 240
+
+# Crypto plan phase 2: paper trading with three ledgers on the same days and the same costs.
+#   binance_rule: the trend ensemble alone (>= 6 of the 12 pre-declared D1 rules long);
+#   binance_veto: the same signal, the AI agents may block (block_at votes against) or halve
+#                 (halve_at votes against) an ENTRY; they never open, widen a stop or block an exit;
+#   binance_spot: the existing AI-first ledger, kept as the shadow comparison.
+# Decided once per closed daily (D1) candle; entries at the next fresh ask, exits on the rule or
+# on the stop (stop_atr x ATR(20) daily below the entry); 0.1 % fee per side plus slippage.
+strategy:
+  enabled: true
+  stop_atr: 2.0
+  atr_period: 20
+  slippage: 0.0003
+  veto:
+    enabled: true
+    agents: [gpt, claude, gemini, deepseek]
+    block_at: 3
+    halve_at: 2

@@ -5,8 +5,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { aiConfig } from "../api/client";
-import { useCryptoBars, useCryptoHealth, useCryptoInstruments, useCryptoPaper, useCryptoTick, useSignals } from "../api/hooks";
-import type { CryptoHealth, CryptoInstrumentView } from "../api/types";
+import { useCryptoBars, useCryptoHealth, useCryptoInstruments, useCryptoPaper, useCryptoStrategy, useCryptoTick, useSignals } from "../api/hooks";
+import type { CryptoHealth, CryptoInstrumentView, CryptoLedger } from "../api/types";
 import { DASH, formatDuration, formatNumber, formatPercent } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { CandleChart, CandleLegend, toCandles } from "./CandleChart";
@@ -77,28 +77,91 @@ export function CryptoTerminal() {
           {health.data && <FeedCard health={health.data} />}
         </div>
       </div>
+      <StrategyCard />
       <CryptoPaperCard />
     </div>
+  );
+}
+
+const LEDGERS: [CryptoLedger, string][] = [["binance_rule", "Trend rule"], ["binance_veto", "Rule + AI veto"], ["binance_spot", "AI-first"]];
+
+/** Crypto plan phase 2: the three crypto PAPER ledgers on the same days and the same costs. */
+export function StrategyCard() {
+  const t = useT();
+  const strategy = useCryptoStrategy();
+  return (
+    <Card title="Strategy comparison" subtitle="Same days, same costs: the daily trend rule alone, the rule with the AI veto, and AI-first" padded={false}>
+      <QueryView query={strategy}>
+        {(s) => (
+          <div>
+            {!s.enabled && <div className="p-4"><Notice tone="info" title={t("The trend strategy is off in the crypto profile")} /></div>}
+            <DataTable
+              rows={LEDGERS.map(([key, label]) => ({ key, label, ...s.ledgers[key] }))}
+              rowKey={(row) => row.key}
+              dense
+              columns={[
+                { key: "ledger", header: "Ledger", cell: (row) => <span className="font-medium text-ink">{t(row.label)}</span> },
+                { key: "balance", header: "Balance", align: "right", cell: (row) => <span className="num">{usdt(row.balance)}</span> },
+                { key: "pnl", header: "Realized P&L", align: "right", cell: (row) => <span className={cx("num", row.realized_pnl > 0 ? "text-emerald-400" : row.realized_pnl < 0 ? "text-rose-400" : "")}>{usdt(row.realized_pnl, true)}</span> },
+                { key: "closed", header: "Closed", align: "right", cell: (row) => <span className="num">{row.closed_trades}</span> },
+                { key: "win", header: "Win rate", align: "right", cell: (row) => <span className="num">{row.win_rate === null ? DASH : formatPercent(row.win_rate)}</span> },
+                { key: "open", header: "Open", align: "right", cell: (row) => <span className="num">{row.open_positions}</span> },
+                { key: "dd", header: "Drawdown", align: "right", cell: (row) => <span className="num">{formatPercent(row.drawdown, 1)}</span> },
+              ]}
+            />
+            <ul className="divide-y divide-line border-t border-line text-xs">
+              {Object.entries(s.symbols).map(([symbol, d]) => (
+                <li key={symbol} className="space-y-1 px-4 py-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-ink">{symbol}</span>
+                    <span className="text-ink-3">D1 {d.day}</span>
+                    <Badge tone={d.wants_long ? "ok" : "neutral"}>{d.wants_long ? t("TREND: LONG") : t("TREND: FLAT")}</Badge>
+                    <span className="num text-ink-2">{t("{n} of 12 rules long", { n: d.rules_long.length })}</span>
+                  </div>
+                  <div className="grid gap-0.5 text-ink-3 sm:grid-cols-2">
+                    <span>{t("Trend rule")}: {d.ledgers.binance_rule ?? DASH}</span>
+                    <span>{t("Rule + AI veto")}: {d.ledgers.binance_veto ?? DASH}
+                      {d.veto?.votes && <> · {Object.entries(d.veto.votes).map(([a, v]) => `${a} ${v}`).join(", ")}</>}</span>
+                  </div>
+                </li>
+              ))}
+              {Object.keys(s.symbols).length === 0 && <li className="px-4 py-3 text-ink-3">{t("No daily decision yet: the first comes after the next daily close (00:00 UTC).")}</li>}
+            </ul>
+          </div>
+        )}
+      </QueryView>
+    </Card>
   );
 }
 
 const usdt = (value: number | null | undefined, signed = false) =>
   value === null || value === undefined ? DASH : `${signed && value > 0 ? "+" : ""}${formatNumber(value, 2)} USDT`;
 
-const CLOSE_REASONS: Record<string, string> = { take_profit: "take profit", stop_loss: "stop loss", expired: "time limit", opposite_signal: "SELL signal" };
+const CLOSE_REASONS: Record<string, string> = { take_profit: "take profit", stop_loss: "stop loss", expired: "time limit", opposite_signal: "SELL signal", signal: "trend exit", kill_switch: "kill switch" };
 
 /** Phase 3.5: the separate crypto PAPER ledger (Binance Spot rules: long only, no leverage, fees). */
 export function CryptoPaperCard() {
   const t = useT();
-  const paper = useCryptoPaper();
+  const [ledger, setLedger] = useState<CryptoLedger>("binance_rule");
+  const paper = useCryptoPaper(ledger);
   return (
-    <Card title="Crypto paper trading" subtitle="Approved real AI signals on Binance prices · Spot rules: long only, no leverage, 0.1 % fee per side · never sent to an exchange"
+    <Card title="Crypto paper trading" subtitle="Binance prices · Spot rules: long only, no leverage, 0.1 % fee per side · never sent to an exchange"
       actions={<OriginBadge origin="paper" />} padded={false}>
+      <div className="flex flex-wrap gap-1.5 border-b border-line px-4 py-2" role="tablist" aria-label={t("Ledger")}>
+        {LEDGERS.map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={ledger === key} onClick={() => setLedger(key)}
+            className={cx("min-h-8 rounded-md px-2.5 text-xs font-semibold", ledger === key ? "bg-surface-2 text-ink ring-1 ring-line" : "text-ink-3 hover:text-ink")}>
+            {t(label)}
+          </button>
+        ))}
+      </div>
       <QueryView query={paper}>
         {(p) => p.open.length === 0 && p.closed_trades === 0 ? (
           <div className="p-4">
             <EmptyState title="No crypto paper positions yet" compact>
-              {t("A real analysis of BTCUSDT or ETHUSDT whose final signal is BUY (two agreeing agents, approved by the risk layer) opens one here. A SELL only closes an open position.")}
+              {ledger === "binance_spot"
+                ? t("A real analysis of BTCUSDT or ETHUSDT whose final signal is BUY (two agreeing agents, approved by the risk layer) opens one here. A SELL only closes an open position.")
+                : t("The daily trend rule opens one here when at least 6 of its 12 rules are long, and closes it when fewer are, or at the stop.")}
             </EmptyState>
           </div>
         ) : (

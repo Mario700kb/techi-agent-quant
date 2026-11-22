@@ -155,6 +155,8 @@ def create_app(
             paper_every = max(2, min(10, app_settings.market_poll_seconds))
             tasks.append(asyncio.create_task(_repeat(context.paper_tick, paper_every)))
             tasks.append(asyncio.create_task(_schedule_loop(context)))  # off unless enabled
+            # crypto plan phase 2: the D1 trend ensemble (decides once per closed daily candle)
+            tasks.append(asyncio.create_task(_strategy_loop(context)))
             if context.gateway_admin.configured:  # keep the gateway on the active DEMO account
                 tasks.append(asyncio.create_task(_repeat(context.mt5_reconciler.tick, 30)))
         try:
@@ -295,6 +297,16 @@ async def _schedule_loop(context: AppContext, seconds: int = 20) -> None:
         except Exception as error:
             log.exception("scheduled analysis tick failed")
             context.scheduler.record_failure(error)
+        await asyncio.sleep(seconds)
+
+
+async def _strategy_loop(context: AppContext, seconds: int = 60) -> None:
+    """Crypto plan phase 2: idle unless the Binance feed runs and the profile enables it."""
+    while True:
+        try:
+            await context.strategy.tick()
+        except Exception:
+            log.exception("crypto strategy tick failed")
         await asyncio.sleep(seconds)
 
 

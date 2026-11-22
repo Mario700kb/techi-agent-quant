@@ -716,8 +716,116 @@
       "unknown_filters": []
     }
   ],
+  "crypto/strategy": {
+    "enabled": true,
+    "ledgers": {
+      "binance_rule": {
+        "balance": 10000.0,
+        "by_reason": {
+          "expired": 0,
+          "kill_switch": 0,
+          "opposite_signal": 0,
+          "signal": 0,
+          "stop_loss": 0,
+          "take_profit": 0
+        },
+        "closed_trades": 0,
+        "day": "2026-11-22",
+        "drawdown": 0.0,
+        "engine": "binance_rule",
+        "open_notional": 0,
+        "open_positions": 0,
+        "open_risk": 0,
+        "open_risk_fraction": 0.0,
+        "peak_balance": 10000.0,
+        "pnl_today": 0.0,
+        "pnl_today_fraction": 0.0,
+        "realized_pnl": 0,
+        "source": "paper ledger",
+        "start_balance": 10000.0,
+        "trades_today": 0,
+        "volume_today": 0,
+        "win_rate": null
+      },
+      "binance_spot": {
+        "balance": 10000.0,
+        "by_reason": {
+          "expired": 0,
+          "kill_switch": 0,
+          "opposite_signal": 0,
+          "signal": 0,
+          "stop_loss": 0,
+          "take_profit": 0
+        },
+        "closed_trades": 0,
+        "day": "2026-11-22",
+        "drawdown": 0.0,
+        "engine": "binance_spot",
+        "open_notional": 0,
+        "open_positions": 0,
+        "open_risk": 0,
+        "open_risk_fraction": 0.0,
+        "peak_balance": 10000.0,
+        "pnl_today": 0.0,
+        "pnl_today_fraction": 0.0,
+        "realized_pnl": 0,
+        "source": "paper ledger",
+        "start_balance": 10000.0,
+        "trades_today": 0,
+        "volume_today": 0,
+        "win_rate": null
+      },
+      "binance_veto": {
+        "balance": 10000.0,
+        "by_reason": {
+          "expired": 0,
+          "kill_switch": 0,
+          "opposite_signal": 0,
+          "signal": 0,
+          "stop_loss": 0,
+          "take_profit": 0
+        },
+        "closed_trades": 0,
+        "day": "2026-11-22",
+        "drawdown": 0.0,
+        "engine": "binance_veto",
+        "open_notional": 0,
+        "open_positions": 0,
+        "open_risk": 0,
+        "open_risk_fraction": 0.0,
+        "peak_balance": 10000.0,
+        "pnl_today": 0.0,
+        "pnl_today_fraction": 0.0,
+        "realized_pnl": 0,
+        "source": "paper ledger",
+        "start_balance": 10000.0,
+        "trades_today": 0,
+        "volume_today": 0,
+        "win_rate": null
+      }
+    },
+    "settings": {
+      "atr_period": 20,
+      "enabled": true,
+      "slippage": 0.0003,
+      "stop_atr": 2.0,
+      "veto": {
+        "agents": [
+          "gpt",
+          "claude",
+          "gemini",
+          "deepseek"
+        ],
+        "block_at": 3,
+        "enabled": true,
+        "halve_at": 2
+      }
+    },
+    "strategy": "trend_ensemble_v1",
+    "symbols": {}
+  },
   "crypto/ticks": {
-    "observed_at": "2026-11-22T15:41:26.339285Z",
+    "observed_at": "2026-11-22T16:17:37.256458Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -757,7 +865,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-22T15:41:26.074801Z"
+      "ts": "2026-11-22T16:17:36.969113Z"
     }
   ],
   "events/engine": {
@@ -770,7 +878,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-11-22T15:41:26.347044Z",
+    "ran_at": "2026-11-22T16:17:37.280614Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -800,16 +908,16 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-22T15:41:26.169073Z",
+        "checked_at": "2026-11-22T16:17:37.078687Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-22T15:41:26.169073Z",
+        "checked_at": "2026-11-22T16:17:37.078687Z",
         "detail": "sqlite",
-        "latency_ms": 0.10020899935625494,
+        "latency_ms": 0.11679099407047033,
         "name": "database",
         "state": "ok"
       },
@@ -821,14 +929,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-22T15:41:26.169073Z",
+        "checked_at": "2026-11-22T16:17:37.078687Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-22T15:41:26.169073Z",
+        "checked_at": "2026-11-22T16:17:37.078687Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -900,11 +1008,11 @@
     ],
     "recent_errors": [],
     "restart_required": null,
-    "schema_head": "0008",
-    "schema_revision": "0008",
-    "started_at": "2026-11-22T15:41:25.939703Z",
+    "schema_head": "0009",
+    "schema_revision": "0009",
+    "started_at": "2026-11-22T16:17:36.821646Z",
     "status": "ok",
-    "uptime_seconds": 0.229368,
+    "uptime_seconds": 0.257037,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -1222,7 +1330,7 @@
     }
   ],
   "market/ticks": {
-    "observed_at": "2026-11-22T15:41:26.265059Z",
+    "observed_at": "2026-11-22T16:17:37.184804Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -1367,7 +1475,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-22T15:41:26.161904Z",
+    "generated_at": "2026-11-22T16:17:37.068429Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -1407,22 +1515,22 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-22T15:41:26.074801Z"
+        "ts": "2026-11-22T16:17:36.969113Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-22T15:41:26.160343Z",
+        "checked_at": "2026-11-22T16:17:37.066930Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-22T15:41:26.160343Z",
+        "checked_at": "2026-11-22T16:17:37.066930Z",
         "detail": "sqlite",
-        "latency_ms": 0.8190840017050505,
+        "latency_ms": 0.7692500075791031,
         "name": "database",
         "state": "ok"
       },
@@ -1434,14 +1542,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-22T15:41:26.160343Z",
+        "checked_at": "2026-11-22T16:17:37.066930Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-22T15:41:26.160343Z",
+        "checked_at": "2026-11-22T16:17:37.066930Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -1479,6 +1587,7 @@
       "expired": 0,
       "kill_switch": 0,
       "opposite_signal": 0,
+      "signal": 0,
       "stop_loss": 0,
       "take_profit": 0
     },
@@ -1513,12 +1622,54 @@
     },
     "win_rate": null
   },
+  "paper/signals:binance_rule": {
+    "balance": 10000.0,
+    "by_reason": {
+      "expired": 0,
+      "kill_switch": 0,
+      "opposite_signal": 0,
+      "signal": 0,
+      "stop_loss": 0,
+      "take_profit": 0
+    },
+    "closed_trades": 0,
+    "currency": "USDT",
+    "data_origin": "paper",
+    "engine": "binance_rule",
+    "equity_curve": [],
+    "equity_marks": [],
+    "excluded": [],
+    "initial_balance": 10000.0,
+    "notice": "Crypto PAPER positions from approved real AI signals: simulated on Binance public prices (Spot rules: long only, no leverage, 0.1 % fee per side), never sent to an exchange.",
+    "open": [],
+    "realized_pnl": 0,
+    "recent_closed": [],
+    "risk": {
+      "balance": 10000.0,
+      "day": "2026-11-22",
+      "drawdown": 0.0,
+      "engine": "binance_rule",
+      "open_notional": 0,
+      "open_positions": 0,
+      "open_risk": 0,
+      "open_risk_fraction": 0.0,
+      "peak_balance": 10000.0,
+      "pnl_today": 0.0,
+      "pnl_today_fraction": 0.0,
+      "source": "paper ledger",
+      "start_balance": 10000.0,
+      "trades_today": 0,
+      "volume_today": 0
+    },
+    "win_rate": null
+  },
   "paper/signals:binance_spot": {
     "balance": 10000.0,
     "by_reason": {
       "expired": 0,
       "kill_switch": 0,
       "opposite_signal": 0,
+      "signal": 0,
       "stop_loss": 0,
       "take_profit": 0
     },
@@ -1539,6 +1690,47 @@
       "day": "2026-11-22",
       "drawdown": 0.0,
       "engine": "binance_spot",
+      "open_notional": 0,
+      "open_positions": 0,
+      "open_risk": 0,
+      "open_risk_fraction": 0.0,
+      "peak_balance": 10000.0,
+      "pnl_today": 0.0,
+      "pnl_today_fraction": 0.0,
+      "source": "paper ledger",
+      "start_balance": 10000.0,
+      "trades_today": 0,
+      "volume_today": 0
+    },
+    "win_rate": null
+  },
+  "paper/signals:binance_veto": {
+    "balance": 10000.0,
+    "by_reason": {
+      "expired": 0,
+      "kill_switch": 0,
+      "opposite_signal": 0,
+      "signal": 0,
+      "stop_loss": 0,
+      "take_profit": 0
+    },
+    "closed_trades": 0,
+    "currency": "USDT",
+    "data_origin": "paper",
+    "engine": "binance_veto",
+    "equity_curve": [],
+    "equity_marks": [],
+    "excluded": [],
+    "initial_balance": 10000.0,
+    "notice": "Crypto PAPER positions from approved real AI signals: simulated on Binance public prices (Spot rules: long only, no leverage, 0.1 % fee per side), never sent to an exchange.",
+    "open": [],
+    "realized_pnl": 0,
+    "recent_closed": [],
+    "risk": {
+      "balance": 10000.0,
+      "day": "2026-11-22",
+      "drawdown": 0.0,
+      "engine": "binance_veto",
       "open_notional": 0,
       "open_positions": 0,
       "open_risk": 0,
@@ -1670,8 +1862,8 @@
     },
     "database": {
       "backend": "sqlite",
-      "head": "0008",
-      "revision": "0008"
+      "head": "0009",
+      "revision": "0009"
     },
     "gateway": {
       "configured": false,
@@ -1682,9 +1874,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-11-22T15:41:26.305597Z",
+    "generated_at": "2026-11-22T16:17:37.223747Z",
     "restart_required": null,
-    "started_at": "2026-11-22T15:41:25.939703Z",
+    "started_at": "2026-11-22T16:17:36.821646Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -1730,7 +1922,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.365894
+    "uptime_seconds": 0.402101
   },
   "settings": {
     "agents": [

@@ -50,6 +50,7 @@ class AppContext:
     gateway_admin: Any = field(init=False)  # services.mt5_accounts.GatewayAdmin (ADR-0018 §5)
     mt5_reconciler: Any = field(init=False)
     scheduler: Any = field(init=False)  # services.analysis_schedule.AnalysisScheduler
+    strategy: Any = field(init=False)  # services.crypto_strategy.CryptoStrategy (crypto phase 2)
     auth: AuthService = field(init=False)
     build: BuildInfo = field(init=False)
     head: HeadWatcher = field(init=False)
@@ -109,6 +110,9 @@ class AppContext:
         from maq_api.services.analysis_schedule import AnalysisScheduler
 
         context.scheduler = AnalysisScheduler(context)
+        from maq_api.services.crypto_strategy import CryptoStrategy
+
+        context.strategy = CryptoStrategy(context)
         context.analysis = AnalysisService(
             database=database, recorder=recorder, monitor=context.monitor, config=context.config,
             project_root=str(settings.project_root), paid_enabled=settings.paid_analysis_enabled,
@@ -239,13 +243,14 @@ class AppContext:
                 closed += signal_paper.flatten(session, self.recorder, self.monitor,
                                                engine=signal_paper.MT5)  # fmt: skip
             crypto = self.analysis.crypto
-            if crypto is not None and crypto.feed.active:  # Phase 3.5: the crypto PAPER ledger
-                closed += signal_paper.evaluate(session, self.recorder, crypto,
-                                                engine=signal_paper.BINANCE_SPOT)  # fmt: skip
+            if crypto is not None and crypto.feed.active:  # 3.5 + crypto plan phase 2 ledgers
                 halt = halted(signal_paper.BINANCE_SPOT)
-                if halt is not None and halt.flatten:  # crypto plan phase 0
-                    closed += signal_paper.flatten(session, self.recorder, crypto,
-                                                   engine=signal_paper.BINANCE_SPOT)  # fmt: skip
+                for ledger in signal_paper.CRYPTO_LEDGERS:
+                    closed += signal_paper.evaluate(session, self.recorder, crypto, engine=ledger)
+                    if halt is not None and halt.flatten:  # crypto plan phase 0
+                        closed += signal_paper.flatten(
+                            session, self.recorder, crypto, engine=ledger
+                        )
             if closed:
                 self.bump()
 

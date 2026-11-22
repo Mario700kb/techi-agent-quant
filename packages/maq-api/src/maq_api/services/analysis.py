@@ -940,6 +940,7 @@ class AnalysisService:
             agent_ids = list(dict.fromkeys(request.agents.get("ids", [])))
             mode, instrument, timeframe = request.mode, request.instrument, request.timeframe
             confirmed_at, acknowledged = request.confirmed_at, request.cost_acknowledged
+            trigger = ((request.provenance or {}).get("trigger") or {}).get("kind")
             request.provenance = {**(request.provenance or {}), "market_data": market.provenance}
         if self._on_change:
             self._on_change()
@@ -1037,9 +1038,13 @@ class AnalysisService:
             request.duration_ms = duration
             request.progress = {"agents": progress}
             request.provenance = {**(request.provenance or {}), "calls": redact(calls)}
-            if paid and not payload.get("error"):
+            if paid and not payload.get("error") and trigger != "veto":
                 paper = self._open_paper(session, run.id, request_id, instrument, payload,
                                          market.snapshot)  # fmt: skip
+                request.provenance = {**request.provenance, "paper_trade": paper}
+                run.provenance = {**(run.provenance or {}), "paper_trade": paper}
+            elif trigger == "veto":  # crypto plan phase 2: the trend ledgers act on the votes
+                paper = {"opened": False, "reason": "veto run: the trend ledgers decide"}
                 request.provenance = {**request.provenance, "paper_trade": paper}
                 run.provenance = {**(run.provenance or {}), "paper_trade": paper}
             self.recorder.record(

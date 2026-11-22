@@ -68,6 +68,10 @@ RISK_EPSILON = 1e-9  # float noise only; no tolerance above the budget
 EXCLUDED_REASONS = frozenset({"sizing_error"})
 MT5 = "mt5"
 BINANCE_SPOT = "binance_spot"
+# crypto plan phase 2: the trend ensemble alone and with the AI veto (crypto_strategy)
+BINANCE_RULE = "binance_rule"
+BINANCE_VETO = "binance_veto"
+CRYPTO_LEDGERS = (BINANCE_SPOT, BINANCE_RULE, BINANCE_VETO)
 SPOT_FEE_RATE = 0.001  # Binance Spot taker fee per side (0.1 %), charged on entry and exit
 
 
@@ -804,7 +808,7 @@ def view(session: Session, monitor: Any, recent: int = 30, engine: str = MT5) ->
     return {
         "data_origin": "paper",
         "engine": engine,
-        "currency": "USDT" if engine == BINANCE_SPOT else None,
+        "currency": "USDT" if engine in CRYPTO_LEDGERS else None,
         "equity_curve": curve,
         "equity_marks": marks,
         "initial_balance": INITIAL_BALANCE,
@@ -814,7 +818,7 @@ def view(session: Session, monitor: Any, recent: int = 30, engine: str = MT5) ->
         "win_rate": (len(wins) / len(closed)) if closed else None,
         "by_reason": {r: sum(1 for t in closed if t.close_reason == r)
                       for r in ("take_profit", "stop_loss", "expired", "opposite_signal",
-                                "kill_switch")},
+                                "kill_switch", "signal")},
         "open": [row(t) for t in open_],
         "recent_closed": [row(t) for t in closed[:recent]],
         "excluded": [row(t) for t in excluded[:recent]],
@@ -822,7 +826,7 @@ def view(session: Session, monitor: Any, recent: int = 30, engine: str = MT5) ->
         "risk": {k: v for k, v in risk_state(session, engine=engine).items() if k != "positions"},
         "notice": ("Crypto PAPER positions from approved real AI signals: simulated on Binance "
                    "public prices (Spot rules: long only, no leverage, 0.1 % fee per side), never "
-                   "sent to an exchange." if engine == BINANCE_SPOT else
+                   "sent to an exchange." if engine in CRYPTO_LEDGERS else
                    "PAPER positions from approved real AI signals: simulated from live DEMO "
                    "quotes, never sent to a broker."),
     }  # fmt: skip

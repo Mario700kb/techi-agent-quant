@@ -672,7 +672,10 @@ class SignalPaperTrade(Base):
         CheckConstraint("status IN ('open', 'closed')", name="ck_signal_paper_status"),
         CheckConstraint("data_origin = 'paper'", name="ck_signal_paper_origin"),
         CheckConstraint("volume > 0", name="ck_signal_paper_volume"),
-        CheckConstraint("engine IN ('mt5', 'binance_spot')", name="ck_signal_paper_engine"),
+        CheckConstraint(
+            "engine IN ('mt5', 'binance_spot', 'binance_rule', 'binance_veto')",
+            name="ck_signal_paper_engine",
+        ),  # 0009: crypto plan phase 2 ledgers
         Index("ix_signal_paper_status", "status", "opened_at"),
         Index("ix_signal_paper_instrument", "instrument", "opened_at"),
         Index("ix_signal_paper_engine_status", "engine", "status"),

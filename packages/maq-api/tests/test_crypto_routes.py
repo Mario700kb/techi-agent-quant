@@ -80,4 +80,6 @@ def test_only_get_routes_and_sign_in_required(make_client: Callable[..., TestCli
                  "/api/v1/crypto/BTCUSDT/bars"):  # fmt: skip
         assert anonymous.get(path).status_code == 401
     crypto = [r for r in api_routes(anonymous) if r.path.startswith("/api/v1/crypto")]
-    assert len(crypto) == 4 and all(r.methods <= {"GET", "HEAD"} for r in crypto)
+    assert len(crypto) == 5 and all(
+        r.methods <= {"GET", "HEAD"} for r in crypto
+    )  # + strategy (phase 2)

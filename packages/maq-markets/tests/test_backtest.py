@@ -132,3 +132,21 @@ def test_metrics_and_the_deflated_sharpe() -> None:
     assert deflated_sharpe(0.12, trials, 1500, 0.0, 3.0) > 0.95
     # a "best" that is only as good as luck predicts for 12 tries stays near a coin flip
     assert deflated_sharpe(0.03, [0.0, 0.02, -0.01, 0.03] * 3, 100, 0.0, 3.0) < 0.6
+
+
+def test_the_ensemble_replay_matches_the_sequential_rule() -> None:
+    import math
+
+    from maq_markets.backtest.ensemble import EnsembleRule, replay
+
+    closes = [100 * (1 + 0.3 * math.sin(i / 25)) * (1.001**i) for i in range(420)]
+    bars = bars_from(closes)
+    rule = EnsembleRule()
+    seq = [rule.desired(bars, t, False) for t in range(len(bars))]
+    assert replay(bars, 150).known == 10 and not replay(bars, 150).wants_long  # no full vote yet
+    for t in (210, 300, 419):
+        votes = replay(bars, t)
+        assert votes.wants_long == bool(seq[t]) and votes.known == 12, t
+    assert seq[100] is None  # the 200-day rules have not voted yet
+    result = run_rule(bars, EnsembleRule(), costs=FREE, start=201)
+    assert result.trades  # it trades the cycles

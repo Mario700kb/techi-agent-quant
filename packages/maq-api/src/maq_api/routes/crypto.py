@@ -134,6 +134,25 @@ def crypto_ticks(ctx: Ctx) -> LiveTicksView:
     return LiveTicksView(state=snap.state.value, origin=_origin(ctx), observed_at=now, ticks=ticks)
 
 
+@router.get("/crypto/strategy")
+def crypto_strategy(ctx: Ctx) -> dict[str, Any]:
+    """Crypto plan phase 2: the daily trend decision per coin and the three PAPER ledgers."""
+    from maq_api.services import signal_paper
+
+    view: dict[str, Any] = ctx.strategy.view()
+    with ctx.database.session() as db:
+        view["ledgers"] = {
+            ledger: {k: v for k, v in signal_paper.risk_state(db, engine=ledger).items()
+                     if k != "positions"}
+            for ledger in signal_paper.CRYPTO_LEDGERS
+        }  # fmt: skip
+        for ledger, summary in view["ledgers"].items():
+            closed = signal_paper.view(db, ctx.analysis.crypto or ctx.monitor, engine=ledger)
+            summary.update(closed_trades=closed["closed_trades"], win_rate=closed["win_rate"],
+                           realized_pnl=closed["realized_pnl"], by_reason=closed["by_reason"])  # fmt: skip
+    return view
+
+
 @router.get("/crypto/health")
 def crypto_health(ctx: Ctx) -> dict[str, Any]:
     """Transport, clock, weight budget and candle bookkeeping of the Binance feed."""

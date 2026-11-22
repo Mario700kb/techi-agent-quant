@@ -464,6 +464,36 @@ export interface CryptoHealth {
   halt?: { halted: boolean; crypto: KillSwitchState | null; global: KillSwitchState | null };
 }
 
+/** Crypto plan phase 2: the daily trend decision per coin and the three crypto PAPER ledgers. */
+export type CryptoLedger = "binance_spot" | "binance_rule" | "binance_veto";
+
+export interface CryptoStrategyView {
+  strategy: string;
+  enabled: boolean;
+  settings: { stop_atr: number; atr_period: number; slippage: number; veto: { enabled: boolean; agents: string[]; block_at: number; halve_at: number } };
+  symbols: Record<string, {
+    day: string;
+    decided_at: string;
+    close: number;
+    rules_long: string[];
+    share: number;
+    wants_long: boolean;
+    atr: number | null;
+    ledgers: Partial<Record<CryptoLedger, string>>;
+    veto: { outcome?: string; against?: number; votes?: Record<string, string>; error?: string } | null;
+  }>;
+  ledgers: Record<CryptoLedger, {
+    balance: number;
+    pnl_today: number;
+    open_positions: number;
+    open_risk: number;
+    drawdown: number;
+    closed_trades: number;
+    win_rate: number | null;
+    realized_pnl: number;
+  }>;
+}
+
 export interface KillSwitchState {
   mode: "halt_new" | "flatten";
   reason: string;

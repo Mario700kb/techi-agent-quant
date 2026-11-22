@@ -40,7 +40,7 @@ ROUTES = [
     "config/ai-providers", "config/ai-accounts", "config/mt5-accounts", "paper/signals",
     "config/analysis-schedule",
     # Phase 3.4: Binance public market data
-    "crypto/instruments", "crypto/ticks", "crypto/health",
+    "crypto/instruments", "crypto/ticks", "crypto/health", "crypto/strategy",
 ]  # fmt: skip
 POST_ROUTES = ["gateway/diagnostics"]  # records an event, so it is not a GET (ADR-0015 §3)
 
@@ -53,9 +53,10 @@ def capture(client: TestClient) -> dict[str, Any]:
     out["config/analysis-schedule:binance_spot"] = client.get(
         "/api/v1/config/analysis-schedule", params={"profile": "binance_spot"}
     ).json()
-    out["paper/signals:binance_spot"] = client.get(
-        "/api/v1/paper/signals", params={"engine": "binance_spot"}
-    ).json()
+    for ledger in ("binance_spot", "binance_rule", "binance_veto"):
+        out[f"paper/signals:{ledger}"] = client.get(
+            "/api/v1/paper/signals", params={"engine": ledger}
+        ).json()
     runs = out["analysis-runs"]["items"]
     signals = out["signals"]["items"]
     if runs:
@@ -182,6 +183,7 @@ def test_loaded_contract(
                          binance_reachability_passed="2026-11-22")  # fmt: skip
     client.portal.call(client.app.state.context.binance.poll_once)  # type: ignore[attr-defined, union-attr]
     add_crypto_paper_trade(client)
+    client.portal.call(client.app.state.context.strategy.tick)  # type: ignore[attr-defined, union-attr]
     add_ai_account(client)
     client.post("/api/v1/ingest")
     client.post("/api/v1/gateway/diagnostics")  # connects on the app's own event loop

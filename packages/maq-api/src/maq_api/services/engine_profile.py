@@ -33,10 +33,28 @@ class PaperSettings(StrictModel):
     default_ttl_minutes: Annotated[int, Field(ge=1, le=1440)] = DEFAULT_TTL_MINUTES
 
 
+class VetoSettings(StrictModel):
+    enabled: bool = True
+    agents: list[str] = Field(default_factory=lambda: ["gpt", "claude", "gemini", "deepseek"])
+    block_at: Annotated[int, Field(ge=1, le=4)] = 3
+    halve_at: Annotated[int, Field(ge=1, le=4)] = 2
+
+
+class StrategySettings(StrictModel):
+    """Crypto plan phase 2: the D1 trend ensemble and its two extra PAPER ledgers."""
+
+    enabled: bool = False
+    stop_atr: Annotated[float, Field(gt=0.5, le=6.0)] = 2.0
+    atr_period: Annotated[int, Field(ge=5, le=100)] = 20
+    slippage: Annotated[float, Field(ge=0.0, le=0.01)] = 0.0003
+    veto: VetoSettings = Field(default_factory=VetoSettings)
+
+
 class ProfileFile(StrictModel):
     fusion: dict[str, Any] = Field(default_factory=dict)
     risk: dict[str, Any] = Field(default_factory=dict)
     paper: PaperSettings = Field(default_factory=PaperSettings)
+    strategy: StrategySettings = Field(default_factory=StrategySettings)
 
 
 @dataclass(frozen=True)
@@ -47,6 +65,7 @@ class EngineProfile:
     risk_model: RiskConfig  # the validated merged risk config
     paper: PaperSettings
     source: str  # which files made it
+    strategy: StrategySettings = field(default_factory=StrategySettings)
     overrides: dict[str, Any] = field(default_factory=dict)
 
 
@@ -89,6 +108,7 @@ def load_profile(config_dir: Path | str, engine: str) -> EngineProfile:
                            for item in error.errors()]) from None  # fmt: skip
     profile = EngineProfile(
         engine=engine, fusion=fusion, risk=risk, risk_model=risk_model, paper=overrides.paper,
+        strategy=overrides.strategy,
         source="shared" if extra is None or not extra.exists() else f"shared + {PROFILE_DIR}/{engine}.yaml",
         overrides={"fusion": overrides.fusion, "risk": overrides.risk},
     )  # fmt: skip

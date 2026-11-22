@@ -44,6 +44,7 @@ from maq_markets.backtest import (
     metrics,
     run_rule,
 )
+from maq_markets.backtest.ensemble import EnsembleRule
 from maq_markets.binance import BinancePublicClient
 
 FIRST_DAY = datetime(2017, 8, 1, tzinfo=UTC)
@@ -163,6 +164,23 @@ def evaluate(symbol: str, bars: list[Bar], holdout: date, costs: Costs) -> dict[
             "shares": share, "median_sharpe_in": med_in, "median_sharpe_out": med_out,
             "best_in_sample": best["rule"], "best_deflated_sharpe": dsr,
         }  # fmt: skip
+    # Information only (phase 2 baseline): the majority ensemble of the 12 rules, which is what
+    # the phase 2 paper ledgers trade. It was not one of the declared variants.
+    out["ensemble"] = {}
+    for mode in ("full", "risk"):
+        result = run_rule(bars, EnsembleRule(), sizing=Sizing(mode=mode), costs=costs, start=WARMUP)
+        equity = result.equity
+        windows = sorted(equity[i + 90] / equity[i] - 1 for i in range(len(equity) - 90))
+
+        def q(p: float, windows: list[float] = windows) -> float:
+            return windows[min(len(windows) - 1, int(p * len(windows)))]
+
+        out["ensemble"][mode] = {
+            "in_sample": metrics(result, end=in_end).row(),
+            "holdout": metrics(result, start=holdout).row(),
+            "full": metrics(result).row(),
+            "rolling_90d_return": {"p05": q(0.05), "p50": q(0.50), "p95": q(0.95)},
+        }
     return out
 
 
@@ -207,6 +225,16 @@ def markdown(results: list[dict[str, Any]], costs: Costs) -> str:
                       f"hold-out → **{'PASS' if c['G3_holdout_haircut'] else 'FAIL'}**",
                       f"- Best in-sample: {data['best_in_sample']}; deflated Sharpe probability "
                       f"{data['best_deflated_sharpe']:.2f} (12 trials)"]  # fmt: skip
+        ens = res.get("ensemble") or {}
+        if ens:
+            lines += ["", "### Information only: majority ensemble (≥ 6 of the 12 rules long; not a declared variant)", "",
+                      "| Sizing | IS CAGR | IS Sharpe | IS Max DD | HO CAGR | HO Sharpe | HO Max DD | Trades (all) | 90-day return p05 / p50 / p95 |",
+                      "|---|---:|---:|---:|---:|---:|---:|---:|---|"]  # fmt: skip
+            for mode, e in ens.items():
+                i, o, f, r = e["in_sample"], e["holdout"], e["full"], e["rolling_90d_return"]
+                lines.append(f"| {mode} | {pct(i['cagr'])} | {num(i['sharpe'])} | {pct(i['max_drawdown'])} | "
+                             f"{pct(o['cagr'])} | {num(o['sharpe'])} | {pct(o['max_drawdown'])} | {f['trades']} | "
+                             f"{pct(r['p05'])} / {pct(r['p50'])} / {pct(r['p95'])} |")  # fmt: skip
         lines.append("")
     return "\n".join(lines)
 

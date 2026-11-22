@@ -50,7 +50,8 @@ describe("Trading terminal · Binance", () => {
     renderApp("/trading");
     await openBinance();
     expect(await screen.findByText("Crypto paper trading")).toBeInTheDocument();
-    expect(await screen.findByText("10,000.00 USDT")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "AI-first" }));
+    expect((await screen.findAllByText("10,000.00 USDT")).length).toBeGreaterThan(0);
     expect(screen.getAllByText("BUY").length).toBeGreaterThan(0);
     expect(calls.some((c) => c.url === "/api/v1/paper/signals?engine=binance_spot")).toBe(true);
   });
@@ -68,6 +69,18 @@ describe("Trading terminal · Binance", () => {
     const put = calls.find((c) => c.method === "PUT" && c.url === "/api/v1/config/crypto-halt");
     expect(put?.body).toMatchObject({ halted: true, mode: "flatten" });
     expect(calls.some((c) => c.method !== "GET" && c.url.includes("kill"))).toBe(false);
+  });
+
+  it("compares the three crypto ledgers and shows the daily trend decision", async () => {
+    const { calls } = mockApi(scenarios.loaded);
+    renderApp("/trading");
+    await openBinance();
+    expect(await screen.findByText("Strategy comparison")).toBeInTheDocument();
+    expect(screen.getAllByText("Trend rule").length).toBeGreaterThan(1);  // table row + ledger tab
+    expect(screen.getAllByText("Rule + AI veto").length).toBeGreaterThan(1);
+    expect(screen.getAllByText("TREND: FLAT").length).toBe(2);
+    expect(screen.getAllByText(/of 12 rules long/).length).toBe(2);
+    expect(calls.some((c) => c.url === "/api/v1/paper/signals?engine=binance_rule")).toBe(true);
   });
 
   it("says the feed is off instead of drawing anything", async () => {
