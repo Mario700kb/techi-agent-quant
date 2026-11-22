@@ -358,6 +358,7 @@ export function FeedCard({ health }: { health: CryptoHealth }) {
         ["Clock difference", health.clock_skew_ms !== null ? `${health.clock_skew_ms} ms` : DASH],
         ["Last answer", health.last_success_at ? <Timestamp key="a" iso={health.last_success_at} /> : DASH],
         ["Closed candles stored", <span key="c" className="num">{health.candles_stored}</span>],
+        ["Candles changed after closing", <span key="x" className="num" title={t("Binance sent a different final version of a candle already stored; the first version is kept and reported")}>{health.conflicts}</span>],
       ]} />
     </Card>
   );

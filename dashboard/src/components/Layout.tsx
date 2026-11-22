@@ -2,7 +2,7 @@ import { type LucideIcon, Activity, Bot, CandlestickChart, ChevronsLeft, KeyRoun
 import { CredentialStoreBanner, SessionControls } from "../lib/auth";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
-import { useBroker, useHealth, useLiveUpdates } from "../api/hooks";
+import { useBroker, useCryptoHealth, useHealth, useLiveUpdates } from "../api/hooks";
 import { managementNote } from "../api/types";
 import { localZoneName } from "../lib/format";
 import { usePreferences } from "../lib/preferences";
@@ -150,6 +150,26 @@ function readCollapsed(): boolean {
 }
 
 /** How long ago the API last read the broker (it polls every 2 s); amber after 10 s. */
+/** Crypto plan: the Binance public feed's link state, next to MT5's (two separate engines). */
+export function BinancePill() {
+  const t = useT();
+  const health = useCryptoHealth(10_000);
+  const data = health.data;
+  if (!data) return <StatusPill state={health.isError ? "error" : null} label="Binance …" />;
+  if (!data.enabled) {
+    return <StatusPill state="not_configured" label={t("Binance off")} title={t("The Binance public market-data feed is off on the server")} />;
+  }
+  const stopped = data.halt?.halted ? ` · ${t("crypto engine stopped")}` : "";
+  const answered = data.last_success_at ? ` · ${t("last answer")} ${new Date(data.last_success_at).toISOString().slice(11, 19)} UTC` : "";
+  return (
+    <StatusPill
+      state={data.state}
+      label={`Binance ${t(data.state.replace("_", " "))}${stopped}`}
+      title={`${data.detail}${answered}`}
+    />
+  );
+}
+
 function BrokerAge({ checkedAt }: { checkedAt: string | null | undefined }) {
   const t = useT();
   const [now, setNow] = useState(() => Date.now());
@@ -280,6 +300,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 />
               </span>
               {broker.data?.state === "connected" && <BrokerAge checkedAt={broker.data.checked_at} />}
+              <span className="inline-flex shrink-0"><BinancePill /></span>
               <span className="inline-flex shrink-0"><Badge tone={api.tone} title={api.title}>{api.text}</Badge></span>
             </div>
           </div>

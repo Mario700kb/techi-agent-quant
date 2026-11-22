@@ -226,3 +226,33 @@ def test_retention_deletes_old_candles(database: Database, fake: FakeBinance,
     cutoff = datetime.fromtimestamp(clock.now, UTC) - timedelta(days=7)
     assert count(database, MarketCandle, MarketCandle.open_time < cutoff) == 0
     assert count(database, MarketCandle) > 0
+
+
+def test_a_candle_stored_before_binance_finalised_it_is_repaired_on_restart(
+    database: Database, fake: FakeBinance, clock: Clock
+) -> None:
+    """Found live 2026-11-22: 8 candles stored 0-3 s after their close differed slightly from
+    Binance's final version and were reported again on every restart."""
+    from decimal import Decimal
+
+    poll(make_feed(database, fake, clock))
+    with database.session() as session:
+        rows = list(session.scalars(select(MarketCandle).where(MarketCandle.symbol == "BTCUSDT")
+                                    .order_by(MarketCandle.open_time.desc()).limit(2)))  # fmt: skip
+        early, late = rows
+        early.volume = Decimal("1.5")  # stored 1 s after its close, before Binance finished it
+        early.received_at = early.close_time + timedelta(seconds=1)
+        late.volume = Decimal("2.5")  # stored an hour after its close: a real change
+        late.received_at = late.close_time + timedelta(hours=1)
+        early_open, late_open = early.open_time, late.open_time
+    clock.now += 60
+    restarted = make_feed(database, fake, clock)
+    poll(restarted)
+    with database.session() as session:
+        volumes = {r.open_time: r.volume for r in session.scalars(select(MarketCandle).where(
+            MarketCandle.symbol == "BTCUSDT", MarketCandle.open_time.in_([early_open, late_open])))}  # fmt: skip
+        codes = [e.code for e in session.scalars(select(SystemEvent))]
+    assert volumes[early_open] == Decimal("12.5")  # Binance's version
+    assert volumes[late_open] == Decimal("2.5")  # the first version is kept, and reported
+    assert "binance_candle_repaired" in codes and "binance_candle_conflict" in codes
+    assert restarted.snapshot.conflicts == 1

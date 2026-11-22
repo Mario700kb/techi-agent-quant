@@ -67,6 +67,7 @@ FORBIDDEN_BACKOFF_SECONDS = 600
 HISTORY_CANDLES = 1000  # first load: about ten days of M15
 MAX_GAP_FILLS_PER_POLL = 3
 BARS_CACHE_SECONDS = 2.0
+REPAIR_WINDOW = timedelta(seconds=60)  # a candle stored this soon after its close may be repaired
 
 
 @dataclass
@@ -330,10 +331,16 @@ class BinanceFeed:
             self._event(Severity.WARNING, "binance_invalid_candles",
                         f"{invalid} {symbol} candle(s) rejected (shape or OHLC)")  # fmt: skip
         if merged.conflicts:
-            snap.conflicts += len(merged.conflicts)
-            self._event(Severity.WARNING, "binance_candle_conflict",
-                        f"{len(merged.conflicts)} {symbol} closed candle(s) changed after closing;"
-                        " the first version is kept")  # fmt: skip
+            repaired, kept = self._repair(symbol, merged.conflicts)
+            if repaired:
+                self._event(Severity.INFO, "binance_candle_repaired",
+                            f"{repaired} {symbol} candle(s) stored before Binance had finalised them "
+                            "were updated to Binance's version")  # fmt: skip
+            if kept:
+                snap.conflicts += kept
+                self._event(Severity.WARNING, "binance_candle_conflict",
+                            f"{kept} {symbol} closed candle(s) changed after closing;"
+                            " the first version is kept")  # fmt: skip
         if merged.inserted:
             with self.database.session() as session:
                 for candle in merged.inserted:
@@ -342,6 +349,30 @@ class BinanceFeed:
         opens = list(stored) + [c.open_time for c in merged.inserted]
         snap.last_closed[symbol] = max(opens) if opens else None
         snap.gaps[symbol] = find_gaps(opens, TIMEFRAME)
+
+    def _repair(self, symbol: str, conflicts: list[Candle]) -> tuple[int, int]:
+        """Binance's version wins for a candle stored within ``REPAIR_WINDOW`` of its close (it was
+        read before Binance finalised it); an older stored candle that changes stays a conflict."""
+        repaired = kept = 0
+        with self.database.session() as session:
+            for candle in conflicts:
+                row = session.scalars(select(MarketCandle).where(
+                    MarketCandle.engine == BINANCE_SPOT, MarketCandle.symbol == symbol,
+                    MarketCandle.timeframe == candle.timeframe,
+                    MarketCandle.open_time == candle.open_time)).first()  # fmt: skip
+                if row is None:
+                    continue
+                early = row.received_at - row.close_time
+                if early <= REPAIR_WINDOW:
+                    row.open, row.high, row.low, row.close = (candle.open, candle.high, candle.low,
+                                                              candle.close)  # fmt: skip
+                    row.volume, row.quote_volume, row.trades = (candle.volume, candle.quote_volume,
+                                                                candle.trades)  # fmt: skip
+                    row.received_at = self._now()
+                    repaired += 1
+                else:
+                    kept += 1
+        return repaired, kept
 
     async def _fill_gaps(self, client: BinancePublicClient, symbol: str) -> None:
         snap = self.snapshot

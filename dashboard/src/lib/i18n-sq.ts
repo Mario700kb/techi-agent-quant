@@ -957,4 +957,11 @@ export const SQ: Record<string, string> = {
   "kill switch": "kill switch",
   "Removed from this schedule (they belong to the other market's schedule): {list}": "U hoqën nga ky orar (i përkasin orarit të tregut tjetër): {list}",
   "Binance public M15 candles (the latest 200); an older signal has no candle to mark.": "Qirinjtë publikë M15 të Binance (200 të fundit); një sinjal më i vjetër nuk ka qiri për t'u shënuar.",
+  "Binance off": "Binance e fikur",
+  "The Binance public market-data feed is off on the server": "Lidhja me të dhënat publike të Binance është e fikur në server",
+  "crypto engine stopped": "motori crypto i ndalur",
+  "last answer": "përgjigjja e fundit",
+  "Binance public API": "API publike e Binance",
+  "Candles changed after closing": "Qirinj të ndryshuar pas mbylljes",
+  "Binance sent a different final version of a candle already stored; the first version is kept and reported": "Binance dërgoi një version përfundimtar tjetër të një qiriu të ruajtur tashmë; mbahet versioni i parë dhe raportohet",
 };

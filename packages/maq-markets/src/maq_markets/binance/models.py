@@ -29,6 +29,10 @@ TIMEFRAMES: dict[str, tuple[str, int]] = {
 
 #: A candle opening this far after Binance's clock is a clock problem, never data.
 FUTURE_TOLERANCE_MS = 60_000
+#: Binance keeps adding the last trades to a kline for a few seconds after its close (measured
+#: 2026-11-22: volumes still changed 2-3 s after the close). A candle counts as closed only this
+#: long after its close time.
+SETTLE_MS = 10_000
 
 
 class InvalidCandle(ValueError):
@@ -90,7 +94,7 @@ def parse_kline(row: Any, symbol: str, timeframe: str, server_now_ms: int) -> Ca
     """One kline row -> a validated ``Candle`` (T-BIN-01/02/03).
 
     ``closed`` is decided by Binance's clock: a candle whose close time is not yet past
-    ``server_now_ms`` is the forming one, never treated as closed.
+    ``server_now_ms`` minus ``SETTLE_MS`` is the forming one, never treated as closed.
     """
     if not isinstance(row, list) or len(row) < 11:
         raise InvalidCandle("kline row does not have the documented 12 fields")
@@ -115,7 +119,7 @@ def parse_kline(row: Any, symbol: str, timeframe: str, server_now_ms: int) -> Ca
     return Candle(
         symbol=symbol.upper(), timeframe=timeframe.upper(), open_time=to_utc(open_ms),
         close_time=to_utc(close_ms), open=o, high=h, low=low, close=c, volume=volume,
-        quote_volume=quote_volume, trades=trades, closed=close_ms < server_now_ms,
+        quote_volume=quote_volume, trades=trades, closed=close_ms < server_now_ms - SETTLE_MS,
     )  # fmt: skip
 
 

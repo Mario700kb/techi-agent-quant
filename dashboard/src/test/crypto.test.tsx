@@ -102,11 +102,42 @@ describe("Trading terminal · Binance", () => {
     expect(screen.getByText("Instrumentet crypto")).toBeInTheDocument();
   });
 
-  it("shows the Binance feed on System health only when it is enabled", async () => {
+  it("shows the Binance feed and its own path on System health", async () => {
     mockApi(scenarios.loaded);
     renderApp("/health");
     expect(await screen.findByText("Binance feed")).toBeInTheDocument();
     expect(await screen.findByText("data-api.binance.vision")).toBeInTheDocument();
+    expect(screen.getByText("Binance public API")).toBeInTheDocument();
+    expect(screen.getByText(/running · BTCUSDT, ETHUSDT · PAPER only/)).toBeInTheDocument();
+    expect(screen.getByText("Candles changed after closing")).toBeInTheDocument();
+  });
+
+  it("says on System health that the feed is off", async () => {
+    mockApi(scenarios.empty);
+    renderApp("/health");
+    expect(await screen.findByText("The Binance feed is off")).toBeInTheDocument();
+    expect(screen.getByText("feed off on the server")).toBeInTheDocument();
+  });
+
+  it("shows the Binance link next to MT5 in the header on every page", async () => {
+    mockApi(scenarios.loaded);
+    renderApp("/");
+    expect(await screen.findByText("Binance connected")).toBeInTheDocument();
+    expect(screen.getAllByText(/^MT5 /).length).toBeGreaterThan(0);
+  });
+
+  it("says Binance is off in the header when the server has it off", async () => {
+    mockApi(scenarios.empty);
+    renderApp("/");
+    expect(await screen.findByText("Binance off")).toBeInTheDocument();
+  });
+
+  it("shows the Binance link in Albanian", async () => {
+    const data = JSON.parse(JSON.stringify(scenarios.loaded)) as Scenario;
+    (data.settings as { preferences: Record<string, unknown> }).preferences.language = "sq";
+    mockApi(data);
+    renderApp("/");
+    expect(await screen.findByText("Binance e lidhur")).toBeInTheDocument();
   });
 });
 

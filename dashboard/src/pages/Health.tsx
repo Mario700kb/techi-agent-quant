@@ -1,11 +1,11 @@
-import { T } from "../lib/i18n";
+import { T, useT } from "../lib/i18n";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, CircleDashed, PlugZap, RefreshCw, XCircle } from "lucide-react";
 import { useState } from "react";
 import { api } from "../api/client";
 import { useAgents, useBroker, useCryptoHealth, useEngineEvents, useEvents, useHealth, useRuntime } from "../api/hooks";
 import { FeedCard } from "../components/crypto";
-import type { BrokerView, Health, RuntimeView, TopologyNode } from "../api/types";
+import type { BrokerView, CryptoHealth, Health, RuntimeView, TopologyNode } from "../api/types";
 import {
   Badge,
   Button,
@@ -96,11 +96,11 @@ export function HealthPage() {
               </Notice>
             )}
             <ConnectionMap health={h} />
+            <BinanceHealth />
             <Grid className="lg:grid-cols-2">
               <GatewayDiagnosticsCard />
               <ProvidersCard />
             </Grid>
-            <BinanceHealth />
             <Grid>
               <Card title="AI provider configuration" subtitle="Configuration only (CLI on PATH / key variable set); key values are never shown" padded={false}>
                 <DataTable
@@ -163,10 +163,11 @@ export function HealthPage() {
 
 function Hop({ title, state, detail }: { title: string; state: "ok" | "bad" | "warn" | "unknown"; detail: string }) {
   const Icon = state === "ok" ? CheckCircle2 : state === "unknown" ? CircleDashed : XCircle;
+  const t = useT();
   const color = { ok: "text-emerald-500", bad: "text-rose-500", warn: "text-amber-500", unknown: "text-ink-3" }[state];
   return (
     <div className="min-w-0 flex-1 rounded-lg border border-line bg-surface-2 p-3">
-      <div className="flex items-center gap-1.5 text-sm font-medium text-ink"><Icon className={cx("size-4 shrink-0", color)} aria-hidden />{title}</div>
+      <div className="flex items-center gap-1.5 text-sm font-medium text-ink"><Icon className={cx("size-4 shrink-0", color)} aria-hidden />{t(title)}</div>
       <div className="mt-1 text-[11px] text-ink-3 [overflow-wrap:anywhere]">{detail}</div>
     </div>
   );
@@ -215,6 +216,7 @@ function ConnectionMap({ health }: { health: Health }) {
         <ArrowRight className="hidden size-4 shrink-0 text-ink-3 md:block" aria-hidden />
         <Hop title="Dashboard" state="ok" detail={`this browser · ${nodes.dashboard?.location ?? "read-only towards brokers"}`} />
       </div>
+      <BinanceHops health={health} />
       {topology?.warnings.map((w) => <p key={w} className="mt-2 text-[11px] text-amber-500">{w}</p>)}
       <p className="mt-2 text-[11px] text-ink-3"><T>The gateway token stays on the backend; the browser only talks to the API. All API times are UTC.</T></p>
     </Card>
@@ -298,9 +300,37 @@ function SyncCard({ health }: { health: Health }) {
   );
 }
 
-/** Phase 3.4: the Binance public market-data feed (shown once the server enables it). */
+/** Phase 3.4: the Binance public market-data feed; says so when the server has it off. */
 function BinanceHealth() {
   const health = useCryptoHealth(10_000);
-  if (!health.data?.enabled) return null;
+  if (!health.data) return null;
+  if (!health.data.enabled) {
+    return <Notice tone="info" title="The Binance feed is off"><T>Crypto prices appear here once the operator enables the Binance public market-data feed on the server (MAQ_BINANCE_ENABLED=1). It needs no key and cannot place orders.</T></Notice>;
+  }
   return <FeedCard health={health.data} />;
+}
+
+function binanceHop(feed: CryptoHealth | undefined): Parameters<typeof Hop>[0]["state"] {
+  if (!feed || !feed.enabled) return "unknown";
+  return feed.state === "connected" ? "ok" : feed.state === "stale" || feed.state === "disconnected" ? "warn" : "bad";
+}
+
+/** Crypto plan: the second, separate path (Binance public data → the crypto engine). */
+function BinanceHops({ health }: { health: Health }) {
+  const feed = useCryptoHealth(10_000).data;
+  const halted = feed?.halt?.halted;
+  const detail = !feed ? "…" : !feed.enabled ? "feed off on the server" : [
+    feed.state.replace("_", " "),
+    feed.host,
+    feed.latency_ms !== null ? `${feed.latency_ms.toFixed(0)} ms` : null,
+    feed.clock_skew_ms !== null ? `clock ${feed.clock_skew_ms} ms` : null,
+  ].filter(Boolean).join(" · ");
+  return (
+    <div className="mt-2 flex flex-col items-stretch gap-2 md:flex-row md:items-center">
+      <Hop title="Binance public API" state={binanceHop(feed)} detail={detail} />
+      <ArrowRight className="hidden size-4 shrink-0 text-ink-3 md:block" aria-hidden />
+      <Hop title="Crypto engine" state={!feed?.enabled ? "unknown" : halted ? "warn" : health.status === "down" ? "bad" : "ok"}
+        detail={!feed?.enabled ? "off" : halted ? "stopped by its kill switch (MT5 not affected)" : `running · ${feed.symbols.join(", ")} · PAPER only, no key, no orders`} />
+    </div>
+  );
 }

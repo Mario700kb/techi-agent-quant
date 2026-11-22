@@ -27,6 +27,27 @@ async def test_server_time_measures_the_offset(
     assert client.server_now_ms() == clock.ms() + 2500
 
 
+async def test_the_clock_offset_uses_the_shortest_round_trip(clock: Clock) -> None:
+    """The first request carries the TLS handshake: a midpoint from it is ~0.4 s off."""
+    import httpx
+
+    delays = iter([1.0, 0.2])  # cold, then warm (seconds spent before Binance stamps the time)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        delay = next(delays)
+        clock.now += delay  # the request travels; Binance answers at that moment (no skew)
+        stamped = clock.ms()
+        clock.now += 0.1  # the answer travels back
+        return httpx.Response(200, json={"serverTime": stamped})
+
+    c = BinancePublicClient(transport=httpx.MockTransport(handler), clock=clock)
+    await c.server_time()
+    await c.close()
+    # cold sample alone: midpoint 0.55 s after sending vs stamp at 1.0 s -> +450 ms (wrong);
+    # warm sample: midpoint 0.15 s vs stamp 0.2 s -> +50 ms, close to the true 0
+    assert abs(c.skew_ms) <= 60
+
+
 def test_a_candle_from_the_future_is_rejected() -> None:
     now = 1_795_334_400_000
     future = [
