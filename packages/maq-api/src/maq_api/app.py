@@ -57,6 +57,7 @@ ALLOWED_WRITE_ROUTES = frozenset(
         # crypto plan phase 0: stop / resume the crypto engine (stop: no reauth; resume: reauth)
         ("PUT", f"{API_PREFIX}/config/crypto-halt"),
         ("PUT", f"{API_PREFIX}/settings/analysis"),
+        ("PUT", f"{API_PREFIX}/settings/ai-prices"),
         ("POST", f"{API_PREFIX}/ingest"),
         ("POST", f"{API_PREFIX}/agents/probe"),
         ("POST", f"{API_PREFIX}/analysis/requests"),

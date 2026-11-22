@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { BarsView, LiveTicksView,
+import type { AiCostSummary, BarsView, LiveTicksView,
   AgentDetail,
   AiAccountSettings,
   AiAccountsView,
@@ -174,6 +174,7 @@ export const api = {
     get<BarsView>(`/crypto/${encodeURIComponent(symbol)}/bars`, { timeframe, count }),
   cryptoTicks: () => get<LiveTicksView>("/crypto/ticks"),
   cryptoHealth: () => get<CryptoHealth>("/crypto/health"),
+  aiCosts: () => get<AiCostSummary>("/ai-costs"),
   cryptoStrategy: () => get<CryptoStrategyView>("/crypto/strategy"),
   positions: () => get<PositionsView>("/trading/positions"),
   deals: () => get<DealsView>("/trading/deals"),
@@ -221,6 +222,8 @@ export const aiConfig = {
   setSchedule: (reauth: Reauth, changes: Partial<AnalysisScheduleConfig>, profile?: "binance_spot") =>
     request<AnalysisScheduleView>("PUT", "/config/analysis-schedule", profile ? { profile } : undefined, { ...changes, ...reauth }),
   /** Crypto plan phase 0: stop (no reauth) or resume (reauth) the Binance crypto engine only. */
+  setAiPrices: (prices: Record<string, { input_per_mtok: number; output_per_mtok: number }>) =>
+    request<AiCostSummary>("PUT", "/settings/ai-prices", undefined, { prices }),
   setCryptoHalt: (reauth: Reauth, halted: boolean, mode: "halt_new" | "flatten" = "halt_new", reason = "") =>
     request<CryptoHealth>("PUT", "/config/crypto-halt", undefined, { halted, mode, reason, ...reauth }),
   setPaidAnalysis: (reauth: Reauth, enabled: boolean) =>

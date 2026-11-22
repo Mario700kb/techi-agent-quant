@@ -79,6 +79,8 @@ export const useSignalPaper = () => useQuery({ queryKey: ["signal-paper"], query
 export const useCryptoPaper = (ledger: "binance_spot" | "binance_rule" | "binance_veto" = "binance_spot") =>
   useQuery({ queryKey: ["signal-paper", ledger], queryFn: () => api.signalPaper(ledger), refetchInterval: 5000 });
 /** Crypto plan phase 2: the trend ensemble's daily decision and the three ledgers. */
+/** Estimated AI spend (tokens x list price per model). */
+export const useAiCosts = () => useQuery({ queryKey: ["ai-costs"], queryFn: api.aiCosts, refetchInterval: 60_000 });
 export const useCryptoStrategy = () => useQuery({ queryKey: ["crypto-strategy"], queryFn: api.cryptoStrategy, refetchInterval: 15_000 });
 export const usePaper = () => useQuery({ queryKey: ["paper"], queryFn: api.paper, refetchInterval: useRefresh() });
 export const useEvents = (params: { category?: string; severity?: string; limit?: number }) =>

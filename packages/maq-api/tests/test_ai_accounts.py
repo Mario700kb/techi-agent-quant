@@ -697,6 +697,21 @@ class TestAdapters:
         assert url.endswith("/models/gemini-3-pro:generateContent") and GEMINI_KEY not in url
         assert kwargs["headers"] == {"x-goog-api-key": GEMINI_KEY}
 
+    def test_gemini_thinking_tokens_count_as_billed_output(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Gemini bills thoughtsTokenCount as output; candidatesTokenCount alone under-counted."""
+        from maq_api.services import api_agents
+
+        monkeypatch.setattr(httpx, "post", lambda url, **_: httpx.Response(200, json={
+            "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "{}"}]}}],
+            "usageMetadata": {"promptTokenCount": 7, "candidatesTokenCount": 3,
+                              "thoughtsTokenCount": 40},
+            "modelVersion": "gemini-3.8-flash"}))  # fmt: skip
+        call = api_agents.gemini_completion(GEMINI_KEY, "gemini-3.8-flash", 30)("sys", "user")
+        assert call.usage == {"prompt_tokens": 7, "completion_tokens": 43}
+        assert call.meta["reasoning_tokens"] == 40
+
     def test_a_gemini_error_carries_the_providers_reason(self,
                                                          monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
         """Found live 2026-11-19: a bare "HTTP 404" hid "no longer available to new users"."""

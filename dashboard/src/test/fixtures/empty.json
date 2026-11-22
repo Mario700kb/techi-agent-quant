@@ -406,6 +406,236 @@
     },
     "recent_outputs": []
   },
+  "ai-costs": {
+    "basis": "estimate: tokens reported by each provider x list price per model",
+    "by_day": [
+      {
+        "calls": 0,
+        "day": "2026-10-24",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-10-25",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-10-26",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-10-27",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-10-28",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-10-29",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-10-30",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-10-31",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-01",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-02",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-03",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-04",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-05",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-06",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-07",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-08",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-09",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-10",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-11",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-12",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-13",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-14",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-15",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-16",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-17",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-18",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-19",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-20",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-21",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-22",
+        "usd": 0.0
+      }
+    ],
+    "by_model": [],
+    "currency": "USD",
+    "latest": [],
+    "prices": [
+      {
+        "input_per_mtok": 4.0,
+        "model": "claude-opus-5-5",
+        "output_per_mtok": 20.0,
+        "source": "default",
+        "used": false
+      },
+      {
+        "input_per_mtok": 2.0,
+        "model": "claude-sonnet-5-5",
+        "output_per_mtok": 10.0,
+        "source": "default",
+        "used": false
+      },
+      {
+        "input_per_mtok": 0.3,
+        "model": "deepseek-flash",
+        "output_per_mtok": 1.2,
+        "source": "default",
+        "used": false
+      },
+      {
+        "input_per_mtok": 0.3,
+        "model": "gemini-2.5-flash",
+        "output_per_mtok": 2.5,
+        "source": "default",
+        "used": false
+      },
+      {
+        "input_per_mtok": 0.75,
+        "model": "gemini-3.8-flash",
+        "output_per_mtok": 3.75,
+        "source": "default",
+        "used": false
+      },
+      {
+        "input_per_mtok": 1.0,
+        "model": "gpt-6.1-terra",
+        "output_per_mtok": 5.0,
+        "source": "default",
+        "used": false
+      }
+    ],
+    "prices_as_of": "2026-11-22",
+    "totals": {
+      "all_time": {
+        "analyses": 0,
+        "calls": 0,
+        "unpriced_calls": 0,
+        "usd": 0.0
+      },
+      "last_30_days": {
+        "analyses": 0,
+        "calls": 0,
+        "unpriced_calls": 0,
+        "usd": 0.0
+      },
+      "last_7_days": {
+        "analyses": 0,
+        "calls": 0,
+        "unpriced_calls": 0,
+        "usd": 0.0
+      },
+      "today": {
+        "analyses": 0,
+        "calls": 0,
+        "unpriced_calls": 0,
+        "usd": 0.0
+      }
+    },
+    "unpriced_models": []
+  },
   "analysis-runs": {
     "items": [],
     "limit": 50,
@@ -827,7 +1057,7 @@
     "symbols": {}
   },
   "crypto/ticks": {
-    "observed_at": "2026-11-22T21:02:07.296949Z",
+    "observed_at": "2026-11-22T21:56:13.827544Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -858,6 +1088,7 @@
       "category": "system",
       "code": "api_started",
       "details": {
+        "ai_costs_updated": 0,
         "branch": null,
         "commit": null,
         "database": "sqlite",
@@ -867,7 +1098,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-22T21:02:07.055581Z"
+      "ts": "2026-11-22T21:56:13.614361Z"
     }
   ],
   "events/engine": {
@@ -880,7 +1111,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-11-22T21:02:07.316274Z",
+    "ran_at": "2026-11-22T21:56:13.849129Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -910,16 +1141,16 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-22T21:02:07.136540Z",
+        "checked_at": "2026-11-22T21:56:13.688693Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-22T21:02:07.136540Z",
+        "checked_at": "2026-11-22T21:56:13.688693Z",
         "detail": "sqlite",
-        "latency_ms": 0.10212499182671309,
+        "latency_ms": 0.07375000859610736,
         "name": "database",
         "state": "ok"
       },
@@ -931,14 +1162,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-22T21:02:07.136540Z",
+        "checked_at": "2026-11-22T21:56:13.688693Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-22T21:02:07.136540Z",
+        "checked_at": "2026-11-22T21:56:13.688693Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -1012,9 +1243,9 @@
     "restart_required": null,
     "schema_head": "0009",
     "schema_revision": "0009",
-    "started_at": "2026-11-22T21:02:06.938372Z",
+    "started_at": "2026-11-22T21:56:13.497197Z",
     "status": "ok",
-    "uptime_seconds": 0.198162,
+    "uptime_seconds": 0.191494,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -1332,7 +1563,7 @@
     }
   ],
   "market/ticks": {
-    "observed_at": "2026-11-22T21:02:07.227029Z",
+    "observed_at": "2026-11-22T21:56:13.766796Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -1477,7 +1708,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-22T21:02:07.129126Z",
+    "generated_at": "2026-11-22T21:56:13.682866Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -1508,6 +1739,7 @@
         "category": "system",
         "code": "api_started",
         "details": {
+          "ai_costs_updated": 0,
           "branch": null,
           "commit": null,
           "database": "sqlite",
@@ -1517,22 +1749,22 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-22T21:02:07.055581Z"
+        "ts": "2026-11-22T21:56:13.614361Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-22T21:02:07.127785Z",
+        "checked_at": "2026-11-22T21:56:13.681382Z",
         "detail": "maq-api, uptime 0s",
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-22T21:02:07.127785Z",
+        "checked_at": "2026-11-22T21:56:13.681382Z",
         "detail": "sqlite",
-        "latency_ms": 0.6191249995026737,
+        "latency_ms": 0.7859999896027148,
         "name": "database",
         "state": "ok"
       },
@@ -1544,14 +1776,14 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-22T21:02:07.127785Z",
+        "checked_at": "2026-11-22T21:56:13.681382Z",
         "detail": "config/ is valid",
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-22T21:02:07.127785Z",
+        "checked_at": "2026-11-22T21:56:13.681382Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "latency_ms": null,
         "name": "execution",
@@ -1876,9 +2108,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-11-22T21:02:07.266256Z",
+    "generated_at": "2026-11-22T21:56:13.801409Z",
     "restart_required": null,
-    "started_at": "2026-11-22T21:02:06.938372Z",
+    "started_at": "2026-11-22T21:56:13.497197Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -1924,7 +2156,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.327884
+    "uptime_seconds": 0.304212
   },
   "settings": {
     "agents": [

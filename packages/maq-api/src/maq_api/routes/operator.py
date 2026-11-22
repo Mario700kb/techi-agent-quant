@@ -8,7 +8,7 @@ confirmation with the one-time code and an explicit cost acknowledgement.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, HTTPException, Query, Response
 from sqlalchemy import select
@@ -16,6 +16,7 @@ from sqlalchemy import select
 from maq_api.db.models import AnalysisRequest, DashboardSetting
 from maq_api.routes.deps import Ctx, Db
 from maq_api.schemas import (
+    AiPricesBody,
     AnalysisAgentOption,
     AnalysisConfigView,
     AnalysisConfirm,
@@ -26,6 +27,7 @@ from maq_api.schemas import (
     AnalysisRequestView,
     ProbeResultView,
 )
+from maq_api.services import ai_costs
 from maq_api.services.agent_probe import AgentProber, ProbeResult
 from maq_api.services.agents import account_readiness, apply_probes, provider_accounts
 from maq_api.services.analysis import MODES, TIMEFRAMES, AnalysisError
@@ -275,6 +277,30 @@ def discard_request(request_id: str, ctx: Ctx, db: Db) -> AnalysisRequestView:
     except AnalysisError as error:
         raise _fail(error) from None
     return AnalysisRequestView.model_validate(request)
+
+
+@router.get("/ai-costs")
+def ai_cost_summary(db: Db) -> dict[str, Any]:
+    """Estimated AI spend: tokens reported by each provider x a list price per model."""
+    return ai_costs.summary(db)
+
+
+@router.put("/settings/ai-prices")
+def update_ai_prices(body: AiPricesBody, ctx: Ctx, db: Db) -> dict[str, Any]:
+    """Operator prices per model (USD per 1M tokens); every real call is re-estimated."""
+    value = {"prices": {m: p.model_dump() for m, p in body.prices.items()}}
+    row = db.get(DashboardSetting, ai_costs.PRICES_KEY)
+    if row is None:
+        db.add(DashboardSetting(key=ai_costs.PRICES_KEY, value=value))
+    else:
+        row.value = value
+    db.flush()
+    changed = ai_costs.recompute(db)
+    ctx.recorder.record(db, EventCategory.CONFIG, Severity.INFO, "ai_prices_updated",
+                        f"AI prices updated ({len(body.prices)} model(s)); {changed} call(s) re-estimated",
+                        details={"models": sorted(body.prices)})  # fmt: skip
+    ctx.bump()
+    return ai_costs.summary(db)
 
 
 @router.put("/settings/analysis", response_model=AnalysisPreferences)

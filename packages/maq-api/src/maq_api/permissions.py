@@ -98,6 +98,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", f"{API}/analysis/requests/{{request_id}}/confirm"): _O,
     ("POST", f"{API}/analysis/requests/{{request_id}}/discard"): _O,
     ("PUT", f"{API}/settings/analysis"): _C,
+    ("GET", f"{API}/ai-costs"): _R,
+    ("PUT", f"{API}/settings/ai-prices"): _C,
     # settings
     ("GET", f"{API}/settings"): _R,
     ("PUT", f"{API}/settings/preferences"): _C,

@@ -17,9 +17,10 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 
-from maq_api.db.models import AnalysisRequest
+from maq_api.db.models import AgentOutput, AnalysisRequest
+from maq_api.services import ai_costs
 from maq_api.services.agent_probe import AgentProber
 from maq_api.services.analysis import SimulatedAgent, build_provider_agents
 from maq_brokers.mt5 import Mt5Broker
@@ -516,3 +517,105 @@ class TestProbes:
 def test_settings_replace_is_unchanged(settings: Any) -> None:
     assert replace(settings, paid_analysis_enabled=True).paid_analysis_enabled is True
     assert settings.paid_analysis_enabled is False  # off unless the operator sets it
+
+
+# --------------------------------------------------------------------------- AI spend (ai_costs)
+# Estimated AI spend: tokens reported by the providers x a list price per model.
+def agent(name: str, model: str) -> FakeAgent:
+    fake = FakeAgent(name)
+    fake.model = model  # the model id the provider answered with
+    return fake
+
+
+def run_once(client: TestClient, agents: list[str], mode: str = "research") -> dict[str, Any]:
+    created = create(client, mode=mode, agents=agents).json()
+    if mode == "research":
+        client.post(f"/api/v1/analysis/requests/{created['id']}/confirm",
+                    json={"confirmation_code": created["confirmation_code"],
+                          "acknowledge_costs": True})  # fmt: skip
+    done = wait_done(client, created["id"])
+    return client.get(f"/api/v1/analysis-runs/{done['run_id']}").json()
+
+
+def test_a_real_run_is_priced_from_its_tokens_and_model(paid: Callable[..., TestClient]) -> None:
+    factory = Factory(
+        gpt=agent("gpt", "gpt-6.1-terra"), claude=agent("claude", "claude-sonnet-5-5")
+    )
+    client = paid(factory)
+    run = run_once(client, ["gpt", "claude"])
+    outputs = {o["agent_id"]: o for o in run["outputs"]}
+    # 1200 in / 300 out: gpt 1.00 / 5.00 per 1M, claude 2.00 / 10.00 per 1M
+    assert outputs["gpt"]["cost_usd"] == pytest.approx(0.0027)
+    assert outputs["claude"]["cost_usd"] == pytest.approx(0.0054)
+    assert outputs["gpt"]["model"] == "gpt-6.1-terra"  # the real model, not the agent name
+    assert run["run"]["cost_usd"] == pytest.approx(0.0081)
+    assert (run["run"]["tokens_in"], run["run"]["tokens_out"]) == (2400, 600)
+    summary = client.get("/api/v1/ai-costs").json()
+    assert summary["totals"]["today"]["usd"] == pytest.approx(0.0081)
+    assert summary["totals"]["all_time"]["calls"] == 2
+    assert summary["by_day"][-1]["usd"] == pytest.approx(0.0081) and len(summary["by_day"]) == 30
+    assert summary["latest"][0]["usd"] == pytest.approx(0.0081)
+    rows = {r["model"]: r for r in summary["by_model"]}
+    assert rows["gpt-6.1-terra"]["tokens_in"] == 1200 and rows["gpt-6.1-terra"]["priced"]
+    assert "estimate" in summary["basis"] and summary["unpriced_models"] == []
+
+
+def test_an_unknown_model_is_reported_never_invented(paid: Callable[..., TestClient]) -> None:
+    client = paid(Factory(gpt=agent("gpt", "gpt-new-unpriced")))
+    run = run_once(client, ["gpt"])
+    assert run["outputs"][0]["cost_usd"] is None and run["run"]["cost_usd"] is None
+    summary = client.get("/api/v1/ai-costs").json()
+    assert summary["unpriced_models"] == ["gpt-new-unpriced"]
+    assert summary["totals"]["today"]["unpriced_calls"] == 1
+
+
+def test_operator_prices_re_estimate_every_real_call(paid: Callable[..., TestClient]) -> None:
+    client = paid(Factory(gpt=agent("gpt", "gpt-new-unpriced")))
+    run = run_once(client, ["gpt"])
+    response = client.put("/api/v1/settings/ai-prices", json={"prices": {
+        "gpt-new-unpriced": {"input_per_mtok": 10, "output_per_mtok": 20},
+        "claude-sonnet-5-5": {"input_per_mtok": 3, "output_per_mtok": 15}}})  # fmt: skip
+    assert response.status_code == 200
+    body = response.json()
+    assert body["totals"]["all_time"]["usd"] == pytest.approx(0.018)  # 1200 x 10 + 300 x 20
+    prices = {p["model"]: p for p in body["prices"]}
+    assert prices["claude-sonnet-5-5"]["source"] == "operator"
+    assert prices["gpt-6.1-terra"]["source"] == "default"
+    again = client.get(f"/api/v1/analysis-runs/{run['run']['id']}").json()
+    assert again["outputs"][0]["cost_usd"] == pytest.approx(0.018)
+    events = client.get("/api/v1/events", params={"limit": 20}).json()
+    items = events["items"] if isinstance(events, dict) else events
+    assert any(e["code"] == "ai_prices_updated" for e in items)
+
+
+@pytest.mark.parametrize("body", [
+    {"prices": {"bad name!": {"input_per_mtok": 1, "output_per_mtok": 1}}},
+    {"prices": {"gpt-x": {"input_per_mtok": -1, "output_per_mtok": 1}}},
+    {"prices": {"gpt-x": {"input_per_mtok": 1, "output_per_mtok": 5000}}},
+])  # fmt: skip
+def test_bad_prices_are_refused(paid: Callable[..., TestClient], body: dict[str, Any]) -> None:
+    client = paid(Factory())
+    assert client.put("/api/v1/settings/ai-prices", json=body).status_code == 422
+
+
+def test_a_simulated_run_never_costs_anything(paid: Callable[..., TestClient]) -> None:
+    client = paid(Factory(gpt=agent("gpt", "gpt-6.1-terra")))
+    run = run_once(client, ["gpt"], mode="offline_simulation")
+    assert run["run"]["simulated"] and run["run"]["cost_usd"] is None
+    assert all(o["cost_usd"] is None for o in run["outputs"])
+    assert client.get("/api/v1/ai-costs").json()["totals"]["all_time"]["calls"] == 0
+
+
+def test_start_up_re_estimates_the_history(paid: Callable[..., TestClient]) -> None:
+    """Calls recorded before this change kept cost None: the next start fills them."""
+    client = paid(Factory(gpt=agent("gpt", "gpt-6.1-terra")))
+    run_once(client, ["gpt"])
+    context = client.app.state.context  # type: ignore[attr-defined]
+    with context.database.session() as db:
+        for output in db.scalars(select(AgentOutput)):
+            output.cost_usd, output.model = None, output.agent_id  # as the older code stored it
+    with context.database.session() as db:
+        assert ai_costs.recompute(db) == 1
+    with context.database.session() as db:
+        output = db.scalars(select(AgentOutput)).one()
+        assert output.cost_usd == pytest.approx(0.0027) and output.model == "gpt-6.1-terra"

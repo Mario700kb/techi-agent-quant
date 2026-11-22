@@ -7,6 +7,7 @@ import { T, useT } from "../lib/i18n";
 // Every change asks for the password and a fresh authenticator code (reauth).
 
 import { SettingsTabs } from "../components/kit";
+import { AiCostsCard } from "../components/aiCosts";
 import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
@@ -44,6 +45,7 @@ export function AiProvidersPage() {
         {(info) => (
           <div className="space-y-4">
             <PaidAnalysisCard info={info} ask={reauth.ask} />
+            <AiCostsCard />
             <ScheduleCard ask={reauth.ask} paidEnabled={info.paid_analysis_enabled} />
             <ScheduleCard ask={reauth.ask} paidEnabled={info.paid_analysis_enabled} profile="binance_spot" />
             <p className="flex items-center gap-1.5 text-xs text-ink-3">

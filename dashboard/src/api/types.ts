@@ -206,6 +206,10 @@ export interface RunSummary {
   data_age_seconds: number | null;
   duration_ms: number | null;
   request_id: string | null;
+  /** Estimated AI spend of the run (tokens x list price per model); null for simulated runs. */
+  cost_usd?: number | null;
+  tokens_in?: number | null;
+  tokens_out?: number | null;
 }
 
 export interface Vote {
@@ -1151,4 +1155,19 @@ export interface AnalysisScheduleView {
   runs_today: number;
   paid_analysis_enabled: boolean;
   limits: { min_interval: number; max_interval: number; max_runs_cap: number };
+}
+
+/** Estimated AI spend: tokens reported by each provider x a list price per model (USD). */
+export interface AiCostPrice { input_per_mtok: number; output_per_mtok: number; source: "default" | "operator" }
+export interface AiCostTotals { usd: number; calls: number; analyses: number; unpriced_calls: number }
+export interface AiCostSummary {
+  currency: "USD";
+  basis: string;
+  prices_as_of: string;
+  totals: Record<"today" | "last_7_days" | "last_30_days" | "all_time", AiCostTotals>;
+  by_model: Array<{ agent_id: string; model: string; calls: number; tokens_in: number; tokens_out: number; usd: number; priced: boolean; price: AiCostPrice | null }>;
+  by_day: Array<{ day: string; usd: number; calls: number }>;
+  latest: Array<{ run_id: string; instrument: string; timeframe: string | null; started_at: string; usd: number | null; tokens_in: number | null; tokens_out: number | null; agents: Record<string, number | null> }>;
+  prices: Array<{ model: string; input_per_mtok: number; output_per_mtok: number; source: "default" | "operator"; used: boolean }>;
+  unpriced_models: string[];
 }

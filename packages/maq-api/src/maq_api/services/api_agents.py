@@ -179,7 +179,10 @@ def gemini_completion(key: str, model: str, timeout: float) -> Complete:
         parts = (first.get("content") or {}).get("parts") or []
         text = "".join(str(p.get("text", "")) for p in parts if not p.get("thought"))
         meta = body.get("usageMetadata") or {}
-        usage = _usage(meta.get("promptTokenCount"), meta.get("candidatesTokenCount"))
+        # Gemini bills its thinking tokens as output; the other providers already include them
+        thoughts = _int_or_none(meta.get("thoughtsTokenCount")) or 0
+        usage = _usage(meta.get("promptTokenCount"),
+                       int(meta.get("candidatesTokenCount") or 0) + thoughts)  # fmt: skip
         info = {"finish_reason": first.get("finishReason"),
                 "reasoning_tokens": _int_or_none(meta.get("thoughtsTokenCount"))}  # fmt: skip
         return ApiCall(text, str(body.get("modelVersion") or model), usage, info)

@@ -38,6 +38,7 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
       return json({ ...base, ...(body as object) });
     }
     if (method === "PUT" && path === "settings/analysis") return json(body);
+    if (method === "PUT" && path === "settings/ai-prices") return json(data["ai-costs"]);
     if (method === "PUT" && path === "config/crypto-halt") {
       const b = body as { halted: boolean; mode: string; reason: string };
       const health = data["crypto/health"] as Record<string, unknown>;

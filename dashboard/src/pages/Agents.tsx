@@ -1,4 +1,5 @@
 import { T, useT } from "../lib/i18n";
+import { usd } from "../components/aiCosts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PlugZap } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -29,7 +30,7 @@ import {
   StatusPill,
   Timestamp,
 } from "../components/ui";
-import { DASH, formatLatency, formatNumber, formatPercent, titleCase } from "../lib/format";
+import { DASH, formatLatency, formatPercent, titleCase } from "../lib/format";
 import type { Tone } from "../lib/status";
 
 export function AgentsPage() {
@@ -217,7 +218,7 @@ function AgentDetailPanel({ agentId, onClose }: { agentId: string; onClose: () =
                   ["Successes / failures", `${agent.stats.successes} / ${agent.stats.failures}`],
                   ["Avg latency", formatLatency(agent.stats.avg_latency_ms)],
                   ["Tokens in / out", agent.stats.tokens_in === null ? "not recorded" : `${agent.stats.tokens_in} / ${agent.stats.tokens_out ?? DASH}`],
-                  ["Cost (estimates)", agent.stats.cost_usd === null ? "not recorded" : `$${formatNumber(agent.stats.cost_usd, 4)}`],
+                  ["Cost (estimate)", agent.stats.cost_usd === null ? "not recorded" : usd(agent.stats.cost_usd)],
                   ["Last failure", agent.last_failure ? <span key="e" className="text-rose-500 [overflow-wrap:anywhere]">{agent.last_failure}</span> : DASH],
                 ]}
               />
@@ -255,6 +256,7 @@ export function OutputsTable({ outputs, onOpen, showInstrument }: {
         { key: "confidence", header: "Confidence", cell: (o) => <ConfidenceBar value={o.confidence} basis={o.confidence_basis} /> },
         { key: "latency", header: "Latency", align: "right", cell: (o) => <span className="num text-xs">{formatLatency(o.latency_ms)}</span>, hideBelow: "md" },
         { key: "tokens", header: "Tokens", align: "right", cell: (o) => <span className="num text-xs">{o.tokens_in === null ? DASH : `${o.tokens_in}/${o.tokens_out ?? DASH}`}</span>, hideBelow: "lg" },
+        { key: "cost", header: "Cost", align: "right", cell: (o) => <span className="num text-xs" title="Estimate: tokens x list price">{usd(o.cost_usd)}</span>, hideBelow: "lg" },
         { key: "regime", header: "Regime", cell: (o) => titleCase(o.regime), hideBelow: "lg" },
         { key: "note", header: "Rationale / error", wrap: true, cell: (o) => <span className={o.error ? "text-rose-500" : ""}>{o.error ?? o.rationale ?? DASH}</span> },
       ]}
@@ -317,6 +319,7 @@ function RecentRuns() {
               { key: "kind", header: "Agents", cell: (r) => (r.simulated ? <SimulatedBadge /> : <Badge tone="info">REAL</Badge>) },
               { key: "status", header: "Status", cell: (r) => <StatusPill state={r.status} /> },
               { key: "agents", header: "Agents ok / failed", cell: (r) => <span className="num text-xs">{r.agents_ok} / {r.agents_failed}</span>, hideBelow: "md" },
+              { key: "cost", header: "AI cost", align: "right", cell: (r) => <span className="num text-xs" title="Estimate: tokens x list price">{usd(r.cost_usd)}</span>, hideBelow: "md" },
               { key: "fusion", header: "Fusion", cell: (r) => <ActionBadge action={r.fusion_action} /> },
               { key: "final", header: "After risk", cell: (r) => <ActionBadge action={r.final_action} /> },
               { key: "origin", header: "Origin", cell: (r) => <OriginBadge origin={r.data_origin} /> },

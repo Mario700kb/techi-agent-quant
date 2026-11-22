@@ -126,7 +126,11 @@ def list_runs(
         query = query.where(AnalysisRun.started_at <= end)
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
     runs = db.scalars(
-        query.options(selectinload(AnalysisRun.fusion), selectinload(AnalysisRun.signal))
+        query.options(
+            selectinload(AnalysisRun.fusion),
+            selectinload(AnalysisRun.signal),
+            selectinload(AnalysisRun.outputs),
+        )
         .order_by(AnalysisRun.started_at.desc())
         .limit(limit)
         .offset(offset)

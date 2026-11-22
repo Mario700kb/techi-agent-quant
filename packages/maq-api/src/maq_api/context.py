@@ -217,11 +217,15 @@ class AppContext:
             self.sync_agents(session)
             # Requests a previous process left queued/running are closed, never resumed.
             interrupted = self.analysis.recover_interrupted(session)
+            from maq_api.services import ai_costs
+
+            costed = ai_costs.recompute(session)  # every real call at the current prices
             self.recorder.record(
                 session, EventCategory.SYSTEM, Severity.INFO, "api_started",
                 f"maq-api {self.build.build} started (monitoring and analysis only, execution DISABLED)",
                 details={"database": self.database.backend, "commit": self.build.commit,
-                         "branch": self.build.branch, "interrupted_requests": interrupted},
+                         "branch": self.build.branch, "interrupted_requests": interrupted,
+                         "ai_costs_updated": costed},
             )  # fmt: skip
 
     def agent_definitions(self, session: Session) -> list[AgentDefinition]:

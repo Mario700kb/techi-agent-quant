@@ -217,6 +217,10 @@ class RunSummary(Model):
     data_age_seconds: float | None = None
     duration_ms: float | None = None
     request_id: str | None = None
+    # estimated AI spend of the run (ai_costs: tokens x list price); None for simulated runs
+    cost_usd: float | None = None
+    tokens_in: int | None = None
+    tokens_out: int | None = None
 
 
 class Vote(Model):
@@ -760,6 +764,27 @@ class AnalysisConfirm(Model):
 
     confirmation_code: str = Field(min_length=4, max_length=12)
     acknowledge_costs: bool
+
+
+class ModelPrice(Model):
+    input_per_mtok: Annotated[float, Field(ge=0, le=1000)]
+    output_per_mtok: Annotated[float, Field(ge=0, le=1000)]
+
+
+class AiPricesBody(Model):
+    """Operator prices per model, USD per 1M tokens (display only: they enable nothing)."""
+
+    prices: dict[str, ModelPrice] = Field(default_factory=dict, max_length=40)
+
+    @field_validator("prices")
+    @classmethod
+    def _model_names(cls, value: dict[str, ModelPrice]) -> dict[str, ModelPrice]:
+        import re
+
+        bad = [m for m in value if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,64}", m)]
+        if bad:
+            raise ValueError(f"not model names: {', '.join(bad)[:120]}")
+        return value
 
 
 class AnalysisRequestView(Model):

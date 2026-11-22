@@ -66,7 +66,7 @@ from sqlalchemy.orm import Session
 from maq_api.db.models import Agent, AiAccount, AnalysisRequest, DashboardSetting
 from maq_api.db.session import Database
 from maq_api.redaction import redact
-from maq_api.services import ai_accounts, api_agents
+from maq_api.services import ai_accounts, ai_costs, api_agents
 from maq_api.services import providers as ai_providers
 from maq_api.services.events import EventRecorder
 from maq_api.services.freshness import Verdict, bars_current, classify
@@ -1012,7 +1012,6 @@ class AnalysisService:
             run.data_source, run.data_age_seconds = market.source, market.age_seconds
             run.completed_at = datetime.now(UTC)
             run.provenance = redact(provenance)
-            costs = self._costs(session)
             account_of = {a.name: getattr(a, "ai_account_id", None) for a in agents} if paid else {}
             for output in run.outputs:
                 output.ai_account_id = account_of.get(output.agent_id)  # counts the daily limit
@@ -1020,8 +1019,8 @@ class AnalysisService:
                 if tokens:
                     output.tokens_in = tokens.get("prompt_tokens")
                     output.tokens_out = tokens.get("completion_tokens")
-                if paid and output.agent_id in costs and output.status != "unavailable":
-                    output.cost_usd = costs[output.agent_id]  # operator-entered estimate per call
+            if paid:  # tokens x the model's list price (ai_costs); simulated runs cost nothing
+                ai_costs.apply(session, run)
             session.add(run)
             session.flush()
             request.run_id = run.id
@@ -1173,13 +1172,6 @@ class AnalysisService:
                 request.progress = {"agents": dict(progress)}
         if self._on_change:
             self._on_change()
-
-    def _costs(self, session: Session) -> dict[str, float]:
-        from maq_api.db.models import DashboardSetting
-
-        row = session.get(DashboardSetting, "analysis")
-        raw = (row.value or {}).get("cost_per_call_usd", {}) if row else {}
-        return {str(k): float(v) for k, v in raw.items() if isinstance(v, int | float) and v >= 0}
 
     @staticmethod
     def _base_payload(

@@ -24,6 +24,7 @@ import {
 import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, titleCase } from "../lib/format";
 import { actionTone, usePreferences } from "../lib/preferences";
 import { OutputsTable } from "./Agents";
+import { usd } from "../components/aiCosts";
 import { Lifecycle } from "./Signals";
 
 const DATA_SOURCE: Record<string, string> = {
@@ -77,6 +78,8 @@ function RunBody({ detail }: { detail: RunDetail }) {
               ["Market data", run.data_source ? DATA_SOURCE[run.data_source] ?? run.data_source : DASH],
               ["Quote age at analysis", run.data_age_seconds === null ? DASH : formatDuration(run.data_age_seconds)],
               ["Agents ok / failed", `${run.agents_ok} / ${run.agents_failed}`],
+              ["AI cost (estimate)", run.simulated ? "none (simulated)" : run.cost_usd === null || run.cost_usd === undefined ? DASH
+                : `${usd(run.cost_usd)} · ${formatNumber(run.tokens_in ?? 0, 0)} / ${formatNumber(run.tokens_out ?? 0, 0)} tokens`],
               ["Error", run.error ?? DASH],
             ]}
           />

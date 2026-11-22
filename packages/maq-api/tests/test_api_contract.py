@@ -41,6 +41,7 @@ ROUTES = [
     "config/analysis-schedule",
     # Phase 3.4: Binance public market data
     "crypto/instruments", "crypto/ticks", "crypto/health", "crypto/strategy",
+    "ai-costs",
 ]  # fmt: skip
 POST_ROUTES = ["gateway/diagnostics"]  # records an event, so it is not a GET (ADR-0015 §3)
 

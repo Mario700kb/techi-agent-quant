@@ -275,6 +275,15 @@ code reads, add it to the schema too.
   (never the read token). It logs in and reads the account kind; it has no order path. An active
   broker account is always DEMO (api check + DB constraint + gateway refusal/exit 3).
 
+### AI spend (2026-11-22)
+- `maq_api.services.ai_costs`: `AgentOutput.cost_usd` is an ESTIMATE = provider-reported tokens x a
+  per-model list price (`DEFAULT_PRICES`, `PRICES_AS_OF`; operator overrides via
+  `PUT /settings/ai-prices`, stored in `DashboardSetting` `ai_prices`). It is filled at the end of a
+  real run, re-estimated for every real call at start-up and when prices are saved. Simulated and
+  fixture/synthetic runs never cost anything; an unknown model is reported, never priced by guess.
+  Gemini's `thoughtsTokenCount` is billed output and is counted in `completion_tokens`.
+  `GET /ai-costs` gives totals (today UTC, 7/30 days, all), per model, per day and the latest runs.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

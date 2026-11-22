@@ -41,6 +41,7 @@ from maq_api.schemas import (
     RunSummary,
     SignalView,
 )
+from maq_api.services import ai_costs
 from maq_api.services.agents import agent_stats
 from maq_api.status import (
     AgentState,
@@ -230,6 +231,7 @@ def run_summary(run: AnalysisRun) -> RunSummary:
     summary = RunSummary.model_validate(run, from_attributes=True)
     summary.fusion_action = run.fusion.action if run.fusion else None
     summary.final_action = run.signal.final_action if run.signal else None
+    summary.cost_usd, summary.tokens_in, summary.tokens_out = ai_costs.run_cost(run)
     return summary
 
 
