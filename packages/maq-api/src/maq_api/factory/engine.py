@@ -1,0 +1,471 @@
+"""Strategy Factory SF-2B: the intraday bar engine for ``techi-strategy/1`` (SF-XAU-M5-MOM-001 v0.2).
+
+Pure and deterministic: the same bars, specification and costs give the same trades, byte for
+byte. Point in time: a decision at the close of bar t reads bars 0..t only; the hourly spread
+statistics (stress, rollover hours, spread gate) read the bars of the 28 days *before* t only.
+Results carry ``label = modeled_spread`` (the bar's own spread is an approximation).
+
+Execution, as decided in v0.2 (C-08..C-16):
+* signal on the close of t; entry at the open of t+1: BUY at ask = open + spread, SELL at bid =
+  open; slippage adverse on every fill except a target (a limit);
+* SL / TP from the entry fill with ATR of bar t; BUY exits trigger on the bid (bar low/high),
+  SELL exits on the ask (bid + the bar's spread); both inside one bar: stop first;
+* a gap through a level fills at the bar open (the first executable price), never at the level;
+  a target gap fills at the target price;
+* time exit at the open of bar entry + max_bars; cooldown after any exit; one position; an
+  opposite signal is ignored; entries per UTC day and the daily loss (realised + unrealised)
+  block new entries only;
+* size = risk x balance / (stop distance x value per price unit and lot + commission per lot),
+  floored to the volume step; below the minimum volume: no trade.
+
+This module never reads a database, a broker or a file: SF-2B runs on synthetic data only.
+"""
+
+from __future__ import annotations
+
+import bisect
+import hashlib
+import json
+import math
+import statistics
+from collections import Counter, deque
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, time, timedelta
+from typing import Any
+
+from maq_api.factory import indicators as ind
+from maq_api.factory.spec import Condition, Scaled, StrategySpec
+
+LABEL = "modeled_spread"
+PRICE_FIELDS = ("open", "high", "low", "close")
+
+
+@dataclass(frozen=True)
+class Bar:
+    time: datetime  # UTC, the bar's open time
+    open: float  # bid
+    high: float
+    low: float
+    close: float
+    spread: float  # price units (MT5 bar spread x point)
+
+
+@dataclass(frozen=True)
+class Contract:
+    tick_size: float
+    tick_value: float
+    volume_min: float
+    volume_step: float
+    point: float
+
+    @property
+    def value_per_price(self) -> float:
+        """Money per 1.0 price move and 1 lot."""
+        return self.tick_value / self.tick_size
+
+
+@dataclass(frozen=True)
+class Costs:
+    slippage: float = 0.0  # price units, adverse, per fill
+    commission_per_lot: float = 0.0  # round trip
+    spread_mode: str = "bar"  # "bar" | "hour_p95": max(bar spread, the hour's trailing p95)
+    swap_long_points: float = 0.0
+    swap_short_points: float = 0.0
+    rollover_utc: time | None = None  # when the broker charges swap (needs the verified time zone)
+    triple_swap_weekday: int = 2  # Monday = 0
+
+
+@dataclass
+class Trade:
+    side: str
+    signal_index: int
+    entry_index: int
+    entry_time: str
+    entry_price: float
+    volume: float
+    stop: float
+    target: float | None
+    exit_index: int | None = None
+    exit_time: str | None = None
+    exit_price: float | None = None
+    reason: str | None = None
+    gross: float = 0.0
+    commission: float = 0.0
+    swap: float = 0.0
+    net: float = 0.0
+
+
+@dataclass
+class Result:
+    trades: list[Trade]
+    equity: list[tuple[str, float]]  # (bar time, equity at the bar close, marked at the exit side)
+    skipped: dict[str, int]
+    label: str = LABEL
+    settings: dict[str, Any] = field(default_factory=dict)
+
+    def digest(self) -> str:
+        body = json.dumps({"trades": [asdict(t) for t in self.trades], "equity": self.equity,
+                           "skipped": self.skipped}, sort_keys=True, separators=(",", ":"))  # fmt: skip
+        return hashlib.sha256(body.encode()).hexdigest()
+
+
+# --------------------------------------------------------------------------- indicators
+def compute_indicators(
+    spec: StrategySpec, bars: Sequence[Bar]
+) -> tuple[dict[str, list[float | None]], int]:
+    """Every indicator of the specification over ``bars``, and the first index a signal may use."""
+    prices = {f: [getattr(b, f) for b in bars] for f in PRICE_FIELDS}
+    values: dict[str, list[float | None]] = {}
+    ready: dict[str, int] = {}
+
+    def build(name: str) -> None:
+        if name in values:
+            return
+        spec_ind = spec.indicators[name]
+        kind, n, src = spec_ind.kind, spec_ind.period, spec_ind.source
+        if kind == "atr":
+            values[name] = ind.atr(prices["high"], prices["low"], prices["close"], n)
+            ready[name] = ind.ready_from("atr", n)
+            return
+        if src in PRICE_FIELDS:
+            series = prices[src]
+            if kind == "ema":
+                values[name] = ind.ema(series, n)
+            elif kind == "rsi":
+                values[name] = ind.rsi(series, n)
+            elif kind == "sma":
+                values[name] = ind.sma_series(list(series), n)
+            elif kind == "highest":
+                values[name] = ind.highest(series, n, spec_ind.exclude_current)
+            else:
+                values[name] = ind.lowest(series, n, spec_ind.exclude_current)
+            ready[name] = ind.ready_from(kind, n) + (1 if spec_ind.exclude_current else 0)
+            return
+        build(src)
+        if kind != "sma":
+            raise NotImplementedError(f"engine v1: {kind} of a derived series ({name})")
+        values[name] = ind.sma_series(values[src], n)
+        ready[name] = ready[src] + n - 1
+
+    for name in spec.indicators:
+        build(name)
+    return values, max(ready.values(), default=0)
+
+
+def _operand(value: float | str | Scaled | None, t: int, bars: Sequence[Bar],
+             values: dict[str, list[float | None]]) -> float | None:  # fmt: skip
+    if value is None:
+        return None
+    if isinstance(value, float | int):
+        return float(value)
+    if isinstance(value, Scaled):
+        base = _operand(value.of, t, bars, values)
+        return None if base is None else value.factor * base
+    if value in PRICE_FIELDS:
+        return float(getattr(bars[t], value))
+    return values[value][t]
+
+
+def condition_true(
+    cond: Condition, t: int, bars: Sequence[Bar], values: dict[str, list[float | None]]
+) -> bool:
+    left = _operand(cond.left, t, bars, values)
+    if left is None:
+        return False
+    if cond.op == "between":
+        assert cond.low is not None and cond.high is not None
+        if cond.bounds == "inclusive":
+            return cond.low <= left <= cond.high
+        return cond.low < left < cond.high
+    right = _operand(cond.right, t, bars, values)
+    if right is None:
+        return False
+    return {"gt": left > right, "lt": left < right, "ge": left >= right, "le": left <= right}[
+        cond.op
+    ]
+
+
+# --------------------------------------------------------------------------- spread statistics
+class TrailingSpreads:
+    """Hourly spread statistics over a trailing window, built from earlier bars only."""
+
+    def __init__(self, days: int) -> None:
+        self.window = timedelta(days=days)
+        self.items: deque[tuple[datetime, int, float]] = deque()
+        self.by_hour: dict[int, list[float]] = {h: [] for h in range(24)}
+        self.all: list[float] = []
+
+    def add(self, bar: Bar) -> None:
+        self.items.append((bar.time, bar.time.hour, bar.spread))
+        bisect.insort(self.by_hour[bar.time.hour], bar.spread)
+        bisect.insort(self.all, bar.spread)
+
+    def advance(self, now: datetime) -> None:
+        while self.items and self.items[0][0] < now - self.window:
+            _, hour, spread = self.items.popleft()
+            del self.by_hour[hour][bisect.bisect_left(self.by_hour[hour], spread)]
+            del self.all[bisect.bisect_left(self.all, spread)]
+
+    @staticmethod
+    def _q(sorted_values: list[float], q: float) -> float | None:
+        if not sorted_values:
+            return None
+        return sorted_values[
+            min(len(sorted_values) - 1, max(0, math.ceil(q * len(sorted_values)) - 1))
+        ]
+
+    def hour_p95(self, hour: int) -> float | None:
+        return self._q(self.by_hour[hour], 0.95)
+
+    def rollover(self, hour: int, multiple: float) -> bool | None:
+        """Is ``hour`` a rollover hour (its median above ``multiple`` x the overall median)?"""
+        if not self.by_hour[hour] or not self.all:
+            return None
+        return statistics.median(self.by_hour[hour]) > multiple * statistics.median(self.all)
+
+
+# --------------------------------------------------------------------------- the run
+def _floor(volume: float, step: float) -> float:
+    return math.floor(volume / step + 1e-9) * step
+
+
+def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Costs, *,
+        balance: float = 10_000.0, start: int = 0, end: int | None = None) -> Result:  # fmt: skip
+    """Trade ``bars[start:end]`` (indicators read from bar 0); a position open at ``end`` is
+    closed at the last bar's close at the exit-side price (reason ``boundary``)."""
+    end = len(bars) if end is None else end
+    values, ready = compute_indicators(spec, bars)
+    entries: dict[str, Any] = {e.side: e for e in spec.entries}
+    risk, exits, filters = spec.risk, spec.exits, spec.filters
+    stats_days = spec.costs.spread_statistics.trailing_days if spec.costs.spread_statistics else 28
+    trailing = TrailingSpreads(stats_days)
+    vpp = contract.value_per_price
+    skipped: Counter[str] = Counter()
+    trades: list[Trade] = []
+    equity: list[tuple[str, float]] = []
+    position: Trade | None = None
+    pending: tuple[str, int] | None = None  # (side, signal index) to enter at the next open
+    cooldown_until = -1
+    day, day_start_balance, day_realised, day_entries = None, balance, 0.0, 0
+    last_friday_close: time | None = None
+    step = timedelta(minutes=_minutes(bars))
+
+    def history(j: int) -> None:
+        """Bar j becomes known history (after its close): trailing spreads, the weekend close."""
+        nonlocal last_friday_close
+        trailing.add(bars[j])
+        if (
+            j > 0
+            and bars[j].time - bars[j - 1].time >= timedelta(hours=24)
+            and bars[j - 1].time.weekday() == 4
+        ):
+            last_friday_close = (
+                bars[j - 1].time + step
+            ).time()  # seen only once the next week opened
+
+    for j in range(start):  # the warm-up bars before the segment are history too
+        trailing.advance(bars[j].time)
+        history(j)
+
+    def spread_at(i: int) -> float:
+        s = bars[i].spread
+        if costs.spread_mode == "hour_p95":
+            p95 = trailing.hour_p95(bars[i].time.hour)
+            s = max(s, p95) if p95 is not None else s
+        return s
+
+    def close(trade: Trade, i: int, price: float, reason: str) -> None:
+        nonlocal balance, position, cooldown_until, day_realised
+        sign = 1.0 if trade.side == "buy" else -1.0
+        trade.exit_index, trade.exit_time, trade.exit_price, trade.reason = (
+            i,
+            bars[i].time.isoformat(),
+            price,
+            reason,
+        )
+        trade.gross = sign * (price - trade.entry_price) * vpp * trade.volume
+        trade.commission = costs.commission_per_lot * trade.volume
+        trade.swap = _swap(trade, bars[trade.entry_index].time, bars[i].time)
+        trade.net = trade.gross - trade.commission + trade.swap
+        balance += trade.net
+        day_realised += trade.net
+        position = None
+        cooldown_until = i + risk.cooldown_bars
+
+    def _swap(trade: Trade, opened: datetime, closed: datetime) -> float:
+        if costs.rollover_utc is None:
+            return 0.0
+        points = costs.swap_long_points if trade.side == "buy" else costs.swap_short_points
+        total, d = 0.0, opened.date()
+        while d <= closed.date():
+            instant = datetime.combine(d, costs.rollover_utc, tzinfo=opened.tzinfo)
+            if opened < instant <= closed:
+                total += points * (3 if d.weekday() == costs.triple_swap_weekday else 1)
+            d += timedelta(days=1)
+        return total * contract.point * vpp * trade.volume
+
+    for i in range(start, end):
+        bar = bars[i]
+        trailing.advance(bar.time)
+        if (
+            i > 0
+            and bar.time - bars[i - 1].time >= timedelta(hours=24)
+            and bars[i - 1].time.weekday() == 4
+        ):
+            last_friday_close = (bars[i - 1].time + step).time()
+        if day != bar.time.date():
+            day, day_start_balance, day_realised, day_entries = bar.time.date(), balance, 0.0, 0
+        # 1. entry at the open of i (signal at the close of i-1)
+        if pending is not None and position is None:
+            side, signal_index = pending
+            spread = spread_at(i)
+            fill = (
+                bar.open + spread + costs.slippage if side == "buy" else bar.open - costs.slippage
+            )
+            a = values[exits.atr][signal_index]
+            assert a is not None
+            stop_dist = exits.stop_loss_atr * a
+            stop = fill - stop_dist if side == "buy" else fill + stop_dist
+            target = None
+            if exits.take_profit_atr is not None:
+                tp = exits.take_profit_atr * a
+                target = fill + tp if side == "buy" else fill - tp
+            per_lot = stop_dist * vpp + costs.commission_per_lot
+            volume = (
+                _floor(risk.risk_per_trade * balance / per_lot, contract.volume_step)
+                if per_lot > 0
+                else 0.0
+            )
+            if volume + 1e-12 < contract.volume_min:
+                skipped["below_min_volume"] += 1
+            else:
+                position = Trade(side=side, signal_index=signal_index, entry_index=i, entry_time=bar.time.isoformat(),
+                                 entry_price=fill, volume=round(volume, 8), stop=stop, target=target)  # fmt: skip
+                trades.append(position)
+                day_entries += 1
+        pending = None
+        # 2. exits during bar i
+        if position is not None:
+            p = position
+            spread = spread_at(i)
+            if exits.max_bars is not None and i - p.entry_index >= exits.max_bars:
+                close(
+                    p,
+                    i,
+                    bar.open - costs.slippage
+                    if p.side == "buy"
+                    else bar.open + spread + costs.slippage,
+                    "time",
+                )
+            elif p.side == "buy":
+                if bar.open <= p.stop:
+                    close(p, i, bar.open - costs.slippage, "stop_gap")
+                elif p.target is not None and bar.open >= p.target:
+                    close(p, i, p.target, "target")
+                elif bar.low <= p.stop:
+                    close(
+                        p, i, p.stop - costs.slippage, "stop"
+                    )  # SL first when both are inside the bar
+                elif p.target is not None and bar.high >= p.target:
+                    close(p, i, p.target, "target")
+            else:
+                ask_open, ask_high, ask_low = bar.open + spread, bar.high + spread, bar.low + spread
+                if ask_open >= p.stop:
+                    close(p, i, ask_open + costs.slippage, "stop_gap")
+                elif p.target is not None and ask_open <= p.target:
+                    close(p, i, p.target, "target")
+                elif ask_high >= p.stop:
+                    close(p, i, p.stop + costs.slippage, "stop")
+                elif p.target is not None and ask_low <= p.target:
+                    close(p, i, p.target, "target")
+        if position is not None and i == end - 1:
+            p = position
+            close(
+                p,
+                i,
+                bar.close - costs.slippage
+                if p.side == "buy"
+                else bar.close + spread_at(i) + costs.slippage,
+                "boundary",
+            )
+        # 3. mark the equity at the close (exit side)
+        unrealised = 0.0
+        if position is not None:
+            p = position
+            mark = bar.close if p.side == "buy" else bar.close + spread_at(i)
+            unrealised = (
+                (1.0 if p.side == "buy" else -1.0) * (mark - p.entry_price) * vpp * p.volume
+            )
+        equity.append((bar.time.isoformat(), round(balance + unrealised, 8)))
+        # 4. the decision at the close of i (for the open of i+1)
+        if i + 1 < end and position is None:
+            pending = _decide(i, bar, bars, values, ready, entries, filters, trailing, last_friday_close,
+                              cooldown_until, day_entries, risk, day_realised + unrealised, day_start_balance,
+                              skipped)  # fmt: skip
+        trailing.add(bar)  # bar i is history from now on (its close is known)
+    return Result(trades=trades, equity=equity, skipped=dict(sorted(skipped.items())),
+                  settings={"costs": asdict(costs), "start": start, "end": end, "label": LABEL,
+                            # without a verified rollover time the swap is not modelled (never invented)
+                            "swap_modelled": costs.rollover_utc is not None})  # fmt: skip
+
+
+def _minutes(bars: Sequence[Bar]) -> int:
+    return int((bars[1].time - bars[0].time).total_seconds() // 60) if len(bars) > 1 else 5
+
+
+def _decide(i: int, bar: Bar, bars: Sequence[Bar], values: dict[str, list[float | None]], ready: int,
+            entries: dict[str, Any], filters: Any, trailing: TrailingSpreads, last_friday_close: time | None,
+            cooldown_until: int, day_entries: int, risk: Any, day_pnl: float, day_start: float,
+            skipped: Counter[str]) -> tuple[str, int] | None:  # fmt: skip
+    if i < ready:
+        return None
+    side = next(
+        (s for s, e in entries.items() if all(condition_true(c, i, bars, values) for c in e.all)),
+        None,
+    )
+    if side is None:
+        return None
+    nxt = bars[i + 1]
+    if i <= cooldown_until:
+        skipped["cooldown"] += 1
+        return None
+    if (
+        risk.max_trades_per_day is not None
+        and day_entries >= risk.max_trades_per_day
+        and nxt.time.date() == bar.time.date()
+    ):
+        skipped["max_trades_per_day"] += 1
+        return None
+    if risk.max_daily_loss is not None and day_pnl <= -risk.max_daily_loss * day_start:
+        skipped["daily_loss"] += 1
+        return None
+    if filters is not None:
+        if filters.rollover is not None:
+            roll = trailing.rollover(nxt.time.hour, filters.rollover.multiple)
+            if roll is None:
+                skipped["no_spread_statistics"] += 1
+                return None
+            if roll:
+                skipped["rollover_hour"] += 1
+                return None
+        if filters.weekend_close_buffer_minutes is not None and nxt.time.weekday() == 4:
+            if last_friday_close is None:
+                skipped["weekend_close_unknown"] += (
+                    1  # no earlier Friday close known: no Friday entry
+                )
+                return None
+            limit = (datetime.combine(nxt.time.date(), last_friday_close, tzinfo=nxt.time.tzinfo)
+                     - timedelta(minutes=filters.weekend_close_buffer_minutes))  # fmt: skip
+            if nxt.time >= limit:
+                skipped["weekend_buffer"] += 1
+                return None
+        if filters.spread_gate == "above_hour_p95":
+            p95 = trailing.hour_p95(nxt.time.hour)
+            if p95 is None:
+                skipped["no_spread_statistics"] += 1
+                return None
+            if bar.spread > p95:  # the last known spread (bar t), never the coming bar's
+                skipped["spread_gate"] += 1
+                return None
+    return side, i

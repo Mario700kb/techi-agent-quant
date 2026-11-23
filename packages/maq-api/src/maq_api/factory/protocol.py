@@ -1,0 +1,177 @@
+"""Strategy Factory SF-2B: the evaluation protocol (docs/phase-3/SF_2_BACKTEST_LAB.md).
+
+* Chronological split 60 / 30 / 10 by bar index (never shuffled): in-sample, out-of-sample,
+  hold-out. ``split`` fixes the boundaries from the bar count before any result exists.
+* Hold-out isolation: ``evaluate`` receives only the bars before the hold-out start; a hold-out
+  run needs an operator approval and is allowed once per version (``holdout_allowed``).
+* Random benchmark: seeded entries with the same number of trades, side mix and holding times,
+  the same costs and sizes; the strategy must beat its 95th percentile (G2).
+* Deflated Sharpe: N = every backtest trial recorded for the strategy (``deflated``).
+* Gates G1..G5 with the values of the proposal (pending the operator's approval).
+
+SF-2B runs on synthetic data only: nothing here reads a real dataset or a database.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+import statistics
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from maq_api.factory import engine
+from maq_api.factory.spec import StrategySpec
+from maq_markets.backtest.metrics import deflated_sharpe
+
+SPLIT = (0.6, 0.3, 0.1)
+GATES = {"min_expectancy": 0.0, "benchmark_percentile": 0.95, "max_drawdown": 0.10, "min_dsr": 0.95,
+         "min_oos_trades": 100}  # fmt: skip
+BENCHMARK_SEEDS = 200
+
+
+@dataclass(frozen=True)
+class Split:
+    is_end: int  # bars [0, is_end) in-sample
+    oos_end: int  # [is_end, oos_end) out-of-sample; [oos_end, n) hold-out
+    n: int
+
+
+def split(n: int) -> Split:
+    if n < 100:
+        raise ValueError("too few bars to split")
+    is_end, oos_end = n * 6 // 10, n * 9 // 10  # exact integer boundaries of 60 / 30 / 10
+    return Split(is_end, oos_end, n)
+
+
+def holdout_allowed(approved: bool, previous_holdout_runs: int) -> tuple[bool, str]:
+    if not approved:
+        return False, "the hold-out needs a recorded operator approval"
+    if previous_holdout_runs > 0:
+        return False, "the hold-out of this version was already used"
+    return True, "ok"
+
+
+# --------------------------------------------------------------------------- metrics
+def daily_returns(result: engine.Result, balance: float) -> list[float]:
+    """Close-to-close returns of the last equity mark of each UTC day."""
+    last: dict[str, float] = {}
+    for stamp, value in result.equity:
+        last[stamp[:10]] = value
+    marks = [balance, *last.values()]
+    return [marks[i] / marks[i - 1] - 1 for i in range(1, len(marks)) if marks[i - 1] > 0]
+
+
+def _moments(xs: Sequence[float]) -> tuple[float, float, float, float]:
+    n = len(xs)
+    mean = sum(xs) / n
+    var = sum((x - mean) ** 2 for x in xs) / max(n - 1, 1)
+    sd = math.sqrt(var)
+    if sd == 0:
+        return mean, 0.0, 0.0, 3.0
+    skew = sum(((x - mean) / sd) ** 3 for x in xs) / n
+    kurt = sum(((x - mean) / sd) ** 4 for x in xs) / n  # raw (3 for a normal distribution)
+    return mean, sd, skew, kurt
+
+
+def metrics(result: engine.Result, balance: float) -> dict[str, Any]:
+    closed = [t for t in result.trades if t.exit_index is not None]
+    nets = [t.net for t in closed]
+    peak, worst = balance, 0.0
+    for _, value in result.equity:
+        peak = max(peak, value)
+        worst = min(worst, value / peak - 1)
+    rets = daily_returns(result, balance)
+    mean, sd, skew, kurt = _moments(rets) if len(rets) > 1 else (0.0, 0.0, 0.0, 3.0)
+    return {"trades": len(closed), "net": round(sum(nets), 6),
+            "expectancy": round(sum(nets) / len(nets), 6) if nets else None,
+            "win_rate": round(sum(1 for x in nets if x > 0) / len(nets), 6) if nets else None,
+            "max_drawdown": round(-worst, 6), "days": len(rets),
+            "daily_sharpe": round(mean / sd, 8) if sd > 0 else 0.0, "skew": round(skew, 6),
+            "kurtosis": round(kurt, 6),
+            "reasons": dict(sorted({r: sum(1 for t in closed if t.reason == r) for r in {t.reason for t in closed if t.reason}}.items())),
+            "label": result.label}  # fmt: skip
+
+
+def deflated(best_daily_sharpe: float, all_trial_sharpes: Sequence[float], days: int, skew: float,
+             kurtosis: float) -> float:  # fmt: skip
+    """DSR probability with N = every recorded backtest trial of the strategy (never reset)."""
+    if not all_trial_sharpes:
+        raise ValueError("the trial count includes the current trial")
+    return deflated_sharpe(best_daily_sharpe, list(all_trial_sharpes), days, skew, kurtosis)
+
+
+# --------------------------------------------------------------------------- random benchmark
+def benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: engine.Contract,
+              costs: engine.Costs, *, start: int, end: int, seeds: int = BENCHMARK_SEEDS) -> list[float]:  # fmt: skip
+    """Net results of ``seeds`` random strategies with the same trades count, side mix, holding
+    times and volumes as ``result`` (same costs; entry at a bar open, exit at a later open)."""
+    closed = [t for t in result.trades if t.exit_index is not None]
+    if not closed:
+        return [0.0] * seeds
+    holds = [max(1, (t.exit_index or t.entry_index) - t.entry_index) for t in closed]
+    sides = [t.side for t in closed]
+    volumes = [t.volume for t in closed]
+    vpp = contract.value_per_price
+    out: list[float] = []
+    for seed in range(seeds):
+        rng = random.Random(seed)  # noqa: S311 - a seeded, reproducible benchmark, not a secret
+        net = 0.0
+        for _ in range(len(closed)):
+            hold = holds[rng.randrange(len(holds))]
+            if end - start <= hold + 1:
+                continue
+            e = rng.randrange(start, end - hold)
+            side, volume = sides[rng.randrange(len(sides))], volumes[rng.randrange(len(volumes))]
+            entry_bar, exit_bar = bars[e], bars[e + hold]
+            if side == "buy":
+                fill = entry_bar.open + entry_bar.spread + costs.slippage
+                exit_price = exit_bar.open - costs.slippage
+                gross = (exit_price - fill) * vpp * volume
+            else:
+                fill = entry_bar.open - costs.slippage
+                exit_price = exit_bar.open + exit_bar.spread + costs.slippage
+                gross = (fill - exit_price) * vpp * volume
+            net += gross - costs.commission_per_lot * volume
+        out.append(net)
+    return out
+
+
+def percentile(values: Sequence[float], q: float) -> float:
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, max(0, math.ceil(q * len(ordered)) - 1))]
+
+
+# --------------------------------------------------------------------------- evaluation
+def evaluate(spec: StrategySpec, bars: Sequence[engine.Bar], contract: engine.Contract,
+             costs: engine.Costs, *, balance: float = 10_000.0, prior_trial_sharpes: Sequence[float] = (),
+             seeds: int = BENCHMARK_SEEDS) -> dict[str, Any]:  # fmt: skip
+    """In-sample and out-of-sample results and the gates. ``bars`` must end at the hold-out start:
+    the caller passes ``bars[:split(n).oos_end]`` (the hold-out bars never reach this function)."""
+    oos_end = len(bars)
+    is_end = oos_end * 2 // 3  # 60 of the 90 % before the hold-out
+    ins = engine.run(spec, bars, contract, costs, balance=balance, start=0, end=is_end)
+    oos = engine.run(spec, bars, contract, costs, balance=balance, start=is_end, end=oos_end)
+    m_is, m_oos = metrics(ins, balance), metrics(oos, balance)
+    bench = benchmark(bars, oos, contract, costs, start=is_end, end=oos_end, seeds=seeds)
+    p95 = percentile(bench, GATES["benchmark_percentile"])
+    sharpes = [*prior_trial_sharpes, m_oos["daily_sharpe"]]
+    dsr = deflated(m_oos["daily_sharpe"], sharpes, m_oos["days"], m_oos["skew"], m_oos["kurtosis"])
+    gates = {
+        "G1_expectancy": m_oos["expectancy"] is not None and m_oos["expectancy"] > GATES["min_expectancy"],
+        "G2_benchmark": m_oos["net"] > p95,
+        "G3_drawdown": m_oos["max_drawdown"] <= GATES["max_drawdown"],
+        "G4_dsr": dsr >= GATES["min_dsr"],
+        "G5_trades": m_oos["trades"] >= GATES["min_oos_trades"],
+    }  # fmt: skip
+    verdict = (
+        "INCONCLUSIVE" if not gates["G5_trades"] else ("PASS" if all(gates.values()) else "FAIL")
+    )
+    return {"split": {"is_end": is_end, "oos_end": oos_end, "bars": len(bars)},
+            "in_sample": m_is, "out_of_sample": m_oos,
+            "benchmark": {"seeds": seeds, "p95": round(p95, 6), "median": round(statistics.median(bench), 6)},
+            "dsr": round(dsr, 6), "trial_count": len(sharpes), "gates": gates, "verdict": verdict,
+            "digest": {"in_sample": ins.digest(), "out_of_sample": oos.digest()}, "label": engine.LABEL,
+            "swap_modelled": oos.settings["swap_modelled"],
+            "benchmark_note": "random entries exit at a later bar open (no stop or target): a model-free guard"}  # fmt: skip
