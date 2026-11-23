@@ -184,6 +184,39 @@ class TestDecidedVersion:
         assert spec.indicators == base.indicators and spec.entries == base.entries
         assert spec.exits == base.exits and spec.version_id() != base.version_id()
 
+    def test_the_historical_spread_is_point_in_time_and_labelled_modeled(self) -> None:
+        """CONDITIONAL GO 2026-11-23: no information from the future; results say modeled_spread."""
+        spec = load(yaml.safe_load(DECIDED.read_text(encoding="utf-8")))
+        c = spec.costs
+        assert (
+            c.history_spread == "bar_spread_point_in_time" and c.history_label == "modeled_spread"
+        )
+        assert (
+            c.spread_statistics is not None
+            and c.spread_statistics.history == "trailing_bar_spreads"
+        )
+        assert c.spread_statistics.trailing_days == 28
+        assert spec.filters is not None and spec.filters.rollover is not None
+        assert spec.filters.rollover.source == "spread_statistics"
+        req = {x.id: " ".join(x.requires or []) for x in spec.conventions}
+        assert (
+            "approved tolerance of 0.01" in req["C-01"]
+            and "approved tolerance of 0.1" in req["C-02"]
+        )
+
+    @pytest.mark.parametrize(("mutate", "match"), [
+        (lambda d: d["costs"].pop("spread_statistics"), "need costs.spread_statistics"),
+        (lambda d: d["costs"].update(history_label=None), "modeled_spread"),
+        (lambda d: d["costs"]["spread_statistics"].update(history="whole_dataset"), "trailing_bar_spreads"),
+        (lambda d: d["filters"]["rollover"].update(source="representative_profile"), "spread_statistics"),
+    ])  # fmt: skip
+    def test_future_information_cannot_be_declared(self, mutate: Callable[[dict[str, Any]], None],
+                                                   match: str) -> None:  # fmt: skip
+        data = yaml.safe_load(DECIDED.read_text(encoding="utf-8"))
+        mutate(data)
+        with pytest.raises(ValidationError, match=match):
+            load(data)
+
     def test_an_optional_field_left_out_does_not_change_the_id(self) -> None:
         canonical = load(official()).canonical()
         assert (
@@ -191,6 +224,27 @@ class TestDecidedVersion:
             and '"veto"' not in canonical
             and '"requires"' not in canonical
         )
+
+
+def test_the_factory_has_no_path_to_paper_a_broker_or_an_order() -> None:
+    """SF-1 is research only: its modules import nothing that trades, simulates a fill or orders."""
+    import ast
+
+    root = REPO / "packages" / "maq-api" / "src" / "maq_api"
+    files = [*sorted((root / "factory").glob("*.py")), root / "routes" / "factory.py"]
+    forbidden = ("signal_paper", "maq_brokers", "maq_engine", "order", "broker", "execution", "safety",
+                 "analysis", "crypto_strategy", "market")  # fmt: skip
+    for path in files:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            names = ([a.name for a in node.names] if isinstance(node, ast.Import)
+                     else [node.module or ""] if isinstance(node, ast.ImportFrom) else [])  # fmt: skip
+            for name in names:
+                parts = name.split(".")
+                assert not any(f in parts or parts[0].startswith(f) for f in forbidden), (
+                    path.name,
+                    name,
+                )
 
 
 # --------------------------------------------------------------------------- the registry (API)

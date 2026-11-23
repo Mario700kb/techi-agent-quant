@@ -149,6 +149,16 @@ class Execution(_Model):
         return self
 
 
+class SpreadStatistics(_Model):
+    """Point in time, never from the future: in a backtest the hourly statistics at a decision use
+    only the bars of the ``trailing_days`` before it; live (PAPER) uses the latest stored
+    representative profile, which is also measured before the decision."""
+
+    history: Literal["trailing_bar_spreads"] = "trailing_bar_spreads"
+    trailing_days: Annotated[int, Field(ge=5, le=365)]
+    live: Literal["latest_representative_profile"] = "latest_representative_profile"
+
+
 class Costs(_Model):
     """Every cost the model must include; the values come from SF-2 cost sources."""
 
@@ -156,10 +166,15 @@ class Costs(_Model):
     commission: Literal["required"] = "required"
     slippage: Literal["required"] = "required"
     swap: Literal["required"] = "required"
-    # "at_time": the spread at the moment of the fill (a recorded quote; in a bar history the
-    # bar's spread, never below the hour's median of the representative profile)
+    # "at_time": the spread at the moment of the fill (a recorded quote when one exists)
     spread_model: Literal["at_time"] | None = None
+    # in a bar history: the bar's own recorded spread only (no later information); the results
+    # carry the label ``modeled_spread`` (an approximation, not a measured cost)
+    history_spread: Literal["bar_spread_point_in_time"] | None = None
+    history_label: Literal["modeled_spread"] | None = None
     spread_stress: Literal["hour_p95"] | None = None
+    # where hourly medians / p95 come from (spread stress, rollover hours, spread gate)
+    spread_statistics: SpreadStatistics | None = None
     # adverse slippage per fill in price units; 0 is a technical baseline only
     slippage_scenarios: (
         Annotated[list[Annotated[float, Field(ge=0, le=50)]], Field(min_length=1, max_length=6)]
@@ -171,12 +186,12 @@ class Costs(_Model):
 
 
 class RolloverFilter(_Model):
-    """No new entry in the hours whose median spread exceeds ``multiple`` x the overall median
-    of the representative spread profile (computed, then fixed before a backtest)."""
+    """No new entry in the hours whose median spread exceeds ``multiple`` x the overall median,
+    both taken from ``costs.spread_statistics`` (point in time)."""
 
     rule: Literal["median_spread_above_multiple"] = "median_spread_above_multiple"
     multiple: Annotated[float, Field(gt=1, le=20)]
-    source: Literal["representative_profile"] = "representative_profile"
+    source: Literal["spread_statistics"] = "spread_statistics"
 
 
 class Filters(_Model):
@@ -262,6 +277,16 @@ class StrategySpec(_Model):
             raise ValueError("one entry per side")
         if self.engine == "binance_spot" and "sell" in sides:
             raise ValueError("binance_spot is long only")
+        needs_stats = self.costs.spread_stress is not None or (
+            self.filters is not None
+            and (self.filters.rollover is not None or self.filters.spread_gate is not None)
+        )
+        if needs_stats and self.costs.spread_statistics is None:
+            raise ValueError(
+                "spread stress, the rollover filter and the spread gate need costs.spread_statistics"
+            )
+        if self.costs.history_spread is not None and self.costs.history_label != "modeled_spread":
+            raise ValueError("a bar-history spread must label its results modeled_spread")
         ids = [c.id for c in self.conventions]
         if len(set(ids)) != len(ids):
             raise ValueError("convention ids must be unique")

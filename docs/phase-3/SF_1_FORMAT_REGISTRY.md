@@ -61,6 +61,20 @@ resolved. The operator accepted the proposals except:
 | C-16 | Costs: the spread at the moment of the fill (stress: the hour's p95), not the hour's mean. Entry filter: no entry in the rollover hours (median spread > 2 x the overall median of the representative profile), in the last 30 min before the weekend close, or with the current spread above its hour's p95 (`filters`) |
 | C-18 | Slippage scenarios 0 / 0.10 / 0.30 USD/oz per fill; 0 is a technical baseline only, performance is judged on the stress scenarios; commission and swap verified from the broker (`costs`) |
 
+Operator CONDITIONAL GO (2026-11-23, before the first registration of v0.2, so v0.2 carries it):
+tolerances EMA 0.01 USD/oz and RSI 0.1 approved; the MT5 historical spread is used only as an
+approximate model, **point in time** (a bar's own spread; hourly statistics for the stress, the
+rollover hours and the spread gate from the 28 days before each decision only), and every
+result based on it is labelled `modeled_spread` (`costs.history_spread`, `history_label`,
+`spread_statistics`). The format refuses a version that declares these rules without the
+point-in-time source or without the label.
+
+Deploy gate (verified before the deploy, 2026-11-23): migration 0010 and its rollback were
+tested on SQLite and on PostgreSQL 18.7 (the production image, by digest): every existing table,
+column, index, constraint and trigger is identical before and after 0010 and after the rollback,
+existing rows survive the rollback, and the rollback drops only the five `factory_*` tables and
+their records (`test_0010_changes_no_existing_table_and_its_rollback_keeps_existing_data`).
+
 Six items still need **recorded evidence** before SF-2 may backtest (the version's `blockers`):
 the MT5 comparison for EMA, RSI and ATR (C-01..03), the bid basis (C-07), the rollover hours
 from a representative profile (C-16) and the broker's commission and swap (C-18). The format

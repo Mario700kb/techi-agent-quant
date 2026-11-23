@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from alembic import command
@@ -184,5 +185,79 @@ def test_strategy_factory_tables_are_append_only_in_the_database(db_url: str) ->
         from sqlalchemy import inspect
 
         assert not {t for t in inspect(db.engine).get_table_names() if t.startswith("factory_")}
+    finally:
+        db.engine.dispose()
+
+
+def _schema(db: Database, skip_prefix: str = "factory_") -> dict[str, Any]:
+    """Columns, indexes, unique and foreign keys, check constraints of every table but the new ones."""
+    from sqlalchemy import inspect
+
+    insp = inspect(db.engine)
+    out: dict[str, Any] = {}
+    for table in sorted(t for t in insp.get_table_names() if not t.startswith(skip_prefix)):
+        out[table] = {
+            "columns": [(c["name"], str(c["type"]), c["nullable"]) for c in insp.get_columns(table)],
+            "indexes": sorted((i["name"], tuple(i["column_names"])) for i in insp.get_indexes(table)),
+            "unique": sorted((u["name"], tuple(u["column_names"])) for u in insp.get_unique_constraints(table)),
+            "fks": sorted((f["name"] or "", f["referred_table"], tuple(f["constrained_columns"]))
+                          for f in insp.get_foreign_keys(table)),
+            "checks": sorted((c["name"] or "", c["sqltext"]) for c in insp.get_check_constraints(table)),
+            "pk": tuple(insp.get_pk_constraint(table)["constrained_columns"]),
+        }  # fmt: skip
+    return out
+
+
+def _triggers(db: Database) -> list[str]:
+    with db.engine.connect() as connection:
+        if db.engine.dialect.name == "postgresql":
+            rows = connection.execute(text("SELECT tgname FROM pg_trigger WHERE NOT tgisinternal"))
+        else:
+            rows = connection.execute(text("SELECT name FROM sqlite_master WHERE type = 'trigger'"))
+        return sorted(r[0] for r in rows if not r[0].startswith("factory_"))
+
+
+def test_0010_changes_no_existing_table_and_its_rollback_keeps_existing_data(db_url: str) -> None:
+    """SF-1 deploy gate (2026-11-23): 0009 -> 0010 adds five tables and changes nothing else;
+    0010 -> 0009 drops exactly those tables (their records are lost, as documented) and keeps
+    every existing table, trigger and row."""
+    config = alembic_config(db_url)
+    command.upgrade(config, "0009")
+    db = Database(db_url)
+    try:
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO dashboard_settings (key, value, updated_at) VALUES ('sf1-probe', '{}', CURRENT_TIMESTAMP)"))  # fmt: skip
+        before, triggers_before = _schema(db), _triggers(db)
+    finally:
+        db.engine.dispose()
+    command.upgrade(config, "0010")
+    db = Database(db_url)
+    try:
+        assert _schema(db) == before and _triggers(db) == triggers_before
+        from sqlalchemy import inspect
+
+        assert sorted(t for t in inspect(db.engine).get_table_names() if t.startswith("factory_")) == [
+            "factory_approvals", "factory_cost_profiles", "factory_datasets",
+            "factory_strategy_versions", "factory_trials"]  # fmt: skip
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO factory_strategy_versions (id, strategy_id, version_label, status, engine,"
+                " instrument, timeframe, spec, registered_at) VALUES (:id, 'SF-T', '0.1', 'RESEARCH',"
+                " 'agent_quant_mt5', 'XAUUSD', 'M5', '{}', CURRENT_TIMESTAMP)"), {"id": "d" * 64})  # fmt: skip
+    finally:
+        db.engine.dispose()
+    command.downgrade(config, "0009")
+    db = Database(db_url)
+    try:
+        from sqlalchemy import inspect
+
+        assert not [t for t in inspect(db.engine).get_table_names() if t.startswith("factory_")]
+        assert _schema(db) == before and _triggers(db) == triggers_before
+        with db.engine.connect() as connection:
+            kept = connection.execute(
+                text("SELECT count(*) FROM dashboard_settings WHERE key = 'sf1-probe'")
+            ).scalar()
+        assert kept == 1  # existing data survives the rollback
     finally:
         db.engine.dispose()

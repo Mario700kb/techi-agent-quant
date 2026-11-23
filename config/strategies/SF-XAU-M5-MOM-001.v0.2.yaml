@@ -1,9 +1,11 @@
 # Strategy Factory: SF-XAU-M5-MOM-001 version 0.2 = version 0.1 with the operator's decisions of
 # 2026-11-23 on C-01..C-18 (most proposals accepted; C-01/02/03, C-08, C-10, C-13, C-16 and C-18
-# corrected by the operator). Every convention is resolved; the ones with "requires" still need
-# recorded evidence (MT5 indicator comparison, bid basis, rollover hours, broker commission and swap)
-# before SF-2 may run a backtest. Experimental specification, not a validated strategy; parameters
-# are not optimised. No backtest, no PAPER, no DEMO, no LIVE in SF-1.
+# corrected by the operator) and the conditions of the operator's CONDITIONAL GO (same day, before
+# the first registration): tolerances EMA 0.01 USD/oz and RSI 0.1 approved; the MT5 historical spread
+# only as an approximate, point-in-time model with results labelled modeled_spread. Every convention
+# is resolved; the ones with "requires" still need recorded evidence before SF-2 may run a backtest.
+# Experimental specification, not a validated strategy; parameters are not optimised.
+# No backtest, no PAPER, no DEMO, no LIVE in SF-1.
 format: techi-strategy/1
 strategy_id: SF-XAU-M5-MOM-001
 version: '0.2'
@@ -124,6 +126,12 @@ costs:
   performance_scenarios_exclude_zero_slippage: true
   commission_source: broker_verified
   swap_source: broker_verified
+  history_spread: bar_spread_point_in_time
+  history_label: modeled_spread
+  spread_statistics:
+    history: trailing_bar_spreads
+    trailing_days: 28
+    live: latest_representative_profile
 optimisation: none
 conventions:
 - id: C-01
@@ -145,7 +153,7 @@ conventions:
     is the canonical formula; equality with MT5 iMA is verified, not assumed.'
   requires:
   - 'MT5 iMA(EMA, close) values exported from the DEMO terminal over the test window: maximum |ours -
-    MT5| after the warm-up reported, tolerance 0.01 USD/oz'
+    MT5| after the warm-up within the approved tolerance of 0.01 USD/oz'
 - id: C-02
   topic: RSI computation
   question: Which RSI smoothing?
@@ -162,8 +170,8 @@ conventions:
     0 gives 100, both 0 give 50; no signal before 10*n bars. Canonical; MT5 iRSI equality verified, not
     assumed.'
   requires:
-  - 'MT5 iRSI(14) values exported over the test window: maximum |ours - MT5| after the warm-up reported,
-    tolerance 0.1 RSI points'
+  - 'MT5 iRSI(14) values exported over the test window: maximum |ours - MT5| after the warm-up within
+    the approved tolerance of 0.1 RSI points'
 - id: C-03
   topic: ATR computation
   question: Which ATR smoothing?
@@ -351,13 +359,14 @@ conventions:
   affects:
   - entries
   status: resolved
-  decision: 'Costs: the spread at the moment of each fill, not the hour''s average (costs.spread_model
-    at_time, stress at the hour''s p95). Entry filter: no new entry in the rollover hours (median spread
-    above 2 x the overall median of the representative profile), in the last 30 minutes before the weekend
-    close, or when the current spread is above the p95 of its UTC hour (filters).'
+  decision: 'Costs: the spread at the moment of the fill, not the hour''s average (stress at the hour''s
+    p95). Entry filter: no new entry in the rollover hours (median spread above 2 x the overall median),
+    in the last 30 minutes before the weekend close, or with the current spread above the p95 of its UTC
+    hour. No information from the future: in a backtest these hourly statistics use only the bars of the
+    28 days before each decision; PAPER uses the latest stored representative profile (costs.spread_statistics).'
   requires:
-  - Rollover hours computed from a stored representative XAUUSD spread profile (five weekdays) and written
-    into the trial settings before the backtest
+  - The point-in-time hourly statistics (28 trailing days) are computed by the engine and recorded per
+    trial; for PAPER a stored representative XAUUSD profile exists before the first decision
 - id: C-17
   topic: History gaps and warm-up
   question: How are missing bars and the first bars of the history treated?
@@ -383,7 +392,8 @@ conventions:
   status: resolved
   decision: 'Slippage per fill, adverse: 0 (technical baseline only, never evidence of performance), 0.10
     and 0.30 USD/oz (stress); performance gates are judged on the stress scenarios. Commission and swap:
-    the broker''s verified values.'
+    the broker''s verified values. Historical spread: the bar''s own MT5 spread (no later information),
+    an approximate model; results are labelled modeled_spread (costs.history_spread, history_label).'
   requires:
   - Commission per lot (round trip) and swap long/short for XAUUSD verified from the broker and recorded
     with their source before the backtest
@@ -391,6 +401,6 @@ filters:
   rollover:
     rule: median_spread_above_multiple
     multiple: 2.0
-    source: representative_profile
+    source: spread_statistics
   weekend_close_buffer_minutes: 30
   spread_gate: above_hour_p95
