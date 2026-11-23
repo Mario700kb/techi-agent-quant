@@ -1185,7 +1185,10 @@ export interface FactoryVersionSummary {
   backtest_ready: boolean;
   blockers: string[];
   open_conventions: number;
-  evidence_needed?: number;
+  /** null when evidence of several broker servers exists: see evidence_needed_by_server (IC-2a). */
+  evidence_needed?: number | null;
+  evidence_needed_by_server?: Record<string, number>;
+  ready_servers?: string[];
 }
 export interface FactoryBundled extends Partial<FactoryVersionSummary> { file: string; valid: boolean; registered?: boolean; error?: string }
 export interface FactoryRegistered extends FactoryVersionSummary { registered_at: string; registered_by: string | null; source_file: string | null }
@@ -1217,7 +1220,6 @@ export interface FactoryVersionDetail extends FactoryRegistered {
   satisfied?: Record<string, { trial: number; kind: string; verdict: string; at: string }>;
   server?: string | null;
   by_server?: Record<string, FactoryServerStatus>;
-  ready_servers?: string[];
 }
 export interface SpreadStats { n: number; median: number; p75: number; p95: number; max: number }
 export interface FactoryCostProfile {

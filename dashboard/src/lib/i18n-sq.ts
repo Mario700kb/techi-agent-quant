@@ -1064,5 +1064,7 @@ export const SQ: Record<string, string> = {
   "verified": "e verifikuar",
   "unverified": "e paverifikuar",
   "{n} open": "{n} të hapura",
+  "ready for a backtest on {servers}": "gati për backtest në {servers}",
+  "decided · evidence needed per server: {list}": "vendosur · provat që duhen sipas serverit: {list}",
   "The decisions table shows the evidence of {server}. Select another server to see its evidence.": "Tabela e vendimeve tregon provat e {server}. Zgjidh një server tjetër për të parë provat e tij.",
 };

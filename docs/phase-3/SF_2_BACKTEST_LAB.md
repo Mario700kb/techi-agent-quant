@@ -146,3 +146,25 @@ Measured locally on the IC Markets exports of 2026-11-23 (nothing recorded): 205
 < 1e-8), median spread 5 points. Week-by-week alignment with MetaQuotes-Demo (EU DST, verified
 by C-07): 139 of 151 weeks match at 0 h, the 12 weeks between the US and the EU DST dates match at
 +1 h in 2024, 2025 and 2026: the IC Markets server follows GMT+2/GMT+3 on the US DST dates.
+
+### IC-2a pre-deployment audit fixes (operator approval, 2026-11-23)
+
+* The export header is read once: a key given twice, or a `#` line after the column line, refuses
+  the file (a trailing `# server=...` could otherwise relabel an export of another broker).
+* `broker-costs` refuses a server without a registered export, like `timezone` (no append-only row
+  under a mistyped "phantom" server).
+* With evidence of several servers the list has no merged count: `evidence_needed` is null and
+  `evidence_needed_by_server` holds one count per server; the badge names the servers and, when one
+  is ready, only that server.
+* The rollback script checks the quote retention (3 000 000) before it touches the env file.
+
+### IC Markets DEMO account (operator statement, 2026-11-23; not recorded as evidence)
+
+Raw Trading Ltd, server `ICMarketsSC-Demo`, DEMO, account type **Standard**, leverage 1:1000,
+symbol XAUUSD. Standard: normally no separate commission, to be verified for XAUUSD. Floating
+spread: use the IC Markets history, never MetaQuotes spreads. A separate REAL account is Raw
+Spread: its commission and cost profile are not used for the DEMO backtest. **C-18 stays
+PENDING** until commission, account currency, swap and contract specification are verified.
+Open point: the export's spread column has a median of 5 points (0.05 USD/oz), which needs
+checking against the Standard account's live XAUUSD spread (the export header does not name the
+account type, the account currency or the leverage).

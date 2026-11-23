@@ -159,6 +159,10 @@ class TestReader:
         (lambda d: d.replace(b"techi-mt5-export/1", b"other/1"), "not a techi-mt5-export"),
         (lambda d: d.replace(b"time,open", b"when,open"), "columns"),
         (lambda d: d.replace(b"PERIOD_M5", b"PERIOD_M7"), "timeframe"),
+        # IC-2a audit: the server is the isolation key; a file cannot relabel itself
+        (lambda d: d + b"# server=MetaQuotes-Demo\n", "header line after the column header"),
+        (lambda d: d.replace(b"# symbol=XAUUSD", b"# server=MetaQuotes-Demo\n# symbol=XAUUSD"), "server given twice"),
+        (lambda d: d.replace(b"time,open", b"# note=x\ntime,open") + b"# server=Other\n", "after the column header"),
     ])  # fmt: skip
     def test_a_wrong_file_is_refused(self, mutate: Callable[[bytes], bytes], match: str) -> None:
         with pytest.raises(mt5_export.ExportError, match=match):
@@ -332,18 +336,27 @@ def test_evidence_needs_a_registered_version_and_a_named_source(
     with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
         with pytest.raises(evidence.EvidenceError, match="register it first"):
             evidence.mt5_evidence(db, "0" * 64, export_bytes(n=80)[0], "op")
-        with pytest.raises(evidence.EvidenceError, match="name the source"):
-            evidence.broker_costs(db, version, server="Test-Demo", commission_per_lot=7,
-                                  currency="USD", source="", operator="op")  # fmt: skip
         with pytest.raises(evidence.EvidenceError, match="name the broker server"):
             evidence.broker_costs(db, version, server=" ", commission_per_lot=7, currency="USD",
                                   source="statement 2026-11", operator="op")  # fmt: skip
         with pytest.raises(evidence.EvidenceError, match="no registered dataset of server"):
             evidence.timezone_rule(db, version, server="Nobody-Demo", rule="fixed_utc",
                                    source="broker page 2026-11-23", operator="op")  # fmt: skip
+        # IC-2a audit: no row under a server without a registered export (a typo stays a refusal)
+        with pytest.raises(evidence.EvidenceError, match="no registered dataset of server"):
+            evidence.broker_costs(db, version, server="Test-Demo", commission_per_lot=7, currency="USD",
+                                  source="statement 2026-11", operator="op")  # fmt: skip
+        assert db.scalars(select(FactoryTrial)).first() is None
+        no_swap = b"\n".join(
+            ln for ln in export_bytes(n=80)[0].split(b"\n") if not ln.startswith(b"# swap_long")
+        )
+        evidence.mt5_evidence(db, version, no_swap, "op")
+        with pytest.raises(evidence.EvidenceError, match="name the source"):
+            evidence.broker_costs(db, version, server="Test-Demo", commission_per_lot=7,
+                                  currency="USD", source="", operator="op")  # fmt: skip
         incomplete = evidence.broker_costs(db, version, server="Test-Demo", commission_per_lot=7, currency="USD",
                                            source="statement 2026-11", operator="op")  # fmt: skip
-        assert incomplete.verdict == "INCOMPLETE"  # no export yet: the swap is unknown
+        assert incomplete.verdict == "INCOMPLETE"  # the export of this server has no swap
 
 
 def test_the_host_command_reads_the_export_on_stdin(make_client: Callable[..., TestClient], settings: Any,
@@ -407,6 +420,17 @@ def test_evidence_of_two_brokers_is_never_merged(make_client: Callable[..., Test
     assert {e["server"] for e in st["evidence"]} == {"Test-Demo", "Other-Demo"}
     detail = client.get(f"/api/v1/factory/versions/{version}").json()
     assert set(detail["by_server"]) == {"Test-Demo", "Other-Demo"} and detail["satisfied"] == {}
+    # IC-2a audit: no merged "0 evidence needed" while nothing is ready; one count per server
+    assert detail["evidence_needed"] is None and not detail["backtest_ready"]
+    assert detail["evidence_needed_by_server"] == {
+        "Test-Demo": 2,
+        "Other-Demo": 2,
+    }  # A: C-16, C-18; B: C-07, C-16
+    row = client.get("/api/v1/factory/strategies").json()["versions"][0]
+    assert (
+        row["evidence_needed"] is None
+        and row["evidence_needed_by_server"] == detail["evidence_needed_by_server"]
+    )
 
 
 def test_c07_of_another_server_comes_from_its_own_tick_export(

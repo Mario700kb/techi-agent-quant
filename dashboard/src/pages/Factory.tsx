@@ -39,10 +39,17 @@ export function FactoryPage() {
   );
 }
 
-function ReadyBadge({ ready, open, evidence }: { ready: boolean | undefined; open: number | undefined; evidence?: number }) {
+/** IC-2a audit: with evidence of several broker servers the count is per server (never one merged
+ * number, never "0 needed" while nothing is ready). */
+export function ReadyBadge({ ready, open, evidence, perServer, readyServers }: { ready: boolean | undefined; open: number | undefined; evidence?: number | null; perServer?: Record<string, number>; readyServers?: string[] }) {
   const t = useT();
+  const servers = Object.keys(perServer ?? {}).sort();
   if (ready) return <Badge tone="ok">{t("ready for a backtest")}</Badge>;
   if (open) return <Badge tone="warn">{t("{n} open decisions", { n: open })}</Badge>;
+  if (servers.length > 1) {
+    if (readyServers?.length) return <Badge tone="ok">{t("ready for a backtest on {servers}", { servers: readyServers.join(", ") })}</Badge>;
+    return <Badge tone="info">{t("decided · evidence needed per server: {list}", { list: servers.map((s) => `${s} ${perServer![s]}`).join(" · ") })}</Badge>;
+  }
   return <Badge tone="info">{t("decided · {n} evidence item(s) needed", { n: evidence ?? 0 })}</Badge>;
 }
 
@@ -85,7 +92,7 @@ function VersionsCard() {
                   { key: "status", header: "Status", cell: (r) => <Badge tone="neutral">{r.status}</Badge> },
                   { key: "market", header: "Market", cell: (r) => <span className="text-xs">{r.instrument} · {r.timeframe}</span> },
                   { key: "hash", header: "Version id", hideBelow: "md", cell: (r) => <span className="font-mono text-[11px] text-ink-3" title={r.version_id}>{r.version_id.slice(0, 12)}</span> },
-                  { key: "ready", header: "Backtest", cell: (r) => <ReadyBadge ready={r.backtest_ready} open={r.open_conventions} evidence={r.evidence_needed} /> },
+                  { key: "ready", header: "Backtest", cell: (r) => <ReadyBadge ready={r.backtest_ready} open={r.open_conventions} evidence={r.evidence_needed} perServer={r.evidence_needed_by_server} readyServers={r.ready_servers} /> },
                   { key: "when", header: "Registered", hideBelow: "lg", cell: (r) => <Timestamp iso={r.registered_at} /> },
                 ]}
               />

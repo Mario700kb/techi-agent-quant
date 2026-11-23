@@ -65,10 +65,17 @@ def parse(data: bytes) -> Export:
     text = data.decode("utf-8-sig") if data[:3] == b"\xef\xbb\xbf" else data.decode("latin-1")
     meta: dict[str, str] = {}
     body: list[str] = []
-    for line in text.splitlines():
+    # IC-2a audit: the header (and so the broker server) is written once, before the column line;
+    # a repeated key or a "#" line among the bars would silently relabel the file: refused
+    for number, line in enumerate(text.splitlines(), start=1):
         if line.startswith("#"):
+            if body:
+                raise ExportError(f"line {number}: a header line after the column header")
             key, _, value = line[1:].strip().partition("=")
-            meta[key.strip()] = value.strip()
+            key = key.strip()
+            if key in meta:
+                raise ExportError(f"line {number}: header {key} given twice")
+            meta[key] = value.strip()
         elif line.strip():
             body.append(line)
     if meta.get("format") != FORMAT:

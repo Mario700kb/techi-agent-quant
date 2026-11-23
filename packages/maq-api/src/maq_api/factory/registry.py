@@ -96,8 +96,15 @@ def _evidence(session: Session, version_id: str) -> dict[str, Any]:
     from maq_api.factory import evidence
 
     st = evidence.status(session, version_id)
+    # IC-2a audit: evidence is counted per broker server; with several servers there is no single
+    # count (``evidence_needed`` is None, never 0) and each server has its own
+    per_server = {
+        srv: sum(1 for b in v["open"] if "needs evidence" in b)
+        for srv, v in st["by_server"].items()
+    }
+    needed = sum(1 for b in st["open"] if "needs evidence" in b) if len(per_server) <= 1 else None
     return {"blockers": st["open"], "backtest_ready": st["backtest_ready"],
-            "evidence_needed": sum(1 for b in st["open"] if "needs evidence" in b),
+            "evidence_needed": needed, "evidence_needed_by_server": per_server,
             "evidence": st["evidence"], "satisfied": st["satisfied"], "timezone": st["timezone"],
             "server": st["server"], "by_server": st["by_server"], "ready_servers": st["ready_servers"]}  # fmt: skip
 

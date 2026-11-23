@@ -200,9 +200,7 @@ def broker_costs(session: Session, version_id: str, *, server: str, commission_p
     """C-18 of one server: the operator's verified commission; the swap comes from the latest MT5
     export of the same server (never from another broker's export)."""
     _version(session, version_id)
-    clean = (server or "").strip()
-    if not clean:
-        raise EvidenceError("name the broker server (--server, as in the export header)")
+    clean = _known_server(session, server)  # never a row under a mistyped (phantom) server
     if commission_per_lot < 0 or commission_per_lot > 1000:
         raise EvidenceError("commission per lot (round trip) must be 0..1000")
     if len(source.strip()) < 5:

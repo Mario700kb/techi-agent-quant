@@ -136,6 +136,25 @@ describe("Strategy Factory · a decided version", () => {
   });
 });
 
+describe("Strategy Factory · evidence of two broker servers (IC-2a audit)", () => {
+  it("never says 0 evidence items are needed; it counts per server", async () => {
+    const decided = { ...SUMMARY, version: "0.2", open_conventions: 0, evidence_needed: null, evidence_needed_by_server: { "MetaQuotes-Demo": 2, "ICMarketsSC-Demo": 3 }, ready_servers: [] };
+    const listed: FactoryStrategies = { versions: [{ ...decided, registered_at: DETAIL.registered_at, registered_by: "op-1", source_file: FILE }], bundled: [] };
+    mockApi(scenarios.loaded, { "factory/strategies": listed, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
+    renderApp("/factory");
+    expect(await screen.findByText("decided · evidence needed per server: ICMarketsSC-Demo 3 · MetaQuotes-Demo 2")).toBeInTheDocument();
+    expect(screen.queryByText(/0 evidence item/)).toBeNull();
+  });
+
+  it("names the server that is ready, and only that one", async () => {
+    const ready = { ...SUMMARY, version: "0.2", open_conventions: 0, evidence_needed: null, evidence_needed_by_server: { "MetaQuotes-Demo": 2, "ICMarketsSC-Demo": 0 }, ready_servers: ["ICMarketsSC-Demo"] };
+    const listed: FactoryStrategies = { versions: [{ ...ready, registered_at: DETAIL.registered_at, registered_by: "op-1", source_file: FILE }], bundled: [] };
+    mockApi(scenarios.loaded, { "factory/strategies": listed, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
+    renderApp("/factory");
+    expect(await screen.findByText("ready for a backtest on ICMarketsSC-Demo")).toBeInTheDocument();
+  });
+});
+
 describe("exactPercent", () => {
   it("never rounds a fractional risk to 0 % and keeps whole percents short", () => {
     expect(exactPercent(0.0025)).toBe("0.25%");
