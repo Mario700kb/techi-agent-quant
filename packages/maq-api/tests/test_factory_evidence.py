@@ -109,6 +109,30 @@ class TestReader:
             mt5_export.bid_basis_evidence(mt5_export.parse(data), [])["verdict"] == "INCONCLUSIVE"
         )
 
+    def test_the_legacy_close_proximity_result_is_kept_but_never_decides(self) -> None:
+        """Operator decision 2026-11-23: the replaced C-07 method stays in the record beside the
+        containment verdict, information only."""
+        data, quotes = export_bytes()
+        exp = mt5_export.parse(data)
+        # one more bid per bar 5 s before its end, at the bar low (inside the range): its close is
+        # usually nearer the ask, so the legacy test fails while every bid stays inside the bar
+        utc = mt5_export.utc_times(exp)
+        late = [
+            (utc[i] + timedelta(minutes=5, seconds=-5), exp.low[i], exp.low[i] + 0.23)
+            for i in range(exp.rows)
+        ]
+        res = mt5_export.bid_basis_evidence(exp, quotes + late)
+        legacy = res["legacy_close_proximity"]
+        assert legacy["method"] == "close_proximity" and legacy["verdict"] == "FAIL"
+        assert legacy["informational_only"] is True and legacy["compared"] >= 100
+        assert (
+            res["method"] == "containment" and res["verdict"] == "PASS"
+        )  # the legacy FAIL decides nothing
+        assert (
+            mt5_export.bid_basis_evidence(exp, [])["legacy_close_proximity"]["verdict"]
+            == "INCONCLUSIVE"
+        )
+
     def test_a_wrong_time_alignment_or_too_few_quotes_is_inconclusive(self) -> None:
         data, quotes = export_bytes()
         exp = mt5_export.parse(data)
