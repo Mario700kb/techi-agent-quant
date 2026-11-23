@@ -44,6 +44,9 @@ services:
       # Off unless the host env sets TECHI_ENABLE_PAID_ANALYSIS=1; any other value stays off.
       # Every run still needs an enabled account, a request and a one-time confirmation.
       MAQ_API_ENABLE_PAID_ANALYSIS: ${TECHI_ENABLE_PAID_ANALYSIS:-0}
+      # Recorded broker quotes kept (rows, all instruments; ~4 000 rows/h). Operator decision
+      # 2026-11-23 (SF-2A): 3 000 000 (about 30 days) for the Strategy Factory spread profile.
+      MAQ_API_SNAPSHOT_RETENTION: ${TECHI_SNAPSHOT_RETENTION:-50000}
       # Phase 3.4: Binance Spot PUBLIC market data (no key, no account, no orders). Off unless
       # the host env sets TECHI_ENABLE_BINANCE=1; the feed also refuses to start until the
       # reachability gate T-BINR-01 date is recorded (TECHI_BINANCE_REACHABILITY_PASSED).

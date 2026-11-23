@@ -71,8 +71,9 @@ def capture(client: TestClient) -> dict[str, Any]:
 
 def shape(value: Any) -> Any:
     if isinstance(value, dict):
-        # Maps keyed by data (instrument -> lots, ...) have no fixed keys.
-        if value and all(isinstance(k, str) and k.isupper() for k in value):
+        # Maps keyed by data (instrument -> lots, UTC hour "00".."23" -> spread, ...) have no
+        # fixed keys; the hour keys depend on the time of the run.
+        if value and all(isinstance(k, str) and (k.isupper() or k.isdigit()) for k in value):
             return "map"
         return {k: shape(v) for k, v in sorted(value.items())}
     if isinstance(value, list):

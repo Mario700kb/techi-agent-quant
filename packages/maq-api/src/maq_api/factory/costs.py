@@ -43,13 +43,15 @@ def _stats(values: list[float]) -> dict[str, float | int]:
 def profile(session: Session, instrument: str, since: datetime | None = None,
             until: datetime | None = None) -> dict[str, Any]:  # fmt: skip
     """The spread profile of ``instrument`` (read only)."""
+    # the window uses observed_at (index ix_snapshots_instrument_observed: millions of rows since
+    # SF-2A); a frozen quote repeats its broker tick time in observation order and counts once
     query = (select(MarketSnapshot.quote_time, MarketSnapshot.bid, MarketSnapshot.ask)
              .where(MarketSnapshot.instrument == instrument, MarketSnapshot.source == SOURCE)
-             .order_by(MarketSnapshot.quote_time, MarketSnapshot.id))  # fmt: skip
+             .order_by(MarketSnapshot.observed_at, MarketSnapshot.id))  # fmt: skip
     if since is not None:
-        query = query.where(MarketSnapshot.quote_time >= since)
+        query = query.where(MarketSnapshot.observed_at >= since)
     if until is not None:
-        query = query.where(MarketSnapshot.quote_time <= until)
+        query = query.where(MarketSnapshot.observed_at <= until)
     by_hour: dict[int, list[float]] = defaultdict(list)
     seen_time = None
     days: set[str] = set()

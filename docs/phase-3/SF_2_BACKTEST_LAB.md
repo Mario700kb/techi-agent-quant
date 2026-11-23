@@ -85,3 +85,22 @@ model-free guard against a result that chance alone explains.
 | Benchmarks | Seeded random entries with the same number of trades, side mix and holding time (200 seeds); flat (zero) |
 | Gates (all on the stress scenarios) | G1 out-of-sample expectancy per trade > 0 after costs at 0.10 slippage; G2 out-of-sample net result above the 95th percentile of the random benchmark; G3 maximum drawdown <= 10 % of the starting balance; G4 deflated Sharpe probability >= 0.95 counting every backtest trial of this strategy; G5 at least 100 out-of-sample trades |
 | Verdict | PASS only if every gate passes; otherwise FAIL or INCONCLUSIVE (G5). No parameter is changed after a result; a change is a new version and a new trial |
+
+## C-07 method and quote retention (operator decisions, 2026-11-23)
+
+The first real export (MetaQuotes-Demo, the system's DEMO server; 203 120 M5 bars 2024-01-02 ..
+2026-11-23) showed that comparing a bar close with the nearest 10-second quote sample is too
+noisy (gold moves more than half a spread in seconds: 62 % "closer to bid" on 162 bars). The
+operator replaced it with the **containment** method (`mt5_export.bid_basis_evidence`): every
+recorded quote (broker tick time) is placed in its bar; bid bars hold every recorded bid within
+their high/low while the ask (bid + spread) leaves the range above the high now and then. PASS:
+>= 99.9 % of the bids inside, at least one ask above a high, no bid below a low, >= 100 bars and
+>= 1000 quotes, and the export's offset must align better than offset +/- 1 h. On that export:
+4 771 quotes in 163 bars, every bid inside (0 outside), 52 asks above the high, 0 below the low;
++2 h alignment 100 % vs about 20 % at +1 h / +3 h. (This proves the current offset only; the
+historical rule stays D-SF-9.)
+
+The quote history was capped at 50 000 rows for all instruments (about 13 hours), so the spread
+profile could never become representative. The operator set `TECHI_SNAPSHOT_RETENTION=3000000`
+(about 30 days, ~600 MB); the pruning now deletes by id (one index lookup) instead of counting
+the table every 10 s, and the profile window uses the indexed `observed_at`.
