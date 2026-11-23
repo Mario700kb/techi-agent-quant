@@ -47,6 +47,26 @@ versions); snapshot retention is not implemented (≈ 35 MB/week; decided with t
 Approving them (as proposed or changed) produces `SF-XAU-M5-MOM-001.v0.2.yaml` with every
 convention `resolved`; only that version can enter SF-2.
 
+## Version 0.2 (operator decisions, 2026-11-23)
+
+`config/strategies/SF-XAU-M5-MOM-001.v0.2.yaml`: the same rules as v0.1, every convention
+resolved. The operator accepted the proposals except:
+
+| ID | Decision |
+| --- | --- |
+| C-01/02/03 | Formulas and initialisation fixed in the decision text (EMA SMA seed and 10 x n warm-up, Wilder RSI with its edge cases, ATR = simple mean of TR); equality with MT5 iMA/iRSI/iATR is **verified, not assumed** (evidence: MT5 values exported over the test window, tolerances 0.01 USD/oz, 0.1 RSI point, 0.01 USD/oz; an ATR difference is documented, never hidden) |
+| C-08 | Without veto: open of t+1. With veto: the first executable quote after the answer, if it arrives within **120 s** of the close of t; later: no trade (`execution.veto`) |
+| C-10 | A gap fills at the first real executable price after it (bar open; first tick with ticks), never at the theoretical level (`execution.gap_fill`) |
+| C-13 | UTC day; daily loss = realised after costs **+ unrealised** of the open position; at -2 % only new entries are blocked, the open position keeps SL/TP/time (`risk.daily_loss_basis`, `risk.on_daily_loss`) |
+| C-16 | Costs: the spread at the moment of the fill (stress: the hour's p95), not the hour's mean. Entry filter: no entry in the rollover hours (median spread > 2 x the overall median of the representative profile), in the last 30 min before the weekend close, or with the current spread above its hour's p95 (`filters`) |
+| C-18 | Slippage scenarios 0 / 0.10 / 0.30 USD/oz per fill; 0 is a technical baseline only, performance is judged on the stress scenarios; commission and swap verified from the broker (`costs`) |
+
+Six items still need **recorded evidence** before SF-2 may backtest (the version's `blockers`):
+the MT5 comparison for EMA, RSI and ATR (C-01..03), the bid basis (C-07), the rollover hours
+from a representative profile (C-16) and the broker's commission and swap (C-18). The format
+gained optional fields for these decisions; the canonical JSON leaves absent (None) fields out,
+so adding an optional field later never changes the id of a version that does not use it.
+
 ## Not changed
 
 F17.1 / F18-C1 PAPER logic and history, the risk engine, `BROKER_WRITES_LOCKED = True`, the

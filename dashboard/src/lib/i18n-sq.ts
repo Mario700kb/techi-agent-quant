@@ -1054,4 +1054,8 @@ export const SQ: Record<string, string> = {
   "Representative": "Përfaqësues",
   "yes": "po",
   "no": "jo",
+  "decided · {n} evidence item(s) needed": "vendosur · duhen {n} prova",
+  "Evidence needed": "Provat që duhen",
+  "Decisions": "Vendimet",
+  "proposal": "propozim",
 };

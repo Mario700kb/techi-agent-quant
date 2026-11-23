@@ -27,11 +27,11 @@ export function FactoryPage() {
   );
 }
 
-function ReadyBadge({ ready, open }: { ready: boolean | undefined; open: number | undefined }) {
+function ReadyBadge({ ready, open, evidence }: { ready: boolean | undefined; open: number | undefined; evidence?: number }) {
   const t = useT();
-  return ready
-    ? <Badge tone="ok">{t("ready for a backtest")}</Badge>
-    : <Badge tone="warn">{t("{n} open decisions", { n: open ?? 0 })}</Badge>;
+  if (ready) return <Badge tone="ok">{t("ready for a backtest")}</Badge>;
+  if (open) return <Badge tone="warn">{t("{n} open decisions", { n: open })}</Badge>;
+  return <Badge tone="info">{t("decided · {n} evidence item(s) needed", { n: evidence ?? 0 })}</Badge>;
 }
 
 function VersionsCard() {
@@ -73,7 +73,7 @@ function VersionsCard() {
                   { key: "status", header: "Status", cell: (r) => <Badge tone="neutral">{r.status}</Badge> },
                   { key: "market", header: "Market", cell: (r) => <span className="text-xs">{r.instrument} · {r.timeframe}</span> },
                   { key: "hash", header: "Version id", hideBelow: "md", cell: (r) => <span className="font-mono text-[11px] text-ink-3" title={r.version_id}>{r.version_id.slice(0, 12)}</span> },
-                  { key: "ready", header: "Backtest", cell: (r) => <ReadyBadge ready={r.backtest_ready} open={r.open_conventions} /> },
+                  { key: "ready", header: "Backtest", cell: (r) => <ReadyBadge ready={r.backtest_ready} open={r.open_conventions} evidence={r.evidence_needed} /> },
                   { key: "when", header: "Registered", hideBelow: "lg", cell: (r) => <Timestamp iso={r.registered_at} /> },
                 ]}
               />
@@ -103,7 +103,7 @@ function BundledRow({ file, busy, onRegister }: { file: FactoryBundled; busy: bo
     <div className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
       <span className="font-mono text-xs text-ink">{file.file}</span>
       <span className="text-xs text-ink-3">{file.instrument} · {file.timeframe}</span>
-      <ReadyBadge ready={file.backtest_ready} open={file.open_conventions} />
+      <ReadyBadge ready={file.backtest_ready} open={file.open_conventions} evidence={file.evidence_needed} />
       <span className="ml-auto"><Button onClick={onRegister} disabled={busy}>{t("Register version")}</Button></span>
     </div>
   );
@@ -167,7 +167,7 @@ function SpecView({ spec, versionId }: { spec: FactorySpec; versionId: string })
         ]} />
       </Grid>
       <div>
-        <div className="mb-2 text-sm font-medium text-ink"><T>Open decisions</T></div>
+        <div className="mb-2 text-sm font-medium text-ink"><T>Decisions</T></div>
         <DataTable
           dense
           rows={spec.conventions}
@@ -176,7 +176,8 @@ function SpecView({ spec, versionId }: { spec: FactorySpec; versionId: string })
             { key: "id", header: "ID", cell: (c) => <span className="font-mono text-xs">{c.id}</span> },
             { key: "topic", header: "Topic", cell: (c) => <span className="text-xs font-medium text-ink">{c.topic}</span> },
             { key: "q", header: "Question", wrap: true, hideBelow: "lg", cell: (c) => <span className="text-xs">{c.question}</span> },
-            { key: "p", header: "Proposal", wrap: true, cell: (c) => <span className="text-xs">{c.proposal ?? DASH}</span> },
+            { key: "p", header: "Decision", wrap: true, cell: (c) => <span className="text-xs">{c.decision ?? c.proposal ?? DASH}{c.status !== "resolved" && c.proposal ? ` (${t("proposal")})` : ""}</span> },
+            { key: "e", header: "Evidence needed", wrap: true, hideBelow: "md", cell: (c) => <span className="text-xs text-amber-600 dark:text-amber-400">{(c.requires ?? []).join(" · ") || DASH}</span> },
             { key: "s", header: "State", cell: (c) => c.status === "resolved" ? <Badge tone="ok">{t("decided")}</Badge> : <Badge tone="warn">{t("open")}</Badge> },
           ]}
         />

@@ -66,6 +66,7 @@ describe("Strategy Factory", () => {
     expect(screen.getByText("close > hh10")).toBeInTheDocument();
     expect(screen.getByText("stop loss first")).toBeInTheDocument();
     expect(screen.getByText("EMA computation")).toBeInTheDocument();
+    expect(screen.getAllByText(/\(proposal\)/).length).toBe(2);
     for (const button of screen.queryAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
   });
 
@@ -98,6 +99,15 @@ describe("Strategy Factory", () => {
     expect(await screen.findByText("Versionet e strategjive")).toBeInTheDocument();
     expect(screen.getByText("Ende jo përfaqësues")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /Fabrika e strategjive/ }).length).toBeGreaterThan(0);
+  });
+});
+
+describe("Strategy Factory · a decided version", () => {
+  it("says it is decided and lists the evidence still needed", async () => {
+    const decided = { ...SUMMARY, version: "0.2", open_conventions: 0, evidence_needed: 6 };
+    mockApi(scenarios.loaded, { "factory/strategies": { versions: [], bundled: [{ file: "SF-XAU-M5-MOM-001.v0.2.yaml", valid: true, registered: false, ...decided }] }, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
+    renderApp("/factory");
+    expect(await screen.findByText("decided · 6 evidence item(s) needed")).toBeInTheDocument();
   });
 });
 

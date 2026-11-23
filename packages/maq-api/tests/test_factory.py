@@ -20,6 +20,7 @@ from maq_api.factory.spec import StrategySpec, load
 
 REPO = Path(__file__).resolve().parents[3]
 OFFICIAL = REPO / "config" / "strategies" / "SF-XAU-M5-MOM-001.v0.1.yaml"
+DECIDED = REPO / "config" / "strategies" / "SF-XAU-M5-MOM-001.v0.2.yaml"
 FILE = OFFICIAL.name
 
 
@@ -84,7 +85,7 @@ class TestFormat:
             "bid",
             "ask",
         )
-        assert spec.costs.model_dump() == dict.fromkeys(
+        assert spec.costs.model_dump(exclude_none=True) == dict.fromkeys(
             ("spread", "commission", "slippage", "swap"), "required"
         )
         assert spec.optimisation == "none"
@@ -141,6 +142,57 @@ class TestFormat:
             StrategySpec.model_validate(data)
 
 
+class TestDecidedVersion:
+    """v0.2: the operator's decisions of 2026-11-23 on C-01..C-18."""
+
+    def test_every_convention_is_decided_and_only_evidence_blocks_the_backtest(self) -> None:
+        spec = load(yaml.safe_load(DECIDED.read_text(encoding="utf-8")))
+        assert spec.version == "0.2" and all(
+            c.status == "resolved" and c.decision for c in spec.conventions
+        )
+        needs = [b for b in spec.blockers() if "needs evidence" in b]
+        assert len(needs) == len(spec.blockers()) == 6
+        assert {b.split()[0] for b in needs} == {"C-01", "C-02", "C-03", "C-07", "C-16", "C-18"}
+
+    def test_the_operators_corrections_are_in_the_rules(self) -> None:
+        spec = load(yaml.safe_load(DECIDED.read_text(encoding="utf-8")))
+        assert spec.execution.veto is not None and spec.execution.veto.deadline_seconds == 120
+        assert (
+            spec.execution.veto.on_late == "skip"
+            and spec.execution.gap_fill == "first_executable_price"
+        )
+        assert (spec.risk.daily_loss_basis, spec.risk.on_daily_loss) == (
+            "realized_and_unrealized",
+            "block_new_entries",
+        )
+        f = spec.filters
+        assert f is not None and f.rollover is not None and f.rollover.multiple == 2.0
+        assert f.weekend_close_buffer_minutes == 30 and f.spread_gate == "above_hour_p95"
+        c = spec.costs
+        assert c.spread_model == "at_time" and c.spread_stress == "hour_p95"
+        assert (
+            c.slippage_scenarios == [0.0, 0.10, 0.30]
+            and c.performance_scenarios_exclude_zero_slippage
+        )
+        assert c.commission_source == c.swap_source == "broker_verified"
+        assert (
+            "NOT assumed equivalent to MT5"
+            in next(x for x in spec.conventions if x.id == "C-03").decision
+        )  # type: ignore[operator]
+        # the strategy's own rules are unchanged from v0.1
+        base = load(official())
+        assert spec.indicators == base.indicators and spec.entries == base.entries
+        assert spec.exits == base.exits and spec.version_id() != base.version_id()
+
+    def test_an_optional_field_left_out_does_not_change_the_id(self) -> None:
+        canonical = load(official()).canonical()
+        assert (
+            '"filters"' not in canonical
+            and '"veto"' not in canonical
+            and '"requires"' not in canonical
+        )
+
+
 # --------------------------------------------------------------------------- the registry (API)
 def test_a_bundled_file_is_registered_once_and_never_changes(
     make_client: Callable[..., TestClient],
@@ -149,6 +201,12 @@ def test_a_bundled_file_is_registered_once_and_never_changes(
     listing = client.get("/api/v1/factory/strategies").json()
     bundled = {b["file"]: b for b in listing["bundled"]}
     assert listing["versions"] == [] and bundled[FILE]["registered"] is False
+    decided = bundled["SF-XAU-M5-MOM-001.v0.2.yaml"]
+    assert (
+        decided["open_conventions"] == 0
+        and decided["evidence_needed"] == 6
+        and not decided["backtest_ready"]
+    )
     assert bundled[FILE]["backtest_ready"] is False and bundled[FILE]["open_conventions"] == 18
     first = client.post("/api/v1/factory/versions", json={"file": FILE})
     assert first.status_code == 201 and first.json()["created"] is True

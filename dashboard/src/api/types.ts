@@ -1185,12 +1185,13 @@ export interface FactoryVersionSummary {
   backtest_ready: boolean;
   blockers: string[];
   open_conventions: number;
+  evidence_needed?: number;
 }
 export interface FactoryBundled extends Partial<FactoryVersionSummary> { file: string; valid: boolean; registered?: boolean; error?: string }
 export interface FactoryRegistered extends FactoryVersionSummary { registered_at: string; registered_by: string | null; source_file: string | null }
 export interface FactoryStrategies { versions: FactoryRegistered[]; bundled: FactoryBundled[] }
 export interface FactoryCondition { op: "gt" | "lt" | "ge" | "le" | "between"; left: string; right?: number | string | { factor: number; of: string } | null; low?: number | null; high?: number | null; bounds?: "inclusive" | "exclusive" | null }
-export interface FactoryConvention { id: string; topic: string; question: string; options: string[]; proposal: string | null; affects: string[]; status: "unresolved" | "resolved"; decision: string | null }
+export interface FactoryConvention { id: string; topic: string; question: string; options: string[]; proposal: string | null; affects: string[]; status: "unresolved" | "resolved"; decision: string | null; requires?: string[] | null }
 export interface FactorySpec {
   strategy_id: string; version: string; status: string; engine: string; instrument: string; timeframe: string; type: string; description: string;
   indicators: Record<string, { kind: string; period: number; source: string; exclude_current: boolean }>;

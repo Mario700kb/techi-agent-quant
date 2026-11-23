@@ -58,6 +58,7 @@ def summary(spec: StrategySpec) -> dict[str, Any]:
         "timeframe": spec.timeframe, "type": spec.type, "backtest_ready": not blockers,
         "blockers": blockers,
         "open_conventions": sum(1 for c in spec.conventions if c.status == "unresolved"),
+        "evidence_needed": sum(len(c.requires or []) for c in spec.conventions),
     }  # fmt: skip
 
 

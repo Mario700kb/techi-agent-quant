@@ -94,6 +94,9 @@ class Risk(_Model):
     max_trades_per_day: Annotated[int, Field(ge=1, le=500)] | None = None
     max_daily_loss: Annotated[float, Field(gt=0)] | None = None
     cooldown_bars: Annotated[int, Field(ge=0, le=10_000)] = 0
+    # what the daily loss counts, and what reaching it does (optional: absent in older versions)
+    daily_loss_basis: Literal["realized", "realized_and_unrealized"] | None = None
+    on_daily_loss: Literal["block_new_entries", "close_and_block"] | None = None
 
     @model_validator(mode="after")
     def _hard_limits(self) -> Risk:
@@ -116,12 +119,23 @@ class SidePrices(_Model):
     exit: Literal["ask", "bid"]
 
 
+class VetoExecution(_Model):
+    """The variant with the AI veto: entry at the first executable quote after the answer."""
+
+    deadline_seconds: Annotated[int, Field(ge=1, le=600)]  # counted from the close of bar t
+    entry: Literal["first_executable_after_response"] = "first_executable_after_response"
+    on_late: Literal["skip"] = "skip"
+
+
 class Execution(_Model):
     closed_bars_only: Literal[True] = True
     entry: Literal["next_executable_price"] = "next_executable_price"
     buy: SidePrices = SidePrices(entry="ask", exit="bid")
     sell: SidePrices = SidePrices(entry="bid", exit="ask")
     intrabar_conflict: Literal["sl_first"] = "sl_first"
+    # a level crossed by a gap fills at the first executable price after it, never at the level
+    gap_fill: Literal["first_executable_price"] | None = None
+    veto: VetoExecution | None = None
 
     @model_validator(mode="after")
     def _sides(self) -> Execution:
@@ -142,6 +156,33 @@ class Costs(_Model):
     commission: Literal["required"] = "required"
     slippage: Literal["required"] = "required"
     swap: Literal["required"] = "required"
+    # "at_time": the spread at the moment of the fill (a recorded quote; in a bar history the
+    # bar's spread, never below the hour's median of the representative profile)
+    spread_model: Literal["at_time"] | None = None
+    spread_stress: Literal["hour_p95"] | None = None
+    # adverse slippage per fill in price units; 0 is a technical baseline only
+    slippage_scenarios: (
+        Annotated[list[Annotated[float, Field(ge=0, le=50)]], Field(min_length=1, max_length=6)]
+        | None
+    ) = None
+    performance_scenarios_exclude_zero_slippage: bool | None = None
+    commission_source: Literal["broker_verified"] | None = None
+    swap_source: Literal["broker_verified"] | None = None
+
+
+class RolloverFilter(_Model):
+    """No new entry in the hours whose median spread exceeds ``multiple`` x the overall median
+    of the representative spread profile (computed, then fixed before a backtest)."""
+
+    rule: Literal["median_spread_above_multiple"] = "median_spread_above_multiple"
+    multiple: Annotated[float, Field(gt=1, le=20)]
+    source: Literal["representative_profile"] = "representative_profile"
+
+
+class Filters(_Model):
+    rollover: RolloverFilter | None = None
+    weekend_close_buffer_minutes: Annotated[int, Field(ge=1, le=600)] | None = None
+    spread_gate: Literal["above_hour_p95"] | None = None  # no entry when the spread is above it
 
 
 class Convention(_Model):
@@ -152,7 +193,11 @@ class Convention(_Model):
     proposal: Annotated[str, Field(max_length=600)] | None = None
     affects: Annotated[list[str], Field(max_length=12)] = []
     status: Literal["unresolved", "resolved"] = "unresolved"
-    decision: Annotated[str, Field(max_length=600)] | None = None
+    decision: Annotated[str, Field(max_length=900)] | None = None
+    # evidence SF-2 must record before a backtest (a resolved decision can still need it)
+    requires: Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=6)] | None = (
+        None
+    )
 
     @model_validator(mode="after")
     def _decided(self) -> Convention:
@@ -177,6 +222,7 @@ class StrategySpec(_Model):
     risk: Risk
     execution: Execution = Execution()
     costs: Costs = Costs()
+    filters: Filters | None = None
     optimisation: Literal["none"] = "none"
     conventions: Annotated[list[Convention], Field(max_length=40)] = []
 
@@ -232,8 +278,10 @@ class StrategySpec(_Model):
 
     # ------------------------------------------------------------------ identity and readiness
     def canonical(self) -> str:
-        return json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"),
-                          ensure_ascii=False)  # fmt: skip
+        """Sorted-key JSON without absent (None) fields, so an optional field added to the format
+        later does not change the id of a version that does not use it."""
+        return json.dumps(self.model_dump(mode="json", exclude_none=True), sort_keys=True,
+                          separators=(",", ":"), ensure_ascii=False)  # fmt: skip
 
     def version_id(self) -> str:
         return hashlib.sha256(self.canonical().encode("utf-8")).hexdigest()
@@ -243,6 +291,7 @@ class StrategySpec(_Model):
         out = [
             f"{c.id} unresolved: {c.topic}" for c in self.conventions if c.status == "unresolved"
         ]
+        out += [f"{c.id} needs evidence: {r}" for c in self.conventions for r in (c.requires or [])]
         if self.status in ("RETIRED", "REJECTED"):
             out.append(f"status {self.status}")
         return out
