@@ -85,3 +85,27 @@ model-free guard against a result that chance alone explains.
 | Benchmarks | Seeded random entries with the same number of trades, side mix and holding time (200 seeds); flat (zero) |
 | Gates (all on the stress scenarios) | G1 out-of-sample expectancy per trade > 0 after costs at 0.10 slippage; G2 out-of-sample net result above the 95th percentile of the random benchmark; G3 maximum drawdown <= 10 % of the starting balance; G4 deflated Sharpe probability >= 0.95 counting every backtest trial of this strategy; G5 at least 100 out-of-sample trades |
 | Verdict | PASS only if every gate passes; otherwise FAIL or INCONCLUSIVE (G5). No parameter is changed after a result; a change is a new version and a new trial |
+
+## SF-2B (local development, synthetic data only — not deployed, never run on real data)
+
+`maq_api/factory/engine.py` (intraday bar engine) and `maq_api/factory/protocol.py` (split,
+hold-out guard, metrics, random benchmark, deflated Sharpe, gates). There is **no command and no
+route** that runs them on a real dataset; that needs D-SF-9, the six evidence items, the
+protocol approval and a separate release.
+
+Synthetic tests (`tests/test_factory_engine.py`, deterministic): entry at the next open at the
+ask; stop first inside one bar; a gap through the stop fills at the open, a target gap at the
+target; the time exit at the open of entry + max_bars; a SELL triggers on the ask (bid + spread);
+the size risks the fraction including the commission and is floored, below the minimum no trade;
+cooldown; trades per UTC day; the daily loss blocks new entries until the next UTC day; swap only
+across a verified rollover instant (otherwise `swap_modelled: false`, never invented); trades and
+equity never depend on later bars; the same input gives the same digest; v0.2 runs with its
+filters (no Friday entry before a Friday close is known from history); the split is 600/300/100
+of 1000 bars; changing the hold-out bars changes nothing in an IS/OOS evaluation; more trials
+deflate the same Sharpe; a coin-flip rule on a random walk does not PASS.
+
+Review notes (known limits of engine v1): derived indicators support `sma` only; the fill spread
+is the bar's own spread (an aggregate, hence `modeled_spread`); the random benchmark exits at a
+later open without stop or target (a model-free guard, stated in its result); the weekend close
+is learnt from earlier weeks only, so the first Friday of a dataset takes no entry; the hold-out
+approval exists only as a pure check (`holdout_allowed`) until a real run is designed.
