@@ -284,6 +284,14 @@ code reads, add it to the schema too.
   Gemini's `thoughtsTokenCount` is billed output and is counted in `completion_tokens`.
   `GET /ai-costs` gives totals (today UTC, 7/30 days, all), per model, per day and the latest runs.
 
+### Strategy Factory SF-1 (2026-11-23; docs/phase-3/SF_0_AUDIT.md, SF_1_FORMAT_REGISTRY.md)
+- Research only: `maq_api.factory` (format `techi-strategy/1`, registry, spread profile) and
+  `routes/factory.py` never backtest, open PAPER or reach a broker. A strategy is a declarative
+  file in `config/strategies/` (never code, never posted as free text); its version id is the
+  SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
+  never fill them silently: a decision is a new version file.
+- Migration head is 0010: the five `factory_*` tables are append-only (ORM listeners + triggers).
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

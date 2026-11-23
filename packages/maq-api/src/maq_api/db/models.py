@@ -780,3 +780,110 @@ class ProviderStatus(Base):
     detail: Mapped[str | None] = mapped_column(Text)
     latency_ms: Mapped[float | None] = mapped_column(Float)
     rate_limit: Mapped[dict[str, Any] | None]
+
+
+# =========================================================================== 0010 strategy_factory
+# Strategy Factory SF-1 (docs/phase-3/SF_1_FORMAT_REGISTRY.md): research records only. All five
+# tables are append-only (ORM listeners here, database triggers in 0010): a registered version,
+# a dataset, a trial, an approval or a cost profile is never edited or deleted.
+FACTORY_TABLES = ("factory_strategy_versions", "factory_datasets", "factory_trials",
+                  "factory_approvals", "factory_cost_profiles")  # fmt: skip
+
+
+class FactoryStrategyVersion(Base):
+    """An immutable strategy version; ``id`` is the SHA-256 of its canonical specification."""
+
+    __tablename__ = "factory_strategy_versions"
+    __table_args__ = (
+        UniqueConstraint("strategy_id", "version_label", name="uq_factory_version_label"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    strategy_id: Mapped[str] = mapped_column(String(48), index=True)
+    version_label: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    engine: Mapped[str] = mapped_column(String(16))
+    instrument: Mapped[str] = mapped_column(String(16))
+    timeframe: Mapped[str] = mapped_column(String(8))
+    spec: Mapped[dict[str, Any]]
+    source_file: Mapped[str | None] = mapped_column(String(128))
+    registered_at: Mapped[datetime] = mapped_column(default=utcnow)
+    registered_by: Mapped[str | None] = mapped_column(String(64))
+
+
+class FactoryDataset(Base):
+    """A registered market-data set (SF-2): its hash, source and span, never the data itself."""
+
+    __tablename__ = "factory_datasets"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # SHA-256 of the data file
+    instrument: Mapped[str] = mapped_column(String(16))
+    timeframe: Mapped[str] = mapped_column(String(8))
+    source: Mapped[str] = mapped_column(String(64))
+    first_bar: Mapped[datetime]
+    last_bar: Mapped[datetime]
+    rows: Mapped[int] = mapped_column(Integer)
+    quality: Mapped[dict[str, Any] | None]
+    registered_at: Mapped[datetime] = mapped_column(default=utcnow)
+    registered_by: Mapped[str | None] = mapped_column(String(64))
+
+
+class FactoryTrial(Base):
+    """One evaluation of one version (SF-2), failures included; hash-chained."""
+
+    __tablename__ = "factory_trials"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    strategy_version_id: Mapped[str] = mapped_column(
+        ForeignKey("factory_strategy_versions.id"), index=True
+    )
+    dataset_id: Mapped[str | None] = mapped_column(ForeignKey("factory_datasets.id"))
+    kind: Mapped[str] = mapped_column(String(32))
+    settings: Mapped[dict[str, Any]]
+    result: Mapped[dict[str, Any] | None]
+    verdict: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    prev_hash: Mapped[str | None] = mapped_column(String(64))
+    row_hash: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+class FactoryApproval(Base):
+    """An operator decision on a version (for example "approved for PAPER" in SF-3)."""
+
+    __tablename__ = "factory_approvals"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    strategy_version_id: Mapped[str] = mapped_column(
+        ForeignKey("factory_strategy_versions.id"), index=True
+    )
+    stage: Mapped[str] = mapped_column(String(24))
+    decision: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str] = mapped_column(Text)
+    operator_id: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class FactoryCostProfile(Base):
+    """A stored spread profile per UTC hour; ``id`` is the SHA-256 of its content."""
+
+    __tablename__ = "factory_cost_profiles"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    instrument: Mapped[str] = mapped_column(String(16), index=True)
+    source: Mapped[str] = mapped_column(String(32))
+    window_start: Mapped[datetime]
+    window_end: Mapped[datetime]
+    samples: Mapped[int] = mapped_column(Integer)
+    profile: Mapped[dict[str, Any]]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    created_by: Mapped[str | None] = mapped_column(String(64))
+
+
+def _factory_append_only(*_: Any) -> None:
+    raise RuntimeError("Strategy Factory records are append-only")
+
+
+for _model in (FactoryStrategyVersion, FactoryDataset, FactoryTrial, FactoryApproval,
+               FactoryCostProfile):  # fmt: skip
+    event.listen(_model, "before_update", _factory_append_only)
+    event.listen(_model, "before_delete", _factory_append_only)

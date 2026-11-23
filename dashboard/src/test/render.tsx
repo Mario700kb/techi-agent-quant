@@ -39,6 +39,8 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
     }
     if (method === "PUT" && path === "settings/analysis") return json(body);
     if (method === "PUT" && path === "settings/ai-prices") return json(data["ai-costs"]);
+    if (method === "POST" && path === "factory/versions") return json({ ...(data["factory/versions/:id"] as object ?? {}), created: true }, 201);
+    if (method === "POST" && path === "factory/cost-profiles") return json({ id: "p".repeat(64), samples: 1, representative: false }, 201);
     if (method === "PUT" && path === "config/crypto-halt") {
       const b = body as { halted: boolean; mode: string; reason: string };
       const health = data["crypto/health"] as Record<string, unknown>;
@@ -67,6 +69,7 @@ export function mockApi(scenario: Scenario, overrides: Record<string, unknown> =
       if (/^analysis-runs\/[^/]+$/.test(path)) key = "analysis-runs/:id";
       else if (/^signals\/[^/]+$/.test(path)) key = "signals/:id";
       else if (/^agents\/[^/]+$/.test(path)) key = "agents/gpt";
+      else if (/^factory\/versions\/[^/]+$/.test(path)) key = "factory/versions/:id";
       else if (/^market\/[^/]+\/history$/.test(path)) key = "market/EURUSD/history";
       else if (/^market\/[^/]+\/bars$/.test(path)) key = "market/EURUSD/bars"; // gitleaks:allow (a fixture name, not a credential)
       else if (/^crypto\/[^/]+\/bars$/.test(path)) key = "crypto/BTCUSDT/bars"; // gitleaks:allow (a fixture name, not a credential)

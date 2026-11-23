@@ -1,0 +1,267 @@
+// Strategy Factory SF-1: declarative strategy versions, their open decisions and spread profiles.
+// Research only: no backtest, no PAPER, no order is started from this page.
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { aiConfig } from "../api/client";
+import { useFactoryCostProfile, useFactoryCostProfiles, useFactoryStrategies, useFactoryVersion } from "../api/hooks";
+import type { FactoryBundled, FactoryCondition, FactoryRegistered, FactorySpec } from "../api/types";
+import { errorText } from "../components/reauth";
+import { Badge, Button, Card, DataTable, Grid, KeyValue, Notice, PageHeader, QueryView, Stat, Timestamp } from "../components/ui";
+import { DASH, formatPercent } from "../lib/format";
+import { T, useT } from "../lib/i18n";
+
+const INSTRUMENTS = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY"];
+
+export function FactoryPage() {
+  return (
+    <>
+      <PageHeader title="Strategy Factory" description="Research only: strategy versions, their open decisions and real costs. Nothing here backtests, opens a PAPER position or sends an order." />
+      <div className="space-y-4">
+        <Notice tone="info" title="SF-1: research records only">
+          <T>A version is immutable: its id is the hash of its content. A version with an open decision cannot be backtested; each decision makes a new version.</T>
+        </Notice>
+        <VersionsCard />
+        <CostProfileCard />
+      </div>
+    </>
+  );
+}
+
+function ReadyBadge({ ready, open }: { ready: boolean | undefined; open: number | undefined }) {
+  const t = useT();
+  return ready
+    ? <Badge tone="ok">{t("ready for a backtest")}</Badge>
+    : <Badge tone="warn">{t("{n} open decisions", { n: open ?? 0 })}</Badge>;
+}
+
+function VersionsCard() {
+  const t = useT();
+  const strategies = useFactoryStrategies();
+  const client = useQueryClient();
+  const [selected, setSelected] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const register = async (file: string) => {
+    setError(null);
+    setBusy(file);
+    try {
+      const row = await aiConfig.registerStrategy(file);
+      await client.invalidateQueries({ queryKey: ["factory-strategies"] });
+      setSelected(row.version_id);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <Card title="Strategy versions" subtitle="Bundled specification files (config/strategies) and the versions registered from them">
+      <QueryView query={strategies}>
+        {(data) => {
+          const unregistered = data.bundled.filter((b) => !b.registered);
+          return (
+            <div className="space-y-4">
+              <DataTable<FactoryRegistered>
+                dense
+                rows={data.versions}
+                rowKey={(r) => r.version_id}
+                onRowClick={(r) => setSelected(r.version_id)}
+                empty={<T>No version registered yet.</T>}
+                columns={[
+                  { key: "id", header: "Strategy", cell: (r) => <span className="font-mono text-xs text-ink">{r.strategy_id}</span> },
+                  { key: "v", header: "Version", cell: (r) => <span className="font-mono text-xs">{r.version}</span> },
+                  { key: "status", header: "Status", cell: (r) => <Badge tone="neutral">{r.status}</Badge> },
+                  { key: "market", header: "Market", cell: (r) => <span className="text-xs">{r.instrument} · {r.timeframe}</span> },
+                  { key: "hash", header: "Version id", hideBelow: "md", cell: (r) => <span className="font-mono text-[11px] text-ink-3" title={r.version_id}>{r.version_id.slice(0, 12)}</span> },
+                  { key: "ready", header: "Backtest", cell: (r) => <ReadyBadge ready={r.backtest_ready} open={r.open_conventions} /> },
+                  { key: "when", header: "Registered", hideBelow: "lg", cell: (r) => <Timestamp iso={r.registered_at} /> },
+                ]}
+              />
+              {unregistered.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-ink-3"><T>Not registered yet</T></div>
+                  {unregistered.map((b) => <BundledRow key={b.file} file={b} busy={busy === b.file} onRegister={() => void register(b.file)} />)}
+                </div>
+              )}
+              {error && <p className="text-xs text-rose-500">{error}</p>}
+              {selected && <VersionDetail id={selected} />}
+              {!selected && data.versions.length > 0 && <p className="text-xs text-ink-3">{t("Select a version to see its rules and open decisions.")}</p>}
+            </div>
+          );
+        }}
+      </QueryView>
+    </Card>
+  );
+}
+
+function BundledRow({ file, busy, onRegister }: { file: FactoryBundled; busy: boolean; onRegister: () => void }) {
+  const t = useT();
+  if (!file.valid) {
+    return <Notice tone="bad" title={t("{file} is not a valid specification", { file: file.file })}>{file.error}</Notice>;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm">
+      <span className="font-mono text-xs text-ink">{file.file}</span>
+      <span className="text-xs text-ink-3">{file.instrument} · {file.timeframe}</span>
+      <ReadyBadge ready={file.backtest_ready} open={file.open_conventions} />
+      <span className="ml-auto"><Button onClick={onRegister} disabled={busy}>{t("Register version")}</Button></span>
+    </div>
+  );
+}
+
+function operand(right: FactoryCondition["right"]): string {
+  if (right === null || right === undefined) return DASH;
+  if (typeof right === "object") return `${right.factor} × ${right.of}`;
+  return String(right);
+}
+
+const OPS: Record<string, string> = { gt: ">", lt: "<", ge: "≥", le: "≤" };
+
+export function conditionText(c: FactoryCondition): string {
+  if (c.op === "between") {
+    const s = c.bounds === "inclusive" ? "≤" : "<";
+    return `${c.low} ${s} ${c.left} ${s} ${c.high}`;
+  }
+  return `${c.left} ${OPS[c.op] ?? c.op} ${operand(c.right)}`;
+}
+
+function VersionDetail({ id }: { id: string }) {
+  const version = useFactoryVersion(id);
+  return <QueryView query={version}>{(v) => <SpecView spec={v.spec} versionId={v.version_id} />}</QueryView>;
+}
+
+function SpecView({ spec, versionId }: { spec: FactorySpec; versionId: string }) {
+  const t = useT();
+  return (
+    <div className="space-y-4 border-t border-line pt-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-sm font-semibold text-ink">{spec.strategy_id} v{spec.version}</span>
+        <Badge tone="neutral">{spec.status}</Badge>
+        <span className="font-mono text-[11px] text-ink-3 [overflow-wrap:anywhere]">{versionId}</span>
+      </div>
+      {spec.description && <p className="text-sm text-ink-2">{spec.description}</p>}
+      <Grid className="lg:grid-cols-2">
+        {spec.entries.map((e) => (
+          <div key={e.side} className="rounded-md border border-line p-3">
+            <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-3">{e.side === "buy" ? "BUY" : "SELL"} · {t("all of")}</div>
+            <ul className="space-y-1">{e.all.map((c, i) => <li key={i} className="font-mono text-xs text-ink">{conditionText(c)}</li>)}</ul>
+          </div>
+        ))}
+      </Grid>
+      <Grid className="lg:grid-cols-2">
+        <KeyValue items={[
+          ["Stop loss", `${spec.exits.stop_loss_atr} × ${spec.exits.atr}`],
+          ["Take profit", spec.exits.take_profit_atr === null ? DASH : `${spec.exits.take_profit_atr} × ${spec.exits.atr}`],
+          ["Time limit", spec.exits.max_bars === null ? DASH : t("{n} bars", { n: spec.exits.max_bars })],
+          ["Trailing stop", spec.exits.trailing],
+          ["If SL and TP are hit in one bar", spec.execution.intrabar_conflict === "sl_first" ? t("stop loss first") : spec.execution.intrabar_conflict],
+        ]} />
+        <KeyValue items={[
+          ["Risk per trade", formatPercent(spec.risk.risk_per_trade)],
+          ["Max positions", String(spec.risk.max_positions)],
+          ["Max trades per day", spec.risk.max_trades_per_day === null ? DASH : String(spec.risk.max_trades_per_day)],
+          ["Max daily loss", spec.risk.max_daily_loss === null ? DASH : formatPercent(spec.risk.max_daily_loss)],
+          ["Cooldown", t("{n} bars", { n: spec.risk.cooldown_bars })],
+          ["Prices", `BUY ${spec.execution.buy.entry}→${spec.execution.buy.exit} · SELL ${spec.execution.sell.entry}→${spec.execution.sell.exit}`],
+          ["Optimisation", spec.optimisation],
+        ]} />
+      </Grid>
+      <div>
+        <div className="mb-2 text-sm font-medium text-ink"><T>Open decisions</T></div>
+        <DataTable
+          dense
+          rows={spec.conventions}
+          rowKey={(c) => c.id}
+          columns={[
+            { key: "id", header: "ID", cell: (c) => <span className="font-mono text-xs">{c.id}</span> },
+            { key: "topic", header: "Topic", cell: (c) => <span className="text-xs font-medium text-ink">{c.topic}</span> },
+            { key: "q", header: "Question", wrap: true, hideBelow: "lg", cell: (c) => <span className="text-xs">{c.question}</span> },
+            { key: "p", header: "Proposal", wrap: true, cell: (c) => <span className="text-xs">{c.proposal ?? DASH}</span> },
+            { key: "s", header: "State", cell: (c) => c.status === "resolved" ? <Badge tone="ok">{t("decided")}</Badge> : <Badge tone="warn">{t("open")}</Badge> },
+          ]}
+        />
+      </div>
+    </div>
+  );
+}
+
+function CostProfileCard() {
+  const t = useT();
+  const [instrument, setInstrument] = useState("XAUUSD");
+  const live = useFactoryCostProfile(instrument);
+  const stored = useFactoryCostProfiles(instrument);
+  const client = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    setError(null);
+    try {
+      await aiConfig.storeCostProfile(instrument);
+      await client.invalidateQueries({ queryKey: ["factory-cost-profiles", instrument] });
+    } catch (failure) {
+      setError(errorText(failure));
+    }
+  };
+  return (
+    <Card
+      title="Spread profile"
+      subtitle="Measured from the broker quotes this system records (ask − bid, per UTC hour, last 4 weeks); a frozen quote counts once"
+      actions={
+        <select aria-label="Instrument" value={instrument} onChange={(e) => setInstrument(e.target.value)} className="rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink">
+          {INSTRUMENTS.map((i) => <option key={i} value={i}>{i}</option>)}
+        </select>
+      }
+    >
+      <QueryView query={live}>
+        {(p) => (
+          <div className="space-y-4">
+            <Grid className="grid-cols-2 lg:grid-cols-4">
+              <Stat label="Median spread" value={p.overall ? p.overall.median.toFixed(3) : DASH} hint={p.unit} tone="neutral" />
+              <Stat label="p95 spread" value={p.overall ? p.overall.p95.toFixed(3) : DASH} tone="neutral" />
+              <Stat label="Ticks" value={String(p.samples)} hint={t("{n} repeated quotes ignored", { n: p.repeated_ticks })} tone="neutral" />
+              <Stat label="Trading weekdays" value={`${p.weekdays.length} / 5`} hint={p.days ? t("{n} days with data", { n: p.days }) : undefined} tone="neutral" />
+            </Grid>
+            {!p.representative && (
+              <Notice tone="warn" title="Not representative yet">
+                <T>A cost profile needs ticks on all five weekdays. Until then it is shown but must not be used for a backtest.</T>
+              </Notice>
+            )}
+            <DataTable
+              dense
+              rows={Object.entries(p.by_hour).map(([hour, s]) => ({ hour, ...s }))}
+              rowKey={(r) => r.hour}
+              empty={<T>No recorded quotes for this instrument yet.</T>}
+              columns={[
+                { key: "h", header: "UTC hour", cell: (r) => <span className="font-mono text-xs">{r.hour}:00</span> },
+                { key: "n", header: "Ticks", align: "right", cell: (r) => <span className="num text-xs">{r.n}</span> },
+                { key: "m", header: "Median", align: "right", cell: (r) => <span className="num text-xs">{r.median.toFixed(3)}</span> },
+                { key: "p95", header: "p95", align: "right", cell: (r) => <span className="num text-xs">{r.p95.toFixed(3)}</span> },
+                { key: "max", header: "Max", align: "right", cell: (r) => <span className="num text-xs">{r.max.toFixed(3)}</span> },
+              ]}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={() => void save()} disabled={p.samples === 0}>{t("Save this profile")}</Button>
+              <span className="text-xs text-ink-3"><T>A saved profile is immutable; SF-2 refers to it by its id.</T></span>
+            </div>
+            {error && <p className="text-xs text-rose-500">{error}</p>}
+            <QueryView query={stored}>
+              {(rows) => rows.length === 0 ? null : (
+                <DataTable
+                  dense
+                  rows={rows}
+                  rowKey={(r) => r.id}
+                  columns={[
+                    { key: "when", header: "Saved", cell: (r) => <Timestamp iso={r.created_at} /> },
+                    { key: "id", header: "Profile id", cell: (r) => <span className="font-mono text-[11px]" title={r.id}>{r.id.slice(0, 12)}</span> },
+                    { key: "n", header: "Ticks", align: "right", cell: (r) => <span className="num text-xs">{r.samples}</span> },
+                    { key: "m", header: "Median", align: "right", cell: (r) => <span className="num text-xs">{r.median === null ? DASH : r.median.toFixed(3)}</span> },
+                    { key: "r", header: "Representative", cell: (r) => r.representative ? <Badge tone="ok">{t("yes")}</Badge> : <Badge tone="warn">{t("no")}</Badge> },
+                  ]}
+                />
+              )}
+            </QueryView>
+          </div>
+        )}
+      </QueryView>
+    </Card>
+  );
+}

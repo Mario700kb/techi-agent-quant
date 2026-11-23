@@ -143,3 +143,46 @@ def test_audit_table_is_append_only_in_the_database(db_url: str) -> None:
             connection.execute(text("DELETE FROM config_audit_events"))
     finally:
         db.dispose()
+
+
+def test_strategy_factory_tables_are_append_only_in_the_database(db_url: str) -> None:
+    """0010 (SF-1): raw UPDATE/DELETE (and TRUNCATE on PostgreSQL) on the five research tables
+    are refused by triggers; downgrading 0010 removes the tables and the triggers."""
+    from sqlalchemy.exc import DatabaseError
+
+    config = alembic_config(db_url)
+    command.upgrade(config, "head")
+    db = Database(db_url)
+    try:
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO factory_strategy_versions (id, strategy_id, version_label, status,"
+                " engine, instrument, timeframe, spec, registered_at) VALUES (:id, 'SF-T', '0.1',"
+                " 'RESEARCH', 'agent_quant_mt5', 'XAUUSD', 'M5', '{}', CURRENT_TIMESTAMP)"),
+                {"id": "a" * 64})  # fmt: skip
+            connection.execute(text(
+                "INSERT INTO factory_trials (strategy_version_id, kind, settings, verdict,"
+                " created_at, row_hash) VALUES (:id, 'k', '{}', 'FAIL', CURRENT_TIMESTAMP, :h)"),
+                {"id": "a" * 64, "h": "b" * 64})  # fmt: skip
+            connection.execute(text(
+                "INSERT INTO factory_cost_profiles (id, instrument, source, window_start, window_end,"
+                " samples, profile, created_at) VALUES (:id, 'XAUUSD', 'mt5-gateway',"
+                " CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1, '{}', CURRENT_TIMESTAMP)"), {"id": "c" * 64})  # fmt: skip
+        refused = ["UPDATE factory_strategy_versions SET status = 'APPROVED_PAPER'",
+                   "DELETE FROM factory_strategy_versions", "UPDATE factory_trials SET verdict = 'PASS'",
+                   "DELETE FROM factory_trials", "DELETE FROM factory_cost_profiles"]  # fmt: skip
+        if db.engine.dialect.name == "postgresql":
+            refused.append("TRUNCATE factory_trials")
+        for statement in refused:
+            with pytest.raises(DatabaseError, match="append-only"), db.engine.begin() as connection:
+                connection.execute(text(statement))
+    finally:
+        db.engine.dispose()
+    command.downgrade(config, "0009")
+    db = Database(db_url)
+    try:
+        from sqlalchemy import inspect
+
+        assert not {t for t in inspect(db.engine).get_table_names() if t.startswith("factory_")}
+    finally:
+        db.engine.dispose()

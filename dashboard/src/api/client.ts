@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { AiCostSummary, BarsView, LiveTicksView,
+import type { AiCostSummary, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail,
   AgentDetail,
   AiAccountSettings,
   AiAccountsView,
@@ -175,6 +175,10 @@ export const api = {
   cryptoTicks: () => get<LiveTicksView>("/crypto/ticks"),
   cryptoHealth: () => get<CryptoHealth>("/crypto/health"),
   aiCosts: () => get<AiCostSummary>("/ai-costs"),
+  factoryStrategies: () => get<FactoryStrategies>("/factory/strategies"),
+  factoryVersion: (id: string) => get<FactoryVersionDetail>(`/factory/versions/${encodeURIComponent(id)}`),
+  factoryCostProfile: (instrument: string) => get<FactoryCostProfile>("/factory/cost-profile", { instrument }),
+  factoryCostProfiles: (instrument: string) => get<FactoryStoredProfile[]>("/factory/cost-profiles", { instrument }),
   cryptoStrategy: () => get<CryptoStrategyView>("/crypto/strategy"),
   positions: () => get<PositionsView>("/trading/positions"),
   deals: () => get<DealsView>("/trading/deals"),
@@ -222,6 +226,10 @@ export const aiConfig = {
   setSchedule: (reauth: Reauth, changes: Partial<AnalysisScheduleConfig>, profile?: "binance_spot") =>
     request<AnalysisScheduleView>("PUT", "/config/analysis-schedule", profile ? { profile } : undefined, { ...changes, ...reauth }),
   /** Crypto plan phase 0: stop (no reauth) or resume (reauth) the Binance crypto engine only. */
+  registerStrategy: (file: string) =>
+    request<FactoryVersionDetail & { created: boolean }>("POST", "/factory/versions", undefined, { file }),
+  storeCostProfile: (instrument: string) =>
+    request<{ id: string; samples: number; representative: boolean }>("POST", "/factory/cost-profiles", undefined, { instrument }),
   setAiPrices: (prices: Record<string, { input_per_mtok: number; output_per_mtok: number }>) =>
     request<AiCostSummary>("PUT", "/settings/ai-prices", undefined, { prices }),
   setCryptoHalt: (reauth: Reauth, halted: boolean, mode: "halt_new" | "flatten" = "halt_new", reason = "") =>

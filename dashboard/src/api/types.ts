@@ -1171,3 +1171,42 @@ export interface AiCostSummary {
   prices: Array<{ model: string; input_per_mtok: number; output_per_mtok: number; source: "default" | "operator"; used: boolean }>;
   unpriced_models: string[];
 }
+
+/** Strategy Factory SF-1: declarative strategy versions (research only) and spread profiles. */
+export interface FactoryVersionSummary {
+  version_id: string;
+  strategy_id: string;
+  version: string;
+  status: string;
+  engine: string;
+  instrument: string;
+  timeframe: string;
+  type: string;
+  backtest_ready: boolean;
+  blockers: string[];
+  open_conventions: number;
+}
+export interface FactoryBundled extends Partial<FactoryVersionSummary> { file: string; valid: boolean; registered?: boolean; error?: string }
+export interface FactoryRegistered extends FactoryVersionSummary { registered_at: string; registered_by: string | null; source_file: string | null }
+export interface FactoryStrategies { versions: FactoryRegistered[]; bundled: FactoryBundled[] }
+export interface FactoryCondition { op: "gt" | "lt" | "ge" | "le" | "between"; left: string; right?: number | string | { factor: number; of: string } | null; low?: number | null; high?: number | null; bounds?: "inclusive" | "exclusive" | null }
+export interface FactoryConvention { id: string; topic: string; question: string; options: string[]; proposal: string | null; affects: string[]; status: "unresolved" | "resolved"; decision: string | null }
+export interface FactorySpec {
+  strategy_id: string; version: string; status: string; engine: string; instrument: string; timeframe: string; type: string; description: string;
+  indicators: Record<string, { kind: string; period: number; source: string; exclude_current: boolean }>;
+  entries: Array<{ side: "buy" | "sell"; all: FactoryCondition[] }>;
+  exits: { atr: string; stop_loss_atr: number; take_profit_atr: number | null; max_bars: number | null; trailing: string };
+  risk: { risk_per_trade: number; max_positions: number; max_trades_per_day: number | null; max_daily_loss: number | null; cooldown_bars: number };
+  execution: { closed_bars_only: boolean; entry: string; buy: { entry: string; exit: string }; sell: { entry: string; exit: string }; intrabar_conflict: string };
+  costs: Record<string, string>;
+  optimisation: string;
+  conventions: FactoryConvention[];
+}
+export interface FactoryVersionDetail extends FactoryRegistered { spec: FactorySpec }
+export interface SpreadStats { n: number; median: number; p75: number; p95: number; max: number }
+export interface FactoryCostProfile {
+  instrument: string; source: string; unit: string; window_start: string | null; window_end: string | null;
+  rows_read: number; repeated_ticks: number; invalid: number; samples: number; days: number; weekdays: number[];
+  representative: boolean; overall: SpreadStats | null; by_hour: Record<string, SpreadStats>; days_window: number;
+}
+export interface FactoryStoredProfile { id: string; instrument: string; window_start: string; window_end: string; samples: number; representative: boolean; median: number | null; created_at: string; created_by: string | null }

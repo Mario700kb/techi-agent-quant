@@ -42,6 +42,8 @@ ROUTES = [
     # Phase 3.4: Binance public market data
     "crypto/instruments", "crypto/ticks", "crypto/health", "crypto/strategy",
     "ai-costs",
+    # Strategy Factory SF-1
+    "factory/strategies", "factory/cost-profile", "factory/cost-profiles",
 ]  # fmt: skip
 POST_ROUTES = ["gateway/diagnostics"]  # records an event, so it is not a GET (ADR-0015 §3)
 

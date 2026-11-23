@@ -30,6 +30,7 @@ from maq_api.routes import (
     auth,
     config_center,
     crypto,
+    factory,
     mt5_accounts,
     operator,
     settings,
@@ -54,6 +55,9 @@ API_PREFIX = "/api/v1"
 ALLOWED_WRITE_ROUTES = frozenset(
     {
         ("PUT", f"{API_PREFIX}/settings/preferences"),
+        # Strategy Factory SF-1: register a bundled version / store a spread profile (research only)
+        ("POST", f"{API_PREFIX}/factory/versions"),
+        ("POST", f"{API_PREFIX}/factory/cost-profiles"),
         # crypto plan phase 0: stop / resume the crypto engine (stop: no reauth; resume: reauth)
         ("PUT", f"{API_PREFIX}/config/crypto-halt"),
         ("PUT", f"{API_PREFIX}/settings/analysis"),
@@ -269,6 +273,7 @@ def create_app(
         operator.router,
         config_center.router,
         mt5_accounts.router,
+        factory.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
 

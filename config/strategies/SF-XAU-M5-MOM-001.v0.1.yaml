@@ -1,0 +1,207 @@
+# Strategy Factory SF-1: SF-XAU-M5-MOM-001 version 0.1, as specified by the operator on
+# 2026-11-23 (the official base). Experimental specification, not a validated strategy.
+# Parameters are not optimised. Every point the text leaves open is a convention below with
+# status "unresolved": the value written in the fields it affects is the PROPOSAL, and the
+# version cannot be backtested until each one is decided (a decision makes a new version).
+# SF-1 registers this version only: no backtest, no PAPER, no DEMO, no LIVE.
+format: techi-strategy/1
+strategy_id: SF-XAU-M5-MOM-001
+version: "0.1"
+status: RESEARCH
+engine: agent_quant_mt5
+instrument: XAUUSD
+timeframe: M5
+type: momentum_trend_continuation
+description: >-
+  Momentum / trend continuation on XAUUSD M5: EMA20/EMA50 direction, RSI14 strength band,
+  a 10-bar breakout and an ATR14 volatility filter; ATR stop and target, 12-bar time limit.
+
+indicators:
+  ema20: {kind: ema, period: 20, source: close}
+  ema50: {kind: ema, period: 50, source: close}
+  rsi14: {kind: rsi, period: 14, source: close}
+  atr14: {kind: atr, period: 14}
+  atr14_avg50: {kind: sma, period: 50, source: atr14}
+  hh10: {kind: highest, period: 10, source: high, exclude_current: true}
+  ll10: {kind: lowest, period: 10, source: low, exclude_current: true}
+
+entries:
+  - side: buy
+    all:
+      - {op: gt, left: ema20, right: ema50}
+      - {op: between, left: rsi14, low: 55, high: 70, bounds: inclusive}
+      - {op: gt, left: close, right: hh10}
+      - {op: gt, left: atr14, right: {factor: 0.8, of: atr14_avg50}}
+  - side: sell
+    all:
+      - {op: lt, left: ema20, right: ema50}
+      - {op: between, left: rsi14, low: 30, high: 45, bounds: inclusive}
+      - {op: lt, left: close, right: ll10}
+      - {op: gt, left: atr14, right: {factor: 0.8, of: atr14_avg50}}
+
+exits:
+  atr: atr14
+  stop_loss_atr: 1.5
+  take_profit_atr: 2.0
+  max_bars: 12
+  trailing: none
+
+risk:
+  risk_per_trade: 0.0025
+  max_positions: 1
+  max_trades_per_day: 10
+  max_daily_loss: 0.02
+  cooldown_bars: 3
+
+execution:
+  closed_bars_only: true
+  entry: next_executable_price
+  buy: {entry: ask, exit: bid}
+  sell: {entry: bid, exit: ask}
+  intrabar_conflict: sl_first
+
+costs: {spread: required, commission: required, slippage: required, swap: required}
+optimisation: none
+
+conventions:
+  - id: C-01
+    topic: EMA computation
+    question: How are EMA20 and EMA50 computed, and from how much history?
+    options:
+      - Recursive EMA, alpha = 2/(n+1), seeded with the SMA of the first n closes of the loaded window, at least 10 x n bars of warm-up before the first signal
+      - MT5 iMA style (recursive from the first bar of the terminal history)
+      - Windowed EMA of fixed length (as in TECHI Gold Bot STRATEGY_SPEC 2.2)
+    proposal: Recursive, SMA seed, warm-up of at least 10 x n bars (500 bars for EMA50); the difference to MT5 iMA is then negligible
+    affects: [indicators.ema20, indicators.ema50]
+  - id: C-02
+    topic: RSI computation
+    question: Which RSI smoothing?
+    options:
+      - Wilder smoothing (RMA, alpha = 1/n), seeded with the simple average of the first n gains/losses (as MT5 iRSI)
+      - Cutler RSI (simple averages of the last n gains/losses)
+    proposal: Wilder, as MT5 iRSI, so the value matches the terminal chart
+    affects: [indicators.rsi14]
+  - id: C-03
+    topic: ATR computation
+    question: Which ATR smoothing?
+    options:
+      - Simple average of the last 14 true ranges (as MT5 iATR)
+      - Wilder smoothing (RMA)
+    proposal: Simple average of the last 14 true ranges, as MT5 iATR
+    affects: [indicators.atr14]
+  - id: C-04
+    topic: ATR filter window
+    question: '"0.8 x the average of 50 ATR14 values": do the 50 values include the signal bar t?'
+    options:
+      - ATR14 at t-49 ... t (includes the signal bar)
+      - ATR14 at t-50 ... t-1 (excludes the signal bar)
+    proposal: Includes the signal bar (t-49 ... t); the comparison is strict (>), as written
+    affects: [indicators.atr14_avg50, entries]
+  - id: C-05
+    topic: Breakout level
+    question: '"Close > the maximum of the previous 10 candles": maximum of the highs or of the closes?'
+    options:
+      - Highest high (BUY) / lowest low (SELL) of t-10 ... t-1
+      - Highest close / lowest close of t-10 ... t-1
+    proposal: Highest high / lowest low of t-10 ... t-1 (the signal bar is excluded, as specified)
+    affects: [indicators.hh10, indicators.ll10]
+  - id: C-06
+    topic: RSI band bounds
+    question: '"RSI14 between 55 and 70" (and 30 and 45): are the bounds included?'
+    options: [Inclusive (55 <= RSI <= 70), Exclusive (55 < RSI < 70)]
+    proposal: Inclusive
+    affects: [entries]
+  - id: C-07
+    topic: Bar price basis
+    question: On which prices are bars built? The conditions read open/high/low/close.
+    options:
+      - Bid bars (the MT5 default for this server class), ask = bid + spread
+      - Mid bars
+    proposal: Bid bars, verified on the DEMO server's history export before SF-2 (dataset register)
+    affects: [indicators, entries]
+  - id: C-08
+    topic: Entry price and time
+    question: '"The executable price after the signal": when and at which price is the entry filled?'
+    options:
+      - The first price of bar t+1 (its open), BUY at ask = bid open + spread, SELL at the bid open, plus slippage
+      - A fixed delay after the close of t (for example the AI veto time in SF-3)
+    proposal: Open of bar t+1 (+ spread for BUY, + slippage both sides); the veto delay is modelled separately in SF-3
+    affects: [execution.entry]
+  - id: C-09
+    topic: Stop and target levels and triggers
+    question: From which price are SL and TP measured, and which price triggers them?
+    options:
+      - Distances from the entry fill, ATR14 of the signal bar; BUY exits trigger on the bid (bar low/high), SELL exits on the ask (bid + spread)
+      - Distances from the signal bar's close
+    proposal: From the entry fill with ATR14 of bar t; BUY triggers on bid, SELL on ask = bid + the hour's spread (one spread per bar)
+    affects: [exits, execution]
+  - id: C-10
+    topic: Gaps through a level
+    question: If a bar opens beyond the stop or the target, at which price does the exit fill?
+    options:
+      - Stop at the open (worse than the stop); target at the target price (no gain from the gap)
+      - Both at the open
+    proposal: Stop at the open, target at the target price (conservative)
+    affects: [exits]
+  - id: C-11
+    topic: Time limit
+    question: '"At most 12 M5 bars": when exactly does the time exit happen?'
+    options:
+      - At the open of bar entry + 12 (twelve full bars held), at the exit side's price
+      - At the close of the 12th bar
+    proposal: At the open of bar entry + 12, at the bid (BUY) / ask (SELL)
+    affects: [exits.max_bars]
+  - id: C-12
+    topic: Cooldown
+    question: '"Cooldown 3 M5 bars": after which events, and counted from when?'
+    options:
+      - After any exit; the 3 closed bars after the exit bar cannot give an entry
+      - After a losing exit only
+    proposal: After any exit, 3 closed bars counted after the bar in which the exit happened
+    affects: [risk.cooldown_bars]
+  - id: C-13
+    topic: Trading day
+    question: Which day do "10 trades per day" and "2 % daily loss" use, and how is the loss measured?
+    options:
+      - UTC calendar day (as the system's other risk guards); entries counted; realised P&L after costs vs the balance at the day's start; an open position keeps its SL/TP
+      - The broker server's day
+    proposal: UTC day; at -2 % realised no new entry until the next UTC day
+    affects: [risk.max_trades_per_day, risk.max_daily_loss]
+  - id: C-14
+    topic: Opposite signal while in a position
+    question: With one position open, what does an opposite signal do?
+    options: [Nothing (exits only by SL, TP or time), Close the position]
+    proposal: Nothing; exits only by stop, target or time, as specified
+    affects: [entries, risk.max_positions]
+  - id: C-15
+    topic: Position size
+    question: How is 0.25 % turned into a volume?
+    options:
+      - 'volume = 0.25 % x balance / (stop distance x value per lot + commission per lot round trip), floored to the volume step; below the minimum volume: no trade'
+      - The same without the commission in the risk
+    proposal: With the commission in the risk, floored, no trade below the minimum (as the PAPER sizing of the system)
+    affects: [risk.risk_per_trade]
+  - id: C-16
+    topic: Sessions, rollover and weekend
+    question: The specification has no session filter. Trade at every hour, and what about the daily rollover spread and the weekend?
+    options:
+      - No filter (every bar the server has); costs come from the measured spread of each hour
+      - Exclude the rollover hour(s)
+      - Close any position before the weekend close
+    proposal: No filter, as specified; the measured hourly spread carries the cost; reported per hour so the operator can decide later
+    affects: [entries]
+  - id: C-17
+    topic: History gaps and warm-up
+    question: How are missing bars and the first bars of the history treated?
+    options:
+      - Windows count bar records (no filling); no signal until every indicator has its full window and the EMA warm-up (C-01)
+      - Treat a gap above N minutes as a break that resets the indicators
+    proposal: Records without filling, full warm-up; gaps reported in the dataset register
+    affects: [indicators]
+  - id: C-18
+    topic: Cost values
+    question: Which values for spread, commission, slippage and swap?
+    options:
+      - 'Spread: measured per UTC hour from the DEMO quotes (median; stress p95); commission and swap: the broker''s values; slippage: 0 base, stress scenarios'
+    proposal: As the option, once the broker's commission and swap are known (D-SF-1)
+    affects: [costs]

@@ -80,6 +80,14 @@ export const useCryptoPaper = (ledger: "binance_spot" | "binance_rule" | "binanc
   useQuery({ queryKey: ["signal-paper", ledger], queryFn: () => api.signalPaper(ledger), refetchInterval: 5000 });
 /** Crypto plan phase 2: the trend ensemble's daily decision and the three ledgers. */
 /** Estimated AI spend (tokens x list price per model). */
+/** Strategy Factory SF-1 (research only). */
+export const useFactoryStrategies = () => useQuery({ queryKey: ["factory-strategies"], queryFn: api.factoryStrategies });
+export const useFactoryVersion = (id: string | null) =>
+  useQuery({ queryKey: ["factory-version", id], queryFn: () => api.factoryVersion(id!), enabled: id !== null });
+export const useFactoryCostProfile = (instrument: string) =>
+  useQuery({ queryKey: ["factory-cost-profile", instrument], queryFn: () => api.factoryCostProfile(instrument), refetchInterval: 60_000 });
+export const useFactoryCostProfiles = (instrument: string) =>
+  useQuery({ queryKey: ["factory-cost-profiles", instrument], queryFn: () => api.factoryCostProfiles(instrument) });
 export const useAiCosts = () => useQuery({ queryKey: ["ai-costs"], queryFn: api.aiCosts, refetchInterval: 60_000 });
 export const useCryptoStrategy = () => useQuery({ queryKey: ["crypto-strategy"], queryFn: api.cryptoStrategy, refetchInterval: 15_000 });
 export const usePaper = () => useQuery({ queryKey: ["paper"], queryFn: api.paper, refetchInterval: useRefresh() });
