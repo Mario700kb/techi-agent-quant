@@ -98,7 +98,10 @@ their high/low while the ask (bid + spread) leaves the range above the high now 
 >= 1000 quotes, and the export's offset must align better than offset +/- 1 h. On that export:
 4 771 quotes in 163 bars, every bid inside (0 outside), 52 asks above the high, 0 below the low;
 +2 h alignment 100 % vs about 20 % at +1 h / +3 h. (This proves the current offset only; the
-historical rule stays D-SF-9.)
+historical rule stays D-SF-9.) The replaced method is kept in every C-07 result as
+`legacy_close_proximity` (operator decision, final pre-deploy gate 2026-11-23): on that export
+162 bars, 101 nearer the bid (62.35 %), verdict FAIL, `informational_only: true`; it never
+decides C-07.
 
 The quote history was capped at 50 000 rows for all instruments (about 13 hours), so the spread
 profile could never become representative. The operator set `TECHI_SNAPSHOT_RETENTION=3000000`

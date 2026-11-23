@@ -228,8 +228,49 @@ def _containment(export: Export, quotes: list[tuple[datetime, float, float]], of
     return c
 
 
-def bid_basis_evidence(export: Export, quotes: list[tuple[datetime, float, float]],
-                       recent_days: int = 14) -> dict[str, Any]:  # fmt: skip
+def legacy_close_proximity(export: Export, quotes: list[tuple[datetime, float, float]],
+                           recent_days: int = 14) -> dict[str, Any]:  # fmt: skip
+    """The first C-07 method (replaced 2026-11-23, kept for the record, never used for a verdict on
+    C-07): for recent bars, the bar close is compared with the last recorded bid and ask in the last
+    30 s before the bar's end. Too noisy with 10-second samples (gold moves more than half a spread
+    in seconds); its result is stored next to the containment result as information only."""
+    if not quotes:
+        return {
+            "method": "close_proximity",
+            "verdict": "INCONCLUSIVE",
+            "reason": "no recorded quotes",
+        }
+    step = timedelta(minutes=export.timeframe_minutes)
+    times = utc_times(export)
+    horizon = times[-1] - timedelta(days=recent_days)
+    ordered = sorted(quotes)
+    qi, last = 0, None
+    near_bid = near_ask = compared = 0
+    for i, t in enumerate(times):
+        if t < horizon:
+            continue
+        end = t + step
+        while qi < len(ordered) and ordered[qi][0] < end:
+            last = ordered[qi]
+            qi += 1
+        if last is None or end - last[0] > timedelta(seconds=30):
+            continue
+        compared += 1
+        if abs(export.close[i] - last[1]) <= abs(export.close[i] - last[2]):
+            near_bid += 1
+        else:
+            near_ask += 1
+    if compared < 100:
+        return {"method": "close_proximity", "verdict": "INCONCLUSIVE", "compared": compared,
+                "reason": "fewer than 100 overlapping bars"}  # fmt: skip
+    share = near_bid / compared
+    return {"method": "close_proximity", "verdict": "PASS" if share >= 0.95 else "FAIL", "compared": compared,
+            "closer_to_bid": near_bid, "closer_to_ask": near_ask, "share_bid": round(share, 4),
+            "informational_only": True}  # fmt: skip
+
+
+def _bid_basis_containment(export: Export, quotes: list[tuple[datetime, float, float]],
+                           recent_days: int = 14) -> dict[str, Any]:  # fmt: skip
     """C-07 (method of 2026-11-23): are the bars bid bars? Every recorded quote (broker tick time)
     is placed in its bar. Bid bars contain every recorded bid within their high/low, while the ask
     leaves the range above the high now and then. PASS needs >= 99.9 % of the bids inside, at least
@@ -275,3 +316,12 @@ def bid_basis_evidence(export: Export, quotes: list[tuple[datetime, float, float
         and main["bid_below_low"] == 0
     )
     return {**result, "verdict": "PASS" if ok else "FAIL"}
+
+
+def bid_basis_evidence(export: Export, quotes: list[tuple[datetime, float, float]],
+                       recent_days: int = 14) -> dict[str, Any]:  # fmt: skip
+    """C-07: the containment verdict, with the legacy close-proximity result kept beside it
+    (``legacy_close_proximity``, information only: it never decides C-07)."""
+    result = _bid_basis_containment(export, quotes, recent_days)
+    result["legacy_close_proximity"] = legacy_close_proximity(export, quotes, recent_days)
+    return result
