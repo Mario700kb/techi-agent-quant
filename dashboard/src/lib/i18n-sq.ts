@@ -1058,4 +1058,5 @@ export const SQ: Record<string, string> = {
   "Evidence needed": "Provat që duhen",
   "Decisions": "Vendimet",
   "proposal": "propozim",
+  "evidence {verdict} (trial {n})": "prova {verdict} (prova nr. {n})",
 };

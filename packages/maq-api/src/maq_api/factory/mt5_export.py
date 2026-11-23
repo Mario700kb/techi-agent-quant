@@ -1,0 +1,208 @@
+"""Strategy Factory SF-2: read a ``techi-mt5-export/1`` file (tools/mt5/TechiFactoryExport.mq5).
+
+The file holds closed bars in broker server time, the bar spread in points, the terminal's own
+iMA(20/50 EMA), iRSI(14) and iATR(14) values and the symbol specification. This module only
+reads and checks it: the quality report of the dataset register, the indicator evidence of
+C-01/C-02/C-03 (canonical formulas vs MT5, tolerances approved 2026-11-23) and the bid-basis
+evidence of C-07 (bar closes vs the bid quotes this system recorded). Nothing is traded.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import statistics
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from maq_api.factory import indicators as ind
+
+FORMAT = "techi-mt5-export/1"
+COLUMNS = ("time", "open", "high", "low", "close", "tick_volume", "spread_points", "real_volume",
+           "mt5_ema20", "mt5_ema50", "mt5_rsi14", "mt5_atr14")  # fmt: skip
+TIMEFRAME_MINUTES = {"PERIOD_M1": 1, "PERIOD_M5": 5, "PERIOD_M15": 15, "PERIOD_M30": 30,
+                     "PERIOD_H1": 60, "PERIOD_H4": 240, "PERIOD_D1": 1440}  # fmt: skip
+# approved 2026-11-23 (CONDITIONAL GO): EMA 0.01 USD/oz, RSI 0.1 point; ATR: measured and documented
+TOLERANCE = {"ema20": 0.01, "ema50": 0.01, "rsi14": 0.1, "atr14": 0.01}
+MAX_BYTES = 200 * 1024 * 1024
+
+
+class ExportError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class Export:
+    sha256: str
+    meta: dict[str, str]
+    time: list[datetime]  # broker server time (naive)
+    open: list[float]
+    high: list[float]
+    low: list[float]
+    close: list[float]
+    spread_points: list[int]
+    mt5: dict[str, list[float | None]]
+
+    @property
+    def rows(self) -> int:
+        return len(self.time)
+
+    @property
+    def timeframe_minutes(self) -> int:
+        return TIMEFRAME_MINUTES[self.meta["timeframe"]]
+
+    @property
+    def server_offset(self) -> timedelta:
+        return timedelta(seconds=int(self.meta["server_minus_gmt_seconds_at_export"]))
+
+
+def parse(data: bytes) -> Export:
+    if len(data) > MAX_BYTES:
+        raise ExportError("file larger than 200 MB")
+    digest = hashlib.sha256(data).hexdigest()
+    text = data.decode("utf-8-sig") if data[:3] == b"\xef\xbb\xbf" else data.decode("latin-1")
+    meta: dict[str, str] = {}
+    body: list[str] = []
+    for line in text.splitlines():
+        if line.startswith("#"):
+            key, _, value = line[1:].strip().partition("=")
+            meta[key.strip()] = value.strip()
+        elif line.strip():
+            body.append(line)
+    if meta.get("format") != FORMAT:
+        raise ExportError(f"not a {FORMAT} file")
+    if meta.get("account_kind") != "demo":
+        raise ExportError("the export must come from a DEMO account")
+    if meta.get("timeframe") not in TIMEFRAME_MINUTES:
+        raise ExportError(f"unknown timeframe {meta.get('timeframe')!r}")
+    for key in ("symbol", "digits", "point", "server_minus_gmt_seconds_at_export"):
+        if key not in meta:
+            raise ExportError(f"header {key} missing")
+    reader = csv.reader(io.StringIO("\n".join(body)))
+    header = next(reader, None)
+    if header is None or tuple(h.strip() for h in header) != COLUMNS:
+        raise ExportError(f"columns must be {','.join(COLUMNS)}")
+    cols: dict[str, list[Any]] = {c: [] for c in COLUMNS}
+    for number, row in enumerate(reader, start=2):
+        if len(row) != len(COLUMNS):
+            raise ExportError(f"row {number}: {len(row)} fields")
+        try:
+            cols["time"].append(datetime.strptime(row[0].strip(), "%Y.%m.%d %H:%M:%S"))
+            for i, name in enumerate(("open", "high", "low", "close"), start=1):
+                cols[name].append(float(row[i]))
+            cols["spread_points"].append(int(row[6]))
+            for i, name in enumerate(("mt5_ema20", "mt5_ema50", "mt5_rsi14", "mt5_atr14"), start=8):
+                cols[name].append(float(row[i]) if row[i].strip() else None)
+        except ValueError as error:
+            raise ExportError(f"row {number}: {error}") from None
+    if not cols["time"]:
+        raise ExportError("no bars")
+    return Export(sha256=digest, meta=meta, time=cols["time"], open=cols["open"], high=cols["high"],
+                  low=cols["low"], close=cols["close"], spread_points=cols["spread_points"],
+                  mt5={k[4:]: cols[k] for k in ("mt5_ema20", "mt5_ema50", "mt5_rsi14", "mt5_atr14")})  # fmt: skip
+
+
+def quality(export: Export) -> dict[str, Any]:
+    """The dataset register's quality report (nothing is filled or dropped)."""
+    step = timedelta(minutes=export.timeframe_minutes)
+    duplicates = non_increasing = bad_ohlc = 0
+    gaps: list[tuple[datetime, timedelta]] = []
+    for i, t in enumerate(export.time):
+        o, h, lo, c = export.open[i], export.high[i], export.low[i], export.close[i]
+        if not (lo <= min(o, c) and h >= max(o, c) and lo > 0):
+            bad_ohlc += 1
+        if i:
+            delta = t - export.time[i - 1]
+            if delta == timedelta(0):
+                duplicates += 1
+            elif delta < timedelta(0):
+                non_increasing += 1
+            elif delta > step:
+                gaps.append((export.time[i - 1], delta))
+    weekend = [g for g in gaps if g[1] >= timedelta(hours=24)]
+    intraday = [g for g in gaps if g[1] < timedelta(hours=24)]
+    spreads = export.spread_points
+    return {
+        "rows": export.rows, "first_bar": export.time[0].isoformat(), "last_bar": export.time[-1].isoformat(),
+        "time_basis": export.meta.get("time_basis"), "duplicates": duplicates,
+        "non_increasing": non_increasing, "bad_ohlc": bad_ohlc,
+        "gaps_over_24h": len(weekend), "gaps_under_24h": len(intraday),
+        "largest_intraday_gap_minutes": max((g[1].total_seconds() / 60 for g in intraday), default=0),
+        "spread_points": {"median": statistics.median(spreads), "max": max(spreads),
+                          "zero": sum(1 for s in spreads if s == 0)},
+        "ok": duplicates == 0 and non_increasing == 0 and bad_ohlc == 0,
+    }  # fmt: skip
+
+
+def indicator_evidence(export: Export) -> dict[str, Any]:
+    """C-01/C-02/C-03: canonical indicators vs the terminal's, after the warm-up."""
+    ours = {
+        "ema20": (ind.ema(export.close, 20), ind.ready_from("ema", 20)),
+        "ema50": (ind.ema(export.close, 50), ind.ready_from("ema", 50)),
+        "rsi14": (ind.rsi(export.close, 14), ind.ready_from("rsi", 14)),
+        "atr14": (ind.atr(export.high, export.low, export.close, 14), ind.ready_from("atr", 14)),
+    }  # fmt: skip
+    out: dict[str, Any] = {}
+    for name, (values, start) in ours.items():
+        worst, at, compared = 0.0, None, 0
+        for i in range(start, export.rows):
+            mine, theirs = values[i], export.mt5[name][i]
+            if mine is None or theirs is None:
+                continue
+            compared += 1
+            diff = abs(mine - theirs)
+            if diff > worst:
+                worst, at = diff, export.time[i].isoformat()
+        within = compared > 0 and worst <= TOLERANCE[name]
+        verdict = "PASS" if within else ("DOCUMENTED" if name == "atr14" and compared else "FAIL")
+        out[name] = {"compared": compared, "max_abs_diff": round(worst, 10), "at": at,
+                     "tolerance": TOLERANCE[name], "verdict": verdict}  # fmt: skip
+    out["verdict"] = (
+        "FAIL" if any(v["verdict"] == "FAIL" for k, v in out.items() if k != "verdict") else "PASS"
+    )
+    return out
+
+
+def utc_times(export: Export) -> list[datetime]:
+    """Bar times in UTC with the server offset measured at the export. Valid only near the export
+    date (a DST change moves the offset): C-07 uses the most recent bars only."""
+    return [(t - export.server_offset).replace(tzinfo=UTC) for t in export.time]
+
+
+def bid_basis_evidence(export: Export, quotes: list[tuple[datetime, float, float]],
+                       recent_days: int = 14) -> dict[str, Any]:  # fmt: skip
+    """C-07: are the bars bid bars? For recent bars that overlap our recorded quotes, the bar close
+    is compared with the last recorded bid and ask before the bar's end."""
+    if not quotes:
+        return {"verdict": "INCONCLUSIVE", "reason": "no recorded quotes overlap the export"}
+    step = timedelta(minutes=export.timeframe_minutes)
+    times = utc_times(export)
+    horizon = times[-1] - timedelta(days=recent_days)
+    quotes = sorted(quotes)
+    qi, last = 0, None
+    near_bid = near_ask = compared = 0
+    point = float(export.meta["point"])
+    for i, t in enumerate(times):
+        if t < horizon:
+            continue
+        end = t + step
+        while qi < len(quotes) and quotes[qi][0] < end:
+            last = quotes[qi]
+            qi += 1
+        if last is None or end - last[0] > timedelta(seconds=30):
+            continue  # no quote within the last 30 s of the bar
+        compared += 1
+        close = export.close[i]
+        if abs(close - last[1]) <= abs(close - last[2]):
+            near_bid += 1
+        else:
+            near_ask += 1
+    if compared < 100:
+        return {"verdict": "INCONCLUSIVE", "compared": compared, "reason": "fewer than 100 overlapping bars",
+                "server_offset_seconds": int(export.server_offset.total_seconds())}  # fmt: skip
+    share = near_bid / compared
+    return {"verdict": "PASS" if share >= 0.95 else "FAIL", "compared": compared, "closer_to_bid": near_bid,
+            "closer_to_ask": near_ask, "share_bid": round(share, 4), "point": point,
+            "server_offset_seconds": int(export.server_offset.total_seconds())}  # fmt: skip

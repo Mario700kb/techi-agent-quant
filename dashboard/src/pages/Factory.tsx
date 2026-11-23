@@ -139,10 +139,10 @@ export function conditionText(c: FactoryCondition): string {
 
 function VersionDetail({ id }: { id: string }) {
   const version = useFactoryVersion(id);
-  return <QueryView query={version}>{(v) => <SpecView spec={v.spec} versionId={v.version_id} />}</QueryView>;
+  return <QueryView query={version}>{(v) => <SpecView spec={v.spec} versionId={v.version_id} satisfied={v.satisfied ?? {}} />}</QueryView>;
 }
 
-function SpecView({ spec, versionId }: { spec: FactorySpec; versionId: string }) {
+function SpecView({ spec, versionId, satisfied }: { spec: FactorySpec; versionId: string; satisfied: Record<string, { verdict: string; trial: number }> }) {
   const t = useT();
   return (
     <div className="space-y-4 border-t border-line pt-4">
@@ -189,7 +189,9 @@ function SpecView({ spec, versionId }: { spec: FactorySpec; versionId: string })
             { key: "topic", header: "Topic", cell: (c) => <span className="text-xs font-medium text-ink">{c.topic}</span> },
             { key: "q", header: "Question", wrap: true, hideBelow: "lg", cell: (c) => <span className="text-xs">{c.question}</span> },
             { key: "p", header: "Decision", wrap: true, cell: (c) => <span className="text-xs">{c.decision ?? c.proposal ?? DASH}{c.status !== "resolved" && c.proposal ? ` (${t("proposal")})` : ""}</span> },
-            { key: "e", header: "Evidence needed", wrap: true, hideBelow: "md", cell: (c) => <span className="text-xs text-amber-600 dark:text-amber-400">{(c.requires ?? []).join(" · ") || DASH}</span> },
+            { key: "e", header: "Evidence needed", wrap: true, hideBelow: "md", cell: (c) => !(c.requires ?? []).length ? DASH
+              : satisfied[c.id] ? <Badge tone="ok">{t("evidence {verdict} (trial {n})", { verdict: satisfied[c.id]!.verdict, n: satisfied[c.id]!.trial })}</Badge>
+              : <span className="text-xs text-amber-600 dark:text-amber-400">{(c.requires ?? []).join(" · ")}</span> },
             { key: "s", header: "State", cell: (c) => c.status === "resolved" ? <Badge tone="ok">{t("decided")}</Badge> : <Badge tone="warn">{t("open")}</Badge> },
           ]}
         />

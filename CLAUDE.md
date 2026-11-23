@@ -291,6 +291,10 @@ code reads, add it to the schema too.
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
 - Migration head is 0010: the five `factory_*` tables are append-only (ORM listeners + triggers).
+- SF-2a (docs/phase-3/SF_2_BACKTEST_LAB.md): `factory/indicators.py` is point in time (never read a
+  later bar); evidence rows are `factory_trials` with kind `evidence_*` (never counted as backtest
+  trials); MT5 data come from `tools/mt5/TechiFactoryExport.mq5` (DEMO only, no orders) through the
+  host command `maq-api factory evidence-mt5 < file` (stdin), never a web upload.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

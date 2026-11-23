@@ -73,12 +73,15 @@ describe("Strategy Factory", () => {
     for (const button of screen.queryAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
   });
 
-  it("opens a registered version from the table", async () => {
-    mockApi(scenarios.loaded, { "factory/strategies": REGISTERED, "factory/versions/:id": DETAIL, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
+  it("opens a registered version from the table and marks recorded evidence", async () => {
+    const detail = { ...DETAIL, spec: { ...DETAIL.spec, conventions: [{ ...DETAIL.spec.conventions[0]!, status: "resolved" as const, decision: "fixed", requires: ["MT5 comparison"] }] },
+      satisfied: { "C-01": { trial: 3, kind: "evidence_indicators", verdict: "PASS", at: "2026-11-23T12:00:00Z" } } };
+    mockApi(scenarios.loaded, { "factory/strategies": REGISTERED, "factory/versions/:id": detail, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
     renderApp("/factory");
     await userEvent.click(await screen.findByText("SF-XAU-M5-MOM-001"));
     expect(await screen.findByText(ID)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Register version" })).toBeNull();
+    expect(screen.getByText("evidence PASS (trial 3)")).toBeInTheDocument();
   });
 
   it("shows the measured spread per hour and says when it is not representative", async () => {

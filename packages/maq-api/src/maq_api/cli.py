@@ -19,6 +19,7 @@ import json
 import os
 import sys
 from collections.abc import Sequence
+from typing import Any
 
 from maq_api.secret_files import SettingsError
 from maq_api.settings import ApiSettings, is_loopback_host
@@ -65,6 +66,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     state.add_argument("action", choices=["snapshot"])
     state.add_argument("--state-dir", help="the state directory (default: MAQ_STATE_DIR)")
     state.add_argument("--out", required=True, help="snapshot: an existing private directory")
+    factory = sub.add_parser(
+        "factory", help="Strategy Factory evidence (host only; reads files on stdin)"
+    )
+    factory.add_argument("action", choices=["evidence-mt5", "broker-costs", "status"])
+    factory.add_argument("--version", required=True, help="the registered strategy version id")
+    factory.add_argument(
+        "--commission-per-lot", type=float, help="broker-costs: round trip, per lot"
+    )
+    factory.add_argument("--currency", default="USD")
+    factory.add_argument(
+        "--source", default="", help="broker-costs: where the commission comes from"
+    )
+    factory.add_argument(
+        "--operator", default="host", help="who records it (stored with the evidence)"
+    )
     args = parser.parse_args(argv)
 
     from maq_api import logging_setup
@@ -129,6 +145,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _ready(args, settings)
     if args.command == "state":
         return _state(args, settings)
+    if args.command == "factory":
+        return _factory(args, settings)
 
     from maq_api.context import AppContext
 
@@ -228,6 +246,40 @@ def _ready(args: argparse.Namespace, settings: ApiSettings) -> int:
             print(f"{name}: {'ok' if check.ok else 'FAIL'} ({check.detail})")
         print("ready" if report.ready else "NOT READY")
     return 0 if report.ready else 1
+
+
+def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
+    """SF-2 evidence, host only: ``docker exec -i techi-api-1 maq-api factory evidence-mt5
+    --version <id> < export.csv``. Research records only; nothing is traded."""
+    from maq_api.db.session import Database
+    from maq_api.factory import evidence, mt5_export
+
+    database = Database(settings.database_url)
+    try:
+        with database.session() as session:
+            if args.action == "evidence-mt5":
+                result: Any = evidence.mt5_evidence(
+                    session, args.version, sys.stdin.buffer.read(), args.operator
+                )
+            elif args.action == "broker-costs":
+                if args.commission_per_lot is None:
+                    print(
+                        "maq-api factory broker-costs: --commission-per-lot is required",
+                        file=sys.stderr,
+                    )
+                    return 2
+                row = evidence.broker_costs(session, args.version, commission_per_lot=args.commission_per_lot,
+                                            currency=args.currency, source=args.source, operator=args.operator)  # fmt: skip
+                result = {"trial": row.id, "verdict": row.verdict, "result": row.result}
+            else:
+                result = evidence.status(session, args.version)
+    except (evidence.EvidenceError, mt5_export.ExportError) as error:
+        print(f"maq-api factory {args.action}: refused: {error}", file=sys.stderr)
+        return 2
+    finally:
+        database.dispose()
+    print(json.dumps(result, sort_keys=True, default=str, indent=1))
+    return 0
 
 
 def _state(args: argparse.Namespace, _settings: ApiSettings) -> int:

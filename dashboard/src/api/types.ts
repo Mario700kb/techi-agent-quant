@@ -1203,7 +1203,11 @@ export interface FactorySpec {
   optimisation: string;
   conventions: FactoryConvention[];
 }
-export interface FactoryVersionDetail extends FactoryRegistered { spec: FactorySpec }
+export interface FactoryVersionDetail extends FactoryRegistered {
+  spec: FactorySpec;
+  evidence?: Array<{ trial: number; kind: string; verdict: string; dataset: string | null; at: string }>;
+  satisfied?: Record<string, { trial: number; kind: string; verdict: string; at: string }>;
+}
 export interface SpreadStats { n: number; median: number; p75: number; p95: number; max: number }
 export interface FactoryCostProfile {
   instrument: string; source: string; unit: string; window_start: string | null; window_end: string | null;

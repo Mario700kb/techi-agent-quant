@@ -67,7 +67,7 @@ def view(session: Session, config_dir: Path) -> dict[str, Any]:
     rows = list(session.scalars(select(FactoryStrategyVersion)
                                 .order_by(FactoryStrategyVersion.registered_at.desc())))  # fmt: skip
     registered = {r.id for r in rows}
-    versions = [{**summary(load(r.spec)), "registered_at": r.registered_at.isoformat(),
+    versions = [{**summary(load(r.spec)), **_evidence(session, r.id), "registered_at": r.registered_at.isoformat(),
                  "registered_by": r.registered_by, "source_file": r.source_file} for r in rows]  # fmt: skip
     bundled: list[dict[str, Any]] = []
     for path in bundled_files(config_dir):
@@ -86,9 +86,19 @@ def detail(session: Session, version_id: str) -> dict[str, Any] | None:
     if row is None:
         return None
     spec = load(row.spec)
-    return {**summary(spec), "spec": spec.model_dump(mode="json"),
+    return {**summary(spec), **_evidence(session, row.id), "spec": spec.model_dump(mode="json"),
             "registered_at": row.registered_at.isoformat(), "registered_by": row.registered_by,
             "source_file": row.source_file}  # fmt: skip
+
+
+def _evidence(session: Session, version_id: str) -> dict[str, Any]:
+    """For a registered version, the blockers left after the recorded evidence (SF-2)."""
+    from maq_api.factory import evidence
+
+    st = evidence.status(session, version_id)
+    return {"blockers": st["open"], "backtest_ready": st["backtest_ready"],
+            "evidence_needed": sum(1 for b in st["open"] if "needs evidence" in b),
+            "evidence": st["evidence"], "satisfied": st["satisfied"]}  # fmt: skip
 
 
 def register(session: Session, config_dir: Path, name: str,
