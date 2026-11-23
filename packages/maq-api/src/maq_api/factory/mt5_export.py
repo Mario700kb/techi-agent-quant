@@ -192,38 +192,86 @@ def utc_times(export: Export) -> list[datetime]:
     return [(t - export.server_offset).replace(tzinfo=UTC) for t in export.time]
 
 
+# C-07 thresholds (operator decision 2026-11-23): bid bars hold every recorded bid inside their
+# high/low; the ask (bid + spread) must leave the range above the high at least once.
+BID_INSIDE_MIN = 0.999
+MIN_BARS, MIN_QUOTES = 100, 1000
+
+
+def _containment(export: Export, quotes: list[tuple[datetime, float, float]], offset: timedelta,
+                 horizon: datetime) -> dict[str, Any]:  # fmt: skip
+    step = export.timeframe_minutes
+    index = {(t - offset).replace(tzinfo=UTC): i for i, t in enumerate(export.time)}
+    c: dict[str, Any] = {"quotes": 0, "bid_inside": 0, "bid_above_high": 0, "bid_below_low": 0,
+                         "ask_above_high": 0, "ask_below_low": 0}  # fmt: skip
+    bars: set[int] = set()
+    for qt, bid, ask in quotes:
+        if qt < horizon:
+            continue
+        start = qt.replace(second=0, microsecond=0) - timedelta(minutes=qt.minute % step)
+        if step >= 60:
+            start = start.replace(minute=0) - timedelta(hours=start.hour % (step // 60))
+        i = index.get(start)
+        if i is None:
+            continue
+        lo, hi = export.low[i], export.high[i]
+        bars.add(i)
+        c["quotes"] += 1
+        if lo - 1e-9 <= bid <= hi + 1e-9:
+            c["bid_inside"] += 1
+        c["bid_above_high"] += bid > hi + 1e-9
+        c["bid_below_low"] += bid < lo - 1e-9
+        c["ask_above_high"] += ask > hi + 1e-9
+        c["ask_below_low"] += ask < lo - 1e-9
+    c["bars"] = len(bars)
+    c["bid_inside_share"] = round(c["bid_inside"] / c["quotes"], 6) if c["quotes"] else 0.0
+    return c
+
+
 def bid_basis_evidence(export: Export, quotes: list[tuple[datetime, float, float]],
                        recent_days: int = 14) -> dict[str, Any]:  # fmt: skip
-    """C-07: are the bars bid bars? For recent bars that overlap our recorded quotes, the bar close
-    is compared with the last recorded bid and ask before the bar's end."""
+    """C-07 (method of 2026-11-23): are the bars bid bars? Every recorded quote (broker tick time)
+    is placed in its bar. Bid bars contain every recorded bid within their high/low, while the ask
+    leaves the range above the high now and then. PASS needs >= 99.9 % of the bids inside, at least
+    one ask above a high, no bid outside below a low, >= 100 bars and >= 1000 quotes, and the time
+    alignment of the export offset must be the best of offset and offset +/- 1 h (only the last
+    ``recent_days`` before the export are used: the offset is the one measured at the export)."""
+    offset = export.server_offset
+    base = {"method": "containment", "server_offset_seconds": int(offset.total_seconds()),
+            "thresholds": {"bid_inside_min": BID_INSIDE_MIN, "min_bars": MIN_BARS, "min_quotes": MIN_QUOTES}}  # fmt: skip
     if not quotes:
-        return {"verdict": "INCONCLUSIVE", "reason": "no recorded quotes overlap the export"}
-    step = timedelta(minutes=export.timeframe_minutes)
-    times = utc_times(export)
-    horizon = times[-1] - timedelta(days=recent_days)
-    quotes = sorted(quotes)
-    qi, last = 0, None
-    near_bid = near_ask = compared = 0
-    point = float(export.meta["point"])
-    for i, t in enumerate(times):
-        if t < horizon:
-            continue
-        end = t + step
-        while qi < len(quotes) and quotes[qi][0] < end:
-            last = quotes[qi]
-            qi += 1
-        if last is None or end - last[0] > timedelta(seconds=30):
-            continue  # no quote within the last 30 s of the bar
-        compared += 1
-        close = export.close[i]
-        if abs(close - last[1]) <= abs(close - last[2]):
-            near_bid += 1
-        else:
-            near_ask += 1
-    if compared < 100:
-        return {"verdict": "INCONCLUSIVE", "compared": compared, "reason": "fewer than 100 overlapping bars",
-                "server_offset_seconds": int(export.server_offset.total_seconds())}  # fmt: skip
-    share = near_bid / compared
-    return {"verdict": "PASS" if share >= 0.95 else "FAIL", "compared": compared, "closer_to_bid": near_bid,
-            "closer_to_ask": near_ask, "share_bid": round(share, 4), "point": point,
-            "server_offset_seconds": int(export.server_offset.total_seconds())}  # fmt: skip
+        return {
+            **base,
+            "verdict": "INCONCLUSIVE",
+            "reason": "no recorded quotes overlap the export",
+        }
+    horizon = utc_times(export)[-1] - timedelta(days=recent_days)
+    main = _containment(export, quotes, offset, horizon)
+    alignment = {f"{int((offset + d).total_seconds() // 3600):+d}h": _containment(export, quotes, offset + d, horizon)["bid_inside_share"]
+                 for d in (timedelta(hours=-1), timedelta(hours=1))}  # fmt: skip
+    result = {
+        **base,
+        **main,
+        "alignment_bid_inside_share": {
+            f"{int(offset.total_seconds() // 3600):+d}h": main["bid_inside_share"],
+            **alignment,
+        },
+    }
+    if main["bars"] < MIN_BARS or main["quotes"] < MIN_QUOTES:
+        return {
+            **result,
+            "verdict": "INCONCLUSIVE",
+            "reason": "fewer than 100 bars or 1000 quotes overlap",
+        }
+    if any(v >= main["bid_inside_share"] for v in alignment.values()):
+        return {
+            **result,
+            "verdict": "INCONCLUSIVE",
+            "reason": "the export offset is not the best time alignment",
+        }
+    ok = (
+        main["bid_inside_share"] >= BID_INSIDE_MIN
+        and main["ask_above_high"] > 0
+        and main["bid_below_low"] == 0
+    )
+    return {**result, "verdict": "PASS" if ok else "FAIL"}

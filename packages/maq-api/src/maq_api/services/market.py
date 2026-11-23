@@ -182,6 +182,7 @@ class MarketMonitor:
         self._snapshot_written_at: datetime | None = (
             None  # quotes go to the database at most every N s
         )
+        self._snapshot_pruned_to = 0  # the highest id already pruned (quote history retention)
         self._lock = asyncio.Lock()
 
     @property
@@ -608,16 +609,14 @@ class MarketMonitor:
                         )
                     )
             session.flush()
-            total = session.scalar(select(func.count(MarketSnapshot.id))) or 0
-            if total > self.settings.snapshot_retention:
-                cutoff = session.scalar(
-                    select(MarketSnapshot.id)
-                    .order_by(MarketSnapshot.id)
-                    .offset(total - self.settings.snapshot_retention - 1)
-                    .limit(1)
-                )
-                if cutoff is not None:
-                    session.execute(delete(MarketSnapshot).where(MarketSnapshot.id <= cutoff))
+            # Keep the newest ``snapshot_retention`` ids (SF-2A: millions of rows for the spread
+            # profile): one index lookup instead of counting the whole table every 10 s. Ids only
+            # grow; a gap left by a rolled-back insert keeps a few rows fewer, never more.
+            newest = session.scalar(select(func.max(MarketSnapshot.id))) or 0
+            cutoff = newest - self.settings.snapshot_retention
+            if cutoff > self._snapshot_pruned_to:
+                session.execute(delete(MarketSnapshot).where(MarketSnapshot.id <= cutoff))
+                self._snapshot_pruned_to = cutoff
 
     # ------------------------------------------------------------------ views
     @staticmethod

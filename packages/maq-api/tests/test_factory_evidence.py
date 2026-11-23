@@ -54,9 +54,18 @@ def export_bytes(n: int = 700, *, shift_ema: float = 0.0, shift_rsi: float = 0.0
         server = (times_utc[i] + OFFSET).strftime("%Y.%m.%d %H:%M:%S")
         lines.append(f"{server},{open_[i]:.2f},{high[i]:.2f},{low[i]:.2f},{close[i]:.2f},10,23,0,"
                      f"{f(e20[i], shift_ema)},{f(e50[i])},{f(r14[i], shift_rsi)},{f(a14[i], atr_extra)}")  # fmt: skip
-    # recorded quotes: the bar close is the bid (bid_side) or the ask, near the end of each bar
-    quotes = [(times_utc[i] + timedelta(minutes=5, seconds=-5), close[i] if bid_side else close[i] - 0.23,
-               close[i] + 0.23 if bid_side else close[i]) for i in range(n)]  # fmt: skip
+    # recorded quotes, eight per bar at its tick times: bid bars hold every bid inside high/low (one
+    # bid at the high, so its ask leaves the range); for ask bars the asks sit inside and a bid
+    # falls below the low
+    quotes = []
+    for i in range(n):
+        for k in range(8):
+            t = times_utc[i] + timedelta(seconds=10 + 35 * k)
+            level = low[i] + (high[i] - low[i]) * k / 7
+            if bid_side:
+                quotes.append((t, level, level + 0.23))
+            else:
+                quotes.append((t, level - 0.23, level))
     return ("\n".join(lines) + "\n").encode(), quotes
 
 
@@ -91,9 +100,33 @@ class TestReader:
         assert mt5_export.bid_basis_evidence(mt5_export.parse(data), quotes)["verdict"] == "PASS"
         data, quotes = export_bytes(bid_side=False)
         result = mt5_export.bid_basis_evidence(mt5_export.parse(data), quotes)
-        assert result["verdict"] == "FAIL" and result["share_bid"] == 0.0
+        assert (
+            result["verdict"] == "FAIL"
+            and result["bid_below_low"] > 0
+            and result["ask_above_high"] == 0
+        )
         assert (
             mt5_export.bid_basis_evidence(mt5_export.parse(data), [])["verdict"] == "INCONCLUSIVE"
+        )
+
+    def test_a_wrong_time_alignment_or_too_few_quotes_is_inconclusive(self) -> None:
+        data, quotes = export_bytes()
+        exp = mt5_export.parse(data)
+        shifted = [(t + timedelta(hours=1), b, a) for t, b, a in quotes]  # quotes one hour off
+        res = mt5_export.bid_basis_evidence(exp, shifted)
+        assert res["verdict"] == "INCONCLUSIVE" and "alignment" in res["reason"]
+        assert (
+            mt5_export.bid_basis_evidence(exp, quotes[:500])["verdict"] == "INCONCLUSIVE"
+        )  # < 1000 quotes
+        ok = mt5_export.bid_basis_evidence(exp, quotes)
+        assert (
+            ok["method"] == "containment"
+            and ok["bid_inside_share"] == 1.0
+            and ok["bid_below_low"] == 0
+        )
+        assert (
+            ok["alignment_bid_inside_share"]["+2h"] == 1.0
+            and ok["alignment_bid_inside_share"]["+1h"] < 1.0
         )
 
     @pytest.mark.parametrize(("mutate", "match"), [

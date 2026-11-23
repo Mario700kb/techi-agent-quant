@@ -109,3 +109,22 @@ is the bar's own spread (an aggregate, hence `modeled_spread`); the random bench
 later open without stop or target (a model-free guard, stated in its result); the weekend close
 is learnt from earlier weeks only, so the first Friday of a dataset takes no entry; the hold-out
 approval exists only as a pure check (`holdout_allowed`) until a real run is designed.
+
+## C-07 method and quote retention (operator decisions, 2026-11-23)
+
+The first real export (MetaQuotes-Demo, the system's DEMO server; 203 120 M5 bars 2024-01-02 ..
+2026-11-23) showed that comparing a bar close with the nearest 10-second quote sample is too
+noisy (gold moves more than half a spread in seconds: 62 % "closer to bid" on 162 bars). The
+operator replaced it with the **containment** method (`mt5_export.bid_basis_evidence`): every
+recorded quote (broker tick time) is placed in its bar; bid bars hold every recorded bid within
+their high/low while the ask (bid + spread) leaves the range above the high now and then. PASS:
+>= 99.9 % of the bids inside, at least one ask above a high, no bid below a low, >= 100 bars and
+>= 1000 quotes, and the export's offset must align better than offset +/- 1 h. On that export:
+4 771 quotes in 163 bars, every bid inside (0 outside), 52 asks above the high, 0 below the low;
++2 h alignment 100 % vs about 20 % at +1 h / +3 h. (This proves the current offset only; the
+historical rule stays D-SF-9.)
+
+The quote history was capped at 50 000 rows for all instruments (about 13 hours), so the spread
+profile could never become representative. The operator set `TECHI_SNAPSHOT_RETENTION=3000000`
+(about 30 days, ~600 MB); the pruning now deletes by id (one index lookup) instead of counting
+the table every 10 s, and the profile window uses the indexed `observed_at`.

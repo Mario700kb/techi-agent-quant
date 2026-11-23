@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -106,6 +107,20 @@ def test_quotes_are_recorded_at_most_every_ten_seconds(
     monitor._snapshot_written_at = datetime.now(UTC) - timedelta(seconds=11)
     poll(monitor)
     assert snapshot_rows(client) == 2 * first
+
+
+def test_quote_history_keeps_the_newest_retention_rows_without_counting_the_table(
+    make_client: Callable[..., TestClient],
+) -> None:
+    """SF-2A (2026-11-23): the retention prunes by id (one index lookup), keeps the newest rows."""
+    client, _, monitor = connected(make_client)
+    monitor.settings = replace(monitor.settings, snapshot_retention=5)
+    for _ in range(6):  # 2 instruments x 6 writes = 12 rows written
+        monitor._snapshot_written_at = datetime.now(UTC) - timedelta(seconds=11)
+        poll(monitor)
+    with client.app.state.context.database.session() as session:  # type: ignore[attr-defined]
+        ids = sorted(session.scalars(select(MarketSnapshot.id)))
+    assert len(ids) == 5 and ids == list(range(ids[-1] - 4, ids[-1] + 1))  # the newest five
 
 
 def test_a_poll_moves_the_market_counter_only(make_client: Callable[..., TestClient]) -> None:
