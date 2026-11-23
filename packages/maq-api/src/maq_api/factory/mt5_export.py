@@ -124,7 +124,17 @@ def quality(export: Export) -> dict[str, Any]:
     weekend = [g for g in gaps if g[1] >= timedelta(hours=24)]
     intraday = [g for g in gaps if g[1] < timedelta(hours=24)]
     spreads = export.spread_points
+    m = export.meta
     return {
+        "broker": {"company": m.get("company"), "server": m.get("server"), "account_kind": m.get("account_kind"),
+                   "terminal_build": m.get("terminal_build"), "exporter": m.get("exporter")},
+        "symbol_spec": {k: m.get(k) for k in ("symbol", "digits", "point", "contract_size", "tick_size",
+                        "tick_value", "volume_min", "volume_step", "currency_profit", "swap_mode",
+                        "swap_long", "swap_short", "swap_rollover3days")},
+        "export_interval": {"requested_from": m.get("requested_from"), "requested_to": m.get("requested_to"),
+                            "first_bar_server": export.time[0].isoformat(),
+                            "last_bar_server": export.time[-1].isoformat()},
+        "timezone": timezone_meta(export),
         "rows": export.rows, "first_bar": export.time[0].isoformat(), "last_bar": export.time[-1].isoformat(),
         "time_basis": export.meta.get("time_basis"), "duplicates": duplicates,
         "non_increasing": non_increasing, "bad_ohlc": bad_ohlc,
@@ -134,6 +144,17 @@ def quality(export: Export) -> dict[str, Any]:
                           "zero": sum(1 for s in spreads if s == 0)},
         "ok": duplicates == 0 and non_increasing == 0 and bad_ohlc == 0,
     }  # fmt: skip
+
+
+def timezone_meta(export: Export) -> dict[str, Any]:
+    """What the export tells about time: only the offset at the export. The historical rule is
+    never assumed (no GMT+2/GMT+3 guess): it stays TIMEZONE_UNVERIFIED until D-SF-9 evidence."""
+    m = export.meta
+    return {"status": "TIMEZONE_UNVERIFIED", "time_basis": m.get("time_basis"),
+            "server_minus_gmt_seconds_at_export": int(m["server_minus_gmt_seconds_at_export"]),
+            "exported_server_time": m.get("exported_server_time"), "exported_gmt": m.get("exported_gmt"),
+            "note": "bar times are broker server time; a UTC conversion for the whole history needs the "
+                    "broker's verified time-zone rule (D-SF-9)"}  # fmt: skip
 
 
 def indicator_evidence(export: Export) -> dict[str, Any]:

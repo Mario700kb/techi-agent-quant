@@ -69,7 +69,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     factory = sub.add_parser(
         "factory", help="Strategy Factory evidence (host only; reads files on stdin)"
     )
-    factory.add_argument("action", choices=["evidence-mt5", "broker-costs", "status"])
+    factory.add_argument("action", choices=["evidence-mt5", "broker-costs", "timezone", "status"])
     factory.add_argument("--version", required=True, help="the registered strategy version id")
     factory.add_argument(
         "--commission-per-lot", type=float, help="broker-costs: round trip, per lot"
@@ -271,6 +271,10 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
                 row = evidence.broker_costs(session, args.version, commission_per_lot=args.commission_per_lot,
                                             currency=args.currency, source=args.source, operator=args.operator)  # fmt: skip
                 result = {"trial": row.id, "verdict": row.verdict, "result": row.result}
+            elif args.action == "timezone":
+                tz = evidence.timezone_rule(session, args.version, rule=args.rule or "", source=args.source,
+                                            operator=args.operator)  # fmt: skip
+                result = {"trial": tz.id, "verdict": tz.verdict, "settings": tz.settings}
             else:
                 result = evidence.status(session, args.version)
     except (evidence.EvidenceError, mt5_export.ExportError) as error:

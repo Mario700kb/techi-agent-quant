@@ -43,6 +43,8 @@ def export_bytes(n: int = 700, *, shift_ema: float = 0.0, shift_rsi: float = 0.0
              "# volume_min=0.01", "# volume_step=0.01", "# currency_profit=USD", "# swap_mode=1",
              "# swap_long=-45.5", "# swap_short=12.25", "# swap_rollover3days=3",
              f"# server_minus_gmt_seconds_at_export={int(OFFSET.total_seconds())}", "# time_basis=broker_server_time",
+             "# timezone_status=TIMEZONE_UNVERIFIED", "# requested_from=2026.11.20 00:00:00",
+             "# requested_to=2026.11.23 12:00:00", "# terminal_build=4755", "# exporter=TechiFactoryExport 1.00",
              ",".join(mt5_export.COLUMNS)]  # fmt: skip
 
     def f(v: float | None, extra: float = 0.0) -> str:
@@ -153,12 +155,16 @@ def test_evidence_clears_its_requirements_and_c16_stays_open(
         assert cost.verdict == "RECORDED" and cost.result["swap"]["swap_long"] == "-45.5"  # type: ignore[index]
         st = evidence.status(db, version)
     assert set(st["satisfied"]) == {"C-01", "C-02", "C-03", "C-07", "C-18"}
-    assert [b.split()[0] for b in st["open"]] == ["C-16"] and st["backtest_ready"] is False
+    assert [b.split()[0] for b in st["open"]] == ["C-16", "D-SF-9"] and st[
+        "backtest_ready"
+    ] is False
+    assert st["timezone"] == {"status": "TIMEZONE_UNVERIFIED"}  # no GMT+2/+3 assumption
     detail = client.get(f"/api/v1/factory/versions/{version}").json()
     assert (
         detail["evidence_needed"] == 1
         and len(detail["evidence"]) == 5
         and not detail["backtest_ready"]
+        and detail["timezone"]["status"] == "TIMEZONE_UNVERIFIED"
     )
     with database.session() as db:
         rows = list(db.scalars(select(FactoryTrial).order_by(FactoryTrial.id)))
@@ -166,7 +172,25 @@ def test_evidence_clears_its_requirements_and_c16_stays_open(
         assert rows[0].prev_hash is None and all(
             rows[i].prev_hash == rows[i - 1].row_hash for i in range(1, len(rows))
         )
-        assert len(list(db.scalars(select(FactoryDataset)))) == 1
+        ds = db.scalars(select(FactoryDataset)).one()
+        q = ds.quality or {}
+        assert q["timezone"]["status"] == "TIMEZONE_UNVERIFIED"
+        assert q["timezone"]["server_minus_gmt_seconds_at_export"] == 7200
+        assert q["broker"] == {"company": "Test Broker", "server": "Test-Demo", "account_kind": "demo",
+                               "terminal_build": "4755", "exporter": "TechiFactoryExport 1.00"}  # fmt: skip
+        assert (
+            q["symbol_spec"]["swap_long"] == "-45.5" and q["symbol_spec"]["contract_size"] == "100"
+        )
+        assert q["export_interval"]["requested_from"] == "2026.11.20 00:00:00"
+        assert ds.id == mt5_export.parse(data).sha256 and len(ds.id) == 64
+        tz = evidence.timezone_rule(db, version, rule="gmt2_gmt3_us_dst",
+                                    source="broker support e-mail 2026-11-23", operator="op")  # fmt: skip
+        assert tz.verdict == "RECORDED"
+        after = evidence.status(db, version)
+        assert after["timezone"]["status"] == "TIMEZONE_VERIFIED"
+        assert [b.split()[0] for b in after["open"]] == ["C-16"]
+        with pytest.raises(evidence.EvidenceError, match="rule must be one of"):
+            evidence.timezone_rule(db, version, rule="guess", source="none given", operator="op")
 
 
 def test_a_failed_comparison_keeps_the_requirement_open(
@@ -179,7 +203,7 @@ def test_a_failed_comparison_keeps_the_requirement_open(
         assert result["bid_basis"]["verdict"] == "INCONCLUSIVE"  # no recorded quotes in this test
         st = evidence.status(db, version)
     assert not {"C-01", "C-02", "C-03", "C-07"} & set(st["satisfied"])
-    assert len(st["open"]) == 6
+    assert len(st["open"]) == 7  # six evidence items + D-SF-9
 
 
 def test_evidence_needs_a_registered_version_and_a_named_source(

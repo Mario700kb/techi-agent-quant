@@ -9,6 +9,9 @@ convention's ``requires`` is satisfied by the latest evidence of its kind for th
 * C-18              <- ``evidence_broker_costs`` RECORDED (commission from the operator's broker
                        source, swap from the MT5 export)
 * C-16              <- computed by the backtest engine per trial (SF-2b): stays open here
+* D-SF-9            <- ``evidence_timezone`` RECORDED: the broker's time-zone rule, from a closed
+                       set, with its named source. Until then every dataset is TIMEZONE_UNVERIFIED
+                       and no backtest may run (no GMT+2/GMT+3 assumption)
 """
 
 from __future__ import annotations
@@ -56,7 +59,8 @@ def register_dataset(
         source=f"mt5-export:{export.meta.get('company', '?')[:24]}/{export.meta.get('server', '?')[:24]}",
         first_bar=utc[0], last_bar=utc[-1], rows=export.rows,
         quality={**report, "meta": export.meta,
-                 "utc_note": "server time minus the offset measured at the export (DST not modelled)"},
+                 "utc_note": "first/last bar: server time minus the offset at the export, an "
+                             "approximation until the time-zone rule is verified (TIMEZONE_UNVERIFIED)"},
         registered_by=operator,
     )  # fmt: skip
     session.add(row)
@@ -126,6 +130,24 @@ def broker_costs(session: Session, version_id: str, *, commission_per_lot: float
                         verdict=verdict)  # fmt: skip
 
 
+# the broker server's rule: a fixed offset, or GMT+2 / GMT+3 switching on the US or EU DST dates
+TIMEZONE_RULES = ("fixed_utc", *(f"fixed_{s}{h:02d}" for s in "+-" for h in range(1, 13)),
+                  "gmt2_gmt3_us_dst", "gmt2_gmt3_eu_dst")  # fmt: skip
+
+
+def timezone_rule(session: Session, version_id: str, *, rule: str, source: str,
+                  operator: str | None) -> FactoryTrial:  # fmt: skip
+    """D-SF-9: the broker's server time-zone rule with the source that states it."""
+    _version(session, version_id)
+    if rule not in TIMEZONE_RULES:
+        raise EvidenceError(f"rule must be one of {', '.join(TIMEZONE_RULES)}")
+    if len(source.strip()) < 5:
+        raise EvidenceError("name the source of the rule (broker document, support answer, date)")
+    return append_trial(session, version_id=version_id, dataset_id=None, kind="evidence_timezone",
+                        settings={"rule": rule, "source": source.strip()[:300], "operator": operator},
+                        result={"status": "TIMEZONE_VERIFIED"}, verdict="RECORDED")  # fmt: skip
+
+
 def status(session: Session, version_id: str) -> dict[str, Any]:
     """Which ``requires`` are satisfied by recorded evidence, and what still blocks a backtest."""
     row = _version(session, version_id)
@@ -148,7 +170,18 @@ def status(session: Session, version_id: str) -> dict[str, Any]:
     unresolved = [
         f"{c.id} unresolved: {c.topic}" for c in spec.conventions if c.status == "unresolved"
     ]
+    tz = latest.get("evidence_timezone")
+    if tz is None or tz.verdict != "RECORDED":
+        open_items.append(
+            "D-SF-9 TIMEZONE_UNVERIFIED: the broker server time-zone rule is not recorded"
+        )
+    timezone = (
+        {"status": "TIMEZONE_VERIFIED", "rule": tz.settings.get("rule"), "trial": tz.id}
+        if (tz is not None and tz.verdict == "RECORDED")
+        else {"status": "TIMEZONE_UNVERIFIED"}
+    )
     return {"version_id": version_id, "satisfied": satisfied, "open": unresolved + open_items,
+            "timezone": timezone,
             "backtest_ready": not unresolved and not open_items,
             "evidence": [{"trial": t.id, "kind": t.kind, "verdict": t.verdict, "dataset": t.dataset_id,
                           "at": t.created_at.isoformat()} for t in trials]}  # fmt: skip

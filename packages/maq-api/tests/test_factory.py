@@ -270,7 +270,9 @@ def test_a_bundled_file_is_registered_once_and_never_changes(
     assert again.status_code == 200 and again.json()["created"] is False
     detail = client.get(f"/api/v1/factory/versions/{version_id}").json()
     assert detail["spec"]["strategy_id"] == "SF-XAU-M5-MOM-001" and detail["registered_by"]
-    assert len(detail["blockers"]) == 18
+    assert len(detail["blockers"]) == 19 and detail["blockers"][-1].startswith(
+        "D-SF-9 TIMEZONE_UNVERIFIED"
+    )
     listing = client.get("/api/v1/factory/strategies").json()
     assert [v["version_id"] for v in listing["versions"]] == [version_id]
     events = client.get("/api/v1/events", params={"limit": 50}).json()

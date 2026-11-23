@@ -118,6 +118,14 @@ void OnStart()
    FileWriteString(fh, "# exported_gmt=" + TimeToString(TimeGMT(), TIME_DATE | TIME_SECONDS) + "\n");
    FileWriteString(fh, "# server_minus_gmt_seconds_at_export=" + IntegerToString((long)(TimeTradeServer() - TimeGMT())) + "\n");
    FileWriteString(fh, "# time_basis=broker_server_time\n");
+   // the offset above is measured at the export only; the historical rule (DST) is NOT known here
+   FileWriteString(fh, "# timezone_status=TIMEZONE_UNVERIFIED\n");
+   FileWriteString(fh, "# requested_from=" + TimeToString(InpFrom, TIME_DATE | TIME_SECONDS) + "\n");
+   FileWriteString(fh, "# requested_to=" + TimeToString(InpTo, TIME_DATE | TIME_SECONDS) + "\n");
+   FileWriteString(fh, "# first_bar=" + TimeToString(from, TIME_DATE | TIME_SECONDS) + "\n");
+   FileWriteString(fh, "# last_bar=" + TimeToString(to, TIME_DATE | TIME_SECONDS) + "\n");
+   FileWriteString(fh, "# terminal_build=" + IntegerToString(TerminalInfoInteger(TERMINAL_BUILD)) + "\n");
+   FileWriteString(fh, "# exporter=TechiFactoryExport 1.00\n");
    FileWriteString(fh, "time,open,high,low,close,tick_volume,spread_points,real_volume,mt5_ema20,mt5_ema50,mt5_rsi14,mt5_atr14\n");
    for(int i = 0; i < n; i++)
      {

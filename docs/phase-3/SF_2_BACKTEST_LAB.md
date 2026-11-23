@@ -16,6 +16,22 @@ below is approved.
 | Host command | `maq-api factory evidence-mt5 / broker-costs / status` | Reads the export on stdin; prints JSON; host only (never a web route) |
 | UI | Strategy Factory → version | Recorded evidence shown per convention ("evidence PASS (trial n)") |
 
+### Recorded with every dataset (SF-2A review, 2026-11-23)
+
+The dataset row (`factory_datasets`) keeps: the **SHA-256** of the file (its id); the **broker
+server identity** (company, server, account kind DEMO, terminal build, exporter version); the
+**symbol specification** (digits, point, contract size, tick size/value, volume min/step,
+profit currency, swap mode/long/short/triple-swap day); the **export interval** (requested from/to,
+first and last bar in server time); and the **time-zone metadata**: the server-minus-GMT offset
+measured at the export and `status: TIMEZONE_UNVERIFIED`. No GMT+2 / GMT+3 rule is assumed.
+
+**D-SF-9** is recorded only from a named source with a rule from a closed set (`fixed_utc`,
+`fixed_+HH`, `fixed_-HH`, `gmt2_gmt3_us_dst`, `gmt2_gmt3_eu_dst`):
+`sudo docker exec techi-api-1 maq-api factory timezone --version <id> --rule <rule> --source "<broker document / support answer, date>"`.
+Until then the version's blockers include `D-SF-9 TIMEZONE_UNVERIFIED` and no backtest may run.
+The C-07 bid-basis check uses the export-time offset for the last 14 days only (close to the
+export, away from the late-October / early-November DST changes) and says so in its result.
+
 ## What the operator does (after this build is deployed)
 
 1. In an MT5 terminal logged in to the **same DEMO broker server** the system uses: copy
@@ -33,6 +49,31 @@ below is approved.
 times over years. The export gives the offset only at the export date; most MT5 brokers use
 GMT+2 in winter and GMT+3 in summer (US DST dates), but this broker's rule is unknown.
 Proposal: confirm the rule from the broker; until then a backtest may not run.
+
+### Chronological split and hold-out isolation (proposal; implemented in SF-2B)
+
+The bars are split by **time order only** (never shuffled, never by random sampling): the first
+60 % of the closed bars are in-sample (IS), the next 30 % out-of-sample (OOS), the last 10 % the
+hold-out (HO). Boundaries are bar indices fixed from the dataset before any result exists and
+recorded in the trial settings. Indicators are point in time, so the first bars of OOS read the
+end of IS exactly as live trading would; a trade belongs to the segment of its entry bar and is
+closed at the segment boundary at the executable price (no trade spans two segments). **Isolation
+of the hold-out:** an IS/OOS run receives the bars up to the HO start only (the HO bars are not
+passed to the engine at all), and an HO run needs a recorded operator approval
+(`factory_approvals`, stage `holdout`) and is allowed **once per version**; a second HO run is
+refused. Changing anything after seeing the HO result is a new version, judged on a new HO.
+
+### Deflated Sharpe and multiple testing (proposal; implemented in SF-2B)
+
+Every backtest of a strategy is a `factory_trials` row (`kind = backtest`), failures included;
+evidence rows (`evidence_*`) are not trials. The deflated Sharpe ratio (Bailey & López de Prado)
+uses the daily Sharpe of the OOS equity, its skewness and kurtosis, the number of OOS days, and
+**N = the number of backtest trials recorded for this strategy id** (all versions, all cost
+scenarios); the benchmark Sharpe is the expected maximum of N independent trials with the
+observed variance of the trial Sharpes (`expected_max_sharpe`). The probability that the true
+Sharpe exceeds it must be >= 0.95 (G4). With N = 1 the deflation is minimal: the count is never
+reset, and trials cannot be deleted (append-only table). The random benchmark (G2) is a second,
+model-free guard against a result that chance alone explains.
 
 **Protocol (to approve before the first run; nothing has been run):**
 
