@@ -318,6 +318,70 @@ def _bid_basis_containment(export: Export, quotes: list[tuple[datetime, float, f
     return {**result, "verdict": "PASS" if ok else "FAIL"}
 
 
+@dataclass(frozen=True)
+class Ticks:
+    """An MT5 tick export (Symbols -> Ticks -> Export) of the same server as a bars export."""
+
+    sha256: str
+    quotes: list[tuple[datetime, float, float]]  # (UTC with the export's offset, bid, ask)
+    rows: int
+    skipped: int  # rows before both sides were known, or without a bid/ask change
+
+    def summary(self) -> dict[str, Any]:
+        return {"sha256": self.sha256, "rows": self.rows, "quotes": len(self.quotes),
+                "skipped": self.skipped,
+                "first": self.quotes[0][0].isoformat() if self.quotes else None,
+                "last": self.quotes[-1][0].isoformat() if self.quotes else None}  # fmt: skip
+
+
+def parse_ticks(data: bytes, export: Export) -> Ticks:
+    """Read an MT5 tick export (tab separated ``<DATE> <TIME> <BID> <ASK> <LAST> <VOLUME> <FLAGS>``,
+    broker server time with milliseconds; an empty BID or ASK means "unchanged"). The times are
+    moved to UTC with the bars export's offset: use ticks from the days just before the export."""
+    if len(data) > MAX_BYTES:
+        raise ExportError("tick file larger than 200 MB")
+    digest = hashlib.sha256(data).hexdigest()
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        text = data.decode("utf-16")
+    else:
+        text = data.decode("utf-8-sig") if data[:3] == b"\xef\xbb\xbf" else data.decode("latin-1")
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if not lines:
+        raise ExportError("empty tick file")
+    head = [h.strip().strip("<>").upper() for h in lines[0].split("\t")]
+    if not {"DATE", "TIME", "BID", "ASK"} <= set(head):
+        raise ExportError("tick columns must include <DATE> <TIME> <BID> <ASK> (MT5 tick export)")
+    di, ti, bi, ai = (head.index(k) for k in ("DATE", "TIME", "BID", "ASK"))
+    offset = export.server_offset
+    bid = ask = None
+    quotes: list[tuple[datetime, float, float]] = []
+    skipped = 0
+    for number, line in enumerate(lines[1:], start=2):
+        p = line.split("\t")
+        if len(p) <= max(di, ti, bi, ai):
+            raise ExportError(f"tick row {number}: {len(p)} fields")
+        try:
+            stamp = f"{p[di].strip()} {p[ti].strip()}"
+            when = datetime.strptime(
+                stamp, "%Y.%m.%d %H:%M:%S.%f" if "." in p[ti] else "%Y.%m.%d %H:%M:%S"
+            )
+            changed = False
+            if p[bi].strip():
+                bid, changed = float(p[bi]), True
+            if p[ai].strip():
+                ask, changed = float(p[ai]), True
+        except ValueError as error:
+            raise ExportError(f"tick row {number}: {error}") from None
+        if not changed or bid is None or ask is None:
+            skipped += 1
+            continue
+        quotes.append(((when - offset).replace(tzinfo=UTC), bid, ask))
+    if not quotes:
+        raise ExportError("no ticks with both bid and ask")
+    quotes.sort(key=lambda q: q[0])
+    return Ticks(sha256=digest, quotes=quotes, rows=len(lines) - 1, skipped=skipped)
+
+
 def bid_basis_evidence(export: Export, quotes: list[tuple[datetime, float, float]],
                        recent_days: int = 14) -> dict[str, Any]:  # fmt: skip
     """C-07: the containment verdict, with the legacy close-proximity result kept beside it

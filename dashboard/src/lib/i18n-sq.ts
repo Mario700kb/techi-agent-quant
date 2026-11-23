@@ -1059,4 +1059,10 @@ export const SQ: Record<string, string> = {
   "Decisions": "Vendimet",
   "proposal": "propozim",
   "evidence {verdict} (trial {n})": "prova {verdict} (prova nr. {n})",
+  "Evidence per broker server": "Provat sipas serverit të brokerit",
+  "Met": "Plotësuar",
+  "verified": "e verifikuar",
+  "unverified": "e paverifikuar",
+  "{n} open": "{n} të hapura",
+  "The decisions table shows the evidence of {server}. Select another server to see its evidence.": "Tabela e vendimeve tregon provat e {server}. Zgjidh një server tjetër për të parë provat e tij.",
 };

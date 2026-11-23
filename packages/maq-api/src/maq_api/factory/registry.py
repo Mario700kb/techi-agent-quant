@@ -98,7 +98,8 @@ def _evidence(session: Session, version_id: str) -> dict[str, Any]:
     st = evidence.status(session, version_id)
     return {"blockers": st["open"], "backtest_ready": st["backtest_ready"],
             "evidence_needed": sum(1 for b in st["open"] if "needs evidence" in b),
-            "evidence": st["evidence"], "satisfied": st["satisfied"], "timezone": st["timezone"]}  # fmt: skip
+            "evidence": st["evidence"], "satisfied": st["satisfied"], "timezone": st["timezone"],
+            "server": st["server"], "by_server": st["by_server"], "ready_servers": st["ready_servers"]}  # fmt: skip
 
 
 def register(session: Session, config_dir: Path, name: str,

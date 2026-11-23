@@ -1203,10 +1203,21 @@ export interface FactorySpec {
   optimisation: string;
   conventions: FactoryConvention[];
 }
+/** IC-2a: the evidence status of one broker server (never merged with another server's). */
+export interface FactoryServerStatus {
+  satisfied: Record<string, { trial: number; kind: string; verdict: string; at: string }>;
+  open: string[];
+  timezone: { status: string; rule?: string | null; trial?: number };
+  backtest_ready: boolean;
+  evidence_rows: number;
+}
 export interface FactoryVersionDetail extends FactoryRegistered {
   spec: FactorySpec;
-  evidence?: Array<{ trial: number; kind: string; verdict: string; dataset: string | null; at: string }>;
+  evidence?: Array<{ trial: number; kind: string; verdict: string; dataset: string | null; server?: string | null; at: string }>;
   satisfied?: Record<string, { trial: number; kind: string; verdict: string; at: string }>;
+  server?: string | null;
+  by_server?: Record<string, FactoryServerStatus>;
+  ready_servers?: string[];
 }
 export interface SpreadStats { n: number; median: number; p75: number; p95: number; max: number }
 export interface FactoryCostProfile {

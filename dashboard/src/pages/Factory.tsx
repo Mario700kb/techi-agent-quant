@@ -4,7 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { aiConfig } from "../api/client";
 import { useFactoryCostProfile, useFactoryCostProfiles, useFactoryStrategies, useFactoryVersion } from "../api/hooks";
-import type { FactoryBundled, FactoryCondition, FactoryRegistered, FactorySpec } from "../api/types";
+import type { FactoryBundled, FactoryCondition, FactoryRegistered, FactoryServerStatus, FactorySpec } from "../api/types";
 import { errorText } from "../components/reauth";
 import { Badge, Button, Card, DataTable, Grid, KeyValue, Notice, PageHeader, QueryView, Stat, Timestamp } from "../components/ui";
 import { DASH } from "../lib/format";
@@ -139,11 +139,44 @@ export function conditionText(c: FactoryCondition): string {
 
 function VersionDetail({ id }: { id: string }) {
   const version = useFactoryVersion(id);
-  return <QueryView query={version}>{(v) => <SpecView spec={v.spec} versionId={v.version_id} satisfied={v.satisfied ?? {}} />}</QueryView>;
+  return <QueryView query={version}>{(v) => <SpecView spec={v.spec} versionId={v.version_id} satisfied={v.satisfied ?? {}} defaultServer={v.server ?? null} byServer={v.by_server ?? {}} />}</QueryView>;
 }
 
-function SpecView({ spec, versionId, satisfied }: { spec: FactorySpec; versionId: string; satisfied: Record<string, { verdict: string; trial: number }> }) {
+/** IC-2a: evidence belongs to one broker server; a requirement is met only by evidence of the
+ * selected server (never merged across brokers). */
+export function ServerEvidence({ byServer, selected, onSelect }: { byServer: Record<string, FactoryServerStatus>; selected: string | null; onSelect: (server: string) => void }) {
   const t = useT();
+  const servers = Object.keys(byServer).sort();
+  if (!servers.length) return null;
+  return (
+    <div>
+      <div className="mb-2 text-sm font-medium text-ink"><T>Evidence per broker server</T></div>
+      <DataTable
+        dense
+        rows={servers}
+        rowKey={(s) => s}
+        columns={[
+          { key: "s", header: "Server", cell: (s) => (
+            <button type="button" onClick={() => onSelect(s)} aria-pressed={s === selected}
+              className={`font-mono text-xs ${s === selected ? "font-semibold text-ink underline" : "text-ink-2"}`}>{s}</button>
+          ) },
+          { key: "ok", header: "Met", cell: (s) => <span className="text-xs">{Object.keys(byServer[s]!.satisfied).sort().join(" · ") || DASH}</span> },
+          { key: "tz", header: "Time zone", cell: (s) => byServer[s]!.timezone.status === "TIMEZONE_VERIFIED"
+            ? <Badge tone="ok">{byServer[s]!.timezone.rule ?? t("verified")}</Badge> : <Badge tone="warn">{t("unverified")}</Badge> },
+          { key: "r", header: "Backtest", cell: (s) => byServer[s]!.backtest_ready
+            ? <Badge tone="ok">{t("ready for a backtest")}</Badge>
+            : <Badge tone="info">{t("{n} open", { n: byServer[s]!.open.length })}</Badge> },
+        ]}
+      />
+      {servers.length > 1 && <p className="mt-1 text-xs text-ink-3">{t("The decisions table shows the evidence of {server}. Select another server to see its evidence.", { server: selected ?? DASH })}</p>}
+    </div>
+  );
+}
+
+function SpecView({ spec, versionId, satisfied: overall, defaultServer, byServer }: { spec: FactorySpec; versionId: string; satisfied: Record<string, { verdict: string; trial: number }>; defaultServer: string | null; byServer: Record<string, FactoryServerStatus> }) {
+  const t = useT();
+  const [server, setServer] = useState<string | null>(defaultServer ?? Object.keys(byServer).sort()[0] ?? null);
+  const satisfied = server && byServer[server] ? byServer[server]!.satisfied : overall;
   return (
     <div className="space-y-4 border-t border-line pt-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -178,8 +211,9 @@ function SpecView({ spec, versionId, satisfied }: { spec: FactorySpec; versionId
           ["Optimisation", spec.optimisation],
         ]} />
       </Grid>
+      <ServerEvidence byServer={byServer} selected={server} onSelect={setServer} />
       <div>
-        <div className="mb-2 text-sm font-medium text-ink"><T>Decisions</T></div>
+        <div className="mb-2 text-sm font-medium text-ink"><T>Decisions</T>{server && <span className="ml-2 font-mono text-xs text-ink-3">{server}</span>}</div>
         <DataTable
           dense
           rows={spec.conventions}

@@ -295,6 +295,9 @@ code reads, add it to the schema too.
   later bar); evidence rows are `factory_trials` with kind `evidence_*` (never counted as backtest
   trials); MT5 data come from `tools/mt5/TechiFactoryExport.mq5` (DEMO only, no orders) through the
   host command `maq-api factory evidence-mt5 < file` (stdin), never a web upload.
+- IC-2a: evidence is per broker server (`evidence.status(version, server)`, `by_server`); never count
+  one broker's evidence, quotes or swap for another. C-07 uses only quotes of the export's own server
+  (gateway quotes when the active account is on it, else an MT5 tick export of that server).
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

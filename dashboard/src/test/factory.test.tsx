@@ -84,6 +84,25 @@ describe("Strategy Factory", () => {
     expect(screen.getByText("evidence PASS (trial 3)")).toBeInTheDocument();
   });
 
+  it("shows evidence per broker server and never merges two brokers (IC-2a)", async () => {
+    const at = "2026-11-23T12:00:00Z";
+    const conventions = [{ ...DETAIL.spec.conventions[0]!, status: "resolved" as const, decision: "fixed", requires: ["MT5 comparison"] }];
+    const detail: FactoryVersionDetail = { ...DETAIL, spec: { ...DETAIL.spec, conventions }, satisfied: {}, server: null,
+      by_server: {
+        "MetaQuotes-Demo": { satisfied: { "C-01": { trial: 1, kind: "evidence_indicators", verdict: "PASS", at } }, open: ["C-16 needs evidence"], timezone: { status: "TIMEZONE_UNVERIFIED" }, backtest_ready: false, evidence_rows: 2 },
+        "ICMarketsSC-Demo": { satisfied: { "C-01": { trial: 7, kind: "evidence_indicators", verdict: "PASS", at } }, open: [], timezone: { status: "TIMEZONE_VERIFIED", rule: "gmt2_gmt3_us_dst", trial: 9 }, backtest_ready: false, evidence_rows: 4 },
+      } };
+    mockApi(scenarios.loaded, { "factory/strategies": REGISTERED, "factory/versions/:id": detail, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
+    renderApp("/factory");
+    await userEvent.click(await screen.findByText("SF-XAU-M5-MOM-001"));
+    expect(await screen.findByText("Evidence per broker server")).toBeInTheDocument();
+    expect(screen.getByText("gmt2_gmt3_us_dst")).toBeInTheDocument();
+    expect(screen.getByText("evidence PASS (trial 7)")).toBeInTheDocument();  // first server alphabetically
+    await userEvent.click(screen.getByRole("button", { name: "MetaQuotes-Demo" }));
+    expect(await screen.findByText("evidence PASS (trial 1)")).toBeInTheDocument();
+    expect(screen.queryByText("evidence PASS (trial 7)")).toBeNull();
+  });
+
   it("shows the measured spread per hour and says when it is not representative", async () => {
     const { calls } = mockApi(scenarios.loaded, { "factory/strategies": UNREGISTERED, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
     renderApp("/factory");

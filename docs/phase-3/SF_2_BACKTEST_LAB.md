@@ -107,3 +107,42 @@ The quote history was capped at 50 000 rows for all instruments (about 13 hours)
 profile could never become representative. The operator set `TECHI_SNAPSHOT_RETENTION=3000000`
 (about 30 days, ~600 MB); the pruning now deletes by id (one index lookup) instead of counting
 the table every 10 s, and the profile window uses the indexed `observed_at`.
+
+## IC-2a: evidence per broker server (operator approval, 2026-11-23)
+
+MT5-A (MetaQuotes-Demo, the gateway) stays as it is; MT5-B (IC Markets, `ICMarketsSC-Demo`) is
+studied from exports only. Evidence of one broker is never counted for another:
+
+* Every evidence row belongs to one server: the `server` of its dataset's export header, or
+  `settings.server` for rows without a dataset (C-18 commission, D-SF-9 time-zone rule). No schema
+  change: the server is read from the stored header (migration head stays 0010).
+* `evidence.status(version, server)` satisfies a requirement only with evidence of that server.
+  Without a server it reports the only server with evidence; with several servers the top level
+  satisfies nothing and `by_server` holds one status per server (`ready_servers` lists the servers
+  ready for a backtest). The Strategy Factory page shows the table "Evidence per broker server".
+* C-07 compares an export only with quotes of its own server: the recorded gateway quotes when the
+  active gateway account is on the export's server (and only those observed since that account's
+  last activation), or an MT5 tick export (Symbols -> Ticks -> Export) of the same server, named by
+  the operator (`--ticks-file`, `--ticks-server`). Otherwise C-07 is INCONCLUSIVE.
+* C-18 takes the swap from the latest export of the named server; D-SF-9 needs a server that has a
+  registered dataset. `maq-api factory timezone` now has its `--rule` option (it was missing).
+
+Host commands (the files are copied into the container's tmpfs `/tmp` first):
+
+```
+docker exec -i techi-api-1 maq-api factory evidence-mt5 --version <id> < techi_factory_XAUUSD_M5.csv
+docker exec -i techi-api-1 sh -c 'cat > /tmp/ticks.csv' < XAUUSD_ticks.csv
+docker exec -i techi-api-1 maq-api factory evidence-mt5 --version <id> \
+  --ticks-file /tmp/ticks.csv --ticks-server ICMarketsSC-Demo < techi_factory_XAUUSD_M5.csv
+docker exec techi-api-1 maq-api factory broker-costs --version <id> --server ICMarketsSC-Demo \
+  --commission-per-lot <round trip> --source "<document, date>"
+docker exec techi-api-1 maq-api factory timezone --version <id> --server ICMarketsSC-Demo \
+  --rule gmt2_gmt3_us_dst --source "<source>"
+docker exec techi-api-1 maq-api factory status --version <id> --server ICMarketsSC-Demo
+```
+
+Measured locally on the IC Markets exports of 2026-11-23 (nothing recorded): 205 523 M5 bars
+2024-01-02..2026-11-23, no duplicates or invalid bars, C-01/02/03 PASS (RSI max 0.0004, EMA/ATR
+< 1e-8), median spread 5 points. Week-by-week alignment with MetaQuotes-Demo (EU DST, verified
+by C-07): 139 of 151 weeks match at 0 h, the 12 weeks between the US and the EU DST dates match at
++1 h in 2024, 2025 and 2026: the IC Markets server follows GMT+2/GMT+3 on the US DST dates.

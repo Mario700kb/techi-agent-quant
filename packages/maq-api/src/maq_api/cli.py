@@ -81,6 +81,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     factory.add_argument(
         "--operator", default="host", help="who records it (stored with the evidence)"
     )
+    factory.add_argument(
+        "--server", help="broker-costs / timezone / status: the broker server (export header)"
+    )
+    factory.add_argument("--rule", help="timezone: the server time-zone rule (closed set)")
+    factory.add_argument(
+        "--ticks-file", help="evidence-mt5: an MT5 tick export of the same server, for C-07"
+    )
+    factory.add_argument("--ticks-server", help="evidence-mt5: the server of the tick export")
     args = parser.parse_args(argv)
 
     from maq_api import logging_setup
@@ -258,9 +266,15 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
     try:
         with database.session() as session:
             if args.action == "evidence-mt5":
+                ticks = None
+                if args.ticks_file:
+                    from pathlib import Path
+
+                    ticks = Path(args.ticks_file).read_bytes()
                 result: Any = evidence.mt5_evidence(
-                    session, args.version, sys.stdin.buffer.read(), args.operator
-                )
+                    session, args.version, sys.stdin.buffer.read(), args.operator,
+                    ticks=ticks, ticks_server=args.ticks_server,
+                )  # fmt: skip
             elif args.action == "broker-costs":
                 if args.commission_per_lot is None:
                     print(
@@ -268,16 +282,18 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
                         file=sys.stderr,
                     )
                     return 2
-                row = evidence.broker_costs(session, args.version, commission_per_lot=args.commission_per_lot,
+                row = evidence.broker_costs(session, args.version, server=args.server or "",
+                                            commission_per_lot=args.commission_per_lot,
                                             currency=args.currency, source=args.source, operator=args.operator)  # fmt: skip
                 result = {"trial": row.id, "verdict": row.verdict, "result": row.result}
             elif args.action == "timezone":
-                tz = evidence.timezone_rule(session, args.version, rule=args.rule or "", source=args.source,
+                tz = evidence.timezone_rule(session, args.version, server=args.server or "",
+                                            rule=args.rule or "", source=args.source,
                                             operator=args.operator)  # fmt: skip
                 result = {"trial": tz.id, "verdict": tz.verdict, "settings": tz.settings}
             else:
-                result = evidence.status(session, args.version)
-    except (evidence.EvidenceError, mt5_export.ExportError) as error:
+                result = evidence.status(session, args.version, args.server)
+    except (evidence.EvidenceError, mt5_export.ExportError, OSError) as error:
         print(f"maq-api factory {args.action}: refused: {error}", file=sys.stderr)
         return 2
     finally:
