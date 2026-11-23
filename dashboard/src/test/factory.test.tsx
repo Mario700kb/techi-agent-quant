@@ -3,7 +3,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FactoryCostProfile, FactoryStrategies, FactoryVersionDetail } from "../api/types";
-import { conditionText } from "../pages/Factory";
+import { conditionText, exactPercent } from "../pages/Factory";
 import { mockApi, renderApp, scenarios, type Scenario } from "./render";
 
 afterEach(() => {
@@ -65,6 +65,9 @@ describe("Strategy Factory", () => {
     expect(screen.getByText("atr14 > 0.8 × atr14_avg50")).toBeInTheDocument();
     expect(screen.getByText("close > hh10")).toBeInTheDocument();
     expect(screen.getByText("stop loss first")).toBeInTheDocument();
+    expect(screen.getByText("0.25%")).toBeInTheDocument();  // risk per trade 0.0025 (review 2026-11-23: was "0%")
+    expect(screen.getByText("2%")).toBeInTheDocument();  // max daily loss 0.02
+    expect(screen.queryByText("0%")).toBeNull();
     expect(screen.getByText("EMA computation")).toBeInTheDocument();
     expect(screen.getAllByText(/\(proposal\)/).length).toBe(2);
     for (const button of screen.queryAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
@@ -108,6 +111,20 @@ describe("Strategy Factory · a decided version", () => {
     mockApi(scenarios.loaded, { "factory/strategies": { versions: [], bundled: [{ file: "SF-XAU-M5-MOM-001.v0.2.yaml", valid: true, registered: false, ...decided }] }, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
     renderApp("/factory");
     expect(await screen.findByText("decided · 6 evidence item(s) needed")).toBeInTheDocument();
+  });
+});
+
+describe("exactPercent", () => {
+  it("never rounds a fractional risk to 0 % and keeps whole percents short", () => {
+    expect(exactPercent(0.0025)).toBe("0.25%");
+    expect(exactPercent(0.001)).toBe("0.1%");
+    expect(exactPercent(0.00125)).toBe("0.125%");
+    expect(exactPercent(0.0001)).toBe("0.01%");
+    expect(exactPercent(0.02)).toBe("2%");
+    expect(exactPercent(0.5)).toBe("50%");
+    expect(exactPercent(0)).toBe("0%");
+    expect(exactPercent(null)).toBe("—");
+    expect(exactPercent(0.000012345)).toBe("0.0012%");
   });
 });
 

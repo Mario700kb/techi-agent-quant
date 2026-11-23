@@ -7,10 +7,22 @@ import { useFactoryCostProfile, useFactoryCostProfiles, useFactoryStrategies, us
 import type { FactoryBundled, FactoryCondition, FactoryRegistered, FactorySpec } from "../api/types";
 import { errorText } from "../components/reauth";
 import { Badge, Button, Card, DataTable, Grid, KeyValue, Notice, PageHeader, QueryView, Stat, Timestamp } from "../components/ui";
-import { DASH, formatPercent } from "../lib/format";
+import { DASH } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 
 const INSTRUMENTS = ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY"];
+
+/** A fraction as a percent with as many decimals as the value has (0.0025 -> "0.25%", 0.02 ->
+ * "2%"), up to 4; never rounds a small risk to "0%" (SF-1 review, 2026-11-23). */
+export function exactPercent(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
+  const pct = value * 100;
+  for (let digits = 0; digits <= 4; digits++) {
+    const text = pct.toFixed(digits);
+    if (Math.abs(Number(text) - pct) < 1e-9) return `${text}%`;
+  }
+  return `${pct.toFixed(4)}%`;
+}
 
 export function FactoryPage() {
   return (
@@ -157,10 +169,10 @@ function SpecView({ spec, versionId }: { spec: FactorySpec; versionId: string })
           ["If SL and TP are hit in one bar", spec.execution.intrabar_conflict === "sl_first" ? t("stop loss first") : spec.execution.intrabar_conflict],
         ]} />
         <KeyValue items={[
-          ["Risk per trade", formatPercent(spec.risk.risk_per_trade)],
+          ["Risk per trade", exactPercent(spec.risk.risk_per_trade)],
           ["Max positions", String(spec.risk.max_positions)],
           ["Max trades per day", spec.risk.max_trades_per_day === null ? DASH : String(spec.risk.max_trades_per_day)],
-          ["Max daily loss", spec.risk.max_daily_loss === null ? DASH : formatPercent(spec.risk.max_daily_loss)],
+          ["Max daily loss", spec.risk.max_daily_loss === null ? DASH : exactPercent(spec.risk.max_daily_loss)],
           ["Cooldown", t("{n} bars", { n: spec.risk.cooldown_bars })],
           ["Prices", `BUY ${spec.execution.buy.entry}→${spec.execution.buy.exit} · SELL ${spec.execution.sell.entry}→${spec.execution.sell.exit}`],
           ["Optimisation", spec.optimisation],
