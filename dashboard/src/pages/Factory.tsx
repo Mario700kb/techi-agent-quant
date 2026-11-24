@@ -92,7 +92,9 @@ function VersionsCard() {
                   { key: "status", header: "Status", cell: (r) => <Badge tone="neutral">{r.status}</Badge> },
                   { key: "market", header: "Market", cell: (r) => <span className="text-xs">{r.instrument} · {r.timeframe}</span> },
                   { key: "hash", header: "Version id", hideBelow: "md", cell: (r) => <span className="font-mono text-[11px] text-ink-3" title={r.version_id}>{r.version_id.slice(0, 12)}</span> },
-                  { key: "ready", header: "Backtest", cell: (r) => <ReadyBadge ready={r.backtest_ready} open={r.open_conventions} evidence={r.evidence_needed} perServer={r.evidence_needed_by_server} readyServers={r.ready_servers} /> },
+                  { key: "ready", header: "Backtest", cell: (r) => r.readable === false
+                    ? <Badge tone="warn">{t("newer format: not readable by this build")}</Badge>
+                    : <ReadyBadge ready={r.backtest_ready} open={r.open_conventions} evidence={r.evidence_needed} perServer={r.evidence_needed_by_server} readyServers={r.ready_servers} /> },
                   { key: "when", header: "Registered", hideBelow: "lg", cell: (r) => <Timestamp iso={r.registered_at} /> },
                 ]}
               />
