@@ -230,3 +230,17 @@ markup is unproven (the official Standard minimum is 0.10, the live observation 
 
 Evidence of v0.2 does not carry over to v0.3 (a new version id): the same host commands are run
 again for v0.3 (same files, same results) once the operator approves.
+
+## SF-2D: from recorded evidence to a backtest trial (local, synthetic tests only; 2026-11-24)
+
+`factory/backtest.py` (development branch only, not in any image): `load_bars` moves the export to
+UTC **per bar** by the server's recorded D-SF-9 rule (a DST change between Friday and Monday is
+handled; a bar that is not after the previous one in UTC is refused); `contract_from` reads the
+symbol specification of the export header; `spread_model` builds the fill spread from a recorded
+`evidence_spread_profile` and one scenario; `plan` lists every (scenario, slippage) run and marks
+the gate runs (the C-19 gate scenarios, never zero slippage), refusing while C-19 is open;
+`require_ready` refuses unless the evidence status of THAT server is ready; `run_trial` evaluates
+every planned run on the bars **before** the hold-out and returns one record with the dataset,
+profile and specification hashes and the code commit. Changing the hold-out bars (prices and
+spread) changes no run digest (test). No command runs it on real data: that needs the operator's
+approval of the protocol and a separate host command.
