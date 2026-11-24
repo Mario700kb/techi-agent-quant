@@ -99,6 +99,10 @@ class Preregistration(_Model):
     budget: Budget = Budget()
     exit_bounds: ExitBounds = ExitBounds()
     research_context: ResearchContext
+    # v03.4.1: which persisted AI research the generator may see. "excluded" (the default, fail closed):
+    # none at all; "eligible_only": analyses that pass factory/research.eligible. Part of the stored
+    # pre-registration and of its sha256: fixed before generation, auditable, never changed.
+    ai_research: Literal["excluded", "eligible_only"] = "excluded"
     holdout_selection: Literal[
         "<=2 candidates passing all six gate runs, by corrected DSR, then OOS net / max DD; chosen before any hold-out result"
     ] = (  # fmt: skip

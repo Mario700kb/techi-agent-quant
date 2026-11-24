@@ -49,8 +49,9 @@ def test_the_complete_local_workflow_from_eligible_research_to_backtest_readines
     make_client: Callable[..., TestClient],
 ) -> None:
     """Eligible research -> AI generation (mocked) -> validation -> dynamic registration ->
-    evidence applicability -> campaign freeze -> backtest readiness."""
-    client, _template, name = setup_campaign(make_client)
+    evidence applicability -> campaign freeze -> backtest readiness. The campaign opts in to filtered
+    AI research explicitly (v03.4.1: the default is ai_research excluded)."""
+    client, _template, name = setup_campaign(make_client, ai_research="eligible_only")
     after = HOLDOUT[1] + timedelta(hours=14)
     with db(client).session() as s:
         _analysis(

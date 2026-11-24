@@ -1275,6 +1275,9 @@ export interface ResearchVersionStatus {
 export interface ResearchCampaign {
   name: string; program: string; server: string; created_at: string; preregistration_sha256: string; model: string | null;
   template_version_id: string; prior_runs_at_creation: number | null;
+  /** v03.4.1: the pre-registered AI-research policy (null = pre-registered before v03.4.1) and the one applied. */
+  ai_research: "excluded" | "eligible_only" | null;
+  ai_research_effective: "excluded" | "eligible_only";
   budget: { calls_used: number; max_calls: number; usd_spent: number; max_usd: number; candidates_accepted: number;
             max_candidates: number; pending_reservations: number[]; frozen: boolean };
   candidates: { accepted: number; refused: number };
@@ -1283,6 +1286,10 @@ export interface ResearchCampaign {
     sha256: string; taken_at: string; engine_commit: string; dsr_basis_n: number; historical_trial_count: number;
     planned_trial_count: number; candidates: number; ranking_criteria: string; dataset_sha256: string;
     cost_profile_sha256: string | null; broker: { server: string; account_type: string };
+    research_sources?: {
+      ai_research: "excluded" | "eligible_only"; dataset_statistics: string[]; exploratory_trials: string[];
+      ai_research_refs: string[]; generation_contexts: Array<{ generation_run: number; context_sha256: string | null; refs: number }>;
+    } | null;
   } | null;
   results: {
     label: "NO QUALIFIED CANDIDATES" | "QUALIFIED CANDIDATES"; dsr_basis_n: number; snapshot_sha256: string; bundle_sha256: string;

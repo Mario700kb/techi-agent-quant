@@ -86,7 +86,7 @@ describe("Strategy Factory research dashboard", () => {
     load({
       ...RESEARCH,
       campaigns: [{ name: "camp-1", program: "SF-XAU-M5-MOM-001", server: "ICMarketsSC-Demo", created_at: "2026-11-25T08:00:00Z",
-        preregistration_sha256: "c".repeat(64), model: "claude-opus-5-5", template_version_id: V031, prior_runs_at_creation: 15,
+        preregistration_sha256: "c".repeat(64), model: "claude-opus-5-5", template_version_id: V031, prior_runs_at_creation: 15, ai_research: "excluded", ai_research_effective: "excluded",
         budget: { calls_used: 1, max_calls: 2, usd_spent: 0.096, max_usd: 2, candidates_accepted: 1, max_candidates: 10, pending_reservations: [], frozen: false },
         candidates: { accepted: 1, refused: 1 }, lifecycle: { evidence_checked: 1, refused: 1 }, snapshot: null, results: null }],
       candidates: [
@@ -111,12 +111,14 @@ describe("Strategy Factory research dashboard", () => {
   it("shows a recorded campaign result honestly and offers only research controls", async () => {
     const campaign = {
       name: "camp-2", program: "SF-XAU-M5-MOM-001", server: "ICMarketsSC-Demo", created_at: "2026-11-25T08:00:00Z",
-      preregistration_sha256: "c".repeat(64), model: "claude-opus-5-5", template_version_id: V031, prior_runs_at_creation: 15,
+      preregistration_sha256: "c".repeat(64), model: "claude-opus-5-5", template_version_id: V031, prior_runs_at_creation: 15, ai_research: "excluded" as const, ai_research_effective: "excluded" as const,
       budget: { calls_used: 1, max_calls: 2, usd_spent: 0.2, max_usd: 2, candidates_accepted: 2, max_candidates: 10, pending_reservations: [], frozen: true },
       candidates: { accepted: 2, refused: 0 }, lifecycle: { backtested: 2 },
       snapshot: { sha256: "e".repeat(64), taken_at: "2026-11-25T09:00:00Z", engine_commit: "24913a4abcdef", dsr_basis_n: 45,
         historical_trial_count: 15, planned_trial_count: 30, candidates: 2, ranking_criteria: "only passing", dataset_sha256: "1b8f".padEnd(64, "0"),
-        cost_profile_sha256: "3bf9".padEnd(64, "0"), broker: { server: "ICMarketsSC-Demo", account_type: "standard" } },
+        cost_profile_sha256: "3bf9".padEnd(64, "0"), broker: { server: "ICMarketsSC-Demo", account_type: "standard" },
+        research_sources: { ai_research: "excluded" as const, dataset_statistics: ["ds:a", "ds:b", "ds:c", "ds:d", "ds:e", "ds:f", "ds:g"],
+          exploratory_trials: ["tr:25"], ai_research_refs: [], generation_contexts: [{ generation_run: 1, context_sha256: "a".repeat(64), refs: 8 }] } },
       results: { label: "NO QUALIFIED CANDIDATES" as const, dsr_basis_n: 45, snapshot_sha256: "e".repeat(64), bundle_sha256: "f".repeat(64),
         verdicts: { PASS: 0, FAIL: 1, INCONCLUSIVE: 1 }, not_evaluated: 0, recorded_at: "2026-11-25T10:00:00Z", ranking_criteria: "only passing",
         ranking: [], results: [
@@ -132,5 +134,22 @@ describe("Strategy Factory research dashboard", () => {
     expect(screen.getByText("No cost breakdown recorded for this trial")).toBeInTheDocument();
     expect(screen.getByText("PAPER")).toBeInTheDocument(); // the stage legend says PAPER is not available
     for (const button of screen.queryAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
+    // v03.4.1: the research exclusion is shown, with the sources frozen in the snapshot
+    expect(screen.getByText("AI RESEARCH EXCLUDED")).toBeInTheDocument();
+    expect(screen.getByText(/7 pre-hold-out dataset statistics, trials tr:25, 0 AI references; persisted AI analyses excluded \(pre-registered\)/)).toBeInTheDocument();
+  });
+
+  it("shows the historical trial's costs from its reconstruction artifact, labelled, without inventing curves", async () => {
+    const oos = (spread: number) => ({ net_usd: -1973.25, max_dd_pct: 23.04, win_rate_pct: 41.9, profit_factor: 0.88, sharpe_annual: -2.2,
+      sortino_annual: -2.7, spread_cost_usd: spread, slippage_cost_usd: 130.8, swap_usd: -3.79, commission_usd: 0, trades: 1308 });
+    const artifact = { row: 28, kind: "analysis_reconstruction", version_id: V031, bound_trial_row: 25,
+      label: "deterministic reconstruction of the recorded trial", verified_digests: 30, created_at: "2026-11-24T19:45:00Z",
+      gate_runs: [{ scenario: "profile_base", slippage: 0.1, in_sample: null, out_of_sample: { "2025-12": -120.5 }, oos_summary: oos(679.14) },
+                  { scenario: "profile_base", slippage: 0.3, in_sample: null, out_of_sample: { "2025-12": -180.5 }, oos_summary: oos(681.02) }] };
+    load({ ...RESEARCH, artifacts: [artifact] });
+    expect(await screen.findByText(/reconstructed analysis, artifact row 28 bound to trial row 25 \(not original trial output\)/)).toBeInTheDocument();
+    expect(screen.getByText("679.14")).toBeInTheDocument();
+    expect(screen.queryByText("No cost breakdown recorded for this trial")).not.toBeInTheDocument();
+    expect(screen.getByText("No daily curve recorded for this trial")).toBeInTheDocument(); // never drawn from monthly totals
   });
 });

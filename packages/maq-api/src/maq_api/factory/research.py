@@ -16,10 +16,18 @@ provenance, never from the creation time alone. A record is excluded when:
 * its provenance lacks the market-data interval (first bar, last bar, quote time, snapshot time):
   provenance that cannot be established excludes the record;
 * any part of that interval overlaps the hold-out window [holdout_from, holdout_to];
-* the snapshot it saw contained PAPER account state derived from the hold-out: a PAPER position
-  opened before the hold-out end that was still open at the run, or closed on the run's UTC day
-  (the account's daily statistics);
-* its text matches an instruction-like pattern (prompt-injection protection).
+* the account state its snapshot carried is not provably independent of the hold-out (v03.4.1,
+  fail closed; see ``account_state``): every MT5 analysis snapshot shows the PAPER account (balance,
+  cumulative P&L, today's P&L, open positions and the statistics derived from them), so ONE PAPER
+  trade that was active inside the hold-out window and known at the run excludes the whole record,
+  whatever its text says; a snapshot taken before the PAPER account replaced the DEMO account in the
+  snapshot (F17-B1) or without a snapshot time is excluded too, and an unreadable ledger excludes
+  every record;
+* its text matches an instruction-like pattern (prompt-injection protection, an extra guard only).
+
+A campaign may also exclude persisted AI research altogether (pre-registration ``ai_research:
+excluded``, the default): then no analysis, and nothing derived from one (not even the exclusion
+counts), enters the generation context.
 
 Kept text is limited to fixed fields, cleaned and truncated, and passed to the model as quoted JSON
 data. Holdout runs or results are never read (only ``backtest`` trial rows are).
@@ -32,6 +40,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import (
@@ -45,6 +54,12 @@ from maq_api.factory import campaign as campaigns
 from maq_api.factory import evidence
 
 MAX_AI_ITEMS = 40
+# F17-B1 (deployed 2026-11-19 23:30 UTC) replaced the MT5 DEMO account in the analysis snapshot by the
+# PAPER ledger. Before it the snapshot carried the DEMO account, whose history (the operator also
+# trades it by hand) the system cannot examine: account-state independence cannot be established.
+# The boundary is set conservatively after the deployment.
+PAPER_ACCOUNT_SNAPSHOT_SINCE = datetime(2026, 11, 20, tzinfo=UTC)
+AI_RESEARCH_POLICIES = ("excluded", "eligible_only")
 MAX_TEXT = 600
 INJECTION = re.compile(
     r"ignore (all|any|the|previous|prior)|disregard|system prompt|you are now|new instructions|"
@@ -87,8 +102,46 @@ def interval(provenance: dict[str, Any]) -> tuple[datetime, datetime] | None:
     return first, max(x for x in last if x is not None)
 
 
-def eligible(run: AnalysisRun, holdout: tuple[datetime, datetime], paper: list[SignalPaperTrade],
-             instrument: str) -> tuple[bool, str]:  # fmt: skip
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def account_state(run_at: datetime | None, holdout: tuple[datetime, datetime],
+                  paper: list[SignalPaperTrade] | None) -> tuple[bool, str]:  # fmt: skip
+    """Whether the account state an analysis snapshot carried is provably independent of the
+    hold-out (fail closed: anything that cannot be established excludes the record).
+
+    The snapshot shows the PAPER ledger: its balance and cumulative P&L contain every trade closed
+    before the run, today's P&L the trades closed that day, and the positions the trades still open.
+    A trade is part of that state when it was opened at or before the run; it carries hold-out
+    information when its life up to the run touches the hold-out window."""
+    if run_at is None:
+        return False, "account-state provenance not established (no snapshot time)"
+    if run_at < PAPER_ACCOUNT_SNAPSHOT_SINCE:
+        return (
+            False,
+            "account-state provenance not established (DEMO account in the snapshot, before F17-B1)",
+        )
+    if paper is None:
+        return False, "account-state provenance not established (PAPER ledger unreadable)"
+    start, end = holdout
+    for p in paper:
+        opened, closed = _aware(p.opened_at), _aware(p.closed_at)
+        if opened is None or opened > run_at:
+            continue  # not yet part of the account the run saw
+        known_until = run_at if closed is None else min(closed, run_at)
+        if opened <= end and known_until >= start:
+            return (
+                False,
+                "its snapshot's PAPER account includes trading activity in the hold-out window",
+            )
+    return True, "independent"
+
+
+def eligible(run: AnalysisRun, holdout: tuple[datetime, datetime],
+             paper: list[SignalPaperTrade] | None, instrument: str) -> tuple[bool, str]:  # fmt: skip
     """Whether a research run may be shown to the generator, and why not."""
     if run.simulated or run.status not in ("completed", "partial"):
         return False, "simulated or not completed"
@@ -100,26 +153,23 @@ def eligible(run: AnalysisRun, holdout: tuple[datetime, datetime], paper: list[S
     start, end = holdout
     if span[0] <= end and span[1] >= start:
         return False, "its market data overlap the hold-out window"
-    run_at = _ts((run.provenance or {}).get("market_data", {}).get("snapshot_taken_at")) or span[1]
-    day = run_at.replace(hour=0, minute=0, second=0, microsecond=0)
-    for p in paper:
-        opened = p.opened_at if p.opened_at.tzinfo else p.opened_at.replace(tzinfo=UTC)
-        closed = (
-            p.closed_at
-            if (p.closed_at is None or p.closed_at.tzinfo)
-            else p.closed_at.replace(tzinfo=UTC)
-        )
-        if opened > end or opened > run_at:
-            continue  # opened after the hold-out or after the run: not hold-out information
-        if (closed is None or closed > run_at) or (closed is not None and closed >= day):
-            return False, "its snapshot held PAPER state derived from the hold-out"
+    run_at = _ts((run.provenance or {}).get("market_data", {}).get("snapshot_taken_at"))
+    ok, why = account_state(run_at, holdout, paper)
+    if not ok:
+        return False, why
     return True, "eligible"
 
 
 def _ai_items(session: Session, camp: FactoryCampaign, holdout: tuple[datetime, datetime]) -> tuple[list[dict[str, Any]], dict[str, int]]:  # fmt: skip
     instrument = camp.preregistration["instrument"]
     # the snapshot of an MT5 run lists the MT5 PAPER ledger (open positions, daily statistics)
-    paper = list(session.scalars(select(SignalPaperTrade).where(SignalPaperTrade.engine == "mt5")))
+    paper: list[SignalPaperTrade] | None
+    try:
+        paper = list(
+            session.scalars(select(SignalPaperTrade).where(SignalPaperTrade.engine == "mt5"))
+        )
+    except SQLAlchemyError:
+        paper = None  # fail closed: every record is excluded below
     reasons: dict[str, int] = {}
     items: list[dict[str, Any]] = []
     # every run (simulated ones are counted as excluded), newest market data first
@@ -183,17 +233,31 @@ def build(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
     assert holdout[0] is not None and holdout[1] is not None
     window = (holdout[0], holdout[1])
     stats = {f"ds:{k}": v for k, v in sorted(ctx["statistics"].items())}
-    ai, excluded = _ai_items(session, camp, window)
+    policy = ai_research_policy(camp)
     trials = _trial_items(session, camp)
-    body = {"format": "techi-generation-context/1", "campaign": camp.name,
-            "instrument": camp.preregistration["instrument"], "server": camp.server,
-            "protected_holdout_utc": [window[0].isoformat(), window[1].isoformat()],
-            "dataset_statistics": {"bars_used": ctx["bars_used"], "last_bar_used_utc": ctx["last_bar_used_utc"],
-                                   "items": stats},
-            "exploratory_trials": trials, "ai_research": ai,
-            "ai_research_excluded": dict(sorted(excluded.items()))}  # fmt: skip
+    body: dict[str, Any] = {
+        "format": "techi-generation-context/1", "campaign": camp.name,
+        "instrument": camp.preregistration["instrument"], "server": camp.server,
+        "protected_holdout_utc": [window[0].isoformat(), window[1].isoformat()],
+        "research_sources": {"ai_research": policy},
+        "dataset_statistics": {"bars_used": ctx["bars_used"], "last_bar_used_utc": ctx["last_bar_used_utc"],
+                               "items": stats},
+        "exploratory_trials": trials}  # fmt: skip
+    ai: list[dict[str, Any]] = []
+    if policy == "eligible_only":
+        ai, excluded = _ai_items(session, camp, window)
+        body["ai_research"] = ai
+        body["ai_research_excluded"] = dict(sorted(excluded.items()))
+    # policy "excluded": no analysis is read at all, and nothing derived from one is added
     refs = sorted([*stats, *(t["ref"] for t in trials), *(a["ref"] for a in ai)])
     return {"context": body, "refs": refs}
+
+
+def ai_research_policy(camp: FactoryCampaign) -> str:
+    """The campaign's pre-registered AI-research policy. A pre-registration without one (written
+    before v03.4.1) is treated as ``excluded`` (fail closed)."""
+    value = camp.preregistration.get("ai_research", "excluded")
+    return value if value in AI_RESEARCH_POLICIES else "excluded"
 
 
 def residual_risks() -> list[str]:

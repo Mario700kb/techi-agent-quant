@@ -25,7 +25,7 @@ from maq_api.db.models import (
     FactoryTrial,
 )
 from maq_api.factory import campaign as campaigns
-from maq_api.factory import evidence, lifecycle
+from maq_api.factory import evidence, lifecycle, research
 
 GATE_KEYS = ("G1_expectancy", "G2_benchmark", "G3_drawdown", "G4_dsr", "G5_trades")
 
@@ -79,7 +79,8 @@ def _artifact(t: FactoryTrial) -> dict[str, Any]:
                 "out_of_sample": (r.get("out_of_sample") or {}).get("monthly_net_usd"),
                 "oos_summary": {k: (r.get("out_of_sample") or {}).get(k) for k in
                                 ("net_usd", "max_dd_pct", "win_rate_pct", "profit_factor", "sharpe_annual",
-                                 "sortino_annual", "spread_cost_usd", "slippage_cost_usd", "swap_usd")}}
+                                 "sortino_annual", "spread_cost_usd", "slippage_cost_usd", "swap_usd",
+                                 "commission_usd", "trades")}}
                for r in runs if r.get("gate")]  # fmt: skip
     return {"row": t.id, "kind": t.kind, "version_id": t.strategy_version_id,
             "bound_trial_row": (t.settings or {}).get("trial_row"), "label": (t.settings or {}).get("label"),
@@ -102,7 +103,8 @@ def _snapshot_view(session: Session, campaign_id: int) -> dict[str, Any] | None:
             "dsr_basis_n": snap["dsr_basis_n"], "historical_trial_count": snap["historical_trial_count"],
             "planned_trial_count": snap["planned_trial_count"], "candidates": len(snap["candidates"]),
             "ranking_criteria": snap["ranking_criteria"], "dataset_sha256": snap["dataset_sha256"],
-            "cost_profile_sha256": snap["cost_profile"]["profile_sha256"], "broker": snap["broker"]}  # fmt: skip
+            "cost_profile_sha256": snap["cost_profile"]["profile_sha256"], "broker": snap["broker"],
+            "research_sources": snap.get("research_sources")}  # fmt: skip
 
 
 def _results_view(session: Session, campaign_id: int) -> dict[str, Any] | None:
@@ -160,6 +162,8 @@ def build(session: Session) -> dict[str, Any]:
                       "candidates": {"accepted": sum(1 for x in cs if x.status == "accepted"),
                                      "refused": sum(1 for x in cs if x.status == "refused")},
                       "prior_runs_at_creation": c.preregistration.get("prior_runs_at_creation"),
+                      "ai_research": c.preregistration.get("ai_research"),
+                      "ai_research_effective": research.ai_research_policy(c),
                       "lifecycle": lifecycle.summary(session, c.id),
                       "snapshot": _snapshot_view(session, c.id), "results": _results_view(session, c.id)})  # fmt: skip
 

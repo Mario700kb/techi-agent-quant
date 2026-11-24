@@ -234,8 +234,22 @@ function StageLegend() {
   );
 }
 
-function BenchmarkAndCosts({ bt }: { bt: ResearchBacktest }) {
-  const costs = bt.series.map((s) => ({ key: `${s.scenario}-${s.slippage}`, scenario: s.scenario, slippage: s.slippage, c: s.out_of_sample?.costs }));
+type CostRow = { key: string; scenario: string; slippage: number;
+  c?: { spread?: number; slippage?: number; swap?: number; commission?: number } };
+
+function BenchmarkAndCosts({ bt, artifact }: { bt: ResearchBacktest; artifact?: ResearchArtifact }) {
+  const recorded: CostRow[] = bt.series.map((s) => ({ key: `${s.scenario}-${s.slippage}`, scenario: s.scenario, slippage: s.slippage, c: s.out_of_sample?.costs }));
+  // v03.4.1: a trial recorded before cost series existed shows the aggregates of its verified analysis
+  // reconstruction (bound to this trial row), labelled as such; nothing is estimated or filled in.
+  const reconstructed: CostRow[] = recorded.length === 0 && artifact
+    ? artifact.gate_runs.map((r) => ({ key: `${r.scenario}-${r.slippage}`, scenario: r.scenario, slippage: r.slippage, c: {
+        spread: r.oos_summary.spread_cost_usd ?? undefined, slippage: r.oos_summary.slippage_cost_usd ?? undefined,
+        swap: r.oos_summary.swap_usd ?? undefined, commission: r.oos_summary.commission_usd ?? undefined } }))
+    : [];
+  const costs = recorded.length ? recorded : reconstructed;
+  const costSubtitle = recorded.length || !artifact
+    ? "Out-of-sample spread, slippage, swap and commission per gate run (USD)"
+    : `Out-of-sample totals per gate run (USD) · reconstructed analysis, artifact row ${artifact.row} bound to trial row ${artifact.bound_trial_row} (not original trial output)`;
   return (
     <Grid className="lg:grid-cols-2">
       <Card title="Benchmark comparison" subtitle="Out-of-sample net vs 200 seeded random strategies (median and p95), gate runs">
@@ -247,7 +261,7 @@ function BenchmarkAndCosts({ bt }: { bt: ResearchBacktest }) {
           { key: "x", header: "G2", cell: (r) => <span className={cx("font-semibold", r.gates.G2_benchmark ? "text-teal-400" : "text-rose-400")}>{r.gates.G2_benchmark ? "PASS" : "FAIL"}</span> },
         ]} />
       </Card>
-      <Card title="Trading cost breakdown" subtitle="Out-of-sample spread, slippage, swap and commission per gate run (USD)">
+      <Card title="Trading cost breakdown" subtitle={costSubtitle}>
         {costs.length === 0 ? (
           <EmptyState compact title="No cost breakdown recorded for this trial">Recorded for trials run after v03.4.</EmptyState>
         ) : (
@@ -426,7 +440,7 @@ export function ResearchDashboard() {
             )}
             {bt ? <GateMatrix bt={bt} /> : <Card title="G1–G5 acceptance matrix"><EmptyState compact title="No backtest recorded yet" /></Card>}
             <Performance bt={bt} artifact={artifact} />
-            {bt && <BenchmarkAndCosts bt={bt} />}
+            {bt && <BenchmarkAndCosts bt={bt} artifact={artifact} />}
             {bt && <Provenance bt={bt} data={data} />}
             <Grid className="xl:grid-cols-2">
               <CampaignBudget campaigns={data.campaigns} />

@@ -42,7 +42,7 @@ from maq_api.db.models import (
     FactoryTrial,
 )
 from maq_api.factory import campaign as campaigns
-from maq_api.factory import evidence, lifecycle
+from maq_api.factory import evidence, lifecycle, research
 from maq_api.factory.spec import load
 from maq_markets.backtest.metrics import expected_max_sharpe
 
@@ -155,6 +155,23 @@ def take_snapshot(
                                          "generation_run", "context_sha256", "prompt_sha256")}})  # fmt: skip
     gens = list(session.scalars(select(FactoryGenerationRun).where(FactoryGenerationRun.campaign_id == camp.id)
                                 .order_by(FactoryGenerationRun.id)))  # fmt: skip
+    # v03.4.1: the research sources every generation call actually saw, checked against the policy
+    policy = research.ai_research_policy(camp)
+    sent = sorted({str(r) for g in gens for r in ((g.details or {}).get("refs") or [])})
+    ai_refs = [r for r in sent if r.startswith("ai:")]
+    ai_in_context = [g.id for g in gens if "ai_research" in ((g.details or {}).get("context") or {})
+                     or "ai_research_excluded" in ((g.details or {}).get("context") or {})]  # fmt: skip
+    if policy == "excluded" and (ai_refs or ai_in_context):
+        raise CampaignRunError("the pre-registration excludes AI research, but a generation context holds "
+                               f"AI research (runs {ai_in_context or 'with ai refs'}): no snapshot")  # fmt: skip
+    research_sources = {
+        "ai_research": policy,
+        "dataset_statistics": [r for r in sent if r.startswith("ds:")],
+        "exploratory_trials": [r for r in sent if r.startswith("tr:")],
+        "ai_research_refs": ai_refs,
+        "generation_contexts": [{"generation_run": g.id, "context_sha256": (g.details or {}).get("context_sha256"),
+                                 "refs": len((g.details or {}).get("refs") or [])} for g in gens if g.kind == "reserved"],
+    }  # fmt: skip
     history = program_history(session, camp.program, exclude_campaign=camp.id)
     planned = sum(c["configurations"] for c in candidates)
     tpl_spec = load(template.spec)
@@ -187,6 +204,7 @@ def take_snapshot(
                            "context_sha256": (g.details or {}).get("context_sha256"), "refs": (g.details or {}).get("refs"),
                            "response_sha256": (g.details or {}).get("response_sha256"), "usage": (g.details or {}).get("usage")}
                           for g in gens],
+        "research_sources": research_sources,
         "candidates": candidates,
         "historical_trial_count": history["historical_trial_count"],
         "planned_trial_count": planned,
