@@ -63,3 +63,60 @@ Trials keep the `factory_trials` hash chain. A verified analysis reconstruction 
 `record-analysis` as kind `analysis_reconstruction`, bound to the trial sha256 and its run
 digests; it is never a trial and never counts towards N. Future trials persist daily equity and
 drawdown, monthly net and the cost breakdown per run (`protocol.series`).
+
+## Phase C: dynamic registry, evidence inheritance, lifecycle (local; not deployed)
+
+### Registration
+
+`dynamic_registry.register_candidate` turns an accepted candidate into an immutable
+`factory_strategy_versions` row (`source_file = generated:<campaign>:<candidate>`). No bundled file
+and no image rebuild are needed.
+
+- **It re-validates first:** the spec loads; the canonical hash equals the recorded one; the frozen
+  sections equal the campaign template; the indicators are parity definitions; the rule fingerprint
+  equals the recorded one; there is no exact duplicate (same id) and no semantic duplicate (same
+  rules).
+- **It is idempotent:** a concurrent registration collides on the primary key.
+- **Access:** host CLI `factory register-candidates --campaign`, or
+  `POST /factory/campaigns/{name}/register` (CONFIGURE + CSRF + reauth).
+
+### Evidence inheritance
+
+There is one `evidence_inherited` row per category, each naming its source row, hashes and every
+applicability check:
+
+| Category | Covers | Checks |
+|---|---|---|
+| `dataset_bid_basis` | C-07 | same server and dataset, instrument and timeframe |
+| `broker_timezone` | D-SF-9 | same server and rule |
+| `broker_costs` | C-18 | same server and dataset, costs section frozen |
+| `cost_profile` | C-16 | same server and account type, the template's latest PASS profile, execution spread frozen |
+| `indicators` | C-01/02/03 | each definition is a parity definition and verified on the dataset |
+
+A row is `INHERITED` only when every check holds; otherwise it is `REFUSED`, and `evidence.status`
+counts it for nothing. Strategy evidence is never inherited: each candidate needs its own trial.
+
+### Lifecycle
+
+```
+accepted → registered → evidence_checked → (frozen campaign) → backtested | abandoned
+refused (terminal)
+```
+
+- Every event happens once per candidate and the freeze once per campaign (partial unique indexes).
+- The freeze needs every accepted candidate to be `evidence_checked`.
+- `POST /factory/campaigns/{name}/freeze` needs CONFIGURE + reauth.
+
+### Concurrency (PostgreSQL)
+
+- A reservation takes a unique slot per campaign, after `SELECT … FOR UPDATE` on the campaign row.
+- `append_trial` takes a transaction advisory lock, so the chain never forks.
+- PostgreSQL 18.7 race tests: `tests/test_factory_postgres.py`.
+
+### Rollback
+
+- **Downgrading 0011** drops the four campaign tables (their rows are lost unless restored from the
+  backup). Versions registered from a campaign and `evidence_inherited` rows stay: they live in
+  0010 tables and are append-only.
+- **v03.3 refuses to start on schema 0011.** Return to v03.3 with a downgrade, or restore the
+  pre-upgrade backup to recover the exact earlier state.
