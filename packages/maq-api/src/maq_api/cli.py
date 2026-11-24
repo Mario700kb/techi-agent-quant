@@ -74,7 +74,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=["evidence-mt5", "broker-costs", "timezone", "spread-profile", "status",
                  "record-trial", "verify-chain", "record-analysis", "campaign-create",
                  "campaign-status", "campaign-freeze", "generate", "register-candidates",
-                 "campaign-snapshot", "campaign-snapshot-show", "record-campaign", "generator-change"],
+                 "campaign-snapshot", "campaign-snapshot-show", "record-campaign", "generator-change",
+                 "chain-attest"],
     )  # fmt: skip
     factory.add_argument("--version", help="the registered strategy version id")
     factory.add_argument("--campaign", help="campaign-*/generate: the campaign name")
@@ -90,6 +91,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--bundle-sha256", help="record-campaign: sha256 of the results bundle on stdin"
     )
     factory.add_argument("--reason", help="generator-change: why the generator contract changed")
+    factory.add_argument("--row", type=int, help="chain-attest: the evidence row to attest")
+    factory.add_argument(
+        "--artifact-sha256", help="chain-attest: sha256 of the official artifact on stdin"
+    )
+    factory.add_argument(
+        "--authorization", help="chain-attest: the operator authorization text (recorded)"
+    )
     factory.add_argument(
         "--commission-per-lot", type=float, help="broker-costs: round trip, per lot"
     )
@@ -394,6 +402,20 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
                 _row, result = evidence.record_analysis(
                     session, args.version, sys.stdin.buffer.read(), expected_sha256=args.analysis_sha256,
                     trial_sha256=args.trial_sha256, source=args.source, operator=args.operator,
+                )  # fmt: skip
+                result["dry_run"] = not args.execute
+                if not args.execute:
+                    session.rollback()
+            elif args.action == "chain-attest":
+                # v03.4.3: one row-specific signed-zero attestation (dry run unless --execute)
+                from maq_api.db.models import FactoryTrial
+
+                target = session.get(FactoryTrial, args.row) if args.row else None
+                if target is None or target.strategy_version_id != args.version:
+                    raise evidence.EvidenceError("--row must be an evidence row of --version")
+                result = evidence.attest_signed_zero(
+                    session, args.row, sys.stdin.buffer.read(), artifact_sha256=args.artifact_sha256 or "",
+                    authorization=args.authorization or "", operator=args.operator,
                 )  # fmt: skip
                 result["dry_run"] = not args.execute
                 if not args.execute:

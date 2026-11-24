@@ -1323,5 +1323,6 @@ export interface ResearchOverview {
     profile_sha256: string | null; overall: Record<string, number> | null; markup: Record<string, unknown> | null; created_at: string;
   }>;
   accounting: Array<{ program: string; backtest_trials: number; backtest_runs: number }>;
-  chain: { rows: number; ok: boolean; first_bad: number | null; head: string | null };
+  /** v03.4.3: ``attested`` lists rows accepted through a row-specific signed-zero attestation. */
+  chain: { rows: number; ok: boolean; first_bad: number | null; head: string | null; attested?: number[] };
 }

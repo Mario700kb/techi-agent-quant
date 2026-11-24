@@ -144,6 +144,16 @@ describe("Strategy Factory research dashboard", () => {
     expect(screen.getByText(/7 pre-hold-out dataset statistics, trials tr:25, 0 AI references; persisted AI analyses excluded \(pre-registered\)/)).toBeInTheDocument();
   });
 
+  it("names an attested row and a broken row in the audit trail (v03.4.3)", async () => {
+    load({ ...RESEARCH, chain: { rows: 49, ok: true, first_bad: null, head: "abc", attested: [56] } });
+    expect(await screen.findByText(/chain verified \(49 rows; attested: row 56\)/)).toBeInTheDocument();
+  });
+
+  it("shows where the chain fails when it does not verify", async () => {
+    load({ ...RESEARCH, chain: { rows: 48, ok: false, first_bad: 56, head: null } });
+    expect(await screen.findByText(/chain BROKEN at row 56 \(48 rows\)/)).toBeInTheDocument();
+  });
+
   it("shows the historical trial's costs from its reconstruction artifact, labelled, without inventing curves", async () => {
     const oos = (spread: number) => ({ net_usd: -1973.25, max_dd_pct: 23.04, win_rate_pct: 41.9, profit_factor: 0.88, sharpe_annual: -2.2,
       sortino_annual: -2.7, spread_cost_usd: spread, slippage_cost_usd: 130.8, swap_usd: -3.79, commission_usd: 0, trades: 1308 });

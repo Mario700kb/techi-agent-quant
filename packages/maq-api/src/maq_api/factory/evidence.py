@@ -23,9 +23,11 @@ of that server; otherwise C-07 is INCONCLUSIVE.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import io
 import json
+import math
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any, BinaryIO
@@ -153,6 +155,35 @@ def register_dataset(
 
 
 CHAIN_LOCK = 724_001  # PostgreSQL transaction-level advisory lock serialising chain appends
+# v03.4.3: the JSON that is hashed must be exactly what PostgreSQL JSONB gives back. JSONB stores
+# numbers as numeric, so -0.0 comes back as 0.0 and an integral float of magnitude >= 1e16 (written
+# by Python as 1e+16) comes back as an integer (verified on PostgreSQL 18.7). Every other number,
+# string, boolean and null round-trips unchanged. Non-finite numbers are refused (JSONB rejects them).
+CANONICAL_NUMBERS = "techi-json-numbers/1"
+
+
+def canonical(value: Any) -> Any:
+    """The JSONB round-trip form of evidence data (applied before hashing AND storing)."""
+    if isinstance(value, bool) or value is None or isinstance(value, int | str):
+        return value
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            raise EvidenceError("a non-finite number cannot be recorded as evidence")
+        if value == 0.0:
+            return 0.0  # also -0.0
+        if abs(value) >= 1e16 and value.is_integer():
+            return int(value)
+        return value
+    if isinstance(value, dict):
+        return {str(k): canonical(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [canonical(v) for v in value]
+    return value  # anything else is serialised with default=str, as before
+
+
+def _iso(created: datetime) -> str:
+    """created_at in UTC (a tz-aware value read back in another session time zone hashes the same)."""
+    return (created.astimezone(UTC) if created.tzinfo else created).isoformat()
 
 
 def append_trial(session: Session, *, version_id: str, dataset_id: str | None, kind: str,
@@ -164,6 +195,7 @@ def append_trial(session: Session, *, version_id: str, dataset_id: str | None, k
     last = session.scalars(select(FactoryTrial).order_by(FactoryTrial.id.desc()).limit(1)).first()
     prev = last.row_hash if last else None
     created = datetime.now(UTC)
+    settings, result = canonical(settings), canonical(result)  # stored == hashed (v03.4.3)
     body = json.dumps({"prev": prev, "version": version_id, "dataset": dataset_id, "kind": kind,
                        "settings": settings, "result": result, "verdict": verdict,
                        "created_at": created.isoformat()}, sort_keys=True, separators=(",", ":"), default=str)  # fmt: skip
@@ -446,23 +478,202 @@ GATE_KEYS = ("G1_expectancy", "G2_benchmark", "G3_drawdown", "G4_dsr", "G5_trade
 MIN_DSR = 0.95  # G4; equal to protocol.GATES["min_dsr"] (pinned by a test on the engine branch)
 
 
-def _row_hash(row: FactoryTrial) -> str:
+def _body_hash(row: FactoryTrial, settings: Any, result: Any) -> str:
     body = json.dumps({"prev": row.prev_hash, "version": row.strategy_version_id, "dataset": row.dataset_id,
-                       "kind": row.kind, "settings": row.settings, "result": row.result, "verdict": row.verdict,
-                       "created_at": row.created_at.isoformat()}, sort_keys=True, separators=(",", ":"), default=str)  # fmt: skip
+                       "kind": row.kind, "settings": settings, "result": result, "verdict": row.verdict,
+                       "created_at": _iso(row.created_at)}, sort_keys=True, separators=(",", ":"), default=str)  # fmt: skip
     return hashlib.sha256(body.encode()).hexdigest()
 
 
-def verify_chain(session: Session) -> dict[str, Any]:
+def _row_hash(row: FactoryTrial) -> str:
+    return _body_hash(row, row.settings, row.result)
+
+
+# --------------------------------------------------------------------------- chain attestation (v03.4.3)
+ATTESTATION_KIND = "chain_attestation"
+ATTESTATION_METHOD = (
+    "techi-chain-attestation/1: signed zero only. The attested row is recomputed with each listed path "
+    "set back from the persisted 0.0 to the original -0.0 (and nothing else); the result must equal the "
+    "row's stored row_hash. Bound to the official artifact by its sha256 (the row's settings.trial_sha256)."
+)
+
+
+def _differences(
+    original: Any, stored: Any, path: tuple[Any, ...] = ()
+) -> Iterable[tuple[tuple[Any, ...], Any, Any]]:
+    if isinstance(original, dict) and isinstance(stored, dict):
+        for key in sorted(set(original) | set(stored), key=str):
+            yield from _differences(original.get(key), stored.get(key), (*path, key))
+    elif isinstance(original, list) and isinstance(stored, list) and len(original) == len(stored):
+        for i, (a, b) in enumerate(zip(original, stored, strict=True)):
+            yield from _differences(a, b, (*path, i))
+    elif (type(original) is not type(stored) or original != stored
+          or (isinstance(original, float) and math.copysign(1.0, original) != math.copysign(1.0, stored))):  # fmt: skip
+        yield path, original, stored
+
+
+def _is_negative_zero(v: Any) -> bool:
+    return isinstance(v, float) and v == 0.0 and math.copysign(1.0, v) < 0
+
+
+def _is_positive_zero(v: Any) -> bool:
+    return (
+        isinstance(v, int | float)
+        and not isinstance(v, bool)
+        and v == 0
+        and math.copysign(1.0, float(v)) > 0
+    )
+
+
+def _with_corrections(row: FactoryTrial, corrections: list[dict[str, Any]]) -> str | None:
+    """The row hash with every attested signed-zero correction applied, or None if any is invalid."""
+    parts = {"settings": copy.deepcopy(row.settings), "result": copy.deepcopy(row.result)}
+    for c in corrections:
+        path = c.get("path") or []
+        if (
+            c.get("original") != "-0.0"
+            or c.get("persisted") != "0.0"
+            or len(path) < 2
+            or path[0] not in parts
+        ):
+            return None
+        node: Any = parts[path[0]]
+        try:
+            for key in path[1:-1]:
+                node = node[key]
+            if not _is_positive_zero(node[path[-1]]):
+                return None
+            node[path[-1]] = -0.0
+        except (KeyError, IndexError, TypeError):
+            return None
+    return _body_hash(row, parts["settings"], parts["result"])
+
+
+def _attestation_matches(row: FactoryTrial, att: dict[str, Any]) -> bool:
+    corrections = att.get("corrections") or []
+    return bool(corrections and att.get("method") == ATTESTATION_METHOD and att.get("attested_row") == row.id
+                and att.get("attested_row_hash") == row.row_hash and att.get("attested_prev_hash") == row.prev_hash
+                and _with_corrections(row, corrections) == row.row_hash)  # fmt: skip
+
+
+def verify_chain(
+    session: Session, *, pending: dict[int, dict[str, Any]] | None = None
+) -> dict[str, Any]:
     """Every ``factory_trials`` row links to the one before it and still hashes to its
-    ``row_hash`` (read-only). ``first_bad`` is the id of the first row that does not."""
+    ``row_hash`` (read-only). ``first_bad`` is the id of the first row that does not.
+
+    v03.4.3: a row that does not recompute is accepted ONLY when a later ``chain_attestation`` row
+    names it and the attested signed-zero corrections reproduce its stored hash exactly; such rows are
+    listed under ``attested``. ``pending`` simulates an attestation before it is appended."""
     rows = list(session.scalars(select(FactoryTrial).order_by(FactoryTrial.id)))
-    prev: str | None = None
+    attestations: dict[int, tuple[float, dict[str, Any]]] = {}
     for row in rows:
-        if row.prev_hash != prev or _row_hash(row) != row.row_hash:
+        if row.kind == ATTESTATION_KIND:
+            target = (row.settings or {}).get("attested_row")
+            if not isinstance(target, int) or target in attestations:
+                return {"rows": len(rows), "ok": False, "first_bad": row.id, "head": None}
+            attestations[target] = (row.id, row.settings or {})
+    for target, att in (pending or {}).items():
+        attestations.setdefault(target, (math.inf, att))
+    prev: str | None = None
+    attested: list[int] = []
+    for row in rows:
+        if row.prev_hash != prev:
             return {"rows": len(rows), "ok": False, "first_bad": row.id, "head": None}
+        if _row_hash(row) != row.row_hash:
+            found = attestations.get(row.id)
+            if found is None or found[0] <= row.id or not _attestation_matches(row, found[1]):
+                return {"rows": len(rows), "ok": False, "first_bad": row.id, "head": None}
+            attested.append(row.id)
         prev = row.row_hash
-    return {"rows": len(rows), "ok": True, "first_bad": None, "head": prev}
+    out: dict[str, Any] = {"rows": len(rows), "ok": True, "first_bad": None, "head": prev}
+    if attested:
+        out["attested"] = attested
+    return out
+
+
+def attest_signed_zero(session: Session, row_id: int, artifact: bytes, *, artifact_sha256: str,
+                       authorization: str, operator: str | None) -> dict[str, Any]:  # fmt: skip
+    """Append ONE attestation for a row whose stored JSON lost the sign of a zero in PostgreSQL JSONB.
+
+    Refused unless: the row exists and does not recompute; it carries the sha256 of an official
+    artifact and the given artifact has exactly that sha; the ONLY differences between the artifact and
+    the stored result are -0.0 (artifact) versus 0 (stored); those corrections reproduce the stored
+    row_hash; the chain's first failure is this row and, with the attestation, the whole chain verifies;
+    no attestation for the row exists; an explicit authorization text is given. The original row is
+    never changed; the attestation is a new chain row (one transaction; any failure rolls back)."""
+    if len(authorization.strip()) < 20:
+        raise EvidenceError(
+            "an explicit operator authorization text is required (at least 20 characters)"
+        )
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": CHAIN_LOCK})
+    row = session.get(FactoryTrial, row_id)
+    if row is None:
+        raise EvidenceError(f"no evidence row {row_id}")
+    for other in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == ATTESTATION_KIND)):
+        if (other.settings or {}).get("attested_row") == row_id:
+            raise EvidenceError(f"row {row_id} is already attested (row {other.id})")
+    if _row_hash(row) == row.row_hash:
+        raise EvidenceError(f"row {row_id} recomputes to its stored hash: nothing to attest")
+    sha = hashlib.sha256(artifact).hexdigest()
+    bound = (row.settings or {}).get("trial_sha256")
+    if not bound or sha != artifact_sha256.strip().lower() or sha != bound:
+        raise EvidenceError(
+            "the artifact is not the official artifact of this row (sha256 differs from the row's trial_sha256)"
+        )
+    try:
+        original = json.loads(artifact)
+    except ValueError:
+        raise EvidenceError("the artifact is not JSON") from None
+    corrections, unexpected = [], []
+    for path, a, b in _differences(original, row.result):
+        if _is_negative_zero(a) and _is_positive_zero(b):
+            corrections.append({"path": ["result", *path], "original": "-0.0", "persisted": "0.0"})
+        else:
+            unexpected.append(["result", *path])
+    if unexpected:
+        raise EvidenceError(
+            f"{len(unexpected)} difference(s) other than a signed zero, e.g. {unexpected[:3]}: not attestable"
+        )
+    if not corrections:
+        raise EvidenceError(
+            "the stored result equals the artifact: the mismatch is elsewhere, not attestable"
+        )
+    if _with_corrections(row, corrections) != row.row_hash:
+        raise EvidenceError(
+            "the signed-zero corrections do not reproduce the stored row_hash: not attestable"
+        )
+    before = verify_chain(session)
+    if before["ok"] or before["first_bad"] != row_id:
+        raise EvidenceError(f"the chain's first failure is {before['first_bad']}, not row {row_id}")
+    settings = {"attested_row": row_id, "attested_row_hash": row.row_hash, "attested_prev_hash": row.prev_hash,
+                "artifact_sha256": sha, "artifact_binding": "settings.trial_sha256 of the attested row",
+                "corrections": corrections, "method": ATTESTATION_METHOD, "canonical_numbers": CANONICAL_NUMBERS,
+                "verification": {"recomputed_as_stored": _row_hash(row), "recomputed_with_corrections": row.row_hash,
+                                 "other_differences": 0},
+                "authorization": authorization.strip()[:SOURCE_MAX], "recorded_by": operator}  # fmt: skip
+    if not _attestation_matches(row, settings):
+        raise EvidenceError("the attestation does not verify against the row")
+    simulated = verify_chain(session, pending={row_id: settings})
+    if not simulated["ok"]:
+        raise EvidenceError(
+            f"with the attestation the chain still fails at row {simulated['first_bad']}: not attestable"
+        )
+    new = append_trial(session, version_id=row.strategy_version_id, dataset_id=row.dataset_id,
+                       kind=ATTESTATION_KIND, settings=settings, result=None, verdict="ATTESTED")  # fmt: skip
+    after = verify_chain(session)
+    if not after["ok"] or after.get("attested") != [row_id]:
+        raise EvidenceError("the chain does not verify after the attestation: rolled back")
+    return {
+        "attestation_row": new.id,
+        "row_hash": new.row_hash,
+        "attested_row": row_id,
+        "corrections": corrections,
+        "artifact_sha256": sha,
+        "chain_before": before,
+        "chain_after": after,
+    }
 
 
 def _run_verdict(gates: dict[str, Any]) -> str:

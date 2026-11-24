@@ -367,7 +367,7 @@ function EvidenceCell({ evidence }: { evidence: Record<string, string> }) {
 
 function Activity({ data }: { data: ResearchOverview }) {
   return (
-    <Card title="Recent activity and audit trail" subtitle={`Append-only records · chain ${data.chain.ok ? "verified" : "BROKEN"} (${data.chain.rows} rows)`}>
+    <Card title="Recent activity and audit trail" subtitle={`Append-only records · chain ${data.chain.ok ? "verified" : `BROKEN at row ${data.chain.first_bad}`} (${data.chain.rows} rows${data.chain.attested?.length ? `; attested: row ${data.chain.attested.join(", ")}` : ""})`}>
       <Timeline items={data.activity.slice(0, 12).map((a, i) => ({
         id: `${a.at}-${i}`, ts: a.at, tone: a.what.includes("FAIL") || a.what.includes("refused") ? "warn" : "neutral",
         title: a.what, detail: `${a.ref}${a.hash ? ` · ${a.hash}` : ""}`,
