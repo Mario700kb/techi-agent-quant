@@ -64,6 +64,12 @@ export function CampaignPanel({ data }: { data: ResearchOverview }) {
               <div className="mt-1 text-xs text-ink-3">
                 Research sources: {researchSources(c)}
               </div>
+              {c.generator && c.generator.calls.length > 0 && (
+                <div className="mt-1 text-xs text-ink-3">
+                  Generator: {c.generator.calls.map((g, i) => `call ${i + 1} ${g.version}${g.structured_output ? " (structured output)" : ""}`).join(" · ")}
+                  {c.generator.change && <> · change to {c.generator.change.to} recorded: {c.generator.change.reason}</>}
+                </div>
+              )}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className="text-xs text-ink-2">Next: <b>{step.label}</b> — <span className="text-ink-3">{step.detail}</span></span>
                 {!c.budget.frozen && accepted > 0 && (

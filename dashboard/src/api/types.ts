@@ -1278,6 +1278,11 @@ export interface ResearchCampaign {
   /** v03.4.1: the pre-registered AI-research policy (null = pre-registered before v03.4.1) and the one applied. */
   ai_research: "excluded" | "eligible_only" | null;
   ai_research_effective: "excluded" | "eligible_only";
+  /** v03.4.2: the generator contract each call used and the recorded change, if any. */
+  generator?: {
+    calls: Array<{ reservation: number; version: string; structured_output: boolean }>;
+    change: { from: string[]; to: string; reason: string; at: string } | null;
+  };
   budget: { calls_used: number; max_calls: number; usd_spent: number; max_usd: number; candidates_accepted: number;
             max_candidates: number; pending_reservations: number[]; frozen: boolean };
   candidates: { accepted: number; refused: number };
@@ -1302,6 +1307,7 @@ export interface ResearchCandidate {
   id: number; campaign_id: number; status: "accepted" | "refused"; strategy_id: string | null; family: string | null;
   lifecycle: string | null; version_id: string | null; evidence: Record<string, string>;
   context_sha256?: string | null; regime_assumptions?: string[] | null; known_limitations?: string[] | null;
+  generator_version?: string | null;
   hypothesis: string | null; evidence_refs: string[] | null; model: string | null; spec_sha256: string | null;
   problems: string[]; created_at: string;
 }

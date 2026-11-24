@@ -107,6 +107,19 @@ def _snapshot_view(session: Session, campaign_id: int) -> dict[str, Any] | None:
             "research_sources": snap.get("research_sources")}  # fmt: skip
 
 
+def _generator_view(session: Session, campaign_id: int) -> dict[str, Any]:
+    """Which generator contract each call used, and the recorded change (v03.4.2)."""
+    calls = [{"reservation": g.id, "version": (g.details or {}).get("generator_version", "techi-generator/1"),
+              "structured_output": bool((g.details or {}).get("structured_output"))}
+             for g in session.scalars(select(FactoryGenerationRun).where(FactoryGenerationRun.campaign_id == campaign_id,
+                                                                        FactoryGenerationRun.kind == "reserved")
+                                      .order_by(FactoryGenerationRun.id))]  # fmt: skip
+    ev = _campaign_event(session, campaign_id, "generator_change")
+    change = None if ev is None else {"from": ev.details.get("from"), "to": ev.details.get("to"),
+                                      "reason": ev.details.get("reason"), "at": ev.created_at.isoformat()}  # fmt: skip
+    return {"calls": calls, "change": change}
+
+
 def _results_view(session: Session, campaign_id: int) -> dict[str, Any] | None:
     ev = _campaign_event(session, campaign_id, "results")
     return None if ev is None else {**ev.details, "recorded_at": ev.created_at.isoformat()}
@@ -163,6 +176,7 @@ def build(session: Session) -> dict[str, Any]:
                                      "refused": sum(1 for x in cs if x.status == "refused")},
                       "prior_runs_at_creation": c.preregistration.get("prior_runs_at_creation"),
                       "ai_research": c.preregistration.get("ai_research"),
+                      "generator": _generator_view(session, c.id),
                       "ai_research_effective": research.ai_research_policy(c),
                       "lifecycle": lifecycle.summary(session, c.id),
                       "snapshot": _snapshot_view(session, c.id), "results": _results_view(session, c.id)})  # fmt: skip
@@ -175,11 +189,19 @@ def build(session: Session) -> dict[str, Any]:
         ]
         return {str((t.settings or {}).get("category")): t.verdict for t in rows}
 
+    def _proposed(x: FactoryCandidate, key: str) -> Any:
+        """A refused proposal's own text (v03.4.2 keeps the raw proposal): untrusted, cleaned, short."""
+        raw = (x.research or {}).get("proposal")
+        value = raw.get(key) if isinstance(raw, dict) else None
+        return research.clean(value, 300) if isinstance(value, str) else None
+
     candidates = [{"id": x.id, "campaign_id": x.campaign_id, "status": x.status, "strategy_id": x.strategy_id,
                    "lifecycle": lifecycle.state(session, x.id),
                    "version_id": x.spec_sha256 if x.spec_sha256 in versions else None,
                    "evidence": _evidence_of(x.spec_sha256),
-                   "family": (x.research or {}).get("family"), "hypothesis": (x.research or {}).get("hypothesis"),
+                   "family": (x.research or {}).get("family") or _proposed(x, "family"),
+                   "hypothesis": (x.research or {}).get("hypothesis") or _proposed(x, "hypothesis"),
+                   "generator_version": (x.research or {}).get("generator_version"),
                    "evidence_refs": (x.research or {}).get("evidence_refs"), "model": (x.research or {}).get("model"),
                    "context_sha256": (x.research or {}).get("context_sha256"),
                    "regime_assumptions": (x.research or {}).get("regime_assumptions"),

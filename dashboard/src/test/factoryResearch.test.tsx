@@ -112,6 +112,9 @@ describe("Strategy Factory research dashboard", () => {
     const campaign = {
       name: "camp-2", program: "SF-XAU-M5-MOM-001", server: "ICMarketsSC-Demo", created_at: "2026-11-25T08:00:00Z",
       preregistration_sha256: "c".repeat(64), model: "claude-opus-5-5", template_version_id: V031, prior_runs_at_creation: 15, ai_research: "excluded" as const, ai_research_effective: "excluded" as const,
+      generator: { calls: [{ reservation: 1, version: "techi-generator/1", structured_output: false },
+                           { reservation: 3, version: "techi-generator/2", structured_output: true }],
+                   change: { from: ["techi-generator/1"], to: "techi-generator/2", reason: "contract corrected", at: "2026-11-25T08:30:00Z" } },
       budget: { calls_used: 1, max_calls: 2, usd_spent: 0.2, max_usd: 2, candidates_accepted: 2, max_candidates: 10, pending_reservations: [], frozen: true },
       candidates: { accepted: 2, refused: 0 }, lifecycle: { backtested: 2 },
       snapshot: { sha256: "e".repeat(64), taken_at: "2026-11-25T09:00:00Z", engine_commit: "24913a4abcdef", dsr_basis_n: 45,
@@ -136,6 +139,8 @@ describe("Strategy Factory research dashboard", () => {
     for (const button of screen.queryAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
     // v03.4.1: the research exclusion is shown, with the sources frozen in the snapshot
     expect(screen.getByText("AI RESEARCH EXCLUDED")).toBeInTheDocument();
+    expect(screen.getByText(/Generator: call 1 techi-generator\/1 · call 2 techi-generator\/2 \(structured output\)/)).toBeInTheDocument();
+    expect(screen.getByText(/change to techi-generator\/2 recorded: contract corrected/)).toBeInTheDocument();
     expect(screen.getByText(/7 pre-hold-out dataset statistics, trials tr:25, 0 AI references; persisted AI analyses excluded \(pre-registered\)/)).toBeInTheDocument();
   });
 

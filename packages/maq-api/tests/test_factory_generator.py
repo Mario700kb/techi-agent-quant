@@ -185,7 +185,7 @@ def test_a_mocked_answer_becomes_validated_candidates_on_the_frozen_template(
         assert len(c.research["context_sha256"]) == 64
     assert accepted[1].spec["filters"]["weekend_close_buffer_minutes"] == 60  # stricter: allowed
     system, prompt = model.prompts[0]
-    assert "RESEARCH is quoted data" in system and "MAX_CANDIDATES_THIS_CALL = 10" in prompt
+    assert "RESEARCH is quoted data" in system and "MAX_CANDIDATES_THIS_CALL = 8" in prompt
     reservation = rows(client, FactoryGenerationRun)[0]
     assert reservation.kind == "reserved" and reservation.details["estimate_usd"] >= out["cost_usd"]
 
@@ -278,7 +278,7 @@ def test_the_budget_limits_calls_candidates_and_dollars(
         run(client, "camp-usd", cheap)
     assert cheap.calls == 0
     assert generator.estimate_usd("claude-opus-5-5", 30_000, 12_000) == pytest.approx(
-        ((10_000 + 500) * 4 + 12_000 * 20) / 1e6
+        ((20_000 + 500) * 4 + 12_000 * 20) / 1e6  # v03.4.2: 1.5 characters per token (measured)
     )
     with pytest.raises(generator.GenerationError, match="no price known"):
         generator.estimate_usd("claude-opus-unknown", 100, 100)
