@@ -333,3 +333,30 @@ def test_a_trial_persists_daily_curves_monthly_returns_and_costs() -> None:
             assert sum(s["monthly_net"].values()) == pytest.approx(m["net"], abs=0.05)
             if r["slippage"] == 0.0:
                 assert s["costs"]["slippage"] == 0.0
+
+
+def test_the_research_context_uses_only_bars_before_the_holdout() -> None:
+    """Phase B (D-B2): the campaign's dataset statistics never read a hold-out bar; changing the
+    hold-out bars changes nothing; the output is a valid pre-registration research context."""
+    import importlib.util
+
+    from maq_api.factory.campaign import ResearchContext
+
+    spec = importlib.util.spec_from_file_location(
+        "research_context", REPO / "tools" / "factory" / "research_context.py"
+    )
+    assert spec and spec.loader
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    data, _ = export_bytes(n=2500)
+    out = tool.build(mt5_export.parse(data), "fixed_+02")
+    assert (
+        out["bars_used"] == 2250
+        and out["last_bar_used_utc"] < out["holdout_from_utc"] < out["holdout_to_utc"]
+    )
+    ResearchContext.model_validate(out)
+    lines = data.decode().splitlines()
+    head = sum(1 for ln in lines if ln.startswith("#")) + 1
+    changed = [*lines[: head + 2250], *(_bump(ln) for ln in lines[head + 2250 :])]
+    again = tool.build(mt5_export.parse(("\n".join(changed) + "\n").encode()), "fixed_+02")
+    assert again["statistics"] == out["statistics"]  # the hold-out never reaches the statistics
