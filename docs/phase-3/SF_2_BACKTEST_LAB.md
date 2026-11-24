@@ -192,3 +192,41 @@ is the bar's own spread (an aggregate, hence `modeled_spread`); the random bench
 later open without stop or target (a model-free guard, stated in its result); the weekend close
 is learnt from earlier weeks only, so the first Friday of a dataset takes no entry; the hold-out
 approval exists only as a pure check (`holdout_allowed`) until a real run is designed.
+
+## SF-2C: execution costs v0.3 (operator approval, 2026-11-24)
+
+Review: `work/ic-evidence/IC_C16_C18_V03_REVIEW_2026-11-24.md` (sha256 `8a9ebedb…`, outside the
+repository). Findings that drive the change: the MT5 M5 spread column is the **minimum** spread
+inside the bar (99.94 % exact match on 1 581 IC Markets bars); the IC tick history has a
+time-weighted median of 0.08 and p95 0.12, with a 0.40 rollover in the last 20 minutes before the
+daily break that an hourly median cannot see; whether the history carries the Standard account's
+markup is unproven (the official Standard minimum is 0.10, the live observation was 0.15).
+
+* **`SF-XAU-M5-MOM-001.v0.3.yaml`** (id `d1e9e84f…`): v0.2 plus `costs.execution_spread` (a profile
+  of ONE server and account type; scenarios `profile_base` p50, `profile_stress` p95, `flat_0.15`,
+  `flat_0.20`, `flat_0.25`; inside the windows around the break every scenario pays at least the
+  window's p95; missing hours pay the larger neighbour p95, counted), the history column labelled
+  `observed_min_bar_spread` (filters only), the session rollover filter (no entry from 30 min before
+  the break until 15 min after the reopen), swap at server midnight by the D-SF-9 rule (Wednesday x3;
+  a current rate, labelled), a conservative margin check (HMR 1:200). **C-19** (the gate scenarios)
+  is unresolved: no backtest until the operator decides. Optional schema fields are left out of the
+  canonical JSON, so v0.1 and v0.2 keep their ids.
+* `factory/timezone.py`: server time from a recorded rule (US / EU DST, fixed offsets).
+* `factory/spread_profile.py`: `build` streams an MT5 tick export or a live log line by line
+  (7 M ticks: ~50 s, ~20 MiB) into hourly and window statistics in the server clock (time-weighted,
+  window minutes excluded from the hours) with integrity checks; `compare` measures a live log
+  against the history of the same period (equal spreads, or a measured markup).
+* Evidence kind **`evidence_spread_profile`** (C-16): `maq-api factory spread-profile --version <v0.3 id>
+  --server <S> --account-type standard --representativeness confirmed|unconfirmed --source "…" < ticks.csv`
+  (stdin, never loaded whole). PASS only when complete **and** confirmed; an unconfirmed complete
+  profile is RECORDED (does not satisfy C-16); incomplete is FAIL. Per server, like all evidence.
+* `tools/mt5/TechiSpreadLogger.mq5`: DEMO-only script that records the live bid/ask the account
+  receives, in the tick-export format plus a `.meta` file (server, currency, leverage; never the
+  login). No order code (a test checks every `tools/mt5/*.mq5`).
+* Engine (local branch only, not in the image): `SpreadModel.from_profile` replaces the fill bar's
+  own spread (which was the bar minimum, known only after the bar: optimistic and future); the random
+  benchmark pays the same spread; swap at server midnight by the rule; margin check; results carry
+  `modeled_execution_spread` and the profile hash.
+
+Evidence of v0.2 does not carry over to v0.3 (a new version id): the same host commands are run
+again for v0.3 (same files, same results) once the operator approves.

@@ -298,6 +298,9 @@ code reads, add it to the schema too.
 - IC-2a: evidence is per broker server (`evidence.status(version, server)`, `by_server`); never count
   one broker's evidence, quotes or swap for another. C-07 uses only quotes of the export's own server
   (gateway quotes when the active account is on it, else an MT5 tick export of that server).
+- SF-2C (v0.3): the MT5 bar spread column is the bar MINIMUM, never an execution cost; fills pay the
+  frozen `evidence_spread_profile` of the server and account type (`factory/spread_profile.py`, streamed;
+  `engine.SpreadModel`); server time only via `factory/timezone.py` and the recorded D-SF-9 rule.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

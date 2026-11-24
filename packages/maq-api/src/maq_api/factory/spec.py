@@ -159,6 +159,68 @@ class SpreadStatistics(_Model):
     live: Literal["latest_representative_profile"] = "latest_representative_profile"
 
 
+class SpreadScenario(_Model):
+    """One execution-spread scenario (SF-2C): the profile bucket's median or p95, or a flat value.
+    Inside the rollover windows every scenario pays at least the window's p95."""
+
+    name: Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.]{0,31}$")]
+    rule: Literal["bucket_p50", "bucket_p95", "flat"]
+    value: Annotated[float, Field(gt=0, le=50)] | None = None  # flat only, price units
+
+    @model_validator(mode="after")
+    def _value(self) -> SpreadScenario:
+        if (self.rule == "flat") != (self.value is not None):
+            raise ValueError(
+                f"scenario {self.name}: a flat scenario needs a value, the others none"
+            )
+        return self
+
+
+class SpreadCalibration(_Model):
+    """Where the execution-spread profile comes from and what it must cover (SF-2C, C-16)."""
+
+    source: Literal["mt5_tick_export", "live_quote_log"]
+    min_trading_days: Annotated[int, Field(ge=5, le=60)]
+    min_minutes_per_hour: Annotated[int, Field(ge=30, le=60)]
+    statistic_base: Literal["time_weighted_p50"] = "time_weighted_p50"
+    statistic_stress: Literal["time_weighted_p95"] = "time_weighted_p95"
+    # the evidence must say the quotes are the account type's executable prices
+    representativeness: Literal["operator_confirmed"] = "operator_confirmed"
+
+
+class SessionWindows(_Model):
+    """Minutes around the broker's daily break (server clock, measured in the profile)."""
+
+    pre_break_minutes: Annotated[int, Field(ge=1, le=180)]
+    post_open_minutes: Annotated[int, Field(ge=1, le=180)]
+
+
+class ExecutionSpread(_Model):
+    """SF-2C: what a fill pays (ask = bid + this), from a recorded profile of ONE broker server and
+    account type (never shared across brokers). A cost assumption, never a signal or filter input;
+    results carry ``modeled_execution_spread``. The bar history's spread column is not used."""
+
+    model: Literal["broker_account_profile"] = "broker_account_profile"
+    account_type: Literal["standard", "raw"]
+    calibration: SpreadCalibration
+    session_windows: SessionWindows
+    missing_bucket: Literal["max_neighbour_p95_flagged"] = "max_neighbour_p95_flagged"
+    scenarios: Annotated[list[SpreadScenario], Field(min_length=1, max_length=8)]
+    # the scenarios the performance gates are judged on (an operator decision, see conventions)
+    gate_scenarios: Annotated[list[str], Field(min_length=1, max_length=8)] | None = None
+    label: Literal["modeled_execution_spread"] = "modeled_execution_spread"
+
+    @model_validator(mode="after")
+    def _names(self) -> ExecutionSpread:
+        names = [x.name for x in self.scenarios]
+        if len(set(names)) != len(names):
+            raise ValueError("scenario names must be unique")
+        unknown = sorted(set(self.gate_scenarios or []) - set(names))
+        if unknown:
+            raise ValueError(f"gate scenarios not among the scenarios: {unknown}")
+        return self
+
+
 class Costs(_Model):
     """Every cost the model must include; the values come from SF-2 cost sources."""
 
@@ -170,8 +232,10 @@ class Costs(_Model):
     spread_model: Literal["at_time"] | None = None
     # in a bar history: the bar's own recorded spread only (no later information); the results
     # carry the label ``modeled_spread`` (an approximation, not a measured cost)
-    history_spread: Literal["bar_spread_point_in_time"] | None = None
-    history_label: Literal["modeled_spread"] | None = None
+    # SF-2C: "bar_min_spread_observed": the MT5 bar column is the MINIMUM spread inside the bar
+    # (measured); it may feed point-in-time filters only, never the execution cost
+    history_spread: Literal["bar_spread_point_in_time", "bar_min_spread_observed"] | None = None
+    history_label: Literal["modeled_spread", "observed_min_bar_spread"] | None = None
     spread_stress: Literal["hour_p95"] | None = None
     # where hourly medians / p95 come from (spread stress, rollover hours, spread gate)
     spread_statistics: SpreadStatistics | None = None
@@ -183,19 +247,38 @@ class Costs(_Model):
     performance_scenarios_exclude_zero_slippage: bool | None = None
     commission_source: Literal["broker_verified"] | None = None
     swap_source: Literal["broker_verified"] | None = None
+    # SF-2C: the fill spread model, swap timing and the margin check
+    execution_spread: ExecutionSpread | None = None
+    swap_timing: Literal["server_midnight_by_timezone_rule"] | None = None
+    swap_label: Literal["current_rate_applied_retroactively"] | None = None
+    margin_check: Literal["conservative_hmr_leverage"] | None = None
 
 
 class RolloverFilter(_Model):
     """No new entry in the hours whose median spread exceeds ``multiple`` x the overall median,
     both taken from ``costs.spread_statistics`` (point in time)."""
 
-    rule: Literal["median_spread_above_multiple"] = "median_spread_above_multiple"
+    rule: Literal["median_spread_above_multiple"]
     multiple: Annotated[float, Field(gt=1, le=20)]
     source: Literal["spread_statistics"] = "spread_statistics"
 
 
+class SessionRolloverFilter(_Model):
+    """SF-2C: no new entry from ``before_break_minutes`` before the broker's daily break until
+    ``after_open_minutes`` after the reopen (server clock; the session comes from the broker, not
+    from spread data, so it never reads the future). Replaces the hourly-median rule, which
+    cannot see a 20-minute rollover inside an hour."""
+
+    rule: Literal["server_session_window"]
+    before_break_minutes: Annotated[int, Field(ge=1, le=180)]
+    after_open_minutes: Annotated[int, Field(ge=1, le=180)]
+    source: Literal["broker_session"] = "broker_session"
+
+
 class Filters(_Model):
-    rollover: RolloverFilter | None = None
+    rollover: (
+        Annotated[RolloverFilter | SessionRolloverFilter, Field(discriminator="rule")] | None
+    ) = None
     weekend_close_buffer_minutes: Annotated[int, Field(ge=1, le=600)] | None = None
     spread_gate: Literal["above_hour_p95"] | None = None  # no entry when the spread is above it
 
@@ -279,14 +362,40 @@ class StrategySpec(_Model):
             raise ValueError("binance_spot is long only")
         needs_stats = self.costs.spread_stress is not None or (
             self.filters is not None
-            and (self.filters.rollover is not None or self.filters.spread_gate is not None)
+            and (
+                isinstance(self.filters.rollover, RolloverFilter)
+                or self.filters.spread_gate is not None
+            )
         )
         if needs_stats and self.costs.spread_statistics is None:
             raise ValueError(
                 "spread stress, the rollover filter and the spread gate need costs.spread_statistics"
             )
-        if self.costs.history_spread is not None and self.costs.history_label != "modeled_spread":
-            raise ValueError("a bar-history spread must label its results modeled_spread")
+        labels = {"bar_spread_point_in_time": "modeled_spread",
+                  "bar_min_spread_observed": "observed_min_bar_spread"}  # fmt: skip
+        if (
+            self.costs.history_spread is not None
+            and self.costs.history_label != labels[self.costs.history_spread]
+        ):
+            raise ValueError(
+                f"history_spread {self.costs.history_spread} must be labelled "
+                f"{labels[self.costs.history_spread]}"
+            )
+        if (
+            self.costs.history_spread == "bar_min_spread_observed"
+            and self.costs.execution_spread is None
+        ):
+            raise ValueError(
+                "an observed bar-minimum history needs costs.execution_spread for fills"
+            )
+        if (
+            self.filters is not None
+            and isinstance(self.filters.rollover, SessionRolloverFilter)
+            and self.costs.execution_spread is None
+        ):
+            raise ValueError(
+                "the server session window needs the broker profile (costs.execution_spread)"
+            )
         ids = [c.id for c in self.conventions]
         if len(set(ids)) != len(ids):
             raise ValueError("convention ids must be unique")
