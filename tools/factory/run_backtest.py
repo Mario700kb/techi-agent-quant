@@ -24,13 +24,18 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--snapshot", required=True)
     p.add_argument("--export", required=True)
-    p.add_argument("--operator-approval", required=True)
+    p.add_argument("--operator-approval", default="")
+    p.add_argument(
+        "--check-only",
+        action="store_true",
+        help="the guards and the configuration; evaluate nothing",
+    )
     p.add_argument("--code-commit", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--balance", type=float, default=10_000.0)
     p.add_argument("--margin-leverage", type=float, default=200.0)  # the broker's HMR 1:200
     a = p.parse_args(argv)
-    if len(a.operator_approval.strip()) < 10:
+    if not a.check_only and len(a.operator_approval.strip()) < 10:
         print("REFUSED: give the operator's written approval (who, date, what)", file=sys.stderr)
         return 2
     raw = Path(a.snapshot).read_bytes()
@@ -49,6 +54,19 @@ def main(argv: list[str] | None = None) -> int:
             raise backtest.BacktestError("the export is not the dataset of the recorded evidence")
         costs, prof = snap["costs"], snap["spread_profile"]
         swap = costs["result"]["swap"]
+        if a.check_only:
+            ready = backtest.readiness(spec, export, server=snap["server"], status=snap["status"],
+                                       rule=snap["timezone"]["settings"]["rule"],
+                                       profile_server=prof["settings"]["server"])  # fmt: skip
+            ready.update({"version_id": snap["version_id"], "dataset": export.sha256,
+                          "profile_sha256": prof["result"]["profile_sha256"],
+                          "commission_per_lot_round_trip": float(costs["settings"]["commission_per_lot_round_trip"]),
+                          "swap_points": [float(swap["swap_long"]), float(swap["swap_short"])],
+                          "balance": a.balance, "margin_leverage": a.margin_leverage,
+                          "evidence_trials": {k: snap[k]["trial"] for k in ("indicators", "bid_basis", "timezone",
+                                                                            "costs", "spread_profile")}})  # fmt: skip
+            print(json.dumps(ready, indent=1, sort_keys=True))
+            return 0
         trial = backtest.run_trial(
             spec, snap["version_id"], export, server=snap["server"], status=snap["status"],
             rule=snap["timezone"]["settings"]["rule"], profile_result=prof["result"],

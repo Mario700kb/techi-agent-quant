@@ -219,6 +219,10 @@ def test_the_local_runner_needs_approval_readiness_and_the_recorded_dataset(
     base = ["--snapshot", str(tmp_path / "s.json"), "--export", str(tmp_path / "e.csv"), "--code-commit", "test",
             "--out", str(tmp_path / "t.json")]  # fmt: skip
     assert run([*base, "--operator-approval", "ok"]) == 2  # no real approval text
+    assert run([*base, "--check-only"]) == 0  # the guards and the configuration only
+    check = json.loads(capsys.readouterr().out)
+    assert check["status"] == "READY" and check["gate_runs"] == 6 and check["bars"] == 1500
+    assert not (tmp_path / "t.json").exists()  # nothing evaluated, nothing written
     assert run([*base, "--operator-approval", "operator 2026-11-25: first offline backtest"]) == 0
     out = json.loads((tmp_path / "t.json").read_text())
     assert out["inputs"]["evidence_trials"] == {

@@ -98,6 +98,28 @@ def require_ready(status: dict[str, Any], server: str) -> None:
         )
 
 
+def readiness(spec: StrategySpec, export: mt5_export.Export, *, server: str, status: dict[str, Any],
+              rule: str, profile_server: str) -> dict[str, Any]:  # fmt: skip
+    """Every guard of ``run_trial`` and the configuration it would run, WITHOUT evaluating anything."""
+    require_ready(status, server)
+    if (export.meta.get("server") or "") != server:
+        raise BacktestError(
+            f"the export is of server {export.meta.get('server')!r}, not {server!r}"
+        )
+    if profile_server != server:
+        raise BacktestError(f"the spread profile is of server {profile_server!r}, not {server!r}")
+    bars = load_bars(export, rule)
+    sp = protocol.split(len(bars))
+    runs = plan(spec)
+    seg = [(0, sp.is_end), (sp.is_end, sp.oos_end), (sp.oos_end, sp.n)]
+    names = ("in_sample", "out_of_sample", "hold_out")
+    return {"status": "READY", "server": server, "bars": sp.n, "rule": rule,
+            "segments_utc": {n: {"from": bars[a].time.isoformat(), "to": bars[b - 1].time.isoformat(), "bars": b - a}
+                             for n, (a, b) in zip(names, seg, strict=True)},
+            "runs": [{"scenario": r.scenario, "slippage": r.slippage, "gate": r.gate} for r in runs],
+            "gate_runs": sum(r.gate for r in runs)}  # fmt: skip
+
+
 def _sha(obj: Any) -> str:
     return hashlib.sha256(
         json.dumps(obj, sort_keys=True, separators=(",", ":"), default=str).encode()
