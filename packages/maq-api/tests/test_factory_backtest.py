@@ -312,3 +312,24 @@ def test_a_real_trial_output_is_recorded_with_its_corrected_dsr(make_client: Any
         assert stored == [r["out_of_sample"]["daily_sharpe"] for r in trial["runs"]]
         assert evidence.verify_chain(db)["ok"] is True
     assert hashlib.sha256(raw).hexdigest() == out["trial_sha256"]
+
+
+def test_a_trial_persists_daily_curves_monthly_returns_and_costs() -> None:
+    """D-B4 (2026-11-24): every run of a future trial carries its daily equity and drawdown,
+    its net by exit month and its cost breakdown, consistent with its metrics."""
+    data, _ = export_bytes(n=2500)
+    t = _trial(data)
+    for r in t["runs"]:
+        for seg in ("in_sample", "out_of_sample"):
+            m = r[seg]
+            s = m["series"]
+            assert set(s) == {"daily", "monthly_net", "costs"}
+            assert set(s["costs"]) == {"spread", "slippage", "swap", "commission"}
+            if s["daily"]:
+                assert len(s["daily"]) == m["days"]  # one mark per UTC day with a return
+                # daily marks are a subset of the bar marks: never deeper than the max drawdown
+                assert min(d[2] for d in s["daily"]) >= -m["max_drawdown"] * 100 - 0.01
+                assert all(d[2] <= 0 for d in s["daily"])
+            assert sum(s["monthly_net"].values()) == pytest.approx(m["net"], abs=0.05)
+            if r["slippage"] == 0.0:
+                assert s["costs"]["slippage"] == 0.0

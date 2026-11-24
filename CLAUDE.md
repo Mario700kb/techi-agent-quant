@@ -290,7 +290,15 @@ code reads, add it to the schema too.
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head is 0010: the five `factory_*` tables are append-only (ORM listeners + triggers).
+- Migration head is 0011: the nine `factory_*` tables are append-only (ORM listeners + triggers);
+  0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
+- Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
+  it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter
+  filters; risk, costs, execution, conventions and gates are copied from the frozen template.
+  A paid call needs the server ceiling, the panel switch, an enabled account and
+  `--confirm-paid-call`; a reservation row is written before the call; one call, no retry; budget
+  <= 10 candidates / 2 calls / 2 USD per campaign. Research shown to the generator must have
+  provenance proving its market data lie outside the hold-out (`factory/research.py`).
 - SF-2a (docs/phase-3/SF_2_BACKTEST_LAB.md): `factory/indicators.py` is point in time (never read a
   later bar); evidence rows are `factory_trials` with kind `evidence_*` (never counted as backtest
   trials); MT5 data come from `tools/mt5/TechiFactoryExport.mq5` (DEMO only, no orders) through the

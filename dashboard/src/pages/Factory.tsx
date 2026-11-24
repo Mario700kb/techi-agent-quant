@@ -5,6 +5,7 @@ import { useState } from "react";
 import { aiConfig } from "../api/client";
 import { useFactoryCostProfile, useFactoryCostProfiles, useFactoryStrategies, useFactoryVersion } from "../api/hooks";
 import type { FactoryBundled, FactoryCondition, FactoryRegistered, FactoryServerStatus, FactorySpec } from "../api/types";
+import { ResearchDashboard } from "../components/factory/Research";
 import { errorText } from "../components/reauth";
 import { Badge, Button, Card, DataTable, Grid, KeyValue, Notice, PageHeader, QueryView, Stat, Timestamp } from "../components/ui";
 import { DASH } from "../lib/format";
@@ -32,6 +33,7 @@ export function FactoryPage() {
         <Notice tone="info" title="SF-1: research records only">
           <T>A version is immutable: its id is the hash of its content. A version with an open decision cannot be backtested; each decision makes a new version.</T>
         </Notice>
+        <ResearchDashboard />
         <VersionsCard />
         <CostProfileCard />
       </div>

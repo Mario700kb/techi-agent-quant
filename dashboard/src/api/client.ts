@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { AiCostSummary, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail,
+import type { AiCostSummary, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview,
   AgentDetail,
   AiAccountSettings,
   AiAccountsView,
@@ -176,6 +176,7 @@ export const api = {
   cryptoHealth: () => get<CryptoHealth>("/crypto/health"),
   aiCosts: () => get<AiCostSummary>("/ai-costs"),
   factoryStrategies: () => get<FactoryStrategies>("/factory/strategies"),
+  factoryResearch: () => get<ResearchOverview>("/factory/research"),
   factoryVersion: (id: string) => get<FactoryVersionDetail>(`/factory/versions/${encodeURIComponent(id)}`),
   factoryCostProfile: (instrument: string) => get<FactoryCostProfile>("/factory/cost-profile", { instrument }),
   factoryCostProfiles: (instrument: string) => get<FactoryStoredProfile[]>("/factory/cost-profiles", { instrument }),

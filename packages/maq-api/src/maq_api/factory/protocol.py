@@ -102,6 +102,37 @@ def deflated(best_daily_sharpe: float, all_trial_sharpes: Sequence[float], days:
     return deflated_sharpe(best_daily_sharpe, list(all_trial_sharpes), days, skew, kurtosis)
 
 
+def series(result: engine.Result, bars: Sequence[engine.Bar], contract: engine.Contract,
+           costs: engine.Costs, balance: float) -> dict[str, Any]:  # fmt: skip
+    """D-B4 (2026-11-24): what a trial persists beside the metrics, for review and charts:
+    the daily equity curve (last mark of each UTC day) with its drawdown from the running peak,
+    the net by exit month, and the cost breakdown (spread paid once per trade: BUY at the entry
+    ask, SELL at the exit ask; slippage at the entry and at every exit that is not a target;
+    swap and commission as charged). Derived from the same run; the digests do not change."""
+    last: dict[str, float] = {}
+    for stamp, value in result.equity:
+        last[stamp[:10]] = value
+    peak, daily = balance, []
+    for day, value in last.items():
+        peak = max(peak, value)
+        daily.append([day, round(value, 2), round((value / peak - 1) * 100, 3)])
+    closed = [t for t in result.trades if t.exit_index is not None]
+    monthly: dict[str, float] = {}
+    spread = slip = 0.0
+    vpp = contract.value_per_price
+    for t in closed:
+        month = (t.exit_time or "")[:7]
+        monthly[month] = monthly.get(month, 0.0) + t.net
+        i = t.entry_index if t.side == "buy" else t.exit_index
+        assert i is not None
+        spread += engine.fill_spread(bars, i, costs) * vpp * t.volume
+        slip += costs.slippage * vpp * t.volume * (1 + (t.reason != "target"))
+    return {"daily": daily, "monthly_net": {k: round(v, 2) for k, v in sorted(monthly.items())},
+            "costs": {"spread": round(spread, 2), "slippage": round(slip, 2),
+                      "swap": round(sum(t.swap for t in closed), 2),
+                      "commission": round(sum(t.commission for t in closed), 2)}}  # fmt: skip
+
+
 # --------------------------------------------------------------------------- random benchmark
 def benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: engine.Contract,
               costs: engine.Costs, *, start: int, end: int, seeds: int = BENCHMARK_SEEDS) -> list[float]:  # fmt: skip
@@ -178,6 +209,8 @@ def evaluate(spec: StrategySpec, bars: Sequence[engine.Bar], contract: engine.Co
     ins = engine.run(spec, bars, contract, costs, balance=balance, start=0, end=is_end)
     oos = engine.run(spec, bars, contract, costs, balance=balance, start=is_end, end=oos_end)
     m_is, m_oos = metrics(ins, balance), metrics(oos, balance)
+    m_is["series"] = series(ins, bars, contract, costs, balance)
+    m_oos["series"] = series(oos, bars, contract, costs, balance)
     bench = benchmark(bars, oos, contract, costs, start=is_end, end=oos_end, seeds=seeds)
     p95 = percentile(bench, GATES["benchmark_percentile"])
     sharpes = [*prior_trial_sharpes, m_oos["daily_sharpe"]]

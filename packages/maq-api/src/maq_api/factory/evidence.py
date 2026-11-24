@@ -646,3 +646,81 @@ def prior_backtest_sharpes(session: Session, strategy_id: str) -> list[float]:
                 float(r["out_of_sample"]["daily_sharpe"]) for r in (t.result or {}).get("runs", [])
             ]
     return out
+
+
+# --------------------------------------------------------------------------- analysis artifacts
+ANALYSIS_KIND = "analysis_reconstruction"
+_SAME = (("trades", "trades", 1e-9), ("net_usd", "net", 0.006), ("max_dd_pct", "max_drawdown", 0.0006),
+         ("win_rate_pct", "win_rate", 0.0006), ("sharpe_daily", "daily_sharpe", 6e-6),
+         ("expectancy_usd", "expectancy", 0.0006))  # fmt: skip
+
+
+def _consistent(analysis_run: dict[str, Any], trial_run: dict[str, Any]) -> list[str]:
+    """The reconstruction must reproduce the trial's own metrics (it re-ran the same engine calls
+    and checked both digests); scaled units: the analysis keeps % where the trial keeps fractions."""
+    problems = []
+    for seg in ("in_sample", "out_of_sample"):
+        a, t = analysis_run.get(seg) or {}, trial_run.get(seg) or {}
+        for ak, tk, tol in _SAME:
+            av, tv = a.get(ak), t.get(tk)
+            if av is None or tv is None:
+                problems.append(f"{seg}.{ak} missing")
+                continue
+            scale = 100.0 if ak.endswith("_pct") else 1.0
+            if abs(float(av) - float(tv) * scale) > tol * max(1.0, scale):
+                problems.append(f"{seg}.{ak} {av} differs from the trial's {tv}")
+    return problems
+
+
+def record_analysis(session: Session, version_id: str, raw: bytes, *, expected_sha256: str,
+                    trial_sha256: str, source: str, operator: str | None) -> tuple[FactoryTrial, dict[str, Any]]:  # fmt: skip
+    """Record a verified analysis reconstruction of a recorded trial as a separate immutable row
+    (kind ``analysis_reconstruction``), bound to the trial's sha256 and its run digests. It is
+    never a trial: it does not count towards N and its metrics are labelled as reconstructed."""
+    _version(session, version_id)
+    sha = hashlib.sha256(raw).hexdigest()
+    if sha != expected_sha256.strip().lower():
+        raise EvidenceError(
+            f"the analysis file's sha256 is {sha}, not the one named (--analysis-sha256)"
+        )
+    trial_row = next((t for t in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == BACKTEST_KIND))
+                      if (t.settings or {}).get("trial_sha256") == trial_sha256.strip().lower()), None)  # fmt: skip
+    if trial_row is None or trial_row.strategy_version_id != version_id:
+        raise EvidenceError("no recorded backtest trial of this version has that sha256")
+    try:
+        analysis = json.loads(raw)
+    except ValueError:
+        raise EvidenceError("the analysis file is not JSON") from None
+    runs, trial_runs = analysis.get("runs") or [], (trial_row.result or {}).get("runs") or []
+    problems = []
+    if len(runs) != len(trial_runs) or not trial_runs:
+        problems.append(f"{len(runs)} analysed runs for {len(trial_runs)} trial runs")
+    if analysis.get("verified_digests") != 2 * len(trial_runs):
+        problems.append(
+            f"verified_digests is {analysis.get('verified_digests')}, not {2 * len(trial_runs)}"
+        )
+    for i, (a, t) in enumerate(zip(runs, trial_runs, strict=False), 1):
+        if (a.get("scenario"), a.get("slippage")) != (t.get("scenario"), t.get("slippage")):
+            problems.append(f"run {i}: another scenario or slippage than the trial's")
+            continue
+        problems += [f"run {i}: {p}" for p in _consistent(a, t)]
+    if problems:
+        raise EvidenceError("; ".join(problems[:8]))
+    for old in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == ANALYSIS_KIND)):
+        if (old.settings or {}).get("analysis_sha256") == sha:
+            raise EvidenceError(f"this analysis file is already recorded (row {old.id})")
+    chain = verify_chain(session)
+    if not chain["ok"]:
+        raise EvidenceError(
+            f"the factory_trials chain is broken at row {chain['first_bad']}: nothing recorded"
+        )
+    settings = {"analysis_sha256": sha, "trial_sha256": trial_row.settings["trial_sha256"],
+                "trial_row": trial_row.id, "verified_digests": analysis["verified_digests"],
+                "digests": [t["digest"] for t in trial_runs],
+                "label": "deterministic reconstruction of the recorded trial (all run digests reproduced): "
+                         "metrics derived from it, never the original trial output",
+                "source": _source(source, "analysis"), "recorded_by": operator}  # fmt: skip
+    row = append_trial(session, version_id=version_id, dataset_id=trial_row.dataset_id, kind=ANALYSIS_KIND,
+                       settings=settings, result=analysis, verdict="RECORDED")  # fmt: skip
+    return row, {"row": row.id, "row_hash": row.row_hash, "bound_trial_row": trial_row.id,
+                 "analysis_sha256": sha, "runs": len(runs), "chain_before": chain}  # fmt: skip

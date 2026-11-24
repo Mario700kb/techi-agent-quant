@@ -15,7 +15,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from maq_api.factory import costs, registry
+from maq_api.factory import costs, overview, registry
 from maq_api.routes.deps import Ctx, Db
 from maq_api.status import EventCategory, Severity
 
@@ -42,6 +42,14 @@ def _config_dir(ctx: Ctx) -> Path:
 def strategies(ctx: Ctx, db: Db) -> dict[str, Any]:
     """Registered versions and the bundled specification files."""
     return registry.view(db, _config_dir(ctx))
+
+
+@router.get("/research")
+def research_overview(db: Db) -> dict[str, Any]:
+    """The research dashboard: versions with readiness / outcome / eligibility kept apart,
+    recorded backtests (gate matrix, corrected DSR), analysis artifacts, campaigns and candidates,
+    the activity trail, broker cost profiles, program accounting and the chain check."""
+    return overview.build(db)
 
 
 @router.get("/versions/{version_id}")

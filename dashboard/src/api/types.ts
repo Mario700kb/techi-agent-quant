@@ -1230,3 +1230,70 @@ export interface FactoryCostProfile {
   representative: boolean; overall: SpreadStats | null; by_hour: Record<string, SpreadStats>; days_window: number;
 }
 export interface FactoryStoredProfile { id: string; instrument: string; window_start: string; window_end: string; samples: number; representative: boolean; median: number | null; created_at: string; created_by: string | null }
+
+// ---------------------------------------------------------------- Strategy Factory research (v03.4)
+export type GateKey = "G1_expectancy" | "G2_benchmark" | "G3_drawdown" | "G4_dsr" | "G5_trades";
+export interface ResearchDailyPoint extends Array<string | number> { 0: string; 1: number; 2: number }
+export interface ResearchSeries {
+  daily: ResearchDailyPoint[];
+  monthly_net: Record<string, number>;
+  costs: { spread: number; slippage: number; swap: number; commission: number };
+}
+export interface ResearchGateRow {
+  scenario: string;
+  slippage: number;
+  verdict: string | null;
+  gates: Record<GateKey, boolean>;
+  values: {
+    expectancy: number | null; net: number | null; benchmark_p95: number | null; max_drawdown: number | null;
+    trades: number | null; dsr_recorded: number | null; dsr_corrected: number | null;
+  };
+}
+export interface ResearchBacktest {
+  row: number; version_id: string; strategy_id: string | null; version: string | null; verdict: string;
+  created_at: string; server: string | null; trial_sha256: string | null; runs: number; gate_runs: number;
+  dsr_basis: string | null; corrected_dsr_n: number | null; corrected_dsr_max: number | null;
+  corrected_verdict: string | null; gate_matrix: ResearchGateRow[];
+  series: Array<{ scenario: string; slippage: number; in_sample: ResearchSeries | null; out_of_sample: ResearchSeries | null }>;
+  split: { bars: number; is_end: number; oos_end: number; first_utc?: string; holdout_from_utc?: string } | null;
+}
+export interface ResearchArtifact {
+  row: number; kind: string; version_id: string; bound_trial_row: number | null; label: string | null;
+  verified_digests: number | null; created_at: string;
+  gate_runs: Array<{
+    scenario: string; slippage: number; in_sample: Record<string, number> | null; out_of_sample: Record<string, number> | null;
+    oos_summary: Record<string, number | null>;
+  }>;
+}
+export interface ResearchVersionStatus {
+  version_id: string; strategy_id: string; version: string; status: string; source: "bundled" | "generated";
+  readiness: { label: "BACKTEST READY" | "NOT READY"; by_server: Record<string, boolean> };
+  outcome: { label: string; trial_row: number | null };
+  eligibility: { eligible: false; label: "NOT ELIGIBLE"; reason: string };
+}
+export interface ResearchCampaign {
+  name: string; program: string; server: string; created_at: string; preregistration_sha256: string; model: string | null;
+  template_version_id: string; prior_runs_at_creation: number | null;
+  budget: { calls_used: number; max_calls: number; usd_spent: number; max_usd: number; candidates_accepted: number;
+            max_candidates: number; pending_reservations: number[]; frozen: boolean };
+  candidates: { accepted: number; refused: number };
+}
+export interface ResearchCandidate {
+  id: number; campaign_id: number; status: "accepted" | "refused"; strategy_id: string | null; family: string | null;
+  hypothesis: string | null; evidence_refs: string[] | null; model: string | null; spec_sha256: string | null;
+  problems: string[]; created_at: string;
+}
+export interface ResearchOverview {
+  versions: ResearchVersionStatus[];
+  backtests: ResearchBacktest[];
+  artifacts: ResearchArtifact[];
+  campaigns: ResearchCampaign[];
+  candidates: ResearchCandidate[];
+  activity: Array<{ at: string; what: string; ref: string; hash: string | null }>;
+  cost_profiles: Array<{
+    row: number; server: string | null; account_type: string | null; verdict: string; representativeness: string | null;
+    profile_sha256: string | null; overall: Record<string, number> | null; markup: Record<string, unknown> | null; created_at: string;
+  }>;
+  accounting: Array<{ program: string; backtest_trials: number; backtest_runs: number }>;
+  chain: { rows: number; ok: boolean; first_bad: number | null; head: string | null };
+}
