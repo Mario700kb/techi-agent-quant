@@ -176,3 +176,14 @@ describe("conditionText", () => {
     expect(conditionText({ op: "ge", left: "rsi14", right: 50 })).toBe("rsi14 ≥ 50");
   });
 });
+
+describe("Strategy Factory · a version in a newer format (rollback compatibility)", () => {
+  it("lists it as not readable instead of breaking the page", async () => {
+    const unreadable = { ...SUMMARY, version_id: "f".repeat(64), version: "9.9", type: "unreadable", readable: false, backtest_ready: false,
+      blockers: ["newer specification format: this build cannot read this version (use a newer build)"], open_conventions: 0, evidence_needed: null };
+    const listed: FactoryStrategies = { versions: [{ ...unreadable, registered_at: DETAIL.registered_at, registered_by: "op-1", source_file: "future.yaml" }], bundled: [] };
+    mockApi(scenarios.loaded, { "factory/strategies": listed, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
+    renderApp("/factory");
+    expect(await screen.findByText("newer format: not readable by this build")).toBeInTheDocument();
+  });
+});

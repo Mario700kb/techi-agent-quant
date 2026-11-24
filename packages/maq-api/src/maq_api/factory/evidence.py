@@ -28,6 +28,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -40,7 +41,7 @@ from maq_api.db.models import (
     MarketSnapshot,
 )
 from maq_api.factory import mt5_export
-from maq_api.factory.spec import load
+from maq_api.factory.spec import StrategySpec, load
 
 COVERS = {"evidence_indicators": ("C-01", "C-02", "C-03"), "evidence_bid_basis": ("C-07",),
           "evidence_broker_costs": ("C-18",)}  # fmt: skip
@@ -50,6 +51,16 @@ SATISFIED = {"evidence_indicators": ("PASS",), "evidence_bid_basis": ("PASS",),
 
 class EvidenceError(ValueError):
     pass
+
+
+def _spec(row: FactoryStrategyVersion) -> StrategySpec:
+    """The version's specification, or a refusal when it is in a newer format than this build."""
+    try:
+        return load(row.spec)
+    except ValidationError:
+        raise EvidenceError(
+            f"this build cannot read version {row.id[:12]} (a newer specification format)"
+        ) from None
 
 
 def _version(session: Session, version_id: str) -> FactoryStrategyVersion:
@@ -273,7 +284,7 @@ def status(session: Session, version_id: str, server: str | None = None) -> dict
     server's status; without it the top level is the only server's status, and with several
     servers it satisfies nothing (evidence of different brokers is never merged)."""
     row = _version(session, version_id)
-    spec = load(row.spec)
+    spec = _spec(row)
     trials = list(session.scalars(select(FactoryTrial).where(
         FactoryTrial.strategy_version_id == version_id, FactoryTrial.kind.startswith("evidence_"))
         .order_by(FactoryTrial.id)))  # fmt: skip

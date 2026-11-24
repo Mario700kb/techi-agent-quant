@@ -1,0 +1,586 @@
+{
+ "spec": {
+  "conventions": [
+   {
+    "affects": [
+     "indicators.ema20",
+     "indicators.ema50"
+    ],
+    "decision": "EMA_n: alpha = 2/(n+1); seed = SMA of the first n closes of the loaded window, placed at its n-th bar; then E_t = alpha*C_t + (1-alpha)*E_t-1; no signal before 10*n bars of the window. This is the canonical formula; equality with MT5 iMA is verified, not assumed.",
+    "id": "C-01",
+    "options": [
+     "Recursive EMA, alpha = 2/(n+1), seeded with the SMA of the first n closes of the loaded window, at least 10 x n bars of warm-up before the first signal",
+     "MT5 iMA style (recursive from the first bar of the terminal history)",
+     "Windowed EMA of fixed length (as in TECHI Gold Bot STRATEGY_SPEC 2.2)"
+    ],
+    "proposal": "Recursive, SMA seed, warm-up of at least 10 x n bars (500 bars for EMA50); the difference to MT5 iMA is then negligible",
+    "question": "How are EMA20 and EMA50 computed, and from how much history?",
+    "requires": [
+     "MT5 iMA(EMA, close) values exported from the DEMO terminal over the test window: maximum |ours - MT5| after the warm-up within the approved tolerance of 0.01 USD/oz"
+    ],
+    "status": "resolved",
+    "topic": "EMA computation"
+   },
+   {
+    "affects": [
+     "indicators.rsi14"
+    ],
+    "decision": "RSI_n (Wilder): change d_t = C_t - C_t-1; first averages = simple means of the first n gains and losses; then avg = (avg_prev*(n-1) + x)/n; RSI = 100 - 100/(1 + avg_gain/avg_loss); avg_loss = 0 gives 100, both 0 give 50; no signal before 10*n bars. Canonical; MT5 iRSI equality verified, not assumed.",
+    "id": "C-02",
+    "options": [
+     "Wilder smoothing (RMA, alpha = 1/n), seeded with the simple average of the first n gains/losses (as MT5 iRSI)",
+     "Cutler RSI (simple averages of the last n gains/losses)"
+    ],
+    "proposal": "Wilder, as MT5 iRSI, so the value matches the terminal chart",
+    "question": "Which RSI smoothing?",
+    "requires": [
+     "MT5 iRSI(14) values exported over the test window: maximum |ours - MT5| after the warm-up within the approved tolerance of 0.1 RSI points"
+    ],
+    "status": "resolved",
+    "topic": "RSI computation"
+   },
+   {
+    "affects": [
+     "indicators.atr14"
+    ],
+    "decision": "ATR_n: TR_t = max(H_t - L_t, |H_t - C_t-1|, |L_t - C_t-1|); ATR_n(t) = simple mean of TR over t-n+1..t. This is the canonical definition of the strategy; it is NOT assumed equivalent to MT5 iATR.",
+    "id": "C-03",
+    "options": [
+     "Simple average of the last 14 true ranges (as MT5 iATR)",
+     "Wilder smoothing (RMA)"
+    ],
+    "proposal": "Simple average of the last 14 true ranges, as MT5 iATR",
+    "question": "Which ATR smoothing?",
+    "requires": [
+     "MT5 iATR(14) values exported over the test window: the difference to the canonical ATR is measured and documented before any backtest (tolerance 0.01 USD/oz, a larger difference is reported, never hidden)"
+    ],
+    "status": "resolved",
+    "topic": "ATR computation"
+   },
+   {
+    "affects": [
+     "indicators.atr14_avg50",
+     "entries"
+    ],
+    "decision": "ATR14 at t-49..t (the signal bar included); strict comparison atr14 > 0.8 x atr14_avg50.",
+    "id": "C-04",
+    "options": [
+     "ATR14 at t-49 ... t (includes the signal bar)",
+     "ATR14 at t-50 ... t-1 (excludes the signal bar)"
+    ],
+    "proposal": "Includes the signal bar (t-49 ... t); the comparison is strict (>), as written",
+    "question": "\"0.8 x the average of 50 ATR14 values\": do the 50 values include the signal bar t?",
+    "requires": null,
+    "status": "resolved",
+    "topic": "ATR filter window"
+   },
+   {
+    "affects": [
+     "indicators.hh10",
+     "indicators.ll10"
+    ],
+    "decision": "Highest high (BUY) / lowest low (SELL) of t-10..t-1; the signal bar is excluded.",
+    "id": "C-05",
+    "options": [
+     "Highest high (BUY) / lowest low (SELL) of t-10 ... t-1",
+     "Highest close / lowest close of t-10 ... t-1"
+    ],
+    "proposal": "Highest high / lowest low of t-10 ... t-1 (the signal bar is excluded, as specified)",
+    "question": "\"Close > the maximum of the previous 10 candles\": maximum of the highs or of the closes?",
+    "requires": null,
+    "status": "resolved",
+    "topic": "Breakout level"
+   },
+   {
+    "affects": [
+     "entries"
+    ],
+    "decision": "Inclusive bounds: 55 <= RSI14 <= 70 (BUY), 30 <= RSI14 <= 45 (SELL).",
+    "id": "C-06",
+    "options": [
+     "Inclusive (55 <= RSI <= 70)",
+     "Exclusive (55 < RSI < 70)"
+    ],
+    "proposal": "Inclusive",
+    "question": "\"RSI14 between 55 and 70\" (and 30 and 45): are the bounds included?",
+    "requires": null,
+    "status": "resolved",
+    "topic": "RSI band bounds"
+   },
+   {
+    "affects": [
+     "indicators",
+     "entries"
+    ],
+    "decision": "Bars are bid bars; ask = bid + the spread at that time (costs.spread_model).",
+    "id": "C-07",
+    "options": [
+     "Bid bars (the MT5 default for this server class), ask = bid + spread",
+     "Mid bars"
+    ],
+    "proposal": "Bid bars, verified on the DEMO server's history export before SF-2 (dataset register)",
+    "question": "On which prices are bars built? The conditions read open/high/low/close.",
+    "requires": [
+     "Bid basis confirmed on the history export (bar prices compared with recorded bid quotes)"
+    ],
+    "status": "resolved",
+    "topic": "Bar price basis"
+   },
+   {
+    "affects": [
+     "execution.entry"
+    ],
+    "decision": "Without the AI veto: the open of bar t+1 at the executable side price (BUY ask = bid open + spread, SELL bid open), plus slippage. With the AI veto: the first executable quote after the veto answer, if the answer arrives within 120 s of the close of bar t; later answers: no trade (execution.veto).",
+    "id": "C-08",
+    "options": [
+     "The first price of bar t+1 (its open), BUY at ask = bid open + spread, SELL at the bid open, plus slippage",
+     "A fixed delay after the close of t (for example the AI veto time in SF-3)"
+    ],
+    "proposal": "Open of bar t+1 (+ spread for BUY, + slippage both sides); the veto delay is modelled separately in SF-3",
+    "question": "\"The executable price after the signal\": when and at which price is the entry filled?",
+    "requires": null,
+    "status": "resolved",
+    "topic": "Entry price and time"
+   },
+   {
+    "affects": [
+     "exits",
+     "execution"
+    ],
+    "decision": "SL and TP distances from the entry fill, with ATR14 of the signal bar; BUY exits trigger on the bid, SELL exits on the ask (bid + the spread at that time).",
+    "id": "C-09",
+    "options": [
+     "Distances from the entry fill, ATR14 of the signal bar; BUY exits trigger on the bid (bar low/high), SELL exits on the ask (bid + spread)",
+     "Distances from the signal bar's close"
+    ],
+    "proposal": "From the entry fill with ATR14 of bar t; BUY triggers on bid, SELL on ask = bid + the hour's spread (one spread per bar)",
+    "question": "From which price are SL and TP measured, and which price triggers them?",
+    "requires": null,
+    "status": "resolved",
+    "topic": "Stop and target levels and triggers"
+   },
+   {
+    "affects": [
+     "exits"
+    ],
+    "decision": "A level crossed by a gap fills at the first real executable price after the gap (bar open; with ticks the first tick), never at the theoretical stop price; a stop hit inside a bar fills at the level plus the slippage scenario; a target fills at the target price (no gain from a gap).",
+    "id": "C-10",
+    "options": [
+     "Stop at the open (worse than the stop); target at the target price (no gain from the gap)",
+     "Both at the open"
+    ],
+    "proposal": "Stop at the open, target at the target price (conservative)",
+    "question": "If a bar opens beyond the stop or the target, at which price does the exit fill?",
+    "requires": null,
+    "status": "resolved",
+    "topic": "Gaps through a level"
+   },
+   {
+    "affects": [
+     "exits.max_bars"
+    ],
+    "decision": "Time exit at the open of bar entry + 12, at the bid (BUY) / ask (SELL).",
+    "id": "C-11",
+    "options": [
+     "At the open of bar entry + 12 (twelve full bars held), at the exit side's price",
+     "At the close of the 12th bar"
+    ],
+    "proposal": "At the open of bar entry + 12, at the bid (BUY) / ask (SELL)",
+    "question": "\"At most 12 M5 bars\": when exactly does the time exit happen?",
+    "requires": null,
+    "status": "resolved",
+    "topic": "Time limit"
+   },
+   {
+    "affects": [
+     "risk.cooldown_bars"
+    ],
+    "decision": "After any exit, the 3 closed bars after the exit bar give no entry.",
+    "id": "C-12",
+    "options": [
+     "After any exit; the 3 closed bars after the exit bar cannot give an entry",
+     "After a losing exit only"
+    ],
+    "proposal": "After any exit, 3 closed bars counted after the bar in which the exit happened",
+    "question": "\"Cooldown 3 M5 bars\": after which events, and counted from when?",
+    "requires": null,
+    "status": "resolved",
+    "topic": "Cooldown"
+   },
+   {
+    "affects": [
+     "risk.max_trades_per_day",
+     "risk.max_daily_loss"
+    ],
+    "decision": "UTC day (experiment). Entries are counted. Daily loss = realised P&L of the day after costs + the unrealised P&L of the open position marked at its executable exit price, against the balance at the start of the UTC day. At -2 %: no new entry until the next UTC day; an open position keeps its SL, TP and time limit (risk.on_daily_loss).",
+    "id": "C-13",
+    "options": [
+     "UTC calendar day (as the system's other risk guards); entries counted; realised P&L after costs vs the balance at the day's start; an open position keeps its SL/TP",
+     "The broker server's day"
+    ],
+    "proposal": "UTC day; at -2 % realised no new entry until the next UTC day",
+    "question": "Which day do \"10 trades per day\" and \"2 % daily loss\" use, and how is the loss measured?",
+    "requires": null,
+    "status": "resolved",
+    "topic": "Trading day"
+   },
+   {
+    "affects": [
+     "entries",
+     "risk.max_positions"
+    ],
+    "decision": "An opposite signal while a position is open is ignored; exits only by SL, TP or time.",
+    "id": "C-14",
+    "options": [
+     "Nothing (exits only by SL",
+     "TP or time)",
+     "Close the position"
+    ],
+    "proposal": "Nothing; exits only by stop, target or time, as specified",
+    "question": "With one position open, what does an opposite signal do?",
+    "requires": null,
+    "status": "resolved",
+    "topic": "Opposite signal while in a position"
+   },
+   {
+    "affects": [
+     "risk.risk_per_trade"
+    ],
+    "decision": "volume = 0.25 % x balance / (stop distance x value per lot + commission per lot round trip), floored to the volume step; below the minimum volume: no trade.",
+    "id": "C-15",
+    "options": [
+     "volume = 0.25 % x balance / (stop distance x value per lot + commission per lot round trip), floored to the volume step; below the minimum volume: no trade",
+     "The same without the commission in the risk"
+    ],
+    "proposal": "With the commission in the risk, floored, no trade below the minimum (as the PAPER sizing of the system)",
+    "question": "How is 0.25 % turned into a volume?",
+    "requires": null,
+    "status": "resolved",
+    "topic": "Position size"
+   },
+   {
+    "affects": [
+     "entries"
+    ],
+    "decision": "Costs: the spread at the moment of the fill from the frozen execution-spread profile of the server and account type (costs.execution_spread), never the bar's own spread column (measured 2026-11-24: it is the bar MINIMUM). Inside 20 min before the daily break and 60 min after the reopen every scenario pays at least the window's p95. Entry filter: no new entry from 30 min before the daily break until 15 min after the reopen (server session), in the last 30 minutes before the weekend close, or with the last bar's observed minimum spread above the p95 of its hour over the 28 trailing days (point in time).",
+    "id": "C-16",
+    "options": [
+     "No filter (every bar the server has); costs come from the measured spread of each hour",
+     "Exclude the rollover hour(s)",
+     "Close any position before the weekend close"
+    ],
+    "proposal": "No filter, as specified; the measured hourly spread carries the cost; reported per hour so the operator can decide later",
+    "question": "The specification has no session filter. Trade at every hour, and what about the daily rollover spread and the weekend?",
+    "requires": [
+     "evidence_spread_profile PASS for the server and the account type: >= 5 trading days of MT5 ticks or a live quote log of that server, every open hour covered, and the operator's confirmation that the quotes are the account type's executable prices"
+    ],
+    "status": "resolved",
+    "topic": "Sessions, rollover and weekend"
+   },
+   {
+    "affects": [
+     "indicators"
+    ],
+    "decision": "Windows count bar records without filling; no signal before every indicator has its full window and the EMA warm-up; gaps are reported in the dataset register.",
+    "id": "C-17",
+    "options": [
+     "Windows count bar records (no filling); no signal until every indicator has its full window and the EMA warm-up (C-01)",
+     "Treat a gap above N minutes as a break that resets the indicators"
+    ],
+    "proposal": "Records without filling, full warm-up; gaps reported in the dataset register",
+    "question": "How are missing bars and the first bars of the history treated?",
+    "requires": null,
+    "status": "resolved",
+    "topic": "History gaps and warm-up"
+   },
+   {
+    "affects": [
+     "costs"
+    ],
+    "decision": "Slippage per fill, adverse: 0 (technical baseline only), 0.10 and 0.30 USD/oz (stress); performance gates are judged on the stress scenarios. Commission: the broker's verified value per server and account type. Swap: the export header's points (1 point = 0.01 x 100 oz = 1 USD/lot/night), charged at server midnight by the recorded time-zone rule, Wednesday x3; a current rate applied to the whole history (swap_label). Margin: checked with the broker's high-margin leverage 1:200 (conservative). Spread: costs.execution_spread (C-16); results carry modeled_execution_spread.",
+    "id": "C-18",
+    "options": [
+     "Spread: measured per UTC hour from the DEMO quotes (median; stress p95); commission and swap: the broker's values; slippage: 0 base, stress scenarios"
+    ],
+    "proposal": "As the option, once the broker's commission and swap are known (D-SF-1)",
+    "question": "Which values for spread, commission, slippage and swap?",
+    "requires": [
+     "Commission per lot (round trip) and swap long/short for XAUUSD verified from the broker and recorded with their source before the backtest"
+    ],
+    "status": "resolved",
+    "topic": "Cost values"
+   },
+   {
+    "affects": [
+     "costs.execution_spread.gate_scenarios"
+    ],
+    "decision": null,
+    "id": "C-19",
+    "options": [
+     "profile_base and profile_stress (the measured profile)",
+     "flat_0.15 and flat_0.20 (the operator's live Standard observation and above)",
+     "every scenario must pass"
+    ],
+    "proposal": "flat_0.15 and flat_0.20 until the profile is confirmed as the Standard executable spread; every scenario is reported",
+    "question": "On which execution-spread scenarios are the performance gates G1-G5 judged?",
+    "requires": null,
+    "status": "unresolved",
+    "topic": "Spread scenarios for the gates"
+   }
+  ],
+  "costs": {
+   "commission": "required",
+   "commission_source": "broker_verified",
+   "execution_spread": {
+    "account_type": "standard",
+    "calibration": {
+     "min_minutes_per_hour": 55,
+     "min_trading_days": 5,
+     "representativeness": "operator_confirmed",
+     "source": "mt5_tick_export",
+     "statistic_base": "time_weighted_p50",
+     "statistic_stress": "time_weighted_p95"
+    },
+    "gate_scenarios": null,
+    "label": "modeled_execution_spread",
+    "missing_bucket": "max_neighbour_p95_flagged",
+    "model": "broker_account_profile",
+    "scenarios": [
+     {
+      "name": "profile_base",
+      "rule": "bucket_p50",
+      "value": null
+     },
+     {
+      "name": "profile_stress",
+      "rule": "bucket_p95",
+      "value": null
+     },
+     {
+      "name": "flat_0.15",
+      "rule": "flat",
+      "value": 0.15
+     },
+     {
+      "name": "flat_0.20",
+      "rule": "flat",
+      "value": 0.2
+     },
+     {
+      "name": "flat_0.25",
+      "rule": "flat",
+      "value": 0.25
+     }
+    ],
+    "session_windows": {
+     "post_open_minutes": 60,
+     "pre_break_minutes": 20
+    }
+   },
+   "history_label": "observed_min_bar_spread",
+   "history_spread": "bar_min_spread_observed",
+   "margin_check": "conservative_hmr_leverage",
+   "performance_scenarios_exclude_zero_slippage": true,
+   "slippage": "required",
+   "slippage_scenarios": [
+    0.0,
+    0.1,
+    0.3
+   ],
+   "spread": "required",
+   "spread_model": "at_time",
+   "spread_statistics": {
+    "history": "trailing_bar_spreads",
+    "live": "latest_representative_profile",
+    "trailing_days": 28
+   },
+   "spread_stress": null,
+   "swap": "required",
+   "swap_label": "current_rate_applied_retroactively",
+   "swap_source": "broker_verified",
+   "swap_timing": "server_midnight_by_timezone_rule"
+  },
+  "description": "Momentum / trend continuation on XAUUSD M5: EMA20/EMA50 direction, RSI14 strength band, a 10-bar breakout and an ATR14 volatility filter; ATR stop and target, 12-bar time limit.",
+  "engine": "agent_quant_mt5",
+  "entries": [
+   {
+    "all": [
+     {
+      "bounds": null,
+      "high": null,
+      "left": "ema20",
+      "low": null,
+      "op": "gt",
+      "right": "ema50"
+     },
+     {
+      "bounds": "inclusive",
+      "high": 70.0,
+      "left": "rsi14",
+      "low": 55.0,
+      "op": "between",
+      "right": null
+     },
+     {
+      "bounds": null,
+      "high": null,
+      "left": "close",
+      "low": null,
+      "op": "gt",
+      "right": "hh10"
+     },
+     {
+      "bounds": null,
+      "high": null,
+      "left": "atr14",
+      "low": null,
+      "op": "gt",
+      "right": {
+       "factor": 0.8,
+       "of": "atr14_avg50"
+      }
+     }
+    ],
+    "side": "buy"
+   },
+   {
+    "all": [
+     {
+      "bounds": null,
+      "high": null,
+      "left": "ema20",
+      "low": null,
+      "op": "lt",
+      "right": "ema50"
+     },
+     {
+      "bounds": "inclusive",
+      "high": 45.0,
+      "left": "rsi14",
+      "low": 30.0,
+      "op": "between",
+      "right": null
+     },
+     {
+      "bounds": null,
+      "high": null,
+      "left": "close",
+      "low": null,
+      "op": "lt",
+      "right": "ll10"
+     },
+     {
+      "bounds": null,
+      "high": null,
+      "left": "atr14",
+      "low": null,
+      "op": "gt",
+      "right": {
+       "factor": 0.8,
+       "of": "atr14_avg50"
+      }
+     }
+    ],
+    "side": "sell"
+   }
+  ],
+  "execution": {
+   "buy": {
+    "entry": "ask",
+    "exit": "bid"
+   },
+   "closed_bars_only": true,
+   "entry": "next_executable_price",
+   "gap_fill": "first_executable_price",
+   "intrabar_conflict": "sl_first",
+   "sell": {
+    "entry": "bid",
+    "exit": "ask"
+   },
+   "veto": {
+    "deadline_seconds": 120,
+    "entry": "first_executable_after_response",
+    "on_late": "skip"
+   }
+  },
+  "exits": {
+   "atr": "atr14",
+   "max_bars": 12,
+   "stop_loss_atr": 1.5,
+   "take_profit_atr": 2.0,
+   "trailing": "none"
+  },
+  "filters": {
+   "rollover": {
+    "after_open_minutes": 15,
+    "before_break_minutes": 30,
+    "rule": "server_session_window",
+    "source": "broker_session"
+   },
+   "spread_gate": "above_hour_p95",
+   "weekend_close_buffer_minutes": 30
+  },
+  "format": "techi-strategy/1",
+  "indicators": {
+   "atr14": {
+    "exclude_current": false,
+    "kind": "atr",
+    "period": 14,
+    "source": "close"
+   },
+   "atr14_avg50": {
+    "exclude_current": false,
+    "kind": "sma",
+    "period": 50,
+    "source": "atr14"
+   },
+   "ema20": {
+    "exclude_current": false,
+    "kind": "ema",
+    "period": 20,
+    "source": "close"
+   },
+   "ema50": {
+    "exclude_current": false,
+    "kind": "ema",
+    "period": 50,
+    "source": "close"
+   },
+   "hh10": {
+    "exclude_current": true,
+    "kind": "highest",
+    "period": 10,
+    "source": "high"
+   },
+   "ll10": {
+    "exclude_current": true,
+    "kind": "lowest",
+    "period": 10,
+    "source": "low"
+   },
+   "rsi14": {
+    "exclude_current": false,
+    "kind": "rsi",
+    "period": 14,
+    "source": "close"
+   }
+  },
+  "instrument": "XAUUSD",
+  "optimisation": "none",
+  "risk": {
+   "cooldown_bars": 3,
+   "daily_loss_basis": "realized_and_unrealized",
+   "max_daily_loss": 0.02,
+   "max_positions": 1,
+   "max_trades_per_day": 10,
+   "on_daily_loss": "block_new_entries",
+   "risk_per_trade": 0.0025
+  },
+  "status": "RESEARCH",
+  "strategy_id": "SF-XAU-M5-MOM-001",
+  "timeframe": "M5",
+  "type": "momentum_trend_continuation",
+  "version": "0.3"
+ },
+ "version_id": "d1e9e84f349105d975f4ea3673a1a46ab2dd008f8ed0445f91f4d5c7bdfd5217"
+}

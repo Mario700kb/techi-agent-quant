@@ -46,7 +46,10 @@ def strategies(ctx: Ctx, db: Db) -> dict[str, Any]:
 
 @router.get("/versions/{version_id}")
 def version(version_id: str, db: Db) -> dict[str, Any]:
-    found = registry.detail(db, version_id)
+    try:
+        found = registry.detail(db, version_id)
+    except registry.RegistryError as error:  # a version in a newer format than this build
+        raise HTTPException(409, detail=str(error)) from None
     if found is None:
         raise HTTPException(404, detail="unknown strategy version")
     return found
