@@ -147,6 +147,31 @@ def test_the_trial_refuses_without_readiness_or_with_another_servers_data() -> N
         _trial(data, profile_server="Other-Demo")
 
 
+def test_every_run_of_a_trial_is_deflated_with_the_same_full_count() -> None:
+    """E-1 (2026-11-24): trial_v031_IC_001 deflated run k with N = k. Now every run counts the
+    prior recorded runs plus ALL runs of this trial, and its G4 and verdict follow that DSR."""
+    from maq_api.factory import protocol
+
+    data, _ = export_bytes(n=2500)
+    prior = [0.05, -0.02]
+    t = _trial(data, prior_trial_sharpes=prior)
+    sharpes = [*prior, *(r["out_of_sample"]["daily_sharpe"] for r in t["runs"])]
+    assert t["trials_counted"] == len(sharpes) == 17
+    assert {r["trial_count"] for r in t["runs"]} == {17}  # run 1 and run 15 alike
+    for r in t["runs"]:
+        o = r["out_of_sample"]
+        assert r["dsr"] == round(
+            protocol.deflated(o["daily_sharpe"], sharpes, o["days"], o["skew"], o["kurtosis"]), 6
+        )
+        assert r["gates"]["G4_dsr"] is (r["dsr"] >= protocol.GATES["min_dsr"])
+        assert r["verdict"] == protocol._verdict(r["gates"])
+    gated = [r for r in t["runs"] if r["gate"]]
+    assert t["verdict"] == ("INCONCLUSIVE" if any(r["verdict"] == "INCONCLUSIVE" for r in gated)
+                            else "PASS" if all(r["verdict"] == "PASS" for r in gated) else "FAIL")  # fmt: skip
+    # the DSR never touches the runs themselves: the digests equal those of a trial without priors
+    assert [r["digest"] for r in _trial(data)["runs"]] == [r["digest"] for r in t["runs"]]
+
+
 def test_the_same_inputs_give_the_same_trial() -> None:
     data, _ = export_bytes(n=1500)
     a, b = _trial(data), _trial(data)

@@ -147,6 +147,27 @@ def percentile(values: Sequence[float], q: float) -> float:
 
 
 # --------------------------------------------------------------------------- evaluation
+def _verdict(gates: dict[str, bool]) -> str:
+    return "INCONCLUSIVE" if not gates["G5_trades"] else ("PASS" if all(gates.values()) else "FAIL")
+
+
+def with_trial_dsr(ev: dict[str, Any], all_trial_sharpes: Sequence[float]) -> dict[str, Any]:
+    """``ev`` (one ``evaluate`` result) deflated with N = ``all_trial_sharpes``: every recorded
+    backtest trial run, including EVERY run of the current trial (E-1, 2026-11-24). ``evaluate``
+    alone only knows the runs before it; a trial applies this to each of its runs after the last
+    one, so run 1 and run 15 are deflated against the same N. G4 and the verdict follow the new
+    DSR; nothing else changes (the digests do not depend on the DSR)."""
+    oos = ev["out_of_sample"]
+    if oos["daily_sharpe"] not in all_trial_sharpes:
+        raise ValueError("the trial count must include the run itself")
+    dsr = deflated(
+        oos["daily_sharpe"], all_trial_sharpes, oos["days"], oos["skew"], oos["kurtosis"]
+    )
+    gates = {**ev["gates"], "G4_dsr": dsr >= GATES["min_dsr"]}
+    return {**ev, "dsr": round(dsr, 6), "trial_count": len(all_trial_sharpes), "gates": gates,
+            "verdict": _verdict(gates)}  # fmt: skip
+
+
 def evaluate(spec: StrategySpec, bars: Sequence[engine.Bar], contract: engine.Contract,
              costs: engine.Costs, *, balance: float = 10_000.0, prior_trial_sharpes: Sequence[float] = (),
              seeds: int = BENCHMARK_SEEDS) -> dict[str, Any]:  # fmt: skip
@@ -168,9 +189,7 @@ def evaluate(spec: StrategySpec, bars: Sequence[engine.Bar], contract: engine.Co
         "G4_dsr": dsr >= GATES["min_dsr"],
         "G5_trades": m_oos["trades"] >= GATES["min_oos_trades"],
     }  # fmt: skip
-    verdict = (
-        "INCONCLUSIVE" if not gates["G5_trades"] else ("PASS" if all(gates.values()) else "FAIL")
-    )
+    verdict = _verdict(gates)
     return {"split": {"is_end": is_end, "oos_end": oos_end, "bars": len(bars)},
             "in_sample": m_is, "out_of_sample": m_oos,
             "benchmark": {"seeds": seeds, "p95": round(p95, 6), "median": round(statistics.median(bench), 6)},

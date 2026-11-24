@@ -249,6 +249,28 @@ class TestProtocol:
         with pytest.raises(ValueError, match="includes the current trial"):
             protocol.deflated(0.1, [], 100, 0.0, 3.0)
 
+    def test_a_trial_deflates_each_run_with_the_whole_trial_count(self) -> None:
+        """E-1 (2026-11-24): the DSR of a run counts every run of the trial, not only those
+        before it; G4 and the verdict follow the recomputed DSR."""
+        ev = {"out_of_sample": {"daily_sharpe": 0.15, "days": 250, "skew": 0.0, "kurtosis": 3.0},
+              "dsr": 0.99, "trial_count": 1, "verdict": "PASS",
+              "gates": {"G1_expectancy": True, "G2_benchmark": True, "G3_drawdown": True,
+                        "G4_dsr": True, "G5_trades": True}}  # fmt: skip
+        alone = protocol.with_trial_dsr(ev, [0.15])
+        assert alone["trial_count"] == 1 and alone["dsr"] == round(
+            protocol.deflated(0.15, [0.15], 250, 0.0, 3.0), 6
+        )
+        crowd = [0.15, 0.30, 0.28, 0.25, -0.05, 0.22, 0.31, 0.27]
+        many = protocol.with_trial_dsr(ev, crowd)
+        assert many["trial_count"] == 8 and many["dsr"] < alone["dsr"]
+        assert many["dsr"] == round(protocol.deflated(0.15, crowd, 250, 0.0, 3.0), 6)
+        assert many["gates"]["G4_dsr"] is False and many["verdict"] == "FAIL"
+        assert ev["dsr"] == 0.99 and ev["verdict"] == "PASS"  # the input is not changed
+        few = protocol.with_trial_dsr({**ev, "gates": {**ev["gates"], "G5_trades": False}}, crowd)
+        assert few["verdict"] == "INCONCLUSIVE"  # G5 still decides first
+        with pytest.raises(ValueError, match="include the run itself"):
+            protocol.with_trial_dsr(ev, [0.30, 0.28])
+
     def test_noise_does_not_pass_and_the_benchmark_is_reproducible(self) -> None:
         walk = TestPointInTime()._walk(2000, seed=12)
         s = protocol.split(len(walk))

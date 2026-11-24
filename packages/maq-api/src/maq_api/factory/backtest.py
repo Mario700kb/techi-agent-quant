@@ -157,6 +157,8 @@ def run_trial(spec: StrategySpec, version_id: str, export: mt5_export.Export, *,
                                prior_trial_sharpes=sharpes, seeds=seeds)  # fmt: skip
         sharpes.append(ev["out_of_sample"]["daily_sharpe"])
         runs.append({"scenario": r.scenario, "slippage": r.slippage, "gate": r.gate, **ev})
+    # E-1: N = every recorded trial run, all runs of THIS trial included (not N = k for run k)
+    runs = [protocol.with_trial_dsr(x, sharpes) for x in runs]
     gated = [x for x in runs if x["gate"]]
     verdict = ("INCONCLUSIVE" if any(x["verdict"] == "INCONCLUSIVE" for x in gated)
                else "PASS" if gated and all(x["verdict"] == "PASS" for x in gated) else "FAIL")  # fmt: skip
