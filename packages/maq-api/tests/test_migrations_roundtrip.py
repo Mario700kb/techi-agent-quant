@@ -261,3 +261,70 @@ def test_0010_changes_no_existing_table_and_its_rollback_keeps_existing_data(db_
         assert kept == 1  # existing data survives the rollback
     finally:
         db.engine.dispose()
+
+
+def test_0011_adds_four_append_only_campaign_tables_and_changes_nothing_else(db_url: str) -> None:
+    """0011 (Phase B): the campaign tables are append-only (UPDATE/DELETE, and TRUNCATE on
+    PostgreSQL, refused); no existing table or trigger changes; the rollback drops only them and
+    keeps the 0010 research records."""
+    from sqlalchemy import inspect
+    from sqlalchemy.exc import DatabaseError
+
+    config = alembic_config(db_url)
+    command.upgrade(config, "0010")
+    db = Database(db_url)
+    try:
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO factory_strategy_versions (id, strategy_id, version_label, status,"
+                " engine, instrument, timeframe, spec, registered_at) VALUES (:id, 'SF-T', '0.1',"
+                " 'RESEARCH', 'agent_quant_mt5', 'XAUUSD', 'M5', '{}', CURRENT_TIMESTAMP)"), {"id": "d" * 64})  # fmt: skip
+            connection.execute(text(
+                "INSERT INTO factory_datasets (id, instrument, timeframe, source, first_bar, last_bar,"
+                " rows, registered_at) VALUES (:id, 'XAUUSD', 'M5', 'test', CURRENT_TIMESTAMP,"
+                " CURRENT_TIMESTAMP, 1, CURRENT_TIMESTAMP)"), {"id": "e" * 64})  # fmt: skip
+        before = _schema(db, skip_prefix="factory_c")
+        triggers_before = _triggers(db)
+    finally:
+        db.engine.dispose()
+    command.upgrade(config, "0011")
+    db = Database(db_url)
+    tables = ("factory_campaigns", "factory_generation_runs", "factory_candidates",
+              "factory_candidate_events")  # fmt: skip
+    try:
+        names = set(inspect(db.engine).get_table_names())
+        assert set(tables) <= names
+        after = _schema(db, skip_prefix="factory_c")
+        assert {k: v for k, v in after.items() if k != "factory_generation_runs"} == before
+        assert set(triggers_before) <= set(_triggers(db))
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO factory_campaigns (name, program, template_version_id, dataset_id,"
+                " server, preregistration, preregistration_sha256, created_at) VALUES ('c1', 'P',"
+                " :v, :d, 'Test-Demo', '{}', :s, CURRENT_TIMESTAMP)"), {"v": "d" * 64, "d": "e" * 64, "s": "f" * 64})  # fmt: skip
+            connection.execute(text(
+                "INSERT INTO factory_candidate_events (campaign_id, event, details, created_at)"
+                " VALUES (1, 'frozen', '{}', CURRENT_TIMESTAMP)"))  # fmt: skip
+        refused = ["UPDATE factory_campaigns SET name = 'x'", "DELETE FROM factory_campaigns",
+                   "UPDATE factory_candidate_events SET event = 'x'",
+                   "DELETE FROM factory_candidate_events"]  # fmt: skip
+        if db.engine.dialect.name == "postgresql":
+            refused += [f"TRUNCATE {t} CASCADE" for t in tables]
+        for statement in refused:
+            with pytest.raises(DatabaseError, match="append-only"), db.engine.begin() as connection:
+                connection.execute(text(statement))
+    finally:
+        db.engine.dispose()
+    command.downgrade(config, "0010")
+    db = Database(db_url)
+    try:
+        names = set(inspect(db.engine).get_table_names())
+        assert not set(tables) & names
+        with db.engine.connect() as connection:
+            kept = connection.execute(
+                text("SELECT count(*) FROM factory_strategy_versions")
+            ).scalar()
+        assert kept == 1  # the 0010 research records survive the rollback
+        assert _triggers(db) == triggers_before
+    finally:
+        db.engine.dispose()
