@@ -131,6 +131,43 @@ class CampaignAction(Reauth):
 CAMPAIGN = Annotated[str, PathParam(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{2,63}$")]
 
 
+class CampaignCreate(Reauth):
+    """The campaign pre-registration (techi-campaign/1), at most 64 KB; validated by the server."""
+
+    model_config = ConfigDict(extra="forbid")
+    preregistration: dict[str, Any]
+
+
+@router.post("/campaigns")
+def create_campaign(body: CampaignCreate, request: Request, ctx: Ctx) -> JSONResponse:
+    """Pre-register a research campaign (CONFIGURE + reauth). Nothing is generated or run here."""
+    import json as _json
+
+    raw = _json.dumps(body.preregistration).encode()
+    if len(raw) > 65_536:
+        return JSONResponse(
+            {"error": "too_large", "detail": "the pre-registration exceeds 64 KB"}, 413
+        )
+    refused: AuthError | None = None
+    result: dict[str, Any] = {}
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            row = campaigns.create(db, raw, operator.id)
+            result = {"campaign": row.name, "id": row.id, "preregistration_sha256": row.preregistration_sha256,
+                      "prior_runs_at_creation": row.preregistration["prior_runs_at_creation"]}  # fmt: skip
+        except AuthError as error:
+            refused = error
+        except campaigns.CampaignError as error:
+            return JSONResponse({"error": "refused", "detail": str(error)}, 422)
+        if refused is None:
+            ctx.recorder.record(db, EventCategory.CONFIG, Severity.INFO, "factory_campaign_created",
+                                f"campaign {result['campaign']} pre-registered", details=result)  # fmt: skip
+    if refused is not None:
+        return error_response(refused)
+    return JSONResponse(result, 201)
+
+
 @router.post("/campaigns/{name}/register")
 def register_candidates(
     name: CAMPAIGN, body: CampaignAction, request: Request, ctx: Ctx

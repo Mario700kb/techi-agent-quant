@@ -45,6 +45,7 @@ def _gate_matrix(t: FactoryTrial) -> list[dict[str, Any]]:
                     "gates": {k: bool((r.get("gates") or {}).get(k)) for k in GATE_KEYS},
                     "values": {"expectancy": oos.get("expectancy"), "net": oos.get("net"),
                                "benchmark_p95": (r.get("benchmark") or {}).get("p95"),
+                               "benchmark_median": (r.get("benchmark") or {}).get("median"),
                                "max_drawdown": oos.get("max_drawdown"), "trades": oos.get("trades"),
                                "dsr_recorded": r.get("dsr"), "dsr_corrected": fix.get("dsr")}})  # fmt: skip
     return out
@@ -65,7 +66,10 @@ def _backtest(t: FactoryTrial, versions: dict[str, FactoryStrategyVersion]) -> d
             "dsr_basis": (t.settings or {}).get("dsr_basis"), "corrected_dsr_n": ev.get("n"),
             "corrected_dsr_max": max((r["dsr"] for r in ev.get("runs", [])), default=None),
             "corrected_verdict": ev.get("trial_verdict"), "gate_matrix": _gate_matrix(t),
-            "series": series, "split": (t.result or {}).get("split")}  # fmt: skip
+            "series": series, "split": (t.result or {}).get("split"),
+            "campaign": (t.settings or {}).get("campaign"), "candidate": (t.settings or {}).get("candidate"),
+            "snapshot_sha256": (t.settings or {}).get("snapshot_sha256"),
+            "recorded_verdict": (t.settings or {}).get("recorded_verdict")}  # fmt: skip
 
 
 def _artifact(t: FactoryTrial) -> dict[str, Any]:
@@ -81,6 +85,29 @@ def _artifact(t: FactoryTrial) -> dict[str, Any]:
             "bound_trial_row": (t.settings or {}).get("trial_row"), "label": (t.settings or {}).get("label"),
             "verified_digests": (t.settings or {}).get("verified_digests"), "created_at": t.created_at.isoformat(),
             "gate_runs": monthly}  # fmt: skip
+
+
+def _campaign_event(session: Session, campaign_id: int, event: str) -> FactoryCandidateEvent | None:
+    return session.scalars(select(FactoryCandidateEvent).where(
+        FactoryCandidateEvent.campaign_id == campaign_id, FactoryCandidateEvent.candidate_id.is_(None),
+        FactoryCandidateEvent.event == event)).first()  # fmt: skip
+
+
+def _snapshot_view(session: Session, campaign_id: int) -> dict[str, Any] | None:
+    ev = _campaign_event(session, campaign_id, "snapshot")
+    if ev is None:
+        return None
+    snap = ev.details["snapshot"]
+    return {"sha256": ev.details["sha256"], "taken_at": snap["taken_at"], "engine_commit": snap["engine_commit"],
+            "dsr_basis_n": snap["dsr_basis_n"], "historical_trial_count": snap["historical_trial_count"],
+            "planned_trial_count": snap["planned_trial_count"], "candidates": len(snap["candidates"]),
+            "ranking_criteria": snap["ranking_criteria"], "dataset_sha256": snap["dataset_sha256"],
+            "cost_profile_sha256": snap["cost_profile"]["profile_sha256"], "broker": snap["broker"]}  # fmt: skip
+
+
+def _results_view(session: Session, campaign_id: int) -> dict[str, Any] | None:
+    ev = _campaign_event(session, campaign_id, "results")
+    return None if ev is None else {**ev.details, "recorded_at": ev.created_at.isoformat()}
 
 
 def _eligibility(outcome: str | None, row: int | None) -> dict[str, Any]:
@@ -133,7 +160,8 @@ def build(session: Session) -> dict[str, Any]:
                       "candidates": {"accepted": sum(1 for x in cs if x.status == "accepted"),
                                      "refused": sum(1 for x in cs if x.status == "refused")},
                       "prior_runs_at_creation": c.preregistration.get("prior_runs_at_creation"),
-                      "lifecycle": lifecycle.summary(session, c.id)})  # fmt: skip
+                      "lifecycle": lifecycle.summary(session, c.id),
+                      "snapshot": _snapshot_view(session, c.id), "results": _results_view(session, c.id)})  # fmt: skip
 
     def _evidence_of(spec_sha: str | None) -> dict[str, str]:
         rows = [

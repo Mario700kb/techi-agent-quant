@@ -338,3 +338,29 @@ def test_a_racing_second_reservation_cannot_take_the_same_call(
                                    details={}, cost_usd=0.0, reservation_slot=1))  # a competitor's slot 1  # fmt: skip
     with pytest.raises(generator.GenerationError, match="concurrent generation"):
         run(client, name, FakeModel(answer(proposal())))
+
+
+def test_a_campaign_is_created_from_the_dashboard_only_with_reauth(
+    make_client: Callable[..., TestClient],
+) -> None:
+    from maq_api.db.models import OperatorSession
+    from tests.auth_support import PASSWORD, fresh_code, stored_totp_secret
+
+    from .test_factory_generator import prereg
+
+    client, template, _ = setup_campaign(make_client)
+    with db(client).session() as s:
+        dataset = campaigns.get(s, "camp-1").dataset_id
+        for row in s.scalars(select(OperatorSession)):
+            row.reauth_at = None
+    body = {"preregistration": json.loads(prereg(template, dataset, name="ui-camp"))}
+    assert client.post("/api/v1/factory/campaigns", json=body).status_code == 403  # reauth needed
+    code = fresh_code(client, stored_totp_secret(client))
+    created = client.post(
+        "/api/v1/factory/campaigns", json={**body, "password": PASSWORD, "code": code}
+    )
+    assert created.status_code == 201 and created.json()["prior_runs_at_creation"] == 15
+    again = client.post("/api/v1/factory/campaigns", json=body)
+    assert again.status_code == 422 and "exists" in again.text
+    huge = {"preregistration": {**body["preregistration"], "name": "ui-big", "pad": "x" * 70_000}}
+    assert client.post("/api/v1/factory/campaigns", json=huge).status_code == 413

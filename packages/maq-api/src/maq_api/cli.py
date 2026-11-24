@@ -73,7 +73,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "action",
         choices=["evidence-mt5", "broker-costs", "timezone", "spread-profile", "status",
                  "record-trial", "verify-chain", "record-analysis", "campaign-create",
-                 "campaign-status", "campaign-freeze", "generate", "register-candidates"],
+                 "campaign-status", "campaign-freeze", "generate", "register-candidates",
+                 "campaign-snapshot", "campaign-snapshot-show", "record-campaign"],
     )  # fmt: skip
     factory.add_argument("--version", help="the registered strategy version id")
     factory.add_argument("--campaign", help="campaign-*/generate: the campaign name")
@@ -82,6 +83,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="generate: confirm ONE paid AI call inside the campaign budget",
     )  # fmt: skip
     factory.add_argument("--analysis-sha256", help="record-analysis: sha256 of the file on stdin")
+    factory.add_argument(
+        "--engine-commit", help="campaign-snapshot: the engine commit that will evaluate it"
+    )
+    factory.add_argument(
+        "--bundle-sha256", help="record-campaign: sha256 of the results bundle on stdin"
+    )
     factory.add_argument(
         "--commission-per-lot", type=float, help="broker-costs: round trip, per lot"
     )
@@ -285,19 +292,17 @@ def _ready(args: argparse.Namespace, settings: ApiSettings) -> int:
     return 0 if report.ready else 1
 
 
+CAMPAIGN_ACTIONS = ("campaign-create", "campaign-status", "campaign-freeze", "generate", "register-candidates",
+                    "campaign-snapshot", "campaign-snapshot-show", "record-campaign")  # fmt: skip
+
+
 def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
     """SF-2 evidence, host only: ``docker exec -i techi-api-1 maq-api factory evidence-mt5
     --version <id> < export.csv``. Research records only; nothing is traded."""
     from maq_api.db.session import Database
     from maq_api.factory import evidence, mt5_export
 
-    if args.action in (
-        "campaign-create",
-        "campaign-status",
-        "campaign-freeze",
-        "generate",
-        "register-candidates",
-    ):
+    if args.action in CAMPAIGN_ACTIONS:
         return _factory_campaign(args, settings)
     if not args.version:
         print(f"maq-api factory {args.action}: --version is required", file=sys.stderr)
@@ -437,7 +442,27 @@ def _factory_campaign(args: argparse.Namespace, settings: ApiSettings) -> int:
                               "prior_runs_at_creation": row.preregistration["prior_runs_at_creation"]}  # fmt: skip
                 else:
                     camp = campaigns.get(session, args.campaign)
-                    if args.action == "register-candidates":
+                    from maq_api.factory import campaign_results as cr
+
+                    if args.action == "campaign-snapshot":
+                        result = cr.take_snapshot(
+                            session, camp.name, args.engine_commit or "", args.operator
+                        )
+                        result["dry_run"] = not args.execute
+                        if not args.execute:
+                            session.rollback()
+                    elif args.action == "campaign-snapshot-show":
+                        result = cr.snapshot_of(session, camp.name)
+                    elif args.action == "record-campaign":
+                        if not args.bundle_sha256:
+                            raise campaigns.CampaignError("--bundle-sha256 is required")
+                        result = cr.record_campaign(session, camp.name, sys.stdin.buffer.read(),
+                                                    expected_sha256=args.bundle_sha256, source=args.source,
+                                                    actor=args.operator)  # fmt: skip
+                        result["dry_run"] = not args.execute
+                        if not args.execute:
+                            session.rollback()
+                    elif args.action == "register-candidates":
                         from maq_api.factory import dynamic_registry
 
                         result = dynamic_registry.register_campaign(

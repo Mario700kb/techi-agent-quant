@@ -58,6 +58,7 @@ ALLOWED_WRITE_ROUTES = frozenset(
         # Strategy Factory SF-1: register a bundled version / store a spread profile (research only)
         ("POST", f"{API_PREFIX}/factory/versions"),
         ("POST", f"{API_PREFIX}/factory/cost-profiles"),
+        ("POST", f"{API_PREFIX}/factory/campaigns"),
         ("POST", f"{API_PREFIX}/factory/campaigns/{{name}}/register"),
         ("POST", f"{API_PREFIX}/factory/campaigns/{{name}}/freeze"),
         # crypto plan phase 0: stop / resume the crypto engine (stop: no reauth; resume: reauth)

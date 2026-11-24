@@ -87,6 +87,8 @@ def metrics(result: engine.Result, balance: float) -> dict[str, Any]:
     return {"trades": len(closed), "net": round(sum(nets), 6),
             "expectancy": round(sum(nets) / len(nets), 6) if nets else None,
             "win_rate": round(sum(1 for x in nets if x > 0) / len(nets), 6) if nets else None,
+            "profit_factor": (round(sum(x for x in nets if x > 0) / -sum(x for x in nets if x <= 0), 6)
+                              if any(x < 0 for x in nets) else None),
             "max_drawdown": round(-worst, 6), "days": len(rets),
             "daily_sharpe": round(mean / sd, 8) if sd > 0 else 0.0, "skew": round(skew, 6),
             "kurtosis": round(kurt, 6),
