@@ -1277,9 +1277,11 @@ export interface ResearchCampaign {
   budget: { calls_used: number; max_calls: number; usd_spent: number; max_usd: number; candidates_accepted: number;
             max_candidates: number; pending_reservations: number[]; frozen: boolean };
   candidates: { accepted: number; refused: number };
+  lifecycle: Record<string, number>;
 }
 export interface ResearchCandidate {
   id: number; campaign_id: number; status: "accepted" | "refused"; strategy_id: string | null; family: string | null;
+  lifecycle: string | null; version_id: string | null; evidence: Record<string, string>;
   hypothesis: string | null; evidence_refs: string[] | null; model: string | null; spec_sha256: string | null;
   problems: string[]; created_at: string;
 }

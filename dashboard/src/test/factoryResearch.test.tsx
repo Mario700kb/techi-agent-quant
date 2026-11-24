@@ -88,12 +88,14 @@ describe("Strategy Factory research dashboard", () => {
       campaigns: [{ name: "camp-1", program: "SF-XAU-M5-MOM-001", server: "ICMarketsSC-Demo", created_at: "2026-11-25T08:00:00Z",
         preregistration_sha256: "c".repeat(64), model: "claude-opus-5-5", template_version_id: V031, prior_runs_at_creation: 15,
         budget: { calls_used: 1, max_calls: 2, usd_spent: 0.096, max_usd: 2, candidates_accepted: 1, max_candidates: 10, pending_reservations: [], frozen: false },
-        candidates: { accepted: 1, refused: 1 } }],
+        candidates: { accepted: 1, refused: 1 }, lifecycle: { evidence_checked: 1, refused: 1 } }],
       candidates: [
         { id: 2, campaign_id: 1, status: "refused", strategy_id: null, family: "momentum", hypothesis: "x", evidence_refs: ["ds:a"],
-          model: "claude-opus-5-5", spec_sha256: null, problems: ["indicators outside the parity allow-list (D-C1): ['ema21']"], created_at: "2026-11-25T08:01:00Z" },
+          model: "claude-opus-5-5", spec_sha256: null, problems: ["indicators outside the parity allow-list (D-C1): ['ema21']"], created_at: "2026-11-25T08:01:00Z",
+          lifecycle: "refused", version_id: null, evidence: {} },
         { id: 1, campaign_id: 1, status: "accepted", strategy_id: "SF-XAU-M5-MOM-001-C01-01", family: "pullback",
-          hypothesis: "Buy dips inside an EMA uptrend.", evidence_refs: ["ds:a"], model: "claude-opus-5-5", spec_sha256: "d".repeat(64), problems: [], created_at: "2026-11-25T08:01:00Z" },
+          hypothesis: "Buy dips inside an EMA uptrend.", evidence_refs: ["ds:a"], model: "claude-opus-5-5", spec_sha256: "d".repeat(64), problems: [], created_at: "2026-11-25T08:01:00Z",
+          lifecycle: "evidence_checked", version_id: "d".repeat(64), evidence: { indicators: "INHERITED", cost_profile: "INHERITED" } },
       ],
     });
     expect(await screen.findByText("camp-1")).toBeInTheDocument();
@@ -102,5 +104,7 @@ describe("Strategy Factory research dashboard", () => {
     expect(screen.getByText("SF-XAU-M5-MOM-001-C01-01")).toBeInTheDocument();
     expect(screen.getByText(/parity allow-list/)).toBeInTheDocument();
     expect(screen.getByText("0.0960 USD")).toBeInTheDocument();
+    expect(screen.getByText("EVIDENCE CHECKED")).toBeInTheDocument();
+    expect(screen.getByText("2/2 inherited")).toBeInTheDocument();
   });
 });

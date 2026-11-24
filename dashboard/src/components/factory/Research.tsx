@@ -26,7 +26,15 @@ const GATES: Array<[keyof ResearchGateRow["gates"], string]> = [
 ];
 
 function num(value: number | null | undefined, digits = 2): string {
-  return value === null || value === undefined || !Number.isFinite(value) ? DASH : value.toFixed(digits);
+  if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
+  // a tiny probability is shown as it is (1.9e-7), never rounded to a misleading 0.000000
+  if (value !== 0 && Math.abs(value) < 10 ** -digits) return value.toExponential(1);
+  return value.toFixed(digits);
+}
+
+/** The corrected DSR is stored to 12 decimals: an exact 0 means "below 1e-12", never zero. */
+function dsrText(value: number | null | undefined): string {
+  return value === 0 ? "<1e-12" : num(value, 6);
 }
 
 function short(hash: string | null | undefined): string {
@@ -54,9 +62,10 @@ function Kpis({ data }: { data: ResearchOverview }) {
   const spent = data.campaigns.reduce((sum, c) => sum + c.budget.usd_spent, 0);
   const runs = data.accounting.reduce((sum, a) => sum + a.backtest_runs, 0);
   const passing = data.backtests.filter((b) => b.verdict === "PASS").length;
+  const generated = data.versions.filter((v) => v.source === "generated").length;
   return (
     <Grid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
-      <Card padded><Stat label="Strategy versions" value={data.versions.length} hint="registered, immutable" /></Card>
+      <Card padded><Stat label="Strategy versions" value={data.versions.length} hint={`${generated} AI-generated, immutable`} /></Card>
       <Card padded><Stat label="Backtest trials" value={data.backtests.length} hint={`${passing} passing`} /></Card>
       <Card padded><Stat label="Configurations counted (N)" value={runs} hint="program-wide, failures included" /></Card>
       <Card padded><Stat label="Research campaigns" value={data.campaigns.length} hint={data.campaigns.length ? "pre-registered" : "none yet"} /></Card>
@@ -72,6 +81,7 @@ function Pipeline({ data }: { data: ResearchOverview }) {
   const stages: Array<{ name: string; count: number | null; note: string }> = [
     { name: "AI research", count: data.campaigns.length, note: "campaigns pre-registered" },
     { name: "Generation", count: generated, note: "candidates proposed" },
+    { name: "Registry", count: data.versions.filter((v) => v.source === "generated").length, note: "AI versions registered" },
     { name: "Backtest", count: data.backtests.length, note: "trials recorded" },
     { name: "Validation", count: null, note: "hold-out: v03.6" },
     { name: "PAPER", count: null, note: "forward PAPER: v03.6" },
@@ -79,7 +89,7 @@ function Pipeline({ data }: { data: ResearchOverview }) {
   ];
   return (
     <Card title="Research pipeline" subtitle="Each stage counts recorded rows only">
-      <ol className="grid grid-cols-2 gap-2 md:grid-cols-6" aria-label="Research pipeline">
+      <ol className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7" aria-label="Research pipeline">
         {stages.map((s, i) => (
           <li key={s.name} className={cx("rounded-lg border border-line bg-surface-2 p-3", s.count === null && "opacity-60")}>
             <div className="text-[11px] font-medium uppercase tracking-wide text-ink-3">{i + 1}. {t(s.name)}</div>
@@ -125,7 +135,7 @@ function GateMatrix({ bt }: { bt: ResearchBacktest }) {
                 {GATES.map(([key]) => {
                   const v = r.values;
                   const detail = key === "G1_expectancy" ? num(v.expectancy, 3) : key === "G2_benchmark" ? `${num(v.net)} vs ${num(v.benchmark_p95)}`
-                    : key === "G3_drawdown" ? `${num((v.max_drawdown ?? NaN) * 100)} %` : key === "G4_dsr" ? num(v.dsr_corrected ?? v.dsr_recorded, 6)
+                    : key === "G3_drawdown" ? `${num((v.max_drawdown ?? NaN) * 100)} %` : key === "G4_dsr" ? dsrText(v.dsr_corrected ?? v.dsr_recorded)
                     : String(v.trades ?? DASH);
                   return (
                     <td key={key} className="px-2 py-1.5">
@@ -213,6 +223,7 @@ function CampaignBudget({ campaigns }: { campaigns: ResearchCampaign[] }) {
                 <span className="font-medium text-ink">{c.name}</span>
                 <Badge tone={c.budget.frozen ? "info" : "neutral"}>{c.budget.frozen ? "FROZEN" : "OPEN"}</Badge>
                 <span className="text-xs text-ink-3">{c.model ?? DASH} · pre-registration {short(c.preregistration_sha256)} · prior N {c.prior_runs_at_creation ?? DASH}</span>
+                <span className="text-xs text-ink-3">· {Object.entries(c.lifecycle ?? {}).map(([k, n]) => `${n} ${k.replace("_", " ")}`).join(", ") || "no candidates"}</span>
               </div>
               <LimitGauge label="Generation calls" used={c.budget.calls_used / c.budget.max_calls} limitLabel={`${c.budget.max_calls} calls`} />
               <LimitGauge label="Unique candidates" used={c.budget.candidates_accepted / c.budget.max_candidates} limitLabel={`${c.budget.max_candidates} candidates`} />
@@ -243,13 +254,26 @@ function Leaderboard({ data }: { data: ResearchOverview }) {
       <div className="mt-3">
         <DataTable rows={others} rowKey={(c) => String(c.id)} dense empty={<EmptyState compact title="No AI candidate yet" />} columns={[
           { key: "id", header: "Candidate", cell: (c) => c.strategy_id ?? `#${c.id}` },
-          { key: "st", header: "Status", cell: (c) => <Badge tone={c.status === "accepted" ? "info" : "neutral"}>{c.status.toUpperCase()}</Badge> },
+          { key: "st", header: "Lifecycle", cell: (c) => <Badge tone={c.status === "refused" ? "neutral" : "info"}>{(c.lifecycle ?? c.status).replace("_", " ").toUpperCase()}</Badge> },
+          { key: "ev", header: "Evidence", cell: (c) => <EvidenceCell evidence={c.evidence} /> },
+          { key: "v", header: "Version", cell: (c) => <span className="num text-xs">{short(c.version_id)}</span> },
           { key: "f", header: "Family", cell: (c) => c.family ?? DASH },
           { key: "h", header: "Hypothesis / reason", cell: (c) => <span className="text-xs">{c.status === "refused" ? c.problems.join("; ") : c.hypothesis}</span>, wrap: true },
           { key: "m", header: "Model", cell: (c) => c.model ?? DASH },
         ]} />
       </div>
     </Card>
+  );
+}
+
+function EvidenceCell({ evidence }: { evidence: Record<string, string> }) {
+  const entries = Object.entries(evidence);
+  if (entries.length === 0) return <span className="text-xs text-ink-3">{DASH}</span>;
+  const refused = entries.filter(([, v]) => v !== "INHERITED");
+  return (
+    <span title={entries.map(([k, v]) => `${k}: ${v}`).join("\n")} className={cx("text-xs font-medium", refused.length ? "text-rose-400" : "text-teal-400")}>
+      {refused.length ? `${refused.length} refused` : `${entries.length}/${entries.length} inherited`}
+    </span>
   );
 }
 

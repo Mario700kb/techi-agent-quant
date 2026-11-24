@@ -154,7 +154,7 @@ def build(session: Session) -> dict[str, Any]:
     activity: list[dict[str, Any]] = [
         {"at": t.created_at.isoformat(), "what": f"{t.kind} {t.verdict}", "ref": f"trial row {t.id}",
          "hash": t.row_hash[:16]} for t in trials[-40:]]  # fmt: skip
-    activity += [{"at": e.created_at.isoformat(), "what": f"candidate {e.event}", "ref": f"candidate {e.candidate_id}" if e.candidate_id else f"campaign {e.campaign_id}", "hash": None}
+    activity += [{"at": e.created_at.isoformat(), "what": f"candidate {e.event}" if e.candidate_id else f"campaign {e.event}", "ref": f"candidate {e.candidate_id}" if e.candidate_id else f"campaign {e.campaign_id}", "hash": None}
                  for e in session.scalars(select(FactoryCandidateEvent).order_by(FactoryCandidateEvent.id.desc()).limit(40))]  # fmt: skip
     activity += [{"at": g.created_at.isoformat(), "what": f"generation {g.kind} ({g.model}, {g.cost_usd:.4f} USD)", "ref": f"campaign {g.campaign_id}", "hash": None}
                  for g in session.scalars(select(FactoryGenerationRun).order_by(FactoryGenerationRun.id.desc()).limit(40))]  # fmt: skip
