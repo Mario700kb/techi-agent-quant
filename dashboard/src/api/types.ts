@@ -1189,6 +1189,8 @@ export interface FactoryVersionSummary {
   evidence_needed?: number | null;
   evidence_needed_by_server?: Record<string, number>;
   ready_servers?: string[];
+  /** false: registered by a newer build in a format this build cannot read (never a page crash) */
+  readable?: boolean;
 }
 export interface FactoryBundled extends Partial<FactoryVersionSummary> { file: string; valid: boolean; registered?: boolean; error?: string }
 export interface FactoryRegistered extends FactoryVersionSummary { registered_at: string; registered_by: string | null; source_file: string | null }

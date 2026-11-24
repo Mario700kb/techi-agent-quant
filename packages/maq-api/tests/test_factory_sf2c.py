@@ -300,3 +300,39 @@ def test_a_source_over_300_characters_is_refused_never_cut(
             with pytest.raises(evidence.EvidenceError, match="301 characters; the limit is 300"):
                 call(long)
             assert call(exact).settings["source"] == exact  # stored whole
+
+
+# --------------------------------------------------------------------------- rollback compatibility
+def test_a_version_in_a_newer_format_is_listed_not_crashing_the_page(
+    make_client: Callable[..., TestClient], settings: Any, monkeypatch: pytest.MonkeyPatch, capsys: Any,
+) -> None:  # fmt: skip
+    """A build rolled back under a version registered by a newer build (a format field it does not
+    know) lists that version as unreadable; every other version keeps working."""
+    from maq_api.cli import main
+    from maq_api.db.models import FactoryStrategyVersion
+
+    client, v03, v02 = _setup(make_client)
+    ctx = client.app.state.context  # type: ignore[attr-defined]
+    future = read_file(REPO / "config", V03).model_dump(mode="json", exclude_none=True)
+    future["costs"]["a_future_cost_model"] = {"kind": "unknown to this build"}
+    with ctx.database.session() as db:
+        db.add(FactoryStrategyVersion(id="f" * 64, strategy_id="SF-XAU-M5-MOM-001", version_label="9.9",
+                                      status="RESEARCH", engine="agent_quant_mt5", instrument="XAUUSD",
+                                      timeframe="M5", spec=future, source_file="future.yaml", registered_by="op"))  # fmt: skip
+    listed = client.get("/api/v1/factory/strategies")
+    assert listed.status_code == 200
+    rows = {v["version_id"]: v for v in listed.json()["versions"]}
+    assert rows["f" * 64]["readable"] is False and rows["f" * 64]["backtest_ready"] is False
+    assert "newer specification format" in rows["f" * 64]["blockers"][0]
+    assert "readable" not in rows[v03] and rows[v03]["version"] == "0.3"  # readable rows unchanged
+    gone = client.get(f"/api/v1/factory/versions/{'f' * 64}")
+    assert gone.status_code == 409 and "newer specification format" in gone.json()["detail"]
+    assert client.get(f"/api/v1/factory/versions/{v02}").status_code == 200
+    with (
+        ctx.database.session() as db,
+        pytest.raises(evidence.EvidenceError, match="cannot read version"),
+    ):
+        evidence.status(db, "f" * 64)
+    monkeypatch.setenv("MAQ_API_DATABASE_URL", settings.database_url)
+    assert main(["factory", "status", "--version", "f" * 64]) == 2
+    assert "cannot read version" in capsys.readouterr().err

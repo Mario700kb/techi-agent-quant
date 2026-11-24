@@ -30,6 +30,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any, BinaryIO
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -42,7 +43,7 @@ from maq_api.db.models import (
     MarketSnapshot,
 )
 from maq_api.factory import mt5_export
-from maq_api.factory.spec import load
+from maq_api.factory.spec import StrategySpec, load
 
 COVERS = {"evidence_indicators": ("C-01", "C-02", "C-03"), "evidence_bid_basis": ("C-07",),
           "evidence_broker_costs": ("C-18",), "evidence_spread_profile": ("C-16",)}  # fmt: skip
@@ -69,6 +70,16 @@ def _source(source: str, what: str) -> str:
         raise EvidenceError(f"the source is {len(clean)} characters; the limit is {SOURCE_MAX}: "
                             "shorten it and put the details in a report referenced by its sha256")  # fmt: skip
     return clean
+
+
+def _spec(row: FactoryStrategyVersion) -> StrategySpec:
+    """The version's specification, or a refusal when it is in a newer format than this build."""
+    try:
+        return load(row.spec)
+    except ValidationError:
+        raise EvidenceError(
+            f"this build cannot read version {row.id[:12]} (a newer specification format)"
+        ) from None
 
 
 def _version(session: Session, version_id: str) -> FactoryStrategyVersion:
@@ -247,7 +258,7 @@ def spread_profile_evidence(session: Session, version_id: str, lines: Iterable[b
     """SF-2C, C-16: the execution-spread profile of ONE server and account type, streamed from an
     MT5 tick export or a live quote log of that server (never another broker's quotes)."""
     row = _version(session, version_id)
-    spec = load(row.spec)
+    spec = _spec(row)
     es = spec.costs.execution_spread
     if es is None:
         raise EvidenceError("this version has no costs.execution_spread (a v0.3 file is needed)")
@@ -343,7 +354,7 @@ def status(session: Session, version_id: str, server: str | None = None) -> dict
     server's status; without it the top level is the only server's status, and with several
     servers it satisfies nothing (evidence of different brokers is never merged)."""
     row = _version(session, version_id)
-    spec = load(row.spec)
+    spec = _spec(row)
     trials = list(session.scalars(select(FactoryTrial).where(
         FactoryTrial.strategy_version_id == version_id, FactoryTrial.kind.startswith("evidence_"))
         .order_by(FactoryTrial.id)))  # fmt: skip

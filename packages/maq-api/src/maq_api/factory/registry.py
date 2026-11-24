@@ -30,6 +30,29 @@ class RegistryError(ValueError):
         self.code = code
 
 
+# Rollback compatibility (2026-11-24): a version registered by a newer build may use format fields
+# this build does not know. It is listed from its database columns and marked unreadable (never a
+# crash of the whole page); its detail and status refuse with this message.
+UNREADABLE = "newer specification format: this build cannot read this version (use a newer build)"
+
+
+def readable(row: FactoryStrategyVersion) -> StrategySpec | None:
+    try:
+        return load(row.spec)
+    except ValidationError:
+        return None
+
+
+def _unreadable(row: FactoryStrategyVersion) -> dict[str, Any]:
+    return {"version_id": row.id, "strategy_id": row.strategy_id, "version": row.version_label,
+            "status": row.status, "engine": row.engine, "instrument": row.instrument,
+            "timeframe": row.timeframe, "type": "unreadable", "backtest_ready": False,
+            "blockers": [UNREADABLE], "open_conventions": 0, "evidence_needed": None,
+            "evidence_needed_by_server": {}, "evidence": [], "satisfied": {},
+            "timezone": {"status": "UNREADABLE"}, "server": None, "by_server": {},
+            "ready_servers": [], "readable": False}  # fmt: skip
+
+
 def bundled_files(config_dir: Path) -> list[Path]:
     folder = config_dir / STRATEGY_DIR
     if not folder.is_dir():
@@ -67,8 +90,14 @@ def view(session: Session, config_dir: Path) -> dict[str, Any]:
     rows = list(session.scalars(select(FactoryStrategyVersion)
                                 .order_by(FactoryStrategyVersion.registered_at.desc())))  # fmt: skip
     registered = {r.id for r in rows}
-    versions = [{**summary(load(r.spec)), **_evidence(session, r.id), "registered_at": r.registered_at.isoformat(),
-                 "registered_by": r.registered_by, "source_file": r.source_file} for r in rows]  # fmt: skip
+    versions = []
+    for r in rows:
+        spec = readable(r)
+        known = (
+            {**summary(spec), **_evidence(session, r.id)} if spec is not None else _unreadable(r)
+        )
+        versions.append({**known, "registered_at": r.registered_at.isoformat(),
+                         "registered_by": r.registered_by, "source_file": r.source_file})  # fmt: skip
     bundled: list[dict[str, Any]] = []
     for path in bundled_files(config_dir):
         try:
@@ -85,7 +114,9 @@ def detail(session: Session, version_id: str) -> dict[str, Any] | None:
     row = session.get(FactoryStrategyVersion, version_id)
     if row is None:
         return None
-    spec = load(row.spec)
+    spec = readable(row)
+    if spec is None:
+        raise RegistryError("unreadable", UNREADABLE)
     return {**summary(spec), **_evidence(session, row.id), "spec": spec.model_dump(mode="json"),
             "registered_at": row.registered_at.isoformat(), "registered_by": row.registered_by,
             "source_file": row.source_file}  # fmt: skip
