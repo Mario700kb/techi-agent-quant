@@ -76,7 +76,7 @@ describe("Strategy Factory research dashboard", () => {
   it("ranks nothing when no candidate passes and says so; empty campaign and curve states are honest", async () => {
     load(RESEARCH);
     expect(await screen.findByText("No candidate passes the gates")).toBeInTheDocument();
-    expect(screen.getByText("No research campaign yet")).toBeInTheDocument();
+    expect(screen.getAllByText("No research campaign yet").length).toBeGreaterThan(0);
     expect(screen.getByText("No daily curve recorded for this trial")).toBeInTheDocument();
     expect(screen.getByText("No monthly results recorded")).toBeInTheDocument();
     expect(screen.getByText("0.0000 USD")).toBeInTheDocument(); // no spend recorded, none invented
@@ -88,7 +88,7 @@ describe("Strategy Factory research dashboard", () => {
       campaigns: [{ name: "camp-1", program: "SF-XAU-M5-MOM-001", server: "ICMarketsSC-Demo", created_at: "2026-11-25T08:00:00Z",
         preregistration_sha256: "c".repeat(64), model: "claude-opus-5-5", template_version_id: V031, prior_runs_at_creation: 15,
         budget: { calls_used: 1, max_calls: 2, usd_spent: 0.096, max_usd: 2, candidates_accepted: 1, max_candidates: 10, pending_reservations: [], frozen: false },
-        candidates: { accepted: 1, refused: 1 }, lifecycle: { evidence_checked: 1, refused: 1 } }],
+        candidates: { accepted: 1, refused: 1 }, lifecycle: { evidence_checked: 1, refused: 1 }, snapshot: null, results: null }],
       candidates: [
         { id: 2, campaign_id: 1, status: "refused", strategy_id: null, family: "momentum", hypothesis: "x", evidence_refs: ["ds:a"],
           model: "claude-opus-5-5", spec_sha256: null, problems: ["indicators outside the parity allow-list (D-C1): ['ema21']"], created_at: "2026-11-25T08:01:00Z",
@@ -98,7 +98,7 @@ describe("Strategy Factory research dashboard", () => {
           lifecycle: "evidence_checked", version_id: "d".repeat(64), evidence: { indicators: "INHERITED", cost_profile: "INHERITED" } },
       ],
     });
-    expect(await screen.findByText("camp-1")).toBeInTheDocument();
+    expect((await screen.findAllByText("camp-1")).length).toBeGreaterThan(0);
     expect(screen.getByRole("meter", { name: "Generation calls" })).toHaveAttribute("aria-valuenow", "0.5");
     expect(screen.getByRole("meter", { name: "AI spend" })).toHaveAttribute("aria-valuenow", "0.048");
     expect(screen.getByText("SF-XAU-M5-MOM-001-C01-01")).toBeInTheDocument();
@@ -106,5 +106,31 @@ describe("Strategy Factory research dashboard", () => {
     expect(screen.getByText("0.0960 USD")).toBeInTheDocument();
     expect(screen.getByText("EVIDENCE CHECKED")).toBeInTheDocument();
     expect(screen.getByText("2/2 inherited")).toBeInTheDocument();
+  });
+
+  it("shows a recorded campaign result honestly and offers only research controls", async () => {
+    const campaign = {
+      name: "camp-2", program: "SF-XAU-M5-MOM-001", server: "ICMarketsSC-Demo", created_at: "2026-11-25T08:00:00Z",
+      preregistration_sha256: "c".repeat(64), model: "claude-opus-5-5", template_version_id: V031, prior_runs_at_creation: 15,
+      budget: { calls_used: 1, max_calls: 2, usd_spent: 0.2, max_usd: 2, candidates_accepted: 2, max_candidates: 10, pending_reservations: [], frozen: true },
+      candidates: { accepted: 2, refused: 0 }, lifecycle: { backtested: 2 },
+      snapshot: { sha256: "e".repeat(64), taken_at: "2026-11-25T09:00:00Z", engine_commit: "24913a4abcdef", dsr_basis_n: 45,
+        historical_trial_count: 15, planned_trial_count: 30, candidates: 2, ranking_criteria: "only passing", dataset_sha256: "1b8f".padEnd(64, "0"),
+        cost_profile_sha256: "3bf9".padEnd(64, "0"), broker: { server: "ICMarketsSC-Demo", account_type: "standard" } },
+      results: { label: "NO QUALIFIED CANDIDATES" as const, dsr_basis_n: 45, snapshot_sha256: "e".repeat(64), bundle_sha256: "f".repeat(64),
+        verdicts: { PASS: 0, FAIL: 1, INCONCLUSIVE: 1 }, not_evaluated: 0, recorded_at: "2026-11-25T10:00:00Z", ranking_criteria: "only passing",
+        ranking: [], results: [
+          { candidate_id: 1, strategy_id: "SF-XAU-M5-MOM-001-C02-01", status: "evaluated", verdict: "FAIL", trial_row: 40 },
+          { candidate_id: 2, strategy_id: "SF-XAU-M5-MOM-001-C02-02", status: "evaluated", verdict: "INCONCLUSIVE", trial_row: 41 },
+        ] },
+    };
+    load({ ...RESEARCH, campaigns: [campaign] });
+    expect((await screen.findAllByText("NO QUALIFIED CANDIDATES")).length).toBeGreaterThan(0);
+    expect(screen.getByText(/DSR basis N = 45 \(15 historical \+ 30 planned\)/)).toBeInTheDocument();
+    expect(screen.getByText("SF-XAU-M5-MOM-001-C02-02")).toBeInTheDocument();
+    expect(screen.getByText("Benchmark comparison")).toBeInTheDocument();
+    expect(screen.getByText("No cost breakdown recorded for this trial")).toBeInTheDocument();
+    expect(screen.getByText("PAPER")).toBeInTheDocument(); // the stage legend says PAPER is not available
+    for (const button of screen.queryAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
   });
 });

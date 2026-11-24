@@ -1246,7 +1246,7 @@ export interface ResearchGateRow {
   gates: Record<GateKey, boolean>;
   values: {
     expectancy: number | null; net: number | null; benchmark_p95: number | null; max_drawdown: number | null;
-    trades: number | null; dsr_recorded: number | null; dsr_corrected: number | null;
+    trades: number | null; dsr_recorded: number | null; dsr_corrected: number | null; benchmark_median?: number | null;
   };
 }
 export interface ResearchBacktest {
@@ -1256,6 +1256,7 @@ export interface ResearchBacktest {
   corrected_verdict: string | null; gate_matrix: ResearchGateRow[];
   series: Array<{ scenario: string; slippage: number; in_sample: ResearchSeries | null; out_of_sample: ResearchSeries | null }>;
   split: { bars: number; is_end: number; oos_end: number; first_utc?: string; holdout_from_utc?: string } | null;
+  campaign?: string | null; candidate?: number | null; snapshot_sha256?: string | null; recorded_verdict?: string | null;
 }
 export interface ResearchArtifact {
   row: number; kind: string; version_id: string; bound_trial_row: number | null; label: string | null;
@@ -1278,10 +1279,22 @@ export interface ResearchCampaign {
             max_candidates: number; pending_reservations: number[]; frozen: boolean };
   candidates: { accepted: number; refused: number };
   lifecycle: Record<string, number>;
+  snapshot: {
+    sha256: string; taken_at: string; engine_commit: string; dsr_basis_n: number; historical_trial_count: number;
+    planned_trial_count: number; candidates: number; ranking_criteria: string; dataset_sha256: string;
+    cost_profile_sha256: string | null; broker: { server: string; account_type: string };
+  } | null;
+  results: {
+    label: "NO QUALIFIED CANDIDATES" | "QUALIFIED CANDIDATES"; dsr_basis_n: number; snapshot_sha256: string; bundle_sha256: string;
+    verdicts: Record<string, number>; not_evaluated: number; recorded_at: string; ranking_criteria: string;
+    ranking: Array<{ rank: number; candidate_id: number; strategy_id: string; verdict: string; trial_row: number; key: number[] }>;
+    results: Array<{ candidate_id: number; strategy_id: string; status: string; verdict: string | null; reason?: string; trial_row?: number }>;
+  } | null;
 }
 export interface ResearchCandidate {
   id: number; campaign_id: number; status: "accepted" | "refused"; strategy_id: string | null; family: string | null;
   lifecycle: string | null; version_id: string | null; evidence: Record<string, string>;
+  context_sha256?: string | null; regime_assumptions?: string[] | null; known_limitations?: string[] | null;
   hypothesis: string | null; evidence_refs: string[] | null; model: string | null; spec_sha256: string | null;
   problems: string[]; created_at: string;
 }

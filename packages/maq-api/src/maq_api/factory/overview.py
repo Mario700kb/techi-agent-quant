@@ -177,6 +177,9 @@ def build(session: Session) -> dict[str, Any]:
                    "evidence": _evidence_of(x.spec_sha256),
                    "family": (x.research or {}).get("family"), "hypothesis": (x.research or {}).get("hypothesis"),
                    "evidence_refs": (x.research or {}).get("evidence_refs"), "model": (x.research or {}).get("model"),
+                   "context_sha256": (x.research or {}).get("context_sha256"),
+                   "regime_assumptions": (x.research or {}).get("regime_assumptions"),
+                   "known_limitations": (x.research or {}).get("known_limitations"),
                    "spec_sha256": x.spec_sha256, "problems": x.problems, "created_at": x.created_at.isoformat()}
                   for x in session.scalars(select(FactoryCandidate).order_by(FactoryCandidate.id.desc()).limit(200))]  # fmt: skip
     activity: list[dict[str, Any]] = [

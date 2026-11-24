@@ -229,6 +229,13 @@ export const aiConfig = {
   /** Crypto plan phase 0: stop (no reauth) or resume (reauth) the Binance crypto engine only. */
   registerStrategy: (file: string) =>
     request<FactoryVersionDetail & { created: boolean }>("POST", "/factory/versions", undefined, { file }),
+  createCampaign: (reauth: Reauth, preregistration: Record<string, unknown>) =>
+    request<{ campaign: string; id: number; preregistration_sha256: string; prior_runs_at_creation: number }>(
+      "POST", "/factory/campaigns", undefined, { ...reauth, preregistration }),
+  registerCandidates: (reauth: Reauth, campaign: string) =>
+    request<{ campaign: string; candidates: Array<Record<string, unknown>> }>("POST", `/factory/campaigns/${encodeURIComponent(campaign)}/register`, undefined, { ...reauth }),
+  freezeCampaign: (reauth: Reauth, campaign: string) =>
+    request<{ campaign: string; frozen: unknown[] }>("POST", `/factory/campaigns/${encodeURIComponent(campaign)}/freeze`, undefined, { ...reauth }),
   storeCostProfile: (instrument: string) =>
     request<{ id: string; samples: number; representative: boolean }>("POST", "/factory/cost-profiles", undefined, { instrument }),
   setAiPrices: (prices: Record<string, { input_per_mtok: number; output_per_mtok: number }>) =>

@@ -12,9 +12,11 @@ import type {
   ResearchOverview,
   ResearchVersionStatus,
 } from "../../api/types";
+import { useState } from "react";
 import { DASH } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { LineChart } from "../LineChart";
+import { CampaignPanel } from "./Campaigns";
 import { Badge, Card, cx, DataTable, EmptyState, Grid, LimitGauge, Notice, QueryView, Stat, Timeline } from "../ui";
 
 const GATES: Array<[keyof ResearchGateRow["gates"], string]> = [
@@ -184,10 +186,12 @@ function Performance({ bt, artifact }: { bt: ResearchBacktest | undefined; artif
   const equity = [{ name: "Equity (OOS)", className: "stroke-sky-400", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[1]) })) }];
   const drawdown = [{ name: "Drawdown % (OOS)", className: "stroke-rose-400", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[2]) })) }];
   const run = artifact?.gate_runs.find((r) => r.slippage === 0.1) ?? artifact?.gate_runs[0];
-  const months: Array<[string, number, "in" | "out"]> = [
-    ...Object.entries(run?.in_sample ?? {}).map(([m, v]) => [m, v, "in"] as [string, number, "in"]),
-    ...Object.entries(run?.out_of_sample ?? {}).map(([m, v]) => [m, v, "out"] as [string, number, "out"]),
-  ];
+  const own = base?.out_of_sample?.monthly_net;
+  const months: Array<[string, number, "in" | "out"]> = own
+    ? [...Object.entries(base?.in_sample?.monthly_net ?? {}).map(([m, v]) => [m, v, "in"] as [string, number, "in"]),
+       ...Object.entries(own).map(([m, v]) => [m, v, "out"] as [string, number, "out"])]
+    : [...Object.entries(run?.in_sample ?? {}).map(([m, v]) => [m, v, "in"] as [string, number, "in"]),
+       ...Object.entries(run?.out_of_sample ?? {}).map(([m, v]) => [m, v, "out"] as [string, number, "out"])];
   return (
     <Grid className="lg:grid-cols-2">
       <Card title="Equity and drawdown" subtitle={base ? `${base.scenario} / s=${base.slippage.toFixed(2)}, out-of-sample` : "Recorded daily curves"}>
@@ -203,10 +207,80 @@ function Performance({ bt, artifact }: { bt: ResearchBacktest | undefined; artif
         )}
       </Card>
       <Card title="Monthly performance"
-        subtitle={run ? `${run.scenario} / s=${run.slippage.toFixed(2)} · analysis artifact row ${artifact?.row} (reconstruction, not original trial output)` : "From a recorded analysis artifact"}>
+        subtitle={own && base ? `${base.scenario} / s=${base.slippage.toFixed(2)} · recorded with the trial`
+          : run ? `${run.scenario} / s=${run.slippage.toFixed(2)} · analysis artifact row ${artifact?.row} (reconstruction, not original trial output)` : "From a recorded analysis artifact"}>
         <MonthlyBars months={months} label="Monthly net result" />
       </Card>
     </Grid>
+  );
+}
+
+/** Historical research, offline backtest, PAPER and DEMO are different worlds: say which is which. */
+function StageLegend() {
+  const stages: Array<[string, string, "info" | "neutral" | "warn"]> = [
+    ["HISTORICAL RESEARCH", "dataset statistics and AI proposals from data before the hold-out", "info"],
+    ["OFFLINE BACKTEST", "recorded trials on historical data, never trading", "info"],
+    ["PAPER", "not available until v03.6 (forward validation)", "neutral"],
+    ["DEMO", "locked: broker writes disabled", "warn"],
+  ];
+  return (
+    <div className="flex flex-wrap gap-2" aria-label="Stages">
+      {stages.map(([name, detail, tone]) => (
+        <span key={name} className="flex items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2 py-1 text-[11px] text-ink-3">
+          <Badge tone={tone}>{name}</Badge>{detail}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function BenchmarkAndCosts({ bt }: { bt: ResearchBacktest }) {
+  const costs = bt.series.map((s) => ({ key: `${s.scenario}-${s.slippage}`, scenario: s.scenario, slippage: s.slippage, c: s.out_of_sample?.costs }));
+  return (
+    <Grid className="lg:grid-cols-2">
+      <Card title="Benchmark comparison" subtitle="Out-of-sample net vs 200 seeded random strategies (median and p95), gate runs">
+        <DataTable rows={bt.gate_matrix} rowKey={(r) => `${r.scenario}-${r.slippage}`} dense columns={[
+          { key: "g", header: "Gate run", cell: (r) => `${r.scenario} / s=${r.slippage.toFixed(2)}` },
+          { key: "n", header: "Strategy net", cell: (r) => num(r.values.net), align: "right" },
+          { key: "m", header: "Benchmark median", cell: (r) => num(r.values.benchmark_median ?? null), align: "right" },
+          { key: "p", header: "Benchmark p95", cell: (r) => num(r.values.benchmark_p95), align: "right" },
+          { key: "x", header: "G2", cell: (r) => <span className={cx("font-semibold", r.gates.G2_benchmark ? "text-teal-400" : "text-rose-400")}>{r.gates.G2_benchmark ? "PASS" : "FAIL"}</span> },
+        ]} />
+      </Card>
+      <Card title="Trading cost breakdown" subtitle="Out-of-sample spread, slippage, swap and commission per gate run (USD)">
+        {costs.length === 0 ? (
+          <EmptyState compact title="No cost breakdown recorded for this trial">Recorded for trials run after v03.4.</EmptyState>
+        ) : (
+          <DataTable rows={costs} rowKey={(x) => x.key} dense columns={[
+            { key: "g", header: "Gate run", cell: (x) => `${x.scenario} / s=${x.slippage.toFixed(2)}` },
+            { key: "s", header: "Spread", cell: (x) => num(x.c?.spread), align: "right" },
+            { key: "l", header: "Slippage", cell: (x) => num(x.c?.slippage), align: "right" },
+            { key: "w", header: "Swap", cell: (x) => num(x.c?.swap), align: "right" },
+            { key: "c", header: "Commission", cell: (x) => num(x.c?.commission), align: "right" },
+          ]} />
+        )}
+      </Card>
+    </Grid>
+  );
+}
+
+function Provenance({ bt, data }: { bt: ResearchBacktest; data: ResearchOverview }) {
+  const cand = bt.candidate ? data.candidates.find((c) => c.id === bt.candidate) : undefined;
+  return (
+    <Card title="Research provenance" subtitle={cand ? `AI candidate · campaign ${bt.campaign}` : "Hand-written specification (bundled file)"}>
+      {cand ? (
+        <dl className="grid gap-2 text-xs md:grid-cols-2">
+          <div><dt className="text-ink-3">Hypothesis</dt><dd className="text-ink">{cand.hypothesis}</dd></div>
+          <div><dt className="text-ink-3">Family / model</dt><dd className="text-ink">{cand.family} · {cand.model}</dd></div>
+          <div><dt className="text-ink-3">Evidence references</dt><dd className="num text-ink">{(cand.evidence_refs ?? []).join(", ")}</dd></div>
+          <div><dt className="text-ink-3">Known limitations</dt><dd className="text-ink">{(cand.known_limitations ?? []).join("; ") || DASH}</dd></div>
+          <div><dt className="text-ink-3">Research context / snapshot</dt><dd className="num text-ink">{short(cand.context_sha256 ?? null)} / {short(bt.snapshot_sha256 ?? null)}</dd></div>
+          <div><dt className="text-ink-3">Version / trial</dt><dd className="num text-ink">{short(bt.version_id)} / trial row {bt.row}</dd></div>
+        </dl>
+      ) : (
+        <p className="text-xs text-ink-3">Version {short(bt.version_id)} · trial row {bt.row} · trial sha {short(bt.trial_sha256)} · server {bt.server ?? DASH}</p>
+      )}
+    </Card>
   );
 }
 
@@ -326,21 +400,34 @@ function Connectivity() {
 
 export function ResearchDashboard() {
   const query = useFactoryResearch();
+  const [selected, setSelected] = useState<number | null>(null);
   return (
     <QueryView query={query}>
       {(data) => {
-        const bt = data.backtests[0];
+        const bt = data.backtests.find((b) => b.row === selected) ?? data.backtests[0];
         const artifact = bt ? data.artifacts.find((a) => a.bound_trial_row === bt.row) : undefined;
         return (
           <div className="space-y-4">
+            <StageLegend />
             <Kpis data={data} />
             <Pipeline data={data} />
             <Grid className="xl:grid-cols-3">
               <div className="xl:col-span-2"><VersionStatuses versions={data.versions} /></div>
               <Connectivity />
             </Grid>
+            <CampaignPanel data={data} />
+            {data.backtests.length > 1 && (
+              <label className="flex items-center gap-2 text-xs text-ink-3">Recorded trial
+                <select aria-label="Recorded trial" className="rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink"
+                  value={bt?.row ?? ""} onChange={(e) => setSelected(Number(e.target.value))}>
+                  {data.backtests.map((b) => <option key={b.row} value={b.row}>{`${b.strategy_id} v${b.version} · ${b.verdict}${b.campaign ? ` · ${b.campaign}` : ""} · row ${b.row}`}</option>)}
+                </select>
+              </label>
+            )}
             {bt ? <GateMatrix bt={bt} /> : <Card title="G1–G5 acceptance matrix"><EmptyState compact title="No backtest recorded yet" /></Card>}
             <Performance bt={bt} artifact={artifact} />
+            {bt && <BenchmarkAndCosts bt={bt} />}
+            {bt && <Provenance bt={bt} data={data} />}
             <Grid className="xl:grid-cols-2">
               <CampaignBudget campaigns={data.campaigns} />
               <Activity data={data} />
