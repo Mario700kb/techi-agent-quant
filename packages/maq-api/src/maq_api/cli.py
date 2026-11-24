@@ -70,8 +70,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "factory", help="Strategy Factory evidence (host only; reads files on stdin)"
     )
     factory.add_argument(
-        "action", choices=["evidence-mt5", "broker-costs", "timezone", "spread-profile", "status"]
-    )
+        "action",
+        choices=["evidence-mt5", "broker-costs", "timezone", "spread-profile", "status",
+                 "record-trial", "verify-chain"],
+    )  # fmt: skip
     factory.add_argument("--version", required=True, help="the registered strategy version id")
     factory.add_argument(
         "--commission-per-lot", type=float, help="broker-costs: round trip, per lot"
@@ -102,6 +104,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--markup-live-log", help="spread-profile: a live quote log of the account"
     )
     factory.add_argument("--markup-history", help="spread-profile: the history of the same period")
+    factory.add_argument(
+        "--trial-sha256", help="record-trial: the sha256 of the trial file given on stdin"
+    )
+    factory.add_argument(
+        "--execute", action="store_true",
+        help="record-trial: write the row (without it: every check, then nothing is written)",
+    )  # fmt: skip
     args = parser.parse_args(argv)
 
     from maq_api import logging_setup
@@ -338,6 +347,22 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
                                                       "integrity", "overall", "profile_sha256",
                                                       "base_profile_sha256", "markup",
                                                       "problems", "profile")}}  # fmt: skip
+            elif args.action == "record-trial":
+                if not args.trial_sha256:
+                    print(
+                        "maq-api factory record-trial: --trial-sha256 is required", file=sys.stderr
+                    )
+                    return 2
+                _row, result = evidence.record_backtest_trial(
+                    session, args.version, sys.stdin.buffer.read(), expected_sha256=args.trial_sha256,
+                    source=args.source, operator=args.operator,
+                )  # fmt: skip
+                result["dry_run"] = not args.execute
+                if not args.execute:
+                    session.rollback()  # every check ran; nothing is written
+            elif args.action == "verify-chain":
+                result = evidence.verify_chain(session)
+                session.rollback()
             else:
                 result = evidence.status(session, args.version, args.server)
     except (evidence.EvidenceError, mt5_export.ExportError, OSError) as error:

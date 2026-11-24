@@ -55,13 +55,12 @@ with Database(ApiSettings.from_env().database_url).session() as s:
         "timezone": latest("evidence_timezone", ("RECORDED",)),
         "costs": latest("evidence_broker_costs", ("RECORDED",)),
         "spread_profile": latest("evidence_spread_profile", ("PASS",)),
-        "prior_backtest_sharpes": [
-            r["daily_sharpe"]
-            for t in trials
-            if t.kind == "backtest"
-            for r in (t.result or {}).get("runs", [])
-            if "daily_sharpe" in r
-        ],
+        # N of the deflated Sharpe: every recorded backtest run of the strategy id (all versions,
+        # all servers), read from each run's out_of_sample.daily_sharpe (fix 2026-11-24: the
+        # earlier top-level key never existed, so the list was always empty)
+        "prior_backtest_sharpes": evidence.prior_backtest_sharpes(s, row.strategy_id)
+        if row
+        else [],
     }
     s.rollback()
 print(json.dumps(snap, sort_keys=True, default=str))
