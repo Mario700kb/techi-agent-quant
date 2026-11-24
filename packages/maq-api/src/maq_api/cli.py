@@ -72,9 +72,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     factory.add_argument(
         "action",
         choices=["evidence-mt5", "broker-costs", "timezone", "spread-profile", "status",
-                 "record-trial", "verify-chain"],
+                 "record-trial", "verify-chain", "record-analysis", "campaign-create",
+                 "campaign-status", "campaign-freeze", "generate", "register-candidates",
+                 "campaign-snapshot", "campaign-snapshot-show", "record-campaign"],
     )  # fmt: skip
-    factory.add_argument("--version", required=True, help="the registered strategy version id")
+    factory.add_argument("--version", help="the registered strategy version id")
+    factory.add_argument("--campaign", help="campaign-*/generate: the campaign name")
+    factory.add_argument(
+        "--confirm-paid-call", action="store_true",
+        help="generate: confirm ONE paid AI call inside the campaign budget",
+    )  # fmt: skip
+    factory.add_argument("--analysis-sha256", help="record-analysis: sha256 of the file on stdin")
+    factory.add_argument(
+        "--engine-commit", help="campaign-snapshot: the engine commit that will evaluate it"
+    )
+    factory.add_argument(
+        "--bundle-sha256", help="record-campaign: sha256 of the results bundle on stdin"
+    )
     factory.add_argument(
         "--commission-per-lot", type=float, help="broker-costs: round trip, per lot"
     )
@@ -278,12 +292,21 @@ def _ready(args: argparse.Namespace, settings: ApiSettings) -> int:
     return 0 if report.ready else 1
 
 
+CAMPAIGN_ACTIONS = ("campaign-create", "campaign-status", "campaign-freeze", "generate", "register-candidates",
+                    "campaign-snapshot", "campaign-snapshot-show", "record-campaign")  # fmt: skip
+
+
 def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
     """SF-2 evidence, host only: ``docker exec -i techi-api-1 maq-api factory evidence-mt5
     --version <id> < export.csv``. Research records only; nothing is traded."""
     from maq_api.db.session import Database
     from maq_api.factory import evidence, mt5_export
 
+    if args.action in CAMPAIGN_ACTIONS:
+        return _factory_campaign(args, settings)
+    if not args.version:
+        print(f"maq-api factory {args.action}: --version is required", file=sys.stderr)
+        return 2
     database = Database(settings.database_url)
     try:
         with database.session() as session:
@@ -360,6 +383,20 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
                 result["dry_run"] = not args.execute
                 if not args.execute:
                     session.rollback()  # every check ran; nothing is written
+            elif args.action == "record-analysis":
+                if not args.analysis_sha256 or not args.trial_sha256:
+                    print(
+                        "maq-api factory record-analysis: --analysis-sha256 and --trial-sha256 are required",
+                        file=sys.stderr,
+                    )
+                    return 2
+                _row, result = evidence.record_analysis(
+                    session, args.version, sys.stdin.buffer.read(), expected_sha256=args.analysis_sha256,
+                    trial_sha256=args.trial_sha256, source=args.source, operator=args.operator,
+                )  # fmt: skip
+                result["dry_run"] = not args.execute
+                if not args.execute:
+                    session.rollback()
             elif args.action == "verify-chain":
                 result = evidence.verify_chain(session)
                 session.rollback()
@@ -372,6 +409,116 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
         database.dispose()
     print(json.dumps(result, sort_keys=True, default=str, indent=1))
     return 0
+
+
+def _factory_campaign(args: argparse.Namespace, settings: ApiSettings) -> int:
+    """Phase B research campaigns, host only. ``generate`` makes ONE paid AI call, only with the
+    server ceiling, the panel switch, an enabled Claude account and --confirm-paid-call."""
+    from maq_api.db.session import Database
+    from maq_api.factory import campaign as campaigns
+    from maq_api.factory import generator
+
+    if not args.campaign and args.action != "campaign-create":
+        print(f"maq-api factory {args.action}: --campaign is required", file=sys.stderr)
+        return 2
+    database = Database(settings.database_url)
+    try:
+        if args.action == "generate":
+            if not args.confirm_paid_call:
+                print(
+                    "maq-api factory generate: refused: add --confirm-paid-call (one paid call)",
+                    file=sys.stderr,
+                )
+                return 2
+            complete = _generation_completion(database, settings, args.campaign)
+            result: Any = generator.generate(
+                database.session, args.campaign, complete, args.operator
+            )
+        else:
+            with database.session() as session:
+                if args.action == "campaign-create":
+                    row = campaigns.create(session, sys.stdin.buffer.read(), args.operator)
+                    result = {"campaign": row.name, "id": row.id, "preregistration_sha256": row.preregistration_sha256,
+                              "prior_runs_at_creation": row.preregistration["prior_runs_at_creation"]}  # fmt: skip
+                else:
+                    camp = campaigns.get(session, args.campaign)
+                    from maq_api.factory import campaign_results as cr
+
+                    if args.action == "campaign-snapshot":
+                        result = cr.take_snapshot(
+                            session, camp.name, args.engine_commit or "", args.operator
+                        )
+                        result["dry_run"] = not args.execute
+                        if not args.execute:
+                            session.rollback()
+                    elif args.action == "campaign-snapshot-show":
+                        result = cr.snapshot_of(session, camp.name)
+                    elif args.action == "record-campaign":
+                        if not args.bundle_sha256:
+                            raise campaigns.CampaignError("--bundle-sha256 is required")
+                        result = cr.record_campaign(session, camp.name, sys.stdin.buffer.read(),
+                                                    expected_sha256=args.bundle_sha256, source=args.source,
+                                                    actor=args.operator)  # fmt: skip
+                        result["dry_run"] = not args.execute
+                        if not args.execute:
+                            session.rollback()
+                    elif args.action == "register-candidates":
+                        from maq_api.factory import dynamic_registry
+
+                        result = dynamic_registry.register_campaign(
+                            session, camp.name, args.operator
+                        )
+                    elif args.action == "campaign-freeze":
+                        event = campaigns.freeze(session, camp, args.operator)
+                        result = {"campaign": camp.name, "frozen": event.details["candidates"]}
+                    else:
+                        result = {"campaign": camp.name, "preregistration_sha256": camp.preregistration_sha256,
+                                  "budget": campaigns.budget_state(session, camp),
+                                  "accounting": campaigns.program_accounting(session, camp.program)}  # fmt: skip
+    except (campaigns.CampaignError, generator.GenerationError, ValueError) as error:
+        print(f"maq-api factory {args.action}: refused: {error}", file=sys.stderr)
+        return 2
+    finally:
+        database.dispose()
+    print(json.dumps(result, sort_keys=True, default=str, indent=1))
+    return 0
+
+
+def _generation_completion(database: Any, settings: ApiSettings, campaign_name: str) -> Any:
+    """The existing provider abstraction for the campaign's model, behind every paid-call gate."""
+    from sqlalchemy import select
+
+    from maq_api.db.models import AiAccount, DashboardSetting
+    from maq_api.factory import campaign as campaigns
+    from maq_api.factory.generator import GenerationError
+    from maq_api.security.envelope import SecretStore
+    from maq_api.security.kek import KekUnavailable, load_keyring
+    from maq_api.services import ai_accounts, api_agents
+    from maq_api.services.analysis import PAID_SWITCH_KEY
+
+    if not settings.paid_analysis_enabled:
+        raise GenerationError("the server ceiling MAQ_API_ENABLE_PAID_ANALYSIS is off")
+    with database.session() as session:
+        switch = session.get(DashboardSetting, PAID_SWITCH_KEY)
+        if not (switch is not None and (switch.value or {}).get("enabled") is True):
+            raise GenerationError("the panel's paid-analysis switch is off")
+        pre = campaigns.get(session, campaign_name).preregistration
+        account = session.scalars(select(AiAccount).where(
+            AiAccount.provider == pre["provider"], AiAccount.enabled.is_(True), AiAccount.deleted_at.is_(None),
+            AiAccount.credential_id.is_not(None), AiAccount.auth_method == "api_key")).first()  # fmt: skip
+        if account is None:
+            raise GenerationError(f"no enabled {pre['provider']} API account")
+        sealed = ai_accounts.sealed_key(session, account)
+        timeout = float(account.timeout_seconds)
+    try:
+        store = SecretStore(load_keyring(settings.kek_file))
+    except KekUnavailable as error:
+        raise GenerationError(f"the credential store is unavailable ({error.reason})") from None
+    with store.use(sealed) as value:
+        key = bytes(value).decode()
+    return api_agents.claude_completion(
+        key, pre["model"], timeout, max_tokens=pre["budget"]["max_output_tokens"]
+    )
 
 
 def _state(args: argparse.Namespace, _settings: ApiSettings) -> int:

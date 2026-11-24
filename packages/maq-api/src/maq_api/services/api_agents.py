@@ -96,20 +96,22 @@ def _tokens(meta: dict[str, Any]) -> str:
     return ("; " + ", ".join(parts)) if parts else ""
 
 
-def claude_completion(key: str, model: str, timeout: float) -> Complete:
+def claude_completion(key: str, model: str, timeout: float, *,
+                      max_tokens: int = CLAUDE_MAX_TOKENS) -> Complete:  # fmt: skip
+    """One Messages call, no retry. ``max_tokens`` bounds the billed output (thinking included)."""
     import anthropic
 
     client = anthropic.Anthropic(api_key=key, max_retries=0, timeout=timeout)
 
     def complete(system: str, prompt: str) -> ApiCall:
         response = client.messages.create(
-            model=model, max_tokens=CLAUDE_MAX_TOKENS, system=system,
+            model=model, max_tokens=max_tokens, system=system,
             messages=[{"role": "user", "content": prompt}],
         )  # fmt: skip
         if response.stop_reason == "refusal":
             raise ProviderOutputError("the model declined the request (stop_reason: refusal)")
         if response.stop_reason == "max_tokens":
-            raise ProviderOutputError(f"the answer was cut off at {CLAUDE_MAX_TOKENS} tokens")
+            raise ProviderOutputError(f"the answer was cut off at {max_tokens} tokens")
         text = "".join(block.text for block in response.content if block.type == "text")
         usage = _usage(response.usage.input_tokens, response.usage.output_tokens)
         return ApiCall(text, response.model, usage, {"finish_reason": response.stop_reason})

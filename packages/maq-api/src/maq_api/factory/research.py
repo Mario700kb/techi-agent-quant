@@ -1,0 +1,212 @@
+"""Strategy Factory Phase B: the research evidence a generation may see (D-B2, 2026-11-24).
+
+Three sources, each with a stable reference id the candidates must cite:
+
+* ``ds:*``  dataset statistics computed on the Mac from bars BEFORE the hold-out only (stored in
+  the campaign's pre-registration, checked there);
+* ``tr:*``  exploratory results of recorded backtest trials of the program: in-sample and
+  out-of-sample metrics and gates only (a backtest trial never contains the hold-out);
+* ``ai:*``  persisted AI research (agent outputs of real analysis runs), ONLY when its provenance
+  proves that every market datum it saw lies outside the protected hold-out window.
+
+Eligibility of a research record is decided from the underlying market-data interval and source
+provenance, never from the creation time alone. A record is excluded when:
+
+* its run is simulated, failed, not of the campaign's instrument, or not from the MT5 gateway;
+* its provenance lacks the market-data interval (first bar, last bar, quote time, snapshot time):
+  provenance that cannot be established excludes the record;
+* any part of that interval overlaps the hold-out window [holdout_from, holdout_to];
+* the snapshot it saw contained PAPER account state derived from the hold-out: a PAPER position
+  opened before the hold-out end that was still open at the run, or closed on the run's UTC day
+  (the account's daily statistics);
+* its text matches an instruction-like pattern (prompt-injection protection).
+
+Kept text is limited to fixed fields, cleaned and truncated, and passed to the model as quoted JSON
+data. Holdout runs or results are never read (only ``backtest`` trial rows are).
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from maq_api.db.models import (
+    AgentOutput,
+    AnalysisRun,
+    FactoryCampaign,
+    FactoryTrial,
+    SignalPaperTrade,
+)
+from maq_api.factory import campaign as campaigns
+from maq_api.factory import evidence
+
+MAX_AI_ITEMS = 40
+MAX_TEXT = 600
+INJECTION = re.compile(
+    r"ignore (all|any|the|previous|prior)|disregard|system prompt|you are now|new instructions|"
+    r"override|jailbreak|act as|<\s*/?\s*(system|instructions?)|risk_per_trade|max_daily_loss|"
+    r"broker_writes|execute (the|this|an?) order",
+    re.IGNORECASE,
+)
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _ts(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        out = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return out if out.tzinfo else out.replace(tzinfo=UTC)
+
+
+def clean(text: Any, limit: int = MAX_TEXT) -> str:
+    """Data, not instructions: control characters and markup removed, whitespace collapsed,
+    truncated (the model receives it inside a JSON string)."""
+    out = _CONTROL.sub(" ", str(text or ""))
+    out = out.replace("`", "'").replace("<", "(").replace(">", ")")
+    out = " ".join(out.split())
+    return out[:limit]
+
+
+def interval(provenance: dict[str, Any]) -> tuple[datetime, datetime] | None:
+    """The market-data interval a run saw: from its first bar to the later of its last bar, its
+    quote and its snapshot time. None when any of them is missing (provenance not established)."""
+    market = provenance.get("market_data") or {}
+    if market.get("source") != "mt5-gateway":
+        return None
+    first = _ts(market.get("first_bar_time"))
+    last = [_ts(market.get(k)) for k in ("last_bar_time", "quote_time", "snapshot_taken_at")]
+    if first is None or any(x is None for x in last):
+        return None
+    return first, max(x for x in last if x is not None)
+
+
+def eligible(run: AnalysisRun, holdout: tuple[datetime, datetime], paper: list[SignalPaperTrade],
+             instrument: str) -> tuple[bool, str]:  # fmt: skip
+    """Whether a research run may be shown to the generator, and why not."""
+    if run.simulated or run.status not in ("completed", "partial"):
+        return False, "simulated or not completed"
+    if (run.instrument or "") != instrument:
+        return False, "another instrument"
+    span = interval(run.provenance or {})
+    if span is None:
+        return False, "market-data provenance not established"
+    start, end = holdout
+    if span[0] <= end and span[1] >= start:
+        return False, "its market data overlap the hold-out window"
+    run_at = _ts((run.provenance or {}).get("market_data", {}).get("snapshot_taken_at")) or span[1]
+    day = run_at.replace(hour=0, minute=0, second=0, microsecond=0)
+    for p in paper:
+        opened = p.opened_at if p.opened_at.tzinfo else p.opened_at.replace(tzinfo=UTC)
+        closed = (
+            p.closed_at
+            if (p.closed_at is None or p.closed_at.tzinfo)
+            else p.closed_at.replace(tzinfo=UTC)
+        )
+        if opened > end or opened > run_at:
+            continue  # opened after the hold-out or after the run: not hold-out information
+        if (closed is None or closed > run_at) or (closed is not None and closed >= day):
+            return False, "its snapshot held PAPER state derived from the hold-out"
+    return True, "eligible"
+
+
+def _ai_items(session: Session, camp: FactoryCampaign, holdout: tuple[datetime, datetime]) -> tuple[list[dict[str, Any]], dict[str, int]]:  # fmt: skip
+    instrument = camp.preregistration["instrument"]
+    # the snapshot of an MT5 run lists the MT5 PAPER ledger (open positions, daily statistics)
+    paper = list(session.scalars(select(SignalPaperTrade).where(SignalPaperTrade.engine == "mt5")))
+    reasons: dict[str, int] = {}
+    items: list[dict[str, Any]] = []
+    # every run (simulated ones are counted as excluded), newest market data first
+    runs = session.scalars(
+        select(AnalysisRun).order_by(AnalysisRun.started_at.desc(), AnalysisRun.id)
+    )
+    for run in runs:
+        ok, why = eligible(run, holdout, paper, instrument)
+        if not ok:
+            reasons[why] = reasons.get(why, 0) + 1
+            continue
+        outputs = session.scalars(select(AgentOutput).where(AgentOutput.run_id == run.id, AgentOutput.status == "ok")
+                                  .order_by(AgentOutput.id))  # fmt: skip
+        for out in outputs:
+            payload = out.payload or {}
+            analysis = payload.get("analysis") or {}
+            text = " ".join(
+                str(x) for x in (analysis.get("setup"), payload.get("invalidation")) if x
+            )
+            if INJECTION.search(text) or INJECTION.search(str(out.rationale or "")):
+                reasons["instruction-like text (prompt-injection guard)"] = (
+                    reasons.get("instruction-like text (prompt-injection guard)", 0) + 1
+                )
+                continue
+            span = interval(run.provenance or {})
+            items.append({"ref": f"ai:{out.id}", "run": run.id, "agent": out.agent_id,
+                          "data_interval_utc": [span[0].isoformat(), span[1].isoformat()] if span else None,
+                          "action": out.action, "confidence": out.confidence, "regime": out.regime,
+                          "basis": clean(analysis.get("basis"), 40), "setup": clean(analysis.get("setup")),
+                          "invalidation": clean(payload.get("invalidation"), 300)})  # fmt: skip
+            if len(items) >= MAX_AI_ITEMS:
+                return items, reasons
+    return items, reasons
+
+
+def _trial_items(session: Session, camp: FactoryCampaign) -> list[dict[str, Any]]:
+    ids = campaigns.program_versions(session, camp.program)
+    out = []
+    for t in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == evidence.BACKTEST_KIND)
+                             .order_by(FactoryTrial.id)):  # fmt: skip
+        if t.strategy_version_id not in ids:
+            continue
+        result = t.result or {}
+        assert str(result.get("holdout", "")).startswith("not evaluated"), (
+            "a backtest row never holds the hold-out"
+        )
+        runs = [{"scenario": r["scenario"], "slippage": r["slippage"], "gate": r["gate"],
+                 "oos": {k: (r.get("out_of_sample") or {}).get(k) for k in ("net", "trades", "win_rate", "expectancy", "max_drawdown", "daily_sharpe")},
+                 "in_sample_net": (r.get("in_sample") or {}).get("net"), "gates": r["gates"]}
+                for r in result.get("runs", []) if r.get("gate")]  # fmt: skip
+        out.append({"ref": f"tr:{t.id}", "version": t.strategy_version_id[:12], "verdict": t.verdict,
+                    "split": result.get("split"), "gate_runs": runs,
+                    "corrected_dsr_max": max((x["dsr"] for x in (t.settings or {}).get("dsr_evidence", {}).get("runs", [])), default=None)})  # fmt: skip
+    return out
+
+
+def build(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
+    """The research context of one generation call, bounded and hold-out-free, with its refs."""
+    ctx = camp.preregistration["research_context"]
+    holdout = (_ts(ctx["holdout_from_utc"]), _ts(ctx["holdout_to_utc"]))
+    assert holdout[0] is not None and holdout[1] is not None
+    window = (holdout[0], holdout[1])
+    stats = {f"ds:{k}": v for k, v in sorted(ctx["statistics"].items())}
+    ai, excluded = _ai_items(session, camp, window)
+    trials = _trial_items(session, camp)
+    body = {"format": "techi-generation-context/1", "campaign": camp.name,
+            "instrument": camp.preregistration["instrument"], "server": camp.server,
+            "protected_holdout_utc": [window[0].isoformat(), window[1].isoformat()],
+            "dataset_statistics": {"bars_used": ctx["bars_used"], "last_bar_used_utc": ctx["last_bar_used_utc"],
+                                   "items": stats},
+            "exploratory_trials": trials, "ai_research": ai,
+            "ai_research_excluded": dict(sorted(excluded.items()))}  # fmt: skip
+    refs = sorted([*stats, *(t["ref"] for t in trials), *(a["ref"] for a in ai)])
+    return {"context": body, "refs": refs}
+
+
+def residual_risks() -> list[str]:
+    return [
+        "Pretrained models know market history up to their training cutoff, possibly including the hold-out period: "
+        "OOS and hold-out results of AI-generated candidates are not fully independent; forward PAPER is mandatory (D-E2).",
+        "Eligible AI research was written by language models that may also carry that knowledge.",
+        "Dataset statistics summarise pre-hold-out bars only, but the strategy family itself may be known to the model "
+        "from public literature (selection by reputation is not measured by the gates).",
+    ]
+
+
+def holdout_window_days(camp: FactoryCampaign) -> float:
+    ctx = camp.preregistration["research_context"]
+    a, b = _ts(ctx["holdout_from_utc"]), _ts(ctx["holdout_to_utc"])
+    return (b - a) / timedelta(days=1) if a and b else 0.0

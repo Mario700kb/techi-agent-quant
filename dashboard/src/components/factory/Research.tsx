@@ -1,0 +1,442 @@
+// Strategy Factory research dashboard (v03.4, Phase B). Every value comes from GET /factory/research
+// (recorded rows) or the existing /overview (broker, execution locks); nothing is invented, and an
+// absent value is shown as such. Readiness, backtest outcome and trading eligibility stay three
+// separate statuses. Research only: no control on this page starts a backtest, PAPER or an order.
+import { useFactoryResearch, useOverview } from "../../api/hooks";
+import type {
+  ResearchArtifact,
+  ResearchBacktest,
+  ResearchCampaign,
+  ResearchCandidate,
+  ResearchGateRow,
+  ResearchOverview,
+  ResearchVersionStatus,
+} from "../../api/types";
+import { useState } from "react";
+import { DASH } from "../../lib/format";
+import { useT } from "../../lib/i18n";
+import { LineChart } from "../LineChart";
+import { CampaignPanel } from "./Campaigns";
+import { Badge, Card, cx, DataTable, EmptyState, Grid, LimitGauge, Notice, QueryView, Stat, Timeline } from "../ui";
+
+const GATES: Array<[keyof ResearchGateRow["gates"], string]> = [
+  ["G1_expectancy", "G1 expectancy > 0"],
+  ["G2_benchmark", "G2 > benchmark p95"],
+  ["G3_drawdown", "G3 max DD ≤ 10 %"],
+  ["G4_dsr", "G4 DSR ≥ 0.95"],
+  ["G5_trades", "G5 ≥ 100 trades"],
+];
+
+function num(value: number | null | undefined, digits = 2): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
+  // a tiny probability is shown as it is (1.9e-7), never rounded to a misleading 0.000000
+  if (value !== 0 && Math.abs(value) < 10 ** -digits) return value.toExponential(1);
+  return value.toFixed(digits);
+}
+
+/** The corrected DSR is stored to 12 decimals: an exact 0 means "below 1e-12", never zero. */
+function dsrText(value: number | null | undefined): string {
+  return value === 0 ? "<1e-12" : num(value, 6);
+}
+
+function short(hash: string | null | undefined): string {
+  return hash ? `${hash.slice(0, 12)}…` : DASH;
+}
+
+/** The three statuses, never merged into one. */
+export function StatusTriple({ v }: { v: ResearchVersionStatus }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      <Badge tone={v.readiness.label === "BACKTEST READY" ? "info" : "neutral"} title="Research readiness: evidence complete for a backtest">
+        {v.readiness.label}
+      </Badge>
+      <Badge tone={v.outcome.label === "PASS" ? "ok" : v.outcome.label === "FAIL" ? "bad" : "neutral"} title="Outcome of the latest recorded backtest">
+        {v.outcome.label}
+      </Badge>
+      <Badge tone="neutral" title={v.eligibility.reason}>{v.eligibility.label}</Badge>
+    </div>
+  );
+}
+
+function Kpis({ data }: { data: ResearchOverview }) {
+  const accepted = data.candidates.filter((c) => c.status === "accepted").length;
+  const refused = data.candidates.filter((c) => c.status === "refused").length;
+  const spent = data.campaigns.reduce((sum, c) => sum + c.budget.usd_spent, 0);
+  const runs = data.accounting.reduce((sum, a) => sum + a.backtest_runs, 0);
+  const passing = data.backtests.filter((b) => b.verdict === "PASS").length;
+  const generated = data.versions.filter((v) => v.source === "generated").length;
+  return (
+    <Grid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+      <Card padded><Stat label="Strategy versions" value={data.versions.length} hint={`${generated} AI-generated, immutable`} /></Card>
+      <Card padded><Stat label="Backtest trials" value={data.backtests.length} hint={`${passing} passing`} /></Card>
+      <Card padded><Stat label="Configurations counted (N)" value={runs} hint="program-wide, failures included" /></Card>
+      <Card padded><Stat label="Research campaigns" value={data.campaigns.length} hint={data.campaigns.length ? "pre-registered" : "none yet"} /></Card>
+      <Card padded><Stat label="AI candidates" value={`${accepted} / ${refused}`} hint="accepted / refused" /></Card>
+      <Card padded><Stat label="AI generation spend" value={`${spent.toFixed(4)} USD`} hint="recorded per call" /></Card>
+    </Grid>
+  );
+}
+
+function Pipeline({ data }: { data: ResearchOverview }) {
+  const t = useT();
+  const generated = data.candidates.length;
+  const stages: Array<{ name: string; count: number | null; note: string }> = [
+    { name: "AI research", count: data.campaigns.length, note: "campaigns pre-registered" },
+    { name: "Generation", count: generated, note: "candidates proposed" },
+    { name: "Registry", count: data.versions.filter((v) => v.source === "generated").length, note: "AI versions registered" },
+    { name: "Backtest", count: data.backtests.length, note: "trials recorded" },
+    { name: "Validation", count: null, note: "hold-out: v03.6" },
+    { name: "PAPER", count: null, note: "forward PAPER: v03.6" },
+    { name: "Approval", count: null, note: "operator decision" },
+  ];
+  return (
+    <Card title="Research pipeline" subtitle="Each stage counts recorded rows only">
+      <ol className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7" aria-label="Research pipeline">
+        {stages.map((s, i) => (
+          <li key={s.name} className={cx("rounded-lg border border-line bg-surface-2 p-3", s.count === null && "opacity-60")}>
+            <div className="text-[11px] font-medium uppercase tracking-wide text-ink-3">{i + 1}. {t(s.name)}</div>
+            <div className="num mt-1 text-xl font-semibold text-ink">{s.count === null ? DASH : s.count}</div>
+            <div className="text-[11px] text-ink-3">{t(s.note)}</div>
+          </li>
+        ))}
+      </ol>
+    </Card>
+  );
+}
+
+function VersionStatuses({ versions }: { versions: ResearchVersionStatus[] }) {
+  return (
+    <Card title="Strategy status" subtitle="Readiness, backtest outcome and trading eligibility are separate">
+      <DataTable rows={versions} rowKey={(v) => v.version_id} dense columns={[
+        { key: "id", header: "Strategy", cell: (v) => <span className="font-medium">{v.strategy_id} v{v.version}</span> },
+        { key: "src", header: "Source", cell: (v) => v.source },
+        { key: "st", header: "Readiness / outcome / eligibility", cell: (v) => <StatusTriple v={v} />, wrap: true },
+        { key: "why", header: "Eligibility reason", cell: (v) => <span className="text-xs text-ink-3">{v.eligibility.reason}</span>, wrap: true },
+      ]} />
+    </Card>
+  );
+}
+
+function GateMatrix({ bt }: { bt: ResearchBacktest }) {
+  return (
+    <Card title={`G1–G5 acceptance matrix · ${bt.strategy_id ?? ""} v${bt.version ?? ""}`}
+      subtitle={`Trial row ${bt.row} · ${bt.verdict} · corrected DSR N = ${bt.corrected_dsr_n ?? DASH}, max ${num(bt.corrected_dsr_max, 6)}`}>
+      <div className="max-w-full overflow-x-auto" role="region" aria-label="Acceptance matrix" tabIndex={0}>
+        <table className="w-full border-collapse text-xs">
+          <thead>
+            <tr className="text-left text-ink-3">
+              <th className="px-2 py-1.5 font-medium">Gate run</th>
+              {GATES.map(([, label]) => <th key={label} className="px-2 py-1.5 font-medium">{label}</th>)}
+              <th className="px-2 py-1.5 font-medium">Run</th>
+            </tr>
+          </thead>
+          <tbody>
+            {bt.gate_matrix.map((r) => (
+              <tr key={`${r.scenario}-${r.slippage}`} className="border-t border-line">
+                <td className="px-2 py-1.5 font-medium text-ink">{r.scenario} / s={r.slippage.toFixed(2)}</td>
+                {GATES.map(([key]) => {
+                  const v = r.values;
+                  const detail = key === "G1_expectancy" ? num(v.expectancy, 3) : key === "G2_benchmark" ? `${num(v.net)} vs ${num(v.benchmark_p95)}`
+                    : key === "G3_drawdown" ? `${num((v.max_drawdown ?? NaN) * 100)} %` : key === "G4_dsr" ? dsrText(v.dsr_corrected ?? v.dsr_recorded)
+                    : String(v.trades ?? DASH);
+                  return (
+                    <td key={key} className="px-2 py-1.5">
+                      <span className={cx("num font-semibold", r.gates[key] ? "text-teal-400" : "text-rose-400")}>{r.gates[key] ? "PASS" : "FAIL"}</span>
+                      <span className="num ml-1 text-ink-3">{detail}</span>
+                    </td>
+                  );
+                })}
+                <td className="px-2 py-1.5 font-semibold">{r.verdict}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+function MonthlyBars({ months, label }: { months: Array<[string, number, "in" | "out"]>; label: string }) {
+  if (months.length === 0) return <EmptyState title="No monthly results recorded" compact />;
+  const width = 640, height = 160, pad = 28;
+  const max = Math.max(...months.map(([, v]) => Math.abs(v)), 1);
+  const bw = (width - 2 * pad) / months.length;
+  const zero = height / 2;
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="h-40 w-full" role="img" aria-label={label}>
+      <line x1={pad} x2={width - pad} y1={zero} y2={zero} className="stroke-line" />
+      {months.map(([m, v, seg], i) => {
+        const h = (Math.abs(v) / max) * (zero - 10);
+        return (
+          <rect key={`${m}-${seg}`} x={pad + i * bw + 1} width={Math.max(bw - 2, 1)} y={v >= 0 ? zero - h : zero} height={h}
+            className={cx(v >= 0 ? (seg === "in" ? "fill-sky-400/70" : "fill-teal-400/80") : "fill-rose-400/60")}>
+            <title>{`${m} (${seg === "in" ? "in-sample" : "out-of-sample"}): ${v.toFixed(2)} USD`}</title>
+          </rect>
+        );
+      })}
+      <text x={pad} y={height - 4} className="fill-ink-3 text-[10px]">{months[0]?.[0]}</text>
+      <text x={width - pad} y={height - 4} textAnchor="end" className="fill-ink-3 text-[10px]">{months[months.length - 1]?.[0]}</text>
+    </svg>
+  );
+}
+
+function Performance({ bt, artifact }: { bt: ResearchBacktest | undefined; artifact: ResearchArtifact | undefined }) {
+  const base = bt?.series.find((s) => s.slippage === 0.1) ?? bt?.series[0];
+  const oos = base?.out_of_sample?.daily ?? [];
+  const equity = [{ name: "Equity (OOS)", className: "stroke-sky-400", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[1]) })) }];
+  const drawdown = [{ name: "Drawdown % (OOS)", className: "stroke-rose-400", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[2]) })) }];
+  const run = artifact?.gate_runs.find((r) => r.slippage === 0.1) ?? artifact?.gate_runs[0];
+  const own = base?.out_of_sample?.monthly_net;
+  const months: Array<[string, number, "in" | "out"]> = own
+    ? [...Object.entries(base?.in_sample?.monthly_net ?? {}).map(([m, v]) => [m, v, "in"] as [string, number, "in"]),
+       ...Object.entries(own).map(([m, v]) => [m, v, "out"] as [string, number, "out"])]
+    : [...Object.entries(run?.in_sample ?? {}).map(([m, v]) => [m, v, "in"] as [string, number, "in"]),
+       ...Object.entries(run?.out_of_sample ?? {}).map(([m, v]) => [m, v, "out"] as [string, number, "out"])];
+  return (
+    <Grid className="lg:grid-cols-2">
+      <Card title="Equity and drawdown" subtitle={base ? `${base.scenario} / s=${base.slippage.toFixed(2)}, out-of-sample` : "Recorded daily curves"}>
+        {oos.length > 1 ? (
+          <div className="space-y-2">
+            <LineChart series={equity} label="Equity" />
+            <LineChart series={drawdown} label="Drawdown" height={120} />
+          </div>
+        ) : (
+          <EmptyState compact title="No daily curve recorded for this trial">
+            Daily curves are persisted for trials run after v03.4; the recorded trial holds metrics only.
+          </EmptyState>
+        )}
+      </Card>
+      <Card title="Monthly performance"
+        subtitle={own && base ? `${base.scenario} / s=${base.slippage.toFixed(2)} · recorded with the trial`
+          : run ? `${run.scenario} / s=${run.slippage.toFixed(2)} · analysis artifact row ${artifact?.row} (reconstruction, not original trial output)` : "From a recorded analysis artifact"}>
+        <MonthlyBars months={months} label="Monthly net result" />
+      </Card>
+    </Grid>
+  );
+}
+
+/** Historical research, offline backtest, PAPER and DEMO are different worlds: say which is which. */
+function StageLegend() {
+  const stages: Array<[string, string, "info" | "neutral" | "warn"]> = [
+    ["HISTORICAL RESEARCH", "dataset statistics and AI proposals from data before the hold-out", "info"],
+    ["OFFLINE BACKTEST", "recorded trials on historical data, never trading", "info"],
+    ["PAPER", "not available until v03.6 (forward validation)", "neutral"],
+    ["DEMO", "locked: broker writes disabled", "warn"],
+  ];
+  return (
+    <div className="flex flex-wrap gap-2" aria-label="Stages">
+      {stages.map(([name, detail, tone]) => (
+        <span key={name} className="flex items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2 py-1 text-[11px] text-ink-3">
+          <Badge tone={tone}>{name}</Badge>{detail}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function BenchmarkAndCosts({ bt }: { bt: ResearchBacktest }) {
+  const costs = bt.series.map((s) => ({ key: `${s.scenario}-${s.slippage}`, scenario: s.scenario, slippage: s.slippage, c: s.out_of_sample?.costs }));
+  return (
+    <Grid className="lg:grid-cols-2">
+      <Card title="Benchmark comparison" subtitle="Out-of-sample net vs 200 seeded random strategies (median and p95), gate runs">
+        <DataTable rows={bt.gate_matrix} rowKey={(r) => `${r.scenario}-${r.slippage}`} dense columns={[
+          { key: "g", header: "Gate run", cell: (r) => `${r.scenario} / s=${r.slippage.toFixed(2)}` },
+          { key: "n", header: "Strategy net", cell: (r) => num(r.values.net), align: "right" },
+          { key: "m", header: "Benchmark median", cell: (r) => num(r.values.benchmark_median ?? null), align: "right" },
+          { key: "p", header: "Benchmark p95", cell: (r) => num(r.values.benchmark_p95), align: "right" },
+          { key: "x", header: "G2", cell: (r) => <span className={cx("font-semibold", r.gates.G2_benchmark ? "text-teal-400" : "text-rose-400")}>{r.gates.G2_benchmark ? "PASS" : "FAIL"}</span> },
+        ]} />
+      </Card>
+      <Card title="Trading cost breakdown" subtitle="Out-of-sample spread, slippage, swap and commission per gate run (USD)">
+        {costs.length === 0 ? (
+          <EmptyState compact title="No cost breakdown recorded for this trial">Recorded for trials run after v03.4.</EmptyState>
+        ) : (
+          <DataTable rows={costs} rowKey={(x) => x.key} dense columns={[
+            { key: "g", header: "Gate run", cell: (x) => `${x.scenario} / s=${x.slippage.toFixed(2)}` },
+            { key: "s", header: "Spread", cell: (x) => num(x.c?.spread), align: "right" },
+            { key: "l", header: "Slippage", cell: (x) => num(x.c?.slippage), align: "right" },
+            { key: "w", header: "Swap", cell: (x) => num(x.c?.swap), align: "right" },
+            { key: "c", header: "Commission", cell: (x) => num(x.c?.commission), align: "right" },
+          ]} />
+        )}
+      </Card>
+    </Grid>
+  );
+}
+
+function Provenance({ bt, data }: { bt: ResearchBacktest; data: ResearchOverview }) {
+  const cand = bt.candidate ? data.candidates.find((c) => c.id === bt.candidate) : undefined;
+  return (
+    <Card title="Research provenance" subtitle={cand ? `AI candidate · campaign ${bt.campaign}` : "Hand-written specification (bundled file)"}>
+      {cand ? (
+        <dl className="grid gap-2 text-xs md:grid-cols-2">
+          <div><dt className="text-ink-3">Hypothesis</dt><dd className="text-ink">{cand.hypothesis}</dd></div>
+          <div><dt className="text-ink-3">Family / model</dt><dd className="text-ink">{cand.family} · {cand.model}</dd></div>
+          <div><dt className="text-ink-3">Evidence references</dt><dd className="num text-ink">{(cand.evidence_refs ?? []).join(", ")}</dd></div>
+          <div><dt className="text-ink-3">Known limitations</dt><dd className="text-ink">{(cand.known_limitations ?? []).join("; ") || DASH}</dd></div>
+          <div><dt className="text-ink-3">Research context / snapshot</dt><dd className="num text-ink">{short(cand.context_sha256 ?? null)} / {short(bt.snapshot_sha256 ?? null)}</dd></div>
+          <div><dt className="text-ink-3">Version / trial</dt><dd className="num text-ink">{short(bt.version_id)} / trial row {bt.row}</dd></div>
+        </dl>
+      ) : (
+        <p className="text-xs text-ink-3">Version {short(bt.version_id)} · trial row {bt.row} · trial sha {short(bt.trial_sha256)} · server {bt.server ?? DASH}</p>
+      )}
+    </Card>
+  );
+}
+
+function CampaignBudget({ campaigns }: { campaigns: ResearchCampaign[] }) {
+  return (
+    <Card title="Research campaign budget" subtitle="Pre-registered limits: ≤ 10 candidates, ≤ 2 calls, ≤ 2 USD">
+      {campaigns.length === 0 ? (
+        <EmptyState compact title="No research campaign yet">A campaign is pre-registered by the operator before any AI generation.</EmptyState>
+      ) : (
+        <div className="space-y-4">
+          {campaigns.map((c) => (
+            <div key={c.name} className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-medium text-ink">{c.name}</span>
+                <Badge tone={c.budget.frozen ? "info" : "neutral"}>{c.budget.frozen ? "FROZEN" : "OPEN"}</Badge>
+                <span className="text-xs text-ink-3">{c.model ?? DASH} · pre-registration {short(c.preregistration_sha256)} · prior N {c.prior_runs_at_creation ?? DASH}</span>
+                <span className="text-xs text-ink-3">· {Object.entries(c.lifecycle ?? {}).map(([k, n]) => `${n} ${k.replace("_", " ")}`).join(", ") || "no candidates"}</span>
+              </div>
+              <LimitGauge label="Generation calls" used={c.budget.calls_used / c.budget.max_calls} limitLabel={`${c.budget.max_calls} calls`} />
+              <LimitGauge label="Unique candidates" used={c.budget.candidates_accepted / c.budget.max_candidates} limitLabel={`${c.budget.max_candidates} candidates`} />
+              <LimitGauge label="AI spend" used={c.budget.usd_spent / c.budget.max_usd} limitLabel={`${c.budget.max_usd.toFixed(2)} USD`} />
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Leaderboard({ data }: { data: ResearchOverview }) {
+  const ranked = data.backtests.filter((b) => b.verdict === "PASS")
+    .sort((a, b) => (b.corrected_dsr_max ?? 0) - (a.corrected_dsr_max ?? 0));
+  const others: ResearchCandidate[] = data.candidates;
+  return (
+    <Card title="Candidate leaderboard" subtitle="Only candidates that pass all six gate runs are ranked; the rest are listed with their reasons">
+      {ranked.length === 0 ? (
+        <Notice tone="info" title="No candidate passes the gates">Nothing is ranked. Failed, refused and unevaluated candidates stay recorded below.</Notice>
+      ) : (
+        <DataTable rows={ranked} rowKey={(b) => String(b.row)} dense columns={[
+          { key: "r", header: "#", cell: (b) => ranked.indexOf(b) + 1 },
+          { key: "s", header: "Strategy", cell: (b) => `${b.strategy_id} v${b.version}` },
+          { key: "d", header: "Corrected DSR", cell: (b) => num(b.corrected_dsr_max, 4), align: "right" },
+        ]} />
+      )}
+      <div className="mt-3">
+        <DataTable rows={others} rowKey={(c) => String(c.id)} dense empty={<EmptyState compact title="No AI candidate yet" />} columns={[
+          { key: "id", header: "Candidate", cell: (c) => c.strategy_id ?? `#${c.id}` },
+          { key: "st", header: "Lifecycle", cell: (c) => <Badge tone={c.status === "refused" ? "neutral" : "info"}>{(c.lifecycle ?? c.status).replace("_", " ").toUpperCase()}</Badge> },
+          { key: "ev", header: "Evidence", cell: (c) => <EvidenceCell evidence={c.evidence} /> },
+          { key: "v", header: "Version", cell: (c) => <span className="num text-xs">{short(c.version_id)}</span> },
+          { key: "f", header: "Family", cell: (c) => c.family ?? DASH },
+          { key: "h", header: "Hypothesis / reason", cell: (c) => <span className="text-xs">{c.status === "refused" ? c.problems.join("; ") : c.hypothesis}</span>, wrap: true },
+          { key: "m", header: "Model", cell: (c) => c.model ?? DASH },
+        ]} />
+      </div>
+    </Card>
+  );
+}
+
+function EvidenceCell({ evidence }: { evidence: Record<string, string> }) {
+  const entries = Object.entries(evidence);
+  if (entries.length === 0) return <span className="text-xs text-ink-3">{DASH}</span>;
+  const refused = entries.filter(([, v]) => v !== "INHERITED");
+  return (
+    <span title={entries.map(([k, v]) => `${k}: ${v}`).join("\n")} className={cx("text-xs font-medium", refused.length ? "text-rose-400" : "text-teal-400")}>
+      {refused.length ? `${refused.length} refused` : `${entries.length}/${entries.length} inherited`}
+    </span>
+  );
+}
+
+function Activity({ data }: { data: ResearchOverview }) {
+  return (
+    <Card title="Recent activity and audit trail" subtitle={`Append-only records · chain ${data.chain.ok ? "verified" : "BROKEN"} (${data.chain.rows} rows)`}>
+      <Timeline items={data.activity.slice(0, 12).map((a, i) => ({
+        id: `${a.at}-${i}`, ts: a.at, tone: a.what.includes("FAIL") || a.what.includes("refused") ? "warn" : "neutral",
+        title: a.what, detail: `${a.ref}${a.hash ? ` · ${a.hash}` : ""}`,
+      }))} />
+    </Card>
+  );
+}
+
+function CostProfiles({ data }: { data: ResearchOverview }) {
+  return (
+    <Card title="Broker cost profiles" subtitle="Recorded execution-spread evidence per broker server and account type">
+      <DataTable rows={data.cost_profiles} rowKey={(p) => String(p.row)} dense columns={[
+        { key: "s", header: "Server", cell: (p) => p.server ?? DASH },
+        { key: "a", header: "Account", cell: (p) => p.account_type ?? DASH },
+        { key: "v", header: "Evidence", cell: (p) => <Badge tone={p.verdict === "PASS" ? "info" : "neutral"}>{p.verdict}</Badge> },
+        { key: "p50", header: "p50", cell: (p) => num(p.overall?.p50 ?? p.overall?.median), align: "right" },
+        { key: "p95", header: "p95", cell: (p) => num(p.overall?.p95), align: "right" },
+        { key: "h", header: "Profile", cell: (p) => <span className="num text-xs">{short(p.profile_sha256)}</span> },
+      ]} />
+    </Card>
+  );
+}
+
+function Connectivity() {
+  const overview = useOverview();
+  const data = overview.data;
+  return (
+    <Card title="Broker connectivity and execution locks" subtitle="From the live system status">
+      {data ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Badge tone={data.broker.state === "connected" ? "ok" : "warn"}>MT5 gateway: {data.broker.state}</Badge>
+          <Badge tone="neutral">{data.broker.account?.server ?? DASH}</Badge>
+          <Badge tone={data.execution.broker_writes_locked ? "info" : "bad"}>
+            {data.execution.broker_writes_locked ? "Broker writes LOCKED" : "Broker writes UNLOCKED"}
+          </Badge>
+          <Badge tone="neutral">Execution {data.broker.execution}</Badge>
+        </div>
+      ) : (
+        <EmptyState compact title="System status not loaded" />
+      )}
+    </Card>
+  );
+}
+
+export function ResearchDashboard() {
+  const query = useFactoryResearch();
+  const [selected, setSelected] = useState<number | null>(null);
+  return (
+    <QueryView query={query}>
+      {(data) => {
+        const bt = data.backtests.find((b) => b.row === selected) ?? data.backtests[0];
+        const artifact = bt ? data.artifacts.find((a) => a.bound_trial_row === bt.row) : undefined;
+        return (
+          <div className="space-y-4">
+            <StageLegend />
+            <Kpis data={data} />
+            <Pipeline data={data} />
+            <Grid className="xl:grid-cols-3">
+              <div className="xl:col-span-2"><VersionStatuses versions={data.versions} /></div>
+              <Connectivity />
+            </Grid>
+            <CampaignPanel data={data} />
+            {data.backtests.length > 1 && (
+              <label className="flex items-center gap-2 text-xs text-ink-3">Recorded trial
+                <select aria-label="Recorded trial" className="rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink"
+                  value={bt?.row ?? ""} onChange={(e) => setSelected(Number(e.target.value))}>
+                  {data.backtests.map((b) => <option key={b.row} value={b.row}>{`${b.strategy_id} v${b.version} · ${b.verdict}${b.campaign ? ` · ${b.campaign}` : ""} · row ${b.row}`}</option>)}
+                </select>
+              </label>
+            )}
+            {bt ? <GateMatrix bt={bt} /> : <Card title="G1–G5 acceptance matrix"><EmptyState compact title="No backtest recorded yet" /></Card>}
+            <Performance bt={bt} artifact={artifact} />
+            {bt && <BenchmarkAndCosts bt={bt} />}
+            {bt && <Provenance bt={bt} data={data} />}
+            <Grid className="xl:grid-cols-2">
+              <CampaignBudget campaigns={data.campaigns} />
+              <Activity data={data} />
+            </Grid>
+            <Leaderboard data={data} />
+            <CostProfiles data={data} />
+          </div>
+        );
+      }}
+    </QueryView>
+  );
+}

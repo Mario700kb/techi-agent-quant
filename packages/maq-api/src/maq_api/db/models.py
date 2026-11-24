@@ -879,11 +879,92 @@ class FactoryCostProfile(Base):
     created_by: Mapped[str | None] = mapped_column(String(64))
 
 
+class FactoryCampaign(Base):
+    """The pre-registration of an AI research campaign (Phase B), fixed before any generation."""
+
+    __tablename__ = "factory_campaigns"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(64), unique=True)
+    program: Mapped[str] = mapped_column(String(48))
+    template_version_id: Mapped[str] = mapped_column(ForeignKey("factory_strategy_versions.id"))
+    dataset_id: Mapped[str] = mapped_column(ForeignKey("factory_datasets.id"))
+    server: Mapped[str] = mapped_column(String(64))
+    preregistration: Mapped[dict[str, Any]]
+    preregistration_sha256: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    created_by: Mapped[str | None] = mapped_column(String(64))
+
+
+class FactoryGenerationRun(Base):
+    """A budget reservation before a paid generation call, or that call's outcome."""
+
+    __tablename__ = "factory_generation_runs"
+    __table_args__ = (
+        Index("uq_factory_generation_slot", "campaign_id", "reservation_slot", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    campaign_id: Mapped[int] = mapped_column(ForeignKey("factory_campaigns.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # reserved | completed | failed
+    reservation_id: Mapped[int | None] = mapped_column(Integer)
+    reservation_slot: Mapped[int | None] = mapped_column(Integer)  # unique per campaign (0011)
+    provider: Mapped[str] = mapped_column(String(16))
+    model: Mapped[str] = mapped_column(String(64))
+    details: Mapped[dict[str, Any]]
+    cost_usd: Mapped[float] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class FactoryCandidate(Base):
+    """One proposed candidate (accepted or refused) with its research metadata and hashes."""
+
+    __tablename__ = "factory_candidates"
+    __table_args__ = (
+        Index("uq_factory_candidate_position", "generation_run_id", "position", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    campaign_id: Mapped[int] = mapped_column(ForeignKey("factory_campaigns.id"), index=True)
+    generation_run_id: Mapped[int] = mapped_column(ForeignKey("factory_generation_runs.id"))
+    position: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16))  # accepted | refused
+    strategy_id: Mapped[str | None] = mapped_column(String(48))
+    spec: Mapped[dict[str, Any] | None]
+    spec_sha256: Mapped[str | None] = mapped_column(String(64))
+    rule_fingerprint: Mapped[str | None] = mapped_column(String(64))
+    research: Mapped[dict[str, Any]]
+    problems: Mapped[list[str]] = mapped_column(JsonType)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class FactoryCandidateEvent(Base):
+    """A lifecycle event of a candidate, or of the whole campaign (``candidate_id`` None)."""
+
+    __tablename__ = "factory_candidate_events"
+    __table_args__ = (
+        Index("uq_factory_candidate_event", "candidate_id", "event", unique=True,
+              postgresql_where=text("candidate_id IS NOT NULL"),
+              sqlite_where=text("candidate_id IS NOT NULL")),
+        Index("uq_factory_campaign_event", "campaign_id", "event", unique=True,
+              postgresql_where=text("candidate_id IS NULL"), sqlite_where=text("candidate_id IS NULL")),
+    )  # fmt: skip
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    campaign_id: Mapped[int] = mapped_column(ForeignKey("factory_campaigns.id"), index=True)
+    candidate_id: Mapped[int | None] = mapped_column(ForeignKey("factory_candidates.id"))
+    event: Mapped[str] = mapped_column(String(24))
+    details: Mapped[dict[str, Any]]
+    actor: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 def _factory_append_only(*_: Any) -> None:
     raise RuntimeError("Strategy Factory records are append-only")
 
 
 for _model in (FactoryStrategyVersion, FactoryDataset, FactoryTrial, FactoryApproval,
-               FactoryCostProfile):  # fmt: skip
+               FactoryCostProfile, FactoryCampaign, FactoryGenerationRun, FactoryCandidate,
+               FactoryCandidateEvent):  # fmt: skip
     event.listen(_model, "before_update", _factory_append_only)
     event.listen(_model, "before_delete", _factory_append_only)
