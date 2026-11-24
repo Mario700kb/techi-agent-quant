@@ -267,3 +267,48 @@ def test_the_local_runner_needs_approval_readiness_and_the_recorded_dataset(
     )
     assert run([*base, "--operator-approval", "operator 2026-11-25: first offline backtest"]) == 2
     assert "not the dataset of the recorded evidence" in capsys.readouterr().err
+
+
+def test_the_recorded_g4_threshold_is_the_protocols() -> None:
+    from maq_api.factory import evidence, protocol
+
+    assert protocol.GATES["min_dsr"] == evidence.MIN_DSR
+    assert set(evidence.GATE_KEYS) == {
+        "G1_expectancy",
+        "G2_benchmark",
+        "G3_drawdown",
+        "G4_dsr",
+        "G5_trades",
+    }
+
+
+def test_a_real_trial_output_is_recorded_with_its_corrected_dsr(make_client: Any) -> None:
+    """End to end on synthetic data: run_trial (with E-1) -> the runner's file -> record-trial."""
+    import hashlib
+    import json
+
+    from maq_api.db.models import FactoryStrategyVersion
+    from maq_api.factory import evidence
+
+    from .test_factory_trial_record import SERVER, ready_version, record
+
+    client, version, data, base = ready_version(make_client)
+    with client.app.state.context.database.session() as db:
+        row = db.get(FactoryStrategyVersion, version)
+        assert row is not None
+        trial = backtest.run_trial(load(row.spec), version, mt5_export.parse(data), server=SERVER,
+                                   status=evidence.status(db, version, SERVER), rule="fixed_+02",
+                                   profile_result=base["spread_profile_result"], profile_server=SERVER,
+                                   commission_per_lot=0.0, swap_long_points=-45.5, swap_short_points=33.0,
+                                   code_commit="test", seeds=3)  # fmt: skip
+    trial["inputs"] = {"snapshot_sha256": "c" * 64, "operator_approval": "operator, test approval",
+                       "evidence_trials": base["ids"]}  # fmt: skip
+    raw = json.dumps(trial, indent=1, sort_keys=True, default=str).encode()
+    out = record(client, version, raw)
+    assert out["dsr_basis"] == "full trial N" and out["corrected_dsr_n"] == 15
+    assert out["corrected_trial_verdict"] == trial["verdict"] == out["verdict"]
+    with client.app.state.context.database.session() as db:
+        stored = evidence.prior_backtest_sharpes(db, "SF-XAU-M5-MOM-001")
+        assert stored == [r["out_of_sample"]["daily_sharpe"] for r in trial["runs"]]
+        assert evidence.verify_chain(db)["ok"] is True
+    assert hashlib.sha256(raw).hexdigest() == out["trial_sha256"]

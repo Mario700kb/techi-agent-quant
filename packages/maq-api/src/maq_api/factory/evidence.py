@@ -44,6 +44,7 @@ from maq_api.db.models import (
 )
 from maq_api.factory import mt5_export
 from maq_api.factory.spec import StrategySpec, load
+from maq_markets.backtest.metrics import deflated_sharpe
 
 COVERS = {"evidence_indicators": ("C-01", "C-02", "C-03"), "evidence_bid_basis": ("C-07",),
           "evidence_broker_costs": ("C-18",), "evidence_spread_profile": ("C-16",)}  # fmt: skip
@@ -416,6 +417,7 @@ TRIAL_EVIDENCE = {"indicators": ("evidence_indicators", ("PASS",)),
                   "costs": ("evidence_broker_costs", ("RECORDED",)),
                   "spread_profile": ("evidence_spread_profile", ("PASS",))}  # fmt: skip
 GATE_KEYS = ("G1_expectancy", "G2_benchmark", "G3_drawdown", "G4_dsr", "G5_trades")
+MIN_DSR = 0.95  # G4; equal to protocol.GATES["min_dsr"] (pinned by a test on the engine branch)
 
 
 def _row_hash(row: FactoryTrial) -> str:
@@ -513,8 +515,12 @@ def _check_trial(session: Session, version_id: str, trial: dict[str, Any]) -> li
             for k in ("in_sample", "out_of_sample")
         ):
             problems.append(f"run {i}: digests missing")
-        if not isinstance((r.get("out_of_sample") or {}).get("daily_sharpe"), int | float):
-            problems.append(f"run {i}: no out-of-sample daily Sharpe")
+        oos = r.get("out_of_sample") or {}
+        if not all(
+            isinstance(oos.get(k), int | float)
+            for k in ("daily_sharpe", "days", "skew", "kurtosis")
+        ):
+            problems.append(f"run {i}: no out-of-sample daily Sharpe, days, skew or kurtosis")
     gated = [r for r in runs if r.get("gate")]
     expected = ("INCONCLUSIVE" if any(r.get("verdict") == "INCONCLUSIVE" for r in gated)
                 else "PASS" if gated and all(r.get("verdict") == "PASS" for r in gated) else "FAIL")  # fmt: skip
@@ -525,6 +531,48 @@ def _check_trial(session: Session, version_id: str, trial: dict[str, Any]) -> li
     if not isinstance(trial["trials_counted"], int) or trial["trials_counted"] < len(runs):
         problems.append("trials_counted is smaller than the number of runs")
     return problems
+
+
+def _trial_verdict(runs: list[dict[str, Any]]) -> str:
+    gated = [r for r in runs if r.get("gate")]
+    return ("INCONCLUSIVE" if any(r["verdict"] == "INCONCLUSIVE" for r in gated)
+            else "PASS" if gated and all(r["verdict"] == "PASS" for r in gated) else "FAIL")  # fmt: skip
+
+
+def corrected_dsr(trial: dict[str, Any], prior: list[float]) -> dict[str, Any]:
+    """E-1 evidence: every run deflated with N = ``prior`` (every earlier recorded backtest run of
+    the strategy) + ALL runs of this trial; G4, each run verdict and the trial verdict follow. The
+    trial file itself is never changed: this is stored beside it."""
+    sharpes = [*prior, *(float(r["out_of_sample"]["daily_sharpe"]) for r in trial["runs"])]
+    runs = []
+    for r in trial["runs"]:
+        o = r["out_of_sample"]
+        dsr = deflated_sharpe(
+            float(o["daily_sharpe"]),
+            sharpes,
+            int(o["days"]),
+            float(o["skew"]),
+            float(o["kurtosis"]),
+        )
+        gates = {**r["gates"], "G4_dsr": dsr >= MIN_DSR}
+        runs.append({"scenario": r["scenario"], "slippage": r["slippage"], "gate": bool(r.get("gate")),
+                     "recorded_dsr": r.get("dsr"), "recorded_n": r.get("trial_count"),
+                     "dsr": round(dsr, 12), "G4_dsr": gates["G4_dsr"], "verdict": _run_verdict(gates)})  # fmt: skip
+    return {"method": "deflated Sharpe (Bailey & Lopez de Prado), daily OOS Sharpe, skew, kurtosis; "
+                      "N = every recorded backtest run of the strategy id before this trial + all runs of it",
+            "n": len(sharpes), "prior_runs": len(prior), "min_dsr": MIN_DSR, "runs": runs,
+            "trial_verdict": _trial_verdict(runs)}  # fmt: skip
+
+
+def research_accounting(session: Session, strategy_id: str) -> dict[str, Any]:
+    """Cumulative multiple-testing accounting of a strategy id: recorded backtest trials and runs."""
+    ids = set(session.scalars(select(FactoryStrategyVersion.id).where(
+        FactoryStrategyVersion.strategy_id == strategy_id)))  # fmt: skip
+    rows = [t for t in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == BACKTEST_KIND))
+            if t.strategy_version_id in ids]  # fmt: skip
+    return {"strategy_id": strategy_id, "backtest_trials": len(rows),
+            "backtest_runs": sum(len((t.result or {}).get("runs", [])) for t in rows),
+            "verdicts": {v: sum(1 for t in rows if t.verdict == v) for v in sorted({t.verdict for t in rows})}}  # fmt: skip
 
 
 def record_backtest_trial(session: Session, version_id: str, raw: bytes, *, expected_sha256: str,
@@ -559,6 +607,12 @@ def record_backtest_trial(session: Session, version_id: str, raw: bytes, *, expe
         raise EvidenceError(
             f"the factory_trials chain is broken at row {chain['first_bad']}: nothing recorded"
         )
+    strategy_id = _version(session, version_id).strategy_id
+    prior = prior_backtest_sharpes(session, strategy_id)
+    dsr = corrected_dsr(trial, prior)
+    if dsr["trial_verdict"] != trial["verdict"]:
+        raise EvidenceError(f"with N = {dsr['n']} the verdict would be {dsr['trial_verdict']}, not "
+                            f"{trial['verdict']}: run the trial again with the corrected engine")  # fmt: skip
     per_run_n = sorted({r.get("trial_count") for r in trial["runs"]} - {None})
     settings = {"trial_sha256": sha, "runs_fingerprint": fingerprint, "server": trial["server"],
                 "snapshot_sha256": trial["inputs"].get("snapshot_sha256"), "code_commit": trial["code_commit"],
@@ -566,13 +620,16 @@ def record_backtest_trial(session: Session, version_id: str, raw: bytes, *, expe
                 "runs": len(trial["runs"]), "trials_counted": trial["trials_counted"],
                 "dsr_basis": ("full trial N" if per_run_n == [trial["trials_counted"]]
                               else f"per-run N as recorded {per_run_n[0]}..{per_run_n[-1]} (E-1)"),
-                "operator_approval": trial["inputs"].get("operator_approval"),
+                "dsr_evidence": dsr, "operator_approval": trial["inputs"].get("operator_approval"),
                 "source": clean_source, "recorded_by": operator}  # fmt: skip
     row = append_trial(session, version_id=version_id, dataset_id=str(trial["dataset"]), kind=BACKTEST_KIND,
                        settings=settings, result=trial, verdict=str(trial["verdict"]))  # fmt: skip
     return row, {"trial": row.id, "verdict": row.verdict, "row_hash": row.row_hash, "chain_before": chain,
                  "runs": len(trial["runs"]), "trial_sha256": sha, "runs_fingerprint": fingerprint,
-                 "dsr_basis": settings["dsr_basis"]}  # fmt: skip
+                 "dsr_basis": settings["dsr_basis"], "corrected_dsr_n": dsr["n"],
+                 "corrected_dsr_max": max(r["dsr"] for r in dsr["runs"]),
+                 "corrected_trial_verdict": dsr["trial_verdict"],
+                 "accounting_after": research_accounting(session, strategy_id)}  # fmt: skip
 
 
 def prior_backtest_sharpes(session: Session, strategy_id: str) -> list[float]:

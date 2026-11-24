@@ -291,7 +291,17 @@ docker exec -i techi-api-1 maq-api factory verify-chain --version <id>
 
 The row is kind `backtest`. It holds the file verbatim as `result` and records `dsr_basis` in its
 settings. For `trial_v031_IC_001` that is "per-run N as recorded 1..15 (E-1)": the file is never
-rewritten. `evidence.prior_backtest_sharpes(strategy_id)` gives the next trial its N: every run of
+rewritten. Beside the file, the settings hold the **corrected DSR evidence** (`dsr_evidence`):
+
+- every run deflated with N = the earlier recorded backtest runs of the strategy id plus all runs of
+  this trial;
+- the corrected G4, run verdicts and trial verdict;
+- the recorded DSR and N for comparison.
+
+If the correction would change the trial verdict, the file is refused: it must be run again with the
+corrected engine. The output also reports the cumulative accounting of the strategy id
+(`research_accounting`: recorded backtest trials, runs and verdicts). `MIN_DSR` in `evidence.py` is
+pinned to `protocol.GATES["min_dsr"]` by a test on the engine branch. `evidence.prior_backtest_sharpes(strategy_id)` gives the next trial its N: every run of
 every recorded backtest of the strategy id, across all versions and servers.
 `export_evidence_snapshot.py` used a key that does not exist (`runs[].daily_sharpe` instead of
 `runs[].out_of_sample.daily_sharpe`), so its list was always empty. Fixed.
