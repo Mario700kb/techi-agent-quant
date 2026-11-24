@@ -275,15 +275,17 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
     try:
         with database.session() as session:
             if args.action == "evidence-mt5":
-                ticks = None
                 if args.ticks_file:
-                    from pathlib import Path
-
-                    ticks = Path(args.ticks_file).read_bytes()
-                result: Any = evidence.mt5_evidence(
-                    session, args.version, sys.stdin.buffer.read(), args.operator,
-                    ticks=ticks, ticks_server=args.ticks_server,
-                )  # fmt: skip
+                    # the tick file is streamed (one pass, never loaded whole)
+                    with open(args.ticks_file, "rb") as ticks:
+                        result: Any = evidence.mt5_evidence(
+                            session, args.version, sys.stdin.buffer.read(), args.operator,
+                            ticks=ticks, ticks_server=args.ticks_server,
+                        )  # fmt: skip
+                else:
+                    result = evidence.mt5_evidence(
+                        session, args.version, sys.stdin.buffer.read(), args.operator
+                    )
             elif args.action == "broker-costs":
                 if args.commission_per_lot is None:
                     print(

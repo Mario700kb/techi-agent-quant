@@ -24,10 +24,11 @@ of that server; otherwise C-07 is INCONCLUSIVE.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 from collections.abc import Iterable
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, BinaryIO
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -156,7 +157,7 @@ def append_trial(session: Session, *, version_id: str, dataset_id: str | None, k
 
 
 def mt5_evidence(session: Session, version_id: str, data: bytes, operator: str | None, *,
-                 ticks: bytes | None = None, ticks_server: str | None = None) -> dict[str, Any]:  # fmt: skip
+                 ticks: bytes | BinaryIO | None = None, ticks_server: str | None = None) -> dict[str, Any]:  # fmt: skip
     """Register the export as a dataset and record the C-01/02/03 and C-07 evidence of its server.
 
     C-07 quotes: a tick export (``ticks``; the operator names its server, which must be the
@@ -172,16 +173,20 @@ def mt5_evidence(session: Session, version_id: str, data: bytes, operator: str |
     if ticks is not None and (ticks_server or "").strip() != server:
         raise EvidenceError(f"the tick file must come from the export's server {server!r} "
                             "(name it with --ticks-server)")  # fmt: skip
-    tick_file = mt5_export.parse_ticks(ticks, export) if ticks is not None else None
+    # a tick file is evaluated in one streamed pass before anything is recorded (no full load)
+    streamed = None
+    if ticks is not None:
+        stream = io.BytesIO(ticks) if isinstance(ticks, bytes) else ticks
+        streamed = mt5_export.bid_basis_from_ticks(export, stream)
     dataset, created = register_dataset(session, export, operator)
     indicators = mt5_export.indicator_evidence(export)
     utc = mt5_export.utc_times(export)
     gateway, since = gateway_server(session)
-    if tick_file is not None:
-        quotes = tick_file.quotes
+    quotes: list[tuple[datetime, float, float]] = []
+    if streamed is not None:
         source: dict[str, Any] = {"quotes_source": "tick_export", "quotes_server": server,
                                   "quotes_server_basis": "named by the operator for the tick file",
-                                  "ticks": tick_file.summary()}  # fmt: skip
+                                  "ticks": streamed[1]}  # fmt: skip
     elif gateway == server:
         query = select(MarketSnapshot).where(MarketSnapshot.instrument == export.meta["symbol"],
                                              MarketSnapshot.source == "mt5-gateway",
@@ -195,8 +200,8 @@ def mt5_evidence(session: Session, version_id: str, data: bytes, operator: str |
     else:
         quotes = []
         source = {"quotes_source": None, "quotes_server": None, "gateway_server": gateway}
-    bid = mt5_export.bid_basis_evidence(export, quotes)
-    if not quotes and tick_file is None and gateway != server:
+    bid = streamed[0] if streamed is not None else mt5_export.bid_basis_evidence(export, quotes)
+    if not quotes and streamed is None and gateway != server:
         bid = {**bid, "verdict": "INCONCLUSIVE",
                "reason": f"no quotes of server {server!r}: the gateway records {gateway!r}; "
                          "give a tick export of this server (never another broker's quotes)"}  # fmt: skip

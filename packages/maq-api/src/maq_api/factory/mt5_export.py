@@ -13,9 +13,10 @@ import csv
 import hashlib
 import io
 import statistics
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, BinaryIO
 
 from maq_api.factory import indicators as ind
 
@@ -285,11 +286,9 @@ def _bid_basis_containment(export: Export, quotes: list[tuple[datetime, float, f
     alignment of the export offset must be the best of offset and offset +/- 1 h (only the last
     ``recent_days`` before the export are used: the offset is the one measured at the export)."""
     offset = export.server_offset
-    base = {"method": "containment", "server_offset_seconds": int(offset.total_seconds()),
-            "thresholds": {"bid_inside_min": BID_INSIDE_MIN, "min_bars": MIN_BARS, "min_quotes": MIN_QUOTES}}  # fmt: skip
     if not quotes:
         return {
-            **base,
+            **_base(export),
             "verdict": "INCONCLUSIVE",
             "reason": "no recorded quotes overlap the export",
         }
@@ -297,6 +296,18 @@ def _bid_basis_containment(export: Export, quotes: list[tuple[datetime, float, f
     main = _containment(export, quotes, offset, horizon)
     alignment = {f"{int((offset + d).total_seconds() // 3600):+d}h": _containment(export, quotes, offset + d, horizon)["bid_inside_share"]
                  for d in (timedelta(hours=-1), timedelta(hours=1))}  # fmt: skip
+    return _verdict(export, main, alignment)
+
+
+def _base(export: Export) -> dict[str, Any]:
+    return {"method": "containment", "server_offset_seconds": int(export.server_offset.total_seconds()),
+            "thresholds": {"bid_inside_min": BID_INSIDE_MIN, "min_bars": MIN_BARS, "min_quotes": MIN_QUOTES}}  # fmt: skip
+
+
+def _verdict(export: Export, main: dict[str, Any], alignment: dict[str, float]) -> dict[str, Any]:
+    """The C-07 thresholds on the counts at the export offset and at offset +/- 1 h."""
+    offset = export.server_offset
+    base = _base(export)
     result = {
         **base,
         **main,
@@ -387,6 +398,191 @@ def parse_ticks(data: bytes, export: Export) -> Ticks:
         raise ExportError("no ticks with both bid and ask")
     quotes.sort(key=lambda q: q[0])
     return Ticks(sha256=digest, quotes=quotes, rows=len(lines) - 1, skipped=skipped)
+
+
+def _text_lines(stream: Any) -> Iterator[str]:
+    """Lines of a tick file, decoded by its BOM (UTF-16 / UTF-8) or as latin-1, one at a time."""
+    head = stream.read(4)
+    if head[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        text = io.TextIOWrapper(
+            io.BufferedReader(_Prefixed(head, stream)), encoding="utf-16", newline=None
+        )
+    elif head[:3] == b"\xef\xbb\xbf":
+        text = io.TextIOWrapper(
+            io.BufferedReader(_Prefixed(head, stream)), encoding="utf-8-sig", newline=None
+        )
+    else:
+        text = io.TextIOWrapper(
+            io.BufferedReader(_Prefixed(head, stream)), encoding="latin-1", newline=None
+        )
+    yield from text
+
+
+class _Prefixed(io.RawIOBase):
+    """``stream`` with ``prefix`` (the bytes already read) put back in front."""
+
+    def __init__(self, prefix: bytes, stream: Any) -> None:
+        self._prefix, self._stream = prefix, stream
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        if self._prefix:
+            n = min(len(buffer), len(self._prefix))
+            buffer[:n], self._prefix = self._prefix[:n], self._prefix[n:]
+            return n
+        data = self._stream.read(len(buffer))
+        buffer[: len(data)] = data
+        return len(data)
+
+
+class _Hashing(io.RawIOBase):
+    """Reads ``stream`` and hashes every byte on the way (the tick file's sha256)."""
+
+    def __init__(self, stream: BinaryIO) -> None:
+        self._stream, self.sha = stream, hashlib.sha256()
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        data = self._stream.read(len(buffer))
+        self.sha.update(data)
+        buffer[: len(data)] = data
+        return len(data)
+
+    def read(self, size: int = -1) -> bytes:
+        data = self._stream.read(size)
+        self.sha.update(data)
+        return data
+
+
+def bid_basis_from_ticks(export: Export, stream: BinaryIO,
+                         recent_days: int = 14) -> tuple[dict[str, Any], dict[str, Any]]:  # fmt: skip
+    """C-07 from an MT5 tick export **streamed** (never loaded whole; IC-2a follow-up 2026-11-24).
+    Same counts and verdict as ``bid_basis_evidence(export, parse_ticks(...).quotes)``: one pass
+    places every tick (server clock) in its bar at the export offset and at +/- 1 h, and keeps only
+    the last tick of each bar for the informational close-proximity result."""
+    hashing = _Hashing(stream)
+    lines = _text_lines(hashing)
+    header = next(lines, "")
+    head = [h.strip().strip("<>").upper() for h in header.rstrip("\r\n").split("\t")]
+    if not {"DATE", "TIME", "BID", "ASK"} <= set(head):
+        raise ExportError("tick columns must include <DATE> <TIME> <BID> <ASK> (MT5 tick export)")
+    di, ti, bi, ai = (head.index(k) for k in ("DATE", "TIME", "BID", "ASK"))
+    need = max(di, ti, bi, ai)
+    step = export.timeframe_minutes
+    index = {t: i for i, t in enumerate(export.time)}
+    horizon = export.time[-1] - timedelta(days=recent_days)  # server clock (same as UTC - offset)
+    shifts = {"main": timedelta(0), "-1h": timedelta(hours=-1), "+1h": timedelta(hours=1)}
+    counts: dict[str, dict[str, Any]] = {k: {"quotes": 0, "bid_inside": 0, "bid_above_high": 0, "bid_below_low": 0,
+                  "ask_above_high": 0, "ask_below_low": 0, "bars": set()} for k in shifts}  # fmt: skip
+    last_in_bar: dict[int, tuple[datetime, float, float]] = {}
+    bid = ask = None
+    rows = skipped = 0
+    first = last = None
+    for number, line in enumerate(lines, start=2):
+        line = line.rstrip("\r\n")
+        if not line.strip():
+            continue
+        rows += 1
+        p = line.split("\t")
+        if len(p) <= need:
+            raise ExportError(f"tick row {number}: {len(p)} fields")
+        try:
+            stamp = f"{p[di].strip()} {p[ti].strip()}"
+            when = datetime.strptime(
+                stamp, "%Y.%m.%d %H:%M:%S.%f" if "." in p[ti] else "%Y.%m.%d %H:%M:%S"
+            )
+            changed = False
+            if p[bi].strip():
+                bid, changed = float(p[bi]), True
+            if p[ai].strip():
+                ask, changed = float(p[ai]), True
+        except ValueError as error:
+            raise ExportError(f"tick row {number}: {error}") from None
+        if not changed or bid is None or ask is None:
+            skipped += 1
+            continue
+        first = when if first is None or when < first else first
+        last = when if last is None or when > last else last
+        start = when.replace(second=0, microsecond=0) - timedelta(minutes=when.minute % step)
+        if step >= 60:
+            start = start.replace(minute=0) - timedelta(hours=start.hour % (step // 60))
+        i0 = index.get(start)
+        if i0 is not None:
+            prev = last_in_bar.get(i0)
+            if prev is None or when >= prev[0]:
+                last_in_bar[i0] = (when, bid, ask)
+        if when < horizon:
+            continue
+        for key, shift in shifts.items():
+            i = index.get(start + shift)
+            if i is None:
+                continue
+            c, lo, hi = counts[key], export.low[i], export.high[i]
+            c["bars"].add(i)
+            c["quotes"] += 1
+            c["bid_inside"] += lo - 1e-9 <= bid <= hi + 1e-9
+            c["bid_above_high"] += bid > hi + 1e-9
+            c["bid_below_low"] += bid < lo - 1e-9
+            c["ask_above_high"] += ask > hi + 1e-9
+            c["ask_below_low"] += ask < lo - 1e-9
+    if first is None or last is None:
+        raise ExportError("no ticks with both bid and ask")
+    for c in counts.values():
+        c["bars"] = len(c["bars"])
+        c["bid_inside_share"] = round(c["bid_inside"] / c["quotes"], 6) if c["quotes"] else 0.0
+    offset = export.server_offset
+    hours = int(offset.total_seconds() // 3600)
+    if not counts["main"]["quotes"]:
+        result = {
+            **_base(export),
+            "verdict": "INCONCLUSIVE",
+            "reason": "no recorded quotes overlap the export",
+        }
+    else:
+        result = _verdict(export, counts["main"],
+                          {f"{hours - 1:+d}h": counts["-1h"]["bid_inside_share"],
+                           f"{hours + 1:+d}h": counts["+1h"]["bid_inside_share"]})  # fmt: skip
+    result["legacy_close_proximity"] = _legacy_from_last(export, last_in_bar, recent_days)
+    summary = {"sha256": hashing.sha.hexdigest(), "rows": rows, "quotes": rows - skipped, "skipped": skipped,
+               "first": (first - offset).replace(tzinfo=UTC).isoformat(),
+               "last": (last - offset).replace(tzinfo=UTC).isoformat(), "streamed": True}  # fmt: skip
+    return result, summary
+
+
+def _legacy_from_last(export: Export, last_in_bar: dict[int, tuple[datetime, float, float]],
+                      recent_days: int) -> dict[str, Any]:  # fmt: skip
+    """``legacy_close_proximity`` from the last tick of each bar (information only)."""
+    if not last_in_bar:
+        return {
+            "method": "close_proximity",
+            "verdict": "INCONCLUSIVE",
+            "reason": "no recorded quotes",
+        }
+    step = timedelta(minutes=export.timeframe_minutes)
+    horizon = export.time[-1] - timedelta(days=recent_days)
+    near_bid = near_ask = compared = 0
+    for i, t in enumerate(export.time):
+        if t < horizon or i not in last_in_bar:
+            continue
+        when, bid, ask = last_in_bar[i]
+        if t + step - when > timedelta(seconds=30):
+            continue
+        compared += 1
+        if abs(export.close[i] - bid) <= abs(export.close[i] - ask):
+            near_bid += 1
+        else:
+            near_ask += 1
+    if compared < 100:
+        return {"method": "close_proximity", "verdict": "INCONCLUSIVE", "compared": compared,
+                "reason": "fewer than 100 overlapping bars"}  # fmt: skip
+    share = near_bid / compared
+    return {"method": "close_proximity", "verdict": "PASS" if share >= 0.95 else "FAIL", "compared": compared,
+            "closer_to_bid": near_bid, "closer_to_ask": near_ask, "share_bid": round(share, 4),
+            "informational_only": True}  # fmt: skip
 
 
 def bid_basis_evidence(export: Export, quotes: list[tuple[datetime, float, float]],
