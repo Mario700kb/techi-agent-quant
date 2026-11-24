@@ -400,3 +400,28 @@ def test_the_c16_evidence_records_the_modeled_profile_with_its_sources(
             evidence.spread_profile_evidence(db, v03, tick_lines(WEEK), server="Other-Demo", account_type="standard",
                                              representativeness="confirmed", source="too short an overlap",
                                              operator="op", markup=(live[:20_000], history))  # fmt: skip
+
+
+# --------------------------------------------------------------------------- v0.3.1 (operator B2)
+def test_v031_differs_from_v03_only_in_the_gate_scenarios_and_c19() -> None:
+    cfg = REPO / "config"
+    a = read_file(cfg, V03).model_dump(mode="json", exclude_none=True)
+    t = read_file(cfg, "SF-XAU-M5-MOM-001.v0.3.1.yaml")
+    b = t.model_dump(mode="json", exclude_none=True)
+    assert t.version_id().startswith("8a083990295c") and t.blockers()[0].split()[0] != "C-19"
+    assert not [x for x in t.blockers() if "unresolved" in x]
+    assert {k for k in a.keys() | b.keys() if a.get(k) != b.get(k)} == {
+        "version",
+        "costs",
+        "conventions",
+    }
+    assert {
+        k for k in a["costs"].keys() | b["costs"].keys() if a["costs"].get(k) != b["costs"].get(k)
+    } == {"execution_spread"}
+    ea, eb = a["costs"]["execution_spread"], b["costs"]["execution_spread"]
+    assert {k for k in ea.keys() | eb.keys() if ea.get(k) != eb.get(k)} == {"gate_scenarios"}
+    assert eb["gate_scenarios"] == ["profile_base", "profile_stress", "flat_0.25"]
+    assert [x["id"] for x, y in zip(a["conventions"], b["conventions"], strict=True) if x != y] == [
+        "C-19"
+    ]
+    assert next(c for c in b["conventions"] if c["id"] == "C-19")["status"] == "resolved"

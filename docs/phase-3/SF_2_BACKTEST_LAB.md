@@ -206,3 +206,14 @@ markup is unproven (the official Standard minimum is 0.10, the live observation 
 
 Evidence of v0.2 does not carry over to v0.3 (a new version id): the same host commands are run
 again for v0.3 (same files, same results) once the operator approves.
+
+### v03.2: C-16 measured markup and v0.3.1 (operator approval B1 + B2, 2026-11-24)
+
+* **B1 (C-16):** `spread-profile --markup-live-log --markup-history` measures the account type's markup
+  between a live log (TechiSpreadLogger) and the history of the same period (>= 10 000 joined quotes,
+  each difference one constant value in >= 99.9 %) and adds it to the base profile; the record keeps
+  the base profile, its hash, the measurement and both files' sha256. IC Markets Standard: bid -0.05,
+  ask +0.05 (28 592 quotes over the 65 minutes where the live log and the history overlap). The
+  modeled profile is a cost assumption for 2024-2026, not verified historical Standard costs.
+* **B2 (C-19):** `SF-XAU-M5-MOM-001.v0.3.1.yaml` (id `8a083990…`) = v0.3 with `gate_scenarios`
+  [profile_base, profile_stress, flat_0.25] and C-19 resolved; nothing else differs (test).
