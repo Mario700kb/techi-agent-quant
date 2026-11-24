@@ -75,6 +75,14 @@ Sharpe exceeds it must be >= 0.95 (G4). With N = 1 the deflation is minimal: the
 reset, and trials cannot be deleted (append-only table). The random benchmark (G2) is a second,
 model-free guard against a result that chance alone explains.
 
+**E-1 (found in the review of `trial_v031_IC_001`, corrected locally 2026-11-24):** `run_trial`
+accumulated the Sharpe list in plan order, so run *k* of a trial was deflated with N = prior + *k*
+(the first run with the smallest N). The correction (`protocol.with_trial_dsr`) recomputes every
+run's DSR, G4 and verdict after the last run, with N = the prior recorded runs + **all** runs of the
+trial. The digests do not depend on the DSR. For `trial_v031_IC_001` the change is immaterial:
+recomputed from its recorded values with N = 15, every DSR is <= 3.3e-05 and every gate run stays
+FAIL. The recorded trial file is never rewritten.
+
 **Protocol (to approve before the first run; nothing has been run):**
 
 | Item | Proposal |
@@ -217,3 +225,45 @@ again for v0.3 (same files, same results) once the operator approves.
   modeled profile is a cost assumption for 2024-2026, not verified historical Standard costs.
 * **B2 (C-19):** `SF-XAU-M5-MOM-001.v0.3.1.yaml` (id `8a083990…`) = v0.3 with `gate_scenarios`
   [profile_base, profile_stress, flat_0.25] and C-19 resolved; nothing else differs (test).
+
+## Recording a backtest trial (operator decision 2026-11-24: prepared, local, not deployed)
+
+`trial_v031_IC_001` (v0.3.1, ICMarketsSC-Demo, FAIL) is accepted as FAIL and must be recorded so that
+its 15 runs count towards N for every later trial of SF-XAU-M5-MOM-001. Host command (needs an image
+with this code; dry run by default):
+
+```
+docker exec -i techi-api-1 maq-api factory record-trial --version <id> --trial-sha256 <sha> \
+  --source "<operator decision, report sha256>" [--execute] < trial_v031_IC_001.json
+docker exec -i techi-api-1 maq-api factory verify-chain --version <id>
+```
+
+`evidence.record_backtest_trial` refuses with every problem it finds:
+
+- **Integrity:** the stdin bytes must hash to `--trial-sha256`, and the whole `factory_trials` chain
+  must verify (`verify_chain`: links and recomputed row hashes) before anything is appended.
+- **Records:** the version, dataset (with its server, instrument and timeframe) and the five evidence
+  rows named in `inputs.evidence_trials` must be the recorded ones, of the same version and server,
+  with satisfying verdicts. The spread profile hash and the time-zone rule must match the trial's,
+  and the version must be backtest-ready on that server.
+- **Consistency:** every run verdict follows its gates, and the trial verdict follows its gate runs.
+  The hold-out is never part of a backtest trial.
+- **Duplicates:** the same file (sha256) or the same evaluation under other bytes (`runs_fingerprint`:
+  version, dataset, profile, every run's digests) is refused.
+
+The row is kind `backtest`. It holds the file verbatim as `result` and records `dsr_basis` in its
+settings. For `trial_v031_IC_001` that is "per-run N as recorded 1..15 (E-1)": the file is never
+rewritten. Beside the file, the settings hold the **corrected DSR evidence** (`dsr_evidence`):
+
+- every run deflated with N = the earlier recorded backtest runs of the strategy id plus all runs of
+  this trial;
+- the corrected G4, run verdicts and trial verdict;
+- the recorded DSR and N for comparison.
+
+If the correction would change the trial verdict, the file is refused: it must be run again with the
+corrected engine. The output also reports the cumulative accounting of the strategy id
+(`research_accounting`: recorded backtest trials, runs and verdicts). `MIN_DSR` in `evidence.py` is
+pinned to `protocol.GATES["min_dsr"]` by a test on the engine branch. `evidence.prior_backtest_sharpes(strategy_id)` gives the next trial its N: every run of
+every recorded backtest of the strategy id, across all versions and servers.
+`export_evidence_snapshot.py` used a key that does not exist (`runs[].daily_sharpe` instead of
+`runs[].out_of_sample.daily_sharpe`), so its list was always empty. Fixed.
