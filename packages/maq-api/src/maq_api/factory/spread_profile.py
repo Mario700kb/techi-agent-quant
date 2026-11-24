@@ -273,3 +273,81 @@ def compare(
             "spread_diff_points": dict(sorted(diffs.items())),
             "equal_spread_share": round(diffs.get(0, 0) / matched, 6) if matched else None,
             "median_diff": _quantile(diffs, 0.5) / scale if matched else None}  # fmt: skip
+
+
+# --------------------------------------------------------------------------- measured markup (C-16)
+MARKUP_MIN_JOINED = 10_000  # live quotes joined to the history
+MARKUP_MIN_SHARE = 0.999  # the bid and the ask difference must be one constant value this often
+MARKUP_MAX_AGE_MS = 2_000  # a history state older than this is not "the same moment"
+
+
+def measure_markup(
+    live: Iterable[bytes], history: Iterable[bytes], *, price_digits: int = 2
+) -> dict[str, Any]:
+    """The account type's markup, MEASURED: for every live quote (TechiSpreadLogger of the account)
+    the history state at the same instant (forward-filled, at most 2 s old) of the same server;
+    the bid and ask differences must each be one constant value (>= 99.9 % of >= 10 000 joined
+    quotes). Operator decision 2026-11-24: IC Markets Standard = history bid - 0.05, ask + 0.05."""
+    scale = 10**price_digits
+    hist = list(_quotes(history, scale))  # (ms, bid points, spread points): the overlap is short
+    times = [h[0] for h in hist]
+    import bisect
+
+    bid_d: Counter[int] = Counter()
+    ask_d: Counter[int] = Counter()
+    joined = 0
+    for ms, bid, sp in _quotes(live, scale):
+        i = bisect.bisect_right(times, ms) - 1
+        if i < 0 or ms - times[i] > MARKUP_MAX_AGE_MS or ms > times[-1]:
+            continue
+        _, hb, hs = hist[i]
+        joined += 1
+        bid_d[bid - hb] += 1
+        ask_d[(bid + sp) - (hb + hs)] += 1
+    if not joined:
+        raise ProfileError("the live log and the history do not overlap")
+    (b, nb), (a, na) = bid_d.most_common(1)[0], ask_d.most_common(1)[0]
+    result = {"joined": joined, "bid_adjust": b / scale, "ask_adjust": a / scale, "spread_adjust": (a - b) / scale,
+              "bid_share": round(nb / joined, 6), "ask_share": round(na / joined, 6),
+              "criteria": {"min_joined": MARKUP_MIN_JOINED, "min_share": MARKUP_MIN_SHARE,
+                           "max_age_ms": MARKUP_MAX_AGE_MS}}  # fmt: skip
+    problems = []
+    if joined < MARKUP_MIN_JOINED:
+        problems.append(f"{joined} joined quotes (needs {MARKUP_MIN_JOINED})")
+    if nb / joined < MARKUP_MIN_SHARE or na / joined < MARKUP_MIN_SHARE:
+        problems.append("the bid or ask difference is not one constant value")
+    if a - b < 0:
+        problems.append("the measured spread difference is negative")
+    return {**result, "problems": problems, "constant": not problems}
+
+
+def apply_markup(built: dict[str, Any], markup: dict[str, Any]) -> dict[str, Any]:
+    """The account type's profile = the base profile with the measured spread difference added to
+    every statistic (a constant markup shifts the whole distribution); the base stays in the
+    record with its hash. Refuses a markup that is not constant."""
+    if not markup.get("constant"):
+        raise ProfileError(
+            "the markup is not a measured constant: " + "; ".join(markup.get("problems", []))
+        )
+    add = float(markup["spread_adjust"])
+    keys = ("p50", "p95", "p99", "max", "mean")
+
+    def shifted(stats: dict[str, Any] | None) -> dict[str, Any] | None:
+        if stats is None:
+            return None
+        return {
+            k: (round(v + add, 5) if k in keys and isinstance(v, int | float) else v)
+            for k, v in stats.items()
+        }
+
+    base = built["profile"]
+    profile = {**base, "hours": {h: shifted(v) for h, v in base["hours"].items()},
+               "windows": {w: shifted(v) for w, v in base["windows"].items()},
+               "modeled": {"from_profile_sha256": built["profile_sha256"], "spread_adjust": add,
+                           "bid_adjust": markup["bid_adjust"], "ask_adjust": markup["ask_adjust"]}}  # fmt: skip
+    profile_sha = hashlib.sha256(
+        json.dumps(profile, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return {**built, "base_profile": base, "base_profile_sha256": built["profile_sha256"],
+            "profile": profile, "profile_sha256": profile_sha, "overall": shifted(built["overall"]),
+            "markup": markup}  # fmt: skip
