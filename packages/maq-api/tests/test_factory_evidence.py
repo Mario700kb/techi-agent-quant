@@ -508,3 +508,28 @@ def test_the_timezone_command_takes_its_rule_and_server(make_client: Callable[..
     )
     assert main(["factory", "status", "--version", version, "--server", "Test-Demo"]) == 0
     assert json.loads(capsys.readouterr().out)["timezone"]["rule"] == "gmt2_gmt3_eu_dst"
+
+
+# --------------------------------------------------------------------------- streamed C-07 ticks
+@pytest.mark.parametrize("utf16", [False, True])
+def test_streamed_ticks_give_the_same_c07_as_the_loaded_path(utf16: bool) -> None:
+    """IC-2a follow-up: a full tick export is evaluated in one streamed pass (no 850 MiB load); the
+    counts, the alignment, the verdict and the legacy result equal the loaded path."""
+    for side in (True, False):
+        data, quotes = export_bytes(bid_side=side)
+        exp = mt5_export.parse(data)
+        raw = ticks_bytes(quotes, utf16=utf16)
+        loaded = mt5_export.bid_basis_evidence(exp, mt5_export.parse_ticks(raw, exp).quotes)
+        streamed, summary = mt5_export.bid_basis_from_ticks(exp, io.BytesIO(raw))
+        assert streamed == loaded
+        assert (
+            summary["sha256"] == mt5_export.parse_ticks(raw, exp).sha256
+            and summary["streamed"] is True
+        )
+    shifted = [(t + timedelta(hours=1), b, a) for t, b, a in quotes]
+    data, _ = export_bytes()
+    exp = mt5_export.parse(data)
+    s, _ = mt5_export.bid_basis_from_ticks(exp, io.BytesIO(ticks_bytes(shifted)))
+    assert s["verdict"] == "INCONCLUSIVE" and "alignment" in s["reason"]
+    with pytest.raises(mt5_export.ExportError, match="columns"):
+        mt5_export.bid_basis_from_ticks(exp, io.BytesIO(b"<DATE>\t<TIME>\t<LAST>\n"))
