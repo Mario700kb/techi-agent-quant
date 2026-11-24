@@ -900,11 +900,15 @@ class FactoryGenerationRun(Base):
     """A budget reservation before a paid generation call, or that call's outcome."""
 
     __tablename__ = "factory_generation_runs"
+    __table_args__ = (
+        Index("uq_factory_generation_slot", "campaign_id", "reservation_slot", unique=True),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     campaign_id: Mapped[int] = mapped_column(ForeignKey("factory_campaigns.id"), index=True)
     kind: Mapped[str] = mapped_column(String(16))  # reserved | completed | failed
     reservation_id: Mapped[int | None] = mapped_column(Integer)
+    reservation_slot: Mapped[int | None] = mapped_column(Integer)  # unique per campaign (0011)
     provider: Mapped[str] = mapped_column(String(16))
     model: Mapped[str] = mapped_column(String(64))
     details: Mapped[dict[str, Any]]
@@ -916,6 +920,9 @@ class FactoryCandidate(Base):
     """One proposed candidate (accepted or refused) with its research metadata and hashes."""
 
     __tablename__ = "factory_candidates"
+    __table_args__ = (
+        Index("uq_factory_candidate_position", "generation_run_id", "position", unique=True),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     campaign_id: Mapped[int] = mapped_column(ForeignKey("factory_campaigns.id"), index=True)
@@ -935,6 +942,13 @@ class FactoryCandidateEvent(Base):
     """A lifecycle event of a candidate, or of the whole campaign (``candidate_id`` None)."""
 
     __tablename__ = "factory_candidate_events"
+    __table_args__ = (
+        Index("uq_factory_candidate_event", "candidate_id", "event", unique=True,
+              postgresql_where=text("candidate_id IS NOT NULL"),
+              sqlite_where=text("candidate_id IS NOT NULL")),
+        Index("uq_factory_campaign_event", "campaign_id", "event", unique=True,
+              postgresql_where=text("candidate_id IS NULL"), sqlite_where=text("candidate_id IS NULL")),
+    )  # fmt: skip
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     campaign_id: Mapped[int] = mapped_column(ForeignKey("factory_campaigns.id"), index=True)

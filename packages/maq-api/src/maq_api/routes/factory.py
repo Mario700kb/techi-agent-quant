@@ -12,11 +12,16 @@ from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from maq_api.factory import costs, overview, registry
+from maq_api.factory import campaign as campaigns
+from maq_api.factory import costs, dynamic_registry, lifecycle, overview, registry
+from maq_api.routes.auth import error_response
+from maq_api.routes.config_center import Reauth, _reauth
 from maq_api.routes.deps import Ctx, Db
+from maq_api.security.auth import AuthError
 from maq_api.status import EventCategory, Severity
 
 router = APIRouter(prefix="/factory", tags=["strategy factory (research only)"])
@@ -113,3 +118,61 @@ def store_cost_profile(body: ProfileBody, request: Request, ctx: Ctx, db: Db) ->
                         details={"profile_id": row.id})  # fmt: skip
     return JSONResponse({"id": row.id, "samples": row.samples,
                          "representative": bool(row.profile.get("representative"))}, 201)  # fmt: skip
+
+
+# --------------------------------------------------------------------------- Phase C writes
+class CampaignAction(Reauth):
+    """Password + TOTP (or the session's reauth window); optionally only some candidates."""
+
+    model_config = ConfigDict(extra="forbid")
+    candidate_ids: list[Annotated[int, Field(ge=1)]] | None = Field(default=None, max_length=10)
+
+
+CAMPAIGN = Annotated[str, PathParam(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{2,63}$")]
+
+
+@router.post("/campaigns/{name}/register")
+def register_candidates(
+    name: CAMPAIGN, body: CampaignAction, request: Request, ctx: Ctx
+) -> JSONResponse:
+    """Register the campaign's accepted AI candidates as immutable versions and check their
+    evidence (CONFIGURE + reauth). Registration never grants trading eligibility."""
+    refused: AuthError | None = None
+    result: dict[str, Any] = {}
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            result = dynamic_registry.register_campaign(db, name, operator.id, body.candidate_ids)
+        except AuthError as error:
+            refused = error
+        except dynamic_registry.RegistrationError as error:
+            return JSONResponse({"error": "refused", "detail": str(error)}, 409)
+        if refused is None:
+            ctx.recorder.record(db, EventCategory.CONFIG, Severity.INFO, "factory_candidates_registered",
+                                f"campaign {name}: {len(result['candidates'])} candidate(s) processed",
+                                details={"campaign": name, "lifecycle": result["lifecycle"]})  # fmt: skip
+    if refused is not None:
+        return error_response(refused)
+    return JSONResponse(result)
+
+
+@router.post("/campaigns/{name}/freeze")
+def freeze_campaign(name: CAMPAIGN, body: Reauth, request: Request, ctx: Ctx) -> JSONResponse:
+    """Freeze the campaign's candidates before any evaluation (CONFIGURE + reauth)."""
+    refused: AuthError | None = None
+    result: dict[str, Any] = {}
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            event = campaigns.freeze(db, campaigns.get(db, name), operator.id)
+            result = {"campaign": name, "frozen": event.details["candidates"]}
+        except AuthError as error:
+            refused = error
+        except (campaigns.CampaignError, lifecycle.LifecycleError) as error:
+            return JSONResponse({"error": "refused", "detail": str(error)}, 409)
+        if refused is None:
+            ctx.recorder.record(db, EventCategory.CONFIG, Severity.INFO, "factory_campaign_frozen",
+                                f"campaign {name} frozen", details=result)  # fmt: skip
+    if refused is not None:
+        return error_response(refused)
+    return JSONResponse(result)

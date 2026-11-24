@@ -25,7 +25,7 @@ from maq_api.db.models import (
     FactoryTrial,
 )
 from maq_api.factory import campaign as campaigns
-from maq_api.factory import evidence
+from maq_api.factory import evidence, lifecycle
 
 GATE_KEYS = ("G1_expectancy", "G2_benchmark", "G3_drawdown", "G4_dsr", "G5_trades")
 
@@ -132,8 +132,21 @@ def build(session: Session) -> dict[str, Any]:
                       "template_version_id": c.template_version_id, "budget": campaigns.budget_state(session, c),
                       "candidates": {"accepted": sum(1 for x in cs if x.status == "accepted"),
                                      "refused": sum(1 for x in cs if x.status == "refused")},
-                      "prior_runs_at_creation": c.preregistration.get("prior_runs_at_creation")})  # fmt: skip
+                      "prior_runs_at_creation": c.preregistration.get("prior_runs_at_creation"),
+                      "lifecycle": lifecycle.summary(session, c.id)})  # fmt: skip
+
+    def _evidence_of(spec_sha: str | None) -> dict[str, str]:
+        rows = [
+            t
+            for t in trials
+            if t.strategy_version_id == spec_sha and t.kind == "evidence_inherited"
+        ]
+        return {str((t.settings or {}).get("category")): t.verdict for t in rows}
+
     candidates = [{"id": x.id, "campaign_id": x.campaign_id, "status": x.status, "strategy_id": x.strategy_id,
+                   "lifecycle": lifecycle.state(session, x.id),
+                   "version_id": x.spec_sha256 if x.spec_sha256 in versions else None,
+                   "evidence": _evidence_of(x.spec_sha256),
                    "family": (x.research or {}).get("family"), "hypothesis": (x.research or {}).get("hypothesis"),
                    "evidence_refs": (x.research or {}).get("evidence_refs"), "model": (x.research or {}).get("model"),
                    "spec_sha256": x.spec_sha256, "problems": x.problems, "created_at": x.created_at.isoformat()}

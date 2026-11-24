@@ -66,6 +66,9 @@ def upgrade() -> None:
                   nullable=False),
         sa.Column("kind", sa.String(16), nullable=False),  # reserved | completed | failed
         sa.Column("reservation_id", sa.Integer(), nullable=True),
+        # reserved rows take slot 1..max_calls; the unique index below makes two concurrent
+        # reservations of the same slot impossible (no budget bypass by racing processes)
+        sa.Column("reservation_slot", sa.Integer(), nullable=True),
         sa.Column("provider", sa.String(16), nullable=False),
         sa.Column("model", sa.String(64), nullable=False),
         sa.Column("details", JSON_TYPE, nullable=False),
@@ -74,6 +77,12 @@ def upgrade() -> None:
     )  # fmt: skip
     op.create_index("ix_factory_generation_runs_campaign_id", "factory_generation_runs",
                     ["campaign_id"])  # fmt: skip
+    op.create_index(
+        "uq_factory_generation_slot",
+        "factory_generation_runs",
+        ["campaign_id", "reservation_slot"],
+        unique=True,
+    )  # NULLs never collide
     op.create_table(
         "factory_candidates",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
@@ -106,6 +115,16 @@ def upgrade() -> None:
     )  # fmt: skip
     op.create_index("ix_factory_candidate_events_campaign_id", "factory_candidate_events",
                     ["campaign_id"])  # fmt: skip
+    # every lifecycle event happens at most once per candidate, and a campaign-level event (frozen)
+    # at most once per campaign: concurrent or repeated transitions cannot both be recorded
+    op.create_index("uq_factory_candidate_event", "factory_candidate_events", ["candidate_id", "event"],
+                    unique=True, postgresql_where=sa.text("candidate_id IS NOT NULL"),
+                    sqlite_where=sa.text("candidate_id IS NOT NULL"))  # fmt: skip
+    op.create_index("uq_factory_campaign_event", "factory_candidate_events", ["campaign_id", "event"],
+                    unique=True, postgresql_where=sa.text("candidate_id IS NULL"),
+                    sqlite_where=sa.text("candidate_id IS NULL"))  # fmt: skip
+    op.create_index("uq_factory_candidate_position", "factory_candidates",
+                    ["generation_run_id", "position"], unique=True)  # fmt: skip
     if op.get_bind().dialect.name == "postgresql":
         for table in TABLES:  # techi_factory_append_only() exists since 0010
             op.execute(f"CREATE TRIGGER {table}_append_only BEFORE UPDATE OR DELETE ON {table} "

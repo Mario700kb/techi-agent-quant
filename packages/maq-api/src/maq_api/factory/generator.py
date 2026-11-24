@@ -28,18 +28,18 @@ from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import (
     FactoryCampaign,
     FactoryCandidate,
-    FactoryCandidateEvent,
     FactoryGenerationRun,
     FactoryStrategyVersion,
 )
 from maq_api.factory import campaign as campaigns
 from maq_api.factory import candidates as cands
-from maq_api.factory import research
+from maq_api.factory import lifecycle, research
 from maq_api.factory.spec import load
 from maq_api.services.ai_costs import DEFAULT_PRICES
 from maq_api.services.api_agents import ApiCall
@@ -127,7 +127,14 @@ def _remaining(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
 def reserve(
     session: Session, camp: FactoryCampaign
 ) -> tuple[FactoryGenerationRun, str, dict[str, Any], list[str]]:
-    """Every check before a paid call, then the reservation row (commit it before calling)."""
+    """Every check before a paid call, then the reservation row (commit it before calling).
+
+    Concurrency: on PostgreSQL the campaign row is locked for the transaction (``FOR UPDATE``), and
+    every reservation takes the next slot under a unique index, so two racing processes can never
+    both reserve the same call (the second fails and nothing is called)."""
+    session.scalars(
+        select(FactoryCampaign).where(FactoryCampaign.id == camp.id).with_for_update()
+    ).first()
     left = _remaining(session, camp)
     state = left["state"]
     if state["frozen"]:
@@ -151,9 +158,16 @@ def reserve(
                "context_sha256": campaigns.canonical_sha(context), "context": context, "refs": refs,
                "system_prompt_sha256": hashlib.sha256(SYSTEM.encode()).hexdigest()}  # fmt: skip
     row = FactoryGenerationRun(campaign_id=camp.id, kind="reserved", provider=pre["provider"],
-                               model=pre["model"], details=details, cost_usd=estimate)  # fmt: skip
-    session.add(row)
-    session.flush()
+                               model=pre["model"], details=details, cost_usd=estimate,
+                               reservation_slot=state["calls_used"] + 1)  # fmt: skip
+    try:
+        with session.begin_nested():
+            session.add(row)
+            session.flush()
+    except IntegrityError:
+        raise GenerationError(
+            "a concurrent generation reserved this call: nothing was called"
+        ) from None
     return row, prompt, context, refs
 
 
@@ -264,8 +278,9 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
                                problems=problems)  # fmt: skip
         session.add(row)
         session.flush()
-        session.add(FactoryCandidateEvent(campaign_id=camp.id, candidate_id=row.id, event=status, actor=actor,
-                                          details={"problems": problems, "spec_sha256": row.spec_sha256}))  # fmt: skip
+        lifecycle.transition(
+            session, row, status, actor, {"problems": problems, "spec_sha256": row.spec_sha256}
+        )
         if status == "accepted" and fingerprint is not None:
             known[fingerprint] = f"candidate {row.id}"
             accepted_now += 1

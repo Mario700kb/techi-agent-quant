@@ -31,7 +31,7 @@ from datetime import UTC, datetime
 from typing import Any, BinaryIO
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import (
@@ -152,8 +152,15 @@ def register_dataset(
     return row, True
 
 
+CHAIN_LOCK = 724_001  # PostgreSQL transaction-level advisory lock serialising chain appends
+
+
 def append_trial(session: Session, *, version_id: str, dataset_id: str | None, kind: str,
                  settings: dict[str, Any], result: dict[str, Any] | None, verdict: str) -> FactoryTrial:  # fmt: skip
+    if session.get_bind().dialect.name == "postgresql":
+        # two concurrent writers would read the same head and fork the chain (N-4): the lock
+        # makes the second wait until the first commits, then it reads the new head
+        session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": CHAIN_LOCK})
     last = session.scalars(select(FactoryTrial).order_by(FactoryTrial.id.desc()).limit(1)).first()
     prev = last.row_hash if last else None
     created = datetime.now(UTC)
@@ -334,10 +341,29 @@ def timezone_rule(session: Session, version_id: str, *, server: str, rule: str, 
                         result={"status": "TIMEZONE_VERIFIED"}, verdict="RECORDED")  # fmt: skip
 
 
+class _Inherited:
+    """An INHERITED row seen as its source kind (Phase C): it satisfies exactly what its source
+    satisfied, only because every applicability check of that row held."""
+
+    def __init__(self, row: FactoryTrial) -> None:
+        settings = row.settings or {}
+        self.id, self.created_at = row.id, row.created_at
+        self.kind = str(settings.get("source_kind"))
+        self.verdict = settings.get("source_verdict")
+        self.settings = {"rule": settings.get("rule"), "inherited_from": settings.get("source_row")}
+
+
 def _scoped(spec: Any, trials: list[FactoryTrial]) -> dict[str, Any]:
     """The requirements of ``spec`` against the evidence rows of ONE server."""
-    latest: dict[str, FactoryTrial] = {}
+    latest: dict[str, Any] = {}
     for t in trials:
+        if t.kind == "evidence_inherited":
+            if t.verdict == "INHERITED" and all(
+                ((t.settings or {}).get("checks") or {"none": False}).values()
+            ):
+                proxy = _Inherited(t)
+                latest[proxy.kind] = proxy
+            continue  # a REFUSED inheritance satisfies nothing
         latest[t.kind] = t
     satisfied: dict[str, dict[str, Any]] = {}
     for kind, ids in COVERS.items():

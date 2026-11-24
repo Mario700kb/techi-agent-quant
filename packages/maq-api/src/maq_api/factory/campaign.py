@@ -16,6 +16,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import (
@@ -214,9 +215,20 @@ def freeze(
         .order_by(FactoryCandidate.id)).all()  # fmt: skip
     if not accepted:
         raise CampaignError("no accepted candidate to freeze")
+    from maq_api.factory import lifecycle
+
+    pending = [c.id for c in accepted if lifecycle.state(session, c.id) != "evidence_checked"]
+    if pending:
+        raise CampaignError(
+            f"candidates {pending} are not registered with their evidence checked yet"
+        )
     row = FactoryCandidateEvent(campaign_id=campaign.id, event="frozen", actor=operator,
                                 details={"candidates": [{"id": c.id, "strategy_id": c.strategy_id,
-                                                         "spec_sha256": c.spec_sha256} for c in accepted]})  # fmt: skip
-    session.add(row)
-    session.flush()
+                                                         "version_id": c.spec_sha256} for c in accepted]})  # fmt: skip
+    try:
+        with session.begin_nested():  # a concurrent freeze hits the campaign-event unique index
+            session.add(row)
+            session.flush()
+    except IntegrityError:
+        raise CampaignError("the campaign is already frozen") from None
     return row

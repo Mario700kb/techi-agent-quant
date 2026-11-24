@@ -73,7 +73,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "action",
         choices=["evidence-mt5", "broker-costs", "timezone", "spread-profile", "status",
                  "record-trial", "verify-chain", "record-analysis", "campaign-create",
-                 "campaign-status", "campaign-freeze", "generate"],
+                 "campaign-status", "campaign-freeze", "generate", "register-candidates"],
     )  # fmt: skip
     factory.add_argument("--version", help="the registered strategy version id")
     factory.add_argument("--campaign", help="campaign-*/generate: the campaign name")
@@ -291,7 +291,13 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
     from maq_api.db.session import Database
     from maq_api.factory import evidence, mt5_export
 
-    if args.action in ("campaign-create", "campaign-status", "campaign-freeze", "generate"):
+    if args.action in (
+        "campaign-create",
+        "campaign-status",
+        "campaign-freeze",
+        "generate",
+        "register-candidates",
+    ):
         return _factory_campaign(args, settings)
     if not args.version:
         print(f"maq-api factory {args.action}: --version is required", file=sys.stderr)
@@ -431,14 +437,20 @@ def _factory_campaign(args: argparse.Namespace, settings: ApiSettings) -> int:
                               "prior_runs_at_creation": row.preregistration["prior_runs_at_creation"]}  # fmt: skip
                 else:
                     camp = campaigns.get(session, args.campaign)
-                    if args.action == "campaign-freeze":
+                    if args.action == "register-candidates":
+                        from maq_api.factory import dynamic_registry
+
+                        result = dynamic_registry.register_campaign(
+                            session, camp.name, args.operator
+                        )
+                    elif args.action == "campaign-freeze":
                         event = campaigns.freeze(session, camp, args.operator)
                         result = {"campaign": camp.name, "frozen": event.details["candidates"]}
                     else:
                         result = {"campaign": camp.name, "preregistration_sha256": camp.preregistration_sha256,
                                   "budget": campaigns.budget_state(session, camp),
                                   "accounting": campaigns.program_accounting(session, camp.program)}  # fmt: skip
-    except (campaigns.CampaignError, generator.GenerationError) as error:
+    except (campaigns.CampaignError, generator.GenerationError, ValueError) as error:
         print(f"maq-api factory {args.action}: refused: {error}", file=sys.stderr)
         return 2
     finally:

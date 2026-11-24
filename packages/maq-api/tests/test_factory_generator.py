@@ -326,9 +326,12 @@ def test_freeze_closes_the_campaign(make_client: Callable[..., TestClient]) -> N
     client, _version, name = setup_campaign(make_client)
     run(client, name, FakeModel(answer(proposal())))
     with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        from maq_api.factory import dynamic_registry
+
+        dynamic_registry.register_campaign(db, name, "op")  # Phase C: registered + evidence checked
         event = campaigns.freeze(db, campaigns.get(db, name), "op")
         assert (
-            len(event.details["candidates"]) == 1 and event.details["candidates"][0]["spec_sha256"]
+            len(event.details["candidates"]) == 1 and event.details["candidates"][0]["version_id"]
         )
         with pytest.raises(campaigns.CampaignError, match="already frozen"):
             campaigns.freeze(db, campaigns.get(db, name), "op")
