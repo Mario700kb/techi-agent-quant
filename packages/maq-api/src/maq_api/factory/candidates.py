@@ -35,37 +35,57 @@ Text = Annotated[str, Field(min_length=3)]
 
 
 class AiScaled(_Model):
-    factor: float
-    of: str
+    """A band around a price: factor x a price field or EMA (factor 0.95..1.05)."""
+
+    factor: float = Field(description="0.95 to 1.05")
+    of: str = Field(description="a price field or EMA: open, high, low, close, ema20, ema50")
+
+
+PriceOrIndicator = Field(
+    description="open, high, low, close, ema20, ema50 or rsi14 (only ids in indicators)"
+)
 
 
 class AiCondition(_Model):
+    """One condition. gt/lt/ge/le: left versus right. between: rsi14 inside [low, high]."""
+
     op: Literal["gt", "lt", "ge", "le", "between"]
-    left: str
-    right: float | str | AiScaled | None = None
-    low: float | None = None
-    high: float | None = None
+    left: str = PriceOrIndicator
+    right: float | str | AiScaled | None = Field(
+        default=None,
+        description="for gt/lt/ge/le: another price field or EMA, a {factor, of} band, or (rsi14 only) a number "
+        "in (0, 100); null for between",
+    )
+    low: float | None = Field(default=None, description="between only: lower rsi14 bound, 0-100")
+    high: float | None = Field(default=None, description="between only: upper rsi14 bound, 0-100")
 
 
 class AiEntry(_Model):
+    """One entry rule: the side it opens and an AND list of conditions."""
+
     side: Literal["buy", "sell"]
-    all: Annotated[list[AiCondition], Field(min_length=1, max_length=MAX_CONDITIONS)]
+    all: Annotated[list[AiCondition], Field(min_length=1, max_length=MAX_CONDITIONS,
+                                            description="AND list: every condition must hold")]  # fmt: skip
 
 
 class AiExits(_Model):
+    """Exits in multiples of atr14; a stop is required, and a take profit or a time limit."""
+
     stop_loss_atr: float
     take_profit_atr: float | None = None
-    max_bars: int | None = None
+    max_bars: int | None = Field(default=None, description="time limit in M5 bars")
 
 
 class AiFilters(_Model):
+    """Optional no-entry windows, only stricter (longer) than the template's."""
+
     before_break_minutes: int | None = None
     after_open_minutes: int | None = None
     weekend_close_buffer_minutes: int | None = None
 
 
 class AiCandidate(_Model):
-    """What the model may return per candidate (closed: an extra key refuses the candidate)."""
+    """One candidate strategy (closed: an extra key refuses the candidate; the system assigns every id)."""
 
     family: Literal["trend_following", "momentum", "mean_reversion", "pullback", "breakout",
                     "volatility_filtered"]  # fmt: skip
@@ -73,16 +93,31 @@ class AiCandidate(_Model):
     rationale: Annotated[str, Field(min_length=20, max_length=2000)]
     regime_assumptions: Annotated[list[Annotated[str, Field(min_length=3, max_length=300)]], Field(min_length=1, max_length=5)]  # fmt: skip
     indicator_selection: Annotated[str, Field(min_length=10, max_length=600)]
-    evidence_refs: Annotated[list[Annotated[str, Field(min_length=3, max_length=40)]], Field(min_length=1, max_length=10)]  # fmt: skip
+    evidence_refs: Annotated[list[Annotated[str, Field(min_length=3, max_length=40)]], Field(
+        min_length=1, max_length=10, description="ids that exist in RESEARCH")]  # fmt: skip
     known_limitations: Annotated[list[Annotated[str, Field(min_length=3, max_length=300)]], Field(min_length=1, max_length=6)]  # fmt: skip
-    indicators: Annotated[list[str], Field(min_length=1, max_length=4)]
-    entries: Annotated[list[AiEntry], Field(min_length=1, max_length=2)]
+    indicators: Annotated[list[str], Field(min_length=1, max_length=4,
+                                           description="a subset of ALLOWED_INDICATORS; atr14 is required")]  # fmt: skip
+    entries: Annotated[list[AiEntry], Field(
+        min_length=1, max_length=2,
+        description='a LIST of entry objects, at most one per side: [{"side": "buy", "all": [...]}, '
+                    '{"side": "sell", "all": [...]}]')]  # fmt: skip
     exits: AiExits
     filters: AiFilters = AiFilters()
 
 
 class AiAnswer(_Model):
+    """The parser's envelope: each candidate is validated on its own (one bad candidate never refuses
+    the others), so the items stay untyped here."""
+
     candidates: Annotated[list[dict[str, Any]], Field(min_length=1, max_length=10)]
+
+
+class AiAnswerContract(_Model):
+    """The response contract sent to the model: the parser's envelope with its items typed as the
+    parser's own ``AiCandidate``. The schema is generated from these models, never written by hand."""
+
+    candidates: Annotated[list[AiCandidate], Field(min_length=1, max_length=10)]
 
 
 # --------------------------------------------------------------------------- semantic validation

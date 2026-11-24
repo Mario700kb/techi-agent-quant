@@ -119,6 +119,37 @@ def claude_completion(key: str, model: str, timeout: float, *,
     return complete
 
 
+def claude_structured_completion(key: str, model: str, timeout: float, *, max_tokens: int,
+                                 schema: dict[str, Any] | None) -> Complete:  # fmt: skip
+    """The Strategy Factory generator's call (v03.4.2): one Messages call, no retry, with the response
+    contract as a structured-output format when ``schema`` is given. It never raises on a refusal or a
+    cut-off answer: the caller keeps the text and records the stop reason. The meta carries the
+    provider's message id and request id (never a header or a key)."""
+    import anthropic
+
+    client = anthropic.Anthropic(api_key=key, max_retries=0, timeout=timeout)
+
+    def complete(system: str, prompt: str) -> ApiCall:
+        extra: dict[str, Any] = {}
+        if schema is not None:
+            extra["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
+        response = client.messages.create(
+            model=model, max_tokens=max_tokens, system=system,
+            messages=[{"role": "user", "content": prompt}], **extra,
+        )  # fmt: skip
+        text = "".join(block.text for block in response.content if block.type == "text")
+        usage = _usage(response.usage.input_tokens, response.usage.output_tokens)
+        meta = {
+            "finish_reason": response.stop_reason,
+            "response_id": getattr(response, "id", None),
+            "request_id": getattr(response, "_request_id", None),
+            "structured_output": schema is not None,
+        }
+        return ApiCall(text, response.model, usage, meta)
+
+    return complete
+
+
 def openai_completion(key: str, model: str, timeout: float, *, base_url: str | None = None,
                       extra: dict[str, Any] | None = None) -> Complete:  # fmt: skip
     import openai

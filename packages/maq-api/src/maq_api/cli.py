@@ -74,7 +74,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         choices=["evidence-mt5", "broker-costs", "timezone", "spread-profile", "status",
                  "record-trial", "verify-chain", "record-analysis", "campaign-create",
                  "campaign-status", "campaign-freeze", "generate", "register-candidates",
-                 "campaign-snapshot", "campaign-snapshot-show", "record-campaign"],
+                 "campaign-snapshot", "campaign-snapshot-show", "record-campaign", "generator-change"],
     )  # fmt: skip
     factory.add_argument("--version", help="the registered strategy version id")
     factory.add_argument("--campaign", help="campaign-*/generate: the campaign name")
@@ -89,6 +89,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     factory.add_argument(
         "--bundle-sha256", help="record-campaign: sha256 of the results bundle on stdin"
     )
+    factory.add_argument("--reason", help="generator-change: why the generator contract changed")
     factory.add_argument(
         "--commission-per-lot", type=float, help="broker-costs: round trip, per lot"
     )
@@ -293,7 +294,7 @@ def _ready(args: argparse.Namespace, settings: ApiSettings) -> int:
 
 
 CAMPAIGN_ACTIONS = ("campaign-create", "campaign-status", "campaign-freeze", "generate", "register-candidates",
-                    "campaign-snapshot", "campaign-snapshot-show", "record-campaign")  # fmt: skip
+                    "campaign-snapshot", "campaign-snapshot-show", "record-campaign", "generator-change")  # fmt: skip
 
 
 def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
@@ -462,6 +463,13 @@ def _factory_campaign(args: argparse.Namespace, settings: ApiSettings) -> int:
                         result["dry_run"] = not args.execute
                         if not args.execute:
                             session.rollback()
+                    elif args.action == "generator-change":
+                        result = generator.record_generator_change(
+                            session, camp, args.reason or "", args.operator
+                        )
+                        result["dry_run"] = not args.execute
+                        if not args.execute:
+                            session.rollback()
                     elif args.action == "register-candidates":
                         from maq_api.factory import dynamic_registry
 
@@ -516,8 +524,12 @@ def _generation_completion(database: Any, settings: ApiSettings, campaign_name: 
         raise GenerationError(f"the credential store is unavailable ({error.reason})") from None
     with store.use(sealed) as value:
         key = bytes(value).decode()
-    return api_agents.claude_completion(
-        key, pre["model"], timeout, max_tokens=pre["budget"]["max_output_tokens"]
+    from maq_api.factory import generator as gen
+
+    # v03.4.2: the response contract also as a structured-output format (verified with the provider)
+    schema = gen.provider_schema() if gen.STRUCTURED_OUTPUT else None
+    return api_agents.claude_structured_completion(
+        key, pre["model"], timeout, max_tokens=pre["budget"]["max_output_tokens"], schema=schema
     )
 
 

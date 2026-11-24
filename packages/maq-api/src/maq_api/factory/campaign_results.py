@@ -170,7 +170,15 @@ def take_snapshot(
         "exploratory_trials": [r for r in sent if r.startswith("tr:")],
         "ai_research_refs": ai_refs,
         "generation_contexts": [{"generation_run": g.id, "context_sha256": (g.details or {}).get("context_sha256"),
-                                 "refs": len((g.details or {}).get("refs") or [])} for g in gens if g.kind == "reserved"],
+                                 "refs": len((g.details or {}).get("refs") or []),
+                                 "generator_version": (g.details or {}).get("generator_version", "techi-generator/1"),
+                                 "schema_sha256": (g.details or {}).get("schema_sha256"),
+                                 "system_prompt_sha256": (g.details or {}).get("system_prompt_sha256"),
+                                 "prompt_sha256": (g.details or {}).get("prompt_sha256"),
+                                 "structured_output": bool((g.details or {}).get("structured_output"))}
+                                for g in gens if g.kind == "reserved"],
+        "generator_change": (lambda ev: None if ev is None else {"event": ev.id, **ev.details})(
+            _event(session, camp.id, "generator_change")),
     }  # fmt: skip
     history = program_history(session, camp.program, exclude_campaign=camp.id)
     planned = sum(c["configurations"] for c in candidates)
