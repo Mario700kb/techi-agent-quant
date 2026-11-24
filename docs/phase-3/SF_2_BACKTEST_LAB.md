@@ -244,3 +244,14 @@ every planned run on the bars **before** the hold-out and returns one record wit
 profile and specification hashes and the code commit. Changing the hold-out bars (prices and
 spread) changes no run digest (test). No command runs it on real data: that needs the operator's
 approval of the protocol and a separate host command.
+
+### v03.2: C-16 measured markup and v0.3.1 (operator approval B1 + B2, 2026-11-24)
+
+* **B1 (C-16):** `spread-profile --markup-live-log --markup-history` measures the account type's markup
+  between a live log (TechiSpreadLogger) and the history of the same period (>= 10 000 joined quotes,
+  each difference one constant value in >= 99.9 %) and adds it to the base profile; the record keeps
+  the base profile, its hash, the measurement and both files' sha256. IC Markets Standard: bid -0.05,
+  ask +0.05 (28 592 quotes over the 65 minutes where the live log and the history overlap). The
+  modeled profile is a cost assumption for 2024-2026, not verified historical Standard costs.
+* **B2 (C-19):** `SF-XAU-M5-MOM-001.v0.3.1.yaml` (id `8a083990…`) = v0.3 with `gate_scenarios`
+  [profile_base, profile_stress, flat_0.25] and C-19 resolved; nothing else differs (test).
