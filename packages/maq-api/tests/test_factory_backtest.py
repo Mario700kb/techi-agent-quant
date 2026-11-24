@@ -91,10 +91,19 @@ def _bump(line: bytes | str) -> str:
     return ",".join(cells)
 
 
+READY = {"server": "Test-Demo", "backtest_ready": True, "open": []}
+
+
 def _trial(data: bytes, **kw: Any) -> dict[str, Any]:
-    return backtest.run_trial(v03(["flat_0.15", "flat_0.20"]), "d" * 64, mt5_export.parse(data), rule="fixed_+02",
-                              profile_result=PROFILE_RESULT, commission_per_lot=0.0, swap_long_points=-48.6,
-                              swap_short_points=33.0, code_commit="test", seeds=5, **kw)  # fmt: skip
+    args: dict[str, Any] = {
+        "server": "Test-Demo",
+        "status": READY,
+        "profile_server": "Test-Demo",
+        **kw,
+    }
+    return backtest.run_trial(v03(["profile_base", "profile_stress", "flat_0.25"]), "d" * 64, mt5_export.parse(data),
+                              rule="fixed_+02", profile_result=PROFILE_RESULT, commission_per_lot=0.0,
+                              swap_long_points=-48.6, swap_short_points=33.0, code_commit="test", seeds=5, **args)  # fmt: skip
 
 
 def test_a_trial_runs_every_scenario_before_the_hold_out_with_its_hashes() -> None:
@@ -118,3 +127,114 @@ def test_a_trial_runs_every_scenario_before_the_hold_out_with_its_hashes() -> No
     changed = [*lines[: head + 2250], *(_bump(ln) for ln in lines[head + 2250 :])]
     t2 = _trial(("\n".join(changed) + "\n").encode())
     assert [r["digest"] for r in t2["runs"]] == [r["digest"] for r in t["runs"]]
+
+
+def test_the_trial_refuses_without_readiness_or_with_another_servers_data() -> None:
+    data, _ = export_bytes(n=600)
+    with pytest.raises(backtest.BacktestError, match="not ready"):
+        _trial(
+            data,
+            status={"server": "Test-Demo", "backtest_ready": False, "open": ["C-19 unresolved"]},
+        )
+    with pytest.raises(backtest.BacktestError, match="the export is of server"):
+        _trial(
+            data,
+            server="Other-Demo",
+            status={**READY, "server": "Other-Demo"},
+            profile_server="Other-Demo",
+        )
+    with pytest.raises(backtest.BacktestError, match="the spread profile is of server"):
+        _trial(data, profile_server="Other-Demo")
+
+
+def test_the_same_inputs_give_the_same_trial() -> None:
+    data, _ = export_bytes(n=1500)
+    a, b = _trial(data), _trial(data)
+    assert a == b and [r["digest"] for r in a["runs"]] == [r["digest"] for r in b["runs"]]
+
+
+def test_a_symmetric_markup_on_both_sides_equals_the_raw_bars_with_the_wider_spread() -> None:
+    """IC Markets Standard (measured 2026-11-24): bid = history bid - 0.05, ask = history ask + 0.05.
+    Engine A: history (raw) bid bars + spread S + 0.10. Engine B: the account's own bid bars
+    (raw - 0.05) + the same ask. Every trade, exit reason, fill, stop and P/L is the same (the
+    indicators and conditions are shift-invariant): the raw history with the modeled Standard
+    spread reconstructs the Standard account exactly, for BUY and SELL."""
+    from dataclasses import replace
+
+    from maq_api.factory import engine
+
+    data, _ = export_bytes(n=3000)
+    raw = backtest.load_bars(mt5_export.parse(data), "fixed_+02")
+    std = [
+        replace(b, open=b.open - 0.05, high=b.high - 0.05, low=b.low - 0.05, close=b.close - 0.05)
+        for b in raw
+    ]
+    spec = v03(["profile_base", "profile_stress", "flat_0.25"])
+    contract = backtest.contract_from(mt5_export.parse(data))
+    for scenario in ("profile_base", "flat_0.25"):
+        model = backtest.spread_model(spec, PROFILE_RESULT, scenario, "fixed_+02")
+        costs = engine.Costs(spread_model=model, timezone_rule="fixed_+02", margin_leverage=200)
+        a = engine.run(spec, raw, contract, costs)
+        b = engine.run(spec, std, contract, costs)
+        assert len(a.trades) >= 20 and {t.side for t in a.trades} == {"buy", "sell"}
+        assert {t.reason for t in a.trades} >= {"stop", "target"}
+        assert [(t.side, t.entry_index, t.exit_index, t.reason) for t in a.trades] == [
+            (t.side, t.entry_index, t.exit_index, t.reason) for t in b.trades
+        ]
+        assert all(
+            abs(x.entry_price - y.entry_price - 0.05) < 1e-9 and abs(x.net - y.net) < 1e-6
+            for x, y in zip(a.trades, b.trades, strict=True)
+        )
+        assert {t.side for t in a.trades} <= {"buy", "sell"}
+
+
+def _runner() -> Any:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "run_backtest", REPO / "tools" / "factory" / "run_backtest.py"
+    )
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_local_runner_needs_approval_readiness_and_the_recorded_dataset(
+    tmp_path: Path, capsys: Any
+) -> None:
+    import json
+
+    data, _ = export_bytes(n=1500)
+    (tmp_path / "e.csv").write_bytes(data)
+    spec = v03(["profile_base", "profile_stress", "flat_0.25"])
+    snap = {"version_id": spec.version_id(), "server": "Test-Demo", "spec": spec.model_dump(mode="json"), "status": READY,
+            "indicators": {"trial": 1, "dataset": mt5_export.parse(data).sha256}, "bid_basis": {"trial": 2},
+            "timezone": {"trial": 3, "settings": {"rule": "fixed_+02"}},
+            "costs": {"trial": 4, "settings": {"commission_per_lot_round_trip": 0.0},
+                      "result": {"swap": {"swap_long": "-48.6", "swap_short": "33.0"}}},
+            "spread_profile": {"trial": 5, "settings": {"server": "Test-Demo"}, "result": PROFILE_RESULT}}  # fmt: skip
+    (tmp_path / "s.json").write_text(json.dumps(snap))
+    run = _runner().main
+    base = ["--snapshot", str(tmp_path / "s.json"), "--export", str(tmp_path / "e.csv"), "--code-commit", "test",
+            "--out", str(tmp_path / "t.json")]  # fmt: skip
+    assert run([*base, "--operator-approval", "ok"]) == 2  # no real approval text
+    assert run([*base, "--operator-approval", "operator 2026-11-25: first offline backtest"]) == 0
+    out = json.loads((tmp_path / "t.json").read_text())
+    assert out["inputs"]["evidence_trials"] == {
+        "indicators": 1,
+        "bid_basis": 2,
+        "timezone": 3,
+        "costs": 4,
+        "spread_profile": 5,
+    }
+    assert len(out["runs"]) == 15 and out["server"] == "Test-Demo"
+    (tmp_path / "s.json").write_text(
+        json.dumps({**snap, "status": {**READY, "backtest_ready": False, "open": ["C-19"]}})
+    )
+    assert run([*base, "--operator-approval", "operator 2026-11-25: first offline backtest"]) == 2
+    (tmp_path / "s.json").write_text(
+        json.dumps({**snap, "indicators": {"trial": 1, "dataset": "0" * 64}})
+    )
+    assert run([*base, "--operator-approval", "operator 2026-11-25: first offline backtest"]) == 2
+    assert "not the dataset of the recorded evidence" in capsys.readouterr().err

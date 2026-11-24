@@ -104,12 +104,22 @@ def _sha(obj: Any) -> str:
     ).hexdigest()
 
 
-def run_trial(spec: StrategySpec, version_id: str, export: mt5_export.Export, *, rule: str,
-              profile_result: dict[str, Any], commission_per_lot: float, swap_long_points: float,
-              swap_short_points: float, code_commit: str, balance: float = 10_000.0,
-              margin_leverage: float | None = 200.0, prior_trial_sharpes: Sequence[float] = (),
+def run_trial(spec: StrategySpec, version_id: str, export: mt5_export.Export, *, server: str,
+              status: dict[str, Any], rule: str, profile_result: dict[str, Any], profile_server: str,
+              commission_per_lot: float, swap_long_points: float, swap_short_points: float,
+              code_commit: str, balance: float = 10_000.0, margin_leverage: float | None = 200.0,
+              prior_trial_sharpes: Sequence[float] = (),
               seeds: int = protocol.BENCHMARK_SEEDS) -> dict[str, Any]:  # fmt: skip
-    """Every planned run on the bars BEFORE the hold-out; one trial record (not written here)."""
+    """Every planned run on the bars BEFORE the hold-out; one trial record (not written here).
+    Refuses unless the evidence status of ``server`` is ready, and unless the export and the
+    spread profile are of that same server (never another broker's data)."""
+    require_ready(status, server)
+    if (export.meta.get("server") or "") != server:
+        raise BacktestError(
+            f"the export is of server {export.meta.get('server')!r}, not {server!r}"
+        )
+    if profile_server != server:
+        raise BacktestError(f"the spread profile is of server {profile_server!r}, not {server!r}")
     bars = load_bars(export, rule)
     contract = contract_from(export)
     sp = protocol.split(len(bars))
@@ -128,7 +138,7 @@ def run_trial(spec: StrategySpec, version_id: str, export: mt5_export.Export, *,
     gated = [x for x in runs if x["gate"]]
     verdict = ("INCONCLUSIVE" if any(x["verdict"] == "INCONCLUSIVE" for x in gated)
                else "PASS" if gated and all(x["verdict"] == "PASS" for x in gated) else "FAIL")  # fmt: skip
-    return {"version_id": version_id, "dataset": export.sha256, "profile_sha256": profile_result["profile_sha256"],
+    return {"version_id": version_id, "server": server, "dataset": export.sha256, "profile_sha256": profile_result["profile_sha256"],
             "spec_sha256": _sha(spec.model_dump(mode="json", exclude_none=True)), "code_commit": code_commit,
             "rule": rule, "split": {"bars": sp.n, "is_end": sp.is_end, "oos_end": sp.oos_end,
                                     "first_utc": bars[0].time.isoformat(), "holdout_from_utc": bars[sp.oos_end].time.isoformat()},
