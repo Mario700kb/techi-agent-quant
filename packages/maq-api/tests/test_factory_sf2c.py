@@ -336,3 +336,67 @@ def test_a_version_in_a_newer_format_is_listed_not_crashing_the_page(
     monkeypatch.setenv("MAQ_API_DATABASE_URL", settings.database_url)
     assert main(["factory", "status", "--version", "f" * 64]) == 2
     assert "cannot read version" in capsys.readouterr().err
+
+
+# --------------------------------------------------------------------------- C-16 measured markup
+def _shift(line: bytes, bid_adj: float, ask_adj: float) -> bytes:
+    cells = line.split(b"\t")
+    if cells[2]:
+        cells[2] = f"{float(cells[2]) + bid_adj:.2f}".encode()
+    if cells[3]:
+        cells[3] = f"{float(cells[3]) + ask_adj:.2f}".encode()
+    return b"\t".join(cells)
+
+
+def test_a_measured_constant_markup_models_the_account_profile() -> None:
+    history = list(tick_lines(WEEK[:2]))  # two days of the base history
+    live = [
+        history[0],
+        *(_shift(ln, -0.05, 0.05) for ln in history[1:]),
+    ]  # the account's live quotes
+    m = spread_profile.measure_markup(iter(live), iter(history))
+    assert m["constant"] and m["joined"] >= 10_000
+    assert (m["bid_adjust"], m["ask_adjust"], m["spread_adjust"]) == (
+        -0.05,
+        0.05,
+        pytest.approx(0.10),
+    )
+    base = build(tick_lines(WEEK))
+    modeled = spread_profile.apply_markup(base, m)
+    assert modeled["profile"]["hours"]["12"]["p50"] == pytest.approx(0.18)  # 0.08 + 0.10
+    assert modeled["profile"]["windows"]["pre_break"]["p95"] == pytest.approx(0.50)  # 0.40 + 0.10
+    assert modeled["base_profile_sha256"] == base["profile_sha256"] != modeled["profile_sha256"]
+    assert modeled["profile"]["modeled"]["from_profile_sha256"] == base["profile_sha256"]
+    # a markup that is not one constant, or too short an overlap, is refused
+    noisy = [
+        history[0],
+        *(_shift(ln, -0.05, 0.05 + 0.01 * (k % 3)) for k, ln in enumerate(history[1:])),
+    ]
+    assert not spread_profile.measure_markup(iter(noisy), iter(history))["constant"]
+    short = spread_profile.measure_markup(iter(live[:500]), iter(history))
+    assert not short["constant"] and "joined quotes" in short["problems"][0]
+    with pytest.raises(spread_profile.ProfileError, match="not a measured constant"):
+        spread_profile.apply_markup(base, short)
+
+
+def test_the_c16_evidence_records_the_modeled_profile_with_its_sources(
+    make_client: Callable[..., TestClient],
+) -> None:
+    client, v03, _ = _setup(make_client)
+    history = b"".join(tick_lines(WEEK[:2]))
+    live = b"".join(
+        [*tick_lines(WEEK[:2])][:1]
+        + [_shift(ln, -0.05, 0.05) for ln in list(tick_lines(WEEK[:2]))[1:]]
+    )
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        t = evidence.spread_profile_evidence(db, v03, tick_lines(WEEK), server="Other-Demo", account_type="standard",
+                                             representativeness="confirmed", source="base 5 days + measured markup",
+                                             operator="op", markup=(live, history))  # fmt: skip
+        assert t.verdict == "PASS" and t.result["markup"]["spread_adjust"] == pytest.approx(0.10)  # type: ignore[index]
+        assert t.settings["markup_files"] == {"live_log_sha256": hashlib.sha256(live).hexdigest(),
+                                              "history_sha256": hashlib.sha256(history).hexdigest()}  # fmt: skip
+        assert t.result["profile"]["hours"]["12"]["p50"] == pytest.approx(0.18)  # type: ignore[index]
+        with pytest.raises(evidence.EvidenceError, match="markup refused"):
+            evidence.spread_profile_evidence(db, v03, tick_lines(WEEK), server="Other-Demo", account_type="standard",
+                                             representativeness="confirmed", source="too short an overlap",
+                                             operator="op", markup=(live[:20_000], history))  # fmt: skip

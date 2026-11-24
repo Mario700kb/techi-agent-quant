@@ -98,6 +98,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--representativeness", choices=["confirmed", "unconfirmed"],
         help="spread-profile: are these quotes the account type's executable prices?",
     )  # fmt: skip
+    factory.add_argument(
+        "--markup-live-log", help="spread-profile: a live quote log of the account"
+    )
+    factory.add_argument("--markup-history", help="spread-profile: the history of the same period")
     args = parser.parse_args(argv)
 
     from maq_api import logging_setup
@@ -310,16 +314,29 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
                         file=sys.stderr,
                     )
                     return 2
+                markup = None
+                if args.markup_live_log or args.markup_history:
+                    if not (args.markup_live_log and args.markup_history):
+                        print("maq-api factory spread-profile: --markup-live-log and --markup-history "
+                              "go together", file=sys.stderr)  # fmt: skip
+                        return 2
+                    from pathlib import Path
+
+                    markup = (
+                        Path(args.markup_live_log).read_bytes(),
+                        Path(args.markup_history).read_bytes(),
+                    )
                 # the tick file is streamed from stdin line by line (never read whole)
                 sp = evidence.spread_profile_evidence(
                     session, args.version, sys.stdin.buffer, server=args.server or "",
                     account_type=args.account_type, representativeness=args.representativeness,
-                    source=args.source, operator=args.operator,
+                    source=args.source, operator=args.operator, markup=markup,
                 )  # fmt: skip
                 res = sp.result or {}
                 result = {"trial": sp.id, "verdict": sp.verdict, "settings": sp.settings,
                           **{k: res.get(k) for k in ("sha256", "first", "last", "trading_days",
                                                       "integrity", "overall", "profile_sha256",
+                                                      "base_profile_sha256", "markup",
                                                       "problems", "profile")}}  # fmt: skip
             else:
                 result = evidence.status(session, args.version, args.server)

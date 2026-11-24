@@ -254,7 +254,7 @@ def broker_costs(session: Session, version_id: str, *, server: str, commission_p
 
 def spread_profile_evidence(session: Session, version_id: str, lines: Iterable[bytes], *, server: str,
                             account_type: str, representativeness: str, source: str,
-                            operator: str | None) -> FactoryTrial:  # fmt: skip
+                            operator: str | None, markup: tuple[bytes, bytes] | None = None) -> FactoryTrial:  # fmt: skip
     """SF-2C, C-16: the execution-spread profile of ONE server and account type, streamed from an
     MT5 tick export or a live quote log of that server (never another broker's quotes)."""
     row = _version(session, version_id)
@@ -279,6 +279,18 @@ def spread_profile_evidence(session: Session, version_id: str, lines: Iterable[b
         )  # fmt: skip
     except spread_profile.ProfileError as error:
         raise EvidenceError(str(error)) from None
+    markup_files = None
+    if markup is not None:
+        # C-16 (operator decision 2026-11-24): the account type's profile = the base history profile
+        # + the markup MEASURED between a live log of the account and the history of the same period
+        live, history = markup
+        markup_files = {"live_log_sha256": hashlib.sha256(live).hexdigest(),
+                        "history_sha256": hashlib.sha256(history).hexdigest()}  # fmt: skip
+        try:
+            measured = spread_profile.measure_markup(io.BytesIO(live), io.BytesIO(history))
+            built = spread_profile.apply_markup(built, measured)
+        except spread_profile.ProfileError as error:
+            raise EvidenceError(f"markup refused: {error}") from None
     if not built["complete"]:
         verdict = "FAIL"
     elif representativeness == "confirmed":
@@ -289,6 +301,7 @@ def spread_profile_evidence(session: Session, version_id: str, lines: Iterable[b
                         settings={"server": clean, "account_type": account_type,
                                   "representativeness": representativeness,
                                   "calibration_source": es.calibration.source,
+                                  "markup_files": markup_files,
                                   "source": source, "operator": operator},
                         result=built, verdict=verdict)  # fmt: skip
 
