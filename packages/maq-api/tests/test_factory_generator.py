@@ -356,7 +356,7 @@ def _analysis(db: Any, ident: str, first: datetime, last: datetime, *, text: str
 def test_research_shown_to_the_generator_never_comes_from_the_holdout(
     make_client: Callable[..., TestClient],
 ) -> None:
-    client, _version, name = setup_campaign(make_client)
+    client, _version, name = setup_campaign(make_client, ai_research="eligible_only")
     after = HOLDOUT[1] + timedelta(hours=14)
     with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
         _analysis(db, "inside", HOLDOUT[0] + timedelta(days=30), HOLDOUT[0] + timedelta(days=31))
@@ -398,7 +398,9 @@ def test_research_shown_to_the_generator_never_comes_from_the_holdout(
         again = research.build(db, campaigns.get(db, name))["context"]
     assert (
         again["ai_research"] == []
-        and again["ai_research_excluded"]["its snapshot held PAPER state derived from the hold-out"]
+        and again["ai_research_excluded"][
+            "its snapshot's PAPER account includes trading activity in the hold-out window"
+        ]
         == 2  # clean + inject
     )
 

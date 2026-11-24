@@ -13,6 +13,17 @@ function short(hash: string | null | undefined): string {
   return hash ? `${hash.slice(0, 12)}…` : DASH;
 }
 
+/** The research the generator was (or will be) allowed to see, from the pre-registration and the snapshot. */
+function researchSources(c: ResearchCampaign): string {
+  const policy = c.ai_research_effective === "excluded"
+    ? `persisted AI analyses excluded${c.ai_research === null ? " (not pre-registered before v03.4.1: treated as excluded)" : " (pre-registered)"}`
+    : "persisted AI analyses that pass the hold-out and account-state filter";
+  const s = c.snapshot?.research_sources;
+  if (!s) return `pre-hold-out dataset statistics, recorded trials of the program; ${policy}`;
+  const trials = s.exploratory_trials.length ? s.exploratory_trials.join(", ") : "none";
+  return `${s.dataset_statistics.length} pre-hold-out dataset statistics, trials ${trials}, ${s.ai_research_refs.length} AI references; ${policy} (frozen in the snapshot)`;
+}
+
 /** Where a campaign stands, and the one next step (with who performs it). */
 function nextStep(c: ResearchCampaign): { label: string; detail: string } {
   const accepted = c.lifecycle?.accepted ?? 0;
@@ -39,6 +50,9 @@ export function CampaignPanel({ data }: { data: ResearchOverview }) {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium text-ink">{c.name}</span>
                 <Badge tone={c.budget.frozen ? "info" : "neutral"}>{c.budget.frozen ? "FROZEN" : "OPEN"}</Badge>
+                <Badge tone={c.ai_research_effective === "excluded" ? "info" : "warn"}>
+                  {c.ai_research_effective === "excluded" ? "AI RESEARCH EXCLUDED" : "AI RESEARCH: ELIGIBLE ONLY"}
+                </Badge>
                 {c.snapshot && <Badge tone="info">SNAPSHOT {short(c.snapshot.sha256)}</Badge>}
                 {c.results && <Badge tone={c.results.label === "NO QUALIFIED CANDIDATES" ? "warn" : "ok"}>{c.results.label}</Badge>}
                 <span className="text-xs text-ink-3">{c.server} · {c.model ?? DASH} · {Object.entries(c.lifecycle ?? {}).map(([k, n]) => `${n} ${k.replace("_", " ")}`).join(", ") || "no candidates"}</span>
@@ -46,6 +60,9 @@ export function CampaignPanel({ data }: { data: ResearchOverview }) {
               <div className="mt-2 grid gap-1 text-xs text-ink-3 md:grid-cols-2">
                 <span>Pre-registration {short(c.preregistration_sha256)} · prior N {c.prior_runs_at_creation ?? DASH}</span>
                 <span>{c.snapshot ? `DSR basis N = ${c.snapshot.dsr_basis_n} (${c.snapshot.historical_trial_count} historical + ${c.snapshot.planned_trial_count} planned) · engine ${c.snapshot.engine_commit.slice(0, 12)}` : "DSR basis fixed at the snapshot"}</span>
+              </div>
+              <div className="mt-1 text-xs text-ink-3">
+                Research sources: {researchSources(c)}
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <span className="text-xs text-ink-2">Next: <b>{step.label}</b> — <span className="text-ink-3">{step.detail}</span></span>
@@ -103,6 +120,7 @@ function CreateCampaign({ data, ask }: { data: ResearchOverview; ask: ReturnType
   const servers = Object.entries(templates.find((t) => t.version_id === template)?.readiness.by_server ?? {}).filter(([, ok]) => ok).map(([s]) => s);
   const [server, setServer] = useState(servers[0] ?? "");
   const [account, setAccount] = useState("standard");
+  const [aiResearch, setAiResearch] = useState<"excluded" | "eligible_only">("excluded");
   const [context, setContext] = useState("");
   const [error, setError] = useState<string | null>(null);
   if (!open) return <Button onClick={() => setOpen(true)}>Pre-register a campaign</Button>;
@@ -118,16 +136,16 @@ function CreateCampaign({ data, ask }: { data: ResearchOverview; ask: ReturnType
     const strategy = templates.find((t) => t.version_id === template);
     ask({
       title: `Pre-register ${name}`, confirmLabel: "Pre-register",
-      detail: "Fixed before any generation: scope, frozen template, budget (≤ 10 candidates, ≤ 2 calls, ≤ 2 USD), gates, trial-count method and hold-out rule.",
+      detail: `Fixed before any generation: scope, frozen template, budget (≤ 10 candidates, ≤ 2 calls, ≤ 2 USD), gates, trial-count method, hold-out rule and the AI-research policy (${aiResearch}).`,
       run: (r) => aiConfig.createCampaign(r, { name, program: strategy?.strategy_id, instrument: "XAUUSD", server,
-        account_type: account, template_version_id: template, research_context: research }),
+        account_type: account, template_version_id: template, research_context: research, ai_research: aiResearch }),
       done: () => setOpen(false),
     });
   };
   return (
     <div className="space-y-2 rounded-lg border border-dashed border-line p-3" aria-label="Pre-register a campaign">
       <div className="text-sm font-medium text-ink">Pre-register a research campaign</div>
-      <div className="grid gap-2 md:grid-cols-4">
+      <div className="grid gap-2 md:grid-cols-5">
         <label className="text-xs text-ink-3">Name<input className={FIELD} value={name} onChange={(e) => setName(e.target.value)} placeholder="campaign-1" /></label>
         <label className="text-xs text-ink-3">Template (frozen sections)
           <select className={FIELD} value={template} onChange={(e) => setTemplate(e.target.value)}>
@@ -142,6 +160,11 @@ function CreateCampaign({ data, ask }: { data: ResearchOverview; ask: ReturnType
         <label className="text-xs text-ink-3">Account type
           <select className={FIELD} value={account} onChange={(e) => setAccount(e.target.value)}>
             <option value="standard">standard</option><option value="raw">raw</option>
+          </select>
+        </label>
+        <label className="text-xs text-ink-3">Persisted AI research
+          <select className={FIELD} value={aiResearch} onChange={(e) => setAiResearch(e.target.value as "excluded" | "eligible_only")}>
+            <option value="excluded">excluded</option><option value="eligible_only">eligible only (filtered)</option>
           </select>
         </label>
       </div>
