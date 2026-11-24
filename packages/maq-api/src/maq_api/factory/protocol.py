@@ -125,13 +125,16 @@ def benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: engin
             e = rng.randrange(start, end - hold)
             side, volume = sides[rng.randrange(len(sides))], volumes[rng.randrange(len(volumes))]
             entry_bar, exit_bar = bars[e], bars[e + hold]
+            # the same spread function as the strategy (SF-2C: the execution profile)
             if side == "buy":
-                fill = entry_bar.open + entry_bar.spread + costs.slippage
+                fill = entry_bar.open + engine.fill_spread(bars, e, costs) + costs.slippage
                 exit_price = exit_bar.open - costs.slippage
                 gross = (exit_price - fill) * vpp * volume
             else:
                 fill = entry_bar.open - costs.slippage
-                exit_price = exit_bar.open + exit_bar.spread + costs.slippage
+                exit_price = (
+                    exit_bar.open + engine.fill_spread(bars, e + hold, costs) + costs.slippage
+                )
                 gross = (fill - exit_price) * vpp * volume
             net += gross - costs.commission_per_lot * volume
         out.append(net)
@@ -172,6 +175,7 @@ def evaluate(spec: StrategySpec, bars: Sequence[engine.Bar], contract: engine.Co
             "in_sample": m_is, "out_of_sample": m_oos,
             "benchmark": {"seeds": seeds, "p95": round(p95, 6), "median": round(statistics.median(bench), 6)},
             "dsr": round(dsr, 6), "trial_count": len(sharpes), "gates": gates, "verdict": verdict,
-            "digest": {"in_sample": ins.digest(), "out_of_sample": oos.digest()}, "label": engine.LABEL,
+            "digest": {"in_sample": ins.digest(), "out_of_sample": oos.digest()}, "label": oos.label,
+            "spread_model": oos.settings.get("spread_model"),
             "swap_modelled": oos.settings["swap_modelled"],
             "benchmark_note": "random entries exit at a later bar open (no stop or target): a model-free guard"}  # fmt: skip

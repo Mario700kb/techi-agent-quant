@@ -18,6 +18,14 @@ Execution, as decided in v0.2 (C-08..C-16):
 * size = risk x balance / (stop distance x value per price unit and lot + commission per lot),
   floored to the volume step; below the minimum volume: no trade.
 
+SF-2C (v0.3, ``costs.execution_spread``): with a ``SpreadModel`` the fill pays the frozen
+profile of the server and account type at the fill instant (server clock by the recorded D-SF-9
+rule), never the fill bar's own spread column (that column is the bar MINIMUM, known only after the
+bar); inside the windows around the daily break every scenario pays at least the window's p95; an
+hour missing from the profile pays the larger p95 of its nearest neighbours (counted in
+``skipped["missing_bucket_fills"]``). Swap is charged at server midnight by the same rule; the
+margin check uses a conservative leverage. Results carry ``modeled_execution_spread``.
+
 This module never reads a database, a broker or a file: SF-2B runs on synthetic data only.
 """
 
@@ -35,9 +43,17 @@ from datetime import datetime, time, timedelta
 from typing import Any
 
 from maq_api.factory import indicators as ind
-from maq_api.factory.spec import Condition, Scaled, StrategySpec
+from maq_api.factory import timezone as tz
+from maq_api.factory.spec import (
+    Condition,
+    Scaled,
+    SessionRolloverFilter,
+    SpreadScenario,
+    StrategySpec,
+)
 
 LABEL = "modeled_spread"
+EXECUTION_LABEL = "modeled_execution_spread"
 PRICE_FIELDS = ("open", "high", "low", "close")
 
 
@@ -58,11 +74,73 @@ class Contract:
     volume_min: float
     volume_step: float
     point: float
+    contract_size: float = 0.0  # units per lot (gold: 100 oz); 0 = no margin check possible
 
     @property
     def value_per_price(self) -> float:
         """Money per 1.0 price move and 1 lot."""
         return self.tick_value / self.tick_size
+
+
+@dataclass(frozen=True)
+class SpreadModel:
+    """The execution spread of one server and account type (SF-2C): a frozen profile table."""
+
+    rule: str  # the server's recorded time-zone rule (D-SF-9)
+    scenario: str
+    kind: str  # bucket_p50 | bucket_p95 | flat
+    value: float | None  # flat only
+    hours: dict[int, tuple[float, float]]  # server hour -> (p50, p95)
+    pre_break: tuple[int, int, float]  # [from, to) minute of the server day, the window p95
+    post_open: tuple[int, int, float]
+    close_minute: int  # the daily break (server clock)
+    open_minute: int
+    profile_sha256: str
+
+    @classmethod
+    def from_profile(cls, profile: dict[str, Any], profile_sha256: str, scenario: SpreadScenario,
+                     rule: str) -> SpreadModel:  # fmt: skip
+        """From a recorded ``evidence_spread_profile`` result (``spread_profile.build``)."""
+        brk, win = profile["break"], profile["windows"]
+        close, open_ = int(brk["close_minute"]), int(brk["open_minute"])
+        pre, post = win["pre_break"], win["post_open"]
+        return cls(rule=rule, scenario=scenario.name, kind=scenario.rule, value=scenario.value,
+                   hours={int(h): (float(v["p50"]), float(v["p95"])) for h, v in profile["hours"].items()},
+                   pre_break=(close - int(pre["window_minutes"]), close, float(pre["p95"])),
+                   post_open=(open_, open_ + int(post["window_minutes"]), float(post["p95"])),
+                   close_minute=close, open_minute=open_, profile_sha256=profile_sha256)  # fmt: skip
+
+    def _hour(self, hour: int) -> tuple[tuple[float, float], bool]:
+        if hour in self.hours:
+            return self.hours[hour], False
+        for k in range(1, 13):  # the nearest neighbours, the larger p95 of both sides
+            near = [self.hours[h % 24] for h in (hour - k, hour + k) if h % 24 in self.hours]
+            if near:
+                worst = max(x[1] for x in near)
+                return (worst, worst), True
+        raise ValueError("an empty spread profile")
+
+    def at(self, utc: datetime) -> tuple[float, bool]:
+        """(spread in price units, True when the hour was missing from the profile)."""
+        server = tz.to_server(self.rule, utc)
+        minute = server.hour * 60 + server.minute
+        (p50, p95), flagged = self._hour(server.hour)
+        value = (
+            p50
+            if self.kind == "bucket_p50"
+            else p95
+            if self.kind == "bucket_p95"
+            else float(self.value or 0)
+        )
+        for lo, hi, window_p95 in (self.pre_break, self.post_open):
+            if lo <= minute < hi:
+                value = max(value, window_p95)
+        return value, flagged
+
+    def in_session_block(self, utc: datetime, before_break: int, after_open: int) -> bool:
+        server = tz.to_server(self.rule, utc)
+        minute = server.hour * 60 + server.minute
+        return self.close_minute - before_break <= minute or minute < self.open_minute + after_open
 
 
 @dataclass(frozen=True)
@@ -74,6 +152,17 @@ class Costs:
     swap_short_points: float = 0.0
     rollover_utc: time | None = None  # when the broker charges swap (needs the verified time zone)
     triple_swap_weekday: int = 2  # Monday = 0
+    # SF-2C
+    spread_model: SpreadModel | None = None  # the fill spread (v0.3); None = the legacy bar spread
+    timezone_rule: str | None = None  # swap at server midnight by this rule (replaces rollover_utc)
+    margin_leverage: float | None = None  # conservative margin check (e.g. the HMR 1:200)
+
+
+def fill_spread(bars: Sequence[Bar], i: int, costs: Costs) -> float:
+    """The spread a fill at the open of bar i pays (no stress; the random benchmark uses it)."""
+    if costs.spread_model is not None:
+        return costs.spread_model.at(bars[i].time)[0]
+    return bars[i].spread
 
 
 @dataclass
@@ -269,6 +358,11 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
         history(j)
 
     def spread_at(i: int) -> float:
+        if costs.spread_model is not None:
+            value, flagged = costs.spread_model.at(bars[i].time)
+            if flagged:
+                skipped["missing_bucket_fills"] += 1
+            return value
         s = bars[i].spread
         if costs.spread_mode == "hour_p95":
             p95 = trailing.hour_p95(bars[i].time.hour)
@@ -294,9 +388,15 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
         cooldown_until = i + risk.cooldown_bars
 
     def _swap(trade: Trade, opened: datetime, closed: datetime) -> float:
+        points = costs.swap_long_points if trade.side == "buy" else costs.swap_short_points
+        if costs.timezone_rule is not None:  # SF-2C: server midnight; the day that ends decides x3
+            total = 0.0
+            for instant in tz.server_midnights(costs.timezone_rule, opened, closed):
+                ended = tz.to_server(costs.timezone_rule, instant).date() - timedelta(days=1)
+                total += points * (3 if ended.weekday() == costs.triple_swap_weekday else 1)
+            return total * contract.point * vpp * trade.volume
         if costs.rollover_utc is None:
             return 0.0
-        points = costs.swap_long_points if trade.side == "buy" else costs.swap_short_points
         total, d = 0.0, opened.date()
         while d <= closed.date():
             instant = datetime.combine(d, costs.rollover_utc, tzinfo=opened.tzinfo)
@@ -337,8 +437,15 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
                 if per_lot > 0
                 else 0.0
             )
+            margin = (
+                volume * contract.contract_size * fill / costs.margin_leverage
+                if costs.margin_leverage and contract.contract_size
+                else 0.0
+            )
             if volume + 1e-12 < contract.volume_min:
                 skipped["below_min_volume"] += 1
+            elif margin > balance:
+                skipped["insufficient_margin"] += 1
             else:
                 position = Trade(side=side, signal_index=signal_index, entry_index=i, entry_time=bar.time.isoformat(),
                                  entry_price=fill, volume=round(volume, 8), stop=stop, target=target)  # fmt: skip
@@ -402,12 +509,17 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
         if i + 1 < end and position is None:
             pending = _decide(i, bar, bars, values, ready, entries, filters, trailing, last_friday_close,
                               cooldown_until, day_entries, risk, day_realised + unrealised, day_start_balance,
-                              skipped)  # fmt: skip
+                              skipped, costs.spread_model)  # fmt: skip
         trailing.add(bar)  # bar i is history from now on (its close is known)
-    return Result(trades=trades, equity=equity, skipped=dict(sorted(skipped.items())),
-                  settings={"costs": asdict(costs), "start": start, "end": end, "label": LABEL,
+    label = EXECUTION_LABEL if costs.spread_model is not None else LABEL
+    model = costs.spread_model
+    return Result(trades=trades, equity=equity, skipped=dict(sorted(skipped.items())), label=label,
+                  settings={"costs": asdict(costs), "start": start, "end": end, "label": label,
+                            "spread_model": None if model is None else {
+                                "scenario": model.scenario, "rule": model.rule,
+                                "profile_sha256": model.profile_sha256},
                             # without a verified rollover time the swap is not modelled (never invented)
-                            "swap_modelled": costs.rollover_utc is not None})  # fmt: skip
+                            "swap_modelled": costs.rollover_utc is not None or costs.timezone_rule is not None})  # fmt: skip
 
 
 def _minutes(bars: Sequence[Bar]) -> int:
@@ -417,7 +529,7 @@ def _minutes(bars: Sequence[Bar]) -> int:
 def _decide(i: int, bar: Bar, bars: Sequence[Bar], values: dict[str, list[float | None]], ready: int,
             entries: dict[str, Any], filters: Any, trailing: TrailingSpreads, last_friday_close: time | None,
             cooldown_until: int, day_entries: int, risk: Any, day_pnl: float, day_start: float,
-            skipped: Counter[str]) -> tuple[str, int] | None:  # fmt: skip
+            skipped: Counter[str], model: SpreadModel | None = None) -> tuple[str, int] | None:  # fmt: skip
     if i < ready:
         return None
     side = next(
@@ -441,7 +553,15 @@ def _decide(i: int, bar: Bar, bars: Sequence[Bar], values: dict[str, list[float 
         skipped["daily_loss"] += 1
         return None
     if filters is not None:
-        if filters.rollover is not None:
+        if isinstance(filters.rollover, SessionRolloverFilter):
+            if model is None:
+                skipped["no_session"] += 1  # the broker session comes with the profile
+                return None
+            if model.in_session_block(nxt.time, filters.rollover.before_break_minutes,
+                                      filters.rollover.after_open_minutes):  # fmt: skip
+                skipped["rollover_window"] += 1
+                return None
+        elif filters.rollover is not None:
             roll = trailing.rollover(nxt.time.hour, filters.rollover.multiple)
             if roll is None:
                 skipped["no_spread_statistics"] += 1
