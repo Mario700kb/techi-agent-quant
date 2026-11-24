@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -43,9 +44,12 @@ from maq_api.factory import mt5_export
 from maq_api.factory.spec import load
 
 COVERS = {"evidence_indicators": ("C-01", "C-02", "C-03"), "evidence_bid_basis": ("C-07",),
-          "evidence_broker_costs": ("C-18",)}  # fmt: skip
+          "evidence_broker_costs": ("C-18",), "evidence_spread_profile": ("C-16",)}  # fmt: skip
 SATISFIED = {"evidence_indicators": ("PASS",), "evidence_bid_basis": ("PASS",),
-             "evidence_broker_costs": ("RECORDED",)}  # fmt: skip
+             "evidence_broker_costs": ("RECORDED",), "evidence_spread_profile": ("PASS",)}  # fmt: skip
+# a profile is recorded with the operator's statement whether its quotes are the account type's
+# executable prices; only a confirmed, complete profile is a PASS (C-16)
+REPRESENTATIVENESS = ("confirmed", "unconfirmed")
 
 
 class EvidenceError(ValueError):
@@ -217,6 +221,56 @@ def broker_costs(session: Session, version_id: str, *, server: str, commission_p
                                   "source": source.strip()[:300], "operator": operator, "server": clean},
                         result={"swap": swap, "swap_source": "mt5 export header" if latest else None},
                         verdict=verdict)  # fmt: skip
+
+
+def spread_profile_evidence(session: Session, version_id: str, lines: Iterable[bytes], *, server: str,
+                            account_type: str, representativeness: str, source: str,
+                            operator: str | None) -> FactoryTrial:  # fmt: skip
+    """SF-2C, C-16: the execution-spread profile of ONE server and account type, streamed from an
+    MT5 tick export or a live quote log of that server (never another broker's quotes)."""
+    row = _version(session, version_id)
+    spec = load(row.spec)
+    es = spec.costs.execution_spread
+    if es is None:
+        raise EvidenceError("this version has no costs.execution_spread (a v0.3 file is needed)")
+    if account_type != es.account_type:
+        raise EvidenceError(f"the version models a {es.account_type} account, not {account_type!r}")
+    clean = _known_server(session, server)
+    if representativeness not in REPRESENTATIVENESS:
+        raise EvidenceError(f"representativeness must be one of {', '.join(REPRESENTATIVENESS)}")
+    if len(source.strip()) < 5:
+        raise EvidenceError("name the source of the quotes (terminal, account type, how exported)")
+    from maq_api.factory import spread_profile
+
+    try:
+        built = spread_profile.build(
+            lines, pre_break_minutes=es.session_windows.pre_break_minutes,
+            post_open_minutes=es.session_windows.post_open_minutes,
+            min_trading_days=es.calibration.min_trading_days,
+            min_minutes_per_hour=es.calibration.min_minutes_per_hour,
+        )  # fmt: skip
+    except spread_profile.ProfileError as error:
+        raise EvidenceError(str(error)) from None
+    if not built["complete"]:
+        verdict = "FAIL"
+    elif representativeness == "confirmed":
+        verdict = "PASS"
+    else:
+        verdict = "RECORDED"  # complete, but not confirmed as the account's executable prices
+    return append_trial(session, version_id=version_id, dataset_id=None, kind="evidence_spread_profile",
+                        settings={"server": clean, "account_type": account_type,
+                                  "representativeness": representativeness,
+                                  "calibration_source": es.calibration.source,
+                                  "source": source.strip()[:300], "operator": operator},
+                        result=built, verdict=verdict)  # fmt: skip
+
+
+def latest_spread_profile(session: Session, version_id: str, server: str) -> FactoryTrial | None:
+    """The latest PASS profile of ``server`` for ``version_id`` (what an engine run may use)."""
+    rows = session.scalars(select(FactoryTrial).where(
+        FactoryTrial.strategy_version_id == version_id, FactoryTrial.kind == "evidence_spread_profile",
+        FactoryTrial.verdict == "PASS").order_by(FactoryTrial.id.desc()))  # fmt: skip
+    return next((r for r in rows if (r.settings or {}).get("server") == server), None)
 
 
 # the broker server's rule: a fixed offset, or GMT+2 / GMT+3 switching on the US or EU DST dates

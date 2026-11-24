@@ -69,7 +69,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     factory = sub.add_parser(
         "factory", help="Strategy Factory evidence (host only; reads files on stdin)"
     )
-    factory.add_argument("action", choices=["evidence-mt5", "broker-costs", "timezone", "status"])
+    factory.add_argument(
+        "action", choices=["evidence-mt5", "broker-costs", "timezone", "spread-profile", "status"]
+    )
     factory.add_argument("--version", required=True, help="the registered strategy version id")
     factory.add_argument(
         "--commission-per-lot", type=float, help="broker-costs: round trip, per lot"
@@ -89,6 +91,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--ticks-file", help="evidence-mt5: an MT5 tick export of the same server, for C-07"
     )
     factory.add_argument("--ticks-server", help="evidence-mt5: the server of the tick export")
+    factory.add_argument(
+        "--account-type", choices=["standard", "raw"], help="spread-profile: the account type"
+    )
+    factory.add_argument(
+        "--representativeness", choices=["confirmed", "unconfirmed"],
+        help="spread-profile: are these quotes the account type's executable prices?",
+    )  # fmt: skip
     args = parser.parse_args(argv)
 
     from maq_api import logging_setup
@@ -291,6 +300,25 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
                                             rule=args.rule or "", source=args.source,
                                             operator=args.operator)  # fmt: skip
                 result = {"trial": tz.id, "verdict": tz.verdict, "settings": tz.settings}
+            elif args.action == "spread-profile":
+                if not args.account_type or not args.representativeness:
+                    print(
+                        "maq-api factory spread-profile: --account-type and "
+                        "--representativeness are required",
+                        file=sys.stderr,
+                    )
+                    return 2
+                # the tick file is streamed from stdin line by line (never read whole)
+                sp = evidence.spread_profile_evidence(
+                    session, args.version, sys.stdin.buffer, server=args.server or "",
+                    account_type=args.account_type, representativeness=args.representativeness,
+                    source=args.source, operator=args.operator,
+                )  # fmt: skip
+                res = sp.result or {}
+                result = {"trial": sp.id, "verdict": sp.verdict, "settings": sp.settings,
+                          **{k: res.get(k) for k in ("sha256", "first", "last", "trading_days",
+                                                      "integrity", "overall", "profile_sha256",
+                                                      "problems", "profile")}}  # fmt: skip
             else:
                 result = evidence.status(session, args.version, args.server)
     except (evidence.EvidenceError, mt5_export.ExportError, OSError) as error:
