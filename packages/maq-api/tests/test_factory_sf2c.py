@@ -279,3 +279,24 @@ def test_the_mt5_tools_are_demo_only_and_have_no_trade_code() -> None:
             "ACCOUNT_LOGIN",
         ):
             assert forbidden not in text, (path.name, forbidden)
+
+
+# --------------------------------------------------------------------------- source texts (bug fix)
+def test_a_source_over_300_characters_is_refused_never_cut(
+    make_client: Callable[..., TestClient],
+) -> None:
+    """Trial 6 (2026-11-24) was stored cut at 300 characters; a source is now kept whole or refused."""
+    client, v03, _ = _setup(make_client)
+    long, exact = "x" * 301, "y" * 300
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        for call in (
+            lambda src: evidence.broker_costs(db, v03, server="Test-Demo", commission_per_lot=0, currency="USD",
+                                              source=src, operator="op"),
+            lambda src: evidence.timezone_rule(db, v03, server="Test-Demo", rule="fixed_utc", source=src, operator="op"),
+            lambda src: evidence.spread_profile_evidence(db, v03, tick_lines(WEEK), server="Test-Demo",
+                                                         account_type="standard", representativeness="unconfirmed",
+                                                         source=src, operator="op"),
+        ):  # fmt: skip
+            with pytest.raises(evidence.EvidenceError, match="301 characters; the limit is 300"):
+                call(long)
+            assert call(exact).settings["source"] == exact  # stored whole

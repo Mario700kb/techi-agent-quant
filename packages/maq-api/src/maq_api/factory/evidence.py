@@ -56,6 +56,20 @@ class EvidenceError(ValueError):
     pass
 
 
+SOURCE_MAX = 300  # the stored source text; longer details go into a report referenced by its hash
+
+
+def _source(source: str, what: str) -> str:
+    """The source text as given: never cut silently (a cut source can lose its evidence hash)."""
+    clean = source.strip()
+    if len(clean) < 5:
+        raise EvidenceError(f"name the source of the {what}")
+    if len(clean) > SOURCE_MAX:
+        raise EvidenceError(f"the source is {len(clean)} characters; the limit is {SOURCE_MAX}: "
+                            "shorten it and put the details in a report referenced by its sha256")  # fmt: skip
+    return clean
+
+
 def _version(session: Session, version_id: str) -> FactoryStrategyVersion:
     row = session.get(FactoryStrategyVersion, version_id)
     if row is None:
@@ -207,8 +221,7 @@ def broker_costs(session: Session, version_id: str, *, server: str, commission_p
     clean = _known_server(session, server)  # never a row under a mistyped (phantom) server
     if commission_per_lot < 0 or commission_per_lot > 1000:
         raise EvidenceError("commission per lot (round trip) must be 0..1000")
-    if len(source.strip()) < 5:
-        raise EvidenceError("name the source of the commission (document, page, statement)")
+    source = _source(source, "commission (document, page, statement)")
     latest = next((d for d in session.scalars(
         select(FactoryDataset).order_by(FactoryDataset.registered_at.desc()))
         if dataset_server(d) == clean), None)  # fmt: skip
@@ -218,7 +231,7 @@ def broker_costs(session: Session, version_id: str, *, server: str, commission_p
     return append_trial(session, version_id=version_id, dataset_id=latest.id if latest else None,
                         kind="evidence_broker_costs",
                         settings={"commission_per_lot_round_trip": commission_per_lot, "currency": currency,
-                                  "source": source.strip()[:300], "operator": operator, "server": clean},
+                                  "source": source, "operator": operator, "server": clean},
                         result={"swap": swap, "swap_source": "mt5 export header" if latest else None},
                         verdict=verdict)  # fmt: skip
 
@@ -238,8 +251,7 @@ def spread_profile_evidence(session: Session, version_id: str, lines: Iterable[b
     clean = _known_server(session, server)
     if representativeness not in REPRESENTATIVENESS:
         raise EvidenceError(f"representativeness must be one of {', '.join(REPRESENTATIVENESS)}")
-    if len(source.strip()) < 5:
-        raise EvidenceError("name the source of the quotes (terminal, account type, how exported)")
+    source = _source(source, "quotes (terminal, account type, how exported)")
     from maq_api.factory import spread_profile
 
     try:
@@ -261,7 +273,7 @@ def spread_profile_evidence(session: Session, version_id: str, lines: Iterable[b
                         settings={"server": clean, "account_type": account_type,
                                   "representativeness": representativeness,
                                   "calibration_source": es.calibration.source,
-                                  "source": source.strip()[:300], "operator": operator},
+                                  "source": source, "operator": operator},
                         result=built, verdict=verdict)  # fmt: skip
 
 
@@ -285,10 +297,9 @@ def timezone_rule(session: Session, version_id: str, *, server: str, rule: str, 
     clean = _known_server(session, server)
     if rule not in TIMEZONE_RULES:
         raise EvidenceError(f"rule must be one of {', '.join(TIMEZONE_RULES)}")
-    if len(source.strip()) < 5:
-        raise EvidenceError("name the source of the rule (broker document, support answer, date)")
+    source = _source(source, "rule (broker document, support answer, date)")
     return append_trial(session, version_id=version_id, dataset_id=None, kind="evidence_timezone",
-                        settings={"rule": rule, "source": source.strip()[:300], "operator": operator,
+                        settings={"rule": rule, "source": source, "operator": operator,
                                   "server": clean},
                         result={"status": "TIMEZONE_VERIFIED"}, verdict="RECORDED")  # fmt: skip
 
