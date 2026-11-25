@@ -52,6 +52,7 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import SignalPaperTrade
+from maq_api.market_provenance import quote_provenance, server_clause
 from maq_api.services.events import EventRecorder
 from maq_api.status import EventCategory, Severity
 
@@ -301,11 +302,15 @@ def _quote_evidence(monitor: Any, instrument: str, now: datetime, bid: float,
     def iso(value: Any) -> str | None:
         return _aware(value).isoformat() if isinstance(value, datetime) else None
 
-    return {
+    evidence: dict[str, Any] = {
         "poll_now": now.isoformat(), "read_at": datetime.now(UTC).isoformat(),
         "quote_time": iso(getattr(quote, "quote_time", None)),
         "quote_observed_at": iso(getattr(quote, "observed_at", None)), "bid": bid, "ask": ask,
     }  # fmt: skip
+    provenance = quote_provenance(monitor, instrument)
+    if provenance is not None:  # v03.4.8 F-06: the broker account that priced the exit
+        evidence["quote_provenance"] = provenance
+    return evidence
 
 
 def _record(recorder: EventRecorder, session: Session, code: str, message: str,
@@ -331,6 +336,10 @@ def _close(session: Session, recorder: EventRecorder, trade: SignalPaperTrade, p
         slippage = (level - price) * direction
         details.update(exit_level=level, exit_slippage=round(slippage, 10))
     if evidence:
+        exit_server = (evidence.get("quote_provenance") or {}).get("broker_server")
+        entry_server = (details.get("quote_provenance") or {}).get("broker_server")
+        if exit_server and entry_server:  # F-06: entered on one broker, priced out on another
+            evidence = {**evidence, "server_changed": exit_server != entry_server}
         details["exit_evidence"] = evidence
     profit: float | None
     if reason in EXCLUDED_REASONS:
@@ -585,6 +594,7 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                "opposite_signal", spec, now)  # fmt: skip
     ttl = int(final_signal.get("ttl_minutes") or default_ttl_minutes)
     ttl = max(1, min(ttl, MAX_TTL_MINUTES))
+    provenance = quote_provenance(monitor, instrument)  # v03.4.8 F-06 (new rows only)
     trade = SignalPaperTrade(
         run_id=run_id, request_id=request_id, instrument=instrument, broker_symbol=broker_symbol,
         side=side, volume=volume, entry_price=entry, stop_loss=stop, take_profit=target,
@@ -605,7 +615,8 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                  "reward_risk": round(reward_risk, 4) if reward_risk is not None else None,
                  "commission_per_lot": commission,
                  "structure_stop": structure,
-                 "minimum_sl_distance": round(minimum, 10), **facts, **spot_facts},
+                 "minimum_sl_distance": round(minimum, 10), **facts, **spot_facts,
+                 **({"quote_provenance": provenance} if provenance is not None else {})},
     )  # fmt: skip
     session.add(trade)
     session.flush()
@@ -685,6 +696,12 @@ def _aware(when: datetime) -> datetime:
     return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
+def _trade_server(trade: SignalPaperTrade) -> str | None:
+    """The broker server a PAPER position was entered on (None: a legacy or crypto row)."""
+    server = ((trade.details or {}).get("quote_provenance") or {}).get("broker_server")
+    return str(server) if server else None
+
+
 def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime | None = None,
                  base: float = 0.0, start_floor: datetime | None = None,
                  ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:  # fmt: skip
@@ -716,18 +733,25 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
         start = max(start, _aware(start_floor))
     span = max((now - start).total_seconds(), 1.0)
     bucket = max(MIN_BUCKET_SECONDS, span / MAX_CURVE_POINTS)
-    prices: dict[str, tuple[list[float], list[tuple[float, float]]]] = {}
-    for instrument in {t.instrument for t in trades}:
-        rows = session.execute(select(MarketSnapshot.observed_at, MarketSnapshot.bid, MarketSnapshot.ask)
-                               .where(MarketSnapshot.instrument == instrument,
-                                      MarketSnapshot.observed_at >= start - timedelta(seconds=bucket),
-                                      MarketSnapshot.observed_at <= now)
-                               .order_by(MarketSnapshot.observed_at)).all()  # fmt: skip
-        prices[instrument] = ([_aware(r[0]).timestamp() for r in rows],
-                              [(float(r[1]), float(r[2])) for r in rows])  # fmt: skip
+    # v03.4.8 F-02: a position that records its broker server is marked with that server's quotes
+    # only (rows of unknown provenance never count); a legacy position without one keeps the
+    # instrument's quotes, as before.
+    prices: dict[tuple[str, str | None], tuple[list[float], list[tuple[float, float]]]] = {}
+    for instrument, server in {(t.instrument, _trade_server(t)) for t in trades}:
+        query = (select(MarketSnapshot.observed_at, MarketSnapshot.bid, MarketSnapshot.ask)
+                 .where(MarketSnapshot.instrument == instrument,
+                        MarketSnapshot.observed_at >= start - timedelta(seconds=bucket),
+                        MarketSnapshot.observed_at <= now)
+                 .order_by(MarketSnapshot.observed_at))  # fmt: skip
+        if server is not None:
+            query = query.where(server_clause(server))
+        rows = session.execute(query).all()
+        prices[(instrument, server)] = ([_aware(r[0]).timestamp() for r in rows],
+                                        [(float(r[1]), float(r[2])) for r in rows])  # fmt: skip
 
-    def price(instrument: str, side: str, at: float) -> float | None:
-        stamps, quotes = prices.get(instrument, ([], []))
+    def price(trade: SignalPaperTrade, at: float) -> float | None:
+        side = trade.side
+        stamps, quotes = prices.get((trade.instrument, _trade_server(trade)), ([], []))
         index = bisect.bisect_right(stamps, at) - 1
         if index < 0:
             return None
@@ -755,7 +779,7 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
             closes = _aware(t.closed_at).timestamp() if t.closed_at else None
             if opened > at or (closes is not None and closes <= at):
                 continue
-            mark = price(t.instrument, t.side, at)
+            mark = price(t, at)
             facts = t.details or {}
             if mark is None or not facts.get("tick_size"):
                 continue

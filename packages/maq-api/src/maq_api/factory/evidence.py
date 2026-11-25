@@ -46,6 +46,7 @@ from maq_api.db.models import (
 )
 from maq_api.factory import mt5_export
 from maq_api.factory.spec import StrategySpec, load
+from maq_api.market_provenance import GATEWAY_SOURCE, server_clause
 from maq_markets.backtest.metrics import deflated_sharpe
 
 COVERS = {"evidence_indicators": ("C-01", "C-02", "C-03"), "evidence_bid_basis": ("C-07",),
@@ -239,14 +240,19 @@ def mt5_evidence(session: Session, version_id: str, data: bytes, operator: str |
                                   "quotes_server_basis": "named by the operator for the tick file",
                                   "ticks": streamed[1]}  # fmt: skip
     elif gateway == server:
+        # v03.4.8 F-02: only quotes whose recorded provenance is this server (rows of unknown
+        # provenance, recorded before migration 0013, never count), and still only since the
+        # account was activated
         query = select(MarketSnapshot).where(MarketSnapshot.instrument == export.meta["symbol"],
-                                             MarketSnapshot.source == "mt5-gateway",
+                                             MarketSnapshot.source == GATEWAY_SOURCE,
+                                             server_clause(server),
                                              MarketSnapshot.quote_time >= utc[0])  # fmt: skip
         if since is not None:  # only quotes recorded since this account was activated
             query = query.where(MarketSnapshot.observed_at >= since)
         quotes = [(q.quote_time, q.bid, q.ask) for q in session.scalars(query)]
         source = {"quotes_source": "mt5-gateway", "quotes_server": server,
                   "quotes_server_basis": "server of the active gateway account",
+                  "quotes_provenance": "market_snapshots.broker_server",
                   "gateway_quotes_since": since.isoformat() if since else None}  # fmt: skip
     else:
         quotes = []

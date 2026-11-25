@@ -1032,9 +1032,12 @@
       },
       "market_data": {
         "account_kind": "demo",
+        "account_login_masked": "*001",
         "bars": 50,
         "bars_current": false,
         "bars_detail": "last completed bar opened 95604439s ago (limit 1860s for M15)",
+        "broker_company": "MetaQuotes Ltd.",
+        "broker_server": "Sim-Demo",
         "broker_symbol": "EURUSD",
         "first_bar_time": "2023-11-14T22:22:20Z",
         "freshness": "fresh",
@@ -1333,9 +1336,12 @@
         "cost_estimate_usd": null,
         "market_data": {
           "account_kind": "demo",
+          "account_login_masked": "*001",
           "bars": 50,
           "bars_current": false,
           "bars_detail": "last completed bar opened 95604439s ago (limit 1860s for M15)",
+          "broker_company": "MetaQuotes Ltd.",
+          "broker_server": "Sim-Demo",
           "broker_symbol": "EURUSD",
           "first_bar_time": "2023-11-14T22:22:20Z",
           "freshness": "fresh",
@@ -3588,6 +3594,10 @@
     },
     "days": 1,
     "days_window": 28,
+    "excluded": {
+      "other_servers": 0,
+      "unknown_provenance": 0
+    },
     "instrument": "XAUUSD",
     "invalid": 0,
     "overall": {
@@ -3597,10 +3607,13 @@
       "p75": 0.35,
       "p95": 0.35
     },
+    "provenance": "market_snapshots.broker_server",
     "repeated_ticks": 0,
     "representative": false,
     "rows_read": 1,
     "samples": 1,
+    "server": "Sim-Demo",
+    "server_basis": "observed gateway account",
     "source": "mt5-gateway",
     "unit": "price (ask - bid)",
     "weekdays": [
@@ -4649,8 +4662,12 @@
   },
   "market/EURUSD/history": [
     {
+      "account_kind": "demo",
+      "account_login_masked": "*001",
       "ask": 1.08512,
       "bid": 1.085,
+      "broker_company": "MetaQuotes Ltd.",
+      "broker_server": "Sim-Demo",
       "data_origin": "demo",
       "instrument": "EURUSD",
       "observed_at": "2026-11-25T11:58:39.223538Z",

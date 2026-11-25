@@ -397,8 +397,16 @@ class BrokerStatus(Base):
 
 
 class MarketSnapshot(Base):
+    """A recorded quote. Provenance (migration 0013, v03.4.8 F-02): the gateway's live account
+    identity when the quote was read; NULL = unknown (legacy rows, Binance rows). Server-scoped
+    readers (``maq_api.market_provenance.server_clause``) never count a NULL row."""
+
     __tablename__ = "market_snapshots"
-    __table_args__ = (Index("ix_snapshots_instrument_observed", "instrument", "observed_at"),)
+    __table_args__ = (
+        Index("ix_snapshots_instrument_observed", "instrument", "observed_at"),
+        Index("ix_snapshots_instrument_server_observed", "instrument", "broker_server",
+              "observed_at"),
+    )  # fmt: skip
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     instrument: Mapped[str] = mapped_column(String(32))
@@ -408,6 +416,10 @@ class MarketSnapshot(Base):
     observed_at: Mapped[datetime] = mapped_column(default=utcnow)  # when we read it
     source: Mapped[str] = mapped_column(String(32))  # mt5-gateway | fixture
     data_origin: Mapped[str] = mapped_column(String(16))
+    broker_server: Mapped[str | None] = mapped_column(String(128))
+    broker_company: Mapped[str | None] = mapped_column(String(128))
+    account_kind: Mapped[str | None] = mapped_column(String(16))
+    account_login_masked: Mapped[str | None] = mapped_column(String(32))  # never the raw login
 
 
 class DashboardSetting(Base):

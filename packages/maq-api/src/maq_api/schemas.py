@@ -382,6 +382,10 @@ class SnapshotView(Model):
     observed_at: datetime
     source: str
     data_origin: str
+    broker_server: str | None = None  # provenance (v03.4.8); None = unknown or not a broker
+    broker_company: str | None = None
+    account_kind: str | None = None
+    account_login_masked: str | None = None
 
 
 class BarView(Model):

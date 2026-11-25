@@ -65,6 +65,7 @@ from sqlalchemy.orm import Session
 
 from maq_api.db.models import Agent, AiAccount, AnalysisRequest, DashboardSetting
 from maq_api.db.session import Database
+from maq_api.market_provenance import AccountIdentity
 from maq_api.redaction import redact
 from maq_api.services import ai_accounts, ai_costs, api_agents
 from maq_api.services import providers as ai_providers
@@ -638,8 +639,22 @@ class AnalysisService:
                     why_synthetic = f"Demo market data unavailable ({type(error).__name__})"
                 else:
                     extra = await self._fresh_extras(broker, symbol, timeframe)
-                    return self._demo_context(instrument, timeframe, paid, symbol, spec, tick, bars,
-                                              extra)  # fmt: skip
+                    # F-02/F-07: the data must come from the account the monitor observed; a
+                    # switch during the reads (or an unconfirmable account) yields no run data.
+                    observed = snap.identity
+                    confirmed = await self.monitor.read_identity()
+                    if (
+                        observed is not None
+                        and confirmed is not None
+                        and confirmed.same_account(observed)
+                    ):
+                        return self._demo_context(instrument, timeframe, paid, symbol, spec, tick,
+                                                  bars, extra, identity=confirmed)  # fmt: skip
+                    if paid:
+                        raise AnalysisError("no_data", "market data unavailable: the MT5 account "
+                                            "changed or could not be confirmed while the data "
+                                            "were read; nothing was sent to a provider")  # fmt: skip
+                    why_synthetic = "the MT5 account could not be confirmed during the read"
         if paid:
             raise AnalysisError("no_data", "market data unavailable: the MT5 Demo gateway is not connected "
                                 f"({snap.state.value}); research runs need live, fresh DEMO data")  # fmt: skip
@@ -824,6 +839,7 @@ class AnalysisService:
     def _demo_context(
         self, instrument: str, timeframe: str, paid: bool, symbol: str, spec: Any, tick: Any,
         bars: list[Any], extra: dict[str, Any] | None = None,
+        identity: AccountIdentity | None = None,
     ) -> MarketContext:  # fmt: skip
         snap = self.monitor.snapshot
         now = datetime.now(UTC)
@@ -897,6 +913,9 @@ class AnalysisService:
             "last_bar_time": _iso(last_bar), "bars_current": bars_ok, "bars_detail": bars_why,
             "server_time": snap.server_time, "snapshot_taken_at": _iso(now),
         }  # fmt: skip
+        if identity is not None:  # v03.4.8 F-07: the broker account the data were read under
+            provenance.update(broker_server=identity.server, broker_company=identity.company,
+                              account_login_masked=identity.login_masked)  # fmt: skip
         return MarketContext(snapshot, "mt5-gateway", verdict.age_seconds, DataOrigin.DEMO,
                              positions=_legacy_positions(snap.positions),
                              daily_stats=_daily_stats(snap), provenance=provenance)  # fmt: skip
