@@ -10,6 +10,8 @@ maq-api audit head              # "<id> <hash>" of the newest audit event (keep 
 maq-api audit verify-config [--anchor "<id> <hash>"]   # exit 1 if the chain was altered
 maq-api ready [--json] [--require-postgres] [--no-auth]  # readiness (exit 0 ready, 1 not)
 maq-api state snapshot --state-dir DIR --out DIR   # consistent copy of the api state (R5-B5)
+maq-api mt5 audit-servers [--json]   # read only: stored MT5 accounts whose server is NOT on the
+                                # DEMO allowlist (masked logins, no secrets; exit 0 none, 1 found)
 maq-api factory native-parity --m5-file F --native-file F --rule R [--out report.json]
                                 # native M5/M15/H1 parity, read only (exit 0 PASS, 1 not PASS, 2 refused)
 """
@@ -64,6 +66,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     ready.add_argument("--require-postgres", action="store_true",
                        help="not ready unless MAQ_API_DATABASE_URL names PostgreSQL")  # fmt: skip
     ready.add_argument("--no-auth", action="store_true", help="skip the operator/KEK check")
+    mt5 = sub.add_parser("mt5", help="MT5 accounts (read only)")
+    mt5.add_argument("action", choices=["audit-servers"])
+    mt5.add_argument("--json", action="store_true", help="machine-readable report")
     state = sub.add_parser("state", help="the api state directory (kill switch, events.db)")
     state.add_argument("action", choices=["snapshot"])
     state.add_argument("--state-dir", help="the state directory (default: MAQ_STATE_DIR)")
@@ -225,6 +230,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return admin_cli.run(args, settings)
     if args.command == "audit":
         return _audit(args, settings)
+    if args.command == "mt5":
+        return _mt5(args, settings)
     if args.command == "ready":
         return _ready(args, settings)
     if args.command == "state":
@@ -282,6 +289,46 @@ def _db_copy(args: argparse.Namespace) -> int:
             handle.write(text + "\n")
     print(text)
     return 0 if report.ok else 1
+
+
+def _mt5(args: argparse.Namespace, settings: ApiSettings) -> int:
+    """``mt5 audit-servers``: READ ONLY (F-04). Lists stored MT5 accounts whose trade server is
+    not on the DEMO allowlist, with masked logins and without any credential content. Remove
+    them in Settings -> MT5 accounts (Delete); this command never changes anything.
+    Exit 0 = none, 1 = some found (live rows), 2 = cannot check."""
+    from sqlalchemy import inspect
+
+    from maq_api.db.session import Database
+    from maq_api.services.mt5_accounts import servers_off_allowlist
+
+    database = Database(settings.database_url)
+    try:
+        if "broker_accounts" not in inspect(database.engine).get_table_names():
+            print("maq-api mt5: no broker_accounts table", file=sys.stderr)
+            return 2
+        with database.session() as session:
+            rows = servers_off_allowlist(session, frozenset(settings.mt5_demo_servers))
+            session.rollback()  # read only
+    finally:
+        database.dispose()
+    allowed = sorted(settings.mt5_demo_servers)
+    live = [row for row in rows if not row["deleted"]]
+    if args.json:
+        print(json.dumps({"demo_servers": allowed, "off_allowlist": rows}, indent=2))
+    else:
+        print(f"DEMO server allowlist: {', '.join(allowed)}")
+        if not rows:
+            print("no stored MT5 account is on another server")
+        for row in rows:
+            state = "DELETED (sealed password kept)" if row["deleted"] else (
+                "ACTIVE" if row["is_active"] else "stored")  # fmt: skip
+            print(f"- {row['id'][:8]}  {row['label']!r}  server={row['server']}  "
+                  f"login={row['login_masked']}  {state}  status={row['status']}  "
+                  f"password_stored={'yes' if row['credential_stored'] else 'no'}")  # fmt: skip
+        if live:
+            print(f"{len(live)} live account(s) off the allowlist: remove them in Settings -> MT5 "
+                  "accounts (Delete). They can no longer be activated.")  # fmt: skip
+    return 1 if live else 0
 
 
 def _audit(args: argparse.Namespace, settings: ApiSettings) -> int:

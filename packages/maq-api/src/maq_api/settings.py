@@ -36,6 +36,9 @@
 ``MAQ_GATEWAY_CA_BUNDLE``          CA/certificate file for an ``https://`` gateway.
 ``MAQ_GATEWAY_ADMIN_TOKEN_FILE``   the gateway ADMIN token (account switching, ADR-0018 §5).
 ``MAQ_GATEWAY_TIMEOUT_SECONDS``    Per-request timeout to the gateway (default 5).
+``MAQ_MT5_DEMO_SERVERS``           Exact DEMO trade servers an MT5 account may be stored for and
+                                   logged into (comma-separated; default MetaQuotes-Demo,
+                                   ICMarketsSC-Demo). Empty or malformed: refused (v03.4.8 F-04).
 ``MAQ_API_ENABLE_PAID_ANALYSIS``   ``1`` lets the operator start AI analysis runs
                                    (each run still needs its own confirmation).
 ``MAQ_API_INSTRUMENTS``            Default instrument list (comma-separated).
@@ -88,6 +91,7 @@ from urllib.parse import urlsplit
 from sqlalchemy.engine import make_url
 
 from maq_api.secret_files import SettingsError, secret_setting
+from maq_core.demo_servers import DEFAULT_DEMO_SERVERS, DemoServerError, demo_servers_from_env
 from maq_core.paths import project_root
 
 DEFAULT_INSTRUMENTS = (
@@ -217,6 +221,9 @@ class ApiSettings:
     gateway_ca_bundle: str | None = None
     gateway_admin_token: str | None = field(default=None, repr=False)
     gateway_timeout_seconds: int = 5
+    # v03.4.8 F-04: exact DEMO trade servers an MT5 credential may be stored for and sent to
+    # (MAQ_MT5_DEMO_SERVERS; maq_core.demo_servers). Never a suffix rule.
+    mt5_demo_servers: frozenset[str] = DEFAULT_DEMO_SERVERS
     paid_analysis_enabled: bool = False
     host: str = "127.0.0.1"
     port: int = 8000
@@ -320,6 +327,10 @@ class ApiSettings:
         ):
             raise SettingsError("MAQ_GATEWAY_ADMIN_TOKEN_FILE: at least 16 characters and not "
                                 "the read token")  # fmt: skip
+        try:
+            mt5_demo_servers = demo_servers_from_env(env)
+        except DemoServerError as error:
+            raise SettingsError(str(error)) from None
         hosts_raw = _list(env, "MAQ_API_ALLOWED_HOSTS", ())
         public_origin = env.get("MAQ_API_PUBLIC_ORIGIN") or None
         kek_file = env.get("MAQ_API_KEK_FILE") or None
@@ -345,6 +356,7 @@ class ApiSettings:
             gateway_ca_bundle=env.get("MAQ_GATEWAY_CA_BUNDLE") or None,
             gateway_admin_token=gateway_admin.value,
             gateway_timeout_seconds=_int(env, "MAQ_GATEWAY_TIMEOUT_SECONDS", 5, 1, 60),
+            mt5_demo_servers=mt5_demo_servers,
             paid_analysis_enabled=env.get("MAQ_API_ENABLE_PAID_ANALYSIS") == "1",
             host=env.get("MAQ_API_HOST", "127.0.0.1"),
             port=_int(env, "MAQ_API_PORT", 8000, 1, 65535),

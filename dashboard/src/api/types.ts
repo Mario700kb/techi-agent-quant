@@ -343,6 +343,20 @@ export interface BrokerView {
   gateway_uptime_seconds: number | null;
   /** Is the terminal on the dashboard's active MT5 account (ADR-0018 §5)? null = no account stored. */
   managed_account?: { state: "managed" | "switching" | "not_managed"; terminal_label: string | null; active_label: string | null } | null;
+  /** v03.4.8: the MT5 account transition state (one switch at a time; degraded = data held). */
+  account_transition?: AccountTransitionView | null;
+}
+
+/** v03.4.8 F-01/F-03: the api's MT5 account transition state (services/account_transition.py). */
+export interface AccountTransitionView {
+  state: "idle" | "activating" | "reconciling" | "verifying" | "rolling_back" | "degraded";
+  since: string;
+  /** Why it is degraded (server text). */
+  detail: string | null;
+  operation: "activation" | "reconcile" | null;
+  account_label: string | null;
+  started_at: string | null;
+  last: { operation: string; account_label: string | null; result: string; finished_at: string } | null;
 }
 
 /** The gateway's report of the trade server's UTC offset. */
@@ -1031,12 +1045,18 @@ export interface Mt5AccountView {
   last_success_at: string | null;
   version: number;
   updated_at: string | null;
+  /** v03.4.8 F-04: the server is on the DEMO server allowlist (otherwise it can never be activated). */
+  server_allowed?: boolean;
 }
 
 export interface Mt5AccountsView {
   accounts: Mt5AccountView[];
   /** The gateway admin route is configured (MAQ_GATEWAY_ADMIN_TOKEN_FILE). */
   gateway_admin: boolean;
+  /** v03.4.8 F-04: the exact DEMO trade servers accounts may be stored for (MAQ_MT5_DEMO_SERVERS). */
+  demo_servers?: string[];
+  /** v03.4.8 F-01/F-03: the account transition state. */
+  transition?: AccountTransitionView;
   reauth_expires_at: string | null;
   reauth_window_seconds: number;
   notice: string;

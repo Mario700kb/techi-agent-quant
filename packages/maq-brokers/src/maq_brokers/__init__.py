@@ -2,6 +2,7 @@
 
 from maq_brokers.base import (
     AccountNotAllowedError,
+    AccountTransitionError,
     Broker,
     BrokerConnectionError,
     BrokerError,
@@ -25,6 +26,7 @@ __version__ = "0.1.0"
 
 __all__ = [
     "AccountNotAllowedError",
+    "AccountTransitionError",
     "Broker",
     "BrokerConnectionError",
     "BrokerError",

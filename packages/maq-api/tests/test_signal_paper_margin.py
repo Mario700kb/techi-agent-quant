@@ -301,11 +301,11 @@ class TestRounding:
 
 
 class TestMonitorAccountFreshness:
-    def monitor(self, **snap: Any) -> Any:
+    def monitor(self, held: str | None = None, **snap: Any) -> Any:
         data: dict[str, Any] = {"account": SimpleNamespace(leverage=500), "account_at": NOW,
                                 "state": ConnectionState.CONNECTED}  # fmt: skip
         data.update(snap)
-        return SimpleNamespace(snapshot=SimpleNamespace(**data),
+        return SimpleNamespace(snapshot=SimpleNamespace(**data), held=lambda: held,
                                settings=SimpleNamespace(stale_after_seconds=120))  # fmt: skip
 
     def check(self, monitor: Any, now: datetime) -> Any:
@@ -328,6 +328,13 @@ class TestMonitorAccountFreshness:
     def test_refusals(self, snap: dict[str, Any], later: int, code: RefusalCode) -> None:
         problem = self.check(self.monitor(**snap), NOW + timedelta(seconds=later))
         assert isinstance(problem, SizingRefused) and problem.code is code
+
+    def test_an_account_transition_refuses_even_a_just_read_account(self) -> None:
+        # v03.4.8 F-01 x sizing: a switch that began after the last poll makes the kept account
+        # unusable at once; the snapshot still says CONNECTED until the next poll.
+        problem = self.check(self.monitor(held="activating"), NOW)
+        assert isinstance(problem, SizingRefused)
+        assert problem.code is RefusalCode.ACCOUNT_DATA_STALE and "activating" in problem.detail
 
 
 def test_a_refusal_is_the_english_reason_plus_a_code() -> None:

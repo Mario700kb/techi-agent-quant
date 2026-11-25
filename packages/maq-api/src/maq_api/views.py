@@ -279,6 +279,7 @@ def broker_view(ctx: AppContext) -> BrokerView:
         gateway_execution=snap.gateway_execution,
         account=AccountView.model_validate(account) if account else None,
         managed_account=_managed(ctx, account),
+        account_transition=ctx.mt5_transitions.view(),
     )
 
 

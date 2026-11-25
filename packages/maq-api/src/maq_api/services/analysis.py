@@ -641,10 +641,15 @@ class AnalysisService:
             )
         snap = self.monitor.snapshot
         broker = self.monitor._broker
+        hold = self.monitor.held()  # v03.4.8: an MT5 account switch runs or failed
+        if hold is not None and paid:
+            raise AnalysisError("no_data", f"market data unavailable: {hold}")
         live = (
-            snap.state in (ConnectionState.CONNECTED, ConnectionState.STALE) and broker is not None
+            snap.state in (ConnectionState.CONNECTED, ConnectionState.STALE)
+            and broker is not None
+            and hold is None
         )
-        why_synthetic = f"the MT5 Demo gateway is {snap.state.value.replace('_', ' ')}"
+        why_synthetic = hold or f"the MT5 Demo gateway is {snap.state.value.replace('_', ' ')}"
         if live and snap.account is not None and snap.account.kind.value == "demo":
             assert broker is not None
             symbol = resolve_symbol(

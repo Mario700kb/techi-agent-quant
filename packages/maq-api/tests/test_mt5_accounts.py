@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -32,6 +33,7 @@ TOKEN, ADMIN = "r" * 32, "a" * 32
 T0 = datetime(2026, 11, 18, 12, tzinfo=UTC)
 DEMO_PASS = "synthetic-demo-pass"
 OTHER_PASS = "synthetic-other-pass"
+SERVERS = frozenset({"Boot-Demo", "Mq-Demo", "Lying-Demo"})  # the DEMO allowlist of these tests
 
 
 @pytest.fixture
@@ -44,9 +46,11 @@ def gateway() -> Iterator[tuple[SimulatedTerminal, TestClient]]:
     sim.add_account(20000002, DEMO_PASS, "Mq-Demo")
     sim.add_account(30000003, OTHER_PASS, "Mq-Demo")
     sim.add_account(40000004, DEMO_PASS, "Real-Srv", trade_mode=c.ACCOUNT_TRADE_MODE_REAL)
+    # allowlisted by mistake, but the account is REAL: the post-login check must still refuse it
+    sim.add_account(50000005, DEMO_PASS, "Lying-Demo", trade_mode=c.ACCOUNT_TRADE_MODE_REAL)
     broker = Mt5Broker(sim, clock=ManualClock(T0))
     asyncio.run(broker.connect())
-    app = create_gateway(broker, token=TOKEN, admin_token=ADMIN,
+    app = create_gateway(broker, token=TOKEN, admin_token=ADMIN, demo_servers=SERVERS,
                          bootstrap_account=(10000001, "boot-pass", "Boot-Demo"))  # fmt: skip
     with TestClient(app, base_url="http://gw") as client:
         yield sim, client
@@ -63,8 +67,13 @@ def api(client: TestClient, gateway: tuple[SimulatedTerminal, TestClient]) -> Te
                               headers={"content-type": answer.headers.get("content-type", "")})  # fmt: skip
 
     context = client.app.state.context  # type: ignore[attr-defined]
+    context.settings = replace(context.settings, mt5_demo_servers=SERVERS)
     context.gateway_admin = GatewayAdmin(url="http://gw", admin_token=ADMIN, read_token=TOKEN,
                                          transport=httpx.MockTransport(forward))  # fmt: skip
+    context.mt5_reconciler = Mt5Reconciler(context.database, context.gateway_admin,
+                                           lambda: context.auth.store(),
+                                           transitions=context.mt5_transitions,
+                                           allowed=lambda: SERVERS)  # fmt: skip
     return client
 
 
@@ -135,7 +144,7 @@ class TestActivate:
         self, api: TestClient, gateway: tuple[SimulatedTerminal, TestClient]
     ) -> None:
         sim, _ = gateway
-        real = add(api, login="40000004", server="Real-Srv", label="Real one").json()
+        real = add(api, login="50000005", server="Lying-Demo", label="Real one").json()
         refused = api.post(f"{API}/{real['id']}/activate", json=reauth(api))
         assert refused.status_code == 409 and refused.json()["error"] == "login_rejected"
         assert refused.json()["is_active"] is False and refused.json()["status"] == "rejected"
@@ -151,7 +160,8 @@ class TestActivate:
         assert failed.status_code == 502 and failed.json()["error"] == "login_failed"
         assert failed.json()["is_active"] is False and "not-the-password" not in failed.text
 
-    def test_without_the_admin_route_activation_is_refused(self, client: TestClient) -> None:
+    def test_without_the_admin_route_activation_is_refused(self, make_client: Any) -> None:
+        client = make_client(mt5_demo_servers=SERVERS)
         created = add(client).json()
         refused = client.post(f"{API}/{created['id']}/activate", json=reauth(client))
         assert refused.status_code == 409 and refused.json()["error"] == "gateway_admin_unavailable"
@@ -185,7 +195,9 @@ class TestReconcile:
         context = api.app.state.context  # type: ignore[attr-defined]
         now = [100.0]
         reconciler = Mt5Reconciler(context.database, context.gateway_admin,
-                                   lambda: context.auth.store(), clock=lambda: now[0])  # fmt: skip
+                                   lambda: context.auth.store(), clock=lambda: now[0],
+                                   transitions=context.mt5_transitions,
+                                   allowed=lambda: SERVERS)  # fmt: skip
         assert reconciler.tick() == "ok"
         sim.login(10000001, "boot-pass", "Boot-Demo")  # a restart came back on another account
         assert reconciler.tick() == "connected"
@@ -205,9 +217,7 @@ class TestReconcile:
 
     def test_no_active_account_means_nothing_to_do(self, api: TestClient) -> None:
         context = api.app.state.context  # type: ignore[attr-defined]
-        reconciler = Mt5Reconciler(context.database, context.gateway_admin,
-                                   lambda: context.auth.store())  # fmt: skip
-        assert reconciler.tick() == "idle"
+        assert context.mt5_reconciler.tick() == "idle"
 
 
 def test_the_admin_token_must_differ_from_the_read_token(settings: Any, tmp_path: Any) -> None:

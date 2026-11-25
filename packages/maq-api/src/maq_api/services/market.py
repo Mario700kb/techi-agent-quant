@@ -19,6 +19,12 @@ the token). The API may run on the same Windows machine (gateway on
   capped); the next attempt time is reported.
 * **Broker symbol names.** ``XAUUSD`` is resolved to the broker's name
   (``XAUUSD.a``, ``XAUUSDm`` …) from the gateway's symbol list.
+* **Account transitions (v03.4.8, F-01/F-03).** While an MT5 account switch runs, the
+  account state is degraded, the gateway reports its session switching/degraded, or the
+  terminal is not on the database's active DEMO row (``account_gate``), the link is held:
+  ``disconnected`` with the reason, no positions, deals or symbol specs, and no quote counts as
+  current, so analysis, the risk decision and PAPER decisions get no live data. No backoff: the
+  next poll looks again.
 * **Freshness.** Every quote is classified by ``services.freshness``
   (fresh / stale / market closed / unavailable) with a per-symbol threshold.
   The gateway's report of the trade server's UTC offset is kept, so a wrong
@@ -56,6 +62,7 @@ from maq_api.settings import ApiSettings
 from maq_api.status import ConnectionState, DataOrigin, EventCategory, Severity
 from maq_brokers.base import (
     AccountNotAllowedError,
+    AccountTransitionError,
     Broker,
     BrokerConnectionError,
     BrokerError,
@@ -197,6 +204,13 @@ class MarketMonitor:
         self._lock = asyncio.Lock()
         self._last_identity: AccountIdentity | None = None  # survives failures and rejections
         self._identity_changes: list[tuple[AccountIdentity, AccountIdentity, str]] = []
+        # v03.4.8: set by the AppContext (services.account_transition / AppContext.account_hold)
+        self.transition_hold: Callable[[], str | None] | None = None
+        self.account_gate: Callable[[str | None, str | None], str | None] | None = None
+
+    def held(self) -> str | None:
+        """Why the terminal's data must not be used right now (an account transition), or None."""
+        return self.transition_hold() if self.transition_hold is not None else None
 
     @property
     def configured(self) -> bool:
@@ -265,6 +279,10 @@ class MarketMonitor:
             self._age_out(now)
             return  # backing off after a failure
         snap.checked_at = now
+        hold = self.held()
+        if hold is not None:  # an account switch runs (or failed): do not read the terminal
+            await self._hold(hold)
+            return
         await self._health()
         start = time.perf_counter()
         try:
@@ -277,6 +295,9 @@ class MarketMonitor:
             link = await self._broker.link_status()
         except AccountNotAllowedError as error:
             await self._reject(error.kind, now)
+            return
+        except AccountTransitionError as error:  # the gateway's own session is not idle
+            await self._hold(str(error))
             return
         except BrokerConnectionError as error:
             await self._fail(ConnectionState.DISCONNECTED, str(error), now)
@@ -292,10 +313,15 @@ class MarketMonitor:
             await self._reject(account.kind.value, now)
             return
         identity = self._identity_from(account, link)
+        login_masked = (link or {}).get("login_masked") or mask_login(account.login)
+        hold = self.account_gate(account.server, login_masked) if self.account_gate else None
+        if hold is not None:  # not (yet) the active DEMO row: nothing from it is used
+            await self._hold(hold)
+            return
         self._observe_identity(identity, now, "observed at the start of a poll")
         snap.latency_ms = (time.perf_counter() - start) * 1000
         snap.account, snap.account_at, snap.rejected_kind = account, now, None
-        snap.login_masked = (link or {}).get("login_masked") or mask_login(account.login)
+        snap.login_masked = login_masked
         snap.terminal = (link or {}).get("terminal")
         snap.server_time = (link or {}).get("server_time")
         snap.gateway_platform = (link or {}).get("platform")
@@ -496,6 +522,10 @@ class MarketMonitor:
         failed poll keeps the last account object, so its age decides, never its presence.
         """
         snap = self.snapshot
+        held = self.held()  # an account switch began since the last poll (F-01)
+        if held is not None:
+            return SizingRefused(RefusalCode.ACCOUNT_DATA_STALE,
+                                 f"MT5 account transition: {held}"[:200])  # fmt: skip
         if snap.account is None or snap.account_at is None:
             return SizingRefused(RefusalCode.ACCOUNT_DATA_UNAVAILABLE,
                                  "no broker account snapshot")  # fmt: skip
@@ -510,11 +540,24 @@ class MarketMonitor:
                                  f"(limit {int(limit)} s)")  # fmt: skip
         return None
 
+    async def _hold(self, detail: str) -> None:
+        """The account is switching or not verified: keep nothing usable from the terminal."""
+        snap = self.snapshot
+        snap.state, snap.detail = ConnectionState.DISCONNECTED, detail[:500]
+        snap.positions, snap.positions_error = None, "MT5 account not verified"
+        snap.deals, snap.deals_error = None, "MT5 account not verified"
+        snap.specs.clear()  # the next account's contract is read fresh
+        snap.terminal = None
+        snap.next_retry_at = None  # no backoff: the next poll looks again
+        self._deals_read_at = None
+        await self.close()
+
     def verdict(self, instrument: str, *, now: datetime | None = None) -> Verdict:
         """Freshness of the kept quote for ``instrument`` (one classifier for every consumer)."""
         snap = self.snapshot
         quote = snap.quotes.get(instrument)
         connected = snap.state in (ConnectionState.CONNECTED, ConnectionState.STALE)
+        connected = connected and self.held() is None  # a switch began since the last poll
         return classify(
             instrument,
             quote.quote_time if quote and quote.bid and quote.ask else None,

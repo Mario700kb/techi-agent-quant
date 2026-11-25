@@ -52,6 +52,19 @@ class BrokerConnectionError(BrokerError):
     """The broker could not be reached; the outcome of the call is unknown."""
 
 
+class AccountTransitionError(BrokerConnectionError):
+    """The gateway is switching the terminal's account, or its account state is degraded.
+
+    v03.4.8 (F-01/F-03): no data is served while the terminal's account is not verified. ``state``
+    is the gateway's session state (``switching``, ``restoring`` or ``degraded``). A subclass of
+    :class:`BrokerConnectionError`: callers that do not know it treat it as "not reachable".
+    """
+
+    def __init__(self, state: str, detail: str = "") -> None:
+        self.state, self.detail = state, detail
+        super().__init__(f"the gateway account is {state}" + (f": {detail}" if detail else ""))
+
+
 class UnknownSymbolError(BrokerError):
     def __init__(self, symbol: str) -> None:
         super().__init__(f"unknown symbol {symbol!r}")
