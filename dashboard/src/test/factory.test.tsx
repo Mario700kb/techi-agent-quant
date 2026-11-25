@@ -54,7 +54,7 @@ describe("Strategy Factory", () => {
   it("registers a bundled version, then shows its rules and open decisions", async () => {
     const data = { "factory/strategies": UNREGISTERED, "factory/versions/:id": DETAIL, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] };
     const { calls } = mockApi(scenarios.loaded, data);
-    renderApp("/factory");
+    renderApp("/factory?tab=strategies");
     expect(await screen.findByText("Strategy versions")).toBeInTheDocument();
     expect(await screen.findByText(FILE)).toBeInTheDocument();
     expect(screen.getAllByText("2 open decisions").length).toBeGreaterThan(0);
@@ -77,7 +77,7 @@ describe("Strategy Factory", () => {
     const detail = { ...DETAIL, spec: { ...DETAIL.spec, conventions: [{ ...DETAIL.spec.conventions[0]!, status: "resolved" as const, decision: "fixed", requires: ["MT5 comparison"] }] },
       satisfied: { "C-01": { trial: 3, kind: "evidence_indicators", verdict: "PASS", at: "2026-11-23T12:00:00Z" } } };
     mockApi(scenarios.loaded, { "factory/strategies": REGISTERED, "factory/versions/:id": detail, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
-    renderApp("/factory");
+    renderApp("/factory?tab=strategies");
     await userEvent.click(await screen.findByText("SF-XAU-M5-MOM-001"));
     expect(await screen.findByText(ID)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Register version" })).toBeNull();
@@ -93,7 +93,7 @@ describe("Strategy Factory", () => {
         "ICMarketsSC-Demo": { satisfied: { "C-01": { trial: 7, kind: "evidence_indicators", verdict: "PASS", at } }, open: [], timezone: { status: "TIMEZONE_VERIFIED", rule: "gmt2_gmt3_us_dst", trial: 9 }, backtest_ready: false, evidence_rows: 4 },
       } };
     mockApi(scenarios.loaded, { "factory/strategies": REGISTERED, "factory/versions/:id": detail, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
-    renderApp("/factory");
+    renderApp("/factory?tab=strategies");
     await userEvent.click(await screen.findByText("SF-XAU-M5-MOM-001"));
     expect(await screen.findByText("Evidence per broker server")).toBeInTheDocument();
     expect(screen.getByText("gmt2_gmt3_us_dst")).toBeInTheDocument();
@@ -105,7 +105,7 @@ describe("Strategy Factory", () => {
 
   it("shows the measured spread per hour and says when it is not representative", async () => {
     const { calls } = mockApi(scenarios.loaded, { "factory/strategies": UNREGISTERED, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
-    renderApp("/factory");
+    renderApp("/factory?tab=market-costs");
     expect(await screen.findByText("Not representative yet")).toBeInTheDocument();
     expect(screen.getByText("23:00")).toBeInTheDocument();
     expect(screen.getAllByText("1.750").length).toBeGreaterThan(0);
@@ -120,9 +120,10 @@ describe("Strategy Factory", () => {
     const data = JSON.parse(JSON.stringify(scenarios.loaded)) as Scenario;
     (data.settings as { preferences: Record<string, unknown> }).preferences.language = "sq";
     mockApi(data, { "factory/strategies": UNREGISTERED, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
-    renderApp("/factory");
+    renderApp("/factory?tab=strategies");
     expect(await screen.findByText("Versionet e strategjive")).toBeInTheDocument();
-    expect(screen.getByText("Ende jo përfaqësues")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Kostot e tregut" }));
+    expect(await screen.findByText("Ende jo përfaqësues")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /Fabrika e strategjive/ }).length).toBeGreaterThan(0);
   });
 });
@@ -131,7 +132,7 @@ describe("Strategy Factory · a decided version", () => {
   it("says it is decided and lists the evidence still needed", async () => {
     const decided = { ...SUMMARY, version: "0.2", open_conventions: 0, evidence_needed: 6 };
     mockApi(scenarios.loaded, { "factory/strategies": { versions: [], bundled: [{ file: "SF-XAU-M5-MOM-001.v0.2.yaml", valid: true, registered: false, ...decided }] }, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
-    renderApp("/factory");
+    renderApp("/factory?tab=strategies");
     expect(await screen.findByText("decided · 6 evidence item(s) needed")).toBeInTheDocument();
   });
 });
@@ -141,7 +142,7 @@ describe("Strategy Factory · evidence of two broker servers (IC-2a audit)", () 
     const decided = { ...SUMMARY, version: "0.2", open_conventions: 0, evidence_needed: null, evidence_needed_by_server: { "MetaQuotes-Demo": 2, "ICMarketsSC-Demo": 3 }, ready_servers: [] };
     const listed: FactoryStrategies = { versions: [{ ...decided, registered_at: DETAIL.registered_at, registered_by: "op-1", source_file: FILE }], bundled: [] };
     mockApi(scenarios.loaded, { "factory/strategies": listed, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
-    renderApp("/factory");
+    renderApp("/factory?tab=strategies");
     expect(await screen.findByText("decided · evidence needed per server: ICMarketsSC-Demo 3 · MetaQuotes-Demo 2")).toBeInTheDocument();
     expect(screen.queryByText(/0 evidence item/)).toBeNull();
   });
@@ -150,7 +151,7 @@ describe("Strategy Factory · evidence of two broker servers (IC-2a audit)", () 
     const ready = { ...SUMMARY, version: "0.2", open_conventions: 0, evidence_needed: null, evidence_needed_by_server: { "MetaQuotes-Demo": 2, "ICMarketsSC-Demo": 0 }, ready_servers: ["ICMarketsSC-Demo"] };
     const listed: FactoryStrategies = { versions: [{ ...ready, registered_at: DETAIL.registered_at, registered_by: "op-1", source_file: FILE }], bundled: [] };
     mockApi(scenarios.loaded, { "factory/strategies": listed, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
-    renderApp("/factory");
+    renderApp("/factory?tab=strategies");
     expect(await screen.findByText("ready for a backtest on ICMarketsSC-Demo")).toBeInTheDocument();
   });
 });
@@ -183,7 +184,7 @@ describe("Strategy Factory · a version in a newer format (rollback compatibilit
       blockers: ["newer specification format: this build cannot read this version (use a newer build)"], open_conventions: 0, evidence_needed: null };
     const listed: FactoryStrategies = { versions: [{ ...unreadable, registered_at: DETAIL.registered_at, registered_by: "op-1", source_file: "future.yaml" }], bundled: [] };
     mockApi(scenarios.loaded, { "factory/strategies": listed, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
-    renderApp("/factory");
+    renderApp("/factory?tab=strategies");
     expect(await screen.findByText("newer format: not readable by this build")).toBeInTheDocument();
   });
 });

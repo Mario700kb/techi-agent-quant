@@ -2,7 +2,7 @@
 // (recorded rows) or the existing /overview (broker, execution locks); nothing is invented, and an
 // absent value is shown as such. Readiness, backtest outcome and trading eligibility stay three
 // separate statuses. Research only: no control on this page starts a backtest, PAPER or an order.
-import { useFactoryResearch, useOverview } from "../../api/hooks";
+import { useOverview } from "../../api/hooks";
 import type {
   ResearchArtifact,
   ResearchBacktest,
@@ -12,13 +12,11 @@ import type {
   ResearchOverview,
   ResearchVersionStatus,
 } from "../../api/types";
-import { useState } from "react";
+import type { ReactNode } from "react";
 import { DASH } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { LineChart } from "../LineChart";
-import { CampaignPanel } from "./Campaigns";
-import { MarketResearch } from "./MarketResearch";
-import { Badge, Card, cx, DataTable, EmptyState, Grid, LimitGauge, Notice, QueryView, Stat, Timeline } from "../ui";
+import { Badge, Card, cx, DataTable, EmptyState, Grid, LimitGauge, Notice, Stat, Timeline } from "../ui";
 
 const GATES: Array<[keyof ResearchGateRow["gates"], string]> = [
   ["G1_expectancy", "G1 expectancy > 0"],
@@ -28,7 +26,7 @@ const GATES: Array<[keyof ResearchGateRow["gates"], string]> = [
   ["G5_trades", "G5 ≥ 100 trades"],
 ];
 
-function num(value: number | null | undefined, digits = 2): string {
+export function num(value: number | null | undefined, digits = 2): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
   // a tiny probability is shown as it is (1.9e-7), never rounded to a misleading 0.000000
   if (value !== 0 && Math.abs(value) < 10 ** -digits) return value.toExponential(1);
@@ -40,7 +38,7 @@ function dsrText(value: number | null | undefined): string {
   return value === 0 ? "<1e-12" : num(value, 6);
 }
 
-function short(hash: string | null | undefined): string {
+export function short(hash: string | null | undefined): string {
   return hash ? `${hash.slice(0, 12)}…` : DASH;
 }
 
@@ -59,26 +57,34 @@ export function StatusTriple({ v }: { v: ResearchVersionStatus }) {
   );
 }
 
-function Kpis({ data }: { data: ResearchOverview }) {
+export function Kpis({ data }: { data: ResearchOverview }) {
   const accepted = data.candidates.filter((c) => c.status === "accepted").length;
   const refused = data.candidates.filter((c) => c.status === "refused").length;
   const spent = data.campaigns.reduce((sum, c) => sum + c.budget.usd_spent, 0);
   const runs = data.accounting.reduce((sum, a) => sum + a.backtest_runs, 0);
   const passing = data.backtests.filter((b) => b.verdict === "PASS").length;
   const generated = data.versions.filter((v) => v.source === "generated").length;
+  // eligibility is the recorded status (GET /factory/research), never inferred from a verdict
+  const qualified = data.versions.filter((v) => v.eligibility.eligible).length;
+  const tiles: Array<[string, ReactNode, string]> = [
+    ["Strategy versions", data.versions.length, `${generated} AI-generated, immutable`],
+    ["Qualified strategies", qualified, `of ${data.versions.length} versions eligible for promotion`],
+    ["Backtest trials", data.backtests.length, `${passing} passing`],
+    ["Configurations counted (N)", runs, "program-wide, failures included"],
+    ["Research campaigns", data.campaigns.length, data.campaigns.length ? "pre-registered" : "none yet"],
+    ["AI candidates", `${accepted} / ${refused}`, "accepted / refused"],
+    ["AI generation spend", `${spent.toFixed(4)} USD`, "recorded per call"],
+  ];
   return (
-    <Grid className="grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
-      <Card padded><Stat label="Strategy versions" value={data.versions.length} hint={`${generated} AI-generated, immutable`} /></Card>
-      <Card padded><Stat label="Backtest trials" value={data.backtests.length} hint={`${passing} passing`} /></Card>
-      <Card padded><Stat label="Configurations counted (N)" value={runs} hint="program-wide, failures included" /></Card>
-      <Card padded><Stat label="Research campaigns" value={data.campaigns.length} hint={data.campaigns.length ? "pre-registered" : "none yet"} /></Card>
-      <Card padded><Stat label="AI candidates" value={`${accepted} / ${refused}`} hint="accepted / refused" /></Card>
-      <Card padded><Stat label="AI generation spend" value={`${spent.toFixed(4)} USD`} hint="recorded per call" /></Card>
-    </Grid>
+    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-4 xl:grid-cols-7" aria-label="Research totals">
+      {tiles.map(([label, value, hint]) => (
+        <div key={label} className="bg-surface px-3 py-2.5"><Stat label={label} value={value} hint={hint} tone="neutral" /></div>
+      ))}
+    </div>
   );
 }
 
-function Pipeline({ data }: { data: ResearchOverview }) {
+export function Pipeline({ data }: { data: ResearchOverview }) {
   const t = useT();
   const generated = data.candidates.length;
   const stages: Array<{ name: string; count: number | null; note: string }> = [
@@ -92,11 +98,11 @@ function Pipeline({ data }: { data: ResearchOverview }) {
   ];
   return (
     <Card title="Research pipeline" subtitle="Each stage counts recorded rows only">
-      <ol className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7" aria-label="Research pipeline">
+      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7" aria-label="Research pipeline">
         {stages.map((s, i) => (
-          <li key={s.name} className={cx("rounded-lg border border-line bg-surface-2 p-3", s.count === null && "opacity-60")}>
+          <li key={s.name} className={cx("rounded-lg border border-line bg-surface-2 px-2.5 py-2", s.count === null && "opacity-60")}>
             <div className="text-[11px] font-medium uppercase tracking-wide text-ink-3">{i + 1}. {t(s.name)}</div>
-            <div className="num mt-1 text-xl font-semibold text-ink">{s.count === null ? DASH : s.count}</div>
+            <div className="num text-lg font-semibold text-ink">{s.count === null ? DASH : s.count}</div>
             <div className="text-[11px] text-ink-3">{t(s.note)}</div>
           </li>
         ))}
@@ -105,12 +111,14 @@ function Pipeline({ data }: { data: ResearchOverview }) {
   );
 }
 
-function VersionStatuses({ versions }: { versions: ResearchVersionStatus[] }) {
+export function VersionStatuses({ versions, selected, onSelect }: { versions: ResearchVersionStatus[]; selected?: string | null; onSelect?: (id: string) => void }) {
   return (
-    <Card title="Strategy status" subtitle="Readiness, backtest outcome and trading eligibility are separate">
-      <DataTable rows={versions} rowKey={(v) => v.version_id} dense columns={[
-        { key: "id", header: "Strategy", cell: (v) => <span className="font-medium">{v.strategy_id} v{v.version}</span> },
+    <Card title="Strategy status" subtitle="Readiness, backtest outcome and trading eligibility are separate · select a row for its detail">
+      <DataTable rows={versions} rowKey={(v) => v.version_id} dense onRowClick={onSelect ? (v) => onSelect(v.version_id) : undefined}
+        empty={<EmptyState compact title="No strategy version recorded" />} columns={[
+        { key: "id", header: "Strategy", cell: (v) => <span className={cx("font-medium", v.version_id === selected && "text-accent underline")} aria-current={v.version_id === selected ? "true" : undefined}>{v.strategy_id} v{v.version}</span> },
         { key: "src", header: "Source", cell: (v) => v.source },
+        { key: "tf", header: "Market", hideBelow: "md", cell: (v) => <span className="text-xs">{v.instrument && v.timeframe ? `${v.instrument} · ${v.timeframe}` : DASH}</span> },
         { key: "st", header: "Readiness / outcome / eligibility", cell: (v) => <StatusTriple v={v} />, wrap: true },
         { key: "why", header: "Eligibility reason", cell: (v) => <span className="text-xs text-ink-3">{v.eligibility.reason}</span>, wrap: true },
       ]} />
@@ -118,7 +126,7 @@ function VersionStatuses({ versions }: { versions: ResearchVersionStatus[] }) {
   );
 }
 
-function GateMatrix({ bt }: { bt: ResearchBacktest }) {
+export function GateMatrix({ bt }: { bt: ResearchBacktest }) {
   return (
     <Card title={`G1–G5 acceptance matrix · ${bt.strategy_id ?? ""} v${bt.version ?? ""}`}
       subtitle={`Trial row ${bt.row} · ${bt.verdict} · corrected DSR N = ${bt.corrected_dsr_n ?? DASH}, max ${num(bt.corrected_dsr_max, 6)}`}>
@@ -181,7 +189,7 @@ function MonthlyBars({ months, label }: { months: Array<[string, number, "in" | 
   );
 }
 
-function Performance({ bt, artifact }: { bt: ResearchBacktest | undefined; artifact: ResearchArtifact | undefined }) {
+export function Performance({ bt, artifact }: { bt: ResearchBacktest | undefined; artifact: ResearchArtifact | undefined }) {
   const base = bt?.series.find((s) => s.slippage === 0.1) ?? bt?.series[0];
   const oos = base?.out_of_sample?.daily ?? [];
   const equity = [{ name: "Equity (OOS)", className: "stroke-sky-400", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[1]) })) }];
@@ -217,7 +225,7 @@ function Performance({ bt, artifact }: { bt: ResearchBacktest | undefined; artif
 }
 
 /** Historical research, offline backtest, PAPER and DEMO are different worlds: say which is which. */
-function StageLegend() {
+export function StageLegend() {
   const stages: Array<[string, string, "info" | "neutral" | "warn"]> = [
     ["HISTORICAL RESEARCH", "dataset statistics and AI proposals from data before the hold-out", "info"],
     ["OFFLINE BACKTEST", "recorded trials on historical data, never trading", "info"],
@@ -238,7 +246,7 @@ function StageLegend() {
 type CostRow = { key: string; scenario: string; slippage: number;
   c?: { spread?: number; slippage?: number; swap?: number; commission?: number } };
 
-function BenchmarkAndCosts({ bt, artifact }: { bt: ResearchBacktest; artifact?: ResearchArtifact }) {
+export function BenchmarkAndCosts({ bt, artifact }: { bt: ResearchBacktest; artifact?: ResearchArtifact }) {
   const recorded: CostRow[] = bt.series.map((s) => ({ key: `${s.scenario}-${s.slippage}`, scenario: s.scenario, slippage: s.slippage, c: s.out_of_sample?.costs }));
   // v03.4.1: a trial recorded before cost series existed shows the aggregates of its verified analysis
   // reconstruction (bound to this trial row), labelled as such; nothing is estimated or filled in.
@@ -279,7 +287,7 @@ function BenchmarkAndCosts({ bt, artifact }: { bt: ResearchBacktest; artifact?: 
   );
 }
 
-function Provenance({ bt, data }: { bt: ResearchBacktest; data: ResearchOverview }) {
+export function Provenance({ bt, data }: { bt: ResearchBacktest; data: ResearchOverview }) {
   const cand = bt.candidate ? data.candidates.find((c) => c.id === bt.candidate) : undefined;
   return (
     <Card title="Research provenance" subtitle={cand ? `AI candidate · campaign ${bt.campaign}` : "Hand-written specification (bundled file)"}>
@@ -299,7 +307,7 @@ function Provenance({ bt, data }: { bt: ResearchBacktest; data: ResearchOverview
   );
 }
 
-function CampaignBudget({ campaigns }: { campaigns: ResearchCampaign[] }) {
+export function CampaignBudget({ campaigns }: { campaigns: ResearchCampaign[] }) {
   return (
     <Card title="Research campaign budget" subtitle="Pre-registered limits: ≤ 10 candidates, ≤ 2 calls, ≤ 2 USD">
       {campaigns.length === 0 ? (
@@ -325,7 +333,7 @@ function CampaignBudget({ campaigns }: { campaigns: ResearchCampaign[] }) {
   );
 }
 
-function Leaderboard({ data }: { data: ResearchOverview }) {
+export function Leaderboard({ data }: { data: ResearchOverview }) {
   const ranked = data.backtests.filter((b) => b.verdict === "PASS")
     .sort((a, b) => (b.corrected_dsr_max ?? 0) - (a.corrected_dsr_max ?? 0));
   const others: ResearchCandidate[] = data.candidates;
@@ -366,10 +374,12 @@ function EvidenceCell({ evidence }: { evidence: Record<string, string> }) {
   );
 }
 
-function Activity({ data }: { data: ResearchOverview }) {
+export function Activity({ data, limit = 12, filter = "", actions }: { data: ResearchOverview; limit?: number; filter?: string; actions?: ReactNode }) {
+  const needle = filter.trim().toLowerCase();
+  const rows = needle ? data.activity.filter((a) => `${a.what} ${a.ref} ${a.hash ?? ""}`.toLowerCase().includes(needle)) : data.activity;
   return (
-    <Card title="Recent activity and audit trail" subtitle={`Append-only records · chain ${data.chain.ok ? "verified" : `BROKEN at row ${data.chain.first_bad}`} (${data.chain.rows} rows${data.chain.attested?.length ? `; attested: row ${data.chain.attested.join(", ")}` : ""})`}>
-      <Timeline items={data.activity.slice(0, 12).map((a, i) => ({
+    <Card title="Recent activity and audit trail" actions={actions} subtitle={`Append-only records · chain ${data.chain.ok ? "verified" : `BROKEN at row ${data.chain.first_bad}`} (${data.chain.rows} rows${data.chain.attested?.length ? `; attested: row ${data.chain.attested.join(", ")}` : ""})`}>
+      <Timeline empty={<EmptyState compact title={needle ? "No activity matches the filter" : "No activity recorded"} />} items={rows.slice(0, limit).map((a, i) => ({
         id: `${a.at}-${i}`, ts: a.at, tone: a.what.includes("FAIL") || a.what.includes("refused") ? "warn" : "neutral",
         title: a.what, detail: `${a.ref}${a.hash ? ` · ${a.hash}` : ""}`,
       }))} />
@@ -377,22 +387,31 @@ function Activity({ data }: { data: ResearchOverview }) {
   );
 }
 
-function CostProfiles({ data }: { data: ResearchOverview }) {
+function markupText(markup: Record<string, unknown> | null): string {
+  const entries = Object.entries(markup ?? {}).filter(([, v]) => typeof v === "number" || typeof v === "string");
+  return entries.length ? entries.map(([k, v]) => `${k.replaceAll("_", " ")} ${String(v)}`).join(" · ") : DASH;
+}
+
+export function CostProfiles({ data }: { data: ResearchOverview }) {
   return (
-    <Card title="Broker cost profiles" subtitle="Recorded execution-spread evidence per broker server and account type">
-      <DataTable rows={data.cost_profiles} rowKey={(p) => String(p.row)} dense columns={[
+    <Card title="Broker cost profiles" subtitle="Recorded execution-spread evidence per broker server and account type · the frozen profile a backtest pays">
+      <DataTable rows={data.cost_profiles} rowKey={(p) => String(p.row)} dense empty={<EmptyState compact title="No broker cost profile recorded" />} columns={[
+        { key: "b", header: "Basis", cell: (p) => <Badge tone="warn">{`${p.server ?? "unknown server"} modeled (frozen profile)`}</Badge> },
+        { key: "r", header: "Row", cell: (p) => <span className="num text-xs">{p.row}</span>, align: "right" },
         { key: "s", header: "Server", cell: (p) => p.server ?? DASH },
         { key: "a", header: "Account", cell: (p) => p.account_type ?? DASH },
         { key: "v", header: "Evidence", cell: (p) => <Badge tone={p.verdict === "PASS" ? "info" : "neutral"}>{p.verdict}</Badge> },
         { key: "p50", header: "p50", cell: (p) => num(p.overall?.p50 ?? p.overall?.median), align: "right" },
         { key: "p95", header: "p95", cell: (p) => num(p.overall?.p95), align: "right" },
+        { key: "m", header: "Markup", hideBelow: "md", cell: (p) => <span className="num text-xs">{markupText(p.markup)}</span> },
+        { key: "rp", header: "Representativeness", hideBelow: "lg", cell: (p) => p.representativeness ?? DASH },
         { key: "h", header: "Profile", cell: (p) => <span className="num text-xs">{short(p.profile_sha256)}</span> },
       ]} />
     </Card>
   );
 }
 
-function Connectivity() {
+export function Connectivity() {
   const overview = useOverview();
   const data = overview.data;
   return (
@@ -413,46 +432,3 @@ function Connectivity() {
   );
 }
 
-export function ResearchDashboard() {
-  const query = useFactoryResearch();
-  const [selected, setSelected] = useState<number | null>(null);
-  return (
-    <QueryView query={query}>
-      {(data) => {
-        const bt = data.backtests.find((b) => b.row === selected) ?? data.backtests[0];
-        const artifact = bt ? data.artifacts.find((a) => a.bound_trial_row === bt.row) : undefined;
-        return (
-          <div className="space-y-4">
-            <StageLegend />
-            <Kpis data={data} />
-            <Pipeline data={data} />
-            <Grid className="xl:grid-cols-3">
-              <div className="xl:col-span-2"><VersionStatuses versions={data.versions} /></div>
-              <Connectivity />
-            </Grid>
-            <CampaignPanel data={data} />
-            <MarketResearch items={data.market_research ?? []} />
-            {data.backtests.length > 1 && (
-              <label className="flex items-center gap-2 text-xs text-ink-3">Recorded trial
-                <select aria-label="Recorded trial" className="rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink"
-                  value={bt?.row ?? ""} onChange={(e) => setSelected(Number(e.target.value))}>
-                  {data.backtests.map((b) => <option key={b.row} value={b.row}>{`${b.strategy_id} v${b.version} · ${b.verdict}${b.campaign ? ` · ${b.campaign}` : ""} · row ${b.row}`}</option>)}
-                </select>
-              </label>
-            )}
-            {bt ? <GateMatrix bt={bt} /> : <Card title="G1–G5 acceptance matrix"><EmptyState compact title="No backtest recorded yet" /></Card>}
-            <Performance bt={bt} artifact={artifact} />
-            {bt && <BenchmarkAndCosts bt={bt} artifact={artifact} />}
-            {bt && <Provenance bt={bt} data={data} />}
-            <Grid className="xl:grid-cols-2">
-              <CampaignBudget campaigns={data.campaigns} />
-              <Activity data={data} />
-            </Grid>
-            <Leaderboard data={data} />
-            <CostProfiles data={data} />
-          </div>
-        );
-      }}
-    </QueryView>
-  );
-}
