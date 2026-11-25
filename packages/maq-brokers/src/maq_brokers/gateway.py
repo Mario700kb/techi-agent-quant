@@ -21,6 +21,7 @@ from pydantic import TypeAdapter
 from maq_brokers import events as _broker_events  # noqa: F401  (registers event kinds)
 from maq_brokers.base import (
     AccountNotAllowedError,
+    AccountTransitionError,
     BrokerConnectionError,
     BrokerError,
     BrokerRejection,
@@ -314,6 +315,10 @@ class Mt5GatewayBroker:
         if response.status_code == 423 and error_code == "account_not_demo":
             kind = body.get("account_kind", "unknown") if isinstance(body, dict) else "unknown"
             raise AccountNotAllowedError(str(kind))
+        if response.status_code == 423 and error_code in ("account_switching", "account_degraded"):
+            state = body.get("session_state", "") if isinstance(body, dict) else ""
+            raise AccountTransitionError(str(state or error_code), str(body.get("detail") or "")
+                                         if isinstance(body, dict) else "")  # fmt: skip
         if response.status_code == 403 and error_code == "execution_locked":
             raise _refused_by_gateway(method, path, body)
         if response.status_code in (401, 403):

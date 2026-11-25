@@ -47,6 +47,25 @@ supervisor's non-DEMO sentinel). The route can only log in and read the account 
 no path to an order. The password goes to the local terminal only and is never logged or
 returned; responses carry a masked login.
 
+v03.4.8 (account switch safety, F-01/F-03/F-04):
+
+* **Server allowlist before the credential.** ``POST /admin/session`` refuses (403
+  ``server_not_allowed``) a server that is not on the explicit DEMO allowlist
+  (``demo_servers``, ``maq_core.demo_servers``) before ``mt5.login`` is called: the password
+  never reaches the terminal for it. The post-login DEMO check stays.
+* **One switch at a time, observable.** A second ``/admin/session`` while one runs answers 409
+  ``session_busy`` at once (it is no longer queued behind the first). ``/status`` reports the
+  session state: ``idle``, ``switching``, ``restoring`` or ``degraded``.
+* **Fail closed while the account is not verified.** In any state but ``idle`` the data routes,
+  ``/events`` and the write guard answer 423 (``account_switching`` / ``account_degraded``); a
+  GET whose handler overlapped the start of a switch is refused too (its data may belong to
+  either account). The background poll pauses.
+* **Restore after any failed login.** After a failed or unverifiable login the gateway re-reads
+  the terminal's account; if it is not the previous DEMO account (``last_good``, else the account
+  it was on before) it logs back into ``last_good`` and verifies it (login, server, DEMO). If that
+  is impossible the session is ``degraded`` (only a verified DEMO login through this route clears
+  it), and a non-DEMO account that cannot be undone still stops the gateway with exit 3.
+
 Order rejections are not errors: ``POST /orders`` answers 200 with a REJECTED
 ``OrderResult``. Events are served by long polling (``GET /events?after=&wait=``),
 which survives flaky networks and proxies better than a socket.
@@ -75,6 +94,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from maq_brokers.base import (
     AccountNotAllowedError,
+    AccountTransitionError,
     Broker,
     BrokerConnectionError,
     BrokerRejection,
@@ -83,6 +103,7 @@ from maq_brokers.base import (
     UnknownSymbolError,
 )
 from maq_brokers.safety import venue_of
+from maq_core.demo_servers import DEFAULT_DEMO_SERVERS, is_allowed
 from maq_core.domain import (
     AccountState,
     Bar,
@@ -160,6 +181,47 @@ class EventLog:
 
 ALLOWED_ACCOUNT_KINDS = frozenset({"demo", "paper"})
 
+#: GET routes served whatever the session state (they never return account data).
+UNGATED_PATHS = frozenset({"/health", "/status"})
+
+
+@dataclass
+class SessionState:
+    """The terminal's account switch state (v03.4.8 F-01/F-03); one per gateway process.
+
+    ``idle``: the account is the verified result of the last switch (or the start-up one).
+    ``switching``: ``mt5.login`` to a new account runs. ``restoring``: a failed or refused switch
+    is being undone. ``degraded``: it could not be undone; no data is served until a DEMO account
+    is verified through ``POST /admin/session``. ``epoch`` grows with every switch, so a request
+    that overlapped one can tell.
+    """
+
+    state: str = "idle"
+    detail: str | None = None
+    since: float = field(default_factory=time.monotonic)
+    epoch: int = 0
+
+    def set(self, state: str, detail: str | None = None) -> None:
+        if state == "switching":
+            self.epoch += 1
+        self.state, self.detail, self.since = state, detail, time.monotonic()
+
+    def view(self) -> dict[str, Any]:
+        return {"state": self.state, "detail": self.detail,
+                "for_seconds": round(time.monotonic() - self.since, 1)}  # fmt: skip
+
+    def refusal(self) -> JSONResponse:
+        error = "account_degraded" if self.state == "degraded" else "account_switching"
+        detail = self.detail or ("the account switch is in progress" if error ==
+                                 "account_switching" else "the account state is degraded")  # fmt: skip
+        return JSONResponse({"error": error, "session_state": self.state, "detail": detail}, 423)
+
+
+def _same(account: AccountState | None, login: int, server: str) -> bool:
+    """The terminal reports exactly this account (login and server)."""
+    return (account is not None and account.login is not None and int(account.login) == int(login)
+            and account.server == server)  # fmt: skip
+
 
 def mask_login(login: object) -> str | None:
     if login is None or login == "":
@@ -216,6 +278,10 @@ class AccountGuard:
     def kind(self) -> str | None:
         return self._kind
 
+    def invalidate(self) -> None:
+        """Forget the cached kind (an account switch starts): the next check reads fresh."""
+        self._kind, self._checked = None, 0.0
+
     async def refresh(self) -> str:
         return (await self.fresh()).kind.value
 
@@ -246,6 +312,7 @@ def create_app(
     admin_token: str | None = None,
     bootstrap_account: tuple[int, str, str] | None = None,
     on_fatal: Callable[[int], None] | None = None,
+    demo_servers: frozenset[str] = DEFAULT_DEMO_SERVERS,
 ) -> FastAPI:
     """Build the API around a connected broker.
 
@@ -253,6 +320,8 @@ def create_app(
     in the background so server-side fills and closes become events.
     ``server_clock`` describes the trade server's UTC offset; served ticks are
     checked against it and ``/status`` reports it.
+    ``demo_servers`` is the explicit allowlist of DEMO trade servers ``/admin/session`` may log
+    into (checked before ``mt5.login``; ``maq_core.demo_servers``).
     """
     clock = server_clock or ServerClock()
     if len(token) < 16:
@@ -264,6 +333,7 @@ def create_app(
             raise ValueError("the admin token must differ from the read token (one per origin)")
     events = EventLog(event_capacity)
     account_guard = AccountGuard(broker, allowed_account_kinds, account_check_ttl)
+    session = SessionState()
     started = time.monotonic()
 
     @asynccontextmanager
@@ -271,7 +341,8 @@ def create_app(
         subscription = broker.events()
         tasks = [asyncio.create_task(_forward(subscription, events))]
         if poll is not None:
-            tasks.append(asyncio.create_task(_keep_polling(poll, poll_interval)))
+            tasks.append(asyncio.create_task(
+                _keep_polling(poll, poll_interval, lambda: session.state == "idle")))  # fmt: skip
         try:
             yield
         finally:
@@ -282,17 +353,33 @@ def create_app(
 
     app = FastAPI(title="maq MT5 gateway", version=__version__, lifespan=lifespan)
     app.state.events = events
+    app.state.session = session
+
+    @app.middleware("http")
+    async def _switch_overlap(request: Request, call_next: Any) -> Any:
+        """A GET that overlapped the start of an account switch is not served (F-01)."""
+        if request.method != "GET" or request.url.path in UNGATED_PATHS:
+            return await call_next(request)
+        epoch = session.epoch
+        response = await call_next(request)
+        if response.status_code < 400 and (session.epoch != epoch or session.state != "idle"):
+            return session.refusal()
+        return response
 
     async def authorized(authorization: Annotated[str | None, Header()] = None) -> None:
         scheme, _, given = (authorization or "").partition(" ")
         if scheme.lower() != "bearer" or not secrets.compare_digest(given, token):
             raise HTTPException(status_code=401, detail="missing or wrong bearer token")
 
+    async def session_idle() -> None:
+        if session.state != "idle":
+            raise AccountTransitionError(session.state, session.detail or "")
+
     async def demo_only() -> None:
         await account_guard.check()
 
     auth = [Depends(authorized)]
-    data = [Depends(authorized), Depends(demo_only)]
+    data = [Depends(authorized), Depends(session_idle), Depends(demo_only)]
 
     async def admin_authorized(authorization: Annotated[str | None, Header()] = None) -> None:
         scheme, _, given = (authorization or "").partition(" ")
@@ -307,6 +394,10 @@ def create_app(
     async def _not_demo(_: Request, error: AccountNotAllowedError) -> JSONResponse:
         body = {"error": "account_not_demo", "account_kind": error.kind, "detail": str(error)}
         return JSONResponse(body, status_code=423)
+
+    @app.exception_handler(AccountTransitionError)
+    async def _transition(_: Request, error: AccountTransitionError) -> JSONResponse:
+        return session.refusal()
 
     @app.exception_handler(UnknownSymbolError)
     async def _unknown_symbol(_: Request, error: UnknownSymbolError) -> JSONResponse:
@@ -359,6 +450,10 @@ def create_app(
         try:
             if not mode_enabled(origin):
                 require_broker_write(request)  # locked: refuse without reading the terminal
+            if session.state != "idle":  # F-01/F-03: never write while the account is unverified
+                log.warning("write refused: %s %s %s account %s", action.value, key or "-",
+                            symbol or "-", session.state)  # fmt: skip
+                raise AccountTransitionError(session.state, session.detail or "")
             account = await account_guard.fresh()
             require_broker_write(
                 dataclasses.replace(
@@ -387,42 +482,118 @@ def create_app(
 
     if admin_token is not None:
 
+        async def read_account() -> AccountState | None:
+            try:
+                return await broker.account()
+            except BrokerConnectionError:
+                return None
+
+        async def restore(login: Callable[..., Awaitable[AccountState]],
+                          before: AccountState | None, why: str,
+                          failed: tuple[int, str]) -> tuple[bool, AccountState | None]:  # fmt: skip
+            """Bring the terminal back to the previous DEMO account and verify it (F-03).
+
+            The previous account is ``last_good`` (the last verified DEMO login), else the DEMO
+            account the terminal was on before the switch. ``last_good`` is not logged in again
+            when it is the account whose login just failed (no blind retry of a credential).
+            ``(restored, account now)``.
+            """
+            session.set("restoring", why)
+            previous = last_good[-1] if last_good else None
+            target = ((previous[0], previous[2]) if previous else
+                      (int(before.login), str(before.server)) if before is not None and before.login
+                      is not None and before.kind.value in allowed_account_kinds else None)  # fmt: skip
+            current = await read_account()
+            restored = (target is not None and _same(current, *target) and current is not None
+                        and current.kind.value in allowed_account_kinds)  # fmt: skip
+            if not restored and previous is not None and (previous[0], previous[2]) != failed:
+                try:
+                    current = await login(*previous)
+                    restored = (_same(current, previous[0], previous[2])
+                                and current.kind.value in allowed_account_kinds)  # fmt: skip
+                except BrokerConnectionError:
+                    current = await read_account()
+            if restored:
+                with contextlib.suppress(BrokerConnectionError):
+                    await account_guard.fresh()
+                session.set("idle")
+                return True, current
+            account_guard.invalidate()
+            session.set("degraded", f"{why}; the previous DEMO account could not be restored")
+            return False, current
+
         @app.post("/admin/session", dependencies=[Depends(admin_authorized)])
         async def admin_session(body: SessionRequest) -> JSONResponse:
             login = getattr(broker, "login", None)
             if login is None:
                 raise HTTPException(status_code=501, detail={"error": "not_supported"})
-            async with session_lock:  # one account switch at a time
+            if not is_allowed(body.server, demo_servers):  # F-04: before the password is used
+                admin_log.warning("admin session: %s refused before login: not on the DEMO "
+                                  "server allowlist", body.server)  # fmt: skip
+                return JSONResponse({"error": "server_not_allowed", "server": body.server,
+                                     "detail": "the trade server is not on the gateway's DEMO "
+                                     "server allowlist"}, 403)  # fmt: skip
+            if session_lock.locked():  # F-01: one account switch at a time, never queued
+                return JSONResponse({"error": "session_busy", "session_state": session.state,
+                                     "detail": "another account switch is in progress"}, 409)  # fmt: skip
+            async with session_lock:
                 try:
-                    account = await login(body.login, body.password, body.server)
-                except BrokerConnectionError as error:
-                    admin_log.warning("admin session: login to %s on %s failed",
-                                      mask_login(body.login), body.server)  # fmt: skip
-                    return JSONResponse({"error": "login_failed", "detail": str(error)[:200]}, 502)
-                kind = account.kind.value
-                if kind not in allowed_account_kinds:
-                    restored = False
-                    if last_good:
-                        try:
-                            back = await login(*last_good[-1])
-                            restored = back.kind.value in allowed_account_kinds
-                        except BrokerConnectionError:
-                            restored = False
-                    with contextlib.suppress(BrokerConnectionError):
-                        await account_guard.fresh()
-                    admin_log.warning("admin session: %s account refused (DEMO only); previous "
-                                      "account restored: %s", kind.upper(), restored)  # fmt: skip
-                    if not restored and on_fatal is not None:
-                        on_fatal(3)  # stop serving; the supervisor writes the non-DEMO sentinel
-                    return JSONResponse({"error": "account_not_demo", "account_kind": kind,
-                                         "restored_previous": restored}, 423)  # fmt: skip
-                await account_guard.fresh()
-                last_good[:] = [(body.login, body.password, body.server)]
-                admin_log.info("admin session: DEMO account %s on %s", mask_login(account.login),
-                               account.server)  # fmt: skip
-                return JSONResponse({"account_kind": kind, "server": account.server,
-                                     "login_masked": mask_login(account.login),
-                                     "currency": account.currency})  # fmt: skip
+                    session.set("switching", f"logging in on {body.server}")  # first: data stops
+                    account_guard.invalidate()
+                    before = await read_account()
+                    try:
+                        account: AccountState | None = await login(body.login, body.password,
+                                                                   body.server)  # fmt: skip
+                        failure = None
+                    except BrokerConnectionError as error:
+                        account, failure = None, str(error)[:200]
+                    if failure is None and account is not None \
+                            and account.kind.value in allowed_account_kinds:  # fmt: skip
+                        with contextlib.suppress(BrokerConnectionError):
+                            account = (
+                                await account_guard.fresh()
+                            )  # verify what the terminal reports
+                        if account is None or not _same(account, body.login, body.server) or \
+                                account.kind.value not in allowed_account_kinds:  # fmt: skip
+                            failure = (
+                                "the terminal does not report the requested account after the login"
+                            )
+                    if failure is not None:
+                        admin_log.warning("admin session: login to %s on %s failed",
+                                          mask_login(body.login), body.server)  # fmt: skip
+                        restored, now = await restore(login, before, "the login failed",
+                                                      (body.login, body.server))  # fmt: skip
+                        fatal = now is not None and now.kind.value not in allowed_account_kinds
+                        admin_log.warning("admin session: previous account restored: %s; session %s",
+                                          restored, session.state)  # fmt: skip
+                        if fatal and on_fatal is not None:
+                            on_fatal(3)  # a non-DEMO account is on the terminal and stays: stop
+                        return JSONResponse({"error": "login_failed", "detail": failure,
+                                             "restored_previous": restored,
+                                             "session_state": session.state}, 502)  # fmt: skip
+                    assert account is not None
+                    kind = account.kind.value
+                    if kind not in allowed_account_kinds:
+                        restored, now = await restore(login, before, f"a {kind.upper()} account was "
+                                                      "refused (DEMO only)", (body.login, body.server))  # fmt: skip
+                        admin_log.warning("admin session: %s account refused (DEMO only); previous "
+                                          "account restored: %s", kind.upper(), restored)  # fmt: skip
+                        if not restored and on_fatal is not None:
+                            on_fatal(3)  # stop serving; the supervisor writes the non-DEMO sentinel
+                        return JSONResponse({"error": "account_not_demo", "account_kind": kind,
+                                             "restored_previous": restored}, 423)  # fmt: skip
+                    last_good[:] = [(body.login, body.password, body.server)]
+                    session.set("idle")
+                    admin_log.info("admin session: DEMO account %s on %s", mask_login(account.login),
+                                   account.server)  # fmt: skip
+                    return JSONResponse({"account_kind": kind, "server": account.server,
+                                         "login_masked": mask_login(account.login),
+                                         "currency": account.currency})  # fmt: skip
+                except BaseException:  # a bug or a cancellation: never stuck mid-switch
+                    if session.state in ("switching", "restoring"):
+                        account_guard.invalidate()
+                        session.set("degraded", "the account switch was interrupted")
+                    raise
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -460,7 +631,11 @@ def create_app(
             "platform": platform.system() or "unknown",
             "server_time": clock.view(),
             "admin_session": admin_token is not None,  # ADR-0018 §5 route present
+            "session": session.view(),  # v03.4.8: the account switch state
+            "demo_servers": sorted(demo_servers),
         }
+        if session.state in ("switching", "restoring"):  # the account is mid-switch: not read
+            return {**info, "account_connected": False, "detail": "account switch in progress"}
         try:
             acct = await broker.account()
         except BrokerConnectionError as error:
@@ -547,7 +722,7 @@ def create_app(
         await guard(WriteAction.MODIFY, position_id, stop_loss=body.sl)
         return await broker.modify_position(position_id, sl=body.sl, tp=body.tp)
 
-    @app.get("/events", dependencies=auth)
+    @app.get("/events", dependencies=data)
     async def read_events(
         after: Annotated[int, Query(ge=0)] = 0,
         wait: Annotated[float, Query(ge=0, le=60)] = 0,
@@ -563,9 +738,12 @@ async def _forward(subscription: Subscription, events: EventLog) -> None:
         await events.add(event.model_dump(mode="json"))
 
 
-async def _keep_polling(poll: Callable[[], Awaitable[object]], interval: float) -> None:
+async def _keep_polling(poll: Callable[[], Awaitable[object]], interval: float,
+                        ready: Callable[[], bool] = lambda: True) -> None:  # fmt: skip
     while True:
-        # A lost terminal is reported by the next request; keep trying.
-        with contextlib.suppress(BrokerConnectionError):
-            await poll()
+        # A lost terminal is reported by the next request; keep trying. While the account is
+        # switching or degraded nothing is polled (its deals could belong to either account).
+        if ready():
+            with contextlib.suppress(BrokerConnectionError):
+                await poll()
         await asyncio.sleep(interval)

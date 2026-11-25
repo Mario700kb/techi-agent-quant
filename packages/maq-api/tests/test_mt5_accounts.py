@@ -47,6 +47,7 @@ def gateway() -> Iterator[tuple[SimulatedTerminal, TestClient]]:
     broker = Mt5Broker(sim, clock=ManualClock(T0))
     asyncio.run(broker.connect())
     app = create_gateway(broker, token=TOKEN, admin_token=ADMIN,
+                         demo_servers=frozenset({"Boot-Demo", "Mq-Demo", "Real-Srv"}),
                          bootstrap_account=(10000001, "boot-pass", "Boot-Demo"))  # fmt: skip
     with TestClient(app, base_url="http://gw") as client:
         yield sim, client
