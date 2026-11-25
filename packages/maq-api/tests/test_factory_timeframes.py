@@ -352,6 +352,13 @@ def test_the_exit_bounds_of_a_timeframe_cover_one_day_and_m5_is_unchanged() -> N
     assert campaigns.timeframe_exit_bounds(pre, "M1") is None  # no research support: unchanged
     explicit = _prereg_model(exit_bounds={"max_bars": [1, 48]})
     assert campaigns.timeframe_exit_bounds(explicit, "H1") is None  # an explicit bound is kept
+    # review LOW-2 (v03.4.6): bounds without max_bars never inherit the M5 288 bars
+    atr_only = _prereg_model(exit_bounds={"stop_loss_atr": [1.0, 3.0]})
+    got = campaigns.timeframe_exit_bounds(atr_only, "H1")
+    assert got is not None and got.max_bars == (1, 24) and got.stop_loss_atr == (1.0, 3.0)
+    empty = _prereg_model(exit_bounds={})
+    assert campaigns.timeframe_exit_bounds(empty, "M15") == campaigns.day_exit_bounds("M15")
+    assert campaigns.timeframe_exit_bounds(atr_only, "M5") is None  # M5 unchanged
 
 
 def _prereg_model(**over: Any) -> campaigns.Preregistration:
@@ -516,3 +523,13 @@ def test_a_derived_snapshot_never_serves_a_template_of_another_timeframe(
         pytest.raises(campaigns.CampaignError, match=r"pre-registration: timeframe$"),
     ):
         campaigns.create(s, _prereg(version, snap), "op")
+
+
+def test_the_generator_refuses_a_non_m5_template_before_any_reservation() -> None:
+    """Review INFO-1 (v03.4.6): the prompts say M5 bars; an M15/H1 campaign cannot reach a paid call."""
+    from maq_api.factory import generator
+
+    generator.require_generator_timeframe("M5")
+    for timeframe in ("M15", "H1", None):
+        with pytest.raises(generator.GenerationError, match="new generator version"):
+            generator.require_generator_timeframe(timeframe)

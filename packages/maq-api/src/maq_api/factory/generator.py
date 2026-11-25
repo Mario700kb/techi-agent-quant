@@ -210,6 +210,18 @@ def require_market_integrity(session: Session, camp: FactoryCampaign) -> None:
                               f"(reservations {bad}): it is contaminated and cannot continue")  # fmt: skip
 
 
+GENERATOR_TIMEFRAMES = ("M5",)  # SYSTEM / SYSTEM_MARKET describe M5 bars and M5 exit bounds
+
+
+def require_generator_timeframe(timeframe: str | None) -> None:
+    """v03.4.6 (review INFO-1): the generator prompts and the answer schema speak of M5 bars, so a paid
+    call for an M15/H1 template would ask for M5 numbers. Refused (before the reservation, nothing is
+    paid) until a generator version for that timeframe and a DSR accounting policy exist."""
+    if timeframe not in GENERATOR_TIMEFRAMES:
+        raise GenerationError(f"the generator ({GENERATOR_VERSION_MARKET}) writes M5 strategies only; a "
+                              f"{timeframe or 'unknown'} template needs a new generator version first")  # fmt: skip
+
+
 def answer_schema() -> dict[str, Any]:
     """The response contract: generated from the parser's models, never maintained by hand."""
     return cands.AiAnswerContract.model_json_schema()
@@ -295,6 +307,8 @@ def reserve(
         select(FactoryCampaign).where(FactoryCampaign.id == camp.id).with_for_update()
     ).first()
     require_market_integrity(session, camp)  # SEC-01: before any other check (fail closed)
+    template = session.get(FactoryStrategyVersion, camp.template_version_id)
+    require_generator_timeframe(template.timeframe if template is not None else None)
     left = _remaining(session, camp)
     state = left["state"]
     if state["frozen"]:

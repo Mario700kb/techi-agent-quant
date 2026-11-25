@@ -74,10 +74,16 @@ def day_exit_bounds(timeframe: str) -> ExitBounds:
 def timeframe_exit_bounds(pre: Preregistration, timeframe: str) -> ExitBounds | None:
     """The bounds that replace the default for a non-M5 template, or None to keep the pre-registration
     as stored: an M5 template (the v03.4.4 body, byte for byte), explicit ``exit_bounds`` (the operator's
-    choice is kept), or a timeframe without research support (behaviour unchanged)."""
-    if timeframe == "M5" or timeframe not in DAY_BARS or "exit_bounds" in pre.model_fields_set:
+    choice is kept), or a timeframe without research support (behaviour unchanged). v03.4.6 (review LOW-2):
+    explicit bounds that leave ``max_bars`` out (``{}``, or only the ATR bounds) get the timeframe's
+    one-day ``max_bars``, never the M5 default of 288 bars (12 days on H1)."""
+    if timeframe == "M5" or timeframe not in DAY_BARS:
         return None
-    return day_exit_bounds(timeframe)
+    if "exit_bounds" not in pre.model_fields_set:
+        return day_exit_bounds(timeframe)
+    if "max_bars" in pre.exit_bounds.model_fields_set:
+        return None
+    return pre.exit_bounds.model_copy(update={"max_bars": day_exit_bounds(timeframe).max_bars})
 
 
 class Budget(_Model):
