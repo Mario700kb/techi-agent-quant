@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
-import { API_BASE, aiConfig, api, mt5Config } from "./client";
+import { API_BASE, aiConfig, api, mt5Config, routerApi } from "./client";
 import type { RunFilters, SignalFilters } from "./types";
 
 /** Polling interval from the operator's preferences (ms). */
@@ -111,6 +111,8 @@ export const useAnalysisSchedule = (profile?: "binance_spot") =>
   useQuery({ queryKey: ["analysis-schedule", profile ?? "mt5"], queryFn: () => aiConfig.schedule(profile), refetchInterval: useRefresh() });
 export const useAiProviders = () => useQuery({ queryKey: ["ai-providers"], queryFn: aiConfig.providers, staleTime: 60_000 });
 export const useMt5Accounts = () => useQuery({ queryKey: ["mt5-accounts"], queryFn: mt5Config.accounts, refetchInterval: useRefresh() });
+/** Strategy Router (P4): read-only status of the single MT5 gateway's assignments. */
+export const useStrategyRouter = () => useQuery({ queryKey: ["router"], queryFn: routerApi.status, refetchInterval: useRefresh() });
 export const useAiAccounts = () => useQuery({ queryKey: ["ai-accounts"], queryFn: aiConfig.accounts, refetchInterval: useRefresh() });
 
 export type LiveState = "live" | "polling";
