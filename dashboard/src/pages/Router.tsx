@@ -7,13 +7,14 @@
 // function that could request them.
 
 import { CheckCircle2, CircleHelp, Lock, Waypoints, XCircle } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { routerApi } from "../api/client";
 import { useStrategyRouter } from "../api/hooks";
 import type { RouterCheck, RouterMode, RouterStatus, RouterStrategy } from "../api/types";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, EmptyState, KeyValue, Notice, PageHeader, QueryView, StatusPill, Timestamp } from "../components/ui";
 import { T, useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 import type { Tone } from "../lib/status";
 
 const LOCKS_REASON = "Execution locks are enabled";
@@ -30,6 +31,7 @@ const REASON_TEXT: Record<string, string> = {
   kill_switch: "The kill switch is engaged",
   not_qualified: "Not qualified",
   broker_incompatible: "Broker not compatible",
+  broker_unknown: "Broker compatibility unknown",
 };
 const COMPAT: Record<RouterStrategy["compatibility"]["state"], { tone: Tone; label: string }> = {
   compatible: { tone: "ok", label: "COMPATIBLE" },
@@ -78,6 +80,7 @@ function lockBadge(on: boolean, onLabel: string, offLabel: string, onTone: Tone,
 
 function GatewayCard({ data }: { data: RouterStatus }) {
   const t = useT();
+  const st = useServerText();
   const g = data.gateway;
   const l = data.locks;
   const source = g.account_server_source === "terminal" ? "read from the terminal" : g.account_server_source === "broker_account" ? "the active DEMO account record" : null;
@@ -91,6 +94,13 @@ function GatewayCard({ data }: { data: RouterStatus }) {
             ["Connection", <StatusPill key="s" state={g.connection} />],
             ["Account server", g.account_server ? <span key="a">{g.account_server}{source && <span className="ml-1 text-xs text-ink-3">(<T>{source}</T>)</span>}</span> : <T>unknown</T>],
             ["Account type", g.account_kind ? <Badge key="k" tone={g.account_kind === "demo" ? "info" : "bad"}>{g.account_kind.toUpperCase()}</Badge> : <T>unknown</T>],
+            ...(g.terminal_live === undefined ? [] : [["Terminal identity", (
+              <span key="i" className="inline-flex flex-wrap items-center justify-end gap-1">
+                <Badge tone={g.terminal_live ? "ok" : "warn"}>{g.terminal_live ? "LIVE" : t("NOT CONFIRMED")}</Badge>
+                {!g.terminal_live && g.terminal_reason && <span className="text-xs text-ink-3">{st(g.terminal_reason, g.terminal_reason_msg)}</span>}
+                {!g.terminal_live && g.last_terminal_server && <span className="text-xs text-ink-3">{t("last seen on {server}, not confirmed", { server: g.last_terminal_server })}</span>}
+              </span>
+            )] as [string, ReactNode]]),
             ["Checked", <Timestamp key="t" iso={g.checked_at} />],
           ]} />
           {g.server_mismatch && (
@@ -151,6 +161,7 @@ const STATE_ICON = {
 
 function Checklist({ title, checks }: { title: string; checks: RouterCheck[] }) {
   const t = useT();
+  const st = useServerText();
   return (
     <section aria-label={t(title)}>
       <h3 className="mb-2 text-xs font-semibold tracking-wide text-ink-3"><T>{title}</T></h3>
@@ -162,7 +173,7 @@ function Checklist({ title, checks }: { title: string; checks: RouterCheck[] }) 
               <Icon className={`mt-0.5 size-4 shrink-0 ${className}`} aria-label={t(label)} />
               <div className="min-w-0">
                 <div className="text-ink"><T>{c.label}</T></div>
-                <div className="text-xs text-ink-3 [overflow-wrap:anywhere]">{c.detail}</div>
+                <div className="text-xs text-ink-3 [overflow-wrap:anywhere]">{st(c.detail, c.detail_msg)}</div>
               </div>
             </li>
           );
@@ -263,7 +274,7 @@ function HistoryCard({ data }: { data: RouterStatus }) {
                 <li key={r.id} className="flex flex-wrap items-center gap-2">
                   <Badge tone="bad">{r.mode ? MODE_LABEL[r.mode] : "?"}</Badge>
                   <span className="text-ink">{(r.version_id && names.get(r.version_id)) ?? r.version_id?.slice(0, 12)}</span>
-                  <span className="text-xs text-ink-3"><Timestamp iso={r.at} /> · {r.reasons.join(", ")}</span>
+                  <span className="text-xs text-ink-3"><Timestamp iso={r.at} /> · {r.reasons.map((c) => t(REASON_TEXT[c] ?? c)).join(", ")}</span>
                 </li>
               ))}
             </ul>

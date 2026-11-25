@@ -1,4 +1,5 @@
 import { T, TN, useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 import { SettingsTabs } from "../components/kit";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
@@ -30,10 +31,11 @@ export function SettingsPage() {
 }
 
 function SettingsBody({ data }: { data: SettingsView }) {
+  const st = useServerText();
   const t = useT();
   return (
     <div className="space-y-4">
-      <Notice tone="info" title="Read-only configuration">{data.read_only_notice}</Notice>
+      <Notice tone="info" title="Read-only configuration">{st(data.read_only_notice)}</Notice>
       {data.config_error && <Notice tone="bad" title="Configuration is invalid">{data.config_error}</Notice>}
       <Grid className="lg:grid-cols-2">
         <PreferencesForm preferences={data.preferences} />
@@ -67,7 +69,7 @@ function SettingsBody({ data }: { data: SettingsView }) {
           <p className="mt-3 text-xs text-ink-3"><TN text="CLI agents: config/model_config.yaml and config/deepseek_config.yaml. API keys: {link}." nodes={{ link: <Link to="/settings/ai-providers" className="text-sky-500 hover:underline"><T>Settings → AI Providers</T></Link> }} /></p>
         </Card>
         <Card title="Analysis schedules">
-          <KeyValue items={Object.entries(data.schedules).map(([k, v]) => [titleCase(k), <span key={k} className="text-xs">{v === null ? DASH : String(v)}</span>])} />
+          <KeyValue items={Object.entries(data.schedules).map(([k, v]) => [titleCase(k), <span key={k} className="text-xs">{v === null ? DASH : typeof v === "string" ? st(v) : String(v)}</span>])} />
         </Card>
         <Card title="Data refresh">
           <KeyValue items={Object.entries(data.refresh).map(([k, v]) => [titleCase(k), <span key={k} className="num">{v}s</span>])} />
@@ -108,7 +110,7 @@ function RiskParams({ risk }: { risk: Record<string, unknown> }) {
     <Grid className="md:grid-cols-3">
       {Object.entries(risk).map(([section, values]) => (
         <div key={section}>
-          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{titleCase(section)}</div>
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{t(titleCase(section))}</div>
           {values && typeof values === "object" ? (
             <KeyValue
               items={Object.entries(values as Record<string, unknown>)

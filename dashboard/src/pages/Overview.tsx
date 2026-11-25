@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { useAnalysisConfig, useAnalysisRequests, useEvents, useLiveTick, useLiveTicks, useMarket, useOverview, useRisk, useSignalPaper, useSignals } from "../api/hooks";
 import { isActive } from "../components/Analysis";
 import { T, TN, useT, useTr } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 import { managementNote } from "../api/types";
 import type { EventView, LiveTicksView, Overview, SignalPaperView } from "../api/types";
 import { CandleLegend } from "../components/CandleChart";
@@ -76,6 +77,7 @@ function paperStats(sp: SignalPaperView | undefined, ticks?: LiveTicksView) {
 }
 
 function OverviewBody({ data }: { data: Overview }) {
+  const st = useServerText();
   const signalPaper = useSignalPaper();
   const market = useMarket();
   const risk = useRisk();
@@ -231,8 +233,8 @@ function OverviewBody({ data }: { data: Overview }) {
             <ul className="space-y-2 text-sm">
               {data.services.map((service) => (
                 <li key={service.name} className="flex items-center justify-between gap-2">
-                  <span className="text-ink-2">{titleCase(service.name)}</span>
-                  <StatusPill state={service.state} title={service.detail ?? undefined} />
+                  <span className="text-ink-2">{t(titleCase(service.name))}</span>
+                  <StatusPill state={service.state} title={service.detail ? st(service.detail, service.detail_msg) : undefined} />
                 </li>
               ))}
             </ul>
@@ -388,6 +390,7 @@ function PnlByInstrument({ sp }: { sp: SignalPaperView | undefined }) {
 }
 
 function PaperPositionsCard({ sp, legacy, className }: { sp: SignalPaperView | undefined; legacy: Overview["paper"]; className?: string }) {
+  const st = useServerText();
   const t = useT();
   const open = sp?.open ?? [];
   return (
@@ -422,7 +425,7 @@ function PaperPositionsCard({ sp, legacy, className }: { sp: SignalPaperView | u
           ]} />
         </div>
       ) : (
-        <EmptyState title="No paper-trading results yet">{legacy.note}</EmptyState>
+        <EmptyState title="No paper-trading results yet">{st(legacy.note)}</EmptyState>
       )}
     </Card>
   );
@@ -495,6 +498,7 @@ function AnalysisActivityCard() {
 }
 
 function RecentErrorsCard() {
+  const st = useServerText();
   const errors = useEvents({ severity: "error", limit: 5 });
   const critical = useEvents({ severity: "critical", limit: 5 });
   const rows = [...(critical.data ?? []), ...(errors.data ?? [])].sort((a, b) => b.id - a.id).slice(0, 5);
@@ -505,7 +509,7 @@ function RecentErrorsCard() {
           {rows.map((e) => (
             <li key={e.id} className="flex gap-2">
               <StatusPill state={e.severity} />
-              <span className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{e.message} <span className="text-ink-3">· <Timestamp iso={e.ts} /></span></span>
+              <span className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{st(e.message)} <span className="text-ink-3">· <Timestamp iso={e.ts} /></span></span>
             </li>
           ))}
         </ul>
@@ -517,6 +521,7 @@ function RecentErrorsCard() {
 }
 
 export function ActivityTable({ events }: { events: EventView[] }) {
+  const st = useServerText();
   return (
     <DataTable
       rows={events}
@@ -527,7 +532,7 @@ export function ActivityTable({ events }: { events: EventView[] }) {
         { key: "ts", header: "When", cell: (e) => <Timestamp iso={e.ts} /> },
         { key: "severity", header: "Severity", cell: (e) => <StatusPill state={e.severity} /> },
         { key: "category", header: "Category", cell: (e) => <Badge tone="neutral">{e.category}</Badge>, hideBelow: "sm" },
-        { key: "message", header: "Message", wrap: true, cell: (e) => <span className="text-ink">{e.message}</span> },
+        { key: "message", header: "Message", wrap: true, cell: (e) => <span className="text-ink">{st(e.message)}</span> },
         { key: "source", header: "Source", cell: (e) => <span className="font-mono text-xs text-ink-3">{e.source}</span>, hideBelow: "lg" },
       ]}
     />

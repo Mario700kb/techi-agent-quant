@@ -1,4 +1,5 @@
 import { T, TN, useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 import { useBroker, useEvents } from "../api/hooks";
 import type { BrokerView, EventView } from "../api/types";
 import { Link } from "react-router";
@@ -11,6 +12,7 @@ import { DealsCard, PositionsCard, SpecsCard } from "./Trading";
 
 /** MT5: the DEMO account behind the TECHI gateway (MT5 under Wine on the server) — read-only. */
 export function Mt5Page() {
+  const st = useServerText();
   const broker = useBroker();
   const t = useT();
   return (
@@ -35,7 +37,7 @@ export function Mt5Page() {
                 </Notice>
               )}
               <Ribbon label="MT5 link" items={[
-                { label: "Gateway link", value: <StatusPill state={b.state} />, hint: b.detail ?? (b.endpoint_transport ? t(linkSecurityLabel(b.endpoint_security, b.endpoint_transport) ?? "") : "not configured") },
+                { label: "Gateway link", value: <StatusPill state={b.state} />, hint: b.detail ? st(b.detail) : (b.endpoint_transport ? t(linkSecurityLabel(b.endpoint_security, b.endpoint_transport) ?? "") : "not configured") },
                 { label: "MT5 terminal", value: <StatusPill state={b.terminal_connected === null ? "unknown" : b.terminal_connected ? "connected" : "disconnected"} label={b.terminal_connected === null ? "Unknown" : b.terminal_connected ? "Trade server connected" : "Not connected"} />, hint: b.terminal_build ? t("build {build} · ping {ping}", { build: b.terminal_build, ping: formatLatency(b.terminal_ping_ms) }) : "terminal status unknown" },
                 { label: "Write routes", value: <Badge tone="bad"><Lock className="size-3" aria-hidden /><T>LOCKED</T></Badge>, hint: b.gateway_execution ? t("gateway execution: {mode}", { mode: titleCase(b.gateway_execution) }) : "broker writes are locked in code" },
                 { label: "Account", value: b.account ? <Badge tone={b.account.kind === "demo" ? "info" : "bad"}>{b.account.kind.toUpperCase()}</Badge> : <Badge tone="neutral"><T>NONE</T></Badge>, hint: b.account ? `${b.account.server ?? DASH} · ${b.account.login_masked ?? ""}` : "no account data" },
@@ -58,13 +60,14 @@ export function Mt5Page() {
 }
 
 function AccountTiles({ b }: { b: BrokerView }) {
+  const st = useServerText();
   const t = useT();
   const a = b.account;
   if (!a) {
     return (
       <Card title="Account">
         <EmptyState compact title={b.state === "rejected" ? t("{kind} account rejected", { kind: (b.rejected_account_kind ?? "non-demo").toUpperCase() }) : "No account data"}>
-          {b.state === "rejected" ? "Only DEMO accounts are monitored; nothing from this account is kept or shown." : b.detail ?? "The gateway is not answering."}
+          {b.state === "rejected" ? "Only DEMO accounts are monitored; nothing from this account is kept or shown." : b.detail ? st(b.detail) : "The gateway is not answering."}
         </EmptyState>
       </Card>
     );
@@ -128,6 +131,8 @@ function TerminalCard({ b }: { b: BrokerView }) {
 }
 
 function BrokerActivityCard() {
+  const t = useT();
+  const st = useServerText();
   const events = useEvents({ category: "broker", limit: 20 });
   return (
     <Card title="Broker activity" subtitle="Connection changes and broker-link events (newest first)" padded={false}>
@@ -140,8 +145,8 @@ function BrokerActivityCard() {
             empty={<EmptyState compact title="No broker events yet" />}
             columns={[
               { key: "ts", header: "When", cell: (e) => <Timestamp iso={e.ts} /> },
-              { key: "severity", header: "Severity", cell: (e) => <Badge tone={e.severity === "info" ? "info" : e.severity === "warning" ? "warn" : "bad"}>{titleCase(e.severity)}</Badge> },
-              { key: "message", header: "Message", wrap: true, cell: (e) => <span className="[overflow-wrap:anywhere]">{e.message}</span> },
+              { key: "severity", header: "Severity", cell: (e) => <Badge tone={e.severity === "info" ? "info" : e.severity === "warning" ? "warn" : "bad"}>{t(titleCase(e.severity))}</Badge> },
+              { key: "message", header: "Message", wrap: true, cell: (e) => <span className="[overflow-wrap:anywhere]">{st(e.message)}</span> },
             ]}
           />
         )}

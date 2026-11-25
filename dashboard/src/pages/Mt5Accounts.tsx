@@ -1,4 +1,5 @@
 import { T, useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 // Settings → MT5 accounts (ADR-0018 §5, plan F4).
 //
 // DEMO accounts only. "Activate" logs the MT5 terminal into the account through the gateway's
@@ -71,6 +72,7 @@ function TerminalNotice({ broker }: { broker: BrokerView | undefined }) {
 }
 
 function Body({ data, ask, windowOpen }: { data: Mt5AccountsView; ask: Ask; windowOpen: boolean }) {
+  const st = useServerText();
   const t = useT();
   return (
     <div className="space-y-4">
@@ -81,7 +83,7 @@ function Body({ data, ask, windowOpen }: { data: Mt5AccountsView; ask: Ask; wind
       )}
       <p className="flex items-center gap-1.5 text-xs text-ink-3">
         <ShieldCheck className="size-3.5" aria-hidden />
-        {data.notice} <T>Changes need your password and an authenticator code; after that, 5 minutes without a code.</T>
+        {st(data.notice)} <T>Changes need your password and an authenticator code; after that, 5 minutes without a code.</T>
         {windowOpen && data.reauth_expires_at && (
           <Badge tone="ok">{t("CONFIRMED UNTIL {time}", { time: new Date(data.reauth_expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}</Badge>
         )}
@@ -140,6 +142,7 @@ function AddAccountForm({ ask, first }: { ask: Ask; first: boolean }) {
 }
 
 function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; ask: Ask; gatewayAdmin: boolean }) {
+  const st = useServerText();
   const t = useT();
   const client = useQueryClient();
   const [label, setLabel] = useState(account.label);
@@ -155,7 +158,7 @@ function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; 
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold text-ink">{account.label}</span>
         {account.is_active && <Badge tone="ok"><T>ACTIVE</T></Badge>}
-        <Badge tone={status.tone} title={account.status_detail ?? undefined}>{status.label}</Badge>
+        <Badge tone={status.tone} title={account.status_detail ? st(account.status_detail) : undefined}>{status.label}</Badge>
         {account.account_kind && <Badge tone={account.account_kind === "demo" ? "info" : "bad"}>{account.account_kind.toUpperCase()}</Badge>}
       </div>
       <KeyValue
@@ -166,7 +169,7 @@ function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; 
             ? <span key="p" className="font-mono text-xs text-ink-3">{t("stored ({fingerprint})", { fingerprint: account.password.fingerprint })}</span>
             : <Badge key="p" tone="warn"><T>MISSING</T></Badge>],
           ["Last login", account.last_checked_at
-            ? <span key="c" className="text-xs">{account.status_detail ?? account.status} · <Timestamp iso={account.last_checked_at} /></span>
+            ? <span key="c" className="text-xs">{account.status_detail ? st(account.status_detail) : account.status} · <Timestamp iso={account.last_checked_at} /></span>
             : t("never")],
         ]}
       />

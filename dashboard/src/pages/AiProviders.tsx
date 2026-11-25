@@ -1,4 +1,5 @@
 import { T, useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 // Settings → AI Providers (ADR-0018, plan F3).
 //
 // API keys are write-only: a key typed here is sent once and never comes back (the API serves
@@ -233,10 +234,11 @@ function PaidAnalysisCard({ info, ask }: { info: AiProvidersView; ask: Ask }) {
 }
 
 function ProviderCard({ provider, accounts, ask }: { provider: AiProviderInfo; accounts: AiAccountView[]; ask: Ask }) {
+  const st = useServerText();
   const t = useT();
   const [adding, setAdding] = useState(false);
   return (
-    <Card title={provider.label} subtitle={`${t("API key")} ${provider.key_hint}`} actions={<KeyRound className="size-4 text-ink-3" aria-hidden />}>
+    <Card title={provider.label} subtitle={`${t("API key")} ${st(provider.key_hint)}`} actions={<KeyRound className="size-4 text-ink-3" aria-hidden />}>
       <div className="space-y-4">
         {accounts.map((account) => <AccountPanel key={account.id} account={account} ask={ask} />)}
         {accounts.length === 0 || adding ? (
@@ -250,6 +252,7 @@ function ProviderCard({ provider, accounts, ask }: { provider: AiProviderInfo; a
 }
 
 function AddAccountForm({ provider, first, ask, onDone }: { provider: AiProviderInfo; first: boolean; ask: Ask; onDone: () => void }) {
+  const st = useServerText();
   const t = useT();
   const [name, setName] = useState(first ? `${provider.vendor} main` : "");
   const [key, setKey] = useState("");
@@ -278,7 +281,7 @@ function AddAccountForm({ provider, first, ask, onDone }: { provider: AiProvider
       </label>
       <label className="text-xs text-ink-3 sm:col-span-2">{t("API key")}
         <input type="password" autoComplete="off" spellCheck={false} className={`${FIELD} font-mono`} value={key}
-          placeholder={provider.key_hint} onChange={(e) => setKey(e.target.value)} />
+          placeholder={st(provider.key_hint)} onChange={(e) => setKey(e.target.value)} />
       </label>
       <div className="sm:col-span-2">
         <Button type="submit" tone="primary" disabled={!name.trim()}>{key ? "Add account" : "Add account without key"}</Button>
@@ -294,6 +297,7 @@ function modelOptions(account: AiAccountView): string[] {
 }
 
 function AccountPanel({ account, ask }: { account: AiAccountView; ask: Ask }) {
+  const st = useServerText();
   const t = useT();
   const [draft, setDraft] = useState<AiAccountSettings>({});
   const [newKey, setNewKey] = useState<string | null>(null);
@@ -313,7 +317,7 @@ function AccountPanel({ account, ask }: { account: AiAccountView; ask: Ask }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold text-ink">{account.name}</span>
         <Badge tone={account.enabled ? "ok" : "neutral"}>{t(account.enabled ? "ENABLED@ai-account" : "DISABLED@ai-account")}</Badge>
-        <Badge tone={status.tone} title={account.status_detail ?? undefined}>{status.label}</Badge>
+        <Badge tone={status.tone} title={account.status_detail ? st(account.status_detail) : undefined}>{status.label}</Badge>
       </div>
       <KeyValue
         items={[
@@ -321,7 +325,7 @@ function AccountPanel({ account, ask }: { account: AiAccountView; ask: Ask }) {
             ? <span key="k" className="font-mono text-xs">{account.key.hint} <span className="text-ink-3">({account.key.fingerprint})</span></span>
             : <Badge key="k" tone="warn"><T>NO KEY</T></Badge>],
           ["Last test", account.last_test
-            ? <span key="t" className="text-xs">{account.last_test.detail ?? account.last_test.state} · <Timestamp iso={account.last_test.at} /></span>
+            ? <span key="t" className="text-xs">{account.last_test.detail ? st(account.last_test.detail) : account.last_test.state} · <Timestamp iso={account.last_test.at} /></span>
             : t("never")],
           ["Real calls today (UTC)", <span key="c" className="num">{account.calls_today} / {account.daily_call_limit}</span>],
         ]}

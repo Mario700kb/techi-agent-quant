@@ -3,6 +3,7 @@
 import type { MarketResearchSnapshot } from "../../api/types";
 import { DASH } from "../../lib/format";
 import { T, TN, useT } from "../../lib/i18n";
+import { useServerText } from "../../lib/serverText";
 import { Badge, Card, DataTable, EmptyState, Grid, Notice, Stat } from "../ui";
 
 type Obj = Record<string, unknown>;
@@ -54,10 +55,11 @@ function Regimes({ sec }: { sec: Obj }) {
 }
 
 function Sessions({ sec, costs }: { sec: Obj; costs: Obj }) {
+  const st = useServerText();
   const by = obj(sec.by_bucket), costBy = obj(costs.round_trip_atr_median_by_bucket);
   const rows = BUCKETS.filter((k) => k in by).map((k) => ({ k, v: obj(by[k]) }));
   return (
-    <Card title="Trading sessions (UTC, DST-aware)" subtitle={String(sec.buckets ?? "")}>
+    <Card title="Trading sessions (UTC, DST-aware)" subtitle={st(String(sec.buckets ?? ""))}>
       <DataTable rows={rows} rowKey={(r) => r.k} dense columns={[
         { key: "b", header: "Session", cell: (r) => r.k.replaceAll("_", " ") },
         { key: "s", header: "Bars", cell: (r) => pct(r.v.bar_share), align: "right" },
@@ -86,16 +88,17 @@ function Volatility({ sec }: { sec: Obj }) {
 }
 
 function CostEfficiency({ sec, basis }: { sec: Obj; basis?: string }) {
+  const st = useServerText();
   const usd = obj(sec.round_trip_usd_per_oz_median), atr = obj(sec.round_trip_atr_median), bps = obj(sec.round_trip_bps_median);
   const rows = Object.keys(usd).map((k) => ({ k }));
   const hours = Object.entries(obj(sec.by_utc_hour)).map(([h, v]) => ({ h, v: obj(v) })).sort((a, b) => a.h.localeCompare(b.h));
   const conv = obj(sec.conventions);
   return (
-    <Card title="Cost efficiency (modeled)" subtitle={String(conv.units ?? "")} actions={basis ? <Badge tone="warn">{basis}</Badge> : undefined}>
+    <Card title="Cost efficiency (modeled)" subtitle={st(String(conv.units ?? ""))} actions={basis ? <Badge tone="warn">{basis}</Badge> : undefined}>
       <Notice tone="warn" title="Modeled cost profile">
-        <span className="block"><TN text="Spread: {v}." nodes={{ v: String(conv.spread ?? DASH) }} /></span>
-        <span className="block"><TN text="Slippage: {v}." nodes={{ v: String(conv.slippage ?? DASH) }} /></span>
-        <span className="block"><TN text="Entry: {entry}; swap {swap}." nodes={{ entry: String(conv.entry ?? DASH), swap: String(conv.swap ?? DASH) }} /></span>
+        <span className="block"><TN text="Spread: {v}." nodes={{ v: st(String(conv.spread ?? DASH)) }} /></span>
+        <span className="block"><TN text="Slippage: {v}." nodes={{ v: st(String(conv.slippage ?? DASH)) }} /></span>
+        <span className="block"><TN text="Entry: {entry}; swap {swap}." nodes={{ entry: st(String(conv.entry ?? DASH)), swap: st(String(conv.swap ?? DASH)) }} /></span>
       </Notice>
       <Grid className="mt-3 xl:grid-cols-2">
         <DataTable rows={rows} rowKey={(r) => r.k} dense columns={[
@@ -112,16 +115,17 @@ function CostEfficiency({ sec, basis }: { sec: Obj; basis?: string }) {
           { key: "m", header: "Missing hour", cell: (r) => pct(r.v.missing_bucket_share), align: "right" },
         ]} />
       </Grid>
-      <p className="mt-2 text-xs text-ink-3">{String(sec.break_even ?? "")}</p>
+      <p className="mt-2 text-xs text-ink-3">{st(String(sec.break_even ?? ""))}</p>
     </Card>
   );
 }
 
 function Horizons({ sec }: { sec: Obj }) {
+  const st = useServerText();
   const rows = Object.entries(obj(sec.by_horizon)).map(([k, v]) => ({ k, v: obj(v) }))
     .sort((a, b) => Number(a.v.bars_ahead) - Number(b.v.bars_ahead));
   return (
-    <Card title="Price behaviour by horizon" subtitle={String(sec.overlap ?? "")}>
+    <Card title="Price behaviour by horizon" subtitle={st(String(sec.overlap ?? ""))}>
       <DataTable rows={rows} rowKey={(r) => r.k} dense columns={[
         { key: "h", header: "Horizon", cell: (r) => r.k },
         { key: "n", header: "Samples / independent", cell: (r) => `${r.v.samples ?? DASH} / ${r.v.independent_blocks ?? DASH}`, align: "right" },
@@ -134,9 +138,10 @@ function Horizons({ sec }: { sec: Obj }) {
 }
 
 function Lessons({ sec }: { sec: Obj }) {
+  const st = useServerText();
   const trials = (Array.isArray(sec.trials) ? sec.trials : []).map((t) => obj(t));
   return (
-    <Card title="Historical trial diagnostics (in-sample only)" subtitle={String(sec.source ?? "")}>
+    <Card title="Historical trial diagnostics (in-sample only)" subtitle={st(String(sec.source ?? ""))}>
       <DataTable rows={trials} rowKey={(t) => String(t.ref)} dense columns={[
         { key: "r", header: "Trial", cell: (t) => `${String(t.ref)} · ${String(t.strategy_id ?? DASH)}` },
         { key: "f", header: "Family", cell: (t) => String(t.family ?? DASH) },
@@ -166,6 +171,7 @@ function NoSnapshot({ title }: { title: string }) {
 
 /** ``part="research"`` leaves the cost-efficiency section to the Market Costs tab (shown once, never twice). */
 export function MarketResearch({ items, part = "all" }: { items: MarketResearchSnapshot[]; part?: "all" | "research" }) {
+  const st = useServerText();
   const s = items[0];
   if (!s) return <NoSnapshot title="Market research snapshot (in-sample only)" />;
   const sec = s.sections ?? {};
@@ -192,7 +198,7 @@ export function MarketResearch({ items, part = "all" }: { items: MarketResearchS
       <Horizons sec={obj(sec.horizons)} />
       <Lessons sec={obj(sec.trial_lessons)} />
       <Notice tone="warn" title="Residual risks and limitations">
-        <ul className="list-disc space-y-1 pl-5">{(s.limitations ?? []).map((l) => <li key={l}>{l}</li>)}</ul>
+        <ul className="list-disc space-y-1 pl-5">{(s.limitations ?? []).map((l) => <li key={l}>{st(l)}</li>)}</ul>
       </Notice>
     </div>
   );

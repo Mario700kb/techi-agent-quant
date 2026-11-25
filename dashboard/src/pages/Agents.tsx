@@ -1,4 +1,5 @@
 import { T, TN, useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 import { usd } from "../components/aiCosts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PlugZap } from "lucide-react";
@@ -132,6 +133,7 @@ const READINESS_ROWS: Array<[ReadinessKey, string]> = [
 ];
 
 export function ReadinessList({ agent }: { agent: AgentView }) {
+  const st = useServerText();
   const t = useT();
   return (
     <dl className="grid gap-1 text-xs" aria-label={t("{name} readiness", { name: agent.display_name })}>
@@ -140,7 +142,7 @@ export function ReadinessList({ agent }: { agent: AgentView }) {
         return (
           <div key={key} className="flex items-center justify-between gap-2">
             <dt className="text-ink-3">{t(label)}</dt>
-            <dd><ReadinessPill state={dim?.state ?? "not_checked"} title={dim?.detail} /></dd>
+            <dd><ReadinessPill state={dim?.state ?? "not_checked"} title={dim?.detail ? st(dim.detail) : undefined} /></dd>
           </div>
         );
       })}

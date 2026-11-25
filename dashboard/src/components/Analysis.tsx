@@ -1,4 +1,5 @@
 import { T, TN, translate, useT, type Vars } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Bot, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -20,11 +21,12 @@ const STATUS_HINT: Record<number, string> = {
   500: "The API failed; see System Health for the error.",
 };
 
-export function errorMessage(error: unknown, t: (text: string, vars?: Vars) => string = (text, vars) => translate("en", text, vars)): string {
+export function errorMessage(error: unknown, t: (text: string, vars?: Vars) => string = (text, vars) => translate("en", text, vars),
+  st: (text: string) => string = (text) => text): string {
   if (error instanceof ApiError) {
     const detail = error.detail as { detail?: { message?: string } | Array<{ msg?: string }> } | null;
     const inner = detail?.detail;
-    if (inner && !Array.isArray(inner) && inner.message) return inner.message;
+    if (inner && !Array.isArray(inner) && inner.message) return st(inner.message);
     if (Array.isArray(inner) && inner[0]?.msg) return inner[0].msg;
     const hint = STATUS_HINT[error.status];
     return hint ? t(hint) : t("The API answered HTTP {status}.", { status: error.status });
@@ -52,6 +54,7 @@ export function AnalysisPanel() {
 }
 
 function AnalysisForm({ config }: { config: AnalysisConfigView }) {
+  const st = useServerText();
   const t = useT();
   const client = useQueryClient();
   const prefs = config.preferences;
@@ -88,7 +91,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
   const field = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
   return (
     <div className="space-y-3">
-      <Notice tone="warn" title="AI analysis is not trading authorization">{config.notice}</Notice>
+      <Notice tone="warn" title="AI analysis is not trading authorization">{st(config.notice)}</Notice>
       {!config.paid_enabled && (
         <Notice tone="neutral" title="Paid analysis is disabled">
           <TN text="Research runs call real AI providers and can cost money. The operator enables them on the API server with {env}. The free offline simulation is always available."
@@ -126,7 +129,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
             {config.agents.map((a) => {
               const disabled = a.id === "trading" || (paid && !a.selectable);
               return (
-                <label key={a.id} title={a.reason ?? undefined} className={cx("flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-sm", disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer text-ink")}>
+                <label key={a.id} title={a.reason ? st(a.reason) : undefined} className={cx("flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-sm", disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer text-ink")}>
                   <input
                     type="checkbox"
                     disabled={disabled}
@@ -148,7 +151,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
           </Button>
           <span className="text-[11px] text-ink-3">{t("Market data: {data}", { data: config.market_data })}</span>
           {busy && <Badge tone="info">{t("A run is {state}", { state: t(config.active_request?.state ?? "") })}</Badge>}
-          {create.isError && <span className="text-xs text-rose-500" role="alert">{errorMessage(create.error, t)}</span>}
+          {create.isError && <span className="text-xs text-rose-500" role="alert">{errorMessage(create.error, t, st)}</span>}
           {replayed && <span className="text-xs text-amber-500" role="status"><T>Already submitted: the existing request was returned and nothing new was started.</T></span>}
         </div>
       </form>
@@ -178,6 +181,7 @@ function RunProgress({ request }: { request: AnalysisRequestView }) {
 
 function ConfirmDialog({ request, onClose }: { request: AnalysisRequestCreated; onClose: () => void }) {
   const t = useT();
+  const st = useServerText();
   const client = useQueryClient();
   const [code, setCode] = useState("");
   const [ack, setAck] = useState(false);
@@ -226,7 +230,7 @@ function ConfirmDialog({ request, onClose }: { request: AnalysisRequestCreated; 
           <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} className="mt-0.5" />
           <T>I understand this run may incur AI provider costs and is not a trading authorization.</T>
         </label>
-        {confirm.isError && <p className="text-xs text-rose-500" role="alert">{errorMessage(confirm.error, t)}</p>}
+        {confirm.isError && <p className="text-xs text-rose-500" role="alert">{errorMessage(confirm.error, t, st)}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={() => discard.mutate()} disabled={discard.isPending}><T>Discard request</T></Button>
           <Button tone="danger" onClick={() => confirm.mutate()} disabled={!ack || code.trim().length < 6 || confirm.isPending}>

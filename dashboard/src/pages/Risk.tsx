@@ -1,4 +1,5 @@
 import { T, TN, useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 import { Lock } from "lucide-react";
 import { useRisk, useSignalPaper } from "../api/hooks";
 import { Meter, Ribbon } from "../components/kit";
@@ -169,6 +170,7 @@ function ThrottleCard({ data }: { data: RiskOverview }) {
 }
 
 function RiskBody({ data }: { data: RiskOverview }) {
+  const st = useServerText();
   const t = useT();
   const exec = data.execution;
   const ks = data.kill_switch;
@@ -199,7 +201,7 @@ function RiskBody({ data }: { data: RiskOverview }) {
               id: e.id,
               ts: e.ts,
               tone: e.severity === "critical" || e.severity === "error" ? "bad" : e.severity === "warning" ? "warn" : "info",
-              title: e.message,
+              title: st(e.message),
               detail: e.category,
             }))}
             empty={<EmptyState compact title="No safety events"><T>No refusals, non-DEMO accounts or kill-switch changes recorded.</T></EmptyState>}
@@ -233,7 +235,7 @@ function RiskBody({ data }: { data: RiskOverview }) {
               ]}
             />
           ) : (
-            <EmptyState title="Exposure unknown"><TN text="{detail} — unknown is never shown as zero." nodes={{ detail: data.exposure.detail }} /></EmptyState>
+            <EmptyState title="Exposure unknown"><TN text="{detail} — unknown is never shown as zero." nodes={{ detail: st(data.exposure.detail) }} /></EmptyState>
           )}
         </Card>
         <Card title="Daily loss status" subtitle={data.daily ? t("from {source}", { source: String(data.daily.source) }) : undefined}>
@@ -270,7 +272,7 @@ function RiskBody({ data }: { data: RiskOverview }) {
         <Card title="Execution authorization" actions={<Lock className="size-4 text-rose-500" aria-hidden />}>
           <Stat label="Broker writes" value={<Badge tone="bad"><T>DISABLED@writes</T></Badge>} hint={`${exec.phase} · ${t("mode")} ${exec.mode}`} />
           <ul className="mt-3 space-y-1 text-xs text-ink-2">
-            {exec.rules.map((rule) => <li key={rule}>• {rule}</li>)}
+            {exec.rules.map((rule) => <li key={rule}>• {st(rule)}</li>)}
           </ul>
         </Card>
         <LimitTable title="Daily level" values={data.limits?.daily_level} />

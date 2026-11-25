@@ -1,4 +1,5 @@
 import { T, translate, useT, type Vars } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 // Admin confirmation for credential settings (ADR-0018): password + an authenticator code, or
 // nothing inside the session's 5-minute window (Amendment 1). Shared by Settings → AI Providers
 // and Settings → MT5 accounts. Secrets typed here live in component state only.
@@ -11,7 +12,8 @@ import { Button, Modal } from "./ui";
 
 export const FIELD = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
 
-export function errorText(error: unknown, t: (text: string, vars?: Vars) => string = (text, vars) => translate("en", text, vars)): string {
+export function errorText(error: unknown, t: (text: string, vars?: Vars) => string = (text, vars) => translate("en", text, vars),
+  st: (text: string) => string = (text) => text): string {
   if (error instanceof ApiError) {
     const detail = (error.detail ?? {}) as { error?: string; message?: string };
     if (error.status === 401) {
@@ -19,7 +21,7 @@ export function errorText(error: unknown, t: (text: string, vars?: Vars) => stri
     }
     if (error.status === 429) return t("Too many attempts. Wait a minute and try again.");
     if (error.status === 503) return t("The credential store is unavailable on the server.");
-    if (detail.message) return detail.message;
+    if (detail.message) return st(detail.message); // a server message: known texts are translated, others shown as written
     if (detail.error === "invalid_request") return t("The values were not accepted (check the fields).");
     return t("The API refused the change ({reason}).", { reason: detail.error ?? error.status });
   }
@@ -57,6 +59,7 @@ export function useWindowOpen(until: string | null): boolean {
 
 export function useReauth(windowOpen: boolean, invalidate: string[][] = []) {
   const t = useT();
+  const st = useServerText();
   const client = useQueryClient();
   const [open, setOpen] = useState<Open | null>(null);
   const finish = (pending: Pending) => {
@@ -69,7 +72,7 @@ export function useReauth(windowOpen: boolean, invalidate: string[][] = []) {
     if (pending.danger) return setOpen({ ...pending, credentials: false });
     pending.run({}).then(
       () => finish(pending),
-      (error: unknown) => setOpen({ ...pending, credentials: reauthRequired(error), error: reauthRequired(error) ? undefined : errorText(error, t) }),
+      (error: unknown) => setOpen({ ...pending, credentials: reauthRequired(error), error: reauthRequired(error) ? undefined : errorText(error, t, st) }),
     );
   };
   const dialog = open ? <ReauthDialog open={open} onClose={() => setOpen(null)} onDone={() => finish(open)}
@@ -79,6 +82,7 @@ export function useReauth(windowOpen: boolean, invalidate: string[][] = []) {
 
 function ReauthDialog({ open, onClose, onDone, onExpired }: { open: Open; onClose: () => void; onDone: () => void; onExpired: () => void }) {
   const t = useT();
+  const st = useServerText();
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -94,7 +98,7 @@ function ReauthDialog({ open, onClose, onDone, onExpired }: { open: Open; onClos
       onDone();
     } catch (failure) {
       if (!open.credentials && reauthRequired(failure)) onExpired();
-      else setError(errorText(failure, t));
+      else setError(errorText(failure, t, st));
       setCode("");
     } finally {
       setBusy(false);
