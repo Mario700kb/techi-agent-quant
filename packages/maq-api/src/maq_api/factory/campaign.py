@@ -55,7 +55,31 @@ class _Model(BaseModel):
 class ExitBounds(_Model):
     stop_loss_atr: tuple[float, float] = (0.5, 5.0)
     take_profit_atr: tuple[float, float] = (0.5, 10.0)
-    max_bars: tuple[int, int] = (1, 288)
+    max_bars: tuple[int, int] = (
+        1,
+        288,
+    )  # one 24-hour day of M5 bars (the stored default; unchanged)
+
+
+# v03.4.5 (P3): the max_bars bound of one 24-hour day in bars of each research-supported timeframe
+DAY_BARS = {"M5": 288, "M15": 96, "H1": 24}
+
+
+def day_exit_bounds(timeframe: str) -> ExitBounds:
+    """The default exit bounds of a template timeframe: ``max_bars`` up to one 24-hour day of bars
+    (M5 288 = ``ExitBounds()`` exactly, M15 96, H1 24); the ATR bounds are the same for every timeframe."""
+    if timeframe not in DAY_BARS:
+        raise CampaignError(f"no research exit bounds for timeframe {timeframe!r} (M5, M15 or H1)")
+    return ExitBounds(max_bars=(1, DAY_BARS[timeframe]))
+
+
+def timeframe_exit_bounds(pre: Preregistration, timeframe: str) -> ExitBounds | None:
+    """The bounds that replace the default for a non-M5 template, or None to keep the pre-registration
+    as stored: an M5 template (the v03.4.4 body, byte for byte), explicit ``exit_bounds`` (the operator's
+    choice is kept), or a timeframe without research support (behaviour unchanged)."""
+    if timeframe == "M5" or timeframe not in DAY_BARS or "exit_bounds" in pre.model_fields_set:
+        return None
+    return day_exit_bounds(timeframe)
 
 
 class Budget(_Model):
@@ -200,6 +224,9 @@ def create(session: Session, raw: bytes, operator: str | None) -> FactoryCampaig
     if pre.research_snapshot is None and ctx.window == "is_only":
         raise CampaignError("an is_only research context comes with its research_snapshot")
     body = pre.model_dump(mode="json")
+    tf_bounds = timeframe_exit_bounds(pre, template.timeframe)
+    if tf_bounds is not None:  # never for an M5 template: its stored body is unchanged
+        body["exit_bounds"] = tf_bounds.model_dump(mode="json")
     if snapshot_ref is None:
         # without a snapshot the stored body is exactly the v03.4.3 one (same keys, same sha basis)
         body.pop("research_snapshot")
@@ -239,6 +266,8 @@ def _check_snapshot(session: Session, pre: Preregistration, template_id: str) ->
         "template": src["template_version_id"] == template_id == row.strategy_version_id,
         "window": snap["window"] == "is_only" and ctx.window == "is_only",
         "context": ctx.model_dump(mode="json") == ResearchContext.model_validate(expected).model_dump(mode="json"),
+        # v03.4.5: an M5 snapshot ("PERIOD_M5") for an M5 template, a derived M15/H1 one for its own timeframe
+        "timeframe": mr.snapshot_timeframe(snap) == getattr(session.get(FactoryStrategyVersion, template_id), "timeframe", None),
     }  # fmt: skip
     bad = [k for k, ok in checks.items() if not ok]
     if bad:
