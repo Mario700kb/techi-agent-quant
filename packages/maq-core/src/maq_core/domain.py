@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import math
 from datetime import UTC, datetime, timedelta
+from decimal import ROUND_FLOOR, Decimal, localcontext
 from enum import StrEnum
 from typing import Annotated, Self
 
@@ -57,15 +58,41 @@ class DomainModel(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
 
-def floor_to_step(value: float, step: float) -> float:
-    """Round ``value`` down to a multiple of ``step``.
+#: A value this close (as a fraction of one step) below a grid point is float noise and counts
+#: as that point: ``0.1 - 0.03 = 0.06999999999999999`` is 7 steps of 0.01, ``0.0699999`` is 6.
+STEP_TOLERANCE = Decimal("1e-9")
 
-    Exact multiples stay where they are despite float error, and the result is
-    rounded to ten decimals so ``0.07`` comes back as ``0.07``.
+
+def floor_steps(value: float, step: float) -> int:
+    """The number of whole ``step``s in ``value``, rounded down (v03.4.8, integer steps).
+
+    Computed in decimal arithmetic from the shortest float representations, so the count does
+    not depend on binary rounding (``0.3 / 0.1`` is 3, not 2.9999999999999996). Only a value
+    within ``STEP_TOLERANCE`` of a step below the next grid point is counted as that point.
     """
-    if step <= 0 or not math.isfinite(step):
+    if isinstance(step, bool) or not math.isfinite(step) or step <= 0:
         raise ValueError(f"step must be a positive number, got {step!r}")
-    return round(math.floor(value / step + GRID_EPSILON) * step, 10)
+    if isinstance(value, bool) or not math.isfinite(value):
+        raise ValueError(f"value must be a finite number, got {value!r}")
+    with localcontext() as ctx:
+        ctx.prec = 40
+        quotient = Decimal(repr(float(value))) / Decimal(repr(float(step)))
+        count = quotient.to_integral_value(rounding=ROUND_FLOOR)
+        if quotient - count >= 1 - STEP_TOLERANCE:
+            count += 1
+    return int(count)
+
+
+def floor_to_step(value: float, step: float) -> float:
+    """Round ``value`` down to a multiple of ``step``; never up.
+
+    Counts whole steps (``floor_steps``) and multiplies back in decimal arithmetic, so exact
+    multiples stay where they are despite float error and ``0.07`` comes back as ``0.07``.
+    """
+    steps = floor_steps(value, step)
+    with localcontext() as ctx:
+        ctx.prec = 40
+        return float(Decimal(steps) * Decimal(repr(float(step))))
 
 
 def make_client_order_id(*parts: object, prefix: str = "maq") -> str:
