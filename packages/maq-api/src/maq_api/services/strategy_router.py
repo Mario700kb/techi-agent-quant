@@ -690,6 +690,8 @@ def request_assignment(
             and last.action == ACTION_REFUSED
             and (last.details or {}).get("mode") == mode
             and (last.details or {}).get("reasons") == codes
+            and last.actor_operator_id == actor  # F-5: another operator's or address's
+            and last.actor_ip == ip  # attempt is always attributable (its own event)
         ):
             return AssignmentOutcome(
                 False, False, mode, row.id, reasons, _assignment_view(latest), last.id

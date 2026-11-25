@@ -178,6 +178,38 @@ def test_every_other_mode_is_refused_with_all_reasons_and_audited(
     assert client.get(STATUS).json()["recent_refusals"][0]["reasons"] == codes(out)
 
 
+def test_a_refusal_by_another_operator_or_address_is_its_own_event(client: TestClient) -> None:
+    """Review F-5 (v03.4.6): the repeated-refusal shortcut keyed on version, mode and reasons only,
+    so a second operator's (or a stolen session's) attempt was answered with the first one's event
+    and left no trace. Only the same actor from the same address is folded into the earlier event."""
+    from maq_api.db.models import Operator
+
+    version = registered(client)
+    with ctx(client).database.session() as db:
+        ctx(client).auth.create_admin(db, "second-op", "synthetic-test-password-0002")
+    with ctx(client).database.session() as db:
+        ids = dict(db.execute(select(Operator.username, Operator.id)).all())
+    op_a, op_b = next(v for k, v in ids.items() if k != "second-op"), ids["second-op"]
+    with ctx(client).database.session() as db:
+        first = router.request_assignment(db, version, "demo_auto", op_a, "try", ip="10.0.0.1")
+        same = router.request_assignment(db, version, "demo_auto", op_a, "again", ip="10.0.0.1")
+        other_op = router.request_assignment(db, version, "demo_auto", op_b, "try", ip="10.0.0.1")
+        other_ip = router.request_assignment(db, version, "demo_auto", op_a, "try", ip="10.0.0.99")
+    assert (
+        first.created is True
+        and same.created is False
+        and same.audit_event_id == first.audit_event_id
+    )
+    assert other_op.created is True and other_ip.created is True
+    events = router_events(client)
+    assert [(e.actor_operator_id, e.actor_ip) for e in events] == [
+        (op_a, "10.0.0.1"),
+        (op_b, "10.0.0.1"),
+        (op_a, "10.0.0.99"),
+    ]
+    assert assignments(client) == []
+
+
 def test_an_engaged_kill_switch_is_one_more_reason(client: TestClient, project: Path) -> None:
     from maq_risk.kill_switch import KillSwitch
     from maq_risk.models import KillSwitchMode
