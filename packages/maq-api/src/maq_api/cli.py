@@ -792,7 +792,8 @@ def _generation_completion(database: Any, settings: ApiSettings, campaign_name: 
 
     # v03.4.2: the response contract also as a structured-output format (verified with the provider);
     # v03.4.7: the contract of the campaign's own generator version
-    schema = gen.provider_schema(gen.version_of(pre)) if gen.STRUCTURED_OUTPUT else None
+    # v03.4.10: techi-generator/5's contract carries the campaign's frozen allowed values (read from ``pre``)
+    schema = gen.provider_schema(gen.version_of(pre), pre) if gen.STRUCTURED_OUTPUT else None
     return api_agents.claude_structured_completion(
         key,
         pre["model"],

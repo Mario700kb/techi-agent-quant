@@ -291,3 +291,41 @@ before the first registered M5 bar, 2024.01.02 01:00 server). Runbook: `work/rep
 
 Tests (synthetic only): `test_factory_native_export.py`, `test_factory_native_parity.py`,
 `test_mt5_tools_read_only.py`.
+
+## 16. v03.4.10: `techi-generator/5` (validator bounds in the contract, validation feedback)
+
+Defect (production Campaign-4, 2026-11-25, `claude-fable-5-2` xhigh, v4): call 1 returned 5 candidates and 4 were
+refused by `filters.before_break_minutes` (proposed 720, 330, 450) and `filters.after_open_minutes` (540). The
+v4 contract declared these filters as plain `integer|null` and the prompt said only "stricter than the template":
+the template minimum appeared in the research, the maximum (180) nowhere. The call-2 request carried no word about
+the refusals.
+
+`techi-generator/5` is chosen ONLY by the explicit pre-registration field `generator: techi-generator/5`; v2, v3
+and v4 are unchanged byte for byte (pins in `test_factory_mtf_pins.py` and `test_factory_generator_v5.py`). It is
+v4 (same research builder and context `techi-generation-context/3`, same grammar, same structure) plus:
+
+1. **One source of truth.** `candidates.allowed_values(template, parity, exit_bounds, max_candidates)` reads the
+   validator's own constants (`SCALED_FACTOR`, `RSI_LOW/HIGH`, `FILTER_MAX_MINUTES`, `MAX_CONDITIONS`, the parser
+   model's lengths/counts), the template's filter windows (`filter_bounds`, also used by `_filters`) and the
+   campaign's stored exit bounds. The record (`techi-allowed-values/1`) is frozen in the pre-registration
+   (`generator.allowed_values`, part of the sha). Before every call `reserve` recomputes it from the validator's
+   inputs and refuses the call (nothing reserved) when it differs.
+2. **Schema.** `candidates.contract_v5` narrows the v4 contract: `enum` for indicator ids, left operands, price
+   operands and the band's `of` (enforced by structured outputs); `minimum`/`maximum`/`exclusive*`/`maxItems`/
+   lengths for every numeric and count bound (not supported by structured outputs: the SDK's `transform_schema`
+   moves them into the field description, and each field also gets a plain-language description). A template
+   without a session window makes that filter `null` only. No parameter becomes optional or a union that was not
+   one in v4 (provider limits: 24 optional, 16 union parameters; v4 and v5 both 9 / 8).
+3. **Prompt.** An `ALLOWED_VALUES` section rendered from the same record (plus the call's evidence ids) after
+   `MAX_CANDIDATES_THIS_CALL`; the system prompt (`system_v5`) adds two paragraphs and names FEEDBACK as quoted data.
+4. **Feedback.** From the campaign's second call on, `FEEDBACK` (`techi-generation-feedback/1`, at most 16 KiB)
+   lists, per earlier call, its outcome, each refused candidate's problems (at most 6, 300 characters each) and
+   each accepted candidate's strategy id, family and AI-filled rules. It is read from `factory_generation_runs`
+   and `factory_candidates` only, as recorded at generation time: never a trial, backtest, out-of-sample or
+   hold-out datum, gate or lifecycle event (D-1). The reservation records `feedback` and `feedback_sha256`.
+
+Budget and accounting are unchanged (the estimate is the same formula over the longer request; calls,
+candidates and USD ceilings unchanged). Rollback to v03.4.9: v03.4.9 does not know v5 and reads a v5 body as a
+`techi-generator/3` market campaign; for an M15/H1 template `reserve` then refuses (M5 only), and a campaign with
+a v5 call is contaminated for it (SEC-01). An M5 v5 campaign would not fail closed there, so the v03.4.10
+rollback script refuses while an unfrozen v5 campaign exists.

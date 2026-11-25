@@ -252,7 +252,9 @@ class Preregistration(_Model):
     # v03.4.7 (SF-MTF): the multi-timeframe generator, chosen explicitly (never a default; without it the
     # stored body is exactly the earlier one). Needs a techi-market-research/2 snapshot of the template
     # timeframe; it is the only generator for an M15/H1 template.
-    generator: Literal["techi-generator/4"] | None = None
+    # v03.4.10: or techi-generator/5 (v4 + the validator's bounds in the contract and the prompt, and the
+    # earlier calls' validation feedback); also only when named here.
+    generator: Literal["techi-generator/4", "techi-generator/5"] | None = None
     holdout_selection: Literal[
         "<=2 candidates passing all six gate runs, by corrected DSR, then OOS net / max DD; chosen before any hold-out result"
     ] = (  # fmt: skip
@@ -476,12 +478,28 @@ def _check_generator(
         raise CampaignError(f"an {tf} template needs " + ("a snapshot of bars derived from M5" if tf != "M5"
                                                            else "the M5 export's own snapshot"))  # fmt: skip
     derived = tf != "M5"
-    return {"version": pre.generator, "timeframe": tf, "bar_minutes": gen.BAR_MINUTES[tf],
+    if pre.generator == gen.GENERATOR_VERSION_MTF:  # the v03.4.7 body, byte for byte
+        return {"version": pre.generator, "timeframe": tf, "bar_minutes": gen.BAR_MINUTES[tf],
+                "bars_basis": "derived_from_m5_not_broker_verified" if derived else "broker_export",
+                "research_format": snap["format"], "strategy_format": (template.spec or {}).get("format"),
+                "bars_sha256": snap["source"]["aggregation"]["bars_sha256"] if derived else None,
+                "system_prompt_sha256": hashlib.sha256(gen.system_mtf(tf).encode()).hexdigest(),
+                "schema_sha256": gen.schema_sha256(pre.generator)}  # fmt: skip
+    # v03.4.10 techi-generator/5: the bounds the validator will enforce on THIS campaign (template filters,
+    # the stored exit bounds, the parity allow-list, the candidate budget), frozen with the pre-registration
+    from maq_api.factory import candidates as cands
+
+    bounds = timeframe_exit_bounds(pre, tf) or pre.exit_bounds
+    allowed = cands.allowed_values(template.spec or {}, PARITY_INDICATORS, bounds.model_dump(mode="json"),
+                                   pre.budget.max_candidates)  # fmt: skip
+    body = {"version": pre.generator, "timeframe": tf, "bar_minutes": gen.BAR_MINUTES[tf],
             "bars_basis": "derived_from_m5_not_broker_verified" if derived else "broker_export",
             "research_format": snap["format"], "strategy_format": (template.spec or {}).get("format"),
             "bars_sha256": snap["source"]["aggregation"]["bars_sha256"] if derived else None,
-            "system_prompt_sha256": hashlib.sha256(gen.system_mtf(tf).encode()).hexdigest(),
-            "schema_sha256": gen.schema_sha256(pre.generator)}  # fmt: skip
+            "system_prompt_sha256": hashlib.sha256(gen.system_v5(tf).encode()).hexdigest(),
+            "allowed_values": allowed}  # fmt: skip
+    body["schema_sha256"] = gen.schema_sha256(pre.generator, {"generator": body})
+    return body
 
 
 def _check_trial_count_method(
