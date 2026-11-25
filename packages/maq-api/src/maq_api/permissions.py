@@ -111,6 +111,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", f"{API}/factory/campaigns/{{name}}/register"): _C,
     ("POST", f"{API}/factory/campaigns/{{name}}/freeze"): _C,
     ("PUT", f"{API}/settings/ai-prices"): _C,
+    # Strategy Router P4 (single MT5 gateway; records only, never executes; write needs reauth)
+    ("GET", f"{API}/router"): _R,
+    ("POST", f"{API}/router/assignments"): _C,
     # settings
     ("GET", f"{API}/settings"): _R,
     ("PUT", f"{API}/settings/preferences"): _C,
