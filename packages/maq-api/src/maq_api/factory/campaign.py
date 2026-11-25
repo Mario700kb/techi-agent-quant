@@ -44,6 +44,45 @@ PARITY_INDICATORS: dict[str, dict[str, Any]] = {
 GATES = "G1 expectancy > 0; G2 OOS net > p95 of 200 seeded random strategies; G3 max drawdown <= 10 %; G4 DSR >= 0.95; G5 >= 100 OOS trades; PASS only if all six gate runs pass"  # fmt: skip
 
 
+# v03.4.7 (SF-MTF; operator decision 2026-11-25, runbook CAMPAIGN_3 section 8 option A): the DSR trial count
+# is CUMULATIVE across timeframes. The programs of one family test the same instrument, dataset and in-sample
+# window at different bar lengths, so every backtest run of every member counts in the N of every member
+# (never reset by switching timeframe; nothing is ever subtracted). The family is an explicit, reviewed list
+# (no program is named after another timeframe): SF-XAU-M5-MOM-001 (M5, historical N 135 on 2026-11-25),
+# SF-XAU-M15-MOM-001 and SF-XAU-H1-MOM-001 (templates v0.4, derived bars). With no M15/H1 version or campaign
+# recorded, the family count of SF-XAU-M5-MOM-001 equals its own program count, so M5 accounting is unchanged.
+PROGRAM_FAMILIES: dict[str, tuple[str, ...]] = {
+    "SF-XAU-MOM-001": ("SF-XAU-M5-MOM-001", "SF-XAU-M15-MOM-001", "SF-XAU-H1-MOM-001"),
+}
+TRIAL_COUNT_PROGRAM = "raw runs, program-wide, failures included (conservative)"
+TRIAL_COUNT_FAMILY = "raw runs, program family across timeframes, failures included (conservative)"
+FAMILY_LIMITATIONS = (
+    "Cumulative raw count: every run of every member counts once, correlated configurations (the 15 cost and "
+    "slippage scenarios of one rule, the same idea on M5, M15 and H1) included; N overstates the number of "
+    "independent trials, so the DSR hurdle is conservative (expected maximum of N null Sharpes ~ sqrt(2 ln N)).",
+    "N never decreases: abandoned candidates of a frozen campaign keep their planned configurations, and a new "
+    "timeframe continues the family count instead of starting at zero.",
+    "The count covers recorded backtest runs and planned campaign configurations only; the operator's knowledge "
+    "of earlier results (OOS reuse) is not measured by N.",
+)
+
+
+def program_family(program: str) -> tuple[str, tuple[str, ...]]:
+    """(family name, members) of a research program; a program in no family is its own family."""
+    for name, members in PROGRAM_FAMILIES.items():
+        if program in members:
+            return name, members
+    return program, (program,)
+
+
+def family_versions(session: Session, program: str) -> set[str]:
+    """Every registered version of every program of the family (``program_versions`` of each member)."""
+    out: set[str] = set()
+    for member in program_family(program)[1]:
+        out |= program_versions(session, member)
+    return out
+
+
 class CampaignError(ValueError):
     pass
 
@@ -167,9 +206,12 @@ class Preregistration(_Model):
     ] = (  # fmt: skip
         "<=2 candidates passing all six gate runs, by corrected DSR, then OOS net / max DD; chosen before any hold-out result"
     )
-    trial_count_method: Literal["raw runs, program-wide, failures included (conservative)"] = (
-        "raw runs, program-wide, failures included (conservative)"
-    )
+    # v03.4.7: the family value counts every member program's runs (cumulative across timeframes); it is
+    # required for an M15/H1 template and whenever another member of the family has recorded versions
+    trial_count_method: Literal[
+        "raw runs, program-wide, failures included (conservative)",
+        "raw runs, program family across timeframes, failures included (conservative)",
+    ] = "raw runs, program-wide, failures included (conservative)"
 
 
 def canonical_sha(obj: Any) -> str:
@@ -188,8 +230,9 @@ def program_versions(session: Session, program: str) -> set[str]:
 
 
 def program_accounting(session: Session, program: str) -> dict[str, Any]:
-    """D-D2: every recorded backtest run of the program (failures included)."""
-    ids = program_versions(session, program)
+    """D-D2: every recorded backtest run of the program's family (failures included; v03.4.7: the members
+    of its family count too, so for a program with no other recorded member it is the program's own)."""
+    ids = family_versions(session, program)
     rows = [t for t in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == evidence.BACKTEST_KIND))
             if t.strategy_version_id in ids]  # fmt: skip
     return {"program": program, "backtest_trials": len(rows),
@@ -238,8 +281,16 @@ def create(session: Session, raw: bytes, operator: str | None) -> FactoryCampaig
             body["research_context"].pop(key)
     else:
         body["research_snapshot"] = {**body["research_snapshot"], **snapshot_ref}
+    family = _check_trial_count_method(session, pre, template.timeframe)
     body["prior_runs_at_creation"] = program_accounting(session, pre.program)["backtest_runs"]
     body["planned_runs_max"] = pre.budget.max_candidates * 15
+    if family is not None:  # only with the family method (an M5 program-wide body is unchanged)
+        from maq_api.factory.campaign_results import program_history
+
+        hist = program_history(session, pre.program)["historical_trial_count"]
+        body["dsr_accounting"] = {**family, "historical_trial_count_at_creation": hist,
+                                  "dsr_basis_max": hist + body["planned_runs_max"],
+                                  "limitations": list(FAMILY_LIMITATIONS)}  # fmt: skip
     body["parity_indicators"] = PARITY_INDICATORS
     body["gates"] = GATES
     row = FactoryCampaign(name=pre.name, program=pre.program, template_version_id=template.id,
@@ -248,6 +299,28 @@ def create(session: Session, raw: bytes, operator: str | None) -> FactoryCampaig
     session.add(row)
     session.flush()
     return row
+
+
+def _check_trial_count_method(
+    session: Session, pre: Preregistration, timeframe: str
+) -> dict[str, Any] | None:
+    """The family method (cumulative across timeframes) is required for a template that is not M5 and when
+    another member of the family has a registered version or a campaign; the program-wide method is then
+    refused (it would hide those runs in the name). Returns the family record for the body, or None."""
+    name, members = program_family(pre.program)
+    others = [m for m in members if m != pre.program]
+    active = sorted(
+        {m for m in others if program_versions(session, m)}
+        | {c.program for c in session.scalars(select(FactoryCampaign)) if c.program in others}
+    )
+    if pre.trial_count_method == TRIAL_COUNT_PROGRAM:
+        if timeframe != "M5" or active:
+            raise CampaignError(f"the trial count must be {TRIAL_COUNT_FAMILY!r} for this program (family "
+                                f"{name}: {', '.join(members)}; DSR N is cumulative across timeframes)")  # fmt: skip
+        return None
+    if len(members) < 2:
+        raise CampaignError(f"{pre.program} belongs to no multi-timeframe program family")
+    return {"method": TRIAL_COUNT_FAMILY, "family": name, "members": list(members)}
 
 
 def _check_snapshot(session: Session, pre: Preregistration, template_id: str) -> dict[str, Any]:
