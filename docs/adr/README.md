@@ -22,7 +22,7 @@
 | [0016](0016-mt5-wine-demo-gateway.md) | MetaTrader 5 under Wine for DEMO accounts, on a dedicated on-premises VM (after a passed PoC) | 📝 Proposed (2026-11-16) |
 | [0017](0017-on-premises-deployment.md) | On-premises deployment on a dedicated Proxmox server, office LAN only (supersedes 0014 as the site on acceptance) | 📝 Proposed (2026-11-16) |
 | [0019](0019-market-only-strategy-research.md) | Market-only Strategy Research: an in-sample research snapshot as a separate source; live analyses are not research when the hold-out covers them | ✅ Accepted (2026-11-25) |
-| [0020](0020-single-mt5-strategy-router.md) | Single-MT5 Strategy Router: an append-only assignment record with qualification and broker-compatibility validation; only `disabled` while the execution locks hold | 📝 Proposed (2026-11-25) |
+| [0020](0020-single-mt5-strategy-router.md) | Single-MT5 Strategy Router: an append-only assignment record with qualification and broker-compatibility validation; only `disabled` while the execution locks hold | ✅ Accepted (2026-11-25; record only, no other mode) |
 
 ## 怎么写一篇新的 ADR
 

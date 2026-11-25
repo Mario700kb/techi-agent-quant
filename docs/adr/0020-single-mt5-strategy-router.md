@@ -1,7 +1,13 @@
 # ADR-0020: A single-MT5 Strategy Router as an append-only assignment record (no execution)
 
-- Status: **Proposed** (draft, P4, 2026-11-25). Implemented on branch `techi/v0345-router`; not
-  deployed, not accepted.
+- Status: **Accepted** (2026-11-25, operator authorization of the autonomous production session:
+  "accept ADR-0020 if it matches the approved single-MT5 architecture"). Proposed 2026-11-25 (P4);
+  shipped in v03.4.6 (techi/sf2c, techi/sf2a-release).
+- Scope of the acceptance: the **record-only** router of this ADR (one existing gateway, no new MT5
+  or Wine infrastructure, broker/account identity kept apart from the strategy, every assignment
+  `disabled` while the locks hold, the global locks authoritative). It authorizes **no** other mode,
+  no execution, no change of a lock constant and no financial acceptance policy beyond the existing
+  D-E2; each of those stays a separate decision.
 - Date: 2026-11-25
 - Builds on: ADR-0010 and its Amendment 1 **draft** (execution locks in `maq_core.safety`),
   ADR-0018 (UI-managed credentials, admin reauth), SF_1_FORMAT_REGISTRY.md (immutable strategy
@@ -70,4 +76,11 @@
   reviewed order-intent service (H3D-8) and per-origin gateway credentials. An accepted row would
   still execute nothing until code reads it, which is a separate review.
 - Multi-gateway routing is out of scope: `gateway_id` is fixed to `primary`.
-- Downgrading 0012 drops the table and its rows (data-bearing: back up first); the audit events stay.
+- Downgrading 0012 drops the table only when it is empty. With records it refuses unless
+  `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS` equals the row count (export first; v03.4.6, D-1); the audit
+  events stay either way.
+- v03.4.6 review fixes: the decision "nothing new to record" and the write are serialized by the audit
+  chain's advisory lock (two identical concurrent requests record one row, F-4); a refused request by
+  another operator or from another address is its own audit event (F-5).
+- Known limitation: broker compatibility compares the gateway account's **server** and DEMO kind, not
+  its login; two DEMO accounts on one server look the same to the router (evidence is per server).
