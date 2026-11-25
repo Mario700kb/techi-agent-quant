@@ -18,7 +18,7 @@
 # `mt5-install` one-shot (techi-mt5-install). No credential or token is in the image.
 #
 #   docker buildx build --platform linux/amd64 -f docker/mt5/Dockerfile -t techi-mt5:<tag> .
-ARG PYTHON_IMAGE=python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+ARG PYTHON_IMAGE=python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
 ARG BASE_IMAGE=ubuntu:resolute-20261024.1@sha256:6a06111c3b0a8600feadb270aec771dc239bf407b25625f93f44ab00e11f4d3c
 
 # --- stage 1: Windows CPython + locked win_amd64 wheels + the gateway sources
