@@ -340,6 +340,25 @@ code reads, add it to the schema too.
 - After an API response change: update `dashboard/src/api/types.ts` and run
   `UPDATE_DASHBOARD_FIXTURES=1 uv run pytest packages/maq-api/tests/test_api_contract.py`.
 
+### Server message codes (v03.4.7)
+- Text the API writes at request time carries a code: a field `x` keeps its English text unchanged and gets an
+  additive sibling `x_msg = {"code", "params"}` (`maq_api.messages`: `TEMPLATES` code -> English `str.format`
+  template; build both with `messages.coded(code, **params)`, never by hand). A param is a string, a number or a
+  nested `{code, params}`. A code never changes meaning; a new wording or placeholder set is a new code.
+- The dashboard maps code -> template via `dashboard/src/api/serverMessages.json` (generated:
+  `UPDATE_DASHBOARD_FIXTURES=1 uv run pytest packages/maq-api/tests/test_server_messages.py`) and translates the
+  English TEMPLATE as the dictionary key (`i18n-sq.ts`; `"template@<code-with-dashes>"` for a per-code form).
+  Render server text with `useServerText()` / `localizeServer()` (`lib/serverText.tsx`), never `t()`.
+- Stored or recorded text (event rows, account test results, the market-research snapshot and other sha256-identified
+  artifacts, constant notices) has no code and is NEVER rewritten: the dashboard maps exact sentences and anchored
+  `{placeholder}` templates listed in `dashboard/src/lib/serverTextKnown.json`; a captured parameter is translated only
+  when it is itself a known server text; anything else is shown exactly as written. `test_server_messages.py` fails
+  when a listed text is no longer emitted by the server code, or a code is unused.
+- Not translated: AI output (hypotheses, rationales), provider raw errors, ids/hashes, trading terms, env vars, commands.
+- Router identity (R-1/F-03): the terminal's account is the gateway identity only from a live snapshot (`connected` and
+  checked within `stale_after_seconds`); a disconnected/stale/undated one and an unknown server give `unknown`,
+  never `pass` or `incompatible` (`broker_unknown` reason code).
+
 ### Safety defaults (do not loosen casually)
 - `risk_config.yaml` `enforcement.enabled: true` -- with it off, the 50% drawdown stop, daily limits and exposure limits are skipped.
 - `execution_config.yaml` `use_signal_volume: false`, `use_risk_sizing: true` -- lot size comes from the risk budget and stop distance; an LLM-proposed volume can only shrink it (`risk/position_sizer.py::size_order`).
