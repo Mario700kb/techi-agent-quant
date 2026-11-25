@@ -213,6 +213,9 @@ describe("Strategy Factory research dashboard", () => {
     const item = { ...(marketResearch as unknown as NonNullable<ResearchOverview["market_research"]>[number]), verified: false };
     load({ ...RESEARCH, market_research: [item] }, "research");
     expect(await screen.findByText("sha256 MISMATCH")).toBeInTheDocument();
+    // v03.4.6 review F-01: no figure of an unverified snapshot on the Research tab either
+    expect(screen.getByText("The latest market-research snapshot does not verify")).toBeInTheDocument();
+    expect(screen.queryByText("Round trip / ATR")).toBeNull();
     await openTab("Evidence");
     expect(screen.getByText("MISMATCH")).toBeInTheDocument();
   });
@@ -425,6 +428,8 @@ describe("Strategy Factory tabs (v03.4.5)", () => {
     const row = within(card).getByText("profile_base / s=0.10").closest("tr") as HTMLElement;
     expect(within(row).getByText("10.00")).toBeInTheDocument(); // IS: 12.5 - 2.5
     expect(within(row).getByText("-40.25")).toBeInTheDocument(); // OOS
+    // v03.4.6 review F-02: the monthly chart marks where the out-of-sample months start
+    expect(screen.getByLabelText("in-sample | out-of-sample boundary")).toBeInTheDocument();
   });
 
   it("Market Costs: the modeled frozen profile and the live observations are labelled apart", async () => {

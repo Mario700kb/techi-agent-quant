@@ -165,6 +165,17 @@ export function MarketResearch({ items, part = "all" }: { items: MarketResearchS
   const s = items[0];
   if (!s) return <NoSnapshot title="Market research snapshot (in-sample only)" />;
   const sec = s.sections ?? {};
+  if (!s.verified) {
+    // v03.4.6 review F-01: like the Market Costs tab, the figures of a snapshot whose sha256 does not verify are never shown
+    return (
+      <div className="space-y-4">
+        <Identity s={s} />
+        <Notice tone="bad" title="The latest market-research snapshot does not verify">
+          Its stored content does not match its recorded sha256, so none of its statistics or cost figures are shown.
+        </Notice>
+      </div>
+    );
+  }
   return (
     <div className="space-y-4">
       <Identity s={s} />
@@ -192,7 +203,7 @@ export function MarketCostEfficiency({ items }: { items: MarketResearchSnapshot[
     return (
       <Card title="Cost efficiency (modeled)" actions={<Badge tone="bad">sha256 MISMATCH</Badge>}>
         <Notice tone="bad" title="The latest market-research snapshot does not verify">
-          Its stored content does not match its recorded sha256, so its cost figures are not shown. See the Research tab.
+          Its stored content does not match its recorded sha256, so its cost figures are not shown (nor on the Research tab).
         </Notice>
       </Card>
     );

@@ -174,6 +174,7 @@ function MonthlyBars({ months, label }: { months: Array<[string, number, "in" | 
   const max = Math.max(...months.map(([, v]) => Math.abs(v)), 1);
   const bw = (width - 2 * pad) / months.length;
   const zero = height / 2;
+  const split = months.findIndex(([, , seg]) => seg === "out");
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="h-40 w-full" role="img" aria-label={label}>
       <line x1={pad} x2={width - pad} y1={zero} y2={zero} className="stroke-line" />
@@ -181,11 +182,19 @@ function MonthlyBars({ months, label }: { months: Array<[string, number, "in" | 
         const h = (Math.abs(v) / max) * (zero - 10);
         return (
           <rect key={`${m}-${seg}`} x={pad + i * bw + 1} width={Math.max(bw - 2, 1)} y={v >= 0 ? zero - h : zero} height={h}
-            className={cx(v >= 0 ? (seg === "in" ? "fill-sky-400/70" : "fill-teal-400/80") : "fill-rose-400/60")}>
+            className={cx(seg === "in" ? (v >= 0 ? "fill-sky-400/70" : "fill-rose-300/45") : (v >= 0 ? "fill-teal-400/90" : "fill-rose-500/80"))}>
             <title>{`${m} (${seg === "in" ? "in-sample" : "out-of-sample"}): ${v.toFixed(2)} USD`}</title>
           </rect>
         );
       })}
+      {split > 0 && (
+        // v03.4.6 review F-02: the out-of-sample (gate-judged) months are marked apart from the in-sample ones
+        <g aria-label="in-sample | out-of-sample boundary">
+          <line x1={pad + split * bw} x2={pad + split * bw} y1={4} y2={height - 16} className="stroke-ink-3" strokeDasharray="3 3" />
+          <text x={pad + split * bw - 4} y={12} textAnchor="end" className="fill-ink-3 text-[10px]">in-sample</text>
+          <text x={pad + split * bw + 4} y={12} className="fill-ink-3 text-[10px]">out-of-sample</text>
+        </g>
+      )}
       <text x={pad} y={height - 4} className="fill-ink-3 text-[10px]">{months[0]?.[0]}</text>
       <text x={width - pad} y={height - 4} textAnchor="end" className="fill-ink-3 text-[10px]">{months[months.length - 1]?.[0]}</text>
     </svg>
