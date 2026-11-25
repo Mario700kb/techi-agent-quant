@@ -308,6 +308,8 @@ class BrokerView(Model):
     gateway_uptime_seconds: float | None = None
     # ADR-0018 §5: is the terminal on the dashboard's active MT5 account? None = none stored.
     managed_account: dict[str, Any] | None = None
+    # v03.4.8 F-01/F-03: the MT5 account transition state (services.account_transition)
+    account_transition: dict[str, Any] | None = None
 
 
 class QuoteView(Model):

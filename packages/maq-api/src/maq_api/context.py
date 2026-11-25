@@ -49,6 +49,8 @@ class AppContext:
     analysis: AnalysisService = field(init=False)
     gateway_admin: Any = field(init=False)  # services.mt5_accounts.GatewayAdmin (ADR-0018 §5)
     mt5_reconciler: Any = field(init=False)
+    # v03.4.8 F-01: the one MT5 account transition state (activation + reconcile share it)
+    mt5_transitions: Any = field(init=False)  # services.account_transition.AccountTransitions
     scheduler: Any = field(init=False)  # services.analysis_schedule.AnalysisScheduler
     strategy: Any = field(init=False)  # services.crypto_strategy.CryptoStrategy (crypto phase 2)
     auth: AuthService = field(init=False)
@@ -99,14 +101,23 @@ class AppContext:
             admin_networks=settings.admin_networks,
             loopback_is_local=not behind_proxy,  # R5-D P1-3
         )
+        from maq_api.services.account_transition import AccountTransitions
         from maq_api.services.mt5_accounts import GatewayAdmin, Mt5Reconciler
 
         context.gateway_admin = GatewayAdmin(
             url=settings.gateway_url, admin_token=settings.gateway_admin_token,
             read_token=settings.gateway_token, verify=settings.gateway_ca_bundle or True,
         )  # fmt: skip
-        context.mt5_reconciler = Mt5Reconciler(database, context.gateway_admin,
-                                               lambda: context.auth.store())  # fmt: skip
+        context.mt5_transitions = AccountTransitions()
+        context.mt5_reconciler = Mt5Reconciler(
+            database, context.gateway_admin, lambda: context.auth.store(),
+            transitions=context.mt5_transitions,
+            allowed=lambda: context.settings.mt5_demo_servers,
+        )  # fmt: skip
+        # F-01/F-03: no market data while an account switch runs, the account state is degraded
+        # or the terminal is not on the active DEMO row (fail closed; also after a restart)
+        context.monitor.transition_hold = context.mt5_transitions.hold_reason
+        context.monitor.account_gate = context.account_hold
         from maq_api.services.analysis_schedule import AnalysisScheduler
 
         context.scheduler = AnalysisScheduler(context)
@@ -121,6 +132,28 @@ class AppContext:
             secret_store=lambda: context.auth.store(), binance=context.binance,
         )  # fmt: skip
         return context
+
+    # ------------------------------------------------------------------ MT5 account
+    def account_hold(self, server: str | None, login_masked: str | None) -> str | None:
+        """Why the monitor must hold the terminal's data now (None: it may be used).
+
+        A transition in progress or ``degraded`` holds it; so does a terminal that is not on the
+        database's active DEMO row (a restart before the reconciler ran, a manual login, the
+        gateway's bootstrap account). No active row: the terminal is not managed, nothing held.
+        """
+        reason = self.mt5_transitions.hold_reason()
+        if reason is not None:
+            return str(reason)
+        from maq_api.redaction import mask_login
+        from maq_api.services.mt5_accounts import active
+
+        with self.database.session() as db:
+            row = active(db)
+            if row is None:
+                return None
+            if row.server != server or mask_login(row.login) != login_masked:
+                return "the terminal is not on the active DEMO account"
+        return None
 
     # ------------------------------------------------------------------ config
     def config(self) -> AppConfig | None:
