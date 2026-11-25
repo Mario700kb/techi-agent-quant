@@ -65,11 +65,22 @@ def _serialized(session: Session) -> AbstractContextManager[object]:
     """
     if session.get_bind().dialect.name != "postgresql":
         return _LOCK
+    lock_chain(session)
+    return nullcontext()
+
+
+def lock_chain(session: Session) -> None:
+    """PostgreSQL: take the chain's advisory lock now, held until the transaction ends (bounded
+    wait, ``AUDIT_LOCK_TIMEOUT``). A caller that reads state, decides and then appends (the
+    Strategy Router's "nothing new to record" check, review F-4) takes it before its reads, so two
+    concurrent identical requests cannot both decide to write. SQLite: nothing (``append`` holds
+    the process lock)."""
+    if session.get_bind().dialect.name != "postgresql":
+        return
     previous = session.execute(text("SELECT current_setting('lock_timeout')")).scalar_one()
     session.execute(text("SELECT set_config('lock_timeout', :v, true)"), {"v": AUDIT_LOCK_TIMEOUT})
     session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": AUDIT_CHAIN_LOCK})
     session.execute(text("SELECT set_config('lock_timeout', :v, true)"), {"v": previous})
-    return nullcontext()
 
 
 def append(

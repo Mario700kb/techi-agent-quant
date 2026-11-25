@@ -11,7 +11,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -396,3 +399,46 @@ def test_the_dashboard_router_fixture_matches_the_api(
         )
     committed = json.loads(ROUTER_FIXTURE.read_text(encoding="utf-8"))
     assert shape(body) == shape(committed)
+
+
+@pytest.mark.skipif(not os.environ.get("MAQ_TEST_POSTGRES_URL"),
+                    reason="set MAQ_TEST_POSTGRES_URL (database name *_test) for the concurrency test")  # fmt: skip
+def test_two_concurrent_identical_requests_record_one_row_on_postgres(
+    make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review F-4 (v03.4.6): the "nothing new to record" reads ran before any lock, so two identical
+    concurrent requests both saw no assignment and both wrote one. The chain lock is now taken before
+    the reads. The reads are held at a barrier: without the lock both requests pass it together."""
+    from .test_migrations_roundtrip import postgres_guard, reset_postgres
+
+    url = postgres_guard(os.environ["MAQ_TEST_POSTGRES_URL"])
+    reset_postgres(url)
+    client = make_client(database_url=url)
+    version = registered(client)
+    barrier = threading.Barrier(2)
+    original = router._latest
+
+    def latest_after_barrier(session: Any, version_id: str) -> Any:
+        with contextlib.suppress(threading.BrokenBarrierError):
+            barrier.wait(timeout=2)
+        return original(session, version_id)
+
+    monkeypatch.setattr(router, "_latest", latest_after_barrier)
+    errors: list[BaseException] = []
+
+    def request() -> None:
+        try:
+            with ctx(client).database.session() as db:
+                router.request_assignment(db, version, "disabled", None, "concurrent identical",
+                                          gateway=router.GatewayObservation(configured=False))  # fmt: skip
+        except BaseException as error:  # pragma: no cover - reported below
+            errors.append(error)
+
+    threads = [threading.Thread(target=request) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(20)
+    assert not errors
+    assert [a.mode for a in assignments(client)] == ["disabled"]
+    assert [e.action for e in router_events(client)] == [router.ACTION_RECORDED]

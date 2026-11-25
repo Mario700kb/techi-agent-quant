@@ -659,6 +659,7 @@ def request_assignment(
     qual = qualification(session, row.id)
     compat = compatibility(session, row, gateway_view(session, observation), observation)
     reasons = _blockers(mode, current, qual, compat)
+    audit.lock_chain(session)  # F-4: the dedup reads below and the writes after them are one step
     latest = _latest(session, row.id)
     details: dict[str, Any] = {
         "gateway_id": GATEWAY_ID,
