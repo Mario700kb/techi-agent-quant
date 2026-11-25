@@ -532,7 +532,13 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
     account = balance(session, engine)
     budget = account * fraction
     step = float(spec.get("volume_step") or 0.01)
-    volume = math.floor((budget / one_lot_loss) / step + 1e-9) * step
+    # Review M-1 (v03.4.5): the loss at the stop includes the trading costs paid on the way in and out
+    # (spot: the taker fee on the entry and on the exit at the stop; MT5: the round-trip commission per
+    # lot), so the stop-out loss stays inside the risk budget as risk_config documents.
+    stop_cost = (SPOT_FEE_RATE * (entry + stop) if spot
+                 else max(float(checks.get("commission_per_lot") or 0.0), 0.0))  # fmt: skip
+    loss_per_lot = one_lot_loss + stop_cost
+    volume = math.floor((budget / loss_per_lot) / step + 1e-9) * step
     volume = min(round(volume, 8), float(spec.get("volume_max") or volume))
     spot_facts: dict[str, Any] = {}
     if spot:  # no leverage: never more than the free cash (balance minus open positions)
@@ -558,10 +564,11 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
         if notional < minimum_value:
             return f"order value {notional:.2f} below Binance's minimum {minimum_value:g}"
         spot_facts["notional"] = round(notional, 2)
-    loss_at_stop = volume * one_lot_loss
+    loss_at_stop = volume * loss_per_lot
     # Independent check from the contract size (no tick value involved).
     derived = contract_tick_value(spec, currency, (bid + ask) / 2)
-    contract_loss = money(spec, distance, volume, derived) if derived else None
+    contract_move = money(spec, distance, volume, derived) if derived else None
+    contract_loss = None if contract_move is None else contract_move + volume * stop_cost
     for loss in (loss_at_stop, contract_loss):  # point C: never above the budget
         if loss is not None and loss > budget + RISK_EPSILON:
             return (f"sizing check failed: the loss at the stop ({loss:.2f}) exceeds the risk "
