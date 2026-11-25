@@ -203,11 +203,20 @@ def with_trial_dsr(ev: dict[str, Any], all_trial_sharpes: Sequence[float]) -> di
 
 def evaluate(spec: StrategySpec, bars: Sequence[engine.Bar], contract: engine.Contract,
              costs: engine.Costs, *, balance: float = 10_000.0, prior_trial_sharpes: Sequence[float] = (),
-             seeds: int = BENCHMARK_SEEDS) -> dict[str, Any]:  # fmt: skip
+             seeds: int = BENCHMARK_SEEDS, is_end: int | None = None) -> dict[str, Any]:  # fmt: skip
     """In-sample and out-of-sample results and the gates. ``bars`` must end at the hold-out start:
-    the caller passes ``bars[:split(n).oos_end]`` (the hold-out bars never reach this function)."""
+    the caller passes ``bars[:split(n).oos_end]`` (the hold-out bars never reach this function).
+
+    ``is_end`` (v03.4.7, derived bars only): the first out-of-sample bar index when the bars were derived
+    from M5 AFTER the M5 split (``backtest.trial_bars``); the boundary is then the M5 one, never a re-split
+    of the derived bars. Without it (every M5 trial) the boundary is ``len(bars) * 2 // 3`` as before."""
     oos_end = len(bars)
-    is_end = oos_end * 2 // 3  # 60 of the 90 % before the hold-out
+    if is_end is None:
+        is_end = oos_end * 2 // 3  # 60 of the 90 % before the hold-out
+    elif not 0 < is_end < oos_end:
+        raise ValueError(
+            "is_end must split the bars into a non-empty in-sample and out-of-sample part"
+        )
     ins = engine.run(spec, bars, contract, costs, balance=balance, start=0, end=is_end)
     oos = engine.run(spec, bars, contract, costs, balance=balance, start=is_end, end=oos_end)
     m_is, m_oos = metrics(ins, balance), metrics(oos, balance)

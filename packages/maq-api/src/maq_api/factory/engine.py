@@ -338,7 +338,7 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
     cooldown_until = -1
     day, day_start_balance, day_realised, day_entries = None, balance, 0.0, 0
     last_friday_close: time | None = None
-    step = timedelta(minutes=_minutes(bars))
+    step = timedelta(minutes=bar_step_minutes(spec))
 
     def history(j: int) -> None:
         """Bar j becomes known history (after its close): trailing spreads, the weekend close."""
@@ -522,8 +522,18 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
                             "swap_modelled": costs.rollover_utc is not None or costs.timezone_rule is not None})  # fmt: skip
 
 
-def _minutes(bars: Sequence[Bar]) -> int:
-    return int((bars[1].time - bars[0].time).total_seconds() // 60) if len(bars) > 1 else 5
+# v03.4.7 (SF-MTF): bar length of the template timeframe (spec.timeframe), in minutes
+TIMEFRAME_MINUTES = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}
+
+
+def bar_step_minutes(spec: StrategySpec) -> int:
+    """The bar step from the TEMPLATE timeframe (v03.4.7), never inferred from the first two bars: with
+    derived M15/H1 bars a dropped first bucket would otherwise give a wrong step (it places the last
+    Friday close for ``weekend_close_buffer_minutes``). On M5 data whose first two bars are adjacent (the
+    registered export: 01:00 and 01:05 server time) the step is the same as before, so M5 results are
+    unchanged. That the bars ARE of the template timeframe is checked by the caller
+    (``backtest.trial_bars``: an M5 export for an M5 template, derived bars for M15/H1)."""
+    return TIMEFRAME_MINUTES[spec.timeframe]
 
 
 def _decide(i: int, bar: Bar, bars: Sequence[Bar], values: dict[str, list[float | None]], ready: int,
