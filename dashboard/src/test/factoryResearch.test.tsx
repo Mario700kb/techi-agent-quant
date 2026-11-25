@@ -1,8 +1,12 @@
 // Strategy Factory research dashboard (v03.4): real-shaped data only; three separate statuses;
 // the rejected v0.3.1 is never shown eligible; nothing is ranked unless it passes every gate.
-import { screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ResearchOverview } from "../api/types";
+import { App } from "../App";
+import type { FactoryVersionDetail, ResearchDailyPoint, ResearchOverview } from "../api/types";
 import { mockApi, renderApp, scenarios } from "./render";
 import marketResearch from "./fixtures/marketResearch.json";
 
@@ -44,17 +48,36 @@ const RESEARCH: ResearchOverview = {
 };
 const FORBIDDEN = /\b(backtest now|run backtest|buy|sell|order|execute|trade now|go live|paper trade|enable trading|promote)\b/i;
 
-function load(data: ResearchOverview) {
+/** v03.4.5: the page has seven tabs; ``tab`` opens one by its link (?tab=). */
+function mocks(data: ResearchOverview, extra: Record<string, unknown> = {}) {
   const profile = { instrument: "XAUUSD", source: "mt5-gateway", unit: "price (ask - bid)", window_start: "2026-11-20T20:59:59Z",
     window_end: "2026-11-23T08:00:00Z", rows_read: 10, repeated_ticks: 0, invalid: 0, samples: 10, days: 1, weekdays: [0],
     representative: false, overall: { n: 10, median: 0.2, p75: 0.2, p95: 0.3, max: 0.4 }, by_hour: {}, days_window: 28 };
-  mockApi(scenarios.loaded, { "factory/research": data, "factory/strategies": { versions: [], bundled: [] }, "factory/cost-profile": profile, "factory/cost-profiles": [] });
-  renderApp("/factory");
+  mockApi(scenarios.loaded, { "factory/research": data, "factory/strategies": { versions: [], bundled: [] }, "factory/cost-profile": profile, "factory/cost-profiles": [], ...extra });
+}
+
+function load(data: ResearchOverview, tab?: string) {
+  mocks(data);
+  renderApp(tab ? `/factory?tab=${tab}` : "/factory");
+}
+
+async function openTab(name: string) {
+  await userEvent.click(await screen.findByRole("tab", { name }));
+  await waitFor(() => expect(screen.queryAllByText(/Loading…/)).toHaveLength(0));
+}
+
+/** Every tab, one after the other: no control on any of them may start a backtest, PAPER or an order. */
+async function expectOnlyResearchControlsOnEveryTab() {
+  for (const tab of screen.getAllByRole("tab").map((t) => t.textContent ?? "")) {
+    await openTab(tab);
+    for (const button of screen.queryAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
+    expect(within(document.body).queryByText("ELIGIBLE")).toBeNull(); // never a bare "eligible"
+  }
 }
 
 describe("Strategy Factory research dashboard", () => {
   it("shows v0.3.1 as BACKTEST READY / FAIL / NOT ELIGIBLE, three separate statuses", async () => {
-    load(RESEARCH);
+    load(RESEARCH, "strategies");
     const card = (await screen.findByText("Strategy status")).closest("section, div") as HTMLElement;
     expect(await screen.findAllByText("BACKTEST READY")).not.toHaveLength(0);
     expect(screen.getAllByText("NOT ELIGIBLE").length).toBeGreaterThan(0);
@@ -62,10 +85,12 @@ describe("Strategy Factory research dashboard", () => {
     expect(within(document.body).queryByText("ELIGIBLE")).toBeNull(); // never a bare "eligible"
     expect(card).toBeTruthy();
     for (const button of screen.queryAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
+    await expectOnlyResearchControlsOnEveryTab();
+    expect(within(document.body).queryByText("ELIGIBLE")).toBeNull();
   });
 
   it("renders the G1–G5 matrix from the recorded trial with the corrected DSR", async () => {
-    load(RESEARCH);
+    load(RESEARCH, "backtests");
     const matrix = await screen.findByRole("region", { name: "Acceptance matrix" });
     const rows = within(matrix).getAllByRole("row");
     expect(rows).toHaveLength(7); // header + six gate runs
@@ -76,11 +101,14 @@ describe("Strategy Factory research dashboard", () => {
 
   it("ranks nothing when no candidate passes and says so; empty campaign and curve states are honest", async () => {
     load(RESEARCH);
+    expect(await screen.findByText("0.0000 USD")).toBeInTheDocument(); // no spend recorded, none invented
+    expect(screen.getAllByText("No research campaign yet").length).toBeGreaterThan(0); // campaign comparison
+    await openTab("Campaigns");
     expect(await screen.findByText("No candidate passes the gates")).toBeInTheDocument();
     expect(screen.getAllByText("No research campaign yet").length).toBeGreaterThan(0);
+    await openTab("Backtests");
     expect(screen.getByText("No daily curve recorded for this trial")).toBeInTheDocument();
     expect(screen.getByText("No monthly results recorded")).toBeInTheDocument();
-    expect(screen.getByText("0.0000 USD")).toBeInTheDocument(); // no spend recorded, none invented
   });
 
   it("shows campaign budget and candidates exactly as recorded", async () => {
@@ -100,11 +128,13 @@ describe("Strategy Factory research dashboard", () => {
       ],
     });
     expect((await screen.findAllByText("camp-1")).length).toBeGreaterThan(0);
+    expect(screen.getByText("0.0960 USD")).toBeInTheDocument(); // overview total
+    await openTab("Campaigns");
+    expect((await screen.findAllByText("camp-1")).length).toBeGreaterThan(0);
     expect(screen.getByRole("meter", { name: "Generation calls" })).toHaveAttribute("aria-valuenow", "0.5");
     expect(screen.getByRole("meter", { name: "AI spend" })).toHaveAttribute("aria-valuenow", "0.048");
     expect(screen.getByText("SF-XAU-M5-MOM-001-C01-01")).toBeInTheDocument();
     expect(screen.getByText(/parity allow-list/)).toBeInTheDocument();
-    expect(screen.getByText("0.0960 USD")).toBeInTheDocument();
     expect(screen.getByText("EVIDENCE CHECKED")).toBeInTheDocument();
     expect(screen.getByText("2/2 inherited")).toBeInTheDocument();
   });
@@ -131,23 +161,27 @@ describe("Strategy Factory research dashboard", () => {
         ] },
     };
     load({ ...RESEARCH, campaigns: [campaign] });
+    expect((await screen.findAllByText("NO QUALIFIED CANDIDATES")).length).toBeGreaterThan(0); // campaign comparison
+    expect(screen.getByText("PAPER")).toBeInTheDocument(); // the stage legend says PAPER is not available
+    await openTab("Backtests");
+    expect(screen.getByText("Benchmark comparison")).toBeInTheDocument();
+    expect(screen.getByText("No cost breakdown recorded for this trial")).toBeInTheDocument();
+    await openTab("Campaigns");
     expect((await screen.findAllByText("NO QUALIFIED CANDIDATES")).length).toBeGreaterThan(0);
     expect(screen.getByText(/DSR basis N = 45 \(15 historical \+ 30 planned\)/)).toBeInTheDocument();
     expect(screen.getByText("SF-XAU-M5-MOM-001-C02-02")).toBeInTheDocument();
-    expect(screen.getByText("Benchmark comparison")).toBeInTheDocument();
-    expect(screen.getByText("No cost breakdown recorded for this trial")).toBeInTheDocument();
-    expect(screen.getByText("PAPER")).toBeInTheDocument(); // the stage legend says PAPER is not available
     for (const button of screen.queryAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
     // v03.4.1: the research exclusion is shown, with the sources frozen in the snapshot
     expect(screen.getByText("AI RESEARCH EXCLUDED")).toBeInTheDocument();
     expect(screen.getByText(/Generator: call 1 techi-generator\/1 · call 2 techi-generator\/2 \(structured output\)/)).toBeInTheDocument();
     expect(screen.getByText(/change to techi-generator\/2 recorded: contract corrected/)).toBeInTheDocument();
     expect(screen.getByText(/7 pre-hold-out dataset statistics, trials tr:25, 0 AI references; persisted AI analyses excluded \(pre-registered\)/)).toBeInTheDocument();
+    await expectOnlyResearchControlsOnEveryTab();
   });
 
   it("shows the recorded in-sample market-research snapshot read-only (v03.4.4)", async () => {
     const item = marketResearch as unknown as NonNullable<ResearchOverview["market_research"]>[number];
-    load({ ...RESEARCH, market_research: [item] });
+    load({ ...RESEARCH, market_research: [item] }, "research");
     expect(await screen.findByText("Market research snapshot (in-sample only)")).toBeInTheDocument();
     expect(screen.getByText("sha256 verified")).toBeInTheDocument();
     expect(screen.getByText("IN-SAMPLE ONLY")).toBeInTheDocument();
@@ -156,32 +190,40 @@ describe("Strategy Factory research dashboard", () => {
     expect(screen.getByText("MODELED")).toBeInTheDocument();
     expect(screen.getByText("Trading sessions (UTC, DST-aware)")).toBeInTheDocument();
     expect(screen.getByText("london new york")).toBeInTheDocument();
-    expect(screen.getByText("Cost efficiency (modeled)")).toBeInTheDocument();
-    expect(screen.getByText("profile_base / 0.10")).toBeInTheDocument();
     expect(screen.getByText("360m")).toBeInTheDocument();
     expect(screen.getByText(/tl:56 · SF-XAU-M5-MOM-001-C01-09/)).toBeInTheDocument();
     expect(screen.getByText(/withheld on purpose/)).toBeInTheDocument();
+    expect(screen.queryByText("Cost efficiency (modeled)")).toBeNull(); // shown once, on the Market Costs tab
     for (const button of screen.queryAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
+    await openTab("Market Costs");
+    expect(screen.getByText("Cost efficiency (modeled)")).toBeInTheDocument();
+    expect(screen.getByText("profile_base / 0.10")).toBeInTheDocument();
+    expect(screen.getByText("ICMarketsSC-Demo modeled (frozen profile, row 22)")).toBeInTheDocument();
+    await openTab("Evidence");
+    expect(screen.getByText("VERIFIED")).toBeInTheDocument(); // the snapshot record, re-verified on read
+    await expectOnlyResearchControlsOnEveryTab();
   });
 
   it("says when no market-research snapshot is recorded and flags a mismatch", async () => {
-    load({ ...RESEARCH, market_research: [] });
+    load({ ...RESEARCH, market_research: [] }, "research");
     expect(await screen.findByText("No market-research snapshot recorded")).toBeInTheDocument();
   });
 
   it("flags a snapshot whose identity does not verify", async () => {
     const item = { ...(marketResearch as unknown as NonNullable<ResearchOverview["market_research"]>[number]), verified: false };
-    load({ ...RESEARCH, market_research: [item] });
+    load({ ...RESEARCH, market_research: [item] }, "research");
     expect(await screen.findByText("sha256 MISMATCH")).toBeInTheDocument();
+    await openTab("Evidence");
+    expect(screen.getByText("MISMATCH")).toBeInTheDocument();
   });
 
   it("names an attested row and a broken row in the audit trail (v03.4.3)", async () => {
-    load({ ...RESEARCH, chain: { rows: 49, ok: true, first_bad: null, head: "abc", attested: [56] } });
+    load({ ...RESEARCH, chain: { rows: 49, ok: true, first_bad: null, head: "abc", attested: [56] } }, "evidence");
     expect(await screen.findByText(/chain verified \(49 rows; attested: row 56\)/)).toBeInTheDocument();
   });
 
   it("shows where the chain fails when it does not verify", async () => {
-    load({ ...RESEARCH, chain: { rows: 48, ok: false, first_bad: 56, head: null } });
+    load({ ...RESEARCH, chain: { rows: 48, ok: false, first_bad: 56, head: null } }, "evidence");
     expect(await screen.findByText(/chain BROKEN at row 56 \(48 rows\)/)).toBeInTheDocument();
   });
 
@@ -192,10 +234,245 @@ describe("Strategy Factory research dashboard", () => {
       label: "deterministic reconstruction of the recorded trial", verified_digests: 30, created_at: "2026-11-24T19:45:00Z",
       gate_runs: [{ scenario: "profile_base", slippage: 0.1, in_sample: null, out_of_sample: { "2025-12": -120.5 }, oos_summary: oos(679.14) },
                   { scenario: "profile_base", slippage: 0.3, in_sample: null, out_of_sample: { "2025-12": -180.5 }, oos_summary: oos(681.02) }] };
-    load({ ...RESEARCH, artifacts: [artifact] });
+    load({ ...RESEARCH, artifacts: [artifact] }, "backtests");
     expect(await screen.findByText(/reconstructed analysis, artifact row 28 bound to trial row 25 \(not original trial output\)/)).toBeInTheDocument();
     expect(screen.getByText("679.14")).toBeInTheDocument();
     expect(screen.queryByText("No cost breakdown recorded for this trial")).not.toBeInTheDocument();
     expect(screen.getByText("No daily curve recorded for this trial")).toBeInTheDocument(); // never drawn from monthly totals
+  });
+});
+
+// ------------------------------------------------------------------------------- v03.4.5: tabs
+function Probe() {
+  const location = useLocation();
+  return <output data-testid="location">{location.pathname + location.search}</output>;
+}
+
+/** Like renderApp, plus the router location (to check that the selected tab is in the URL). */
+function renderWithLocation(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchInterval: false, staleTime: Infinity } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}><App /><Probe /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+const location = () => screen.getByTestId("location").textContent;
+const TAB_NAMES = ["Overview", "Research", "Campaigns", "Strategies", "Backtests", "Market Costs", "Evidence"];
+const EMPTY: ResearchOverview = { versions: [], backtests: [], artifacts: [], campaigns: [], candidates: [], activity: [], cost_profiles: [],
+  accounting: [], market_research: [], chain: { rows: 0, ok: true, first_bad: null, head: null } };
+
+describe("Strategy Factory tabs (v03.4.5)", () => {
+  it("has seven accessible tabs, Overview first, each controlling its own panel", async () => {
+    load(RESEARCH);
+    const list = await screen.findByRole("tablist", { name: "Strategy Factory sections" });
+    const tabs = within(list).getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(TAB_NAMES);
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    expect(tabs.filter((t) => t.getAttribute("aria-selected") === "true")).toHaveLength(1);
+    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1, -1, -1]); // roving tab stop
+    for (const tab of tabs) {
+      const panel = document.getElementById(tab.getAttribute("aria-controls")!);
+      expect(panel).toHaveAttribute("role", "tabpanel");
+      expect(panel).toHaveAttribute("aria-labelledby", tab.id);
+    }
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("id", tabs[0]!.getAttribute("aria-controls"));
+  });
+
+  it("keeps the selected tab in the URL and opens a tab from a link", async () => {
+    mocks(RESEARCH);
+    renderWithLocation("/factory?tab=evidence");
+    expect(await screen.findByRole("tab", { name: "Evidence" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText("Analysis artifacts")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Backtests" }));
+    expect(location()).toBe("/factory?tab=backtests");
+    expect(await screen.findByRole("region", { name: "Acceptance matrix" })).toBeInTheDocument();
+    expect(screen.queryByText("Analysis artifacts")).toBeNull(); // only the selected panel is rendered
+  });
+
+  it("falls back to Overview for an unknown tab", async () => {
+    load(RESEARCH, "nonsense");
+    expect(await screen.findByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText("Campaign comparison")).toBeInTheDocument();
+  });
+
+  it("moves between tabs with the arrow keys, Home and End (wrapping)", async () => {
+    mocks(RESEARCH);
+    renderWithLocation("/factory");
+    const overview = await screen.findByRole("tab", { name: "Overview" });
+    overview.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "Research" })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Research" })).toHaveAttribute("aria-selected", "true");
+    expect(location()).toBe("/factory?tab=research");
+    await userEvent.keyboard("{End}");
+    expect(screen.getByRole("tab", { name: "Evidence" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveFocus(); // wraps to the first
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("tab", { name: "Evidence" })).toHaveAttribute("aria-selected", "true");
+    await userEvent.keyboard("{Home}");
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Overview" }).tabIndex).toBe(0);
+    expect(screen.getByRole("tab", { name: "Evidence" }).tabIndex).toBe(-1);
+  });
+
+  it("Overview: totals, chain, accounting, connectivity and the campaign comparison", async () => {
+    const campaign = { name: "camp-9", program: "SF-XAU-M5-MOM-001", server: "ICMarketsSC-Demo", created_at: "2026-11-25T08:00:00Z",
+      preregistration_sha256: "c".repeat(64), model: "m", template_version_id: V031, prior_runs_at_creation: 15, ai_research: "excluded" as const,
+      ai_research_effective: "excluded" as const,
+      budget: { calls_used: 2, max_calls: 2, usd_spent: 0.31, max_usd: 2, candidates_accepted: 7, max_candidates: 10, pending_reservations: [], frozen: true },
+      candidates: { accepted: 7, refused: 3 }, lifecycle: {}, snapshot: null,
+      results: { label: "NO QUALIFIED CANDIDATES" as const, dsr_basis_n: 56, snapshot_sha256: "e".repeat(64), bundle_sha256: "f".repeat(64),
+        verdicts: {}, not_evaluated: 0, recorded_at: "2026-11-25T10:00:00Z", ranking_criteria: "x", ranking: [], results: [] } };
+    load({ ...RESEARCH, campaigns: [campaign], chain: { rows: 49, ok: true, first_bad: null, head: "abc", attested: [56] } });
+    const table = (await screen.findByText("Campaign comparison")).closest("section") as HTMLElement;
+    const row = within(table).getByText("camp-9").closest("tr") as HTMLElement;
+    expect(within(row).getByText("RESULTS RECORDED")).toBeInTheDocument();
+    expect(within(row).getByText("2 / 2")).toBeInTheDocument();
+    expect(within(row).getByText("0.3100")).toBeInTheDocument();
+    expect(within(row).getByText("7 / 3")).toBeInTheDocument();
+    expect(within(row).getByText("NO QUALIFIED CANDIDATES")).toBeInTheDocument();
+    expect(within(row).getByText("56")).toBeInTheDocument(); // DSR basis N of the recorded result
+    const totals = screen.getByLabelText("Research totals");
+    expect(within(totals).getByText("Qualified strategies").parentElement).toHaveTextContent("Qualified strategies0of 1 versions eligible for promotion");
+    expect(within(totals).getByText("Configurations counted (N)").parentElement).toHaveTextContent("15");
+    expect(screen.getByText("CHAIN VERIFIED")).toBeInTheDocument();
+    expect(screen.getByText("#56")).toBeInTheDocument(); // attested row
+    const accounting = screen.getByText("Program accounting").closest("section") as HTMLElement;
+    expect(within(accounting).getByText("SF-XAU-M5-MOM-001")).toBeInTheDocument();
+    expect(screen.getByText("Research pipeline")).toBeInTheDocument();
+    expect(await screen.findByText("MT5 gateway: connected")).toBeInTheDocument();
+    expect(screen.getByText("Broker writes LOCKED")).toBeInTheDocument();
+    expect(screen.getByText("backtest FAIL")).toBeInTheDocument(); // recent activity
+  });
+
+  it("Strategies: a selected version shows its identity, campaign, statuses and rules (?version=)", async () => {
+    const generated = "d".repeat(64);
+    const research: ResearchOverview = { ...RESEARCH, versions: [
+      { ...RESEARCH.versions[0]!, instrument: "XAUUSD", timeframe: "M5", campaign: null },
+      { ...RESEARCH.versions[0]!, version_id: generated, strategy_id: "SF-XAU-M5-MOM-001-C01-01", version: "1.0", source: "generated",
+        instrument: "XAUUSD", timeframe: "M5", campaign: "camp-1", outcome: { label: "NO BACKTEST", trial_row: null },
+        eligibility: { eligible: false, label: "NOT ELIGIBLE", reason: "no backtest recorded" } },
+    ] };
+    const detail: FactoryVersionDetail = {
+      version_id: V031, strategy_id: "SF-XAU-M5-MOM-001", version: "0.3.1", status: "RESEARCH", engine: "agent_quant_mt5", instrument: "XAUUSD",
+      timeframe: "M5", type: "momentum", backtest_ready: true, blockers: [], open_conventions: 0, registered_at: "2026-11-23T09:00:00Z",
+      registered_by: "op-1", source_file: "SF-XAU-M5-MOM-001.v0.3.1.yaml",
+      spec: { strategy_id: "SF-XAU-M5-MOM-001", version: "0.3.1", status: "RESEARCH", engine: "agent_quant_mt5", instrument: "XAUUSD", timeframe: "M5",
+        type: "momentum", description: "", indicators: {}, optimisation: "none", costs: {},
+        entries: [{ side: "buy", all: [{ op: "gt", left: "ema20", right: "ema50" }] }],
+        exits: { atr: "atr14", stop_loss_atr: 1.5, take_profit_atr: 2, max_bars: 12, trailing: "none" },
+        risk: { risk_per_trade: 0.0025, max_positions: 1, max_trades_per_day: null, max_daily_loss: null, cooldown_bars: 3 },
+        execution: { closed_bars_only: true, entry: "next", buy: { entry: "ask", exit: "bid" }, sell: { entry: "bid", exit: "ask" }, intrabar_conflict: "sl_first" },
+        conventions: [] },
+    };
+    mocks(research, { "factory/versions/:id": detail });
+    renderWithLocation("/factory?tab=strategies");
+    expect(await screen.findByText("No version selected")).toBeInTheDocument();
+    await userEvent.click(await screen.findByText("SF-XAU-M5-MOM-001 v0.3.1"));
+    expect(location()).toBe(`/factory?tab=strategies&version=${V031}`);
+    const card = (await screen.findByText("Version detail")).closest("section") as HTMLElement;
+    expect(within(card).getByText("none (bundled file)")).toBeInTheDocument();
+    expect(within(card).getByText("XAUUSD · M5")).toBeInTheDocument();
+    expect(within(card).getByText("FAIL")).toBeInTheDocument();
+    expect(within(card).getByText("NOT ELIGIBLE")).toBeInTheDocument();
+    expect(within(card).getByText("ICMarketsSC-Demo: ready")).toBeInTheDocument();
+    expect(within(card).getByText("MetaQuotes-Demo: not ready")).toBeInTheDocument();
+    expect(await screen.findByText("ema20 > ema50")).toBeInTheDocument(); // entry rule from GET /factory/versions/:id
+    expect(screen.getByText("1.5 × atr14")).toBeInTheDocument(); // exit rule
+    await userEvent.click(within(card).getByRole("button", { name: "Trial row 25" }));
+    expect(location()).toBe(`/factory?tab=backtests&version=${V031}&trial=25`);
+    expect(await screen.findByRole("region", { name: "Acceptance matrix" })).toBeInTheDocument();
+    await openTab("Strategies");
+    await userEvent.click(await screen.findByText("SF-XAU-M5-MOM-001-C01-01 v1.0"));
+    const generatedCard = (await screen.findByText("Version detail")).closest("section") as HTMLElement;
+    expect(within(generatedCard).getByText("camp-1")).toBeInTheDocument(); // the source campaign of a generated version
+    expect(within(generatedCard).getByText("no backtest recorded")).toBeInTheDocument();
+  });
+
+  it("Backtests: the recorded trials, the IS / OOS / hold-out split and honest empty series", async () => {
+    load(RESEARCH, "backtests");
+    const trials = (await screen.findByText("Recorded backtest trials")).closest("section") as HTMLElement;
+    expect(within(trials).getByText("#25")).toBeInTheDocument();
+    expect(within(trials).getByText("15 / 6")).toBeInTheDocument(); // configurations / gate runs
+    const split = screen.getByText("In-sample / out-of-sample split").closest("section") as HTMLElement;
+    expect(within(split).getByText("205,523")).toBeInTheDocument();
+    expect(within(split).getByText("123,313")).toBeInTheDocument();
+    expect(within(split).getByText("61,657")).toBeInTheDocument(); // 184970 - 123313
+    expect(within(split).getByText("20,553")).toBeInTheDocument(); // hold-out, never read
+    expect(screen.getByText("No per-configuration series recorded for this trial")).toBeInTheDocument();
+  });
+
+  it("Backtests: per-configuration in-sample and out-of-sample sums stay in separate columns", async () => {
+    const series = { daily: [["2025-10-01", 10000, 0], ["2025-10-02", 9990, -0.1]] as ResearchDailyPoint[],
+      costs: { spread: 1, slippage: 1, swap: 0, commission: 0 } };
+    const bt = { ...RESEARCH.backtests[0]!, series: [{ scenario: "profile_base", slippage: 0.1,
+      in_sample: { ...series, monthly_net: { "2024-01": 12.5, "2024-02": -2.5 } }, out_of_sample: { ...series, monthly_net: { "2025-10": -40.25 } } }] };
+    load({ ...RESEARCH, backtests: [bt] }, "backtests");
+    const card = (await screen.findByText("All gate configurations: in-sample vs out-of-sample")).closest("section") as HTMLElement;
+    const row = within(card).getByText("profile_base / s=0.10").closest("tr") as HTMLElement;
+    expect(within(row).getByText("10.00")).toBeInTheDocument(); // IS: 12.5 - 2.5
+    expect(within(row).getByText("-40.25")).toBeInTheDocument(); // OOS
+  });
+
+  it("Market Costs: the modeled frozen profile and the live observations are labelled apart", async () => {
+    load(RESEARCH, "market-costs");
+    expect(await screen.findByText("ICMarketsSC-Demo modeled (frozen profile)")).toBeInTheDocument();
+    expect(screen.getByText("spread adjust 0.1")).toBeInTheDocument(); // the recorded markup
+    expect(await screen.findByText("Sim-Demo live observations")).toBeInTheDocument(); // server from /overview
+    expect(screen.getByText("Not representative yet")).toBeInTheDocument();
+    expect(screen.getByText("No market-research snapshot recorded")).toBeInTheDocument();
+  });
+
+  it("Evidence: chain, records and an audit trail that can be filtered", async () => {
+    const activity = [
+      { at: "2026-11-24T17:40:41Z", what: "backtest FAIL", ref: "trial row 25", hash: "1ac8217ed58afd25" },
+      { at: "2026-11-24T16:20:00Z", what: "evidence_spread_profile PASS", ref: "trial row 22", hash: "aa00" },
+    ];
+    load({ ...RESEARCH, activity }, "evidence");
+    expect(await screen.findByText("CHAIN VERIFIED")).toBeInTheDocument();
+    expect(screen.getByText("No analysis artifact recorded")).toBeInTheDocument();
+    expect(screen.getByText("No snapshot record")).toBeInTheDocument();
+    expect(screen.getByText("evidence_spread_profile PASS")).toBeInTheDocument();
+    const filter = screen.getByRole("searchbox", { name: "Filter activity" });
+    await userEvent.type(filter, "row 25");
+    expect(screen.getByText("backtest FAIL")).toBeInTheDocument();
+    expect(screen.queryByText("evidence_spread_profile PASS")).toBeNull();
+    await userEvent.clear(filter);
+    await userEvent.type(filter, "nothing like this");
+    expect(screen.getByText("No activity matches the filter")).toBeInTheDocument();
+  });
+
+  it("Research: campaign provenance next to the snapshot", async () => {
+    load(RESEARCH, "research");
+    expect(await screen.findByText("Campaign research provenance")).toBeInTheDocument();
+    expect(screen.getByText("No market-research snapshot recorded")).toBeInTheDocument();
+  });
+
+  it("shows explicit empty states on every tab when nothing is recorded", async () => {
+    load(EMPTY);
+    expect(await screen.findByText("0.0000 USD")).toBeInTheDocument();
+    expect(screen.getByText("No research campaign yet")).toBeInTheDocument();
+    expect(screen.getByText("No activity recorded")).toBeInTheDocument();
+    expect(screen.getByText("No backtest recorded yet")).toBeInTheDocument(); // program accounting
+    await openTab("Research");
+    expect(screen.getByText("No market-research snapshot recorded")).toBeInTheDocument();
+    await openTab("Campaigns");
+    expect(screen.getByText("No candidate passes the gates")).toBeInTheDocument();
+    expect(screen.getByText("No AI candidate yet")).toBeInTheDocument();
+    await openTab("Strategies");
+    expect(await screen.findByText("No strategy version recorded")).toBeInTheDocument();
+    expect(screen.getByText("No version selected")).toBeInTheDocument();
+    await openTab("Backtests");
+    expect(screen.getAllByText("No backtest recorded yet").length).toBe(2); // trials table and matrix
+    expect(screen.getByText("No daily curve recorded for this trial")).toBeInTheDocument();
+    await openTab("Market Costs");
+    expect(screen.getByText("No broker cost profile recorded")).toBeInTheDocument();
+    await openTab("Evidence");
+    expect(screen.getByText("No snapshot record")).toBeInTheDocument();
+    expect(screen.getByText("No analysis artifact recorded")).toBeInTheDocument();
+    expect(screen.getByText("No activity recorded")).toBeInTheDocument();
+    await expectOnlyResearchControlsOnEveryTab();
   });
 });

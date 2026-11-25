@@ -14,7 +14,7 @@ function short(hash: string | null | undefined): string {
 }
 
 /** The research the generator was (or will be) allowed to see, from the pre-registration and the snapshot. */
-function researchSources(c: ResearchCampaign): string {
+export function researchSources(c: ResearchCampaign): string {
   const policy = c.ai_research_effective === "excluded"
     ? `persisted AI analyses excluded${c.ai_research === null ? " (not pre-registered before v03.4.1: treated as excluded)" : " (pre-registered)"}`
     : "persisted AI analyses that pass the hold-out and account-state filter";
