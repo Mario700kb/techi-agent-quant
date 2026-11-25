@@ -968,3 +968,42 @@ for _model in (FactoryStrategyVersion, FactoryDataset, FactoryTrial, FactoryAppr
                FactoryCandidateEvent):  # fmt: skip
     event.listen(_model, "before_update", _factory_append_only)
     event.listen(_model, "before_delete", _factory_append_only)
+
+
+# =========================================================================== 0012 strategy router
+# P4 (docs/phase-3/SF_ROUTER_SINGLE_MT5.md, ADR-0020 Proposed): which strategy version is assigned
+# to the single MT5 gateway, in which mode. Append-only (ORM listener here, triggers in 0012): the
+# current assignment of a version is its latest row; no row means ``disabled``. The mode is a
+# record only: nothing reads it to trade. ``requested_by`` has no foreign key (a SET NULL would
+# rewrite append-only rows).
+ROUTER_MODES = ("disabled", "paper_shadow", "demo_manual", "demo_auto")
+
+
+class StrategyAssignment(Base):
+    """One assignment event of a strategy version on a gateway (``primary``)."""
+
+    __tablename__ = "strategy_assignments"
+    __table_args__ = (
+        CheckConstraint(
+            "mode IN ('disabled', 'paper_shadow', 'demo_manual', 'demo_auto')",
+            name="ck_strategy_assignments_mode",
+        ),
+        Index("ix_strategy_assignments_version_gateway", "strategy_version_id", "gateway_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    strategy_version_id: Mapped[str] = mapped_column(ForeignKey("factory_strategy_versions.id"))
+    gateway_id: Mapped[str] = mapped_column(String(32), default="primary", server_default="primary")
+    mode: Mapped[str] = mapped_column(String(16), default="disabled")
+    requested_by: Mapped[str | None] = mapped_column(String(64))
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    details: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+def _assignment_append_only(*_: Any) -> None:
+    raise RuntimeError("strategy_assignments is append-only")
+
+
+event.listen(StrategyAssignment, "before_update", _assignment_append_only)
+event.listen(StrategyAssignment, "before_delete", _assignment_append_only)
