@@ -138,6 +138,6 @@ changed.
 
 - No record type for hold-out evaluations or forward PAPER of a strategy version (both unmet by design).
 - No code reads an assignment to run anything; `paper_shadow` has no implementation.
-- The PostgreSQL trigger part was not run locally (no `MAQ_TEST_POSTGRES_URL`); it follows the 0011
-  pattern exactly.
+- The PostgreSQL trigger part (UPDATE/DELETE/TRUNCATE refused) runs with `MAQ_TEST_POSTGRES_URL`:
+  passed on PostgreSQL 18.7 on 2026-11-25 (`test_migrations_roundtrip.py`, `test_strategy_router.py`).
 - Multi-gateway routing is out of scope (`gateway_id` is always `primary`).
