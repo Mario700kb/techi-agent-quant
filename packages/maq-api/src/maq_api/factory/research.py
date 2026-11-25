@@ -35,6 +35,7 @@ data. Holdout runs or results are never read (only ``backtest`` trial rows are).
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -228,6 +229,8 @@ def _trial_items(session: Session, camp: FactoryCampaign) -> list[dict[str, Any]
 
 def build(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
     """The research context of one generation call, bounded and hold-out-free, with its refs."""
+    if camp.preregistration.get("research_snapshot"):
+        return build_market(session, camp)
     ctx = camp.preregistration["research_context"]
     holdout = (_ts(ctx["holdout_from_utc"]), _ts(ctx["holdout_to_utc"]))
     assert holdout[0] is not None and holdout[1] is not None
@@ -251,6 +254,59 @@ def build(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
     # policy "excluded": no analysis is read at all, and nothing derived from one is added
     refs = sorted([*stats, *(t["ref"] for t in trials), *(a["ref"] for a in ai)])
     return {"context": body, "refs": refs}
+
+
+CONTEXT_MARGIN_BYTES = 512  # the frame around the market-research block (keys, braces)
+
+
+def build_market(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
+    """v03.4.4 (R-4, D-R1/D-R2): the context of a campaign with a recorded market-research snapshot.
+
+    Sources: the in-sample dataset statistics (``ds:*``, equal to the snapshot's, checked), the
+    snapshot's sections (``mr:*``) and the in-sample trial diagnostics (``tl:*``). Nothing else: no
+    exploratory trial with out-of-sample metrics (``tr:*``), no AI research, no account data. The
+    sections enter whole, in a fixed priority order, while the context fits ``max_context_bytes``;
+    omitted ones are listed."""
+    from maq_api.factory import market_research as mr
+
+    pre = camp.preregistration
+    ref, ctx = pre["research_snapshot"], pre["research_context"]
+    row, snap = mr.load_verified(session, ref["sha256"])
+    if row.id != ref.get("row") or row.row_hash != ref.get("row_hash"):
+        raise evidence.EvidenceError(
+            "the research snapshot row differs from the one bound at pre-registration"
+        )
+    if (
+        ctx.get("window") != "is_only"
+        or ctx["statistics"] != snap["sections"]["dataset_statistics"]
+    ):
+        raise evidence.EvidenceError(
+            "the research context statistics are not the snapshot's in-sample statistics"
+        )
+    if ai_research_policy(camp) != "excluded":
+        raise evidence.EvidenceError("a market-research campaign keeps ai_research excluded")
+    holdout = (_ts(ctx["holdout_from_utc"]), _ts(ctx["holdout_to_utc"]))
+    assert holdout[0] is not None and holdout[1] is not None
+    stats = {f"ds:{k}": v for k, v in sorted(ctx["statistics"].items())}
+    body: dict[str, Any] = {
+        "format": "techi-generation-context/2", "campaign": camp.name,
+        "instrument": pre["instrument"], "server": camp.server,
+        "protected_holdout_utc": [holdout[0].isoformat(), holdout[1].isoformat()],
+        "research_sources": {"ai_research": "excluded", "market_research": ref["sha256"], "trial_lessons": "is_only",
+                             "out_of_sample_results": "withheld"},
+        "dataset_statistics": {"window": "is_only", "bars_used": ctx["statistics_bars"],
+                               "last_bar_used_utc": ctx["statistics_last_bar_utc"], "items": stats},
+        "market_research": {},
+    }  # fmt: skip
+    frame = len(json.dumps(body, sort_keys=True, separators=(",", ":")).encode())
+    budget = int(pre["budget"]["max_context_bytes"]) - frame - CONTEXT_MARGIN_BYTES
+    block, omitted = mr.generator_view(snap, budget)
+    body["market_research"] = block
+    sections = block["sections"]
+    refs = [*stats, *(f"mr:{k}" for k in sections if k != "trial_lessons")]
+    if "trial_lessons" in sections:
+        refs += [t["ref"] for t in sections["trial_lessons"]["trials"]]
+    return {"context": body, "refs": sorted(refs), "omitted_sections": omitted}
 
 
 def ai_research_policy(camp: FactoryCampaign) -> str:

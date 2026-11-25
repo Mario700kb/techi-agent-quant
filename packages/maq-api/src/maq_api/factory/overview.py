@@ -25,7 +25,7 @@ from maq_api.db.models import (
     FactoryTrial,
 )
 from maq_api.factory import campaign as campaigns
-from maq_api.factory import evidence, lifecycle, research
+from maq_api.factory import evidence, lifecycle, market_research, research
 
 GATE_KEYS = ("G1_expectancy", "G2_benchmark", "G3_drawdown", "G4_dsr", "G5_trades")
 
@@ -86,6 +86,16 @@ def _artifact(t: FactoryTrial) -> dict[str, Any]:
             "bound_trial_row": (t.settings or {}).get("trial_row"), "label": (t.settings or {}).get("label"),
             "verified_digests": (t.settings or {}).get("verified_digests"), "created_at": t.created_at.isoformat(),
             "gate_runs": monthly}  # fmt: skip
+
+
+def _market_research(t: FactoryTrial) -> dict[str, Any]:
+    """v03.4.4 (R-6): a recorded in-sample market-research snapshot, its identity re-verified on read."""
+    snap = t.result or {}
+    digest = (t.settings or {}).get("snapshot_sha256")
+    return {"row": t.id, "row_hash": t.row_hash, "sha256": digest, "verified": market_research.sha256(snap) == digest,
+            "created_at": t.created_at.isoformat(), "recorded_by": (t.settings or {}).get("recorded_by"),
+            "format": snap.get("format"), "window": snap.get("window"), "source": snap.get("source"),
+            "sections": snap.get("sections"), "limitations": snap.get("limitations")}  # fmt: skip
 
 
 def _campaign_event(session: Session, campaign_id: int, event: str) -> FactoryCandidateEvent | None:
@@ -224,6 +234,7 @@ def build(session: Session) -> dict[str, Any]:
     programs = sorted({v.strategy_id.split("-C")[0] for v in versions.values()})
     return {"versions": status_rows, "backtests": [_backtest(t, versions) for t in reversed(backtests)],
             "artifacts": [_artifact(t) for t in trials if t.kind == evidence.ANALYSIS_KIND],
+            "market_research": [_market_research(t) for t in reversed(trials) if t.kind == market_research.KIND],
             "campaigns": camps, "candidates": candidates, "activity": activity[:60], "cost_profiles": profiles,
             "accounting": [campaigns.program_accounting(session, p) for p in programs],
             "chain": evidence.verify_chain(session)}  # fmt: skip

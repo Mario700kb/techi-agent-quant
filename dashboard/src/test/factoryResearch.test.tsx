@@ -4,6 +4,7 @@ import { screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ResearchOverview } from "../api/types";
 import { mockApi, renderApp, scenarios } from "./render";
+import marketResearch from "./fixtures/marketResearch.json";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -142,6 +143,36 @@ describe("Strategy Factory research dashboard", () => {
     expect(screen.getByText(/Generator: call 1 techi-generator\/1 · call 2 techi-generator\/2 \(structured output\)/)).toBeInTheDocument();
     expect(screen.getByText(/change to techi-generator\/2 recorded: contract corrected/)).toBeInTheDocument();
     expect(screen.getByText(/7 pre-hold-out dataset statistics, trials tr:25, 0 AI references; persisted AI analyses excluded \(pre-registered\)/)).toBeInTheDocument();
+  });
+
+  it("shows the recorded in-sample market-research snapshot read-only (v03.4.4)", async () => {
+    const item = marketResearch as unknown as NonNullable<ResearchOverview["market_research"]>[number];
+    load({ ...RESEARCH, market_research: [item] });
+    expect(await screen.findByText("Market research snapshot (in-sample only)")).toBeInTheDocument();
+    expect(screen.getByText("sha256 verified")).toBeInTheDocument();
+    expect(screen.getByText("IN-SAMPLE ONLY")).toBeInTheDocument();
+    expect(screen.getByText(/2024-01-01 23:00 → 2025-09-25 09:40/)).toBeInTheDocument();
+    expect(screen.getByText("123,313")).toBeInTheDocument();
+    expect(screen.getByText("MODELED")).toBeInTheDocument();
+    expect(screen.getByText("Trading sessions (UTC, DST-aware)")).toBeInTheDocument();
+    expect(screen.getByText("london new york")).toBeInTheDocument();
+    expect(screen.getByText("Cost efficiency (modeled)")).toBeInTheDocument();
+    expect(screen.getByText("profile_base / 0.10")).toBeInTheDocument();
+    expect(screen.getByText("360m")).toBeInTheDocument();
+    expect(screen.getByText(/tl:56 · SF-XAU-M5-MOM-001-C01-09/)).toBeInTheDocument();
+    expect(screen.getByText(/withheld on purpose/)).toBeInTheDocument();
+    for (const button of screen.queryAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
+  });
+
+  it("says when no market-research snapshot is recorded and flags a mismatch", async () => {
+    load({ ...RESEARCH, market_research: [] });
+    expect(await screen.findByText("No market-research snapshot recorded")).toBeInTheDocument();
+  });
+
+  it("flags a snapshot whose identity does not verify", async () => {
+    const item = { ...(marketResearch as unknown as NonNullable<ResearchOverview["market_research"]>[number]), verified: false };
+    load({ ...RESEARCH, market_research: [item] });
+    expect(await screen.findByText("sha256 MISMATCH")).toBeInTheDocument();
   });
 
   it("names an attested row and a broken row in the audit trail (v03.4.3)", async () => {

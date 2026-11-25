@@ -1323,6 +1323,29 @@ export interface ResearchOverview {
     profile_sha256: string | null; overall: Record<string, number> | null; markup: Record<string, unknown> | null; created_at: string;
   }>;
   accounting: Array<{ program: string; backtest_trials: number; backtest_runs: number }>;
+  /** v03.4.4 (R-6): recorded in-sample market-research snapshots, newest first; identity re-verified on read. */
+  market_research?: MarketResearchSnapshot[];
   /** v03.4.3: ``attested`` lists rows accepted through a row-specific signed-zero attestation. */
   chain: { rows: number; ok: boolean; first_bad: number | null; head: string | null; attested?: number[] };
+}
+
+/** v03.4.4: a ``techi-market-research/1`` snapshot (descriptive in-sample statistics; sections are open maps). */
+export interface MarketResearchSnapshot {
+  row: number;
+  row_hash: string;
+  sha256: string | null;
+  verified: boolean;
+  created_at: string;
+  recorded_by: string | null;
+  format: string | null;
+  window: string | null;
+  source: {
+    dataset_sha256: string; instrument: string | null; timeframe: string | null; server: string; rule: string;
+    is_first_bar_utc: string; is_last_bar_utc: string; oos_from_utc: string; holdout_from_utc: string; is_bars: number;
+    complete_days: number; warmup_bars: number; gate_scenarios: string[]; slippage_scenarios: number[];
+    cost_profile: { row: number; row_hash: string; profile_sha256: string | null; label: string; provenance: string };
+    trial_rows: Array<{ row: number; row_hash: string }>;
+  } | null;
+  sections: Record<string, Record<string, unknown>> | null;
+  limitations: string[] | null;
 }
