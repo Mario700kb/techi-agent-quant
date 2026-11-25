@@ -29,6 +29,7 @@ from maq_api.db.models import (
     FactoryTrial,
 )
 from maq_api.factory import evidence
+from maq_api.factory import research_models as rm
 
 # Operator decisions of 2026-11-24: hard ceilings a pre-registration can never exceed
 MAX_CANDIDATES = 10
@@ -191,7 +192,14 @@ class Preregistration(_Model):
     account_type: Literal["standard", "raw"]
     template_version_id: Annotated[str, Field(min_length=64, max_length=64)]
     provider: Literal["claude"] = "claude"
-    model: Annotated[str, Field(pattern=r"^claude-opus-[0-9-]+$")] = "claude-opus-5-5"
+    # v03.4.9: a model of the research-model registry (factory/research_models.yaml) with status verified and
+    # sourced pricing; not a name pattern (the earlier rule ``^claude-opus-[0-9-]+$`` let unknown ids through
+    # and refused every other family). The default keeps campaign-1/2/3 bodies byte for byte.
+    model: Annotated[str, Field(pattern=rm.MODEL_ID)] = rm.DEFAULT_MODEL
+    # v03.4.9: the reasoning effort sent as output_config.effort (one of the entry's pre-registrable levels;
+    # ``max`` is not one). Unset: nothing is sent, the API default applies, and the field is dropped from the
+    # stored body (the earlier body, byte for byte).
+    effort: rm.Effort | None = None
     budget: Budget = Budget()
     exit_bounds: ExitBounds = ExitBounds()
     research_context: ResearchContext
@@ -216,6 +224,48 @@ class Preregistration(_Model):
         "raw runs, program-wide, failures included (conservative)",
         "raw runs, program family across timeframes, failures included (conservative)",
     ] = "raw runs, program-wide, failures included (conservative)"
+
+    @model_validator(mode="after")
+    def _research_model(self) -> Preregistration:
+        """The model must be a verified registry entry of the account provider; the effort one of its
+        pre-registrable levels; max_output_tokens inside its output limit (the Budget caps stay in force)."""
+        try:
+            entry = rm.require_verified(self.model)
+        except rm.ResearchModelError as error:
+            raise ValueError(str(error)) from None
+        if entry.account_provider != self.provider:
+            raise ValueError(f"model {self.model!r} is not a {self.provider} model")
+        caps = entry.capabilities
+        if self.effort is not None and self.effort not in caps.effort_levels:
+            raise ValueError(f"effort {self.effort!r} is not pre-registrable for {self.model} "
+                             f"({', '.join(caps.effort_levels)})")  # fmt: skip
+        if self.budget.max_output_tokens > caps.max_output_tokens:
+            raise ValueError(
+                f"max_output_tokens is above the {caps.max_output_tokens} of {self.model}"
+            )
+        return self
+
+    def uses_model_profile(self) -> bool:
+        """A body with a ``model_profile`` snapshot: any model other than the default, or an explicit effort.
+        The default model without an effort keeps the earlier body (priced with the registry's frozen
+        ``legacy_basis``, the basis campaign-1/2/3 were budgeted with)."""
+        return self.model != rm.DEFAULT_MODEL or self.effort is not None
+
+
+def model_profile(pre: Preregistration) -> dict[str, Any] | None:
+    """v03.4.9: the registry entry's pricing, calibration and request settings, copied into the body (and so
+    into preregistration_sha256): later registry edits never change this campaign. Refuses a pre-registration
+    whose single call could not fit the campaign's USD budget even with no input at all."""
+    if not pre.uses_model_profile():
+        return None
+    entry = rm.require_verified(pre.model)
+    profile = rm.profile_snapshot(entry, pre.effort)
+    output_bound = pre.budget.max_output_tokens * profile["pricing"]["output_per_mtok"] / 1_000_000
+    if output_bound > pre.budget.max_usd + 1e-9:
+        raise CampaignError(f"one call of {pre.model} could cost {output_bound:.4f} USD in output alone "
+                            f"({pre.budget.max_output_tokens} tokens); the campaign budget is "
+                            f"{pre.budget.max_usd:.2f} USD")  # fmt: skip
+    return profile
 
 
 def canonical_sha(obj: Any) -> str:
@@ -275,7 +325,12 @@ def create(session: Session, raw: bytes, operator: str | None) -> FactoryCampaig
     if pre.research_snapshot is None and ctx.window == "is_only":
         raise CampaignError("an is_only research context comes with its research_snapshot")
     generator_body = _check_generator(session, pre, template)
+    profile = model_profile(pre)
     body = pre.model_dump(mode="json")
+    if pre.effort is None:
+        body.pop("effort")  # v03.4.9: unset = the earlier body, byte for byte
+    if profile is not None:
+        body["model_profile"] = profile
     if generator_body is None:
         body.pop("generator")  # the earlier body, byte for byte
     else:

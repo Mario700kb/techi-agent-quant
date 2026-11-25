@@ -23,7 +23,8 @@ the host command with every gate open; development and tests use mocked answers.
    - `factory/research.py` builds the research context: the `ds:*` statistics, the `tr:*`
      exploratory trials and the `ai:*` eligible research (rules below).
    - `factory/generator.py` checks the budget, estimates the cost conservatively
-     (input ≈ characters / 3 tokens, output = `max_tokens`, at the model's list price), writes and
+     (input ≈ characters / 1.5 tokens, output = `max_tokens`, at the registry price: see Research
+     models), writes and
      commits a **reservation** row, then makes exactly one call through
      `api_agents.claude_completion` with no retry.
    - It parses strict JSON into closed models and validates every candidate
@@ -35,6 +36,46 @@ the host command with every gate open; development and tests use mocked answers.
      usage and the actual cost.
 3. **`maq-api factory campaign-freeze --campaign NAME`** freezes the accepted candidates before any
    evaluation. No generation or addition is possible afterwards.
+
+## Research models (v03.4.9, local; not deployed, not part of v03.4.8)
+
+The generator's models, capabilities and prices come from one reviewed file shipped with the code,
+`packages/maq-api/src/maq_api/factory/research_models.yaml` (`techi-research-models/1`, validated by
+`factory/research_models.py`). It is never read from the environment, a setting or the database, and the
+live AI scheduler never reads it (its models come from the AI accounts, its prices from
+`services/ai_costs.py`; operator price overrides there never reach the generator).
+
+- **Allow-rule.** `model` must be a registry entry with status `verified` and sourced pricing (an official
+  `platform.claude.com/docs` URL and a `verified_on` date). Unknown, `unverified` and `retired` ids are
+  refused at `campaign-create`. Entries on 2026-11-25: `claude-opus-5-5` (default) and `claude-fable-5-2`.
+- **Effort.** Optional `effort` (`low`, `medium`, `high`, `xhigh`; `max` is not pre-registrable). Sent as
+  `output_config.effort` only when pre-registered; otherwise the API default applies (Opus 5.5 `medium`,
+  Fable 5.2 `high`).
+- **Never sent:** `thinking` (adaptive thinking is always on; a budget or `disabled` returns 400), sampling
+  parameters, `tools` / `tool_choice` (forced tool use returns 400), an assistant prefill.
+  `api_agents.check_generator_request` refuses each of them before any client exists.
+- **Snapshot.** A pre-registration with another model or an explicit effort stores `model_profile`
+  (`techi-model-profile/1`): pricing, calibration and request settings copied from the entry. It is part of
+  `preregistration_sha256`; later registry edits never change that campaign's arithmetic. A body without
+  the new fields (the default model, no effort) is byte-identical to the earlier body and is priced with the
+  registry's frozen `legacy_basis` (4 / 20 USD per MTok, 1.5 characters per token, 1 400 tokens per
+  candidate), the basis campaign-1/2/3 were budgeted with.
+- **Budget.** The hard ceilings are unchanged (≤ 10 candidates, ≤ 2 calls, ≤ 2.00 USD, `max_output_tokens`
+  ≤ 32 000); `budget.max_usd` / `budget.max_output_tokens` can only lower them. `campaign-create` refuses a
+  profile whose output alone (max_tokens × output price) exceeds `max_usd`; `reserve` refuses a single call
+  whose worst case exceeds the campaign's whole budget, then the remaining budget as before. An
+  uncalibrated model (`tokens_per_candidate: null`) is sized with the legacy basis; its cost bound is the
+  full max_tokens.
+- **Transport.** A profile with `streaming_recommended` (Fable 5.2) sends the same body through
+  `messages.stream` and waits for the final message: still one request, `max_retries=0`.
+- **Accounting.** Profile campaigns record every reported token count (`usage_details`: input, output,
+  thinking, cache creation, cache read), the requested effort and transport, and `model_check` (the served
+  `response.model` against the pre-registered model; a mismatch is flagged, the call stays priced as
+  pre-registered). Cache tokens are priced from the snapshot (writes at the 1-hour price, an upper bound).
+- **Preview (free, offline).** `maq-api factory generate-preview --campaign NAME --out-canonical FILE` and,
+  for a pre-registration that is not recorded yet, `maq-api factory campaign-preview --out-canonical FILE <
+  prereg.json` (created and previewed in a transaction that is always rolled back). FILE holds the exact
+  canonical request bytes; their sha256 is `request_sha256`. Nothing is reserved, recorded or sent.
 
 ## Hold-out contamination filter (D-B2)
 
