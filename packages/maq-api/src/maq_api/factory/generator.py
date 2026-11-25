@@ -30,7 +30,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import ValidationError
@@ -47,18 +48,22 @@ from maq_api.db.models import (
 from maq_api.factory import campaign as campaigns
 from maq_api.factory import candidates as cands
 from maq_api.factory import lifecycle, research
+from maq_api.factory import research_models as rm
 from maq_api.factory.spec import load
-from maq_api.services.ai_costs import DEFAULT_PRICES
 from maq_api.services.api_agents import ApiCall
 
 MAX_RESPONSE_BYTES = 65_536
+# v03.4.9: prices and calibration come ONLY from the research-model registry (factory/research_models.yaml):
+# the pre-registration's own ``model_profile`` snapshot, or for bodies without one the registry's frozen
+# ``legacy_basis``. The analysis price table (services.ai_costs, operator overrides included) is never read.
+# The legacy constants below are that basis (campaign-1/2/3), kept for readers of the earlier names:
 # v03.4.2: measured on the real campaign-1 request (JSON and numbers): 1.95 characters per token
 # without and, with the structured-output schema, 1.46 per token of the total; 1.5 keeps the input
 # estimate above both (the output, counted at the full max_tokens, still dominates the estimate)
-CHARS_PER_TOKEN = 1.5
+CHARS_PER_TOKEN = rm.registry().legacy_basis.chars_per_token
 # a candidate costs ~940 output tokens (thinking included) in the first real call; with a 50 % margin
 # one call carries at most max_output_tokens // 1400 candidates, so the answer is not cut off
-TOKENS_PER_CANDIDATE = 1400
+TOKENS_PER_CANDIDATE = rm.registry().legacy_basis.tokens_per_candidate
 GENERATOR_VERSION = (
     "techi-generator/2"  # v03.4.2: schema contract, raw responses, cost-aware guidance
 )
@@ -333,36 +338,129 @@ def provider_schema(version: str | None = None) -> dict[str, Any]:
 
 
 def provider_request(model: str, max_tokens: int, system: str, prompt: str,
-                     schema: dict[str, Any] | None) -> dict[str, Any]:  # fmt: skip
+                     schema: dict[str, Any] | None, effort: str | None = None) -> dict[str, Any]:  # fmt: skip
     """The exact keyword arguments ``api_agents.claude_structured_completion`` passes to the Messages API
     (one call, no retry; the same function builds both). Building it sends nothing."""
     from maq_api.services.api_agents import structured_request
 
-    return structured_request(model, max_tokens, system, prompt, schema)
+    return structured_request(model, max_tokens, system, prompt, schema, effort)
+
+
+def canonical_request(request: dict[str, Any]) -> bytes:
+    """The canonical bytes of a request (sorted keys, no whitespace): ``request_sha256`` is their sha256."""
+    return json.dumps(request, sort_keys=True, separators=(",", ":")).encode()
 
 
 class GenerationError(RuntimeError):
     pass
 
 
-def estimate_usd(model: str, prompt_chars: int, max_output_tokens: int) -> float:
-    """A conservative upper estimate of one call: input ~ chars / CHARS_PER_TOKEN tokens, output = max_tokens
-    (on Claude Opus 5.5 thinking tokens are billed as output and counted inside max_tokens)."""
-    if model not in DEFAULT_PRICES:
-        raise GenerationError(f"no price known for {model!r}: the cost cannot be bounded")
-    price_in, price_out = DEFAULT_PRICES[model]
-    tokens_in = math.ceil(prompt_chars / CHARS_PER_TOKEN) + 500
-    return (tokens_in * price_in + max_output_tokens * price_out) / 1_000_000
+US_INFERENCE_MULTIPLIER = 1.1  # data residency pricing for US-only inference (Claude 4.6 and later)
 
 
-def actual_usd(model: str, usage: dict[str, int] | None, fallback: float) -> float:
-    if not usage or model not in DEFAULT_PRICES:
+@dataclass(frozen=True)
+class Basis:
+    """The pricing and request basis of a campaign's calls (registry-sourced, frozen with the campaign)."""
+
+    model: str
+    input_per_mtok: float
+    output_per_mtok: float
+    cache_read_per_mtok: float | None
+    cache_write_per_mtok: float | None  # the 1-hour write price: an upper bound for any cache write
+    chars_per_token: float
+    tokens_per_candidate: int  # sizing of one answer (the cost bound never depends on it)
+    effort: str | None
+    transport: str
+    max_output_tokens_cap: int | None
+    source: str
+    profile: bool  # True: from the pre-registration's model_profile; False: the frozen legacy basis
+
+
+def basis(pre_or_model: Mapping[str, Any] | str) -> Basis:
+    """The basis of a pre-registration: its own ``model_profile`` snapshot, or (a body without one) the
+    registry's frozen ``legacy_basis`` for the default model. Anything else is refused (fail closed): no
+    price is inferred. A bare model id is read as a body without a profile."""
+    pre: Mapping[str, Any] = (
+        {"model": pre_or_model} if isinstance(pre_or_model, str) else pre_or_model
+    )
+    model = str(pre.get("model"))
+    profile = pre.get("model_profile")
+    if profile is not None:
+        if (not isinstance(profile, Mapping) or profile.get("format") != rm.PROFILE_FORMAT
+                or profile.get("model") != model):  # fmt: skip
+            raise GenerationError(
+                f"the model_profile of {model!r} is not a {rm.PROFILE_FORMAT} of that model"
+            )
+        price, cal, req = profile["pricing"], profile["calibration"], profile["request"]
+        if req.get("effort") != pre.get("effort"):
+            raise GenerationError("the pre-registered effort and its model_profile differ")
+        return Basis(model=model, input_per_mtok=float(price["input_per_mtok"]),
+                     output_per_mtok=float(price["output_per_mtok"]),
+                     cache_read_per_mtok=price.get("cache_read_per_mtok"),
+                     cache_write_per_mtok=price.get("cache_write_1h_per_mtok"),
+                     chars_per_token=float(cal["chars_per_token"]),
+                     tokens_per_candidate=int(cal["sizing_tokens_per_candidate"]), effort=req.get("effort"),
+                     transport=str(req["transport"]), max_output_tokens_cap=int(req["max_output_tokens_cap"]),
+                     source=str(price["source"]), profile=True)  # fmt: skip
+    try:
+        legacy = rm.registry().legacy_basis
+    except rm.ResearchModelError as error:
+        raise GenerationError(str(error)) from None
+    if model != legacy.model or pre.get("effort") is not None:
+        raise GenerationError(f"no price known for {model!r}: the cost cannot be bounded (a model other "
+                              "than the default needs a model_profile in its pre-registration)")  # fmt: skip
+    return Basis(model=model, input_per_mtok=legacy.input_per_mtok, output_per_mtok=legacy.output_per_mtok,
+                 cache_read_per_mtok=None, cache_write_per_mtok=None, chars_per_token=legacy.chars_per_token,
+                 tokens_per_candidate=legacy.tokens_per_candidate, effort=None, transport="messages.create",
+                 max_output_tokens_cap=None, source=legacy.source, profile=False)  # fmt: skip
+
+
+def call_options(pre: Mapping[str, Any]) -> dict[str, Any]:
+    """The extra keyword arguments of ``api_agents.claude_structured_completion`` for a campaign: none for a
+    body without a model_profile (exactly the earlier call), else its effort, transport and the full token
+    accounting. Refuses an unpriced model (fail closed, before any key is read)."""
+    b = basis(pre)
+    if not b.profile:
+        return {}
+    return {"effort": b.effort, "stream": b.transport == "messages.stream", "usage_details": True}
+
+
+def estimate_usd(
+    pre_or_model: Mapping[str, Any] | str, prompt_chars: int, max_output_tokens: int
+) -> float:
+    """A conservative upper estimate of one call: input ~ chars / chars_per_token tokens, output = max_tokens
+    (on Claude Opus 5.5 and Fable 5.2 thinking tokens are billed as output and counted inside max_tokens)."""
+    b = basis(pre_or_model)
+    tokens_in = math.ceil(prompt_chars / b.chars_per_token) + 500
+    return (tokens_in * b.input_per_mtok + max_output_tokens * b.output_per_mtok) / 1_000_000
+
+
+def actual_usd(pre_or_model: Mapping[str, Any] | str, usage: dict[str, int] | None, fallback: float,
+               details: Mapping[str, Any] | None = None) -> float:  # fmt: skip
+    """The cost of a recorded call from the provider's tokens. With ``details`` (``usage_details`` of a
+    profile campaign) cache reads/writes are priced too; a cache token without a known price keeps the
+    reserved estimate (never under-count)."""
+    try:
+        b = basis(pre_or_model)
+    except GenerationError:
+        return fallback  # no basis: keep the reserved estimate (never under-count)
+    if not usage:
         return fallback  # unknown usage: keep the reserved estimate (never under-count)
-    price_in, price_out = DEFAULT_PRICES[model]
-    return (
-        int(usage.get("prompt_tokens", 0)) * price_in
-        + int(usage.get("completion_tokens", 0)) * price_out
-    ) / 1_000_000
+    cost = (int(usage.get("prompt_tokens", 0)) * b.input_per_mtok
+            + int(usage.get("completion_tokens", 0)) * b.output_per_mtok)  # fmt: skip
+    if details:
+        for key, price in (("cache_read_input_tokens", b.cache_read_per_mtok),
+                           ("cache_creation_input_tokens", b.cache_write_per_mtok)):  # fmt: skip
+            tokens = int(details.get(key) or 0)
+            if tokens and price is None:
+                return max(fallback, cost / 1_000_000)
+            cost += tokens * float(price or 0)
+        # v03.4.9: US-only inference (usage.inference_geo "us") is billed at 1.1x every token category
+        # (about-claude/pricing, "Data residency pricing"); the generator never asks for it, an organization
+        # default could. An unknown region keeps the global price (the request sends no inference_geo).
+        if str(details.get("inference_geo") or "").lower() == "us":
+            cost *= US_INFERENCE_MULTIPLIER
+    return cost / 1_000_000
 
 
 def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str, Any], list[str]]:
@@ -390,7 +488,9 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
 
 def candidates_this_call(session: Session, camp: FactoryCampaign) -> int:
     """The remaining candidate slots, bounded by what one answer fits in max_output_tokens."""
-    fits = max(1, int(camp.preregistration["budget"]["max_output_tokens"]) // TOKENS_PER_CANDIDATE)
+    # v03.4.9: sized with the campaign's own basis (the legacy one for bodies without a model_profile)
+    per_candidate = basis(camp.preregistration).tokens_per_candidate
+    fits = max(1, int(camp.preregistration["budget"]["max_output_tokens"]) // per_candidate)
     return max(0, min(int(_remaining(session, camp)["candidates"]), fits))
 
 
@@ -441,11 +541,21 @@ def reserve(
         raise GenerationError(f"earlier calls of this campaign used {sorted(earlier)}; record the change to "
                               f"{version} first (maq-api factory generator-change --execute)")  # fmt: skip
     pre = camp.preregistration
+    call_basis = basis(pre)  # v03.4.9: refuses an unpriced model before the prompt is built
+    max_tokens = int(pre["budget"]["max_output_tokens"])
+    if (
+        call_basis.max_output_tokens_cap is not None
+        and max_tokens > call_basis.max_output_tokens_cap
+    ):
+        raise GenerationError(
+            f"max_output_tokens {max_tokens} is above the model's {call_basis.max_output_tokens_cap}"
+        )
     prompt, context, refs = build_prompt(session, camp)
     schema_chars = len(json.dumps(provider_schema(version))) if STRUCTURED_OUTPUT else 0
-    estimate = estimate_usd(
-        pre["model"], len(system) + len(prompt) + schema_chars, pre["budget"]["max_output_tokens"]
-    )
+    estimate = estimate_usd(pre, len(system) + len(prompt) + schema_chars, max_tokens)
+    if call_basis.profile and estimate > float(pre["budget"]["max_usd"]) + 1e-9:
+        raise GenerationError(f"one call of {pre['model']} could cost up to {estimate:.4f} USD, more than the "
+                              f"campaign's whole {float(pre['budget']['max_usd']):.2f} USD budget")  # fmt: skip
     if estimate > left["usd"] + 1e-9:
         raise GenerationError(f"the call could cost up to {estimate:.4f} USD; {max(left['usd'], 0):.4f} USD "
                               f"of the {state['max_usd']:.2f} USD budget is left")  # fmt: skip
@@ -459,6 +569,17 @@ def reserve(
         mtf is not None
     ):  # v03.4.7: the request's bindings (v2/v3 reservations keep exactly their keys)
         details["binding"] = binding(camp, template, context)
+    if call_basis.profile:  # v03.4.9: legacy reservations keep exactly their keys
+        # the sha256 of the exact canonical request this reservation pays for (the one preview renders and
+        # generate sends): the dashboard shows it next to the campaign's model, effort and budget
+        request = provider_request(pre["model"], max_tokens, system, prompt,
+                                   provider_schema(version) if STRUCTURED_OUTPUT else None, call_basis.effort)  # fmt: skip
+        details["model_request"] = {"model": pre["model"], "effort": call_basis.effort,
+                                    "transport": call_basis.transport, "max_tokens": max_tokens,
+                                    "model_profile_sha256": campaigns.canonical_sha(pre["model_profile"]),
+                                    "input_per_mtok": call_basis.input_per_mtok,
+                                    "output_per_mtok": call_basis.output_per_mtok,
+                                    "request_sha256": hashlib.sha256(canonical_request(request)).hexdigest()}  # fmt: skip
     row = FactoryGenerationRun(campaign_id=camp.id, kind="reserved", provider=pre["provider"],
                                model=pre["model"], details=details, cost_usd=estimate,
                                reservation_slot=state["calls_used"] + 1)  # fmt: skip
@@ -504,14 +625,21 @@ def preview(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
         nested.rollback()
     version, system = generator_version(camp), system_prompt(camp)
     pre = camp.preregistration
+    call_basis = basis(pre)
     schema = provider_schema(version) if STRUCTURED_OUTPUT else None
     request = provider_request(
-        pre["model"], pre["budget"]["max_output_tokens"], system, prompt, schema
+        pre["model"], pre["budget"]["max_output_tokens"], system, prompt, schema, call_basis.effort
     )
-    body = json.dumps(request, sort_keys=True, separators=(",", ":"))
-    return {"campaign": camp.name, "generator_version": version, "model": pre["model"],
-            "request": request, "request_sha256": hashlib.sha256(body.encode()).hexdigest(),
-            "request_bytes": len(body.encode()), "system_chars": len(system), "prompt_chars": len(prompt),
+    body = canonical_request(request)
+    extra: dict[str, Any] = {}
+    if call_basis.profile:  # v03.4.9 (legacy previews keep exactly their keys)
+        extra = {"effort": call_basis.effort, "transport": call_basis.transport,
+                 "model_request": details.get("model_request"),
+                 "pricing_basis": {"input_per_mtok": call_basis.input_per_mtok,
+                                   "output_per_mtok": call_basis.output_per_mtok, "source": call_basis.source}}  # fmt: skip
+    return {**extra, "campaign": camp.name, "generator_version": version, "model": pre["model"],
+            "request": request, "request_sha256": hashlib.sha256(body).hexdigest(),
+            "request_bytes": len(body), "system_chars": len(system), "prompt_chars": len(prompt),
             "schema_chars": len(json.dumps(schema)) if schema is not None else 0,
             "estimate_usd": details.get("estimate_usd"), "max_output_tokens": details.get("max_output_tokens"),
             "prompt_sha256": details.get("prompt_sha256"), "system_prompt_sha256": details.get("system_prompt_sha256"),
@@ -554,9 +682,9 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
     """The outcome of the reserved call and every candidate it proposed (accepted or refused)."""
     pre = camp.preregistration
     usage = call.usage if call else None
-    cost = actual_usd(pre["model"], usage, reservation.cost_usd)
-    raw_text = call.text if call else ""
     meta: dict[str, Any] = dict(call.meta or {}) if call else {}
+    cost = actual_usd(pre, usage, reservation.cost_usd, meta.get("usage_details"))
+    raw_text = call.text if call else ""
     finish = meta.get("finish_reason")
     if error is None and finish == "refusal":
         error = "the model declined the request (stop_reason: refusal)"
@@ -588,6 +716,13 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
                  "schema_sha256": rd.get("schema_sha256"), "prompt_sha256": rd.get("prompt_sha256"),
                  "parse_outcome": (f"failed: {error}" if error else f"parsed {len(proposals)} proposal(s)")},
     )  # fmt: skip
+    if "model_profile" in pre:  # v03.4.9: legacy outcomes keep exactly their keys
+        served = call.model if call else None
+        outcome.details = {**outcome.details, "model_check": {
+            "pre_registered": pre["model"], "response_model": served,
+            "mismatch": served is not None and served != pre["model"],
+            "effort": (pre["model_profile"]["request"] or {}).get("effort"),
+            "priced_with": "model_profile (pre-registered model)"}}  # fmt: skip
     session.add(outcome)
     session.flush()
     template = session.get(FactoryStrategyVersion, camp.template_version_id)
@@ -660,9 +795,12 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
         results.append({"position": position, "status": status, "strategy_id": row.strategy_id,
                         "spec_sha256": row.spec_sha256, "problems": problems})  # fmt: skip
     session.flush()
-    return {"campaign": camp.name, "reservation": reservation.id, "outcome": outcome.id, "kind": outcome.kind,
-            "error": error, "cost_usd": round(cost, 6), "estimate_usd": reservation.cost_usd, "usage": usage,
-            "candidates": results, "budget": campaigns.budget_state(session, camp)}  # fmt: skip
+    out = {"campaign": camp.name, "reservation": reservation.id, "outcome": outcome.id, "kind": outcome.kind,
+           "error": error, "cost_usd": round(cost, 6), "estimate_usd": reservation.cost_usd, "usage": usage,
+           "candidates": results, "budget": campaigns.budget_state(session, camp)}  # fmt: skip
+    if "model_check" in (outcome.details or {}):
+        out["model_check"] = outcome.details["model_check"]
+    return out
 
 
 def _bounded(proposal: Any) -> Any:

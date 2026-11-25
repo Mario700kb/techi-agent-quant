@@ -46,6 +46,10 @@ DEFAULT_PRICES: dict[str, tuple[float, float]] = {
     "gpt-6.1-terra": (1.00, 5.00),
     "claude-sonnet-5-5": (2.00, 10.00),
     "claude-opus-5-5": (4.00, 20.00),
+    # v03.4.9: REPORTING ONLY (an analysis account set to this model is then not shown unpriced). Source:
+    # https://platform.claude.com/docs/en/about-claude/pricing, read 2026-11-25 (base input $8, output $40
+    # per MTok). The Strategy Factory generator never reads this table (factory/research_models.yaml).
+    "claude-fable-5-2": (8.00, 40.00),
     "gemini-3.8-flash": (0.75, 3.75),  # introductory rate; Google lists 1.50 / 7.50 from 2027-01-01
     "gemini-2.5-flash": (0.30, 2.50),
     # P-03 (2026-11-25): Google's Gemini Developer API pricing page (aistudio.google.com/docs/pricing),

@@ -130,6 +130,43 @@ def _generator_view(session: Session, campaign_id: int) -> dict[str, Any]:
     return {"calls": calls, "change": change}
 
 
+def _research_model_view(session: Session, c: FactoryCampaign) -> dict[str, Any]:
+    """v03.4.9 (read-only): the pre-registered research model, effort, request settings and budget, and per
+    reserved call the exact request sha256 it paid for (profile campaigns), its cost and the served model.
+    Campaigns without a ``model_profile`` (campaign-1/2/3) show the default model at the API default effort,
+    priced with the registry's frozen legacy basis."""
+    pre = c.preregistration or {}
+    profile = pre.get("model_profile") or {}
+    req, price = profile.get("request") or {}, profile.get("pricing") or {}
+    budget = pre.get("budget") or {}
+    override = budget.get("operator_override")
+    runs = list(session.scalars(select(FactoryGenerationRun).where(FactoryGenerationRun.campaign_id == c.id)
+                                .order_by(FactoryGenerationRun.id)))  # fmt: skip
+    outcomes = {r.reservation_id: r for r in runs if r.kind in ("completed", "failed")}
+    calls = []
+    for r in (x for x in runs if x.kind == "reserved"):
+        out = outcomes.get(r.id)
+        od = (out.details or {}) if out is not None else {}
+        usage = ((od.get("meta") or {}).get("usage_details")) or {}
+        calls.append({"reservation": r.id, "request_sha256": ((r.details or {}).get("model_request") or {}).get("request_sha256"),
+                      "estimate_usd": r.cost_usd, "cost_usd": out.cost_usd if out is not None else None,
+                      "outcome": out.kind if out is not None else "pending",
+                      "response_model": out.model if out is not None else None,
+                      "model_mismatch": bool((od.get("model_check") or {}).get("mismatch")),
+                      "thinking_tokens": usage.get("thinking_tokens"), "output_tokens": usage.get("output_tokens")})  # fmt: skip
+    return {"model": pre.get("model"), "effort": pre.get("effort"), "profile": bool(profile),
+            "effective_effort": req.get("effective_effort"), "api_default_effort": req.get("api_default_effort"),
+            "transport": req.get("transport") or "messages.create",
+            "max_output_tokens": budget.get("max_output_tokens"), "max_usd": budget.get("max_usd"),
+            "max_calls": budget.get("max_calls"), "max_candidates": budget.get("max_candidates"),
+            "budget_override": None if not override else {"max_usd": override.get("max_usd"),
+                                                          "max_output_tokens": override.get("max_output_tokens"),
+                                                          "reason": override.get("reason")},
+            "pricing": {"input_per_mtok": price.get("input_per_mtok"), "output_per_mtok": price.get("output_per_mtok"),
+                        "source": price.get("source"), "verified_on": price.get("verified_on")} if price else None,
+            "requires_30_day_retention": req.get("requires_30_day_retention"), "calls": calls}  # fmt: skip
+
+
 def _results_view(session: Session, campaign_id: int) -> dict[str, Any] | None:
     ev = _campaign_event(session, campaign_id, "results")
     return None if ev is None else {**ev.details, "recorded_at": ev.created_at.isoformat()}
@@ -198,6 +235,7 @@ def build(session: Session) -> dict[str, Any]:
                       "prior_runs_at_creation": c.preregistration.get("prior_runs_at_creation"),
                       "ai_research": c.preregistration.get("ai_research"),
                       "generator": _generator_view(session, c.id),
+                      "research_model": _research_model_view(session, c),
                       "ai_research_effective": research.ai_research_policy(c),
                       "lifecycle": lifecycle.summary(session, c.id),
                       "snapshot": _snapshot_view(session, c.id), "results": _results_view(session, c.id)})  # fmt: skip

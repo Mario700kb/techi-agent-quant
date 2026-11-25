@@ -128,40 +128,113 @@ def claude_completion(key: str, model: str, timeout: float, *,
     return complete
 
 
+# v03.4.9 (research-model registry): what the generator request may never carry. Thinking is adaptive and
+# always on for the registered models (``thinking.disabled`` and ``budget_tokens`` return 400), sampling
+# parameters and forced tool use return 400, and a prefilled assistant turn returns 400: none is ever sent.
+FORBIDDEN_GENERATOR_KEYS = ("thinking", "temperature", "top_p", "top_k", "tool_choice", "tools")
+GENERATOR_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+STREAM_READ_TIMEOUT_FLOOR_S = (
+    1800.0  # 30 min between two stream events (never applied to messages.create)
+)
+
+
+class GeneratorRequestError(ValueError):
+    """The generator request would carry a parameter it must never send (nothing was sent)."""
+
+
+def check_generator_request(body: dict[str, Any]) -> dict[str, Any]:
+    """Refuse a request that carries thinking, sampling, tools/tool_choice or a prefill (fail closed)."""
+    bad = [k for k in FORBIDDEN_GENERATOR_KEYS if k in body]
+    if bad:
+        raise GeneratorRequestError(f"the generator request must not send {bad}")
+    messages = body.get("messages") or []
+    if len(messages) != 1 or messages[0].get("role") != "user":
+        raise GeneratorRequestError(
+            "the generator request is exactly one user message (no prefill)"
+        )
+    effort = (body.get("output_config") or {}).get("effort")
+    if effort is not None and effort not in GENERATOR_EFFORTS:
+        raise GeneratorRequestError(f"unknown effort {effort!r}")
+    return body
+
+
 def structured_request(model: str, max_tokens: int, system: str, prompt: str,
-                       schema: dict[str, Any] | None) -> dict[str, Any]:  # fmt: skip
+                       schema: dict[str, Any] | None, effort: str | None = None) -> dict[str, Any]:  # fmt: skip
     """The keyword arguments of the generator's Messages call (v03.4.7: one place, so an offline preview
     renders exactly what is sent): model, max_tokens, system, one user message and, with ``schema``, the
-    structured-output format."""
+    structured-output format. v03.4.9: ``output_config.effort`` only when the pre-registration names one;
+    without it the body is exactly the earlier one (same keys, same bytes)."""
     body: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "system": system,
                             "messages": [{"role": "user", "content": prompt}]}  # fmt: skip
     if schema is not None:
         body["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
-    return body
+    if effort is not None:
+        body.setdefault("output_config", {})["effort"] = effort
+    return check_generator_request(body)
+
+
+def _usage_details(usage: Any) -> dict[str, int | str | None]:
+    """Every token count the Messages API reports (thinking tokens are inside output_tokens)."""
+    details = getattr(usage, "output_tokens_details", None)
+    return {
+        "input_tokens": _int_or_none(getattr(usage, "input_tokens", None)),
+        "output_tokens": _int_or_none(getattr(usage, "output_tokens", None)),
+        "thinking_tokens": _int_or_none(getattr(details, "thinking_tokens", None)),
+        "cache_creation_input_tokens": _int_or_none(
+            getattr(usage, "cache_creation_input_tokens", None)
+        ),
+        "cache_read_input_tokens": _int_or_none(getattr(usage, "cache_read_input_tokens", None)),
+        # where inference ran (US-only inference is billed at 1.1x); None when not reported
+        "inference_geo": _str_or_none(getattr(usage, "inference_geo", None)),
+    }
+
+
+def _str_or_none(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
 
 
 def claude_structured_completion(key: str, model: str, timeout: float, *, max_tokens: int,
-                                 schema: dict[str, Any] | None) -> Complete:  # fmt: skip
+                                 schema: dict[str, Any] | None, effort: str | None = None,
+                                 stream: bool = False, usage_details: bool = False) -> Complete:  # fmt: skip
     """The Strategy Factory generator's call (v03.4.2): one Messages call, no retry, with the response
     contract as a structured-output format when ``schema`` is given. It never raises on a refusal or a
     cut-off answer: the caller keeps the text and records the stop reason. The meta carries the
-    provider's message id and request id (never a header or a key)."""
+    provider's message id and request id (never a header or a key).
+
+    v03.4.9 (research-model registry; the defaults keep the earlier call exactly): ``effort`` is sent as
+    ``output_config.effort``; ``stream`` sends the SAME body through ``messages.stream`` and waits for the
+    final message (still one request, no retry; long turns do not hit a read timeout); ``usage_details``
+    adds every reported token count (thinking, cache) and the requested/served model to the meta."""
     import anthropic
 
-    client = anthropic.Anthropic(api_key=key, max_retries=0, timeout=timeout)
+    # fail closed before any client exists
+    structured_request(model, max_tokens, "", "", schema, effort)
+    # a streamed long turn (adaptive thinking with the default omitted display streams no thinking text) can
+    # be silent for minutes between events: the per-read timeout gets a floor so a paid answer is not dropped
+    # by the client while the model is still thinking (still one request, max_retries 0)
+    client = anthropic.Anthropic(api_key=key, max_retries=0,
+                                 timeout=max(timeout, STREAM_READ_TIMEOUT_FLOOR_S) if stream else timeout)  # fmt: skip
 
     def complete(system: str, prompt: str) -> ApiCall:
-        response = client.messages.create(
-            **structured_request(model, max_tokens, system, prompt, schema)
-        )
+        request = structured_request(model, max_tokens, system, prompt, schema, effort)
+        stream_request_id: str | None = None
+        if stream:
+            with client.messages.stream(**request) as events:
+                response = events.get_final_message()
+                stream_request_id = getattr(events, "request_id", None)
+        else:
+            response = client.messages.create(**request)
         text = "".join(block.text for block in response.content if block.type == "text")
         usage = _usage(response.usage.input_tokens, response.usage.output_tokens)
         meta = {
             "finish_reason": response.stop_reason,
             "response_id": getattr(response, "id", None),
-            "request_id": getattr(response, "_request_id", None),
+            "request_id": getattr(response, "_request_id", None) or stream_request_id,
             "structured_output": schema is not None,
         }
+        if usage_details:
+            meta.update({"usage_details": _usage_details(response.usage), "requested_model": model,
+                         "effort": effort, "transport": "messages.stream" if stream else "messages.create"})  # fmt: skip
         return ApiCall(text, response.model, usage, meta)
 
     return complete

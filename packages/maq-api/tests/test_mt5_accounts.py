@@ -215,6 +215,53 @@ class TestReconcile:
         logins = [call for call in sim.login_calls if call[0] == 20000002]
         assert len(logins) == 4  # activate, reconcile, two backed-off retries
 
+    def test_a_row_left_failed_while_the_gateway_was_down_is_connected_again_once(
+        self, api: TestClient, gateway: tuple[SimulatedTerminal, TestClient]
+    ) -> None:
+        """v03.4.9 (production, MT5 gateway restart): the reconcile failed while the gateway was
+        unreachable, then the gateway came back ON the active account. The row must not stay
+        "failed": it is connected again, with exactly one audit event and no login."""
+        sim, _ = gateway
+        account = add(api).json()
+        api.post(f"{API}/{account['id']}/activate", json=reauth(api))
+        context = api.app.state.context  # type: ignore[attr-defined]
+
+        def down(_request: httpx.Request) -> httpx.Response:
+            raise httpx.ConnectError("gateway restarting")
+
+        unreachable = GatewayAdmin(url="http://gw", admin_token=ADMIN, read_token=TOKEN,
+                                   transport=httpx.MockTransport(down))  # fmt: skip
+        reconciler = Mt5Reconciler(context.database, unreachable, lambda: context.auth.store(),
+                                   transitions=context.mt5_transitions, allowed=lambda: SERVERS)  # fmt: skip
+        assert reconciler.tick() == "unavailable"
+
+        def row() -> BrokerAccount:
+            with context.database.session() as db:
+                found = db.get(BrokerAccount, account["id"])
+                assert found is not None
+                db.expunge(found)
+                return found
+
+        def reconnected() -> int:
+            with context.database.session() as db:
+                return len(db.scalars(select(ConfigAuditEvent).where(
+                    ConfigAuditEvent.action == "broker_account.reconnected")).all())  # fmt: skip
+
+        failed = row()
+        assert (failed.status, failed.is_active) == ("failed", True) and failed.status_detail
+        logins = len(sim.login_calls)
+        reconciler._admin = context.gateway_admin  # the gateway is back, on the active account
+        assert sim.account is not None and sim.account["login"] == 20000002
+        assert reconciler.tick() == "ok"
+        back = row()
+        assert (back.status, back.status_detail, back.is_active) == ("connected", None, True)
+        assert back.version == failed.version + 1 and back.last_success_at is not None
+        assert back.last_checked_at is not None and back.last_checked_at >= failed.last_checked_at
+        assert reconnected() == 1 and len(sim.login_calls) == logins  # no login was needed
+        assert reconciler.tick() == "ok" and reconciler.tick() == "ok"
+        assert reconnected() == 1 and row().version == back.version  # no event, no bump per tick
+        assert api.get(API).json()["accounts"][0]["status"] == "connected"
+
     def test_no_active_account_means_nothing_to_do(self, api: TestClient) -> None:
         context = api.app.state.context  # type: ignore[attr-defined]
         assert context.mt5_reconciler.tick() == "idle"

@@ -29,11 +29,22 @@ from maq_api.db.models import (
     FactoryTrial,
 )
 from maq_api.factory import evidence
+from maq_api.factory import research_models as rm
 
 # Operator decisions of 2026-11-24: hard ceilings a pre-registration can never exceed
 MAX_CANDIDATES = 10
 MAX_CALLS = 2
 MAX_USD = 2.00
+MAX_OUTPUT_TOKENS = 32_000
+# v03.4.9: the ABSOLUTE code ceilings of an operator budget override (``budget.operator_override``). A budget
+# above MAX_USD / MAX_OUTPUT_TOKENS is valid only when the pre-registration names it explicitly (the override
+# is part of preregistration_sha256) AND the operator approves that exact USD amount when the campaign is
+# created (``maq-api factory campaign-create --approve-budget-usd``). No value is ever raised implicitly, and
+# MAX_CALLS / MAX_CANDIDATES are never raised. 8.00 USD covers two worst-case calls of claude-fable-5-2 at
+# 64 000 output tokens with the Campaign-3 sized input (2 x 2.950424 USD); 64 000 is half the model limit and
+# the starting max_tokens the official effort page gives for xhigh/max work.
+ABSOLUTE_MAX_USD = 8.00
+ABSOLUTE_MAX_OUTPUT_TOKENS = 64_000
 # D-C1: campaign 1 may use only the indicators with recorded MT5 parity (C-01/02/03)
 PARITY_INDICATORS: dict[str, dict[str, Any]] = {
     "ema20": {"kind": "ema", "period": 20, "source": "close", "exclude_current": False},
@@ -125,12 +136,42 @@ def timeframe_exit_bounds(pre: Preregistration, timeframe: str) -> ExitBounds | 
     return pre.exit_bounds.model_copy(update={"max_bars": day_exit_bounds(timeframe).max_bars})
 
 
+class BudgetOverride(_Model):
+    """v03.4.9: the operator's explicit, pre-registered statement that THIS campaign may spend above the
+    default caps (MAX_USD, MAX_OUTPUT_TOKENS), up to the absolute code ceilings. It repeats the budget values
+    exactly (no implicit raise) and says why; creation also needs the operator's approval of the USD amount."""
+
+    format: Literal["techi-budget-override/1"]
+    max_usd: Annotated[float, Field(gt=0, le=ABSOLUTE_MAX_USD)]
+    max_output_tokens: Annotated[int, Field(ge=1000, le=ABSOLUTE_MAX_OUTPUT_TOKENS)]
+    reason: Annotated[str, Field(min_length=10, max_length=300)]
+
+
 class Budget(_Model):
     max_candidates: Annotated[int, Field(ge=1, le=MAX_CANDIDATES)] = MAX_CANDIDATES
     max_calls: Annotated[int, Field(ge=1, le=MAX_CALLS)] = MAX_CALLS
-    max_usd: Annotated[float, Field(gt=0, le=MAX_USD)] = MAX_USD
-    max_output_tokens: Annotated[int, Field(ge=1000, le=32_000)] = 12_000
+    # v03.4.9: bounded by the absolute ceilings here; above MAX_USD / MAX_OUTPUT_TOKENS only with the override
+    max_usd: Annotated[float, Field(gt=0, le=ABSOLUTE_MAX_USD)] = MAX_USD
+    max_output_tokens: Annotated[int, Field(ge=1000, le=ABSOLUTE_MAX_OUTPUT_TOKENS)] = 12_000
     max_context_bytes: Annotated[int, Field(ge=1000, le=65_536)] = 65_536
+    operator_override: BudgetOverride | None = None  # dropped from the stored body when unset
+
+    @model_validator(mode="after")
+    def _default_caps(self) -> Budget:
+        above = self.max_usd > MAX_USD + 1e-9 or self.max_output_tokens > MAX_OUTPUT_TOKENS
+        o = self.operator_override
+        if above and o is None:
+            raise ValueError(f"a budget above {MAX_USD:.2f} USD or {MAX_OUTPUT_TOKENS} output tokens needs an "
+                             "explicit budget.operator_override (and the operator's approval at creation)")  # fmt: skip
+        if o is not None and not above:
+            raise ValueError("budget.operator_override is only for a budget above the default caps")
+        if o is not None and (
+            abs(o.max_usd - self.max_usd) > 1e-9 or o.max_output_tokens != self.max_output_tokens
+        ):
+            raise ValueError(
+                "budget.operator_override must repeat max_usd and max_output_tokens exactly"
+            )
+        return self
 
 
 class ResearchContext(_Model):
@@ -191,7 +232,14 @@ class Preregistration(_Model):
     account_type: Literal["standard", "raw"]
     template_version_id: Annotated[str, Field(min_length=64, max_length=64)]
     provider: Literal["claude"] = "claude"
-    model: Annotated[str, Field(pattern=r"^claude-opus-[0-9-]+$")] = "claude-opus-5-5"
+    # v03.4.9: a model of the research-model registry (factory/research_models.yaml) with status verified and
+    # sourced pricing; not a name pattern (the earlier rule ``^claude-opus-[0-9-]+$`` let unknown ids through
+    # and refused every other family). The default keeps campaign-1/2/3 bodies byte for byte.
+    model: Annotated[str, Field(pattern=rm.MODEL_ID)] = rm.DEFAULT_MODEL
+    # v03.4.9: the reasoning effort sent as output_config.effort (one of the entry's pre-registrable levels;
+    # ``max`` is not one). Unset: nothing is sent, the API default applies, and the field is dropped from the
+    # stored body (the earlier body, byte for byte).
+    effort: rm.Effort | None = None
     budget: Budget = Budget()
     exit_bounds: ExitBounds = ExitBounds()
     research_context: ResearchContext
@@ -216,6 +264,52 @@ class Preregistration(_Model):
         "raw runs, program-wide, failures included (conservative)",
         "raw runs, program family across timeframes, failures included (conservative)",
     ] = "raw runs, program-wide, failures included (conservative)"
+
+    @model_validator(mode="after")
+    def _research_model(self) -> Preregistration:
+        """The model must be a verified registry entry of the account provider; the effort one of its
+        pre-registrable levels; max_output_tokens inside its output limit (the Budget caps stay in force)."""
+        try:
+            entry = rm.require_verified(self.model)
+        except rm.ResearchModelError as error:
+            raise ValueError(str(error)) from None
+        if entry.account_provider != self.provider:
+            raise ValueError(f"model {self.model!r} is not a {self.provider} model")
+        caps = entry.capabilities
+        if self.effort is not None and self.effort not in caps.effort_levels:
+            raise ValueError(f"effort {self.effort!r} is not pre-registrable for {self.model} "
+                             f"({', '.join(caps.effort_levels)})")  # fmt: skip
+        if self.budget.max_output_tokens > caps.max_output_tokens:
+            raise ValueError(
+                f"max_output_tokens is above the {caps.max_output_tokens} of {self.model}"
+            )
+        if self.budget.operator_override is not None and not self.uses_model_profile():
+            raise ValueError(
+                "a budget override needs a model_profile (pre-register the model's effort)"
+            )
+        return self
+
+    def uses_model_profile(self) -> bool:
+        """A body with a ``model_profile`` snapshot: any model other than the default, or an explicit effort.
+        The default model without an effort keeps the earlier body (priced with the registry's frozen
+        ``legacy_basis``, the basis campaign-1/2/3 were budgeted with)."""
+        return self.model != rm.DEFAULT_MODEL or self.effort is not None
+
+
+def model_profile(pre: Preregistration) -> dict[str, Any] | None:
+    """v03.4.9: the registry entry's pricing, calibration and request settings, copied into the body (and so
+    into preregistration_sha256): later registry edits never change this campaign. Refuses a pre-registration
+    whose single call could not fit the campaign's USD budget even with no input at all."""
+    if not pre.uses_model_profile():
+        return None
+    entry = rm.require_verified(pre.model)
+    profile = rm.profile_snapshot(entry, pre.effort)
+    output_bound = pre.budget.max_output_tokens * profile["pricing"]["output_per_mtok"] / 1_000_000
+    if output_bound > pre.budget.max_usd + 1e-9:
+        raise CampaignError(f"one call of {pre.model} could cost {output_bound:.4f} USD in output alone "
+                            f"({pre.budget.max_output_tokens} tokens); the campaign budget is "
+                            f"{pre.budget.max_usd:.2f} USD")  # fmt: skip
+    return profile
 
 
 def canonical_sha(obj: Any) -> str:
@@ -243,12 +337,41 @@ def program_accounting(session: Session, program: str) -> dict[str, Any]:
             "backtest_runs": sum(len((t.result or {}).get("runs", [])) for t in rows)}  # fmt: skip
 
 
-def create(session: Session, raw: bytes, operator: str | None) -> FactoryCampaign:
-    """Record a campaign's pre-registration (append-only), after checking it against the records."""
+def budget_approval(pre: Preregistration) -> dict[str, Any] | None:
+    """v03.4.9: what the operator must approve at creation (a budget above the default caps), or None."""
+    o = pre.budget.operator_override
+    if o is None:
+        return None
+    return {"max_usd": o.max_usd, "max_output_tokens": o.max_output_tokens, "max_calls": pre.budget.max_calls,
+            "default_caps": {"max_usd": MAX_USD, "max_output_tokens": MAX_OUTPUT_TOKENS},
+            "absolute_ceilings": {"max_usd": ABSOLUTE_MAX_USD, "max_output_tokens": ABSOLUTE_MAX_OUTPUT_TOKENS},
+            "reason": o.reason, "flag": f"--approve-budget-usd {o.max_usd:.2f}"}  # fmt: skip
+
+
+def create(session: Session, raw: bytes, operator: str | None, *, approved_budget_usd: float | None = None,
+           preview: bool = False) -> FactoryCampaign:  # fmt: skip
+    """Record a campaign's pre-registration (append-only), after checking it against the records.
+
+    v03.4.9: a budget above the default caps (``budget.operator_override``) is created only when the operator
+    approves exactly its USD amount (``approved_budget_usd``; the host command ``--approve-budget-usd``).
+    ``preview`` (a transaction the caller always rolls back) skips that approval and nothing else."""
     try:
         pre = Preregistration.model_validate_json(raw)
     except ValidationError as error:
         raise CampaignError(f"invalid pre-registration: {error.errors()[0]['msg']}") from None
+    approval = budget_approval(pre)
+    if approval is None and approved_budget_usd is not None:
+        raise CampaignError(
+            "--approve-budget-usd is only for a budget above the default caps: nothing to approve"
+        )
+    if (
+        approval is not None
+        and not preview
+        and (approved_budget_usd is None or abs(approved_budget_usd - approval["max_usd"]) > 1e-9)
+    ):
+        raise CampaignError(f"the budget of {approval['max_usd']:.2f} USD / {approval['max_output_tokens']} output "
+                            f"tokens is above the default caps ({MAX_USD:.2f} USD / {MAX_OUTPUT_TOKENS}): the "
+                            f"operator approves it at creation with the host command ({approval['flag']})")  # fmt: skip
     if session.scalars(select(FactoryCampaign).where(FactoryCampaign.name == pre.name)).first():
         raise CampaignError(f"campaign {pre.name!r} exists (a new budget needs a new campaign)")
     template = session.get(FactoryStrategyVersion, pre.template_version_id)
@@ -275,7 +398,14 @@ def create(session: Session, raw: bytes, operator: str | None) -> FactoryCampaig
     if pre.research_snapshot is None and ctx.window == "is_only":
         raise CampaignError("an is_only research context comes with its research_snapshot")
     generator_body = _check_generator(session, pre, template)
+    profile = model_profile(pre)
     body = pre.model_dump(mode="json")
+    if pre.budget.operator_override is None:
+        body["budget"].pop("operator_override")  # v03.4.9: unset = the earlier body, byte for byte
+    if pre.effort is None:
+        body.pop("effort")  # v03.4.9: unset = the earlier body, byte for byte
+    if profile is not None:
+        body["model_profile"] = profile
     if generator_body is None:
         body.pop("generator")  # the earlier body, byte for byte
     else:

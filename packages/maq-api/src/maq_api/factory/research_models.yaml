@@ -1,0 +1,111 @@
+# Strategy Factory research-model registry (reviewed configuration; techi-research-models/1).
+#
+# The ONLY source of models, capabilities and prices for the Phase B AI generator. It is shipped with the
+# code (never read from the environment, a setting or the database), validated at load time
+# (maq_api.factory.research_models) and fail-closed:
+#   * only a `verified` entry whose pricing names an official source and a verification date can be
+#     pre-registered; `unverified` and `retired` entries are refused;
+#   * a price is never inferred: a model without an entry here cannot be pre-registered or priced;
+#   * a campaign copies its entry's pricing and calibration into its pre-registration (`model_profile`),
+#     so a later edit of this file never changes an existing campaign's budget arithmetic.
+# The live AI scheduler (analysis agents) never reads this file: its models come from the AI accounts and
+# its prices from services/ai_costs.py (and operator overrides there never reach the generator).
+#
+# A change here is a reviewed code change. Verify every value against the official page named in
+# `sources` and update `verified_on`.
+format: techi-research-models/1
+
+# The pricing basis of pre-registrations WITHOUT a `model_profile` (campaign-1/2/3 and every body that keeps
+# the default model with no effort): the values these campaigns were budgeted with when they were created.
+# Frozen: never edit (tests pin it). A price change of claude-opus-5-5 goes to its entry below only.
+legacy_basis:
+  model: claude-opus-5-5
+  input_per_mtok: 4.00
+  output_per_mtok: 20.00
+  chars_per_token: 1.5
+  tokens_per_candidate: 1400
+  source: https://platform.claude.com/docs/en/about-claude/pricing
+  verified_on: 2026-11-25
+
+models:
+  - id: claude-opus-5-5
+    provider: anthropic
+    account_provider: claude
+    display_name: Claude Opus 5.5
+    status: verified
+    capabilities:
+      thinking: adaptive_always_on        # thinking.disabled and budget_tokens return 400: never sent
+      provider_effort_levels: [low, medium, high, xhigh, max]
+      effort_levels: [low, medium, high, xhigh]   # pre-registrable; max excluded as a cost guard
+      default_effort: medium               # the API default when no effort is sent
+      structured_output: true              # output_config.format json_schema
+      forced_tool_choice: false            # tool_choice any/tool returns 400: never sent
+      prefill: false                       # an assistant prefill returns 400: never sent
+      sampling_parameters: false           # temperature/top_p/top_k: never sent
+      max_output_tokens: 128000            # synchronous Messages API
+      context_window_tokens: 1000000
+      requires_30_day_retention: false
+      streaming_recommended: false         # campaign-1/2 calls (12 000 max_tokens) completed without streaming
+    pricing:
+      currency: USD
+      input_per_mtok: 4.00
+      output_per_mtok: 20.00
+      cache_read_per_mtok: 0.20
+      cache_write_5m_per_mtok: 5.00
+      cache_write_1h_per_mtok: 8.00
+      batch_input_per_mtok: 2.00
+      batch_output_per_mtok: 10.00
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      verified_on: 2026-11-25
+    calibration:
+      chars_per_token: 1.5                 # campaign-1 request: 1.95 without / 1.46 with the schema
+      tokens_per_candidate: 1400           # ~940 output tokens per candidate at the API default (medium), +50 %
+      basis: campaign-1/2 calls, claude-opus-5-5 at the API default effort (medium), techi-generator/2
+    sources:
+      - https://platform.claude.com/docs/en/models/opus-5-5/overview
+      - https://platform.claude.com/docs/en/about-claude/models/overview
+      - https://platform.claude.com/docs/en/build-with-claude/effort
+      - https://platform.claude.com/docs/en/build-with-claude/thinking
+      - https://platform.claude.com/docs/en/build-with-claude/structured-outputs
+
+  - id: claude-fable-5-2
+    provider: anthropic
+    account_provider: claude
+    display_name: Claude Fable 5.2
+    status: verified
+    capabilities:
+      thinking: adaptive_always_on
+      provider_effort_levels: [low, medium, high, xhigh, max]
+      effort_levels: [low, medium, high, xhigh]
+      default_effort: high
+      structured_output: true              # not available in an organization with customer-managed keys (CMEK)
+      forced_tool_choice: false
+      prefill: false
+      sampling_parameters: false
+      max_output_tokens: 128000
+      context_window_tokens: 1000000
+      requires_30_day_retention: true      # Covered Model: 400 under Legacy ZDR unless authorized
+      streaming_recommended: true          # long turns; the call is still ONE request, no retry
+    pricing:
+      currency: USD
+      input_per_mtok: 8.00
+      output_per_mtok: 40.00
+      cache_read_per_mtok: 0.20
+      cache_write_5m_per_mtok: 10.00
+      cache_write_1h_per_mtok: 16.00
+      batch_input_per_mtok: 4.00
+      batch_output_per_mtok: 20.00
+      source: https://platform.claude.com/docs/en/about-claude/pricing
+      verified_on: 2026-11-25
+    calibration:
+      chars_per_token: 1.5                 # same tokenizer as Opus 4.7+ (official); not re-measured
+      tokens_per_candidate: null           # not measured: the answer is sized with the legacy basis, the cost
+                                           # bound is the full max_tokens; set only from a recorded, approved call
+      basis: null
+    sources:
+      - https://platform.claude.com/docs/en/models/fable-5-2/overview
+      - https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2
+      - https://platform.claude.com/docs/en/about-claude/models/overview
+      - https://platform.claude.com/docs/en/build-with-claude/effort
+      - https://platform.claude.com/docs/en/build-with-claude/thinking
+      - https://platform.claude.com/docs/en/build-with-claude/structured-outputs

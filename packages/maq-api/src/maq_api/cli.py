@@ -82,13 +82,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                  "record-trial", "verify-chain", "record-analysis", "campaign-create",
                  "campaign-status", "campaign-freeze", "generate", "register-candidates",
                  "campaign-snapshot", "campaign-snapshot-show", "record-campaign", "generator-change",
-                 "chain-attest", "market-research", "generate-preview", "native-parity"],
+                 "chain-attest", "market-research", "generate-preview", "native-parity",
+                 "campaign-preview"],
     )  # fmt: skip
     factory.add_argument("--version", help="the registered strategy version id")
     factory.add_argument("--campaign", help="campaign-*/generate: the campaign name")
     factory.add_argument(
         "--confirm-paid-call", action="store_true",
         help="generate: confirm ONE paid AI call inside the campaign budget",
+    )  # fmt: skip
+    factory.add_argument(
+        "--approve-budget-usd", type=float,
+        help="campaign-create: the operator's approval of a budget ABOVE the default caps (2.00 USD / 32 000 "
+        "output tokens): the exact budget.max_usd of the pre-registration's budget.operator_override",
     )  # fmt: skip
     factory.add_argument("--analysis-sha256", help="record-analysis: sha256 of the file on stdin")
     factory.add_argument(
@@ -103,6 +109,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="market-research: also write the whole snapshot JSON to this file; "
         "generate-preview: write the request JSON to this file; "
         "native-parity: write the whole parity report JSON to this file",
+    )
+    factory.add_argument(
+        "--out-canonical",
+        help="generate-preview / campaign-preview: write the EXACT canonical request bytes (sorted keys, no "
+        "whitespace) to this file; their sha256 is request_sha256 (nothing is sent)",
     )
     factory.add_argument(
         "--timeframe", choices=["M5", "M15", "H1"],
@@ -381,7 +392,7 @@ def _ready(args: argparse.Namespace, settings: ApiSettings) -> int:
 
 CAMPAIGN_ACTIONS = ("campaign-create", "campaign-status", "campaign-freeze", "generate", "register-candidates",
                     "campaign-snapshot", "campaign-snapshot-show", "record-campaign", "generator-change",
-                    "generate-preview")  # fmt: skip
+                    "generate-preview", "campaign-preview")  # fmt: skip
 
 
 def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
@@ -612,7 +623,7 @@ def _factory_campaign(args: argparse.Namespace, settings: ApiSettings) -> int:
     from maq_api.factory import campaign as campaigns
     from maq_api.factory import generator
 
-    if not args.campaign and args.action != "campaign-create":
+    if not args.campaign and args.action not in ("campaign-create", "campaign-preview"):
         print(f"maq-api factory {args.action}: --campaign is required", file=sys.stderr)
         return 2
     database = Database(settings.database_url)
@@ -630,14 +641,44 @@ def _factory_campaign(args: argparse.Namespace, settings: ApiSettings) -> int:
             )
         else:
             with database.session() as session:
-                if args.action == "campaign-create":
-                    row = campaigns.create(session, sys.stdin.buffer.read(), args.operator)
+                if args.action == "campaign-preview":
+                    # v03.4.9: a pre-registration (stdin) created and previewed INSIDE a transaction that is
+                    # always rolled back: nothing is recorded, reserved or sent (no provider is contacted).
+                    # The shas hold for the database as it is now (prior runs, recorded evidence).
+                    raw = sys.stdin.buffer.read()
+                    row = campaigns.create(session, raw, args.operator, preview=True)
+                    try:
+                        result = generator.preview(session, row)
+                        result["preregistration_sha256"] = row.preregistration_sha256
+                        result["model_profile"] = row.preregistration.get("model_profile")
+                        result["budget"] = row.preregistration["budget"]
+                        result["dsr_accounting"] = row.preregistration.get("dsr_accounting")
+                        result["prior_runs_at_creation"] = row.preregistration[
+                            "prior_runs_at_creation"
+                        ]
+                        # v03.4.9: a budget above the default caps needs the operator's approval at creation
+                        result["budget_approval_required"] = campaigns.budget_approval(
+                            campaigns.Preregistration.model_validate_json(raw)
+                        )
+                        result["recorded"] = False
+                    finally:
+                        session.rollback()
+                    result = _preview_out(args, result)
+                elif args.action == "campaign-create":
+                    row = campaigns.create(session, sys.stdin.buffer.read(), args.operator,
+                                           approved_budget_usd=args.approve_budget_usd)  # fmt: skip
                     result = {"campaign": row.name, "id": row.id, "preregistration_sha256": row.preregistration_sha256,
                               "prior_runs_at_creation": row.preregistration["prior_runs_at_creation"]}  # fmt: skip
                     if row.preregistration.get("dsr_accounting"):  # v03.4.7: cumulative family N
                         result["dsr_accounting"] = row.preregistration["dsr_accounting"]
                     if row.preregistration.get("generator"):
                         result["generator"] = row.preregistration["generator"]
+                    if row.preregistration.get(
+                        "model_profile"
+                    ):  # v03.4.9 (earlier outputs unchanged)
+                        result["model"] = row.preregistration["model"]
+                        result["effort"] = row.preregistration.get("effort")
+                        result["budget"] = row.preregistration["budget"]
                 else:
                     camp = campaigns.get(session, args.campaign)
                     from maq_api.factory import campaign_results as cr
@@ -647,13 +688,7 @@ def _factory_campaign(args: argparse.Namespace, settings: ApiSettings) -> int:
                         # back: nothing is reserved, recorded or sent (no provider is contacted)
                         result = generator.preview(session, camp)
                         session.rollback()
-                        if args.out:
-                            from pathlib import Path
-
-                            Path(args.out).write_text(
-                                json.dumps(result["request"], sort_keys=True, indent=1)
-                            )
-                            result = {k: v for k, v in result.items() if k != "request"}
+                        result = _preview_out(args, result)
                     elif args.action == "campaign-snapshot":
                         result = cr.take_snapshot(
                             session, camp.name, args.engine_commit or "", args.operator
@@ -702,6 +737,22 @@ def _factory_campaign(args: argparse.Namespace, settings: ApiSettings) -> int:
     return 0
 
 
+def _preview_out(args: argparse.Namespace, result: dict[str, Any]) -> dict[str, Any]:
+    """Write the previewed request (``--out``: indented JSON; ``--out-canonical``: the exact canonical bytes
+    whose sha256 is ``request_sha256``) and drop it from the printed result when written."""
+    from pathlib import Path
+
+    from maq_api.factory import generator
+
+    if args.out:
+        Path(args.out).write_text(json.dumps(result["request"], sort_keys=True, indent=1))
+    if getattr(args, "out_canonical", None):
+        Path(args.out_canonical).write_bytes(generator.canonical_request(result["request"]))
+    if args.out or getattr(args, "out_canonical", None):
+        result = {k: v for k, v in result.items() if k != "request"}
+    return result
+
+
 def _generation_completion(database: Any, settings: ApiSettings, campaign_name: str) -> Any:
     """The existing provider abstraction for the campaign's model, behind every paid-call gate."""
     from sqlalchemy import select
@@ -721,6 +772,10 @@ def _generation_completion(database: Any, settings: ApiSettings, campaign_name: 
         if not (switch is not None and (switch.value or {}).get("enabled") is True):
             raise GenerationError("the panel's paid-analysis switch is off")
         pre = campaigns.get(session, campaign_name).preregistration
+        from maq_api.factory import generator as gen
+
+        # v03.4.9: an unpriced model is refused before any key is read
+        options = gen.call_options(pre)
         account = session.scalars(select(AiAccount).where(
             AiAccount.provider == pre["provider"], AiAccount.enabled.is_(True), AiAccount.deleted_at.is_(None),
             AiAccount.credential_id.is_not(None), AiAccount.auth_method == "api_key")).first()  # fmt: skip
@@ -734,13 +789,17 @@ def _generation_completion(database: Any, settings: ApiSettings, campaign_name: 
         raise GenerationError(f"the credential store is unavailable ({error.reason})") from None
     with store.use(sealed) as value:
         key = bytes(value).decode()
-    from maq_api.factory import generator as gen
 
     # v03.4.2: the response contract also as a structured-output format (verified with the provider);
     # v03.4.7: the contract of the campaign's own generator version
     schema = gen.provider_schema(gen.version_of(pre)) if gen.STRUCTURED_OUTPUT else None
     return api_agents.claude_structured_completion(
-        key, pre["model"], timeout, max_tokens=pre["budget"]["max_output_tokens"], schema=schema
+        key,
+        pre["model"],
+        timeout,
+        max_tokens=pre["budget"]["max_output_tokens"],
+        schema=schema,
+        **options,
     )
 
 

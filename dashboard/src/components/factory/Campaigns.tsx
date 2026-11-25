@@ -4,7 +4,7 @@
 // pretending to run them. No control here evaluates, trades or sends an order.
 import { useState } from "react";
 import { aiConfig } from "../../api/client";
-import type { ResearchCampaign, ResearchOverview } from "../../api/types";
+import type { ResearchCampaign, ResearchModelView, ResearchOverview } from "../../api/types";
 import { DASH } from "../../lib/format";
 import { T, TN, translate, useT, type Vars } from "../../lib/i18n";
 import { FIELD, useReauth } from "../reauth";
@@ -65,6 +65,7 @@ export function CampaignPanel({ data }: { data: ResearchOverview }) {
                 <span>{t("Pre-registration {hash} · prior N {n}", { hash: short(c.preregistration_sha256), n: c.prior_runs_at_creation ?? DASH })}</span>
                 <span>{c.snapshot ? t("DSR basis N = {n} ({historical} historical + {planned} planned) · engine {engine}", { n: c.snapshot.dsr_basis_n, historical: c.snapshot.historical_trial_count, planned: c.snapshot.planned_trial_count, engine: c.snapshot.engine_commit.slice(0, 12) }) : t("DSR basis fixed at the snapshot")}</span>
               </div>
+              {c.research_model && <ResearchModel m={c.research_model} />}
               <div className="mt-1 text-xs text-ink-3">
                 {t("Research sources: {sources}", { sources: researchSources(c, t) })}
               </div>
@@ -94,6 +95,41 @@ export function CampaignPanel({ data }: { data: ResearchOverview }) {
         <CreateCampaign data={data} ask={reauth.ask} />
       </div>
     </Card>
+  );
+}
+
+/** v03.4.9 (read-only): the pre-registered research model, its effort, the budget and, per paid call, the
+ *  sha256 of the exact request it sent. A campaign is created with the host command; nothing here changes it. */
+export function ResearchModel({ m }: { m: ResearchModelView }) {
+  const t = useT();
+  const effort = m.effort ?? t("API default");
+  const usd = (x: number | null | undefined) => (x === null || x === undefined ? DASH : x.toFixed(4));
+  return (
+    <div className="mt-1 space-y-0.5 text-xs text-ink-3" aria-label={t("Research model")}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span>{t("Research model {model} · effort {effort} · {transport}", { model: m.model ?? DASH, effort, transport: m.transport })}</span>
+        {m.budget_override && <Badge tone="warn">{t("BUDGET ABOVE THE DEFAULT CAP (OPERATOR-APPROVED)")}</Badge>}
+        {m.requires_30_day_retention && <Badge tone="neutral">{t("30-DAY RETENTION MODEL")}</Badge>}
+      </div>
+      <div>
+        {t("Budget ≤ {usd} USD · ≤ {calls} calls · ≤ {candidates} candidates · {tokens} output tokens per call", {
+          usd: m.max_usd?.toFixed(2) ?? DASH, calls: m.max_calls ?? DASH, candidates: m.max_candidates ?? DASH, tokens: m.max_output_tokens ?? DASH })}
+        {m.pricing
+          ? <> · {t("priced {input} / {output} USD per million tokens (snapshot of {date})", { input: m.pricing.input_per_mtok, output: m.pricing.output_per_mtok, date: m.pricing.verified_on })}</>
+          : <> · {t("priced with the frozen legacy basis")}</>}
+      </div>
+      {m.budget_override && <div>{t("Override reason: {reason}", { reason: m.budget_override.reason })}</div>}
+      {m.calls.length === 0
+        ? <div>{t("Request sha256: shown after the first paid call; preview it on the host with maq-api factory generate-preview")}</div>
+        : m.calls.map((x, i) => (
+          <div key={x.reservation}>
+            {t("call {n}: request {sha} · reserved {estimate} USD · cost {cost} USD · {outcome}", {
+              n: i + 1, sha: short(x.request_sha256), estimate: usd(x.estimate_usd), cost: usd(x.cost_usd), outcome: t(x.outcome) })}
+            {x.thinking_tokens !== null && <> · {t("thinking {thinking} of {output} output tokens", { thinking: x.thinking_tokens, output: x.output_tokens ?? DASH })}</>}
+            {x.model_mismatch && <> · <Badge tone="bad">{t("SERVED MODEL DIFFERS: {model}", { model: x.response_model ?? DASH })}</Badge></>}
+          </div>
+        ))}
+    </div>
   );
 }
 

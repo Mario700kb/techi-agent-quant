@@ -320,6 +320,15 @@ code reads, add it to the schema too.
   `--confirm-paid-call`; a reservation row is written before the call; one call, no retry; budget
   <= 10 candidates / 2 calls / 2 USD per campaign. Research shown to the generator must have
   provenance proving its market data lie outside the hold-out (`factory/research.py`).
+- v03.4.9 research models (local; docs/phase-3/SF_B_AI_GENERATOR.md "Research models"): the generator's model,
+  capabilities and prices come ONLY from `factory/research_models.yaml` (reviewed, shipped with the code; never
+  `services/ai_costs` or operator overrides). `model` = a `verified` entry with sourced pricing (no name pattern);
+  optional `effort` (never `max`) is the only reasoning control sent; never send thinking, sampling, tools /
+  tool_choice or a prefill (`check_generator_request`). Another model or an explicit effort stores a `model_profile`
+  snapshot (in the sha); a body without them stays byte-identical and uses the frozen `legacy_basis` (never edit it).
+  A profile never raises a ceiling. A budget above 2.00 USD / 32 000 tokens only with a pre-registered
+  `budget.operator_override` (≤ 8.00 USD / 64 000 tokens; calls and candidates never raised) and the operator's
+  `campaign-create --approve-budget-usd` at creation.
 - SF-2a (docs/phase-3/SF_2_BACKTEST_LAB.md): `factory/indicators.py` is point in time (never read a
   later bar); evidence rows are `factory_trials` with kind `evidence_*` (never counted as backtest
   trials); MT5 data come from `tools/mt5/TechiFactoryExport.mq5` (DEMO only, no orders) through the

@@ -1327,6 +1327,8 @@ export interface ResearchCampaign {
   };
   budget: { calls_used: number; max_calls: number; usd_spent: number; max_usd: number; candidates_accepted: number;
             max_candidates: number; pending_reservations: number[]; frozen: boolean };
+  /** v03.4.9: the pre-registered research model (read-only; created with the host command). */
+  research_model?: ResearchModelView;
   candidates: { accepted: number; refused: number };
   lifecycle: Record<string, number>;
   snapshot: {
@@ -1344,6 +1346,17 @@ export interface ResearchCampaign {
     ranking: Array<{ rank: number; candidate_id: number; strategy_id: string; verdict: string; trial_row: number; key: number[] }>;
     results: Array<{ candidate_id: number; strategy_id: string; status: string; verdict: string | null; reason?: string; trial_row?: number }>;
   } | null;
+}
+export interface ResearchModelView {
+  model: string | null; effort: string | null; profile: boolean; effective_effort: string | null;
+  api_default_effort: string | null; transport: string; max_output_tokens: number | null; max_usd: number | null;
+  max_calls: number | null; max_candidates: number | null;
+  budget_override: { max_usd: number; max_output_tokens: number; reason: string } | null;
+  pricing: { input_per_mtok: number; output_per_mtok: number; source: string; verified_on: string } | null;
+  requires_30_day_retention: boolean | null;
+  calls: Array<{ reservation: number; request_sha256: string | null; estimate_usd: number; cost_usd: number | null;
+                 outcome: string; response_model: string | null; model_mismatch: boolean;
+                 thinking_tokens: number | null; output_tokens: number | null }>;
 }
 export interface ResearchCandidate {
   id: number; campaign_id: number; status: "accepted" | "refused"; strategy_id: string | null; family: string | null;
