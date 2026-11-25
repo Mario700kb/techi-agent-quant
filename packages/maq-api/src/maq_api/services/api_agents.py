@@ -10,7 +10,8 @@ caller (``AnalysisService._call_once``) owns the overall timeout and records the
 * GPT: the ``openai`` SDK, Chat Completions.
 * Gemini: the REST ``generateContent`` method (key in the ``x-goog-api-key`` header).
 * DeepSeek: the ``openai`` SDK against NVIDIA NIM (``nvapi-`` keys; ``config/deepseek_config.yaml``)
-  or the official DeepSeek API (other keys).
+  or the official DeepSeek API (other keys). ``request_defaults.thinking`` is sent to both, each in
+  its own form (NIM ``chat_template_kwargs.thinking``; DeepSeek ``thinking.type``).
 
 The prompt is the legacy one (system prompt + snapshot + schema), the output goes through the
 legacy JSON extraction and schema validation, so API and CLI agents produce the same signal.
@@ -65,7 +66,14 @@ Complete = Callable[[str, str], ApiCall]  # (system prompt, user prompt) -> one 
 
 
 class ProviderOutputError(RuntimeError):
-    """The provider answered, but not with a usable signal (refusal, cut-off, empty)."""
+    """The provider answered, but not with a usable signal (refusal, cut-off, empty).
+
+    ``usage`` keeps the tokens the provider reported for that answer: a cut-off answer is billed
+    like any other, so its tokens must reach the cost estimate (v03.4.8)."""
+
+    def __init__(self, message: str, *, usage: dict[str, int] | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage
 
 
 def _usage(prompt: Any, completion: Any) -> dict[str, int]:
@@ -108,12 +116,13 @@ def claude_completion(key: str, model: str, timeout: float, *,
             model=model, max_tokens=max_tokens, system=system,
             messages=[{"role": "user", "content": prompt}],
         )  # fmt: skip
-        if response.stop_reason == "refusal":
-            raise ProviderOutputError("the model declined the request (stop_reason: refusal)")
-        if response.stop_reason == "max_tokens":
-            raise ProviderOutputError(f"the answer was cut off at {max_tokens} tokens")
-        text = "".join(block.text for block in response.content if block.type == "text")
         usage = _usage(response.usage.input_tokens, response.usage.output_tokens)
+        if response.stop_reason == "refusal":
+            raise ProviderOutputError("the model declined the request (stop_reason: refusal)",
+                                      usage=usage)  # fmt: skip
+        if response.stop_reason == "max_tokens":
+            raise ProviderOutputError(f"the answer was cut off at {max_tokens} tokens", usage=usage)
+        text = "".join(block.text for block in response.content if block.type == "text")
         return ApiCall(text, response.model, usage, {"finish_reason": response.stop_reason})
 
     return complete
@@ -178,12 +187,13 @@ def openai_completion(key: str, model: str, timeout: float, *, base_url: str | N
         # thinking returns empty content with finish_reason "length" (F17 audit: DeepSeek).
         if meta["finish_reason"] == "length":
             raise ProviderOutputError(
-                f"the answer was cut off (finish_reason: length{_tokens(meta)})"
+                f"the answer was cut off (finish_reason: length{_tokens(meta)})", usage=tokens
             )
         if choice is None or not choice.message.content:
             raise ProviderOutputError(
                 f"the provider returned no content (finish_reason: {meta['finish_reason']}"
-                f"{_tokens(meta)})"
+                f"{_tokens(meta)})",
+                usage=tokens,
             )
         return ApiCall(choice.message.content, response.model or model, tokens, meta)
 
@@ -215,15 +225,16 @@ def gemini_completion(key: str, model: str, timeout: float) -> Complete:
             reason = (body.get("promptFeedback") or {}).get("blockReason") or "no candidates"
             raise ProviderOutputError(f"the provider returned no answer ({reason})")
         first = candidates[0]
-        if first.get("finishReason") not in (None, "STOP"):
-            raise ProviderOutputError(f"the answer stopped early ({first.get('finishReason')})")
-        parts = (first.get("content") or {}).get("parts") or []
-        text = "".join(str(p.get("text", "")) for p in parts if not p.get("thought"))
         meta = body.get("usageMetadata") or {}
         # Gemini bills its thinking tokens as output; the other providers already include them
         thoughts = _int_or_none(meta.get("thoughtsTokenCount")) or 0
         usage = _usage(meta.get("promptTokenCount"),
                        int(meta.get("candidatesTokenCount") or 0) + thoughts)  # fmt: skip
+        if first.get("finishReason") not in (None, "STOP"):
+            raise ProviderOutputError(f"the answer stopped early ({first.get('finishReason')})",
+                                      usage=usage)  # fmt: skip
+        parts = (first.get("content") or {}).get("parts") or []
+        text = "".join(str(p.get("text", "")) for p in parts if not p.get("thought"))
         # P-03 follow-up: keep what was asked for and what Google answered with, so an alias
         # (a configured name served by a dated model) is visible per call; None = not reported.
         version = body.get("modelVersion")
@@ -252,8 +263,16 @@ def completion_for(account: ResolvedAccount, deepseek: DeepSeekParams | None) ->
             raise ValueError("DeepSeek via NVIDIA needs the endpoint from deepseek_config.yaml")
         extra: dict[str, Any] = {}
         if deepseek is not None:
-            if endpoint == "nvidia":  # NVIDIA NIM's own switch; the DeepSeek API has none
+            if endpoint == "nvidia":  # NVIDIA NIM's own switch
                 extra["extra_body"] = {"chat_template_kwargs": {"thinking": deepseek.thinking}}
+            else:
+                # v03.4.8 (S-01): the official DeepSeek API has its own switch, and thinking is ON
+                # there unless it is turned off. Without it the configured ``thinking: false`` was
+                # ignored and deepseek-flash spent the whole max_tokens budget on reasoning
+                # (finish_reason length, no answer) in ~10 % of the calls.
+                extra["extra_body"] = {
+                    "thinking": {"type": "enabled" if deepseek.thinking else "disabled"}
+                }
             for name in ("temperature", "top_p", "max_tokens"):
                 value = getattr(deepseek, name)
                 if value is not None:
@@ -281,7 +300,11 @@ class ApiSignalAgent:
         self._prompt_for, self._parse = prompt_for, parse
 
     def generate_signal(self, snapshot: dict[str, Any]) -> dict[str, Any]:
-        call = self._complete(self._system, self._prompt_for(snapshot))
+        try:
+            call = self._complete(self._system, self._prompt_for(snapshot))
+        except ProviderOutputError as error:  # billed, but no signal: keep the tokens for the cost
+            self.last_usage = error.usage
+            raise
         self.model, self.last_usage = call.model, call.usage
         signal = self._parse(call.text)
         signal["model"] = self.name
