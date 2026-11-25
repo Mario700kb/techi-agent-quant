@@ -187,5 +187,15 @@ export function MarketResearch({ items, part = "all" }: { items: MarketResearchS
 export function MarketCostEfficiency({ items }: { items: MarketResearchSnapshot[] }) {
   const s = items[0];
   if (!s) return <NoSnapshot title="Cost efficiency (modeled)" />;
+  if (!s.verified) {
+    // v03.4.6 (review LOW-3): numbers of a snapshot whose sha256 does not verify are never shown
+    return (
+      <Card title="Cost efficiency (modeled)" actions={<Badge tone="bad">sha256 MISMATCH</Badge>}>
+        <Notice tone="bad" title="The latest market-research snapshot does not verify">
+          Its stored content does not match its recorded sha256, so its cost figures are not shown. See the Research tab.
+        </Notice>
+      </Card>
+    );
+  }
   return <CostEfficiency sec={obj((s.sections ?? {}).cost_efficiency)} basis={costBasis(s)} />;
 }
