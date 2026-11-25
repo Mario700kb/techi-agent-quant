@@ -1,6 +1,6 @@
 # P4: Single-MT5 Strategy Router (records only)
 
-ADR-0020 (**Proposed**). Branch `techi/v0345-router`, migration head **0012**. Nothing here sends an
+ADR-0020 (**Accepted** 2026-11-25, record only). Shipped in v03.4.6 (`techi/sf2c`), migration head **0012**. Nothing here sends an
 order, opens PAPER, logs a terminal in or calls the gateway. Everything defaults to `disabled`, and while
 the execution locks of `maq_core.safety` hold, `disabled` is the only mode that can be recorded.
 

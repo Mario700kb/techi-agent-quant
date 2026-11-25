@@ -179,6 +179,8 @@ code reads, add it to the schema too.
   conditional UPDATE, never a plain attribute write); every password/TOTP check honours the
   lockout and refuses with one generic error that does not say which factor failed. A Compose
   service that mounts a 10001-owned secret runs as `10001:10001` (`TestComposeHardening`).
+- Audit chain serialization (v03.4.6, review F-1): on PostgreSQL `audit.append` takes only the bounded advisory
+  lock (`lock_chain`, held until COMMIT); never hold a process-local lock while waiting for a database lock.
 - Audit chain (A-1, D-52): migration 0004a adds triggers that refuse UPDATE/DELETE (and
   TRUNCATE on PostgreSQL) on `config_audit_events`; never add code that edits or prunes it, and
   never delete operators (the `SET NULL` FK would rewrite audit rows). Tests that simulate an
@@ -290,7 +292,7 @@ code reads, add it to the schema too.
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head is 0012 (v03.4.5: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Proposed); the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head is 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter

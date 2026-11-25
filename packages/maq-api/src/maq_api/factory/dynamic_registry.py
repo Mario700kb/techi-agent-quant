@@ -40,7 +40,7 @@ from maq_api.db.models import (
     FactoryTrial,
 )
 from maq_api.factory import candidates as cands
-from maq_api.factory import evidence, lifecycle
+from maq_api.factory import evidence, generator, lifecycle
 from maq_api.factory.spec import load
 
 INHERITED = "evidence_inherited"
@@ -74,6 +74,16 @@ def _registered_fingerprints(session: Session, exclude: str | None) -> dict[str,
     return out
 
 
+def _require_market_integrity(session: Session, camp: FactoryCampaign) -> None:
+    """SEC-01 (v03.4.6, review LOW-1): a contaminated market-research campaign (a call made without
+    the market generator/context) registers nothing: its candidates never become versions."""
+    bad = generator.incompatible_calls(session, camp)
+    if bad:
+        raise RegistrationError(f"the market-research campaign has calls made without the market "
+                                f"generator/context (reservations {bad}): it is contaminated, "
+                                "nothing is registered")  # fmt: skip
+
+
 def register_candidate(
     session: Session, candidate_id: int, actor: str | None
 ) -> tuple[FactoryStrategyVersion, bool]:
@@ -94,6 +104,7 @@ def register_candidate(
         )
     if lifecycle.frozen(session, camp.id):
         raise RegistrationError("the campaign is frozen: nothing more is registered")
+    _require_market_integrity(session, camp)
     problems: list[str] = []
     try:
         spec = load(cand.spec or {})
@@ -270,6 +281,7 @@ def register_campaign(session: Session, campaign_name: str, actor: str | None,
         raise RegistrationError(f"unknown campaign {campaign_name!r}")
     if lifecycle.frozen(session, camp.id):
         raise RegistrationError("the campaign is frozen: nothing more is registered")
+    _require_market_integrity(session, camp)
     rows = session.scalars(select(FactoryCandidate).where(FactoryCandidate.campaign_id == camp.id,
                                                           FactoryCandidate.status == "accepted")
                            .order_by(FactoryCandidate.id)).all()  # fmt: skip

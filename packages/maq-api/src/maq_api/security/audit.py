@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -44,6 +45,44 @@ def event_hash(prev_hash: str, *, ts: datetime, actor: str | None, ip: str | Non
     return hashlib.sha256((prev_hash + body).encode()).hexdigest()
 
 
+AUDIT_LOCK_TIMEOUT = "10s"  # the longest an audited write waits for another writer's transaction
+
+
+def _serialized(session: Session) -> AbstractContextManager[object]:
+    """Serialize writers of the chain head.
+
+    PostgreSQL: a transaction-scoped advisory lock only. Concurrent writers (threads, processes)
+    wait for each other until COMMIT instead of reading the same head and failing the second
+    transaction with an IntegrityError. The lock is re-entrant within a transaction, so a
+    transaction may append several events. No process-local lock is held as well: the advisory
+    lock outlives ``append()`` (until COMMIT), and a ``threading.Lock`` held while waiting for it
+    would form a cycle PostgreSQL cannot detect (v03.4.6, review F-1: transaction B holds the
+    advisory lock between two appends, thread A holds the threading lock and waits in PostgreSQL,
+    B waits for the threading lock, and every audited write of the process hangs). The wait is
+    bounded by ``AUDIT_LOCK_TIMEOUT``; the session's own ``lock_timeout`` is restored afterwards.
+
+    SQLite (development, tests): one writer per process; UNIQUE(prev_hash) refuses a fork.
+    """
+    if session.get_bind().dialect.name != "postgresql":
+        return _LOCK
+    lock_chain(session)
+    return nullcontext()
+
+
+def lock_chain(session: Session) -> None:
+    """PostgreSQL: take the chain's advisory lock now, held until the transaction ends (bounded
+    wait, ``AUDIT_LOCK_TIMEOUT``). A caller that reads state, decides and then appends (the
+    Strategy Router's "nothing new to record" check, review F-4) takes it before its reads, so two
+    concurrent identical requests cannot both decide to write. SQLite: nothing (``append`` holds
+    the process lock)."""
+    if session.get_bind().dialect.name != "postgresql":
+        return
+    previous = session.execute(text("SELECT current_setting('lock_timeout')")).scalar_one()
+    session.execute(text("SELECT set_config('lock_timeout', :v, true)"), {"v": AUDIT_LOCK_TIMEOUT})
+    session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": AUDIT_CHAIN_LOCK})
+    session.execute(text("SELECT set_config('lock_timeout', :v, true)"), {"v": previous})
+
+
 def append(
     session: Session, *, action: str, target_type: str, summary: str,
     target_id: str | None = None, details: dict[str, Any] | None = None,
@@ -52,11 +91,7 @@ def append(
     clean = redact(details or {})
     clean = clean if isinstance(clean, dict) else {"value": clean}
     clean = json.loads(json.dumps(clean, default=str))  # what JSON/JSONB will give back
-    with _LOCK:  # one writer per process; UNIQUE(prev_hash) refuses a cross-process fork
-        if session.get_bind().dialect.name == "postgresql":
-            # concurrent writers (threads, processes) wait for each other until commit instead of
-            # reading the same head and failing the second transaction with an IntegrityError
-            session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": AUDIT_CHAIN_LOCK})
+    with _serialized(session):
         last = session.scalars(
             select(ConfigAuditEvent).order_by(ConfigAuditEvent.id.desc()).limit(1)
         ).first()

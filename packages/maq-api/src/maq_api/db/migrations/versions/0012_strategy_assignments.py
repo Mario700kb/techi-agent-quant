@@ -17,12 +17,15 @@ order, and while the execution locks of ``maq_core.safety`` hold, the router rec
 ``requested_by`` is a plain operator id without a foreign key, as in the factory tables: an
 ``ON DELETE SET NULL`` would rewrite append-only rows.
 
-Existing tables are not changed. Downgrade drops the table and its records (the 0010 function
-stays). Take a backup first (data-bearing).
+Existing tables are not changed. Downgrade drops the table (the 0010 function stays). It is
+data-bearing, so the downgrade refuses while the table holds a record (v03.4.6, D-1: a rollback
+must never discard assignment records silently): export them first, then confirm with
+``MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<number of rows>``. An empty table drops without it.
 """
 
 from __future__ import annotations
 
+import os
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -37,6 +40,7 @@ depends_on: str | Sequence[str] | None = None
 JSON_TYPE = sa.JSON().with_variant(postgresql.JSONB(astext_type=sa.Text()), "postgresql")
 TS = sa.DateTime(timezone=True)
 TABLE = "strategy_assignments"
+ALLOW_DROP = "MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS"
 
 
 def upgrade() -> None:
@@ -83,4 +87,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    rows = op.get_bind().execute(sa.text("SELECT count(*) FROM strategy_assignments")).scalar_one()
+    if rows and os.environ.get(ALLOW_DROP) != str(rows):
+        raise ValueError(
+            f"{TABLE} holds {rows} record(s) and the downgrade would drop them: export them "
+            f"first, then confirm with {ALLOW_DROP}={rows}"
+        )
     op.drop_table(TABLE)  # its index and triggers go with it (the 0010 function stays)

@@ -345,6 +345,36 @@ def test_the_totals_count_every_close_not_only_the_listed_window(
     assert marks and marks[-1]["balance_after"] == 10_050.0  # the curve ends on the full balance
 
 
+def test_the_curve_window_is_chosen_by_close_time_and_never_books_a_close_early(
+    env: Any, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review F-2 (v03.4.6): with the window chosen by OPEN time, a trade opened before the window but
+    closed inside it was booked at the curve start (the curve showed -100 before it happened and the
+    +30 mark read 9930). The window is now the latest closes; the closes outside it are the base and
+    the curve starts after the latest of them."""
+    monkeypatch.setattr(signal_paper, "VIEW_WINDOW", 2)
+    day = NOW - timedelta(days=1)
+    rows = [(0, 20, -100.0, "expired"), (1, 2, 30.0, "take_profit"), (3, 4, 40.0, "take_profit")]
+    with env[0].session() as session:
+        for opened, closed, profit, reason in rows:
+            session.add(SignalPaperTrade(instrument="EURUSD", side="BUY", volume=0.1, entry_price=1.1,
+                                         stop_loss=1.09, take_profit=1.12, opened_at=day + timedelta(hours=opened),
+                                         expires_at=day + timedelta(hours=24), status="closed",
+                                         closed_at=day + timedelta(hours=closed), exit_price=1.1,
+                                         close_reason=reason, profit=profit,
+                                         details={"tick_size": 0.00001}, data_origin="paper"))  # fmt: skip
+    body = client.get("/api/v1/paper/signals").json()
+    assert body["balance"] == 9_970.0 and body["closed_trades"] == 3
+    marks = body["equity_marks"]
+    assert [m["balance_after"] for m in marks] == [10_070.0, 9_970.0]  # +40 then -100, in time
+    first = body["equity_curve"][0]
+    start = datetime.fromisoformat(next(v for k, v in first.items() if k == "ts"))
+    assert start >= day + timedelta(hours=2)  # never before the +30 that is in its base
+    assert all(p["balance"] >= 10_030.0 for p in body["equity_curve"]
+               if datetime.fromisoformat(next(v for k, v in p.items() if k == "ts"))
+               < day + timedelta(hours=20))  # fmt: skip
+
+
 # --- stop units, minimum stop distance and recorded facts (2026-11-18) ----------------------
 def test_atr_and_stop_units() -> None:
     from maq_api.services import stops

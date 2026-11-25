@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import hashlib
 import json
 import math
 from collections.abc import Callable
@@ -779,6 +780,15 @@ def test_a_market_campaign_with_an_incompatible_earlier_call_fails_closed(
             generator.record_generator_change(s, camp, "an older release was used", "op")
         with pytest.raises(cr.CampaignRunError, match="without the market generator"):
             cr.take_snapshot(s, "camp-2", "enginetest0000", "op")
+        # review LOW-1 (v03.4.6): registration and the results record refuse as well
+        from maq_api.factory import dynamic_registry
+
+        with pytest.raises(dynamic_registry.RegistrationError, match="contaminated"):
+            dynamic_registry.register_campaign(s, "camp-2", "op")
+        raw = b"{}"
+        with pytest.raises(cr.CampaignRunError, match="no results are recorded"):
+            cr.record_campaign(s, "camp-2", raw, expected_sha256=hashlib.sha256(raw).hexdigest(),
+                               source="test", actor="op")  # fmt: skip
 
 
 def test_a_clean_market_campaign_never_records_a_generator_change(

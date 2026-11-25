@@ -148,7 +148,7 @@ function MarketCostsPanel() {
           </div>
         )}
       </WithResearch>
-      <CostProfileCard liveLabel={server ? `${server} live observations` : "live observations (gateway server unknown)"} />
+      <CostProfileCard liveLabel={server ? `gateway live observations (now ${server}; quotes are not recorded per server)` : "gateway live observations (server unknown)"} />
     </div>
   );
 }

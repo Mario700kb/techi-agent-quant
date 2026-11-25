@@ -68,7 +68,10 @@ export function Kpis({ data }: { data: ResearchOverview }) {
   const qualified = data.versions.filter((v) => v.eligibility.eligible).length;
   const tiles: Array<[string, ReactNode, string]> = [
     ["Strategy versions", data.versions.length, `${generated} AI-generated, immutable`],
-    ["Qualified strategies", qualified, `of ${data.versions.length} versions eligible for promotion`],
+    // v03.4.6 (review MEDIUM-1): promotion eligibility, not a campaign's "QUALIFIED CANDIDATES" result;
+    // it needs the hold-out and forward PAPER, which no version has yet
+    ["Eligible for promotion", qualified,
+      qualified ? `of ${data.versions.length} versions` : "none: needs hold-out and forward PAPER"],
     ["Backtest trials", data.backtests.length, `${passing} passing`],
     ["Configurations counted (N)", runs, "program-wide, failures included"],
     ["Research campaigns", data.campaigns.length, data.campaigns.length ? "pre-registered" : "none yet"],

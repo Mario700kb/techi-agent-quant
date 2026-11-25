@@ -11,7 +11,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -173,6 +176,38 @@ def test_every_other_mode_is_refused_with_all_reasons_and_audited(
     assert repeat.status_code == 409 and repeat.json()["created"] is False
     assert len(router_events(client)) == 1
     assert client.get(STATUS).json()["recent_refusals"][0]["reasons"] == codes(out)
+
+
+def test_a_refusal_by_another_operator_or_address_is_its_own_event(client: TestClient) -> None:
+    """Review F-5 (v03.4.6): the repeated-refusal shortcut keyed on version, mode and reasons only,
+    so a second operator's (or a stolen session's) attempt was answered with the first one's event
+    and left no trace. Only the same actor from the same address is folded into the earlier event."""
+    from maq_api.db.models import Operator
+
+    version = registered(client)
+    with ctx(client).database.session() as db:
+        ctx(client).auth.create_admin(db, "second-op", "synthetic-test-password-0002")
+    with ctx(client).database.session() as db:
+        ids = dict(db.execute(select(Operator.username, Operator.id)).all())
+    op_a, op_b = next(v for k, v in ids.items() if k != "second-op"), ids["second-op"]
+    with ctx(client).database.session() as db:
+        first = router.request_assignment(db, version, "demo_auto", op_a, "try", ip="10.0.0.1")
+        same = router.request_assignment(db, version, "demo_auto", op_a, "again", ip="10.0.0.1")
+        other_op = router.request_assignment(db, version, "demo_auto", op_b, "try", ip="10.0.0.1")
+        other_ip = router.request_assignment(db, version, "demo_auto", op_a, "try", ip="10.0.0.99")
+    assert (
+        first.created is True
+        and same.created is False
+        and same.audit_event_id == first.audit_event_id
+    )
+    assert other_op.created is True and other_ip.created is True
+    events = router_events(client)
+    assert [(e.actor_operator_id, e.actor_ip) for e in events] == [
+        (op_a, "10.0.0.1"),
+        (op_b, "10.0.0.1"),
+        (op_a, "10.0.0.99"),
+    ]
+    assert assignments(client) == []
 
 
 def test_an_engaged_kill_switch_is_one_more_reason(client: TestClient, project: Path) -> None:
@@ -396,3 +431,46 @@ def test_the_dashboard_router_fixture_matches_the_api(
         )
     committed = json.loads(ROUTER_FIXTURE.read_text(encoding="utf-8"))
     assert shape(body) == shape(committed)
+
+
+@pytest.mark.skipif(not os.environ.get("MAQ_TEST_POSTGRES_URL"),
+                    reason="set MAQ_TEST_POSTGRES_URL (database name *_test) for the concurrency test")  # fmt: skip
+def test_two_concurrent_identical_requests_record_one_row_on_postgres(
+    make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review F-4 (v03.4.6): the "nothing new to record" reads ran before any lock, so two identical
+    concurrent requests both saw no assignment and both wrote one. The chain lock is now taken before
+    the reads. The reads are held at a barrier: without the lock both requests pass it together."""
+    from .test_migrations_roundtrip import postgres_guard, reset_postgres
+
+    url = postgres_guard(os.environ["MAQ_TEST_POSTGRES_URL"])
+    reset_postgres(url)
+    client = make_client(database_url=url)
+    version = registered(client)
+    barrier = threading.Barrier(2)
+    original = router._latest
+
+    def latest_after_barrier(session: Any, version_id: str) -> Any:
+        with contextlib.suppress(threading.BrokenBarrierError):
+            barrier.wait(timeout=2)
+        return original(session, version_id)
+
+    monkeypatch.setattr(router, "_latest", latest_after_barrier)
+    errors: list[BaseException] = []
+
+    def request() -> None:
+        try:
+            with ctx(client).database.session() as db:
+                router.request_assignment(db, version, "disabled", None, "concurrent identical",
+                                          gateway=router.GatewayObservation(configured=False))  # fmt: skip
+        except BaseException as error:  # pragma: no cover - reported below
+            errors.append(error)
+
+    threads = [threading.Thread(target=request) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(20)
+    assert not errors
+    assert [a.mode for a in assignments(client)] == ["disabled"]
+    assert [e.action for e in router_events(client)] == [router.ACTION_RECORDED]

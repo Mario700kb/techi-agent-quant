@@ -1,7 +1,7 @@
 // Strategy Factory research dashboard (v03.4): real-shaped data only; three separate statuses;
 // the rejected v0.3.1 is never shown eligible; nothing is ranked unless it passes every gate.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -217,6 +217,17 @@ describe("Strategy Factory research dashboard", () => {
     expect(screen.getByText("MISMATCH")).toBeInTheDocument();
   });
 
+  it("hides the cost figures of a snapshot that does not verify on the Market Costs tab (v03.4.6)", async () => {
+    const good = marketResearch as unknown as NonNullable<ResearchOverview["market_research"]>[number];
+    load({ ...RESEARCH, market_research: [good] }, "market-costs");
+    expect(await screen.findByText("Cost efficiency (modeled)", { exact: false })).toBeInTheDocument();
+    expect(screen.queryByText("The latest market-research snapshot does not verify")).toBeNull();
+    cleanup();
+    load({ ...RESEARCH, market_research: [{ ...good, verified: false }] }, "market-costs");
+    expect(await screen.findByText("The latest market-research snapshot does not verify")).toBeInTheDocument();
+    expect(screen.getByText("sha256 MISMATCH")).toBeInTheDocument();
+  });
+
   it("names an attested row and a broken row in the audit trail (v03.4.3)", async () => {
     load({ ...RESEARCH, chain: { rows: 49, ok: true, first_bad: null, head: "abc", attested: [56] } }, "evidence");
     expect(await screen.findByText(/chain verified \(49 rows; attested: row 56\)/)).toBeInTheDocument();
@@ -335,7 +346,7 @@ describe("Strategy Factory tabs (v03.4.5)", () => {
     expect(within(row).getByText("NO QUALIFIED CANDIDATES")).toBeInTheDocument();
     expect(within(row).getByText("56")).toBeInTheDocument(); // DSR basis N of the recorded result
     const totals = screen.getByLabelText("Research totals");
-    expect(within(totals).getByText("Qualified strategies").parentElement).toHaveTextContent("Qualified strategies0of 1 versions eligible for promotion");
+    expect(within(totals).getByText("Eligible for promotion").parentElement).toHaveTextContent("Eligible for promotion0none: needs hold-out and forward PAPER");
     expect(within(totals).getByText("Configurations counted (N)").parentElement).toHaveTextContent("15");
     expect(screen.getByText("CHAIN VERIFIED")).toBeInTheDocument();
     expect(screen.getByText("#56")).toBeInTheDocument(); // attested row
@@ -420,7 +431,7 @@ describe("Strategy Factory tabs (v03.4.5)", () => {
     load(RESEARCH, "market-costs");
     expect(await screen.findByText("ICMarketsSC-Demo modeled (frozen profile)")).toBeInTheDocument();
     expect(screen.getByText("spread adjust 0.1")).toBeInTheDocument(); // the recorded markup
-    expect(await screen.findByText("Sim-Demo live observations")).toBeInTheDocument(); // server from /overview
+    expect(await screen.findByText("gateway live observations (now Sim-Demo; quotes are not recorded per server)")).toBeInTheDocument(); // server from /overview, never claimed for every quote
     expect(screen.getByText("Not representative yet")).toBeInTheDocument();
     expect(screen.getByText("No market-research snapshot recorded")).toBeInTheDocument();
   });
