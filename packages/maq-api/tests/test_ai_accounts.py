@@ -7,6 +7,7 @@ request to a provider: the free test is replaced, and the SDK tests use a mock t
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -775,7 +776,76 @@ class TestAdapters:
         direct = api_agents.ResolvedAccount("a2", "deepseek", "deepseek-chat", 90,
                                             "sk-" + "test-not-a-real-key-" + "0" * 8)  # fmt: skip
         api_agents.completion_for(direct, params)
-        assert seen["base_url"] == "https://api.deepseek.com" and "extra_body" not in seen["extra"]
+        assert seen["base_url"] == "https://api.deepseek.com"
+        assert seen["extra"]["extra_body"] == {"thinking": {"type": "enabled"}}
+
+    @pytest.mark.parametrize("thinking, sent", [(False, "disabled"), (True, "enabled")])
+    def test_the_direct_deepseek_api_gets_the_configured_thinking_switch(
+        self, monkeypatch: pytest.MonkeyPatch, thinking: bool, sent: str
+    ) -> None:
+        """v03.4.8 (S-01): deepseek-flash on api.deepseek.com thinks by default; the configured
+        ``thinking: false`` was only sent to NVIDIA, so 8192-token reasoning cut-offs followed.
+        Checked on the wire (recorded request body), no provider is contacted."""
+        from maq_api.services import api_agents
+
+        seen = self.openai(monkeypatch, {"finish": "stop", "content": '{"action": "HOLD"}',
+                                         "completion": 300, "reasoning": None})  # fmt: skip
+        account = api_agents.ResolvedAccount("a2", "deepseek", "deepseek-flash", 90,
+                                             "sk-" + "test-not-a-real-key-" + "0" * 8)  # fmt: skip
+        params = api_agents.DeepSeekParams("https://nvidia.invalid/v1", 1.0, 0.95, 8192, thinking)
+        call = api_agents.completion_for(account, params)("sys", "user")
+        assert call.text == '{"action": "HOLD"}' and len(seen) == 1
+        body = seen[0]
+        assert body["thinking"] == {"type": sent} and "chat_template_kwargs" not in body
+        assert body["model"] == "deepseek-flash" and body["max_tokens"] == 8192
+        assert body["temperature"] == 1.0 and body["top_p"] == 0.95
+
+    def test_the_shipped_config_turns_deepseek_thinking_off(self) -> None:
+        from maq_core.config import load_config
+
+        defaults = load_config(Path(__file__).resolve().parents[3] / "config", environ={}).deepseek
+        assert defaults.request_defaults.thinking is False  # what the direct API now receives
+
+    def test_a_cut_off_answer_keeps_its_billed_tokens(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """v03.4.8: a reasoning cut-off is billed (8192 output tokens) but recorded no tokens, so the
+        cost estimate missed every failed DeepSeek call. The usage now travels with the error."""
+        from maq_api.services import api_agents
+
+        self.openai(monkeypatch, {"finish": "length", "content": "",
+                                  "completion": 8192, "reasoning": 8192})  # fmt: skip
+        account = api_agents.ResolvedAccount("a2", "deepseek", "deepseek-flash", 90, "sk-test")
+        agent = api_agents.ApiSignalAgent(
+            name="deepseek", account=account, provider_label="DeepSeek API",
+            complete=api_agents.openai_completion("sk-test", "deepseek-flash", 30),
+            system_prompt="sys", prompt_for=lambda snapshot: "user",
+            parse=lambda text: {"action": "HOLD"},
+        )  # fmt: skip
+        with pytest.raises(api_agents.ProviderOutputError):
+            agent.generate_signal({})
+        assert agent.last_usage == {"prompt_tokens": 11, "completion_tokens": 8192}
+
+    @pytest.mark.parametrize("stop", ["refusal", "max_tokens"])
+    def test_a_claude_refusal_or_cut_off_keeps_its_tokens(self, monkeypatch: pytest.MonkeyPatch,
+                                                         stop: str) -> None:  # fmt: skip
+        from maq_api.services import api_agents
+
+        self.claude(monkeypatch, {"stop": stop, "text": ""})
+        with pytest.raises(api_agents.ProviderOutputError) as raised:
+            api_agents.claude_completion(CLAUDE_KEY, "claude-sonnet-5-5", 30)("sys", "user")
+        assert raised.value.usage == {"prompt_tokens": 10, "completion_tokens": 5}
+
+    def test_a_gemini_early_stop_keeps_its_tokens(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from maq_api.services import api_agents
+
+        monkeypatch.setattr(httpx, "post", lambda url, **_: httpx.Response(200, json={
+            "candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": "{"}]}}],
+            "usageMetadata": {"promptTokenCount": 7, "candidatesTokenCount": 3,
+                              "thoughtsTokenCount": 40}}))  # fmt: skip
+        with pytest.raises(api_agents.ProviderOutputError) as raised:
+            api_agents.gemini_completion(GEMINI_KEY, "gemini-4-hydrogen", 30)("sys", "user")
+        assert raised.value.usage == {"prompt_tokens": 7, "completion_tokens": 43}
 
 
 class TestAgentsPage:

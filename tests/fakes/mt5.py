@@ -191,6 +191,9 @@ class FakeMT5(types.ModuleType):
         # Accounts mt5.login() accepts: login -> record with "password" and "server".
         self.accounts: dict[int, dict[str, Any]] = {}
         self.login_calls: list[tuple[int, str]] = []
+        # Like the real terminal, a failed mt5.login() can leave no account logged in (it
+        # disconnects the current one first). Off by default: the account stays.
+        self.login_failure_disconnects = False
         self.symbols: dict[str, dict[str, Any]] = {}
         self.positions: list[dict[str, Any]] = []
         self.orders: list[dict[str, Any]] = []
@@ -278,6 +281,8 @@ class FakeMT5(types.ModuleType):
         account = self.accounts.get(login)
         if account is None or account["password"] != password or account["server"] != server:
             self.error = (-6, "Terminal: Authorization failed")
+            if self.login_failure_disconnects:
+                self.account = None
             return False
         self.account = {k: v for k, v in account.items() if k != "password"}
         self.error = (1, "Success")

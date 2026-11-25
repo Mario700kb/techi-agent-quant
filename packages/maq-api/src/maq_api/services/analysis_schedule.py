@@ -89,6 +89,42 @@ def runs_today(db: Session, now: datetime | None = None, profile: Profile = MT5_
         AnalysisRequest.created_at >= start)) or 0)  # fmt: skip
 
 
+def planned_runs(db: Session, now: datetime | None = None, profile: Profile = MT5_PROFILE) -> int:
+    """Scheduled runs that can still start today (UTC) for ``profile``: at most what is left of
+    ``max_runs_per_day``, and at most the queued instruments plus one run per instrument for every
+    cycle still due before midnight UTC. 0 when the schedule is off. Closed markets and stale data
+    are not predicted, so this is an upper bound (it may reserve more than is finally used)."""
+    now = now or _now()
+    config = load(db, profile)
+    instruments = len(config["instruments"])
+    if not config["enabled"] or instruments == 0:
+        return 0
+    left = max(0, int(config["max_runs_per_day"]) - runs_today(db, now, profile))
+    state = _get(db, profile.state_key)
+    queued = len(state.get("queue") or [])
+    due = datetime.fromisoformat(state["next_run_at"]) if state.get("next_run_at") else now
+    due = max(due, now)
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    interval = timedelta(minutes=int(config["interval_minutes"]))
+    cycles = 0 if due >= midnight else (midnight - due - timedelta(microseconds=1)) // interval + 1
+    return min(left, queued + cycles * instruments)
+
+
+def reserved_calls(db: Session, now: datetime | None = None) -> dict[str, int]:
+    """v03.4.8 (S-02): agent id -> calls its AI account keeps today for the scheduled runs still
+    planned (every profile that is on). A manual or other non-scheduled run may only use what is
+    left of the account's ``daily_call_limit`` after this reserve, so it can never starve the
+    schedule. The limits themselves are unchanged: nothing here allows a single extra call."""
+    out: dict[str, int] = {}
+    for profile in PROFILES.values():
+        planned = planned_runs(db, now, profile)
+        if planned <= 0:
+            continue
+        for agent in dict.fromkeys(load(db, profile)["agents"]):
+            out[str(agent)] = out.get(str(agent), 0) + planned
+    return out
+
+
 def view(db: Session, paid_enabled: bool, profile: Profile = MT5_PROFILE,
          instruments: list[str] | None = None) -> dict[str, Any]:  # fmt: skip
     config, state = load(db, profile), _get(db, profile.state_key)
@@ -330,10 +366,11 @@ class AnalysisScheduler:
                 request, code = service.create(
                     db, instrument=instrument, timeframe=config["timeframe"], mode="research",
                     agents=config["agents"], cost_per_call=analysis_preferences(db).cost_per_call_usd,
-                    idempotency_key=f"{profile.key_prefix}{uuid.uuid4().hex[:24]}",
+                    idempotency_key=f"{profile.key_prefix}{uuid.uuid4().hex[:24]}", scheduled=True,
                 )  # fmt: skip
                 assert code is not None
-                request = service.confirm(db, request.id, code=code, acknowledge_costs=True)
+                request = service.confirm(db, request.id, code=code, acknowledge_costs=True,
+                                          scheduled=True)  # fmt: skip
                 request.provenance = {**(request.provenance or {}), "trigger": {
                     "kind": "schedule", "profile": profile.name,
                     "interval_minutes": config["interval_minutes"],

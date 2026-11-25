@@ -19,10 +19,22 @@ the token). The API may run on the same Windows machine (gateway on
   capped); the next attempt time is reported.
 * **Broker symbol names.** ``XAUUSD`` is resolved to the broker's name
   (``XAUUSD.a``, ``XAUUSDm`` …) from the gateway's symbol list.
+* **Account transitions (v03.4.8, F-01/F-03).** While an MT5 account switch runs, the
+  account state is degraded, the gateway reports its session switching/degraded, or the
+  terminal is not on the database's active DEMO row (``account_gate``), the link is held:
+  ``disconnected`` with the reason, no positions, deals or symbol specs, and no quote counts as
+  current, so analysis, the risk decision and PAPER decisions get no live data. No backoff: the
+  next poll looks again.
 * **Freshness.** Every quote is classified by ``services.freshness``
   (fresh / stale / market closed / unavailable) with a per-symbol threshold.
   The gateway's report of the trade server's UTC offset is kept, so a wrong
   offset is explained instead of producing "fresh" quotes from the future.
+* **Provenance (v03.4.8, F-02/F-05).** Every poll observes the account identity (server + masked
+  login, ``maq_api.market_provenance``) before the reads and confirms it after them. When the
+  identity changes, the quotes, symbol specs, symbol list and deals of the previous account are
+  discarded before anything is read for the new one; a poll whose identity changed during the
+  read keeps nothing from it. Each quote carries the identity it was read under, and so does
+  its ``market_snapshots`` row.
 """
 
 from __future__ import annotations
@@ -41,6 +53,7 @@ from sqlalchemy import delete, func, select
 
 from maq_api.db.models import BrokerStatus, MarketSnapshot
 from maq_api.db.session import Database
+from maq_api.market_provenance import GATEWAY_SOURCE, AccountIdentity, identity_of
 from maq_api.redaction import mask_login
 from maq_api.services.endpoint import EndpointCheck, check_gateway_url
 from maq_api.services.events import EventRecorder
@@ -49,6 +62,7 @@ from maq_api.settings import ApiSettings
 from maq_api.status import ConnectionState, DataOrigin, EventCategory, Severity
 from maq_brokers.base import (
     AccountNotAllowedError,
+    AccountTransitionError,
     Broker,
     BrokerConnectionError,
     BrokerError,
@@ -57,6 +71,7 @@ from maq_brokers.base import (
 from maq_brokers.gateway import Mt5GatewayBroker
 from maq_brokers.safety import ReadOnlyBroker
 from maq_core.domain import AccountState, ClosedTrade, Position, Tick
+from maq_risk.sizing import RefusalCode, SizingRefused
 
 log = logging.getLogger(__name__)
 TERMINAL_BUILD_KEY = "mt5_terminal_build"  # dashboard_settings: the last build the gateway reported
@@ -74,6 +89,7 @@ class QuoteState:
     quote_time: datetime | None = None
     observed_at: datetime | None = None
     error: str | None = None
+    identity: AccountIdentity | None = None  # the account the quote was read under
 
 
 @dataclass
@@ -104,6 +120,8 @@ class BrokerSnapshot:
     server_time: dict[str, Any] | None = None  # the gateway's view of the trade server's offset
     gateway_platform: str | None = None
     gateway_uptime_seconds: float | None = None
+    identity: AccountIdentity | None = None  # the account the kept data belong to
+    identity_changed_at: datetime | None = None
 
     @property
     def origin(self) -> DataOrigin:
@@ -184,6 +202,15 @@ class MarketMonitor:
         )
         self._snapshot_pruned_to = 0  # the highest id already pruned (quote history retention)
         self._lock = asyncio.Lock()
+        self._last_identity: AccountIdentity | None = None  # survives failures and rejections
+        self._identity_changes: list[tuple[AccountIdentity, AccountIdentity, str]] = []
+        # v03.4.8: set by the AppContext (services.account_transition / AppContext.account_hold)
+        self.transition_hold: Callable[[], str | None] | None = None
+        self.account_gate: Callable[[str | None, str | None], str | None] | None = None
+
+    def held(self) -> str | None:
+        """Why the terminal's data must not be used right now (an account transition), or None."""
+        return self.transition_hold() if self.transition_hold is not None else None
 
     @property
     def configured(self) -> bool:
@@ -252,6 +279,10 @@ class MarketMonitor:
             self._age_out(now)
             return  # backing off after a failure
         snap.checked_at = now
+        hold = self.held()
+        if hold is not None:  # an account switch runs (or failed): do not read the terminal
+            await self._hold(hold)
+            return
         await self._health()
         start = time.perf_counter()
         try:
@@ -264,6 +295,9 @@ class MarketMonitor:
             link = await self._broker.link_status()
         except AccountNotAllowedError as error:
             await self._reject(error.kind, now)
+            return
+        except AccountTransitionError as error:  # the gateway's own session is not idle
+            await self._hold(str(error))
             return
         except BrokerConnectionError as error:
             await self._fail(ConnectionState.DISCONNECTED, str(error), now)
@@ -278,9 +312,16 @@ class MarketMonitor:
         if account.kind.value != "demo":
             await self._reject(account.kind.value, now)
             return
+        identity = self._identity_from(account, link)
+        login_masked = (link or {}).get("login_masked") or mask_login(account.login)
+        hold = self.account_gate(account.server, login_masked) if self.account_gate else None
+        if hold is not None:  # not (yet) the active DEMO row: nothing from it is used
+            await self._hold(hold)
+            return
+        self._observe_identity(identity, now, "observed at the start of a poll")
         snap.latency_ms = (time.perf_counter() - start) * 1000
         snap.account, snap.account_at, snap.rejected_kind = account, now, None
-        snap.login_masked = (link or {}).get("login_masked") or mask_login(account.login)
+        snap.login_masked = login_masked
         snap.terminal = (link or {}).get("terminal")
         snap.server_time = (link or {}).get("server_time")
         snap.gateway_platform = (link or {}).get("platform")
@@ -321,12 +362,14 @@ class MarketMonitor:
                 quote.error = str(error)
                 continue
             quote.bid, quote.ask, quote.quote_time = tick.bid, tick.ask, tick.time
-            quote.observed_at, quote.error = now, None
+            quote.observed_at, quote.error, quote.identity = now, None, identity
             if instrument not in snap.specs:
                 with contextlib.suppress(BrokerError):
                     snap.specs[instrument] = (await broker.symbol_spec(symbol)).model_dump(
                         mode="json"
                     )
+        if not await self._confirm_identity(broker, identity, now):
+            return
         verdicts = [self.verdict(i) for i in self._instruments if i in snap.quotes]
         timed = [v for v in verdicts if v.state is not Freshness.UNAVAILABLE or
                  v.reason == "future_timestamp"]  # fmt: skip
@@ -340,6 +383,85 @@ class MarketMonitor:
             else:
                 snap.state = ConnectionState.STALE
                 snap.detail = snap.detail or "connected, but no monitored quote is current"
+
+    # ------------------------------------------------------------------ provenance
+    def _identity_from(self, account: AccountState, link: dict[str, Any] | None) -> AccountIdentity:
+        link = link or {}
+        return identity_of(account.server, link.get("login_masked") or mask_login(account.login),
+                           (link.get("terminal") or {}).get("company"), account.kind.value,
+                           previous=self._last_identity)  # fmt: skip
+
+    async def _read_identity(self, broker: ReadOnlyBroker) -> AccountIdentity:
+        """The account the terminal is on now: the gateway's ``/status`` (server, masked login,
+        kind, company), else the broker's account (a direct terminal in tests and tools)."""
+        link = await broker.link_status()
+        if link is not None and "account_connected" in link:
+            if not link.get("account_connected"):
+                raise BrokerConnectionError(str(link.get("detail") or "no account connected"))
+            return identity_of(link.get("server"), link.get("login_masked"),
+                               (link.get("terminal") or {}).get("company"), link.get("account_kind"),
+                               previous=self._last_identity)  # fmt: skip
+        return self._identity_from(await broker.account(), link)
+
+    async def read_identity(self) -> AccountIdentity | None:
+        """A fresh read of the account identity (None when it cannot be read). Readers that go to
+        the broker themselves (the analysis) compare it with ``snapshot.identity`` afterwards."""
+        broker = self._broker
+        if broker is None:
+            return None
+        try:
+            return await self._read_identity(broker)
+        except Exception:  # unknown is not "unchanged"
+            return None
+
+    def _observe_identity(self, identity: AccountIdentity, now: datetime, why: str) -> None:
+        """F-05: a different account invalidates everything read from the previous one."""
+        previous = self._last_identity
+        if not identity.same_account(previous):
+            self._invalidate()
+            if previous is not None:
+                self._identity_changes.append((previous, identity, why))
+                self.snapshot.identity_changed_at = now
+        self._last_identity = identity
+        self.snapshot.identity = identity
+
+    def _invalidate(self) -> None:
+        """Forget quotes, symbol specs, the symbol list, positions and deals (re-read next)."""
+        snap = self.snapshot
+        snap.quotes.clear()
+        snap.specs.clear()
+        snap.available_symbols = None
+        snap.positions, snap.positions_error = None, None
+        snap.deals, snap.deals_error = None, None
+        self._polls_since_symbols = SYMBOL_REFRESH_POLLS
+        self._deals_read_at = None
+
+    async def _confirm_identity(self, broker: ReadOnlyBroker, identity: AccountIdentity,
+                                now: datetime) -> bool:  # fmt: skip
+        """After the reads: the terminal must still be on ``identity``, otherwise this poll's
+        quotes may belong to the next account and nothing of the poll is kept."""
+        snap = self.snapshot
+        try:
+            confirmed = await self._read_identity(broker)
+        except AccountNotAllowedError as error:
+            await self._reject(error.kind, now)
+            return False
+        except Exception as error:  # cannot confirm: drop what this poll read
+            snap.quotes = {k: q for k, q in snap.quotes.items() if q.observed_at != now}
+            state = (ConnectionState.DISCONNECTED if isinstance(error, BrokerConnectionError)
+                     else ConnectionState.ERROR)  # fmt: skip
+            await self._fail(state, f"account identity not confirmed after the read: {error}", now)
+            return False
+        if confirmed.account_kind not in (None, "demo"):
+            await self._reject(confirmed.account_kind, now)
+            return False
+        if not confirmed.same_account(identity):
+            self._observe_identity(confirmed, now, "changed while a poll was reading")
+            snap.account = snap.account_at = None  # the balance read belongs to the old account
+            await self._fail(ConnectionState.DISCONNECTED, "the MT5 account changed while the "
+                             "poll was reading; nothing of that poll is kept", now)  # fmt: skip
+            return False
+        return True
 
     async def _refresh_symbols(self, broker: ReadOnlyBroker) -> None:
         self._polls_since_symbols += 1
@@ -391,11 +513,51 @@ class MarketMonitor:
         self._backoff(now)
         await self.close()
 
+    def account_freshness(self, *, now: datetime | None = None) -> SizingRefused | None:
+        """Why the kept account snapshot is NOT current (None: it is), v03.4.8.
+
+        The same rule as the router identity (R-1): only a connected snapshot whose account was
+        read within ``stale_after_seconds`` counts; a missing, undated, disconnected, stale or
+        future-dated one refuses (``account_data_unavailable`` / ``account_data_stale``). A
+        failed poll keeps the last account object, so its age decides, never its presence.
+        """
+        snap = self.snapshot
+        held = self.held()  # an account switch began since the last poll (F-01)
+        if held is not None:
+            return SizingRefused(RefusalCode.ACCOUNT_DATA_STALE,
+                                 f"MT5 account transition: {held}"[:200])  # fmt: skip
+        if snap.account is None or snap.account_at is None:
+            return SizingRefused(RefusalCode.ACCOUNT_DATA_UNAVAILABLE,
+                                 "no broker account snapshot")  # fmt: skip
+        if snap.state not in (ConnectionState.CONNECTED, ConnectionState.STALE):
+            return SizingRefused(RefusalCode.ACCOUNT_DATA_STALE,
+                                 f"the gateway is {snap.state.value}")  # fmt: skip
+        age = ((now or datetime.now(UTC)) - snap.account_at).total_seconds()
+        limit = float(self.settings.stale_after_seconds)
+        if age > limit or age < -limit:
+            return SizingRefused(RefusalCode.ACCOUNT_DATA_STALE,
+                                 f"the broker account was read {int(age)} s ago "
+                                 f"(limit {int(limit)} s)")  # fmt: skip
+        return None
+
+    async def _hold(self, detail: str) -> None:
+        """The account is switching or not verified: keep nothing usable from the terminal."""
+        snap = self.snapshot
+        snap.state, snap.detail = ConnectionState.DISCONNECTED, detail[:500]
+        snap.positions, snap.positions_error = None, "MT5 account not verified"
+        snap.deals, snap.deals_error = None, "MT5 account not verified"
+        snap.specs.clear()  # the next account's contract is read fresh
+        snap.terminal = None
+        snap.next_retry_at = None  # no backoff: the next poll looks again
+        self._deals_read_at = None
+        await self.close()
+
     def verdict(self, instrument: str, *, now: datetime | None = None) -> Verdict:
         """Freshness of the kept quote for ``instrument`` (one classifier for every consumer)."""
         snap = self.snapshot
         quote = snap.quotes.get(instrument)
         connected = snap.state in (ConnectionState.CONNECTED, ConnectionState.STALE)
+        connected = connected and self.held() is None  # a switch began since the last poll
         return classify(
             instrument,
             quote.quote_time if quote and quote.bid and quote.ask else None,
@@ -422,6 +584,7 @@ class MarketMonitor:
         snap.detail = f"{kind.upper()} account rejected: Phase 2 monitors DEMO accounts only"
         snap.rejected_kind = kind
         snap.account = snap.account_at = None
+        snap.identity = None
         snap.login_masked = None
         snap.positions, snap.positions_error = None, "account rejected"
         snap.deals, snap.deals_error = None, "account rejected"
@@ -584,6 +747,16 @@ class MarketMonitor:
                         details={"account_kind": kind, "failures": snap.consecutive_failures},
                     )  # fmt: skip
                 self._last_recorded_state = snap.state.value
+            for previous, current, why in self._identity_changes:
+                self.recorder.record(
+                    session, EventCategory.BROKER, Severity.WARNING, "mt5_account_identity_changed",
+                    f"the MT5 gateway's account changed from {previous.server} "
+                    f"({previous.login_masked}) to {current.server} ({current.login_masked}); "
+                    "quotes, symbol specs, symbols and deals of the previous account were discarded",
+                    details={"previous": previous.as_dict(), "current": current.as_dict(),
+                             "detected": why},
+                )  # fmt: skip
+            self._identity_changes.clear()
             self._note_terminal_build(session, snap)
             origin = snap.origin.value
             now = snap.checked_at or datetime.now(UTC)
@@ -597,6 +770,8 @@ class MarketMonitor:
             for quote in snap.quotes.values():
                 if quote.observed_at == snap.checked_at and quote.bid and quote.ask:
                     assert quote.quote_time is not None
+                    if quote.identity is None or not quote.identity.same_account(snap.identity):
+                        continue  # never record a quote under another account's identity
                     session.add(
                         MarketSnapshot(
                             instrument=quote.instrument,
@@ -604,8 +779,9 @@ class MarketMonitor:
                             ask=quote.ask,
                             quote_time=quote.quote_time,
                             observed_at=quote.observed_at,
-                            source="mt5-gateway",
+                            source=GATEWAY_SOURCE,
                             data_origin=origin,
+                            **quote.identity.as_dict(),
                         )
                     )
             session.flush()

@@ -13,10 +13,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Query
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from maq_api.context import file_json
 from maq_api.db.models import MarketSnapshot, RiskEvaluation, Signal, SystemEvent
+from maq_api.market_provenance import GATEWAY_SOURCE, active_server, server_clause
 from maq_api.routes.deps import Ctx, Db
 from maq_api.schemas import (
     BarsView,
@@ -207,14 +208,25 @@ async def gateway_diagnostics(ctx: Ctx) -> GatewayDiagnostics:
 
 @router.get("/market/{instrument}/history", response_model=list[SnapshotView])
 def market_history(
-    instrument: str, db: Db, limit: Annotated[int, Query(ge=1, le=2000)] = 300
+    instrument: str,
+    db: Db,
+    ctx: Ctx,
+    limit: Annotated[int, Query(ge=1, le=2000)] = 300,
+    server: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9 ._()\-]{1,128}$")] = None,
 ) -> list[SnapshotView]:
+    """Recorded quotes. MT5 gateway rows are of ONE broker server (v03.4.8, F-02): the named
+    one, else the account the monitor observes, else the active DEMO account's; rows of unknown
+    provenance (recorded before migration 0013) are not shown. Rows of other sources (Binance)
+    are not broker-scoped."""
+    identity = ctx.monitor.snapshot.identity
+    chosen = server or (identity.server if identity else None) or active_server(db)
     rows = db.scalars(
         select(MarketSnapshot)
-        .where(MarketSnapshot.instrument == instrument.upper())
+        .where(MarketSnapshot.instrument == instrument.upper(),
+               or_(MarketSnapshot.source != GATEWAY_SOURCE, server_clause(chosen)))
         .order_by(MarketSnapshot.observed_at.desc())
         .limit(limit)
-    )
+    )  # fmt: skip
     return [SnapshotView.model_validate(row) for row in reversed(list(rows))]
 
 

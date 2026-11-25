@@ -242,7 +242,7 @@ def _setup(
 def _record_quotes(db: Any, quotes: list[Any]) -> None:
     for t, b, a in quotes:
         db.add(MarketSnapshot(instrument="XAUUSD", bid=b, ask=a, quote_time=t, source="mt5-gateway",
-                              data_origin="demo"))  # fmt: skip
+                              data_origin="demo", broker_server="Test-Demo"))  # fmt: skip
     db.flush()
 
 
@@ -262,6 +262,7 @@ def test_evidence_clears_its_requirements_and_c16_stays_open(
                     quote_time=t,
                     source="mt5-gateway",
                     data_origin="demo",
+                    broker_server="Test-Demo",  # recorded under the active account (0013)
                 )
             )
         db.flush()

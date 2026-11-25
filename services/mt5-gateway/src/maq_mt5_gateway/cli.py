@@ -26,6 +26,11 @@ Safety rules enforced at start-up (Phase 2):
   as well. ``--execution-policy`` loads the gateway-local DEMO account and symbol
   allowlists and the maximum volume per order (JSON). Without it, every write is
   refused (``no_execution_policy``). Neither option lifts any lock.
+* **DEMO server allowlist (v03.4.8, F-04).** ``--demo-servers`` (default
+  ``$MAQ_MT5_DEMO_SERVERS``, else ``maq_core.demo_servers.DEFAULT_DEMO_SERVERS``) lists the exact
+  DEMO trade server names the gateway may log into. ``--login`` needs ``--server`` on the list;
+  otherwise the gateway refuses to start (exit 2) before the password reaches the terminal, and
+  ``POST /admin/session`` refuses any other server before ``mt5.login``.
 * **Server time.** ``--server-offset-hours`` is the trade server's zone minus UTC
   (MetaQuotes-Demo: 2 in winter, 3 in summer). ``auto`` infers it from live ticks
   of liquid symbols at start-up; when that is impossible (weekend, quiet market)
@@ -51,6 +56,7 @@ POLICY_ENV = "MAQ_GATEWAY_EXECUTION_POLICY"
 PASSWORD_ENV = "MAQ_MT5_PASSWORD"
 ADMIN_TOKEN_ENV = "MAQ_GATEWAY_ADMIN_TOKEN"
 REQUIRE_FILES_ENV = "MAQ_GATEWAY_REQUIRE_SECRET_FILES"
+DEMO_SERVERS_ENV = "MAQ_MT5_DEMO_SERVERS"
 # Explicit allowlist (ipaddress.is_private also counts documentation and reserved ranges).
 PRIVATE_NETWORKS = tuple(
     ipaddress.ip_network(net)
@@ -148,6 +154,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help=f"JSON: DEMO account and symbol allowlists, max volume (default: ${POLICY_ENV})",
     )
     parser.add_argument(
+        "--demo-servers",
+        default=os.environ.get(DEMO_SERVERS_ENV),
+        help=f"comma-separated exact DEMO trade server names the gateway may log into "
+        f"(default: ${DEMO_SERVERS_ENV}, else MetaQuotes-Demo,ICMarketsSC-Demo)",
+    )
+    parser.add_argument(
         "--require-secret-files",
         action="store_true",
         default=os.environ.get(REQUIRE_FILES_ENV) == "1",
@@ -202,6 +214,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     if bool(args.ssl_certfile) != bool(args.ssl_keyfile):
         print("--ssl-certfile and --ssl-keyfile go together.", file=sys.stderr)
+        return 2
+    from maq_core.demo_servers import DemoServerError, is_allowed, parse_demo_servers
+
+    try:
+        demo_servers = parse_demo_servers(args.demo_servers)
+    except DemoServerError as error:
+        print(f"Refusing to start: {error}.", file=sys.stderr)
+        return 2
+    if args.login is not None and not is_allowed(args.server, demo_servers):
+        # F-04: the bootstrap password reaches the terminal only for an allowlisted DEMO server
+        print("Refusing to start: --login needs --server set to a DEMO server on the allowlist "
+              f"({', '.join(sorted(demo_servers))}).", file=sys.stderr)  # fmt: skip
         return 2
     if args.execution_policy:
         from maq_core.safety import set_execution_policy
@@ -280,7 +304,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                      if args.login and password and args.server else None)  # fmt: skip
         app = create_app(broker, token=token, poll=broker.poll, poll_interval=args.poll_interval,
                          server_clock=clock, kill_switch=switch, admin_token=admin_token,
-                         bootstrap_account=bootstrap, on_fatal=on_fatal)  # fmt: skip
+                         bootstrap_account=bootstrap, on_fatal=on_fatal,
+                         demo_servers=demo_servers)  # fmt: skip
         config = uvicorn.Config(
             app,
             host=args.host,

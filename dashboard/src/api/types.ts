@@ -279,7 +279,7 @@ export interface RunProvenance {
   code: BuildView | null;
   execution: { authorized: false; broker_writes_locked: boolean; note: string };
   /** PAPER position for this run (plan step 3): opened, or why not. Absent on older runs. */
-  paper_trade?: { opened: boolean; trade_id?: string; reason?: string };
+  paper_trade?: { opened: boolean; trade_id?: string; reason?: string; reason_code?: string };
 }
 
 export interface RunDetail {
@@ -343,6 +343,20 @@ export interface BrokerView {
   gateway_uptime_seconds: number | null;
   /** Is the terminal on the dashboard's active MT5 account (ADR-0018 §5)? null = no account stored. */
   managed_account?: { state: "managed" | "switching" | "not_managed"; terminal_label: string | null; active_label: string | null } | null;
+  /** v03.4.8: the MT5 account transition state (one switch at a time; degraded = data held). */
+  account_transition?: AccountTransitionView | null;
+}
+
+/** v03.4.8 F-01/F-03: the api's MT5 account transition state (services/account_transition.py). */
+export interface AccountTransitionView {
+  state: "idle" | "activating" | "reconciling" | "verifying" | "rolling_back" | "degraded";
+  since: string;
+  /** Why it is degraded (server text). */
+  detail: string | null;
+  operation: "activation" | "reconcile" | null;
+  account_label: string | null;
+  started_at: string | null;
+  last: { operation: string; account_label: string | null; result: string; finished_at: string } | null;
 }
 
 /** The gateway's report of the trade server's UTC offset. */
@@ -393,6 +407,11 @@ export interface SnapshotView {
   observed_at: string;
   source: string;
   data_origin: DataOrigin;
+  /** Provenance (v03.4.8): the broker account the quote was read under; null = unknown or not a broker. */
+  broker_server: string | null;
+  broker_company: string | null;
+  account_kind: string | null;
+  account_login_masked: string | null;
 }
 
 /** One completed OHLC bar from the DEMO account (open time, UTC). */
@@ -1026,12 +1045,18 @@ export interface Mt5AccountView {
   last_success_at: string | null;
   version: number;
   updated_at: string | null;
+  /** v03.4.8 F-04: the server is on the DEMO server allowlist (otherwise it can never be activated). */
+  server_allowed?: boolean;
 }
 
 export interface Mt5AccountsView {
   accounts: Mt5AccountView[];
   /** The gateway admin route is configured (MAQ_GATEWAY_ADMIN_TOKEN_FILE). */
   gateway_admin: boolean;
+  /** v03.4.8 F-04: the exact DEMO trade servers accounts may be stored for (MAQ_MT5_DEMO_SERVERS). */
+  demo_servers?: string[];
+  /** v03.4.8 F-01/F-03: the account transition state. */
+  transition?: AccountTransitionView;
   reauth_expires_at: string | null;
   reauth_window_seconds: number;
   notice: string;
@@ -1239,8 +1264,12 @@ export interface FactoryCostProfile {
   instrument: string; source: string; unit: string; window_start: string | null; window_end: string | null;
   rows_read: number; repeated_ticks: number; invalid: number; samples: number; days: number; weekdays: number[];
   representative: boolean; overall: SpreadStats | null; by_hour: Record<string, SpreadStats>; days_window: number;
+  /** v03.4.8 (F-02): the profile is of ONE broker server; quotes of unknown provenance or other servers are excluded. */
+  server: string | null; server_basis: 'requested' | 'active account' | 'observed gateway account' | null; provenance: string;
+  excluded: { unknown_provenance: number; other_servers: number };
 }
-export interface FactoryStoredProfile { id: string; instrument: string; window_start: string; window_end: string; samples: number; representative: boolean; median: number | null; created_at: string; created_by: string | null }
+/** `server` is null for a profile stored before v03.4.8 (unknown provenance). */
+export interface FactoryStoredProfile { id: string; instrument: string; window_start: string; window_end: string; samples: number; representative: boolean; median: number | null; created_at: string; created_by: string | null; server: string | null }
 
 // ---------------------------------------------------------------- Strategy Factory research (v03.4)
 export type GateKey = "G1_expectancy" | "G2_benchmark" | "G3_drawdown" | "G4_dsr" | "G5_trades";

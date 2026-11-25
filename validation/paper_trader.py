@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from maq_risk.sizing import SizingRefused, VolumeGrid
 from tools import mt5_connection, mt5_tools
 
 
@@ -41,17 +42,13 @@ def _current_price(action: str, tick: dict[str, Any]) -> float:
 
 
 def _clamp_volume(volume: float, symbol_info: dict[str, Any]) -> float:
-    min_vol = float(symbol_info.get("volume_min", 0.0))
-    max_vol = float(symbol_info.get("volume_max", 0.0))
-    step = float(symbol_info.get("volume_step", 0.0))
+    """The signal's volume rounded DOWN onto the symbol's grid; raises ``SizingRefused``.
 
-    volume = max(min_vol, volume)
-    if max_vol > 0:
-        volume = min(max_vol, volume)
-    if step > 0:
-        volume = round(volume / step) * step
-        volume = max(min_vol, volume)
-    return float(f"{volume:.4f}")
+    v03.4.8: never raised to ``volume_min`` and never rounded to the nearest step (both could
+    grow the size past what was asked); below the minimum lot, or without a usable grid, the
+    position is not opened.
+    """
+    return VolumeGrid.from_spec(symbol_info).floor(volume)
 
 
 def _position_direction(position: dict[str, Any]) -> str:
@@ -175,7 +172,11 @@ class PaperTrader:
 
         allow_scale_in = bool(self._config.get("allow_scale_in", False))
         allow_reverse = bool(self._config.get("allow_reverse", True))
-        volume = _clamp_volume(volume, symbol_info)
+        try:
+            volume = _clamp_volume(volume, symbol_info)
+        except SizingRefused as refused:
+            notes.append(f"{refused.code.value}:{refused.detail}")
+            return state, notes, closed_trades
 
         positions = state.get("open_positions", [])
         same_dir = [

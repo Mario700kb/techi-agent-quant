@@ -12,10 +12,18 @@ import { MonitorCog, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { mt5Config } from "../api/client";
 import { useBroker, useMt5Accounts } from "../api/hooks";
-import type { BrokerView, Mt5AccountView, Mt5AccountsView } from "../api/types";
+import type { AccountTransitionView, BrokerView, Mt5AccountView, Mt5AccountsView } from "../api/types";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { Badge, Button, Card, KeyValue, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
 import type { Tone } from "../lib/status";
+
+/** v03.4.8: what each in-progress transition state means for the operator. */
+const TRANSITION_STEP: Record<Exclude<AccountTransitionView["state"], "idle" | "degraded">, string> = {
+  activating: "logging the terminal into the account",
+  reconciling: "logging the terminal back into the active account",
+  verifying: "checking which account the terminal reports",
+  rolling_back: "restoring the previous DEMO account",
+};
 
 const STATUS: Record<Mt5AccountView["status"], { tone: Tone; label: string }> = {
   connected: { tone: "ok", label: "CONNECTED" },
@@ -37,10 +45,35 @@ export function Mt5AccountsPage() {
         description="DEMO accounts for the MetaTrader 5 terminal. Passwords are stored encrypted on the server and never shown again."
       />
       <SettingsTabs />
+      <TransitionNotice transition={accounts.data?.transition ?? broker.data?.account_transition ?? null} />
       <TerminalNotice broker={broker.data} />
       <QueryView query={accounts}>{(data) => <Body data={data} ask={reauth.ask} windowOpen={windowOpen} />}</QueryView>
       {reauth.dialog}
     </>
+  );
+}
+
+/** v03.4.8: an account switch in progress, or a degraded account state (market data held). */
+function TransitionNotice({ transition }: { transition: AccountTransitionView | null }) {
+  const st = useServerText();
+  const t = useT();
+  if (!transition || transition.state === "idle") return null;
+  if (transition.state === "degraded") {
+    return (
+      <div className="mb-4">
+        <Notice tone="bad" title="MT5 account state degraded: market data is held">
+          {transition.detail ? `${st(transition.detail)}. ` : ""}
+          <T>Analysis, the risk decision and PAPER decisions get no live MT5 data until a DEMO account is verified on the terminal. The api retries the active account; you can also activate an account.</T>
+        </Notice>
+      </div>
+    );
+  }
+  return (
+    <div className="mb-4">
+      <Notice tone="warn" title={transition.account_label ? t("Account switch in progress: {label}", { label: transition.account_label }) : t("Account switch in progress")}>
+        {t("Step: {step}. Another switch is refused until this one has finished; market data is held meanwhile.", { step: t(TRANSITION_STEP[transition.state]) })}
+      </Notice>
+    </div>
   );
 }
 
@@ -88,8 +121,12 @@ function Body({ data, ask, windowOpen }: { data: Mt5AccountsView; ask: Ask; wind
           <Badge tone="ok">{t("CONFIRMED UNTIL {time}", { time: new Date(data.reauth_expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}</Badge>
         )}
       </p>
+      {data.demo_servers && data.demo_servers.length > 0 && (
+        <p className="text-xs text-ink-3">{t("Allowed DEMO servers: {servers}", { servers: data.demo_servers.join(", ") })}</p>
+      )}
       {data.accounts.map((account) => (
-        <AccountCard key={account.id} account={account} ask={ask} gatewayAdmin={data.gateway_admin} />
+        <AccountCard key={account.id} account={account} ask={ask} gatewayAdmin={data.gateway_admin}
+          busy={!!data.transition && data.transition.state !== "idle" && data.transition.state !== "degraded"} />
       ))}
       <AddAccountForm ask={ask} first={data.accounts.length === 0} />
     </div>
@@ -141,7 +178,7 @@ function AddAccountForm({ ask, first }: { ask: Ask; first: boolean }) {
   );
 }
 
-function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; ask: Ask; gatewayAdmin: boolean }) {
+function AccountCard({ account, ask, gatewayAdmin, busy }: { account: Mt5AccountView; ask: Ask; gatewayAdmin: boolean; busy: boolean }) {
   const st = useServerText();
   const t = useT();
   const client = useQueryClient();
@@ -160,7 +197,13 @@ function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; 
         {account.is_active && <Badge tone="ok"><T>ACTIVE</T></Badge>}
         <Badge tone={status.tone} title={account.status_detail ? st(account.status_detail) : undefined}>{status.label}</Badge>
         {account.account_kind && <Badge tone={account.account_kind === "demo" ? "info" : "bad"}>{account.account_kind.toUpperCase()}</Badge>}
+        {account.server_allowed === false && <Badge tone="bad"><T>SERVER NOT ALLOWED</T></Badge>}
       </div>
+      {account.server_allowed === false && (
+        <Notice tone="bad" title="This server is not on the DEMO server allowlist">
+          <T>The account can never be activated and its password is never sent to the terminal. Delete it here (its stored password is removed with it).</T>
+        </Notice>
+      )}
       <KeyValue
         items={[
           ["Trade server", <span key="s" className="font-mono text-xs">{account.server}</span>],
@@ -208,11 +251,11 @@ function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; 
             run: (r) => mt5Config.deactivate(account.id, r),
           })}><T>Stop managing</T></Button>
         ) : (
-          <Button tone="primary" disabled={!gatewayAdmin || !account.password}
-            title={!gatewayAdmin ? t("The gateway admin route is not configured") : !account.password ? t("Store a password first") : undefined}
+          <Button tone="primary" disabled={!gatewayAdmin || !account.password || account.server_allowed === false || busy}
+            title={!gatewayAdmin ? t("The gateway admin route is not configured") : account.server_allowed === false ? t("This server is not on the DEMO server allowlist") : !account.password ? t("Store a password first") : busy ? t("Account switch in progress") : undefined}
             onClick={() => ask({
               title: t("Activate {label}", { label: account.label }), confirmLabel: "Log in and activate", danger: true,
-              detail: t("The MT5 terminal logs into this account (this can take up to a minute). Only a DEMO account is accepted; the previous account is replaced."),
+              detail: t("The MT5 terminal logs into this account (this can take up to a minute). Only a DEMO account on an allowed server is accepted. If the login fails, the previous DEMO account is restored and checked; if that fails too, market data is held until a DEMO account is verified."),
               run: (r) => mt5Config.activate(account.id, r),
               done: () => void client.invalidateQueries({ queryKey: ["market"] }),
             })}><T>Activate</T></Button>

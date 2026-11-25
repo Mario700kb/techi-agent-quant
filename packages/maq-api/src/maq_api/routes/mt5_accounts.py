@@ -4,6 +4,11 @@ Every write needs the admin reauth (password + TOTP, or the 5-minute window of A
 Amendment 1). The password is write-only. Activating logs the gateway into the account through
 its admin route, outside the database session (an MT5 login can take a minute); only a DEMO
 answer makes the account active. No route here can reach an order.
+
+v03.4.8: only servers on the DEMO allowlist can be stored or activated (F-04, checked before the
+password is read); activation runs under the shared account transition state (F-01: a second
+switch is refused with 409 ``account_transition_busy``) and verifies the result or restores the
+previous active account (F-03). ``GET`` reports the transition state and the allowlist.
 """
 
 from __future__ import annotations
@@ -20,6 +25,7 @@ from maq_api.routes.deps import Ctx
 from maq_api.security.auth import AuthError
 from maq_api.security.envelope import CredentialError
 from maq_api.services import mt5_accounts
+from maq_api.services.account_transition import TransitionBusy
 from maq_api.services.ai_accounts import ConfigError
 
 router = APIRouter(prefix="/config/mt5-accounts", tags=["config"])
@@ -55,10 +61,14 @@ def _refused(error: Refusal) -> JSONResponse:
                          "message": "the credential store refused the operation"}, 503)  # fmt: skip
 
 
+def _allowed(ctx: Ctx) -> frozenset[str]:
+    return frozenset(ctx.settings.mt5_demo_servers)
+
+
 def _view(ctx: Ctx, account_id: str, status: int = 200) -> JSONResponse:
     with ctx.database.session() as db:
         try:
-            body = mt5_accounts.view(db, mt5_accounts.get(db, account_id))
+            body = mt5_accounts.view(db, mt5_accounts.get(db, account_id), _allowed(ctx))
         except ConfigError as error:
             return JSONResponse(error.body(), error.status)
     return JSONResponse(body, status)
@@ -74,8 +84,10 @@ def _store(ctx: Ctx) -> Any:
 def list_accounts(request: Request, ctx: Ctx) -> dict[str, Any]:
     with ctx.database.session() as db:
         return {
-            "accounts": mt5_accounts.list_views(db),
+            "accounts": mt5_accounts.list_views(db, _allowed(ctx)),
             "gateway_admin": ctx.gateway_admin.configured,
+            "demo_servers": sorted(_allowed(ctx)),
+            "transition": ctx.mt5_transitions.view(),
             "reauth_expires_at": _reauth_expires(request, db),
             "reauth_window_seconds": int(REAUTH_WINDOW.total_seconds()),
             "notice": ("DEMO accounts only. Activating logs the MT5 terminal into the account; "
@@ -92,6 +104,7 @@ def create_account(body: AccountCreate, request: Request, ctx: Ctx) -> JSONRespo
             account = mt5_accounts.create(
                 db, operator.id, _store(ctx), label=body.label, server=body.server,
                 login=body.login, password=body.account_password.get_secret_value(),
+                allowed=_allowed(ctx),
             )  # fmt: skip
             account_id = account.id
         except (AuthError, ConfigError) as error:
@@ -112,7 +125,8 @@ def update_account(account_id: str, body: AccountUpdate, request: Request,
     with ctx.database.session() as db:
         try:
             operator = _reauth(ctx, request, db, body)
-            mt5_accounts.update(db, operator.id, account_id, version=body.version, changes=changes)
+            mt5_accounts.update(db, operator.id, account_id, version=body.version, changes=changes,
+                                allowed=_allowed(ctx))  # fmt: skip
         except (AuthError, ConfigError) as error:
             refused = error
     if refused is not None:
@@ -137,15 +151,20 @@ def set_password(account_id: str, body: PasswordBody, request: Request, ctx: Ctx
 
 @router.post("/{account_id}/activate")
 def activate(account_id: str, body: Reauth, request: Request, ctx: Ctx) -> JSONResponse:
-    """Log the gateway into this DEMO account; it becomes the one active account."""
+    """Log the gateway into this DEMO account; it becomes the one active account.
+
+    Order (v03.4.8): reauth -> the target row and the DEMO allowlist (before the password is
+    read) -> the transition lock -> decrypt + gateway login -> verify -> or roll back.
+    """
     refused: Refusal | None = None
     with ctx.database.session() as db:
         try:
             operator = _reauth(ctx, request, db, body)
             actor = operator.id
-            login = mt5_accounts.login_request(db, account_id)
+            login = mt5_accounts.login_request(db, account_id, _allowed(ctx), actor=actor)
+            label = mt5_accounts.get(db, account_id).label
         except (AuthError, ConfigError) as error:
-            refused = error
+            refused = error  # a refused target is audited in this session (committed)
     if refused is not None:
         return _refused(refused)
     if not ctx.gateway_admin.configured:
@@ -153,19 +172,30 @@ def activate(account_id: str, body: Reauth, request: Request, ctx: Ctx) -> JSONR
                              "message": "the gateway admin route is not configured on this "
                              "server (MAQ_GATEWAY_ADMIN_TOKEN_FILE)"}, 409)  # fmt: skip
     try:
-        outcome = mt5_accounts.run_login(ctx.gateway_admin, _store(ctx), login)
+        ticket = ctx.mt5_transitions.begin("activation", account_id, label)
+    except TransitionBusy as busy:
+        return JSONResponse({"error": "account_transition_busy", "field": None,
+                             "message": f"an MT5 account switch is already in progress "
+                             f"({busy.state}); try again when it has finished",
+                             "transition": ctx.mt5_transitions.view()}, 409)  # fmt: skip
+    try:
+        result = mt5_accounts.switch_account(ctx.database, ctx.gateway_admin, _store(ctx),
+                                             _allowed(ctx), ticket, login, label=label,
+                                             actor=actor)  # fmt: skip
     except CredentialError as error:
-        return _refused(error)
-    with ctx.database.session() as db:
-        mt5_accounts.record_login(db, actor, account_id, outcome, activate=True)
-    ctx.bump()
-    status = {"connected": 200, "rejected": 409, "failed": 502, "unavailable": 503}[outcome.state]
+        return _refused(error)  # the ticket ended degraded: nothing verified
+    finally:
+        ctx.bump()
+    outcome = result.outcome
+    status = {"connected": 200, "rejected": 409, "failed": 502, "unavailable": 503,
+              "refused": 409, "busy": 409}[outcome.state]  # fmt: skip
     if status == 200:
         return _view(ctx, account_id)
     with ctx.database.session() as db:
-        current = mt5_accounts.view(db, mt5_accounts.get(db, account_id))
-    return JSONResponse({**current, "error": f"login_{outcome.state}", "message": outcome.detail},
-                        status)  # fmt: skip
+        current = mt5_accounts.view(db, mt5_accounts.get(db, account_id), _allowed(ctx))
+    return JSONResponse({**current, "error": f"login_{outcome.state}", "message": outcome.detail,
+                         "rollback": result.rollback,
+                         "transition": ctx.mt5_transitions.view()}, status)  # fmt: skip
 
 
 @router.post("/{account_id}/deactivate")

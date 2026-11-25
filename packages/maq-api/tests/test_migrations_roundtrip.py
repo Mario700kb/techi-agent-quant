@@ -409,3 +409,89 @@ def test_0012_adds_the_append_only_router_table_and_changes_nothing_else(
         assert _triggers(db) == triggers_before
     finally:
         db.engine.dispose()
+
+
+def test_0013_adds_nullable_provenance_to_market_snapshots_and_changes_nothing_else(
+    db_url: str,
+) -> None:
+    """0013 (v03.4.8, F-02): four NULLable provenance columns and one index on
+    ``market_snapshots``; every other table, index and trigger is unchanged; legacy rows stay NULL
+    (never back-filled); the factory and audit tables stay append-only; a v03.4.7-style INSERT
+    (old columns only) still works on the 0013 schema (rollback compatibility); the downgrade
+    removes only the new columns and index and keeps every row."""
+    from sqlalchemy.exc import DatabaseError
+
+    config = alembic_config(db_url)
+    command.upgrade(config, "0012")
+    legacy_insert = text(
+        "INSERT INTO market_snapshots (instrument, bid, ask, quote_time, observed_at, source,"
+        " data_origin) VALUES ('XAUUSD', 2000.0, 2000.3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,"
+        " 'mt5-gateway', 'demo')"
+    )
+    db = Database(db_url)
+    try:
+        with db.engine.begin() as connection:
+            connection.execute(legacy_insert)  # a quote recorded before 0013
+            connection.execute(text(
+                "INSERT INTO factory_strategy_versions (id, strategy_id, version_label, status,"
+                " engine, instrument, timeframe, spec, registered_at) VALUES (:id, 'SF-T', '0.1',"
+                " 'RESEARCH', 'agent_quant_mt5', 'XAUUSD', 'M5', '{}', CURRENT_TIMESTAMP)"), {"id": "d" * 64})  # fmt: skip
+        before = _schema(db, skip_prefix="market_snapshots")
+        snapshots_before = _schema(db, skip_prefix="~")["market_snapshots"]
+        triggers_before = _triggers(db)
+    finally:
+        db.engine.dispose()
+    command.upgrade(config, "0013")
+    db = Database(db_url)
+    try:
+        assert _schema(db, skip_prefix="market_snapshots") == before  # no other table changed
+        assert _triggers(db) == triggers_before
+        after = _schema(db, skip_prefix="~")["market_snapshots"]
+        added = [c for c in after["columns"] if c not in snapshots_before["columns"]]
+        assert [(name, nullable) for name, _, nullable in added] == [
+            ("broker_server", True), ("broker_company", True), ("account_kind", True),
+            ("account_login_masked", True)]  # fmt: skip
+        assert set(after["indexes"]) - set(snapshots_before["indexes"]) == {
+            (
+                "ix_snapshots_instrument_server_observed",
+                ("instrument", "broker_server", "observed_at"),
+            )
+        }
+        with db.engine.begin() as connection:
+            legacy = connection.execute(text(
+                "SELECT broker_server, broker_company, account_kind, account_login_masked"
+                " FROM market_snapshots")).all()  # fmt: skip
+            assert legacy == [(None, None, None, None)]  # unknown, never back-filled
+            connection.execute(legacy_insert)  # the v03.4.7 code's INSERT still works
+            connection.execute(text(
+                "INSERT INTO market_snapshots (instrument, bid, ask, quote_time, observed_at,"
+                " source, data_origin, broker_server, broker_company, account_kind,"
+                " account_login_masked) VALUES ('XAUUSD', 2000.0, 2000.3, CURRENT_TIMESTAMP,"
+                " CURRENT_TIMESTAMP, 'mt5-gateway', 'demo', 'Test-Demo', 'Test Ltd', 'demo',"
+                " '****001')"))  # fmt: skip
+            old_select = connection.execute(text(
+                "SELECT instrument, bid, ask, source, data_origin FROM market_snapshots")).all()  # fmt: skip
+            assert len(old_select) == 3  # the v03.4.7 columns read as before
+        # (the audit chain's and every factory table's triggers at head: the tests above)
+        refused = ["UPDATE factory_strategy_versions SET status = 'x'",
+                   "DELETE FROM factory_strategy_versions"]  # fmt: skip
+        for statement in refused:
+            with pytest.raises(DatabaseError, match="append-only"), db.engine.begin() as connection:
+                connection.execute(text(statement))
+        assert db.current_revision() == "0013"
+    finally:
+        db.engine.dispose()
+    command.downgrade(config, "0012")
+    db = Database(db_url)
+    try:
+        assert _schema(db, skip_prefix="~")["market_snapshots"] == snapshots_before
+        assert _schema(db, skip_prefix="market_snapshots") == before
+        assert _triggers(db) == triggers_before
+        with db.engine.connect() as connection:
+            assert connection.execute(text("SELECT count(*) FROM market_snapshots")).scalar() == 3
+            assert (
+                connection.execute(text("SELECT count(*) FROM factory_strategy_versions")).scalar()
+                == 1
+            )
+    finally:
+        db.engine.dispose()

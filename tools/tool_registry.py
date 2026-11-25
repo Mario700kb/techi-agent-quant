@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from data.correlation_builder import correlations_from_rates
+from maq_risk.sizing import SizingRefused, VolumeGrid
 from tools import mt5_tools
 
 ToolFunc = Callable[..., Any]
@@ -190,15 +191,16 @@ def _calculate_lot_size(
     # Calculate raw lot size
     raw_volume = risk_amount / (stop_loss_pips * pip_value_per_lot)
 
-    # Clamp to symbol limits
-    volume = max(volume_min, min(volume_max, raw_volume))
+    # v03.4.8: rounded DOWN onto the grid and capped at volume_max; never raised to
+    # volume_min or rounded to the nearest step. Below the minimum lot the answer is 0 lots
+    # with the reason, so the agent cannot read a minimum lot as "within the risk budget".
+    reason: str | None = None
+    try:
+        volume = VolumeGrid.from_spec(info).floor(raw_volume)
+    except SizingRefused as refused:
+        volume, reason = 0.0, f"{refused.code.value}: {refused.detail}"
 
-    # Round to step
-    if volume_step > 0:
-        volume = round(volume / volume_step) * volume_step
-        volume = max(volume_min, volume)
-
-    return {
+    result: dict[str, Any] = {
         "symbol": symbol,
         "risk_amount": risk_amount,
         "stop_loss_pips": stop_loss_pips,
@@ -208,3 +210,6 @@ def _calculate_lot_size(
         "volume_step": volume_step,
         "pip_value_per_lot": pip_value_per_lot,
     }
+    if reason is not None:
+        result["rejected"] = reason
+    return result

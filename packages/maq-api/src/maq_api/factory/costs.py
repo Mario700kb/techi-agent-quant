@@ -6,6 +6,12 @@ weekend of frozen quotes does not look like thousands of samples. The profile is
 count, median, p75, p95 and max of ask - bid in price units. ``representative`` needs ticks
 on at least five distinct weekdays; before that the profile is shown but marked as not
 representative. Nothing here is a cost decision: SF-2 reads a stored profile by its id.
+
+v03.4.8 (F-02): a profile is of ONE broker server. Only quotes whose recorded provenance
+(``market_snapshots.broker_server``, migration 0013) is that server count; rows of unknown
+provenance (NULL: recorded before 0013) and rows of other servers are excluded and only counted
+(``excluded``). Without a server there is no profile. Profiles stored before v03.4.8 keep their
+content and id (append-only); they carry no ``server`` and are of unknown provenance.
 """
 
 from __future__ import annotations
@@ -17,10 +23,11 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import FactoryCostProfile, MarketSnapshot
+from maq_api.market_provenance import server_clause
 
 SOURCE = "mt5-gateway"
 MIN_WEEKDAYS = 5
@@ -40,18 +47,31 @@ def _stats(values: list[float]) -> dict[str, float | int]:
             "p95": round(_q(values, 19), 6), "max": round(max(values), 6)}  # fmt: skip
 
 
-def profile(session: Session, instrument: str, since: datetime | None = None,
-            until: datetime | None = None) -> dict[str, Any]:  # fmt: skip
-    """The spread profile of ``instrument`` (read only)."""
-    # the window uses observed_at (index ix_snapshots_instrument_observed: millions of rows since
-    # SF-2A); a frozen quote repeats its broker tick time in observation order and counts once
-    query = (select(MarketSnapshot.quote_time, MarketSnapshot.bid, MarketSnapshot.ask)
-             .where(MarketSnapshot.instrument == instrument, MarketSnapshot.source == SOURCE)
-             .order_by(MarketSnapshot.observed_at, MarketSnapshot.id))  # fmt: skip
+def _window(query: Any, instrument: str, since: datetime | None,
+            until: datetime | None) -> Any:  # fmt: skip
+    query = query.where(MarketSnapshot.instrument == instrument, MarketSnapshot.source == SOURCE)
     if since is not None:
         query = query.where(MarketSnapshot.observed_at >= since)
     if until is not None:
         query = query.where(MarketSnapshot.observed_at <= until)
+    return query
+
+
+def profile(session: Session, instrument: str, since: datetime | None = None,
+            until: datetime | None = None, *, server: str | None) -> dict[str, Any]:  # fmt: skip
+    """The spread profile of ``instrument`` on broker ``server`` (read only)."""
+    # the window uses observed_at (index ix_snapshots_instrument_server_observed); a frozen quote
+    # repeats its broker tick time in observation order and counts once
+    query = _window(select(MarketSnapshot.quote_time, MarketSnapshot.bid, MarketSnapshot.ask),
+                    instrument, since, until)  # fmt: skip
+    query = query.where(server_clause(server)).order_by(MarketSnapshot.observed_at,
+                                                        MarketSnapshot.id)  # fmt: skip
+    counts = dict(session.execute(_window(
+        select(MarketSnapshot.broker_server, func.count()), instrument, since, until)
+        .group_by(MarketSnapshot.broker_server)).all())  # fmt: skip
+    excluded = {"unknown_provenance": int(counts.get(None, 0)),
+                "other_servers": sum(int(n) for k, n in counts.items()
+                                     if k is not None and k != server)}  # fmt: skip
     by_hour: dict[int, list[float]] = defaultdict(list)
     seen_time = None
     days: set[str] = set()
@@ -76,6 +96,7 @@ def profile(session: Session, instrument: str, since: datetime | None = None,
     trading_weekdays = sorted(d for d in weekdays if d < 5)
     return {
         "instrument": instrument, "source": SOURCE, "unit": "price (ask - bid)",
+        "server": server, "provenance": "market_snapshots.broker_server", "excluded": excluded,
         "window_start": first.isoformat() if first else None,
         "window_end": last.isoformat() if last else None,
         "rows_read": rows, "repeated_ticks": repeats, "invalid": invalid, "samples": len(values),
@@ -87,11 +108,13 @@ def profile(session: Session, instrument: str, since: datetime | None = None,
 
 
 def store(session: Session, instrument: str, operator: str | None,
-          since: datetime | None = None) -> FactoryCostProfile:  # fmt: skip
-    """Store the current profile; the id is the SHA-256 of its content (same data, same id)."""
-    data = profile(session, instrument, since=since)
+          since: datetime | None = None, *, server: str | None) -> FactoryCostProfile:  # fmt: skip
+    """Store the current profile of ``server``; the id is the SHA-256 of its content."""
+    if not server:
+        raise ValueError("no broker server: activate a DEMO account or name the server")
+    data = profile(session, instrument, since=since, server=server)
     if not data["samples"]:
-        raise ValueError(f"no recorded quotes for {instrument}")
+        raise ValueError(f"no recorded quotes of server {server!r} for {instrument}")
     digest = hashlib.sha256(
         json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -116,6 +139,7 @@ def stored(session: Session, instrument: str | None = None) -> list[dict[str, An
     return [{"id": r.id, "instrument": r.instrument, "window_start": r.window_start.isoformat(),
              "window_end": r.window_end.isoformat(), "samples": r.samples,
              "representative": bool((r.profile or {}).get("representative")),
+             "server": (r.profile or {}).get("server"),  # None: stored before v03.4.8 (unknown)
              "median": ((r.profile or {}).get("overall") or {}).get("median"),
              "created_at": r.created_at.isoformat(), "created_by": r.created_by}
             for r in session.scalars(query)]  # fmt: skip

@@ -740,6 +740,15 @@
   "analysis/requests": [],
   "broker": {
     "account": null,
+    "account_transition": {
+      "account_label": null,
+      "detail": null,
+      "last": null,
+      "operation": null,
+      "since": "2026-11-25T16:35:49.056288+00:00",
+      "started_at": null,
+      "state": "idle"
+    },
     "available_symbols": null,
     "checked_at": null,
     "configured": false,
@@ -868,10 +877,23 @@
   },
   "config/mt5-accounts": {
     "accounts": [],
+    "demo_servers": [
+      "ICMarketsSC-Demo",
+      "MetaQuotes-Demo"
+    ],
     "gateway_admin": false,
     "notice": "DEMO accounts only. Activating logs the MT5 terminal into the account; a REAL account is refused and never kept. Orders stay locked.",
     "reauth_expires_at": null,
-    "reauth_window_seconds": 300
+    "reauth_window_seconds": 300,
+    "transition": {
+      "account_label": null,
+      "detail": null,
+      "last": null,
+      "operation": null,
+      "since": "2026-11-25T16:35:49.056288+00:00",
+      "started_at": null,
+      "state": "idle"
+    }
   },
   "crypto/BTCUSDT/bars": {
     "available": false,
@@ -1073,7 +1095,7 @@
     "symbols": {}
   },
   "crypto/ticks": {
-    "observed_at": "2026-11-25T11:58:37.942741Z",
+    "observed_at": "2026-11-25T16:35:49.421306Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -1114,7 +1136,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-25T11:58:37.702870Z"
+      "ts": "2026-11-25T16:35:49.170620Z"
     }
   ],
   "events/engine": {
@@ -1126,13 +1148,20 @@
     "by_hour": {},
     "days": 0,
     "days_window": 28,
+    "excluded": {
+      "other_servers": 0,
+      "unknown_provenance": 0
+    },
     "instrument": "XAUUSD",
     "invalid": 0,
     "overall": null,
+    "provenance": "market_snapshots.broker_server",
     "repeated_ticks": 0,
     "representative": false,
     "rows_read": 0,
     "samples": 0,
+    "server": null,
+    "server_basis": null,
     "source": "mt5-gateway",
     "unit": "price (ask - bid)",
     "weekdays": [],
@@ -1142,6 +1171,54 @@
   "factory/cost-profiles": [],
   "factory/strategies": {
     "bundled": [
+      {
+        "backtest_ready": false,
+        "blockers": [
+          "C-01 needs evidence: MT5 iMA(EMA, close) parity on the M5 SOURCE export of the same server (tolerance 0.01 USD/oz): the canonical formula is verified there; on H1 only the derivation is checked (point in time, complete buckets)",
+          "C-02 needs evidence: MT5 iRSI(14) parity on the M5 SOURCE export of the same server (tolerance 0.1 RSI points): the canonical formula is verified there; on H1 only the derivation is checked (point in time, complete buckets)",
+          "C-03 needs evidence: MT5 iATR(14) parity on the M5 SOURCE export of the same server (tolerance 0.01 USD/oz): the canonical formula is verified there; on H1 only the derivation is checked (point in time, complete buckets)",
+          "C-07 needs evidence: Bid basis confirmed on the M5 SOURCE history export (bar prices compared with recorded bid quotes); the H1 bid basis follows from the derivation and is not measured separately",
+          "C-16 needs evidence: evidence_spread_profile PASS for the server and the account type: >= 5 trading days of MT5 ticks or a live quote log of that server, every open hour covered, and the operator's confirmation that the quotes are the account type's executable prices",
+          "C-18 needs evidence: Commission per lot (round trip) and swap long/short for XAUUSD verified from the broker and recorded with their source before the backtest"
+        ],
+        "engine": "agent_quant_mt5",
+        "evidence_needed": 6,
+        "file": "SF-XAU-H1-MOM-001.v0.4.yaml",
+        "instrument": "XAUUSD",
+        "open_conventions": 0,
+        "registered": false,
+        "status": "RESEARCH",
+        "strategy_id": "SF-XAU-H1-MOM-001",
+        "timeframe": "H1",
+        "type": "momentum_trend_continuation",
+        "valid": true,
+        "version": "0.4",
+        "version_id": "4416e15f0c7db6db04d104a5e2b89d13535372d2be7ef9f9dec3ea2d89bc4812"
+      },
+      {
+        "backtest_ready": false,
+        "blockers": [
+          "C-01 needs evidence: MT5 iMA(EMA, close) parity on the M5 SOURCE export of the same server (tolerance 0.01 USD/oz): the canonical formula is verified there; on M15 only the derivation is checked (point in time, complete buckets)",
+          "C-02 needs evidence: MT5 iRSI(14) parity on the M5 SOURCE export of the same server (tolerance 0.1 RSI points): the canonical formula is verified there; on M15 only the derivation is checked (point in time, complete buckets)",
+          "C-03 needs evidence: MT5 iATR(14) parity on the M5 SOURCE export of the same server (tolerance 0.01 USD/oz): the canonical formula is verified there; on M15 only the derivation is checked (point in time, complete buckets)",
+          "C-07 needs evidence: Bid basis confirmed on the M5 SOURCE history export (bar prices compared with recorded bid quotes); the M15 bid basis follows from the derivation and is not measured separately",
+          "C-16 needs evidence: evidence_spread_profile PASS for the server and the account type: >= 5 trading days of MT5 ticks or a live quote log of that server, every open hour covered, and the operator's confirmation that the quotes are the account type's executable prices",
+          "C-18 needs evidence: Commission per lot (round trip) and swap long/short for XAUUSD verified from the broker and recorded with their source before the backtest"
+        ],
+        "engine": "agent_quant_mt5",
+        "evidence_needed": 6,
+        "file": "SF-XAU-M15-MOM-001.v0.4.yaml",
+        "instrument": "XAUUSD",
+        "open_conventions": 0,
+        "registered": false,
+        "status": "RESEARCH",
+        "strategy_id": "SF-XAU-M15-MOM-001",
+        "timeframe": "M15",
+        "type": "momentum_trend_continuation",
+        "valid": true,
+        "version": "0.4",
+        "version_id": "5340e645e332c8667ae9cfd4f80c00a7bc9cff702e0607435c09c80708223e70"
+      },
       {
         "backtest_ready": false,
         "blockers": [
@@ -1259,7 +1336,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-11-25T11:58:38.030691Z",
+    "ran_at": "2026-11-25T16:35:49.544757Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -1289,7 +1366,7 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-25T11:58:37.790234Z",
+        "checked_at": "2026-11-25T16:35:49.260318Z",
         "detail": "maq-api, uptime 0s",
         "detail_msg": {
           "code": "health.backend_uptime",
@@ -1302,10 +1379,10 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-25T11:58:37.790234Z",
+        "checked_at": "2026-11-25T16:35:49.260318Z",
         "detail": "sqlite",
         "detail_msg": null,
-        "latency_ms": 0.08724999497644603,
+        "latency_ms": 0.07212499622255564,
         "name": "database",
         "state": "ok"
       },
@@ -1318,7 +1395,7 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-25T11:58:37.790234Z",
+        "checked_at": "2026-11-25T16:35:49.260318Z",
         "detail": "config/ is valid",
         "detail_msg": {
           "code": "health.config_valid",
@@ -1331,7 +1408,7 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-25T11:58:37.790234Z",
+        "checked_at": "2026-11-25T16:35:49.260318Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "detail_msg": {
           "code": "health.execution_disabled",
@@ -1437,11 +1514,11 @@
     ],
     "recent_errors": [],
     "restart_required": null,
-    "schema_head": "0012",
-    "schema_revision": "0012",
-    "started_at": "2026-11-25T11:58:37.579370Z",
+    "schema_head": "0013",
+    "schema_revision": "0013",
+    "started_at": "2026-11-25T16:35:49.033198Z",
     "status": "ok",
-    "uptime_seconds": 0.210861,
+    "uptime_seconds": 0.227118,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -1759,7 +1836,7 @@
     }
   ],
   "market/ticks": {
-    "observed_at": "2026-11-25T11:58:37.875789Z",
+    "observed_at": "2026-11-25T16:35:49.351426Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -1856,6 +1933,15 @@
     },
     "broker": {
       "account": null,
+      "account_transition": {
+        "account_label": null,
+        "detail": null,
+        "last": null,
+        "operation": null,
+        "since": "2026-11-25T16:35:49.056288+00:00",
+        "started_at": null,
+        "state": "idle"
+      },
       "available_symbols": null,
       "checked_at": null,
       "configured": false,
@@ -1905,7 +1991,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-25T11:58:37.783161Z",
+    "generated_at": "2026-11-25T16:35:49.253897Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -1946,13 +2032,13 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-25T11:58:37.702870Z"
+        "ts": "2026-11-25T16:35:49.170620Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-25T11:58:37.781559Z",
+        "checked_at": "2026-11-25T16:35:49.251861Z",
         "detail": "maq-api, uptime 0s",
         "detail_msg": {
           "code": "health.backend_uptime",
@@ -1965,10 +2051,10 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-25T11:58:37.781559Z",
+        "checked_at": "2026-11-25T16:35:49.251861Z",
         "detail": "sqlite",
         "detail_msg": null,
-        "latency_ms": 0.7652919885003939,
+        "latency_ms": 0.9367090096930042,
         "name": "database",
         "state": "ok"
       },
@@ -1981,7 +2067,7 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-25T11:58:37.781559Z",
+        "checked_at": "2026-11-25T16:35:49.251861Z",
         "detail": "config/ is valid",
         "detail_msg": {
           "code": "health.config_valid",
@@ -1994,7 +2080,7 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-25T11:58:37.781559Z",
+        "checked_at": "2026-11-25T16:35:49.251861Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "detail_msg": {
           "code": "health.execution_disabled",
@@ -2311,8 +2397,8 @@
     },
     "database": {
       "backend": "sqlite",
-      "head": "0012",
-      "revision": "0012"
+      "head": "0013",
+      "revision": "0013"
     },
     "gateway": {
       "configured": false,
@@ -2323,9 +2409,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-11-25T11:58:37.914712Z",
+    "generated_at": "2026-11-25T16:35:49.389020Z",
     "restart_required": null,
-    "started_at": "2026-11-25T11:58:37.579370Z",
+    "started_at": "2026-11-25T16:35:49.033198Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -2371,7 +2457,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.335342
+    "uptime_seconds": 0.355822
   },
   "settings": {
     "agents": [

@@ -24,7 +24,6 @@ The crypto risk profile (``config/engines/binance_spot.yaml``) applies to each l
 from __future__ import annotations
 
 import logging
-import math
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -33,6 +32,7 @@ from sqlalchemy import select
 
 from maq_api.db.models import AgentOutput, AnalysisRequest, DashboardSetting, SignalPaperTrade
 from maq_api.status import ConnectionState, EventCategory, Severity
+from maq_risk.sizing import SizingRefused, VolumeGrid, floor_to_step
 
 log = logging.getLogger(__name__)
 
@@ -297,7 +297,10 @@ class CryptoStrategy:
                 return f"skipped: risk ({', '.join(notes)})"
             balance = float(state["balance"])
             per_trade *= multiplier
-            step = float(spec["volume_step"])
+            try:  # v03.4.8: the shared grid (no default, rounded down, capped at volume_max)
+                grid = VolumeGrid.from_spec(spec)
+            except SizingRefused as error:
+                return f"skipped: {error}"
             # the loss at the stop includes both fees, so it never exceeds the risk budget
             per_unit = (fill - stop) + signal_paper.SPOT_FEE_RATE * (fill + stop)
             by_risk = balance * per_trade / per_unit
@@ -306,9 +309,8 @@ class CryptoStrategy:
             if cap is not None:
                 cash = min(cash, balance * cap)
             by_cash = cash / (fill * (1 + signal_paper.SPOT_FEE_RATE))
-            units = math.floor(min(by_risk, by_cash) / step + 1e-9) * step
-            units = round(units, 8)
-            if units < float(spec["volume_min"]) or units * fill < float(spec["min_notional"]):
+            units = min(floor_to_step(min(by_risk, by_cash), grid.volume_step), grid.upper)
+            if grid.below_minimum(units) or units * fill < float(spec["min_notional"]):
                 return "skipped: below Binance's minimum order"
             loss = units * (fill - stop) + signal_paper.SPOT_FEE_RATE * units * (fill + stop)
             trade = SignalPaperTrade(

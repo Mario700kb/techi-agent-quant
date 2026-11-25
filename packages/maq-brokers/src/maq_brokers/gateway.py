@@ -21,6 +21,7 @@ from pydantic import TypeAdapter
 from maq_brokers import events as _broker_events  # noqa: F401  (registers event kinds)
 from maq_brokers.base import (
     AccountNotAllowedError,
+    AccountTransitionError,
     BrokerConnectionError,
     BrokerError,
     BrokerRejection,
@@ -38,6 +39,7 @@ from maq_core.domain import (
     OrderResult,
     Position,
     RejectReason,
+    Side,
     SymbolSpec,
     Tick,
     Timeframe,
@@ -139,6 +141,18 @@ class Mt5GatewayBroker:
             f"/bars/{symbol}", params={"timeframe": timeframe.value, "count": count}
         )
         return _BARS.validate_python(data)
+
+    async def calculate_margin(self, symbol: str, side: Side, volume: float,
+                               price: float | None = None) -> float:  # fmt: skip
+        """The terminal's ``order_calc_margin`` via the read-only ``/symbols/{symbol}/margin``."""
+        params: dict[str, Any] = {"side": side.value, "volume": volume}
+        if price is not None:
+            params["price"] = price
+        data = await self._get(f"/symbols/{symbol}/margin", params=params)
+        margin = data.get("margin") if isinstance(data, dict) else None
+        if isinstance(margin, bool) or not isinstance(margin, int | float) or margin < 0:
+            raise BrokerConnectionError(f"the gateway returned no margin for {symbol}")
+        return float(margin)
 
     async def available_symbols(self) -> list[str]:
         data = await self._get("/symbols")
@@ -314,6 +328,10 @@ class Mt5GatewayBroker:
         if response.status_code == 423 and error_code == "account_not_demo":
             kind = body.get("account_kind", "unknown") if isinstance(body, dict) else "unknown"
             raise AccountNotAllowedError(str(kind))
+        if response.status_code == 423 and error_code in ("account_switching", "account_degraded"):
+            state = body.get("session_state", "") if isinstance(body, dict) else ""
+            raise AccountTransitionError(str(state or error_code), str(body.get("detail") or "")
+                                         if isinstance(body, dict) else "")  # fmt: skip
         if response.status_code == 403 and error_code == "execution_locked":
             raise _refused_by_gateway(method, path, body)
         if response.status_code in (401, 403):

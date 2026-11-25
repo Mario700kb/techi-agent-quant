@@ -63,7 +63,7 @@ If REJECT, set "order" to null.
 RULES:
 - NEVER guess lot sizes. Always check symbol_info for volume_min and volume_step.
 - NEVER exceed free margin. Check account_info first.
-- Round volume to symbol's volume_step.
+- Round volume DOWN to symbol's volume_step. Below volume_min, REJECT: never raise it to the minimum.
 - Calculate SL/TP as actual prices, not pips.
 - Be conservative. When in doubt, REJECT.
 """

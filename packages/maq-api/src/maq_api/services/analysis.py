@@ -65,6 +65,7 @@ from sqlalchemy.orm import Session
 
 from maq_api.db.models import Agent, AiAccount, AnalysisRequest, DashboardSetting
 from maq_api.db.session import Database
+from maq_api.market_provenance import AccountIdentity
 from maq_api.redaction import redact
 from maq_api.services import ai_accounts, ai_costs, api_agents
 from maq_api.services import providers as ai_providers
@@ -308,16 +309,34 @@ class AnalysisService:
         ).order_by(AiAccount.updated_at)).all()  # fmt: skip
         return {row.provider: row for row in rows}
 
-    def usage_limits(self, session: Session, agent_ids: list[str]) -> dict[str, str]:
-        """Agent id -> reason, for selected agents whose account reached its daily limit."""
+    def usage_limits(self, session: Session, agent_ids: list[str], *,
+                     scheduled: bool = True) -> dict[str, str]:  # fmt: skip
+        """Agent id -> reason, for selected agents whose account reached its daily limit.
+
+        ``scheduled=False`` (a manual run, a crypto veto: anything the schedule did not start) also
+        keeps the calls of the scheduled runs still planned today (``analysis_schedule.
+        reserved_calls``; v03.4.8, S-02): such a run may only use what is left after that reserve,
+        so it can never starve the schedule. The limit itself is never raised."""
+        reserved: dict[str, int] = {}
+        if not scheduled:
+            from maq_api.services import analysis_schedule
+
+            reserved = analysis_schedule.reserved_calls(session)
         out: dict[str, str] = {}
         for name, account in self.enabled_accounts(session).items():
             if name not in agent_ids:
                 continue
             used = ai_accounts.calls_today(session, account.id)
-            if used >= account.daily_call_limit:
-                out[name] = (f"daily limit reached ({used}/{account.daily_call_limit} real calls "
+            limit = account.daily_call_limit
+            keep = reserved.get(name, 0)
+            if used >= limit:
+                out[name] = (f"daily limit reached ({used}/{limit} real calls "
                              "today, UTC); change it in Settings → AI Providers")  # fmt: skip
+            elif used + keep >= limit:
+                out[name] = (f"the {limit - used} call(s) left of the daily limit ({used}/{limit} "
+                             f"used today, UTC) are reserved for the {keep} scheduled run(s) still "
+                             "planned today; lower the schedule's daily maximum or raise the "
+                             "limit in Settings → AI Providers")  # fmt: skip
         return out
 
     @staticmethod
@@ -383,7 +402,10 @@ class AnalysisService:
         agents: list[str],
         cost_per_call: dict[str, float] | None = None,
         idempotency_key: str | None = None,
+        scheduled: bool = False,
     ) -> tuple[AnalysisRequest, str | None]:
+        """``scheduled``: started by ``AnalysisScheduler`` (its runs draw on the calls the other
+        runs must leave to it, see ``usage_limits``)."""
         instrument = instrument.strip().upper()
         if not _SYMBOL.match(instrument):
             raise AnalysisError("invalid", f"not an instrument symbol: {instrument!r}")
@@ -411,7 +433,7 @@ class AnalysisService:
             if halt is not None:  # crypto plan phase 0: no paid call for a stopped engine
                 raise AnalysisError("halted", halt.reason())
         if paid:
-            limited = self.usage_limits(session, chosen)
+            limited = self.usage_limits(session, chosen, scheduled=scheduled)
             if limited:
                 raise AnalysisError(
                     "usage_limit", "; ".join(f"{a}: {r}" for a, r in limited.items())
@@ -479,7 +501,13 @@ class AnalysisService:
         return request, code
 
     def confirm(
-        self, session: Session, request_id: str, *, code: str, acknowledge_costs: bool
+        self,
+        session: Session,
+        request_id: str,
+        *,
+        code: str,
+        acknowledge_costs: bool,
+        scheduled: bool = False,
     ) -> AnalysisRequest:
         request = self._get(session, request_id)
         if request.state != "awaiting_confirmation":
@@ -504,7 +532,8 @@ class AnalysisService:
             raise AnalysisError("invalid", "wrong confirmation code")
         if self.active(session) is not None:
             raise AnalysisError("busy", "another analysis is queued or running")
-        limited = self.usage_limits(session, list(request.agents.get("ids", [])))
+        limited = self.usage_limits(session, list(request.agents.get("ids", [])),
+                                    scheduled=scheduled)  # fmt: skip
         if limited:  # requests waiting for confirmation are not counted until they run
             raise AnalysisError("usage_limit", "; ".join(f"{a}: {r}" for a, r in limited.items()))
         request.confirmation_hash = None  # single use
@@ -612,10 +641,15 @@ class AnalysisService:
             )
         snap = self.monitor.snapshot
         broker = self.monitor._broker
+        hold = self.monitor.held()  # v03.4.8: an MT5 account switch runs or failed
+        if hold is not None and paid:
+            raise AnalysisError("no_data", f"market data unavailable: {hold}")
         live = (
-            snap.state in (ConnectionState.CONNECTED, ConnectionState.STALE) and broker is not None
+            snap.state in (ConnectionState.CONNECTED, ConnectionState.STALE)
+            and broker is not None
+            and hold is None
         )
-        why_synthetic = f"the MT5 Demo gateway is {snap.state.value.replace('_', ' ')}"
+        why_synthetic = hold or f"the MT5 Demo gateway is {snap.state.value.replace('_', ' ')}"
         if live and snap.account is not None and snap.account.kind.value == "demo":
             assert broker is not None
             symbol = resolve_symbol(
@@ -638,8 +672,22 @@ class AnalysisService:
                     why_synthetic = f"Demo market data unavailable ({type(error).__name__})"
                 else:
                     extra = await self._fresh_extras(broker, symbol, timeframe)
-                    return self._demo_context(instrument, timeframe, paid, symbol, spec, tick, bars,
-                                              extra)  # fmt: skip
+                    # F-02/F-07: the data must come from the account the monitor observed; a
+                    # switch during the reads (or an unconfirmable account) yields no run data.
+                    observed = snap.identity
+                    confirmed = await self.monitor.read_identity()
+                    if (
+                        observed is not None
+                        and confirmed is not None
+                        and confirmed.same_account(observed)
+                    ):
+                        return self._demo_context(instrument, timeframe, paid, symbol, spec, tick,
+                                                  bars, extra, identity=confirmed)  # fmt: skip
+                    if paid:
+                        raise AnalysisError("no_data", "market data unavailable: the MT5 account "
+                                            "changed or could not be confirmed while the data "
+                                            "were read; nothing was sent to a provider")  # fmt: skip
+                    why_synthetic = "the MT5 account could not be confirmed during the read"
         if paid:
             raise AnalysisError("no_data", "market data unavailable: the MT5 Demo gateway is not connected "
                                 f"({snap.state.value}); research runs need live, fresh DEMO data")  # fmt: skip
@@ -824,6 +872,7 @@ class AnalysisService:
     def _demo_context(
         self, instrument: str, timeframe: str, paid: bool, symbol: str, spec: Any, tick: Any,
         bars: list[Any], extra: dict[str, Any] | None = None,
+        identity: AccountIdentity | None = None,
     ) -> MarketContext:  # fmt: skip
         snap = self.monitor.snapshot
         now = datetime.now(UTC)
@@ -897,6 +946,9 @@ class AnalysisService:
             "last_bar_time": _iso(last_bar), "bars_current": bars_ok, "bars_detail": bars_why,
             "server_time": snap.server_time, "snapshot_taken_at": _iso(now),
         }  # fmt: skip
+        if identity is not None:  # v03.4.8 F-07: the broker account the data were read under
+            provenance.update(broker_server=identity.server, broker_company=identity.company,
+                              account_login_masked=identity.login_masked)  # fmt: skip
         return MarketContext(snapshot, "mt5-gateway", verdict.age_seconds, DataOrigin.DEMO,
                              positions=_legacy_positions(snap.positions),
                              daily_stats=_daily_stats(snap), provenance=provenance)  # fmt: skip
@@ -1088,6 +1140,10 @@ class AnalysisService:
                 "max_position_fraction": profile.paper.max_position_fraction,
                 "default_ttl_minutes": profile.paper.default_ttl_minutes,
             } if profile is not None else {})  # fmt: skip
+            # v03.4.8: the margin in use after the trade, as a share of the PAPER equity (strict
+            # default when the config cannot be read).
+            paper_cfg["max_margin_usage"] = (risk_model.pre_trade.max_margin_usage
+                                             if risk_model is not None else 0.5)  # fmt: skip
             # F17-B3: the swing levels come from the completed bars and the forming bar.
             bars = list((snapshot or {}).get("rates") or [])
             if (snapshot or {}).get("forming_bar"):
@@ -1108,7 +1164,9 @@ class AnalysisService:
             log.exception("paper trade could not be opened")
             return {"opened": False, "reason": f"error: {type(error).__name__}"}
         if isinstance(result, str):
-            return {"opened": False, "reason": result}
+            code = getattr(result, "code", None)
+            return {"opened": False, "reason": str(result),
+                    **({"reason_code": code} if code else {})}  # fmt: skip
         return {"opened": True, "trade_id": result.id}
 
     def _call_once(

@@ -202,3 +202,171 @@ def test_an_unexpected_error_is_visible(paid: TestClient) -> None:
     with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
         assert len(db.scalars(select(SystemEvent).where(
             SystemEvent.code == "analysis_schedule_skipped")).all()) == 1  # fmt: skip
+
+
+# --------------------------------------------------------------------------- v03.4.8 (S-02)
+# The schedule's calls are reserved: a manual run (or any run the schedule did not start) may only
+# use what is left of an account's daily limit after the scheduled runs still planned today. No
+# limit is raised; the scheduled runs themselves keep exactly the old rule.
+
+
+def _put_setting(client: TestClient, key: str, value: dict[str, Any]) -> None:
+    from maq_api.db.models import DashboardSetting
+
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        row = db.get(DashboardSetting, key)
+        if row is None:
+            db.add(DashboardSetting(key=key, value=value))
+        else:
+            row.value = value
+
+
+def _sched_requests(client: TestClient, count: int, at: datetime, prefix: str = "sched-") -> None:
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        for i in range(count):
+            db.add(AnalysisRequest(instrument="EURUSD", timeframe="M15", mode="research",
+                                   agents={"ids": ["gpt"]}, state="completed", paid_calls=1,
+                                   idempotency_key=f"{prefix}{i:024d}", created_at=at))  # fmt: skip
+
+
+SCHEDULE = {"enabled": True, "interval_minutes": 30, "instruments": ["EURUSD"],
+            "timeframe": "M15", "agents": ["claude", "gpt", "deepseek", "gemini"],
+            "max_runs_per_day": 40}  # fmt: skip
+
+
+def test_planned_runs_are_bounded_by_the_daily_maximum_and_the_cycles_left(
+    client: TestClient,
+) -> None:
+    """The live case of 2026-11-25 15:44 UTC: 28 scheduled runs done, next cycle 15:52, every
+    30 min -> 17 cycles before midnight, but only 12 of the daily maximum of 40 are left."""
+    from maq_api.services import analysis_schedule as sched
+
+    now = datetime(2026, 11, 25, 15, 44, tzinfo=UTC)
+    _put_setting(client, "analysis_schedule", SCHEDULE)
+    _put_setting(client, "analysis_schedule_state",
+                 {"queue": [], "next_run_at": "2026-11-25T15:52:57+00:00"})  # fmt: skip
+    _sched_requests(client, 28, now - timedelta(hours=1))
+    _sched_requests(client, 5, now - timedelta(days=1), prefix="sched-y")  # yesterday: not counted
+    _sched_requests(client, 3, now - timedelta(minutes=5), prefix="ui-")  # manual: not counted
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        assert sched.runs_today(db, now) == 28
+        assert sched.planned_runs(db, now) == 12
+        assert sched.reserved_calls(db, now) == dict.fromkeys(SCHEDULE["agents"], 12)
+        late = datetime(2026, 11, 25, 22, 10, tzinfo=UTC)  # 22:10: cycles 22:10 ... 23:40 -> 4
+        assert sched.planned_runs(db, late) == 4
+        assert sched.planned_runs(db, datetime(2026, 11, 25, 23, 59, tzinfo=UTC)) == 1
+    _put_setting(client, "analysis_schedule_state",
+                 {"queue": [], "next_run_at": "2026-11-26T00:05:00+00:00"})  # fmt: skip
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        assert sched.planned_runs(db, datetime(2026, 11, 25, 23, 50, tzinfo=UTC)) == 0
+    _put_setting(client, "analysis_schedule", {**SCHEDULE, "enabled": False})
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        assert sched.reserved_calls(db, now) == {}  # schedule off: nothing is reserved
+
+
+def test_both_profiles_add_up_per_agent(client: TestClient) -> None:
+    from maq_api.services import analysis_schedule as sched
+
+    now = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
+    _put_setting(client, "analysis_schedule", {**SCHEDULE, "max_runs_per_day": 10})
+    _put_setting(client, "analysis_schedule_crypto",
+                 {**SCHEDULE, "instruments": ["BTCUSDT", "ETHUSDT"], "agents": ["gpt", "claude"],
+                  "interval_minutes": 240, "max_runs_per_day": 50})  # fmt: skip
+    with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        # crypto: cycles 12:00, 16:00, 20:00 x 2 instruments = 6 (< 50)
+        assert sched.planned_runs(db, now, sched.CRYPTO_PROFILE) == 6
+        assert sched.reserved_calls(db, now) == {"claude": 16, "gpt": 16, "deepseek": 10,
+                                                 "gemini": 10}  # fmt: skip
+
+
+class _Account:
+    def __init__(self, name: str, limit: int) -> None:
+        self.id, self.daily_call_limit = f"acct-{name}", limit
+        self.name, self.timeout_seconds = f"{name} test", 30
+
+
+def _limits(paid: TestClient, monkeypatch: pytest.MonkeyPatch, used: dict[str, int],
+            limit: int) -> None:  # fmt: skip
+    from maq_api.services import ai_accounts
+
+    service = paid.app.state.context.analysis  # type: ignore[attr-defined]
+    accounts = {name: _Account(name, limit) for name in ("gpt", "deepseek")}
+    monkeypatch.setattr(service, "enabled_accounts", lambda session: accounts)
+    monkeypatch.setattr(ai_accounts, "calls_today",
+                        lambda session, account_id, now=None: used[account_id])  # fmt: skip
+
+
+def _manual(paid: TestClient) -> Any:
+    from maq_api.services.analysis import AnalysisError
+
+    service = paid.app.state.context.analysis  # type: ignore[attr-defined]
+    with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        try:
+            request, _code = service.create(db, instrument="EURUSD", timeframe="M15",
+                                            mode="research", agents=["gpt", "deepseek"])  # fmt: skip
+        except AnalysisError as error:
+            db.rollback()
+            return error
+        return request.state
+
+
+def test_a_manual_run_cannot_take_the_calls_the_schedule_still_needs(
+    paid: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    quote_check_at_the_real_time(paid, monkeypatch)
+    used = {"acct-gpt": 3, "acct-deepseek": 3}
+    _limits(paid, monkeypatch, used, limit=5)
+    assert _manual(paid) == "awaiting_confirmation"  # no schedule: the plain limit, as before
+    enable(paid, max_runs_per_day=1)  # one scheduled run still planned today: 1 call reserved
+    assert _manual(paid) == "awaiting_confirmation"  # 3 used + 1 reserved < 5
+    used.update({"acct-gpt": 4})
+    refused = _manual(paid)
+    assert refused.code == "usage_limit"
+    assert "gpt: the 1 call(s) left of the daily limit (4/5 used today, UTC) are reserved for " \
+           "the 1 scheduled run(s) still planned today" in str(refused)  # fmt: skip
+    assert "deepseek" not in str(refused)
+    # the schedule itself still runs on the last call (its own rule is unchanged) ...
+    assert tick(paid) == "started"
+    wait_idle(paid)
+    # ... and once its daily maximum is used, nothing is reserved any more
+    assert _manual(paid) == "awaiting_confirmation"
+    used.update({"acct-gpt": 5})
+    assert "daily limit reached (5/5" in str(_manual(paid))
+
+
+def test_the_reserve_is_also_checked_at_confirmation(
+    paid: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from maq_api.services.analysis import AnalysisError
+
+    used = {"acct-gpt": 0, "acct-deepseek": 0}
+    _limits(paid, monkeypatch, used, limit=3)
+    service = paid.app.state.context.analysis  # type: ignore[attr-defined]
+    with paid.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        request, code = service.create(db, instrument="EURUSD", timeframe="M15", mode="research",
+                                       agents=["gpt"])  # fmt: skip
+        request_id = request.id
+    enable(paid, max_runs_per_day=2)  # turned on while the request waits: 2 calls reserved
+    used.update({"acct-gpt": 1})
+    session = paid.app.state.context.database.session  # type: ignore[attr-defined]
+    with session() as db, pytest.raises(AnalysisError) as raised:
+        service.confirm(db, request_id, code=code or "", acknowledge_costs=True)
+    assert raised.value.code == "usage_limit" and "reserved for the 2 scheduled" in str(
+        raised.value
+    )
+
+
+def test_the_scheduled_run_is_refused_only_at_the_limit_itself(
+    paid: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The scheduler draws on the reserve: at 4/5 it starts, at 5/5 it is refused as before."""
+    quote_check_at_the_real_time(paid, monkeypatch)
+    used = {"acct-gpt": 4, "acct-deepseek": 0}
+    _limits(paid, monkeypatch, used, limit=5)
+    enable(paid, max_runs_per_day=10)
+    assert tick(paid) == "started"
+    wait_idle(paid)
+    used.update({"acct-gpt": 5})
+    assert tick(paid, datetime.now(UTC) + timedelta(minutes=16)) == "refused"
+    state = paid.get(URL).json()["state"]
+    assert "gpt: daily limit reached (5/5" in state["last_result"]

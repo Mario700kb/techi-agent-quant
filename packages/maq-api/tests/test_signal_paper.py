@@ -32,9 +32,15 @@ class FakeMonitor:
 
     def __init__(self) -> None:
         self.snapshot = SimpleNamespace(
-            quotes={}, specs={"EURUSD": dict(EURUSD)}, account=SimpleNamespace(currency="USD")
+            quotes={},
+            specs={"EURUSD": dict(EURUSD)},
+            account=SimpleNamespace(currency="USD", leverage=500),
         )
         self.fresh = True
+        self.account_problem: Any = None  # v03.4.8: what account_freshness answers
+
+    def account_freshness(self, *, now: datetime | None = None) -> Any:
+        return self.account_problem
 
     def quote(self, bid: float, ask: float, instrument: str = "EURUSD") -> None:
         self.snapshot.quotes[instrument] = SimpleNamespace(

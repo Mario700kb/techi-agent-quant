@@ -14,7 +14,12 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from maq_api.db.models import FactoryCostProfile, FactoryStrategyVersion, MarketSnapshot
+from maq_api.db.models import (
+    BrokerAccount,
+    FactoryCostProfile,
+    FactoryStrategyVersion,
+    MarketSnapshot,
+)
 from maq_api.factory import costs
 from maq_api.factory.spec import StrategySpec, load
 
@@ -324,9 +329,13 @@ MONDAY = datetime(2026, 11, 23, 8, 0, tzinfo=UTC)
 
 
 def quotes(db: Any, rows: list[tuple[datetime, float, float]], instrument: str = "XAUUSD") -> None:
-    for t, bid, ask in rows:
+    for (
+        t,
+        bid,
+        ask,
+    ) in rows:  # recorded under the gateway's account on Test-Demo (v03.4.8 provenance)
         db.add(MarketSnapshot(instrument=instrument, bid=bid, ask=ask, quote_time=t,
-                              source="mt5-gateway", data_origin="demo"))  # fmt: skip
+                              source="mt5-gateway", data_origin="demo", broker_server="Test-Demo"))  # fmt: skip
     db.flush()
 
 
@@ -342,7 +351,7 @@ def test_frozen_quotes_count_once_and_hours_are_profiled(
                     for i, s in enumerate([0.20, 0.30, 0.40, 0.30])])  # fmt: skip
         quotes(db, [(MONDAY + timedelta(hours=1), 2000.0, 1999.0)])  # ask < bid: invalid
         quotes(db, [(MONDAY, 1.1, 1.2)], instrument="EURUSD")
-        data = costs.profile(db, "XAUUSD")
+        data = costs.profile(db, "XAUUSD", server="Test-Demo")
     assert data["rows_read"] == 505 and data["repeated_ticks"] == 499 and data["invalid"] == 1
     assert data["samples"] == 5 and data["representative"] is False
     assert data["by_hour"]["08"]["n"] == 4 and data["by_hour"]["08"]["median"] == pytest.approx(
@@ -364,6 +373,8 @@ def test_five_weekdays_make_a_profile_representative_and_storing_is_content_addr
         start = now - timedelta(days=now.weekday() + 7)  # last week's Monday
         quotes(db, [(start + timedelta(days=d, minutes=m), 2000.0, 2000.3)
                     for d in range(5) for m in range(3)])  # fmt: skip
+        db.add(BrokerAccount(label="gw", server="Test-Demo", login="1000001", account_kind="demo",
+                             is_active=True, status="connected"))  # the profile's server  # fmt: skip
     live = client.get("/api/v1/factory/cost-profile", params={"instrument": "XAUUSD"}).json()
     assert live["representative"] is True and live["samples"] == 15 and live["days_window"] == 28
     first = client.post("/api/v1/factory/cost-profiles", json={"instrument": "XAUUSD"})

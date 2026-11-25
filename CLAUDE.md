@@ -277,6 +277,20 @@ code reads, add it to the schema too.
   (never the read token). It logs in and reads the account kind; it has no order path. An active
   broker account is always DEMO (api check + DB constraint + gateway refusal/exit 3).
 
+### MT5 account switch safety (v03.4.8, F-01/F-03/F-04)
+- DEMO server allowlist `maq_core.demo_servers` (exact names; default MetaQuotes-Demo, ICMarketsSC-Demo;
+  `MAQ_MT5_DEMO_SERVERS`, gateway `--demo-servers`): checked at create/update, before a credential is read or
+  decrypted (`mt5_accounts.check_target`/`login_request`/`run_login`) and by the gateway before `mt5.login`.
+  Never a suffix rule; the post-login DEMO check and `ck_broker_accounts_active_is_demo` stay.
+- Every terminal login goes through `services.account_transition.AccountTransitions` (idle / activating /
+  reconciling / verifying / rolling_back / degraded; in memory, `--workers 1`). Never log the terminal in
+  outside a `Ticket`; a second switch is refused, the reconciler checks the generation before it logs in.
+- Fail closed: while not idle, or when the terminal is not on the active DEMO row (`AppContext.account_hold`),
+  the monitor holds its data and paid analysis refuses. The gateway's session state (`/status` `session`)
+  refuses data/events/writes unless idle; a failed login is restored + verified or ends `degraded`.
+- `maq-api mt5 audit-servers` (read only, masked) lists stored rows off the allowlist; remove them in
+  Settings -> MT5 accounts (Delete).
+
 ### AI spend (2026-11-22)
 - `maq_api.services.ai_costs`: `AgentOutput.cost_usd` is an ESTIMATE = provider-reported tokens x a
   per-model list price (`DEFAULT_PRICES`, `PRICES_AS_OF`; operator overrides via
@@ -285,6 +299,11 @@ code reads, add it to the schema too.
   fixture/synthetic runs never cost anything; an unknown model is reported, never priced by guess.
   Gemini's `thoughtsTokenCount` is billed output and is counted in `completion_tokens`.
   `GET /ai-costs` gives totals (today UTC, 7/30 days, all), per model, per day and the latest runs.
+- v03.4.8 (AI_SCHEDULER_QUOTA_AND_RELIABILITY_REPORT): a run the schedule did not start (manual, crypto veto) may
+  only use an account's daily calls left after `analysis_schedule.reserved_calls` (the scheduled runs still planned
+  today, UTC); scheduled runs pass `scheduled=True` and keep the plain limit. Never raise a limit to make room. A
+  billed cut-off/refusal keeps its tokens (`ProviderOutputError.usage`). The direct DeepSeek API gets
+  `request_defaults.thinking` as `thinking.type` (NVIDIA as `chat_template_kwargs.thinking`).
 
 ### Strategy Factory SF-1 (2026-11-23; docs/phase-3/SF_0_AUDIT.md, SF_1_FORMAT_REGISTRY.md)
 - Research only: `maq_api.factory` (format `techi-strategy/1`, registry, spread profile) and
@@ -292,7 +311,7 @@ code reads, add it to the schema too.
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head is 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head is 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter
@@ -311,6 +330,18 @@ code reads, add it to the schema too.
 - SF-2C (v0.3): the MT5 bar spread column is the bar MINIMUM, never an execution cost; fills pay the
   frozen `evidence_spread_profile` of the server and account type (`factory/spread_profile.py`, streamed;
   `engine.SpreadModel`); server time only via `factory/timezone.py` and the recorded D-SF-9 rule.
+
+### Market data provenance (v03.4.8, F-02/F-05/F-06/F-07; migration 0013)
+- `maq_api.market_provenance.AccountIdentity` = server + MASKED login (+ broker company, account kind); the raw
+  login never enters the API. The monitor observes it at the start of every poll and confirms it after the reads;
+  each `QuoteState` and `market_snapshots` row carries the identity it was read under (`broker_server`,
+  `broker_company`, `account_kind`, `account_login_masked`). NULL = unknown (legacy rows, Binance): never back-fill.
+- An observed identity change discards quotes, symbol specs, the symbol list, positions and deals before anything
+  is read for the new account (event `mt5_account_identity_changed`); a change during a poll keeps nothing of it.
+- Server-scoped readers use `server_clause(server)` (NULL never matches): SF-1 cost profile (one server: requested,
+  else the active DEMO account's, else the observed one), the C-07 gateway branch, the PAPER equity curve (positions
+  with `details.quote_provenance`), the quote history. New PAPER rows / exit evidence and analysis provenance name
+  the server; existing rows are never rewritten. Paid analysis refuses data whose identity changed during the read.
 
 ### SF-R market-only research (v03.4.4; docs/phase-3/SF_R_MARKET_RESEARCH.md, ADR-0019)
 - `factory/market_research.py` builds `techi-market-research/1` from the registered export's IN-SAMPLE bars only
@@ -382,7 +413,17 @@ code reads, add it to the schema too.
 - Position-read errors raise `PortfolioUnavailableError`; never treat "could not read" as "no positions".
 - A failed or fallback position size (`SIZING_FALLBACK_NOTES`) or a missing/wrong-side stop never produces an order.
 - The trading department may only EXECUTE/MODIFY the researched symbol and direction (`TradingAgent._validate_decision`); anything else becomes REJECT.
-- Lot sizes are floored to `volume_step` (`execution/mt5_executor.py::_clamp_volume`), never rounded up past the risk budget.
+- Lot sizes are floored to `volume_step` in integer steps (`maq_risk.sizing.VolumeGrid`, `maq_core.domain.floor_steps`),
+  never rounded up and never raised to `volume_min`: below the minimum lot the position is refused
+  (`volume_below_minimum`); a missing/zero/negative grid field is `invalid_symbol_spec` (v03.4.8, every sizer:
+  executor `_clamp_volume`, PAPER `signal_paper`, legacy `validation/paper_trader`, `calculate_lot_size`, crypto trend).
+  Closes keep the position's own volume (`_close_volume`, never refused).
+- Margin (v03.4.8, `maq_risk.sizing.check_margin`): the executor checks MT5 `order_calc_margin` against the fresh
+  `margin_free`; the engine pipeline confirms the kernel's size with `broker.calculate_margin` (gateway read-only
+  `GET /symbols/{symbol}/margin`) and rejects on any failure; MT5 PAPER uses `signal_paper.PAPER_MARGIN_MODEL`
+  (contract x price x margin_rate / min(account leverage, 200)) against balance - open risk - held margin and
+  `pre_trade.max_margin_usage`, and needs a FRESH account snapshot (`MarketMonitor.account_freshness`). Missing or
+  stale data refuse (fail closed). The stop loss is never moved to make a trade fit.
 - A `None` from `order_send` means "no answer", not "not executed": never resend (see `_send_with_filling_fallback`, `Mt5Broker`, `OrderManager`). Unknown outcomes are looked up with `find_order`.
 - The risk kernel always requires a stop loss, rejects sizes below the minimum lot, and needs a valid mandate for real-money accounts. Do not weaken these to make a test pass.
 - Every order goes through `OrderManager.submit` in new code: it writes the order to the event log before sending. Never call `broker.submit` directly from strategy code.

@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, time
 
-from maq_brokers.base import Broker
+from maq_brokers.base import Broker, BrokerError
 from maq_core.clock import Clock
 from maq_core.domain import Bar, OrderResult, OrderStatus, Timeframe, make_client_order_id
 from maq_engine.events import DayStarted, KillSwitchExecuted
@@ -16,6 +16,7 @@ from maq_risk.breakers import CircuitBreakers
 from maq_risk.kernel import RiskKernel
 from maq_risk.kill_switch import KillSwitch
 from maq_risk.models import (
+    CheckOutcome,
     EconomicEvent,
     KillSwitchMode,
     KillSwitchState,
@@ -25,6 +26,7 @@ from maq_risk.models import (
     RiskDecisionMade,
     TradeProposal,
 )
+from maq_risk.sizing import RefusalCode, SizingRefused, check_margin
 
 
 def average_true_range(bars: Sequence[Bar], period: int = 14) -> float | None:
@@ -97,6 +99,8 @@ class ExecutionPipeline:
         await self.enforce_kill_switch()
         context = await self.build_context(proposal.symbol)
         decision = self.kernel.evaluate(proposal, context)
+        if decision.approved:
+            decision = await self._confirm_margin(decision, context)
         [stored] = self.store.append_many(
             [
                 RiskDecisionMade(
@@ -124,6 +128,35 @@ class ExecutionPipeline:
             order, cycle_id=proposal.cycle_id, causation_id=decision_id
         )
         return PipelineResult(decision, decision_id, result)
+
+    async def _confirm_margin(self, decision: RiskDecision, context: RiskContext) -> RiskDecision:
+        """Check the kernel's size against the broker's OWN margin calculation (v03.4.8).
+
+        The kernel caps the size with an approximate margin model (``SymbolSpec.margin``,
+        ``margin_rate`` 1.0 unless the broker reports one). Before an order exists, the broker
+        computes the margin of exactly this order (MT5 ``order_calc_margin`` via the read-only
+        gateway route); it must fit the free margin of the account read for this decision. A
+        broker that cannot compute it, or an error, rejects the decision (fail closed). Only the
+        volume was ever adjusted by the kernel: the stop loss is never moved to make it fit.
+        """
+        calculate = getattr(self.broker, "calculate_margin", None)
+        try:
+            if calculate is None:
+                raise SizingRefused(RefusalCode.MARGIN_UNAVAILABLE,
+                                    f"{self.broker.name} cannot compute margin")  # fmt: skip
+            try:
+                required = float(await calculate(decision.symbol, decision.side,
+                                                 decision.volume, decision.entry_price))  # fmt: skip
+            except BrokerError as error:
+                raise SizingRefused(RefusalCode.MARGIN_UNAVAILABLE, str(error)) from error
+            check_margin(required, free_margin=context.account.margin_free)
+        except SizingRefused as refused:
+            failed = CheckOutcome(name="broker_margin", passed=False, detail=str(refused))
+            return decision.model_copy(update={
+                "approved": False, "volume": 0.0, "risk_amount": 0.0, "risk_fraction": 0.0,
+                "checks": (*decision.checks, failed)})  # fmt: skip
+        passed = CheckOutcome(name="broker_margin", passed=True)
+        return decision.model_copy(update={"checks": (*decision.checks, passed)})
 
     async def build_context(self, symbol: str) -> RiskContext:
         now = self.clock.now()
