@@ -684,10 +684,13 @@ def _aware(when: datetime) -> datetime:
 
 
 def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime | None = None,
-                 base: float = 0.0) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:  # fmt: skip
+                 base: float = 0.0, start_floor: datetime | None = None,
+                 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:  # fmt: skip
     """Balance and equity every 5 min (or wider), rebuilt from the recorded DEMO quotes.
 
     `base`: the realized profit of the closes older than `trades` (the view shows a window).
+    `start_floor`: the latest of those closes; the curve never starts before it, so `base` is never
+    drawn before the closes it holds have happened (v03.4.6, review F-2).
 
     Realized balance: the initial balance plus every close up to that time. Equity: plus the
     open positions marked at the last recorded quote at or before that time (BUY at the bid,
@@ -702,10 +705,13 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
         return [], []
     now = now or _now()
     key = (len(trades), max(_aware(t.closed_at or t.opened_at) for t in trades).isoformat(),
-           int(now.timestamp() // 60), round(base, 6))  # fmt: skip
+           int(now.timestamp() // 60), round(base, 6),
+           start_floor.isoformat() if start_floor else None)  # fmt: skip
     if key in _CURVE_CACHE:
         return _CURVE_CACHE[key]
     start = min(_aware(t.opened_at) for t in trades)
+    if start_floor is not None:
+        start = max(start, _aware(start_floor))
     span = max((now - start).total_seconds(), 1.0)
     bucket = max(MIN_BUCKET_SECONDS, span / MAX_CURVE_POINTS)
     prices: dict[str, tuple[list[float], list[tuple[float, float]]]] = {}
@@ -735,7 +741,8 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
             closed_ts = _aware(t.closed_at).timestamp()
             events += [closed_ts - 1.0, closed_ts]
     grid = [start.timestamp() + k * bucket for k in range(int(span // bucket) + 1)]
-    times = sorted({*grid, *(e for e in events if e <= now.timestamp()), now.timestamp()})
+    times = sorted({*grid, *(e for e in events if start.timestamp() <= e <= now.timestamp()),
+                    now.timestamp()})  # fmt: skip
     curve: list[dict[str, Any]] = []
     for at in times:
         realized = INITIAL_BALANCE + base + sum(t.profit or 0 for t in trades if t.status == "closed"
@@ -789,9 +796,14 @@ def view(session: Session, monitor: Any, recent: int = 30, engine: str = MT5) ->
     open_ = list(session.scalars(select(SignalPaperTrade)
                                  .where(ledger, SignalPaperTrade.status == "open")
                                  .order_by(SignalPaperTrade.opened_at.desc())))  # fmt: skip
+    # review F-2 (v03.4.6): the window is the latest closes by CLOSE time, so every close after the
+    # window's earliest one is drawn; the closes outside it are the curve's base
     window = list(session.scalars(select(SignalPaperTrade)
                                   .where(ledger, SignalPaperTrade.status != "open")
-                                  .order_by(SignalPaperTrade.opened_at.desc()).limit(VIEW_WINDOW)))  # fmt: skip
+                                  .order_by(func.coalesce(SignalPaperTrade.closed_at,
+                                                          SignalPaperTrade.opened_at).desc(),
+                                            SignalPaperTrade.id.desc())
+                                  .limit(VIEW_WINDOW)))  # fmt: skip
     excluded = [t for t in window if t.close_reason in EXCLUDED_REASONS]
     closed = [t for t in window if t.status == "closed" and t.close_reason not in EXCLUDED_REASONS]
     realized = float(realized or 0.0)
@@ -828,8 +840,11 @@ def view(session: Session, monitor: Any, recent: int = 30, engine: str = MT5) ->
                     "minimum_sl_distance", "used_sl_distance", "structure_stop",
                     "exit_slippage", "fees", "notional", "capped_by_cash")}}  # fmt: skip
 
-    curve, marks = equity_curve(session, [*closed, *open_],
-                                base=realized - sum(t.profit or 0 for t in closed))  # fmt: skip
+    base, floor = session.execute(
+        select(func.coalesce(func.sum(SignalPaperTrade.profit), 0.0), func.max(SignalPaperTrade.closed_at))
+        .where(*counted, SignalPaperTrade.id.not_in([t.id for t in closed]))).one()  # fmt: skip
+    curve, marks = equity_curve(session, [*closed, *open_], base=float(base or 0.0),
+                                start_floor=floor)  # fmt: skip
 
     return {
         "data_origin": "paper",
