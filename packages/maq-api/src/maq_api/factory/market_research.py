@@ -21,6 +21,7 @@ Integrity rules (operator decisions D-R1..D-R6, 2026-11-25):
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import itertools
 import json
@@ -40,6 +41,17 @@ from maq_api.factory.timezone import _last_sunday, _nth_sunday
 
 FORMAT = "techi-market-research/1"
 BUILDER = "techi-market-research-builder/1"
+# v03.4.7 (SF-MTF): format 2 = format 1 with the LOW-5 statistic fixes (compression -> expansion pairs only of
+# time-adjacent blocks, the block ATR taken BEFORE the block, time-based autocorrelation lags) and the
+# in-sample ``directional_balance`` section. Derived M15/H1 snapshots are format 2 only; an M5 snapshot stays
+# format 1 unless format 2 is asked for (the registered M5 snapshot 59da50df... is format 1, unchanged).
+FORMAT_V2 = "techi-market-research/2"
+BUILDER_V2 = "techi-market-research-builder/2"
+FORMATS = {1: (FORMAT, BUILDER), 2: (FORMAT_V2, BUILDER_V2)}
+DAY_CLASS_THRESHOLD = (
+    0.25  # a day's net move beyond +/- 0.25 x the median range of the previous 20 days
+)
+MULTI_DAY_WINDOWS = (5, 20)  # non-overlapping windows of consecutive complete days
 KIND = "evidence_market_research"
 VERDICT = "RECORDED"
 WINDOW = "is_only"
@@ -93,6 +105,14 @@ DERIVED_LIMITATIONS = (
     "session statistics read complete buckets only (see source.aggregation.gap_report).",
     "Statistic names carry the timeframe prefix (e.g. h1_ instead of m5_); horizons shorter than the bar or "
     "not a multiple of it are omitted; slopes and blocks keep their one-hour meaning.",
+)
+
+
+V2_LIMITATIONS = (
+    "directional_balance describes the direction of the in-sample window only (bullish / bearish / sideways "
+    "days, drift per horizon): one historical period with its own drift, not a forecast and not a signal; a "
+    "rule that only follows that drift inherits it, and the gates' random benchmark keeps each candidate's "
+    "side mix.",
 )
 
 
@@ -487,7 +507,11 @@ def _sessions(is_bars: Sequence[Bar], atr14: list[float | None], buckets: list[s
 
 
 def _volatility(is_bars: Sequence[Bar], atr14: list[float | None], buckets: list[str],
-                days: dict[date, list[Bar]], fr: Frame) -> dict[str, Any]:  # fmt: skip
+                days: dict[date, list[Bar]], fr: Frame, fixed: bool = False) -> dict[str, Any]:  # fmt: skip
+    """``fixed`` (format 2, LOW-5): time-based lags, block ATR before the block, pairs of time-adjacent blocks
+    only. Without it (format 1) the v03.4.4 definitions, byte for byte (the M5 snapshot hash is pinned)."""
+    if fixed:
+        return _volatility_v2(is_bars, atr14, buckets, days, fr)
     step, block_bars = fr.step, fr.block_bars
     rets: list[float] = []
     by_month: dict[str, list[float]] = defaultdict(list)
@@ -545,6 +569,232 @@ def _volatility(is_bars: Sequence[Bar], atr14: list[float | None], buckets: list
             "next_block_expansion_share": _share(sum(1 for y in compressed if y > hi), len(compressed)),
             "unconditional_expansion_share": _share(sum(1 for _, y in after if y > hi), len(after)),
         },
+    }  # fmt: skip
+
+
+def _volatility_v2(is_bars: Sequence[Bar], atr14: list[float | None], buckets: list[str],
+                   days: dict[date, list[Bar]], fr: Frame) -> dict[str, Any]:  # fmt: skip
+    """Format 2 (v03.4.7, review LOW-5): the same statistics as format 1 with three definitions fixed.
+
+    * autocorrelation of |returns| at lag k pairs the return of the bar at t with the return of the bar at
+      exactly t + k bar lengths (a closure or a dropped bucket is never bridged; on H1 the one-day lag is 24
+      hours, not 24 list positions);
+    * a block's range is measured in the ATR14 of the bar BEFORE the block (known when the block starts; the
+      block's own bars never enter it);
+    * compression -> expansion pairs a block only with the block that starts exactly one block length after
+      it (time-adjacent; on H1 a 1-bar block is never paired across the daily break or a weekend)."""
+    step, block_bars = fr.step, fr.block_bars
+    by_month: dict[str, list[float]] = defaultdict(list)
+    by_bucket: dict[str, list[float]] = defaultdict(list)
+    ret_at: dict[datetime, float] = {}
+    for i in range(1, len(is_bars)):
+        if is_bars[i].time - is_bars[i - 1].time != step:
+            continue  # a closure breaks the return sequence
+        r = math.log(is_bars[i].close / is_bars[i - 1].close) * 10_000
+        ret_at[is_bars[i].time] = r
+        by_month[is_bars[i].time.strftime("%Y-%m")].append(r)
+        by_bucket[buckets[i]].append(r)
+
+    def autocorr(lag: int) -> tuple[float | None, int]:
+        ahead = step * lag
+        xs = [(abs(r), abs(ret_at[t + ahead])) for t, r in ret_at.items() if t + ahead in ret_at]
+        if len(xs) < 3:
+            return None, len(xs)
+        a = [x for x, _ in xs]
+        b = [y for _, y in xs]
+        ma, mb = statistics.fmean(a), statistics.fmean(b)
+        num = sum((x - ma) * (y - mb) for x, y in xs)
+        den = math.sqrt(sum((x - ma) ** 2 for x in a) * sum((y - mb) ** 2 for y in b))
+        return (_r(num / den) if den else None), len(xs)
+
+    blocks: list[tuple[datetime, float]] = []
+    i = WARMUP_BARS
+    while i + block_bars <= len(is_bars):
+        seg = is_bars[i : i + block_bars]
+        atr = atr14[i - 1]  # the ATR known before the block opens
+        if seg[-1].time - seg[0].time == step * (block_bars - 1) and atr:
+            blocks.append((seg[0].time, (max(b.high for b in seg) - min(b.low for b in seg)) / atr))
+        else:
+            blocks.append((seg[0].time, math.nan))
+        i += block_bars
+    valid = sorted(x for _, x in blocks if not math.isnan(x))
+    lo = valid[int(0.2 * len(valid))] if valid else math.nan
+    hi = valid[int(0.8 * len(valid))] if valid else math.nan
+    span = step * block_bars
+    after = [(x, y) for (t, x), (u, y) in itertools.pairwise(blocks)
+             if not math.isnan(x) and not math.isnan(y) and u - t == span]  # fmt: skip
+    compressed = [y for x, y in after if x < lo]
+    lags = {(f"lag_{k}_bar" if k == 1 else f"lag_{k}_bars"): autocorr(k) for k in fr.lags}
+    return {
+        "atr14_usd_quantiles_p10_p25_p50_p75_p90": _q([x for x in atr14[WARMUP_BARS:] if x is not None], QUANTILES),
+        "daily_range_usd_quantiles_p10_p25_p50_p75_p90": _q(
+            [max(b.high for b in g) - min(b.low for b in g) for g in days.values()], QUANTILES),
+        f"{fr.prefix}_log_return_stdev_bps_by_month": {m: _r(statistics.pstdev(v), 3) for m, v in sorted(by_month.items()) if len(v) > 1},
+        f"{fr.prefix}_log_return_stdev_bps_by_bucket": {k: _r(statistics.pstdev(by_bucket[k]), 3) for k in BUCKETS if len(by_bucket[k]) > 1},
+        "abs_return_autocorrelation": {k: v[0] for k, v in lags.items()},
+        "abs_return_autocorrelation_pairs": {k: v[1] for k, v in lags.items()},
+        "autocorrelation_definition": f"time-based: the |log return| of the {fr.minutes}-minute bar at t against the one "
+                                      "at exactly t + k bar lengths (lags of one bar, one hour and one day; closures and "
+                                      "dropped buckets are never bridged)",
+        "hour_block_range_atr_quantiles_p10_p25_p50_p75_p90": _q(valid, QUANTILES),
+        "expansion_after_compression": {
+            "definition": f"one-hour blocks ({block_bars} contiguous bar{'s' if block_bars > 1 else ''}), range in the ATR14 "
+                          "of the bar before the block; compression = range below the 20th percentile; expansion = the "
+                          "range of the block that starts exactly one hour later above the 80th percentile",
+            "blocks": len(valid), "compressed_blocks": len(compressed), "adjacent_pairs": len(after),
+            "next_block_expansion_share": _share(sum(1 for y in compressed if y > hi), len(compressed)),
+            "unconditional_expansion_share": _share(sum(1 for _, y in after if y > hi), len(after)),
+        },
+    }  # fmt: skip
+
+
+def _day_classes(days: dict[date, list[Bar]]) -> dict[date, str]:
+    """bullish / bearish / sideways per complete UTC day: the day's net move (last close - first open) against
+    +/- DAY_CLASS_THRESHOLD x the median daily range of the previous 20 complete days (earlier days only; the
+    first 20 days have no class)."""
+    items = [
+        (d, g[-1].close - g[0].open, max(b.high for b in g) - min(b.low for b in g))
+        for d, g in days.items()
+    ]
+    out: dict[date, str] = {}
+    for k in range(VOL_LOOKBACK_DAYS, len(items)):
+        ref = statistics.median(r for _, _, r in items[k - VOL_LOOKBACK_DAYS : k])
+        d, net, _ = items[k]
+        band = DAY_CLASS_THRESHOLD * ref
+        out[d] = "bullish" if net > band else "bearish" if net < -band else "sideways"
+    return out
+
+
+def _longest(states: list[str]) -> dict[str, int]:
+    best: dict[str, int] = {}
+    for state, group in itertools.groupby(states):
+        best[state] = max(best.get(state, 0), sum(1 for _ in group))
+    return dict(sorted(best.items()))
+
+
+def _directional_balance(is_bars: Sequence[Bar], atr14: list[float | None], days: dict[date, list[Bar]],
+                         costs: _Costs, gate: Sequence[str], slippages: Sequence[float], fr: Frame) -> dict[str, Any]:  # fmt: skip
+    """Format 2 (v03.4.7): what the in-sample window says about DIRECTION, for genuinely different hypotheses:
+    bullish / bearish / sideways day shares and their persistence, multi-day windows, the drift per horizon
+    (also after each kind of day), the volatility and the cost of each holding horizon, with sample sizes.
+    Descriptive only: no rule, no threshold for a strategy, no quota; never an out-of-sample bar."""
+    classes = _day_classes(days)
+    seq = [classes[d] for d in sorted(classes)]
+    trans: dict[str, Counter[str]] = defaultdict(Counter)
+    for x, y in itertools.pairwise(seq):
+        trans[x][y] += 1
+    ranges: dict[str, list[float]] = defaultdict(list)
+    atrs: dict[str, list[float]] = defaultdict(list)
+    atr_by_time = {b.time: a for b, a in zip(is_bars, atr14, strict=True) if a is not None}
+    for d, cls in classes.items():
+        g = days[d]
+        ranges[cls].append(max(b.high for b in g) - min(b.low for b in g))
+        vals = [atr_by_time[b.time] for b in g if b.time in atr_by_time]
+        if vals:
+            atrs[cls].append(sum(vals) / len(vals))
+    ordered = list(days.items())
+    windows: dict[str, Any] = {}
+    for size in MULTI_DAY_WINDOWS:
+        nets = []
+        for k in range(0, len(ordered) - size + 1, size):
+            chunk = ordered[k : k + size]
+            w_first, w_last = chunk[0][1][0], chunk[-1][1][-1]
+            nets.append((w_last.close / w_first.open - 1) * 100)
+        windows[f"{size}d"] = {"windows": len(nets), "up_share": _share(sum(1 for x in nets if x > 0), len(nets)),
+                               "net_change_pct_quantiles_p10_p50_p90": _q(nets, digits=3)}  # fmt: skip
+    months: dict[str, list[Bar]] = defaultdict(list)
+    for b in is_bars:
+        months[b.time.strftime("%Y-%m")].append(b)
+    month_up = sum(1 for g in months.values() if g[-1].close > g[0].open)
+    # drift per horizon, overall and after each kind of (complete, earlier) day: point in time
+    class_days = sorted(classes)
+    step, n = fr.step, len(is_bars)
+    base, stress = gate[0], (gate[1] if len(gate) > 1 else gate[0])
+    s_lo, s_hi = slippages[0], slippages[-1]
+    drift: dict[str, Any] = {}
+    cost: dict[str, Any] = {}
+    for minutes in fr.horizons:
+        k = minutes // fr.minutes
+        rel: list[float] = []
+        absm: list[float] = []
+        rt_lo: list[float] = []
+        rt_hi: list[float] = []
+        after: dict[str, list[float]] = defaultdict(list)
+        starts: list[int] = []
+        for i in range(WARMUP_BARS, n - k):
+            if is_bars[i + k].time - is_bars[i].time != step * k or i + 1 >= n:
+                continue
+            atr = atr14[i]
+            if atr is None or atr <= 0:
+                continue
+            m = is_bars[i + k].close - is_bars[i].close
+            rel.append(m / atr)
+            absm.append(abs(m))
+            starts.append(i)
+            entry = is_bars[i + 1].time
+            rt_lo.append(costs.round_trip(base, s_lo, entry))
+            rt_hi.append(costs.round_trip(stress, s_hi, entry))
+            j = bisect.bisect_left(class_days, is_bars[i].time.date()) - 1
+            if j >= 0:
+                after[f"after_{classes[class_days[j]]}_day"].append(m / atr)
+        independent, last = 0, -k
+        for i in starts:
+            if i >= last + k:
+                independent, last = independent + 1, i
+        drift[f"{minutes}m"] = {
+            "samples": len(rel),
+            "independent_blocks": independent,
+            "up_share": _share(sum(1 for x in rel if x > 0), len(rel)),
+            "down_share": _share(sum(1 for x in rel if x < 0), len(rel)),
+            "mean_signed_move_atr": _r(statistics.fmean(rel)) if rel else None,
+            "median_signed_move_atr": _median(rel),
+            "by_previous_day": {
+                lab: {
+                    "samples": len(v),
+                    "up_share": _share(sum(1 for x in v if x > 0), len(v)),
+                    "mean_signed_move_atr": _r(statistics.fmean(v)),
+                }
+                for lab, v in sorted(after.items())
+                if len(v) >= 30
+            },
+        }
+        med_move = statistics.median(absm) if absm else None
+        cost[f"{minutes}m"] = {
+            "median_abs_move_usd": _r(med_move),
+            f"median_round_trip_usd_{base}_s{s_lo:.2f}": _median(rt_lo),
+            f"median_round_trip_usd_{stress}_s{s_hi:.2f}": _median(rt_hi),
+            "round_trip_to_median_abs_move": _r(statistics.median(rt_lo) / med_move) if med_move else None,
+            "round_trip_to_median_abs_move_stress": _r(statistics.median(rt_hi) / med_move) if med_move else None,
+            "share_abs_move_above_round_trip": _share(sum(1 for a, c in zip(absm, rt_lo, strict=True) if a > c), len(absm)),
+        }  # fmt: skip
+    first, last_bar = is_bars[0], is_bars[-1]
+    ups = [v["up_share"] for v in drift.values() if v["up_share"] is not None]
+    net_pct = (last_bar.close / first.open - 1) * 100
+    return {
+        "definition": f"day class from the complete UTC day's net move (last close - first open) against "
+                      f"+/- {DAY_CLASS_THRESHOLD} x the median daily range of the previous {VOL_LOOKBACK_DAYS} complete "
+                      "days: bullish above, bearish below, sideways between; drift = close[t + k] - close[t] in ATR14 "
+                      "of the bar at t (by_previous_day: the class of the last complete day before t); costs at the "
+                      "next bar's open under the engine conventions (mr:cost_efficiency)",
+        "days_classified": len(seq),
+        "day_class_share": {k: _share(c, len(seq)) for k, c in sorted(Counter(seq).items())},
+        "day_class_median_run_days": _runs(seq),
+        "day_class_longest_run_days": _longest(seq),
+        "day_class_transitions": {x: {y: _share(c, sum(t.values())) for y, c in sorted(t.items())}
+                                  for x, t in sorted(trans.items())},
+        "median_daily_range_usd_by_class": {k: _median(v) for k, v in sorted(ranges.items())},
+        "median_day_mean_atr14_usd_by_class": {k: _median(v) for k, v in sorted(atrs.items())},
+        "multi_day_windows": windows,
+        "months": {"months": len(months), "up_months": month_up, "up_share": _share(month_up, len(months))},
+        "window_net_change_pct": _r(net_pct, 2),
+        "drift_by_horizon": drift,
+        "cost_by_horizon": cost,
+        "sample_sizes": {"bars": len(is_bars), "complete_days": len(days), "classified_days": len(seq),
+                         "independent_blocks_by_horizon": {h: v["independent_blocks"] for h, v in drift.items()}},
+        "bias_disclosure": (f"In-sample window: net change {net_pct:+.1f} %, {month_up} of {len(months)} calendar months "
+                            f"up, up share {min(ups):.1%} to {max(ups):.1%} across horizons. This describes one "
+                            "period; it is a limitation of the evidence, not a signal." if ups else
+                            "In-sample window: too few samples for a drift statement."),
     }  # fmt: skip
 
 
@@ -745,12 +995,14 @@ def _matching(
 
 
 def trial_lessons(trials: Sequence[dict[str, Any]], *, dataset: str, is_end: int,
-                  gate_scenarios: Sequence[str], slippage: float) -> dict[str, Any]:  # fmt: skip
+                  gate_scenarios: Sequence[str], slippage: float,
+                  with_timeframe: bool = False) -> dict[str, Any]:  # fmt: skip
     """In-sample diagnostics of each recorded trial. ``trials``: dicts with row, row_hash, version_id,
     strategy_id, family, spec, settings, result (the official trial JSON) and optionally
     ``reconstruction`` {row, row_hash, analysis_sha256, result} (a recorded analysis_reconstruction of
     that trial). Only ``in_sample`` blocks are read; a value neither source holds is reported as
-    unavailable, never filled in."""
+    unavailable, never filled in. ``with_timeframe`` (format 2): each item names the timeframe of its rules
+    (``max_bars`` and ``cooldown_bars`` count bars of THAT timeframe)."""
     items, excluded = [], []
     for t in trials:
         result = t["result"] or {}
@@ -872,6 +1124,7 @@ def trial_lessons(trials: Sequence[dict[str, Any]], *, dataset: str, is_end: int
                 "rules": _rules(t["spec"]),
                 "in_sample": diag,
                 "unavailable": unavailable,
+                **({"timeframe": t["spec"].get("timeframe")} if with_timeframe else {}),
             }
         )
     return {
@@ -886,17 +1139,18 @@ def trial_lessons(trials: Sequence[dict[str, Any]], *, dataset: str, is_end: int
 # --------------------------------------------------------------------------- build
 def build(export: mt5_export.Export, rule: str, *, server: str, template_version_id: str, spec: Any,
           profile_row: dict[str, Any], broker_costs_row: dict[str, Any] | None,
-          trials: Sequence[dict[str, Any]]) -> dict[str, Any]:  # fmt: skip
+          trials: Sequence[dict[str, Any]], research_format: int = 1) -> dict[str, Any]:  # fmt: skip
     """The snapshot of the export's own bars (M5 in production). ``spec``: the template's StrategySpec
     (cost scenarios and slippage); ``profile_row``: {row, row_hash, result} of the frozen
     evidence_spread_profile; ``broker_costs_row``: {row, row_hash, settings} of evidence_broker_costs
-    (commission) or None."""
+    (commission) or None. ``research_format`` 1 (default: the v03.4.4 snapshot, byte for byte) or 2."""
     bars, sp, bounds = window(export, rule)
     return build_from_bars(bars[: sp.is_end], None, export=export, rule=rule, split_=sp, bounds=bounds,
                            next_bar_time=bars[sp.is_end].time, timeframe_minutes=export.timeframe_minutes,
                            timeframe=export.meta.get("timeframe"), server=server,
                            template_version_id=template_version_id, spec=spec, profile_row=profile_row,
-                           broker_costs_row=broker_costs_row, trials=trials)  # fmt: skip
+                           broker_costs_row=broker_costs_row, trials=trials,
+                           research_format=research_format)  # fmt: skip
 
 
 def build_aggregated(export: mt5_export.Export, rule: str, target: str, *, server: str,
@@ -905,7 +1159,8 @@ def build_aggregated(export: mt5_export.Export, rule: str, target: str, *, serve
                      trials: Sequence[dict[str, Any]]) -> dict[str, Any]:  # fmt: skip
     """The snapshot of M15 / H1 bars DERIVED from the M5 export (``timeframes.aggregate``, not
     broker-verified). The protocol split is applied on the M5 bars FIRST (by M5 bar index); only the
-    in-sample M5 bars ``[0, is_end)`` are aggregated, and a bucket straddling ``is_end`` is dropped."""
+    in-sample M5 bars ``[0, is_end)`` are aggregated, and a bucket straddling ``is_end`` is dropped.
+    v03.4.7: always ``techi-market-research/2`` (the format-1 statistics had the LOW-5 defects on M15/H1)."""
     from maq_api.factory import timeframes
 
     m5, sp, bounds = window(export, rule)
@@ -916,20 +1171,27 @@ def build_aggregated(export: mt5_export.Export, rule: str, target: str, *, serve
     return build_from_bars(is_bars, agg.provenance, export=export, rule=rule, split_=sp, bounds=bounds,
                            next_bar_time=m5[sp.is_end].time, timeframe_minutes=agg.minutes, timeframe=target,
                            server=server, template_version_id=template_version_id, spec=spec,
-                           profile_row=profile_row, broker_costs_row=broker_costs_row, trials=trials)  # fmt: skip
+                           profile_row=profile_row, broker_costs_row=broker_costs_row, trials=trials,
+                           research_format=2)  # fmt: skip
 
 
 def build_from_bars(is_bars: Sequence[Bar], aggregation: dict[str, Any] | None, *, export: mt5_export.Export,
                     rule: str, split_: Split, bounds: dict[str, Any], next_bar_time: datetime,
                     timeframe_minutes: int, timeframe: str | None, server: str, template_version_id: str,
                     spec: Any, profile_row: dict[str, Any], broker_costs_row: dict[str, Any] | None,
-                    trials: Sequence[dict[str, Any]]) -> dict[str, Any]:  # fmt: skip
+                    trials: Sequence[dict[str, Any]], research_format: int = 1) -> dict[str, Any]:  # fmt: skip
     """The snapshot of in-sample bars ``is_bars`` (all strictly before the out-of-sample start).
     ``aggregation``: None for the export's own bars, else the ``techi-aggregate/1`` provenance of
     derived bars (stored in ``source.aggregation``; derived limitations are added). ``split_`` and
     ``bounds`` are the M5 protocol split of the export; ``next_bar_time`` is the time of the first
     out-of-sample M5 bar (to exclude a partial last day: its time only, never its prices)."""
     fr = frame(timeframe_minutes)
+    if research_format not in FORMATS:
+        raise ResearchError(f"unknown market-research format {research_format}")
+    if aggregation is not None and research_format != 2:
+        raise ResearchError("a derived (M15/H1) snapshot is techi-market-research/2 only")
+    v2 = research_format == 2
+    fmt, builder = FORMATS[research_format]
     if not is_bars or is_bars[-1].time >= next_bar_time:
         raise ResearchError("the bars must end before the out-of-sample window")
     closes = [b.close for b in is_bars]
@@ -967,7 +1229,7 @@ def build_from_bars(is_bars: Sequence[Bar], aggregation: dict[str, Any] | None, 
                    "m5_is_first_bar_utc": bounds["is_first_bar_utc"],
                    "m5_is_last_bar_utc": bounds["is_last_bar_utc"]}  # fmt: skip
     snapshot = {
-        "format": FORMAT, "builder": BUILDER, "window": WINDOW,
+        "format": fmt, "builder": builder, "window": WINDOW,
         "source": {
             "dataset_sha256": export.sha256, "instrument": export.meta.get("symbol"), "timeframe": timeframe,
             "server": server, "rule": rule, "template_version_id": template_version_id, **bounds,
@@ -987,15 +1249,20 @@ def build_from_bars(is_bars: Sequence[Bar], aggregation: dict[str, Any] | None, 
             "dataset_statistics": _dataset_statistics(is_bars, days, ema20, ema50, rsi14, atr14, fr),
             "market_regimes": _market_regimes(is_bars, ema20, ema50, atr14, day_regime, fr),
             "sessions": _sessions(is_bars, atr14, buckets, days, fr),
-            "volatility": _volatility(is_bars, atr14, buckets, days, fr),
+            "volatility": _volatility(is_bars, atr14, buckets, days, fr, fixed=v2),
             "cost_efficiency": _cost_efficiency(is_bars, atr14, buckets, costs, gate, slippages, fr.step,
                                                 statistics.median(closes)),
             "horizons": _horizons(is_bars, atr14, buckets, day_regime, ema20, ema50, costs, gate[0], slippages[0], fr),
             "trial_lessons": trial_lessons(trials, dataset=export.sha256, is_end=split_.is_end, gate_scenarios=gate,
-                                           slippage=slippages[0]),
+                                           slippage=slippages[0], with_timeframe=v2),
         },
-        "limitations": list(LIMITATIONS) + (list(DERIVED_LIMITATIONS) if aggregation is not None else []),
+        "limitations": list(LIMITATIONS) + (list(DERIVED_LIMITATIONS) if aggregation is not None else [])
+                       + (list(V2_LIMITATIONS) if v2 else []),
     }  # fmt: skip
+    if v2:
+        snapshot["sections"]["directional_balance"] = _directional_balance(  # type: ignore[index]
+            is_bars, atr14, days, costs, gate, slippages, fr
+        )
     out: dict[str, Any] = canonical(snapshot)
     return out
 
@@ -1026,6 +1293,29 @@ SECTION_PRIORITY = (
     "volatility",
     "horizons",
 )
+# format 2: directional_balance right after the costs (it carries the bias disclosure)
+SECTION_PRIORITY_V2 = (
+    "cost_efficiency",
+    "directional_balance",
+    "trial_lessons",
+    "market_regimes",
+    "sessions",
+    "volatility",
+    "horizons",
+)
+
+
+def research_format(snapshot: dict[str, Any]) -> int:
+    """1 or 2 (``techi-market-research/<n>``); anything else is refused."""
+    for n, (fmt, _builder) in FORMATS.items():
+        if snapshot.get("format") == fmt:
+            return n
+    raise ResearchError(f"unknown market-research format {snapshot.get('format')!r}")
+
+
+def derived(snapshot: dict[str, Any]) -> bool:
+    """True for a snapshot of M15/H1 bars derived from M5 (not broker-verified)."""
+    return snapshot["source"].get("aggregation") is not None
 
 
 def generator_view(snapshot: dict[str, Any], budget_bytes: int) -> tuple[dict[str, Any], list[str]]:
@@ -1040,11 +1330,20 @@ def generator_view(snapshot: dict[str, Any], budget_bytes: int) -> tuple[dict[st
         "cost_profile": s["cost_profile"], "limitations": snapshot["limitations"], "sections": {},
         "omitted_sections": [],
     }  # fmt: skip
+    priority: tuple[str, ...] = SECTION_PRIORITY
+    if research_format(snapshot) == 2:  # v03.4.7: format 1 views are unchanged
+        priority = SECTION_PRIORITY_V2
+        agg = s.get("aggregation")
+        block["bars_basis"] = (
+            {"derived": True, "source_timeframe": "M5", "method": agg["method"], "label": agg["label"],
+             "broker_verified": False, "bars_sha256": agg["bars_sha256"], "not_claimed": agg["not_claimed"]}
+            if agg is not None else {"derived": False, "broker_verified": True,
+                                     "basis": "the registered MT5 export's own bars"})  # fmt: skip
     omitted: list[str] = []
-    for i, name in enumerate(SECTION_PRIORITY):
+    for i, name in enumerate(priority):
         # measured with every not-yet-decided section listed as omitted: the final block is never larger
         trial = {**block, "sections": {**block["sections"], name: snapshot["sections"][name]},
-                 "omitted_sections": [*omitted, *SECTION_PRIORITY[i + 1:]]}  # fmt: skip
+                 "omitted_sections": [*omitted, *priority[i + 1:]]}  # fmt: skip
         if len(json.dumps(trial, sort_keys=True, separators=(",", ":")).encode()) <= budget_bytes:
             block = {**trial, "omitted_sections": []}
         else:
@@ -1054,9 +1353,12 @@ def generator_view(snapshot: dict[str, Any], budget_bytes: int) -> tuple[dict[st
 
 
 # --------------------------------------------------------------------------- records (R-2)
-def gather(session: Any, *, template_version_id: str, server: str, program: str) -> dict[str, Any]:
+def gather(session: Any, *, template_version_id: str, server: str, program: str,
+           include_family: bool = False) -> dict[str, Any]:  # fmt: skip
     """The recorded inputs of a snapshot: the template, its server's time-zone rule, frozen cost
-    profile and broker costs, and the program's recorded backtest trials (whole rows)."""
+    profile and broker costs, and the program's recorded backtest trials (whole rows). ``include_family``
+    (format 2, v03.4.7): the trials of every program of the family (``campaign.PROGRAM_FAMILIES``; an M15
+    snapshot learns from the M5 trials, each lesson labelled with its rules' timeframe)."""
     from sqlalchemy import select
 
     from maq_api.db.models import FactoryCandidate, FactoryStrategyVersion, FactoryTrial
@@ -1079,7 +1381,9 @@ def gather(session: Any, *, template_version_id: str, server: str, program: str)
         FactoryTrial.strategy_version_id == tpl.id, FactoryTrial.kind == "evidence_broker_costs",
         FactoryTrial.verdict == "RECORDED").order_by(FactoryTrial.id.desc()))
         if evidence.trial_server(session, t) == server), None)  # fmt: skip
-    ids = campaigns.program_versions(session, program)
+    ids = (campaigns.family_versions if include_family else campaigns.program_versions)(
+        session, program
+    )
     families = {c.spec_sha256: (c.research or {}).get("family")
                 for c in session.scalars(select(FactoryCandidate).where(FactoryCandidate.status == "accepted"))}  # fmt: skip
     recons = list(session.scalars(select(FactoryTrial).where(FactoryTrial.kind == evidence.ANALYSIS_KIND)
