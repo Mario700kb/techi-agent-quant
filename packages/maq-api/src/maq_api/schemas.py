@@ -292,6 +292,8 @@ class BrokerView(Model):
     terminal_company: str | None = None
     endpoint_transport: str | None = None
     endpoint_warning: str | None = None
+    # P-02: transport, encryption and TLS certificate check of the gateway link (None = not configured)
+    endpoint_security: dict[str, Any] | None = None
     available_symbols: int | None = None
     server_time: dict[str, Any] | None = None
     gateway_platform: str | None = None

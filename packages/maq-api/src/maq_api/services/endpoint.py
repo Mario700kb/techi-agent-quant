@@ -80,3 +80,27 @@ def check_gateway_url(url: str | None) -> EndpointCheck:
         "refused",
         f"plain HTTP to {host!r} cannot be verified as private; use HTTPS, an IP or a tunnel",
     )
+
+
+def endpoint_security(
+    endpoint: EndpointCheck | None, *, ca_bundle: str | None, reachable: bool | None
+) -> dict[str, object] | None:
+    """What the link to the gateway actually protects (review P-02, 2026-11-25).
+
+    ``encryption``: ``tls`` (https), ``wireguard`` (Tailscale), ``none`` (plain HTTP on a LAN) or
+    ``loopback`` (never leaves the machine, or an SSH tunnel the API cannot see). For TLS the
+    client always verifies the certificate (``verify`` is never off: the CA bundle of
+    ``MAQ_GATEWAY_CA_BUNDLE`` or the system trust store), so ``certificate_verified`` is ``True``
+    only after a completed request; before that it is ``None`` (not yet shown), never assumed.
+    """
+    if endpoint is None or not endpoint.ok:
+        return None
+    encryption = {"https": "tls", "tailscale": "wireguard", "private_http": "none",
+                  "loopback": "loopback"}.get(endpoint.transport, "unknown")  # fmt: skip
+    tls = encryption == "tls"
+    return {
+        "transport": endpoint.transport,
+        "encryption": encryption,
+        "certificate_check": ("ca_bundle" if ca_bundle else "system_trust") if tls else None,
+        "certificate_verified": (True if reachable is True else None) if tls else None,
+    }

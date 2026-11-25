@@ -132,6 +132,8 @@ class TestOverTheWire:
         assert broker["account"]["login_masked"] == "*****766"
         assert broker["gateway_execution"] == "locked" and broker["gateway_reachable"] is True
         assert broker["endpoint_transport"] == "loopback"
+        assert broker["endpoint_security"] == {"transport": "loopback", "encryption": "loopback",
+                                               "certificate_check": None, "certificate_verified": None}  # fmt: skip
         assert broker["available_symbols"] == 2
         # terminal status from the gateway's /status (F1: shown on the MT5 page)
         assert broker["terminal_connected"] is True and broker["terminal_build"] == 6323
@@ -344,3 +346,47 @@ def test_operator_symbol_map_wins() -> None:
     )
     assert settings.symbol_map == {"XAUUSD": "XAUUSD.a", "EURUSD": "EURUSD.pro"}
     assert resolve_symbol("XAUUSD", ["XAUUSDm", "XAUUSD.a"], settings.symbol_map) == "XAUUSD.a"
+
+
+# P-02 (2026-11-25): the label follows the real transport; TLS verification is shown only once proven.
+@pytest.mark.parametrize(
+    ("url", "ca", "reachable", "expected"),
+    [
+        ("https://mt5:8765", None, True, ("tls", "system_trust", True)),
+        ("https://mt5:8765", "/run/secrets/ca.pem", True, ("tls", "ca_bundle", True)),
+        (
+            "https://mt5:8765",
+            None,
+            None,
+            ("tls", "system_trust", None),
+        ),  # not yet reached: not claimed
+        (
+            "https://mt5:8765",
+            None,
+            False,
+            ("tls", "system_trust", None),
+        ),  # failure: never "verified"
+        ("http://192.168.1.20:8765", None, True, ("none", None, None)),
+        ("http://100.101.102.103:8765", None, True, ("wireguard", None, None)),
+        ("http://127.0.0.1:8765", None, True, ("loopback", None, None)),
+    ],
+)
+def test_endpoint_security(url: str, ca: str | None, reachable: bool | None,
+                           expected: tuple[str, str | None, bool | None]) -> None:  # fmt: skip
+    from maq_api.services.endpoint import endpoint_security
+
+    sec = endpoint_security(check_gateway_url(url), ca_bundle=ca, reachable=reachable)
+    assert sec is not None
+    assert (sec["encryption"], sec["certificate_check"], sec["certificate_verified"]) == expected
+
+
+def test_endpoint_security_unknown_or_refused() -> None:
+    from maq_api.services.endpoint import endpoint_security
+
+    assert endpoint_security(None, ca_bundle=None, reachable=None) is None
+    assert (
+        endpoint_security(
+            check_gateway_url("http://example.com:8765"), ca_bundle=None, reachable=None
+        )
+        is None
+    )

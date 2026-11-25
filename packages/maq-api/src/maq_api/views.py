@@ -43,6 +43,7 @@ from maq_api.schemas import (
 )
 from maq_api.services import ai_costs
 from maq_api.services.agents import agent_stats
+from maq_api.services.endpoint import endpoint_security
 from maq_api.status import (
     AgentState,
     ConnectionState,
@@ -257,6 +258,9 @@ def broker_view(ctx: AppContext) -> BrokerView:
         terminal_company=str(terminal["company"])[:80] if terminal.get("company") else None,
         endpoint_transport=endpoint.transport if endpoint else None,
         endpoint_warning=endpoint.warning if endpoint else None,
+        endpoint_security=endpoint_security(
+            endpoint, ca_bundle=ctx.settings.gateway_ca_bundle, reachable=snap.gateway_reachable
+        ),
         available_symbols=len(snap.available_symbols)
         if snap.available_symbols is not None
         else None,
