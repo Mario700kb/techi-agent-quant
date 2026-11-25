@@ -384,6 +384,11 @@ code reads, add it to the schema too.
   no DB, no route) compares native vs `techi-aggregate/1` candles and MT5 vs canonical indicators. Status
   BLOCKED until the operator supplies native exports: never fabricate broker-native data, never mark derived
   bars broker-verified from a synthetic test.
+- v03.4.10 (SF_MTF section 16): `techi-generator/5` only through the explicit pre-registration field `generator`;
+  v2/v3/v4 bytes are pinned (`test_factory_generator_v5.py`). Every validator bound comes from
+  `candidates.allowed_values` (frozen in the pre-registration, rechecked before every call) and appears in the v5
+  schema (`contract_v5`) and the ALLOWED_VALUES prompt section: never write a bound by hand in one place only.
+  FEEDBACK (call 2+) reads candidate/generation rows only, never a trial or any out-of-sample datum (D-1).
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
