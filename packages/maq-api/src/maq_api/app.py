@@ -34,6 +34,7 @@ from maq_api.routes import (
     mt5_accounts,
     operator,
     settings,
+    strategy_router,
     system,
     trading,
 )
@@ -61,6 +62,9 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/factory/campaigns"),
         ("POST", f"{API_PREFIX}/factory/campaigns/{{name}}/register"),
         ("POST", f"{API_PREFIX}/factory/campaigns/{{name}}/freeze"),
+        # Strategy Router P4 (ADR-0020 Proposed): records an assignment (only `disabled` while the
+        # execution locks hold) or a refusal; reauth; never reaches a broker
+        ("POST", f"{API_PREFIX}/router/assignments"),
         # crypto plan phase 0: stop / resume the crypto engine (stop: no reauth; resume: reauth)
         ("PUT", f"{API_PREFIX}/config/crypto-halt"),
         ("PUT", f"{API_PREFIX}/settings/analysis"),
@@ -277,6 +281,7 @@ def create_app(
         config_center.router,
         mt5_accounts.router,
         factory.router,
+        strategy_router.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
 
