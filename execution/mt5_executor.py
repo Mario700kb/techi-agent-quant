@@ -9,6 +9,7 @@ from typing import Any
 
 from execution.order_validator import validate_signal_for_execution
 from execution.safety_checks import check_execution_safety, check_liquidity
+from maq_core.domain import floor_to_step
 from maq_core.safety import (
     BrokerWriteRefused,
     Venue,
@@ -16,6 +17,7 @@ from maq_core.safety import (
     WriteRequest,
     require_broker_write,
 )
+from maq_risk.sizing import RefusalCode, SizingRefused, VolumeGrid, check_margin
 from risk.position_sizer import SIZING_FALLBACK_NOTES, size_order
 from tools import mt5_connection, mt5_tools
 from tools.mt5_import import load_mt5
@@ -82,28 +84,62 @@ def _pip_size(point: float, digits: int) -> float:
 
 
 def _floor_to_step(volume: float, step: float) -> float:
-    # The epsilon keeps exact multiples (0.3 / 0.1 = 2.9999999999999996) on their step.
-    return math.floor(volume / step + 1e-9) * step
+    # Integer steps in decimal arithmetic: exact multiples (0.3 / 0.1) stay on their step.
+    return floor_to_step(volume, step)
 
 
 def _clamp_volume(volume: float, symbol_info: dict[str, Any]) -> float:
-    """Clamp to the symbol's [volume_min, volume_max] on its volume_step grid.
+    """A new position's volume on the symbol's grid; raises ``SizingRefused``, never rounds up.
 
-    Rounds *down* to the grid so a risk-sized volume never grows past its budget
-    (or past volume_max when that is not on the grid). volume_min still wins: a
-    position can never be smaller than the broker's minimum lot.
+    Rounds *down* onto ``volume_step`` (integer steps, float artefacts tolerated) and caps at
+    ``volume_max``. A result below ``volume_min`` is refused (``volume_below_minimum``): the
+    size is never raised to the broker minimum, because that would risk more than the budget
+    (v03.4.8; before, ``max(volume_min, volume)`` turned a 0.0042-lot risk size into 0.01).
+    A symbol without a usable grid is refused (``invalid_symbol_spec``).
     """
-    min_vol = float(symbol_info.get("volume_min", 0.0))
-    max_vol = float(symbol_info.get("volume_max", 0.0))
-    step = float(symbol_info.get("volume_step", 0.0))
+    return VolumeGrid.from_spec(symbol_info).floor(volume)
 
-    if step > 0:
-        volume = _floor_to_step(volume, step)
-    if max_vol > 0:
-        upper = _floor_to_step(max_vol, step) if step > 0 else max_vol
-        volume = min(volume, upper if upper >= min_vol else max_vol)
-    volume = max(min_vol, volume)
-    return round(volume, 8)
+
+def _close_volume(volume: float, symbol_info: dict[str, Any]) -> float:
+    """The volume of a close request: the position's own volume, onto the grid.
+
+    A close only reduces exposure, so it is never refused for its size: an unusable grid or a
+    result outside ``[volume_min, volume_max]`` keeps the broker's own position volume.
+    """
+    try:
+        grid = VolumeGrid.from_spec(symbol_info)
+        return grid.floor(volume)
+    except SizingRefused:
+        return round(float(volume), 8)
+
+
+def _margin_refusal(request: dict[str, Any], action: str, account: dict[str, Any]) -> list[str]:
+    """Reason codes when the order's margin does not fit the account (empty: it fits).
+
+    The margin comes from MT5's own ``order_calc_margin`` (read-only: nothing is sent) for the
+    order's type, symbol, volume and price; the free margin from the ``account_info`` read at
+    the start of this execution (fresh, never cached). A margin MT5 cannot compute, or account
+    data without a finite free margin, refuse the order (fail closed).
+    """
+    order_type = mt5.ORDER_TYPE_BUY if action == "BUY" else mt5.ORDER_TYPE_SELL
+    try:
+        free = float(account.get("margin_free"))
+    except (TypeError, ValueError):
+        free = math.nan
+    try:
+        required = mt5.order_calc_margin(
+            order_type, request["symbol"], float(request["volume"]), float(request["price"])
+        )
+    except Exception as error:  # a broker data failure is a refusal, never "fits"
+        return [f"{RefusalCode.MARGIN_UNAVAILABLE.value}:{type(error).__name__}"]
+    if required is None:
+        code, message = mt5.last_error()
+        return [f"{RefusalCode.MARGIN_UNAVAILABLE.value}:{code}:{message}"]
+    try:
+        check_margin(float(required), free_margin=free if math.isfinite(free) else None)
+    except SizingRefused as refused:
+        return [f"{refused.code.value}:{refused.detail}"]
+    return []
 
 
 def _current_price(action: str, tick: dict[str, Any]) -> float:
@@ -190,7 +226,7 @@ def _build_close_request(
         return None
 
     volume = float(position.get("volume", 0.0))
-    volume = _clamp_volume(volume, symbol_info)
+    volume = _close_volume(volume, symbol_info)
     return {
         "action": mt5.TRADE_ACTION_DEAL,
         "position": int(position.get("ticket")),
@@ -609,7 +645,16 @@ def execute_signal(
                     notes=notes,
                 )
 
-        request = build_order_request(signal, symbol_info, tick, execution_cfg, volume)
+        try:
+            request = build_order_request(signal, symbol_info, tick, execution_cfg, volume)
+        except SizingRefused as refused:
+            # Never rounded up to the minimum lot, never a guessed grid (v03.4.8).
+            return ExecutionResult(
+                status="invalid",
+                errors=[f"{refused.code.value}:{refused.detail}"],
+                management=management_results or None,
+                notes=notes,
+            )
         if not _valid_stop_loss(request, signal["action"]):
             return ExecutionResult(
                 status="invalid",
@@ -617,6 +662,18 @@ def execute_signal(
                 errors=["missing_stop_loss"],
                 management=management_results or None,
                 notes=notes,
+            )
+
+        # The margin must fit the free margin of the account read above (v03.4.8); the stop is
+        # never moved to make it fit.
+        margin_errors = _margin_refusal(request, signal["action"], account_dict)
+        if margin_errors:
+            return ExecutionResult(
+                status="blocked",
+                order_request=request,
+                errors=margin_errors,
+                management=management_results or None,
+                notes=[*notes, *margin_errors],
             )
 
         if execution_cfg.get("dry_run", True):
