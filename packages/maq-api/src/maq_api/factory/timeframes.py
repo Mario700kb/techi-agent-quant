@@ -24,7 +24,9 @@ Rules (docs/phase-3/SF_MTF_MULTI_TIMEFRAME.md):
   ``spread_points`` = the minimum of its M5 minimums (the same meaning: the bucket's minimum spread)
   and ``spread_points_max_of_minimums`` (a conservative companion). Execution costs still come from
   the frozen spread profile (``engine.SpreadModel``), never from either column.
-* Tick volume: omitted. The parsed export (``mt5_export.Export``) keeps no tick volume.
+* Tick volume: omitted by ``techi-aggregate/1`` (its pinned provenance text says the parsed export keeps
+  none, which was true when the method was fixed; ``Export.tick_volume`` exists since the native-parity
+  tooling, which sums it itself and never through this method).
 """
 
 from __future__ import annotations

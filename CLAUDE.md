@@ -338,6 +338,12 @@ code reads, add it to the schema too.
   (`backtest.trial_bars`); the engine step comes from `spec.timeframe`. DSR N is CUMULATIVE across the
   `campaign.PROGRAM_FAMILIES` members (M5 + M15 + H1): never reset, never reduced; the DSR formula and gates are
   unchanged. Templates `SF-XAU-{M15,H1}-MOM-001.v0.4.yaml` are new files, not registered.
+- Native parity (branch techi/sf2c-native; SF_MTF section 15): `tools/mt5/TechiNativeExport.mq5` writes
+  `techi-mt5-export/2` (DEMO only, no trade code, refuses bars past the in-sample end); `mt5_export.parse(data)`
+  stays format 1 only (format 2 only via `formats=`); `maq-api factory native-parity` (`factory/native_parity.py`,
+  no DB, no route) compares native vs `techi-aggregate/1` candles and MT5 vs canonical indicators. Status
+  BLOCKED until the operator supplies native exports: never fabricate broker-native data, never mark derived
+  bars broker-verified from a synthetic test.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

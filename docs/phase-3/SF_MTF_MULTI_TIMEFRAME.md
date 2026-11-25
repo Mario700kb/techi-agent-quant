@@ -244,3 +244,42 @@ Still open (operator): registration of the v0.4 templates and their evidence on 
 derived snapshot (`--execute`), release and deployment, whether an MT5 M15/H1 export is required, and every
 paid call. With LOW-5 fixed, the H1 compression -> expansion share stays low (about 5 % against 20 %
 unconditional on the in-sample H1 bars): the earlier artefact explained part of it, not all.
+
+## 15. Native broker M15/H1 verification tooling (branch techi/sf2c-native, local; status BLOCKED)
+
+Prepared, not run on broker data: **no native M15/H1 export exists yet**. Until the operator supplies one,
+derived bars stay `broker_verified: false` and nothing in this section is evidence. A parity report, when it
+exists, is for the operator's review: it registers nothing, creates no dataset and changes no
+`broker_verified` flag.
+
+| Part | Implementation |
+|---|---|
+| Exporter | `tools/mt5/TechiNativeExport.mq5` (new script; `TechiFactoryExport.mq5` and format 1 unchanged). OnStart only, no include, no trade function, DEMO only, login never written. M5/M15/H1 closed bars (forming bar dropped) with tick volume, real volume, spread, `iMA(20/50, EMA, close)`, `iRSI(14, close)`, `iATR(14)` of the same timeframe. Refuses an interval with a bar ending after `OOS_FROM_SERVER` = 2025.09.25 12:45 server (= 09:45 UTC, the first out-of-sample M5 bar of `1b8fb2df…`) and a start before 2023.11.01. SHA256 is computed on the host. |
+| Format | `techi-mt5-export/2`: the format-1 columns plus a stricter header (`rows`, `first_bar`, `last_bar`, `forming_bar_excluded=true`, `requested_from/to`, `oos_from_server_guard`, symbol specification, `exported_server_time`, `exported_gmt`, `server_minus_gmt_seconds_at_export`, `timezone_provenance`, `exporter`). `mt5_export.parse(data)` still accepts format 1 only (the registered evidence path is unchanged); format 2 is read only with `parse(data, formats=FORMATS)`. Both formats now keep `tick_volume` / `real_volume` (format 1: `None` where not an integer); the registered file's parse is pinned (`test_factory_native_export.py`). |
+| Parity | `factory/native_parity.py` (`techi-native-parity/1`), host command `maq-api factory native-parity --m5-file <registered M5> --native-file <native> --rule <recorded D-SF-9 rule> [--m5-sha256 …] [--native-sha256 …] [--out report.json]`. No database, no API route. Exit 0 PASS, 1 FAIL/INVESTIGATE, 2 refused. |
+
+Method (candles). The protocol split is applied on the registered M5 export first; only M5 bars `[0, is_end)`
+are read for prices. Reference candles: M15/H1 = `techi-aggregate/1` complete buckets (partial buckets are
+rebuilt for classification only, never emitted); M5 = the registered bars. Native bar times go to UTC by the
+recorded rule; a native bar ending after the out-of-sample start refuses the whole run. Tolerances: OHLC 1 point
+(MT5 builds every timeframe from the same minute history, so equality is expected; 1 point absorbs printing at
+`digits` decimals), tick volume 0 (sum of the M5 tick volumes), export offset 60 s. Classes: fail =
+`ohlc_beyond_tolerance`, `time_shift_±1h` (the candle matches the reference one hour away), `aggregated_only`
+(a complete reference candle with no native candle), `off_grid`, `forming_bar`; investigate =
+`native_only_no_m5`, `native_only_partial_m5_differs` (the M5 export lacks bars the native candle saw);
+info = `native_only_partial_m5_consistent` (e.g. an early close), `boundary_dropped`. Also reported: the
+-1 h / 0 / +1 h alignment counts, OHLC differences (max, p50, p95, p99 in points), spread (informational),
+tick volume, real volume ("not comparable" when 0 on both sides), candles by server hour around the daily
+break, every DST switch of the rule in the window, and up to 1 000 listed mismatches with context.
+
+Method (indicators). `on_native_bars`: `factory/indicators.py` on the native bars vs the terminal's values,
+from `ready_from` (EMA 10·n−1, RSI 10·n, ATR n), tolerances and verdict rule of C-01..C-03 (EMA 0.01, RSI
+0.1, ATR 0.01; ATR beyond is DOCUMENTED). `on_aggregated_bars` (informational): the same formulas on the
+reference candles vs the native terminal value of the same UTC candle. No indicator definition changed.
+
+Warm-up and windows (server clock, rule `gmt2_gmt3_us_dst`): M5 2023.12.26 00:00 → 2025.09.25 12:40, M15
+2023.12.18 00:00 → 2025.09.25 12:30, H1 2023.11.20 00:00 → 2025.09.25 11:00 (each ≥ 500 bars of its timeframe
+before the first registered M5 bar, 2024.01.02 01:00 server). Runbook: `work/reports/MT5_NATIVE_DATA_EXPORT_RUNBOOK.md`.
+
+Tests (synthetic only): `test_factory_native_export.py`, `test_factory_native_parity.py`,
+`test_mt5_tools_read_only.py`.
