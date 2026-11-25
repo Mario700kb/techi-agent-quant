@@ -117,7 +117,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
                 <input type="radio" name="mode" value={m.id} checked={mode === m.id} onChange={() => setMode(m.id)} disabled={!m.available} className="mt-0.5" />
                 <span>
                   <span className="flex flex-wrap items-center gap-1 text-sm text-ink">{m.label} {m.paid ? <Badge tone="warn"><T>MAY COST MONEY</T></Badge> : <Badge tone="ok"><T>FREE</T></Badge>}</span>
-                  <span className="block text-[11px] text-ink-3">{m.available ? m.description : m.reason}</span>
+                  <span className="block text-[11px] text-ink-3">{st(m.available ? m.description : m.reason)}</span>
                 </span>
               </label>
             ))}

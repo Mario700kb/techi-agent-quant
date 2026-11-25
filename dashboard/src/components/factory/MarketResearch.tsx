@@ -60,9 +60,10 @@ function Identity({ s }: { s: MarketResearchSnapshot }) {
 
 function Regimes({ sec }: { sec: Obj }) {
   const t = useT();
+  const st = useServerText();
   const trend = obj(sec.trend_state_share), vol = obj(sec.volatility_regime_day_share), slope = obj(sec.ema50_slope_atr_per_hour_share);
   return (
-    <Card title="Market regimes" subtitle={String(sec.volatility_regime_definition ?? "")}>
+    <Card title="Market regimes" subtitle={st(String(sec.volatility_regime_definition ?? ""))}>
       <Grid className="grid-cols-2 xl:grid-cols-4">
         <Stat label="EMA20 above EMA50" value={pct(trend.up)} hint={t("median run {n} bars", { n: n(obj(sec.trend_state_median_run_bars).up, 0) })} />
         <Stat label="EMA20 below EMA50" value={pct(trend.down)} hint={t("median run {n} bars", { n: n(obj(sec.trend_state_median_run_bars).down, 0) })} />

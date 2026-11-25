@@ -259,7 +259,7 @@ function RiskBody({ data }: { data: RiskOverview }) {
                 ["Risk-based sizing", t(data.sizing.use_risk_sizing ? "on" : "off")],
                 ["LLM volume", t(data.sizing.use_signal_volume ? "used (unsafe)" : "may only shrink the size")],
                 ["Per-trade risk", fraction(data.sizing.per_trade_risk)],
-                ["Rule", <span key="r" className="text-xs text-ink-2">{String(data.sizing.rule)}</span>],
+                ["Rule", <span key="r" className="text-xs text-ink-2">{st(String(data.sizing.rule))}</span>],
               ]}
             />
           ) : (

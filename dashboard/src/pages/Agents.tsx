@@ -151,6 +151,7 @@ export function ReadinessList({ agent }: { agent: AgentView }) {
 }
 
 function AgentCard({ agent, selected }: { agent: AgentView; selected: boolean }) {
+  const st = useServerText();
   const t = useT();
   const [activity, activityTone] = ACTIVITY[agent.activity];
   const [state, stateLabel] = STATUS_OF(agent);
@@ -194,7 +195,7 @@ function AgentCard({ agent, selected }: { agent: AgentView; selected: boolean })
           <span><T>Last real success</T> <Timestamp iso={agent.last_success_at} /></span>
           {agent.last_failure_at && <span><T>Last failure</T> <Timestamp iso={agent.last_failure_at} /></span>}
         </div>
-        {agent.role !== "research" && <p className="text-[11px] text-ink-3">{agent.analysis_reason}</p>}
+        {agent.role !== "research" && <p className="text-[11px] text-ink-3">{agent.analysis_reason ? st(agent.analysis_reason) : agent.analysis_reason}</p>}
       </section>
     </Link>
   );
