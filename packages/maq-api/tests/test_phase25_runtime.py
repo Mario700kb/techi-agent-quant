@@ -137,6 +137,54 @@ class TestTopology:
         assert forced["kind"] == "split" and forced["detected"] == "single_host"
         assert forced["warnings"]
 
+    # P-01 (2026-11-25): the transport alone never decides where the gateway runs.
+    def test_single_host_https_compose_service_is_not_a_false_split(self) -> None:
+        # production: api and MT5/Wine containers on one VM, gateway at https://mt5:8765
+        topo = self.detect("https://mt5:8765", "Windows", "Linux", topology_override="single_host")
+        assert topo["detected"] == "unknown" and topo["kind"] == "single_host"
+        assert topo["warnings"] == [] and topo["gateway_link"] == "HTTPS"
+        assert {n["role"]: n for n in topo["nodes"]}["gateway"]["location"] == "this machine"
+
+    def test_single_host_http_private_ip_with_configuration(self) -> None:
+        topo = self.detect(
+            "http://172.20.0.5:8765", "Windows", "Linux", topology_override="single_host"
+        )
+        assert (
+            topo["detected"] == "unknown"
+            and topo["kind"] == "single_host"
+            and topo["warnings"] == []
+        )
+
+    def test_split_host_https_with_configuration(self) -> None:
+        topo = self.detect("https://10.5.50.20:8765", "Windows", "Linux", topology_override="split")
+        assert topo["kind"] == "split" and topo["warnings"] == []
+        assert {n["role"]: n for n in topo["nodes"]}["gateway"]["location"] == "another machine"
+
+    def test_unknown_topology_without_configuration_is_reported(self) -> None:
+        topo = self.detect("https://mt5:8765", "Windows", "Linux")
+        assert topo["kind"] == topo["detected"] == "unknown" and topo["override"] is None
+        assert any("MAQ_DEPLOYMENT_TOPOLOGY" in w for w in topo["warnings"])
+        assert {n["role"]: n for n in topo["nodes"]}["gateway"]["location"] == "unknown"
+
+    def test_missing_configuration_and_unclassified_cases(self) -> None:
+        plain = self.detect("http://192.168.1.20:8765", None, "Darwin")
+        assert plain["kind"] == "unknown" and plain["warnings"]
+        assert (
+            self.detect(None, None, "Linux", topology_override="single_host")["kind"]
+            == "single_host"
+        )
+
+    def test_real_contradictions_still_warn(self) -> None:
+        # loopback from the same OS is evidence of one machine: a "split" setting contradicts it
+        assert self.detect(
+            "http://127.0.0.1:8765", "Windows", "Windows", topology_override="split"
+        )["warnings"]
+        # a Tailscale address is another node: a "single_host" setting contradicts it
+        tail = self.detect(
+            "http://100.101.102.103:8765", "Windows", "Darwin", topology_override="single_host"
+        )
+        assert tail["detected"] == "split" and tail["warnings"]
+
     def test_runtime_endpoint(self, client: TestClient) -> None:
         runtime = client.get("/api/v1/runtime").json()
         assert runtime["topology"]["kind"] == "backend_only"
