@@ -1268,6 +1268,8 @@ export interface ResearchArtifact {
 }
 export interface ResearchVersionStatus {
   version_id: string; strategy_id: string; version: string; status: string; source: "bundled" | "generated";
+  /** v03.4.5 (read-only): market of the version and the campaign a generated version came from (null: bundled). */
+  instrument?: string; timeframe?: string; campaign?: string | null;
   readiness: { label: "BACKTEST READY" | "NOT READY"; by_server: Record<string, boolean> };
   outcome: { label: string; trial_row: number | null };
   eligibility: { eligible: false; label: "NOT ELIGIBLE"; reason: string };

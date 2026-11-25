@@ -110,6 +110,9 @@ def test_the_complete_local_workflow_from_eligible_research_to_backtest_readines
     assert (
         gen["outcome"]["label"] == "NO BACKTEST" and gen["eligibility"]["label"] == "NOT ELIGIBLE"
     )  # never eligible
+    # v03.4.5: read-only provenance fields for the Strategies tab
+    assert gen["campaign"] == name and gen["instrument"] == "XAUUSD" and gen["timeframe"] == "M5"
+    assert all(v["campaign"] is None for v in body["versions"] if v["source"] == "bundled")
     cand = next(c for c in body["candidates"] if c["id"] == cid)
     assert cand["lifecycle"] == "evidence_checked" and cand["version_id"] == entry["version_id"]
     assert set(cand["evidence"].values()) == {"INHERITED"}
