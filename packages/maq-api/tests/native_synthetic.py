@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 from maq_api.factory import indicators as ind
-from maq_api.factory import protocol
+from maq_api.factory import market_research
 from maq_api.factory import timezone as tz
 
 RULE = "gmt2_gmt3_us_dst"
@@ -128,7 +128,7 @@ def _row(b: Bar, values: dict[str, list[float | None]], i: int) -> str:
 def oos_from_server(bars: Sequence[Bar]) -> datetime:
     """Server time of the first out-of-sample M5 bar of ``m5_export(bars)`` (protocol split)."""
     rows = [b for b in bars if b.server >= M5_START]
-    return rows[protocol.split(len(rows)).is_end].server
+    return rows[market_research.split(len(rows)).is_end].server
 
 
 @dataclass(frozen=True)

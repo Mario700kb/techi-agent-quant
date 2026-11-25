@@ -15,7 +15,7 @@ orders) of the in-sample window (plus the indicator warm-up before it) with the 
 
 Pure and deterministic (no database, no network, no broker, no runtime timestamp in the report): the
 same files give the same report bytes and the same ``report_sha256``. The protocol split is applied on
-the M5 export FIRST (``protocol.split``, 60/30/10 by M5 bar index); only M5 bars ``[0, is_end)`` are
+the M5 export FIRST (``market_research.split`` = ``protocol.split``, 60/30/10 by M5 bar index); only M5 bars ``[0, is_end)`` are
 read for prices (bar ``is_end`` for its time only), and a native export with any bar ending after the
 out-of-sample start is refused before anything is compared. A report is evidence for the operator's
 review: it registers nothing and never makes derived bars ``broker_verified``.
@@ -32,7 +32,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from maq_api.factory import indicators as ind
-from maq_api.factory import mt5_export, protocol, timeframes
+from maq_api.factory import market_research, mt5_export, timeframes
 from maq_api.factory import timezone as tz
 
 METHOD = "techi-native-parity/1"
@@ -130,7 +130,7 @@ def load(m5_data: bytes, native_data: bytes) -> tuple[mt5_export.Export, mt5_exp
 
 
 def window(m5: mt5_export.Export, rule: str) -> Window:
-    sp = protocol.split(m5.rows)
+    sp = market_research.split(m5.rows)
     return Window(is_end=sp.is_end, first_utc=tz.to_utc(rule, m5.time[0]),
                   is_last_utc=tz.to_utc(rule, m5.time[sp.is_end - 1]),
                   oos_from_utc=tz.to_utc(rule, m5.time[sp.is_end]))  # fmt: skip
