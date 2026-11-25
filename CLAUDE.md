@@ -290,7 +290,7 @@ code reads, add it to the schema too.
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head is 0011: the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head is 0012 (v03.4.5: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Proposed); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter
