@@ -83,8 +83,11 @@ def program_history(
 ) -> dict[str, Any]:
     """D-D2, never reduced: the recorded runs of the program's hand-written versions plus, for every
     campaign with a snapshot, its PLANNED configurations (an abandoned candidate still counts); and the
-    recorded OOS Sharpes (for the variance)."""
-    ids = campaigns.program_versions(session, program)
+    recorded OOS Sharpes (for the variance). v03.4.7: summed over the program's FAMILY (cumulative across
+    timeframes, ``campaign.PROGRAM_FAMILIES``): an M15/H1 program starts at the M5 program's N, and an M5
+    program counts the M15/H1 runs once they exist. Unchanged while no other member has records."""
+    family, members = campaigns.program_family(program)
+    ids = campaigns.family_versions(session, program)
     rows = [t for t in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == evidence.BACKTEST_KIND)
                                        .order_by(FactoryTrial.id)) if t.strategy_version_id in ids]  # fmt: skip
     sharpes = [
@@ -95,14 +98,26 @@ def program_history(
     handwritten = sum(len((t.result or {}).get("runs", [])) for t in rows
                       if not (t.settings or {}).get("campaign"))  # fmt: skip
     planned = 0
-    for c in session.scalars(select(FactoryCampaign).where(FactoryCampaign.program == program)):
+    for c in session.scalars(select(FactoryCampaign).where(FactoryCampaign.program.in_(members))):
         if c.id == exclude_campaign:
             continue
         snap = _event(session, c.id, "snapshot")
         if snap is not None:
             planned += int(snap.details["snapshot"]["planned_trial_count"])
     return {"historical_trial_count": handwritten + planned, "handwritten_runs": handwritten,
-            "earlier_campaigns_planned": planned, "prior_sharpes": sharpes}  # fmt: skip
+            "earlier_campaigns_planned": planned, "prior_sharpes": sharpes,
+            "family": family, "members": list(members)}  # fmt: skip
+
+
+def dsr_accounting(session: Session, program: str) -> dict[str, Any]:
+    """v03.4.7: the DSR basis a NEW campaign of ``program`` would start from (before any of its trials):
+    the family's historical count; for the planned maximum add ``max_candidates x 15``."""
+    h = program_history(session, program)
+    return {"program": program, "family": h["family"], "members": h["members"],
+            "method": campaigns.TRIAL_COUNT_FAMILY if len(h["members"]) > 1 else campaigns.TRIAL_COUNT_PROGRAM,
+            "historical_trial_count": h["historical_trial_count"], "handwritten_runs": h["handwritten_runs"],
+            "earlier_campaigns_planned": h["earlier_campaigns_planned"],
+            "prior_sharpes": len(h["prior_sharpes"]), "limitations": list(campaigns.FAMILY_LIMITATIONS)}  # fmt: skip
 
 
 # --------------------------------------------------------------------------- snapshot
@@ -238,6 +253,12 @@ def take_snapshot(
         "prior_sharpes": history["prior_sharpes"],
         "ranking_criteria": RANKING,
     }  # fmt: skip
+    if pre.get(
+        "dsr_accounting"
+    ):  # v03.4.7: the family method names its members (M5 snapshots unchanged)
+        snapshot["dsr_accounting"] = {"method": pre["dsr_accounting"]["method"], "family": history["family"],
+                                      "members": history["members"],
+                                      "limitations": pre["dsr_accounting"]["limitations"]}  # fmt: skip
     sha = campaigns.canonical_sha(snapshot)
     snap_row = FactoryCandidateEvent(campaign_id=camp.id, candidate_id=None, event="snapshot", actor=actor,
                                      details={"sha256": sha, "snapshot": snapshot})  # fmt: skip
@@ -503,7 +524,7 @@ def record_campaign(session: Session, campaign_name: str, raw: bytes, *, expecte
                     "runs": len(trial["runs"]), "campaign": camp.name, "candidate": cand["candidate_id"],
                     "dsr_basis": f"campaign basis N = {n_basis}", "dsr_evidence": dsr, "recorded_verdict": trial["verdict"],
                     "operator_approval": bundle.get("operator_approval"), "source": evidence._source(source, "campaign results"),
-                    "recorded_by": actor}  # fmt: skip
+                    "recorded_by": actor, **evidence.derived_settings(trial)}  # fmt: skip
         row = evidence.append_trial(session, version_id=cand["version_id"], dataset_id=trial["dataset"],
                                     kind=evidence.BACKTEST_KIND, settings=settings, result=trial,
                                     verdict=dsr["trial_verdict"])  # fmt: skip
