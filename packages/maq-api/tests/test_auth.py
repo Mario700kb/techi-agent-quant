@@ -209,7 +209,11 @@ class TestSignIn:
             if row is not None and kw.get("stages") == ("pre_auth",):
                 table = OperatorSession.__table__
                 if race == "revoked":
-                    db.execute(table.update().where(table.c.id == row.id).values(revoked_at=datetime.now(UTC)))
+                    db.execute(
+                        table.update()
+                        .where(table.c.id == row.id)
+                        .values(revoked_at=datetime.now(UTC))
+                    )
                 else:
                     db.execute(table.delete().where(table.c.id == row.id))
             return row
