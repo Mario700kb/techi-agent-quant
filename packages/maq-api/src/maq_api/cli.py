@@ -10,6 +10,8 @@ maq-api audit head              # "<id> <hash>" of the newest audit event (keep 
 maq-api audit verify-config [--anchor "<id> <hash>"]   # exit 1 if the chain was altered
 maq-api ready [--json] [--require-postgres] [--no-auth]  # readiness (exit 0 ready, 1 not)
 maq-api state snapshot --state-dir DIR --out DIR   # consistent copy of the api state (R5-B5)
+maq-api factory native-parity --m5-file F --native-file F --rule R [--out report.json]
+                                # native M5/M15/H1 parity, read only (exit 0 PASS, 1 not PASS, 2 refused)
 """
 
 from __future__ import annotations
@@ -75,7 +77,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                  "record-trial", "verify-chain", "record-analysis", "campaign-create",
                  "campaign-status", "campaign-freeze", "generate", "register-candidates",
                  "campaign-snapshot", "campaign-snapshot-show", "record-campaign", "generator-change",
-                 "chain-attest", "market-research", "generate-preview"],
+                 "chain-attest", "market-research", "generate-preview", "native-parity"],
     )  # fmt: skip
     factory.add_argument("--version", help="the registered strategy version id")
     factory.add_argument("--campaign", help="campaign-*/generate: the campaign name")
@@ -94,7 +96,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     factory.add_argument(
         "--out",
         help="market-research: also write the whole snapshot JSON to this file; "
-        "generate-preview: write the request JSON to this file",
+        "generate-preview: write the request JSON to this file; "
+        "native-parity: write the whole parity report JSON to this file",
     )
     factory.add_argument(
         "--timeframe", choices=["M5", "M15", "H1"],
@@ -105,6 +108,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--research-format", type=int, choices=[1, 2],
         help="market-research on M5: techi-market-research/1 (default, unchanged) or /2",
     )  # fmt: skip
+    factory.add_argument(
+        "--m5-file", help="native-parity: the registered M5 export (techi-mt5-export/1)"
+    )
+    factory.add_argument(
+        "--native-file", help="native-parity: the native M5/M15/H1 export (techi-mt5-export/2)"
+    )
+    factory.add_argument("--m5-sha256", help="native-parity: expected sha256 of --m5-file")
+    factory.add_argument(
+        "--native-sha256", help="native-parity: expected sha256 of --native-file (as recorded)"
+    )
     factory.add_argument("--row", type=int, help="chain-attest: the evidence row to attest")
     factory.add_argument(
         "--artifact-sha256", help="chain-attest: sha256 of the official artifact on stdin"
@@ -125,7 +138,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     factory.add_argument(
         "--server", help="broker-costs / timezone / status: the broker server (export header)"
     )
-    factory.add_argument("--rule", help="timezone: the server time-zone rule (closed set)")
+    factory.add_argument(
+        "--rule",
+        help="timezone: the server time-zone rule (closed set); "
+        "native-parity: the server's RECORDED D-SF-9 rule",
+    )
     factory.add_argument(
         "--ticks-file", help="evidence-mt5: an MT5 tick export of the same server, for C-07"
     )
@@ -326,6 +343,8 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
     from maq_api.db.session import Database
     from maq_api.factory import evidence, mt5_export
 
+    if args.action == "native-parity":
+        return _native_parity(args)
     if args.action in CAMPAIGN_ACTIONS:
         return _factory_campaign(args, settings)
     if not args.version:
@@ -452,6 +471,36 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
         database.dispose()
     print(json.dumps(result, sort_keys=True, default=str, indent=1))
     return 0
+
+
+def _native_parity(args: argparse.Namespace) -> int:
+    """Native broker M5/M15/H1 parity (host only, read only, no database): exit 0 PASS, 1 FAIL or
+    INVESTIGATE, 2 refused. The full report goes to ``--out``; the summary is printed."""
+    import hashlib
+    from pathlib import Path
+
+    from maq_api.factory import mt5_export
+    from maq_api.factory import native_parity as npar
+
+    if not (args.m5_file and args.native_file and args.rule):
+        print("maq-api factory native-parity: --m5-file, --native-file and --rule are required",
+              file=sys.stderr)  # fmt: skip
+        return 2
+    try:
+        m5, native = Path(args.m5_file).read_bytes(), Path(args.native_file).read_bytes()
+        for name, data, expected in (("--m5-file", m5, args.m5_sha256),
+                                     ("--native-file", native, args.native_sha256)):  # fmt: skip
+            actual = hashlib.sha256(data).hexdigest()
+            if expected and actual != expected.strip().lower():
+                raise npar.ParityError(f"{name} sha256 is {actual}, not the expected {expected}")
+        rep = npar.report(m5, native, args.rule)
+    except (npar.ParityError, mt5_export.ExportError, OSError, ValueError) as error:
+        print(f"maq-api factory native-parity: refused: {error}", file=sys.stderr)
+        return 2
+    if args.out:
+        Path(args.out).write_text(json.dumps(rep, sort_keys=True, indent=1) + "\n")
+    print(json.dumps(npar.summary(rep), sort_keys=True, indent=1))
+    return 0 if rep["verdict"] == "PASS" else 1
 
 
 def _market_research(session: Any, args: argparse.Namespace, data: bytes) -> dict[str, Any]:
