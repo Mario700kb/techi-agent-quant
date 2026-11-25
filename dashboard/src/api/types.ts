@@ -393,6 +393,11 @@ export interface SnapshotView {
   observed_at: string;
   source: string;
   data_origin: DataOrigin;
+  /** Provenance (v03.4.8): the broker account the quote was read under; null = unknown or not a broker. */
+  broker_server: string | null;
+  broker_company: string | null;
+  account_kind: string | null;
+  account_login_masked: string | null;
 }
 
 /** One completed OHLC bar from the DEMO account (open time, UTC). */
@@ -1239,8 +1244,12 @@ export interface FactoryCostProfile {
   instrument: string; source: string; unit: string; window_start: string | null; window_end: string | null;
   rows_read: number; repeated_ticks: number; invalid: number; samples: number; days: number; weekdays: number[];
   representative: boolean; overall: SpreadStats | null; by_hour: Record<string, SpreadStats>; days_window: number;
+  /** v03.4.8 (F-02): the profile is of ONE broker server; quotes of unknown provenance or other servers are excluded. */
+  server: string | null; server_basis: 'requested' | 'active account' | 'observed gateway account' | null; provenance: string;
+  excluded: { unknown_provenance: number; other_servers: number };
 }
-export interface FactoryStoredProfile { id: string; instrument: string; window_start: string; window_end: string; samples: number; representative: boolean; median: number | null; created_at: string; created_by: string | null }
+/** `server` is null for a profile stored before v03.4.8 (unknown provenance). */
+export interface FactoryStoredProfile { id: string; instrument: string; window_start: string; window_end: string; samples: number; representative: boolean; median: number | null; created_at: string; created_by: string | null; server: string | null }
 
 // ---------------------------------------------------------------- Strategy Factory research (v03.4)
 export type GateKey = "G1_expectancy" | "G2_benchmark" | "G3_drawdown" | "G4_dsr" | "G5_trades";

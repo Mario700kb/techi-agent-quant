@@ -46,6 +46,8 @@ const PROFILE: FactoryCostProfile = {
   overall: { n: 497, median: 0.23, p75: 0.25, p95: 0.4, max: 8.97 },
   by_hour: { "20": { n: 400, median: 0.23, p75: 0.23, p95: 0.23, max: 0.3 }, "23": { n: 97, median: 0.3, p75: 0.5, p95: 1.75, max: 8.97 } },
   days_window: 28,
+  server: "MetaQuotes-Demo", server_basis: "active account", provenance: "market_snapshots.broker_server",
+  excluded: { unknown_provenance: 0, other_servers: 0 },
 };
 
 const FORBIDDEN = /\b(backtest now|run backtest|buy|sell|order|execute|trade now|go live|paper trade|enable trading)\b/i;
