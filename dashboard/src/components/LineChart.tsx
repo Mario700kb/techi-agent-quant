@@ -41,6 +41,8 @@ export function LineChart({ series, height = 180, digits = 2, label }: {
   const x = (t: number) => pad.left + ((t - t0) / Math.max(t1 - t0, 1)) * (width - pad.left - pad.right);
   const y = (v: number) => pad.top + (1 - (v - v0) / (v1 - v0)) * (height - pad.top - pad.bottom);
   const ticks = [v0, (v0 + v1) / 2, v1];
+  // F-07: room for the widest tick label (10 px mono ≈ 6.2 units per character), e.g. "10,836.72"
+  pad.left = Math.max(pad.left, 10 + Math.ceil(6.2 * Math.max(...ticks.map((tick) => formatNumber(tick, digits).length))));
   return (
     <figure aria-labelledby={`${id}-caption`}>
       <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-label={t(label)}>

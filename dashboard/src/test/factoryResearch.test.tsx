@@ -96,7 +96,7 @@ describe("Strategy Factory research dashboard", () => {
     expect(rows).toHaveLength(7); // header + six gate runs
     expect(within(matrix).getByText("profile_base / s=0.10")).toBeInTheDocument();
     expect(within(matrix).getAllByText("PASS")).toHaveLength(6); // only G5, once per gate run
-    expect(screen.getByText(/corrected DSR N = 15, max 0\.000033/)).toBeInTheDocument();
+    expect(screen.getByText(/corrected DSR N = 15, max over all configurations 3\.31e-5/)).toBeInTheDocument(); // F-06
   });
 
   it("ranks nothing when no candidate passes and says so; empty campaign and curve states are honest", async () => {
@@ -490,5 +490,17 @@ describe("Strategy Factory tabs (v03.4.5)", () => {
     expect(screen.getByText("No analysis artifact recorded")).toBeInTheDocument();
     expect(screen.getByText("No activity recorded")).toBeInTheDocument();
     await expectOnlyResearchControlsOnEveryTab();
+  });
+});
+
+describe("dashboard review F-06/F-07 (v03.4.7)", () => {
+  it("DSR cells use one format: an exponent below 1e-3, never a rounded 0.000001", async () => {
+    const { dsrNum } = await import("../components/factory/Research");
+    expect(dsrNum(1.299829e-6)).toBe("1.30e-6");
+    expect(dsrNum(8.25e-6)).toBe("8.25e-6");
+    expect(dsrNum(5.6e-7)).toBe("5.60e-7");
+    expect(dsrNum(0)).toBe("<1e-12");
+    expect(dsrNum(0.951234)).toBe("0.951234");
+    expect(dsrNum(null)).toBe("—");
   });
 });
