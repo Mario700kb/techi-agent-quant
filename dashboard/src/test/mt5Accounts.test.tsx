@@ -101,3 +101,42 @@ describe("terminal management state", () => {
     expect(screen.queryByText(/not managed/)).not.toBeInTheDocument();
   });
 });
+
+describe("account switch safety (v03.4.8)", () => {
+  const transition = (state: string, extra: Record<string, unknown> = {}) => ({
+    state, since: "2026-11-25T15:00:00+00:00", detail: null, operation: null, account_label: null,
+    started_at: null, last: null, ...extra,
+  });
+
+  it("shows a degraded account state and that market data is held", async () => {
+    mockApi(scenarios.loaded, {
+      "config/mt5-accounts": { ...listed(), gateway_admin: true, transition: transition("degraded", {
+        detail: "the login to IC demo failed and the previous DEMO account could not be restored" }) },
+    });
+    renderApp("/settings/mt5-accounts");
+    expect(await screen.findByText("MT5 account state degraded: market data is held")).toBeInTheDocument();
+    expect(screen.getByText(/the previous DEMO account could not be restored/)).toBeInTheDocument();
+  });
+
+  it("disables Activate while a switch runs and for a server off the allowlist", async () => {
+    const base = listed();
+    const account = base.accounts[0]!;
+    mockApi(scenarios.loaded, {
+      "config/mt5-accounts": { ...base, gateway_admin: true, demo_servers: ["ICMarketsSC-Demo", "MetaQuotes-Demo"],
+        transition: transition("activating", { operation: "activation", account_label: "IC demo" }),
+        accounts: [
+          { ...account, id: "a1", label: "Demo two", server_allowed: true, is_active: false },
+          { ...account, id: "a2", label: "ICMarkets real", server: "ICMarketsSC-MT5-3", server_allowed: false, is_active: false },
+        ] },
+    });
+    renderApp("/settings/mt5-accounts");
+    expect(await screen.findByText("Account switch in progress: IC demo")).toBeInTheDocument();
+    expect(screen.getByText("Allowed DEMO servers: ICMarketsSC-Demo, MetaQuotes-Demo")).toBeInTheDocument();
+    const demo = screen.getByRole("region", { name: "MT5 account Demo two" });
+    expect(within(demo).getByRole("button", { name: "Activate" })).toBeDisabled(); // one switch at a time
+    const real = screen.getByRole("region", { name: "MT5 account ICMarkets real" });
+    expect(within(real).getByText("SERVER NOT ALLOWED")).toBeInTheDocument();
+    expect(within(real).getByRole("button", { name: "Activate" })).toBeDisabled();
+    expect(within(real).getByRole("button", { name: "Delete" })).toBeEnabled(); // the removal path
+  });
+});
