@@ -55,10 +55,8 @@ class _Model(BaseModel):
 class ExitBounds(_Model):
     stop_loss_atr: tuple[float, float] = (0.5, 5.0)
     take_profit_atr: tuple[float, float] = (0.5, 10.0)
-    max_bars: tuple[int, int] = (
-        1,
-        288,
-    )  # one 24-hour day of M5 bars (the stored default; unchanged)
+    # one 24-hour day of M5 bars (the stored default; unchanged)
+    max_bars: tuple[int, int] = (1, 288)
 
 
 # v03.4.5 (P3): the max_bars bound of one 24-hour day in bars of each research-supported timeframe
