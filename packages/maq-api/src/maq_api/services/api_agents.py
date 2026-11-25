@@ -133,6 +133,9 @@ def claude_completion(key: str, model: str, timeout: float, *,
 # parameters and forced tool use return 400, and a prefilled assistant turn returns 400: none is ever sent.
 FORBIDDEN_GENERATOR_KEYS = ("thinking", "temperature", "top_p", "top_k", "tool_choice", "tools")
 GENERATOR_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+STREAM_READ_TIMEOUT_FLOOR_S = (
+    1800.0  # 30 min between two stream events (never applied to messages.create)
+)
 
 
 class GeneratorRequestError(ValueError):
@@ -170,7 +173,7 @@ def structured_request(model: str, max_tokens: int, system: str, prompt: str,
     return check_generator_request(body)
 
 
-def _usage_details(usage: Any) -> dict[str, int | None]:
+def _usage_details(usage: Any) -> dict[str, int | str | None]:
     """Every token count the Messages API reports (thinking tokens are inside output_tokens)."""
     details = getattr(usage, "output_tokens_details", None)
     return {
@@ -181,7 +184,13 @@ def _usage_details(usage: Any) -> dict[str, int | None]:
             getattr(usage, "cache_creation_input_tokens", None)
         ),
         "cache_read_input_tokens": _int_or_none(getattr(usage, "cache_read_input_tokens", None)),
+        # where inference ran (US-only inference is billed at 1.1x); None when not reported
+        "inference_geo": _str_or_none(getattr(usage, "inference_geo", None)),
     }
+
+
+def _str_or_none(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
 
 
 def claude_structured_completion(key: str, model: str, timeout: float, *, max_tokens: int,
@@ -200,13 +209,19 @@ def claude_structured_completion(key: str, model: str, timeout: float, *, max_to
 
     # fail closed before any client exists
     structured_request(model, max_tokens, "", "", schema, effort)
-    client = anthropic.Anthropic(api_key=key, max_retries=0, timeout=timeout)
+    # a streamed long turn (adaptive thinking with the default omitted display streams no thinking text) can
+    # be silent for minutes between events: the per-read timeout gets a floor so a paid answer is not dropped
+    # by the client while the model is still thinking (still one request, max_retries 0)
+    client = anthropic.Anthropic(api_key=key, max_retries=0,
+                                 timeout=max(timeout, STREAM_READ_TIMEOUT_FLOOR_S) if stream else timeout)  # fmt: skip
 
     def complete(system: str, prompt: str) -> ApiCall:
         request = structured_request(model, max_tokens, system, prompt, schema, effort)
+        stream_request_id: str | None = None
         if stream:
             with client.messages.stream(**request) as events:
                 response = events.get_final_message()
+                stream_request_id = getattr(events, "request_id", None)
         else:
             response = client.messages.create(**request)
         text = "".join(block.text for block in response.content if block.type == "text")
@@ -214,7 +229,7 @@ def claude_structured_completion(key: str, model: str, timeout: float, *, max_to
         meta = {
             "finish_reason": response.stop_reason,
             "response_id": getattr(response, "id", None),
-            "request_id": getattr(response, "_request_id", None),
+            "request_id": getattr(response, "_request_id", None) or stream_request_id,
             "structured_output": schema is not None,
         }
         if usage_details:

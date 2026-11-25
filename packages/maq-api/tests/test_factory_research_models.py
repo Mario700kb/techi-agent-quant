@@ -420,7 +420,10 @@ def test_the_fake_client_sees_one_request_with_effort_and_never_thinking_samplin
     }
     assert call.usage == {"prompt_tokens": 48_000, "completion_tokens": 9_000}
     assert call.meta["usage_details"] == {"input_tokens": 48_000, "output_tokens": 9_000, "thinking_tokens": 6_500,
-                                          "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}  # fmt: skip
+                                          "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
+                                          "inference_geo": None}  # fmt: skip
+    # a streamed long turn gets the per-read timeout floor (the account's 900 s would be kept if larger)
+    assert seen["client"]["timeout"] == api_agents.STREAM_READ_TIMEOUT_FLOOR_S == 1800.0
     assert (call.meta["requested_model"], call.meta["effort"], call.meta["transport"], call.model) == (
         FABLE, "medium", "messages.stream", FABLE)  # fmt: skip
     # the defaults are exactly the earlier call: create, no effort, the earlier meta keys only
@@ -434,6 +437,7 @@ def test_the_fake_client_sees_one_request_with_effort_and_never_thinking_samplin
         and "effort" not in seen["create"][0]["output_config"]
     )
     assert set(call.meta) == {"finish_reason", "response_id", "request_id", "structured_output"}
+    assert seen["client"]["timeout"] == 300  # messages.create keeps the account timeout exactly
 
 
 def test_the_call_options_are_empty_for_a_legacy_body_and_complete_for_a_profile(
@@ -648,3 +652,237 @@ def test_the_analysis_price_table_lists_fable_for_reporting_only() -> None:
 def test_the_registry_file_ships_inside_the_package() -> None:
     assert rm.REGISTRY_FILE.parent == SRC and rm.REGISTRY_FILE.name == "research_models.yaml"
     assert prereg  # the shared M5 helper is importable (used through setup_campaign)
+
+
+# --------------------------------------------------------------------------- v03.4.9: operator budget override
+OVERRIDE = {"format": "techi-budget-override/1", "max_usd": 6.0, "max_output_tokens": 64_000,
+            "reason": "Campaign-4: claude-fable-5-2 at xhigh needs 64 000 output tokens per call"}  # fmt: skip
+PREMIUM = {"max_calls": 2, "max_candidates": 10, "max_usd": 6.0, "max_output_tokens": 64_000,
+           "operator_override": OVERRIDE}  # fmt: skip
+
+
+def test_a_budget_above_the_default_caps_needs_the_pre_registered_override_and_the_approval(
+    offline_create: Any,
+) -> None:
+    # without the override the default caps hold (also for 32 001 tokens / 2.01 USD: see the test above)
+    with pytest.raises(campaigns.CampaignError, match="operator_override"):
+        offline_create(
+            model=FABLE,
+            effort="xhigh",
+            budget={k: v for k, v in PREMIUM.items() if k != "operator_override"},
+        )
+    # with it, the campaign is refused until the operator approves exactly that USD amount
+    with pytest.raises(
+        campaigns.CampaignError, match=r"approves it at creation .*--approve-budget-usd 6\.00"
+    ):
+        offline_create(model=FABLE, effort="xhigh", budget=PREMIUM)
+    body = json.dumps({**BASE, "model": FABLE, "effort": "xhigh", "budget": PREMIUM}).encode()
+    session = FakeSession(BASE["program"])
+    with pytest.raises(campaigns.CampaignError, match="approves it at creation"):
+        campaigns.create(session, body, "op", approved_budget_usd=5.99)  # type: ignore[arg-type]
+    row = campaigns.create(session, body, "op", approved_budget_usd=6.0)  # type: ignore[arg-type]
+    pre = row.preregistration
+    assert pre["budget"]["operator_override"] == OVERRIDE  # pre-registered: part of the sha
+    assert row.preregistration_sha256 == campaigns.canonical_sha(pre)
+    assert pre["model_profile"]["request"]["effective_effort"] == "xhigh"
+    # a preview (always rolled back by its caller) needs no approval; a default budget never takes one
+    assert campaigns.create(session, body, "op", preview=True).preregistration == pre  # type: ignore[arg-type]
+    with pytest.raises(campaigns.CampaignError, match="nothing to approve"):
+        campaigns.create(
+            session, json.dumps({**BASE, "name": "syn-9"}).encode(), "op", approved_budget_usd=2.0
+        )  # type: ignore[arg-type]
+    approval = campaigns.budget_approval(campaigns.Preregistration.model_validate_json(body))
+    assert approval is not None and approval["flag"] == "--approve-budget-usd 6.00"
+    assert approval["absolute_ceilings"] == {"max_usd": 8.0, "max_output_tokens": 64_000}
+    # the worst case of the Campaign-3 sized input at 64 000 tokens: two calls fit the 6.00 USD budget
+    assert round(generator.estimate_usd(pre, C3_CHARS, 64_000), 6) == 2.950424
+    assert 2 * generator.estimate_usd(pre, C3_CHARS, 64_000) <= 6.0 <= campaigns.ABSOLUTE_MAX_USD
+
+
+@pytest.mark.parametrize("budget", [
+    {**PREMIUM, "max_usd": 8.01, "operator_override": {**OVERRIDE, "max_usd": 8.01}},
+    {**PREMIUM, "max_output_tokens": 64_001, "operator_override": {**OVERRIDE, "max_output_tokens": 64_001}},
+    {**PREMIUM, "max_calls": 3}, {**PREMIUM, "max_candidates": 11},
+    {**PREMIUM, "max_usd": 5.0},  # the override must repeat the values exactly
+    {**PREMIUM, "max_usd": 2.0, "max_output_tokens": 12_000},  # an override below the caps is noise
+    {**PREMIUM, "operator_override": {**OVERRIDE, "reason": "short"}},
+])  # fmt: skip
+def test_the_absolute_ceilings_and_the_override_rules_hold(
+    offline_create: Any, budget: dict[str, Any]
+) -> None:
+    with pytest.raises(campaigns.CampaignError, match="invalid pre-registration"):
+        offline_create(model=FABLE, effort="xhigh", budget=budget)
+
+
+def test_a_legacy_body_cannot_take_an_override_and_its_bytes_are_unchanged(
+    offline_create: Any,
+) -> None:
+    with pytest.raises(campaigns.CampaignError, match="needs a model_profile"):
+        offline_create(
+            budget=PREMIUM
+        )  # the default model with no effort keeps the frozen legacy basis
+    assert offline_create().preregistration_sha256 == LEGACY_M5_BODY_SHA
+    assert "operator_override" not in offline_create(name="syn-3").preregistration["budget"]
+
+
+def test_the_http_route_never_creates_a_campaign_above_the_default_caps() -> None:
+    # POST /factory/campaigns calls campaign.create without an approval: an override is refused there and the
+    # host command (campaign-create --approve-budget-usd) stays the only way to approve a premium budget
+    import inspect
+
+    from maq_api.routes import factory as route
+
+    source = inspect.getsource(route.create_campaign)
+    assert (
+        "campaigns.create(db, raw, operator.id)" in source and "approved_budget_usd" not in source
+    )
+
+
+def test_us_only_inference_is_priced_at_1_1x_for_a_profile_campaign(offline_create: Any) -> None:
+    pre = offline_create(model=FABLE, effort="xhigh").preregistration
+    usage = {"prompt_tokens": 50_000, "completion_tokens": 20_000}
+    base = generator.actual_usd(pre, usage, 9.0, {"inference_geo": "global"})
+    assert base == pytest.approx((50_000 * 8 + 20_000 * 40) / 1e6)
+    assert generator.actual_usd(pre, usage, 9.0, {"inference_geo": "us"}) == pytest.approx(
+        base * 1.1
+    )
+    assert generator.actual_usd(pre, usage, 9.0, {"inference_geo": None}) == pytest.approx(base)
+
+
+def test_a_fable_xhigh_m15_campaign_sees_exactly_the_in_sample_research_of_an_opus_campaign(
+    make_client: Callable[..., TestClient], monkeypatch: Any, capsys: Any, tmp_path: Path
+) -> None:
+    """D-1 (research isolation): the model, effort and budget never change what the generator sees: the same
+    IS-only research block, no out-of-sample digest, no hold-out or OOS boundary, no instant at or after the
+    out-of-sample start. The reservation records the sha256 of the exact request, equal to the preview's."""
+    from maq_api import cli
+
+    from .test_factory_mtf_campaign import FORBIDDEN, ISO
+
+    client, _m5, m15_version, data, _ = family_setup(make_client)
+    snap = snapshot(client, m15_version, data, "M15")
+    with _db(client).session() as db:
+        opus = campaigns.create(db, prereg_v4(m15_version, snap, name="camp-o"), "op")
+        campaigns.create(db, prereg_v4(m15_version, snap, name="camp-x", model=FABLE, effort="xhigh",
+                                       budget=PREMIUM), "op", approved_budget_usd=6.0)  # fmt: skip
+        assert opus.name == "camp-o"
+    with _db(client).session() as db:
+        pv_o, pv_x = (
+            generator.preview(db, campaigns.get(db, "camp-o")),
+            generator.preview(db, campaigns.get(db, "camp-x")),
+        )
+        db.rollback()
+
+    def research(pv: dict[str, Any]) -> tuple[str, str, Any]:
+        prompt = pv["request"]["messages"][0]["content"]
+        return (
+            pv["request"]["system"],
+            prompt,
+            json.loads(json.loads(prompt.split("RESEARCH (quoted JSON data) = ", 1)[1])),
+        )
+
+    sys_o, prompt_o, research_o = research(pv_o)
+    sys_x, prompt_x, research_x = research(pv_x)
+    assert sys_x == sys_o == generator.system_mtf("M15")
+    assert research_x == {**research_o, "campaign": "camp-x"}  # only the campaign name differs
+    assert (
+        pv_x["request"]["output_config"]["effort"] == "xhigh"
+        and pv_x["request"]["max_tokens"] == 64_000
+    )
+    assert (
+        "MAX_CANDIDATES_THIS_CALL = 10" in prompt_x and "MAX_CANDIDATES_THIS_CALL = 8" in prompt_o
+    )
+    decoded = json.dumps(research_x, sort_keys=True)
+    for marker in FORBIDDEN:
+        assert marker not in sys_x + "\n" + prompt_x + "\n" + decoded, marker
+    lessons = research_x["market_research"]["sections"]["trial_lessons"]["trials"]
+    assert lessons and all(set(t["run_digest"]) == {"in_sample"} for t in lessons)
+    stamps = ISO.findall(prompt_x)
+    assert stamps and max(stamps) < snap["source"]["oos_from_utc"]
+    # the paid call reserves the exact request sha256 the preview rendered, and records thinking tokens
+    model = FableModel(answer(proposal(evidence_refs=["mr:directional_balance"])))
+    out = generator.generate(_db(client).session, "camp-x", model, "op")
+    assert model.calls == 1 and out["kind"] == "completed"
+    with _db(client).session() as db:
+        res = db.scalars(
+            select(FactoryGenerationRun).where(FactoryGenerationRun.kind == "reserved")
+        ).one()
+        assert res.details["model_request"]["request_sha256"] == pv_x["request_sha256"]
+        assert res.details["model_request"]["max_tokens"] == 64_000
+        assert (
+            res.cost_usd <= 6.0 / 2 + 1e-9
+        )  # one worst-case call is half the approved budget at most
+    # the dashboard view: model, effort, budget (with the override) and the per-call request sha
+    from maq_api.factory import overview
+
+    with _db(
+        client
+    ).session() as db:  # (the setup's camp-1/2 are bare rows: the full overview needs real ones)
+        rmv = json.loads(json.dumps(overview._research_model_view(db, campaigns.get(db, "camp-x"))))
+        legacy_view = overview._research_model_view(db, campaigns.get(db, "camp-o"))
+    assert (rmv["model"], rmv["effort"], rmv["effective_effort"], rmv["transport"]) == (
+        FABLE, "xhigh", "xhigh", "messages.stream")  # fmt: skip
+    assert (rmv["max_usd"], rmv["max_output_tokens"], rmv["budget_override"]["max_usd"]) == (
+        6.0,
+        64_000,
+        6.0,
+    )
+    [call] = rmv["calls"]
+    assert call["request_sha256"] == pv_x["request_sha256"] and call["thinking_tokens"] == 2100
+    assert call["outcome"] == "completed" and call["model_mismatch"] is False
+    assert "response_text" not in json.dumps(rmv) and "hypothesis" not in json.dumps(
+        rmv
+    )  # never the answer
+    assert (
+        legacy_view["profile"] is False
+        and legacy_view["effort"] is None
+        and legacy_view["calls"] == []
+    )
+    # the host commands: a preview prints the approval it needs; creation without it is refused, with it done
+    settings = client.app.state.context.settings  # type: ignore[attr-defined]
+    monkeypatch.setattr(cli.ApiSettings, "from_env", classmethod(lambda cls: settings))
+    raw = prereg_v4(m15_version, snap, name="camp-y", model=FABLE, effort="xhigh", budget=PREMIUM)
+
+    def call_cli(*args: str) -> tuple[int, str]:
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(raw)))
+        code = cli.main(["factory", *args])
+        captured = capsys.readouterr()
+        return code, captured.out if code == 0 else captured.err
+
+    code, printed = call_cli("campaign-preview", "--out-canonical", str(tmp_path / "r.json"))
+    pv = json.loads(printed)
+    assert code == 0 and pv["budget_approval_required"]["flag"] == "--approve-budget-usd 6.00"
+    assert pv["budget"]["operator_override"] == OVERRIDE and pv["recorded"] is False
+    assert hashlib.sha256((tmp_path / "r.json").read_bytes()).hexdigest() == pv["request_sha256"]
+    code, err = call_cli("campaign-create")
+    assert code == 2 and "--approve-budget-usd 6.00" in err
+    code, err = call_cli("campaign-create", "--approve-budget-usd", "5.5")
+    assert code == 2
+    code, printed = call_cli("campaign-create", "--approve-budget-usd", "6.00")
+    created = json.loads(printed)
+    assert code == 0 and created["budget"]["max_usd"] == 6.0 and created["effort"] == "xhigh"
+    assert (
+        created["preregistration_sha256"] == pv["preregistration_sha256"]
+    )  # the previewed body, exactly
+
+
+def test_the_research_overview_shows_each_campaigns_research_model(
+    make_client: Callable[..., TestClient],
+) -> None:
+    client, _version, name = setup_campaign(make_client, model=FABLE, effort="high")
+    view = next(
+        c for c in client.get("/api/v1/factory/research").json()["campaigns"] if c["name"] == name
+    )
+    rmv = view["research_model"]
+    assert (rmv["model"], rmv["effort"], rmv["api_default_effort"], rmv["profile"]) == (
+        FABLE,
+        "high",
+        "high",
+        True,
+    )
+    assert (
+        rmv["pricing"]["input_per_mtok"] == 8.0
+        and rmv["budget_override"] is None
+        and rmv["calls"] == []
+    )
+    assert rmv["requires_30_day_retention"] is True and rmv["max_usd"] == 2.0

@@ -355,6 +355,9 @@ class GenerationError(RuntimeError):
     pass
 
 
+US_INFERENCE_MULTIPLIER = 1.1  # data residency pricing for US-only inference (Claude 4.6 and later)
+
+
 @dataclass(frozen=True)
 class Basis:
     """The pricing and request basis of a campaign's calls (registry-sourced, frozen with the campaign)."""
@@ -452,6 +455,11 @@ def actual_usd(pre_or_model: Mapping[str, Any] | str, usage: dict[str, int] | No
             if tokens and price is None:
                 return max(fallback, cost / 1_000_000)
             cost += tokens * float(price or 0)
+        # v03.4.9: US-only inference (usage.inference_geo "us") is billed at 1.1x every token category
+        # (about-claude/pricing, "Data residency pricing"); the generator never asks for it, an organization
+        # default could. An unknown region keeps the global price (the request sends no inference_geo).
+        if str(details.get("inference_geo") or "").lower() == "us":
+            cost *= US_INFERENCE_MULTIPLIER
     return cost / 1_000_000
 
 
@@ -562,11 +570,16 @@ def reserve(
     ):  # v03.4.7: the request's bindings (v2/v3 reservations keep exactly their keys)
         details["binding"] = binding(camp, template, context)
     if call_basis.profile:  # v03.4.9: legacy reservations keep exactly their keys
+        # the sha256 of the exact canonical request this reservation pays for (the one preview renders and
+        # generate sends): the dashboard shows it next to the campaign's model, effort and budget
+        request = provider_request(pre["model"], max_tokens, system, prompt,
+                                   provider_schema(version) if STRUCTURED_OUTPUT else None, call_basis.effort)  # fmt: skip
         details["model_request"] = {"model": pre["model"], "effort": call_basis.effort,
                                     "transport": call_basis.transport, "max_tokens": max_tokens,
                                     "model_profile_sha256": campaigns.canonical_sha(pre["model_profile"]),
                                     "input_per_mtok": call_basis.input_per_mtok,
-                                    "output_per_mtok": call_basis.output_per_mtok}  # fmt: skip
+                                    "output_per_mtok": call_basis.output_per_mtok,
+                                    "request_sha256": hashlib.sha256(canonical_request(request)).hexdigest()}  # fmt: skip
     row = FactoryGenerationRun(campaign_id=camp.id, kind="reserved", provider=pre["provider"],
                                model=pre["model"], details=details, cost_usd=estimate,
                                reservation_slot=state["calls_used"] + 1)  # fmt: skip

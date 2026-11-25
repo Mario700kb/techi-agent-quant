@@ -91,6 +91,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--confirm-paid-call", action="store_true",
         help="generate: confirm ONE paid AI call inside the campaign budget",
     )  # fmt: skip
+    factory.add_argument(
+        "--approve-budget-usd", type=float,
+        help="campaign-create: the operator's approval of a budget ABOVE the default caps (2.00 USD / 32 000 "
+        "output tokens): the exact budget.max_usd of the pre-registration's budget.operator_override",
+    )  # fmt: skip
     factory.add_argument("--analysis-sha256", help="record-analysis: sha256 of the file on stdin")
     factory.add_argument(
         "--engine-commit", help="campaign-snapshot: the engine commit that will evaluate it"
@@ -640,23 +645,40 @@ def _factory_campaign(args: argparse.Namespace, settings: ApiSettings) -> int:
                     # v03.4.9: a pre-registration (stdin) created and previewed INSIDE a transaction that is
                     # always rolled back: nothing is recorded, reserved or sent (no provider is contacted).
                     # The shas hold for the database as it is now (prior runs, recorded evidence).
-                    row = campaigns.create(session, sys.stdin.buffer.read(), args.operator)
+                    raw = sys.stdin.buffer.read()
+                    row = campaigns.create(session, raw, args.operator, preview=True)
                     try:
                         result = generator.preview(session, row)
                         result["preregistration_sha256"] = row.preregistration_sha256
                         result["model_profile"] = row.preregistration.get("model_profile")
+                        result["budget"] = row.preregistration["budget"]
+                        result["dsr_accounting"] = row.preregistration.get("dsr_accounting")
+                        result["prior_runs_at_creation"] = row.preregistration[
+                            "prior_runs_at_creation"
+                        ]
+                        # v03.4.9: a budget above the default caps needs the operator's approval at creation
+                        result["budget_approval_required"] = campaigns.budget_approval(
+                            campaigns.Preregistration.model_validate_json(raw)
+                        )
                         result["recorded"] = False
                     finally:
                         session.rollback()
                     result = _preview_out(args, result)
                 elif args.action == "campaign-create":
-                    row = campaigns.create(session, sys.stdin.buffer.read(), args.operator)
+                    row = campaigns.create(session, sys.stdin.buffer.read(), args.operator,
+                                           approved_budget_usd=args.approve_budget_usd)  # fmt: skip
                     result = {"campaign": row.name, "id": row.id, "preregistration_sha256": row.preregistration_sha256,
                               "prior_runs_at_creation": row.preregistration["prior_runs_at_creation"]}  # fmt: skip
                     if row.preregistration.get("dsr_accounting"):  # v03.4.7: cumulative family N
                         result["dsr_accounting"] = row.preregistration["dsr_accounting"]
                     if row.preregistration.get("generator"):
                         result["generator"] = row.preregistration["generator"]
+                    if row.preregistration.get(
+                        "model_profile"
+                    ):  # v03.4.9 (earlier outputs unchanged)
+                        result["model"] = row.preregistration["model"]
+                        result["effort"] = row.preregistration.get("effort")
+                        result["budget"] = row.preregistration["budget"]
                 else:
                     camp = campaigns.get(session, args.campaign)
                     from maq_api.factory import campaign_results as cr

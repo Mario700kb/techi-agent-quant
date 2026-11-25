@@ -565,6 +565,22 @@ def record_login(db: Session, actor: str | None, account_id: str, outcome: Login
     return account
 
 
+def mark_connected(db: Session, account: BrokerAccount) -> None:
+    """v03.4.9: the gateway reports the active DEMO account itself, so a row that an earlier failed
+    reconcile left ``failed`` (gateway unavailable during an MT5 restart) is connected again. Called
+    only on a change, so there is exactly one audit event per failed -> connected transition (never
+    one per tick); ``is_active`` and the account kind are not touched."""
+    previous, now = account.status, _now()
+    account.status, account.status_detail = "connected", None
+    account.last_success_at = account.last_checked_at = now
+    account.version += 1
+    audit.append(db, action="broker_account.reconnected", target_type=OWNER, target_id=account.id,
+                 severity="warning",
+                 summary=f"MT5 DEMO account {account.label} is connected again on {account.server} "
+                 "(the gateway reports it)",
+                 details={"server": account.server, "previous_status": previous})  # fmt: skip
+
+
 # --------------------------------------------------------------------------- switch workflow
 def _audit_transition(database: Any, actor: str | None, account_id: str | None,
                       before: TransitionState | None, ok: bool, reason: str | None) -> None:  # fmt: skip
@@ -726,6 +742,11 @@ class Mt5Reconciler:
                 status = None if refused is not None else self._admin.status()
                 if refused is None and status is not None and self.matches(status, account):
                     self._backoff = BACKOFF_START
+                    # v03.4.9: the terminal is on the active DEMO account (e.g. the gateway came back
+                    # on it after a restart): a row left "failed" by an earlier attempt is restored
+                    if account.status != "connected":
+                        mark_connected(db, account)
+                        db.commit()  # the audit chain lock is released before any other session writes
                     if transitions.recover():
                         _audit_transition(self._database, None, account_id,
                                           TransitionState.DEGRADED, True, None)  # fmt: skip
