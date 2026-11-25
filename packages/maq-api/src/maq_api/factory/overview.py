@@ -159,6 +159,16 @@ def build(session: Session) -> dict[str, Any]:
     latest: dict[str, FactoryTrial] = {}
     for t in backtests:
         latest[t.strategy_version_id] = t
+    # v03.4.5 (read-only): the campaign a generated version came from (its accepted candidate's hash).
+    campaign_names = {c.id: c.name for c in session.scalars(select(FactoryCampaign))}
+    source_campaign = {
+        sha: campaign_names.get(cid)
+        for sha, cid in session.execute(
+            select(FactoryCandidate.spec_sha256, FactoryCandidate.campaign_id).where(
+                FactoryCandidate.spec_sha256.is_not(None)
+            )
+        )
+    }
     status_rows = []
     for v in versions.values():
         try:
@@ -170,6 +180,7 @@ def build(session: Session) -> dict[str, Any]:
         outcome = last_trial.verdict if last_trial else None
         status_rows.append({"version_id": v.id, "strategy_id": v.strategy_id, "version": v.version_label,
                             "status": v.status, "source": "generated" if (v.source_file or "").startswith("generated:") else "bundled",
+                            "instrument": v.instrument, "timeframe": v.timeframe, "campaign": source_campaign.get(v.id),
                             "readiness": {"label": "BACKTEST READY" if any(readiness.values()) else "NOT READY",
                                           "by_server": readiness},
                             "outcome": {"label": outcome or "NO BACKTEST", "trial_row": last_trial.id if last_trial else None},
