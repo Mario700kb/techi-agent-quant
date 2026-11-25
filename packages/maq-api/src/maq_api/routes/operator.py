@@ -10,11 +10,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from sqlalchemy import select
 
 from maq_api.db.models import AnalysisRequest, DashboardSetting
-from maq_api.routes.deps import Ctx, Db
+from maq_api.routes.deps import Ctx, Db, client_ip
 from maq_api.schemas import (
     AiPricesBody,
     AnalysisAgentOption,
@@ -27,6 +27,7 @@ from maq_api.schemas import (
     AnalysisRequestView,
     ProbeResultView,
 )
+from maq_api.security import audit
 from maq_api.services import ai_costs
 from maq_api.services.agent_probe import AgentProber, ProbeResult
 from maq_api.services.agents import account_readiness, apply_probes, provider_accounts
@@ -240,8 +241,11 @@ async def create_request(
 
 
 @router.post("/analysis/requests/{request_id}/confirm", response_model=AnalysisRequestView)
-async def confirm_request(request_id: str, body: AnalysisConfirm, ctx: Ctx) -> AnalysisRequestView:
-    """Confirm one paid run: the one-time code and an explicit cost acknowledgement."""
+async def confirm_request(
+    request_id: str, body: AnalysisConfirm, ctx: Ctx, http: Request
+) -> AnalysisRequestView:
+    """Confirm one paid run: the one-time code and an explicit cost acknowledgement. ENG-05 (v03.4.5): the
+    confirmation is recorded in the config audit chain with the operator and address (attributable)."""
     service = ctx.analysis
     with ctx.database.session() as db:
         request = db.get(AnalysisRequest, request_id)
@@ -265,6 +269,11 @@ async def confirm_request(request_id: str, body: AnalysisConfirm, ctx: Ctx) -> A
                 db.commit()  # keep the "expired" state
             raise _fail(error) from None
         view = AnalysisRequestView.model_validate(request)
+        audit.append(db, action="analysis.paid_run_confirmed", target_type="analysis_request", target_id=request_id,
+                     actor=getattr(http.state, "operator_id", None), ip=client_ip(http),
+                     summary=f"paid analysis confirmed: {view.instrument} {view.timeframe}, {view.paid_calls} call(s)",
+                     details={"mode": view.mode, "agents": view.agents.get("ids"),
+                              "paid_calls": view.paid_calls, "cost_acknowledged": view.cost_acknowledged})  # fmt: skip
     service.submit(request_id, market)
     ctx.bump()
     return view
