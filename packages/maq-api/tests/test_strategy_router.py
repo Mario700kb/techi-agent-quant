@@ -391,6 +391,8 @@ def test_the_dashboard_router_fixture_matches_the_api(
                                      "reason": "try the DEMO mode"}).status_code == 409  # fmt: skip
     body = client.get(STATUS).json()
     if os.environ.get("UPDATE_DASHBOARD_FIXTURES") == "1":
-        ROUTER_FIXTURE.write_text(json.dumps(body, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        ROUTER_FIXTURE.write_text(
+            json.dumps(body, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
     committed = json.loads(ROUTER_FIXTURE.read_text(encoding="utf-8"))
     assert shape(body) == shape(committed)
