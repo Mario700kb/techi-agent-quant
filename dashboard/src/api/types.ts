@@ -279,7 +279,7 @@ export interface RunProvenance {
   code: BuildView | null;
   execution: { authorized: false; broker_writes_locked: boolean; note: string };
   /** PAPER position for this run (plan step 3): opened, or why not. Absent on older runs. */
-  paper_trade?: { opened: boolean; trade_id?: string; reason?: string };
+  paper_trade?: { opened: boolean; trade_id?: string; reason?: string; reason_code?: string };
 }
 
 export interface RunDetail {

@@ -1088,6 +1088,10 @@ class AnalysisService:
                 "max_position_fraction": profile.paper.max_position_fraction,
                 "default_ttl_minutes": profile.paper.default_ttl_minutes,
             } if profile is not None else {})  # fmt: skip
+            # v03.4.8: the margin in use after the trade, as a share of the PAPER equity (strict
+            # default when the config cannot be read).
+            paper_cfg["max_margin_usage"] = (risk_model.pre_trade.max_margin_usage
+                                             if risk_model is not None else 0.5)  # fmt: skip
             # F17-B3: the swing levels come from the completed bars and the forming bar.
             bars = list((snapshot or {}).get("rates") or [])
             if (snapshot or {}).get("forming_bar"):
@@ -1108,7 +1112,9 @@ class AnalysisService:
             log.exception("paper trade could not be opened")
             return {"opened": False, "reason": f"error: {type(error).__name__}"}
         if isinstance(result, str):
-            return {"opened": False, "reason": result}
+            code = getattr(result, "code", None)
+            return {"opened": False, "reason": str(result),
+                    **({"reason_code": code} if code else {})}  # fmt: skip
         return {"opened": True, "trade_id": result.id}
 
     def _call_once(
