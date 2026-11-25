@@ -48,7 +48,7 @@ import math
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import SignalPaperTrade
@@ -683,9 +683,11 @@ def _aware(when: datetime) -> datetime:
     return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
-def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime | None = None
-                 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:  # fmt: skip
+def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime | None = None,
+                 base: float = 0.0) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:  # fmt: skip
     """Balance and equity every 5 min (or wider), rebuilt from the recorded DEMO quotes.
+
+    `base`: the realized profit of the closes older than `trades` (the view shows a window).
 
     Realized balance: the initial balance plus every close up to that time. Equity: plus the
     open positions marked at the last recorded quote at or before that time (BUY at the bid,
@@ -700,7 +702,7 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
         return [], []
     now = now or _now()
     key = (len(trades), max(_aware(t.closed_at or t.opened_at) for t in trades).isoformat(),
-           int(now.timestamp() // 60))  # fmt: skip
+           int(now.timestamp() // 60), round(base, 6))  # fmt: skip
     if key in _CURVE_CACHE:
         return _CURVE_CACHE[key]
     start = min(_aware(t.opened_at) for t in trades)
@@ -736,7 +738,7 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
     times = sorted({*grid, *(e for e in events if e <= now.timestamp()), now.timestamp()})
     curve: list[dict[str, Any]] = []
     for at in times:
-        realized = INITIAL_BALANCE + sum(t.profit or 0 for t in trades if t.status == "closed"
+        realized = INITIAL_BALANCE + base + sum(t.profit or 0 for t in trades if t.status == "closed"
                                          and t.closed_at and _aware(t.closed_at).timestamp() <= at)  # fmt: skip
         floating = 0.0
         for t in trades:
@@ -756,7 +758,7 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
             {"ts": stamp, "balance": round(realized, 2), "equity": round(realized + floating, 2)}
         )
     marks: list[dict[str, Any]] = []
-    running = INITIAL_BALANCE
+    running = INITIAL_BALANCE + base
     for t in sorted((t for t in trades if t.status == "closed" and t.closed_at),
                     key=lambda t: _aware(t.closed_at or t.opened_at)):  # fmt: skip
         running += t.profit or 0
@@ -768,15 +770,31 @@ def equity_curve(session: Session, trades: list[SignalPaperTrade], now: datetime
     return curve, marks
 
 
+VIEW_WINDOW = 500  # closed trades listed and drawn; the totals count every trade
+
+
 def view(session: Session, monitor: Any, recent: int = 30, engine: str = MT5) -> dict[str, Any]:
-    trades = list(session.scalars(select(SignalPaperTrade)
-                                  .where(SignalPaperTrade.engine == engine)
-                                  .order_by(SignalPaperTrade.opened_at.desc()).limit(500)))  # fmt: skip
-    excluded = [t for t in trades if t.close_reason in EXCLUDED_REASONS]
-    closed = [t for t in trades if t.status == "closed" and t.close_reason not in EXCLUDED_REASONS]
-    open_ = [t for t in trades if t.status == "open"]
-    wins = [t for t in closed if (t.profit or 0) > 0]
-    realized = sum(t.profit or 0 for t in closed)
+    # Review M-3: the balance, win rate and reasons are totals over EVERY counted close (SQL), not
+    # over the latest window; every open position is listed; the curve starts from the realized
+    # balance before its window.
+    ledger = SignalPaperTrade.engine == engine
+    counted = (ledger, SignalPaperTrade.status == "closed",
+               or_(SignalPaperTrade.close_reason.is_(None),
+                   SignalPaperTrade.close_reason.not_in(EXCLUDED_REASONS)))  # fmt: skip
+    n_closed, realized, n_wins = session.execute(
+        select(func.count(), func.coalesce(func.sum(SignalPaperTrade.profit), 0.0),
+               func.count().filter(SignalPaperTrade.profit > 0)).where(*counted)).one()  # fmt: skip
+    reasons = dict(session.execute(select(SignalPaperTrade.close_reason, func.count())
+                                   .where(*counted).group_by(SignalPaperTrade.close_reason)).all())  # fmt: skip
+    open_ = list(session.scalars(select(SignalPaperTrade)
+                                 .where(ledger, SignalPaperTrade.status == "open")
+                                 .order_by(SignalPaperTrade.opened_at.desc())))  # fmt: skip
+    window = list(session.scalars(select(SignalPaperTrade)
+                                  .where(ledger, SignalPaperTrade.status != "open")
+                                  .order_by(SignalPaperTrade.opened_at.desc()).limit(VIEW_WINDOW)))  # fmt: skip
+    excluded = [t for t in window if t.close_reason in EXCLUDED_REASONS]
+    closed = [t for t in window if t.status == "closed" and t.close_reason not in EXCLUDED_REASONS]
+    realized = float(realized or 0.0)
 
     def unrealized(t: SignalPaperTrade) -> float | None:
         if t.last_price is None:
@@ -810,7 +828,8 @@ def view(session: Session, monitor: Any, recent: int = 30, engine: str = MT5) ->
                     "minimum_sl_distance", "used_sl_distance", "structure_stop",
                     "exit_slippage", "fees", "notional", "capped_by_cash")}}  # fmt: skip
 
-    curve, marks = equity_curve(session, [*closed, *open_])
+    curve, marks = equity_curve(session, [*closed, *open_],
+                                base=realized - sum(t.profit or 0 for t in closed))  # fmt: skip
 
     return {
         "data_origin": "paper",
@@ -821,9 +840,9 @@ def view(session: Session, monitor: Any, recent: int = 30, engine: str = MT5) ->
         "initial_balance": INITIAL_BALANCE,
         "balance": round(INITIAL_BALANCE + realized, 2),
         "realized_pnl": round(realized, 2),
-        "closed_trades": len(closed),
-        "win_rate": (len(wins) / len(closed)) if closed else None,
-        "by_reason": {r: sum(1 for t in closed if t.close_reason == r)
+        "closed_trades": int(n_closed),
+        "win_rate": (int(n_wins) / int(n_closed)) if n_closed else None,
+        "by_reason": {r: int(reasons.get(r, 0))
                       for r in ("take_profit", "stop_loss", "expired", "opposite_signal",
                                 "kill_switch", "signal")},
         "open": [row(t) for t in open_],
