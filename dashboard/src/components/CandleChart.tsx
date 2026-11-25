@@ -191,13 +191,13 @@ export function CandleChart({
       ? { h: d.getUTCHours(), m: d.getUTCMinutes(), mo: d.getUTCMonth(), day: d.getUTCDate() }
       : { h: d.getHours(), m: d.getMinutes(), mo: d.getMonth(), day: d.getDate() };
   };
-  const timeLabel = (t: number) => {
-    const p = parts(t);
-    return tfMinutes >= 1440 ? `${MONTHS[p.mo]} ${p.day}` : `${two(p.h)}:${two(p.m)}`;
+  const timeLabel = (ms: number) => {
+    const p = parts(ms);
+    return tfMinutes >= 1440 ? `${t(MONTHS[p.mo]!)} ${p.day}` : `${two(p.h)}:${two(p.m)}`;
   };
-  const hoverLabel = (t: number) => {
-    const p = parts(t);
-    return `${MONTHS[p.mo]} ${p.day} ${two(p.h)}:${two(p.m)}`;
+  const hoverLabel = (ms: number) => {
+    const p = parts(ms);
+    return `${t(MONTHS[p.mo]!)} ${p.day} ${two(p.h)}:${two(p.m)}`;
   };
 
   if (!n) return null;
@@ -353,7 +353,7 @@ export function CandleChart({
                   <rect x={xs} y={Math.min(yS, yE)} width={plotW - xs} height={Math.abs(yE - yS)} fill={colors.down} opacity={0.09} />
                   {rows.map(([v, c, name]) => {
                     const yy = geo.y(v);
-                    const text = `${name}${compact ? "" : ` · ${lv.label}`}`;
+                    const text = `${t(name)}${compact ? "" : ` · ${lv.label}`}`;
                     const tw = text.length * 6.6 + 10;
                     const narrow = plotW - xs < tw + 20;
                     const tx = narrow ? Math.max(0, xs - tw - 6) : xs + 6;

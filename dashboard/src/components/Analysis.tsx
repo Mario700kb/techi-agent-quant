@@ -1,4 +1,4 @@
-import { T, useT } from "../lib/i18n";
+import { T, TN, translate, useT, type Vars } from "../lib/i18n";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Bot, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -20,15 +20,16 @@ const STATUS_HINT: Record<number, string> = {
   500: "The API failed; see System Health for the error.",
 };
 
-export function errorMessage(error: unknown): string {
+export function errorMessage(error: unknown, t: (text: string, vars?: Vars) => string = (text, vars) => translate("en", text, vars)): string {
   if (error instanceof ApiError) {
     const detail = error.detail as { detail?: { message?: string } | Array<{ msg?: string }> } | null;
     const inner = detail?.detail;
     if (inner && !Array.isArray(inner) && inner.message) return inner.message;
     if (Array.isArray(inner) && inner[0]?.msg) return inner[0].msg;
-    return STATUS_HINT[error.status] ?? `The API answered HTTP ${error.status}.`;
+    const hint = STATUS_HINT[error.status];
+    return hint ? t(hint) : t("The API answered HTTP {status}.", { status: error.status });
   }
-  return "The API is not reachable. Is maq-api running?";
+  return t("The API is not reachable. Is maq-api running?");
 }
 
 function newKey(): string {
@@ -51,6 +52,7 @@ export function AnalysisPanel() {
 }
 
 function AnalysisForm({ config }: { config: AnalysisConfigView }) {
+  const t = useT();
   const client = useQueryClient();
   const prefs = config.preferences;
   const [instrument, setInstrument] = useState(config.instruments[0] ?? "EURUSD");
@@ -89,17 +91,17 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
       <Notice tone="warn" title="AI analysis is not trading authorization">{config.notice}</Notice>
       {!config.paid_enabled && (
         <Notice tone="neutral" title="Paid analysis is disabled">
-          Research runs call real AI providers and can cost money. The operator enables them on the API server with{" "}
-          <code>MAQ_API_ENABLE_PAID_ANALYSIS=1</code>. The free offline simulation is always available.
+          <TN text="Research runs call real AI providers and can cost money. The operator enables them on the API server with {env}. The free offline simulation is always available."
+            nodes={{ env: <code>MAQ_API_ENABLE_PAID_ANALYSIS=1</code> }} />
         </Notice>
       )}
-      <form onSubmit={submit} aria-label="Analysis request" className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <label className="text-xs text-ink-3">Instrument
+      <form onSubmit={submit} aria-label={t("Analysis request")} className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        <label className="text-xs text-ink-3"><T>Instrument</T>
           <select className={field} value={instrument} onChange={(e) => setInstrument(e.target.value)}>
             {config.instruments.map((i) => <option key={i} value={i}>{i}</option>)}
           </select>
         </label>
-        <label className="text-xs text-ink-3">Timeframe
+        <label className="text-xs text-ink-3"><T>Timeframe</T>
           <select className={field} value={timeframe} onChange={(e) => setTimeframe(e.target.value)}>
             {config.timeframes.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
@@ -111,7 +113,7 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
               <label key={m.id} className={cx("flex cursor-pointer gap-2 rounded-md border p-2", mode === m.id ? "border-sky-500/60 bg-sky-500/5" : "border-line", !m.available && "opacity-60")}>
                 <input type="radio" name="mode" value={m.id} checked={mode === m.id} onChange={() => setMode(m.id)} disabled={!m.available} className="mt-0.5" />
                 <span>
-                  <span className="flex flex-wrap items-center gap-1 text-sm text-ink">{m.label} {m.paid ? <Badge tone="warn">MAY COST MONEY</Badge> : <Badge tone="ok">FREE</Badge>}</span>
+                  <span className="flex flex-wrap items-center gap-1 text-sm text-ink">{m.label} {m.paid ? <Badge tone="warn"><T>MAY COST MONEY</T></Badge> : <Badge tone="ok"><T>FREE</T></Badge>}</span>
                   <span className="block text-[11px] text-ink-3">{m.available ? m.description : m.reason}</span>
                 </span>
               </label>
@@ -144,9 +146,9 @@ function AnalysisForm({ config }: { config: AnalysisConfigView }) {
           <Button type="submit" tone="primary" disabled={create.isPending || busy || chosen.length === 0 || !selected?.available}>
             {paid ? "Request paid analysis…" : "Run offline simulation"}
           </Button>
-          <span className="text-[11px] text-ink-3">Market data: {config.market_data}</span>
-          {busy && <Badge tone="info">A run is {config.active_request?.state}</Badge>}
-          {create.isError && <span className="text-xs text-rose-500" role="alert">{errorMessage(create.error)}</span>}
+          <span className="text-[11px] text-ink-3">{t("Market data: {data}", { data: config.market_data })}</span>
+          {busy && <Badge tone="info">{t("A run is {state}", { state: t(config.active_request?.state ?? "") })}</Badge>}
+          {create.isError && <span className="text-xs text-rose-500" role="alert">{errorMessage(create.error, t)}</span>}
           {replayed && <span className="text-xs text-amber-500" role="status"><T>Already submitted: the existing request was returned and nothing new was started.</T></span>}
         </div>
       </form>
@@ -175,6 +177,7 @@ function RunProgress({ request }: { request: AnalysisRequestView }) {
 }
 
 function ConfirmDialog({ request, onClose }: { request: AnalysisRequestCreated; onClose: () => void }) {
+  const t = useT();
   const client = useQueryClient();
   const [code, setCode] = useState("");
   const [ack, setAck] = useState(false);
@@ -199,36 +202,35 @@ function ConfirmDialog({ request, onClose }: { request: AnalysisRequestCreated; 
         <div className="flex gap-2 rounded-md bg-amber-500/10 p-2 text-xs text-amber-700 ring-1 ring-amber-500/30 dark:text-amber-200">
           <ShieldAlert className="size-4 shrink-0" aria-hidden />
           <span>
-            This calls <strong>{request.paid_calls}</strong> AI provider(s) once each ({agents.join(", ")}) and may cost money.
-            There are no automatic retries; each call has its own timeout. Market data must be FRESH at confirmation or nothing is sent.
-            The result is analysis only — it cannot place an order.
+            <TN text="This calls {n} AI provider(s) once each ({agents}) and may cost money. There are no automatic retries; each call has its own timeout. Market data must be FRESH at confirmation or nothing is sent. The result is analysis only — it cannot place an order."
+              nodes={{ n: <strong>{request.paid_calls}</strong>, agents: agents.join(", ") }} />
           </span>
         </div>
         <dl className="grid grid-cols-2 gap-1 text-xs">
           <dt className="text-ink-3"><T>Instrument</T></dt><dd className="text-ink">{request.instrument} · {request.timeframe}</dd>
           <dt className="text-ink-3"><T>Estimated cost</T></dt>
-          <dd className="text-ink">{request.estimated_cost_usd === null ? "unknown (set per-call estimates in Settings)" : `~$${formatNumber(request.estimated_cost_usd, 3)} (operator estimate)`}</dd>
+          <dd className="text-ink">{request.estimated_cost_usd === null ? t("unknown (set per-call estimates in Settings)") : t("~{cost} (operator estimate)", { cost: `$${formatNumber(request.estimated_cost_usd, 3)}` })}</dd>
           <dt className="text-ink-3"><T>Code expires</T></dt><dd className="text-ink"><Timestamp iso={request.confirmation_expires_at} relative={false} /></dd>
           {request.provenance?.agents?.map((a) => (
-            <span key={a.agent} className="contents"><dt className="text-ink-3">Timeout · {a.agent}</dt><dd className="text-ink">{a.timeout_seconds}s</dd></span>
+            <span key={a.agent} className="contents"><dt className="text-ink-3">{t("Timeout · {agent}", { agent: a.agent })}</dt><dd className="text-ink">{a.timeout_seconds}s</dd></span>
           ))}
         </dl>
         <div className="rounded-md border border-line p-2 text-center">
           <div className="text-[11px] uppercase tracking-wider text-ink-3"><T>One-time confirmation code</T></div>
           <div className="font-mono text-2xl font-bold tracking-[0.3em] text-ink" data-testid="confirmation-code">{request.confirmation_code}</div>
         </div>
-        <label className="block text-xs text-ink-3">Type the code to confirm
+        <label className="block text-xs text-ink-3"><T>Type the code to confirm</T>
           <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" className="mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 font-mono text-sm uppercase tracking-widest text-ink" />
         </label>
         <label className="flex items-start gap-2 text-xs text-ink-2">
           <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} className="mt-0.5" />
-          I understand this run may incur AI provider costs and is not a trading authorization.
+          <T>I understand this run may incur AI provider costs and is not a trading authorization.</T>
         </label>
-        {confirm.isError && <p className="text-xs text-rose-500" role="alert">{errorMessage(confirm.error)}</p>}
+        {confirm.isError && <p className="text-xs text-rose-500" role="alert">{errorMessage(confirm.error, t)}</p>}
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={() => discard.mutate()} disabled={discard.isPending}><T>Discard request</T></Button>
           <Button tone="danger" onClick={() => confirm.mutate()} disabled={!ack || code.trim().length < 6 || confirm.isPending}>
-            Confirm and run
+            <T>Confirm and run</T>
           </Button>
         </div>
       </div>
@@ -251,14 +253,14 @@ export function AnalysisHistory({ limit }: { limit?: number }) {
       padded={false}
       actions={
         <div className="flex gap-1.5">
-          <select aria-label="History mode" className={filterSelect} value={modeFilter} onChange={(e) => setModeFilter(e.target.value)}>
+          <select aria-label={t("History mode")} className={filterSelect} value={modeFilter} onChange={(e) => setModeFilter(e.target.value)}>
             <option value="">{t("All modes")}</option>
             <option value="research">{t("Research (real AI)")}</option>
             <option value="offline_simulation">{t("Simulation")}</option>
           </select>
-          <select aria-label="History state" className={filterSelect} value={stateFilter} onChange={(e) => setStateFilter(e.target.value)}>
+          <select aria-label={t("History state")} className={filterSelect} value={stateFilter} onChange={(e) => setStateFilter(e.target.value)}>
             <option value="">{t("Any state")}</option>
-            {["completed", "partial", "failed", "interrupted", "awaiting_confirmation", "discarded", "expired"].map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
+            {["completed", "partial", "failed", "interrupted", "awaiting_confirmation", "discarded", "expired"].map((s) => <option key={s} value={s}>{t(titleCase(s))}</option>)}
           </select>
         </div>
       }
@@ -274,13 +276,13 @@ export function AnalysisHistory({ limit }: { limit?: number }) {
             columns={[
               { key: "when", header: "Requested", cell: (r) => <Timestamp iso={r.created_at} /> },
               { key: "what", header: "Instrument", cell: (r) => <span className="font-medium text-ink">{r.instrument} <span className="text-ink-3">{r.timeframe}</span></span> },
-              { key: "mode", header: "Mode", cell: (r) => <Badge tone={r.mode === "research" ? "warn" : "ok"}>{r.mode === "research" ? "RESEARCH" : "SIMULATION"}</Badge> },
+              { key: "mode", header: "Mode", cell: (r) => <Badge tone={r.mode === "research" ? "warn" : "ok"}>{r.mode === "research" ? t("RESEARCH") : t("SIMULATION")}</Badge> },
               { key: "state", header: "State", cell: (r) => <StatusPill state={r.state} /> },
               { key: "agents", header: "Agents", cell: (r) => <span className="font-mono text-xs">{(r.agents.ids ?? []).join(", ")}</span>, hideBelow: "md" },
               { key: "duration", header: "Duration", align: "right", cell: (r) => <span className="num text-xs">{r.duration_ms === null ? "—" : formatDuration(r.duration_ms / 1000)}</span>, hideBelow: "sm" },
-              { key: "data", header: "Data", cell: (r) => <span className="text-xs" title={r.provenance?.market_data?.label}>{dataLabel(r)}</span>, hideBelow: "lg" },
+              { key: "data", header: "Data", cell: (r) => <span className="text-xs" title={r.provenance?.market_data?.label}>{dataLabel(r, t)}</span>, hideBelow: "lg" },
               { key: "error", header: "Errors", wrap: true, cell: (r) => <span className="text-xs text-rose-500">{r.error ?? ""}</span>, hideBelow: "lg" },
-              { key: "run", header: "Result", cell: (r) => (r.run_id ? <Link to={`/runs/${r.run_id}`} className="text-xs text-accent hover:underline">Open →</Link> : <span className="text-xs text-ink-3">—</span>) },
+              { key: "run", header: "Result", cell: (r) => (r.run_id ? <Link to={`/runs/${r.run_id}`} className="text-xs text-accent hover:underline"><T>Open →</T></Link> : <span className="text-xs text-ink-3">—</span>) },
             ]}
           />
           );
@@ -290,11 +292,11 @@ export function AnalysisHistory({ limit }: { limit?: number }) {
   );
 }
 
-function dataLabel(request: AnalysisRequestView): string {
+function dataLabel(request: AnalysisRequestView, t: (text: string) => string): string {
   const kind = request.provenance?.market_data?.kind;
-  if (kind === "live_demo") return "Live DEMO";
-  if (kind === "historical_demo") return "Historical DEMO";
-  if (kind === "synthetic" || request.data_source === "synthetic" || request.data_source === "simulated") return "Synthetic";
+  if (kind === "live_demo") return t("Live DEMO");
+  if (kind === "historical_demo") return t("Historical DEMO");
+  if (kind === "synthetic" || request.data_source === "synthetic" || request.data_source === "simulated") return t("Synthetic");
   return request.data_source ?? "—";
 }
 

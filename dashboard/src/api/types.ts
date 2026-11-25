@@ -331,6 +331,8 @@ export interface BrokerView {
   terminal_company: string | null;
   endpoint_transport: string | null;
   endpoint_warning: string | null;
+  /** P-02: what the gateway link protects; absent on servers before v03.4.7. */
+  endpoint_security?: EndpointSecurity | null;
   available_symbols: number | null;
   server_time: ServerTime | null;
   gateway_platform: string | null;
@@ -705,7 +707,7 @@ export interface TopologyNode {
 }
 
 export interface Topology {
-  kind: "single_host" | "split" | "backend_only";
+  kind: "single_host" | "split" | "backend_only" | "unknown";
   detected: string;
   override: string | null;
   backend_platform: string;
@@ -1159,7 +1161,11 @@ export interface AnalysisScheduleView {
 
 /** Estimated AI spend: tokens reported by each provider x a list price per model (USD). */
 export interface AiCostPrice { input_per_mtok: number; output_per_mtok: number; source: "default" | "operator" }
-export interface AiCostTotals { usd: number; calls: number; analyses: number; unpriced_calls: number }
+export interface AiCostTotals {
+  usd: number; calls: number; analyses: number; unpriced_calls: number;
+  /** P-03 (v03.4.7): calls without reported usage (cost unknown) and whether usd covers every call. */
+  unknown_cost_calls?: number; complete?: boolean;
+}
 export interface AiCostSummary {
   currency: "USD";
   basis: string;
@@ -1430,4 +1436,11 @@ export interface RouterAssignmentOutcome {
   reasons: Array<{ code: string; message: string }>;
   assignment: RouterAssignment;
   audit_event_id: number | null;
+}
+
+export interface EndpointSecurity {
+  transport: string;
+  encryption: "tls" | "wireguard" | "none" | "loopback" | "unknown";
+  certificate_check: "ca_bundle" | "system_trust" | null;
+  certificate_verified: boolean | null;
 }

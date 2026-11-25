@@ -322,8 +322,8 @@ export function CryptoChart({ symbol, timeframe, digits, showEma, showVolume }: 
   return (
     <CandleChart candles={candles} digits={digits} tfMinutes={TF_MINUTES[timeframe] ?? 15} height={height} showEma={showEma} showVolume={showVolume}
       livePrice={tick?.available && tick.bid !== null ? tick.bid : null} initialCount={110}
-      markers={signalMarkers(signals.data?.items)} levels={paperLevels(paper.data?.open, symbol)}
-      label={`${symbol} ${timeframe} candlestick chart, Binance public data`} toolbar={<LiveBadge tick={tick} />} />
+      markers={signalMarkers(signals.data?.items, t)} levels={paperLevels(paper.data?.open, symbol)}
+      label={t("{instrument} {timeframe} candlestick chart, Binance public data", { instrument: symbol, timeframe })} toolbar={<LiveBadge tick={tick} />} />
   );
 }
 
@@ -374,7 +374,7 @@ function FeedNotice({ health }: { health: CryptoHealth }) {
     );
   }
   if (health.state === "connected") return null;
-  return <Notice tone={health.state === "error" ? "bad" : "warn"} title={t("Binance feed: {state}", { state: health.state.replace("_", " ") })}>{health.detail}</Notice>;
+  return <Notice tone={health.state === "error" ? "bad" : "warn"} title={t("Binance feed: {state}", { state: t(health.state.replace("_", " ")) })}>{health.detail}</Notice>;
 }
 
 /** Crypto plan phase 0: the crypto engine's own kill switch (MT5 is never touched from here). */

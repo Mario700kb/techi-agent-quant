@@ -77,13 +77,14 @@ function lockBadge(on: boolean, onLabel: string, offLabel: string, onTone: Tone,
 }
 
 function GatewayCard({ data }: { data: RouterStatus }) {
+  const t = useT();
   const g = data.gateway;
   const l = data.locks;
   const source = g.account_server_source === "terminal" ? "read from the terminal" : g.account_server_source === "broker_account" ? "the active DEMO account record" : null;
   return (
     <Card title="MT5 gateway" subtitle="The single gateway of this installation (primary)" actions={<Waypoints className="size-4 text-ink-3" aria-hidden />}>
       <div className="grid gap-4 lg:grid-cols-2">
-        <section aria-label="Gateway">
+        <section aria-label={t("Gateway")}>
           <KeyValue items={[
             ["Gateway", g.id],
             ["Configured", <Badge key="c" tone={g.configured ? "ok" : "neutral"}>{g.configured ? "YES" : "NO"}</Badge>],
@@ -100,7 +101,7 @@ function GatewayCard({ data }: { data: RouterStatus }) {
             </div>
           )}
         </section>
-        <section aria-label="Execution locks">
+        <section aria-label={t("Execution locks")}>
           <KeyValue items={[
             ["BROKER_WRITES_LOCKED", lockBadge(l.broker_writes_locked, "LOCKED", "LIFTED", "bad", "warn")],
             ["Manual DEMO writes", lockBadge(l.manual_demo_writes_enabled, "ON", "OFF", "warn", "neutral")],
@@ -197,7 +198,7 @@ function StrategyCard({ strategy, locks, ask }: { strategy: RouterStrategy; lock
   return (
     <Card title={name} subtitle={`${strategy.instrument} ${strategy.timeframe} · ${strategy.status} · ${strategy.version_id.slice(0, 12)}`}
       actions={<Badge tone={a.mode === "disabled" ? "neutral" : "warn"}>{MODE_LABEL[a.mode]}</Badge>}>
-      <div className="space-y-4" role="region" aria-label={`Router strategy ${name}`}>
+      <div className="space-y-4" role="region" aria-label={t("Router strategy {name}", { name })}>
         <p className="text-xs text-ink-3">
           {a.explicit
             ? <>{t("Recorded")} <Timestamp iso={a.created_at} />{a.reason ? ` · ${a.reason}` : ""}</>
@@ -207,13 +208,13 @@ function StrategyCard({ strategy, locks, ask }: { strategy: RouterStrategy; lock
           <Checklist title="Qualification" checks={strategy.qualification.checks} />
           <Checklist title="Broker compatibility" checks={strategy.compatibility.checks} />
         </div>
-        <form onSubmit={submit} aria-label={`Record assignment for ${name}`} className="space-y-3 border-t border-line pt-3">
+        <form onSubmit={submit} aria-label={t("Record assignment for {name}", { name })} className="space-y-3 border-t border-line pt-3">
           <label className="block text-xs text-ink-3"><T>Reason</T>
             <input className={FIELD} required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)}
               placeholder={t("Why this assignment (kept in the audit log)")} />
           </label>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" tone="primary" disabled={reason.trim().length < 3}>Record DISABLED assignment</Button>
+            <Button type="submit" tone="primary" disabled={reason.trim().length < 3}><T>Record DISABLED assignment</T></Button>
             {ACTIVE_MODES.map((mode) => {
               const why = blockedReason(strategy, mode, locks);
               return (
@@ -235,11 +236,12 @@ function StrategyCard({ strategy, locks, ask }: { strategy: RouterStrategy; lock
 }
 
 function HistoryCard({ data }: { data: RouterStatus }) {
+  const t = useT();
   const names = new Map(data.strategies.map((s) => [s.version_id, `${s.strategy_id} v${s.version_label}`]));
   return (
     <Card title="Audit trail" subtitle="Recorded assignments and refused requests (append-only)">
       <div className="grid gap-4 lg:grid-cols-2">
-        <section aria-label="Recorded assignments">
+        <section aria-label={t("Recorded assignments")}>
           <h3 className="mb-2 text-xs font-semibold tracking-wide text-ink-3"><T>Recorded assignments</T></h3>
           {data.history.length === 0 ? <EmptyState compact title="Nothing recorded yet" /> : (
             <ul className="space-y-1.5 text-sm">
@@ -253,7 +255,7 @@ function HistoryCard({ data }: { data: RouterStatus }) {
             </ul>
           )}
         </section>
-        <section aria-label="Refused requests">
+        <section aria-label={t("Refused requests")}>
           <h3 className="mb-2 text-xs font-semibold tracking-wide text-ink-3"><T>Refused requests</T></h3>
           {data.recent_refusals.length === 0 ? <EmptyState compact title="No refused request" /> : (
             <ul className="space-y-1.5 text-sm">

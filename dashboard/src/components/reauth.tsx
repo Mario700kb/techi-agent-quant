@@ -1,4 +1,4 @@
-import { T } from "../lib/i18n";
+import { T, translate, useT, type Vars } from "../lib/i18n";
 // Admin confirmation for credential settings (ADR-0018): password + an authenticator code, or
 // nothing inside the session's 5-minute window (Amendment 1). Shared by Settings → AI Providers
 // and Settings → MT5 accounts. Secrets typed here live in component state only.
@@ -11,19 +11,19 @@ import { Button, Modal } from "./ui";
 
 export const FIELD = "mt-1 w-full rounded-md border border-line bg-surface-2 px-2 py-1.5 text-sm text-ink focus:border-sky-500 focus:outline-none";
 
-export function errorText(error: unknown): string {
+export function errorText(error: unknown, t: (text: string, vars?: Vars) => string = (text, vars) => translate("en", text, vars)): string {
   if (error instanceof ApiError) {
     const detail = (error.detail ?? {}) as { error?: string; message?: string };
     if (error.status === 401) {
-      return "Password or code not accepted. A code works only once: wait for the next code and try again.";
+      return t("Password or code not accepted. A code works only once: wait for the next code and try again.");
     }
-    if (error.status === 429) return "Too many attempts. Wait a minute and try again.";
-    if (error.status === 503) return "The credential store is unavailable on the server.";
+    if (error.status === 429) return t("Too many attempts. Wait a minute and try again.");
+    if (error.status === 503) return t("The credential store is unavailable on the server.");
     if (detail.message) return detail.message;
-    if (detail.error === "invalid_request") return "The values were not accepted (check the fields).";
-    return `The API refused the change (${detail.error ?? error.status}).`;
+    if (detail.error === "invalid_request") return t("The values were not accepted (check the fields).");
+    return t("The API refused the change ({reason}).", { reason: detail.error ?? error.status });
   }
-  return "The request failed. Check the connection to the API.";
+  return t("The request failed. Check the connection to the API.");
 }
 
 // ---------------------------------------------------------------- reauth dialog
@@ -56,6 +56,7 @@ export function useWindowOpen(until: string | null): boolean {
 }
 
 export function useReauth(windowOpen: boolean, invalidate: string[][] = []) {
+  const t = useT();
   const client = useQueryClient();
   const [open, setOpen] = useState<Open | null>(null);
   const finish = (pending: Pending) => {
@@ -68,7 +69,7 @@ export function useReauth(windowOpen: boolean, invalidate: string[][] = []) {
     if (pending.danger) return setOpen({ ...pending, credentials: false });
     pending.run({}).then(
       () => finish(pending),
-      (error: unknown) => setOpen({ ...pending, credentials: reauthRequired(error), error: reauthRequired(error) ? undefined : errorText(error) }),
+      (error: unknown) => setOpen({ ...pending, credentials: reauthRequired(error), error: reauthRequired(error) ? undefined : errorText(error, t) }),
     );
   };
   const dialog = open ? <ReauthDialog open={open} onClose={() => setOpen(null)} onDone={() => finish(open)}
@@ -77,6 +78,7 @@ export function useReauth(windowOpen: boolean, invalidate: string[][] = []) {
 }
 
 function ReauthDialog({ open, onClose, onDone, onExpired }: { open: Open; onClose: () => void; onDone: () => void; onExpired: () => void }) {
+  const t = useT();
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -92,7 +94,7 @@ function ReauthDialog({ open, onClose, onDone, onExpired }: { open: Open; onClos
       onDone();
     } catch (failure) {
       if (!open.credentials && reauthRequired(failure)) onExpired();
-      else setError(errorText(failure));
+      else setError(errorText(failure, t));
       setCode("");
     } finally {
       setBusy(false);
@@ -100,18 +102,18 @@ function ReauthDialog({ open, onClose, onDone, onExpired }: { open: Open; onClos
   };
   return (
     <Modal title={open.title} onClose={onClose} labelledBy="reauth-title">
-      <form onSubmit={submit} aria-label="Confirm with password and code" className="space-y-3">
+      <form onSubmit={submit} aria-label={t("Confirm with password and code")} className="space-y-3">
         {open.detail && <div className="text-sm text-ink-2">{open.detail}</div>}
         {open.credentials ? (
           <>
             <p className="text-xs text-ink-3">
-              Confirm with your password and a code from your authenticator app. Further changes in this session need no code for 5 minutes.
+              <T>Confirm with your password and a code from your authenticator app. Further changes in this session need no code for 5 minutes.</T>
             </p>
-            <label className="block text-xs text-ink-3">Password
+            <label className="block text-xs text-ink-3"><T>Password</T>
               <input type="password" autoComplete="current-password" required className={FIELD} value={password}
                 onChange={(e) => setPassword(e.target.value)} />
             </label>
-            <label className="block text-xs text-ink-3">Authenticator code
+            <label className="block text-xs text-ink-3"><T>Authenticator code</T>
               <input inputMode="numeric" autoComplete="one-time-code" required maxLength={8} className={FIELD} value={code}
                 onChange={(e) => setCode(e.target.value)} />
             </label>

@@ -4,7 +4,7 @@
 import { useState } from "react";
 import type { ResearchArtifact, ResearchBacktest, ResearchCampaign, ResearchOverview } from "../../api/types";
 import { DASH } from "../../lib/format";
-import { useT } from "../../lib/i18n";
+import { T, useT } from "../../lib/i18n";
 import { Badge, Button, Card, cx, DataTable, EmptyState, Grid, KeyValue, Notice, Stat, Timeline, Timestamp } from "../ui";
 import { CampaignPanel, researchSources } from "./Campaigns";
 import { MarketResearch } from "./MarketResearch";
@@ -28,9 +28,9 @@ function campaignStage(c: ResearchCampaign): { label: string; tone: "ok" | "info
 export function CampaignComparison({ campaigns, go }: { campaigns: ResearchCampaign[]; go: Go }) {
   return (
     <Card title="Campaign comparison" subtitle="Per campaign, as recorded: budget used, candidates and the recorded result"
-      actions={campaigns.length ? <Button onClick={() => go("campaigns")}>Campaign details</Button> : undefined}>
+      actions={campaigns.length ? <Button onClick={() => go("campaigns")}><T>Campaign details</T></Button> : undefined}>
       <DataTable rows={campaigns} rowKey={(c) => c.name} dense
-        empty={<EmptyState compact title="No research campaign yet">A campaign is pre-registered by the operator before any AI generation.</EmptyState>}
+        empty={<EmptyState compact title="No research campaign yet"><T>A campaign is pre-registered by the operator before any AI generation.</T></EmptyState>}
         columns={[
           { key: "n", header: "Campaign", cell: (c) => <span className="font-medium text-ink">{c.name}</span> },
           { key: "st", header: "Status", cell: (c) => { const s = campaignStage(c); return <Badge tone={s.tone}>{s.label}</Badge>; } },
@@ -39,7 +39,7 @@ export function CampaignComparison({ campaigns, go }: { campaigns: ResearchCampa
           { key: "cand", header: "Accepted / refused", align: "right", cell: (c) => <span className="num">{c.candidates.accepted} / {c.candidates.refused}</span> },
           { key: "res", header: "Result", cell: (c) => c.results
             ? <Badge tone={c.results.label === "NO QUALIFIED CANDIDATES" ? "warn" : "ok"}>{c.results.label}</Badge>
-            : <span className="text-xs text-ink-3">no result recorded</span> },
+            : <span className="text-xs text-ink-3"><T>no result recorded</T></span> },
           { key: "dsr", header: "DSR basis N", align: "right", cell: (c) => <span className="num">{c.snapshot?.dsr_basis_n ?? c.results?.dsr_basis_n ?? DASH}</span> },
         ]} />
     </Card>
@@ -48,6 +48,7 @@ export function CampaignComparison({ campaigns, go }: { campaigns: ResearchCampa
 
 /** The append-only chain check, with the rows accepted through a row-specific attestation. */
 export function ChainStatus({ data }: { data: ResearchOverview }) {
+  const t = useT();
   const c = data.chain;
   const snapshots = data.market_research ?? [];
   return (
@@ -58,10 +59,10 @@ export function ChainStatus({ data }: { data: ResearchOverview }) {
         ["First broken row", <span className="num">{c.first_bad ?? DASH}</span>],
         ["Head", <span className="num text-xs" title={c.head ?? undefined}>{short(c.head)}</span>],
         ["Attested rows", c.attested?.length
-          ? <span title="Accepted through a row-specific signed-zero attestation">{c.attested.map((r) => `#${r}`).join(", ")}</span>
-          : <span className="text-ink-3">none</span>],
+          ? <span title={t("Accepted through a row-specific signed-zero attestation")}>{c.attested.map((r) => `#${r}`).join(", ")}</span>
+          : <span className="text-ink-3"><T>none</T></span>],
         ["Market-research snapshots", snapshots.length
-          ? `${snapshots.filter((s) => s.verified).length} of ${snapshots.length} sha256-verified` : <span className="text-ink-3">none recorded</span>],
+          ? t("{verified} of {total} sha256-verified", { verified: snapshots.filter((s) => s.verified).length, total: snapshots.length }) : <span className="text-ink-3"><T>none recorded</T></span>],
       ]} />
     </Card>
   );
@@ -82,7 +83,7 @@ export function ProgramAccounting({ data }: { data: ResearchOverview }) {
 function RecentActivity({ data, go }: { data: ResearchOverview; go: Go }) {
   return (
     <Card title="Recent activity" subtitle="Latest five records; the full audit trail is in the Evidence tab"
-      actions={data.activity.length ? <Button onClick={() => go("evidence")}>Audit trail</Button> : undefined}>
+      actions={data.activity.length ? <Button onClick={() => go("evidence")}><T>Audit trail</T></Button> : undefined}>
       <Timeline empty={<EmptyState compact title="No activity recorded" />} items={data.activity.slice(0, 5).map((a, i) => ({
         id: `${a.at}-${i}`, ts: a.at, tone: a.what.includes("FAIL") || a.what.includes("refused") ? "warn" : "neutral",
         title: a.what, detail: a.ref,
@@ -114,14 +115,15 @@ export function OverviewPanel({ data, go }: { data: ResearchOverview; go: Go }) 
 
 // ------------------------------------------------------------------------------------------ Research
 function CampaignProvenance({ campaigns }: { campaigns: ResearchCampaign[] }) {
+  const t = useT();
   return (
     <Card title="Campaign research provenance" subtitle="What each campaign's generator was allowed to see, and the hashes frozen in its snapshot">
       <DataTable rows={campaigns} rowKey={(c) => c.name} dense
-        empty={<EmptyState compact title="No research campaign yet">The provenance of a campaign is recorded at its pre-registration and snapshot.</EmptyState>}
+        empty={<EmptyState compact title="No research campaign yet"><T>The provenance of a campaign is recorded at its pre-registration and snapshot.</T></EmptyState>}
         columns={[
           { key: "n", header: "Campaign", cell: (c) => <span className="font-medium text-ink">{c.name}</span> },
           { key: "p", header: "AI research", cell: (c) => <Badge tone={c.ai_research_effective === "excluded" ? "info" : "warn"}>{c.ai_research_effective === "excluded" ? "EXCLUDED" : "ELIGIBLE ONLY"}</Badge> },
-          { key: "s", header: "Research sources", wrap: true, cell: (c) => <span className="text-xs">{researchSources(c)}</span> },
+          { key: "s", header: "Research sources", wrap: true, cell: (c) => <span className="text-xs">{researchSources(c, t)}</span> },
           { key: "snap", header: "Snapshot", cell: (c) => <span className="num text-xs" title={c.snapshot?.sha256}>{short(c.snapshot?.sha256)}</span> },
           { key: "ds", header: "Dataset", hideBelow: "lg", cell: (c) => <span className="num text-xs" title={c.snapshot?.dataset_sha256}>{short(c.snapshot?.dataset_sha256)}</span> },
           { key: "ctx", header: "Generation contexts", align: "right", hideBelow: "md", cell: (c) => <span className="num">{c.snapshot?.research_sources?.generation_contexts.length ?? DASH}</span> },
@@ -137,8 +139,8 @@ export function ResearchPanel({ data, go }: { data: ResearchOverview; go: Go }) 
       <MarketResearch items={items} part="research" />
       {items.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink-3">
-          <span>The snapshot's modeled cost efficiency is shown with the broker cost profiles.</span>
-          <Button onClick={() => go("market-costs")}>Market costs</Button>
+          <span><T>The snapshot's modeled cost efficiency is shown with the broker cost profiles.</T></span>
+          <Button onClick={() => go("market-costs")}><T>Market costs</T></Button>
         </div>
       )}
       <CampaignProvenance campaigns={data.campaigns} />
@@ -161,12 +163,13 @@ export function CampaignsPanel({ data }: { data: ResearchOverview }) {
 
 // ------------------------------------------------------------------------------------------ Backtests
 function TrialsTable({ backtests, selected, onSelect }: { backtests: ResearchBacktest[]; selected: number | undefined; onSelect: (row: number) => void }) {
+  const t = useT();
   return (
     <Card title="Recorded backtest trials" subtitle="One row per trial (newest first) · select a row for its gate matrix, curves and costs"
       actions={backtests.length > 1 ? (
-        <select aria-label="Recorded trial" className="rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink"
+        <select aria-label={t("Recorded trial")} className="rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink"
           value={selected ?? ""} onChange={(e) => onSelect(Number(e.target.value))}>
-          {backtests.map((b) => <option key={b.row} value={b.row}>{`${b.strategy_id} v${b.version} · ${b.verdict}${b.campaign ? ` · ${b.campaign}` : ""} · row ${b.row}`}</option>)}
+          {backtests.map((b) => <option key={b.row} value={b.row}>{`${b.strategy_id} v${b.version} · ${b.verdict}${b.campaign ? ` · ${b.campaign}` : ""} · ${t("row {n}", { n: b.row })}`}</option>)}
         </select>
       ) : undefined}>
       <DataTable rows={backtests} rowKey={(b) => String(b.row)} dense onRowClick={(b) => onSelect(b.row)}
@@ -186,15 +189,16 @@ function TrialsTable({ backtests, selected, onSelect }: { backtests: ResearchBac
 
 /** Bar counts of the recorded split indices: in-sample [0, is_end), out-of-sample [is_end, oos_end), hold-out after. */
 function SplitCard({ bt }: { bt: ResearchBacktest }) {
+  const t = useT();
   const s = bt.split;
   return (
     <Card title="In-sample / out-of-sample split" subtitle="From the trial's recorded split indices; the hold-out is never read by research or backtests">
       {s ? (
         <Grid className="grid-cols-2 lg:grid-cols-4">
-          <Stat label="Bars in the dataset" value={s.bars.toLocaleString("en-US")} hint={s.first_utc ? `from ${s.first_utc.slice(0, 16).replace("T", " ")} UTC` : undefined} tone="neutral" />
+          <Stat label="Bars in the dataset" value={s.bars.toLocaleString("en-US")} hint={s.first_utc ? t("from {time} UTC", { time: s.first_utc.slice(0, 16).replace("T", " ") }) : undefined} tone="neutral" />
           <Stat label="In-sample bars" value={s.is_end.toLocaleString("en-US")} hint="development window" tone="neutral" />
           <Stat label="Out-of-sample bars" value={(s.oos_end - s.is_end).toLocaleString("en-US")} hint="the gates are judged here" tone="neutral" />
-          <Stat label="Hold-out bars (never read)" value={(s.bars - s.oos_end).toLocaleString("en-US")} hint={s.holdout_from_utc ? `from ${s.holdout_from_utc.slice(0, 16).replace("T", " ")} UTC` : undefined} tone="neutral" />
+          <Stat label="Hold-out bars (never read)" value={(s.bars - s.oos_end).toLocaleString("en-US")} hint={s.holdout_from_utc ? t("from {time} UTC", { time: s.holdout_from_utc.slice(0, 16).replace("T", " ") }) : undefined} tone="neutral" />
         </Grid>
       ) : <EmptyState compact title="No split recorded for this trial" />}
     </Card>
@@ -209,7 +213,7 @@ function ConfigurationsTable({ bt }: { bt: ResearchBacktest }) {
     <Card title="All gate configurations: in-sample vs out-of-sample" subtitle="Sums of the recorded monthly net results (USD) per configuration; in-sample and out-of-sample stay separate columns">
       {bt.series.length === 0 ? (
         <EmptyState compact title="No per-configuration series recorded for this trial">
-          Series are recorded for trials run after v03.4; the acceptance matrix holds this trial's out-of-sample gate values.
+          <T>Series are recorded for trials run after v03.4; the acceptance matrix holds this trial's out-of-sample gate values.</T>
         </EmptyState>
       ) : (
         <DataTable rows={bt.series} rowKey={(x) => `${x.scenario}-${x.slippage}`} dense columns={[
@@ -281,7 +285,7 @@ export function EvidencePanel({ data }: { data: ResearchOverview }) {
   return (
     <div className="space-y-4">
       {!data.chain.ok && (
-        <Notice tone="bad" title="The evidence chain does not verify">Records after the first broken row cannot be trusted until the chain is repaired.</Notice>
+        <Notice tone="bad" title="The evidence chain does not verify"><T>Records after the first broken row cannot be trusted until the chain is repaired.</T></Notice>
       )}
       <Grid className="xl:grid-cols-3">
         <ChainStatus data={data} />

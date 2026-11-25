@@ -44,6 +44,18 @@ describe("Settings → AI Providers · AI costs", () => {
     expect(screen.getByText(/The invoice in each provider's console is the real figure/)).toBeInTheDocument();
   });
 
+  it("P-03: an incomplete window is a lower bound, and calls without usage are reported apart", async () => {
+    const incomplete = { ...COSTS, totals: { ...COSTS.totals,
+      today: { ...totals(0.0081, 2, 1), unknown_cost_calls: 0, complete: true },
+      all_time: { ...totals(6.37, 349, 103, 14), unknown_cost_calls: 29, complete: false } } };
+    mockApi(scenarios.loaded, { "ai-costs": incomplete });
+    renderApp("/settings/ai-providers");
+    expect(await screen.findByText("≥ $6.37")).toBeInTheDocument();
+    expect(screen.getAllByText("$0.0081").length).toBeGreaterThan(0); // complete: no ≥
+    expect(screen.getByText("14 call(s) have no price yet")).toBeInTheDocument();
+    expect(screen.getByText("29 call(s) reported no usage")).toBeInTheDocument();
+  });
+
   it("saves only the prices the operator changed", async () => {
     const { calls } = mockApi(scenarios.loaded, { "ai-costs": COSTS });
     renderApp("/settings/ai-providers");

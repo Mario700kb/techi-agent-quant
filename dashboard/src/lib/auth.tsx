@@ -1,4 +1,4 @@
-import { T } from "./i18n";
+import { T, TN, useT } from "./i18n";
 import { LanguageScope } from "./preferences";
 import { BrandMark } from "../components/BrandMark";
 // Operator sign-in for the dashboard (Phase 3.2a / M5, ADR-0015 §1-3).
@@ -108,7 +108,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
       {phase.kind === "not_configured" && (
         <div className="space-y-2 text-sm text-[#b3ada7]">
           <p className="font-medium text-[#f4f1ee]"><T>No operator account exists yet.</T></p>
-          <p><T>On the host, run</T> <code>maq-api secrets init</code> (once) and then <code>maq-api admin create --username &lt;name&gt;</code>. Then reload this page.</p>
+          <p><TN text="On the host, run {init} (once) and then {create}. Then reload this page."
+            nodes={{ init: <code>maq-api secrets init</code>, create: <code>maq-api admin create --username &lt;name&gt;</code> }} /></p>
         </div>
       )}
       {phase.kind === "signed_out" && (
@@ -249,6 +250,7 @@ function PasswordStep({ message, onTotp, onEnrolment }: {
   onTotp: (preAuthToken: string) => void;
   onEnrolment: (csrf: string) => void;
 }) {
+  const t = useT();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [show, setShow] = useState(false);
@@ -270,7 +272,7 @@ function PasswordStep({ message, onTotp, onEnrolment }: {
     }
   };
   return (
-    <form onSubmit={submit} className="space-y-5" aria-label="Sign in">
+    <form onSubmit={submit} className="space-y-5" aria-label={t("Sign in")}>
       <div>
         <h1 className={heading}><T>Welcome back</T></h1>
         <p className="mt-2 text-base text-[#a39e99]"><T>Sign in to your operator account to continue.</T></p>
@@ -280,7 +282,7 @@ function PasswordStep({ message, onTotp, onEnrolment }: {
         <input className={field} autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
       </Field>
       <Field label={<T>Password</T>} icon={LOCK_ICON}
-        trailing={<button type="button" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} className="grid size-9 place-items-center rounded-md text-[#9aa1b2] hover:text-[#f4f1ee]">
+        trailing={<button type="button" onClick={() => setShow(!show)} aria-label={t(show ? "Hide password" : "Show password")} className="grid size-9 place-items-center rounded-md text-[#9aa1b2] hover:text-[#f4f1ee]">
           <svg viewBox="0 0 24 24" className="size-5 fill-none stroke-current" strokeWidth={1.7} strokeLinecap="round" aria-hidden>{show ? <path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A9.8 9.8 0 0 1 12 5c5 0 9 4 10 7a11 11 0 0 1-3 4.2M6.1 6.1A11 11 0 0 0 2 12c1 3 5 7 10 7 1.7 0 3.3-.4 4.6-1.2" /> : <path d="M2 12c1-3 5-7 10-7s9 4 10 7c-1 3-5 7-10 7S3 15 2 12ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />}</svg>
         </button>}>
         <input className={field} type={show ? "text" : "password"} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
@@ -300,6 +302,7 @@ function SecondFactorStep({ preAuthToken, onDone, onRestart }: {
   onDone: (csrf: string) => void;
   onRestart: () => void;
 }) {
+  const t = useT();
   const [useRecovery, setUseRecovery] = useState(false);
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -320,7 +323,7 @@ function SecondFactorStep({ preAuthToken, onDone, onRestart }: {
     }
   };
   return (
-    <form onSubmit={submit} className="space-y-5" aria-label="Second factor">
+    <form onSubmit={submit} className="space-y-5" aria-label={t("Second factor")}>
       <div>
         <h1 className={heading}><T>Second factor</T></h1>
         <p className="mt-2 text-base text-[#a39e99]"><T>Step 2 of 2 · enter the 6-digit code from your authenticator app.</T></p>
@@ -340,6 +343,7 @@ function SecondFactorStep({ preAuthToken, onDone, onRestart }: {
 }
 
 function EnrolmentStep({ onDone }: { onDone: (csrf: string, codes: string[]) => void }) {
+  const t = useT();
   const [enrolment, setEnrolment] = useState<{ uri: string; secret: string } | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -372,14 +376,14 @@ function EnrolmentStep({ onDone }: { onDone: (csrf: string, codes: string[]) => 
     }
   };
   return (
-    <div className="space-y-5 text-sm" aria-label="Authenticator enrolment">
+    <div className="space-y-5 text-sm" aria-label={t("Authenticator enrolment")}>
       <h1 className={heading}><T>Set up an authenticator</T></h1>
       <p className="text-base text-[#b3ada7]"><T>This account has no authenticator yet. A second factor is mandatory.</T></p>
       {!enrolment && <button type="button" className={primary} onClick={start} disabled={busy}><T>Set up an authenticator</T></button>}
       {enrolment && (
         <form onSubmit={confirm} className="space-y-3">
           <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-300"><T>Shown once. Add it to your authenticator app now.</T></p>
-          <div className="rounded-xl border border-[#2f3546] bg-[#1d2232] p-3 font-mono text-sm break-all" aria-label="Authenticator secret">{enrolment.secret}</div>
+          <div className="rounded-xl border border-[#2f3546] bg-[#1d2232] p-3 font-mono text-sm break-all" aria-label={t("Authenticator secret")}>{enrolment.secret}</div>
           <a className="text-sm text-[#e2603f] underline break-all" href={enrolment.uri}><T>Open in an authenticator app</T></a>
           <label className="block text-sm font-medium text-[#d8d3ce]"><T>Code from the app</T>
             <input className={plainField} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} required />
@@ -393,9 +397,10 @@ function EnrolmentStep({ onDone }: { onDone: (csrf: string, codes: string[]) => 
 }
 
 function RecoveryCodes({ codes, onContinue }: { codes: string[]; onContinue: () => void }) {
+  const t = useT();
   const [saved, setSaved] = useState(false);
   return (
-    <div className="space-y-5 text-sm" aria-label="Recovery codes">
+    <div className="space-y-5 text-sm" aria-label={t("Recovery codes")}>
       <h1 className={heading}><T>Recovery codes (shown once)</T></h1>
       <p className="text-base text-[#b3ada7]"><T>Each code works once, also when the credential store is unavailable. Store them offline.</T></p>
       <ul className="grid grid-cols-2 gap-2 rounded-xl border border-[#2f3546] bg-[#1d2232] p-3 font-mono text-sm">
@@ -411,9 +416,10 @@ function RecoveryCodes({ codes, onContinue }: { codes: string[]; onContinue: () 
 
 export function SessionControls() {
   const { session, signOut } = useAuth();
+  const t = useT();
   if (!session) return null;
   return (
-    <button type="button" onClick={() => void signOut()} title={`Signed in as ${session.operator.username}`}
+    <button type="button" onClick={() => void signOut()} title={t("Signed in as {name}", { name: session.operator.username })}
       className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-ink-2 hover:bg-surface-2">
       <LogOut className="size-3.5" /> <T>Sign out</T>
     </button>
@@ -422,13 +428,14 @@ export function SessionControls() {
 
 export function CredentialStoreBanner() {
   const { session } = useAuth();
+  const t = useT();
   if (!session || session.credential_store.available) return null;
   return (
     <div role="alert" className="flex items-start gap-2 border-b border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-600 dark:text-rose-300 md:px-6">
       <ShieldAlert className="mt-0.5 size-4 shrink-0" />
       <span>
-        CRITICAL: the credential store is unavailable ({session.credential_store.reason ?? "unknown"}). Authenticator codes cannot be
-        checked; sign-in works only with recovery codes ({session.recovery_codes_remaining} left). Restore the KEK on the host.
+        <TN text="CRITICAL: the credential store is unavailable ({reason}). Authenticator codes cannot be checked; sign-in works only with recovery codes ({n} left). Restore the KEK on the host."
+          nodes={{ reason: session.credential_store.reason ?? t("unknown"), n: session.recovery_codes_remaining }} />
       </span>
     </div>
   );

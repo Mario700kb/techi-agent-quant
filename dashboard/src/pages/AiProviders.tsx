@@ -29,6 +29,7 @@ const STATUS: Record<string, { tone: Tone; label: string }> = {
 
 // ---------------------------------------------------------------- page
 export function AiProvidersPage() {
+  const t = useT();
   const providers = useAiProviders();
   const accounts = useAiAccounts();
   const until = accounts.data?.reauth_expires_at ?? null;
@@ -50,11 +51,10 @@ export function AiProvidersPage() {
             <ScheduleCard ask={reauth.ask} paidEnabled={info.paid_analysis_enabled} profile="binance_spot" />
             <p className="flex items-center gap-1.5 text-xs text-ink-3">
               <ShieldCheck className="size-3.5" aria-hidden />
-              Changes need your password and an authenticator code; after that, 5 minutes without a code in this
-              session. Testing a key only lists the provider&apos;s models: no prompt, no cost.
+              {t("Changes need your password and an authenticator code; after that, 5 minutes without a code in this session. Testing a key only lists the provider's models: no prompt, no cost.")}
               {windowOpen && until && (
-                <Badge tone="ok" title="Ends at the time shown; using it does not extend it">
-                  CONFIRMED UNTIL {new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                <Badge tone="ok" title={t("Ends at the time shown; using it does not extend it")}>
+                  {t("CONFIRMED UNTIL {time}", { time: new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}
                 </Badge>
               )}
             </p>
@@ -94,7 +94,7 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
   const dropped = schedule.data.dropped_instruments ?? [];
   if (crypto && choices.length === 0 && !current.enabled) {
     return (
-      <section aria-label="Scheduled crypto analysis" className="rounded-xl border border-line bg-surface p-4 text-xs text-ink-3">
+      <section aria-label={t("Scheduled crypto analysis")} className="rounded-xl border border-line bg-surface p-4 text-xs text-ink-3">
         <div className="mb-1 text-sm font-semibold text-ink"><T>Scheduled analysis · Binance crypto</T></div>
         <T>Available while the Binance feed runs on the server.</T>
       </section>
@@ -112,10 +112,10 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
       done: () => void client.invalidateQueries({ queryKey: ["analysis-schedule"] }) });
   const perDay = Math.round((24 * 60) / value.interval_minutes) * value.instruments.length;
   return (
-    <section aria-label={crypto ? "Scheduled crypto analysis" : "Scheduled analysis"} className="space-y-3 rounded-xl border border-line bg-surface p-4">
+    <section aria-label={t(crypto ? "Scheduled crypto analysis" : "Scheduled analysis")} className="space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
         {crypto ? t("Scheduled analysis · Binance crypto") : t("Scheduled analysis")}
-        <Badge tone={current.enabled ? "warn" : "neutral"}>{current.enabled ? `ON · every ${current.interval_minutes} min` : "OFF"}</Badge>
+        <Badge tone={current.enabled ? "warn" : "neutral"}>{current.enabled ? t("ON · every {n} min", { n: current.interval_minutes }) : t("OFF")}</Badge>
         {current.enabled && !paidEnabled && <Badge tone="bad"><T>PAUSED: real AI analysis is OFF</T></Badge>}
       </div>
       {crypto ? (
@@ -124,30 +124,29 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
         </p>
       ) : (
         <p className="text-xs text-ink-3">
-          Runs a real (paid) analysis on a schedule, through the same checks as a manual run: fresh DEMO data only (a closed market is skipped),
-          one analysis at a time, each AI account's daily limit and the daily maximum below. Turning it on is your cost confirmation for these runs.
+          {t("Runs a real (paid) analysis on a schedule, through the same checks as a manual run: fresh DEMO data only (a closed market is skipped), one analysis at a time, each AI account's daily limit and the daily maximum below. Turning it on is your cost confirmation for these runs.")}
         </p>
       )}
       <div className="grid gap-3 sm:grid-cols-4">
-        <label className="text-xs text-ink-3">Every (minutes)
+        <label className="text-xs text-ink-3">{t("Every (minutes)")}
           <input type="number" min={limits.min_interval} max={limits.max_interval} className={FIELD} value={value.interval_minutes}
             onChange={(e) => setDraft({ ...draft, interval_minutes: Number(e.target.value) })} />
         </label>
-        <label className="text-xs text-ink-3">Timeframe
+        <label className="text-xs text-ink-3">{t("Timeframe")}
           <select className={FIELD} value={value.timeframe} onChange={(e) => setDraft({ ...draft, timeframe: e.target.value })}>
             {config.data.timeframes.map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </label>
-        <label className="text-xs text-ink-3">Max scheduled runs a day
+        <label className="text-xs text-ink-3">{t("Max scheduled runs a day")}
           <input type="number" min={1} max={limits.max_runs_cap} className={FIELD} value={value.max_runs_per_day}
             onChange={(e) => setDraft({ ...draft, max_runs_per_day: Number(e.target.value) })} />
         </label>
-        <div className="text-xs text-ink-3">Today
+        <div className="text-xs text-ink-3">{t("Today")}
           <div className="mt-2 text-sm text-ink num">{schedule.data.runs_today} / {current.max_runs_per_day}</div>
         </div>
       </div>
       <fieldset className="text-xs text-ink-3">
-        <legend>Instruments</legend>
+        <legend><T>Instruments</T></legend>
         <div className="mt-1 flex flex-wrap gap-2">
           {choices.map((i) => (
             <label key={i} className="flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-sm text-ink">
@@ -172,23 +171,23 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
         </div>
       </fieldset>
       <p className="text-xs text-amber-500">
-        Up to {perDay} analyses a day ({value.agents.length} AI call(s) each, max {value.max_runs_per_day} scheduled runs). Raise the accounts' daily limits and set a spending limit at each provider.
+        {t("Up to {n} analyses a day ({calls} AI call(s) each, max {max} scheduled runs). Raise the accounts' daily limits and set a spending limit at each provider.", { n: perDay, calls: value.agents.length, max: value.max_runs_per_day })}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button tone="primary" disabled={!changed} onClick={() => save(draft, "Save the schedule", "Save")}>Save</Button>
-        {changed && <span className="text-xs font-medium text-amber-500">Unsaved changes: press Save (the server still uses {current.max_runs_per_day} a day, every {current.interval_minutes} min).</span>}
+        <Button tone="primary" disabled={!changed} onClick={() => save(draft, "Save the schedule", "Save")}><T>Save</T></Button>
+        {changed && <span className="text-xs font-medium text-amber-500">{t("Unsaved changes: press Save (the server still uses {max} a day, every {n} min).", { max: current.max_runs_per_day, n: current.interval_minutes })}</span>}
         {current.enabled ? (
           <Button onClick={() => save({ enabled: false }, "Turn scheduled analysis OFF", "Turn OFF")}><T>Turn OFF</T></Button>
         ) : (
           <Button tone="primary" disabled={!value.instruments.length || !value.agents.length}
             onClick={() => save({ ...draft, enabled: true }, "Turn scheduled analysis ON", "Turn ON and confirm costs", true,
-              `Paid analyses will start every ${value.interval_minutes} min for ${value.instruments.join(", ")} (${value.timeframe}), up to ${value.max_runs_per_day} a day, without a confirmation per run.`)}>
-            Turn ON
+              t("Paid analyses will start every {n} min for {list} ({timeframe}), up to {max} a day, without a confirmation per run.", { n: value.interval_minutes, list: value.instruments.join(", "), timeframe: value.timeframe, max: value.max_runs_per_day }))}>
+            <T>Turn ON</T>
           </Button>
         )}
         <span className="text-xs text-ink-3">
-          {state.next_run_at && current.enabled ? <>Next: <Timestamp iso={state.next_run_at} /> · </> : null}
-          {state.last_result ? <>Last: {state.last_result}</> : null}
+          {state.next_run_at && current.enabled ? <>{t("Next:")} <Timestamp iso={state.next_run_at} /> · </> : null}
+          {state.last_result ? <>{t("Last:")} {state.last_result}</> : null}
         </span>
       </div>
     </section>
@@ -196,32 +195,33 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
 }
 
 function PaidAnalysisCard({ info, ask }: { info: AiProvidersView; ask: Ask }) {
+  const t = useT();
   const on = info.paid_analysis_switch.enabled;
   const client = useQueryClient();
   const toggle = () =>
     ask({
       title: on ? "Turn real AI analysis OFF" : "Turn real AI analysis ON",
-      detail: on
+      detail: t(on
         ? "No new paid run can be requested or confirmed. A run already in progress finishes."
-        : "Paid runs become possible: each one is started with a button and needs its own one-time confirmation, within each account's daily limit.",
+        : "Paid runs become possible: each one is started with a button and needs its own one-time confirmation, within each account's daily limit."),
       confirmLabel: on ? "Turn OFF" : "Turn ON",
       danger: !on,
       run: (reauth) => aiConfig.setPaidAnalysis(reauth, !on),
       done: () => void client.invalidateQueries({ queryKey: ["ai-providers"] }),
     });
   return (
-    <section aria-label="Real AI analysis" className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-4">
+    <section aria-label={t("Real AI analysis")} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-4">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-          Real AI analysis
+          {t("Real AI analysis")}
           <Badge tone={info.paid_analysis_enabled ? "warn" : "neutral"}>{info.paid_analysis_enabled ? "ON" : "OFF"}</Badge>
         </div>
         <p className="mt-1 text-xs text-ink-3">
-          {!info.paid_analysis_allowed
+          {t(!info.paid_analysis_allowed
             ? "The server does not allow paid analysis (MAQ_API_ENABLE_PAID_ANALYSIS is not 1), so it cannot be turned on here."
             : on
               ? "Paid runs can be requested on the AI Agents page; each needs its own confirmation and counts against the daily limit."
-              : "Keys can be stored and tested for free. Turn this on to allow paid runs (each still needs its own confirmation)."}
+              : "Keys can be stored and tested for free. Turn this on to allow paid runs (each still needs its own confirmation).")}
           {info.paid_analysis_switch.updated_at && <> <T>Last change:</T> <Timestamp iso={info.paid_analysis_switch.updated_at} />.</>}
         </p>
       </div>
@@ -242,7 +242,7 @@ function ProviderCard({ provider, accounts, ask }: { provider: AiProviderInfo; a
         {accounts.length === 0 || adding ? (
           <AddAccountForm provider={provider} first={accounts.length === 0} ask={ask} onDone={() => setAdding(false)} />
         ) : (
-          <Button onClick={() => setAdding(true)}>Add another {provider.vendor} account</Button>
+          <Button onClick={() => setAdding(true)}>{t("Add another {vendor} account", { vendor: provider.vendor })}</Button>
         )}
       </div>
     </Card>
@@ -250,6 +250,7 @@ function ProviderCard({ provider, accounts, ask }: { provider: AiProviderInfo; a
 }
 
 function AddAccountForm({ provider, first, ask, onDone }: { provider: AiProviderInfo; first: boolean; ask: Ask; onDone: () => void }) {
+  const t = useT();
   const [name, setName] = useState(first ? `${provider.vendor} main` : "");
   const [key, setKey] = useState("");
   const [limit, setLimit] = useState(10);
@@ -257,8 +258,8 @@ function AddAccountForm({ provider, first, ask, onDone }: { provider: AiProvider
     event.preventDefault();
     const apiKey = key.trim();
     ask({
-      title: `Add ${provider.label} account`,
-      detail: "The key is encrypted on the server and tested for free (models list). The account starts disabled.",
+      title: t("Add {provider} account", { provider: provider.label }),
+      detail: t("The key is encrypted on the server and tested for free (models list). The account starts disabled."),
       confirmLabel: "Store key and test",
       run: (reauth) => aiConfig.create(reauth, { provider: provider.id, name: name.trim(), api_key: apiKey || undefined, daily_call_limit: limit }),
       done: () => {
@@ -268,14 +269,14 @@ function AddAccountForm({ provider, first, ask, onDone }: { provider: AiProvider
     });
   };
   return (
-    <form onSubmit={submit} aria-label={`Add ${provider.label} account`} className="grid gap-3 rounded-lg border border-dashed border-line p-3 sm:grid-cols-2">
-      <label className="text-xs text-ink-3">Account name
+    <form onSubmit={submit} aria-label={t("Add {provider} account", { provider: provider.label })} className="grid gap-3 rounded-lg border border-dashed border-line p-3 sm:grid-cols-2">
+      <label className="text-xs text-ink-3">{t("Account name")}
         <input className={FIELD} required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
       </label>
-      <label className="text-xs text-ink-3">Daily limit (real calls)
+      <label className="text-xs text-ink-3">{t("Daily limit (real calls)")}
         <input type="number" min={0} max={1000} className={FIELD} value={limit} onChange={(e) => setLimit(Number(e.target.value))} />
       </label>
-      <label className="text-xs text-ink-3 sm:col-span-2">API key
+      <label className="text-xs text-ink-3 sm:col-span-2">{t("API key")}
         <input type="password" autoComplete="off" spellCheck={false} className={`${FIELD} font-mono`} value={key}
           placeholder={provider.key_hint} onChange={(e) => setKey(e.target.value)} />
       </label>
@@ -308,86 +309,86 @@ function AccountPanel({ account, ask }: { account: AiAccountView; ask: Ask }) {
     ask({ title, confirmLabel, danger, run: (r) => aiConfig.update(account.id, account.version, r, changes) });
 
   return (
-    <section aria-label={`${account.provider_label} account ${account.name}`} className="space-y-3 rounded-lg border border-line p-3">
+    <section aria-label={t("{provider} account {name}", { provider: account.provider_label, name: account.name })} className="space-y-3 rounded-lg border border-line p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold text-ink">{account.name}</span>
-        <Badge tone={account.enabled ? "ok" : "neutral"}>{account.enabled ? "ENABLED" : "DISABLED"}</Badge>
+        <Badge tone={account.enabled ? "ok" : "neutral"}>{t(account.enabled ? "ENABLED@ai-account" : "DISABLED@ai-account")}</Badge>
         <Badge tone={status.tone} title={account.status_detail ?? undefined}>{status.label}</Badge>
       </div>
       <KeyValue
         items={[
           ["API key", account.key
             ? <span key="k" className="font-mono text-xs">{account.key.hint} <span className="text-ink-3">({account.key.fingerprint})</span></span>
-            : <Badge key="k" tone="warn">NO KEY</Badge>],
+            : <Badge key="k" tone="warn"><T>NO KEY</T></Badge>],
           ["Last test", account.last_test
             ? <span key="t" className="text-xs">{account.last_test.detail ?? account.last_test.state} · <Timestamp iso={account.last_test.at} /></span>
-            : "never"],
+            : t("never")],
           ["Real calls today (UTC)", <span key="c" className="num">{account.calls_today} / {account.daily_call_limit}</span>],
         ]}
       />
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="text-xs text-ink-3">Model
+        <label className="text-xs text-ink-3">{t("Model")}
           {options.length > 0 ? (
             <select className={FIELD} value={model ?? ""} onChange={(e) => setDraft({ ...draft, default_model: e.target.value || null })}>
               {!model && <option value="">{t("Choose a model")}</option>}
               {options.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
           ) : (
-            <input className={`${FIELD} font-mono`} value={model ?? ""} placeholder="test the key to list models"
+            <input className={`${FIELD} font-mono`} value={model ?? ""} placeholder={t("test the key to list models")}
               onChange={(e) => setDraft({ ...draft, default_model: e.target.value || null })} />
           )}
         </label>
-        <label className="text-xs text-ink-3">Daily limit
+        <label className="text-xs text-ink-3">{t("Daily limit")}
           <input type="number" min={0} max={1000} className={FIELD} value={limit}
             onChange={(e) => setDraft({ ...draft, daily_call_limit: Number(e.target.value) })} />
         </label>
-        <label className="text-xs text-ink-3">Timeout (seconds)
+        <label className="text-xs text-ink-3">{t("Timeout (seconds)")}
           <input type="number" min={5} max={900} className={FIELD} value={timeout}
             onChange={(e) => setDraft({ ...draft, timeout_seconds: Number(e.target.value) })} />
         </label>
       </div>
       {newKey !== null && (
-        <form aria-label="Replace API key" className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
+        <form aria-label={t("Replace API key")} className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
           e.preventDefault();
           const value = newKey.trim();
           ask({
-            title: `Replace the ${account.provider_label} key`, confirmLabel: "Replace key and test",
-            detail: "The old key is deleted and the new one is tested (free).",
+            title: t("Replace the {provider} key", { provider: account.provider_label }), confirmLabel: "Replace key and test",
+            detail: t("The old key is deleted and the new one is tested (free)."),
             run: (r) => aiConfig.setKey(account.id, r, value), done: () => setNewKey(null),
           });
         }}>
-          <label className="min-w-0 flex-1 text-xs text-ink-3">New API key
+          <label className="min-w-0 flex-1 text-xs text-ink-3">{t("New API key")}
             <input type="password" autoComplete="off" spellCheck={false} className={`${FIELD} font-mono`} value={newKey}
               onChange={(e) => setNewKey(e.target.value)} />
           </label>
-          <Button type="submit" tone="primary" disabled={!newKey.trim()}>Replace</Button>
+          <Button type="submit" tone="primary" disabled={!newKey.trim()}><T>Replace</T></Button>
           <Button onClick={() => setNewKey(null)}><T>Cancel</T></Button>
         </form>
       )}
       <div className="flex flex-wrap gap-2">
         <Button tone="primary" disabled={!changed} onClick={() => update("Save account settings", draft, "Save")}><T>Save settings</T></Button>
         {account.enabled ? (
-          <Button onClick={() => update(`Disable ${account.name}`, { enabled: false }, "Disable")}>Disable</Button>
+          <Button onClick={() => update(t("Disable {name}", { name: account.name }), { enabled: false }, "Disable")}><T>Disable</T></Button>
         ) : (
-          <Button disabled={!account.key || !model} title={!account.key ? "Store a key first" : !model ? "Choose a model first" : undefined}
-            onClick={() => update(`Enable ${account.name}`, { ...draft, enabled: true }, "Test and enable")}>Enable</Button>
+          <Button disabled={!account.key || !model} title={!account.key ? t("Store a key first") : !model ? t("Choose a model first") : undefined}
+            onClick={() => update(t("Enable {name}", { name: account.name }), { ...draft, enabled: true }, "Test and enable")}><T>Enable</T></Button>
         )}
         <Button disabled={!account.key} onClick={() => ask({
-          title: `Test the ${account.provider_label} key`, confirmLabel: "Run free test",
-          detail: "Lists the provider's models. No prompt is sent and nothing is charged.",
+          title: t("Test the {provider} key", { provider: account.provider_label }), confirmLabel: "Run free test",
+          detail: t("Lists the provider's models. No prompt is sent and nothing is charged."),
           run: (r) => aiConfig.test(account.id, r),
         })}><T>Test connection</T></Button>
         <Button onClick={() => setNewKey("")}>{account.key ? "Replace key" : "Add key"}</Button>
         {account.key && (
           <Button tone="danger" onClick={() => ask({
-            title: `Delete the ${account.provider_label} key`, confirmLabel: "Delete key", danger: true,
-            detail: "The account is disabled until a new key is stored.",
+            title: t("Delete the {provider} key", { provider: account.provider_label }), confirmLabel: "Delete key", danger: true,
+            detail: t("The account is disabled until a new key is stored."),
             run: (r) => aiConfig.deleteKey(account.id, r),
           })}><T>Delete key</T></Button>
         )}
         <Button tone="danger" onClick={() => ask({
-          title: `Delete account ${account.name}`, confirmLabel: "Delete account", danger: true,
-          detail: "The account and its key are removed. Past analysis results stay.",
+          title: t("Delete account {name}", { name: account.name }), confirmLabel: "Delete account", danger: true,
+          detail: t("The account and its key are removed. Past analysis results stay."),
           run: (r) => aiConfig.remove(account.id, r),
         })}><T>Delete account</T></Button>
       </div>

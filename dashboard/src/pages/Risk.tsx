@@ -1,4 +1,4 @@
-import { T, useT } from "../lib/i18n";
+import { T, TN, useT } from "../lib/i18n";
 import { Lock } from "lucide-react";
 import { useRisk, useSignalPaper } from "../api/hooks";
 import { Meter, Ribbon } from "../components/kit";
@@ -76,19 +76,19 @@ function RiskStatusCard({ data }: { data: RiskOverview }) {
           label="Daily loss"
           used={loss !== null && limit ? loss / limit : null}
           limitLabel={limit ? t("{p} limit", { p: formatPercent(limit, 1) }) : "no limit set"}
-          detail={live ? <span className="inline-flex flex-wrap items-center gap-1"><T>P&L today</T> <Money value={live.pnl_today} origin={live.origin} signed /> · {live.trades_today} closed trade(s)</span> : "No DEMO deal history (gateway not connected): the daily-loss check fails closed."}
+          detail={live ? <span className="inline-flex flex-wrap items-center gap-1"><T>P&L today</T> <Money value={live.pnl_today} origin={live.origin} signed /> · {t("{n} closed trade(s)", { n: live.trades_today })}</span> : t("No DEMO deal history (gateway not connected): the daily-loss check fails closed.")}
         />
         <LimitGauge
           label="Drawdown from initial balance"
           used={dd !== null && maxDd ? dd / maxDd : null}
           limitLabel={maxDd ? t("{p} hard stop", { p: formatPercent(maxDd, 0) }) : "not set"}
-          detail={data.account_state ? `from ${String(data.account_state.source)}` : "No account state recorded yet."}
+          detail={data.account_state ? t("from {source}", { source: String(data.account_state.source) }) : t("No account state recorded yet.")}
         />
         <LimitGauge
           label="Open positions"
           used={open !== null && maxPos ? open / maxPos : null}
           limitLabel={maxPos ? t("max {n}", { n: maxPos }) : "no maximum set"}
-          detail={open === null ? "Positions unknown (not shown as zero)." : `${open} open (${data.exposure.origin.toUpperCase()})`}
+          detail={open === null ? t("Positions unknown (not shown as zero).") : t("{n} open ({origin})", { n: open, origin: data.exposure.origin.toUpperCase() })}
         />
       </div>
     </Card>
@@ -96,11 +96,12 @@ function RiskStatusCard({ data }: { data: RiskOverview }) {
 }
 
 function ReasonBars({ reasons }: { reasons: Record<string, number> }) {
+  const t = useT();
   const entries = Object.entries(reasons);
   if (!entries.length) return <EmptyState compact title="No risk rejections in the last 7 days" />;
   const max = Math.max(...entries.map(([, n]) => n));
   return (
-    <ul className="space-y-2" aria-label="Rejection reasons">
+    <ul className="space-y-2" aria-label={t("Rejection reasons")}>
       {entries.map(([reason, count]) => (
         <li key={reason} className="text-xs">
           <div className="flex justify-between gap-2"><span className="text-ink-2 [overflow-wrap:anywhere]"><T>{titleCase(reason)}</T></span><span className="num text-ink-3">{count}</span></div>
@@ -135,6 +136,7 @@ function PaperLedgerCard({ data }: { data: RiskOverview }) {
 }
 
 function ThrottleCard({ data }: { data: RiskOverview }) {
+  const t = useT();
   const throttle = (data.limits?.account_level?.drawdown_throttle ?? {}) as Record<string, number>;
   const paper = useSignalPaper();
   const dd = paper.data?.risk?.drawdown ?? null;
@@ -149,7 +151,7 @@ function ThrottleCard({ data }: { data: RiskOverview }) {
     mult = m;
   }
   if (steps.length) rows.push([`${Math.round(from * 100)}%${maxDd ? ` – ${Math.round(maxDd * 100)}%` : "+"}`, `${mult.toFixed(2)}×`, dd !== null && dd >= from && (maxDd === null || dd < maxDd)]);
-  if (maxDd !== null) rows.push([`≥ ${Math.round(maxDd * 100)}%`, "halt", dd !== null && dd >= maxDd]);
+  if (maxDd !== null) rows.push([`≥ ${Math.round(maxDd * 100)}%`, t("halt"), dd !== null && dd >= maxDd]);
   return (
     <Card title="Drawdown throttle" subtitle="Position size multiplier by drawdown from the peak">
       {rows.length ? (
@@ -172,11 +174,11 @@ function RiskBody({ data }: { data: RiskOverview }) {
   const ks = data.kill_switch;
   return (
     <div className="space-y-4">
-      {data.config_error && <Notice tone="bad" title="Configuration is invalid">{data.config_error}. Run <code>uv run maq config validate</code>.</Notice>}
+      {data.config_error && <Notice tone="bad" title="Configuration is invalid"><TN text="{error}. Run {cmd}." nodes={{ error: data.config_error, cmd: <code>uv run maq config validate</code> }} /></Notice>}
       <Ribbon label="Risk state" items={[
         { label: "Risk enforcement", value: <StatusPill state={data.enforcement_enabled === null ? "unknown" : data.enforcement_enabled ? "enforced" : "enforcement_off"} />, hint: "risk_config.yaml · enforcement.enabled" },
-        { label: "Kill switch", value: <StatusPill state={ks.engaged ? "halted" : "ok"} label={ks.engaged ? `Engaged (${ks.mode})` : "Released"} />, hint: ks.engaged ? ks.reason : "operated from the host CLI only" },
-        { label: "Broker writes", value: <Badge tone="bad"><Lock className="size-3" aria-hidden /><T>DISABLED</T></Badge>, hint: `${exec.phase} · ${t("mode")} ${exec.mode}` },
+        { label: "Kill switch", value: <StatusPill state={ks.engaged ? "halted" : "ok"} label={ks.engaged ? t("Engaged ({mode})", { mode: String(ks.mode) }) : "Released"} />, hint: ks.engaged ? ks.reason : "operated from the host CLI only" },
+        { label: "Broker writes", value: <Badge tone="bad"><Lock className="size-3" aria-hidden /><T>DISABLED@writes</T></Badge>, hint: `${exec.phase} · ${t("mode")} ${exec.mode}` },
         { label: "Decisions today (UTC)", value: <span className="text-sm text-ink"><b className="text-emerald-400">{data.decisions_today.approved}</b> {t("approved")} · <b className="text-rose-400">{data.decisions_today.rejected}</b> {t("rejected")} · {data.decisions_today.not_applicable} HOLD</span>, hint: t("{r} refused execution(s) · {s} safety event(s)", { r: data.refused_executions, s: data.safety_events.length }) },
       ]} />
 
@@ -226,15 +228,15 @@ function RiskBody({ data }: { data: RiskOverview }) {
             <KeyValue
               items={[
                 ["Open positions", data.exposure.open_positions ?? 0],
-                ["Max concurrent (config)", data.exposure.max_concurrent_positions ?? "not set"],
-                ...Object.entries(data.exposure.net_lots_by_symbol ?? {}).map(([symbol, lots]) => [symbol, <span key={symbol} className="num">{formatNumber(lots, 2)} lots</span>] as [string, React.ReactNode]),
+                ["Max concurrent (config)", data.exposure.max_concurrent_positions ?? t("not set")],
+                ...Object.entries(data.exposure.net_lots_by_symbol ?? {}).map(([symbol, lots]) => [symbol, <span key={symbol} className="num">{t("{n} lots", { n: formatNumber(lots, 2) })}</span>] as [string, React.ReactNode]),
               ]}
             />
           ) : (
-            <EmptyState title="Exposure unknown">{data.exposure.detail} — unknown is never shown as zero.</EmptyState>
+            <EmptyState title="Exposure unknown"><TN text="{detail} — unknown is never shown as zero." nodes={{ detail: data.exposure.detail }} /></EmptyState>
           )}
         </Card>
-        <Card title="Daily loss status" subtitle={data.daily ? `from ${String(data.daily.source)}` : undefined}>
+        <Card title="Daily loss status" subtitle={data.daily ? t("from {source}", { source: String(data.daily.source) }) : undefined}>
           {data.daily ? (
             <KeyValue
               items={[
@@ -252,8 +254,8 @@ function RiskBody({ data }: { data: RiskOverview }) {
           {data.sizing ? (
             <KeyValue
               items={[
-                ["Risk-based sizing", data.sizing.use_risk_sizing ? "on" : "off"],
-                ["LLM volume", data.sizing.use_signal_volume ? "used (unsafe)" : "may only shrink the size"],
+                ["Risk-based sizing", t(data.sizing.use_risk_sizing ? "on" : "off")],
+                ["LLM volume", t(data.sizing.use_signal_volume ? "used (unsafe)" : "may only shrink the size")],
                 ["Per-trade risk", fraction(data.sizing.per_trade_risk)],
                 ["Rule", <span key="r" className="text-xs text-ink-2">{String(data.sizing.rule)}</span>],
               ]}
@@ -266,7 +268,7 @@ function RiskBody({ data }: { data: RiskOverview }) {
 
       <Grid className="md:grid-cols-2 xl:grid-cols-4">
         <Card title="Execution authorization" actions={<Lock className="size-4 text-rose-500" aria-hidden />}>
-          <Stat label="Broker writes" value={<Badge tone="bad">DISABLED</Badge>} hint={`${exec.phase} · ${t("mode")} ${exec.mode}`} />
+          <Stat label="Broker writes" value={<Badge tone="bad"><T>DISABLED@writes</T></Badge>} hint={`${exec.phase} · ${t("mode")} ${exec.mode}`} />
           <ul className="mt-3 space-y-1 text-xs text-ink-2">
             {exec.rules.map((rule) => <li key={rule}>• {rule}</li>)}
           </ul>

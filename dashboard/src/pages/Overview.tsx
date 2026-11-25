@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { useAnalysisConfig, useAnalysisRequests, useEvents, useLiveTick, useLiveTicks, useMarket, useOverview, useRisk, useSignalPaper, useSignals } from "../api/hooks";
 import { isActive } from "../components/Analysis";
-import { T, useT, useTr } from "../lib/i18n";
+import { T, TN, useT, useTr } from "../lib/i18n";
 import { managementNote } from "../api/types";
 import type { EventView, LiveTicksView, Overview, SignalPaperView } from "../api/types";
 import { CandleLegend } from "../components/CandleChart";
@@ -102,23 +102,24 @@ function OverviewBody({ data }: { data: Overview }) {
     <div className="space-y-4">
       {data.kill_switch.engaged && (
         <Notice tone="bad" title={t("Kill switch engaged ({mode})", { mode: data.kill_switch.mode ?? "?" })}>
-          {data.kill_switch.reason} — by {data.kill_switch.engaged_by}. Release it with <code>uv run maq kill-switch release</code>.
+          <TN text="{reason} — by {by}. Release it with {cmd}."
+            nodes={{ reason: data.kill_switch.reason, by: data.kill_switch.engaged_by, cmd: <code>uv run maq kill-switch release</code> }} />
         </Notice>
       )}
       {account && account.kind !== "demo" && (
         <Notice tone="bad" title={t("The connected account is {kind}", { kind: account.kind.toUpperCase() })}>
-          It is shown read-only. Only DEMO accounts are ever eligible for execution, and execution is disabled in Phase 1.
+          <T>It is shown read-only. Only DEMO accounts are ever eligible for execution, and execution is disabled in Phase 1.</T>
         </Notice>
       )}
 
       {/* status ribbon: the safety and link states first */}
-      <section aria-label="System status" className="grid grid-cols-2 divide-line overflow-hidden rounded-xl border border-line bg-surface sm:grid-cols-3 xl:grid-cols-6 [&>div]:border-line [&>div]:p-3 [&>div:nth-child(n+3)]:border-t sm:[&>div:nth-child(n+3)]:border-t-0 sm:[&>div:nth-child(n+4)]:border-t xl:[&>div:nth-child(n+4)]:border-t-0 [&>div:not(:first-child)]:border-l">
+      <section aria-label={t("System status")} className="grid grid-cols-2 divide-line overflow-hidden rounded-xl border border-line bg-surface sm:grid-cols-3 xl:grid-cols-6 [&>div]:border-line [&>div]:p-3 [&>div:nth-child(n+3)]:border-t sm:[&>div:nth-child(n+3)]:border-t-0 sm:[&>div:nth-child(n+4)]:border-t xl:[&>div:nth-child(n+4)]:border-t-0 [&>div:not(:first-child)]:border-l">
         <RibbonItem label="System" value={<StatusPill state={data.system_status} />} hint={<>{t("Updated")} <Timestamp iso={data.generated_at} /></>} />
-        <RibbonItem label="Trading execution" value={<Badge tone="bad" title="Broker writes are locked in code"><Lock className="size-3" aria-hidden />{t("DISABLED")}</Badge>} hint={`${data.execution.phase} · ${t("broker writes locked")}`} />
+        <RibbonItem label="Trading execution" value={<Badge tone="bad" title={t("Broker writes are locked in code")}><Lock className="size-3" aria-hidden />{t("DISABLED")}</Badge>} hint={`${data.execution.phase} · ${t("broker writes locked")}`} />
         <RibbonItem label="Broker (MT5)" value={<StatusPill state={data.broker.state} />}
           hint={managementNote(data.broker) ? `${data.broker.venue} · ${t(managementNote(data.broker)!)}` : data.broker.detail ?? data.broker.venue} />
-        <RibbonItem label="Account type" value={account ? <OriginBadge origin={account.origin} /> : <Badge tone="neutral">UNKNOWN</Badge>}
-          hint={account ? `${account.server ?? "server ?"} · ${account.login_masked ?? ""}` : t("no account data")} />
+        <RibbonItem label="Account type" value={account ? <OriginBadge origin={account.origin} /> : <Badge tone="neutral"><T>UNKNOWN</T></Badge>}
+          hint={account ? `${account.server ?? t("server ?")} · ${account.login_masked ?? ""}` : t("no account data")} />
         <RibbonItem label="Risk" value={<StatusPill state={data.risk_status} />} hint={t(data.kill_switch.engaged ? "kill switch engaged" : "kill switch released")} />
         <RibbonItem label="AI agents" value={<span className="text-sm font-semibold text-ink">{data.agents.ok}/{data.agents.enabled} OK</span>}
           hint={t("{failing} failing · {never} never run", { failing: data.agents.failing, never: data.agents.never_run })} />
@@ -139,10 +140,10 @@ function OverviewBody({ data }: { data: Overview }) {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-12">
-        <Card className="lg:col-span-8" title={symbol ? `${symbol} · M15` : "Market"} subtitle="Completed DEMO bars, AI signals and open PAPER positions"
+        <Card className="lg:col-span-8" title={symbol ? `${symbol} · M15` : t("Market")} subtitle="Completed DEMO bars, AI signals and open PAPER positions"
           actions={<OriginBadge origin="demo" />} padded={false}>
           {instruments.length > 1 && (
-            <div className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2" role="tablist" aria-label="Instrument">
+            <div className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2" role="tablist" aria-label={t("Instrument")}>
               {instruments.slice(0, 8).map((q) => (
                 <button key={q.instrument} type="button" role="tab" aria-selected={q.instrument === symbol} onClick={() => setSelected(q.instrument)}
                   className={cx("min-h-8 shrink-0 rounded-md px-2.5 text-xs font-semibold", q.instrument === symbol ? "bg-surface-2 text-ink ring-1 ring-line" : "text-ink-3 hover:text-ink")}>
@@ -168,7 +169,7 @@ function OverviewBody({ data }: { data: Overview }) {
         <section aria-labelledby="latest-prices" className="space-y-2">
         <div className="flex items-baseline justify-between gap-2">
           <h2 id="latest-prices" className="text-sm font-semibold text-ink"><T>Latest prices</T></h2>
-          <Link to="/trading" className="text-xs text-accent hover:underline">Trading terminal →</Link>
+          <Link to="/trading" className="text-xs text-accent hover:underline"><T>Trading terminal →</T></Link>
         </div>
         <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
           {instruments.slice(0, 6).map((q) => (
@@ -190,10 +191,10 @@ function OverviewBody({ data }: { data: Overview }) {
             </div>
           ) : data.paper.equity_curve.length ? (
             <LineChart
-              label="Paper equity"
+              label={t("Paper equity")}
               series={[
-                { name: "Equity (paper)", className: "stroke-violet-400", points: data.paper.equity_curve.map((p) => ({ t: Date.parse(p.ts), v: p.equity })) },
-                { name: "Balance (paper)", className: "stroke-slate-400", points: data.paper.equity_curve.map((p) => ({ t: Date.parse(p.ts), v: p.balance })) },
+                { name: t("Equity (paper)"), className: "stroke-violet-400", points: data.paper.equity_curve.map((p) => ({ t: Date.parse(p.ts), v: p.equity })) },
+                { name: t("Balance (paper)"), className: "stroke-slate-400", points: data.paper.equity_curve.map((p) => ({ t: Date.parse(p.ts), v: p.balance })) },
               ]}
             />
           ) : (
@@ -210,7 +211,7 @@ function OverviewBody({ data }: { data: Overview }) {
             <KeyValue items={[
               ["Kill switch", <StatusPill key="k" state={data.kill_switch.engaged ? "halted" : "ok"} label={data.kill_switch.engaged ? "Engaged" : "Released"} />],
               ["Broker writes", <Badge key="b" tone="bad"><Lock className="size-3" aria-hidden /><T>Locked in code</T></Badge>],
-              ["Open risk at stops", r?.open_risk_fraction === null || r?.open_risk_fraction === undefined ? "—" : `${pct(r.open_risk_fraction, 2)} of ${Number.isFinite(maxOpenRisk) ? pct(maxOpenRisk) : "?"}`],
+              ["Open risk at stops", r?.open_risk_fraction === null || r?.open_risk_fraction === undefined ? "—" : t("{used} of {limit}", { used: pct(r.open_risk_fraction, 2), limit: Number.isFinite(maxOpenRisk) ? pct(maxOpenRisk) : "?" })],
             ]} />
           </div>
         </Card>
@@ -226,7 +227,7 @@ function OverviewBody({ data }: { data: Overview }) {
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <AccountCard data={data} />
         <AnalysisActivityCard />
-        <Card title="Service health" className="md:col-span-2 xl:col-span-1" actions={<Link to="/health" className="text-xs text-accent hover:underline">Details</Link>}>
+        <Card title="Service health" className="md:col-span-2 xl:col-span-1" actions={<Link to="/health" className="text-xs text-accent hover:underline"><T>Details</T></Link>}>
             <ul className="space-y-2 text-sm">
               {data.services.map((service) => (
                 <li key={service.name} className="flex items-center justify-between gap-2">
@@ -285,6 +286,7 @@ function Sparkline({ values }: { values: number[] }) {
 }
 
 function DrawdownChart({ points }: { points: { ts: string; equity: number }[] }) {
+  const t = useT();
   let peak = -Infinity;
   const dd = points.map((p) => {
     peak = Math.max(peak, p.equity);
@@ -299,9 +301,9 @@ function DrawdownChart({ points }: { points: { ts: string; equity: number }[] })
     <div>
       <div className="flex items-center justify-between text-xs text-ink-3">
         <span><T>Drawdown from the running peak</T></span>
-        <span className="num">max {(min * 100).toFixed(2)}%</span>
+        <span className="num">{t("max {n}", { n: `${(min * 100).toFixed(2)}%` })}</span>
       </div>
-      <svg viewBox="0 0 100 60" preserveAspectRatio="none" className="mt-1 h-16 w-full" role="img" aria-label={`Paper drawdown, worst ${(min * 100).toFixed(2)}%`}>
+      <svg viewBox="0 0 100 60" preserveAspectRatio="none" className="mt-1 h-16 w-full" role="img" aria-label={t("Paper drawdown, worst {p}", { p: `${(min * 100).toFixed(2)}%` })}>
         <line x1={0} x2={100} y1={0} y2={0} className="stroke-line" vectorEffect="non-scaling-stroke" />
         <polygon points={`0,0 ${line} 100,0`} fill="#e5534b" opacity={0.16} />
         <polyline points={line} fill="none" stroke="#e5534b" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
@@ -311,6 +313,7 @@ function DrawdownChart({ points }: { points: { ts: string; equity: number }[] })
 }
 
 function MiniMarket({ instrument, active, onSelect }: { instrument: string; active: boolean; onSelect: () => void }) {
+  const t = useT();
   const market = useMarket();
   const signals = useSignals({ instrument, limit: 100 });
   const q = market.data?.instruments.find((x) => x.instrument === instrument);
@@ -328,7 +331,7 @@ function MiniMarket({ instrument, active, onSelect }: { instrument: string; acti
         {tick?.available && tick.age_seconds !== null && tick.age_seconds < 10 && <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400"><i className="size-1.5 animate-pulse rounded-full bg-emerald-400 motion-reduce:animate-none" /><T>live price</T></span>}
       </div>
       <InstrumentChart instrument={instrument} height={64} compact count={60} />
-      <button type="button" onClick={onSelect} aria-label={`Show ${instrument} on the main chart`} className="absolute inset-0 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500" />
+      <button type="button" onClick={onSelect} aria-label={t("Show {instrument} on the main chart", { instrument })} className="absolute inset-0 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500" />
     </section>
   );
 }
@@ -357,7 +360,7 @@ function LatestSignalCard({ data }: { data: Overview }) {
         </div>
       ) : (
         <EmptyState title="No analysis recorded yet">
-          Run <code>uv run python scripts/run_loop.py --max-cycles 1</code> (dry run) — its cycle files appear here automatically.
+          <TN text="Run {cmd} (dry run) — its cycle files appear here automatically." nodes={{ cmd: <code>uv run python scripts/run_loop.py --max-cycles 1</code> }} />
         </EmptyState>
       )}
     </Card>
@@ -385,6 +388,7 @@ function PnlByInstrument({ sp }: { sp: SignalPaperView | undefined }) {
 }
 
 function PaperPositionsCard({ sp, legacy, className }: { sp: SignalPaperView | undefined; legacy: Overview["paper"]; className?: string }) {
+  const t = useT();
   const open = sp?.open ?? [];
   return (
     <Card title="Paper trading" subtitle="Open PAPER positions · simulated locally, never sent to a broker" actions={<OriginBadge origin="paper" />} padded={false} className={className}>
@@ -405,7 +409,7 @@ function PaperPositionsCard({ sp, legacy, className }: { sp: SignalPaperView | u
           ]}
         />
       ) : sp && sp.closed_trades > 0 ? (
-        <EmptyState title="No open PAPER position" compact>{sp.closed_trades} closed · win rate {sp.win_rate === null ? "—" : `${Math.round(sp.win_rate * 100)}%`}</EmptyState>
+        <EmptyState title="No open PAPER position" compact>{t("{n} closed · win rate {rate}", { n: sp.closed_trades, rate: sp.win_rate === null ? "—" : `${Math.round(sp.win_rate * 100)}%` })}</EmptyState>
       ) : legacy.available ? (
         <div className="p-4">
           <KeyValue items={[
@@ -425,6 +429,7 @@ function PaperPositionsCard({ sp, legacy, className }: { sp: SignalPaperView | u
 }
 
 function AccountCard({ data }: { data: Overview }) {
+  const t = useT();
   const account = data.broker.account;
   const staleAfter = 120;
   return (
@@ -436,7 +441,7 @@ function AccountCard({ data }: { data: Overview }) {
               ["Balance", <Money key="b" value={account.balance} currency={account.currency} origin={account.origin} />],
               ["Equity", <Money key="e" value={account.equity} currency={account.currency} origin={account.origin} />],
               ["Free margin", <Money key="f" value={account.margin_free} currency={account.currency} origin={account.origin} />],
-              ["Margin level", account.margin_level === null ? "— (no open positions)" : `${account.margin_level.toFixed(0)}%`],
+              ["Margin level", account.margin_level === null ? t("— (no open positions)") : `${account.margin_level.toFixed(0)}%`],
             ]}
           />
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-3">
@@ -446,8 +451,8 @@ function AccountCard({ data }: { data: Overview }) {
       ) : (
         <EmptyState compact title={data.broker.state === "rejected" ? "Non-DEMO account rejected" : "No account data"}>
           {data.broker.state === "not_configured"
-            ? "No MT5 gateway is configured (MAQ_GATEWAY_URL). The dashboard works without one."
-            : data.broker.detail ?? "The gateway is not answering."}
+            ? t("No MT5 gateway is configured (MAQ_GATEWAY_URL). The dashboard works without one.")
+            : data.broker.detail ?? t("The gateway is not answering.")}
         </EmptyState>
       )}
     </Card>
@@ -455,6 +460,7 @@ function AccountCard({ data }: { data: Overview }) {
 }
 
 function AnalysisActivityCard() {
+  const t = useT();
   const config = useAnalysisConfig();
   const requests = useAnalysisRequests(isActive(config.data?.active_request));
   const active = config.data?.active_request;
@@ -472,7 +478,7 @@ function AnalysisActivityCard() {
             <ul className="space-y-2 text-sm">
               {rows.slice(0, 4).map((r) => (
                 <li key={r.id} className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-ink">{r.instrument} <span className="text-ink-3">{r.timeframe} · {r.mode === "research" ? "research" : "simulation"}</span></span>
+                  <span className="text-ink">{r.instrument} <span className="text-ink-3">{r.timeframe} · {t(r.mode === "research" ? "research" : "simulation")}</span></span>
                   <span className="flex items-center gap-2 text-xs text-ink-3">
                     {r.duration_ms !== null && formatDuration(r.duration_ms / 1000)} <StatusPill state={r.state} />
                   </span>

@@ -14,7 +14,7 @@ import type {
 } from "../../api/types";
 import type { ReactNode } from "react";
 import { DASH } from "../../lib/format";
-import { useT } from "../../lib/i18n";
+import { T, useT } from "../../lib/i18n";
 import { LineChart } from "../LineChart";
 import { Badge, Card, cx, DataTable, EmptyState, Grid, LimitGauge, Notice, Stat, Timeline } from "../ui";
 
@@ -44,12 +44,13 @@ export function short(hash: string | null | undefined): string {
 
 /** The three statuses, never merged into one. */
 export function StatusTriple({ v }: { v: ResearchVersionStatus }) {
+  const t = useT();
   return (
     <div className="flex flex-wrap gap-1.5">
-      <Badge tone={v.readiness.label === "BACKTEST READY" ? "info" : "neutral"} title="Research readiness: evidence complete for a backtest">
+      <Badge tone={v.readiness.label === "BACKTEST READY" ? "info" : "neutral"} title={t("Research readiness: evidence complete for a backtest")}>
         {v.readiness.label}
       </Badge>
-      <Badge tone={v.outcome.label === "PASS" ? "ok" : v.outcome.label === "FAIL" ? "bad" : "neutral"} title="Outcome of the latest recorded backtest">
+      <Badge tone={v.outcome.label === "PASS" ? "ok" : v.outcome.label === "FAIL" ? "bad" : "neutral"} title={t("Outcome of the latest recorded backtest")}>
         {v.outcome.label}
       </Badge>
       <Badge tone="neutral" title={v.eligibility.reason}>{v.eligibility.label}</Badge>
@@ -66,20 +67,21 @@ export function Kpis({ data }: { data: ResearchOverview }) {
   const generated = data.versions.filter((v) => v.source === "generated").length;
   // eligibility is the recorded status (GET /factory/research), never inferred from a verdict
   const qualified = data.versions.filter((v) => v.eligibility.eligible).length;
+  const t = useT();
   const tiles: Array<[string, ReactNode, string]> = [
-    ["Strategy versions", data.versions.length, `${generated} AI-generated, immutable`],
+    ["Strategy versions", data.versions.length, t("{n} AI-generated, immutable", { n: generated })],
     // v03.4.6 (review MEDIUM-1): promotion eligibility, not a campaign's "QUALIFIED CANDIDATES" result;
     // it needs the hold-out and forward PAPER, which no version has yet
     ["Eligible for promotion", qualified,
-      qualified ? `of ${data.versions.length} versions` : "none: needs hold-out and forward PAPER"],
-    ["Backtest trials", data.backtests.length, `${passing} passing`],
+      qualified ? t("of {n} versions", { n: data.versions.length }) : "none: needs hold-out and forward PAPER"],
+    ["Backtest trials", data.backtests.length, t("{n} passing", { n: passing })],
     ["Configurations counted (N)", runs, "program-wide, failures included"],
     ["Research campaigns", data.campaigns.length, data.campaigns.length ? "pre-registered" : "none yet"],
     ["AI candidates", `${accepted} / ${refused}`, "accepted / refused"],
     ["AI generation spend", `${spent.toFixed(4)} USD`, "recorded per call"],
   ];
   return (
-    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-4 xl:grid-cols-7" aria-label="Research totals">
+    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-4 xl:grid-cols-7" aria-label={t("Research totals")}>
       {tiles.map(([label, value, hint]) => (
         <div key={label} className="bg-surface px-3 py-2.5"><Stat label={label} value={value} hint={hint} tone="neutral" /></div>
       ))}
@@ -101,7 +103,7 @@ export function Pipeline({ data }: { data: ResearchOverview }) {
   ];
   return (
     <Card title="Research pipeline" subtitle="Each stage counts recorded rows only">
-      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7" aria-label="Research pipeline">
+      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7" aria-label={t("Research pipeline")}>
         {stages.map((s, i) => (
           <li key={s.name} className={cx("rounded-lg border border-line bg-surface-2 px-2.5 py-2", s.count === null && "opacity-60")}>
             <div className="text-[11px] font-medium uppercase tracking-wide text-ink-3">{i + 1}. {t(s.name)}</div>
@@ -130,16 +132,17 @@ export function VersionStatuses({ versions, selected, onSelect }: { versions: Re
 }
 
 export function GateMatrix({ bt }: { bt: ResearchBacktest }) {
+  const t = useT();
   return (
-    <Card title={`G1–G5 acceptance matrix · ${bt.strategy_id ?? ""} v${bt.version ?? ""}`}
-      subtitle={`Trial row ${bt.row} · ${bt.verdict} · corrected DSR N = ${bt.corrected_dsr_n ?? DASH}, max ${num(bt.corrected_dsr_max, 6)}`}>
-      <div className="max-w-full overflow-x-auto" role="region" aria-label="Acceptance matrix" tabIndex={0}>
+    <Card title={t("G1–G5 acceptance matrix · {strategy} v{version}", { strategy: bt.strategy_id ?? "", version: bt.version ?? "" })}
+      subtitle={t("Trial row {row} · {verdict} · corrected DSR N = {n}, max {max}", { row: bt.row, verdict: bt.verdict, n: bt.corrected_dsr_n ?? DASH, max: num(bt.corrected_dsr_max, 6) })}>
+      <div className="max-w-full overflow-x-auto" role="region" aria-label={t("Acceptance matrix")} tabIndex={0}>
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr className="text-left text-ink-3">
-              <th className="px-2 py-1.5 font-medium">Gate run</th>
-              {GATES.map(([, label]) => <th key={label} className="px-2 py-1.5 font-medium">{label}</th>)}
-              <th className="px-2 py-1.5 font-medium">Run</th>
+              <th className="px-2 py-1.5 font-medium"><T>Gate run</T></th>
+              {GATES.map(([, label]) => <th key={label} className="px-2 py-1.5 font-medium">{t(label)}</th>)}
+              <th className="px-2 py-1.5 font-medium"><T>Run@verdict</T></th>
             </tr>
           </thead>
           <tbody>
@@ -169,6 +172,7 @@ export function GateMatrix({ bt }: { bt: ResearchBacktest }) {
 }
 
 function MonthlyBars({ months, label }: { months: Array<[string, number, "in" | "out"]>; label: string }) {
+  const t = useT();
   if (months.length === 0) return <EmptyState title="No monthly results recorded" compact />;
   const width = 640, height = 160, pad = 28;
   const max = Math.max(...months.map(([, v]) => Math.abs(v)), 1);
@@ -176,23 +180,23 @@ function MonthlyBars({ months, label }: { months: Array<[string, number, "in" | 
   const zero = height / 2;
   const split = months.findIndex(([, , seg]) => seg === "out");
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} className="h-40 w-full" role="img" aria-label={label}>
+    <svg viewBox={`0 0 ${width} ${height}`} className="h-40 w-full" role="img" aria-label={t(label)}>
       <line x1={pad} x2={width - pad} y1={zero} y2={zero} className="stroke-line" />
       {months.map(([m, v, seg], i) => {
         const h = (Math.abs(v) / max) * (zero - 10);
         return (
           <rect key={`${m}-${seg}`} x={pad + i * bw + 1} width={Math.max(bw - 2, 1)} y={v >= 0 ? zero - h : zero} height={h}
             className={cx(seg === "in" ? (v >= 0 ? "fill-sky-400/70" : "fill-rose-300/45") : (v >= 0 ? "fill-teal-400/90" : "fill-rose-500/80"))}>
-            <title>{`${m} (${seg === "in" ? "in-sample" : "out-of-sample"}): ${v.toFixed(2)} USD`}</title>
+            <title>{`${m} (${t(seg === "in" ? "in-sample" : "out-of-sample")}): ${v.toFixed(2)} USD`}</title>
           </rect>
         );
       })}
       {split > 0 && (
         // v03.4.6 review F-02: the out-of-sample (gate-judged) months are marked apart from the in-sample ones
-        <g aria-label="in-sample | out-of-sample boundary">
+        <g aria-label={t("in-sample | out-of-sample boundary")}>
           <line x1={pad + split * bw} x2={pad + split * bw} y1={4} y2={height - 16} className="stroke-ink-3" strokeDasharray="3 3" />
-          <text x={pad + split * bw - 4} y={12} textAnchor="end" className="fill-ink-3 text-[10px]">in-sample</text>
-          <text x={pad + split * bw + 4} y={12} className="fill-ink-3 text-[10px]">out-of-sample</text>
+          <text x={pad + split * bw - 4} y={12} textAnchor="end" className="fill-ink-3 text-[10px]"><T>in-sample</T></text>
+          <text x={pad + split * bw + 4} y={12} className="fill-ink-3 text-[10px]"><T>out-of-sample</T></text>
         </g>
       )}
       <text x={pad} y={height - 4} className="fill-ink-3 text-[10px]">{months[0]?.[0]}</text>
@@ -202,10 +206,11 @@ function MonthlyBars({ months, label }: { months: Array<[string, number, "in" | 
 }
 
 export function Performance({ bt, artifact }: { bt: ResearchBacktest | undefined; artifact: ResearchArtifact | undefined }) {
+  const t = useT();
   const base = bt?.series.find((s) => s.slippage === 0.1) ?? bt?.series[0];
   const oos = base?.out_of_sample?.daily ?? [];
-  const equity = [{ name: "Equity (OOS)", className: "stroke-sky-400", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[1]) })) }];
-  const drawdown = [{ name: "Drawdown % (OOS)", className: "stroke-rose-400", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[2]) })) }];
+  const equity = [{ name: t("Equity (OOS)"), className: "stroke-sky-400", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[1]) })) }];
+  const drawdown = [{ name: t("Drawdown % (OOS)"), className: "stroke-rose-400", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[2]) })) }];
   const run = artifact?.gate_runs.find((r) => r.slippage === 0.1) ?? artifact?.gate_runs[0];
   const own = base?.out_of_sample?.monthly_net;
   const months: Array<[string, number, "in" | "out"]> = own
@@ -215,21 +220,21 @@ export function Performance({ bt, artifact }: { bt: ResearchBacktest | undefined
        ...Object.entries(run?.out_of_sample ?? {}).map(([m, v]) => [m, v, "out"] as [string, number, "out"])];
   return (
     <Grid className="lg:grid-cols-2">
-      <Card title="Equity and drawdown" subtitle={base ? `${base.scenario} / s=${base.slippage.toFixed(2)}, out-of-sample` : "Recorded daily curves"}>
+      <Card title="Equity and drawdown" subtitle={base ? t("{scenario} / s={slippage}, out-of-sample", { scenario: base.scenario, slippage: base.slippage.toFixed(2) }) : "Recorded daily curves"}>
         {oos.length > 1 ? (
           <div className="space-y-2">
-            <LineChart series={equity} label="Equity" />
-            <LineChart series={drawdown} label="Drawdown" height={120} />
+            <LineChart series={equity} label={t("Equity")} />
+            <LineChart series={drawdown} label={t("Drawdown")} height={120} />
           </div>
         ) : (
           <EmptyState compact title="No daily curve recorded for this trial">
-            Daily curves are persisted for trials run after v03.4; the recorded trial holds metrics only.
+            <T>Daily curves are persisted for trials run after v03.4; the recorded trial holds metrics only.</T>
           </EmptyState>
         )}
       </Card>
       <Card title="Monthly performance"
-        subtitle={own && base ? `${base.scenario} / s=${base.slippage.toFixed(2)} · recorded with the trial`
-          : run ? `${run.scenario} / s=${run.slippage.toFixed(2)} · analysis artifact row ${artifact?.row} (reconstruction, not original trial output)` : "From a recorded analysis artifact"}>
+        subtitle={own && base ? t("{scenario} / s={slippage} · recorded with the trial", { scenario: base.scenario, slippage: base.slippage.toFixed(2) })
+          : run ? t("{scenario} / s={slippage} · analysis artifact row {row} (reconstruction, not original trial output)", { scenario: run.scenario, slippage: run.slippage.toFixed(2), row: String(artifact?.row) }) : "From a recorded analysis artifact"}>
         <MonthlyBars months={months} label="Monthly net result" />
       </Card>
     </Grid>
@@ -238,6 +243,7 @@ export function Performance({ bt, artifact }: { bt: ResearchBacktest | undefined
 
 /** Historical research, offline backtest, PAPER and DEMO are different worlds: say which is which. */
 export function StageLegend() {
+  const t = useT();
   const stages: Array<[string, string, "info" | "neutral" | "warn"]> = [
     ["HISTORICAL RESEARCH", "dataset statistics and AI proposals from data before the hold-out", "info"],
     ["OFFLINE BACKTEST", "recorded trials on historical data, never trading", "info"],
@@ -245,10 +251,10 @@ export function StageLegend() {
     ["DEMO", "locked: broker writes disabled", "warn"],
   ];
   return (
-    <div className="flex flex-wrap gap-2" aria-label="Stages">
+    <div className="flex flex-wrap gap-2" aria-label={t("Stages")}>
       {stages.map(([name, detail, tone]) => (
         <span key={name} className="flex items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2 py-1 text-[11px] text-ink-3">
-          <Badge tone={tone}>{name}</Badge>{detail}
+          <Badge tone={tone}>{name}</Badge>{t(detail)}
         </span>
       ))}
     </div>
@@ -259,6 +265,7 @@ type CostRow = { key: string; scenario: string; slippage: number;
   c?: { spread?: number; slippage?: number; swap?: number; commission?: number } };
 
 export function BenchmarkAndCosts({ bt, artifact }: { bt: ResearchBacktest; artifact?: ResearchArtifact }) {
+  const t = useT();
   const recorded: CostRow[] = bt.series.map((s) => ({ key: `${s.scenario}-${s.slippage}`, scenario: s.scenario, slippage: s.slippage, c: s.out_of_sample?.costs }));
   // v03.4.1: a trial recorded before cost series existed shows the aggregates of its verified analysis
   // reconstruction (bound to this trial row), labelled as such; nothing is estimated or filled in.
@@ -270,7 +277,7 @@ export function BenchmarkAndCosts({ bt, artifact }: { bt: ResearchBacktest; arti
   const costs = recorded.length ? recorded : reconstructed;
   const costSubtitle = recorded.length || !artifact
     ? "Out-of-sample spread, slippage, swap and commission per gate run (USD)"
-    : `Out-of-sample totals per gate run (USD) · reconstructed analysis, artifact row ${artifact.row} bound to trial row ${artifact.bound_trial_row} (not original trial output)`;
+    : t("Out-of-sample totals per gate run (USD) · reconstructed analysis, artifact row {row} bound to trial row {trial} (not original trial output)", { row: artifact.row, trial: String(artifact.bound_trial_row) });
   return (
     <Grid className="lg:grid-cols-2">
       <Card title="Benchmark comparison" subtitle="Out-of-sample net vs 200 seeded random strategies (median and p95), gate runs">
@@ -284,7 +291,7 @@ export function BenchmarkAndCosts({ bt, artifact }: { bt: ResearchBacktest; arti
       </Card>
       <Card title="Trading cost breakdown" subtitle={costSubtitle}>
         {costs.length === 0 ? (
-          <EmptyState compact title="No cost breakdown recorded for this trial">Recorded for trials run after v03.4.</EmptyState>
+          <EmptyState compact title="No cost breakdown recorded for this trial"><T>Recorded for trials run after v03.4.</T></EmptyState>
         ) : (
           <DataTable rows={costs} rowKey={(x) => x.key} dense columns={[
             { key: "g", header: "Gate run", cell: (x) => `${x.scenario} / s=${x.slippage.toFixed(2)}` },
@@ -300,30 +307,32 @@ export function BenchmarkAndCosts({ bt, artifact }: { bt: ResearchBacktest; arti
 }
 
 export function Provenance({ bt, data }: { bt: ResearchBacktest; data: ResearchOverview }) {
+  const t = useT();
   const cand = bt.candidate ? data.candidates.find((c) => c.id === bt.candidate) : undefined;
   return (
-    <Card title="Research provenance" subtitle={cand ? `AI candidate · campaign ${bt.campaign}` : "Hand-written specification (bundled file)"}>
+    <Card title="Research provenance" subtitle={cand ? t("AI candidate · campaign {campaign}", { campaign: String(bt.campaign) }) : "Hand-written specification (bundled file)"}>
       {cand ? (
         <dl className="grid gap-2 text-xs md:grid-cols-2">
-          <div><dt className="text-ink-3">Hypothesis</dt><dd className="text-ink">{cand.hypothesis}</dd></div>
-          <div><dt className="text-ink-3">Family / model</dt><dd className="text-ink">{cand.family} · {cand.model}</dd></div>
-          <div><dt className="text-ink-3">Evidence references</dt><dd className="num text-ink">{(cand.evidence_refs ?? []).join(", ")}</dd></div>
-          <div><dt className="text-ink-3">Known limitations</dt><dd className="text-ink">{(cand.known_limitations ?? []).join("; ") || DASH}</dd></div>
-          <div><dt className="text-ink-3">Research context / snapshot</dt><dd className="num text-ink">{short(cand.context_sha256 ?? null)} / {short(bt.snapshot_sha256 ?? null)}</dd></div>
-          <div><dt className="text-ink-3">Version / trial</dt><dd className="num text-ink">{short(bt.version_id)} / trial row {bt.row}</dd></div>
+          <div><dt className="text-ink-3"><T>Hypothesis</T></dt><dd className="text-ink">{cand.hypothesis}</dd></div>
+          <div><dt className="text-ink-3"><T>Family / model</T></dt><dd className="text-ink">{cand.family} · {cand.model}</dd></div>
+          <div><dt className="text-ink-3"><T>Evidence references</T></dt><dd className="num text-ink">{(cand.evidence_refs ?? []).join(", ")}</dd></div>
+          <div><dt className="text-ink-3"><T>Known limitations</T></dt><dd className="text-ink">{(cand.known_limitations ?? []).join("; ") || DASH}</dd></div>
+          <div><dt className="text-ink-3"><T>Research context / snapshot</T></dt><dd className="num text-ink">{short(cand.context_sha256 ?? null)} / {short(bt.snapshot_sha256 ?? null)}</dd></div>
+          <div><dt className="text-ink-3"><T>Version / trial</T></dt><dd className="num text-ink">{t("{version} / trial row {row}", { version: short(bt.version_id), row: bt.row })}</dd></div>
         </dl>
       ) : (
-        <p className="text-xs text-ink-3">Version {short(bt.version_id)} · trial row {bt.row} · trial sha {short(bt.trial_sha256)} · server {bt.server ?? DASH}</p>
+        <p className="text-xs text-ink-3">{t("Version {version} · trial row {row} · trial sha {sha} · server {server}", { version: short(bt.version_id), row: bt.row, sha: short(bt.trial_sha256), server: bt.server ?? DASH })}</p>
       )}
     </Card>
   );
 }
 
 export function CampaignBudget({ campaigns }: { campaigns: ResearchCampaign[] }) {
+  const t = useT();
   return (
     <Card title="Research campaign budget" subtitle="Pre-registered limits: ≤ 10 candidates, ≤ 2 calls, ≤ 2 USD">
       {campaigns.length === 0 ? (
-        <EmptyState compact title="No research campaign yet">A campaign is pre-registered by the operator before any AI generation.</EmptyState>
+        <EmptyState compact title="No research campaign yet"><T>A campaign is pre-registered by the operator before any AI generation.</T></EmptyState>
       ) : (
         <div className="space-y-4">
           {campaigns.map((c) => (
@@ -331,11 +340,11 @@ export function CampaignBudget({ campaigns }: { campaigns: ResearchCampaign[] })
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="font-medium text-ink">{c.name}</span>
                 <Badge tone={c.budget.frozen ? "info" : "neutral"}>{c.budget.frozen ? "FROZEN" : "OPEN"}</Badge>
-                <span className="text-xs text-ink-3">{c.model ?? DASH} · pre-registration {short(c.preregistration_sha256)} · prior N {c.prior_runs_at_creation ?? DASH}</span>
-                <span className="text-xs text-ink-3">· {Object.entries(c.lifecycle ?? {}).map(([k, n]) => `${n} ${k.replace("_", " ")}`).join(", ") || "no candidates"}</span>
+                <span className="text-xs text-ink-3">{t("{model} · pre-registration {hash} · prior N {n}", { model: c.model ?? DASH, hash: short(c.preregistration_sha256), n: c.prior_runs_at_creation ?? DASH })}</span>
+                <span className="text-xs text-ink-3">· {Object.entries(c.lifecycle ?? {}).map(([k, n]) => `${n} ${k.replace("_", " ")}`).join(", ") || t("no candidates")}</span>
               </div>
-              <LimitGauge label="Generation calls" used={c.budget.calls_used / c.budget.max_calls} limitLabel={`${c.budget.max_calls} calls`} />
-              <LimitGauge label="Unique candidates" used={c.budget.candidates_accepted / c.budget.max_candidates} limitLabel={`${c.budget.max_candidates} candidates`} />
+              <LimitGauge label="Generation calls" used={c.budget.calls_used / c.budget.max_calls} limitLabel={t("{n} calls", { n: c.budget.max_calls })} />
+              <LimitGauge label="Unique candidates" used={c.budget.candidates_accepted / c.budget.max_candidates} limitLabel={t("{n} candidates", { n: c.budget.max_candidates })} />
               <LimitGauge label="AI spend" used={c.budget.usd_spent / c.budget.max_usd} limitLabel={`${c.budget.max_usd.toFixed(2)} USD`} />
             </div>
           ))}
@@ -352,7 +361,7 @@ export function Leaderboard({ data }: { data: ResearchOverview }) {
   return (
     <Card title="Candidate leaderboard" subtitle="Only candidates that pass all six gate runs are ranked; the rest are listed with their reasons">
       {ranked.length === 0 ? (
-        <Notice tone="info" title="No candidate passes the gates">Nothing is ranked. Failed, refused and unevaluated candidates stay recorded below.</Notice>
+        <Notice tone="info" title="No candidate passes the gates"><T>Nothing is ranked. Failed, refused and unevaluated candidates stay recorded below.</T></Notice>
       ) : (
         <DataTable rows={ranked} rowKey={(b) => String(b.row)} dense columns={[
           { key: "r", header: "#", cell: (b) => ranked.indexOf(b) + 1 },
@@ -376,21 +385,24 @@ export function Leaderboard({ data }: { data: ResearchOverview }) {
 }
 
 function EvidenceCell({ evidence }: { evidence: Record<string, string> }) {
+  const t = useT();
   const entries = Object.entries(evidence);
   if (entries.length === 0) return <span className="text-xs text-ink-3">{DASH}</span>;
   const refused = entries.filter(([, v]) => v !== "INHERITED");
   return (
     <span title={entries.map(([k, v]) => `${k}: ${v}`).join("\n")} className={cx("text-xs font-medium", refused.length ? "text-rose-400" : "text-teal-400")}>
-      {refused.length ? `${refused.length} refused` : `${entries.length}/${entries.length} inherited`}
+      {refused.length ? t("{n} refused", { n: refused.length }) : t("{n}/{total} inherited", { n: entries.length, total: entries.length })}
     </span>
   );
 }
 
 export function Activity({ data, limit = 12, filter = "", actions }: { data: ResearchOverview; limit?: number; filter?: string; actions?: ReactNode }) {
   const needle = filter.trim().toLowerCase();
+  const t = useT();
   const rows = needle ? data.activity.filter((a) => `${a.what} ${a.ref} ${a.hash ?? ""}`.toLowerCase().includes(needle)) : data.activity;
   return (
-    <Card title="Recent activity and audit trail" actions={actions} subtitle={`Append-only records · chain ${data.chain.ok ? "verified" : `BROKEN at row ${data.chain.first_bad}`} (${data.chain.rows} rows${data.chain.attested?.length ? `; attested: row ${data.chain.attested.join(", ")}` : ""})`}>
+    <Card title="Recent activity and audit trail" actions={actions} subtitle={t(data.chain.attested?.length ? "Append-only records · {chain} ({rows} rows; attested: row {attested})" : "Append-only records · {chain} ({rows} rows)", {
+      chain: data.chain.ok ? t("chain verified") : t("chain BROKEN at row {n}", { n: String(data.chain.first_bad) }), rows: data.chain.rows, attested: data.chain.attested?.join(", ") ?? "" })}>
       <Timeline empty={<EmptyState compact title={needle ? "No activity matches the filter" : "No activity recorded"} />} items={rows.slice(0, limit).map((a, i) => ({
         id: `${a.at}-${i}`, ts: a.at, tone: a.what.includes("FAIL") || a.what.includes("refused") ? "warn" : "neutral",
         title: a.what, detail: `${a.ref}${a.hash ? ` · ${a.hash}` : ""}`,
@@ -405,10 +417,11 @@ function markupText(markup: Record<string, unknown> | null): string {
 }
 
 export function CostProfiles({ data }: { data: ResearchOverview }) {
+  const t = useT();
   return (
     <Card title="Broker cost profiles" subtitle="Recorded execution-spread evidence per broker server and account type · the frozen profile a backtest pays">
       <DataTable rows={data.cost_profiles} rowKey={(p) => String(p.row)} dense empty={<EmptyState compact title="No broker cost profile recorded" />} columns={[
-        { key: "b", header: "Basis", cell: (p) => <Badge tone="warn">{`${p.server ?? "unknown server"} modeled (frozen profile)`}</Badge> },
+        { key: "b", header: "Basis", cell: (p) => <Badge tone="warn">{t("{server} modeled (frozen profile)", { server: p.server ?? t("unknown server") })}</Badge> },
         { key: "r", header: "Row", cell: (p) => <span className="num text-xs">{p.row}</span>, align: "right" },
         { key: "s", header: "Server", cell: (p) => p.server ?? DASH },
         { key: "a", header: "Account", cell: (p) => p.account_type ?? DASH },
@@ -424,18 +437,19 @@ export function CostProfiles({ data }: { data: ResearchOverview }) {
 }
 
 export function Connectivity() {
+  const t = useT();
   const overview = useOverview();
   const data = overview.data;
   return (
     <Card title="Broker connectivity and execution locks" subtitle="From the live system status">
       {data ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <Badge tone={data.broker.state === "connected" ? "ok" : "warn"}>MT5 gateway: {data.broker.state}</Badge>
+          <Badge tone={data.broker.state === "connected" ? "ok" : "warn"}>{t("MT5 gateway: {state}", { state: t(`${data.broker.state.replace("_", " ")}@mt5`) })}</Badge>
           <Badge tone="neutral">{data.broker.account?.server ?? DASH}</Badge>
           <Badge tone={data.execution.broker_writes_locked ? "info" : "bad"}>
-            {data.execution.broker_writes_locked ? "Broker writes LOCKED" : "Broker writes UNLOCKED"}
+            {t(data.execution.broker_writes_locked ? "Broker writes LOCKED" : "Broker writes UNLOCKED")}
           </Badge>
-          <Badge tone="neutral">Execution {data.broker.execution}</Badge>
+          <Badge tone="neutral">{t("Execution {mode}", { mode: t(data.broker.execution) })}</Badge>
         </div>
       ) : (
         <EmptyState compact title="System status not loaded" />

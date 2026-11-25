@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { formatNumber, formatTimestamp } from "../lib/format";
+import { useT } from "../lib/i18n";
 
 export interface Series {
   name: string;
@@ -17,12 +18,13 @@ export function LineChart({ series, height = 180, digits = 2, label }: {
   digits?: number;
   label: string;
 }) {
+  const t = useT();
   const id = useId();
   const all = series.flatMap((s) => s.points);
   if (all.length < 2) {
     return (
       <div className="flex items-center justify-center rounded-lg border border-dashed border-line text-xs text-ink-3" style={{ height }}>
-        Not enough recorded points to draw {label.toLowerCase()} yet.
+        {t("Not enough recorded points to draw {label} yet.", { label: t(label).toLowerCase() })}
       </div>
     );
   }
@@ -41,7 +43,7 @@ export function LineChart({ series, height = 180, digits = 2, label }: {
   const ticks = [v0, (v0 + v1) / 2, v1];
   return (
     <figure aria-labelledby={`${id}-caption`}>
-      <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-label={label}>
+      <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" role="img" aria-label={t(label)}>
         {ticks.map((tick) => (
           <g key={tick}>
             <line x1={pad.left} x2={width - pad.right} y1={y(tick)} y2={y(tick)} className="stroke-line" strokeDasharray="3 4" />

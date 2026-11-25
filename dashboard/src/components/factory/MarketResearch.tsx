@@ -2,6 +2,7 @@
 // recorded snapshot (GET /factory/research, identity re-verified by the API); an absent value is shown as such.
 import type { MarketResearchSnapshot } from "../../api/types";
 import { DASH } from "../../lib/format";
+import { T, TN, useT } from "../../lib/i18n";
 import { Badge, Card, DataTable, EmptyState, Grid, Notice, Stat } from "../ui";
 
 type Obj = Record<string, unknown>;
@@ -15,6 +16,7 @@ const day = (iso: string | undefined) => (iso ? iso.slice(0, 16).replace("T", " 
 const BUCKETS = ["asia", "asia_london", "london", "london_new_york", "new_york", "off_hours"];
 
 function Identity({ s }: { s: MarketResearchSnapshot }) {
+  const t = useT();
   const src = s.source;
   return (
     <Card title="Market research snapshot (in-sample only)" subtitle="Descriptive statistics of the registered dataset; not a strategy evaluation">
@@ -22,14 +24,14 @@ function Identity({ s }: { s: MarketResearchSnapshot }) {
         <Badge tone={s.verified ? "ok" : "bad"}>{s.verified ? "sha256 verified" : "sha256 MISMATCH"}</Badge>
         <Badge tone="info">{s.window === "is_only" ? "IN-SAMPLE ONLY" : s.window ?? DASH}</Badge>
         <Badge tone="neutral">{s.format ?? DASH}</Badge>
-        <span className="num text-xs text-ink-3">snapshot {short(s.sha256)} · row {s.row} · recorded {day(s.created_at)} by {s.recorded_by ?? DASH}</span>
+        <span className="num text-xs text-ink-3">{t("snapshot {sha} · row {row} · recorded {at} by {by}", { sha: short(s.sha256), row: s.row, at: day(s.created_at), by: s.recorded_by ?? DASH })}</span>
       </div>
       {src ? (
         <Grid className="sm:grid-cols-2 xl:grid-cols-4">
           <Stat label="Dataset" value={`${src.instrument ?? DASH} ${src.timeframe?.replace("PERIOD_", "") ?? ""}`} hint={`${short(src.dataset_sha256)} · ${src.server} · ${src.rule}`} />
-          <Stat label="In-sample window (UTC)" value={`${day(src.is_first_bar_utc)} → ${day(src.is_last_bar_utc)}`} hint={`out-of-sample from ${day(src.oos_from_utc)}; hold-out from ${day(src.holdout_from_utc)} (never read)`} />
-          <Stat label="Bars" value={src.is_bars.toLocaleString("en-US")} hint={`${src.complete_days} complete days · warm-up ${src.warmup_bars} bars`} />
-          <Stat label="Cost profile" value={<Badge tone="warn">{src.cost_profile.label.toUpperCase()}</Badge>} hint={`row ${src.cost_profile.row} · ${short(src.cost_profile.profile_sha256)} · trials ${src.trial_rows.map((t) => t.row).join(", ") || DASH}`} />
+          <Stat label="In-sample window (UTC)" value={`${day(src.is_first_bar_utc)} → ${day(src.is_last_bar_utc)}`} hint={t("out-of-sample from {oos}; hold-out from {holdout} (never read)", { oos: day(src.oos_from_utc), holdout: day(src.holdout_from_utc) })} />
+          <Stat label="Bars" value={src.is_bars.toLocaleString("en-US")} hint={t("{days} complete days · warm-up {warmup} bars", { days: src.complete_days, warmup: src.warmup_bars })} />
+          <Stat label="Cost profile" value={<Badge tone="warn">{src.cost_profile.label.toUpperCase()}</Badge>} hint={t("row {row} · {sha} · trials {trials}", { row: src.cost_profile.row, sha: short(src.cost_profile.profile_sha256), trials: src.trial_rows.map((r) => r.row).join(", ") || DASH })} />
         </Grid>
       ) : <EmptyState compact title="Snapshot source not available" />}
     </Card>
@@ -37,14 +39,15 @@ function Identity({ s }: { s: MarketResearchSnapshot }) {
 }
 
 function Regimes({ sec }: { sec: Obj }) {
+  const t = useT();
   const trend = obj(sec.trend_state_share), vol = obj(sec.volatility_regime_day_share), slope = obj(sec.ema50_slope_atr_per_hour_share);
   return (
     <Card title="Market regimes" subtitle={String(sec.volatility_regime_definition ?? "")}>
       <Grid className="grid-cols-2 xl:grid-cols-4">
-        <Stat label="EMA20 above EMA50" value={pct(trend.up)} hint={`median run ${n(obj(sec.trend_state_median_run_bars).up, 0)} bars`} />
-        <Stat label="EMA20 below EMA50" value={pct(trend.down)} hint={`median run ${n(obj(sec.trend_state_median_run_bars).down, 0)} bars`} />
+        <Stat label="EMA20 above EMA50" value={pct(trend.up)} hint={t("median run {n} bars", { n: n(obj(sec.trend_state_median_run_bars).up, 0) })} />
+        <Stat label="EMA20 below EMA50" value={pct(trend.down)} hint={t("median run {n} bars", { n: n(obj(sec.trend_state_median_run_bars).down, 0) })} />
         <Stat label="Volatility days low / normal / high" value={`${pct(vol.low)} · ${pct(vol.normal)} · ${pct(vol.high)}`} />
-        <Stat label="EMA50 slope (ATR per hour)" value={`↓↓ ${pct(slope.down_strong)} · ↑↑ ${pct(slope.up_strong)}`} hint={`flat ${pct(slope.flat)}`} />
+        <Stat label="EMA50 slope (ATR per hour)" value={`↓↓ ${pct(slope.down_strong)} · ↑↑ ${pct(slope.up_strong)}`} hint={t("flat {p}", { p: pct(slope.flat) })} />
       </Grid>
     </Card>
   );
@@ -68,14 +71,15 @@ function Sessions({ sec, costs }: { sec: Obj; costs: Obj }) {
 }
 
 function Volatility({ sec }: { sec: Obj }) {
+  const t = useT();
   const ac = obj(sec.abs_return_autocorrelation), exp = obj(sec.expansion_after_compression);
   return (
     <Card title="Volatility and range" subtitle="Quantiles p10 / p25 / p50 / p75 / p90">
       <Grid className="sm:grid-cols-2">
         <Stat label="ATR14 USD" value={list(sec.atr14_usd_quantiles_p10_p25_p50_p75_p90)} />
         <Stat label="Daily range USD" value={list(sec.daily_range_usd_quantiles_p10_p25_p50_p75_p90, 1)} />
-        <Stat label="|return| autocorrelation" value={`lag 1: ${n(ac.lag_1_bar, 3)} · lag 12: ${n(ac.lag_12_bars, 3)} · lag 288: ${n(ac.lag_288_bars, 3)}`} />
-        <Stat label="Expansion after compression" value={`${pct(exp.next_block_expansion_share)} vs ${pct(exp.unconditional_expansion_share)} unconditional`} hint={`${exp.compressed_blocks ?? DASH} compressed of ${exp.blocks ?? DASH} one-hour blocks`} />
+        <Stat label="|return| autocorrelation" value={t("lag 1: {a} · lag 12: {b} · lag 288: {c}", { a: n(ac.lag_1_bar, 3), b: n(ac.lag_12_bars, 3), c: n(ac.lag_288_bars, 3) })} />
+        <Stat label="Expansion after compression" value={t("{a} vs {b} unconditional", { a: pct(exp.next_block_expansion_share), b: pct(exp.unconditional_expansion_share) })} hint={t("{c} compressed of {n} one-hour blocks", { c: String(exp.compressed_blocks ?? DASH), n: String(exp.blocks ?? DASH) })} />
       </Grid>
     </Card>
   );
@@ -89,9 +93,9 @@ function CostEfficiency({ sec, basis }: { sec: Obj; basis?: string }) {
   return (
     <Card title="Cost efficiency (modeled)" subtitle={String(conv.units ?? "")} actions={basis ? <Badge tone="warn">{basis}</Badge> : undefined}>
       <Notice tone="warn" title="Modeled cost profile">
-        <span className="block">Spread: {String(conv.spread ?? DASH)}.</span>
-        <span className="block">Slippage: {String(conv.slippage ?? DASH)}.</span>
-        <span className="block">Entry: {String(conv.entry ?? DASH)}; swap {String(conv.swap ?? DASH)}.</span>
+        <span className="block"><TN text="Spread: {v}." nodes={{ v: String(conv.spread ?? DASH) }} /></span>
+        <span className="block"><TN text="Slippage: {v}." nodes={{ v: String(conv.slippage ?? DASH) }} /></span>
+        <span className="block"><TN text="Entry: {entry}; swap {swap}." nodes={{ entry: String(conv.entry ?? DASH), swap: String(conv.swap ?? DASH) }} /></span>
       </Notice>
       <Grid className="mt-3 xl:grid-cols-2">
         <DataTable rows={rows} rowKey={(r) => r.k} dense columns={[
@@ -140,7 +144,7 @@ function Lessons({ sec }: { sec: Obj }) {
         { key: "g", header: "Gross before costs USD", cell: (t) => n(obj(t.in_sample).gross_before_costs_usd), align: "right" },
         { key: "c", header: "Costs USD", cell: (t) => n(obj(t.in_sample).costs_usd), align: "right" },
         { key: "nt", header: "Net USD", cell: (t) => n(obj(t.in_sample).net_usd), align: "right" },
-        { key: "x", header: "Unavailable", cell: (t) => Object.keys(obj(t.unavailable)).join(", ") || DASH },
+        { key: "x", header: "Unavailable@items", cell: (t) => Object.keys(obj(t.unavailable)).join(", ") || DASH },
       ]} />
     </Card>
   );
@@ -155,7 +159,7 @@ function costBasis(s: MarketResearchSnapshot): string | undefined {
 function NoSnapshot({ title }: { title: string }) {
   return (
     <Card title={title}>
-      <EmptyState compact title="No market-research snapshot recorded">Host command: maq-api factory market-research (dry run unless --execute).</EmptyState>
+      <EmptyState compact title="No market-research snapshot recorded"><T>Host command: maq-api factory market-research (dry run unless --execute).</T></EmptyState>
     </Card>
   );
 }
@@ -171,7 +175,7 @@ export function MarketResearch({ items, part = "all" }: { items: MarketResearchS
       <div className="space-y-4">
         <Identity s={s} />
         <Notice tone="bad" title="The latest market-research snapshot does not verify">
-          Its stored content does not match its recorded sha256, so none of its statistics or cost figures are shown.
+          <T>Its stored content does not match its recorded sha256, so none of its statistics or cost figures are shown.</T>
         </Notice>
       </div>
     );
@@ -201,9 +205,9 @@ export function MarketCostEfficiency({ items }: { items: MarketResearchSnapshot[
   if (!s.verified) {
     // v03.4.6 (review LOW-3): numbers of a snapshot whose sha256 does not verify are never shown
     return (
-      <Card title="Cost efficiency (modeled)" actions={<Badge tone="bad">sha256 MISMATCH</Badge>}>
+      <Card title="Cost efficiency (modeled)" actions={<Badge tone="bad"><T>sha256 MISMATCH</T></Badge>}>
         <Notice tone="bad" title="The latest market-research snapshot does not verify">
-          Its stored content does not match its recorded sha256, so its cost figures are not shown (nor on the Research tab).
+          <T>Its stored content does not match its recorded sha256, so its cost figures are not shown (nor on the Research tab).</T>
         </Notice>
       </Card>
     );

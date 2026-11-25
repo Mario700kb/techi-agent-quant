@@ -92,8 +92,9 @@ export function StatusPill({ state, label, title }: { state: string | null | und
 
 export function OriginBadge({ origin }: { origin: string | null | undefined }) {
   const style = originStyle(origin);
+  const t = useT();
   return (
-    <Badge tone={style.tone} title={`Data origin: ${style.label}`} className="font-mono">
+    <Badge tone={style.tone} title={t("Data origin: {origin}", { origin: style.label })} className="font-mono">
       {style.label}
     </Badge>
   );
@@ -151,10 +152,11 @@ export function KeyValue({ items }: { items: Array<[ReactNode, ReactNode]> }) {
 export function Timestamp({ iso, relative = true }: { iso: string | null | undefined; relative?: boolean }) {
   const { timezone } = usePreferences();
   const language = useLanguage();
+  const t = useT();
   if (!iso) return <span className="text-ink-3">{DASH}</span>;
   const absolute = formatTimestamp(iso, timezone);
   // The tooltip always carries both zones, so a reader never has to guess which one is shown.
-  const both = `${formatTimestamp(iso, "utc")} · local ${formatTimestamp(iso, "local")} (${localZoneName()})`;
+  const both = t("{utc} · local {local} ({zone})", { utc: formatTimestamp(iso, "utc"), local: formatTimestamp(iso, "local"), zone: localZoneName() });
   return (
     <time dateTime={iso} title={both} className="whitespace-nowrap">
       {relative ? localizeRelative(language, relativeTime(iso)) : absolute}
@@ -163,15 +165,16 @@ export function Timestamp({ iso, relative = true }: { iso: string | null | undef
 }
 
 export function ConfidenceBar({ value, basis }: { value: number | null | undefined; basis?: string }) {
+  const t = useT();
   if (value === null || value === undefined) return <span className="text-ink-3">{DASH}</span>;
   const pct = Math.max(0, Math.min(1, value));
   const heuristic = basis === "simulated_heuristic";
   const title = heuristic
-    ? `Simulated heuristic ${formatPercent(pct)}: not a model estimate, not calibrated`
-    : `Self-reported confidence ${formatPercent(pct)} (not a calibrated probability)`;
+    ? t("Simulated heuristic {p}: not a model estimate, not calibrated", { p: formatPercent(pct) })
+    : t("Self-reported confidence {p} (not a calibrated probability)", { p: formatPercent(pct) });
   return (
     <div className="flex items-center gap-2" title={title}>
-      <div className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={heuristic ? "Heuristic score" : "Confidence"} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={1}>
+      <div className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={t(heuristic ? "Heuristic score" : "Confidence")} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={1}>
         <div className={cx("h-full rounded-full", heuristic ? "bg-slate-500" : "bg-accent")} style={{ width: `${pct * 100}%` }} />
       </div>
       <span className="num text-xs text-ink-2">{formatPercent(pct)}</span>
@@ -187,8 +190,9 @@ function HeuristicLabel() {
 
 /** Marks anything produced by simulated agents. Never omitted for simulated results. */
 export function SimulatedBadge({ title }: { title?: string }) {
+  const t = useT();
   return (
-    <Badge tone="warn" title={title ?? "Simulated agents (no AI provider). Not real AI analysis."}>
+    <Badge tone="warn" title={t(title ?? "Simulated agents (no AI provider). Not real AI analysis.")}>
       {"SIMULATED"}
     </Badge>
   );
@@ -202,10 +206,11 @@ export function FreshnessBadge({ freshness, detail }: { freshness: string | null
 
 export function ReadinessPill({ state, title }: { state: string | null | undefined; title?: string | null }) {
   const style = readinessStyle(state);
+  const t = useT();
   return (
     <Badge tone={style.tone} title={title ?? undefined}>
       <StatusDot tone={style.tone} />
-      {style.label}
+      {t(style.label)}
     </Badge>
   );
 }
@@ -299,9 +304,10 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense }
   dense?: boolean;
 }) {
   const tr = useTr();
+  const t = useT();
   if (rows.length === 0) return <>{empty ?? <EmptyState title="Nothing recorded yet" />}</>;
   return (
-    <div className="max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:thin]" role="region" aria-label="Scrollable table" tabIndex={0}>
+    <div className="max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:thin]" role="region" aria-label={t("Scrollable table")} tabIndex={0}>
       <table className="w-full min-w-full border-collapse text-sm">
         <thead>
           <tr className="border-b border-line text-left text-xs text-ink-3">
@@ -371,12 +377,13 @@ export function Money({ value, currency, origin, signed = false }: {
 
 /** Age of a value, turning amber when it is older than ``staleAfter`` seconds. */
 export function Freshness({ ageSeconds, staleAfter, label = "updated" }: { ageSeconds: number | null | undefined; staleAfter: number; label?: string }) {
-  if (ageSeconds === null || ageSeconds === undefined) return <Badge tone="neutral">NO DATA</Badge>;
+  const t = useT();
+  if (ageSeconds === null || ageSeconds === undefined) return <Badge tone="neutral">{t("NO DATA")}</Badge>;
   const stale = ageSeconds > staleAfter;
   const text = ageSeconds < 60 ? `${Math.round(ageSeconds)}s` : ageSeconds < 3600 ? `${Math.round(ageSeconds / 60)}m` : `${Math.round(ageSeconds / 3600)}h`;
   return (
-    <Badge tone={stale ? "warn" : "ok"} title={`${label} ${text} ago${stale ? " (stale)" : ""}`}>
-      {stale ? "STALE" : "FRESH"} · {text}
+    <Badge tone={stale ? "warn" : "ok"} title={t(stale ? "{label} {age} ago (stale)" : "{label} {age} ago", { label: t(label), age: text })}>
+      {t(stale ? "STALE" : "FRESH")} · {text}
     </Badge>
   );
 }
@@ -417,7 +424,7 @@ export function LimitGauge({ label, used, limitLabel, detail }: { label: string;
         <span className="font-medium text-ink-2">{t(label)}</span>
         <span className="num text-ink-3">{known ? t("{p}% of {limit}", { p: Math.round((used as number) * 100), limit: t(limitLabel) }) : `${t("unknown")} · ${t(limitLabel)}`}</span>
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={1} aria-valuenow={known ? pct : undefined}>
+      <div className="h-2 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={t(label)} aria-valuemin={0} aria-valuemax={1} aria-valuenow={known ? pct : undefined}>
         <div className={cx("h-full rounded-full", DOT_CLASSES[tone], !known && "opacity-0")} style={{ width: `${pct * 100}%` }} />
       </div>
       {detail && <div className="text-[11px] text-ink-3">{tr(detail)}</div>}
@@ -429,15 +436,17 @@ export function Timeline({ items, empty }: {
   items: Array<{ id: string | number; ts: string; tone: Tone; title: ReactNode; detail?: ReactNode }>;
   empty?: ReactNode;
 }) {
+  const t = useT();
+  const tr = useTr();
   if (!items.length) return <>{empty ?? <EmptyState title="Nothing recorded yet" compact />}</>;
   return (
-    <ol className="relative space-y-3 border-l border-line pl-4" aria-label="Timeline">
+    <ol className="relative space-y-3 border-l border-line pl-4" aria-label={t("Timeline")}>
       {items.map((item) => (
         <li key={item.id} className="relative">
           <span className={cx("absolute -left-[21px] top-1.5 size-2.5 rounded-full ring-4 ring-surface", DOT_CLASSES[item.tone])} aria-hidden />
           <div className="text-xs text-ink-3"><Timestamp iso={item.ts} /></div>
-          <div className="text-sm text-ink [overflow-wrap:anywhere]">{item.title}</div>
-          {item.detail && <div className="text-xs text-ink-3 [overflow-wrap:anywhere]">{item.detail}</div>}
+          <div className="text-sm text-ink [overflow-wrap:anywhere]">{tr(item.title)}</div>
+          {item.detail && <div className="text-xs text-ink-3 [overflow-wrap:anywhere]">{tr(item.detail)}</div>}
         </li>
       ))}
     </ol>
@@ -445,9 +454,10 @@ export function Timeline({ items, empty }: {
 }
 
 export function Modal({ title, children, onClose, labelledBy = "modal-title" }: { title: string; children: ReactNode; onClose: () => void; labelledBy?: string }) {
+  const t = useT();
   return (
     <div className="fixed inset-0 z-50 grid place-items-center p-4" role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
-      <button type="button" aria-label="Close dialog" className="absolute inset-0 bg-black/60" onClick={onClose} />
+      <button type="button" aria-label={t("Close dialog")} className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-line bg-surface p-4 shadow-2xl sm:p-5">
         <h2 id={labelledBy} className="text-base font-semibold text-ink"><TitleText text={title} /></h2>
         <div className="mt-3">{children}</div>
