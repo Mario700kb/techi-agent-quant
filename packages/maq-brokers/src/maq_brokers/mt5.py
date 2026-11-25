@@ -36,6 +36,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import functools
+import math
 import re
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -348,6 +349,31 @@ class Mt5Broker:
                              "error": None if profit is not None else await self._last_error()})  # fmt: skip
         return {"symbol": symbol, "fields": fields, "move": distance, "bid": float(tick.bid),
                 "ask": float(tick.ask), "calc": calc}  # fmt: skip
+
+    async def calculate_margin(self, symbol: str, side: Side, volume: float,
+                               price: float | None = None) -> float:  # fmt: skip
+        """MT5's own initial margin (``order_calc_margin``) in the account currency. Read-only.
+
+        ``order_calc_margin`` only computes; nothing is sent and no setting changes. Without
+        ``price`` the current ask (BUY) or bid (SELL) is used. ``None`` from MT5 (no quote,
+        unknown symbol, terminal error) raises ``BrokerConnectionError``: a margin that cannot be
+        computed is never 0 (v03.4.8).
+        """
+        if not math.isfinite(volume) or volume <= 0:
+            raise ValueError(f"volume must be positive, got {volume!r}")
+        await self._symbol_info(symbol)
+        mt5 = self._require()
+        if price is None:
+            tick = await self._call("symbol_info_tick", symbol)
+            if tick is None or not tick.bid or not tick.ask:
+                raise NoPriceError(f"no quote for {symbol}")
+            price = float(tick.ask if side is Side.BUY else tick.bid)
+        order_type = mt5.ORDER_TYPE_BUY if side is Side.BUY else mt5.ORDER_TYPE_SELL
+        margin = await self._call("order_calc_margin", order_type, symbol, float(volume),
+                                  float(price))  # fmt: skip
+        if margin is None or not math.isfinite(float(margin)) or float(margin) < 0:
+            raise BrokerConnectionError(f"order_calc_margin failed: {await self._last_error()}")
+        return float(margin)
 
     # ------------------------------------------------------------------ account
     async def account(self) -> AccountState:

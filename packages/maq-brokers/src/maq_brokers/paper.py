@@ -249,6 +249,14 @@ class PaperBroker:
             server=self._name,
         )
 
+    async def calculate_margin(self, symbol: str, side: Side, volume: float,
+                               price: float | None = None) -> float:  # fmt: skip
+        """The margin this simulator charges for an order (the same rule ``submit`` applies)."""
+        spec = await self.symbol_spec(symbol)
+        if price is None:
+            price = (await self.tick(symbol)).entry_price(side)
+        return spec.margin(volume, price, self._leverage)
+
     async def positions(self, symbol: str | None = None) -> list[Position]:
         self._advance_time()
         return [

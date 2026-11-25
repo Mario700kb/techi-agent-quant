@@ -39,6 +39,11 @@
   nearest intact swing (SELL: high above, BUY: low below) to the swing plus a buffer, so the
   size shrinks; too far (ATR cap) or too little reward means no position. Both the proposed and
   the used stop are recorded.
+* **Grid and margin (v03.4.8).** The symbol's volume grid and tick must be valid (never a default
+  grid); the size is rounded down in integer steps and never raised to the minimum lot. An MT5
+  position must fit the PAPER free margin (``PAPER_MARGIN_MODEL``: broker contract size, fresh
+  quote and fresh account leverage capped at 1:200; existing positions' risk and margin count;
+  ``pre_trade.max_margin_usage``). Refusals carry a ``RefusalCode`` (``Refusal.code``).
 """
 
 from __future__ import annotations
@@ -55,6 +60,15 @@ from maq_api.db.models import SignalPaperTrade
 from maq_api.market_provenance import quote_provenance, server_clause
 from maq_api.services.events import EventRecorder
 from maq_api.status import EventCategory, Severity
+from maq_risk.sizing import (
+    RefusalCode,
+    SizingRefused,
+    VolumeGrid,
+    check_margin,
+    contract_margin,
+    floor_to_step,
+    positive_field,
+)
 
 log = logging.getLogger(__name__)
 
@@ -379,6 +393,134 @@ DEFAULT_ENTRY_CHECKS: dict[str, Any] = {"require_take_profit": True, "min_reward
                                         "commission_per_lot": 0.0}  # fmt: skip
 
 
+class Refusal(str):
+    """Why no position was opened: the English reason (a ``str``, as before) plus ``code``.
+
+    ``code`` is a ``maq_risk.sizing.RefusalCode`` value for the v03.4.8 sizing and margin
+    refusals, None for the older free-text reasons.
+    """
+
+    code: str | None
+
+    def __new__(cls, text: str, code: str | None = None) -> Refusal:
+        value = super().__new__(cls, text)
+        value.code = code
+        return value
+
+
+def _refused(error: SizingRefused) -> Refusal:
+    return Refusal(f"{error.code.value}: {error.detail}", error.code.value)
+
+
+#: PAPER margin model (v03.4.8). Inputs from the broker (gateway, read-only DEMO): the symbol's
+#: ``contract_size``, ``currency_profit`` / ``currency_base``, the FRESH entry quote and the
+#: account's ``leverage`` and ``currency`` (an account snapshot within ``stale_after_seconds``).
+#: Not reported by the broker: ``margin_rate`` (MT5's Python API has no SymbolInfoMarginRate; the
+#: spec's value, default 1.0, is used) and high-margin periods / volume tiers, which is why the
+#: leverage is capped at ``PAPER_MAX_LEVERAGE`` (the Strategy Factory's conservative HMR 1:200).
+PAPER_MARGIN_MODEL = "techi-paper-margin/1"
+PAPER_MAX_LEVERAGE = 200
+
+
+def _account_terms(monitor: Any, now: datetime) -> tuple[int, str] | SizingRefused:
+    """(leverage, currency) of a FRESH broker account snapshot, or why not (fail closed)."""
+    freshness = getattr(monitor, "account_freshness", None)
+    if freshness is None:
+        return SizingRefused(RefusalCode.ACCOUNT_DATA_UNAVAILABLE,
+                             "the broker account snapshot cannot be dated")  # fmt: skip
+    problem = freshness(now=now)
+    if problem is not None:
+        return problem if isinstance(problem, SizingRefused) else SizingRefused(
+            RefusalCode.ACCOUNT_DATA_STALE, str(problem))  # fmt: skip
+    account = getattr(monitor.snapshot, "account", None)
+    leverage = getattr(account, "leverage", None)
+    currency = str(getattr(account, "currency", "") or "").upper()
+    if isinstance(leverage, bool) or not isinstance(leverage, int) or leverage < 1:
+        return SizingRefused(RefusalCode.ACCOUNT_DATA_UNAVAILABLE,
+                             f"the broker account reports no leverage ({leverage!r})")  # fmt: skip
+    if not currency:
+        return SizingRefused(RefusalCode.ACCOUNT_DATA_UNAVAILABLE,
+                             "the broker account reports no currency")  # fmt: skip
+    return leverage, currency
+
+
+def paper_margin(spec: dict[str, Any], volume: float, price: float, *, leverage: int,
+                 currency: str) -> tuple[float, dict[str, Any]]:  # fmt: skip
+    """Initial margin of a PAPER position (``PAPER_MARGIN_MODEL``) and its inputs.
+
+    ``volume x contract_size x price x margin_rate / min(leverage, PAPER_MAX_LEVERAGE)`` when the
+    profit currency is the account currency (XAUUSD on USD: 0.01 lot = 1 oz, so 4,000 / 200 =
+    20 per minimum lot at 4,000); without the price when only the base currency is (USDJPY).
+    Anything else would need a conversion rate: refused. Raises ``SizingRefused``.
+    """
+    contract = positive_field(spec, "contract_size")
+    raw_rate = spec.get("margin_rate")
+    rate = 1.0 if raw_rate is None else positive_field(spec, "margin_rate")
+    used = min(leverage, PAPER_MAX_LEVERAGE)
+    acct = currency.upper()
+    if str(spec.get("currency_profit") or "").upper() == acct:
+        in_account = True
+    elif str(spec.get("currency_base") or "").upper() == acct:
+        in_account = False
+    else:
+        raise SizingRefused(RefusalCode.MARGIN_MODEL_UNSUPPORTED,
+                            f"{spec.get('symbol') or 'the symbol'} is not quoted in or based on the "
+                            f"account currency {acct}: no margin model without a conversion rate")  # fmt: skip
+    margin = contract_margin(volume=volume, price=price, contract_size=contract, leverage=used,
+                             margin_rate=rate, price_in_account_currency=in_account)  # fmt: skip
+    return margin, {"margin_model": PAPER_MARGIN_MODEL, "margin_required": round(margin, 2),
+                    "margin_leverage_account": leverage, "margin_leverage_used": used,
+                    "margin_rate": rate,
+                    "margin_rate_source": "spec" if raw_rate is not None else
+                    "default 1.0 (not reported by the broker)",
+                    "margin_price": price}  # fmt: skip
+
+
+def _margin_check(session: Session, monitor: Any, spec: dict[str, Any], *, instrument: str,
+                  volume: float, price: float, account: float, engine: str, now: datetime,
+                  max_margin_usage: float | None) -> dict[str, Any] | Refusal:  # fmt: skip
+    """The margin facts of a new MT5 PAPER position, or why it does not fit (fail closed).
+
+    Free margin = paper balance - the planned loss at the stop of every other open position
+    (the worst case, floating profit never counts) - the margin those positions hold. The open
+    position on the same instrument is left out: an opposite signal closes it before this one
+    opens, and the same side is refused anyway. With ``max_margin_usage`` the margin in use
+    after the trade must also stay within that share of the same equity.
+    """
+    terms = _account_terms(monitor, now)
+    if isinstance(terms, SizingRefused):
+        return _refused(terms)
+    leverage, currency = terms
+    try:
+        required, facts = paper_margin(spec, volume, price, leverage=leverage, currency=currency)
+        used = open_risk = 0.0
+        others = session.scalars(select(SignalPaperTrade).where(
+            SignalPaperTrade.engine == engine, SignalPaperTrade.status == "open",
+            SignalPaperTrade.instrument != instrument))  # fmt: skip
+        for trade in others:
+            if trade.close_reason in EXCLUDED_REASONS:
+                continue
+            held = (trade.details or {}).get("margin_required")
+            if not isinstance(held, int | float) or isinstance(held, bool):
+                other_spec = monitor.snapshot.specs.get(trade.instrument)
+                if not other_spec:
+                    raise SizingRefused(RefusalCode.ACCOUNT_DATA_UNAVAILABLE,
+                                        f"no symbol specification for the open {trade.instrument} "
+                                        "position: its margin is unknown")  # fmt: skip
+                held, _ = paper_margin(other_spec, float(trade.volume), float(trade.entry_price),
+                                       leverage=leverage, currency=currency)  # fmt: skip
+            used += float(held)
+            open_risk += float(trade.risk_money or 0.0)
+        equity = account - open_risk
+        free = equity - used
+        check_margin(required, free_margin=free, equity=equity, used_margin=used,
+                     max_usage=max_margin_usage)  # fmt: skip
+    except SizingRefused as error:
+        return _refused(error)
+    return {**facts, "margin_used_before": round(used, 2), "margin_free_before": round(free, 2),
+            "margin_equity": round(equity, 2), "max_margin_usage": max_margin_usage}  # fmt: skip
+
+
 def _pips(value: Any) -> float | None:
     """A positive, finite number of pips, or None (missing, zero, negative, NaN, text, bool)."""
     if value is None or isinstance(value, bool):
@@ -441,12 +583,18 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                      now: datetime | None = None,
                      engine: str = MT5,
                      max_position_fraction: float | None = None,
-                     default_ttl_minutes: int = DEFAULT_TTL_MINUTES) -> SignalPaperTrade | str:  # fmt: skip
+                     default_ttl_minutes: int = DEFAULT_TTL_MINUTES,
+                     max_margin_usage: float | None = None) -> SignalPaperTrade | str:  # fmt: skip
     """Open a paper position for an approved signal, or return why not (never raises).
 
     Final release gate (2026-11-20): every BUY/SELL needs a valid stop and take profit, and the
     reward/risk at the real entry, with the final stop and the modelled cost (commission per
     lot, round trip), must reach ``min_reward_risk`` (at least 1.0), widened stop or not.
+
+    v03.4.8: the symbol's volume grid, tick size and tick value must be valid (no default grid),
+    the risk size is rounded down in integer steps and never raised to the minimum lot, and an
+    MT5 position must fit the PAPER free margin (``_margin_check``; ``max_margin_usage`` from
+    ``risk_config`` ``pre_trade``). A refusal is a ``Refusal`` (a ``str`` with ``code``).
     """
     checks = {**DEFAULT_ENTRY_CHECKS, **(entry_cfg or {})}
     now = now or _now()
@@ -480,6 +628,12 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
         return "no fresh live quote"
     if not spec:
         return "no symbol specification"
+    try:  # v03.4.8: a spec without a usable grid or tick is refused, never defaulted
+        grid = VolumeGrid.from_spec(spec)
+        positive_field(spec, "tick_size")
+        positive_field(spec, "tick_value")
+    except SizingRefused as error:
+        return _refused(error)
     bid, ask, broker_symbol = quote
     pip = pip_size(spec)
     entry = ask if side == "BUY" else bid
@@ -542,15 +696,17 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                     + (f" (commission {commission:g} per lot)" if commission else ""))  # fmt: skip
     account = balance(session, engine)
     budget = account * fraction
-    step = float(spec.get("volume_step") or 0.01)
+    step = grid.volume_step
     # Review M-1 (v03.4.5): the loss at the stop includes the trading costs paid on the way in and out
     # (spot: the taker fee on the entry and on the exit at the stop; MT5: the round-trip commission per
     # lot), so the stop-out loss stays inside the risk budget as risk_config documents.
     stop_cost = (SPOT_FEE_RATE * (entry + stop) if spot
                  else max(float(checks.get("commission_per_lot") or 0.0), 0.0))  # fmt: skip
     loss_per_lot = one_lot_loss + stop_cost
-    volume = math.floor((budget / loss_per_lot) / step + 1e-9) * step
-    volume = min(round(volume, 8), float(spec.get("volume_max") or volume))
+    if not math.isfinite(budget) or budget <= 0:
+        return Refusal("the risk budget is not positive", RefusalCode.INVALID_VOLUME.value)
+    # Integer steps, rounded down, capped at volume_max (never up to the minimum lot).
+    volume = min(floor_to_step(budget / loss_per_lot, step), grid.upper)
     spot_facts: dict[str, Any] = {}
     if spot:  # no leverage: never more than the free cash (balance minus open positions)
         held_value = sum(float(t.entry_price) * float(t.volume) for t in session.scalars(
@@ -559,16 +715,18 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
         cash = max(account - held_value, 0.0)
         if max_position_fraction is not None:  # engine profile: room for the other coin
             cash = min(cash, account * max_position_fraction)
-        affordable = math.floor(cash / (entry * (1 + SPOT_FEE_RATE)) / step + 1e-9) * step
+        affordable = floor_to_step(cash / (entry * (1 + SPOT_FEE_RATE)), step)
         spot_facts = {"engine": engine, "fee_rate": SPOT_FEE_RATE, "free_cash": round(cash, 2),
                       "risk_volume": round(volume, 8),
                       "max_position_fraction": max_position_fraction}  # fmt: skip
         if affordable < volume:
             volume = round(affordable, 8)
             spot_facts["capped_by_cash"] = True
-    if volume < float(spec.get("volume_min") or step) or volume <= 0:
-        return ("the free cash buys less than the minimum quantity" if spot_facts.get("capped_by_cash")
-                else "the risk-sized volume is below the minimum lot")  # fmt: skip
+    if grid.below_minimum(volume):
+        return Refusal("the free cash buys less than the minimum quantity"
+                       if spot_facts.get("capped_by_cash")
+                       else "the risk-sized volume is below the minimum lot",
+                       RefusalCode.VOLUME_BELOW_MINIMUM.value)  # fmt: skip
     if spot:
         notional = volume * entry
         minimum_value = float(spec.get("min_notional") or 0.0)
@@ -584,6 +742,14 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
         if loss is not None and loss > budget + RISK_EPSILON:
             return (f"sizing check failed: the loss at the stop ({loss:.2f}) exceeds the risk "
                     f"budget ({budget:.2f})")  # fmt: skip
+    margin_facts: dict[str, Any] = {}
+    if not spot:  # spot never borrows: the free-cash cap above is its margin (no leverage)
+        margin = _margin_check(session, monitor, spec, instrument=instrument, volume=volume,
+                               price=entry, account=account, engine=engine, now=now,
+                               max_margin_usage=max_margin_usage)  # fmt: skip
+        if isinstance(margin, str):
+            return margin
+        margin_facts = margin
     open_trade = session.scalars(select(SignalPaperTrade).where(
         SignalPaperTrade.engine == engine, SignalPaperTrade.instrument == instrument,
         SignalPaperTrade.status == "open")).first()  # fmt: skip
@@ -616,6 +782,7 @@ def open_from_signal(session: Session, recorder: EventRecorder, monitor: Any, *,
                  "commission_per_lot": commission,
                  "structure_stop": structure,
                  "minimum_sl_distance": round(minimum, 10), **facts, **spot_facts,
+                 **margin_facts,
                  **({"quote_provenance": provenance} if provenance is not None else {})},
     )  # fmt: skip
     session.add(trade)

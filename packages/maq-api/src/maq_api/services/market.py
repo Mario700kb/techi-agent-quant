@@ -64,6 +64,7 @@ from maq_brokers.base import (
 from maq_brokers.gateway import Mt5GatewayBroker
 from maq_brokers.safety import ReadOnlyBroker
 from maq_core.domain import AccountState, ClosedTrade, Position, Tick
+from maq_risk.sizing import RefusalCode, SizingRefused
 
 log = logging.getLogger(__name__)
 TERMINAL_BUILD_KEY = "mt5_terminal_build"  # dashboard_settings: the last build the gateway reported
@@ -485,6 +486,29 @@ class MarketMonitor:
         snap.terminal = None
         self._backoff(now)
         await self.close()
+
+    def account_freshness(self, *, now: datetime | None = None) -> SizingRefused | None:
+        """Why the kept account snapshot is NOT current (None: it is), v03.4.8.
+
+        The same rule as the router identity (R-1): only a connected snapshot whose account was
+        read within ``stale_after_seconds`` counts; a missing, undated, disconnected, stale or
+        future-dated one refuses (``account_data_unavailable`` / ``account_data_stale``). A
+        failed poll keeps the last account object, so its age decides, never its presence.
+        """
+        snap = self.snapshot
+        if snap.account is None or snap.account_at is None:
+            return SizingRefused(RefusalCode.ACCOUNT_DATA_UNAVAILABLE,
+                                 "no broker account snapshot")  # fmt: skip
+        if snap.state not in (ConnectionState.CONNECTED, ConnectionState.STALE):
+            return SizingRefused(RefusalCode.ACCOUNT_DATA_STALE,
+                                 f"the gateway is {snap.state.value}")  # fmt: skip
+        age = ((now or datetime.now(UTC)) - snap.account_at).total_seconds()
+        limit = float(self.settings.stale_after_seconds)
+        if age > limit or age < -limit:
+            return SizingRefused(RefusalCode.ACCOUNT_DATA_STALE,
+                                 f"the broker account was read {int(age)} s ago "
+                                 f"(limit {int(limit)} s)")  # fmt: skip
+        return None
 
     def verdict(self, instrument: str, *, now: datetime | None = None) -> Verdict:
         """Freshness of the kept quote for ``instrument`` (one classifier for every consumer)."""

@@ -9,6 +9,7 @@ from hypothesis import strategies as st
 
 from execution.mt5_executor import _clamp_volume
 from fusion.fusion_engine import decision_signal, fuse_signals
+from maq_risk.sizing import RefusalCode, SizingRefused
 from risk.position_sizer import calculate_volume, size_order
 
 EURUSD = {"trade_tick_size": 0.00001, "digits": 5, "point": 0.00001}
@@ -63,13 +64,19 @@ def symbol_limits(draw):
 @given(limits=symbol_limits(), volume=st.floats(min_value=0.0, max_value=1e6))
 @settings(max_examples=300)
 def test_clamped_volume_is_valid_and_never_rounds_up(limits, volume) -> None:
-    result = _clamp_volume(volume, limits)
     step, low, high = limits["volume_step"], limits["volume_min"], limits["volume_max"]
+    try:
+        result = _clamp_volume(volume, limits)
+    except SizingRefused as refused:
+        # v03.4.8: below the minimum lot the position is refused, never raised to the minimum.
+        assert refused.code in (RefusalCode.VOLUME_BELOW_MINIMUM, RefusalCode.INVALID_VOLUME)
+        assert volume < low + step * 1e-9
+        return
 
     assert low - 1e-9 <= result <= high + 1e-9
     steps = result / step
     assert math.isclose(steps, round(steps), abs_tol=1e-6)  # on the grid
-    assert result <= max(volume, low) + 1e-9  # only volume_min may push it up
+    assert result <= volume + step * 1e-9  # never above the risk size, not even to volume_min
 
 
 actions = st.sampled_from(["BUY", "SELL", "HOLD"])

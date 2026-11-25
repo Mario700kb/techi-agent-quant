@@ -399,7 +399,17 @@ code reads, add it to the schema too.
 - Position-read errors raise `PortfolioUnavailableError`; never treat "could not read" as "no positions".
 - A failed or fallback position size (`SIZING_FALLBACK_NOTES`) or a missing/wrong-side stop never produces an order.
 - The trading department may only EXECUTE/MODIFY the researched symbol and direction (`TradingAgent._validate_decision`); anything else becomes REJECT.
-- Lot sizes are floored to `volume_step` (`execution/mt5_executor.py::_clamp_volume`), never rounded up past the risk budget.
+- Lot sizes are floored to `volume_step` in integer steps (`maq_risk.sizing.VolumeGrid`, `maq_core.domain.floor_steps`),
+  never rounded up and never raised to `volume_min`: below the minimum lot the position is refused
+  (`volume_below_minimum`); a missing/zero/negative grid field is `invalid_symbol_spec` (v03.4.8, every sizer:
+  executor `_clamp_volume`, PAPER `signal_paper`, legacy `validation/paper_trader`, `calculate_lot_size`, crypto trend).
+  Closes keep the position's own volume (`_close_volume`, never refused).
+- Margin (v03.4.8, `maq_risk.sizing.check_margin`): the executor checks MT5 `order_calc_margin` against the fresh
+  `margin_free`; the engine pipeline confirms the kernel's size with `broker.calculate_margin` (gateway read-only
+  `GET /symbols/{symbol}/margin`) and rejects on any failure; MT5 PAPER uses `signal_paper.PAPER_MARGIN_MODEL`
+  (contract x price x margin_rate / min(account leverage, 200)) against balance - open risk - held margin and
+  `pre_trade.max_margin_usage`, and needs a FRESH account snapshot (`MarketMonitor.account_freshness`). Missing or
+  stale data refuse (fail closed). The stop loss is never moved to make a trade fit.
 - A `None` from `order_send` means "no answer", not "not executed": never resend (see `_send_with_filling_fallback`, `Mt5Broker`, `OrderManager`). Unknown outcomes are looked up with `find_order`.
 - The risk kernel always requires a stop loss, rejects sizes below the minimum lot, and needs a valid mandate for real-money accounts. Do not weaken these to make a test pass.
 - Every order goes through `OrderManager.submit` in new code: it writes the order to the event log before sending. Never call `broker.submit` directly from strategy code.
