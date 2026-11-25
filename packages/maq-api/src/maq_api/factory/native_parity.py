@@ -110,12 +110,44 @@ def _check_rule(rule: str) -> None:
         raise ParityError(f"unknown time-zone rule {rule!r} (the server's recorded D-SF-9 rule)")
 
 
+#: The operator's own exporter writes the format-1 columns with a native IS-only header
+#: (TechiMultiTimeframeExport, 2026-11-25). Accepted here only when the header says so.
+NATIVE_FORMAT1_HEADER = {"data_source": "native_mt5_bars", "research_scope": "IS_ONLY"}
+NATIVE_FORMAT1_REQUIRED = ("company", "server", "account_kind", "symbol", "timeframe", "digits", "point",
+                           "exported_server_time", "exported_gmt", "server_minus_gmt_seconds_at_export",
+                           "time_basis", "requested_from", "requested_to", "end_exclusive", "first_bar",
+                           "last_bar", "row_count", "exporter")  # fmt: skip
+
+
+def _check_native_format1(native: mt5_export.Export) -> None:
+    """A format-1 file counts as a native export only with the native IS-only header, a matching row
+    count, M15/H1/M5 bars and no bar at or after its own end_exclusive (closed bars only)."""
+    meta = native.meta
+    for key, value in NATIVE_FORMAT1_HEADER.items():
+        if meta.get(key) != value:
+            raise ParityError(f"a format-1 file is a native export only with header {key}={value}")
+    missing = [k for k in NATIVE_FORMAT1_REQUIRED if k not in meta]
+    if missing:
+        raise ParityError(f"native format-1 header missing: {', '.join(missing)}")
+    if meta["timeframe"] not in mt5_export.NATIVE_TIMEFRAMES:
+        raise ParityError(f"a native export is M5, M15 or H1, not {meta['timeframe']}")
+    if int(meta["row_count"]) != len(native.time):
+        raise ParityError(f"row_count {meta['row_count']} but {len(native.time)} bars")
+    end = datetime.strptime(meta["end_exclusive"], "%Y.%m.%d %H:%M:%S")
+    step = timedelta(minutes=mt5_export.TIMEFRAME_MINUTES[meta["timeframe"]])
+    if native.time and native.time[-1] + step > end:
+        raise ParityError("the last native bar closes after end_exclusive (a forming bar)")
+
+
 def load(m5_data: bytes, native_data: bytes) -> tuple[mt5_export.Export, mt5_export.Export]:
-    """The registered M5 export (format 1 only) and the native export (format 2 only)."""
+    """The registered M5 export (format 1 only) and the native export (format 2, or format 1 with the
+    native IS-only header of the operator's exporter)."""
     m5 = mt5_export.parse(m5_data)
     if m5.meta["timeframe"] != "PERIOD_M5":
         raise ParityError(f"the registered export must be M5, not {m5.meta['timeframe']}")
-    native = mt5_export.parse(native_data, formats=(mt5_export.FORMAT_NATIVE,))
+    native = mt5_export.parse(native_data, formats=mt5_export.FORMATS)
+    if native.meta.get("format") == mt5_export.FORMAT:
+        _check_native_format1(native)
     for key in ("server", "symbol", "company", "digits", "point"):
         a, b = (m5.meta.get(key) or "").strip(), (native.meta.get(key) or "").strip()
         if key == "point":

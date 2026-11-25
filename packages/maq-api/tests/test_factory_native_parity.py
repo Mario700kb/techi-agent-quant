@@ -302,3 +302,63 @@ def test_the_host_command_writes_the_report_and_checks_the_hashes(
     assert (
         cli.main(["factory", "native-parity", "--m5-file", str(m5_file), "--rule", syn.RULE]) == 2
     )
+
+
+# --- the operator's TechiMultiTimeframeExport (format-1 columns, native IS-only header; 2026-11-25)
+def _as_format1(
+    data: bytes,
+    *,
+    drop: tuple[str, ...] = (),
+    extra: dict[str, str] | None = None,
+    row_count: int | None = None,
+    end_shift: timedelta = timedelta(0),
+) -> bytes:
+    """Re-label a synthetic native file the way the operator's exporter writes it."""
+    lines = data.decode().splitlines()
+    meta = [ln for ln in lines if ln.startswith("#")]
+    body = [ln for ln in lines if not ln.startswith("#")]
+    rows = [ln for ln in body[1:] if ln.strip()]
+    last = datetime.strptime(rows[-1].split(",")[0], "%Y.%m.%d %H:%M:%S")
+    tf = next(m for m in meta if m.startswith("# timeframe=")).split("=", 1)[1]
+    step = timedelta(minutes=mt5_export.TIMEFRAME_MINUTES[tf])
+    keep = [
+        m
+        for m in meta
+        if not m.startswith(("# format=", "# rows=", "# forming_bar_excluded=", "# exporter="))
+    ]
+    head = {
+        "format": "techi-mt5-export/1",
+        "data_source": "native_mt5_bars",
+        "research_scope": "IS_ONLY",
+        "end_exclusive": f"{last + step + end_shift:%Y.%m.%d %H:%M:%S}",
+        "row_count": str(len(rows) if row_count is None else row_count),
+        "exporter": "TechiMultiTimeframeExport 1.00 (SYNTHETIC TEST FIXTURE)",
+        **(extra or {}),
+    }
+    out = [f"# {k}={v}" for k, v in head.items() if k not in drop] + keep + body
+    return ("\n".join(out) + "\n").encode()
+
+
+@pytest.mark.parametrize("tf", ["M15", "H1"])
+def test_the_operators_format1_native_export_is_accepted_and_passes(tf: str) -> None:
+    rep = _report(_as_format1(syn.native_export(syn.native_bars(HISTORY, tf))))
+    assert rep["verdict"] == "PASS" and rep["candles"]["verdict"] == "PASS"
+    assert all(v["verdict"] == "PASS" for v in rep["indicators"]["on_native_bars"].values())
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"drop": ("data_source",)}, "data_source=native_mt5_bars"),
+        ({"extra": {"research_scope": "FULL"}}, "research_scope=IS_ONLY"),
+        ({"drop": ("end_exclusive",)}, "end_exclusive"),
+        ({"row_count": 3}, "row_count 3"),
+        ({"end_shift": timedelta(minutes=-1)}, "forming bar"),
+    ],
+)
+def test_a_format1_file_without_the_native_is_only_header_is_refused(
+    kwargs: dict[str, Any], message: str
+) -> None:
+    data = _as_format1(syn.native_export(syn.native_bars(HISTORY, "M15")), **kwargs)
+    with pytest.raises(npar.ParityError, match=message):
+        npar.load(syn.m5_export(HISTORY), data)

@@ -179,9 +179,11 @@ class TestRepositoryPolicy:
         # B-OP-1 (D-49): slim-bookworm carries Critical won't-fix CVEs (glibc, SQLite); the
         # operator approved python:3.13-slim-trixie pinned by index digest. Build and runtime
         # stages share the ARG, so the venv is built against the same glibc it runs on.
+        # v03.4.7: Debian 13.8 index 7249d558 (pushed 2026-11-24) under the operator's one-time
+        # exception to the 7-day rule of 2026-11-25 (BASE_IMAGE_POLICY_EXCEPTION_2026-11-25).
         text = (ROOT / "docker" / "api" / "Dockerfile").read_text(encoding="utf-8")
         assert ("ARG PYTHON_IMAGE=python:3.13-slim-trixie@sha256:"
-                "e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90\n") in text  # fmt: skip
+                "7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50\n") in text  # fmt: skip
         assert "slim-bookworm@" not in text
         assert text.count("FROM ${PYTHON_IMAGE} AS ") == 2
 
