@@ -47,6 +47,76 @@ def load_bars(export: mt5_export.Export, rule: str) -> list[engine.Bar]:
     return out
 
 
+DERIVED_TIMEFRAMES = (
+    "M15",
+    "H1",
+)  # timeframes.TARGET_MINUTES: derived from M5 by techi-aggregate/1
+
+
+@dataclass(frozen=True)
+class TrialBars:
+    """The bars a trial evaluates, all strictly before the hold-out, and the M5 protocol split.
+
+    ``bars`` = the template timeframe's bars before the hold-out (M5: the export's own bars; M15/H1: derived
+    from them); ``is_end`` = the first out-of-sample index in ``bars`` (None on M5: ``protocol.evaluate``
+    keeps its own ``len * 2 // 3``, byte for byte as before); ``derived`` = the provenance recorded with a
+    derived trial (None on M5); ``m5_bars`` / ``split`` = the export's bars and its M5 protocol split."""
+
+    bars: list[engine.Bar]
+    is_end: int | None
+    derived: dict[str, Any] | None
+    m5_bars: list[engine.Bar]
+    split: protocol.Split
+
+
+def trial_bars(spec: StrategySpec, export: mt5_export.Export, rule: str) -> TrialBars:
+    """v03.4.7 (SF-MTF): the bars of ``spec.timeframe`` for a trial on an M5 export.
+
+    * M5 template: the export's bars ``[0, oos_end)`` (unchanged).
+    * M15/H1 template: the M5 protocol split FIRST (by M5 bar index, never re-split on derived bars), then
+      ``timeframes.aggregate`` of the M5 bars ``[0, oos_end)`` with the out-of-sample start (the time of
+      M5 bar ``is_end``) as a boundary: a bucket that straddles ``is_end`` or ``oos_end`` is dropped, a
+      bucket that opens exactly at the out-of-sample start belongs to it. The random benchmark runs on the
+      same derived out-of-sample bars. Derived bars are NOT broker-verified (``broker_verified: false``).
+    * Anything else (another timeframe, a non-M5 export) is refused."""
+    from maq_api.factory import timeframes
+
+    if export.timeframe_minutes != timeframes.SOURCE_MINUTES:
+        raise BacktestError(f"the export must be an M5 export, not {export.meta.get('timeframe')}")
+    m5 = load_bars(export, rule)
+    sp = protocol.split(len(m5))
+    if spec.timeframe == "M5":
+        return TrialBars(m5[: sp.oos_end], None, None, m5, sp)
+    if spec.timeframe not in DERIVED_TIMEFRAMES:
+        raise BacktestError(
+            f"no backtest path for {spec.timeframe} (M5, or M15/H1 derived from M5)"
+        )
+    oos_from = m5[sp.is_end].time
+    agg = timeframes.aggregate_export(
+        export, rule, spec.timeframe, end=sp.oos_end, boundaries_utc=[oos_from]
+    )
+    point = float(export.meta["point"])
+    bars = [
+        engine.Bar(b.time, b.open, b.high, b.low, b.close, b.spread_points * point)
+        for b in agg.bars
+    ]
+    is_end = sum(1 for b in bars if b.time < oos_from)
+    if is_end == 0 or is_end == len(bars):
+        raise BacktestError(
+            f"no complete {spec.timeframe} bars on one side of the out-of-sample start"
+        )
+    prov = agg.provenance
+    derived = {"timeframe": spec.timeframe, "source_timeframe": timeframes.SOURCE_TIMEFRAME,
+               "method": prov["method"], "label": prov["label"], "broker_verified": False,
+               "bars_sha256": prov["bars_sha256"], "bars": len(bars), "is_bars": is_end,
+               "oos_bars": len(bars) - is_end, "m5_end_index": sp.oos_end, "boundaries_utc": prov["boundaries_utc"],
+               "dropped_gap": prov["dropped_gap"], "dropped_boundary": prov["dropped_boundary"],
+               "first_bar_utc": prov["first_bucket_utc"], "last_bar_utc": prov["last_bucket_utc"],
+               "is_last_bar_utc": bars[is_end - 1].time.isoformat(), "oos_first_bar_utc": bars[is_end].time.isoformat(),
+               "spread_column": "spread_points (bucket minimum of the M5 minimums; filters only, never a cost)"}  # fmt: skip
+    return TrialBars(bars, is_end, derived, m5, sp)
+
+
 def contract_from(export: mt5_export.Export) -> engine.Contract:
     m = export.meta
     try:
@@ -108,16 +178,21 @@ def readiness(spec: StrategySpec, export: mt5_export.Export, *, server: str, sta
         )
     if profile_server != server:
         raise BacktestError(f"the spread profile is of server {profile_server!r}, not {server!r}")
-    bars = load_bars(export, rule)
-    sp = protocol.split(len(bars))
+    tb = trial_bars(spec, export, rule)
+    bars, sp = tb.m5_bars, tb.split
     runs = plan(spec)
     seg = [(0, sp.is_end), (sp.is_end, sp.oos_end), (sp.oos_end, sp.n)]
     names = ("in_sample", "out_of_sample", "hold_out")
-    return {"status": "READY", "server": server, "bars": sp.n, "rule": rule,
-            "segments_utc": {n: {"from": bars[a].time.isoformat(), "to": bars[b - 1].time.isoformat(), "bars": b - a}
-                             for n, (a, b) in zip(names, seg, strict=True)},
-            "runs": [{"scenario": r.scenario, "slippage": r.slippage, "gate": r.gate} for r in runs],
-            "gate_runs": sum(r.gate for r in runs)}  # fmt: skip
+    out = {"status": "READY", "server": server, "bars": sp.n, "rule": rule,
+           "segments_utc": {n: {"from": bars[a].time.isoformat(), "to": bars[b - 1].time.isoformat(), "bars": b - a}
+                            for n, (a, b) in zip(names, seg, strict=True)},
+           "runs": [{"scenario": r.scenario, "slippage": r.slippage, "gate": r.gate} for r in runs],
+           "gate_runs": sum(r.gate for r in runs)}  # fmt: skip
+    if (
+        tb.derived is not None
+    ):  # v03.4.7: the M5 segments above stay the protocol; these are evaluated
+        out["derived"] = tb.derived
+    return out
 
 
 def _sha(obj: Any) -> str:
@@ -142,10 +217,12 @@ def run_trial(spec: StrategySpec, version_id: str, export: mt5_export.Export, *,
         )
     if profile_server != server:
         raise BacktestError(f"the spread profile is of server {profile_server!r}, not {server!r}")
-    bars = load_bars(export, rule)
+    tb = trial_bars(spec, export, rule)
+    bars, sp = tb.m5_bars, tb.split
     contract = contract_from(export)
-    sp = protocol.split(len(bars))
-    before_holdout = bars[: sp.oos_end]  # the hold-out bars never reach the evaluation
+    before_holdout = (
+        tb.bars
+    )  # the hold-out bars never reach the evaluation (derived: neither do they)
     runs: list[dict[str, Any]] = []
     sharpes = list(prior_trial_sharpes)
     for r in plan(spec):
@@ -154,7 +231,8 @@ def run_trial(spec: StrategySpec, version_id: str, export: mt5_export.Export, *,
                              spread_model=spread_model(spec, profile_result, r.scenario, rule),
                              timezone_rule=rule, margin_leverage=margin_leverage)  # fmt: skip
         ev = protocol.evaluate(spec, before_holdout, contract, costs, balance=balance,
-                               prior_trial_sharpes=sharpes, seeds=seeds)  # fmt: skip
+                               prior_trial_sharpes=sharpes, seeds=seeds,
+                               **({} if tb.is_end is None else {"is_end": tb.is_end}))  # fmt: skip
         sharpes.append(ev["out_of_sample"]["daily_sharpe"])
         runs.append({"scenario": r.scenario, "slippage": r.slippage, "gate": r.gate, **ev})
     # E-1: N = every recorded trial run, all runs of THIS trial included (not N = k for run k)
@@ -162,9 +240,13 @@ def run_trial(spec: StrategySpec, version_id: str, export: mt5_export.Export, *,
     gated = [x for x in runs if x["gate"]]
     verdict = ("INCONCLUSIVE" if any(x["verdict"] == "INCONCLUSIVE" for x in gated)
                else "PASS" if gated and all(x["verdict"] == "PASS" for x in gated) else "FAIL")  # fmt: skip
-    return {"version_id": version_id, "server": server, "dataset": export.sha256, "profile_sha256": profile_result["profile_sha256"],
+    out: dict[str, Any] = {"version_id": version_id, "server": server, "dataset": export.sha256, "profile_sha256": profile_result["profile_sha256"],
             "spec_sha256": _sha(spec.model_dump(mode="json", exclude_none=True)), "code_commit": code_commit,
             "rule": rule, "split": {"bars": sp.n, "is_end": sp.is_end, "oos_end": sp.oos_end,
                                     "first_utc": bars[0].time.isoformat(), "holdout_from_utc": bars[sp.oos_end].time.isoformat()},
             "runs": runs, "verdict": verdict, "trials_counted": len(sharpes),
             "label": engine.EXECUTION_LABEL, "holdout": "not evaluated (needs a separate approval)"}  # fmt: skip
+    if tb.derived is not None:  # v03.4.7: an M5 trial keeps exactly its earlier keys
+        out["timeframe"] = spec.timeframe
+        out["derived"] = tb.derived
+    return out
