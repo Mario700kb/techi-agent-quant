@@ -297,9 +297,19 @@ class AuthService:
         operator = db.get(Operator, row.operator_id)
         assert operator is not None
         db.flush()
-        attempts = db.execute(update(OperatorSession).where(OperatorSession.id == row.id)
+        now = self._clock()
+        # F-5a: the conditional UPDATE re-checks that the pre-auth session is still usable (a
+        # concurrent revoke, expiry or delete in between refuses it with 401, never a 500).
+        attempts = db.execute(update(OperatorSession)
+                              .where(OperatorSession.id == row.id,
+                                     OperatorSession.revoked_at.is_(None),
+                                     OperatorSession.stage == "pre_auth",
+                                     OperatorSession.expires_at > now,
+                                     OperatorSession.absolute_expires_at > now)
                               .values(totp_attempts=OperatorSession.totp_attempts + 1)
-                              .returning(OperatorSession.totp_attempts)).scalar_one()  # fmt: skip
+                              .returning(OperatorSession.totp_attempts)).scalar_one_or_none()  # fmt: skip
+        if attempts is None:
+            raise AuthError(401, "invalid_pre_auth")
         set_committed_value(row, "totp_attempts", attempts)  # atomic: concurrent tries all count
         if row.totp_attempts > PRE_AUTH_ATTEMPTS or self._locked(operator):
             row.revoked_at = self._clock()
