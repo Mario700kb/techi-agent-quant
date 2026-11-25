@@ -216,7 +216,7 @@ function ConnectionMap({ health }: { health: Health }) {
           detail={`${broker?.terminal_connected === true ? `${t("connected to the trade server")}${ping}` : t(broker?.terminal_connected === false ? "not connected to the trade server" : "unknown")}${nodes.mt5_terminal?.platform ? ` · ${nodes.mt5_terminal.platform}` : ""}`} />
         <ArrowRight className="hidden size-4 shrink-0 text-ink-3 md:block" aria-hidden />
         <Hop title="MT5 gateway" state={hops.gateway}
-          detail={broker ? `${broker.state.replace("_", " ")}${broker.gateway_version ? ` · v${broker.gateway_version}` : ""}${where(nodes.gateway) ? ` · ${where(nodes.gateway, st)}` : ""}` : "…"} />
+          detail={broker ? `${t(`${broker.state.replace("_", " ")}@mt5`)}${broker.gateway_version ? ` · v${broker.gateway_version}` : ""}${where(nodes.gateway) ? ` · ${where(nodes.gateway, st)}` : ""}` : "…"} />
         <ArrowRight className="hidden size-4 shrink-0 text-ink-3 md:block" aria-hidden />
         <Hop title="Backend API" state={health.status === "down" ? "bad" : health.status === "degraded" ? "warn" : "ok"}
           detail={`maq-api ${health.build?.build ?? health.version} · ${db?.detail ?? t("database")} ${db?.latency_ms ? `${db.latency_ms.toFixed(0)} ms` : ""}${where(nodes.backend) ? ` · ${where(nodes.backend, st)}` : ""}`} />
