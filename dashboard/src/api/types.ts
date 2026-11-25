@@ -35,6 +35,9 @@ export interface KillSwitchView {
   file: string;
 }
 
+/** v03.4.7 server message code (maq_api.messages): code + params next to the unchanged English text. */
+export interface MessageRef { code: string; params: Record<string, string | number | MessageRef> }
+
 export interface ComponentHealth {
   name: string;
   state: string;
@@ -1362,7 +1365,7 @@ export interface MarketResearchSnapshot {
 /** P4: the single-MT5 Strategy Router (GET /router). A record only: nothing here can execute. */
 export type RouterMode = "disabled" | "paper_shadow" | "demo_manual" | "demo_auto";
 export type RouterCheckState = "pass" | "fail" | "unknown";
-export interface RouterCheck { id: string; label: string; state: RouterCheckState; detail: string }
+export interface RouterCheck { id: string; label: string; state: RouterCheckState; detail: string; detail_msg?: MessageRef | null }
 export interface RouterAssignment {
   mode: RouterMode;
   /** false: never recorded (the default, disabled). */
@@ -1408,6 +1411,12 @@ export interface RouterStatus {
     active_account_server: string | null;
     active_account_since: string | null;
     server_mismatch: boolean;
+    /** R-1 (v03.4.7): the terminal identity counts only from a live (connected, recent) snapshot. */
+    terminal_live?: boolean;
+    terminal_reason?: string | null;
+    terminal_reason_msg?: MessageRef | null;
+    /** the server of a snapshot that is not live (unconfirmed) */
+    last_terminal_server?: string | null;
   };
   locks: {
     broker_writes_locked: boolean;
