@@ -248,3 +248,40 @@ class TestRedaction:
         assert mask_login(None) is None
         assert mask_login(42) == "*42"
         assert mask_login("12345678") == "*****678"
+
+
+def test_token_counts_are_kept_but_token_secrets_are_not() -> None:
+    """P-03 follow-up: usage counts survive redaction; anything that could be a credential does not."""
+    from maq_api.redaction import REDACTED, redact
+
+    out = redact(
+        {
+            "provider_meta": {
+                "finish_reason": "STOP",
+                "reasoning_tokens": 812,
+                "prompt_tokens": 9000,
+                "tokens_in": 1,
+                "total_tokens": 2.0,
+                "token_count": 3,
+            }
+        }
+    )
+    assert out["provider_meta"] == {
+        "finish_reason": "STOP",
+        "reasoning_tokens": 812,
+        "prompt_tokens": 9000,
+        "tokens_in": 1,
+        "total_tokens": 2.0,
+        "token_count": 3,
+    }
+    secrets = redact(
+        {
+            "token": 123456,
+            "access_token": 987654321,
+            "gateway_token": "abc",
+            "reasoning_tokens": "sk-live-abcdefghijklmnopqrstu",
+            "refresh_token": 5,
+            "tokens": True,
+        }
+    )
+    assert all(v == REDACTED for v in secrets.values()), secrets

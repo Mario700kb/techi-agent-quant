@@ -574,6 +574,34 @@ def test_an_unknown_model_is_reported_never_invented(paid: Callable[..., TestCli
     summary = client.get("/api/v1/ai-costs").json()
     assert summary["unpriced_models"] == ["gpt-new-unpriced"]
     assert summary["totals"]["today"]["unpriced_calls"] == 1
+    # P-03: an unpriced call makes the total a lower bound, never a silent zero
+    assert summary["totals"]["today"]["complete"] is False
+    assert summary["totals"]["today"]["unknown_cost_calls"] == 0
+
+
+def test_a_failed_call_without_usage_is_an_unknown_cost_not_zero(
+    paid: Callable[..., TestClient],
+) -> None:
+    """P-03: a call that reported no usage is neither free nor "unpriced": its cost is unknown."""
+    failing = FakeAgent("claude", error="provider timeout")
+    failing.model = "claude-sonnet-5-5"
+    client = paid(Factory(gpt=agent("gpt", "gpt-6.1-terra"), claude=failing))
+    run_once(client, ["gpt", "claude"])
+    today = client.get("/api/v1/ai-costs").json()["totals"]["today"]
+    assert today["unknown_cost_calls"] == 1 and today["unpriced_calls"] == 0
+    assert today["complete"] is False and today["usd"] == pytest.approx(0.0027)
+
+
+def test_gemini_4_hydrogen_is_priced_from_the_official_list(
+    paid: Callable[..., TestClient],
+) -> None:
+    """P-03: Google's Standard paid tier, $1.50 / $7.50 per 1M tokens (pricing page, 2026-11-25)."""
+    client = paid(Factory(gpt=agent("gpt", "gemini-4-hydrogen")))
+    run = run_once(client, ["gpt"])
+    # the fake agent reports 1200 input and 300 output tokens
+    assert run["outputs"][0]["cost_usd"] == pytest.approx(1200 * 1.50e-6 + 300 * 7.50e-6)
+    summary = client.get("/api/v1/ai-costs").json()
+    assert summary["unpriced_models"] == [] and summary["totals"]["today"]["complete"] is True
 
 
 def test_operator_prices_re_estimate_every_real_call(paid: Callable[..., TestClient]) -> None:
