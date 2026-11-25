@@ -407,6 +407,11 @@ def record_campaign(session: Session, campaign_name: str, raw: bytes, *, expecte
     camp = campaigns.get(session, campaign_name)
     if _event(session, camp.id, "results") is not None:
         raise CampaignRunError("the campaign's results are already recorded")
+    if generator.incompatible_calls(session, camp):  # SEC-01 re-check (v03.4.6, review LOW-1)
+        raise CampaignRunError(
+            "a market-research campaign has calls made without the market generator/context: "
+            "no results are recorded"
+        )
     stored = snapshot_of(session, campaign_name)
     snap, snap_sha = stored["snapshot"], stored["sha256"]
     problems: list[str] = []
