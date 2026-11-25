@@ -38,6 +38,7 @@ from maq_core.domain import (
     OrderResult,
     Position,
     RejectReason,
+    Side,
     SymbolSpec,
     Tick,
     Timeframe,
@@ -139,6 +140,18 @@ class Mt5GatewayBroker:
             f"/bars/{symbol}", params={"timeframe": timeframe.value, "count": count}
         )
         return _BARS.validate_python(data)
+
+    async def calculate_margin(self, symbol: str, side: Side, volume: float,
+                               price: float | None = None) -> float:  # fmt: skip
+        """The terminal's ``order_calc_margin`` via the read-only ``/symbols/{symbol}/margin``."""
+        params: dict[str, Any] = {"side": side.value, "volume": volume}
+        if price is not None:
+            params["price"] = price
+        data = await self._get(f"/symbols/{symbol}/margin", params=params)
+        margin = data.get("margin") if isinstance(data, dict) else None
+        if isinstance(margin, bool) or not isinstance(margin, int | float) or margin < 0:
+            raise BrokerConnectionError(f"the gateway returned no margin for {symbol}")
+        return float(margin)
 
     async def available_symbols(self) -> list[str]:
         data = await self._get("/symbols")

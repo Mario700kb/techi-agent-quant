@@ -91,6 +91,7 @@ from maq_core.domain import (
     OrderRequest,
     OrderResult,
     Position,
+    Side,
     SymbolSpec,
     Tick,
     Timeframe,
@@ -492,6 +493,22 @@ def create_app(
             raise HTTPException(status_code=501, detail={"error": "not_supported"})
         result: dict[str, Any] = await diagnose(symbol, move=move)
         return result
+
+    @app.get("/symbols/{symbol}/margin", dependencies=data)
+    async def symbol_margin(
+        symbol: str,
+        side: Side,
+        volume: Annotated[float, Query(gt=0, le=100_000)],
+        price: Annotated[float | None, Query(gt=0, le=1e9)] = None,
+    ) -> dict[str, Any]:
+        """MT5's initial margin for a hypothetical order (``order_calc_margin``). Read-only: no
+        order, no setting; DEMO accounts only, the read token like every data route (v03.4.8)."""
+        calculate = getattr(broker, "calculate_margin", None)
+        if calculate is None:
+            raise HTTPException(status_code=501, detail={"error": "not_supported"})
+        margin: float = await calculate(symbol, side, volume, price)
+        return {"symbol": symbol, "side": side.value, "volume": volume, "price": price,
+                "margin": margin}  # fmt: skip
 
     @app.get("/ticks/{symbol}", dependencies=data)
     async def tick(symbol: str) -> Tick:

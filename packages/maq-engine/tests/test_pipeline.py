@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from maq_brokers import PaperBroker
+from maq_brokers.base import BrokerConnectionError
 from maq_core.clock import ManualClock
 from maq_core.config.models import BreakerSettings
 from maq_core.domain import Bar, OrderStatus, Timeframe
@@ -219,3 +220,47 @@ def test_average_true_range() -> None:
     gap = [*bars(14), Bar(time=T0, open=1.2, high=1.2, low=1.2, close=1.2)]
     # The last true range spans the gap from the previous close (1.1) to 1.2.
     assert average_true_range(gap, period=14) == pytest.approx((13 * 0.0010 + 0.1) / 14)
+
+
+class TestBrokerMargin:
+    """v03.4.8: the kernel's size is confirmed with the broker's own margin calculation."""
+
+    async def test_an_approved_decision_records_the_broker_margin_check(self, setup: Setup) -> None:
+        outcome = await setup.pipeline.handle(make_proposal(cycle_id="m-1"))
+        assert outcome.decision.approved and outcome.executed
+        assert [c.name for c in outcome.decision.checks][-1] == "broker_margin"
+
+    async def test_more_margin_than_free_rejects(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def huge(*args: Any) -> float:
+            return 1e9
+
+        monkeypatch.setattr(setup.broker, "calculate_margin", huge)
+        outcome = await setup.pipeline.handle(make_proposal(cycle_id="m-2"))
+        assert not outcome.decision.approved and outcome.order is None
+        assert outcome.decision.volume == 0.0 and outcome.decision.risk_amount == 0.0
+        assert outcome.decision.stop_loss == make_proposal().stop_loss  # never moved
+        (reason,) = outcome.decision.reasons
+        assert reason.startswith("broker_margin: insufficient_margin:")
+        assert await setup.broker.positions() == []
+        assert setup.kinds()[-1] == "risk.decision_made"  # recorded, nothing ordered
+
+    async def test_a_broker_margin_error_rejects(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def failing(*args: Any) -> float:
+            raise BrokerConnectionError("order_calc_margin failed: -2 Invalid params")
+
+        monkeypatch.setattr(setup.broker, "calculate_margin", failing)
+        outcome = await setup.pipeline.handle(make_proposal(cycle_id="m-3"))
+        assert not outcome.decision.approved
+        assert outcome.decision.reasons[0].startswith("broker_margin: margin_unavailable:")
+
+    async def test_a_broker_without_a_margin_calculation_rejects(
+        self, setup: Setup, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(type(setup.broker), "calculate_margin", None)
+        outcome = await setup.pipeline.handle(make_proposal(cycle_id="m-4"))
+        assert not outcome.decision.approved
+        assert "cannot compute margin" in outcome.decision.reasons[0]
