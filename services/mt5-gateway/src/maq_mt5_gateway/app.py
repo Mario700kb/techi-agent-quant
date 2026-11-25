@@ -27,8 +27,8 @@ R5-H3-D (every write stays refused while the code constants refuse):
 
 * While the constants refuse the write's origin, the route answers 403 at once,
   without reading the terminal.
-* Otherwise the account is read **fresh** (never the 30 s cache of the data
-  routes; the cache is updated too), and the boundary decides with its type,
+* Otherwise the account is read **fresh** (never a cached kind; v03.4.8 the data
+  routes read fresh too), and the boundary decides with its type,
   server and login against the gateway-local execution policy (DEMO account
   and symbol allowlists, maximum volume).
 * A gateway-local **kill switch** answers 423 ``kill_switch`` to the writes that
@@ -65,6 +65,11 @@ v03.4.8 (account switch safety, F-01/F-03/F-04):
   it was on before) it logs back into ``last_good`` and verifies it (login, server, DEMO). If that
   is impossible the session is ``degraded`` (only a verified DEMO login through this route clears
   it), and a non-DEMO account that cannot be undone still stops the gateway with exit 3.
+* **No stale account snapshot.** Every data request reads the account fresh (no cached kind
+  authorizes it), bounded by ``account_read_timeout`` (default 10 s): an account that cannot be
+  read in time refuses the request (502). ``/status`` and the switch reads use the same bound.
+* **Verified start-up.** A ``--login`` bootstrap the terminal does not report exactly starts the
+  session ``degraded`` (``start_degraded``) or refuses to start (``maq_mt5_gateway.cli``).
 
 Order rejections are not errors: ``POST /orders`` answers 200 with a REJECTED
 ``OrderResult``. Events are served by long polling (``GET /events?after=&wait=``),
@@ -265,13 +270,39 @@ class GatewayKillSwitch:
         return "the gateway kill switch is engaged" if engaged else None
 
 
-class AccountGuard:
-    """Serve data only for allowed account types; re-checks the account every ``ttl`` seconds."""
+#: v03.4.8: how long a fresh account read may take before the request is refused (fail closed).
+ACCOUNT_READ_TIMEOUT = 10.0
 
-    def __init__(self, broker: Broker, allowed: frozenset[str], ttl: float = 30.0) -> None:
+
+async def read_account_within(broker: Broker, timeout: float) -> AccountState:
+    """The terminal's account, read now; ``BrokerConnectionError`` if it takes over ``timeout``.
+
+    The MT5 call keeps running on the adapter's worker thread; only the answer is refused (a
+    request never waits indefinitely for a hung terminal, and nothing is served without it).
+    """
+    try:
+        return await asyncio.wait_for(broker.account(), timeout)
+    except TimeoutError:
+        raise BrokerConnectionError(
+            f"the account could not be read within {timeout:g}s; nothing is served without it"
+        ) from None
+
+
+class AccountGuard:
+    """Serve data only for allowed account types.
+
+    v03.4.8: the account is read **fresh** for every data request (``ttl`` 0, the default), within
+    ``read_timeout`` seconds; no cached account kind authorizes a read, and an account that cannot
+    be read in time refuses the request (502). A positive ``ttl`` (tests only; the CLI never sets
+    it) re-uses the last kind for that many seconds.
+    """
+
+    def __init__(self, broker: Broker, allowed: frozenset[str], ttl: float = 0.0,
+                 read_timeout: float = ACCOUNT_READ_TIMEOUT) -> None:  # fmt: skip
         self._broker = broker
         self._allowed = allowed
         self._ttl = ttl
+        self._read_timeout = read_timeout
         self._kind: str | None = None
         self._checked = 0.0
 
@@ -288,12 +319,16 @@ class AccountGuard:
 
     async def fresh(self) -> AccountState:
         """Read the account now (writes never use the cached kind) and update the cache."""
-        account = await self._broker.account()
+        try:
+            account = await read_account_within(self._broker, self._read_timeout)
+        except BrokerConnectionError:
+            self.invalidate()  # an unreadable account leaves nothing that could authorize later
+            raise
         self._kind, self._checked = account.kind.value, time.monotonic()
         return account
 
     async def check(self) -> None:
-        if self._kind is None or time.monotonic() - self._checked > self._ttl:
+        if self._kind is None or self._ttl <= 0 or time.monotonic() - self._checked > self._ttl:
             await self.refresh()
         if self._kind not in self._allowed:
             raise AccountNotAllowedError(self._kind or "unknown")
@@ -307,13 +342,15 @@ def create_app(
     poll_interval: float = 1.0,
     event_capacity: int = 1000,
     allowed_account_kinds: frozenset[str] = ALLOWED_ACCOUNT_KINDS,
-    account_check_ttl: float = 30.0,
+    account_check_ttl: float = 0.0,
+    account_read_timeout: float = ACCOUNT_READ_TIMEOUT,
     server_clock: ServerClock | None = None,
     kill_switch: GatewayKillSwitch | None = None,
     admin_token: str | None = None,
     bootstrap_account: tuple[int, str, str] | None = None,
     on_fatal: Callable[[int], None] | None = None,
     demo_servers: frozenset[str] = DEFAULT_DEMO_SERVERS,
+    start_degraded: str | None = None,
 ) -> FastAPI:
     """Build the API around a connected broker.
 
@@ -323,6 +360,10 @@ def create_app(
     checked against it and ``/status`` reports it.
     ``demo_servers`` is the explicit allowlist of DEMO trade servers ``/admin/session`` may log
     into (checked before ``mt5.login``; ``maq_core.demo_servers``).
+    ``account_check_ttl`` 0 (default): every data request reads the account fresh, within
+    ``account_read_timeout`` seconds (v03.4.8: a stale account snapshot never authorizes data).
+    ``start_degraded`` (a reason) starts the session ``degraded``: the start-up account could not
+    be verified, so nothing is served until ``POST /admin/session`` verifies a DEMO account.
     """
     clock = server_clock or ServerClock()
     if len(token) < 16:
@@ -333,8 +374,13 @@ def create_app(
         if secrets.compare_digest(admin_token, token):
             raise ValueError("the admin token must differ from the read token (one per origin)")
     events = EventLog(event_capacity)
-    account_guard = AccountGuard(broker, allowed_account_kinds, account_check_ttl)
+    if not 0 < account_read_timeout <= 120:
+        raise ValueError("account_read_timeout must be within (0, 120] seconds")
+    account_guard = AccountGuard(broker, allowed_account_kinds, account_check_ttl,
+                                 account_read_timeout)  # fmt: skip
     session = SessionState()
+    if start_degraded is not None:
+        session.set("degraded", start_degraded)
     started = time.monotonic()
 
     @asynccontextmanager
@@ -485,7 +531,7 @@ def create_app(
 
         async def read_account() -> AccountState | None:
             try:
-                return await broker.account()
+                return await read_account_within(broker, account_read_timeout)
             except BrokerConnectionError:
                 return None
 
@@ -638,17 +684,23 @@ def create_app(
         if session.state in ("switching", "restoring"):  # the account is mid-switch: not read
             return {**info, "account_connected": False, "detail": "account switch in progress"}
         try:
-            acct = await broker.account()
+            acct = await read_account_within(broker, account_read_timeout)
         except BrokerConnectionError as error:
             return {**info, "account_connected": False, "detail": str(error)}
         terminal_status = getattr(broker, "terminal_status", None)
-        terminal = await terminal_status() if terminal_status is not None else None
+        terminal: dict[str, Any] | None = None
+        if terminal_status is not None:
+            try:
+                terminal = await asyncio.wait_for(terminal_status(), account_read_timeout)
+            except TimeoutError:
+                terminal = {"connected": None, "detail": "terminal_info did not answer in time"}
         return {
             **info,
             "account_connected": True,
             "account_kind": acct.kind.value,
             "account_allowed": acct.kind.value in allowed_account_kinds,
             "server": acct.server,
+            "server_allowed": is_allowed(acct.server, demo_servers),  # v03.4.8, informational
             "currency": acct.currency,
             "login_masked": mask_login(acct.login),
             "terminal": terminal,
