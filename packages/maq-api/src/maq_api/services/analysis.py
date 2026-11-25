@@ -308,16 +308,34 @@ class AnalysisService:
         ).order_by(AiAccount.updated_at)).all()  # fmt: skip
         return {row.provider: row for row in rows}
 
-    def usage_limits(self, session: Session, agent_ids: list[str]) -> dict[str, str]:
-        """Agent id -> reason, for selected agents whose account reached its daily limit."""
+    def usage_limits(self, session: Session, agent_ids: list[str], *,
+                     scheduled: bool = True) -> dict[str, str]:  # fmt: skip
+        """Agent id -> reason, for selected agents whose account reached its daily limit.
+
+        ``scheduled=False`` (a manual run, a crypto veto: anything the schedule did not start) also
+        keeps the calls of the scheduled runs still planned today (``analysis_schedule.
+        reserved_calls``; v03.4.8, S-02): such a run may only use what is left after that reserve,
+        so it can never starve the schedule. The limit itself is never raised."""
+        reserved: dict[str, int] = {}
+        if not scheduled:
+            from maq_api.services import analysis_schedule
+
+            reserved = analysis_schedule.reserved_calls(session)
         out: dict[str, str] = {}
         for name, account in self.enabled_accounts(session).items():
             if name not in agent_ids:
                 continue
             used = ai_accounts.calls_today(session, account.id)
-            if used >= account.daily_call_limit:
-                out[name] = (f"daily limit reached ({used}/{account.daily_call_limit} real calls "
+            limit = account.daily_call_limit
+            keep = reserved.get(name, 0)
+            if used >= limit:
+                out[name] = (f"daily limit reached ({used}/{limit} real calls "
                              "today, UTC); change it in Settings → AI Providers")  # fmt: skip
+            elif used + keep >= limit:
+                out[name] = (f"the {limit - used} call(s) left of the daily limit ({used}/{limit} "
+                             f"used today, UTC) are reserved for the {keep} scheduled run(s) still "
+                             "planned today; lower the schedule's daily maximum or raise the "
+                             "limit in Settings → AI Providers")  # fmt: skip
         return out
 
     @staticmethod
@@ -383,7 +401,10 @@ class AnalysisService:
         agents: list[str],
         cost_per_call: dict[str, float] | None = None,
         idempotency_key: str | None = None,
+        scheduled: bool = False,
     ) -> tuple[AnalysisRequest, str | None]:
+        """``scheduled``: started by ``AnalysisScheduler`` (its runs draw on the calls the other
+        runs must leave to it, see ``usage_limits``)."""
         instrument = instrument.strip().upper()
         if not _SYMBOL.match(instrument):
             raise AnalysisError("invalid", f"not an instrument symbol: {instrument!r}")
@@ -411,7 +432,7 @@ class AnalysisService:
             if halt is not None:  # crypto plan phase 0: no paid call for a stopped engine
                 raise AnalysisError("halted", halt.reason())
         if paid:
-            limited = self.usage_limits(session, chosen)
+            limited = self.usage_limits(session, chosen, scheduled=scheduled)
             if limited:
                 raise AnalysisError(
                     "usage_limit", "; ".join(f"{a}: {r}" for a, r in limited.items())
@@ -479,7 +500,13 @@ class AnalysisService:
         return request, code
 
     def confirm(
-        self, session: Session, request_id: str, *, code: str, acknowledge_costs: bool
+        self,
+        session: Session,
+        request_id: str,
+        *,
+        code: str,
+        acknowledge_costs: bool,
+        scheduled: bool = False,
     ) -> AnalysisRequest:
         request = self._get(session, request_id)
         if request.state != "awaiting_confirmation":
@@ -504,7 +531,8 @@ class AnalysisService:
             raise AnalysisError("invalid", "wrong confirmation code")
         if self.active(session) is not None:
             raise AnalysisError("busy", "another analysis is queued or running")
-        limited = self.usage_limits(session, list(request.agents.get("ids", [])))
+        limited = self.usage_limits(session, list(request.agents.get("ids", [])),
+                                    scheduled=scheduled)  # fmt: skip
         if limited:  # requests waiting for confirmation are not counted until they run
             raise AnalysisError("usage_limit", "; ".join(f"{a}: {r}" for a, r in limited.items()))
         request.confirmation_hash = None  # single use

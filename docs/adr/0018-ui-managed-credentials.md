@@ -268,7 +268,9 @@ confirmation" for **scheduled runs only**:
   `config.analysis_schedule_enabled` with the settings. Turning it off takes effect at once.
 - **Same gates as a manual run.**
   - the server ceiling and the panel switch "Real AI analysis";
-  - each AI account's daily limit;
+  - each AI account's daily limit (v03.4.8, S-02: a run the schedule did not start, manual or a
+    crypto veto, may only use what is left after the calls of the scheduled runs still planned
+    today; no limit is raised, `analysis_schedule.reserved_calls`);
   - the schedule's daily maximum;
   - one analysis at a time;
   - fresh DEMO data only (a closed or stale market is skipped, without a call);
