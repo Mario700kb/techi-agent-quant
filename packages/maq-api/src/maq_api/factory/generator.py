@@ -186,6 +186,30 @@ def generator_version(camp: FactoryCampaign) -> str:
     return GENERATOR_VERSION_MARKET if is_market(camp) else GENERATOR_VERSION
 
 
+MARKET_CONTEXT_FORMAT = "techi-generation-context/2"
+
+
+def incompatible_calls(session: Session, camp: FactoryCampaign) -> list[int]:
+    """SEC-01 (v03.4.5): the reservations of a market-research campaign that were NOT made with the market
+    generator and the in-sample market context (e.g. by an older release that ignored the snapshot)."""
+    if not is_market(camp):
+        return []
+    rows = session.scalars(select(FactoryGenerationRun).where(
+        FactoryGenerationRun.campaign_id == camp.id, FactoryGenerationRun.kind == "reserved"))  # fmt: skip
+    return [g.id for g in rows
+            if (g.details or {}).get("generator_version") != GENERATOR_VERSION_MARKET
+            or ((g.details or {}).get("context") or {}).get("format") != MARKET_CONTEXT_FORMAT]  # fmt: skip
+
+
+def require_market_integrity(session: Session, camp: FactoryCampaign) -> None:
+    """Fail closed: a market-research campaign with an incompatible earlier call is contaminated; it can
+    neither continue generating nor change its generator (the evidence of the call stays recorded)."""
+    bad = incompatible_calls(session, camp)
+    if bad:
+        raise GenerationError(f"the market-research campaign has calls made without the market generator/context "
+                              f"(reservations {bad}): it is contaminated and cannot continue")  # fmt: skip
+
+
 def answer_schema() -> dict[str, Any]:
     """The response contract: generated from the parser's models, never maintained by hand."""
     return cands.AiAnswerContract.model_json_schema()
@@ -270,6 +294,7 @@ def reserve(
     session.scalars(
         select(FactoryCampaign).where(FactoryCampaign.id == camp.id).with_for_update()
     ).first()
+    require_market_integrity(session, camp)  # SEC-01: before any other check (fail closed)
     left = _remaining(session, camp)
     state = left["state"]
     if state["frozen"]:
@@ -493,6 +518,11 @@ def record_generator_change(
         {(g.details or {}).get("generator_version", LEGACY_GENERATOR_VERSION) for g in calls}
     )
     version = generator_version(camp)
+    if is_market(camp):
+        require_market_integrity(session, camp)
+        raise GenerationError(
+            "a market-research campaign never changes its generator (it is fixed at pre-registration)"
+        )
     if not calls or before == [version]:
         raise GenerationError("nothing to record: no earlier call used another generator version")
     details = {"from": before, "to": version, "schema_sha256": schema_sha256(),

@@ -311,6 +311,40 @@ def test_positions_sized_before_the_check_are_closed_and_left_out(
     assert [t["close_reason"] for t in body["excluded"]] == ["sizing_error"]
 
 
+def test_the_totals_count_every_close_not_only_the_listed_window(
+    env: Any, client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review M-3: balance, win rate and reasons were computed over the latest 500 trades only."""
+    monkeypatch.setattr(signal_paper, "VIEW_WINDOW", 2)
+    database = env[0]
+    with database.session() as session:
+        for k, (profit, reason) in enumerate([(50.0, "take_profit"), (-20.0, "stop_loss"),
+                                              (30.0, "take_profit"), (-10.0, "expired"),
+                                              (0.0, "sizing_error")]):  # fmt: skip
+            at = NOW - timedelta(hours=10 - k)
+            session.add(SignalPaperTrade(instrument="EURUSD", side="BUY", volume=0.1, entry_price=1.1,
+                                         stop_loss=1.09, take_profit=1.12, opened_at=at,
+                                         expires_at=at + timedelta(hours=1), status="closed",
+                                         closed_at=at + timedelta(minutes=30), exit_price=1.1,
+                                         close_reason=reason, profit=profit,
+                                         details={"tick_size": 0.00001}, data_origin="paper"))  # fmt: skip
+        session.add(SignalPaperTrade(instrument="EURUSD", side="BUY", volume=0.1, entry_price=1.1,
+                                     stop_loss=1.09, take_profit=1.12, opened_at=NOW - timedelta(hours=20),
+                                     expires_at=NOW + timedelta(hours=1), status="open", profit=None,
+                                     details={"tick_size": 0.00001}, data_origin="paper"))  # fmt: skip
+    body = client.get("/api/v1/paper/signals").json()
+    assert (
+        body["closed_trades"] == 4 and body["realized_pnl"] == 50.0 and body["balance"] == 10_050.0
+    )
+    assert body["win_rate"] == 0.5
+    assert body["by_reason"]["take_profit"] == 2 and body["by_reason"]["stop_loss"] == 1
+    assert body["by_reason"]["expired"] == 1
+    assert len(body["open"]) == 1  # older than the window, still listed
+    assert len(body["recent_closed"]) == 1 and len(body["excluded"]) == 1  # the window (2 rows)
+    marks = body["equity_marks"]
+    assert marks and marks[-1]["balance_after"] == 10_050.0  # the curve ends on the full balance
+
+
 # --- stop units, minimum stop distance and recorded facts (2026-11-18) ----------------------
 def test_atr_and_stop_units() -> None:
     from maq_api.services import stops

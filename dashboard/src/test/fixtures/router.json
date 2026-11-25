@@ -1,0 +1,173 @@
+{
+  "gateway": {
+    "account_kind": "demo",
+    "account_server": "MetaQuotes-Demo",
+    "account_server_source": "broker_account",
+    "active_account_server": "MetaQuotes-Demo",
+    "active_account_since": null,
+    "checked_at": null,
+    "configured": false,
+    "connection": "not_configured",
+    "id": "primary",
+    "server_mismatch": false,
+    "terminal_server": null
+  },
+  "generated_at": "2026-11-25T02:07:27.845522+00:00",
+  "history": [
+    {
+      "created_at": "2026-11-25T02:07:27.832946+00:00",
+      "explicit": true,
+      "gateway_id": "primary",
+      "id": 1,
+      "mode": "disabled",
+      "reason": "parked until qualified",
+      "requested_by": "05ea2f59866c41faad066cbff756e4e1",
+      "version_id": "8a083990295cad3528e71744ec15e4048df11207fba9a9fc8a30be1ad964236a"
+    }
+  ],
+  "locks": {
+    "activation_available": false,
+    "activation_blocked_reason": "Execution locks are enabled",
+    "auto_demo_writes_enabled": false,
+    "broker_writes_locked": true,
+    "kill_switch_engaged": false,
+    "kill_switch_reason": null,
+    "manual_demo_writes_enabled": false,
+    "paper_shadow_enabled": false
+  },
+  "modes": [
+    "disabled",
+    "paper_shadow",
+    "demo_manual",
+    "demo_auto"
+  ],
+  "notice": "The router records which strategy version the MT5 gateway is assigned and in which mode. It never sends an order: while the execution locks hold, only 'disabled' can be recorded.",
+  "reauth_expires_at": "2026-11-25T02:12:27.829530+00:00",
+  "reauth_window_seconds": 300,
+  "recent_refusals": [
+    {
+      "at": "2026-11-25T02:07:27.839260+00:00",
+      "id": 6,
+      "mode": "demo_manual",
+      "reasons": [
+        "phase_lock",
+        "mode_locked",
+        "not_qualified",
+        "broker_incompatible"
+      ],
+      "version_id": "8a083990295cad3528e71744ec15e4048df11207fba9a9fc8a30be1ad964236a"
+    }
+  ],
+  "strategies": [
+    {
+      "assignment": {
+        "created_at": "2026-11-25T02:07:27.832946+00:00",
+        "explicit": true,
+        "gateway_id": "primary",
+        "id": 1,
+        "mode": "disabled",
+        "reason": "parked until qualified",
+        "requested_by": "05ea2f59866c41faad066cbff756e4e1"
+      },
+      "blocked": {
+        "demo_auto": [
+          "phase_lock",
+          "mode_locked",
+          "not_qualified",
+          "broker_incompatible"
+        ],
+        "demo_manual": [
+          "phase_lock",
+          "mode_locked",
+          "not_qualified",
+          "broker_incompatible"
+        ],
+        "paper_shadow": [
+          "phase_lock",
+          "mode_locked",
+          "not_qualified",
+          "broker_incompatible"
+        ]
+      },
+      "compatibility": {
+        "checks": [
+          {
+            "detail": "engine agent_quant_mt5",
+            "id": "engine",
+            "label": "MT5 strategy",
+            "state": "pass"
+          },
+          {
+            "detail": "DEMO on MetaQuotes-Demo",
+            "id": "gateway_account",
+            "label": "Gateway DEMO account known",
+            "state": "pass"
+          },
+          {
+            "detail": "INCOMPATIBLE: the evidence is from Test-Demo; the gateway account is on MetaQuotes-Demo. Evidence of one broker server is never counted for another (IC-2a)",
+            "id": "evidence_server",
+            "label": "Evidence of the gateway's server",
+            "state": "fail"
+          },
+          {
+            "detail": "no PASS backtest trial on MetaQuotes-Demo",
+            "id": "backtest_server",
+            "label": "Backtest PASS on the gateway's server",
+            "state": "fail"
+          },
+          {
+            "detail": "XAUUSD is monitored; its broker symbol is not resolved yet",
+            "id": "symbol",
+            "label": "Instrument served by the gateway",
+            "state": "unknown"
+          },
+          {
+            "detail": "compared only while the gateway is connected to the evidence server and the export recorded the symbol specification",
+            "id": "contract",
+            "label": "Contract matches the evidence",
+            "state": "unknown"
+          }
+        ],
+        "compatible": false,
+        "evidence_servers": [
+          "Test-Demo"
+        ],
+        "gateway_server": "MetaQuotes-Demo",
+        "ready_servers": [
+          "Test-Demo"
+        ],
+        "state": "incompatible"
+      },
+      "engine": "agent_quant_mt5",
+      "instrument": "XAUUSD",
+      "qualification": {
+        "checks": [
+          {
+            "detail": "no backtest trial is recorded",
+            "id": "backtest_pass",
+            "label": "Backtest PASS recorded",
+            "state": "fail"
+          },
+          {
+            "detail": "not available: a backtest trial never contains the hold-out, and no hold-out evaluation is recorded (it needs a separate operator approval)",
+            "id": "holdout_pass",
+            "label": "Hold-out evaluated and passed",
+            "state": "fail"
+          },
+          {
+            "detail": "not available: no forward PAPER record of a strategy version exists (the PAPER ledgers hold AI-signal trades, not router assignments)",
+            "id": "forward_paper",
+            "label": "Forward PAPER: 8 weeks and 100 trades (D-E2)",
+            "state": "fail"
+          }
+        ],
+        "qualified": false
+      },
+      "status": "RESEARCH",
+      "strategy_id": "SF-XAU-M5-MOM-001",
+      "timeframe": "M5",
+      "version_id": "8a083990295cad3528e71744ec15e4048df11207fba9a9fc8a30be1ad964236a",
+      "version_label": "0.3.1"
+    }
+  ]
+}

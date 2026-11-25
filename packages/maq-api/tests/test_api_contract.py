@@ -18,6 +18,7 @@ import os
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,17 @@ from maq_brokers.mt5 import Mt5Broker
 from maq_core.clock import ManualClock
 from maq_markets.binance.testing import FakeBinance
 from tests.fakes.mt5_server import SimulatedTerminal
+
+
+class _SteadyFakeBinance(FakeBinance):
+    """ENG-01 (v03.4.5): candle prices independent of the wall clock. The stock fake moves its prices with the
+    minute of the day, so the crypto PAPER rule ledger opened or skipped a position depending on the day the test
+    ran, and the captured response shape (``open``: empty or not) changed with the calendar. The clock itself stays
+    real (the feed's health check compares the server time with it)."""
+
+    def price_at(self, s: Any, open_ms: int) -> Decimal:
+        return s.price
+
 
 FIXTURES = Path(__file__).resolve().parents[3] / "dashboard" / "src" / "test" / "fixtures"
 UPDATE = os.environ.get("UPDATE_DASHBOARD_FIXTURES") == "1"
@@ -181,7 +193,7 @@ def test_loaded_contract(
     terminal.set_rates(
         "EURUSD", [1.0800 + 0.0002 * ((i * 7) % 11) + 0.00003 * i for i in range(60)]
     )
-    binance = FakeBinance(lambda: int(time.time() * 1000))
+    binance = _SteadyFakeBinance(lambda: int(time.time() * 1000))
     client = make_client(broker_factory=lambda: Mt5Broker(terminal, clock=ManualClock(now)),
                          binance_transport=binance.transport(), binance_enabled=True,
                          binance_reachability_passed="2026-11-22")  # fmt: skip

@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import inspect, select
+from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import ConfigAuditEvent
@@ -27,6 +27,9 @@ _LOCK = threading.Lock()
 
 def _iso(ts: datetime) -> str:
     return ts.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+AUDIT_CHAIN_LOCK = 724002  # pg advisory lock key of the config audit chain (factory chain: 724001)
 
 
 def event_hash(prev_hash: str, *, ts: datetime, actor: str | None, ip: str | None, action: str,
@@ -50,6 +53,10 @@ def append(
     clean = clean if isinstance(clean, dict) else {"value": clean}
     clean = json.loads(json.dumps(clean, default=str))  # what JSON/JSONB will give back
     with _LOCK:  # one writer per process; UNIQUE(prev_hash) refuses a cross-process fork
+        if session.get_bind().dialect.name == "postgresql":
+            # concurrent writers (threads, processes) wait for each other until commit instead of
+            # reading the same head and failing the second transaction with an IntegrityError
+            session.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": AUDIT_CHAIN_LOCK})
         last = session.scalars(
             select(ConfigAuditEvent).order_by(ConfigAuditEvent.id.desc()).limit(1)
         ).first()

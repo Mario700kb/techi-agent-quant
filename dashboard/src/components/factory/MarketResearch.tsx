@@ -81,13 +81,13 @@ function Volatility({ sec }: { sec: Obj }) {
   );
 }
 
-function CostEfficiency({ sec }: { sec: Obj }) {
+function CostEfficiency({ sec, basis }: { sec: Obj; basis?: string }) {
   const usd = obj(sec.round_trip_usd_per_oz_median), atr = obj(sec.round_trip_atr_median), bps = obj(sec.round_trip_bps_median);
   const rows = Object.keys(usd).map((k) => ({ k }));
   const hours = Object.entries(obj(sec.by_utc_hour)).map(([h, v]) => ({ h, v: obj(v) })).sort((a, b) => a.h.localeCompare(b.h));
   const conv = obj(sec.conventions);
   return (
-    <Card title="Cost efficiency (modeled)" subtitle={String(conv.units ?? "")}>
+    <Card title="Cost efficiency (modeled)" subtitle={String(conv.units ?? "")} actions={basis ? <Badge tone="warn">{basis}</Badge> : undefined}>
       <Notice tone="warn" title="Modeled cost profile">
         <span className="block">Spread: {String(conv.spread ?? DASH)}.</span>
         <span className="block">Slippage: {String(conv.slippage ?? DASH)}.</span>
@@ -146,15 +146,24 @@ function Lessons({ sec }: { sec: Obj }) {
   );
 }
 
-export function MarketResearch({ items }: { items: MarketResearchSnapshot[] }) {
+/** The basis of the snapshot's modeled costs, from the recorded source (server and frozen profile row). */
+function costBasis(s: MarketResearchSnapshot): string | undefined {
+  const src = s.source;
+  return src ? `${src.server} ${src.cost_profile.label} (frozen profile, row ${src.cost_profile.row})` : undefined;
+}
+
+function NoSnapshot({ title }: { title: string }) {
+  return (
+    <Card title={title}>
+      <EmptyState compact title="No market-research snapshot recorded">Host command: maq-api factory market-research (dry run unless --execute).</EmptyState>
+    </Card>
+  );
+}
+
+/** ``part="research"`` leaves the cost-efficiency section to the Market Costs tab (shown once, never twice). */
+export function MarketResearch({ items, part = "all" }: { items: MarketResearchSnapshot[]; part?: "all" | "research" }) {
   const s = items[0];
-  if (!s) {
-    return (
-      <Card title="Market research snapshot (in-sample only)">
-        <EmptyState compact title="No market-research snapshot recorded">Host command: maq-api factory market-research (dry run unless --execute).</EmptyState>
-      </Card>
-    );
-  }
+  if (!s) return <NoSnapshot title="Market research snapshot (in-sample only)" />;
   const sec = s.sections ?? {};
   return (
     <div className="space-y-4">
@@ -164,7 +173,7 @@ export function MarketResearch({ items }: { items: MarketResearchSnapshot[] }) {
         <Volatility sec={obj(sec.volatility)} />
       </Grid>
       <Sessions sec={obj(sec.sessions)} costs={obj(sec.cost_efficiency)} />
-      <CostEfficiency sec={obj(sec.cost_efficiency)} />
+      {part === "all" && <CostEfficiency sec={obj(sec.cost_efficiency)} basis={costBasis(s)} />}
       <Horizons sec={obj(sec.horizons)} />
       <Lessons sec={obj(sec.trial_lessons)} />
       <Notice tone="warn" title="Residual risks and limitations">
@@ -172,4 +181,11 @@ export function MarketResearch({ items }: { items: MarketResearchSnapshot[] }) {
       </Notice>
     </div>
   );
+}
+
+/** The cost-efficiency section of the latest snapshot (Market Costs tab). */
+export function MarketCostEfficiency({ items }: { items: MarketResearchSnapshot[] }) {
+  const s = items[0];
+  if (!s) return <NoSnapshot title="Cost efficiency (modeled)" />;
+  return <CostEfficiency sec={obj((s.sections ?? {}).cost_efficiency)} basis={costBasis(s)} />;
 }

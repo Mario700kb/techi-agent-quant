@@ -328,3 +328,64 @@ def test_0011_adds_four_append_only_campaign_tables_and_changes_nothing_else(db_
         assert _triggers(db) == triggers_before
     finally:
         db.engine.dispose()
+
+
+def test_0012_adds_the_append_only_router_table_and_changes_nothing_else(db_url: str) -> None:
+    """0012 (P4 Strategy Router): ``strategy_assignments`` is append-only (UPDATE/DELETE, and
+    TRUNCATE on PostgreSQL, refused); no existing table or trigger changes; the rollback drops only
+    it and keeps the factory records."""
+    from sqlalchemy.exc import DatabaseError, IntegrityError
+
+    config = alembic_config(db_url)
+    command.upgrade(config, "0011")
+    db = Database(db_url)
+    try:
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO factory_strategy_versions (id, strategy_id, version_label, status,"
+                " engine, instrument, timeframe, spec, registered_at) VALUES (:id, 'SF-T', '0.1',"
+                " 'RESEARCH', 'agent_quant_mt5', 'XAUUSD', 'M5', '{}', CURRENT_TIMESTAMP)"), {"id": "d" * 64})  # fmt: skip
+        before = _schema(db, skip_prefix="strategy_")
+        triggers_before = _triggers(db)
+    finally:
+        db.engine.dispose()
+    command.upgrade(config, "0012")
+    db = Database(db_url)
+    try:
+        assert "strategy_assignments" in set(inspect(db.engine).get_table_names())
+        assert _schema(db, skip_prefix="strategy_") == before
+        assert set(triggers_before) <= set(_triggers(db))
+        insert = text(
+            "INSERT INTO strategy_assignments (strategy_version_id, mode, reason, created_at,"
+            " details) VALUES (:v, :m, 'test', CURRENT_TIMESTAMP, '{}')"
+        )
+        with db.engine.begin() as connection:
+            connection.execute(insert, {"v": "d" * 64, "m": "disabled"})
+            gateway = connection.execute(
+                text("SELECT gateway_id FROM strategy_assignments")
+            ).scalar()
+        assert gateway == "primary"  # the server default
+        with pytest.raises(IntegrityError), db.engine.begin() as connection:
+            connection.execute(insert, {"v": "d" * 64, "m": "live"})  # not a router mode
+        refused = ["UPDATE strategy_assignments SET mode = 'demo_auto'",
+                   "DELETE FROM strategy_assignments"]  # fmt: skip
+        if db.engine.dialect.name == "postgresql":
+            refused.append("TRUNCATE strategy_assignments")
+        for statement in refused:
+            with pytest.raises(DatabaseError, match="append-only"), db.engine.begin() as connection:
+                connection.execute(text(statement))
+    finally:
+        db.engine.dispose()
+    command.downgrade(config, "0011")
+    db = Database(db_url)
+    try:
+        assert "strategy_assignments" not in set(inspect(db.engine).get_table_names())
+        with db.engine.connect() as connection:
+            kept = connection.execute(
+                text("SELECT count(*) FROM factory_strategy_versions")
+            ).scalar()
+        assert kept == 1  # the factory records survive the rollback
+        assert _schema(db, skip_prefix="strategy_") == before
+        assert _triggers(db) == triggers_before
+    finally:
+        db.engine.dispose()

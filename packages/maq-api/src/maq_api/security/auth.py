@@ -209,7 +209,12 @@ class AuthService:
         details: dict[str, Any] = {"reason": reason}
         severity = "warning"
         if operator is not None:
-            operator.failed_logins += 1
+            # atomic in SQL: concurrent failures must each count (a read-modify-write lost increments)
+            db.flush()
+            count = db.execute(update(Operator).where(Operator.id == operator.id)
+                               .values(failed_logins=Operator.failed_logins + 1)
+                               .returning(Operator.failed_logins)).scalar_one()  # fmt: skip
+            set_committed_value(operator, "failed_logins", count)
             if operator.failed_logins >= LOCK_THRESHOLD:
                 duration = min(LOCK_BASE * (2**operator.lockouts), LOCK_MAX)
                 operator.locked_until = now + duration
@@ -291,7 +296,11 @@ class AuthService:
             raise AuthError(401, "invalid_pre_auth")
         operator = db.get(Operator, row.operator_id)
         assert operator is not None
-        row.totp_attempts += 1
+        db.flush()
+        attempts = db.execute(update(OperatorSession).where(OperatorSession.id == row.id)
+                              .values(totp_attempts=OperatorSession.totp_attempts + 1)
+                              .returning(OperatorSession.totp_attempts)).scalar_one()  # fmt: skip
+        set_committed_value(row, "totp_attempts", attempts)  # atomic: concurrent tries all count
         if row.totp_attempts > PRE_AUTH_ATTEMPTS or self._locked(operator):
             row.revoked_at = self._clock()
             raise AuthError(401, "invalid_pre_auth")

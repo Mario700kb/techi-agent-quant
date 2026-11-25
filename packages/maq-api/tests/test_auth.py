@@ -705,3 +705,29 @@ def test_rate_limiter_memory_is_bounded_under_a_distributed_attack() -> None:
     for _ in range(10):  # the most recent attacker IP is still limited
         limiter.check("203.0.113.1")
     assert limiter.check("203.0.113.1") is not None
+
+
+def test_concurrent_failures_are_all_counted(make_client: Any) -> None:
+    """Review finding (v03.4.5): two failures computed from the same stale operator row must both count.
+    The counter used to be a read-modify-write, so concurrent wrong passwords lost increments and the
+    lockout threshold could be passed many times over."""
+    from maq_api.db.models import Operator
+
+    client = make_client(authenticated=False)
+    ctx = client.app.state.context
+    with ctx.database.session() as db:
+        ctx.auth.create_admin(db, "racer", "synthetic-test-password-0001")
+    db_a, db_b = ctx.database.session(), ctx.database.session()
+    with db_a as a, db_b as b:
+        op_a = a.scalars(select(Operator).where(Operator.username == "racer")).one()
+        op_b = b.scalars(select(Operator).where(Operator.username == "racer")).one()
+        assert op_a.failed_logins == op_b.failed_logins == 0  # both hold the same stale value
+        ctx.auth._fail(a, op_a, "127.0.0.1", "auth.login_failed", reason="bad password")
+        a.commit()
+        ctx.auth._fail(b, op_b, "127.0.0.1", "auth.login_failed", reason="bad password")
+        b.commit()
+    with ctx.database.session() as db:
+        assert (
+            db.scalars(select(Operator).where(Operator.username == "racer")).one().failed_logins
+            == 2
+        )

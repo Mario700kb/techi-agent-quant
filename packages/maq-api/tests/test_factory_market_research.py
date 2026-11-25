@@ -748,3 +748,53 @@ def test_the_frozen_campaign_snapshot_records_the_market_research_source(
     assert sources["market_research"]["sha256"] == mr.sha256(snap)
     assert sources["exploratory_trials"] == [] and sources["ai_research"] == "excluded"
     assert sources["generation_contexts"][0]["generator_version"] == "techi-generator/3"
+
+
+def test_a_market_campaign_with_an_incompatible_earlier_call_fails_closed(
+    make_client: Callable[..., TestClient],
+) -> None:
+    """SEC-01: a reservation made without the market generator/context (e.g. by an older release that ignored
+    the snapshot) blocks further calls, any generator change and the campaign snapshot."""
+    from maq_api.factory import campaign_results as cr
+
+    client, version, data, _ = _ready_with_lessons(make_client)
+    snap = _snapshot(client, version, data)
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+    with db.session() as s:
+        camp = campaigns.create(s, _prereg(version, snap), "op")
+        legacy = research.build(s, camp) | {}
+        s.add(FactoryGenerationRun(campaign_id=camp.id, kind="reserved", provider="claude", model="claude-opus-5-5",
+                                   cost_usd=0.1, reservation_slot=1,
+                                   details={"generator_version": "techi-generator/2",
+                                            "context": {"format": "techi-generation-context/1"}, "refs": ["tr:25"]}))  # fmt: skip
+        s.add(FactoryGenerationRun(campaign_id=camp.id, kind="failed", provider="claude", model="claude-opus-5-5",
+                                   cost_usd=0.1, reservation_id=None, details={"error": "older release"}))  # fmt: skip
+        assert legacy["context"]["format"] == "techi-generation-context/2"
+    with db.session() as s:
+        camp = campaigns.get(s, "camp-2")
+        assert generator.incompatible_calls(s, camp)
+        with pytest.raises(generator.GenerationError, match="contaminated"):
+            generator.reserve(s, camp)
+        with pytest.raises(generator.GenerationError, match="contaminated"):
+            generator.record_generator_change(s, camp, "an older release was used", "op")
+        with pytest.raises(cr.CampaignRunError, match="without the market generator"):
+            cr.take_snapshot(s, "camp-2", "enginetest0000", "op")
+
+
+def test_a_clean_market_campaign_never_records_a_generator_change(
+    make_client: Callable[..., TestClient],
+) -> None:
+    client, version, data, _ = _ready_with_lessons(make_client)
+    snap = _snapshot(client, version, data)
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+    with db.session() as s:
+        campaigns.create(s, _prereg(version, snap), "op")
+    assert (
+        run(client, "camp-2", FakeModel(answer(proposal(evidence_refs=["mr:sessions"]))))["kind"]
+        == "completed"
+    )
+    with db.session() as s:
+        camp = campaigns.get(s, "camp-2")
+        assert generator.incompatible_calls(s, camp) == []
+        with pytest.raises(generator.GenerationError, match="never changes its generator"):
+            generator.record_generator_change(s, camp, "trying to switch the contract", "op")

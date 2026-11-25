@@ -1268,6 +1268,8 @@ export interface ResearchArtifact {
 }
 export interface ResearchVersionStatus {
   version_id: string; strategy_id: string; version: string; status: string; source: "bundled" | "generated";
+  /** v03.4.5 (read-only): market of the version and the campaign a generated version came from (null: bundled). */
+  instrument?: string; timeframe?: string; campaign?: string | null;
   readiness: { label: "BACKTEST READY" | "NOT READY"; by_server: Record<string, boolean> };
   outcome: { label: string; trial_row: number | null };
   eligibility: { eligible: false; label: "NOT ELIGIBLE"; reason: string };
@@ -1348,4 +1350,84 @@ export interface MarketResearchSnapshot {
   } | null;
   sections: Record<string, Record<string, unknown>> | null;
   limitations: string[] | null;
+}
+
+// ---------------------------------------------------------------- Strategy Router (P4)
+/** P4: the single-MT5 Strategy Router (GET /router). A record only: nothing here can execute. */
+export type RouterMode = "disabled" | "paper_shadow" | "demo_manual" | "demo_auto";
+export type RouterCheckState = "pass" | "fail" | "unknown";
+export interface RouterCheck { id: string; label: string; state: RouterCheckState; detail: string }
+export interface RouterAssignment {
+  mode: RouterMode;
+  /** false: never recorded (the default, disabled). */
+  explicit: boolean;
+  id: number | null;
+  gateway_id: string;
+  requested_by: string | null;
+  reason: string | null;
+  created_at: string | null;
+}
+export interface RouterStrategy {
+  version_id: string;
+  strategy_id: string;
+  version_label: string;
+  status: string;
+  engine: string;
+  instrument: string;
+  timeframe: string;
+  assignment: RouterAssignment;
+  qualification: { qualified: boolean; checks: RouterCheck[] };
+  compatibility: {
+    state: "compatible" | "incompatible" | "unknown";
+    compatible: boolean;
+    gateway_server: string | null;
+    evidence_servers: string[];
+    ready_servers: string[];
+    checks: RouterCheck[];
+  };
+  /** Reason codes per non-disabled mode (empty: nothing blocks it). */
+  blocked: Record<Exclude<RouterMode, "disabled">, string[]>;
+}
+export interface RouterStatus {
+  generated_at: string;
+  gateway: {
+    id: string;
+    configured: boolean;
+    connection: string;
+    checked_at: string | null;
+    account_server: string | null;
+    account_server_source: "terminal" | "broker_account" | null;
+    account_kind: string | null;
+    terminal_server: string | null;
+    active_account_server: string | null;
+    active_account_since: string | null;
+    server_mismatch: boolean;
+  };
+  locks: {
+    broker_writes_locked: boolean;
+    manual_demo_writes_enabled: boolean;
+    auto_demo_writes_enabled: boolean;
+    paper_shadow_enabled: boolean;
+    kill_switch_engaged: boolean;
+    kill_switch_reason: string | null;
+    activation_available: boolean;
+    activation_blocked_reason: string | null;
+  };
+  modes: RouterMode[];
+  strategies: RouterStrategy[];
+  history: Array<RouterAssignment & { version_id: string }>;
+  recent_refusals: Array<{ id: number; at: string; version_id: string | null; mode: RouterMode | null; reasons: string[] }>;
+  notice: string;
+  reauth_expires_at: string | null;
+  reauth_window_seconds: number;
+}
+export interface RouterAssignmentOutcome {
+  accepted: boolean;
+  created: boolean;
+  mode: RouterMode;
+  version_id: string;
+  gateway_id: string;
+  reasons: Array<{ code: string; message: string }>;
+  assignment: RouterAssignment;
+  audit_event_id: number | null;
 }

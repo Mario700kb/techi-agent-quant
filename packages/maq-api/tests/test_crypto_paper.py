@@ -89,11 +89,17 @@ def test_a_buy_risks_one_percent_of_the_usdt_ledger(env: Any) -> None:
     open_(env, btc_signal(sl_price=900.0, tp_price=2000.0))
     (trade,) = rows(env)
     assert trade.engine == SPOT and trade.side == "BUY" and trade.entry_price == 60_000.01
-    # 1 % of 10 000 = 100 USDT at a 900 USDT stop -> 0.11111 BTC, floored to the 0.00001 step
-    assert trade.volume == pytest.approx(0.11111) and trade.risk_money <= 100.0
+    # 1 % of 10 000 = 100 USDT for the 900 USDT move PLUS the taker fees on the entry and on the exit at the
+    # stop (review M-1): per BTC 900 + 0.001 x (60 000.01 + 59 100.01) = 1 019.10 -> 0.09812 BTC (0.00001 step)
+    assert trade.volume == pytest.approx(0.09812) and trade.risk_money <= 100.0
+    stop = trade.stop_loss
+    loss_incl_fees = trade.volume * (trade.entry_price - stop) + 0.001 * trade.volume * (
+        trade.entry_price + stop
+    )
+    assert loss_incl_fees <= 100.0 + 1e-6 and trade.risk_money >= round(loss_incl_fees, 2) - 0.01
     details = trade.details or {}
     assert details["fee_rate"] == 0.001
-    assert details["notional"] == pytest.approx(0.11111 * 60_000.01, abs=0.01)
+    assert details["notional"] == pytest.approx(0.09812 * 60_000.01, abs=0.01)
     assert not details.get("capped_by_cash")  # 6 667 USDT: within the 10 000 of cash
 
 

@@ -229,6 +229,13 @@ class TestPaidResearch:
             json={"confirmation_code": code, "acknowledge_costs": True},
         )
         assert ok.status_code == 200 and ok.json()["cost_acknowledged"] is True
+        # ENG-05: the paid confirmation is attributable in the config audit chain
+        from maq_api.db.models import ConfigAuditEvent
+
+        with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+            events = [(e.action, e.target_id, e.actor_operator_id, (e.details or {}).get("paid_calls"))
+                      for e in db.query(ConfigAuditEvent).filter(ConfigAuditEvent.action == "analysis.paid_run_confirmed")]  # fmt: skip
+        assert len(events) == 1 and events[0][1] == rid and events[0][2] and events[0][3] == 3
         done = wait_done(client, rid)
         assert done["state"] == "completed" and done["data_source"] == "mt5-gateway"
         assert [len(a.calls) for a in factory.agents.values()] == [1, 1, 1]

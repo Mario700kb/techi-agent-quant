@@ -42,7 +42,7 @@ from maq_api.db.models import (
     FactoryTrial,
 )
 from maq_api.factory import campaign as campaigns
-from maq_api.factory import evidence, lifecycle, research
+from maq_api.factory import evidence, generator, lifecycle, research
 from maq_api.factory.spec import load
 from maq_markets.backtest.metrics import expected_max_sharpe
 
@@ -110,6 +110,12 @@ def take_snapshot(
     session: Session, campaign_name: str, engine_commit: str, actor: str | None
 ) -> dict[str, Any]:
     camp = campaigns.get(session, campaign_name)
+    if camp.preregistration.get("research_snapshot") and generator.incompatible_calls(
+        session, camp
+    ):
+        raise CampaignRunError(
+            "a market-research campaign has calls made without the market generator/context: no snapshot"
+        )
     if not lifecycle.frozen(session, camp.id):
         raise CampaignRunError("the campaign must be frozen before its snapshot")
     if _event(session, camp.id, "snapshot") is not None:
@@ -165,6 +171,10 @@ def take_snapshot(
         raise CampaignRunError("the pre-registration excludes AI research, but a generation context holds "
                                f"AI research (runs {ai_in_context or 'with ai refs'}): no snapshot")  # fmt: skip
     market = pre.get("research_snapshot")
+    if market and generator.incompatible_calls(session, camp):
+        raise CampaignRunError(
+            "a market-research campaign has calls made without the market generator/context: no snapshot"
+        )
     if market and any(r.startswith("tr:") for r in sent):
         raise CampaignRunError(
             "a market-research campaign saw exploratory trials with out-of-sample metrics: no snapshot"

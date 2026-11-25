@@ -290,7 +290,7 @@ code reads, add it to the schema too.
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head is 0011: the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head is 0012 (v03.4.5: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Proposed); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter
@@ -320,6 +320,16 @@ code reads, add it to the schema too.
   snapshot's (`window: is_only`), and its generator (`techi-generator/3`, `SYSTEM_MARKET`) sees `ds:*`, `mr:*`,
   `tl:*` only: never a `tr:*` item, an out-of-sample number, a verdict or a gate. Campaigns without a snapshot
   keep the v03.4.3 body and behaviour.
+
+### SF-MTF multi-timeframe research (v03.4.5 P3; docs/phase-3/SF_MTF_MULTI_TIMEFRAME.md)
+- `factory/timeframes.py` (`techi-aggregate/1`) derives M15/H1 from the verified M5 bars: UTC-aligned buckets,
+  complete buckets only (gaps dropped and reported, never filled), never across a given end index/boundary.
+  Derived bars are `broker_verified: false`: never present them as broker M15/H1 data or MT5-parity-verified.
+- `market_research.Frame(5)` must stay equal to the v03.4.4 constants: the M5 snapshot hash is pinned
+  (`test_factory_timeframes.py`). `build_aggregated` splits on M5 FIRST, then aggregates in-sample M5 bars only.
+- `campaign.day_exit_bounds` (M5 288 / M15 96 / H1 24) applies only to non-M5 templates without explicit bounds.
+  `generator.SYSTEM`/`SYSTEM_MARKET` still say M5: a multi-timeframe campaign needs a new generator version and
+  a decided DSR accounting policy first.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
