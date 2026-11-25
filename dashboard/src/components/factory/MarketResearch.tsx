@@ -15,6 +15,24 @@ const short = (h: string | null | undefined) => (h ? `${h.slice(0, 12)}…` : DA
 const day = (iso: string | undefined) => (iso ? iso.slice(0, 16).replace("T", " ") : DASH);
 // fixed display orders (stored JSON objects carry no key order)
 const BUCKETS = ["asia", "asia_london", "london", "london_new_york", "new_york", "off_hours"];
+// v03.4.7 (SF-MTF): statistic keys carry the snapshot's timeframe (m5_ / m15_ / h1_; lag_<k>_bar(s))
+const timeframeOf = (s: MarketResearchSnapshot): string => s.source?.timeframe?.replace("PERIOD_", "") ?? "M5";
+const aggregationOf = (s: MarketResearchSnapshot): Obj => obj((s.source as unknown as Obj | null)?.aggregation);
+const lagEntries = (ac: Obj) =>
+  Object.entries(ac).map(([k, v]) => ({ lag: Number(k.replace(/^lag_(\d+)_bars?$/, "$1")), v }))
+    .filter((e) => Number.isFinite(e.lag)).sort((a, b) => a.lag - b.lag);
+
+/** A derived (M15/H1) snapshot: bars aggregated from the M5 export, never presented as broker data. */
+function DerivedBadge({ s }: { s: MarketResearchSnapshot }) {
+  const t = useT();
+  const agg = aggregationOf(s);
+  if (!agg.method) return null;
+  return (
+    <Badge tone="warn" title={t("bars derived from the M5 export by {method}", { method: String(agg.method) })}>
+      {t("DERIVED {timeframe} · NOT BROKER-VERIFIED", { timeframe: timeframeOf(s) })}
+    </Badge>
+  );
+}
 
 function Identity({ s }: { s: MarketResearchSnapshot }) {
   const t = useT();
@@ -25,6 +43,7 @@ function Identity({ s }: { s: MarketResearchSnapshot }) {
         <Badge tone={s.verified ? "ok" : "bad"}>{s.verified ? "sha256 verified" : "sha256 MISMATCH"}</Badge>
         <Badge tone="info">{s.window === "is_only" ? "IN-SAMPLE ONLY" : s.window ?? DASH}</Badge>
         <Badge tone="neutral">{s.format ?? DASH}</Badge>
+        <DerivedBadge s={s} />
         <span className="num text-xs text-ink-3">{t("snapshot {sha} · row {row} · recorded {at} by {by}", { sha: short(s.sha256), row: s.row, at: day(s.created_at), by: s.recorded_by ?? DASH })}</span>
       </div>
       {src ? (
@@ -54,9 +73,10 @@ function Regimes({ sec }: { sec: Obj }) {
   );
 }
 
-function Sessions({ sec, costs }: { sec: Obj; costs: Obj }) {
+function Sessions({ sec, costs, tf }: { sec: Obj; costs: Obj; tf: string }) {
   const st = useServerText();
   const by = obj(sec.by_bucket), costBy = obj(costs.round_trip_atr_median_by_bucket);
+  const sd = `${tf.toLowerCase()}_return_stdev_bps`;
   const rows = BUCKETS.filter((k) => k in by).map((k) => ({ k, v: obj(by[k]) }));
   return (
     <Card title="Trading sessions (UTC, DST-aware)" subtitle={st(String(sec.buckets ?? ""))}>
@@ -65,7 +85,7 @@ function Sessions({ sec, costs }: { sec: Obj; costs: Obj }) {
         { key: "s", header: "Bars", cell: (r) => pct(r.v.bar_share), align: "right" },
         { key: "r", header: "Median bar range USD", cell: (r) => n(r.v.median_bar_range_usd), align: "right" },
         { key: "m", header: "Share of movement", cell: (r) => pct(r.v.share_of_total_abs_movement), align: "right" },
-        { key: "sd", header: "M5 σ bps", cell: (r) => n(r.v.m5_return_stdev_bps), align: "right" },
+        { key: "sd", header: `${tf} σ bps`, cell: (r) => n(r.v[sd]), align: "right" },
         { key: "c", header: "Round trip / ATR", cell: (r) => n(costBy[r.k], 3), align: "right" },
       ]} />
     </Card>
@@ -80,7 +100,8 @@ function Volatility({ sec }: { sec: Obj }) {
       <Grid className="sm:grid-cols-2">
         <Stat label="ATR14 USD" value={list(sec.atr14_usd_quantiles_p10_p25_p50_p75_p90)} />
         <Stat label="Daily range USD" value={list(sec.daily_range_usd_quantiles_p10_p25_p50_p75_p90, 1)} />
-        <Stat label="|return| autocorrelation" value={t("lag 1: {a} · lag 12: {b} · lag 288: {c}", { a: n(ac.lag_1_bar, 3), b: n(ac.lag_12_bars, 3), c: n(ac.lag_288_bars, 3) })} />
+        <Stat label="|return| autocorrelation" value={lagEntries(ac).map((e) => t("lag {k}: {v}", { k: e.lag, v: n(e.v, 3) })).join(" · ") || DASH}
+          hint={sec.autocorrelation_definition ? <T>lags in bars of the snapshot timeframe, time-based</T> : undefined} />
         <Stat label="Expansion after compression" value={t("{a} vs {b} unconditional", { a: pct(exp.next_block_expansion_share), b: pct(exp.unconditional_expansion_share) })} hint={t("{c} compressed of {n} one-hour blocks", { c: String(exp.compressed_blocks ?? DASH), n: String(exp.blocks ?? DASH) })} />
       </Grid>
     </Card>
@@ -193,7 +214,7 @@ export function MarketResearch({ items, part = "all" }: { items: MarketResearchS
         <Regimes sec={obj(sec.market_regimes)} />
         <Volatility sec={obj(sec.volatility)} />
       </Grid>
-      <Sessions sec={obj(sec.sessions)} costs={obj(sec.cost_efficiency)} />
+      <Sessions sec={obj(sec.sessions)} costs={obj(sec.cost_efficiency)} tf={timeframeOf(s)} />
       {part === "all" && <CostEfficiency sec={obj(sec.cost_efficiency)} basis={costBasis(s)} />}
       <Horizons sec={obj(sec.horizons)} />
       <Lessons sec={obj(sec.trial_lessons)} />
