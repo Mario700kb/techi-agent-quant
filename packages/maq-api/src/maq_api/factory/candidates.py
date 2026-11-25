@@ -120,6 +120,33 @@ class AiAnswerContract(_Model):
     candidates: Annotated[list[AiCandidate], Field(min_length=1, max_length=10)]
 
 
+# --------------------------------------------------------------------------- techi-generator/4 contract
+# v03.4.7 (SF-MTF): the same fields, types and bounds as above; only the time limit is described in bars of
+# the TEMPLATE timeframe (TIMEFRAME in the request). The parser validates with AiCandidate (identical
+# fields); these models exist so that the contract sent with a v4 request says what it means. The v2/v3
+# contract above is unchanged byte for byte (pinned).
+class AiExitsTf(AiExits):
+    """Exits in multiples of atr14 of the template timeframe's bar; a stop is required, and a take profit or a
+    time limit."""
+
+    max_bars: int | None = Field(
+        default=None, description="time limit in bars of the template timeframe (TIMEFRAME)"
+    )
+
+
+class AiCandidateTf(AiCandidate):
+    """One candidate strategy (closed: an extra key refuses the candidate; the system assigns every id)."""
+
+    exits: AiExitsTf
+
+
+class AiAnswerContractTf(_Model):
+    """The techi-generator/4 response contract (multi-timeframe): ``AiAnswerContract`` with the time limit
+    in bars of the template timeframe."""
+
+    candidates: Annotated[list[AiCandidateTf], Field(min_length=1, max_length=10)]
+
+
 # --------------------------------------------------------------------------- semantic validation
 def _operand_class(name: str, allowed: set[str]) -> str | None:
     if name in PRICE and (name in ("open", "high", "low", "close") or name in allowed):
