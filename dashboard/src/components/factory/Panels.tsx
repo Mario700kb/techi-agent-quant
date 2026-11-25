@@ -9,6 +9,7 @@ import { Badge, Button, Card, cx, DataTable, EmptyState, Grid, KeyValue, Notice,
 import { CampaignPanel, researchSources } from "./Campaigns";
 import { MarketResearch } from "./MarketResearch";
 import {
+  dsrNum,
   Activity, BenchmarkAndCosts, CampaignBudget, Connectivity, GateMatrix, Kpis, Leaderboard, num, Performance,
   Pipeline, Provenance, short, StageLegend,
 } from "./Research";
@@ -180,7 +181,7 @@ function TrialsTable({ backtests, selected, onSelect }: { backtests: ResearchBac
           { key: "sv", header: "Server", hideBelow: "lg", cell: (b) => b.server ?? DASH },
           { key: "v", header: "Verdict", cell: (b) => <Badge tone={b.verdict === "PASS" ? "ok" : b.verdict === "FAIL" ? "bad" : "warn"}>{b.verdict}</Badge> },
           { key: "n", header: "Configurations / gate runs", align: "right", cell: (b) => <span className="num">{b.runs} / {b.gate_runs}</span> },
-          { key: "d", header: "Corrected DSR (N · max)", align: "right", hideBelow: "md", cell: (b) => <span className="num text-xs">{b.corrected_dsr_n ?? DASH} · {num(b.corrected_dsr_max, 6)}</span> },
+          { key: "d", header: "Corrected DSR (N · max over configurations)", align: "right", hideBelow: "md", cell: (b) => <span className="num text-xs">{b.corrected_dsr_n ?? DASH} · {dsrNum(b.corrected_dsr_max)}</span> },
           { key: "t", header: "Recorded", hideBelow: "lg", cell: (b) => <Timestamp iso={b.created_at} /> },
         ]} />
     </Card>

@@ -35,7 +35,14 @@ export function num(value: number | null | undefined, digits = 2): string {
 
 /** The corrected DSR is stored to 12 decimals: an exact 0 means "below 1e-12", never zero. */
 function dsrText(value: number | null | undefined): string {
-  return value === 0 ? "<1e-12" : num(value, 6);
+  return value === 0 ? "<1e-12" : dsrNum(value);
+}
+
+/** F-06: one format in a DSR column: an exponent below 1e-3 (never a rounded 0.000001), else 6 decimals. */
+export function dsrNum(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return DASH;
+  if (value === 0) return "<1e-12";
+  return Math.abs(value) < 1e-3 ? value.toExponential(2) : value.toFixed(6);
 }
 
 export function short(hash: string | null | undefined): string {
@@ -135,7 +142,7 @@ export function GateMatrix({ bt }: { bt: ResearchBacktest }) {
   const t = useT();
   return (
     <Card title={t("G1–G5 acceptance matrix · {strategy} v{version}", { strategy: bt.strategy_id ?? "", version: bt.version ?? "" })}
-      subtitle={t("Trial row {row} · {verdict} · corrected DSR N = {n}, max {max}", { row: bt.row, verdict: bt.verdict, n: bt.corrected_dsr_n ?? DASH, max: num(bt.corrected_dsr_max, 6) })}>
+      subtitle={t("Trial row {row} · {verdict} · corrected DSR N = {n}, max over all configurations {max}", { row: bt.row, verdict: bt.verdict, n: bt.corrected_dsr_n ?? DASH, max: dsrNum(bt.corrected_dsr_max) })}>
       <div className="max-w-full overflow-x-auto" role="region" aria-label={t("Acceptance matrix")} tabIndex={0}>
         <table className="w-full border-collapse text-xs">
           <thead>
@@ -210,7 +217,7 @@ export function Performance({ bt, artifact }: { bt: ResearchBacktest | undefined
   const base = bt?.series.find((s) => s.slippage === 0.1) ?? bt?.series[0];
   const oos = base?.out_of_sample?.daily ?? [];
   const equity = [{ name: t("Equity (OOS)"), className: "stroke-sky-400", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[1]) })) }];
-  const drawdown = [{ name: t("Drawdown % (OOS)"), className: "stroke-rose-400", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[2]) })) }];
+  const drawdown = [{ name: t("Drawdown % (OOS, daily close)"), className: "stroke-rose-400", points: oos.map((d) => ({ t: Date.parse(String(d[0])), v: Number(d[2]) })) }];
   const run = artifact?.gate_runs.find((r) => r.slippage === 0.1) ?? artifact?.gate_runs[0];
   const own = base?.out_of_sample?.monthly_net;
   const months: Array<[string, number, "in" | "out"]> = own
@@ -297,7 +304,7 @@ export function BenchmarkAndCosts({ bt, artifact }: { bt: ResearchBacktest; arti
             { key: "g", header: "Gate run", cell: (x) => `${x.scenario} / s=${x.slippage.toFixed(2)}` },
             { key: "s", header: "Spread", cell: (x) => num(x.c?.spread), align: "right" },
             { key: "l", header: "Slippage", cell: (x) => num(x.c?.slippage), align: "right" },
-            { key: "w", header: "Swap", cell: (x) => num(x.c?.swap), align: "right" },
+            { key: "w", header: "Swap (P&L, − = charged)", cell: (x) => num(x.c?.swap), align: "right" },
             { key: "c", header: "Commission", cell: (x) => num(x.c?.commission), align: "right" },
           ]} />
         )}
@@ -428,7 +435,7 @@ export function CostProfiles({ data }: { data: ResearchOverview }) {
         { key: "v", header: "Evidence", cell: (p) => <Badge tone={p.verdict === "PASS" ? "info" : "neutral"}>{p.verdict}</Badge> },
         { key: "p50", header: "p50", cell: (p) => num(p.overall?.p50 ?? p.overall?.median), align: "right" },
         { key: "p95", header: "p95", cell: (p) => num(p.overall?.p95), align: "right" },
-        { key: "m", header: "Markup", hideBelow: "md", cell: (p) => <span className="num text-xs">{markupText(p.markup)}</span> },
+        { key: "m", header: "Markup", hideBelow: "md", wrap: true, cell: (p) => <span className="num text-xs [overflow-wrap:anywhere]">{markupText(p.markup)}</span> },
         { key: "rp", header: "Representativeness", hideBelow: "lg", cell: (p) => p.representativeness ?? DASH },
         { key: "h", header: "Profile", cell: (p) => <span className="num text-xs">{short(p.profile_sha256)}</span> },
       ]} />

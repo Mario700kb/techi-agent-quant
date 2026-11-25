@@ -1892,4 +1892,8 @@ export const SQ: Record<string, string> = {
   "DISABLED@writes": "TË ÇAKTIVIZUARA",
   "not configured@mt5": "i pakonfiguruar",
   "Unavailable@items": "Të padisponueshme",
+  "Swap (P&L, − = charged)": "Swap (P&L, − = e ngarkuar)",
+  "Drawdown % (OOS, daily close)": "Drawdown % (OOS, mbyllja ditore)",
+  "Trial row {row} · {verdict} · corrected DSR N = {n}, max over all configurations {max}": "Rreshti i provës {row} · {verdict} · DSR i korrigjuar N = {n}, maks. mbi të gjitha konfigurimet {max}",
+  "Corrected DSR (N · max over configurations)": "DSR i korrigjuar (N · maks. mbi konfigurimet)",
 };
