@@ -7,13 +7,14 @@
 // function that could request them.
 
 import { CheckCircle2, CircleHelp, Lock, Waypoints, XCircle } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { routerApi } from "../api/client";
 import { useStrategyRouter } from "../api/hooks";
 import type { RouterCheck, RouterMode, RouterStatus, RouterStrategy } from "../api/types";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, EmptyState, KeyValue, Notice, PageHeader, QueryView, StatusPill, Timestamp } from "../components/ui";
 import { T, useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 import type { Tone } from "../lib/status";
 
 const LOCKS_REASON = "Execution locks are enabled";
@@ -30,6 +31,7 @@ const REASON_TEXT: Record<string, string> = {
   kill_switch: "The kill switch is engaged",
   not_qualified: "Not qualified",
   broker_incompatible: "Broker not compatible",
+  broker_unknown: "Broker compatibility unknown",
 };
 const COMPAT: Record<RouterStrategy["compatibility"]["state"], { tone: Tone; label: string }> = {
   compatible: { tone: "ok", label: "COMPATIBLE" },
@@ -77,19 +79,28 @@ function lockBadge(on: boolean, onLabel: string, offLabel: string, onTone: Tone,
 }
 
 function GatewayCard({ data }: { data: RouterStatus }) {
+  const t = useT();
+  const st = useServerText();
   const g = data.gateway;
   const l = data.locks;
   const source = g.account_server_source === "terminal" ? "read from the terminal" : g.account_server_source === "broker_account" ? "the active DEMO account record" : null;
   return (
     <Card title="MT5 gateway" subtitle="The single gateway of this installation (primary)" actions={<Waypoints className="size-4 text-ink-3" aria-hidden />}>
       <div className="grid gap-4 lg:grid-cols-2">
-        <section aria-label="Gateway">
+        <section aria-label={t("Gateway")}>
           <KeyValue items={[
             ["Gateway", g.id],
             ["Configured", <Badge key="c" tone={g.configured ? "ok" : "neutral"}>{g.configured ? "YES" : "NO"}</Badge>],
             ["Connection", <StatusPill key="s" state={g.connection} />],
             ["Account server", g.account_server ? <span key="a">{g.account_server}{source && <span className="ml-1 text-xs text-ink-3">(<T>{source}</T>)</span>}</span> : <T>unknown</T>],
             ["Account type", g.account_kind ? <Badge key="k" tone={g.account_kind === "demo" ? "info" : "bad"}>{g.account_kind.toUpperCase()}</Badge> : <T>unknown</T>],
+            ...(g.terminal_live === undefined ? [] : [["Terminal identity", (
+              <span key="i" className="inline-flex flex-wrap items-center justify-end gap-1">
+                <Badge tone={g.terminal_live ? "ok" : "warn"}>{g.terminal_live ? "LIVE" : t("NOT CONFIRMED")}</Badge>
+                {!g.terminal_live && g.terminal_reason && <span className="text-xs text-ink-3">{st(g.terminal_reason, g.terminal_reason_msg)}</span>}
+                {!g.terminal_live && g.last_terminal_server && <span className="text-xs text-ink-3">{t("last seen on {server}, not confirmed", { server: g.last_terminal_server })}</span>}
+              </span>
+            )] as [string, ReactNode]]),
             ["Checked", <Timestamp key="t" iso={g.checked_at} />],
           ]} />
           {g.server_mismatch && (
@@ -100,7 +111,7 @@ function GatewayCard({ data }: { data: RouterStatus }) {
             </div>
           )}
         </section>
-        <section aria-label="Execution locks">
+        <section aria-label={t("Execution locks")}>
           <KeyValue items={[
             ["BROKER_WRITES_LOCKED", lockBadge(l.broker_writes_locked, "LOCKED", "LIFTED", "bad", "warn")],
             ["Manual DEMO writes", lockBadge(l.manual_demo_writes_enabled, "ON", "OFF", "warn", "neutral")],
@@ -150,6 +161,7 @@ const STATE_ICON = {
 
 function Checklist({ title, checks }: { title: string; checks: RouterCheck[] }) {
   const t = useT();
+  const st = useServerText();
   return (
     <section aria-label={t(title)}>
       <h3 className="mb-2 text-xs font-semibold tracking-wide text-ink-3"><T>{title}</T></h3>
@@ -161,7 +173,7 @@ function Checklist({ title, checks }: { title: string; checks: RouterCheck[] }) 
               <Icon className={`mt-0.5 size-4 shrink-0 ${className}`} aria-label={t(label)} />
               <div className="min-w-0">
                 <div className="text-ink"><T>{c.label}</T></div>
-                <div className="text-xs text-ink-3 [overflow-wrap:anywhere]">{c.detail}</div>
+                <div className="text-xs text-ink-3 [overflow-wrap:anywhere]">{st(c.detail, c.detail_msg)}</div>
               </div>
             </li>
           );
@@ -197,7 +209,7 @@ function StrategyCard({ strategy, locks, ask }: { strategy: RouterStrategy; lock
   return (
     <Card title={name} subtitle={`${strategy.instrument} ${strategy.timeframe} · ${strategy.status} · ${strategy.version_id.slice(0, 12)}`}
       actions={<Badge tone={a.mode === "disabled" ? "neutral" : "warn"}>{MODE_LABEL[a.mode]}</Badge>}>
-      <div className="space-y-4" role="region" aria-label={`Router strategy ${name}`}>
+      <div className="space-y-4" role="region" aria-label={t("Router strategy {name}", { name })}>
         <p className="text-xs text-ink-3">
           {a.explicit
             ? <>{t("Recorded")} <Timestamp iso={a.created_at} />{a.reason ? ` · ${a.reason}` : ""}</>
@@ -207,13 +219,13 @@ function StrategyCard({ strategy, locks, ask }: { strategy: RouterStrategy; lock
           <Checklist title="Qualification" checks={strategy.qualification.checks} />
           <Checklist title="Broker compatibility" checks={strategy.compatibility.checks} />
         </div>
-        <form onSubmit={submit} aria-label={`Record assignment for ${name}`} className="space-y-3 border-t border-line pt-3">
+        <form onSubmit={submit} aria-label={t("Record assignment for {name}", { name })} className="space-y-3 border-t border-line pt-3">
           <label className="block text-xs text-ink-3"><T>Reason</T>
             <input className={FIELD} required minLength={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)}
               placeholder={t("Why this assignment (kept in the audit log)")} />
           </label>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" tone="primary" disabled={reason.trim().length < 3}>Record DISABLED assignment</Button>
+            <Button type="submit" tone="primary" disabled={reason.trim().length < 3}><T>Record DISABLED assignment</T></Button>
             {ACTIVE_MODES.map((mode) => {
               const why = blockedReason(strategy, mode, locks);
               return (
@@ -235,11 +247,12 @@ function StrategyCard({ strategy, locks, ask }: { strategy: RouterStrategy; lock
 }
 
 function HistoryCard({ data }: { data: RouterStatus }) {
+  const t = useT();
   const names = new Map(data.strategies.map((s) => [s.version_id, `${s.strategy_id} v${s.version_label}`]));
   return (
     <Card title="Audit trail" subtitle="Recorded assignments and refused requests (append-only)">
       <div className="grid gap-4 lg:grid-cols-2">
-        <section aria-label="Recorded assignments">
+        <section aria-label={t("Recorded assignments")}>
           <h3 className="mb-2 text-xs font-semibold tracking-wide text-ink-3"><T>Recorded assignments</T></h3>
           {data.history.length === 0 ? <EmptyState compact title="Nothing recorded yet" /> : (
             <ul className="space-y-1.5 text-sm">
@@ -253,7 +266,7 @@ function HistoryCard({ data }: { data: RouterStatus }) {
             </ul>
           )}
         </section>
-        <section aria-label="Refused requests">
+        <section aria-label={t("Refused requests")}>
           <h3 className="mb-2 text-xs font-semibold tracking-wide text-ink-3"><T>Refused requests</T></h3>
           {data.recent_refusals.length === 0 ? <EmptyState compact title="No refused request" /> : (
             <ul className="space-y-1.5 text-sm">
@@ -261,7 +274,7 @@ function HistoryCard({ data }: { data: RouterStatus }) {
                 <li key={r.id} className="flex flex-wrap items-center gap-2">
                   <Badge tone="bad">{r.mode ? MODE_LABEL[r.mode] : "?"}</Badge>
                   <span className="text-ink">{(r.version_id && names.get(r.version_id)) ?? r.version_id?.slice(0, 12)}</span>
-                  <span className="text-xs text-ink-3"><Timestamp iso={r.at} /> · {r.reasons.join(", ")}</span>
+                  <span className="text-xs text-ink-3"><Timestamp iso={r.at} /> · {r.reasons.map((c) => t(REASON_TEXT[c] ?? c)).join(", ")}</span>
                 </li>
               ))}
             </ul>

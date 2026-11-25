@@ -173,20 +173,100 @@ out-of-sample results are withheld on purpose. Prefer"""),
 
 SYSTEM_MARKET = _market_system()
 
+# v03.4.7 (SF-MTF): the multi-timeframe generator. It is chosen ONLY by an explicit pre-registration field
+# (``generator: techi-generator/4``), never by default; techi-generator/2 and /3 are unchanged byte for byte.
+GENERATOR_VERSION_MTF = "techi-generator/4"
+MTF_CONTEXT_FORMAT = "techi-generation-context/3"
+GENERATOR_TIMEFRAMES_MTF = ("M5", "M15", "H1")  # timeframes.minutes_of; the research-supported ones
+BAR_MINUTES = {"M5": 5, "M15": 15, "H1": 60}
+
+
+def _basis(timeframe: str) -> str:
+    if timeframe == "M5":
+        return "the broker's own exported M5 bars"
+    return (f"{timeframe} bars DERIVED from the broker's M5 bars (complete buckets only; not broker-verified "
+            f"{timeframe} data)")  # fmt: skip
+
+
+def system_mtf(timeframe: str) -> str:
+    """SYSTEM for techi-generator/4: SYSTEM_MARKET (the same contract, grammar and rules) with every M5-specific
+    sentence replaced by one about the template timeframe. Deterministic per timeframe."""
+    if timeframe not in GENERATOR_TIMEFRAMES_MTF:
+        raise GenerationError(
+            f"{GENERATOR_VERSION_MTF} writes M5, M15 or H1 strategies, not {timeframe!r}"
+        )
+    minutes = BAR_MINUTES[timeframe]
+    per_day = 1440 // minutes
+    text = SYSTEM_MARKET
+    replacements = (
+        ("You propose candidate trading strategies for XAUUSD on M5 bars (scalping and intraday) as DATA in a\n"
+         "closed JSON format.",
+         f"You propose candidate trading strategies for XAUUSD on {timeframe} bars ({minutes}-minute bars: TIMEFRAME\n"
+         f"and BAR_MINUTES in the request; {_basis(timeframe)}) as DATA in a closed JSON format."),
+        ("inside EXIT_BOUNDS (distances are multiples of atr14; a stop is always required, and a\n"
+         "  take profit or a time limit).",
+         f"inside EXIT_BOUNDS (distances are multiples of atr14 of the {timeframe} bar; max_bars counts\n"
+         f"  {timeframe} bars: 1 bar = {minutes} minutes, one day = {per_day} bars; a stop is always required, and\n"
+         "  a take profit or a time limit)."),
+        ("weekend_close_buffer_minutes.\n",
+         f"weekend_close_buffer_minutes (in minutes; checked at the entry instant, the open of a {timeframe} bar).\n"),
+        ("On M5 these costs are material against the typical move (compare mr:horizons and\n"
+         "ds:atr14_usd_quantiles_p10_p50_p90).",
+         "The round trip in USD does not depend on the bar length; compare it with the typical move over\n"
+         "the holding time a hypothesis needs (mr:horizons, the cost_by_horizon of mr:directional_balance and\n"
+         f"ds:atr14_usd_quantiles_p10_p50_p90 of the {timeframe} bars)."),
+        ("trial_lessons (tl:*) lists the rules already tested in this\nprogram with",
+         "trial_lessons (tl:*) lists the rules already tested in this\nprogram family (each item names its "
+         "timeframe: its max_bars counts bars of THAT timeframe) with"),
+        ("and decide the actual rules yourself.",
+         "and decide the actual rules yourself.\nmr:directional_balance describes the direction of the in-sample "
+         "window (bullish, bearish and\nsideways days, the drift per horizon): one period with its own drift, a "
+         "limitation of the\nevidence and not a signal; state in regime_assumptions which regime a hypothesis "
+         "targets."),
+    )  # fmt: skip
+    for old, new in replacements:
+        if text.count(old) != 1:
+            raise RuntimeError(
+                f"the {GENERATOR_VERSION_MTF} system prompt could not replace: {old[:60]!r}"
+            )
+        text = text.replace(old, new)
+    return text
+
 
 def is_market(camp: FactoryCampaign) -> bool:
     return bool(camp.preregistration.get("research_snapshot"))
 
 
+def mtf_timeframe(pre: dict[str, Any]) -> str | None:
+    """The template timeframe of a techi-generator/4 campaign (None for every other campaign)."""
+    gen = pre.get("generator")
+    if isinstance(gen, dict) and gen.get("version") == GENERATOR_VERSION_MTF:
+        return str(gen["timeframe"])
+    return None
+
+
+def version_of(pre: dict[str, Any]) -> str:
+    if mtf_timeframe(pre) is not None:
+        return GENERATOR_VERSION_MTF
+    return GENERATOR_VERSION_MARKET if pre.get("research_snapshot") else GENERATOR_VERSION
+
+
 def system_prompt(camp: FactoryCampaign) -> str:
+    tf = mtf_timeframe(camp.preregistration)
+    if tf is not None:
+        return system_mtf(tf)
     return SYSTEM_MARKET if is_market(camp) else SYSTEM
 
 
 def generator_version(camp: FactoryCampaign) -> str:
-    return GENERATOR_VERSION_MARKET if is_market(camp) else GENERATOR_VERSION
+    return version_of(camp.preregistration)
 
 
 MARKET_CONTEXT_FORMAT = "techi-generation-context/2"
+
+
+def context_format(camp: FactoryCampaign) -> str:
+    return MTF_CONTEXT_FORMAT if mtf_timeframe(camp.preregistration) else MARKET_CONTEXT_FORMAT
 
 
 def incompatible_calls(session: Session, camp: FactoryCampaign) -> list[int]:
@@ -194,11 +274,15 @@ def incompatible_calls(session: Session, camp: FactoryCampaign) -> list[int]:
     generator and the in-sample market context (e.g. by an older release that ignored the snapshot)."""
     if not is_market(camp):
         return []
+    version, fmt = (
+        generator_version(camp),
+        context_format(camp),
+    )  # v03.4.7: /3 + context/2 or /4 + context/3
     rows = session.scalars(select(FactoryGenerationRun).where(
         FactoryGenerationRun.campaign_id == camp.id, FactoryGenerationRun.kind == "reserved"))  # fmt: skip
     return [g.id for g in rows
-            if (g.details or {}).get("generator_version") != GENERATOR_VERSION_MARKET
-            or ((g.details or {}).get("context") or {}).get("format") != MARKET_CONTEXT_FORMAT]  # fmt: skip
+            if (g.details or {}).get("generator_version") != version
+            or ((g.details or {}).get("context") or {}).get("format") != fmt]  # fmt: skip
 
 
 def require_market_integrity(session: Session, camp: FactoryCampaign) -> None:
@@ -213,30 +297,48 @@ def require_market_integrity(session: Session, camp: FactoryCampaign) -> None:
 GENERATOR_TIMEFRAMES = ("M5",)  # SYSTEM / SYSTEM_MARKET describe M5 bars and M5 exit bounds
 
 
-def require_generator_timeframe(timeframe: str | None) -> None:
+def require_generator_timeframe(timeframe: str | None, version: str | None = None) -> None:
     """v03.4.6 (review INFO-1): the generator prompts and the answer schema speak of M5 bars, so a paid
     call for an M15/H1 template would ask for M5 numbers. Refused (before the reservation, nothing is
-    paid) until a generator version for that timeframe and a DSR accounting policy exist."""
+    paid) until a generator version for that timeframe and a DSR accounting policy exist. v03.4.7: only
+    techi-generator/4 (chosen explicitly at pre-registration) writes M15/H1 strategies."""
+    if version == GENERATOR_VERSION_MTF:
+        if timeframe not in GENERATOR_TIMEFRAMES_MTF:
+            raise GenerationError(f"{GENERATOR_VERSION_MTF} writes M5, M15 or H1 strategies, not "
+                                  f"{timeframe or 'unknown'}")  # fmt: skip
+        return
     if timeframe not in GENERATOR_TIMEFRAMES:
         raise GenerationError(f"the generator ({GENERATOR_VERSION_MARKET}) writes M5 strategies only; a "
                               f"{timeframe or 'unknown'} template needs a new generator version first")  # fmt: skip
 
 
-def answer_schema() -> dict[str, Any]:
-    """The response contract: generated from the parser's models, never maintained by hand."""
+def answer_schema(version: str | None = None) -> dict[str, Any]:
+    """The response contract: generated from the parser's models, never maintained by hand. v03.4.7:
+    techi-generator/4 sends ``AiAnswerContractTf`` (time limit in bars of the template timeframe)."""
+    if version == GENERATOR_VERSION_MTF:
+        return cands.AiAnswerContractTf.model_json_schema()
     return cands.AiAnswerContract.model_json_schema()
 
 
-def schema_sha256() -> str:
-    return campaigns.canonical_sha(answer_schema())
+def schema_sha256(version: str | None = None) -> str:
+    return campaigns.canonical_sha(answer_schema(version))
 
 
-def provider_schema() -> dict[str, Any]:
+def provider_schema(version: str | None = None) -> dict[str, Any]:
     """The contract in the form the provider's structured outputs accept (the SDK moves the
     constraints it cannot enforce into descriptions; the parser still enforces all of them)."""
     import anthropic
 
-    return anthropic.transform_schema(answer_schema())
+    return anthropic.transform_schema(answer_schema(version))
+
+
+def provider_request(model: str, max_tokens: int, system: str, prompt: str,
+                     schema: dict[str, Any] | None) -> dict[str, Any]:  # fmt: skip
+    """The exact keyword arguments ``api_agents.claude_structured_completion`` passes to the Messages API
+    (one call, no retry; the same function builds both). Building it sends nothing."""
+    from maq_api.services.api_agents import structured_request
+
+    return structured_request(model, max_tokens, system, prompt, schema)
 
 
 class GenerationError(RuntimeError):
@@ -271,12 +373,16 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
     if len(raw.encode()) > pre["budget"]["max_context_bytes"]:
         raise GenerationError(f"the research context is {len(raw.encode())} bytes; the limit is "
                               f"{pre['budget']['max_context_bytes']}")  # fmt: skip
+    tf = mtf_timeframe(pre)
+    head = ([f"TIMEFRAME = {json.dumps(tf)}", f"BAR_MINUTES = {BAR_MINUTES[tf]}",
+             f"BARS_PER_DAY = {1440 // BAR_MINUTES[tf]}"] if tf is not None else [])  # fmt: skip
     prompt = "\n".join([
+        *head,
         "ALLOWED_INDICATORS = " + json.dumps(pre["parity_indicators"], sort_keys=True),
         "EXIT_BOUNDS = " + json.dumps(pre["exit_bounds"], sort_keys=True),
         "FAMILIES = " + json.dumps(list(cands.FAMILIES)),
         f"MAX_CANDIDATES_THIS_CALL = {candidates_this_call(session, camp)}",
-        "ANSWER_JSON_SCHEMA = " + json.dumps(answer_schema(), sort_keys=True, separators=(",", ":")),
+        "ANSWER_JSON_SCHEMA = " + json.dumps(answer_schema(version_of(pre)), sort_keys=True, separators=(",", ":")),
         "RESEARCH (quoted JSON data) = " + json.dumps(raw),
     ])  # fmt: skip
     return prompt, context, refs
@@ -308,7 +414,15 @@ def reserve(
     ).first()
     require_market_integrity(session, camp)  # SEC-01: before any other check (fail closed)
     template = session.get(FactoryStrategyVersion, camp.template_version_id)
-    require_generator_timeframe(template.timeframe if template is not None else None)
+    timeframe = template.timeframe if template is not None else None
+    require_generator_timeframe(timeframe, generator_version(camp))
+    mtf = mtf_timeframe(camp.preregistration)
+    if (
+        mtf is not None and mtf != timeframe
+    ):  # the timeframe bound at pre-registration must be the template's
+        raise GenerationError(
+            f"the campaign's generator is bound to {mtf}, the template is {timeframe}"
+        )
     left = _remaining(session, camp)
     state = left["state"]
     if state["frozen"]:
@@ -328,7 +442,7 @@ def reserve(
                               f"{version} first (maq-api factory generator-change --execute)")  # fmt: skip
     pre = camp.preregistration
     prompt, context, refs = build_prompt(session, camp)
-    schema_chars = len(json.dumps(provider_schema())) if STRUCTURED_OUTPUT else 0
+    schema_chars = len(json.dumps(provider_schema(version))) if STRUCTURED_OUTPUT else 0
     estimate = estimate_usd(
         pre["model"], len(system) + len(prompt) + schema_chars, pre["budget"]["max_output_tokens"]
     )
@@ -339,8 +453,12 @@ def reserve(
                "prompt_sha256": hashlib.sha256((system + "\n" + prompt).encode()).hexdigest(),
                "context_sha256": campaigns.canonical_sha(context), "context": context, "refs": refs,
                "system_prompt_sha256": hashlib.sha256(system.encode()).hexdigest(),
-               "generator_version": version, "schema_sha256": schema_sha256(),
+               "generator_version": version, "schema_sha256": schema_sha256(version),
                "structured_output": STRUCTURED_OUTPUT, "candidates_this_call": candidates_this_call(session, camp)}  # fmt: skip
+    if (
+        mtf is not None
+    ):  # v03.4.7: the request's bindings (v2/v3 reservations keep exactly their keys)
+        details["binding"] = binding(camp, template, context)
     row = FactoryGenerationRun(campaign_id=camp.id, kind="reserved", provider=pre["provider"],
                                model=pre["model"], details=details, cost_usd=estimate,
                                reservation_slot=state["calls_used"] + 1)  # fmt: skip
@@ -353,6 +471,52 @@ def reserve(
             "a concurrent generation reserved this call: nothing was called"
         ) from None
     return row, prompt, context, refs
+
+
+def binding(camp: FactoryCampaign, template: Any, context: dict[str, Any]) -> dict[str, Any]:
+    """v03.4.7 (techi-generator/4): what every candidate of the call is bound to: generator version, strategy
+    schema version, timeframe and bar basis, dataset, research snapshot, indicator definitions, cost profile
+    and the pre-registration."""
+    pre = camp.preregistration
+    gen = pre["generator"]
+    mr = (context.get("market_research") or {}) if isinstance(context, dict) else {}
+    return {"generator_version": GENERATOR_VERSION_MTF, "schema_sha256": schema_sha256(GENERATOR_VERSION_MTF),
+            "strategy_format": (template.spec or {}).get("format") if template is not None else None,
+            "template_version_id": camp.template_version_id, "timeframe": gen["timeframe"],
+            "bar_minutes": gen["bar_minutes"], "bars_basis": gen["bars_basis"],
+            "dataset_sha256": camp.dataset_id, "research_snapshot_sha256": pre["research_snapshot"]["sha256"],
+            "research_format": gen["research_format"],
+            "bars_sha256": (mr.get("bars_basis") or {}).get("bars_sha256"),
+            "indicator_definitions_sha256": campaigns.canonical_sha(pre["parity_indicators"]),
+            "cost_profile": mr.get("cost_profile"), "preregistration_sha256": camp.preregistration_sha256}  # fmt: skip
+
+
+def preview(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
+    """v03.4.7: every check of the next paid call and its exact provider request, WITHOUT calling anything.
+    ``reserve`` runs (budget, generator, timeframe, context limits, cost estimate) and writes its reservation
+    row in a savepoint that is always rolled back; the caller rolls the session back too. Free and offline:
+    no provider, not even a token-counting endpoint, is contacted."""
+    nested = session.begin_nested()
+    try:
+        row, prompt, _context, refs = reserve(session, camp)
+        details = dict(row.details or {})
+    finally:
+        nested.rollback()
+    version, system = generator_version(camp), system_prompt(camp)
+    pre = camp.preregistration
+    schema = provider_schema(version) if STRUCTURED_OUTPUT else None
+    request = provider_request(
+        pre["model"], pre["budget"]["max_output_tokens"], system, prompt, schema
+    )
+    body = json.dumps(request, sort_keys=True, separators=(",", ":"))
+    return {"campaign": camp.name, "generator_version": version, "model": pre["model"],
+            "request": request, "request_sha256": hashlib.sha256(body.encode()).hexdigest(),
+            "request_bytes": len(body.encode()), "system_chars": len(system), "prompt_chars": len(prompt),
+            "schema_chars": len(json.dumps(schema)) if schema is not None else 0,
+            "estimate_usd": details.get("estimate_usd"), "max_output_tokens": details.get("max_output_tokens"),
+            "prompt_sha256": details.get("prompt_sha256"), "system_prompt_sha256": details.get("system_prompt_sha256"),
+            "context_sha256": details.get("context_sha256"), "refs": refs, "binding": details.get("binding"),
+            "candidates_this_call": details.get("candidates_this_call"), "sent": False}  # fmt: skip
 
 
 def parse(text: str) -> list[dict[str, Any]]:
@@ -479,7 +643,11 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
                                          "generation_run": outcome.id, "context_sha256": reservation.details["context_sha256"],
                                          "prompt_sha256": reservation.details["prompt_sha256"],
                                          "generator_version": rd.get("generator_version", LEGACY_GENERATOR_VERSION),
-                                         "proposal": _bounded(proposal)},
+                                         "proposal": _bounded(proposal),
+                                         **({"binding": {**rd["binding"], "indicator_definitions":
+                                             {k: pre["parity_indicators"][k] for k in cand.indicators
+                                              if k in pre["parity_indicators"]} if cand else None}}
+                                            if rd.get("binding") else {})},
                                problems=problems)  # fmt: skip
         session.add(row)
         session.flush()
@@ -539,7 +707,7 @@ def record_generator_change(
         )
     if not calls or before == [version]:
         raise GenerationError("nothing to record: no earlier call used another generator version")
-    details = {"from": before, "to": version, "schema_sha256": schema_sha256(),
+    details = {"from": before, "to": version, "schema_sha256": schema_sha256(version),
                "system_prompt_sha256": hashlib.sha256(system_prompt(camp).encode()).hexdigest(),
                "earlier_calls": [{"reservation": g.id, "prompt_sha256": (g.details or {}).get("prompt_sha256"),
                                   "system_prompt_sha256": (g.details or {}).get("system_prompt_sha256")} for g in calls],

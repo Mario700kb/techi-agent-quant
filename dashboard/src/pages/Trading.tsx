@@ -1,4 +1,4 @@
-import { T, useT } from "../lib/i18n";
+import { T, TN, useT } from "../lib/i18n";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
@@ -31,7 +31,7 @@ import {
   StatusPill,
   Timestamp,
 } from "../components/ui";
-import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, formatPrice, formatUtcOffset, priceDigits, titleCase } from "../lib/format";
+import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, formatPrice, formatUtcOffset, linkSecurityLabel, priceDigits, titleCase } from "../lib/format";
 
 type Venue = "mt5" | "binance";
 const VENUE_KEY = "techi.trading.venue";
@@ -65,7 +65,7 @@ export function TradingPage() {
         {([["mt5", "MT5 · DEMO"], ["binance", "Binance · crypto"]] as const).map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={venue === key} onClick={() => choose(key)}
             className={cx("min-h-9 rounded-md px-3 text-sm font-semibold", venue === key ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink")}>
-            {label}
+            {t(label)}
           </button>
         ))}
       </div>
@@ -75,6 +75,7 @@ export function TradingPage() {
 }
 
 function Mt5Terminal() {
+  const t = useT();
   const market = useMarket();
   const liveTicks = useLiveTicks();
   const live = (instrument: string) => liveTicks.data?.ticks.find((t) => t.instrument === instrument && t.available);
@@ -88,7 +89,7 @@ function Mt5Terminal() {
     <>
       <div className="space-y-4">
         {instruments.length > 1 && (
-          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden" role="tablist" aria-label="Instrument">
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden" role="tablist" aria-label={t("Instrument")}>
             {instruments.map((q) => (
               <button key={q.instrument} type="button" role="tab" aria-selected={q.instrument === selected} onClick={() => setPicked(q.instrument)}
                 className={cx("min-h-10 shrink-0 rounded-lg border px-3 text-left text-xs", q.instrument === selected ? "border-sky-500/60 bg-sky-500/10 text-ink" : "border-line bg-surface text-ink-2")}>
@@ -109,11 +110,11 @@ function Mt5Terminal() {
                       {data.instruments.map((q) => (
                         <li key={q.instrument}>
                           <button type="button" onClick={() => setPicked(q.instrument)} aria-pressed={q.instrument === selected}
-                            title={q.quote_time ? `quote ${q.quote_time} · limit ${q.threshold_seconds ?? "?"}s` : undefined}
+                            title={q.quote_time ? t("quote {time} · limit {limit}s", { time: q.quote_time, limit: q.threshold_seconds ?? "?" }) : undefined}
                             className={cx("grid w-full grid-cols-[1fr_auto] gap-x-2 gap-y-0.5 px-3 py-2.5 text-left hover:bg-surface-2", q.instrument === selected && "bg-sky-500/8")}>
                             <span className="min-w-0">
                               <span className="block text-sm font-semibold text-ink">{q.instrument}</span>
-                              <span className="block truncate font-mono text-[11px] text-ink-3">{q.broker_symbol ?? DASH} · spread {formatPrice(q.spread, q.instrument)}</span>
+                              <span className="block truncate font-mono text-[11px] text-ink-3">{q.broker_symbol ?? DASH} · {t("spread")} {formatPrice(q.spread, q.instrument)}</span>
                             </span>
                             <span className="text-right">
                               <span className="num block text-sm text-ink">{formatPrice(live(q.instrument)?.bid ?? q.bid, q.instrument)}</span>
@@ -149,7 +150,7 @@ function Mt5Terminal() {
         </div>
         {selected && (
           <details className="group rounded-xl border border-line bg-surface">
-            <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium text-ink-2">Recorded quotes · {selected} <span className="text-xs text-ink-3">(bid per poll, from the database)</span></summary>
+            <summary className="cursor-pointer list-none px-4 py-3 text-sm font-medium text-ink-2">{t("Recorded quotes")} · {selected} <span className="text-xs text-ink-3">{t("(bid per poll, from the database)")}</span></summary>
             <div className="border-t border-line p-2"><QuoteHistory instrument={selected} /></div>
           </details>
         )}
@@ -175,6 +176,7 @@ function ChartCard({ instrument, timeframe, onTimeframe, showEma, showVolume, on
   onEma: () => void;
   onVolume: () => void;
 }) {
+  const t = useT();
   const market = useMarket();
   const day = useBars(instrument, "H1", 48, 60_000);
   const tick = useLiveTick(instrument);
@@ -188,12 +190,12 @@ function ChartCard({ instrument, timeframe, onTimeframe, showEma, showVolume, on
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-3 py-3 sm:px-4">
         <div className="min-w-0">
           <div className="text-lg font-semibold text-ink sm:text-xl">{instrument}</div>
-          <div className="text-xs text-ink-3">{q?.broker_symbol ?? DASH} · MT5 DEMO quotes</div>
+          <div className="text-xs text-ink-3">{q?.broker_symbol ?? DASH} · {t("MT5 DEMO quotes")}</div>
         </div>
         <div>
           <div className="num text-xl font-semibold text-ink sm:text-2xl">{formatPrice(q?.bid, instrument)}</div>
           <div className={cx("num text-xs", change === null ? "text-ink-3" : change >= 0 ? "text-emerald-400" : "text-rose-400")}>
-            {change === null ? "day change —" : `${change >= 0 ? "+" : "−"}${Math.abs(change * 100).toFixed(2)}% today (UTC)`}
+            {change === null ? t("day change —") : t("{change} today (UTC)", { change: `${change >= 0 ? "+" : "−"}${Math.abs(change * 100).toFixed(2)}%` })}
           </div>
         </div>
         <dl className="hidden grid-cols-[auto_auto] gap-x-2 text-xs sm:grid">
@@ -206,7 +208,7 @@ function ChartCard({ instrument, timeframe, onTimeframe, showEma, showVolume, on
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 px-3 pt-3 sm:px-4">
-        <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="tablist" aria-label="Timeframe">
+        <div className="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="tablist" aria-label={t("Timeframe")}>
           {TIMEFRAMES.map((tf) => (
             <button key={tf} type="button" role="tab" aria-selected={tf === timeframe} onClick={() => onTimeframe(tf)}
               className={cx("min-h-8 rounded-md px-2.5 text-xs font-semibold", tf === timeframe ? "bg-surface text-ink shadow-sm ring-1 ring-line" : "text-ink-3 hover:text-ink")}>
@@ -259,7 +261,7 @@ function AiPanel({ instrument }: { instrument: string }) {
               <span className="rounded-md border border-line px-2 py-1 text-base"><ActionBadge action={s.research_action} /></span>
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-ink">{t("{a} of {n} agents agree", { a: agreeing, n: s.agents.length })}</div>
-                <div className="text-xs text-ink-3">{s.fusion ? `${formatPercent(s.fusion.agreement_ratio)} ${t("agreement")} · ${t(titleCase(s.fusion.regime))}` : "no fusion record"} · <Timestamp iso={s.created_at} /></div>
+                <div className="text-xs text-ink-3">{s.fusion ? `${formatPercent(s.fusion.agreement_ratio)} ${t("agreement")} · ${t(titleCase(s.fusion.regime))}` : t("no fusion record")} · <Timestamp iso={s.created_at} /></div>
               </div>
             </div>
             <div className="flex h-2 gap-0.5" aria-hidden>
@@ -277,7 +279,7 @@ function AiPanel({ instrument }: { instrument: string }) {
                 </li>
               ))}
             </ul>
-            <Link to={`/signals/${s.id}`} className="inline-block text-xs font-medium text-accent hover:underline">Open signal details →</Link>
+            <Link to={`/signals/${s.id}`} className="inline-block text-xs font-medium text-accent hover:underline"><T>Open signal details →</T></Link>
           </div>
         )}
       </Card>
@@ -338,26 +340,28 @@ function MarketSummary({ market }: { market: MarketView }) {
 
 /** What the gateway reports about the trade server's clock (MT5 times are in the server's zone). */
 export function ServerTimeNotice({ serverTime }: { serverTime: ServerTime | null | undefined }) {
+  const t = useT();
   if (!serverTime) return null;
   if (serverTime.warning) {
-    return <Notice tone="bad" title="Broker server time looks wrong">{serverTime.warning}. Quotes from the future are shown as UNAVAILABLE, never as prices.</Notice>;
+    return <Notice tone="bad" title="Broker server time looks wrong"><TN text="{warning}. Quotes from the future are shown as UNAVAILABLE, never as prices." nodes={{ warning: serverTime.warning }} /></Notice>;
   }
   if (serverTime.offset_source === "auto_unverified") {
     return (
       <Notice tone="warn" title="Broker server offset not verified">
-        The gateway could not detect the trade server's UTC offset ({serverTime.detail ?? "no recent ticks"}) and uses {formatUtcOffset(serverTime.configured_offset_hours)}.
-        Restart it with an explicit <code>--server-offset-hours</code> (MetaQuotes-Demo: 2 in winter, 3 in summer) or <code>auto</code> while the market is open.
+        <TN text="The gateway could not detect the trade server's UTC offset ({detail}) and uses {offset}. Restart it with an explicit {flag} (MetaQuotes-Demo: 2 in winter, 3 in summer) or {auto} while the market is open."
+          nodes={{ detail: serverTime.detail ?? t("no recent ticks"), offset: formatUtcOffset(serverTime.configured_offset_hours), flag: <code>--server-offset-hours</code>, auto: <code>auto</code> }} />
       </Notice>
     );
   }
   return (
     <p className="text-[11px] text-ink-3">
-      Broker server time: {formatUtcOffset(serverTime.configured_offset_hours)} ({serverTime.offset_source === "auto" ? "auto-detected" : "configured"}); converted to UTC by the gateway.
+      {t("Broker server time: {offset} ({source}); converted to UTC by the gateway.", { offset: formatUtcOffset(serverTime.configured_offset_hours), source: t(serverTime.offset_source === "auto" ? "auto-detected" : "configured") })}
     </p>
   );
 }
 
 export function BrokerCard() {
+  const t = useT();
   const broker = useBroker();
   return (
     <QueryView query={broker}>
@@ -366,34 +370,34 @@ export function BrokerCard() {
           <Card title="Broker connection" actions={<StatusPill state={b.state} />}>
             <KeyValue
               items={[
-                ["Access", <Badge key="ro" tone="info">READ-ONLY</Badge>],
-                ["Configured", b.configured ? "yes" : "no — set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN"],
-                ["Transport", b.endpoint_transport ? titleCase(b.endpoint_transport) : DASH],
+                ["Access", <Badge key="ro" tone="info"><T>READ-ONLY</T></Badge>],
+                ["Configured", t(b.configured ? "yes" : "no — set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN")],
+                ["Transport", b.endpoint_transport ? t(linkSecurityLabel(b.endpoint_security, b.endpoint_transport) ?? "") : DASH],
                 ["Last success", <Timestamp key="l" iso={b.last_ok_at} />],
                 ["Latency", formatLatency(b.latency_ms)],
-                ["MT5 terminal", b.terminal_connected === null ? "unknown" : b.terminal_connected ? "connected to trade server" : "NOT connected to trade server"],
-                ["Gateway", b.gateway_version ? `v${b.gateway_version} · ${b.gateway_platform ?? "OS ?"} · execution ${b.gateway_execution ?? "?"}` : DASH],
+                ["MT5 terminal", t(b.terminal_connected === null ? "unknown" : b.terminal_connected ? "connected to trade server" : "NOT connected to trade server")],
+                ["Gateway", b.gateway_version ? `v${b.gateway_version} · ${b.gateway_platform ?? "OS ?"} · ${t("execution")} ${b.gateway_execution ?? "?"}` : DASH],
                 ["Server time", b.server_time ? `${formatUtcOffset(b.server_time.configured_offset_hours)} (${b.server_time.offset_source.replace("_", " ")})` : DASH],
-                ["Failures", b.consecutive_failures ? <span key="f" className="text-amber-500">{b.consecutive_failures} · retry <Timestamp iso={b.next_retry_at} /></span> : "0"],
+                ["Failures", b.consecutive_failures ? <span key="f" className="text-amber-500">{b.consecutive_failures} · {t("retry")} <Timestamp iso={b.next_retry_at} /></span> : "0"],
                 ["Detail", b.detail ?? DASH],
               ]}
             />
-            {b.endpoint_warning && <div className="mt-2"><Notice tone="warn" title="Unencrypted link">{b.endpoint_warning}</Notice></div>}
+            {b.endpoint_warning && <div className="mt-2"><Notice tone="warn" title="Endpoint note">{b.endpoint_warning}</Notice></div>}
           </Card>
           <Card title="Account" subtitle="Read from the broker; never edited here" actions={b.account ? <OriginBadge origin={b.account.origin} /> : <OriginBadge origin="unavailable" />} className="lg:col-span-2">
             {b.account ? (
               <>
-                {b.account.kind !== "demo" && <div className="mb-3"><Notice tone="bad" title={`${b.account.kind.toUpperCase()} account`}><T>Shown read-only. Only DEMO accounts are ever eligible for execution.</T></Notice></div>}
+                {b.account.kind !== "demo" && <div className="mb-3"><Notice tone="bad" title={t("{kind} account", { kind: b.account.kind.toUpperCase() })}><T>Shown read-only. Only DEMO accounts are ever eligible for execution.</T></Notice></div>}
                 <Grid className="sm:grid-cols-2 xl:grid-cols-4">
                   <KeyValue items={[["Balance", <Money key="b" value={b.account.balance} currency={b.account.currency} origin={b.account.origin} />], ["Equity", <Money key="e" value={b.account.equity} currency={b.account.currency} origin={b.account.origin} />]]} />
                   <KeyValue items={[["Margin", <Money key="m" value={b.account.margin} origin={b.account.origin} />], ["Free margin", <Money key="f" value={b.account.margin_free} origin={b.account.origin} />]]} />
                   <KeyValue items={[["Margin level", b.account.margin_level === null ? DASH : `${formatNumber(b.account.margin_level, 0)}%`], ["Leverage", `1:${b.account.leverage}`]]} />
                   <KeyValue items={[["Login", <span key="l" className="font-mono">{b.account.login_masked ?? DASH}</span>], ["Server", b.account.server ?? DASH]]} />
                 </Grid>
-                <p className="mt-3 text-[11px] text-ink-3"><T>As of</T> <Timestamp iso={b.account.as_of} /> · broker allows trading: {b.account.trade_allowed_by_broker ? "yes" : "no"} · this platform: <strong>DISABLED</strong></p>
+                <p className="mt-3 text-[11px] text-ink-3"><T>As of</T> <Timestamp iso={b.account.as_of} /> · <TN text="broker allows trading: {allowed} · this platform: {platform}" nodes={{ allowed: t(b.account.trade_allowed_by_broker ? "yes" : "no"), platform: <strong>{t("DISABLED")}</strong> }} /></p>
               </>
             ) : (
-              <EmptyState title={b.state === "rejected" ? `${(b.rejected_account_kind ?? "non-demo").toUpperCase()} account rejected` : "No account data"}>
+              <EmptyState title={b.state === "rejected" ? t("{kind} account rejected", { kind: (b.rejected_account_kind ?? "non-demo").toUpperCase() }) : "No account data"}>
                 {b.state === "rejected"
                   ? "Only DEMO accounts are monitored; nothing from this account is kept or shown."
                   : b.configured ? b.detail ?? "The gateway is not answering." : "No MT5 gateway is configured. The dashboard works without one."}
@@ -407,6 +411,7 @@ export function BrokerCard() {
 }
 
 export function SpecsCard() {
+  const t = useT();
   const specs = useSpecs();
   const [diagnose, setDiagnose] = useState<string | null>(null);
   return (
@@ -429,15 +434,15 @@ export function SpecsCard() {
                   <span className="inline-flex items-center justify-end gap-1.5">
                     <span className="num">{formatNumber(s.tick_value, 4)}</span>
                     {s.tick_value_consistent === false && (
-                      <Badge tone="bad" title={`tick size x contract = ${formatNumber(s.tick_value_contract ?? null, 4)}: sizing uses the larger of the two (the smaller volume)`}>
-                        INCONSISTENT
+                      <Badge tone="bad" title={t("tick size x contract = {value}: sizing uses the larger of the two (the smaller volume)", { value: formatNumber(s.tick_value_contract ?? null, 4) })}>
+                        <T>INCONSISTENT</T>
                       </Badge>
                     )}
                   </span>
                 ) },
               { key: "origin", header: "Origin", cell: (s) => <OriginBadge origin={s.origin} /> },
               { key: "diag", header: "", cell: (s) => s.available
-                ? <Button onClick={() => setDiagnose(s.instrument)} title="Read-only: MT5's tick-value fields and order_calc_profit; no order"><T>Diagnose</T></Button>
+                ? <Button onClick={() => setDiagnose(s.instrument)} title={t("Read-only: MT5's tick-value fields and order_calc_profit; no order")}><T>Diagnose</T></Button>
                 : null },
             ]}
           />
@@ -449,9 +454,10 @@ export function SpecsCard() {
 }
 
 function DiagnosticsDialog({ instrument, onClose }: { instrument: string; onClose: () => void }) {
+  const t = useT();
   const query = useQuery({ queryKey: ["symbol-diagnostics", instrument], queryFn: () => api.symbolDiagnostics(instrument), staleTime: 0 });
   return (
-    <Modal title={`${instrument}: tick value diagnostics`} onClose={onClose} labelledBy="diag-title">
+    <Modal title={t("{instrument}: tick value diagnostics", { instrument })} onClose={onClose} labelledBy="diag-title">
       <QueryView query={query}>
         {(d) => (
           <div className="space-y-3 text-xs">
@@ -477,7 +483,7 @@ function DiagnosticsDialog({ instrument, onClose }: { instrument: string; onClos
                 ))}
               </tbody>
             </table>
-            <p className="text-ink-3">The price moves {d.move} against each position. {d.note}.</p>
+            <p className="text-ink-3">{t("The price moves {move} against each position.", { move: d.move })} {d.note}.</p>
           </div>
         )}
       </QueryView>
@@ -486,9 +492,10 @@ function DiagnosticsDialog({ instrument, onClose }: { instrument: string; onClos
 }
 
 function QuoteHistory({ instrument }: { instrument: string }) {
+  const t = useT();
   const history = useMarketHistory(instrument);
   return (
-    <Card title={`${instrument} · recorded quotes`} subtitle="Bid as read from the gateway (one point per poll)">
+    <Card title={t("{instrument} · recorded quotes", { instrument })} subtitle="Bid as read from the gateway (one point per poll)">
       <QueryView query={history}>
         {(rows) => (
           <LineChart
@@ -503,6 +510,7 @@ function QuoteHistory({ instrument }: { instrument: string }) {
 }
 
 export function PositionsCard() {
+  const t = useT();
   const positions = usePositions();
   return (
     <Card title="Open positions" actions={positions.data && <OriginBadge origin={positions.data.origin} />} padded={false}>
@@ -524,7 +532,7 @@ export function PositionsCard() {
               ]}
             />
           ) : (
-            <EmptyState title="Positions unknown">{p.detail} — an unknown portfolio is never shown as empty.</EmptyState>
+            <EmptyState title="Positions unknown">{t("{detail} — an unknown portfolio is never shown as empty.", { detail: p.detail ?? "" })}</EmptyState>
           )
         }
       </QueryView>
@@ -568,6 +576,7 @@ const REASONS: Record<string, string> = {
 
 /** PAPER positions opened from approved real AI signals (plan step 3). Never broker orders. */
 function SignalPaperCard() {
+  const tt = useT();
   const paper = useSignalPaper();
   return (
     <Card title="Signal paper trading" subtitle="Approved real AI signals, simulated on live DEMO quotes — never sent to a broker"
@@ -576,7 +585,7 @@ function SignalPaperCard() {
         {(p) => p.open.length === 0 && p.closed_trades === 0 && !(p.excluded?.length) ? (
           <div className="p-4">
             <EmptyState title="No signal paper positions yet" compact>
-              A real analysis whose final signal is BUY or SELL (two agreeing agents, approved by the risk layer) opens one here.
+              <T>A real analysis whose final signal is BUY or SELL (two agreeing agents, approved by the risk layer) opens one here.</T>
             </EmptyState>
           </div>
         ) : (
@@ -589,13 +598,13 @@ function SignalPaperCard() {
               <KeyValue items={[["Open", p.open.length]]} />
             </div>
             {p.risk && (
-              <p className="border-b border-line px-4 py-2 text-xs text-ink-3" title="F17-B1: the PAPER risk guards (daily loss, trades per day, open positions and risk, drawdown) read only this ledger; trades placed by hand on the DEMO account never count.">
-                PAPER risk ({p.risk.day} UTC): P&L today <Money value={p.risk.pnl_today} origin="paper" signed />
+              <p className="border-b border-line px-4 py-2 text-xs text-ink-3" title={tt("F17-B1: the PAPER risk guards (daily loss, trades per day, open positions and risk, drawdown) read only this ledger; trades placed by hand on the DEMO account never count.")}>
+                {tt("PAPER risk ({day} UTC): P&L today", { day: p.risk.day })} <Money value={p.risk.pnl_today} origin="paper" signed />
                 {p.risk.pnl_today_fraction !== null && <> ({formatPercent(p.risk.pnl_today_fraction, 2)})</>}
-                {" · "}trades today {p.risk.trades_today}
-                {" · "}open {p.risk.open_positions} at risk {formatNumber(p.risk.open_risk, 2)}
+                {" · "}{tt("trades today {n}", { n: p.risk.trades_today })}
+                {" · "}{tt("open {n} at risk {risk}", { n: p.risk.open_positions, risk: formatNumber(p.risk.open_risk, 2) })}
                 {p.risk.open_risk_fraction !== null && <> ({formatPercent(p.risk.open_risk_fraction, 2)})</>}
-                {" · "}drawdown {formatPercent(p.risk.drawdown, 2)}
+                {" · "}{tt("drawdown {pct}", { pct: formatPercent(p.risk.drawdown, 2) })}
               </p>
             )}
             {(p.equity_curve?.length ?? 0) >= 2 && (
@@ -617,19 +626,19 @@ function SignalPaperCard() {
                   cell: (t) => <span className="num text-xs">{formatPrice(t.stop_loss, t.instrument)} / {t.take_profit === null ? DASH : formatPrice(t.take_profit, t.instrument)}</span> },
                 { key: "status", header: "Status", cell: (t) => t.status === "open"
                   ? <span className="text-xs"><T>open · until</T> <Timestamp iso={t.expires_at} /></span>
-                  : <span className="text-xs">{REASONS[t.close_reason ?? ""] ?? t.close_reason} at {t.exit_price === null ? DASH : formatPrice(t.exit_price, t.instrument)}
+                  : <span className="text-xs">{tt("{reason} at {price}", { reason: REASONS[t.close_reason ?? ""] ? tt(REASONS[t.close_reason ?? ""]!) : t.close_reason ?? "", price: t.exit_price === null ? DASH : formatPrice(t.exit_price, t.instrument) })}
                       {t.sizing?.exit_slippage != null && Math.abs(t.sizing.exit_slippage) > 0 && (
-                        <span className={t.sizing.exit_slippage > 0 ? "text-amber-500" : "text-ink-3"}> · slippage {formatPrice(t.sizing.exit_slippage, t.instrument)}</span>
+                        <span className={t.sizing.exit_slippage > 0 ? "text-amber-500" : "text-ink-3"}> · {tt("slippage")} {formatPrice(t.sizing.exit_slippage, t.instrument)}</span>
                       )}
                     </span> },
                 { key: "risk", header: "Risk at SL", align: "right", hideBelow: "lg",
                   cell: (t) => t.sizing?.loss_at_stop == null ? <span className="text-xs text-ink-3">{DASH}</span> : (
                     <span className="num text-xs" title={[
-                      `contract ${t.sizing.contract_size ?? "?"} · tick ${t.sizing.tick_size ?? "?"} · tick value used ${t.sizing.tick_value_used ?? "?"} (reported ${t.sizing.tick_value_reported ?? "?"}; ${t.sizing.tick_value_source ?? "?"})`,
-                      `SL distance ${t.sizing.proposed_sl_distance ?? "?"} (minimum ${t.sizing.minimum_sl_distance ?? "?"}) · spread ${t.sizing.spread_at_entry ?? "?"} · ATR(14) ${t.sizing.atr_at_entry ?? "?"}`,
+                      tt("contract {contract} · tick {tick} · tick value used {used} (reported {reported}; {source})", { contract: t.sizing.contract_size ?? "?", tick: t.sizing.tick_size ?? "?", used: t.sizing.tick_value_used ?? "?", reported: t.sizing.tick_value_reported ?? "?", source: t.sizing.tick_value_source ?? "?" }),
+                      tt("SL distance {distance} (minimum {minimum}) · spread {spread} · ATR(14) {atr}", { distance: t.sizing.proposed_sl_distance ?? "?", minimum: t.sizing.minimum_sl_distance ?? "?", spread: t.sizing.spread_at_entry ?? "?", atr: t.sizing.atr_at_entry ?? "?" }),
                       ...(t.sizing.structure_stop ? [t.sizing.structure_stop.adjusted
-                        ? `Structure stop: widened to ${t.sizing.used_sl_distance ?? "?"} beyond the swing at ${t.sizing.structure_stop.level?.price ?? "?"} (size reduced)`
-                        : `Structure stop: kept (${t.sizing.structure_stop.level ? `swing at ${t.sizing.structure_stop.level.price}` : t.sizing.structure_stop.note ?? "no swing"})`] : []),
+                        ? tt("Structure stop: widened to {distance} beyond the swing at {price} (size reduced)", { distance: t.sizing.used_sl_distance ?? "?", price: t.sizing.structure_stop.level?.price ?? "?" })
+                        : tt("Structure stop: kept ({detail})", { detail: t.sizing.structure_stop.level ? tt("swing at {price}", { price: t.sizing.structure_stop.level.price }) : t.sizing.structure_stop.note ?? tt("no swing") })] : []),
                     ].join("\n")}>
                       {formatNumber(t.sizing.loss_at_stop, 2)} ({t.sizing.risk_pct == null ? DASH : formatPercent(t.sizing.risk_pct, 2)})
                     </span>
@@ -639,10 +648,10 @@ function SignalPaperCard() {
             />
             {(p.excluded?.length ?? 0) > 0 && (
               <p className="px-4 pt-2 text-[11px] text-amber-500">
-                {p.excluded!.length} position(s) left out of every statistic (sized before the tick-value check): {p.excluded!.map((t) => `${t.side} ${t.volume} ${t.instrument}`).join(", ")}.
+                {tt("{n} position(s) left out of every statistic (sized before the tick-value check): {list}.", { n: p.excluded!.length, list: p.excluded!.map((t) => `${t.side} ${t.volume} ${t.instrument}`).join(", ") })}
               </p>
             )}
-            <p className="px-4 py-2 text-[11px] text-ink-3">{p.notice} Open positions show the unrealized result at the last fresh price.</p>
+            <p className="px-4 py-2 text-[11px] text-ink-3">{p.notice} {tt("Open positions show the unrealized result at the last fresh price.")}</p>
           </div>
         )}
       </QueryView>

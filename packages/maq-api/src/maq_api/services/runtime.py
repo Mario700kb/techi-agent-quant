@@ -12,12 +12,19 @@ The topology is detected from facts, not assumed:
 
 * ``single_host`` -- the gateway URL is loopback and the gateway reports the
   same OS as this API (everything on one Windows machine).
-* ``split`` -- the gateway is on another machine (private IP, Tailscale,
-  HTTPS), or it is reached through a loopback tunnel from a different OS.
+* ``split`` -- the gateway is reached over Tailscale (an address of another
+  node), or through a loopback tunnel from a different OS.
+* ``unknown`` -- the gateway is reached over a private network (HTTP or HTTPS,
+  an IP or a host name such as a Compose service). The transport says nothing
+  about where the gateway runs: a container beside the API and another machine
+  look the same (review P-01, 2026-11-25), and the gateway's OS does not help
+  either (MT5 under Wine reports Windows on a Linux host).
 * ``backend_only`` -- no gateway configured.
 
-``MAQ_DEPLOYMENT_TOPOLOGY`` overrides the result; a contradiction with the
-evidence is reported as a warning.
+``MAQ_DEPLOYMENT_TOPOLOGY`` (the operator's configuration) decides the kind when
+the evidence is ``unknown``; it overrides the evidence otherwise, and only a real
+contradiction with the evidence is reported as a warning. Without the setting an
+``unknown`` topology is reported as such, with a warning that names the setting.
 """
 
 from __future__ import annotations
@@ -185,19 +192,26 @@ def detect_topology(
                     "the gateway has not reported its OS yet; same machine is assumed from the "
                     "loopback URL"
                 )
-    elif transport in ("private_http", "tailscale", "https"):
-        detected = "split"
-        link = {"private_http": "plain HTTP on a private network",
-                "tailscale": "Tailscale (WireGuard-encrypted)", "https": "HTTPS"}[transport]  # fmt: skip
+    elif transport == "tailscale":
+        detected, link = "split", "Tailscale (WireGuard-encrypted)"
+    elif transport in ("private_http", "https"):
+        # P-01: HTTP/HTTPS on a private network does not show where the gateway runs.
+        detected = "unknown"
+        link = {"private_http": "plain HTTP on a private network", "https": "HTTPS"}[transport]
     elif endpoint is not None and not endpoint.ok:
         detected, link = "backend_only", None
         warnings.append(f"gateway URL refused: {endpoint.detail}")
     else:  # an injected broker (tests) or an unclassified URL
         detected, link = "single_host", "in-process broker"
     kind = settings.topology_override or detected
-    if settings.topology_override and settings.topology_override != detected:
+    if settings.topology_override and detected not in ("unknown", settings.topology_override):
         warnings.append(
             f"MAQ_DEPLOYMENT_TOPOLOGY={settings.topology_override} but the evidence says {detected}"
+        )
+    if kind == "unknown":
+        warnings.append(
+            "the gateway URL does not show whether the gateway runs on this machine; "
+            "set MAQ_DEPLOYMENT_TOPOLOGY to single_host or split"
         )
     dashboard_served_by = (
         "maq-api (built dashboard)"
@@ -211,7 +225,8 @@ def detect_topology(
          "address": _host_port(settings.gateway_url) if gateway_configured else None,
          "reachable": gateway_reachable,
          "location": None if not gateway_configured else
-         ("this machine" if kind == "single_host" else "another machine" if transport != "loopback" else "behind a tunnel")},
+         ("this machine" if kind == "single_host" else "unknown" if kind == "unknown"
+          else "another machine" if transport != "loopback" else "behind a tunnel")},
         {"role": "backend", "label": "Backend API", "platform": here,
          "address": f"{settings.host}:{settings.port}", "location": "this machine"},
         {"role": "dashboard", "label": "Dashboard", "platform": None, "address": None,

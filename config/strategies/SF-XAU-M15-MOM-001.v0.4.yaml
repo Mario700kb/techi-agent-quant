@@ -1,0 +1,495 @@
+# Strategy Factory: SF-XAU-M15-MOM-001 version 0.4 (v03.4.7, SF-MTF; NOT registered anywhere).
+# The M15 template of the multi-timeframe research path (runbook CAMPAIGN_3 section 10 item 4). It is
+# SF-XAU-M5-MOM-001 v0.3.1 with the M15 conventions only: the bars are DERIVED from the M5 export by
+# techi-aggregate/1 (C-20; not broker-verified), max_bars / cooldown_bars count M15 bars (C-11, C-12),
+# the indicator and bid-basis requirements are restated for the M5 source (C-01..C-03, C-07), the session
+# filter keeps entries out of the bar that holds the daily break (before_break_minutes 30, C-16) and the
+# spread gate reads the bucket minimum (C-16). Risk (but cooldown_bars), costs, execution and gates: v0.3.1.
+# Research program: its DSR trials count together with SF-XAU-M5-MOM-001 (program family, cumulative N).
+format: techi-strategy/1
+strategy_id: SF-XAU-M15-MOM-001
+version: '0.4'
+status: RESEARCH
+engine: agent_quant_mt5
+instrument: XAUUSD
+timeframe: M15
+type: momentum_trend_continuation
+description: 'Momentum / trend continuation on XAUUSD M15 bars DERIVED from the M5 export (techi-aggregate/1, not
+  broker-verified): EMA20/EMA50 direction, RSI14 strength band, a 10-bar breakout and an ATR14 volatility filter;
+  ATR stop and target, 4-bar (60 min) time limit. Template of the M15 research program.'
+indicators:
+  ema20:
+    kind: ema
+    period: 20
+    source: close
+    exclude_current: false
+  ema50:
+    kind: ema
+    period: 50
+    source: close
+    exclude_current: false
+  rsi14:
+    kind: rsi
+    period: 14
+    source: close
+    exclude_current: false
+  atr14:
+    kind: atr
+    period: 14
+    source: close
+    exclude_current: false
+  atr14_avg50:
+    kind: sma
+    period: 50
+    source: atr14
+    exclude_current: false
+  hh10:
+    kind: highest
+    period: 10
+    source: high
+    exclude_current: true
+  ll10:
+    kind: lowest
+    period: 10
+    source: low
+    exclude_current: true
+entries:
+- side: buy
+  all:
+  - op: gt
+    left: ema20
+    right: ema50
+  - op: between
+    left: rsi14
+    low: 55.0
+    high: 70.0
+    bounds: inclusive
+  - op: gt
+    left: close
+    right: hh10
+  - op: gt
+    left: atr14
+    right:
+      factor: 0.8
+      of: atr14_avg50
+- side: sell
+  all:
+  - op: lt
+    left: ema20
+    right: ema50
+  - op: between
+    left: rsi14
+    low: 30.0
+    high: 45.0
+    bounds: inclusive
+  - op: lt
+    left: close
+    right: ll10
+  - op: gt
+    left: atr14
+    right:
+      factor: 0.8
+      of: atr14_avg50
+exits:
+  atr: atr14
+  stop_loss_atr: 1.5
+  take_profit_atr: 2.0
+  max_bars: 4
+  trailing: none
+risk:
+  risk_per_trade: 0.0025
+  max_positions: 1
+  max_trades_per_day: 10
+  max_daily_loss: 0.02
+  cooldown_bars: 1
+  daily_loss_basis: realized_and_unrealized
+  on_daily_loss: block_new_entries
+execution:
+  closed_bars_only: true
+  entry: next_executable_price
+  buy:
+    entry: ask
+    exit: bid
+  sell:
+    entry: bid
+    exit: ask
+  intrabar_conflict: sl_first
+  gap_fill: first_executable_price
+  veto:
+    deadline_seconds: 120
+    entry: first_executable_after_response
+    on_late: skip
+costs:
+  spread: required
+  commission: required
+  slippage: required
+  swap: required
+  spread_model: at_time
+  history_spread: bar_min_spread_observed
+  history_label: observed_min_bar_spread
+  spread_statistics:
+    history: trailing_bar_spreads
+    trailing_days: 28
+    live: latest_representative_profile
+  slippage_scenarios:
+  - 0.0
+  - 0.1
+  - 0.3
+  performance_scenarios_exclude_zero_slippage: true
+  commission_source: broker_verified
+  swap_source: broker_verified
+  execution_spread:
+    model: broker_account_profile
+    account_type: standard
+    calibration:
+      source: mt5_tick_export
+      min_trading_days: 5
+      min_minutes_per_hour: 55
+      statistic_base: time_weighted_p50
+      statistic_stress: time_weighted_p95
+      representativeness: operator_confirmed
+    session_windows:
+      pre_break_minutes: 20
+      post_open_minutes: 60
+    missing_bucket: max_neighbour_p95_flagged
+    scenarios:
+    - name: profile_base
+      rule: bucket_p50
+    - name: profile_stress
+      rule: bucket_p95
+    - name: flat_0.15
+      rule: flat
+      value: 0.15
+    - name: flat_0.20
+      rule: flat
+      value: 0.2
+    - name: flat_0.25
+      rule: flat
+      value: 0.25
+    gate_scenarios:
+    - profile_base
+    - profile_stress
+    - flat_0.25
+    label: modeled_execution_spread
+  swap_timing: server_midnight_by_timezone_rule
+  swap_label: current_rate_applied_retroactively
+  margin_check: conservative_hmr_leverage
+filters:
+  rollover:
+    rule: server_session_window
+    before_break_minutes: 30
+    after_open_minutes: 15
+    source: broker_session
+  weekend_close_buffer_minutes: 30
+  spread_gate: above_hour_p95
+optimisation: none
+conventions:
+- id: C-01
+  topic: EMA computation
+  question: How are EMA20 and EMA50 computed, and from how much history?
+  options:
+  - Recursive EMA, alpha = 2/(n+1), seeded with the SMA of the first n closes of the loaded window, at least 10
+    x n bars of warm-up before the first signal
+  - MT5 iMA style (recursive from the first bar of the terminal history)
+  - Windowed EMA of fixed length (as in TECHI Gold Bot STRATEGY_SPEC 2.2)
+  proposal: Recursive, SMA seed, warm-up of at least 10 x n bars (500 bars for EMA50); the difference to MT5 iMA
+    is then negligible
+  affects:
+  - indicators.ema20
+  - indicators.ema50
+  status: resolved
+  decision: 'EMA_n: alpha = 2/(n+1); seed = SMA of the first n closes of the loaded window, placed at its n-th bar;
+    then E_t = alpha*C_t + (1-alpha)*E_t-1; no signal before 10*n M15 bars of the window. This is the canonical
+    formula; equality with MT5 iMA is verified, not assumed. v0.4-M15: computed on the M15 bars derived from the
+    M5 export (complete buckets only); derived bars are NOT broker-verified M15 data and their indicator values
+    are NOT compared with MT5 on M15 (no MT5 M15 export exists).'
+  requires:
+  - 'MT5 iMA(EMA, close) parity on the M5 SOURCE export of the same server (tolerance 0.01 USD/oz): the canonical
+    formula is verified there; on M15 only the derivation is checked (point in time, complete buckets)'
+- id: C-02
+  topic: RSI computation
+  question: Which RSI smoothing?
+  options:
+  - Wilder smoothing (RMA, alpha = 1/n), seeded with the simple average of the first n gains/losses (as MT5 iRSI)
+  - Cutler RSI (simple averages of the last n gains/losses)
+  proposal: Wilder, as MT5 iRSI, so the value matches the terminal chart
+  affects:
+  - indicators.rsi14
+  status: resolved
+  decision: 'RSI_n (Wilder): change d_t = C_t - C_t-1; first averages = simple means of the first n gains and losses;
+    then avg = (avg_prev*(n-1) + x)/n; RSI = 100 - 100/(1 + avg_gain/avg_loss); avg_loss = 0 gives 100, both 0 give
+    50; no signal before 10*n bars. Canonical; MT5 iRSI equality verified, not assumed. v0.4-M15: computed on the
+    M15 bars derived from the M5 export (complete buckets only); derived bars are NOT broker-verified M15 data and
+    their indicator values are NOT compared with MT5 on M15 (no MT5 M15 export exists).'
+  requires:
+  - 'MT5 iRSI(14) parity on the M5 SOURCE export of the same server (tolerance 0.1 RSI points): the canonical formula
+    is verified there; on M15 only the derivation is checked (point in time, complete buckets)'
+- id: C-03
+  topic: ATR computation
+  question: Which ATR smoothing?
+  options:
+  - Simple average of the last 14 true ranges (as MT5 iATR)
+  - Wilder smoothing (RMA)
+  proposal: Simple average of the last 14 true ranges, as MT5 iATR
+  affects:
+  - indicators.atr14
+  status: resolved
+  decision: 'ATR_n: TR_t = max(H_t - L_t, |H_t - C_t-1|, |L_t - C_t-1|); ATR_n(t) = simple mean of TR over t-n+1..t.
+    This is the canonical definition of the strategy; it is NOT assumed equivalent to MT5 iATR. v0.4-M15: computed
+    on the M15 bars derived from the M5 export (complete buckets only); derived bars are NOT broker-verified M15
+    data and their indicator values are NOT compared with MT5 on M15 (no MT5 M15 export exists).'
+  requires:
+  - 'MT5 iATR(14) parity on the M5 SOURCE export of the same server (tolerance 0.01 USD/oz): the canonical formula
+    is verified there; on M15 only the derivation is checked (point in time, complete buckets)'
+- id: C-04
+  topic: ATR filter window
+  question: '"0.8 x the average of 50 ATR14 values": do the 50 values include the signal bar t?'
+  options:
+  - ATR14 at t-49 ... t (includes the signal bar)
+  - ATR14 at t-50 ... t-1 (excludes the signal bar)
+  proposal: Includes the signal bar (t-49 ... t); the comparison is strict (>), as written
+  affects:
+  - indicators.atr14_avg50
+  - entries
+  status: resolved
+  decision: ATR14 at t-49..t (the signal bar included); strict comparison atr14 > 0.8 x atr14_avg50.
+- id: C-05
+  topic: Breakout level
+  question: '"Close > the maximum of the previous 10 candles": maximum of the highs or of the closes?'
+  options:
+  - Highest high (BUY) / lowest low (SELL) of t-10 ... t-1
+  - Highest close / lowest close of t-10 ... t-1
+  proposal: Highest high / lowest low of t-10 ... t-1 (the signal bar is excluded, as specified)
+  affects:
+  - indicators.hh10
+  - indicators.ll10
+  status: resolved
+  decision: Highest high (BUY) / lowest low (SELL) of t-10..t-1; the signal bar is excluded.
+- id: C-06
+  topic: RSI band bounds
+  question: '"RSI14 between 55 and 70" (and 30 and 45): are the bounds included?'
+  options:
+  - Inclusive (55 <= RSI <= 70)
+  - Exclusive (55 < RSI < 70)
+  proposal: Inclusive
+  affects:
+  - entries
+  status: resolved
+  decision: 'Inclusive bounds: 55 <= RSI14 <= 70 (BUY), 30 <= RSI14 <= 45 (SELL).'
+- id: C-07
+  topic: Bar price basis
+  question: On which prices are bars built? The conditions read open/high/low/close.
+  options:
+  - Bid bars (the MT5 default for this server class), ask = bid + spread
+  - Mid bars
+  proposal: Bid bars, verified on the DEMO server's history export before SF-2 (dataset register)
+  affects:
+  - indicators
+  - entries
+  status: resolved
+  decision: 'Bars are bid bars: the M15 bar is derived from the bid M5 bars (first open, max high, min low, last
+    close), so its basis is the M5 basis; ask = bid + the spread at that time (costs.spread_model).'
+  requires:
+  - Bid basis confirmed on the M5 SOURCE history export (bar prices compared with recorded bid quotes); the M15
+    bid basis follows from the derivation and is not measured separately
+- id: C-08
+  topic: Entry price and time
+  question: '"The executable price after the signal": when and at which price is the entry filled?'
+  options:
+  - The first price of bar t+1 (its open), BUY at ask = bid open + spread, SELL at the bid open, plus slippage
+  - A fixed delay after the close of t (for example the AI veto time in SF-3)
+  proposal: Open of bar t+1 (+ spread for BUY, + slippage both sides); the veto delay is modelled separately in
+    SF-3
+  affects:
+  - execution.entry
+  status: resolved
+  decision: 'Without the AI veto: the open of bar t+1 at the executable side price (BUY ask = bid open + spread,
+    SELL bid open), plus slippage. With the AI veto: the first executable quote after the veto answer, if the answer
+    arrives within 120 s of the close of bar t; later answers: no trade (execution.veto).'
+- id: C-09
+  topic: Stop and target levels and triggers
+  question: From which price are SL and TP measured, and which price triggers them?
+  options:
+  - Distances from the entry fill, ATR14 of the signal bar; BUY exits trigger on the bid (bar low/high), SELL exits
+    on the ask (bid + spread)
+  - Distances from the signal bar's close
+  proposal: From the entry fill with ATR14 of bar t; BUY triggers on bid, SELL on ask = bid + the hour's spread
+    (one spread per bar)
+  affects:
+  - exits
+  - execution
+  status: resolved
+  decision: SL and TP distances from the entry fill, with ATR14 of the signal bar; BUY exits trigger on the bid,
+    SELL exits on the ask (bid + the spread at that time).
+- id: C-10
+  topic: Gaps through a level
+  question: If a bar opens beyond the stop or the target, at which price does the exit fill?
+  options:
+  - Stop at the open (worse than the stop); target at the target price (no gain from the gap)
+  - Both at the open
+  proposal: Stop at the open, target at the target price (conservative)
+  affects:
+  - exits
+  status: resolved
+  decision: A level crossed by a gap fills at the first real executable price after the gap (bar open; with ticks
+    the first tick), never at the theoretical stop price; a stop hit inside a bar fills at the level plus the slippage
+    scenario; a target fills at the target price (no gain from a gap).
+- id: C-11
+  topic: Time limit
+  question: '"At most 4 M15 bars": when exactly does the time exit happen?'
+  options:
+  - At the open of bar entry + 4 (4 full M15 bars held), at the exit side's price
+  - At the close of the 4th bar
+  proposal: At the open of bar entry + 4, at the bid (BUY) / ask (SELL)
+  affects:
+  - exits.max_bars
+  status: resolved
+  decision: 'Time exit at the open of bar entry + 4 (exits.max_bars counts M15 bars: 60 minutes; one day = 96 bars),
+    at the bid (BUY) / ask (SELL).'
+- id: C-12
+  topic: Cooldown
+  question: '"Cooldown 1 M15 bar(s)": after which events, and counted from when?'
+  options:
+  - After any exit; the 1 closed bar(s) after the exit bar cannot give an entry
+  - After a losing exit only
+  proposal: After any exit, 1 closed M15 bar(s) counted after the bar in which the exit happened
+  affects:
+  - risk.cooldown_bars
+  status: resolved
+  decision: After any exit, the 1 closed M15 bar(s) after the exit bar give no entry (at least the 15 minutes of
+    the M5 template's 3 bars).
+- id: C-13
+  topic: Trading day
+  question: Which day do "10 trades per day" and "2 % daily loss" use, and how is the loss measured?
+  options:
+  - UTC calendar day (as the system's other risk guards); entries counted; realised P&L after costs vs the balance
+    at the day's start; an open position keeps its SL/TP
+  - The broker server's day
+  proposal: UTC day; at -2 % realised no new entry until the next UTC day
+  affects:
+  - risk.max_trades_per_day
+  - risk.max_daily_loss
+  status: resolved
+  decision: 'UTC day (experiment). Entries are counted. Daily loss = realised P&L of the day after costs + the unrealised
+    P&L of the open position marked at its executable exit price, against the balance at the start of the UTC day.
+    At -2 %: no new entry until the next UTC day; an open position keeps its SL, TP and time limit (risk.on_daily_loss).'
+- id: C-14
+  topic: Opposite signal while in a position
+  question: With one position open, what does an opposite signal do?
+  options:
+  - Nothing (exits only by SL
+  - TP or time)
+  - Close the position
+  proposal: Nothing; exits only by stop, target or time, as specified
+  affects:
+  - entries
+  - risk.max_positions
+  status: resolved
+  decision: An opposite signal while a position is open is ignored; exits only by SL, TP or time.
+- id: C-15
+  topic: Position size
+  question: How is 0.25 % turned into a volume?
+  options:
+  - 'volume = 0.25 % x balance / (stop distance x value per lot + commission per lot round trip), floored to the
+    volume step; below the minimum volume: no trade'
+  - The same without the commission in the risk
+  proposal: With the commission in the risk, floored, no trade below the minimum (as the PAPER sizing of the system)
+  affects:
+  - risk.risk_per_trade
+  status: resolved
+  decision: 'volume = 0.25 % x balance / (stop distance x value per lot + commission per lot round trip), floored
+    to the volume step; below the minimum volume: no trade.'
+- id: C-16
+  topic: Sessions, rollover and weekend
+  question: The specification has no session filter. Trade at every hour, and what about the daily rollover spread
+    and the weekend?
+  options:
+  - No filter (every bar the server has); costs come from the measured spread of each hour
+  - Exclude the rollover hour(s)
+  - Close any position before the weekend close
+  proposal: No filter, as specified; the measured hourly spread carries the cost; reported per hour so the operator
+    can decide later
+  affects:
+  - entries
+  status: resolved
+  decision: 'Costs: as v0.3.1 (the frozen execution-spread profile at the fill instant, never a bar spread column;
+    the windows around the daily break pay at least their p95). Entry filter (server session, checked at the ENTRY
+    instant = the open of a M15 bar): no new entry from 30 min before the daily break (>= one M15 bar, so no entry
+    in the bar that holds the break) until 15 min after the reopen, in the last 30 minutes before the weekend close,
+    or with the last bar''s spread_points (the BUCKET minimum of its M5 minimum spreads) above the p95 of the same
+    hour''s bucket minimums over 28 trailing days (point in time; on M15 the gate compares bucket minimums, so it
+    fires less often than on M5).'
+  requires:
+  - 'evidence_spread_profile PASS for the server and the account type: >= 5 trading days of MT5 ticks or a live
+    quote log of that server, every open hour covered, and the operator''s confirmation that the quotes are the
+    account type''s executable prices'
+- id: C-17
+  topic: History gaps and warm-up
+  question: How are missing bars and the first bars of the history treated?
+  options:
+  - Windows count bar records (no filling); no signal until every indicator has its full window and the EMA warm-up
+    (C-01)
+  - Treat a gap above N minutes as a break that resets the indicators
+  proposal: Records without filling, full warm-up; gaps reported in the dataset register
+  affects:
+  - indicators
+  status: resolved
+  decision: M15 bars exist only as COMPLETE buckets of 3 M5 bars (a bucket with a missing M5 bar, the daily break,
+    a closure or a protocol boundary is dropped, never filled); windows count M15 bar records; no signal before
+    every indicator has its full window and the EMA warm-up of 10 x n M15 bars; the gaps are reported in the aggregation
+    provenance.
+- id: C-18
+  topic: Cost values
+  question: Which values for spread, commission, slippage and swap?
+  options:
+  - 'Spread: measured per UTC hour from the DEMO quotes (median; stress p95); commission and swap: the broker''s
+    values; slippage: 0 base, stress scenarios'
+  proposal: As the option, once the broker's commission and swap are known (D-SF-1)
+  affects:
+  - costs
+  status: resolved
+  decision: 'Slippage per fill, adverse: 0 (technical baseline only), 0.10 and 0.30 USD/oz (stress); performance
+    gates are judged on the stress scenarios. Commission: the broker''s verified value per server and account type.
+    Swap: the export header''s points (1 point = 0.01 x 100 oz = 1 USD/lot/night), charged at server midnight by
+    the recorded time-zone rule, Wednesday x3; a current rate applied to the whole history (swap_label). Margin:
+    checked with the broker''s high-margin leverage 1:200 (conservative). Spread: costs.execution_spread (C-16);
+    results carry modeled_execution_spread.'
+  requires:
+  - Commission per lot (round trip) and swap long/short for XAUUSD verified from the broker and recorded with their
+    source before the backtest
+- id: C-19
+  topic: Spread scenarios for the gates
+  question: On which execution-spread scenarios are the performance gates G1-G5 judged?
+  options:
+  - profile_base and profile_stress (the measured profile)
+  - flat_0.15 and flat_0.20 (the operator's live Standard observation and above)
+  - every scenario must pass
+  proposal: flat_0.15 and flat_0.20 until the profile is confirmed as the Standard executable spread; every scenario
+    is reported
+  affects:
+  - costs.execution_spread.gate_scenarios
+  status: resolved
+  decision: 'Operator decision 2026-11-24: the gates G1-G5 are judged on profile_base (the account type''s modeled
+    p50) and profile_stress (p95) of the recorded execution-spread profile and on flat_0.25 (stress), each at slippage
+    0.10 and 0.30; inside the windows around the daily break every scenario pays at least the window''s p95 (Standard
+    about 0.50). flat_0.15 and flat_0.20 are reported only, never a gate.'
+- id: C-20
+  topic: Derived M15 bars (techi-aggregate/1)
+  question: On which M15 bars is this template evaluated, and what is (not) verified about them?
+  options:
+  - M15 bars derived from the registered M5 export by techi-aggregate/1 (UTC buckets, complete only)
+  - An MT5 M15 export of the same server with its own parity and bid-basis evidence
+  proposal: Derived from M5 after the M5 protocol split; results labelled derived M15, not broker-verified
+  affects:
+  - timeframe
+  - indicators
+  - entries
+  - exits
+  - filters
+  status: resolved
+  decision: 'Bars: M15 buckets derived from the registered M5 export by techi-aggregate/1, aligned in UTC (whole-hour
+    server offsets), complete buckets only. The protocol split is the M5 one (60/30/10 by M5 bar index); derivation
+    happens AFTER it with the out-of-sample start and the hold-out start as boundaries (a straddling bucket is dropped);
+    the random benchmark uses the same derived bars. Every trial records source_timeframe M5, method techi-aggregate/1
+    and bars_sha256. NOT claimed: broker M15 bars, MT5 M15 indicator parity, M15 bid-basis evidence. Registering
+    this version accepts derived-only evidence as a stated limitation.'

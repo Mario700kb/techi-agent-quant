@@ -16,6 +16,7 @@ import json
 import os
 import threading
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -255,7 +256,7 @@ def compatible_gateway(client: TestClient) -> router.GatewayObservation:
         spec = dict(dataset.quality["symbol_spec"])  # type: ignore[index]
     return router.GatewayObservation(
         configured=True, connection="connected", account_server=SERVER, account_kind="demo",
-        instruments=("XAUUSD",), broker_symbols={"XAUUSD": "XAUUSD"},
+        checked_at=datetime.now(UTC), instruments=("XAUUSD",), broker_symbols={"XAUUSD": "XAUUSD"},
         specs={"XAUUSD": {k: float(spec[k]) for k in router.CONTRACT_FIELDS}},
     )  # fmt: skip
 
@@ -397,6 +398,168 @@ def test_the_routes_are_classified_as_read_and_configure() -> None:
     assert ROUTE_PERMISSIONS[("POST", ASSIGN)] is Permission.CONFIGURE
     assert ("POST", ASSIGN) in ALLOWED_WRITE_ROUTES
     assert len(PUBLIC_ROUTES) == 4
+
+
+# --------------------------------------------------------------------------- v03.4.7: codes, F-03, R-1
+def _check_of(compat: dict[str, Any], check_id: str) -> dict[str, Any]:
+    return next(c for c in compat["checks"] if c["id"] == check_id)
+
+
+def test_every_coded_check_detail_renders_its_english_text(
+    make_client: Callable[..., TestClient],
+) -> None:
+    """Server message codes: a check carries ``detail_msg`` (code + params) next to the
+    unchanged English ``detail``; rendering the code gives exactly that text."""
+    from maq_api import messages
+
+    client, _version, _, _ = ready_version(make_client)
+    (row,) = client.get(STATUS).json()["strategies"]
+    checks = row["qualification"]["checks"] + row["compatibility"]["checks"]
+    coded = [c for c in checks if c["detail_msg"] is not None]
+    assert len(coded) >= 6
+    for check in coded:
+        assert check["detail_msg"]["code"] in messages.TEMPLATES
+        assert messages.render(check["detail_msg"]) == check["detail"]
+    holdout = next(c for c in checks if c["id"] == "holdout_pass")
+    assert holdout["detail_msg"] == {"code": "router.holdout_unavailable", "params": {}}
+    assert holdout["detail"].startswith("not available: a backtest trial never contains")
+    evidence_check = _check_of(row["compatibility"], "evidence_server")
+    assert evidence_check["detail_msg"] == {
+        "code": "router.evidence_complete",
+        "params": {"server": SERVER},
+    }
+
+
+def test_f03_an_unknown_gateway_server_is_unknown_never_incompatible(
+    make_client: Callable[..., TestClient],
+) -> None:
+    """Review F-03: with evidence complete on one server and NO known gateway server, the router
+    said "INCOMPATIBLE ... on an unknown server". Unknown stays unknown until the server is known."""
+    client, version, _, base = ready_version(make_client)
+    passing_backtest(client, version, base)
+    with ctx(client).database.session() as db:
+        for account in db.scalars(select(BrokerAccount)):
+            account.is_active = False
+    gateway = router.GatewayObservation(configured=False, instruments=("XAUUSD",))
+    with ctx(client).database.session() as db:
+        (row,) = router.status(db, ctx(client).settings, gateway)["strategies"]
+        outcome = router.request_assignment(
+            db, version, "demo_manual", None, "f03", gateway=gateway
+        )
+    compat = row["compatibility"]
+    assert compat["gateway_server"] is None and compat["ready_servers"] == [SERVER]
+    ev = _check_of(compat, "evidence_server")
+    assert ev["state"] == "unknown" and "INCOMPATIBLE" not in ev["detail"]
+    assert ev["detail_msg"] == {"code": "router.evidence_server_unknown",
+                                "params": {"ready": SERVER}}  # fmt: skip
+    assert _check_of(compat, "backtest_server")["state"] == "unknown"
+    assert _check_of(compat, "gateway_account")["state"] == "unknown"
+    assert compat["state"] == "unknown" and compat["compatible"] is False  # never a pass
+    assert "broker_unknown" in row["blocked"]["demo_manual"]
+    assert "broker_incompatible" not in row["blocked"]["demo_manual"]
+    assert outcome.accepted is False and "broker_unknown" in [r["code"] for r in outcome.reasons]
+
+
+def test_f03_a_known_other_server_is_still_incompatible(
+    make_client: Callable[..., TestClient],
+) -> None:
+    client, _version, _, _ = ready_version(make_client)
+    gateway = router.GatewayObservation(
+        configured=True, connection="connected", account_server="Other-Demo",
+        account_kind="demo", checked_at=datetime.now(UTC), instruments=("XAUUSD",),
+    )  # fmt: skip
+    with ctx(client).database.session() as db:
+        for account in db.scalars(select(BrokerAccount)):
+            account.is_active = False
+    with ctx(client).database.session() as db:
+        (row,) = router.status(db, ctx(client).settings, gateway)["strategies"]
+    ev = _check_of(row["compatibility"], "evidence_server")
+    assert ev["state"] == "fail" and ev["detail"].startswith("INCOMPATIBLE")
+    assert ev["detail_msg"]["code"] == "router.evidence_incompatible"
+    assert ev["detail_msg"]["params"] == {"ready": SERVER, "server": "Other-Demo"}
+
+
+@pytest.mark.parametrize(
+    ("connection", "age_seconds", "reason_code"),
+    [
+        ("disconnected", 1, "gateway.not_connected"),
+        ("error", 1, "gateway.not_connected"),
+        ("stale", 1, "gateway.not_connected"),
+        ("connected", 600, "gateway.snapshot_stale"),
+        ("connected", None, "gateway.snapshot_undated"),
+    ],
+)
+def test_r1_a_disconnected_or_stale_snapshot_is_never_the_live_terminal_identity(
+    make_client: Callable[..., TestClient],
+    connection: str,
+    age_seconds: int | None,
+    reason_code: str,
+) -> None:
+    """Review R-1: a disconnected or stale gateway snapshot was used as the live terminal identity
+    (account server labelled "terminal", symbol check passed). Its identity is now unknown."""
+    client, version, _, base = ready_version(make_client)
+    passing_backtest(client, version, base)
+    fresh = compatible_gateway(client)
+    checked = None if age_seconds is None else datetime.now(UTC) - timedelta(seconds=age_seconds)
+    gateway = router.GatewayObservation(
+        configured=True, connection=connection, account_server=SERVER, account_kind="demo",
+        checked_at=checked, instruments=fresh.instruments, broker_symbols=fresh.broker_symbols,
+        specs=fresh.specs,
+    )  # fmt: skip
+    with ctx(client).database.session() as db:
+        status = router.status(db, ctx(client).settings, gateway)
+    gw = status["gateway"]
+    assert gw["terminal_live"] is False and gw["terminal_server"] is None
+    assert gw["account_server_source"] == "broker_account"  # never "terminal"
+    assert gw["last_terminal_server"] == SERVER
+    assert gw["terminal_reason_msg"]["code"] == reason_code
+    compat = status["strategies"][0]["compatibility"]
+    account = _check_of(compat, "gateway_account")
+    assert account["state"] == "unknown"
+    assert account["detail_msg"]["code"] == "router.account_unconfirmed"
+    assert account["detail_msg"]["params"]["reason"]["code"] == reason_code
+    symbol = _check_of(compat, "symbol")
+    assert symbol["state"] == "unknown"
+    assert symbol["detail_msg"]["code"] == "router.symbol_unconfirmed"
+    assert _check_of(compat, "contract")["state"] == "unknown"
+    assert compat["state"] == "unknown" and compat["compatible"] is False
+
+
+def test_r1_a_live_snapshot_is_the_terminal_identity(
+    make_client: Callable[..., TestClient],
+) -> None:
+    client, version, _, base = ready_version(make_client)
+    passing_backtest(client, version, base)
+    with ctx(client).database.session() as db:
+        status = router.status(db, ctx(client).settings, compatible_gateway(client))
+    gw = status["gateway"]
+    assert gw["terminal_live"] is True and gw["terminal_reason"] is None
+    assert gw["account_server_source"] == "terminal" and gw["terminal_server"] == SERVER
+    compat = status["strategies"][0]["compatibility"]
+    assert {c["id"]: c["state"] for c in compat["checks"]}["gateway_account"] == "pass"
+    assert _check_of(compat, "symbol")["state"] == "pass"
+
+
+def test_r1_from_monitor_reads_the_state_and_age_of_the_snapshot() -> None:
+    from types import SimpleNamespace
+
+    def monitor(state: str, checked: datetime) -> Any:
+        account = SimpleNamespace(server="Test-Demo", kind=SimpleNamespace(value="demo"))
+        snap = SimpleNamespace(state=SimpleNamespace(value=state), account=account,
+                               checked_at=checked, quotes={}, specs={"XAUUSD": {"digits": 2}})  # fmt: skip
+        return SimpleNamespace(snapshot=snap, configured=True, instruments=("XAUUSD",),
+                               settings=SimpleNamespace(stale_after_seconds=30))  # fmt: skip
+
+    now = datetime.now(UTC)
+    live = router.GatewayObservation.from_monitor(monitor("connected", now))
+    assert live.max_age_seconds == 30 and live.not_live(now) is None
+    old = router.GatewayObservation.from_monitor(monitor("connected", now - timedelta(seconds=31)))
+    assert old.not_live(now) == {"code": "gateway.snapshot_stale",
+                                 "params": {"age": 31, "max_age": 30}}  # fmt: skip
+    down = router.GatewayObservation.from_monitor(monitor("disconnected", now))
+    assert down.not_live(now) == {"code": "gateway.not_connected",
+                                  "params": {"connection": "disconnected"}}  # fmt: skip
+    assert down.specs == {}  # a disconnected snapshot's contract is never compared
 
 
 # --------------------------------------------------------------------------- dashboard contract

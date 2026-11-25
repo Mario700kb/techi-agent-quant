@@ -121,7 +121,7 @@ function VersionSummary({ id, data, go }: { id: string | null; data: ResearchOve
         ]} />
         {servers.length > 0 && (
           <div className="flex flex-wrap gap-1.5" aria-label={t("Readiness per broker server")}>
-            {servers.map(([server, ready]) => <Badge key={server} tone={ready ? "info" : "neutral"}>{`${server}: ${ready ? "ready" : "not ready"}`}</Badge>)}
+            {servers.map(([server, ready]) => <Badge key={server} tone={ready ? "info" : "neutral"}>{t(ready ? "{server}: ready" : "{server}: not ready", { server })}</Badge>)}
           </div>
         )}
         {!v && data && <p className="text-xs text-ink-3">{t("This version has no research status row yet.")}</p>}
@@ -133,6 +133,7 @@ function VersionSummary({ id, data, go }: { id: string | null; data: ResearchOve
 // ------------------------------------------------------------------------------------------ Market costs
 /** Modeled (frozen) profiles a backtest pays, and the live quotes this system records, never mixed. */
 function MarketCostsPanel() {
+  const t = useT();
   const overview = useOverview();
   const server = overview.data?.broker.account?.server ?? null;
   return (
@@ -148,7 +149,7 @@ function MarketCostsPanel() {
           </div>
         )}
       </WithResearch>
-      <CostProfileCard liveLabel={server ? `gateway live observations (now ${server}; quotes are not recorded per server)` : "gateway live observations (server unknown)"} />
+      <CostProfileCard liveLabel={server ? t("gateway live observations (now {server}; quotes are not recorded per server)", { server }) : t("gateway live observations (server unknown)")} />
     </div>
   );
 }
@@ -380,7 +381,7 @@ function CostProfileCard({ liveLabel }: { liveLabel: string }) {
       subtitle="Measured from the broker quotes this system records (ask − bid, per UTC hour, last 4 weeks); a frozen quote counts once"
       actions={<>
         <Badge tone="info">{liveLabel}</Badge>
-        <select aria-label="Instrument" value={instrument} onChange={(e) => setInstrument(e.target.value)} className="rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink">
+        <select aria-label={t("Instrument")} value={instrument} onChange={(e) => setInstrument(e.target.value)} className="rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink">
           {INSTRUMENTS.map((i) => <option key={i} value={i}>{i}</option>)}
         </select>
       </>}

@@ -119,6 +119,18 @@ def claude_completion(key: str, model: str, timeout: float, *,
     return complete
 
 
+def structured_request(model: str, max_tokens: int, system: str, prompt: str,
+                       schema: dict[str, Any] | None) -> dict[str, Any]:  # fmt: skip
+    """The keyword arguments of the generator's Messages call (v03.4.7: one place, so an offline preview
+    renders exactly what is sent): model, max_tokens, system, one user message and, with ``schema``, the
+    structured-output format."""
+    body: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "system": system,
+                            "messages": [{"role": "user", "content": prompt}]}  # fmt: skip
+    if schema is not None:
+        body["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
+    return body
+
+
 def claude_structured_completion(key: str, model: str, timeout: float, *, max_tokens: int,
                                  schema: dict[str, Any] | None) -> Complete:  # fmt: skip
     """The Strategy Factory generator's call (v03.4.2): one Messages call, no retry, with the response
@@ -130,13 +142,9 @@ def claude_structured_completion(key: str, model: str, timeout: float, *, max_to
     client = anthropic.Anthropic(api_key=key, max_retries=0, timeout=timeout)
 
     def complete(system: str, prompt: str) -> ApiCall:
-        extra: dict[str, Any] = {}
-        if schema is not None:
-            extra["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
         response = client.messages.create(
-            model=model, max_tokens=max_tokens, system=system,
-            messages=[{"role": "user", "content": prompt}], **extra,
-        )  # fmt: skip
+            **structured_request(model, max_tokens, system, prompt, schema)
+        )
         text = "".join(block.text for block in response.content if block.type == "text")
         usage = _usage(response.usage.input_tokens, response.usage.output_tokens)
         meta = {

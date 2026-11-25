@@ -27,8 +27,9 @@ export function KpiRow({ children, className }: { children: ReactNode; className
 /** A row of labelled states (the first thing to read on a page). */
 export function Ribbon({ items, label }: { items: Array<{ label: string; value: ReactNode; hint?: ReactNode }>; label: string }) {
   const tr = useTr();
+  const t = useT();
   return (
-    <section aria-label={label} className="grid grid-cols-1 overflow-hidden rounded-xl border border-line bg-surface min-[480px]:grid-cols-2 lg:grid-cols-4">
+    <section aria-label={t(label)} className="grid grid-cols-1 overflow-hidden rounded-xl border border-line bg-surface min-[480px]:grid-cols-2 lg:grid-cols-4">
       {items.map((item, i) => (
         <div key={item.label} className={cx("min-w-0 border-line p-3", i > 0 && "border-t min-[480px]:border-t-0", i % 2 === 1 && "min-[480px]:border-l", i >= 2 && "min-[480px]:border-t lg:border-t-0", i % 4 !== 0 && "lg:border-l")}>
           <div className="text-xs text-ink-3">{tr(item.label)}</div>
@@ -43,22 +44,23 @@ export function Ribbon({ items, label }: { items: Array<{ label: string; value: 
 /** A right-hand panel on wide screens, a full-height sheet on phones. Escape or the backdrop closes it. */
 export function Drawer({ title, subtitle, actions, onClose, children, label }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; onClose: () => void; children: ReactNode; label: string }) {
   const tr = useTr();
+  const t = useT();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={label}>
-      <button type="button" aria-label="Close panel backdrop" className="absolute inset-0 bg-black/55" onClick={onClose} />
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={t(label)}>
+      <button type="button" aria-label={t("Close panel backdrop")} className="absolute inset-0 bg-black/55" onClick={onClose} />
       <aside className="absolute inset-y-0 right-0 flex w-full flex-col border-l border-line bg-surface shadow-2xl sm:max-w-2xl">
         <header className="flex items-start gap-3 border-b border-line px-4 py-3 sm:px-5 sm:py-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2 text-lg font-semibold text-ink">{tr(title)}</div>
-            {subtitle && <div className="mt-0.5 text-xs text-ink-3">{subtitle}</div>}
+            {subtitle && <div className="mt-0.5 text-xs text-ink-3">{tr(subtitle)}</div>}
           </div>
           {actions}
-          <button type="button" onClick={onClose} aria-label="Close details" className="grid size-10 shrink-0 place-items-center rounded-md text-ink-2 hover:bg-surface-2">
+          <button type="button" onClick={onClose} aria-label={t("Close details")} className="grid size-10 shrink-0 place-items-center rounded-md text-ink-2 hover:bg-surface-2">
             <X className="size-5" />
           </button>
         </header>
@@ -85,7 +87,7 @@ export function Meter({ label, used, limit, format, note }: { label: string; use
         <span className="text-ink-2">{t(label)}{note && <span className="ml-1 text-xs text-ink-3">{t(note)}</span>}</span>
         <span className="num text-xs text-ink">{known ? format(used) : t("unknown")} <span className="text-ink-3">/ {limit !== null && limit !== undefined ? format(limit) : "?"}</span></span>
       </div>
-      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={label} aria-valuenow={known ? used : undefined} aria-valuemin={0} aria-valuemax={limit ?? undefined}>
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label={t(label)} aria-valuenow={known ? used : undefined} aria-valuemin={0} aria-valuemax={limit ?? undefined}>
         {known && <div className={cx("h-full rounded-full", fill)} style={{ width: `${Math.max(r * 100, 1.5)}%` }} />}
       </div>
     </div>
@@ -98,7 +100,7 @@ export function StackBar({ parts, label }: { parts: Array<{ label: string; value
   const t = useT();
   return (
     <div>
-      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-surface-2" role="img" aria-label={`${label}: ${parts.map((p) => `${p.value} ${p.label}`).join(", ")}`}>
+      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-surface-2" role="img" aria-label={`${t(label)}: ${parts.map((p) => `${p.value} ${t(p.label)}`).join(", ")}`}>
         {total > 0 && parts.filter((p) => p.value > 0).map((p) => <span key={p.label} className={p.className} style={{ flex: p.value }} />)}
       </div>
       <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-3">
@@ -143,7 +145,7 @@ export function SettingsTabs() {
     { to: "/settings/mt5-accounts", label: "MT5 accounts" },
   ];
   return (
-    <nav aria-label="Settings sections" className="-mx-1 mb-4 flex gap-1 overflow-x-auto border-b border-line px-1">
+    <nav aria-label={t("Settings sections")} className="-mx-1 mb-4 flex gap-1 overflow-x-auto border-b border-line px-1">
       {tabs.map((tab) => (
         <NavLink key={tab.to} to={tab.to} end
           className={({ isActive }) => cx("-mb-px min-h-10 shrink-0 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium", isActive ? "border-sky-500 text-ink" : "border-transparent text-ink-3 hover:text-ink")}>

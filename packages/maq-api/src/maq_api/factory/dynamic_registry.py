@@ -221,10 +221,17 @@ def inherit_evidence(session: Session, version_id: str, actor: str | None) -> di
                 checks["same_dataset"] = src.dataset_id == camp.dataset_id
             if category == "dataset_bid_basis":
                 ds = session.get(FactoryDataset, camp.dataset_id)
-                checks["same_instrument_timeframe"] = ds is not None and (
-                    ds.instrument,
-                    ds.timeframe,
-                ) == (spec.instrument, spec.timeframe)
+                if spec.timeframe == "M5" or ds is None:
+                    checks["same_instrument_timeframe"] = ds is not None and (
+                        ds.instrument,
+                        ds.timeframe,
+                    ) == (spec.instrument, spec.timeframe)
+                else:  # v03.4.7: M15/H1 bars derived from this M5 dataset (techi-generator/4 campaigns)
+                    checks["same_instrument"] = ds.instrument == spec.instrument
+                    checks["derived_from_m5_dataset"] = (
+                        ds.timeframe == "M5" and spec.timeframe in ("M15", "H1") and spec.timeframe == tpl.timeframe
+                        and (pre.get("generator") or {}).get("bars_basis") == "derived_from_m5_not_broker_verified"
+                    )  # fmt: skip
             if category == "broker_timezone":
                 checks["same_rule"] = (src.settings or {}).get("rule") == pre["research_context"][
                     "rule"

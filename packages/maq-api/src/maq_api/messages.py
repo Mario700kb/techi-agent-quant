@@ -1,0 +1,135 @@
+"""Server message codes (v03.4.7): user-facing text the API writes at request time, as a stable code
+plus structured parameters next to the unchanged English text.
+
+A response field ``x`` that carries such a message gets an ADDITIVE sibling ``x_msg``:
+``{"code": "router.account_demo", "params": {"server": "Test-Demo"}}``. ``x`` itself stays the English
+text (rendered from the same template, byte for byte what the API sent before), so older clients keep
+working. A parameter is a string, a number or a nested message ``{"code", "params"}`` (rendered in its
+place). The dashboard looks the code up in ``dashboard/src/api/serverMessages.json`` (generated from
+:data:`TEMPLATES` by ``tests/test_server_messages.py``) and translates the English template: its
+dictionary key IS the English template with ``{placeholders}``.
+
+Rules: a code never changes its meaning; a new wording is a new code (or the same code with the same
+placeholders); never put a login, a secret or a path in a parameter.
+"""
+
+from __future__ import annotations
+
+import string
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Final, TypedDict, Union
+
+
+class MessageRef(TypedDict):
+    code: str
+    params: dict[str, Param]
+
+
+Param = Union[str, int, float, MessageRef]  # noqa: UP007 - a recursive alias needs Union here
+
+_TEMPLATES: dict[str, str] = {
+    # ----------------------------------------------------------------- live gateway identity (R-1)
+    "gateway.not_configured": "the gateway is not configured",
+    "gateway.not_connected": "the gateway is not connected ({connection})",
+    "gateway.snapshot_stale": "the last gateway snapshot is {age}s old (limit {max_age}s)",
+    "gateway.snapshot_undated": "the gateway snapshot has no time",
+    "gateway.no_account": "the connected terminal reports no account",
+    # ----------------------------------------------------------------- Strategy Router: qualification
+    "router.backtest_pass": "trial #{trial} PASS on {server}",
+    "router.backtest_pass_unknown_server": "trial #{trial} PASS on an unknown server",
+    "router.backtest_none_pass": "{count} backtest trial(s) recorded, none PASS ({verdicts})",
+    "router.backtest_none": "no backtest trial is recorded",
+    "router.holdout_unavailable": (
+        "not available: a backtest trial never contains the hold-out, and no hold-out evaluation "
+        "is recorded (it needs a separate operator approval)"
+    ),
+    "router.forward_paper_unavailable": (
+        "not available: no forward PAPER record of a strategy version exists (the PAPER ledgers "
+        "hold AI-signal trades, not router assignments)"
+    ),
+    # ----------------------------------------------------------------- Strategy Router: compatibility
+    "router.engine_mt5": "engine {engine}",
+    "router.engine_other": "a {engine} strategy cannot run on the MT5 gateway",
+    "router.account_mismatch": (
+        "the terminal is logged into {terminal_server}, the active account record says "
+        "{record_server}"
+    ),
+    "router.account_none": "no active DEMO account and no terminal account is known",
+    "router.account_unconfirmed": (
+        "{reason}: the active account record says {server}, not confirmed by the terminal"
+    ),
+    "router.account_not_demo": "the gateway account is {kind}, not DEMO",
+    "router.account_demo": "DEMO on {server}",
+    "router.evidence_complete": "evidence complete on {server}",
+    "router.evidence_none": "no broker server has complete evidence for this version",
+    "router.evidence_none_rows": (
+        "no broker server has complete evidence for this version (evidence rows on {servers})"
+    ),
+    "router.evidence_incompatible": (
+        "INCOMPATIBLE: the evidence is from {ready}; the gateway account is on {server}. Evidence "
+        "of one broker server is never counted for another (IC-2a)"
+    ),
+    "router.evidence_server_unknown": (
+        "the evidence is from {ready}; the gateway account's server is not known yet, so it is "
+        "compared once the server is known (IC-2a)"
+    ),
+    "router.backtest_server_none": "no PASS backtest trial on {server}",
+    "router.backtest_server_unknown": (
+        "PASS backtest trial(s) on {servers}; the gateway account's server is not known yet"
+    ),
+    "router.no_pass_trial": "no PASS backtest trial is recorded",
+    "router.symbol_not_served": "{instrument} is not among the gateway's instruments",
+    "router.symbol_unresolved": "{instrument} is monitored; its broker symbol is not resolved yet",
+    "router.symbol_unconfirmed": (
+        "{instrument} is monitored; {reason}, so its broker symbol is not confirmed"
+    ),
+    "router.contract_unknown": (
+        "compared only while the gateway is connected to the evidence server and the export "
+        "recorded the symbol specification"
+    ),
+    # ----------------------------------------------------------------- System Health
+    "health.backend_uptime": "maq-api, uptime {seconds}s",
+    "health.config_valid": "{directory}/ is valid",
+    "health.execution_disabled": "DISABLED: broker writes are locked in code (Phase 1)",
+    # ----------------------------------------------------------------- AI provider configuration
+    "agents.cli_disabled": "disabled in config/model_config.yaml",
+    "agents.cli_found": "CLI `{command}` found on PATH",
+    "agents.cli_missing": "CLI `{command}` not found on PATH",
+    "agents.api_disabled": "disabled in config/deepseek_config.yaml",
+    "agents.api_key_set": "API key variable {variable} is set",
+    "agents.api_key_missing": "API key variable {variable} is not set",
+    "agents.ui_account": "API account '{name}' ({state}, {key}; Settings → AI Providers)",
+    "agents.account_enabled": "enabled",
+    "agents.account_disabled": "disabled",
+    "agents.key_stored": "key stored",
+    "agents.no_key": "no key",
+}
+
+#: code -> English template (``str.format`` placeholders). Read-only.
+TEMPLATES: Final[Mapping[str, str]] = MappingProxyType(_TEMPLATES)
+
+
+def placeholders(template: str) -> set[str]:
+    return {name for _, name, _, _ in string.Formatter().parse(template) if name}
+
+
+def ref(code: str, **params: Param) -> MessageRef:
+    """A coded message; refuses an unknown code or a parameter set that differs from the
+    template's placeholders (so the text and the code can never disagree)."""
+    template = TEMPLATES[code]
+    if set(params) != placeholders(template):
+        raise ValueError(f"{code}: parameters {sorted(params)} do not match its template")
+    return {"code": code, "params": dict(params)}
+
+
+def render(message: MessageRef) -> str:
+    """The English text of a coded message (nested messages rendered in place)."""
+    values = {k: render(v) if isinstance(v, dict) else v for k, v in message["params"].items()}
+    return TEMPLATES[message["code"]].format(**values)
+
+
+def coded(code: str, **params: Param) -> tuple[str, MessageRef]:
+    """``(English text, message)`` of one code."""
+    message = ref(code, **params)
+    return render(message), message

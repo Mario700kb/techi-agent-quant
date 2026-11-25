@@ -1,4 +1,5 @@
-import { T, useT } from "../lib/i18n";
+import { T, TN, useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 import { SettingsTabs } from "../components/kit";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
@@ -30,9 +31,11 @@ export function SettingsPage() {
 }
 
 function SettingsBody({ data }: { data: SettingsView }) {
+  const st = useServerText();
+  const t = useT();
   return (
     <div className="space-y-4">
-      <Notice tone="info" title="Read-only configuration">{data.read_only_notice}</Notice>
+      <Notice tone="info" title="Read-only configuration">{st(data.read_only_notice)}</Notice>
       {data.config_error && <Notice tone="bad" title="Configuration is invalid">{data.config_error}</Notice>}
       <Grid className="lg:grid-cols-2">
         <PreferencesForm preferences={data.preferences} />
@@ -42,9 +45,9 @@ function SettingsBody({ data }: { data: SettingsView }) {
         <Card title="Execution safety" actions={<Lock className="size-4 text-rose-500" aria-hidden />}>
           <KeyValue
             items={[
-              ["Trading execution", <Badge key="e" tone="bad">DISABLED</Badge>],
+              ["Trading execution", <Badge key="e" tone="bad"><T>DISABLED</T></Badge>],
               ["Phase", data.execution.phase],
-              ["Broker writes locked", data.execution.broker_writes_locked ? "yes (in code)" : "no"],
+              ["Broker writes locked", t(data.execution.broker_writes_locked ? "yes (in code)" : "no")],
               ["Eligible account types", data.execution.allowed_account_kinds.map((k) => k.toUpperCase()).join(", ")],
             ]}
           />
@@ -63,10 +66,10 @@ function SettingsBody({ data }: { data: SettingsView }) {
               </span>,
             ])}
           />
-          <p className="mt-3 text-xs text-ink-3"><T>CLI agents: config/model_config.yaml and config/deepseek_config.yaml. API keys:</T> <Link to="/settings/ai-providers" className="text-sky-500 hover:underline"><T>Settings → AI Providers</T></Link>.</p>
+          <p className="mt-3 text-xs text-ink-3"><TN text="CLI agents: config/model_config.yaml and config/deepseek_config.yaml. API keys: {link}." nodes={{ link: <Link to="/settings/ai-providers" className="text-sky-500 hover:underline"><T>Settings → AI Providers</T></Link> }} /></p>
         </Card>
         <Card title="Analysis schedules">
-          <KeyValue items={Object.entries(data.schedules).map(([k, v]) => [titleCase(k), <span key={k} className="text-xs">{v === null ? DASH : String(v)}</span>])} />
+          <KeyValue items={Object.entries(data.schedules).map(([k, v]) => [titleCase(k), <span key={k} className="text-xs">{v === null ? DASH : typeof v === "string" ? st(v) : String(v)}</span>])} />
         </Card>
         <Card title="Data refresh">
           <KeyValue items={Object.entries(data.refresh).map(([k, v]) => [titleCase(k), <span key={k} className="num">{v}s</span>])} />
@@ -102,16 +105,17 @@ function InstallAppCard() {
 }
 
 function RiskParams({ risk }: { risk: Record<string, unknown> }) {
+  const t = useT();
   return (
     <Grid className="md:grid-cols-3">
       {Object.entries(risk).map(([section, values]) => (
         <div key={section}>
-          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{titleCase(section)}</div>
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-3">{t(titleCase(section))}</div>
           {values && typeof values === "object" ? (
             <KeyValue
               items={Object.entries(values as Record<string, unknown>)
                 .filter(([, v]) => typeof v !== "object" || v === null)
-                .map(([k, v]) => [titleCase(k), <span key={k} className="num text-xs">{v === null ? "not set" : typeof v === "number" && v > 0 && v < 1 ? formatPercent(v, 2) : String(v)}</span>])}
+                .map(([k, v]) => [titleCase(k), <span key={k} className="num text-xs">{v === null ? t("not set") : typeof v === "number" && v > 0 && v < 1 ? formatPercent(v, 2) : String(v)}</span>])}
             />
           ) : (
             <span>{String(values)}</span>
@@ -143,7 +147,7 @@ function PreferencesForm({ preferences }: { preferences: Preferences }) {
   const error = save.error instanceof ApiError ? t("The API rejected these values (check the instrument symbols and the refresh interval).") : save.error ? t("Could not save.") : null;
   return (
     <Card title="Display preferences">
-      <form onSubmit={submit} className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-label="Display preferences">
+      <form onSubmit={submit} className="grid grid-cols-1 gap-3 sm:grid-cols-2" aria-label={t("Display preferences")}>
         <label className="text-xs text-ink-3">{t("Language")}
           <select className={field} value={draft.language ?? "en"} onChange={(e) => setDraft({ ...draft, language: e.target.value as NonNullable<Preferences["language"]> })}>
             <option value="en">English</option><option value="sq">Shqip</option>
@@ -203,14 +207,14 @@ function AnalysisPreferencesForm({ config }: { config: AnalysisConfigView }) {
     save.mutate(draft);
   };
   return (
-    <form onSubmit={submit} aria-label="AI analysis preferences" className="grid gap-3 sm:grid-cols-2">
-      <label className="text-xs text-ink-3">Default mode
+    <form onSubmit={submit} aria-label={t("AI analysis preferences")} className="grid gap-3 sm:grid-cols-2">
+      <label className="text-xs text-ink-3"><T>Default mode</T>
         <select className={field} value={draft.default_mode} onChange={(e) => setDraft({ ...draft, default_mode: e.target.value as AnalysisPreferences["default_mode"] })}>
           <option value="offline_simulation">{t("Offline simulation (free)")}</option>
           <option value="research">{t("Research (paid providers)")}</option>
         </select>
       </label>
-      <label className="text-xs text-ink-3">Default timeframe
+      <label className="text-xs text-ink-3"><T>Default timeframe</T>
         <select className={field} value={draft.default_timeframe} onChange={(e) => setDraft({ ...draft, default_timeframe: e.target.value })}>
           {config.timeframes.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
@@ -223,9 +227,9 @@ function AnalysisPreferencesForm({ config }: { config: AnalysisConfigView }) {
               <label className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-ink">
                 <input type="checkbox" checked={draft.default_agents.includes(id)}
                   onChange={(e) => setDraft({ ...draft, default_agents: e.target.checked ? [...draft.default_agents, id] : draft.default_agents.filter((a) => a !== id) })} />
-                {label}
+                {t(label)}
               </label>
-              <input type="number" min={0} max={100} step="0.001" aria-label={`Estimated cost per call for ${label}`} placeholder="unknown"
+              <input type="number" min={0} max={100} step="0.001" aria-label={t("Estimated cost per call for {agent}", { agent: t(label) })} placeholder={t("unknown")}
                 value={draft.cost_per_call_usd[id] ?? ""}
                 onChange={(e) => {
                   const next = { ...draft.cost_per_call_usd };

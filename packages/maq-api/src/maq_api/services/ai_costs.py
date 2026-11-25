@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session, selectinload
 from maq_api.db.models import AgentOutput, AnalysisRun, DashboardSetting
 
 PRICES_KEY = "ai_prices"
-PRICES_AS_OF = "2026-11-22"
+PRICES_AS_OF = "2026-11-25"
 MODEL_NAME = re.compile(r"^[A-Za-z0-9._:/-]{1,64}$")
 MAX_PRICE = 1000.0  # USD per million tokens: anything above is a typing error
 
@@ -48,6 +48,11 @@ DEFAULT_PRICES: dict[str, tuple[float, float]] = {
     "claude-opus-5-5": (4.00, 20.00),
     "gemini-3.8-flash": (0.75, 3.75),  # introductory rate; Google lists 1.50 / 7.50 from 2027-01-01
     "gemini-2.5-flash": (0.30, 2.50),
+    # P-03 (2026-11-25): Google's Gemini Developer API pricing page (aistudio.google.com/docs/pricing),
+    # Standard paid tier, no date-limited rate, output includes thinking tokens. Not counted: the
+    # implicit-cache rate ($0.075 input; cached tokens are not reported separately, so the estimate
+    # is an upper bound) and the free tier (a free-tier key is billed nothing).
+    "gemini-4-hydrogen": (1.50, 7.50),
     "deepseek-flash": (0.30, 1.20),
 }
 
@@ -170,7 +175,10 @@ def summary(session: Session, now: datetime | None = None, days: int = 30) -> di
         select(AnalysisRun).where(REAL)
         .options(selectinload(AnalysisRun.outputs)).order_by(AnalysisRun.started_at.desc())
     ))  # fmt: skip
-    totals = {k: {"usd": 0.0, "calls": 0, "analyses": 0, "unpriced_calls": 0} for k in windows}
+    # unpriced_calls: the provider reported usage but the model has no price (P-03);
+    # unknown_cost_calls: no usage reported (mostly failed calls): the cost is unknown, never zero.
+    totals = {k: {"usd": 0.0, "calls": 0, "analyses": 0, "unpriced_calls": 0,
+                  "unknown_cost_calls": 0} for k in windows}  # fmt: skip
     by_model: dict[tuple[str, str], dict[str, Any]] = {}
     by_day: dict[str, dict[str, float]] = defaultdict(lambda: {"usd": 0.0, "calls": 0})
     first_day = today - timedelta(days=days - 1)
@@ -185,10 +193,12 @@ def summary(session: Session, now: datetime | None = None, days: int = 30) -> di
                 bucket["analyses"] += 1
                 for o in reached:
                     bucket["calls"] += 1
-                    if o.cost_usd is None:
-                        bucket["unpriced_calls"] += 1
-                    else:
+                    if o.cost_usd is not None:
                         bucket["usd"] += o.cost_usd
+                    elif o.tokens_in is None and o.tokens_out is None:
+                        bucket["unknown_cost_calls"] += 1
+                    else:
+                        bucket["unpriced_calls"] += 1
         for o in reached:
             model = o.model if o.model and o.model != o.agent_id else "unknown"
             row = by_model.setdefault((o.agent_id, model), {
@@ -223,7 +233,15 @@ def summary(session: Session, now: datetime | None = None, days: int = 30) -> di
         "currency": "USD",
         "basis": "estimate: tokens reported by each provider x list price per model",
         "prices_as_of": PRICES_AS_OF,
-        "totals": {k: {**v, "usd": round(v["usd"], 4)} for k, v in totals.items()},
+        # complete: every call in the window has an estimate; otherwise usd is a lower bound
+        "totals": {
+            k: {
+                **v,
+                "usd": round(v["usd"], 4),
+                "complete": v["unpriced_calls"] == 0 and v["unknown_cost_calls"] == 0,
+            }
+            for k, v in totals.items()
+        },
         "by_model": sorted(
             ({**r, "usd": round(r["usd"], 4)} for r in by_model.values()), key=lambda r: -r["usd"]
         ),

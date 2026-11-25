@@ -1,4 +1,5 @@
-import { T, useT } from "../lib/i18n";
+import { T, TN, useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, CheckCircle2, CircleDashed, PlugZap, RefreshCw, XCircle } from "lucide-react";
 import { useState } from "react";
@@ -29,6 +30,7 @@ import { ActivityTable } from "./Overview";
 const CATEGORIES = ["", "safety", "kill_switch", "broker", "market_data", "ingest", "analysis", "system", "config"];
 
 export function HealthPage() {
+  const st = useServerText();
   const health = useHealth();
   const [category, setCategory] = useState("");
   const events = useEvents({ category: category || undefined, limit: 100 });
@@ -36,6 +38,7 @@ export function HealthPage() {
   const engine = useEngineEvents();
   const client = useQueryClient();
   const ingest = useMutation({ mutationFn: api.ingest, onSuccess: () => void client.invalidateQueries() });
+  const t = useT();
   return (
     <>
       <PageHeader
@@ -46,7 +49,7 @@ export function HealthPage() {
             type="button"
             onClick={() => ingest.mutate()}
             disabled={ingest.isPending}
-            title="Re-read logs/cycles and the paper state now (local files only; no AI call, no MT5)"
+            title={t("Re-read logs/cycles and the paper state now (local files only; no AI call, no MT5)")}
             className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-2 hover:bg-surface-2 disabled:opacity-50"
           >
             <RefreshCw className="size-3.5" aria-hidden /> <T>Re-read engine output</T>
@@ -55,8 +58,8 @@ export function HealthPage() {
       />
       {ingest.data && (
         <div className="mb-4">
-          <Notice tone="info" title={`Read ${ingest.data.cycles_scanned} cycle file(s), ${ingest.data.cycles_ingested} new`}>
-            {ingest.data.cycles_failed ? `${ingest.data.cycles_failed} file(s) could not be read.` : "No unreadable files."}
+          <Notice tone="info" title={t("Read {scanned} cycle file(s), {ingested} new", { scanned: ingest.data.cycles_scanned, ingested: ingest.data.cycles_ingested })}>
+            {ingest.data.cycles_failed ? t("{n} file(s) could not be read.", { n: ingest.data.cycles_failed }) : "No unreadable files."}
           </Notice>
         </div>
       )}
@@ -64,35 +67,35 @@ export function HealthPage() {
         {(h) => (
           <div className="space-y-4">
             <Ribbon label="System state" items={[
-              { label: "Overall", value: <StatusPill state={h.status} />, hint: `up ${formatDuration(h.uptime_seconds)}` },
+              { label: "Overall", value: <StatusPill state={h.status} />, hint: t("up {duration}", { duration: formatDuration(h.uptime_seconds) }) },
               { label: "Build", value: <span className="font-mono text-sm text-ink">{h.build?.build ?? h.version}</span>,
-                hint: h.build?.commit ? `${h.build.branch ?? "detached"} · ${h.build.short_commit}${h.build.dirty ? " · modified" : ""} (${h.build.source})` : "commit UNKNOWN (no git metadata)" },
+                hint: h.build?.commit ? `${h.build.branch ?? t("detached")} · ${h.build.short_commit}${h.build.dirty ? ` · ${t("modified")}` : ""} (${h.build.source})` : "commit UNKNOWN (no git metadata)" },
               { label: "Last real AI analysis", value: <span className="text-sm text-ink"><Timestamp iso={h.last_successful_analysis_at} /></span>,
-                hint: h.last_simulated_analysis_at ? <>simulated: <Timestamp iso={h.last_simulated_analysis_at} /></> : "simulated runs are not counted" },
-              { label: "Database", value: <span className="text-sm text-ink">{h.database}</span>, hint: `schema ${h.schema_revision ?? "?"} (head ${h.schema_head ?? "?"})` },
+                hint: h.last_simulated_analysis_at ? <TN text="simulated: {time}" nodes={{ time: <Timestamp iso={h.last_simulated_analysis_at} /> }} /> : "simulated runs are not counted" },
+              { label: "Database", value: <span className="text-sm text-ink">{h.database}</span>, hint: t("schema {revision} (head {head})", { revision: h.schema_revision ?? "?", head: h.schema_head ?? "?" }) },
             ]} />
             <section aria-labelledby="components-title">
-              <h2 id="components-title" className="mb-2 text-sm font-semibold text-ink">Components</h2>
+              <h2 id="components-title" className="mb-2 text-sm font-semibold text-ink"><T>Components</T></h2>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {h.components.map((c) => (
                   <div key={c.name} className="min-w-0 rounded-xl border border-line bg-surface p-3 sm:p-4">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-sm font-semibold text-ink">{titleCase(c.name)}</span>
+                      <span className="truncate text-sm font-semibold text-ink">{t(titleCase(c.name))}</span>
                       <StatusPill state={c.state} />
                     </div>
                     <div className="mt-2 flex items-end justify-between gap-2 text-xs text-ink-3">
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{c.detail ?? DASH}</span>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{c.detail ? st(c.detail, c.detail_msg) : DASH}</span>
                       <span className="num shrink-0 text-ink-2">{formatLatency(c.latency_ms)}</span>
                     </div>
-                    <div className="mt-1 text-[11px] text-ink-3">checked <Timestamp iso={c.checked_at} /></div>
+                    <div className="mt-1 text-[11px] text-ink-3"><TN text="checked {time}" nodes={{ time: <Timestamp iso={c.checked_at} /> }} /></div>
                   </div>
                 ))}
               </div>
             </section>
-            {h.schema_revision !== h.schema_head && <Notice tone="warn" title="Database schema is not at head">Run <code>uv run maq-api db upgrade</code>.</Notice>}
+            {h.schema_revision !== h.schema_head && <Notice tone="warn" title="Database schema is not at head"><TN text="Run {cmd}." nodes={{ cmd: <code>uv run maq-api db upgrade</code> }} /></Notice>}
             {h.restart_required && (
               <Notice tone="warn" title="Restart the API to run the checked-out code">
-                The API runs commit <code>{h.build?.short_commit}</code>, but the checkout is now at <code>{h.checkout_commit}</code>.
+                <TN text="The API runs commit {running}, but the checkout is now at {checkout}." nodes={{ running: <code>{h.build?.short_commit}</code>, checkout: <code>{h.checkout_commit}</code> }} />
               </Notice>
             )}
             <ConnectionMap health={h} />
@@ -111,7 +114,7 @@ export function HealthPage() {
                     { key: "provider", header: "Provider", cell: (p) => p.provider },
                     { key: "enabled", header: "Enabled", cell: (p) => <Badge tone={p.enabled ? "ok" : "neutral"}>{p.enabled ? "YES" : "NO"}</Badge> },
                     { key: "configured", header: "Configured", cell: (p) => <Badge tone={p.configured ? "ok" : "warn"}>{p.configured ? "READY" : "MISSING"}</Badge> },
-                    { key: "detail", header: "Detail", cell: (p) => <span className="text-xs">{p.detail ?? DASH}</span> },
+                    { key: "detail", header: "Detail", cell: (p) => <span className="text-xs">{p.detail ? st(p.detail, p.detail_msg) : DASH}</span> },
                   ]}
                 />
               </Card>
@@ -128,8 +131,8 @@ export function HealthPage() {
           title="Service events"
           padded={false}
           actions={
-            <select aria-label="Event category" value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-md border border-line bg-surface-2 px-2 py-1 text-xs">
-              {CATEGORIES.map((c) => <option key={c} value={c}>{c ? titleCase(c) : "All categories"}</option>)}
+            <select aria-label={t("Event category")} value={category} onChange={(e) => setCategory(e.target.value)} className="rounded-md border border-line bg-surface-2 px-2 py-1 text-xs">
+              {CATEGORIES.map((c) => <option key={c} value={c}>{t(c ? titleCase(c) : "All categories")}</option>)}
             </select>
           }
         >
@@ -184,11 +187,12 @@ const TOPOLOGY_LABEL: Record<RuntimeView["topology"]["kind"], string> = {
   single_host: "Everything on one machine",
   split: "Backend and gateway on different machines",
   backend_only: "Backend only (no MT5 gateway configured)",
+  unknown: "Location of the gateway unknown",
 };
 
-function where(node: TopologyNode | undefined): string {
+function where(node: TopologyNode | undefined, st: (text: string) => string = (x) => x): string {
   if (!node) return "";
-  return [node.platform, node.location, node.address].filter(Boolean).join(" · ");
+  return [node.platform, node.location ? st(node.location) : null, node.address].filter(Boolean).join(" · ");
 }
 
 /** The deployment as the API detected it (not a fixed diagram). */
@@ -199,43 +203,48 @@ function ConnectionMap({ health }: { health: Health }) {
   const db = health.components.find((c) => c.name === "database");
   const nodes = Object.fromEntries((runtime?.topology.nodes ?? []).map((n) => [n.role, n])) as Partial<Record<TopologyNode["role"], TopologyNode>>;
   const topology = runtime?.topology;
+  const t = useT();
+  const st = useServerText();
+  const ping = broker?.terminal_ping_ms ? ` · ${t("ping {ms} ms", { ms: broker.terminal_ping_ms.toFixed(0) })}` : "";
   return (
     <Card
       title="Connection map"
-      subtitle={topology ? `${TOPOLOGY_LABEL[topology.kind]}${topology.gateway_link ? ` · link: ${topology.gateway_link}` : ""}${topology.override ? " (set by MAQ_DEPLOYMENT_TOPOLOGY)" : ""}` : "Detecting the deployment…"}
+      subtitle={topology ? `${t(TOPOLOGY_LABEL[topology.kind])}${topology.gateway_link ? ` · ${t("link: {link}", { link: topology.gateway_link })}` : ""}${topology.override ? ` ${t("(set by MAQ_DEPLOYMENT_TOPOLOGY)")}` : ""}` : "Detecting the deployment…"}
     >
       <div className="flex flex-col items-stretch gap-2 md:flex-row md:items-center">
         <Hop title="MT5 terminal" state={hops.terminal}
-          detail={`${broker?.terminal_connected === true ? `connected to the trade server${broker.terminal_ping_ms ? ` · ping ${broker.terminal_ping_ms.toFixed(0)} ms` : ""}` : broker?.terminal_connected === false ? "not connected to the trade server" : "unknown"}${nodes.mt5_terminal?.platform ? ` · ${nodes.mt5_terminal.platform}` : ""}`} />
+          detail={`${broker?.terminal_connected === true ? `${t("connected to the trade server")}${ping}` : t(broker?.terminal_connected === false ? "not connected to the trade server" : "unknown")}${nodes.mt5_terminal?.platform ? ` · ${nodes.mt5_terminal.platform}` : ""}`} />
         <ArrowRight className="hidden size-4 shrink-0 text-ink-3 md:block" aria-hidden />
         <Hop title="MT5 gateway" state={hops.gateway}
-          detail={broker ? `${broker.state.replace("_", " ")}${broker.gateway_version ? ` · v${broker.gateway_version}` : ""}${where(nodes.gateway) ? ` · ${where(nodes.gateway)}` : ""}` : "…"} />
+          detail={broker ? `${t(`${broker.state.replace("_", " ")}@mt5`)}${broker.gateway_version ? ` · v${broker.gateway_version}` : ""}${where(nodes.gateway) ? ` · ${where(nodes.gateway, st)}` : ""}` : "…"} />
         <ArrowRight className="hidden size-4 shrink-0 text-ink-3 md:block" aria-hidden />
         <Hop title="Backend API" state={health.status === "down" ? "bad" : health.status === "degraded" ? "warn" : "ok"}
-          detail={`maq-api ${health.build?.build ?? health.version} · ${db?.detail ?? "database"} ${db?.latency_ms ? `${db.latency_ms.toFixed(0)} ms` : ""}${where(nodes.backend) ? ` · ${where(nodes.backend)}` : ""}`} />
+          detail={`maq-api ${health.build?.build ?? health.version} · ${db?.detail ?? t("database")} ${db?.latency_ms ? `${db.latency_ms.toFixed(0)} ms` : ""}${where(nodes.backend) ? ` · ${where(nodes.backend, st)}` : ""}`} />
         <ArrowRight className="hidden size-4 shrink-0 text-ink-3 md:block" aria-hidden />
-        <Hop title="Dashboard" state="ok" detail={`this browser · ${nodes.dashboard?.location ?? "read-only towards brokers"}`} />
+        <Hop title="Dashboard" state="ok" detail={`${t("this browser")} · ${nodes.dashboard?.location ? st(nodes.dashboard.location) : t("read-only towards brokers")}`} />
       </div>
       <BinanceHops health={health} />
-      {topology?.warnings.map((w) => <p key={w} className="mt-2 text-[11px] text-amber-500">{w}</p>)}
+      {topology?.warnings.map((w) => <p key={w} className="mt-2 text-[11px] text-amber-500">{st(w)}</p>)}
       <p className="mt-2 text-[11px] text-ink-3"><T>The gateway token stays on the backend; the browser only talks to the API. All API times are UTC.</T></p>
     </Card>
   );
 }
 
 export function GatewayDiagnosticsCard() {
+  const t = useT();
+  const st = useServerText();
   const report = useQuery({ queryKey: ["gateway-diagnostics"], queryFn: api.gatewayDiagnostics, enabled: false, retry: false });
   return (
     <Card title="Gateway diagnostics" subtitle="Step-by-step check of the backend → gateway link (read-only requests)"
       actions={<Button onClick={() => void report.refetch()} disabled={report.isFetching}>{report.isFetching ? "Checking…" : "Run diagnostics"}</Button>}>
       {report.data ? (
-        <ol className="space-y-2 text-sm" aria-label="Gateway diagnostic steps">
+        <ol className="space-y-2 text-sm" aria-label={t("Gateway diagnostic steps")}>
           {report.data.steps.map((step) => (
             <li key={step.name} className="flex gap-2">
               {step.ok === true ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-500" aria-hidden /> : step.ok === false ? <XCircle className="mt-0.5 size-4 shrink-0 text-rose-500" aria-hidden /> : <CircleDashed className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />}
               <div className="min-w-0">
-                <div className="font-medium text-ink">{titleCase(step.name)} {step.latency_ms !== null && <span className="num text-xs text-ink-3">{formatLatency(step.latency_ms)}</span>}</div>
-                <div className="text-xs text-ink-3 [overflow-wrap:anywhere]">{step.detail}</div>
+                <div className="font-medium text-ink">{t(titleCase(step.name))} {step.latency_ms !== null && <span className="num text-xs text-ink-3">{formatLatency(step.latency_ms)}</span>}</div>
+                <div className="text-xs text-ink-3 [overflow-wrap:anywhere]">{st(step.detail)}</div>
               </div>
             </li>
           ))}
@@ -251,6 +260,8 @@ export function GatewayDiagnosticsCard() {
 }
 
 function ProvidersCard() {
+  const t = useT();
+  const st = useServerText();
   const agents = useAgents();
   const client = useQueryClient();
   const probe = useMutation({ mutationFn: api.probeAgents, onSuccess: () => void client.invalidateQueries() });
@@ -262,13 +273,13 @@ function ProvidersCard() {
           <ul className="space-y-2 text-sm">
             {rows.map((a) => (
               <li key={a.id} className="flex flex-wrap items-start justify-between gap-2">
-                <span className="min-w-0"><span className="text-ink">{a.display_name}</span><span className="block text-[11px] text-ink-3 [overflow-wrap:anywhere]">{a.availability_detail ?? "not checked yet"}</span></span>
+                <span className="min-w-0"><span className="text-ink">{a.display_name}</span><span className="block text-[11px] text-ink-3 [overflow-wrap:anywhere]">{a.availability_detail ? st(a.availability_detail) : t("not checked yet")}</span></span>
                 <span className="flex flex-wrap items-center gap-1">
                   {a.availability_latency_ms !== null && <span className="num text-[11px] text-ink-3">{formatLatency(a.availability_latency_ms)}</span>}
                   {(["installed", "authenticated", "reachable", "model_accessible"] as const).map((k) => (
-                    <span key={k} className="inline-flex items-center gap-0.5 text-[10px] text-ink-3" title={a.readiness?.[k]?.detail ?? undefined}>
+                    <span key={k} className="inline-flex items-center gap-0.5 text-[10px] text-ink-3" title={a.readiness?.[k]?.detail ? st(a.readiness[k]!.detail) : undefined}>
                       {{ installed: "inst", authenticated: "auth", reachable: "net", model_accessible: "model" }[k]}
-                      <ReadinessPill state={a.readiness?.[k]?.state} title={a.readiness?.[k]?.detail} />
+                      <ReadinessPill state={a.readiness?.[k]?.state} title={a.readiness?.[k]?.detail ? st(a.readiness[k]!.detail) : undefined} />
                     </span>
                   ))}
                 </span>
@@ -319,18 +330,19 @@ function binanceHop(feed: CryptoHealth | undefined): Parameters<typeof Hop>[0]["
 function BinanceHops({ health }: { health: Health }) {
   const feed = useCryptoHealth(10_000).data;
   const halted = feed?.halt?.halted;
-  const detail = !feed ? "…" : !feed.enabled ? "feed off on the server" : [
+  const t = useT();
+  const detail = !feed ? "…" : !feed.enabled ? t("feed off on the server") : [
     feed.state.replace("_", " "),
     feed.host,
     feed.latency_ms !== null ? `${feed.latency_ms.toFixed(0)} ms` : null,
-    feed.clock_skew_ms !== null ? `clock ${feed.clock_skew_ms} ms` : null,
+    feed.clock_skew_ms !== null ? t("clock {ms} ms", { ms: feed.clock_skew_ms }) : null,
   ].filter(Boolean).join(" · ");
   return (
     <div className="mt-2 flex flex-col items-stretch gap-2 md:flex-row md:items-center">
       <Hop title="Binance public API" state={binanceHop(feed)} detail={detail} />
       <ArrowRight className="hidden size-4 shrink-0 text-ink-3 md:block" aria-hidden />
       <Hop title="Crypto engine" state={!feed?.enabled ? "unknown" : halted ? "warn" : health.status === "down" ? "bad" : "ok"}
-        detail={!feed?.enabled ? "off" : halted ? "stopped by its kill switch (MT5 not affected)" : `running · ${feed.symbols.join(", ")} · PAPER only, no key, no orders`} />
+        detail={!feed?.enabled ? t("off") : halted ? t("stopped by its kill switch (MT5 not affected)") : t("running · {symbols} · PAPER only, no key, no orders", { symbols: feed.symbols.join(", ") })} />
     </div>
   );
 }

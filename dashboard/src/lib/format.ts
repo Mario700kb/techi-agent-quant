@@ -91,3 +91,19 @@ export function titleCase(text: string | null | undefined): string {
   if (!text) return DASH;
   return text.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
+
+/** P-02: an honest label for the gateway link (English key; translate at render). Never claims a verified
+ *  certificate before a request has completed with verification on. */
+export function linkSecurityLabel(sec: { encryption: string; certificate_check: string | null; certificate_verified: boolean | null } | null | undefined,
+  transport: string | null): string | null {
+  if (!sec) return transport ? transport.toUpperCase() : null;
+  switch (sec.encryption) {
+    case "tls":
+      if (sec.certificate_verified) return sec.certificate_check === "ca_bundle" ? "HTTPS · certificate verified (CA bundle)" : "HTTPS · certificate verified (system trust store)";
+      return "HTTPS · certificate not verified yet";
+    case "wireguard": return "Tailscale · encrypted (WireGuard)";
+    case "none": return "HTTP · not encrypted";
+    case "loopback": return "Loopback (same machine or tunnel)";
+    default: return "Unknown transport";
+  }
+}

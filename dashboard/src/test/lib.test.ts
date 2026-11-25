@@ -76,3 +76,18 @@ describe("live updates (2026-11-22)", () => {
     for (const key of ["signals", "agents", "risk", "settings", "signal-paper", "events"]) expect(isMarketQuery([key])).toBe(false);
   });
 });
+
+describe("linkSecurityLabel (P-02)", () => {
+  it("never claims a verified certificate before a completed request", async () => {
+    const { linkSecurityLabel } = await import("../lib/format");
+    const tls = (verified: boolean | null, check: "ca_bundle" | "system_trust" = "system_trust") =>
+      ({ transport: "https", encryption: "tls", certificate_check: check, certificate_verified: verified });
+    expect(linkSecurityLabel(tls(null), "https")).toBe("HTTPS · certificate not verified yet");
+    expect(linkSecurityLabel(tls(true), "https")).toBe("HTTPS · certificate verified (system trust store)");
+    expect(linkSecurityLabel(tls(true, "ca_bundle"), "https")).toBe("HTTPS · certificate verified (CA bundle)");
+    expect(linkSecurityLabel({ encryption: "none", certificate_check: null, certificate_verified: null }, "private_http")).toBe("HTTP · not encrypted");
+    expect(linkSecurityLabel({ encryption: "loopback", certificate_check: null, certificate_verified: null }, "loopback")).toBe("Loopback (same machine or tunnel)");
+    expect(linkSecurityLabel(undefined, "https")).toBe("HTTPS"); // an older server without the field
+    expect(linkSecurityLabel(null, null)).toBeNull();
+  });
+});

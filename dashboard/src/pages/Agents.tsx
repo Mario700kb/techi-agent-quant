@@ -1,4 +1,5 @@
-import { T, useT } from "../lib/i18n";
+import { T, TN, useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 import { usd } from "../components/aiCosts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { PlugZap } from "lucide-react";
@@ -50,7 +51,7 @@ export function AgentsPage() {
         title="AI Agents"
         description="Research agents, their readiness and results. Run an analysis on demand; results are recorded and nothing is sent to a broker. Opening this page never calls a provider."
         actions={
-          <Button onClick={() => probe.mutate()} disabled={probe.isPending} title="Free checks only: `<cli> --version`, `codex login status`, an unauthenticated GET to each provider's host and the NVIDIA /models listing. No prompt, no tokens.">
+          <Button onClick={() => probe.mutate()} disabled={probe.isPending} title={t("Free checks only: `<cli> --version`, `codex login status`, an unauthenticated GET to each provider's host and the NVIDIA /models listing. No prompt, no tokens.")}>
             <PlugZap className="size-3.5" aria-hidden /> {probe.isPending ? "Checking…" : "Check connectivity (free)"}
           </Button>
         }
@@ -72,9 +73,18 @@ export function AgentsPage() {
         </QueryView>
         <TechDetails summary="How readiness is checked">
           <Notice tone="info" title="Readiness is checked one question at a time">
-            <strong>Installed</strong> (the CLI runs), <strong><T>signed in</T></strong>, <strong>reachable</strong> (network path to the provider),{" "}
-            <strong>model</strong> (accessible), <strong>enabled</strong> (config), <strong>running</strong> <T>and the</T> <strong><T>last real success</T></strong>.
-            A free check cannot prove everything: what it cannot prove is shown as <em>UNVERIFIED</em>, never as yes. <code>--version</code> does not prove sign-in.
+            <TN text="{installed} (the CLI runs), {signedIn}, {reachable} (network path to the provider), {model} (accessible), {enabled} (config), {running} and the {lastSuccess}. A free check cannot prove everything: what it cannot prove is shown as {unverified}, never as yes. {version} does not prove sign-in."
+              nodes={{
+                installed: <strong><T>Installed</T></strong>,
+                signedIn: <strong><T>signed in</T></strong>,
+                reachable: <strong><T>reachable</T></strong>,
+                model: <strong><T>model</T></strong>,
+                enabled: <strong><T>enabled</T></strong>,
+                running: <strong><T>running</T></strong>,
+                lastSuccess: <strong><T>last real success</T></strong>,
+                unverified: <em><T>UNVERIFIED</T></em>,
+                version: <code>--version</code>,
+              }} />
           </Notice>
         </TechDetails>
         <div className="grid gap-4 2xl:grid-cols-12">
@@ -88,7 +98,7 @@ export function AgentsPage() {
                       <span className="inline-flex items-center gap-2 text-ink"><i className="size-2.5 rounded-sm" style={{ background: agentColor(a.id) }} />{a.display_name}</span>
                       <span className="num text-xs text-ink-3">{formatLatency(a.stats.avg_latency_ms)} · {formatPercent(a.stats.success_rate)}</span>
                     </div>
-                    <StackBar label={`${a.display_name} outputs`} parts={[
+                    <StackBar label={t("{name} outputs", { name: a.display_name })} parts={[
                       { label: "ok", value: a.stats.successes, className: "bg-emerald-500" },
                       { label: "failed", value: a.stats.failures, className: "bg-rose-500" },
                     ]} />
@@ -123,14 +133,16 @@ const READINESS_ROWS: Array<[ReadinessKey, string]> = [
 ];
 
 export function ReadinessList({ agent }: { agent: AgentView }) {
+  const st = useServerText();
+  const t = useT();
   return (
-    <dl className="grid gap-1 text-xs" aria-label={`${agent.display_name} readiness`}>
+    <dl className="grid gap-1 text-xs" aria-label={t("{name} readiness", { name: agent.display_name })}>
       {READINESS_ROWS.map(([key, label]) => {
         const dim = agent.readiness?.[key];
         return (
           <div key={key} className="flex items-center justify-between gap-2">
-            <dt className="text-ink-3">{label}</dt>
-            <dd><ReadinessPill state={dim?.state ?? "not_checked"} title={dim?.detail} /></dd>
+            <dt className="text-ink-3">{t(label)}</dt>
+            <dd><ReadinessPill state={dim?.state ?? "not_checked"} title={dim?.detail ? st(dim.detail) : undefined} /></dd>
           </div>
         );
       })}
@@ -139,6 +151,7 @@ export function ReadinessList({ agent }: { agent: AgentView }) {
 }
 
 function AgentCard({ agent, selected }: { agent: AgentView; selected: boolean }) {
+  const t = useT();
   const [activity, activityTone] = ACTIVITY[agent.activity];
   const [state, stateLabel] = STATUS_OF(agent);
   return (
@@ -160,12 +173,12 @@ function AgentCard({ agent, selected }: { agent: AgentView; selected: boolean })
             ["Outputs", String(agent.stats.outputs)],
           ].map(([k, v]) => (
             <div key={k} className="min-w-0 rounded-lg bg-surface-2 px-2.5 py-2">
-              <div className="truncate text-[11px] text-ink-3">{k}</div>
+              <div className="truncate text-[11px] text-ink-3">{t(k ?? "")}</div>
               <div className="num truncate text-sm font-semibold text-ink">{v}</div>
             </div>
           ))}
         </div>
-        <StackBar label={`${agent.display_name} calls`} parts={[
+        <StackBar label={t("{name} calls", { name: agent.display_name })} parts={[
           { label: "ok", value: agent.stats.successes, className: "bg-emerald-500" },
           { label: "failed", value: agent.stats.failures, className: "bg-rose-500" },
         ]} />
@@ -188,12 +201,13 @@ function AgentCard({ agent, selected }: { agent: AgentView; selected: boolean })
 }
 
 function AgentDetailPanel({ agentId, onClose }: { agentId: string; onClose: () => void }) {
+  const t = useT();
   const query = useAgent(agentId);
   const navigate = useNavigate();
   const agent = query.data?.agent;
   return (
     <Drawer label="Agent details" onClose={onClose}
-      title={<>{agent ? <><i className="size-2.5 rounded-sm" style={{ background: agentColor(agent.id) }} />{agent.display_name}</> : "Agent"}</>}
+      title={<>{agent ? <><i className="size-2.5 rounded-sm" style={{ background: agentColor(agent.id) }} />{agent.display_name}</> : t("Agent")}</>}
       subtitle={agent?.configuration_detail ?? undefined}>
       <QueryView query={query}>
         {({ agent, recent_outputs }) => (
@@ -204,8 +218,8 @@ function AgentDetailPanel({ agentId, onClose }: { agentId: string; onClose: () =
                 items={[
                   ["Provider", agent.provider],
                   ["Model", <span key="m" className="font-mono text-xs [overflow-wrap:anywhere]">{agent.model}</span>],
-                  ["Connectivity", agent.availability_detail ?? "not checked yet"],
-                  ...READINESS_ROWS.map(([key, label]): [string, ReactNode] => [label, agent.readiness?.[key]?.detail ?? "not checked"]),
+                  ["Connectivity", agent.availability_detail ?? t("not checked yet")],
+                  ...READINESS_ROWS.map(([key, label]): [string, ReactNode] => [label, agent.readiness?.[key]?.detail ?? t("not checked")]),
                   ["Checked", <Timestamp key="c" iso={agent.readiness_checked_at ?? agent.availability_checked_at} />],
                 ]}
               />
@@ -217,8 +231,8 @@ function AgentDetailPanel({ agentId, onClose }: { agentId: string; onClose: () =
                   ["Real outputs recorded", agent.stats.outputs],
                   ["Successes / failures", `${agent.stats.successes} / ${agent.stats.failures}`],
                   ["Avg latency", formatLatency(agent.stats.avg_latency_ms)],
-                  ["Tokens in / out", agent.stats.tokens_in === null ? "not recorded" : `${agent.stats.tokens_in} / ${agent.stats.tokens_out ?? DASH}`],
-                  ["Cost (estimate)", agent.stats.cost_usd === null ? "not recorded" : usd(agent.stats.cost_usd)],
+                  ["Tokens in / out", agent.stats.tokens_in === null ? t("not recorded") : `${agent.stats.tokens_in} / ${agent.stats.tokens_out ?? DASH}`],
+                  ["Cost (estimate)", agent.stats.cost_usd === null ? t("not recorded") : usd(agent.stats.cost_usd)],
                   ["Last failure", agent.last_failure ? <span key="e" className="text-rose-500 [overflow-wrap:anywhere]">{agent.last_failure}</span> : DASH],
                 ]}
               />
@@ -241,6 +255,7 @@ export function OutputsTable({ outputs, onOpen, showInstrument }: {
   onOpen?: (output: AgentOutputView) => void;
   showInstrument?: boolean;
 }) {
+  const t = useT();
   return (
     <DataTable
       rows={outputs}
@@ -256,8 +271,8 @@ export function OutputsTable({ outputs, onOpen, showInstrument }: {
         { key: "confidence", header: "Confidence", cell: (o) => <ConfidenceBar value={o.confidence} basis={o.confidence_basis} /> },
         { key: "latency", header: "Latency", align: "right", cell: (o) => <span className="num text-xs">{formatLatency(o.latency_ms)}</span>, hideBelow: "md" },
         { key: "tokens", header: "Tokens", align: "right", cell: (o) => <span className="num text-xs">{o.tokens_in === null ? DASH : `${o.tokens_in}/${o.tokens_out ?? DASH}`}</span>, hideBelow: "lg" },
-        { key: "cost", header: "Cost", align: "right", cell: (o) => <span className="num text-xs" title="Estimate: tokens x list price">{usd(o.cost_usd)}</span>, hideBelow: "lg" },
-        { key: "regime", header: "Regime", cell: (o) => titleCase(o.regime), hideBelow: "lg" },
+        { key: "cost", header: "Cost", align: "right", cell: (o) => <span className="num text-xs" title={t("Estimate: tokens x list price")}>{usd(o.cost_usd)}</span>, hideBelow: "lg" },
+        { key: "regime", header: "Regime", cell: (o) => t(titleCase(o.regime)), hideBelow: "lg" },
         { key: "note", header: "Rationale / error", wrap: true, cell: (o) => <span className={o.error ? "text-rose-500" : ""}>{o.error ?? o.rationale ?? DASH}</span> },
       ]}
     />
@@ -279,28 +294,28 @@ function RecentRuns() {
       padded={false}
       actions={
         <div className="flex flex-wrap gap-1.5">
-          <select aria-label="Run kind" className={select} value={filters.kind} onChange={(e) => set({ kind: e.target.value as RunFilters["kind"] })}>
+          <select aria-label={t("Run kind")} className={select} value={filters.kind} onChange={(e) => set({ kind: e.target.value as RunFilters["kind"] })}>
             <option value="">{t("Real and simulated")}</option>
             <option value="real">{t("Real only")}</option>
             <option value="simulated">{t("Simulated only")}</option>
           </select>
-          <select aria-label="Run source" className={select} value={filters.source} onChange={(e) => set({ source: e.target.value as RunFilters["source"] })}>
+          <select aria-label={t("Run source")} className={select} value={filters.source} onChange={(e) => set({ source: e.target.value as RunFilters["source"] })}>
             <option value="">{t("All sources")}</option>
             <option value="operator">{t("Operator")}</option>
             <option value="cycle_file">{t("Engine cycles")}</option>
             <option value="fixture">{t("Fixtures")}</option>
           </select>
-          <select aria-label="Run status" className={select} value={filters.status} onChange={(e) => set({ status: e.target.value })}>
+          <select aria-label={t("Run status")} className={select} value={filters.status} onChange={(e) => set({ status: e.target.value })}>
             <option value="">{t("Any status")}</option>
             <option value="completed">{t("Completed")}</option>
             <option value="partial">{t("Partial")}</option>
             <option value="failed">{t("Failed")}</option>
           </select>
-          <select aria-label="Run timeframe" className={select} value={filters.timeframe} onChange={(e) => set({ timeframe: e.target.value })}>
+          <select aria-label={t("Run timeframe")} className={select} value={filters.timeframe} onChange={(e) => set({ timeframe: e.target.value })}>
             <option value="">{t("Any timeframe")}</option>
             {["M5", "M15", "M30", "H1", "H4", "D1"].map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
-          <input aria-label="Instrument filter" placeholder="Instrument" className={`${select} w-24 uppercase`} value={filters.instrument ?? ""} onChange={(e) => set({ instrument: e.target.value.trim().toUpperCase() || undefined })} />
+          <input aria-label={t("Instrument filter")} placeholder={t("Instrument")} className={`${select} w-24 uppercase`} value={filters.instrument ?? ""} onChange={(e) => set({ instrument: e.target.value.trim().toUpperCase() || undefined })} />
         </div>
       }
     >
@@ -315,11 +330,11 @@ function RecentRuns() {
               { key: "when", header: "Started", cell: (r) => <Timestamp iso={r.started_at} /> },
               { key: "instrument", header: "Instrument", cell: (r) => <span className="font-medium text-ink">{r.instrument}</span> },
               { key: "tf", header: "TF", cell: (r) => r.timeframe ?? DASH, hideBelow: "sm" },
-              { key: "source", header: "Source", cell: (r) => <Badge tone="neutral">{r.source === "operator" ? "OPERATOR" : r.source === "fixture" ? "FIXTURE" : "CYCLE"}</Badge>, hideBelow: "md" },
-              { key: "kind", header: "Agents", cell: (r) => (r.simulated ? <SimulatedBadge /> : <Badge tone="info">REAL</Badge>) },
+              { key: "source", header: "Source", cell: (r) => <Badge tone="neutral">{t(r.source === "operator" ? "OPERATOR" : r.source === "fixture" ? "FIXTURE" : "CYCLE")}</Badge>, hideBelow: "md" },
+              { key: "kind", header: "Agents", cell: (r) => (r.simulated ? <SimulatedBadge /> : <Badge tone="info"><T>REAL</T></Badge>) },
               { key: "status", header: "Status", cell: (r) => <StatusPill state={r.status} /> },
               { key: "agents", header: "Agents ok / failed", cell: (r) => <span className="num text-xs">{r.agents_ok} / {r.agents_failed}</span>, hideBelow: "md" },
-              { key: "cost", header: "AI cost", align: "right", cell: (r) => <span className="num text-xs" title="Estimate: tokens x list price">{usd(r.cost_usd)}</span>, hideBelow: "md" },
+              { key: "cost", header: "AI cost", align: "right", cell: (r) => <span className="num text-xs" title={t("Estimate: tokens x list price")}>{usd(r.cost_usd)}</span>, hideBelow: "md" },
               { key: "fusion", header: "Fusion", cell: (r) => <ActionBadge action={r.fusion_action} /> },
               { key: "final", header: "After risk", cell: (r) => <ActionBadge action={r.final_action} /> },
               { key: "origin", header: "Origin", cell: (r) => <OriginBadge origin={r.data_origin} /> },

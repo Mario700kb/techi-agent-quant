@@ -1,4 +1,5 @@
-import { T } from "../lib/i18n";
+import { T, useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 // Settings → MT5 accounts (ADR-0018 §5, plan F4).
 //
 // DEMO accounts only. "Activate" logs the MT5 terminal into the account through the gateway's
@@ -45,17 +46,18 @@ export function Mt5AccountsPage() {
 
 /** Where the terminal is logged in right now, read live from the gateway. */
 function TerminalNotice({ broker }: { broker: BrokerView | undefined }) {
+  const t = useT();
   const m = broker?.managed_account;
   if (!broker || !m || !broker.account) return null;
-  const where = `${broker.account.login_masked ?? "?"}${m.terminal_label ? ` (${m.terminal_label})` : ""} on ${broker.account.server ?? "?"}`;
+  const where = t("{login} on {server}", { login: `${broker.account.login_masked ?? "?"}${m.terminal_label ? ` (${m.terminal_label})` : ""}`, server: broker.account.server ?? "?" });
   if (m.state === "managed") {
     return <div className="mb-4"><Notice tone="ok" title="The terminal is on the active account">{where}</Notice></div>;
   }
   if (m.state === "switching") {
     return (
       <div className="mb-4">
-        <Notice tone="warn" title={`Moving the terminal to ${m.active_label ?? "the active account"}`}>
-          The terminal is still logged into {where}. The api logs it into the active account within about a minute (after a restart or an update this is normal).
+        <Notice tone="warn" title={m.active_label !== null && m.active_label !== undefined ? t("Moving the terminal to {label}", { label: m.active_label }) : t("Moving the terminal to the active account")}>
+          {t("The terminal is still logged into {where}. The api logs it into the active account within about a minute (after a restart or an update this is normal).", { where })}
         </Notice>
       </div>
     );
@@ -63,27 +65,27 @@ function TerminalNotice({ broker }: { broker: BrokerView | undefined }) {
   return (
     <div className="mb-4">
       <Notice tone="info" title="No account is active: the terminal is not managed">
-        The terminal stays logged into {where} and keeps serving its data; after a restart it returns to the server&apos;s bootstrap
-        account. Activate an account to manage it from here.
+        {t("The terminal stays logged into {where} and keeps serving its data; after a restart it returns to the server's bootstrap account. Activate an account to manage it from here.", { where })}
       </Notice>
     </div>
   );
 }
 
 function Body({ data, ask, windowOpen }: { data: Mt5AccountsView; ask: Ask; windowOpen: boolean }) {
+  const st = useServerText();
+  const t = useT();
   return (
     <div className="space-y-4">
       {!data.gateway_admin && (
         <Notice tone="warn" title="Account switching is not available on this server">
-          Accounts can be stored, but activating needs the gateway admin route (MAQ_GATEWAY_ADMIN_TOKEN_FILE on the api and the
-          gateway). Until then the terminal keeps the account set up on the server.
+          <T>Accounts can be stored, but activating needs the gateway admin route (MAQ_GATEWAY_ADMIN_TOKEN_FILE on the api and the gateway). Until then the terminal keeps the account set up on the server.</T>
         </Notice>
       )}
       <p className="flex items-center gap-1.5 text-xs text-ink-3">
         <ShieldCheck className="size-3.5" aria-hidden />
-        {data.notice} Changes need your password and an authenticator code; after that, 5 minutes without a code.
+        {st(data.notice)} <T>Changes need your password and an authenticator code; after that, 5 minutes without a code.</T>
         {windowOpen && data.reauth_expires_at && (
-          <Badge tone="ok">CONFIRMED UNTIL {new Date(data.reauth_expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</Badge>
+          <Badge tone="ok">{t("CONFIRMED UNTIL {time}", { time: new Date(data.reauth_expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}</Badge>
         )}
       </p>
       {data.accounts.map((account) => (
@@ -95,6 +97,7 @@ function Body({ data, ask, windowOpen }: { data: Mt5AccountsView; ask: Ask; wind
 }
 
 function AddAccountForm({ ask, first }: { ask: Ask; first: boolean }) {
+  const t = useT();
   const [label, setLabel] = useState(first ? "Demo main" : "");
   const [server, setServer] = useState("MetaQuotes-Demo");
   const [login, setLogin] = useState("");
@@ -104,7 +107,7 @@ function AddAccountForm({ ask, first }: { ask: Ask; first: boolean }) {
     const body = { label: label.trim(), server: server.trim(), login: login.trim(), account_password: password };
     ask({
       title: "Store MT5 DEMO account",
-      detail: "The password is encrypted on the server. The account is stored inactive; activate it to log the terminal in.",
+      detail: t("The password is encrypted on the server. The account is stored inactive; activate it to log the terminal in."),
       confirmLabel: "Store account",
       run: (reauth) => mt5Config.create(reauth, body),
       done: () => {
@@ -115,18 +118,18 @@ function AddAccountForm({ ask, first }: { ask: Ask; first: boolean }) {
   };
   return (
     <Card title="Add a DEMO account" actions={<MonitorCog className="size-4 text-ink-3" aria-hidden />}>
-      <form onSubmit={submit} aria-label="Add MT5 account" className="grid gap-3 sm:grid-cols-2">
-        <label className="text-xs text-ink-3">Label
+      <form onSubmit={submit} aria-label={t("Add MT5 account")} className="grid gap-3 sm:grid-cols-2">
+        <label className="text-xs text-ink-3"><T>Label</T>
           <input className={FIELD} required maxLength={64} value={label} onChange={(e) => setLabel(e.target.value)} />
         </label>
-        <label className="text-xs text-ink-3">Trade server
+        <label className="text-xs text-ink-3"><T>Trade server</T>
           <input className={FIELD} required maxLength={128} value={server} onChange={(e) => setServer(e.target.value)} />
         </label>
-        <label className="text-xs text-ink-3">Login (account number)
+        <label className="text-xs text-ink-3"><T>Login (account number)</T>
           <input className={`${FIELD} font-mono`} required inputMode="numeric" autoComplete="off" maxLength={12} value={login}
             onChange={(e) => setLogin(e.target.value)} />
         </label>
-        <label className="text-xs text-ink-3">Password
+        <label className="text-xs text-ink-3"><T>Password</T>
           <input type="password" className={FIELD} required autoComplete="new-password" maxLength={128} value={password}
             onChange={(e) => setPassword(e.target.value)} />
         </label>
@@ -139,6 +142,8 @@ function AddAccountForm({ ask, first }: { ask: Ask; first: boolean }) {
 }
 
 function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; ask: Ask; gatewayAdmin: boolean }) {
+  const st = useServerText();
+  const t = useT();
   const client = useQueryClient();
   const [label, setLabel] = useState(account.label);
   const [newPassword, setNewPassword] = useState<string | null>(null);
@@ -149,11 +154,11 @@ function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; 
     ? { tone: "neutral" as Tone, label: "INACTIVE · LAST LOGIN OK" }
     : STATUS[account.status];
   return (
-    <section aria-label={`MT5 account ${account.label}`} className="space-y-3 rounded-xl border border-line bg-surface p-4">
+    <section aria-label={t("MT5 account {label}", { label: account.label })} className="space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-semibold text-ink">{account.label}</span>
-        {account.is_active && <Badge tone="ok">ACTIVE</Badge>}
-        <Badge tone={status.tone} title={account.status_detail ?? undefined}>{status.label}</Badge>
+        {account.is_active && <Badge tone="ok"><T>ACTIVE</T></Badge>}
+        <Badge tone={status.tone} title={account.status_detail ? st(account.status_detail) : undefined}>{status.label}</Badge>
         {account.account_kind && <Badge tone={account.account_kind === "demo" ? "info" : "bad"}>{account.account_kind.toUpperCase()}</Badge>}
       </div>
       <KeyValue
@@ -161,15 +166,15 @@ function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; 
           ["Trade server", <span key="s" className="font-mono text-xs">{account.server}</span>],
           ["Login", <span key="l" className="font-mono text-xs">{account.login_masked}</span>],
           ["Password", account.password
-            ? <span key="p" className="font-mono text-xs text-ink-3">stored ({account.password.fingerprint})</span>
-            : <Badge key="p" tone="warn">MISSING</Badge>],
+            ? <span key="p" className="font-mono text-xs text-ink-3">{t("stored ({fingerprint})", { fingerprint: account.password.fingerprint })}</span>
+            : <Badge key="p" tone="warn"><T>MISSING</T></Badge>],
           ["Last login", account.last_checked_at
-            ? <span key="c" className="text-xs">{account.status_detail ?? account.status} · <Timestamp iso={account.last_checked_at} /></span>
-            : "never"],
+            ? <span key="c" className="text-xs">{account.status_detail ? st(account.status_detail) : account.status} · <Timestamp iso={account.last_checked_at} /></span>
+            : t("never")],
         ]}
       />
       <div className="flex flex-wrap items-end gap-2">
-        <label className="min-w-0 flex-1 text-xs text-ink-3">Label
+        <label className="min-w-0 flex-1 text-xs text-ink-3"><T>Label</T>
           <input className={FIELD} maxLength={64} value={label} onChange={(e) => setLabel(e.target.value)} />
         </label>
         <Button disabled={label.trim() === account.label || !label.trim()} onClick={() => ask({
@@ -178,46 +183,46 @@ function AccountCard({ account, ask, gatewayAdmin }: { account: Mt5AccountView; 
         })}><T>Save label</T></Button>
       </div>
       {newPassword !== null && (
-        <form aria-label="Replace MT5 password" className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
+        <form aria-label={t("Replace MT5 password")} className="flex flex-wrap items-end gap-2" onSubmit={(e) => {
           e.preventDefault();
           const value = newPassword;
           ask({
-            title: `Replace the password of ${account.label}`, confirmLabel: "Replace password",
-            detail: "Use this after you changed the password at the broker. Activate again to log in with it.",
+            title: t("Replace the password of {label}", { label: account.label }), confirmLabel: "Replace password",
+            detail: t("Use this after you changed the password at the broker. Activate again to log in with it."),
             run: (r) => mt5Config.setPassword(account.id, r, value), done: () => setNewPassword(null),
           });
         }}>
-          <label className="min-w-0 flex-1 text-xs text-ink-3">New password
+          <label className="min-w-0 flex-1 text-xs text-ink-3"><T>New password</T>
             <input type="password" className={FIELD} autoComplete="new-password" maxLength={128} value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)} />
           </label>
-          <Button type="submit" tone="primary" disabled={!newPassword}>Replace</Button>
+          <Button type="submit" tone="primary" disabled={!newPassword}><T>Replace</T></Button>
           <Button onClick={() => setNewPassword(null)}><T>Cancel</T></Button>
         </form>
       )}
       <div className="flex flex-wrap gap-2">
         {account.is_active ? (
           <Button onClick={() => ask({
-            title: `Stop managing ${account.label}`, confirmLabel: "Stop managing",
-            detail: "The terminal stays logged in as it is; the api stops restoring this account after restarts.",
+            title: t("Stop managing {label}", { label: account.label }), confirmLabel: "Stop managing",
+            detail: t("The terminal stays logged in as it is; the api stops restoring this account after restarts."),
             run: (r) => mt5Config.deactivate(account.id, r),
           })}><T>Stop managing</T></Button>
         ) : (
           <Button tone="primary" disabled={!gatewayAdmin || !account.password}
-            title={!gatewayAdmin ? "The gateway admin route is not configured" : !account.password ? "Store a password first" : undefined}
+            title={!gatewayAdmin ? t("The gateway admin route is not configured") : !account.password ? t("Store a password first") : undefined}
             onClick={() => ask({
-              title: `Activate ${account.label}`, confirmLabel: "Log in and activate", danger: true,
-              detail: "The MT5 terminal logs into this account (this can take up to a minute). Only a DEMO account is accepted; the previous account is replaced.",
+              title: t("Activate {label}", { label: account.label }), confirmLabel: "Log in and activate", danger: true,
+              detail: t("The MT5 terminal logs into this account (this can take up to a minute). Only a DEMO account is accepted; the previous account is replaced."),
               run: (r) => mt5Config.activate(account.id, r),
               done: () => void client.invalidateQueries({ queryKey: ["market"] }),
-            })}>Activate</Button>
+            })}><T>Activate</T></Button>
         )}
         <Button onClick={() => setNewPassword("")}><T>Replace password</T></Button>
         <Button tone="danger" onClick={() => ask({
-          title: `Delete ${account.label}`, confirmLabel: "Delete account", danger: true,
-          detail: account.is_active ? "This is the active account: the terminal stays logged in, but the api stops managing it." : "The account and its password are removed.",
+          title: t("Delete {label}", { label: account.label }), confirmLabel: "Delete account", danger: true,
+          detail: t(account.is_active ? "This is the active account: the terminal stays logged in, but the api stops managing it." : "The account and its password are removed."),
           run: (r) => mt5Config.remove(account.id, r),
-        })}>Delete</Button>
+        })}><T>Delete</T></Button>
       </div>
     </section>
   );

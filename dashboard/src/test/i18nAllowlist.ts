@@ -1,0 +1,30 @@
+// Localization quality gate: text that is deliberately NOT translated (kept identical in Albanian).
+// Add an entry here only for a technical term, a product name, a code/command or a trading term.
+
+/** JSX text that may appear outside <T>: brand, trading/indicator terms, language names. */
+export const RAW_TEXT_ALLOWED = new Set([
+  "TECHI", "AGENT QUANT", "TECHI Agent Quant", "Techi", "DEMO · PAPER · V3", "UTC", "SQ", "EN", "English", "Shqip",
+  "EMA 20", "EMA 50", "EMA 20 / 50", "AI", "B BUY", "S SELL", "H HOLD", "BUY", "SELL", "HOLD", "OK",
+  // MT5 account types (broker names of the account type, also form values)
+  "standard", "raw",
+]);
+
+/** Code, commands, environment variables and CLI flags shown literally. */
+export const RAW_CODE_PATTERN = /^(uv run |maq-api |maq |--[\w-]+$|auto$|MAQ_[A-Z_]+=|[A-Z_]{4,}=)/;
+
+/** Strings that reach a translating path but are intentionally the same in every language. */
+export const MISSING_KEY_ALLOWED = new Set([
+  // The language switch names the target language in that language.
+  "Switch the dashboard to English", "Kalo dashboard-in në shqip", "English", "Shqip", "Switch to English", "Kalo në shqip",
+]);
+
+/** Dictionary entries whose Albanian value is deliberately identical to the English key (technical/trading terms). */
+export const SAME_IN_BOTH_ALLOWED = new Set([
+  "Ask", "Bid", "Buy", "Dashboard", "Drawdown", "Equity", "FIXTURE", "Fixtures", "Fusion", "Gateway", "Hash", "Info",
+  "Kill switch", "MT5", "N/A", "OK", "SL / TP pips", "Spread", "Stop loss", "Take profit", "Timeframe", "Vol", "ok",
+  "risk_config.yaml · enforcement.enabled", "take profit", "stop loss", "kill switch", "Backtest", "Trailing stop",
+  "ID", "DEMO manual", "gateway", "Snapshot", "G2 > benchmark p95", "G4 DSR ≥ 0.95", "hold-out: v03.6",
+  "Equity (OOS)", "Drawdown % (OOS)", "Slippage", "Swap", "Snapshot (host)", "SNAPSHOT {hash}", "Binance …",
+  "M5 σ bps", "Spread p50", "ping {ms} ms", "spread", "slippage", "drawdown {pct}", "SIM", "REAL",
+  "Spread: {v}.", "Slippage: {v}.",
+]);

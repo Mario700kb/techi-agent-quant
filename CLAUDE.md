@@ -330,8 +330,14 @@ code reads, add it to the schema too.
 - `market_research.Frame(5)` must stay equal to the v03.4.4 constants: the M5 snapshot hash is pinned
   (`test_factory_timeframes.py`). `build_aggregated` splits on M5 FIRST, then aggregates in-sample M5 bars only.
 - `campaign.day_exit_bounds` (M5 288 / M15 96 / H1 24) applies only to non-M5 templates without explicit bounds.
-  `generator.SYSTEM`/`SYSTEM_MARKET` still say M5: a multi-timeframe campaign needs a new generator version and
-  a decided DSR accounting policy first.
+- v03.4.7 (branch techi/sf2c-mtf, local; docs/phase-3/SF_MTF_MULTI_TIMEFRAME.md section 14): `techi-generator/4` only
+  through the explicit pre-registration field `generator`; v2/v3 prompts, schema and layout are pinned
+  (`test_factory_mtf_pins.py`). An M15/H1 template needs v4 + a `techi-market-research/2` snapshot of its own
+  timeframe; v3 reads format 1 only (refused otherwise, never a fallback). Derived snapshots are format 2 only;
+  the M5 format-1 snapshot (`59da50df`) is unchanged. Backtests of M15/H1 split on M5 first
+  (`backtest.trial_bars`); the engine step comes from `spec.timeframe`. DSR N is CUMULATIVE across the
+  `campaign.PROGRAM_FAMILIES` members (M5 + M15 + H1): never reset, never reduced; the DSR formula and gates are
+  unchanged. Templates `SF-XAU-{M15,H1}-MOM-001.v0.4.yaml` are new files, not registered.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
@@ -339,6 +345,25 @@ code reads, add it to the schema too.
 - `dashboard/`: React + TS + Vite + Tailwind (`npm run dev|build|test|typecheck`).
 - After an API response change: update `dashboard/src/api/types.ts` and run
   `UPDATE_DASHBOARD_FIXTURES=1 uv run pytest packages/maq-api/tests/test_api_contract.py`.
+
+### Server message codes (v03.4.7)
+- Text the API writes at request time carries a code: a field `x` keeps its English text unchanged and gets an
+  additive sibling `x_msg = {"code", "params"}` (`maq_api.messages`: `TEMPLATES` code -> English `str.format`
+  template; build both with `messages.coded(code, **params)`, never by hand). A param is a string, a number or a
+  nested `{code, params}`. A code never changes meaning; a new wording or placeholder set is a new code.
+- The dashboard maps code -> template via `dashboard/src/api/serverMessages.json` (generated:
+  `UPDATE_DASHBOARD_FIXTURES=1 uv run pytest packages/maq-api/tests/test_server_messages.py`) and translates the
+  English TEMPLATE as the dictionary key (`i18n-sq.ts`; `"template@<code-with-dashes>"` for a per-code form).
+  Render server text with `useServerText()` / `localizeServer()` (`lib/serverText.tsx`), never `t()`.
+- Stored or recorded text (event rows, account test results, the market-research snapshot and other sha256-identified
+  artifacts, constant notices) has no code and is NEVER rewritten: the dashboard maps exact sentences and anchored
+  `{placeholder}` templates listed in `dashboard/src/lib/serverTextKnown.json`; a captured parameter is translated only
+  when it is itself a known server text; anything else is shown exactly as written. `test_server_messages.py` fails
+  when a listed text is no longer emitted by the server code, or a code is unused.
+- Not translated: AI output (hypotheses, rationales), provider raw errors, ids/hashes, trading terms, env vars, commands.
+- Router identity (R-1/F-03): the terminal's account is the gateway identity only from a live snapshot (`connected` and
+  checked within `stale_after_seconds`); a disconnected/stale/undated one and an unknown server give `unknown`,
+  never `pass` or `incompatible` (`broker_unknown` reason code).
 
 ### Safety defaults (do not loosen casually)
 - `risk_config.yaml` `enforcement.enabled: true` -- with it off, the 50% drawdown stop, daily limits and exposure limits are skipped.

@@ -137,7 +137,7 @@ describe("Trading terminal · Binance", () => {
     (data.settings as { preferences: Record<string, unknown> }).preferences.language = "sq";
     mockApi(data);
     renderApp("/");
-    expect(await screen.findByText("Binance e lidhur")).toBeInTheDocument();
+    expect(await screen.findByText("Binance i lidhur")).toBeInTheDocument(); // brand names take the masculine (glossary)
   });
 });
 

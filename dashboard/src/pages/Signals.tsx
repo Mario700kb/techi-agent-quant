@@ -1,4 +1,4 @@
-import { T, useT } from "../lib/i18n";
+import { T, translate, useT, type Vars } from "../lib/i18n";
 import { Drawer, KpiRow, KpiTile, PathStep, SectionTitle, TechDetails } from "../components/kit";
 import { agentColor, InstrumentChart } from "../components/market";
 import { CryptoChart } from "../components/crypto";
@@ -70,7 +70,7 @@ export function SignalsPage() {
                   empty={<EmptyState title="No signals match"><T>Signals appear once analysis cycles have been recorded.</T></EmptyState>}
                   columns={[
                     { key: "when", header: "Time", cell: (s) => <Timestamp iso={s.created_at} /> },
-                    { key: "instrument", header: "Instrument", cell: (s) => <span className="font-semibold text-ink">{s.instrument}{s.simulated && <span className="ml-1.5 align-middle"><Badge tone="warn">SIM</Badge></span>}</span> },
+                    { key: "instrument", header: "Instrument", cell: (s) => <span className="font-semibold text-ink">{s.instrument}{s.simulated && <span className="ml-1.5 align-middle"><Badge tone="warn"><T>SIM</T></Badge></span>}</span> },
                     { key: "fusion", header: "Fusion", cell: (s) => <ActionBadge action={s.research_action} /> },
                     { key: "risk", header: "Risk", cell: (s) => <StatusPill state={s.risk_outcome} /> },
                     { key: "final", header: "Outcome", cell: (s) => <ActionBadge action={s.final_action} /> },
@@ -108,7 +108,7 @@ function SignalKpis() {
       <KpiTile label="Real AI signals" value={show(n(all))} hint="simulated runs excluded" />
       <KpiTile label="Directional (BUY / SELL)" value={show(directional)} hint={n(all) ? t("{p} of fused decisions", { p: formatPercent((directional ?? 0) / n(all)!) }) : "—"} />
       <KpiTile label="Approved by risk" value={show(n(approved))} hint="analysis only: never an execution permission" />
-      <KpiTile label="Rejected by risk" value={show(n(rejected))} hint={<Link to="/risk" className="text-accent hover:underline">reasons in Risk Center →</Link>} />
+      <KpiTile label="Rejected by risk" value={show(n(rejected))} hint={<Link to="/risk" className="text-accent hover:underline"><T>reasons in Risk Center →</T></Link>} />
     </KpiRow>
   );
 }
@@ -124,39 +124,39 @@ function Filters({ filters, onChange, onReset }: { filters: SignalFilters; onCha
   const active = FILTER_KEYS.filter((k) => (filters as Record<string, unknown>)[k]);
   return (
     <Card padded={false}>
-      <form className="grid grid-cols-2 gap-3 p-3 sm:p-4 md:grid-cols-4 xl:grid-cols-8" onSubmit={(e) => e.preventDefault()} aria-label="Signal filters">
-        <label className="text-xs font-medium text-ink-3">Instrument
+      <form className="grid grid-cols-2 gap-3 p-3 sm:p-4 md:grid-cols-4 xl:grid-cols-8" onSubmit={(e) => e.preventDefault()} aria-label={t("Signal filters")}>
+        <label className="text-xs font-medium text-ink-3">{t("Instrument")}
           <select className={field} value={filters.instrument ?? ""} onChange={(e) => onChange("instrument", e.target.value)}>
             <option value="">{t("All")}</option>
             {(instruments.data ?? []).map((i) => <option key={i} value={i}>{i}</option>)}
           </select>
         </label>
-        <label className="text-xs font-medium text-ink-3">Timeframe
+        <label className="text-xs font-medium text-ink-3">{t("Timeframe")}
           <select className={field} value={filters.timeframe ?? ""} onChange={(e) => onChange("timeframe", e.target.value)}>
             <option value="">{t("All")}</option>
             {(timeframes.data ?? []).map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </label>
-        <label className="text-xs font-medium text-ink-3">Agent
+        <label className="text-xs font-medium text-ink-3">{t("Agent")}
           <select className={field} value={filters.agent ?? ""} onChange={(e) => onChange("agent", e.target.value)}>
             <option value="">{t("All")}</option>
             {(agents.data ?? []).filter((a) => a.role === "research").map((a) => <option key={a.id} value={a.id}>{a.display_name}</option>)}
           </select>
         </label>
-        <label className="text-xs font-medium text-ink-3">Outcome
+        <label className="text-xs font-medium text-ink-3">{t("Outcome")}
           <select className={field} value={filters.outcome ?? ""} onChange={(e) => onChange("outcome", e.target.value)}>
             <option value="">{t("All")}</option><option value="BUY">BUY</option><option value="SELL">SELL</option><option value="HOLD">HOLD</option>
           </select>
         </label>
-        <label className="text-xs font-medium text-ink-3">Risk
+        <label className="text-xs font-medium text-ink-3">{t("Risk")}
           <select className={field} value={filters.risk ?? ""} onChange={(e) => onChange("risk", e.target.value)}>
             <option value="">{t("All")}</option><option value="approved">{t("Approved")}</option><option value="rejected">{t("Rejected")}</option><option value="not_applicable">{t("N/A (hold)")}</option>
           </select>
         </label>
-        <label className="text-xs font-medium text-ink-3">From (UTC)
+        <label className="text-xs font-medium text-ink-3">{t("From (UTC)")}
           <input type="date" className={field} value={filters.date_from ?? ""} onChange={(e) => onChange("date_from", e.target.value)} />
         </label>
-        <label className="text-xs font-medium text-ink-3">To (UTC)
+        <label className="text-xs font-medium text-ink-3">{t("To (UTC)")}
           <input type="date" className={field} value={filters.date_to ?? ""} onChange={(e) => onChange("date_to", e.target.value)} />
         </label>
         <div className="flex items-end">
@@ -168,7 +168,7 @@ function Filters({ filters, onChange, onReset }: { filters: SignalFilters; onCha
         {active.map((k) => (
           <span key={k} className="inline-flex items-center gap-1 rounded-md bg-surface-2 py-0.5 pl-2 pr-0.5 text-ink-2">
             {t(FILTER_LABELS[k]!)}: {String((filters as Record<string, unknown>)[k])}
-            <button type="button" onClick={() => onChange(k, "")} aria-label={`Remove the ${FILTER_LABELS[k]} filter`} className="grid size-6 place-items-center rounded hover:bg-line">
+            <button type="button" onClick={() => onChange(k, "")} aria-label={t("Remove the {filter} filter", { filter: t(FILTER_LABELS[k]!) })} className="grid size-6 place-items-center rounded hover:bg-line">
               <X className="size-3" aria-hidden />
             </button>
           </span>
@@ -214,50 +214,62 @@ export function tallyVotes(signal: SignalView): Tally {
 }
 
 export function VoteBar({ signal, large }: { signal: SignalView; large?: boolean }) {
+  const t = useT();
   const tally = tallyVotes(signal);
   const total = Object.values(tally).reduce((a, b) => a + b, 0);
   if (!total) return <span className="text-ink-3">{DASH}</span>;
   const label = Object.entries(tally).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(" · ");
   return (
-    <div className={large ? "space-y-1.5" : "w-28"} title={label} aria-label={`Votes: ${label}`}>
+    <div className={large ? "space-y-1.5" : "w-28"} title={label} aria-label={t("Votes: {list}", { list: label })}>
       <div className={cx("flex overflow-hidden rounded-full bg-surface-2", large ? "h-3" : "h-2")}>
         {Object.entries(tally).map(([k, n]) => n ? <div key={k} className={VOTE_COLORS[k]} style={{ width: `${(n / total) * 100}%` }} /> : null)}
       </div>
-      {large && <div className="flex flex-wrap gap-3 text-[11px] text-ink-3">{Object.entries(tally).map(([k, n]) => <span key={k} className="inline-flex items-center gap-1"><span className={cx("size-2 rounded-full", VOTE_COLORS[k])} />{k} {n}</span>)}</div>}
+      {large && <div className="flex flex-wrap gap-3 text-[11px] text-ink-3">{Object.entries(tally).map(([k, n]) => <span key={k} className="inline-flex items-center gap-1"><span className={cx("size-2 rounded-full", VOTE_COLORS[k])} />{k === "failed" ? t("failed") : k} {n}</span>)}</div>}
     </div>
   );
 }
 
 /** A plain-language account of how the ensemble reached its decision (from recorded values only). */
-export function explainFusion(signal: SignalView): string {
+export function explainFusion(signal: SignalView, t: (text: string, vars?: Vars) => string = (text, vars) => translate("en", text, vars)): string {
   const tally = tallyVotes(signal);
   const voted = tally.BUY + tally.SELL + tally.HOLD;
   const parts: string[] = [];
-  parts.push(`${voted} of ${signal.agents.length} agent(s) answered (${tally.BUY} BUY, ${tally.SELL} SELL, ${tally.HOLD} HOLD${tally.failed ? `, ${tally.failed} failed` : ""}).`);
+  parts.push(t("{voted} of {n} agent(s) answered ({buy} BUY, {sell} SELL, {hold} HOLD{failed}).", {
+    voted, n: signal.agents.length, buy: tally.BUY, sell: tally.SELL, hold: tally.HOLD,
+    failed: tally.failed ? t(", {n} failed", { n: tally.failed }) : "",
+  }));
   const fusion = signal.fusion;
   if (fusion) {
-    parts.push(`Fusion decided ${fusion.action}` + (fusion.agreement_ratio !== null ? ` with ${formatPercent(fusion.agreement_ratio)} agreement` : "") +
-      (fusion.average_confidence !== null ? ` and ${formatPercent(fusion.average_confidence)} average confidence` : "") + ".");
-    if (fusion.regime_ok === false) parts.push("The agents did not agree on the market regime, which forces HOLD.");
+    const agreement = fusion.agreement_ratio !== null ? formatPercent(fusion.agreement_ratio) : null;
+    const confidence = fusion.average_confidence !== null ? formatPercent(fusion.average_confidence) : null;
+    parts.push(agreement !== null && confidence !== null
+      ? t("Fusion decided {action} with {agreement} agreement and {confidence} average confidence.", { action: fusion.action, agreement, confidence })
+      : agreement !== null
+        ? t("Fusion decided {action} with {agreement} agreement.", { action: fusion.action, agreement })
+        : confidence !== null
+          ? t("Fusion decided {action} and {confidence} average confidence.", { action: fusion.action, confidence })
+          : t("Fusion decided {action}.", { action: fusion.action }));
+    if (fusion.regime_ok === false) parts.push(t("The agents did not agree on the market regime, which forces HOLD."));
     const quorum = fusion.details?.quorum as { ok?: boolean; min_agreeing_agents?: number } | undefined;
-    if (quorum?.ok === false) parts.push(`Quorum not met: a BUY or SELL needs at least ${quorum.min_agreeing_agents ?? 2} agents voting for it, so the ensemble says HOLD.`);
+    if (quorum?.ok === false) parts.push(t("Quorum not met: a BUY or SELL needs at least {n} agents voting for it, so the ensemble says HOLD.", { n: quorum.min_agreeing_agents ?? 2 }));
   }
   if (signal.risk_outcome === "rejected") {
-    parts.push(`The risk layer turned ${signal.research_action} into ${signal.final_action}: ${(signal.warnings?.items ?? []).filter((w) => !w.startsWith("execution:")).join(", ") || "see risk notes"}.`);
+    parts.push(t("The risk layer turned {from} into {to}: {reasons}.", { from: signal.research_action, to: signal.final_action, reasons: (signal.warnings?.items ?? []).filter((w) => !w.startsWith("execution:")).join(", ") || t("see risk notes") }));
   } else if (signal.risk_outcome === "approved") {
-    parts.push("The risk layer approved the signal.");
+    parts.push(t("The risk layer approved the signal."));
   } else {
-    parts.push("Nothing to check in the risk layer (HOLD).");
+    parts.push(t("Nothing to check in the risk layer (HOLD)."));
   }
-  parts.push("Nothing was executed: broker writes are locked.");
+  parts.push(t("Nothing was executed: broker writes are locked."));
   return parts.join(" ");
 }
 
 function Pager({ total, offset, onPage }: { total: number; offset: number; onPage: (offset: number) => void }) {
+  const t = useT();
   if (total <= PAGE) return null;
   return (
     <div className="flex items-center justify-between border-t border-line px-4 py-2 text-xs text-ink-3">
-      <span>{offset + 1}–{Math.min(offset + PAGE, total)} of {total}</span>
+      <span>{t("{from}–{to} of {total}", { from: offset + 1, to: Math.min(offset + PAGE, total), total })}</span>
       <div className="flex gap-2">
         <button type="button" disabled={offset === 0} onClick={() => onPage(Math.max(0, offset - PAGE))} className="rounded border border-line px-2 py-1 disabled:opacity-40"><T>Previous</T></button>
         <button type="button" disabled={offset + PAGE >= total} onClick={() => onPage(offset + PAGE)} className="rounded border border-line px-2 py-1 disabled:opacity-40"><T>Next</T></button>
@@ -267,13 +279,14 @@ function Pager({ total, offset, onPage }: { total: number; offset: number; onPag
 }
 
 function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => void }) {
+  const t = useT();
   const query = useSignal(signalId);
   const signal = query.data;
   return (
     <Drawer
       label="Signal details"
       onClose={onClose}
-      title={signal ? <>{signal.instrument} signal <ActionBadge action={signal.research_action} />{signal.simulated ? <Badge tone="warn">SIMULATED</Badge> : <Badge tone="neutral">REAL AI</Badge>}</> : "Signal"}
+      title={signal ? <>{t("{instrument} signal", { instrument: signal.instrument })} <ActionBadge action={signal.research_action} />{signal.simulated ? <Badge tone="warn"><T>SIMULATED</T></Badge> : <Badge tone="neutral"><T>REAL AI</T></Badge>}</> : "Signal"}
       subtitle={signal ? <><Timestamp iso={signal.created_at} relative={false} /> · <span className="font-mono">{signal.id}</span></> : undefined}
       actions={signal && <OriginBadge origin={signal.data_origin} />}
     >
@@ -284,7 +297,7 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
               <SectionTitle><T>Decision path</T></SectionTitle>
               <div className="grid gap-2 sm:grid-cols-3">
                 <PathStep step={1} title="Fusion" value={<ActionBadge action={signal.research_action} />}
-                  detail={<>agreement {formatPercent(signal.fusion?.agreement_ratio)} · score {formatNumber(signal.fusion?.directional_score)}</>} />
+                  detail={t("agreement {agreement} · score {score}", { agreement: formatPercent(signal.fusion?.agreement_ratio), score: formatNumber(signal.fusion?.directional_score) })} />
                 <PathStep step={2} title="Risk layer" value={<StatusPill state={signal.risk_outcome} />}
                   detail={signal.risk_outcome === "rejected" ? (signal.warnings?.items ?? []).filter((w) => !w.startsWith("execution:")).join(", ") || "see the notes below" : signal.risk_outcome === "approved" ? "all guards passed" : "nothing to evaluate (HOLD)"} />
                 <PathStep step={3} title="Outcome" value={<ActionBadge action={signal.final_action} />} detail={titleCase(signal.execution_status ?? "not executed")} />
@@ -292,7 +305,7 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
             </section>
             {!signal.simulated && (
               <section>
-                <SectionTitle>Chart at signal time · {signal.instrument} M15</SectionTitle>
+                <SectionTitle>{t("Chart at signal time")} · {signal.instrument} M15</SectionTitle>
                 <div className="rounded-lg border border-line p-2">
                   {signal.data_origin === "market" ? (
                     <CryptoChart symbol={signal.instrument} timeframe="M15" digits={2} showEma showVolume={false} />
@@ -310,7 +323,7 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
             <section>
               <SectionTitle><T>Voting and fusion</T></SectionTitle>
               <VoteBar signal={signal} large />
-              <p className="mt-3 text-sm leading-relaxed text-ink-2" data-testid="fusion-explanation">{explainFusion(signal)}</p>
+              <p className="mt-3 text-sm leading-relaxed text-ink-2" data-testid="fusion-explanation">{explainFusion(signal, t)}</p>
               <div className="mt-3"><Lifecycle signal={signal} /></div>
             </section>
             <section>
@@ -351,7 +364,7 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
             <TechDetails summary="Technical details · provenance">
               <KeyValue items={[
                 ["Signal id", <span key="i" className="font-mono text-xs">{signal.id}</span>],
-                ["Run", <Link key="r" to={`/runs/${signal.run_id}`} className="text-accent hover:underline">Open analysis run →</Link>],
+                ["Run", <Link key="r" to={`/runs/${signal.run_id}`} className="text-accent hover:underline"><T>Open analysis run →</T></Link>],
                 ["Confidence", <ConfidenceBar key="c" value={signal.confidence} />],
                 ["Trading dept.", titleCase(signal.trading_decision)],
                 ["Execution", titleCase(signal.execution_status ?? "not executed")],
@@ -367,10 +380,11 @@ function SignalDetail({ signalId, onClose }: { signalId: string; onClose: () => 
 }
 
 export function Lifecycle({ signal }: { signal: SignalView }) {
+  const t = useT();
   const stages = signal.lifecycle?.stages ?? [];
   if (!stages.length) return <p className="text-sm text-ink-3"><T>No lifecycle recorded.</T></p>;
   return (
-    <ol className="space-y-2" aria-label="Signal lifecycle">
+    <ol className="space-y-2" aria-label={t("Signal lifecycle")}>
       {stages.map((stage) => {
         const bad = ["rejected", "reject", "refused", "invalid", "error", "blocked"].includes(stage.status);
         const done = !bad && !["not_executed", "not_recorded", "skip", "not_applicable"].includes(stage.status);

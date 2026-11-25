@@ -192,6 +192,38 @@ class TestSignIn:
         r = client.post(f"{API}/auth/totp", json={"pre_auth_token": pre_auth, "code": "000000"})
         assert r.json() == {"error": "invalid_pre_auth"}
 
+    @pytest.mark.parametrize("race", ["revoked", "deleted"])
+    def test_pre_auth_revoked_or_deleted_mid_request_is_401_not_500(
+        self, make_client: Any, monkeypatch: pytest.MonkeyPatch, race: str
+    ) -> None:
+        """F-5a: a revoke or delete between resolving the pre-auth token and the attempt counter
+        is refused as invalid_pre_auth (401), never an unhandled 500, and grants nothing."""
+        client = make_client()
+        client.cookies.clear()
+        pre_auth = login(client).json()["pre_auth_token"]
+        service = client.app.state.context.auth  # type: ignore[attr-defined]
+        original = service.resolve
+
+        def resolve_then_race(db: Any, token: Any, **kw: Any) -> Any:
+            row = original(db, token, **kw)
+            if row is not None and kw.get("stages") == ("pre_auth",):
+                table = OperatorSession.__table__
+                if race == "revoked":
+                    db.execute(
+                        table.update()
+                        .where(table.c.id == row.id)
+                        .values(revoked_at=datetime.now(UTC))
+                    )
+                else:
+                    db.execute(table.delete().where(table.c.id == row.id))
+            return row
+
+        monkeypatch.setattr(service, "resolve", resolve_then_race)
+        good = fresh_code(client, client.operator.secret)  # type: ignore[attr-defined]
+        r = client.post(f"{API}/auth/totp", json={"pre_auth_token": pre_auth, "code": good})
+        assert r.status_code == 401 and r.json() == {"error": "invalid_pre_auth"}
+        assert COOKIE not in r.headers.get("set-cookie", "")
+
     def test_replayed_code_is_refused(self, make_client: Any) -> None:
         client = make_client()
         secret = client.operator.secret  # type: ignore[attr-defined]

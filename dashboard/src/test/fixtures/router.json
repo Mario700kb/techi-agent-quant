@@ -9,19 +9,26 @@
     "configured": false,
     "connection": "not_configured",
     "id": "primary",
+    "last_terminal_server": null,
     "server_mismatch": false,
+    "terminal_live": false,
+    "terminal_reason": "the gateway is not configured",
+    "terminal_reason_msg": {
+      "code": "gateway.not_configured",
+      "params": {}
+    },
     "terminal_server": null
   },
-  "generated_at": "2026-11-25T02:07:27.845522+00:00",
+  "generated_at": "2026-11-25T11:44:30.475277+00:00",
   "history": [
     {
-      "created_at": "2026-11-25T02:07:27.832946+00:00",
+      "created_at": "2026-11-25T11:44:30.461602+00:00",
       "explicit": true,
       "gateway_id": "primary",
       "id": 1,
       "mode": "disabled",
       "reason": "parked until qualified",
-      "requested_by": "05ea2f59866c41faad066cbff756e4e1",
+      "requested_by": "a2982b1bdefc4699a846ed3cd2b507e0",
       "version_id": "8a083990295cad3528e71744ec15e4048df11207fba9a9fc8a30be1ad964236a"
     }
   ],
@@ -42,11 +49,11 @@
     "demo_auto"
   ],
   "notice": "The router records which strategy version the MT5 gateway is assigned and in which mode. It never sends an order: while the execution locks hold, only 'disabled' can be recorded.",
-  "reauth_expires_at": "2026-11-25T02:12:27.829530+00:00",
+  "reauth_expires_at": "2026-11-25T11:49:30.457892+00:00",
   "reauth_window_seconds": 300,
   "recent_refusals": [
     {
-      "at": "2026-11-25T02:07:27.839260+00:00",
+      "at": "2026-11-25T11:44:30.468359+00:00",
       "id": 6,
       "mode": "demo_manual",
       "reasons": [
@@ -61,13 +68,13 @@
   "strategies": [
     {
       "assignment": {
-        "created_at": "2026-11-25T02:07:27.832946+00:00",
+        "created_at": "2026-11-25T11:44:30.461602+00:00",
         "explicit": true,
         "gateway_id": "primary",
         "id": 1,
         "mode": "disabled",
         "reason": "parked until qualified",
-        "requested_by": "05ea2f59866c41faad066cbff756e4e1"
+        "requested_by": "a2982b1bdefc4699a846ed3cd2b507e0"
       },
       "blocked": {
         "demo_auto": [
@@ -93,36 +100,75 @@
         "checks": [
           {
             "detail": "engine agent_quant_mt5",
+            "detail_msg": {
+              "code": "router.engine_mt5",
+              "params": {
+                "engine": "agent_quant_mt5"
+              }
+            },
             "id": "engine",
             "label": "MT5 strategy",
             "state": "pass"
           },
           {
-            "detail": "DEMO on MetaQuotes-Demo",
+            "detail": "the gateway is not configured: the active account record says MetaQuotes-Demo, not confirmed by the terminal",
+            "detail_msg": {
+              "code": "router.account_unconfirmed",
+              "params": {
+                "reason": {
+                  "code": "gateway.not_configured",
+                  "params": {}
+                },
+                "server": "MetaQuotes-Demo"
+              }
+            },
             "id": "gateway_account",
             "label": "Gateway DEMO account known",
-            "state": "pass"
+            "state": "unknown"
           },
           {
             "detail": "INCOMPATIBLE: the evidence is from Test-Demo; the gateway account is on MetaQuotes-Demo. Evidence of one broker server is never counted for another (IC-2a)",
+            "detail_msg": {
+              "code": "router.evidence_incompatible",
+              "params": {
+                "ready": "Test-Demo",
+                "server": "MetaQuotes-Demo"
+              }
+            },
             "id": "evidence_server",
             "label": "Evidence of the gateway's server",
             "state": "fail"
           },
           {
             "detail": "no PASS backtest trial on MetaQuotes-Demo",
+            "detail_msg": {
+              "code": "router.backtest_server_none",
+              "params": {
+                "server": "MetaQuotes-Demo"
+              }
+            },
             "id": "backtest_server",
             "label": "Backtest PASS on the gateway's server",
             "state": "fail"
           },
           {
             "detail": "XAUUSD is monitored; its broker symbol is not resolved yet",
+            "detail_msg": {
+              "code": "router.symbol_unresolved",
+              "params": {
+                "instrument": "XAUUSD"
+              }
+            },
             "id": "symbol",
             "label": "Instrument served by the gateway",
             "state": "unknown"
           },
           {
             "detail": "compared only while the gateway is connected to the evidence server and the export recorded the symbol specification",
+            "detail_msg": {
+              "code": "router.contract_unknown",
+              "params": {}
+            },
             "id": "contract",
             "label": "Contract matches the evidence",
             "state": "unknown"
@@ -144,18 +190,30 @@
         "checks": [
           {
             "detail": "no backtest trial is recorded",
+            "detail_msg": {
+              "code": "router.backtest_none",
+              "params": {}
+            },
             "id": "backtest_pass",
             "label": "Backtest PASS recorded",
             "state": "fail"
           },
           {
             "detail": "not available: a backtest trial never contains the hold-out, and no hold-out evaluation is recorded (it needs a separate operator approval)",
+            "detail_msg": {
+              "code": "router.holdout_unavailable",
+              "params": {}
+            },
             "id": "holdout_pass",
             "label": "Hold-out evaluated and passed",
             "state": "fail"
           },
           {
             "detail": "not available: no forward PAPER record of a strategy version exists (the PAPER ledgers hold AI-signal trades, not router assignments)",
+            "detail_msg": {
+              "code": "router.forward_paper_unavailable",
+              "params": {}
+            },
             "id": "forward_paper",
             "label": "Forward PAPER: 8 weeks and 100 trades (D-E2)",
             "state": "fail"

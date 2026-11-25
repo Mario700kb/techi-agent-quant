@@ -36,10 +36,18 @@ class KillSwitchView(Model):
     file: str  # file name only (the path stays private)
 
 
+class MessageRefView(Model):
+    """A server message code with its parameters (``maq_api.messages``, v03.4.7)."""
+
+    code: str
+    params: dict[str, str | int | float | MessageRefView] = Field(default_factory=dict)
+
+
 class ComponentHealth(Model):
     name: str
     state: str  # ServiceState / ConnectionState value
     detail: str | None = None
+    detail_msg: MessageRefView | None = None  # v03.4.7: code + params of ``detail``
     latency_ms: float | None = None
     checked_at: datetime | None = None
 
@@ -292,6 +300,8 @@ class BrokerView(Model):
     terminal_company: str | None = None
     endpoint_transport: str | None = None
     endpoint_warning: str | None = None
+    # P-02: transport, encryption and TLS certificate check of the gateway link (None = not configured)
+    endpoint_security: dict[str, Any] | None = None
     available_symbols: int | None = None
     server_time: dict[str, Any] | None = None
     gateway_platform: str | None = None
@@ -598,6 +608,7 @@ class ProviderStatus(Model):
     enabled: bool
     configured: bool
     detail: str | None
+    detail_msg: MessageRefView | None = None  # v03.4.7: code + params of ``detail``
 
 
 class BuildView(Model):

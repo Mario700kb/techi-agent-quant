@@ -35,10 +35,14 @@ export interface KillSwitchView {
   file: string;
 }
 
+/** v03.4.7 server message code (maq_api.messages): code + params next to the unchanged English text. */
+export interface MessageRef { code: string; params: Record<string, string | number | MessageRef> }
+
 export interface ComponentHealth {
   name: string;
   state: string;
   detail: string | null;
+  detail_msg?: MessageRef | null;
   latency_ms: number | null;
   checked_at: string | null;
 }
@@ -331,6 +335,8 @@ export interface BrokerView {
   terminal_company: string | null;
   endpoint_transport: string | null;
   endpoint_warning: string | null;
+  /** P-02: what the gateway link protects; absent on servers before v03.4.7. */
+  endpoint_security?: EndpointSecurity | null;
   available_symbols: number | null;
   server_time: ServerTime | null;
   gateway_platform: string | null;
@@ -660,6 +666,7 @@ export interface ProviderStatus {
   enabled: boolean;
   configured: boolean;
   detail: string | null;
+  detail_msg?: MessageRef | null;
 }
 
 export interface Health {
@@ -705,7 +712,7 @@ export interface TopologyNode {
 }
 
 export interface Topology {
-  kind: "single_host" | "split" | "backend_only";
+  kind: "single_host" | "split" | "backend_only" | "unknown";
   detected: string;
   override: string | null;
   backend_platform: string;
@@ -1159,7 +1166,11 @@ export interface AnalysisScheduleView {
 
 /** Estimated AI spend: tokens reported by each provider x a list price per model (USD). */
 export interface AiCostPrice { input_per_mtok: number; output_per_mtok: number; source: "default" | "operator" }
-export interface AiCostTotals { usd: number; calls: number; analyses: number; unpriced_calls: number }
+export interface AiCostTotals {
+  usd: number; calls: number; analyses: number; unpriced_calls: number;
+  /** P-03 (v03.4.7): calls without reported usage (cost unknown) and whether usd covers every call. */
+  unknown_cost_calls?: number; complete?: boolean;
+}
 export interface AiCostSummary {
   currency: "USD";
   basis: string;
@@ -1356,7 +1367,7 @@ export interface MarketResearchSnapshot {
 /** P4: the single-MT5 Strategy Router (GET /router). A record only: nothing here can execute. */
 export type RouterMode = "disabled" | "paper_shadow" | "demo_manual" | "demo_auto";
 export type RouterCheckState = "pass" | "fail" | "unknown";
-export interface RouterCheck { id: string; label: string; state: RouterCheckState; detail: string }
+export interface RouterCheck { id: string; label: string; state: RouterCheckState; detail: string; detail_msg?: MessageRef | null }
 export interface RouterAssignment {
   mode: RouterMode;
   /** false: never recorded (the default, disabled). */
@@ -1402,6 +1413,12 @@ export interface RouterStatus {
     active_account_server: string | null;
     active_account_since: string | null;
     server_mismatch: boolean;
+    /** R-1 (v03.4.7): the terminal identity counts only from a live (connected, recent) snapshot. */
+    terminal_live?: boolean;
+    terminal_reason?: string | null;
+    terminal_reason_msg?: MessageRef | null;
+    /** the server of a snapshot that is not live (unconfirmed) */
+    last_terminal_server?: string | null;
   };
   locks: {
     broker_writes_locked: boolean;
@@ -1430,4 +1447,11 @@ export interface RouterAssignmentOutcome {
   reasons: Array<{ code: string; message: string }>;
   assignment: RouterAssignment;
   audit_event_id: number | null;
+}
+
+export interface EndpointSecurity {
+  transport: string;
+  encryption: "tls" | "wireguard" | "none" | "loopback" | "unknown";
+  certificate_check: "ca_bundle" | "system_trust" | null;
+  certificate_verified: boolean | null;
 }

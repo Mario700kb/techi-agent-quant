@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAgents, useBars, useLiveTick, useSignalPaper, useSignals } from "../api/hooks";
 import type { LiveTickView, SignalPaperTradeView, SignalView } from "../api/types";
 import { formatPercent, priceDigits } from "../lib/format";
-import { T, useT } from "../lib/i18n";
+import { T, translate, useT, type Vars } from "../lib/i18n";
 import { CandleChart, toCandles, type Candle, type ChartLevels, type ChartMarker } from "./CandleChart";
 import { cx, EmptyState, Loading } from "./ui";
 
@@ -14,14 +14,14 @@ export type ChartTimeframe = (typeof TIMEFRAMES)[number];
 export const TF_MINUTES: Record<string, number> = { M1: 1, M5: 5, M15: 15, M30: 30, H1: 60, H4: 240, D1: 1440 };
 
 /** Real (non-simulated) BUY/SELL signals as chart markers. HOLD has nothing to mark. */
-export function signalMarkers(signals: SignalView[] | undefined): ChartMarker[] {
+export function signalMarkers(signals: SignalView[] | undefined, t: (text: string, vars?: Vars) => string = (text, vars) => translate("en", text, vars)): ChartMarker[] {
   return (signals ?? [])
     .filter((s) => !s.simulated && s.research_action !== "HOLD")
     .map((s) => ({
       t: Date.parse(s.created_at),
       action: s.research_action as "BUY" | "SELL",
       approved: s.risk_outcome === "approved",
-      detail: s.fusion ? `${formatPercent(s.fusion.agreement_ratio)} agreement` : undefined,
+      detail: s.fusion ? t("{agreement} agreement", { agreement: formatPercent(s.fusion.agreement_ratio) }) : undefined,
     }));
 }
 
@@ -77,7 +77,7 @@ export function LiveBadge({ tick }: { tick: LiveTickView | undefined }) {
   const age = tick.age_seconds;
   return (
     <span className={cx("inline-flex min-h-8 items-center gap-1.5 rounded-md border px-2 text-[11px] font-semibold", fresh ? "border-emerald-500/40 text-emerald-400" : "border-line text-ink-3")}
-      title={tick.available ? `last tick ${tick.time ?? "?"} (${age?.toFixed(1)}s ago)` : tick.detail ?? "no live quote"}>
+      title={tick.available ? t("last tick {time} ({age}s ago)", { time: tick.time ?? "?", age: age?.toFixed(1) ?? "undefined" }) : tick.detail ?? t("no live quote")}>
       <i className={cx("size-2 rounded-full", fresh ? "animate-pulse bg-emerald-400 motion-reduce:animate-none" : "bg-ink-3")} />
       {fresh ? t("LIVE PRICE") : tick.available && age !== null ? t("last tick {age} ago", { age: age < 3600 ? `${Math.round(age / 60)} min` : `${Math.round(age / 3600)} h` }) : t("no live ticks")}
     </span>
@@ -134,13 +134,13 @@ export function InstrumentChart({ instrument, timeframe = "M15", height, compact
       compact={compact}
       showEma={showEma}
       showVolume={showVolume}
-      markers={signalMarkers(signals.data?.items)}
+      markers={signalMarkers(signals.data?.items, t)}
       levels={paperLevels(paper.data?.open, instrument)}
       livePrice={livePrice}
       focusT={focusT}
       markT={markT}
       initialCount={initialCount ?? (compact ? 48 : 110)}
-      label={`${instrument} ${timeframe} candlestick chart, DEMO bars`}
+      label={t("{instrument} {timeframe} candlestick chart, DEMO bars", { instrument, timeframe })}
       toolbar={<>{!compact && <LiveBadge tick={tick} />}{toolbar}</>}
     />
   );
@@ -158,6 +158,7 @@ const CELL: Record<string, string> = {
 
 /** Agents × the latest real decisions: what each voted, the fusion result and the risk outcome. */
 export function ConsensusHeatmap({ limit = 12 }: { limit?: number }) {
+  const t = useT();
   const signals = useSignals({ limit: limit * 2 });
   const agents = useAgents();
   const rows = (signals.data?.items ?? []).filter((s) => !s.simulated).slice(0, limit).reverse();
@@ -169,7 +170,7 @@ export function ConsensusHeatmap({ limit = 12 }: { limit?: number }) {
   return (
     <div className="space-y-3">
       <div className="overflow-x-auto pb-1">
-        <div className="grid min-w-[22rem] items-center gap-[3px] text-xs" style={{ gridTemplateColumns: cols }} role="table" aria-label="Agent votes on the latest decisions">
+        <div className="grid min-w-[22rem] items-center gap-[3px] text-xs" style={{ gridTemplateColumns: cols }} role="table" aria-label={t("Agent votes on the latest decisions")}>
           <span />
           {rows.map((s) => <span key={s.id} className="truncate text-center font-mono text-[10px] text-ink-3" title={`${s.instrument} · ${s.created_at}`}>{s.instrument.slice(0, 3)}</span>)}
           {ids.map((id) => (
@@ -178,7 +179,7 @@ export function ConsensusHeatmap({ limit = 12 }: { limit?: number }) {
                 const out = s.agents.find((a) => a.agent_id === id);
                 const action = out?.action;
                 return (
-                  <span key={s.id} title={`${name(id)} · ${s.instrument} · ${action ?? out?.status ?? "not selected"}`}
+                  <span key={s.id} title={`${name(id)} · ${s.instrument} · ${action ?? out?.status ?? t("not selected")}`}
                     className={cx("grid h-7 place-items-center rounded font-mono text-[11px] font-semibold", action ? CELL[action] : "bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_3px,var(--color-line)_3px_6px)] text-ink-3")}>
                     {action ? action[0] : "–"}
                   </span>
@@ -188,7 +189,7 @@ export function ConsensusHeatmap({ limit = 12 }: { limit?: number }) {
           ))}
           <Row label={<b className="text-ink"><T>Fusion</T></b>}>
             {rows.map((s) => (
-              <Link key={s.id} to={`/signals/${s.id}`} title={`Open ${s.instrument} ${s.research_action}`}
+              <Link key={s.id} to={`/signals/${s.id}`} title={t("Open {instrument} {action}", { instrument: s.instrument, action: s.research_action })}
                 className={cx("grid h-7 place-items-center rounded font-mono text-[11px] font-semibold ring-1 ring-inset ring-white/25 hover:ring-white/60", CELL[s.research_action])}>
                 {s.research_action[0]}
               </Link>
@@ -232,7 +233,7 @@ export function SemiGauge({ value, max, format, label }: { value: number | null 
   const ex = cx0 + R * Math.cos(a), ey = cy - R * Math.sin(a);
   return (
     <figure className="m-0 text-center">
-      <svg viewBox="0 0 200 112" className="mx-auto w-full max-w-[11rem]" role="meter" aria-label={label} aria-valuenow={known ? value : undefined} aria-valuemin={0} aria-valuemax={max ?? undefined}>
+      <svg viewBox="0 0 200 112" className="mx-auto w-full max-w-[11rem]" role="meter" aria-label={t(label)} aria-valuenow={known ? value : undefined} aria-valuemin={0} aria-valuemax={max ?? undefined}>
         <path d={`M${cx0 - R},${cy}A${R},${R} 0 0 1 ${cx0 + R},${cy}`} fill="none" className="stroke-surface-2" strokeWidth={13} strokeLinecap="round" />
         {known && <path d={`M${cx0 - R},${cy}A${R},${R} 0 0 1 ${ex.toFixed(1)},${ey.toFixed(1)}`} fill="none" stroke={tone} strokeWidth={13} strokeLinecap="round" />}
         <text x={cx0} y={cy - 14} textAnchor="middle" fontSize={30} fontWeight={650} className="fill-ink">{known ? format(value) : "—"}</text>

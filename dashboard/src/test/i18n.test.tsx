@@ -1,7 +1,8 @@
-import { screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { translate } from "../lib/i18n";
+import { TN, translate } from "../lib/i18n";
+import { LanguageScope } from "../lib/preferences";
 import { SQ } from "../lib/i18n-sq";
 import { mockApi, renderApp, scenarios, type Scenario } from "./render";
 
@@ -22,6 +23,28 @@ describe("Albanian (sq)", () => {
     expect(translate("sq", "no such text")).toBe("no such text");
     expect(translate("sq", "{n} trade(s) today · UTC day", { n: 3 })).toBe("3 trade sot · dita UTC");
     expect(translate("en", "Overview")).toBe("Overview");
+  });
+
+  it("context keys (KEY@context) give Albanian another form and never show in English", () => {
+    expect(translate("en", "DISABLED@ai-account")).toBe("DISABLED");
+    expect(translate("sq", "DISABLED@ai-account")).toBe("E ÇAKTIVIZUAR");
+    expect(translate("sq", "DISABLED")).toBe("I ÇAKTIVIZUAR");
+    expect(translate("sq", "connected@mt5")).toBe(translate("sq", "connected")); // falls back to the plain key
+    expect(translate("sq", "no such text@ctx")).toBe("no such text");
+    expect(translate("en", "operator@example.com")).toBe("operator@example.com"); // not a context suffix
+  });
+
+  it("TN places elements where the translation puts them, and keeps English unchanged", () => {
+    const key = "Run {cmd} on the host.";
+    SQ[key] = "Në host, ekzekutoni {cmd}.";
+    try {
+      const en = render(<LanguageScope language="en"><p data-testid="en"><TN text={key} nodes={{ cmd: <code>maq-api ready</code> }} /></p></LanguageScope>);
+      expect(en.getByTestId("en").innerHTML).toBe("Run <code>maq-api ready</code> on the host.");
+      const sq = render(<LanguageScope language="sq"><p data-testid="sq"><TN text={key} nodes={{ cmd: <code>maq-api ready</code> }} /></p></LanguageScope>);
+      expect(sq.getByTestId("sq").innerHTML).toBe("Në host, ekzekutoni <code>maq-api ready</code>.");
+    } finally {
+      delete SQ[key];
+    }
   });
 
   it("keeps every placeholder of the English key in the Albanian text", () => {

@@ -411,16 +411,6 @@
     "by_day": [
       {
         "calls": 0,
-        "day": "2026-10-25",
-        "usd": 0.0
-      },
-      {
-        "calls": 0,
-        "day": "2026-10-26",
-        "usd": 0.0
-      },
-      {
-        "calls": 0,
         "day": "2026-10-27",
         "usd": 0.0
       },
@@ -558,6 +548,16 @@
         "calls": 0,
         "day": "2026-11-23",
         "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-24",
+        "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-25",
+        "usd": 0.0
       }
     ],
     "by_model": [],
@@ -600,6 +600,13 @@
         "used": false
       },
       {
+        "input_per_mtok": 1.5,
+        "model": "gemini-4-hydrogen",
+        "output_per_mtok": 7.5,
+        "source": "default",
+        "used": false
+      },
+      {
         "input_per_mtok": 1.0,
         "model": "gpt-6.1-terra",
         "output_per_mtok": 5.0,
@@ -607,29 +614,37 @@
         "used": false
       }
     ],
-    "prices_as_of": "2026-11-22",
+    "prices_as_of": "2026-11-25",
     "totals": {
       "all_time": {
         "analyses": 0,
         "calls": 0,
+        "complete": true,
+        "unknown_cost_calls": 0,
         "unpriced_calls": 0,
         "usd": 0.0
       },
       "last_30_days": {
         "analyses": 0,
         "calls": 0,
+        "complete": true,
+        "unknown_cost_calls": 0,
         "unpriced_calls": 0,
         "usd": 0.0
       },
       "last_7_days": {
         "analyses": 0,
         "calls": 0,
+        "complete": true,
+        "unknown_cost_calls": 0,
         "unpriced_calls": 0,
         "usd": 0.0
       },
       "today": {
         "analyses": 0,
         "calls": 0,
+        "complete": true,
+        "unknown_cost_calls": 0,
         "unpriced_calls": 0,
         "usd": 0.0
       }
@@ -730,6 +745,7 @@
     "configured": false,
     "consecutive_failures": 0,
     "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+    "endpoint_security": null,
     "endpoint_transport": "refused",
     "endpoint_warning": null,
     "execution": "DISABLED",
@@ -962,7 +978,7 @@
           "take_profit": 0
         },
         "closed_trades": 0,
-        "day": "2026-11-23",
+        "day": "2026-11-25",
         "drawdown": 0.0,
         "engine": "binance_rule",
         "open_notional": 0,
@@ -972,7 +988,7 @@
         "peak_balance": 10000.0,
         "pnl_today": 0.0,
         "pnl_today_fraction": 0.0,
-        "realized_pnl": 0,
+        "realized_pnl": 0.0,
         "source": "paper ledger",
         "start_balance": 10000.0,
         "trades_today": 0,
@@ -990,7 +1006,7 @@
           "take_profit": 0
         },
         "closed_trades": 0,
-        "day": "2026-11-23",
+        "day": "2026-11-25",
         "drawdown": 0.0,
         "engine": "binance_spot",
         "open_notional": 0,
@@ -1000,7 +1016,7 @@
         "peak_balance": 10000.0,
         "pnl_today": 0.0,
         "pnl_today_fraction": 0.0,
-        "realized_pnl": 0,
+        "realized_pnl": 0.0,
         "source": "paper ledger",
         "start_balance": 10000.0,
         "trades_today": 0,
@@ -1018,7 +1034,7 @@
           "take_profit": 0
         },
         "closed_trades": 0,
-        "day": "2026-11-23",
+        "day": "2026-11-25",
         "drawdown": 0.0,
         "engine": "binance_veto",
         "open_notional": 0,
@@ -1028,7 +1044,7 @@
         "peak_balance": 10000.0,
         "pnl_today": 0.0,
         "pnl_today_fraction": 0.0,
-        "realized_pnl": 0,
+        "realized_pnl": 0.0,
         "source": "paper ledger",
         "start_balance": 10000.0,
         "trades_today": 0,
@@ -1057,7 +1073,7 @@
     "symbols": {}
   },
   "crypto/ticks": {
-    "observed_at": "2026-11-23T13:06:10.171508Z",
+    "observed_at": "2026-11-25T11:58:37.942741Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -1098,7 +1114,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-23T13:06:09.910855Z"
+      "ts": "2026-11-25T11:58:37.702870Z"
     }
   ],
   "events/engine": {
@@ -1185,6 +1201,55 @@
         "valid": true,
         "version": "0.2",
         "version_id": "ac32c7299ce004337311a13d5c6f3f8a889b77efacf6a79339de046fca077853"
+      },
+      {
+        "backtest_ready": false,
+        "blockers": [
+          "C-01 needs evidence: MT5 iMA(EMA, close) values exported from the DEMO terminal over the test window: maximum |ours - MT5| after the warm-up within the approved tolerance of 0.01 USD/oz",
+          "C-02 needs evidence: MT5 iRSI(14) values exported over the test window: maximum |ours - MT5| after the warm-up within the approved tolerance of 0.1 RSI points",
+          "C-03 needs evidence: MT5 iATR(14) values exported over the test window: the difference to the canonical ATR is measured and documented before any backtest (tolerance 0.01 USD/oz, a larger difference is reported, never hidden)",
+          "C-07 needs evidence: Bid basis confirmed on the history export (bar prices compared with recorded bid quotes)",
+          "C-16 needs evidence: evidence_spread_profile PASS for the server and the account type: >= 5 trading days of MT5 ticks or a live quote log of that server, every open hour covered, and the operator's confirmation that the quotes are the account type's executable prices",
+          "C-18 needs evidence: Commission per lot (round trip) and swap long/short for XAUUSD verified from the broker and recorded with their source before the backtest"
+        ],
+        "engine": "agent_quant_mt5",
+        "evidence_needed": 6,
+        "file": "SF-XAU-M5-MOM-001.v0.3.1.yaml",
+        "instrument": "XAUUSD",
+        "open_conventions": 0,
+        "registered": false,
+        "status": "RESEARCH",
+        "strategy_id": "SF-XAU-M5-MOM-001",
+        "timeframe": "M5",
+        "type": "momentum_trend_continuation",
+        "valid": true,
+        "version": "0.3.1",
+        "version_id": "8a083990295cad3528e71744ec15e4048df11207fba9a9fc8a30be1ad964236a"
+      },
+      {
+        "backtest_ready": false,
+        "blockers": [
+          "C-19 unresolved: Spread scenarios for the gates",
+          "C-01 needs evidence: MT5 iMA(EMA, close) values exported from the DEMO terminal over the test window: maximum |ours - MT5| after the warm-up within the approved tolerance of 0.01 USD/oz",
+          "C-02 needs evidence: MT5 iRSI(14) values exported over the test window: maximum |ours - MT5| after the warm-up within the approved tolerance of 0.1 RSI points",
+          "C-03 needs evidence: MT5 iATR(14) values exported over the test window: the difference to the canonical ATR is measured and documented before any backtest (tolerance 0.01 USD/oz, a larger difference is reported, never hidden)",
+          "C-07 needs evidence: Bid basis confirmed on the history export (bar prices compared with recorded bid quotes)",
+          "C-16 needs evidence: evidence_spread_profile PASS for the server and the account type: >= 5 trading days of MT5 ticks or a live quote log of that server, every open hour covered, and the operator's confirmation that the quotes are the account type's executable prices",
+          "C-18 needs evidence: Commission per lot (round trip) and swap long/short for XAUUSD verified from the broker and recorded with their source before the backtest"
+        ],
+        "engine": "agent_quant_mt5",
+        "evidence_needed": 6,
+        "file": "SF-XAU-M5-MOM-001.v0.3.yaml",
+        "instrument": "XAUUSD",
+        "open_conventions": 1,
+        "registered": false,
+        "status": "RESEARCH",
+        "strategy_id": "SF-XAU-M5-MOM-001",
+        "timeframe": "M5",
+        "type": "momentum_trend_continuation",
+        "valid": true,
+        "version": "0.3",
+        "version_id": "d1e9e84f349105d975f4ea3673a1a46ab2dd008f8ed0445f91f4d5c7bdfd5217"
       }
     ],
     "versions": []
@@ -1194,7 +1259,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-11-23T13:06:10.233513Z",
+    "ran_at": "2026-11-25T11:58:38.030691Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -1224,36 +1289,54 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-23T13:06:10.008882Z",
+        "checked_at": "2026-11-25T11:58:37.790234Z",
         "detail": "maq-api, uptime 0s",
+        "detail_msg": {
+          "code": "health.backend_uptime",
+          "params": {
+            "seconds": 0
+          }
+        },
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-23T13:06:10.008882Z",
+        "checked_at": "2026-11-25T11:58:37.790234Z",
         "detail": "sqlite",
-        "latency_ms": 0.09083299664780498,
+        "detail_msg": null,
+        "latency_ms": 0.08724999497644603,
         "name": "database",
         "state": "ok"
       },
       {
         "checked_at": null,
         "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+        "detail_msg": null,
         "latency_ms": null,
         "name": "mt5_gateway",
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-23T13:06:10.008882Z",
+        "checked_at": "2026-11-25T11:58:37.790234Z",
         "detail": "config/ is valid",
+        "detail_msg": {
+          "code": "health.config_valid",
+          "params": {
+            "directory": "config"
+          }
+        },
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-23T13:06:10.008882Z",
+        "checked_at": "2026-11-25T11:58:37.790234Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
+        "detail_msg": {
+          "code": "health.execution_disabled",
+          "params": {}
+        },
         "latency_ms": null,
         "name": "execution",
         "state": "ok"
@@ -1290,6 +1373,12 @@
         "agent_id": "gpt",
         "configured": false,
         "detail": "CLI `codex` not found on PATH",
+        "detail_msg": {
+          "code": "agents.cli_missing",
+          "params": {
+            "command": "codex"
+          }
+        },
         "enabled": true,
         "provider": "OpenAI (Codex CLI)"
       },
@@ -1297,6 +1386,12 @@
         "agent_id": "claude",
         "configured": false,
         "detail": "CLI `claude` not found on PATH",
+        "detail_msg": {
+          "code": "agents.cli_missing",
+          "params": {
+            "command": "claude"
+          }
+        },
         "enabled": true,
         "provider": "Anthropic (Claude Code CLI)"
       },
@@ -1304,6 +1399,12 @@
         "agent_id": "gemini",
         "configured": false,
         "detail": "CLI `gemini` not found on PATH",
+        "detail_msg": {
+          "code": "agents.cli_missing",
+          "params": {
+            "command": "gemini"
+          }
+        },
         "enabled": true,
         "provider": "Google (Gemini CLI)"
       },
@@ -1311,6 +1412,12 @@
         "agent_id": "deepseek",
         "configured": false,
         "detail": "API key variable NVIDIA_API_KEY is not set",
+        "detail_msg": {
+          "code": "agents.api_key_missing",
+          "params": {
+            "variable": "NVIDIA_API_KEY"
+          }
+        },
         "enabled": true,
         "provider": "NVIDIA NIM (DeepSeek)"
       },
@@ -1318,17 +1425,23 @@
         "agent_id": "trading",
         "configured": false,
         "detail": "API key variable NVIDIA_API_KEY is not set",
+        "detail_msg": {
+          "code": "agents.api_key_missing",
+          "params": {
+            "variable": "NVIDIA_API_KEY"
+          }
+        },
         "enabled": true,
         "provider": "NVIDIA NIM (DeepSeek)"
       }
     ],
     "recent_errors": [],
     "restart_required": null,
-    "schema_head": "0010",
-    "schema_revision": "0010",
-    "started_at": "2026-11-23T13:06:09.776393Z",
+    "schema_head": "0012",
+    "schema_revision": "0012",
+    "started_at": "2026-11-25T11:58:37.579370Z",
     "status": "ok",
-    "uptime_seconds": 0.232488,
+    "uptime_seconds": 0.210861,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -1646,7 +1759,7 @@
     }
   ],
   "market/ticks": {
-    "observed_at": "2026-11-23T13:06:10.097769Z",
+    "observed_at": "2026-11-25T11:58:37.875789Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -1748,6 +1861,7 @@
       "configured": false,
       "consecutive_failures": 0,
       "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+      "endpoint_security": null,
       "endpoint_transport": "refused",
       "endpoint_warning": null,
       "execution": "DISABLED",
@@ -1791,7 +1905,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-23T13:06:10.001924Z",
+    "generated_at": "2026-11-25T11:58:37.783161Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -1832,42 +1946,60 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-23T13:06:09.910855Z"
+        "ts": "2026-11-25T11:58:37.702870Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-23T13:06:09.999954Z",
+        "checked_at": "2026-11-25T11:58:37.781559Z",
         "detail": "maq-api, uptime 0s",
+        "detail_msg": {
+          "code": "health.backend_uptime",
+          "params": {
+            "seconds": 0
+          }
+        },
         "latency_ms": null,
         "name": "backend",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-23T13:06:09.999954Z",
+        "checked_at": "2026-11-25T11:58:37.781559Z",
         "detail": "sqlite",
-        "latency_ms": 0.931665999814868,
+        "detail_msg": null,
+        "latency_ms": 0.7652919885003939,
         "name": "database",
         "state": "ok"
       },
       {
         "checked_at": null,
         "detail": "MAQ_GATEWAY_URL / MAQ_GATEWAY_TOKEN not set",
+        "detail_msg": null,
         "latency_ms": null,
         "name": "mt5_gateway",
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-23T13:06:09.999954Z",
+        "checked_at": "2026-11-25T11:58:37.781559Z",
         "detail": "config/ is valid",
+        "detail_msg": {
+          "code": "health.config_valid",
+          "params": {
+            "directory": "config"
+          }
+        },
         "latency_ms": null,
         "name": "configuration",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-23T13:06:09.999954Z",
+        "checked_at": "2026-11-25T11:58:37.781559Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
+        "detail_msg": {
+          "code": "health.execution_disabled",
+          "params": {}
+        },
         "latency_ms": null,
         "name": "execution",
         "state": "ok"
@@ -1918,11 +2050,11 @@
     "initial_balance": 10000.0,
     "notice": "PAPER positions from approved real AI signals: simulated from live DEMO quotes, never sent to a broker.",
     "open": [],
-    "realized_pnl": 0,
+    "realized_pnl": 0.0,
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-11-23",
+      "day": "2026-11-25",
       "drawdown": 0.0,
       "engine": "mt5",
       "open_notional": 0,
@@ -1959,11 +2091,11 @@
     "initial_balance": 10000.0,
     "notice": "Crypto PAPER positions from approved real AI signals: simulated on Binance public prices (Spot rules: long only, no leverage, 0.1 % fee per side), never sent to an exchange.",
     "open": [],
-    "realized_pnl": 0,
+    "realized_pnl": 0.0,
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-11-23",
+      "day": "2026-11-25",
       "drawdown": 0.0,
       "engine": "binance_rule",
       "open_notional": 0,
@@ -2000,11 +2132,11 @@
     "initial_balance": 10000.0,
     "notice": "Crypto PAPER positions from approved real AI signals: simulated on Binance public prices (Spot rules: long only, no leverage, 0.1 % fee per side), never sent to an exchange.",
     "open": [],
-    "realized_pnl": 0,
+    "realized_pnl": 0.0,
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-11-23",
+      "day": "2026-11-25",
       "drawdown": 0.0,
       "engine": "binance_spot",
       "open_notional": 0,
@@ -2041,11 +2173,11 @@
     "initial_balance": 10000.0,
     "notice": "Crypto PAPER positions from approved real AI signals: simulated on Binance public prices (Spot rules: long only, no leverage, 0.1 % fee per side), never sent to an exchange.",
     "open": [],
-    "realized_pnl": 0,
+    "realized_pnl": 0.0,
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-11-23",
+      "day": "2026-11-25",
       "drawdown": 0.0,
       "engine": "binance_veto",
       "open_notional": 0,
@@ -2179,8 +2311,8 @@
     },
     "database": {
       "backend": "sqlite",
-      "head": "0010",
-      "revision": "0010"
+      "head": "0012",
+      "revision": "0012"
     },
     "gateway": {
       "configured": false,
@@ -2191,9 +2323,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-11-23T13:06:10.138907Z",
+    "generated_at": "2026-11-25T11:58:37.914712Z",
     "restart_required": null,
-    "started_at": "2026-11-23T13:06:09.776393Z",
+    "started_at": "2026-11-25T11:58:37.579370Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -2239,7 +2371,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.362514
+    "uptime_seconds": 0.335342
   },
   "settings": {
     "agents": [

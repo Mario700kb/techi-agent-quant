@@ -32,6 +32,7 @@ from typing import Any, Final
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from maq_api import messages
 from maq_api.db.models import (
     ROUTER_MODES,
     ConfigAuditEvent,
@@ -58,6 +59,8 @@ AUDIT_TARGET: Final = "strategy_version"
 ACTION_RECORDED: Final = "router.assignment_recorded"
 ACTION_REFUSED: Final = "router.assignment_refused"
 CONTRACT_FIELDS: Final = ("contract_size", "digits", "volume_min", "volume_step")
+#: R-1: default age limit of a gateway snapshot (the API's ``stale_after_seconds`` default).
+DEFAULT_MAX_AGE_SECONDS: Final = 120.0
 
 
 class RouterError(ValueError):
@@ -78,6 +81,8 @@ class GatewayObservation:
     instruments: tuple[str, ...] = ()
     broker_symbols: dict[str, str | None] = field(default_factory=dict)
     specs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: R-1: a snapshot older than this (or not ``connected``) is not the live terminal identity.
+    max_age_seconds: float = DEFAULT_MAX_AGE_SECONDS
 
     @classmethod
     def from_monitor(cls, monitor: Any) -> GatewayObservation:
@@ -85,6 +90,7 @@ class GatewayObservation:
         snap = monitor.snapshot
         account = snap.account
         connected = snap.state.value == "connected"
+        settings = getattr(monitor, "settings", None)
         return cls(
             configured=bool(monitor.configured),
             connection=str(snap.state.value),
@@ -94,7 +100,27 @@ class GatewayObservation:
             instruments=tuple(monitor.instruments),
             broker_symbols={k: q.broker_symbol for k, q in snap.quotes.items()},
             specs=dict(snap.specs) if connected else {},
+            max_age_seconds=float(
+                getattr(settings, "stale_after_seconds", DEFAULT_MAX_AGE_SECONDS)
+            ),
         )
+
+    def not_live(self, now: datetime | None = None) -> messages.MessageRef | None:
+        """Why this snapshot is NOT the live terminal identity (None: it is). R-1: only a
+        ``connected`` snapshot checked within ``max_age_seconds`` counts; a disconnected,
+        rejected, stale or undated one never does."""
+        if not self.configured:
+            return messages.ref("gateway.not_configured")
+        if self.connection != "connected":
+            return messages.ref("gateway.not_connected", connection=self.connection)
+        if self.checked_at is None:
+            return messages.ref("gateway.snapshot_undated")
+        age = ((now or datetime.now(UTC)) - self.checked_at).total_seconds()
+        if age > self.max_age_seconds:
+            return messages.ref(
+                "gateway.snapshot_stale", age=int(age), max_age=int(self.max_age_seconds)
+            )
+        return None
 
     @classmethod
     def from_settings(cls, settings: ApiSettings | None) -> GatewayObservation:
@@ -160,11 +186,20 @@ def _lock_reasons(mode: str, current: dict[str, Any]) -> list[dict[str, str]]:
 
 # --------------------------------------------------------------------------- gateway
 def gateway_view(session: Session, observation: GatewayObservation) -> dict[str, Any]:
-    """The single gateway: configured, connection, and the server of its DEMO account."""
+    """The single gateway: configured, connection, and the server of its DEMO account.
+
+    R-1 (v03.4.7): the terminal's account counts as the gateway's identity only from a LIVE
+    snapshot (``connected`` and checked within ``max_age_seconds``). A disconnected, rejected,
+    stale or undated snapshot is never labelled ``terminal``: its server is reported as
+    ``last_terminal_server`` (unconfirmed) and the identity falls back to the active account
+    record, which the compatibility check never passes on its own."""
     record_server, activated_at = evidence.gateway_server(session)  # the active DEMO account row
-    terminal_server = observation.account_server
+    why_not_live = observation.not_live()
+    live = why_not_live is None
+    terminal_server = observation.account_server if live else None
     server = terminal_server or record_server
     mismatch = bool(terminal_server and record_server and terminal_server != record_server)
+    reason = messages.render(why_not_live) if why_not_live is not None else None
     return {
         "id": GATEWAY_ID,
         "configured": observation.configured,
@@ -174,8 +209,13 @@ def gateway_view(session: Session, observation: GatewayObservation) -> dict[str,
         "account_server_source": (
             "terminal" if terminal_server else "broker_account" if record_server else None
         ),
-        "account_kind": observation.account_kind or ("demo" if record_server else None),
+        "account_kind": (observation.account_kind if live else None)
+        or ("demo" if record_server else None),
         "terminal_server": terminal_server,
+        "terminal_live": live,
+        "terminal_reason": reason,
+        "terminal_reason_msg": why_not_live,
+        "last_terminal_server": None if live else observation.account_server,
         "active_account_server": record_server,
         "active_account_since": activated_at.isoformat() if activated_at else None,
         "server_mismatch": mismatch,
@@ -183,8 +223,16 @@ def gateway_view(session: Session, observation: GatewayObservation) -> dict[str,
 
 
 # --------------------------------------------------------------------------- qualification
-def _check(check_id: str, label: str, state: str, detail: str) -> dict[str, str]:
-    return {"id": check_id, "label": label, "state": state, "detail": detail}
+def _check(
+    check_id: str, label: str, state: str, detail: str | messages.MessageRef
+) -> dict[str, Any]:
+    """One checklist row. ``detail`` is the English text; a coded detail also carries
+    ``detail_msg`` (code + parameters) for the dashboard's translation (v03.4.7)."""
+    if isinstance(detail, str):
+        return {"id": check_id, "label": label, "state": state, "detail": detail,
+                "detail_msg": None}  # fmt: skip
+    return {"id": check_id, "label": label, "state": state,
+            "detail": messages.render(detail), "detail_msg": detail}  # fmt: skip
 
 
 def _backtests(session: Session, version_id: str) -> list[FactoryTrial]:
@@ -208,41 +256,42 @@ def _trial_server(trial: FactoryTrial) -> str | None:
 def qualification(session: Session, version_id: str) -> dict[str, Any]:
     """The checklist a version must pass before any mode but ``disabled``. Hold-out and forward
     PAPER have no record type today, so they are unmet (never assumed)."""
+    ref = messages.ref
     trials = _backtests(session, version_id)
     passed = [t for t in trials if t.verdict == "PASS"]
+    label = "Backtest PASS recorded"
     if passed:
         last = passed[-1]
+        on = _trial_server(last)
         backtest = _check(
             "backtest_pass",
-            "Backtest PASS recorded",
+            label,
             "pass",
-            f"trial #{last.id} PASS on {_trial_server(last) or 'an unknown server'}",
+            ref("router.backtest_pass", trial=last.id, server=on)
+            if on
+            else ref("router.backtest_pass_unknown_server", trial=last.id),
         )
     elif trials:
         verdicts = sorted({t.verdict for t in trials})
         backtest = _check(
             "backtest_pass",
-            "Backtest PASS recorded",
+            label,
             "fail",
-            f"{len(trials)} backtest trial(s) recorded, none PASS ({', '.join(verdicts)})",
+            ref("router.backtest_none_pass", count=len(trials), verdicts=", ".join(verdicts)),
         )
     else:
-        backtest = _check(
-            "backtest_pass", "Backtest PASS recorded", "fail", "no backtest trial is recorded"
-        )
+        backtest = _check("backtest_pass", label, "fail", ref("router.backtest_none"))
     holdout = _check(
         "holdout_pass",
         "Hold-out evaluated and passed",
         "fail",
-        "not available: a backtest trial never contains the hold-out, and no hold-out evaluation "
-        "is recorded (it needs a separate operator approval)",
+        ref("router.holdout_unavailable"),
     )
     forward = _check(
         "forward_paper",
         f"Forward PAPER: {FORWARD_PAPER_WEEKS} weeks and {FORWARD_PAPER_TRADES} trades (D-E2)",
         "fail",
-        "not available: no forward PAPER record of a strategy version exists (the PAPER ledgers "
-        "hold AI-signal trades, not router assignments)",
+        ref("router.forward_paper_unavailable"),
     )
     checks = [backtest, holdout, forward]
     return {"qualified": all(c["state"] == "pass" for c in checks), "checks": checks}
@@ -270,6 +319,27 @@ def _same(a: Any, b: Any) -> bool:
         return str(a) == str(b)
 
 
+def _account_check(gateway: dict[str, Any]) -> dict[str, Any]:
+    """R-1: the gateway's DEMO account is known only from a live terminal snapshot."""
+    ref, label = messages.ref, "Gateway DEMO account known"
+    if gateway["server_mismatch"]:
+        return _check("gateway_account", label, "fail", ref(
+            "router.account_mismatch", terminal_server=gateway["terminal_server"],
+            record_server=gateway["active_account_server"]))  # fmt: skip
+    if gateway["terminal_server"] is None:
+        record = gateway["active_account_server"]
+        if record is None:
+            return _check("gateway_account", label, "unknown", ref("router.account_none"))
+        why = gateway["terminal_reason_msg"] or ref("gateway.no_account")
+        return _check("gateway_account", label, "unknown",
+                      ref("router.account_unconfirmed", reason=why, server=record))  # fmt: skip
+    if gateway["account_kind"] not in (None, "demo"):
+        return _check("gateway_account", label, "fail", ref(
+            "router.account_not_demo", kind=str(gateway["account_kind"]).upper()))  # fmt: skip
+    return _check("gateway_account", label, "pass",
+                  ref("router.account_demo", server=gateway["terminal_server"]))  # fmt: skip
+
+
 def compatibility(
     session: Session,
     row: FactoryStrategyVersion,
@@ -277,149 +347,72 @@ def compatibility(
     observation: GatewayObservation,
 ) -> dict[str, Any]:
     """Can this version's evidence be counted for the gateway's account? (IC-2a: evidence of one
-    broker server is never counted for another.)"""
+    broker server is never counted for another.) F-03 (v03.4.7): while the gateway's server is
+    not known, the server checks are ``unknown``, never ``incompatible`` (and never ``pass``)."""
+    ref = messages.ref
     server = gateway["account_server"]
-    checks: list[dict[str, str]] = []
+    checks: list[dict[str, Any]] = []
     checks.append(
-        _check("engine", "MT5 strategy", "pass", "engine agent_quant_mt5")
+        _check("engine", "MT5 strategy", "pass", ref("router.engine_mt5", engine=MT5_ENGINE))
         if row.engine == MT5_ENGINE
-        else _check(
-            "engine",
-            "MT5 strategy",
-            "fail",
-            f"a {row.engine} strategy cannot run on the MT5 gateway",
-        )
+        else _check("engine", "MT5 strategy", "fail", ref("router.engine_other", engine=row.engine))
     )
-    if gateway["server_mismatch"]:
-        checks.append(
-            _check(
-                "gateway_account",
-                "Gateway DEMO account known",
-                "fail",
-                f"the terminal is logged into {gateway['terminal_server']}, the active account "
-                f"record says {gateway['active_account_server']}",
-            )
-        )
-    elif server is None:
-        checks.append(
-            _check(
-                "gateway_account",
-                "Gateway DEMO account known",
-                "unknown",
-                "no active DEMO account and no terminal account is known",
-            )
-        )
-    elif gateway["account_kind"] not in (None, "demo"):
-        checks.append(
-            _check(
-                "gateway_account",
-                "Gateway DEMO account known",
-                "fail",
-                f"the gateway account is {str(gateway['account_kind']).upper()}, not DEMO",
-            )
-        )
-    else:
-        checks.append(
-            _check("gateway_account", "Gateway DEMO account known", "pass", f"DEMO on {server}")
-        )
+    checks.append(_account_check(gateway))
+    label = "Evidence of the gateway's server"
     try:
         ev = evidence.status(session, row.id)
         ready = list(ev["ready_servers"])
         evidence_servers = sorted(ev["by_server"])
     except evidence.EvidenceError as error:
         ready, evidence_servers = [], []
-        checks.append(
-            _check("evidence_server", "Evidence of the gateway's server", "unknown", str(error))
-        )
+        checks.append(_check("evidence_server", label, "unknown", str(error)))
     else:
         if server is not None and server in ready:
-            checks.append(
-                _check(
-                    "evidence_server",
-                    "Evidence of the gateway's server",
-                    "pass",
-                    f"evidence complete on {server}",
-                )
-            )
+            checks.append(_check("evidence_server", label, "pass",
+                                 ref("router.evidence_complete", server=server)))  # fmt: skip
         elif not ready:
-            checks.append(
-                _check(
-                    "evidence_server",
-                    "Evidence of the gateway's server",
-                    "fail",
-                    "no broker server has complete evidence for this version"
-                    + (
-                        f" (evidence rows on {', '.join(evidence_servers)})"
-                        if evidence_servers
-                        else ""
-                    ),
-                )
-            )
+            checks.append(_check("evidence_server", label, "fail", (
+                ref("router.evidence_none_rows", servers=", ".join(evidence_servers))
+                if evidence_servers else ref("router.evidence_none"))))  # fmt: skip
+        elif server is None:  # F-03: unknown until the server is known
+            checks.append(_check("evidence_server", label, "unknown",
+                                 ref("router.evidence_server_unknown", ready=", ".join(ready))))  # fmt: skip
         else:
-            checks.append(
-                _check(
-                    "evidence_server",
-                    "Evidence of the gateway's server",
-                    "fail",
-                    f"INCOMPATIBLE: the evidence is from {', '.join(ready)}; the gateway account is on "
-                    f"{server or 'an unknown server'}. Evidence of one broker server is never counted "
-                    "for another (IC-2a)",
-                )
-            )
+            checks.append(_check("evidence_server", label, "fail", ref(
+                "router.evidence_incompatible", ready=", ".join(ready), server=server)))  # fmt: skip
     backtests = [t for t in _backtests(session, row.id) if t.verdict == "PASS"]
+    label = "Backtest PASS on the gateway's server"
     if server is not None and any(_trial_server(t) == server for t in backtests):
-        checks.append(
-            _check("backtest_server", "Backtest PASS on the gateway's server", "pass", server)
-        )
+        checks.append(_check("backtest_server", label, "pass", server))
+    elif server is not None:
+        checks.append(_check("backtest_server", label, "fail",
+                             ref("router.backtest_server_none", server=server)))  # fmt: skip
+    elif backtests:  # F-03: PASS trials exist, the gateway's server is not known yet
+        servers = sorted({_trial_server(t) or "?" for t in backtests})
+        checks.append(_check("backtest_server", label, "unknown",
+                             ref("router.backtest_server_unknown", servers=", ".join(servers))))  # fmt: skip
     else:
-        checks.append(
-            _check(
-                "backtest_server",
-                "Backtest PASS on the gateway's server",
-                "fail",
-                f"no PASS backtest trial on {server or 'the gateway server'}",
-            )
-        )
+        checks.append(_check("backtest_server", label, "fail", ref("router.no_pass_trial")))
     instrument = row.instrument
+    label = "Instrument served by the gateway"
+    why_not_live = gateway["terminal_reason_msg"]
     if instrument not in observation.instruments:
-        checks.append(
-            _check(
-                "symbol",
-                "Instrument served by the gateway",
-                "fail",
-                f"{instrument} is not among the gateway's instruments",
-            )
-        )
+        checks.append(_check("symbol", label, "fail",
+                             ref("router.symbol_not_served", instrument=instrument)))  # fmt: skip
+    elif why_not_live is not None and observation.configured:  # R-1: never pass on a stale view
+        checks.append(_check("symbol", label, "unknown", ref(
+            "router.symbol_unconfirmed", instrument=instrument, reason=why_not_live)))  # fmt: skip
     elif observation.broker_symbols.get(instrument):
-        checks.append(
-            _check(
-                "symbol",
-                "Instrument served by the gateway",
-                "pass",
-                f"{instrument} -> {observation.broker_symbols[instrument]}",
-            )
-        )
+        checks.append(_check("symbol", label, "pass",
+                             f"{instrument} -> {observation.broker_symbols[instrument]}"))  # fmt: skip
     else:
-        checks.append(
-            _check(
-                "symbol",
-                "Instrument served by the gateway",
-                "unknown",
-                f"{instrument} is monitored; its broker symbol is not resolved yet",
-            )
-        )
-    live = observation.specs.get(instrument)
+        checks.append(_check("symbol", label, "unknown",
+                             ref("router.symbol_unresolved", instrument=instrument)))  # fmt: skip
+    live = observation.specs.get(instrument) if why_not_live is None else None
     recorded = _evidence_symbol_spec(session, server, instrument) if server in ready else None
+    label = "Contract matches the evidence"
     if live is None or recorded is None:
-        checks.append(
-            _check(
-                "contract",
-                "Contract matches the evidence",
-                "unknown",
-                "compared only while the gateway is connected to the evidence server and the "
-                "export recorded the symbol specification",
-            )
-        )
+        checks.append(_check("contract", label, "unknown", ref("router.contract_unknown")))
     else:
         differ = [
             f"{k} {recorded.get(k)} vs {live.get(k)}"
@@ -427,11 +420,11 @@ def compatibility(
             if recorded.get(k) is not None and not _same(recorded.get(k), live.get(k))
         ]
         checks.append(
-            _check("contract", "Contract matches the evidence", "fail", "; ".join(differ))
+            _check("contract", label, "fail", "; ".join(differ))
             if differ
             else _check(
                 "contract",
-                "Contract matches the evidence",
+                label,
                 "pass",
                 ", ".join(
                     f"{k} {recorded.get(k)}" for k in CONTRACT_FIELDS if recorded.get(k) is not None
@@ -502,8 +495,8 @@ def _blockers(
     if not compat["compatible"]:
         failed = [f"{c['label']}: {c['detail']}" for c in compat["checks"] if c["state"] != "pass"]
         out.append(
-            {
-                "code": "broker_incompatible",
+            {  # F-03: an unknown compatibility is its own reason, never "incompatible"
+                "code": "broker_unknown" if compat["state"] == "unknown" else "broker_incompatible",
                 "message": f"broker {compat['state']}: " + "; ".join(failed),
             }
         )

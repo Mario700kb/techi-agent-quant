@@ -150,9 +150,11 @@ def _trade_tick_value(trade: SignalPaperTrade) -> float | None:
 
 
 def balance(session: Session, engine: str = MT5) -> float:
+    # F-6: SQL "NOT IN" is NULL for a NULL close_reason; count such a row as every view does.
     realized = session.scalar(select(func.sum(SignalPaperTrade.profit)).where(
         SignalPaperTrade.engine == engine, SignalPaperTrade.status == "closed",
-        SignalPaperTrade.close_reason.not_in(EXCLUDED_REASONS))) or 0.0  # fmt: skip
+        or_(SignalPaperTrade.close_reason.is_(None),
+            SignalPaperTrade.close_reason.not_in(EXCLUDED_REASONS)))) or 0.0  # fmt: skip
     return INITIAL_BALANCE + float(realized)
 
 

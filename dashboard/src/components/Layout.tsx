@@ -68,7 +68,7 @@ function Brand({ collapsed = false }: { collapsed?: boolean }) {
 function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; collapsed?: boolean }) {
   const t = useT();
   return (
-    <nav aria-label="Main" className="flex flex-1 flex-col overflow-y-auto px-2 py-2">
+    <nav aria-label={t("Main")} className="flex flex-1 flex-col overflow-y-auto px-2 py-2">
       {NAV_GROUPS.map(({ group, items }) => (
         <div key={group} className="mb-2">
           {!collapsed && <div className="px-3 pb-1 pt-2 text-[11px] font-semibold tracking-wide text-ink-3/80">{t(group)}</div>}
@@ -101,6 +101,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
 
 /** A live UTC clock (2026-11-20): the paper day, the trade limits and the schedule count in UTC. */
 export function UtcClock({ now: fixed }: { now?: Date } = {}) {
+  const t = useT();
   const [now, setNow] = useState(() => fixed ?? new Date());
   useEffect(() => {
     if (fixed) return;
@@ -113,8 +114,8 @@ export function UtcClock({ now: fixed }: { now?: Date } = {}) {
   return (
     <span
       className="inline-flex items-baseline gap-1.5 rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-xs text-ink"
-      title={`UTC ${date} ${time} · local ${local} (${localZoneName()}). The paper day, its daily loss and trade limits and the scheduled runs reset at 00:00 UTC.`}
-      aria-label={`UTC time ${time}, ${date}`}
+      title={t("UTC {date} {time} · local {local} ({zone}). The paper day, its daily loss and trade limits and the scheduled runs reset at 00:00 UTC.", { date, time, local, zone: localZoneName() })}
+      aria-label={t("UTC time {time}, {date}", { time, date })}
       data-testid="utc-clock"
     >
       <span className="num font-semibold">{time}</span>
@@ -217,10 +218,10 @@ export function Layout({ children }: { children: ReactNode }) {
   const health = useHealth();
   // A label about the dashboard's link to its own API -- never about trading.
   const api = health.isError
-    ? { tone: "bad" as const, text: "API OFFLINE", title: "The dashboard cannot reach maq-api" }
+    ? { tone: "bad" as const, text: "API OFFLINE", title: t("The dashboard cannot reach maq-api") }
     : health.data
-      ? { tone: "ok" as const, text: "API CONNECTED", title: live === "live" ? "Connected; receiving change notifications" : "Connected; refreshing on an interval" }
-      : { tone: "neutral" as const, text: "API …", title: "Checking the API" };
+      ? { tone: "ok" as const, text: "API CONNECTED", title: t(live === "live" ? "Connected; receiving change notifications" : "Connected; refreshing on an interval") }
+      : { tone: "neutral" as const, text: "API …", title: t("Checking the API") };
   const location = useLocation();
   const { timezone } = usePreferences();
   const build = health.data?.build;
@@ -236,7 +237,7 @@ export function Layout({ children }: { children: ReactNode }) {
       return !value;
     });
   };
-  const brokerLabel = broker.data ? `MT5 ${t(broker.data.state.replace("_", " "))}${managementNote(broker.data) ? ` · ${t(managementNote(broker.data)!)}` : ""}` : "MT5 …";
+  const brokerLabel = broker.data ? `MT5 ${t(`${broker.data.state.replace("_", " ")}@mt5`)}${managementNote(broker.data) ? ` · ${t(managementNote(broker.data)!)}` : ""}` : "MT5 …";
   return (
     <div className="flex min-h-full">
       {/* tablet: icon rail; desktop: full sidebar unless collapsed */}
@@ -256,12 +257,12 @@ export function Layout({ children }: { children: ReactNode }) {
       </aside>
 
       {open && (
-        <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
-          <button type="button" aria-label="Close navigation" className="absolute inset-0 bg-black/60" onClick={() => setOpen(false)} />
+        <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label={t("Navigation")}>
+          <button type="button" aria-label={t("Close navigation")} className="absolute inset-0 bg-black/60" onClick={() => setOpen(false)} />
           <aside className="relative flex h-full w-72 max-w-[85vw] flex-col border-r border-line bg-surface pb-[env(safe-area-inset-bottom)]">
             <div className="flex items-center justify-between pr-2">
               <Brand />
-              <button type="button" aria-label="Close navigation" onClick={() => setOpen(false)} className="grid size-10 place-items-center rounded-md text-ink-2 hover:bg-surface-2">
+              <button type="button" aria-label={t("Close navigation")} onClick={() => setOpen(false)} className="grid size-10 place-items-center rounded-md text-ink-2 hover:bg-surface-2">
                 <X className="size-5" />
               </button>
             </div>
@@ -274,7 +275,7 @@ export function Layout({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b border-line bg-canvas/90 backdrop-blur">
           <div className="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4 lg:px-6">
-            <button type="button" aria-label="Open navigation" onClick={() => setOpen(true)} className="grid size-10 place-items-center rounded-md text-ink-2 hover:bg-surface-2 md:hidden">
+            <button type="button" aria-label={t("Open navigation")} onClick={() => setOpen(true)} className="grid size-10 place-items-center rounded-md text-ink-2 hover:bg-surface-2 md:hidden">
               <Menu className="size-5" />
             </button>
             <div className="min-w-0 truncate text-sm font-medium text-ink-2">{current ? t(current.label) : "TECHI Agent Quant"}</div>
@@ -289,14 +290,14 @@ export function Layout({ children }: { children: ReactNode }) {
               <UtcClock />
               <span className="hidden 2xl:inline-flex"><Badge tone="neutral">{t("MONITORING ONLY")}</Badge></span>
               <span className="hidden xl:inline-flex">
-                <Badge tone="neutral" title="Times are shown in this zone; hover a time for both UTC and local">{timezone === "utc" ? "UTC" : localZoneName()}</Badge>
+                <Badge tone="neutral" title={t("Times are shown in this zone; hover a time for both UTC and local")}>{timezone === "utc" ? "UTC" : localZoneName()}</Badge>
               </span>
               <span className="inline-flex shrink-0">
                 <StatusPill
                   state={broker.data?.state ?? (broker.isError ? "error" : null)}
                   label={brokerLabel}
                   title={managementNote(broker.data) === "not managed"
-                    ? "No MT5 account is active in Settings → MT5 Accounts: the terminal keeps its last login"
+                    ? t("No MT5 account is active in Settings → MT5 Accounts: the terminal keeps its last login")
                     : broker.data?.detail ?? undefined}
                 />
               </span>
@@ -311,8 +312,8 @@ export function Layout({ children }: { children: ReactNode }) {
         <footer className="hidden flex-wrap gap-x-2 border-t border-line px-6 py-3 text-[11px] text-ink-3 md:flex">
           <span>TECHI Agent Quant</span>
           <span>·</span>
-          <span className="font-mono" title={build?.commit ?? "no git metadata"}>
-            {build ? `${build.build}${build.branch ? ` (${build.branch})` : ""}` : health.data ? "build UNKNOWN" : "build …"}
+          <span className="font-mono" title={build?.commit ?? t("no git metadata")}>
+            {build ? `${build.build}${build.branch ? ` (${build.branch})` : ""}` : health.data ? t("build UNKNOWN") : t("build …")}
           </span>
           {health.data?.restart_required && <span className="text-amber-500">· {t("restart required")}</span>}
           <span>· {t("based on multi-agent-quant (MIT) · trading execution disabled")}</span>
@@ -320,7 +321,7 @@ export function Layout({ children }: { children: ReactNode }) {
       </div>
 
       {/* phone tab bar */}
-      <nav aria-label="Quick navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+      <nav aria-label={t("Quick navigation")} className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
         {MOBILE_TABS.map(({ to, label, icon: Icon }) => (
           <NavLink key={to} to={to} end={to === "/"}
             className={({ isActive }) => cx("flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium", isActive ? "text-sky-400" : "text-ink-3")}>

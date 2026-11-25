@@ -691,6 +691,45 @@ def runs_fingerprint(trial: dict[str, Any]) -> str:
     ).hexdigest()
 
 
+DERIVED_METHOD = "techi-aggregate/1"
+
+
+def derived_settings(trial: dict[str, Any]) -> dict[str, Any]:
+    """v03.4.7: what a recorded trial's settings keep of a derived-bar trial (empty for an M5 trial, whose
+    settings are unchanged), so an audit can separate the timeframes without reading the result."""
+    d = trial.get("derived")
+    if not isinstance(d, dict):
+        return {}
+    return {"timeframe": d.get("timeframe"), "source_timeframe": d.get("source_timeframe"),
+            "method": d.get("method"), "bars_sha256": d.get("bars_sha256"),
+            "broker_verified": d.get("broker_verified")}  # fmt: skip
+
+
+def _timeframe_problems(
+    trial: dict[str, Any], dataset: FactoryDataset, row: FactoryStrategyVersion
+) -> list[str]:
+    """The dataset must be of the version's instrument and timeframe; v03.4.7: an M15/H1 version may use an
+    M5 dataset only through a derived-bar trial (``backtest.trial_bars``: techi-aggregate/1, not
+    broker-verified), and an M5 version never through one."""
+    derived = trial.get("derived")
+    if dataset.instrument != row.instrument:
+        return [f"the dataset is {dataset.instrument}, the version {row.instrument}"]
+    if derived is None:
+        if dataset.timeframe != row.timeframe:
+            return [f"the dataset is {dataset.instrument} {dataset.timeframe}, the version "
+                    f"{row.instrument} {row.timeframe}"]  # fmt: skip
+        return []
+    ok = (isinstance(derived, dict) and dataset.timeframe == "M5" and row.timeframe in ("M15", "H1")
+          and derived.get("method") == DERIVED_METHOD and derived.get("source_timeframe") == "M5"
+          and derived.get("timeframe") == row.timeframe == trial.get("timeframe")
+          and derived.get("broker_verified") is False
+          and isinstance(derived.get("bars_sha256"), str) and len(derived["bars_sha256"]) == 64)  # fmt: skip
+    if not ok:
+        return [f"a derived-bar trial needs an M5 dataset, an M15/H1 version and {DERIVED_METHOD} provenance "
+                f"(dataset {dataset.timeframe}, version {row.timeframe})"]  # fmt: skip
+    return []
+
+
 def _check_trial(session: Session, version_id: str, trial: dict[str, Any]) -> list[str]:
     """Every reason the trial cannot be recorded (empty: it can)."""
     problems = [f"missing {k}" for k in TRIAL_KEYS if k not in trial]
@@ -708,12 +747,8 @@ def _check_trial(session: Session, version_id: str, trial: dict[str, Any]) -> li
     else:
         if dataset_server(dataset) != server:
             problems.append(f"the dataset is of server {dataset_server(dataset)!r}, not {server!r}")
-        if row is not None and (dataset.instrument, dataset.timeframe) != (
-            row.instrument,
-            row.timeframe,
-        ):
-            problems.append(f"the dataset is {dataset.instrument} {dataset.timeframe}, the version "
-                            f"{row.instrument} {row.timeframe}")  # fmt: skip
+        if row is not None:
+            problems += _timeframe_problems(trial, dataset, row)
     used = (trial["inputs"] or {}).get("evidence_trials") or {}
     for name, (kind, verdicts) in TRIAL_EVIDENCE.items():
         ev = session.get(FactoryTrial, used.get(name)) if isinstance(used.get(name), int) else None
@@ -858,7 +893,7 @@ def record_backtest_trial(session: Session, version_id: str, raw: bytes, *, expe
                 "dsr_basis": ("full trial N" if per_run_n == [trial["trials_counted"]]
                               else f"per-run N as recorded {per_run_n[0]}..{per_run_n[-1]} (E-1)"),
                 "dsr_evidence": dsr, "operator_approval": trial["inputs"].get("operator_approval"),
-                "source": clean_source, "recorded_by": operator}  # fmt: skip
+                "source": clean_source, "recorded_by": operator, **derived_settings(trial)}  # fmt: skip
     row = append_trial(session, version_id=version_id, dataset_id=str(trial["dataset"]), kind=BACKTEST_KIND,
                        settings=settings, result=trial, verdict=str(trial["verdict"]))  # fmt: skip
     return row, {"trial": row.id, "verdict": row.verdict, "row_hash": row.row_hash, "chain_before": chain,
@@ -871,9 +906,14 @@ def record_backtest_trial(session: Session, version_id: str, raw: bytes, *, expe
 
 def prior_backtest_sharpes(session: Session, strategy_id: str) -> list[float]:
     """N of the deflated Sharpe: the out-of-sample daily Sharpe of every run of every recorded
-    backtest trial of ``strategy_id`` (all versions, all servers, failures included)."""
+    backtest trial of ``strategy_id`` (all versions, all servers, failures included). v03.4.7: a program of
+    a multi-timeframe family (``campaign.PROGRAM_FAMILIES``) counts the trials of every member program id
+    (cumulative across timeframes); unchanged while no other member has trials."""
+    from maq_api.factory.campaign import program_family
+
+    members = program_family(strategy_id)[1]
     ids = set(session.scalars(select(FactoryStrategyVersion.id).where(
-        FactoryStrategyVersion.strategy_id == strategy_id)))  # fmt: skip
+        FactoryStrategyVersion.strategy_id.in_(members))))  # fmt: skip
     out: list[float] = []
     for t in session.scalars(
         select(FactoryTrial).where(FactoryTrial.kind == BACKTEST_KIND).order_by(FactoryTrial.id)

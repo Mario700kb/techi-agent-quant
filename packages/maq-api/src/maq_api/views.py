@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from maq_api import messages
 from maq_api.context import AppContext
 from maq_api.db.models import (
     Agent,
@@ -33,6 +34,7 @@ from maq_api.schemas import (
     ExecutionAuthorization,
     FusionView,
     KillSwitchView,
+    MessageRefView,
     PaperOrderView,
     PaperView,
     QuoteView,
@@ -43,6 +45,7 @@ from maq_api.schemas import (
 )
 from maq_api.services import ai_costs
 from maq_api.services.agents import agent_stats
+from maq_api.services.endpoint import endpoint_security
 from maq_api.status import (
     AgentState,
     ConnectionState,
@@ -257,6 +260,9 @@ def broker_view(ctx: AppContext) -> BrokerView:
         terminal_company=str(terminal["company"])[:80] if terminal.get("company") else None,
         endpoint_transport=endpoint.transport if endpoint else None,
         endpoint_warning=endpoint.warning if endpoint else None,
+        endpoint_security=endpoint_security(
+            endpoint, ca_bundle=ctx.settings.gateway_ca_bundle, reachable=snap.gateway_reachable
+        ),
         available_symbols=len(snap.available_symbols)
         if snap.available_symbols is not None
         else None,
@@ -381,8 +387,11 @@ def paper_view(ctx: AppContext, session: Session, recent: int = 20) -> PaperView
 # --------------------------------------------------------------------------- health
 def components(ctx: AppContext) -> list[ComponentHealth]:
     now = datetime.now(UTC)
+    uptime, uptime_msg = messages.coded(
+        "health.backend_uptime", seconds=int((now - ctx.started_at).total_seconds())
+    )
     out = [ComponentHealth(name="backend", state=ServiceState.OK.value, checked_at=now,
-                           detail=f"maq-api, uptime {int((now - ctx.started_at).total_seconds())}s")]  # fmt: skip
+                           detail=uptime, detail_msg=MessageRefView.model_validate(uptime_msg))]  # fmt: skip
     try:
         latency = ctx.database.ping()
         out.append(ComponentHealth(name="database", state=ServiceState.OK.value,
@@ -401,19 +410,25 @@ def components(ctx: AppContext) -> list[ComponentHealth]:
         )
     )
     config_error = ctx.config_error
+    valid, valid_msg = messages.coded("health.config_valid", directory=ctx.settings.config_dir.name)
     out.append(
         ComponentHealth(
             name="configuration",
             state=ServiceState.DEGRADED.value if config_error else ServiceState.OK.value,
-            detail=config_error or f"{ctx.settings.config_dir.name}/ is valid",
+            detail=config_error or valid,
+            detail_msg=None
+            if config_error
+            else MessageRefView.model_validate(valid_msg),  # a validation error stays as written
             checked_at=now,
         )
     )
+    disabled, disabled_msg = messages.coded("health.execution_disabled")
     out.append(
         ComponentHealth(
             name="execution",
             state=ServiceState.OK.value,
-            detail="DISABLED: broker writes are locked in code (Phase 1)",
+            detail=disabled,
+            detail_msg=MessageRefView.model_validate(disabled_msg),
             checked_at=now,
         )
     )

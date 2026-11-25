@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { aiConfig } from "../api/client";
 import { useAiCosts } from "../api/hooks";
-import type { AiCostSummary } from "../api/types";
+import type { AiCostSummary, AiCostTotals } from "../api/types";
 import { DASH, formatNumber } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 import { FIELD, errorText } from "./reauth";
@@ -31,17 +31,25 @@ export function AiCostsCard() {
 function CostsBody({ data }: { data: AiCostSummary }) {
   const t = useT();
   const unpriced = data.totals.all_time.unpriced_calls;
+  const unknown = data.totals.all_time.unknown_cost_calls ?? 0;
+  // P-03: a window with unpriced or unknown-cost calls shows its sum as a lower bound, never as the total
+  const total = (w: AiCostTotals) => (w.complete === false ? `≥ ${usd(w.usd)}` : usd(w.usd));
   return (
     <div className="space-y-4">
       <Grid className="grid-cols-2 lg:grid-cols-4">
-        <Stat label="Today (UTC)" value={usd(data.totals.today.usd)} hint={t("{n} calls", { n: data.totals.today.calls })} tone="neutral" />
-        <Stat label="Last 7 days" value={usd(data.totals.last_7_days.usd)} hint={t("{n} calls", { n: data.totals.last_7_days.calls })} tone="neutral" />
-        <Stat label="Last 30 days" value={usd(data.totals.last_30_days.usd)} hint={t("{n} calls", { n: data.totals.last_30_days.calls })} tone="neutral" />
-        <Stat label="Total" value={usd(data.totals.all_time.usd)} hint={t("{n} analyses", { n: data.totals.all_time.analyses })} tone="neutral" />
+        <Stat label="Today (UTC)" value={total(data.totals.today)} hint={t("{n} calls", { n: data.totals.today.calls })} tone="neutral" />
+        <Stat label="Last 7 days" value={total(data.totals.last_7_days)} hint={t("{n} calls", { n: data.totals.last_7_days.calls })} tone="neutral" />
+        <Stat label="Last 30 days" value={total(data.totals.last_30_days)} hint={t("{n} calls", { n: data.totals.last_30_days.calls })} tone="neutral" />
+        <Stat label="Total" value={total(data.totals.all_time)} hint={t("{n} analyses", { n: data.totals.all_time.analyses })} tone="neutral" />
       </Grid>
       {unpriced > 0 && (
         <Notice tone="warn" title={t("{n} call(s) have no price yet", { n: unpriced })}>
           {data.unpriced_models.length > 0 ? t("Set a price for these models below: {list}", { list: data.unpriced_models.join(", ") }) : t("The provider did not report the model of these calls, so they cannot be priced.")}
+        </Notice>
+      )}
+      {unknown > 0 && (
+        <Notice tone="info" title={t("{n} call(s) reported no usage", { n: unknown })}>
+          {t("Mostly failed or timed-out calls: the provider reported no tokens, so their cost is unknown (not zero). Totals marked ≥ exclude them.")}
         </Notice>
       )}
       <DataTable
@@ -153,7 +161,7 @@ function PricesEditor({ data }: { data: AiCostSummary }) {
                   {(["input", "output"] as const).map((side) => (
                     <td key={side} className="py-1.5 pr-2">
                       <input
-                        aria-label={`${row.model} ${side} price`}
+                        aria-label={t(side === "input" ? "{model} input price" : "{model} output price", { model: row.model })}
                         inputMode="decimal"
                         className={`${FIELD} w-24`}
                         value={value(row.model, side, side === "input" ? row.input_per_mtok : row.output_per_mtok)}

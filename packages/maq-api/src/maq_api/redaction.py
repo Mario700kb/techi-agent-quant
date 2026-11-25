@@ -26,6 +26,11 @@ _SECRET_VALUES = re.compile(
     r"|Bearer\s+[A-Za-z0-9._\-]{12,})"
 )
 _ACCOUNT_KEYS = frozenset({"login", "account_login", "account_number"})
+# Token COUNTS (``reasoning_tokens``, ``prompt_tokens``, ``tokens_out``…) are usage numbers, not
+# credentials: a number under such a key is kept; any string under it is still redacted.
+_TOKEN_COUNT_KEY = re.compile(
+    r"^((\w+_)?tokens(_(count|in|out|total))?|(\w+_)?token_count)$", re.IGNORECASE
+)
 
 MAX_STRING = 4_000
 MAX_ITEMS = 500
@@ -52,7 +57,13 @@ def redact(value: Any, *, depth: int = 0) -> Any:
                 break
             name = str(key)
             lowered = name.lower()
-            if _SECRET_KEYS.search(name) and not lowered.endswith(("_env", "_configured")):
+            if (
+                _TOKEN_COUNT_KEY.match(name)
+                and isinstance(item, int | float)
+                and not isinstance(item, bool)
+            ):
+                out[name] = item
+            elif _SECRET_KEYS.search(name) and not lowered.endswith(("_env", "_configured")):
                 out[name] = REDACTED
             elif lowered in _PROMPT_KEYS:
                 out[name] = "[omitted: prompt]"
