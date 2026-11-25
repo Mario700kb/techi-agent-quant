@@ -224,9 +224,14 @@ def gemini_completion(key: str, model: str, timeout: float) -> Complete:
         thoughts = _int_or_none(meta.get("thoughtsTokenCount")) or 0
         usage = _usage(meta.get("promptTokenCount"),
                        int(meta.get("candidatesTokenCount") or 0) + thoughts)  # fmt: skip
+        # P-03 follow-up: keep what was asked for and what Google answered with, so an alias
+        # (a configured name served by a dated model) is visible per call; None = not reported.
+        version = body.get("modelVersion")
         info = {"finish_reason": first.get("finishReason"),
-                "reasoning_tokens": _int_or_none(meta.get("thoughtsTokenCount"))}  # fmt: skip
-        return ApiCall(text, str(body.get("modelVersion") or model), usage, info)
+                "reasoning_tokens": _int_or_none(meta.get("thoughtsTokenCount")),
+                "requested_model": model,
+                "response_model_version": str(version) if version else None}  # fmt: skip
+        return ApiCall(text, str(version or model), usage, info)
 
     return complete
 
