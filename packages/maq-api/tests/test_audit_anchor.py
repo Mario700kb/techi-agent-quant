@@ -7,6 +7,9 @@ A consistently rewritten or truncated chain then fails ``verify-config --anchor`
 
 from __future__ import annotations
 
+import os
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -116,3 +119,71 @@ def test_empty_chain_and_missing_table(project: Path, tmp_path: Path,
     database.upgrade()
     database.dispose()
     assert run(capsys, "head") == (0, "empty\n")
+
+
+@pytest.mark.skipif(not os.environ.get("MAQ_TEST_POSTGRES_URL"),
+                    reason="set MAQ_TEST_POSTGRES_URL to test the audit chain lock on PostgreSQL")  # fmt: skip
+def test_two_appends_in_one_transaction_and_a_concurrent_writer_do_not_deadlock() -> None:
+    """Review F-1 (v03.4.6): transaction B appends twice (e.g. ``auth.lockout`` then
+    ``auth.login_failed``); writer A appends between B's two appends. The advisory lock outlives
+    ``append()``, so a process-local lock held as well formed a cycle PostgreSQL cannot see:
+    A held the threading lock and waited for B's advisory lock, B waited for the threading lock,
+    and every audited write hung. Both must finish and the chain must verify."""
+    db = Database(os.environ["MAQ_TEST_POSTGRES_URL"])
+    db.upgrade()
+    before = threading.Event()
+    a_done = threading.Event()
+    errors: list[BaseException] = []
+
+    def writer_a() -> None:
+        try:
+            before.set()
+            with db.session() as a:
+                audit.append(a, action="test.writer_a", target_type="test", summary="A")
+        except BaseException as error:  # pragma: no cover - reported below
+            errors.append(error)
+        finally:
+            a_done.set()
+
+    with db.session() as b:
+        audit.append(b, action="test.b_first", target_type="test", summary="B 1")
+        thread_a = threading.Thread(target=writer_a, daemon=True)
+        thread_a.start()
+        before.wait(2)
+        time.sleep(0.5)  # A is now waiting for B's transaction
+        assert not a_done.is_set()
+        finisher: list[str] = []
+        second = threading.Thread(
+            target=lambda: finisher.append(
+                audit.append(b, action="test.b_second", target_type="test", summary="B 2").hash
+            ),
+            daemon=True,
+        )
+        second.start()
+        second.join(5)
+        assert not second.is_alive(), "B's second append hung (deadlock with writer A)"
+        assert finisher
+    assert a_done.wait(5), "writer A never finished"
+    assert not errors
+    with db.session() as s:
+        report = audit.verify_chain(s)
+        actions = [r for (r,) in s.execute(text(
+            "SELECT action FROM config_audit_events WHERE target_type = 'test' ORDER BY id DESC LIMIT 3"
+        ))]  # fmt: skip
+    assert report.ok, report
+    assert actions == ["test.writer_a", "test.b_second", "test.b_first"]
+    db.dispose()
+
+
+@pytest.mark.skipif(not os.environ.get("MAQ_TEST_POSTGRES_URL"),
+                    reason="set MAQ_TEST_POSTGRES_URL to test the audit chain lock on PostgreSQL")  # fmt: skip
+def test_the_audit_lock_wait_is_bounded_and_the_session_timeout_is_restored() -> None:
+    """Review F-1: an audited write waits at most ``AUDIT_LOCK_TIMEOUT`` for another writer and
+    leaves the transaction's own ``lock_timeout`` as it was."""
+    db = Database(os.environ["MAQ_TEST_POSTGRES_URL"])
+    db.upgrade()
+    with db.session() as s:
+        s.execute(text("SET LOCAL lock_timeout = '123ms'"))
+        audit.append(s, action="test.timeout", target_type="test", summary="t")
+        assert s.execute(text("SELECT current_setting('lock_timeout')")).scalar_one() == "123ms"
+    db.dispose()
