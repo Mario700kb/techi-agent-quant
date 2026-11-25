@@ -201,6 +201,10 @@ class Preregistration(_Model):
     ai_research: Literal["excluded", "eligible_only"] = "excluded"
     # v03.4.4: a separate, authorized source; never combined with account-aware AI research
     research_snapshot: ResearchSnapshotRef | None = None
+    # v03.4.7 (SF-MTF): the multi-timeframe generator, chosen explicitly (never a default; without it the
+    # stored body is exactly the earlier one). Needs a techi-market-research/2 snapshot of the template
+    # timeframe; it is the only generator for an M15/H1 template.
+    generator: Literal["techi-generator/4"] | None = None
     holdout_selection: Literal[
         "<=2 candidates passing all six gate runs, by corrected DSR, then OOS net / max DD; chosen before any hold-out result"
     ] = (  # fmt: skip
@@ -270,7 +274,12 @@ def create(session: Session, raw: bytes, operator: str | None) -> FactoryCampaig
     snapshot_ref = _check_snapshot(session, pre, template.id) if pre.research_snapshot else None
     if pre.research_snapshot is None and ctx.window == "is_only":
         raise CampaignError("an is_only research context comes with its research_snapshot")
+    generator_body = _check_generator(session, pre, template)
     body = pre.model_dump(mode="json")
+    if generator_body is None:
+        body.pop("generator")  # the earlier body, byte for byte
+    else:
+        body["generator"] = generator_body
     tf_bounds = timeframe_exit_bounds(pre, template.timeframe)
     if tf_bounds is not None:  # never for an M5 template: its stored body is unchanged
         body["exit_bounds"] = tf_bounds.model_dump(mode="json")
@@ -299,6 +308,50 @@ def create(session: Session, raw: bytes, operator: str | None) -> FactoryCampaig
     session.add(row)
     session.flush()
     return row
+
+
+def _check_generator(
+    session: Session, pre: Preregistration, template: FactoryStrategyVersion
+) -> dict[str, Any] | None:
+    """v03.4.7: the generator, the template timeframe and the research snapshot must belong together:
+    techi-generator/4 needs a techi-market-research/2 snapshot of the template timeframe (derived for M15/H1,
+    the export's own bars for M5); techi-generator/2 and /3 write M5 strategies only and /3 reads format-1
+    snapshots only. No combination falls back silently to another generator or research."""
+    from maq_api.factory import generator as gen
+    from maq_api.factory import market_research as mr
+
+    tf = template.timeframe
+    snap = (
+        mr.load_verified(session, pre.research_snapshot.sha256)[1]
+        if pre.research_snapshot
+        else None
+    )
+    if pre.generator is None:
+        if tf != "M5":
+            raise CampaignError(f"an {tf} template needs generator {gen.GENERATOR_VERSION_MTF!r} (the earlier "
+                                "generators write M5 strategies only)")  # fmt: skip
+        if snap is not None and mr.research_format(snap) != 1:
+            raise CampaignError(f"{gen.GENERATOR_VERSION_MARKET} reads techi-market-research/1 snapshots only; "
+                                f"a techi-market-research/2 snapshot needs generator {gen.GENERATOR_VERSION_MTF!r}")  # fmt: skip
+        return None
+    if tf not in gen.GENERATOR_TIMEFRAMES_MTF:
+        raise CampaignError(f"{pre.generator} writes M5, M15 or H1 strategies, not {tf}")
+    if snap is None:
+        raise CampaignError(
+            f"{pre.generator} reads a recorded techi-market-research/2 snapshot (research_snapshot)"
+        )
+    if mr.research_format(snap) != 2:
+        raise CampaignError(f"{pre.generator} reads techi-market-research/2 snapshots only")
+    if mr.derived(snap) != (tf != "M5"):
+        raise CampaignError(f"an {tf} template needs " + ("a snapshot of bars derived from M5" if tf != "M5"
+                                                           else "the M5 export's own snapshot"))  # fmt: skip
+    derived = tf != "M5"
+    return {"version": pre.generator, "timeframe": tf, "bar_minutes": gen.BAR_MINUTES[tf],
+            "bars_basis": "derived_from_m5_not_broker_verified" if derived else "broker_export",
+            "research_format": snap["format"], "strategy_format": (template.spec or {}).get("format"),
+            "bars_sha256": snap["source"]["aggregation"]["bars_sha256"] if derived else None,
+            "system_prompt_sha256": hashlib.sha256(gen.system_mtf(tf).encode()).hexdigest(),
+            "schema_sha256": gen.schema_sha256(pre.generator)}  # fmt: skip
 
 
 def _check_trial_count_method(

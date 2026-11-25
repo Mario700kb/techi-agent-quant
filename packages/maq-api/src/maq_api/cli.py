@@ -75,7 +75,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                  "record-trial", "verify-chain", "record-analysis", "campaign-create",
                  "campaign-status", "campaign-freeze", "generate", "register-candidates",
                  "campaign-snapshot", "campaign-snapshot-show", "record-campaign", "generator-change",
-                 "chain-attest", "market-research"],
+                 "chain-attest", "market-research", "generate-preview"],
     )  # fmt: skip
     factory.add_argument("--version", help="the registered strategy version id")
     factory.add_argument("--campaign", help="campaign-*/generate: the campaign name")
@@ -92,8 +92,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     factory.add_argument("--reason", help="generator-change: why the generator contract changed")
     factory.add_argument(
-        "--out", help="market-research: also write the whole snapshot JSON to this file"
+        "--out",
+        help="market-research: also write the whole snapshot JSON to this file; "
+        "generate-preview: write the request JSON to this file",
     )
+    factory.add_argument(
+        "--timeframe", choices=["M5", "M15", "H1"],
+        help="market-research: the bars of the snapshot (default: the template's timeframe); M15/H1 are "
+        "DERIVED from the M5 export (techi-aggregate/1, not broker-verified; techi-market-research/2)",
+    )  # fmt: skip
+    factory.add_argument(
+        "--research-format", type=int, choices=[1, 2],
+        help="market-research on M5: techi-market-research/1 (default, unchanged) or /2",
+    )  # fmt: skip
     factory.add_argument("--row", type=int, help="chain-attest: the evidence row to attest")
     factory.add_argument(
         "--artifact-sha256", help="chain-attest: sha256 of the official artifact on stdin"
@@ -305,7 +316,8 @@ def _ready(args: argparse.Namespace, settings: ApiSettings) -> int:
 
 
 CAMPAIGN_ACTIONS = ("campaign-create", "campaign-status", "campaign-freeze", "generate", "register-candidates",
-                    "campaign-snapshot", "campaign-snapshot-show", "record-campaign", "generator-change")  # fmt: skip
+                    "campaign-snapshot", "campaign-snapshot-show", "record-campaign", "generator-change",
+                    "generate-preview")  # fmt: skip
 
 
 def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
@@ -459,16 +471,35 @@ def _market_research(session: Any, args: argparse.Namespace, data: bytes) -> dic
     dataset = session.get(FactoryDataset, export.sha256)
     if dataset is None or evidence.dataset_server(dataset) != args.server:
         raise evidence.EvidenceError("the export on stdin is not a registered dataset of --server")
-    inputs = mr.gather(
-        session, template_version_id=tpl.id, server=args.server, program=tpl.strategy_id
-    )
-    snapshot = mr.build(export, inputs["rule"], server=args.server, template_version_id=tpl.id, spec=inputs["spec"],
-                        profile_row=inputs["profile_row"], broker_costs_row=inputs["broker_costs_row"],
-                        trials=inputs["trials"])  # fmt: skip
+    # v03.4.7 (SF-MTF): the snapshot's bars are the template's timeframe; M15/H1 are derived from the M5
+    # export AFTER the M5 split (build_aggregated, techi-market-research/2); M5 keeps format 1 unless asked
+    timeframe = args.timeframe or tpl.timeframe
+    if timeframe != tpl.timeframe:
+        raise evidence.EvidenceError(
+            f"--timeframe {timeframe} is not the template's timeframe {tpl.timeframe}"
+        )
+    if timeframe not in ("M5", "M15", "H1"):
+        raise evidence.EvidenceError(
+            f"no market research for {timeframe} templates (M5, M15 or H1)"
+        )
+    fmt = args.research_format or (1 if timeframe == "M5" else 2)
+    if timeframe != "M5" and fmt != 2:
+        raise evidence.EvidenceError("a derived (M15/H1) snapshot is techi-market-research/2 only")
+    inputs = mr.gather(session, template_version_id=tpl.id, server=args.server, program=tpl.strategy_id,
+                       include_family=fmt == 2)  # fmt: skip
+    common: dict[str, Any] = {"server": args.server, "template_version_id": tpl.id, "spec": inputs["spec"],
+                              "profile_row": inputs["profile_row"], "broker_costs_row": inputs["broker_costs_row"],
+                              "trials": inputs["trials"]}  # fmt: skip
+    if timeframe == "M5":
+        snapshot = mr.build(export, inputs["rule"], research_format=fmt, **common)
+    else:
+        snapshot = mr.build_aggregated(export, inputs["rule"], timeframe, **common)
     digest = mr.sha256(snapshot)
     if args.out:
         Path(args.out).write_text(json.dumps(snapshot, sort_keys=True, indent=1))
-    out: dict[str, Any] = {"snapshot_sha256": digest, "bytes": len(json.dumps(snapshot, sort_keys=True, separators=(",", ":"))),
+    out: dict[str, Any] = {"snapshot_sha256": digest, "format": snapshot["format"], "timeframe": timeframe,
+                           "derived": mr.derived(snapshot),
+                           "bytes": len(json.dumps(snapshot, sort_keys=True, separators=(",", ":"))),
                            "window": snapshot["window"], "source": snapshot["source"],
                            "research_context": mr.research_context(snapshot), "dry_run": not args.execute,
                            "already_recorded": mr.find(session, digest) is not None}  # fmt: skip
@@ -507,11 +538,27 @@ def _factory_campaign(args: argparse.Namespace, settings: ApiSettings) -> int:
                     row = campaigns.create(session, sys.stdin.buffer.read(), args.operator)
                     result = {"campaign": row.name, "id": row.id, "preregistration_sha256": row.preregistration_sha256,
                               "prior_runs_at_creation": row.preregistration["prior_runs_at_creation"]}  # fmt: skip
+                    if row.preregistration.get("dsr_accounting"):  # v03.4.7: cumulative family N
+                        result["dsr_accounting"] = row.preregistration["dsr_accounting"]
+                    if row.preregistration.get("generator"):
+                        result["generator"] = row.preregistration["generator"]
                 else:
                     camp = campaigns.get(session, args.campaign)
                     from maq_api.factory import campaign_results as cr
 
-                    if args.action == "campaign-snapshot":
+                    if args.action == "generate-preview":
+                        # v03.4.7: the exact provider request of the next call, built by reserve() and rolled
+                        # back: nothing is reserved, recorded or sent (no provider is contacted)
+                        result = generator.preview(session, camp)
+                        session.rollback()
+                        if args.out:
+                            from pathlib import Path
+
+                            Path(args.out).write_text(
+                                json.dumps(result["request"], sort_keys=True, indent=1)
+                            )
+                            result = {k: v for k, v in result.items() if k != "request"}
+                    elif args.action == "campaign-snapshot":
                         result = cr.take_snapshot(
                             session, camp.name, args.engine_commit or "", args.operator
                         )
@@ -548,7 +595,8 @@ def _factory_campaign(args: argparse.Namespace, settings: ApiSettings) -> int:
                     else:
                         result = {"campaign": camp.name, "preregistration_sha256": camp.preregistration_sha256,
                                   "budget": campaigns.budget_state(session, camp),
-                                  "accounting": campaigns.program_accounting(session, camp.program)}  # fmt: skip
+                                  "accounting": campaigns.program_accounting(session, camp.program),
+                                  "dsr_accounting": cr.dsr_accounting(session, camp.program)}  # fmt: skip
     except (campaigns.CampaignError, generator.GenerationError, ValueError) as error:
         print(f"maq-api factory {args.action}: refused: {error}", file=sys.stderr)
         return 2
@@ -592,8 +640,9 @@ def _generation_completion(database: Any, settings: ApiSettings, campaign_name: 
         key = bytes(value).decode()
     from maq_api.factory import generator as gen
 
-    # v03.4.2: the response contract also as a structured-output format (verified with the provider)
-    schema = gen.provider_schema() if gen.STRUCTURED_OUTPUT else None
+    # v03.4.2: the response contract also as a structured-output format (verified with the provider);
+    # v03.4.7: the contract of the campaign's own generator version
+    schema = gen.provider_schema(gen.version_of(pre)) if gen.STRUCTURED_OUTPUT else None
     return api_agents.claude_structured_completion(
         key, pre["model"], timeout, max_tokens=pre["budget"]["max_output_tokens"], schema=schema
     )

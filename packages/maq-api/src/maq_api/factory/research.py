@@ -285,6 +285,9 @@ def build_market(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
         )
     if ai_research_policy(camp) != "excluded":
         raise evidence.EvidenceError("a market-research campaign keeps ai_research excluded")
+    gen = pre.get("generator")
+    if isinstance(gen, dict) and gen.get("version") == "techi-generator/4":
+        return _build_mtf(session, camp, snap, gen)
     holdout = (_ts(ctx["holdout_from_utc"]), _ts(ctx["holdout_to_utc"]))
     assert holdout[0] is not None and holdout[1] is not None
     stats = {f"ds:{k}": v for k, v in sorted(ctx["statistics"].items())}
@@ -294,6 +297,57 @@ def build_market(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
         "protected_holdout_utc": [holdout[0].isoformat(), holdout[1].isoformat()],
         "research_sources": {"ai_research": "excluded", "market_research": ref["sha256"], "trial_lessons": "is_only",
                              "out_of_sample_results": "withheld"},
+        "dataset_statistics": {"window": "is_only", "bars_used": ctx["statistics_bars"],
+                               "last_bar_used_utc": ctx["statistics_last_bar_utc"], "items": stats},
+        "market_research": {},
+    }  # fmt: skip
+    frame = len(json.dumps(body, sort_keys=True, separators=(",", ":")).encode())
+    budget = int(pre["budget"]["max_context_bytes"]) - frame - CONTEXT_MARGIN_BYTES
+    block, omitted = mr.generator_view(snap, budget)
+    body["market_research"] = block
+    sections = block["sections"]
+    refs = [*stats, *(f"mr:{k}" for k in sections if k != "trial_lessons")]
+    if "trial_lessons" in sections:
+        refs += [t["ref"] for t in sections["trial_lessons"]["trials"]]
+    return {"context": body, "refs": sorted(refs), "omitted_sections": omitted}
+
+
+def _build_mtf(
+    session: Session, camp: FactoryCampaign, snap: dict[str, Any], gen: dict[str, Any]
+) -> dict[str, Any]:
+    """v03.4.7 (techi-generator/4, ``techi-generation-context/3``): the in-sample market research of a
+    ``techi-market-research/2`` snapshot of the TEMPLATE timeframe, fail closed: another format, another
+    timeframe, a derived snapshot for an M5 template or an M5 one for M15/H1 is refused (never a fallback to
+    the legacy research). Compared with context/2 it states the timeframe and the bar basis and leaves out
+    every hold-out boundary: no out-of-sample or hold-out number or time, no verdict, gate, AI research or
+    account datum is part of it."""
+    from maq_api.db.models import FactoryStrategyVersion
+    from maq_api.factory import market_research as mr
+
+    pre = camp.preregistration
+    ctx = pre["research_context"]
+    template = session.get(FactoryStrategyVersion, camp.template_version_id)
+    timeframe = template.timeframe if template is not None else None
+    if mr.research_format(snap) != 2:
+        raise evidence.EvidenceError(
+            "techi-generator/4 reads a techi-market-research/2 snapshot only"
+        )
+    if mr.snapshot_timeframe(snap) != timeframe or gen.get("timeframe") != timeframe:
+        raise evidence.EvidenceError(
+            "the research snapshot, the generator and the template differ in timeframe"
+        )
+    if mr.derived(snap) != (timeframe != "M5"):
+        raise evidence.EvidenceError(
+            "an M15/H1 template needs a derived snapshot, an M5 template the M5 one"
+        )
+    stats = {f"ds:{k}": v for k, v in sorted(ctx["statistics"].items())}
+    body: dict[str, Any] = {
+        "format": "techi-generation-context/3", "campaign": camp.name, "instrument": pre["instrument"],
+        "server": camp.server, "timeframe": timeframe, "bar_minutes": gen["bar_minutes"],
+        "bars_basis": gen["bars_basis"],
+        "research_sources": {"ai_research": "excluded", "market_research": pre["research_snapshot"]["sha256"],
+                             "trial_lessons": "is_only", "out_of_sample_results": "withheld",
+                             "window": "in-sample only"},
         "dataset_statistics": {"window": "is_only", "bars_used": ctx["statistics_bars"],
                                "last_bar_used_utc": ctx["statistics_last_bar_utc"], "items": stats},
         "market_research": {},
