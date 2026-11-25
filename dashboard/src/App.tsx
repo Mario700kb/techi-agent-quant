@@ -11,6 +11,7 @@ import { Mt5Page } from "./pages/Mt5";
 import { Mt5AccountsPage } from "./pages/Mt5Accounts";
 import { OverviewPage } from "./pages/Overview";
 import { RiskPage } from "./pages/Risk";
+import { RouterPage } from "./pages/Router";
 import { RunPage } from "./pages/Run";
 import { SettingsPage } from "./pages/Settings";
 import { SignalsPage } from "./pages/Signals";
@@ -28,6 +29,7 @@ export function App() {
           <Route path="/runs/:runId" element={<RunPage />} />
           <Route path="/factory" element={<FactoryPage />} />
           <Route path="/mt5" element={<Mt5Page />} />
+          <Route path="/router" element={<RouterPage />} />
           <Route path="/signals" element={<SignalsPage />} />
           <Route path="/signals/:signalId" element={<SignalsPage />} />
           <Route path="/risk" element={<RiskPage />} />

@@ -16,6 +16,8 @@ import type { AiCostSummary, BarsView, LiveTicksView, FactoryCostProfile, Factor
   Mt5AccountsView,
   Mt5AccountView,
   Reauth,
+  RouterAssignmentOutcome,
+  RouterStatus,
   SignalPaperView,
   SymbolDiagnosticsView,
   AnalysisConfigView,
@@ -275,4 +277,15 @@ export const mt5Config = {
   activate: (id: string, reauth: Reauth) => request<Mt5AccountView>("POST", `${mt5Account(id)}/activate`, undefined, reauth),
   deactivate: (id: string, reauth: Reauth) => request<Mt5AccountView>("POST", `${mt5Account(id)}/deactivate`, undefined, reauth),
   remove: (id: string, reauth: Reauth) => request<{ deleted: string }>("POST", `${mt5Account(id)}/delete`, undefined, reauth),
+};
+
+/**
+ * Strategy Router (P4): the assignment record of the single MT5 gateway. The only write records a
+ * DISABLED assignment. There is intentionally no function that requests another mode: while the
+ * execution locks hold the server refuses it anyway, and the dashboard never offers it.
+ */
+export const routerApi = {
+  status: () => get<RouterStatus>("/router"),
+  recordDisabled: (reauth: Reauth, versionId: string, reason: string) =>
+    request<RouterAssignmentOutcome>("POST", "/router/assignments", undefined, { version_id: versionId, mode: "disabled", reason, ...reauth }),
 };
