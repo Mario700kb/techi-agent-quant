@@ -285,6 +285,11 @@ code reads, add it to the schema too.
   fixture/synthetic runs never cost anything; an unknown model is reported, never priced by guess.
   Gemini's `thoughtsTokenCount` is billed output and is counted in `completion_tokens`.
   `GET /ai-costs` gives totals (today UTC, 7/30 days, all), per model, per day and the latest runs.
+- v03.4.8 (AI_SCHEDULER_QUOTA_AND_RELIABILITY_REPORT): a run the schedule did not start (manual, crypto veto) may
+  only use an account's daily calls left after `analysis_schedule.reserved_calls` (the scheduled runs still planned
+  today, UTC); scheduled runs pass `scheduled=True` and keep the plain limit. Never raise a limit to make room. A
+  billed cut-off/refusal keeps its tokens (`ProviderOutputError.usage`). The direct DeepSeek API gets
+  `request_defaults.thinking` as `thinking.type` (NVIDIA as `chat_template_kwargs.thinking`).
 
 ### Strategy Factory SF-1 (2026-11-23; docs/phase-3/SF_0_AUDIT.md, SF_1_FORMAT_REGISTRY.md)
 - Research only: `maq_api.factory` (format `techi-strategy/1`, registry, spread profile) and
