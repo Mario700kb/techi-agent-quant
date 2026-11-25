@@ -17,7 +17,9 @@ from typing import Any
 from sqlalchemy import Select, and_, case, func, select
 from sqlalchemy.orm import Session
 
+from maq_api import messages
 from maq_api.db.models import Agent, AgentOutput, AiAccount, AnalysisRun
+from maq_api.messages import MessageRef
 from maq_api.services.agent_probe import ProbeResult, dimension
 from maq_core.config import AppConfig
 
@@ -39,6 +41,8 @@ class AgentDefinition:
     enabled: bool
     configured: bool
     configuration_detail: str
+    #: v03.4.7: code + params of ``configuration_detail`` (``maq_api.messages``)
+    configuration_detail_msg: MessageRef | None = None
 
 
 def agent_definitions(
@@ -53,11 +57,11 @@ def agent_definitions(
         command = settings.command or ""
         found = bool(command) and which(command) is not None
         if not settings.enabled:
-            detail = "disabled in config/model_config.yaml"
+            detail, detail_msg = messages.coded("agents.cli_disabled")
         elif found:
-            detail = f"CLI `{command}` found on PATH"
+            detail, detail_msg = messages.coded("agents.cli_found", command=command)
         else:
-            detail = f"CLI `{command or '?'}` not found on PATH"
+            detail, detail_msg = messages.coded("agents.cli_missing", command=command or "?")
         out.append(
             AgentDefinition(
                 id=name,
@@ -69,17 +73,18 @@ def agent_definitions(
                 enabled=settings.enabled,
                 configured=found,
                 configuration_detail=detail,
+                configuration_detail_msg=detail_msg,
             )
         )
     deepseek = config.deepseek
     key_env = deepseek.api.api_key_env or ""
     key_set = bool(key_env) and bool(environ.get(key_env))
     if not deepseek.enabled:
-        detail = "disabled in config/deepseek_config.yaml"
+        detail, detail_msg = messages.coded("agents.api_disabled")
     elif key_set:
-        detail = f"API key variable {key_env} is set"
+        detail, detail_msg = messages.coded("agents.api_key_set", variable=key_env)
     else:
-        detail = f"API key variable {key_env or '?'} is not set"
+        detail, detail_msg = messages.coded("agents.api_key_missing", variable=key_env or "?")
     for agent_id, display, role in (
         ("deepseek", "DeepSeek (research)", "research"),
         ("trading", "DeepSeek (trading department)", "trading"),
@@ -95,6 +100,7 @@ def agent_definitions(
                 enabled=deepseek.enabled,
                 configured=key_set,
                 configuration_detail=detail,
+                configuration_detail_msg=detail_msg,
             )
         )
     return out
@@ -127,14 +133,20 @@ def with_accounts(definitions: list[AgentDefinition],
         if account is None:
             out.append(definition)
             continue
-        state = "enabled" if account.enabled else "disabled"
-        key = "key stored" if account.credential_id else "no key"
+        detail, detail_msg = messages.coded(
+            "agents.ui_account",
+            name=account.name,
+            state=messages.ref(
+                "agents.account_enabled" if account.enabled else "agents.account_disabled"
+            ),
+            key=messages.ref("agents.key_stored" if account.credential_id else "agents.no_key"),
+        )
         out.append(AgentDefinition(
             id=definition.id, display_name=definition.display_name, role=definition.role,
             provider=f"{providers.PROVIDERS[definition.id].label} API",
             model=account.default_model or "(no model chosen)", transport="api",
             enabled=account.enabled, configured=account.credential_id is not None,
-            configuration_detail=f"API account '{account.name}' ({state}, {key}; Settings → AI Providers)",
+            configuration_detail=detail, configuration_detail_msg=detail_msg,
         ))  # fmt: skip
     return out
 

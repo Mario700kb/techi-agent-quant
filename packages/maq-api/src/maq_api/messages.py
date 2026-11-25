@@ -88,6 +88,22 @@ _TEMPLATES: dict[str, str] = {
         "compared only while the gateway is connected to the evidence server and the export "
         "recorded the symbol specification"
     ),
+    # ----------------------------------------------------------------- System Health
+    "health.backend_uptime": "maq-api, uptime {seconds}s",
+    "health.config_valid": "{directory}/ is valid",
+    "health.execution_disabled": "DISABLED: broker writes are locked in code (Phase 1)",
+    # ----------------------------------------------------------------- AI provider configuration
+    "agents.cli_disabled": "disabled in config/model_config.yaml",
+    "agents.cli_found": "CLI `{command}` found on PATH",
+    "agents.cli_missing": "CLI `{command}` not found on PATH",
+    "agents.api_disabled": "disabled in config/deepseek_config.yaml",
+    "agents.api_key_set": "API key variable {variable} is set",
+    "agents.api_key_missing": "API key variable {variable} is not set",
+    "agents.ui_account": "API account '{name}' ({state}, {key}; Settings → AI Providers)",
+    "agents.account_enabled": "enabled",
+    "agents.account_disabled": "disabled",
+    "agents.key_stored": "key stored",
+    "agents.no_key": "no key",
 }
 
 #: code -> English template (``str.format`` placeholders). Read-only.

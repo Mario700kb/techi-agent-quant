@@ -42,6 +42,7 @@ export interface ComponentHealth {
   name: string;
   state: string;
   detail: string | null;
+  detail_msg?: MessageRef | null;
   latency_ms: number | null;
   checked_at: string | null;
 }
@@ -665,6 +666,7 @@ export interface ProviderStatus {
   enabled: boolean;
   configured: boolean;
   detail: string | null;
+  detail_msg?: MessageRef | null;
 }
 
 export interface Health {

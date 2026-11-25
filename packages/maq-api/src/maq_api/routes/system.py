@@ -22,6 +22,7 @@ from maq_api.schemas import (
     EventView,
     Health,
     IngestResult,
+    MessageRefView,
     Overview,
     ProviderStatus,
     RuntimeView,
@@ -135,7 +136,9 @@ def health(ctx: Ctx, db: Db) -> Health:
     providers = (
         [
             ProviderStatus(agent_id=d.id, provider=d.provider, enabled=d.enabled,
-                           configured=d.configured, detail=d.configuration_detail)
+                           configured=d.configured, detail=d.configuration_detail,
+                           detail_msg=MessageRefView.model_validate(d.configuration_detail_msg)
+                           if d.configuration_detail_msg else None)
             for d in ctx.agent_definitions(db)
         ]
         if config
