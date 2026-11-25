@@ -75,7 +75,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                  "record-trial", "verify-chain", "record-analysis", "campaign-create",
                  "campaign-status", "campaign-freeze", "generate", "register-candidates",
                  "campaign-snapshot", "campaign-snapshot-show", "record-campaign", "generator-change",
-                 "chain-attest"],
+                 "chain-attest", "market-research"],
     )  # fmt: skip
     factory.add_argument("--version", help="the registered strategy version id")
     factory.add_argument("--campaign", help="campaign-*/generate: the campaign name")
@@ -91,6 +91,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--bundle-sha256", help="record-campaign: sha256 of the results bundle on stdin"
     )
     factory.add_argument("--reason", help="generator-change: why the generator contract changed")
+    factory.add_argument(
+        "--out", help="market-research: also write the whole snapshot JSON to this file"
+    )
     factory.add_argument("--row", type=int, help="chain-attest: the evidence row to attest")
     factory.add_argument(
         "--artifact-sha256", help="chain-attest: sha256 of the official artifact on stdin"
@@ -420,18 +423,59 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
                 result["dry_run"] = not args.execute
                 if not args.execute:
                     session.rollback()
+            elif args.action == "market-research":
+                # v03.4.4 (R-2): the in-sample market-research snapshot (dry run unless --execute)
+                result = _market_research(session, args, sys.stdin.buffer.read())
+                if not args.execute:
+                    session.rollback()
             elif args.action == "verify-chain":
                 result = evidence.verify_chain(session)
                 session.rollback()
             else:
                 result = evidence.status(session, args.version, args.server)
-    except (evidence.EvidenceError, mt5_export.ExportError, OSError) as error:
+    except (evidence.EvidenceError, mt5_export.ExportError, OSError, ValueError) as error:
         print(f"maq-api factory {args.action}: refused: {error}", file=sys.stderr)
         return 2
     finally:
         database.dispose()
     print(json.dumps(result, sort_keys=True, default=str, indent=1))
     return 0
+
+
+def _market_research(session: Any, args: argparse.Namespace, data: bytes) -> dict[str, Any]:
+    """Build the snapshot from the export on stdin and the recorded inputs; record it with --execute."""
+    from pathlib import Path
+
+    from maq_api.db.models import FactoryDataset, FactoryStrategyVersion
+    from maq_api.factory import evidence, mt5_export
+    from maq_api.factory import market_research as mr
+
+    if not args.server:
+        raise evidence.EvidenceError("--server is required")
+    tpl = session.get(FactoryStrategyVersion, args.version)
+    if tpl is None:
+        raise evidence.EvidenceError("--version is not a registered strategy version")
+    export = mt5_export.parse(data)
+    dataset = session.get(FactoryDataset, export.sha256)
+    if dataset is None or evidence.dataset_server(dataset) != args.server:
+        raise evidence.EvidenceError("the export on stdin is not a registered dataset of --server")
+    inputs = mr.gather(
+        session, template_version_id=tpl.id, server=args.server, program=tpl.strategy_id
+    )
+    snapshot = mr.build(export, inputs["rule"], server=args.server, template_version_id=tpl.id, spec=inputs["spec"],
+                        profile_row=inputs["profile_row"], broker_costs_row=inputs["broker_costs_row"],
+                        trials=inputs["trials"])  # fmt: skip
+    digest = mr.sha256(snapshot)
+    if args.out:
+        Path(args.out).write_text(json.dumps(snapshot, sort_keys=True, indent=1))
+    out: dict[str, Any] = {"snapshot_sha256": digest, "bytes": len(json.dumps(snapshot, sort_keys=True, separators=(",", ":"))),
+                           "window": snapshot["window"], "source": snapshot["source"],
+                           "research_context": mr.research_context(snapshot), "dry_run": not args.execute,
+                           "already_recorded": mr.find(session, digest) is not None}  # fmt: skip
+    if args.execute:
+        row = mr.record(session, snapshot, template_version_id=tpl.id, operator=args.operator)
+        out.update({"row": row.id, "row_hash": row.row_hash})
+    return out
 
 
 def _factory_campaign(args: argparse.Namespace, settings: ApiSettings) -> int:

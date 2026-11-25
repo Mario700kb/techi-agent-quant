@@ -310,6 +310,17 @@ code reads, add it to the schema too.
   frozen `evidence_spread_profile` of the server and account type (`factory/spread_profile.py`, streamed;
   `engine.SpreadModel`); server time only via `factory/timezone.py` and the recorded D-SF-9 rule.
 
+### SF-R market-only research (v03.4.4; docs/phase-3/SF_R_MARKET_RESEARCH.md, ADR-0019)
+- `factory/market_research.py` builds `techi-market-research/1` from the registered export's IN-SAMPLE bars only
+  (`protocol.split` `[0, is_end)`), the frozen modeled cost profile and the trials' `in_sample` blocks; it never
+  imports services/brokers and never reads a live analysis, account, PAPER or quote. Identity = sha256 of the
+  canonical JSON (no runtime timestamp). Recorded once as `evidence_market_research` (never a backtest run: N
+  unchanged) by `maq-api factory market-research` (dry run unless `--execute`).
+- A campaign with `research_snapshot` keeps `ai_research: excluded`, its `research_context` must be the
+  snapshot's (`window: is_only`), and its generator (`techi-generator/3`, `SYSTEM_MARKET`) sees `ds:*`, `mr:*`,
+  `tl:*` only: never a `tr:*` item, an out-of-sample number, a verdict or a gate. Campaigns without a snapshot
+  keep the v03.4.3 body and behaviour.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

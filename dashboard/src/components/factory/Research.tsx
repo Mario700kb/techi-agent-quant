@@ -17,6 +17,7 @@ import { DASH } from "../../lib/format";
 import { useT } from "../../lib/i18n";
 import { LineChart } from "../LineChart";
 import { CampaignPanel } from "./Campaigns";
+import { MarketResearch } from "./MarketResearch";
 import { Badge, Card, cx, DataTable, EmptyState, Grid, LimitGauge, Notice, QueryView, Stat, Timeline } from "../ui";
 
 const GATES: Array<[keyof ResearchGateRow["gates"], string]> = [
@@ -430,6 +431,7 @@ export function ResearchDashboard() {
               <Connectivity />
             </Grid>
             <CampaignPanel data={data} />
+            <MarketResearch items={data.market_research ?? []} />
             {data.backtests.length > 1 && (
               <label className="flex items-center gap-2 text-xs text-ink-3">Recorded trial
                 <select aria-label="Recorded trial" className="rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink"

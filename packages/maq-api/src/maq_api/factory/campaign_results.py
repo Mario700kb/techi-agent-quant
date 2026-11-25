@@ -164,8 +164,16 @@ def take_snapshot(
     if policy == "excluded" and (ai_refs or ai_in_context):
         raise CampaignRunError("the pre-registration excludes AI research, but a generation context holds "
                                f"AI research (runs {ai_in_context or 'with ai refs'}): no snapshot")  # fmt: skip
+    market = pre.get("research_snapshot")
+    if market and any(r.startswith("tr:") for r in sent):
+        raise CampaignRunError(
+            "a market-research campaign saw exploratory trials with out-of-sample metrics: no snapshot"
+        )
     research_sources = {
         "ai_research": policy,
+        **({"market_research": {"sha256": market["sha256"], "row": market.get("row"),
+                                "refs": [r for r in sent if r.startswith("mr:")],
+                                "trial_lessons": [r for r in sent if r.startswith("tl:")]}} if market else {}),
         "dataset_statistics": [r for r in sent if r.startswith("ds:")],
         "exploratory_trials": [r for r in sent if r.startswith("tr:")],
         "ai_research_refs": ai_refs,

@@ -78,12 +78,41 @@ class ResearchContext(_Model):
     last_bar_used_utc: datetime
     bars_used: Annotated[int, Field(ge=1)]
     statistics: dict[str, Any]
+    # v03.4.4 (D-R1): "is_only" = the statistics were computed on the in-sample bars only (they end
+    # before oos_from_utc); the protocol fields above keep their meaning (bars before the hold-out)
+    window: Literal["pre_holdout", "is_only"] = "pre_holdout"
+    oos_from_utc: datetime | None = None
+    statistics_bars: Annotated[int, Field(ge=1)] | None = None
+    statistics_last_bar_utc: datetime | None = None
 
     @model_validator(mode="after")
     def _before_holdout(self) -> ResearchContext:
         if not self.last_bar_used_utc < self.holdout_from_utc < self.holdout_to_utc:
             raise ValueError("the statistics must end before the hold-out start (hold-out leak)")
+        if self.window == "is_only":
+            if (
+                self.oos_from_utc is None
+                or self.statistics_bars is None
+                or self.statistics_last_bar_utc is None
+            ):
+                raise ValueError(
+                    "an is_only research context needs oos_from_utc, statistics_bars and statistics_last_bar_utc"
+                )
+            if not self.statistics_last_bar_utc < self.oos_from_utc <= self.last_bar_used_utc:
+                raise ValueError(
+                    "the in-sample statistics must end before the out-of-sample start (leak)"
+                )
+        elif self.oos_from_utc or self.statistics_bars or self.statistics_last_bar_utc:
+            raise ValueError("oos_from_utc / statistics_* belong to an is_only research context")
         return self
+
+
+class ResearchSnapshotRef(_Model):
+    """v03.4.4 (R-3): the recorded market-research snapshot this campaign's generator reads."""
+
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    window: Literal["is_only"] = "is_only"
+    trial_lessons: Literal["is_only"] = "is_only"
 
 
 class Preregistration(_Model):
@@ -103,6 +132,8 @@ class Preregistration(_Model):
     # none at all; "eligible_only": analyses that pass factory/research.eligible. Part of the stored
     # pre-registration and of its sha256: fixed before generation, auditable, never changed.
     ai_research: Literal["excluded", "eligible_only"] = "excluded"
+    # v03.4.4: a separate, authorized source; never combined with account-aware AI research
+    research_snapshot: ResearchSnapshotRef | None = None
     holdout_selection: Literal[
         "<=2 candidates passing all six gate runs, by corrected DSR, then OOS net / max DD; chosen before any hold-out result"
     ] = (  # fmt: skip
@@ -165,7 +196,17 @@ def create(session: Session, raw: bytes, operator: str | None) -> FactoryCampaig
     recorded.discard(None)
     if recorded and {datetime.fromisoformat(r) for r in recorded} != {ctx.holdout_from_utc}:
         raise CampaignError("the hold-out start differs from the one of the recorded trials")
+    snapshot_ref = _check_snapshot(session, pre, template.id) if pre.research_snapshot else None
+    if pre.research_snapshot is None and ctx.window == "is_only":
+        raise CampaignError("an is_only research context comes with its research_snapshot")
     body = pre.model_dump(mode="json")
+    if snapshot_ref is None:
+        # without a snapshot the stored body is exactly the v03.4.3 one (same keys, same sha basis)
+        body.pop("research_snapshot")
+        for key in ("window", "oos_from_utc", "statistics_bars", "statistics_last_bar_utc"):
+            body["research_context"].pop(key)
+    else:
+        body["research_snapshot"] = {**body["research_snapshot"], **snapshot_ref}
     body["prior_runs_at_creation"] = program_accounting(session, pre.program)["backtest_runs"]
     body["planned_runs_max"] = pre.budget.max_candidates * 15
     body["parity_indicators"] = PARITY_INDICATORS
@@ -176,6 +217,35 @@ def create(session: Session, raw: bytes, operator: str | None) -> FactoryCampaig
     session.add(row)
     session.flush()
     return row
+
+
+def _check_snapshot(session: Session, pre: Preregistration, template_id: str) -> dict[str, Any]:
+    """The research snapshot must be recorded, intact, of this dataset/rule/server/template, in-sample
+    only, and the research context's statistics must be exactly its in-sample statistics."""
+    from maq_api.factory import market_research as mr
+
+    assert pre.research_snapshot is not None
+    if pre.ai_research != "excluded":
+        raise CampaignError("a market-research snapshot campaign keeps ai_research excluded")
+    try:
+        row, snap = mr.load_verified(session, pre.research_snapshot.sha256)
+    except evidence.EvidenceError as error:
+        raise CampaignError(str(error)) from None
+    src, ctx = snap["source"], pre.research_context
+    expected = mr.research_context(snap)
+    checks = {
+        "dataset": src["dataset_sha256"] == ctx.dataset == row.dataset_id,
+        "rule": src["rule"] == ctx.rule, "server": src["server"] == pre.server,
+        "template": src["template_version_id"] == template_id == row.strategy_version_id,
+        "window": snap["window"] == "is_only" and ctx.window == "is_only",
+        "context": ctx.model_dump(mode="json") == ResearchContext.model_validate(expected).model_dump(mode="json"),
+    }  # fmt: skip
+    bad = [k for k, ok in checks.items() if not ok]
+    if bad:
+        raise CampaignError(
+            f"the research snapshot does not match the pre-registration: {', '.join(bad)}"
+        )
+    return {"row": row.id, "row_hash": row.row_hash}
 
 
 def get(session: Session, name: str) -> FactoryCampaign:
