@@ -277,6 +277,20 @@ code reads, add it to the schema too.
   (never the read token). It logs in and reads the account kind; it has no order path. An active
   broker account is always DEMO (api check + DB constraint + gateway refusal/exit 3).
 
+### MT5 account switch safety (v03.4.8, F-01/F-03/F-04)
+- DEMO server allowlist `maq_core.demo_servers` (exact names; default MetaQuotes-Demo, ICMarketsSC-Demo;
+  `MAQ_MT5_DEMO_SERVERS`, gateway `--demo-servers`): checked at create/update, before a credential is read or
+  decrypted (`mt5_accounts.check_target`/`login_request`/`run_login`) and by the gateway before `mt5.login`.
+  Never a suffix rule; the post-login DEMO check and `ck_broker_accounts_active_is_demo` stay.
+- Every terminal login goes through `services.account_transition.AccountTransitions` (idle / activating /
+  reconciling / verifying / rolling_back / degraded; in memory, `--workers 1`). Never log the terminal in
+  outside a `Ticket`; a second switch is refused, the reconciler checks the generation before it logs in.
+- Fail closed: while not idle, or when the terminal is not on the active DEMO row (`AppContext.account_hold`),
+  the monitor holds its data and paid analysis refuses. The gateway's session state (`/status` `session`)
+  refuses data/events/writes unless idle; a failed login is restored + verified or ends `degraded`.
+- `maq-api mt5 audit-servers` (read only, masked) lists stored rows off the allowlist; remove them in
+  Settings -> MT5 accounts (Delete).
+
 ### AI spend (2026-11-22)
 - `maq_api.services.ai_costs`: `AgentOutput.cost_usd` is an ESTIMATE = provider-reported tokens x a
   per-model list price (`DEFAULT_PRICES`, `PRICES_AS_OF`; operator overrides via
