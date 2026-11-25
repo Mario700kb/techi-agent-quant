@@ -330,8 +330,14 @@ code reads, add it to the schema too.
 - `market_research.Frame(5)` must stay equal to the v03.4.4 constants: the M5 snapshot hash is pinned
   (`test_factory_timeframes.py`). `build_aggregated` splits on M5 FIRST, then aggregates in-sample M5 bars only.
 - `campaign.day_exit_bounds` (M5 288 / M15 96 / H1 24) applies only to non-M5 templates without explicit bounds.
-  `generator.SYSTEM`/`SYSTEM_MARKET` still say M5: a multi-timeframe campaign needs a new generator version and
-  a decided DSR accounting policy first.
+- v03.4.7 (branch techi/sf2c-mtf, local; docs/phase-3/SF_MTF_MULTI_TIMEFRAME.md section 14): `techi-generator/4` only
+  through the explicit pre-registration field `generator`; v2/v3 prompts, schema and layout are pinned
+  (`test_factory_mtf_pins.py`). An M15/H1 template needs v4 + a `techi-market-research/2` snapshot of its own
+  timeframe; v3 reads format 1 only (refused otherwise, never a fallback). Derived snapshots are format 2 only;
+  the M5 format-1 snapshot (`59da50df`) is unchanged. Backtests of M15/H1 split on M5 first
+  (`backtest.trial_bars`); the engine step comes from `spec.timeframe`. DSR N is CUMULATIVE across the
+  `campaign.PROGRAM_FAMILIES` members (M5 + M15 + H1): never reset, never reduced; the DSR formula and gates are
+  unchanged. Templates `SF-XAU-{M15,H1}-MOM-001.v0.4.yaml` are new files, not registered.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
