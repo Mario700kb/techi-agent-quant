@@ -1,4 +1,4 @@
-# SF-MTF: Multi-timeframe research support (v03.4.5, phase P3)
+# SF-MTF: Multi-timeframe research support (v03.4.5, phase P3; v03.4.7 additions in section 14)
 
 Research only. Nothing here backtests a registered dataset, opens PAPER, reaches a broker, calls an AI provider
 or registers a strategy or campaign. M5 behaviour is unchanged byte for byte (section 8).
@@ -215,3 +215,32 @@ settings, so a later audit can separate the timeframes.
 - No generator prompt version for M15/H1 (section 11).
 - `engine._minutes` step inference (section 10) is unchanged.
 - The DSR accounting policy (section 12) is undecided.
+
+## 14. v03.4.7: Campaign-3 compatibility (M15 first, H1 prepared; branch techi/sf2c-mtf, local)
+
+Operator decisions 2026-11-25: Campaign-3 on M15 only (path 3-B; H1 later, separately); DSR accounting
+conservative and CUMULATIVE across timeframes. Nothing here creates a campaign, registers a version or a
+snapshot, calls a provider or deploys anything. Sections 11 to 13 above describe v03.4.5/v03.4.6; the items
+they list as open are addressed as follows.
+
+| Runbook item | Implementation | Tests |
+|---|---|---|
+| 1 Generator `techi-generator/4` | `generator.system_mtf(tf)`: SYSTEM_MARKET with every M5 sentence replaced (bar length, one day of bars, derived and not broker-verified for M15/H1, costs per holding horizon, the directional balance as a limitation). Request head `TIMEFRAME` / `BAR_MINUTES` / `BARS_PER_DAY`, per-timeframe `EXIT_BOUNDS`; contract `candidates.AiAnswerContractTf` (max_bars "in bars of the template timeframe"). Chosen ONLY by the pre-registration field `generator: techi-generator/4`; v2/v3 byte-identical (pinned). Context `techi-generation-context/3` (no hold-out boundary, no OOS datum). Every reservation and candidate carries a `binding` (generator, strategy format, template, timeframe, dataset, snapshot, bars_sha256, indicator definitions, cost profile, pre-registration sha). | `test_factory_mtf_campaign.py`, `test_factory_mtf_pins.py` |
+| Incompatible combinations | `campaign._check_generator`: an M15/H1 template without v4; v4 without a recorded snapshot, with format 1, with a snapshot of another timeframe or basis; v3 with format 2: all refused at pre-registration | same |
+| 2 Host command | `maq-api factory market-research --version <tpl> --server <s> [--timeframe M5\|M15\|H1] [--research-format 1\|2] [--out f] [--execute]` (dry run unless `--execute`; the timeframe must be the template's). `maq-api factory generate-preview --campaign X [--out f]`: the exact provider request via `reserve()` in a rolled-back savepoint (nothing reserved, recorded or sent) | same |
+| 3 Backtest path | `backtest.trial_bars`: M5 unchanged; M15/H1 = M5 split first, `aggregate(end=oos_end, boundaries_utc=[oos_from])` (straddling buckets dropped), `protocol.evaluate(is_end=...)`, the random benchmark on the same derived OOS bars; the trial records `timeframe` and `derived{source_timeframe, method, bars_sha256, broker_verified: false, ...}`. `engine.bar_step_minutes(spec)` replaces `_minutes(bars)`. `record-trial` accepts an M5 dataset for an M15/H1 version only through such a derived trial | `test_factory_mtf_backtest.py`, `test_factory_mtf_campaign.py` |
+| 4 Templates | `config/strategies/SF-XAU-M15-MOM-001.v0.4.yaml` (`5340e645...`), `SF-XAU-H1-MOM-001.v0.4.yaml` (`4416e15f...`): C-20 derived basis (NOT broker-verified; registering accepts derived-only evidence), C-01..C-03/C-07 restated for the M5 source, max_bars/cooldown in bars (M15 4/1, H1 1/1), `before_break_minutes` M15 30 / H1 60, spread gate on the bucket minimum | `test_factory_mtf_backtest.py` |
+| 5 DSR accounting | `campaign.PROGRAM_FAMILIES` (`SF-XAU-MOM-001`: M5, M15, H1 programs); `program_history`, `program_accounting`, `evidence.prior_backtest_sharpes` sum the family. A new M15 program reports N = 135 before any trial (production); Campaign-3 max N = 135 + 10 x 15 = 285. `trial_count_method` "raw runs, program family across timeframes, failures included (conservative)" is required for M15/H1 and once another member has records | `test_factory_mtf_campaign.py` |
+| 6 Statistic fixes (LOW-5) | `techi-market-research/2`: time-adjacent compression -> expansion pairs, block ATR before the block, time-based lags. Format 1 unchanged (synthetic pin `0316aeb0...`; the registered `59da50df...` rebuilt locally: identical) | `test_factory_mtf_research.py`, `test_factory_timeframes.py` |
+| 7 Presentation | format-2 section `directional_balance` (in-sample only: bullish / bearish / sideways day shares, runs, transitions, 5/20-day windows, months, drift per horizon and after each kind of day, volatility by class, round trip vs median move per holding horizon, sample sizes, bias disclosure). Dashboard: timeframe-aware keys, "DERIVED <tf> · NOT BROKER-VERIFIED" badge | `test_factory_mtf_research.py`, `dashboard/src/test/factoryMarketResearchMtf.test.tsx` |
+| 8 Diversity | presentation only (the bias disclosure, `regime_assumptions` asked to state the targeted regime); no quota, no enforced mix | |
+
+Limitations of the DSR accounting (also stored in every family pre-registration, `dsr_accounting.limitations`):
+the count is raw (correlated configurations and the same idea on several timeframes all count), it never
+decreases (abandoned candidates keep their planned configurations), and it does not measure the operator's
+knowledge of earlier out-of-sample results (the OOS window has been used by campaigns 1 and 2).
+
+Still open (operator): registration of the v0.4 templates and their evidence on ICMarketsSC-Demo, the
+derived snapshot (`--execute`), release and deployment, whether an MT5 M15/H1 export is required, and every
+paid call. With LOW-5 fixed, the H1 compression -> expansion share stays low (about 5 % against 20 %
+unconditional on the in-sample H1 bars): the earlier artefact explained part of it, not all.
