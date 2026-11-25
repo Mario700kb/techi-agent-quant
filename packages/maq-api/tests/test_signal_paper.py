@@ -718,3 +718,21 @@ def test_an_exit_records_the_quote_it_was_decided_on(env: Any) -> None:
     assert evidence["quote_observed_at"] == (quote_time + timedelta(seconds=0.1)).isoformat()
     assert evidence["bid"] == 1.10420 and evidence["ask"] == 1.10430
     assert datetime.fromisoformat(evidence["read_at"]) <= datetime.now(UTC)
+
+
+def test_a_closed_trade_without_a_reason_counts_in_the_balance_like_in_the_view(
+    env: Any, client: TestClient
+) -> None:
+    """F-6: SQL NOT IN is NULL for a NULL close_reason; balance() and the view must agree."""
+    database = env[0]
+    with database.session() as session:
+        session.add(SignalPaperTrade(instrument="EURUSD", side="BUY", volume=0.1, entry_price=1.1,
+                                     stop_loss=1.09, take_profit=1.12, opened_at=NOW - timedelta(hours=2),
+                                     expires_at=NOW + timedelta(hours=1), status="closed",
+                                     closed_at=NOW - timedelta(hours=1), exit_price=1.1,
+                                     close_reason=None, profit=42.0,
+                                     details={"tick_size": 0.00001}, data_origin="paper"))  # fmt: skip
+    with database.session() as session:
+        assert signal_paper.balance(session) == 10_042.0
+    body = client.get("/api/v1/paper/signals").json()
+    assert body["balance"] == 10_042.0 and body["closed_trades"] == 1
