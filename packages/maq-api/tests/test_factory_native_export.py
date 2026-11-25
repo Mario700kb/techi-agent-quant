@@ -132,3 +132,19 @@ def test_a_native_export_parses_on_request() -> None:
 def test_a_native_export_with_a_wrong_header_or_body_is_refused(change, message) -> None:  # type: ignore[no-untyped-def]
     with pytest.raises(mt5_export.ExportError, match=message):
         mt5_export.parse(change(_native("M15")), formats=mt5_export.FORMATS)
+
+
+def test_a_native_export_written_with_windows_line_ends_parses_the_same() -> None:
+    """MQL5 FILE_TXT writes CRLF on Windows: the bars are the same (the sha256 is of the bytes as written)."""
+    data = _native("M5")
+    crlf = data.replace(b"\n", b"\r\n")
+    a = mt5_export.parse(data, formats=mt5_export.FORMATS)
+    b = mt5_export.parse(crlf, formats=mt5_export.FORMATS)
+    assert (a.time, a.close, a.tick_volume, a.mt5, a.meta) == (
+        b.time,
+        b.close,
+        b.tick_volume,
+        b.mt5,
+        b.meta,
+    )
+    assert a.sha256 != b.sha256 == hashlib.sha256(crlf).hexdigest()
