@@ -2166,4 +2166,9 @@ export const SQ: Record<string, string> = {
   "Drawdown % (OOS, daily close)": "Drawdown % (OOS, mbyllja ditore)",
   "Trial row {row} · {verdict} · corrected DSR N = {n}, max over all configurations {max}": "Rreshti i provës {row} · {verdict} · DSR i korrigjuar N = {n}, maks. mbi të gjitha konfigurimet {max}",
   "Corrected DSR (N · max over configurations)": "DSR i korrigjuar (N · maks. mbi konfigurimet)",
+  // SF-MTF (v03.4.7)
+  "bars derived from the M5 export by {method}": "qirinj të derivuar nga eksporti M5 me {method}",
+  "DERIVED {timeframe} · NOT BROKER-VERIFIED": "{timeframe} I DERIVUAR · I PAVERIFIKUAR NGA BROKERI",
+  "lag {k}: {v}": "vonesa {k}: {v}",
+  "lags in bars of the snapshot timeframe, time-based": "vonesat në qirinj të timeframe-it të snapshot-it, sipas kohës",
 };
