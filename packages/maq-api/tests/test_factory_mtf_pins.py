@@ -22,7 +22,6 @@ import pytest
 from maq_api.factory import campaign as campaigns
 from maq_api.factory import generator, research
 
-from .test_factory_backtest import _trial
 from .test_factory_evidence import export_bytes
 
 SYSTEM_SHA = "e00a6ad3b06ebadf7e797a1482c54c9ac238fb8df11fdc0001ef02989e6303c3"
@@ -81,6 +80,10 @@ def test_the_legacy_prompt_layout_is_unchanged(
 
 
 def test_an_m5_backtest_trial_and_its_run_digests_are_unchanged() -> None:
+    # the backtest engine is not shipped in the api image (release line): pinned where it exists
+    pytest.importorskip("maq_api.factory.backtest")
+    from .test_factory_backtest import _trial
+
     t = _trial(export_bytes(n=2500)[0])
     assert campaigns.canonical_sha([r["digest"] for r in t["runs"]]) == M5_RUN_DIGESTS_SHA
     assert campaigns.canonical_sha(t) == M5_TRIAL_SHA
