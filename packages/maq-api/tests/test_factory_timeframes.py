@@ -219,8 +219,11 @@ def test_the_export_path_equals_the_bar_path_and_refuses_what_it_cannot_aggregat
 # The M5 snapshot of this synthetic export, computed with the v03.4.4 builder BEFORE the timeframe
 # change (commit 4dee917) and pinned: the timeframe-aware builder must reproduce it byte for byte.
 PINNED_M5_SHA256 = "0316aeb077656724aea1490328f2c6342db5268209f1537ad7d798f33a458a28"
-PINNED_M15_SHA256 = "b4de4289eeecbcea8c2d5f100bca24c1db9f35abad2e14fb3944c5a5e9f8c8e2"
-PINNED_H1_SHA256 = "cb444dc3b47a7e8576cc3497619321d65caca6e1f5d0200c16fed8a470479940"
+# v03.4.7: derived snapshots are techi-market-research/2 (LOW-5 fixes + directional_balance); their pins
+# changed on purpose (format 1 derived pins were b4de4289... / cb444dc3...); the M5 pin above did not.
+PINNED_M15_SHA256 = "84066adf041e4c1c455eb23b8d23f89824ea8c7ccd510977c7243bada7f7bdb9"
+PINNED_H1_SHA256 = "66088fa69e5fe4cc2c0a394795d499fd8d02b8df4f7e55a0ca24e620baa8dd49"
+PINNED_M5_V2_SHA256 = "fa15ee3b5ff5a5449f8332ca226d7a33bacf883afa351dd6fa5193b9575cc012"
 
 
 def _pinned_export() -> bytes:
