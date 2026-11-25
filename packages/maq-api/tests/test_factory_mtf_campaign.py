@@ -392,8 +392,18 @@ def test_a_v4_call_is_bound_and_carries_in_sample_research_only(
     assert research_json["bars_basis"] == "derived_from_m5_not_broker_verified"
     assert research_json["market_research"]["bars_basis"]["broker_verified"] is False
     assert research_json["market_research"]["omitted_sections"] == []
+    # RESEARCH is JSON quoted once more inside the prompt ("\"key\""): a quoted marker can only be found in the
+    # decoded text, so every marker is checked against the decoded research as well (final verification D-2)
+    decoded = json.dumps(research_json, sort_keys=True)
     for marker in FORBIDDEN:
-        assert marker not in system + "\n" + prompt, marker
+        assert marker not in system + "\n" + prompt + "\n" + decoded, marker
+    lesson_digests = [
+        t["run_digest"]
+        for t in research_json["market_research"]["sections"]["trial_lessons"]["trials"]
+    ]
+    assert lesson_digests and all(
+        set(d) == {"in_sample"} for d in lesson_digests
+    )  # no out-of-sample digest
     # every instant in the request lies before the out-of-sample start (in-sample only)
     stamps = ISO.findall(prompt)
     assert stamps and max(stamps) < snap["source"]["oos_from_utc"]

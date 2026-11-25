@@ -57,13 +57,17 @@ def test_format_1_is_the_default_and_derived_snapshots_are_format_2_only() -> No
         "volatility",
         "trial_lessons",
     }
-    # trial lessons differ only by the timeframe label of each lesson's rules
+    # trial lessons differ only by the timeframe label of each lesson's rules and the run digest (format 2 keeps
+    # its in-sample part only; this synthetic digest is a bare string of unknown scope, so it is dropped)
     for a, b in zip(
         m5["sections"]["trial_lessons"]["trials"],
         m5v2["sections"]["trial_lessons"]["trials"],
         strict=True,
     ):
-        assert {k: v for k, v in b.items() if k != "timeframe"} == a and "timeframe" not in a
+        assert {k: v for k, v in b.items() if k not in ("timeframe", "run_digest")} == {
+            k: v for k, v in a.items() if k != "run_digest"
+        } and "timeframe" not in a
+        assert a["run_digest"] == "d" * 64 and b["run_digest"] is None
     lesson = lesson_trial("x" * 64, 60)
     lesson["spec"]["timeframe"] = "M5"
     labelled = mr.trial_lessons([lesson], dataset="x" * 64, is_end=60, gate_scenarios=["profile_base"],

@@ -994,15 +994,25 @@ def _matching(
     return next((r for r in runs if r.get("scenario") == scenario and abs((r.get("slippage") or 0) - slippage) < 1e-9), None)  # fmt: skip
 
 
+def _in_sample_digest(digest: Any) -> dict[str, Any] | None:
+    """The in-sample part of a run digest (``protocol``: {in_sample, out_of_sample}); anything else is dropped
+    (fail closed: a digest of unknown scope may cover out-of-sample data)."""
+    if isinstance(digest, dict) and isinstance(digest.get("in_sample"), str):
+        return {"in_sample": digest["in_sample"]}
+    return None
+
+
 def trial_lessons(trials: Sequence[dict[str, Any]], *, dataset: str, is_end: int,
                   gate_scenarios: Sequence[str], slippage: float,
-                  with_timeframe: bool = False) -> dict[str, Any]:  # fmt: skip
+                  with_timeframe: bool = False, in_sample_digest_only: bool = False) -> dict[str, Any]:  # fmt: skip
     """In-sample diagnostics of each recorded trial. ``trials``: dicts with row, row_hash, version_id,
     strategy_id, family, spec, settings, result (the official trial JSON) and optionally
     ``reconstruction`` {row, row_hash, analysis_sha256, result} (a recorded analysis_reconstruction of
     that trial). Only ``in_sample`` blocks are read; a value neither source holds is reported as
     unavailable, never filled in. ``with_timeframe`` (format 2): each item names the timeframe of its rules
-    (``max_bars`` and ``cooldown_bars`` count bars of THAT timeframe)."""
+    (``max_bars`` and ``cooldown_bars`` count bars of THAT timeframe). ``in_sample_digest_only`` (format 2,
+    v03.4.7 final verification): the run digest keeps its ``in_sample`` part only; the ``out_of_sample`` digest
+    (a hash of the run's out-of-sample result) is an out-of-sample datum and never enters an in-sample snapshot."""
     items, excluded = [], []
     for t in trials:
         result = t["result"] or {}
@@ -1116,7 +1126,9 @@ def trial_lessons(trials: Sequence[dict[str, Any]], *, dataset: str, is_end: int
                 "row": t["row"],
                 "row_hash": t["row_hash"],
                 "trial_sha256": (t.get("settings") or {}).get("trial_sha256"),
-                "run_digest": base.get("digest"),
+                "run_digest": _in_sample_digest(base.get("digest"))
+                if in_sample_digest_only
+                else base.get("digest"),
                 "reconstruction": recon_ref,
                 "version": t["version_id"][:12],
                 "strategy_id": t["strategy_id"],
@@ -1254,7 +1266,7 @@ def build_from_bars(is_bars: Sequence[Bar], aggregation: dict[str, Any] | None, 
                                                 statistics.median(closes)),
             "horizons": _horizons(is_bars, atr14, buckets, day_regime, ema20, ema50, costs, gate[0], slippages[0], fr),
             "trial_lessons": trial_lessons(trials, dataset=export.sha256, is_end=split_.is_end, gate_scenarios=gate,
-                                           slippage=slippages[0], with_timeframe=v2),
+                                           slippage=slippages[0], with_timeframe=v2, in_sample_digest_only=v2),
         },
         "limitations": list(LIMITATIONS) + (list(DERIVED_LIMITATIONS) if aggregation is not None else [])
                        + (list(V2_LIMITATIONS) if v2 else []),

@@ -245,6 +245,14 @@ derived snapshot (`--execute`), release and deployment, whether an MT5 M15/H1 ex
 paid call. With LOW-5 fixed, the H1 compression -> expansion share stays low (about 5 % against 20 %
 unconditional on the in-sample H1 bars): the earlier artefact explained part of it, not all.
 
+Final verification (2026-11-25, branch techi/sf2c-c3v): format-2 trial lessons keep the **in-sample** run digest only
+(`run_digest: {"in_sample": ...}`). Before this fix the real trial rows put `run_digest.out_of_sample` (a sha256 of
+each run's out-of-sample result) into the derived snapshot and so into the v4 research context; the synthetic tests
+missed it because RESEARCH is JSON-quoted twice inside the prompt and the quoted markers were checked on the quoted
+text. Format 1 is unchanged (the registered M5 snapshot `59da50df...` and the synthetic pin `0316aeb0...` keep the
+full digest; campaign-2's request carried it). The synthetic format-2 pins changed on purpose; no format-2 snapshot
+has been recorded anywhere.
+
 ## 15. Native broker M15/H1 verification tooling (branch techi/sf2c-native, local; status BLOCKED)
 
 Prepared, not run on broker data: **no native M15/H1 export exists yet**. Until the operator supplies one,
