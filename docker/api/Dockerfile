@@ -5,14 +5,16 @@
 #   docker build -f docker/api/Dockerfile --target test -t techi-api:test .   # T-IMG-04
 #
 # Every base image is an official image pinned by digest (7-day rule checked 2026-11-15):
-#   python:3.13-slim-trixie     index pushed 2026-11-08; amd64/arm64 manifests 2026-11-05
+#   python:3.13-slim-trixie     index 7249d558 pushed 2026-11-24 (Debian 13.8: glibc deb13u5, zlib deb13u1,
+#                               openssl 3.5.9): one-time operator exception to the 7-day rule, 2026-11-25
+#                               (v03.4.7; BASE_IMAGE_POLICY_EXCEPTION_2026-11-25). Previous: e48f59cd (2026-11-08)
 #                               (Python 3.13.18; B-OP-1: replaces slim-bookworm, whose glibc and
 #                               SQLite carry Critical won't-fix CVEs; operator-approved 2026-11-15)
 #   node:24.22.2-bookworm-slim  pushed 2026-11-05 (build stage only; 24.22.3's fixes do not
 #                               apply to a build step that runs no server; not in the runtime)
 #   ghcr.io/astral-sh/uv:0.13.7 released 2026-11-03 (matches the CI pin)
 
-ARG PYTHON_IMAGE=python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+ARG PYTHON_IMAGE=python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
 ARG NODE_IMAGE=node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490
 
