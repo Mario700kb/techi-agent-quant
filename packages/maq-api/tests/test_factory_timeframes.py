@@ -221,9 +221,12 @@ def test_the_export_path_equals_the_bar_path_and_refuses_what_it_cannot_aggregat
 PINNED_M5_SHA256 = "0316aeb077656724aea1490328f2c6342db5268209f1537ad7d798f33a458a28"
 # v03.4.7: derived snapshots are techi-market-research/2 (LOW-5 fixes + directional_balance); their pins
 # changed on purpose (format 1 derived pins were b4de4289... / cb444dc3...); the M5 pin above did not.
-PINNED_M15_SHA256 = "84066adf041e4c1c455eb23b8d23f89824ea8c7ccd510977c7243bada7f7bdb9"
-PINNED_H1_SHA256 = "66088fa69e5fe4cc2c0a394795d499fd8d02b8df4f7e55a0ca24e620baa8dd49"
-PINNED_M5_V2_SHA256 = "fa15ee3b5ff5a5449f8332ca226d7a33bacf883afa351dd6fa5193b9575cc012"
+# Final verification (2026-11-25): format-2 trial lessons keep the IN-SAMPLE run digest only (the out-of-sample
+# digest is an out-of-sample datum); the format-2 pins changed on purpose again (they were 84066adf... /
+# 66088fa6... / fa15ee3b...). No format-2 snapshot was ever recorded; the format-1 pin above is unchanged.
+PINNED_M15_SHA256 = "781a9b43fe392bb1db96032c8fa5dea8adb40a1db85dcb0a1cffff158cafc5cf"
+PINNED_H1_SHA256 = "d5fc6239c4fcc44401c0562ce32ca2998652ce9c06db824d841f0c858329863b"
+PINNED_M5_V2_SHA256 = "f3d853727b685afc0ba3b12d4ab4a478f696a14d792dd93f382a0be68ec0bc6d"
 
 
 def _pinned_export() -> bytes:

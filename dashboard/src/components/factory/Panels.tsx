@@ -5,6 +5,7 @@ import { useState } from "react";
 import type { ResearchArtifact, ResearchBacktest, ResearchCampaign, ResearchOverview } from "../../api/types";
 import { DASH } from "../../lib/format";
 import { T, useT } from "../../lib/i18n";
+import { useServerText } from "../../lib/serverText";
 import { Badge, Button, Card, cx, DataTable, EmptyState, Grid, KeyValue, Notice, Stat, Timeline, Timestamp } from "../ui";
 import { CampaignPanel, researchSources } from "./Campaigns";
 import { MarketResearch } from "./MarketResearch";
@@ -265,13 +266,14 @@ function MarketResearchRecords({ data }: { data: ResearchOverview }) {
 }
 
 function Artifacts({ artifacts }: { artifacts: ResearchArtifact[] }) {
+  const st = useServerText();
   return (
     <Card title="Analysis artifacts" subtitle="Deterministic reconstructions bound to a recorded trial (not original trial output)">
       <DataTable rows={artifacts} rowKey={(a) => String(a.row)} dense empty={<EmptyState compact title="No analysis artifact recorded" />} columns={[
         { key: "r", header: "Row", cell: (a) => <span className="num">#{a.row}</span> },
         { key: "k", header: "Kind", cell: (a) => <span className="font-mono text-xs">{a.kind}</span> },
         { key: "b", header: "Bound trial", align: "right", cell: (a) => <span className="num">{a.bound_trial_row ?? DASH}</span> },
-        { key: "l", header: "Label", wrap: true, cell: (a) => <span className="text-xs">{a.label ?? DASH}</span> },
+        { key: "l", header: "Label", wrap: true, cell: (a) => <span className="text-xs">{a.label ? st(a.label) : DASH}</span> },
         { key: "d", header: "Verified digests", align: "right", hideBelow: "md", cell: (a) => <span className="num">{a.verified_digests ?? DASH}</span> },
         { key: "g", header: "Gate runs", align: "right", hideBelow: "md", cell: (a) => <span className="num">{a.gate_runs.length}</span> },
         { key: "t", header: "Recorded", hideBelow: "lg", cell: (a) => <Timestamp iso={a.created_at} /> },

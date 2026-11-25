@@ -1,5 +1,11 @@
 """Strategy Factory SF-2: read a ``techi-mt5-export/1`` file (tools/mt5/TechiFactoryExport.mq5).
 
+``techi-mt5-export/2`` (tools/mt5/TechiNativeExport.mq5) is the NATIVE M5/M15/H1 export for the
+parity checks of ``factory/native_parity.py``: the same columns, plus a stricter header (row count,
+first/last bar, export interval, symbol specification, time-zone provenance). It is read only when a
+caller asks for it (``parse(data, formats=FORMATS)``): ``parse(data)`` accepts format 1 only, so the
+registered evidence path (``evidence-mt5``, market research, backtests) is unchanged.
+
 The file holds closed bars in broker server time, the bar spread in points, the terminal's own
 iMA(20/50 EMA), iRSI(14) and iATR(14) values and the symbol specification. This module only
 reads and checks it: the quality report of the dataset register, the indicator evidence of
@@ -14,13 +20,23 @@ import hashlib
 import io
 import statistics
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, BinaryIO
 
 from maq_api.factory import indicators as ind
 
 FORMAT = "techi-mt5-export/1"
+FORMAT_NATIVE = (
+    "techi-mt5-export/2"  # TechiNativeExport.mq5 (native parity; never a registered dataset)
+)
+FORMATS = (FORMAT, FORMAT_NATIVE)
+NATIVE_TIMEFRAMES = ("PERIOD_M5", "PERIOD_M15", "PERIOD_H1")
+# format 2: every key below must be present (format 1 keeps its own, older list)
+NATIVE_REQUIRED = ("company", "server", "account_kind", "symbol", "timeframe", "digits", "point",
+                   "contract_size", "tick_size", "tick_value", "exported_server_time", "exported_gmt",
+                   "server_minus_gmt_seconds_at_export", "time_basis", "requested_from", "requested_to",
+                   "first_bar", "last_bar", "rows", "forming_bar_excluded", "exporter")  # fmt: skip
 COLUMNS = ("time", "open", "high", "low", "close", "tick_volume", "spread_points", "real_volume",
            "mt5_ema20", "mt5_ema50", "mt5_rsi14", "mt5_atr14")  # fmt: skip
 TIMEFRAME_MINUTES = {"PERIOD_M1": 1, "PERIOD_M5": 5, "PERIOD_M15": 15, "PERIOD_M30": 30,
@@ -45,6 +61,14 @@ class Export:
     close: list[float]
     spread_points: list[int]
     mt5: dict[str, list[float | None]]
+    # read since the native-parity tooling (both formats); never part of a bar's identity elsewhere.
+    # Format 1: None where a field is not an integer (format 1 never validated these columns).
+    tick_volume: list[int | None] = field(default_factory=list)
+    real_volume: list[int | None] = field(default_factory=list)
+
+    @property
+    def format(self) -> str:
+        return self.meta["format"]
 
     @property
     def rows(self) -> int:
@@ -59,7 +83,18 @@ class Export:
         return timedelta(seconds=int(self.meta["server_minus_gmt_seconds_at_export"]))
 
 
-def parse(data: bytes) -> Export:
+def _int_or_none(text: str) -> int | None:
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def parse(data: bytes, *, formats: tuple[str, ...] = (FORMAT,)) -> Export:
+    """Read an export. ``formats``: the accepted formats (default: format 1 only, the registered
+    evidence path); the native parity tooling passes ``FORMATS``."""
+    if not set(formats) <= set(FORMATS):
+        raise ExportError(f"unknown export formats {formats!r}")
     if len(data) > MAX_BYTES:
         raise ExportError("file larger than 200 MB")
     digest = hashlib.sha256(data).hexdigest()
@@ -79,15 +114,26 @@ def parse(data: bytes) -> Export:
             meta[key] = value.strip()
         elif line.strip():
             body.append(line)
-    if meta.get("format") != FORMAT:
-        raise ExportError(f"not a {FORMAT} file")
+    fmt = meta.get("format")
+    if fmt not in formats:
+        if fmt == FORMAT_NATIVE:
+            raise ExportError(f"a {FORMAT_NATIVE} (native parity) file is not accepted here: "
+                              "use maq-api factory native-parity")  # fmt: skip
+        raise ExportError(f"not a {' or '.join(formats)} file")
+    native = fmt == FORMAT_NATIVE
     if meta.get("account_kind") != "demo":
         raise ExportError("the export must come from a DEMO account")
     if meta.get("timeframe") not in TIMEFRAME_MINUTES:
         raise ExportError(f"unknown timeframe {meta.get('timeframe')!r}")
-    for key in ("symbol", "digits", "point", "server_minus_gmt_seconds_at_export"):
+    for key in (
+        NATIVE_REQUIRED
+        if native
+        else ("symbol", "digits", "point", "server_minus_gmt_seconds_at_export")
+    ):
         if key not in meta:
             raise ExportError(f"header {key} missing")
+    if native and meta["timeframe"] not in NATIVE_TIMEFRAMES:
+        raise ExportError(f"a {FORMAT_NATIVE} file is M5, M15 or H1, not {meta['timeframe']}")
     reader = csv.reader(io.StringIO("\n".join(body)))
     header = next(reader, None)
     if header is None or tuple(h.strip() for h in header) != COLUMNS:
@@ -101,15 +147,47 @@ def parse(data: bytes) -> Export:
             for i, name in enumerate(("open", "high", "low", "close"), start=1):
                 cols[name].append(float(row[i]))
             cols["spread_points"].append(int(row[6]))
+            if native:  # format 2: the volumes are integers (format 1 never checked them)
+                cols["tick_volume"].append(int(row[5]))
+                cols["real_volume"].append(int(row[7]))
+            else:
+                cols["tick_volume"].append(_int_or_none(row[5].strip()))
+                cols["real_volume"].append(_int_or_none(row[7].strip()))
             for i, name in enumerate(("mt5_ema20", "mt5_ema50", "mt5_rsi14", "mt5_atr14"), start=8):
                 cols[name].append(float(row[i]) if row[i].strip() else None)
         except ValueError as error:
             raise ExportError(f"row {number}: {error}") from None
     if not cols["time"]:
         raise ExportError("no bars")
+    if native:
+        _check_native_header(meta, cols["time"])
     return Export(sha256=digest, meta=meta, time=cols["time"], open=cols["open"], high=cols["high"],
                   low=cols["low"], close=cols["close"], spread_points=cols["spread_points"],
-                  mt5={k[4:]: cols[k] for k in ("mt5_ema20", "mt5_ema50", "mt5_rsi14", "mt5_atr14")})  # fmt: skip
+                  mt5={k[4:]: cols[k] for k in ("mt5_ema20", "mt5_ema50", "mt5_rsi14", "mt5_atr14")},
+                  tick_volume=cols["tick_volume"], real_volume=cols["real_volume"])  # fmt: skip
+
+
+def _check_native_header(meta: dict[str, str], times: list[datetime]) -> None:
+    """Format 2: the header must describe the bars below it (row count, first/last bar)."""
+    try:
+        rows = int(meta["rows"])
+    except ValueError:
+        raise ExportError(f"header rows={meta['rows']!r} is not an integer") from None
+    if rows != len(times):
+        raise ExportError(
+            f"header rows={rows} but the file holds {len(times)} bars (cut or edited file)"
+        )
+    for key, when in (("first_bar", times[0]), ("last_bar", times[-1])):
+        try:
+            stated = datetime.strptime(meta[key], "%Y.%m.%d %H:%M:%S")
+        except ValueError:
+            raise ExportError(f"header {key}={meta[key]!r} is not a server time") from None
+        if stated != when:
+            raise ExportError(f"header {key}={meta[key]} is not the bar {when:%Y.%m.%d %H:%M:%S}")
+    if meta["forming_bar_excluded"] != "true":
+        raise ExportError("the export must exclude the forming bar (forming_bar_excluded=true)")
+    if meta["time_basis"] != "broker_server_time":
+        raise ExportError("time_basis must be broker_server_time")
 
 
 def quality(export: Export) -> dict[str, Any]:

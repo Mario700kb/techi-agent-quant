@@ -692,7 +692,12 @@ class TestAdapters:
         call = api_agents.gemini_completion(GEMINI_KEY, "gemini-3-pro", 30)("sys", "user")
         assert call.text == '{"action": "SELL"}' and call.usage == {"prompt_tokens": 7,
                                                                     "completion_tokens": 3}  # fmt: skip
-        assert call.meta == {"finish_reason": "STOP", "reasoning_tokens": None}
+        assert call.meta == {
+            "finish_reason": "STOP",
+            "reasoning_tokens": None,
+            "requested_model": "gemini-3-pro",
+            "response_model_version": "gemini-3-pro",
+        }
         url, kwargs = seen[0]
         assert url.endswith("/models/gemini-3-pro:generateContent") and GEMINI_KEY not in url
         assert kwargs["headers"] == {"x-goog-api-key": GEMINI_KEY}
@@ -711,6 +716,30 @@ class TestAdapters:
         call = api_agents.gemini_completion(GEMINI_KEY, "gemini-3.8-flash", 30)("sys", "user")
         assert call.usage == {"prompt_tokens": 7, "completion_tokens": 43}
         assert call.meta["reasoning_tokens"] == 40
+
+    def test_gemini_alias_resolution_is_recorded(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """P-03 follow-up: the configured name and the model Google answered with are both kept;
+        the priced model is the answered one, and a missing modelVersion is recorded as None."""
+        from maq_api.services import api_agents
+
+        body = {
+            "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "{}"}]}}],
+            "usageMetadata": {"promptTokenCount": 7, "candidatesTokenCount": 3},
+        }
+        monkeypatch.setattr(
+            httpx,
+            "post",
+            lambda url, **_: httpx.Response(
+                200, json={**body, "modelVersion": "gemini-4-hydrogen-001"}
+            ),
+        )
+        call = api_agents.gemini_completion(GEMINI_KEY, "gemini-4-hydrogen", 30)("sys", "user")
+        assert call.model == "gemini-4-hydrogen-001"
+        assert call.meta["requested_model"] == "gemini-4-hydrogen"
+        assert call.meta["response_model_version"] == "gemini-4-hydrogen-001"
+        monkeypatch.setattr(httpx, "post", lambda url, **_: httpx.Response(200, json=body))
+        call = api_agents.gemini_completion(GEMINI_KEY, "gemini-4-hydrogen", 30)("sys", "user")
+        assert call.model == "gemini-4-hydrogen" and call.meta["response_model_version"] is None
 
     def test_a_gemini_error_carries_the_providers_reason(self,
                                                          monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip

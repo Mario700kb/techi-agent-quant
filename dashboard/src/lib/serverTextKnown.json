@@ -186,5 +186,12 @@
   "a trade needs a favourable move above the round-trip cost before it earns anything: at the median {base} with {slippage} slippage that is {atr} ATR14",
   "consecutive samples overlap (k - 1 shared bars); independent_blocks counts samples at least k bars apart",
   "exclusive, by bar open time: asia, asia_london (Tokyo and London both open), london, london_new_york (overlap), new_york, off_hours (no listed session, incl. weekends)",
-  "official trial rows and recorded reconstructions, in_sample blocks only (out-of-sample results, verdicts, gates and DSR withheld)"
+  "official trial rows and recorded reconstructions, in_sample blocks only (out-of-sample results, verdicts, gates and DSR withheld)",
+  "AI analysis is not trading authorization: results are recorded and shown, nothing is sent to a broker (broker writes are locked). Each paid run calls every selected agent exactly once -- no automatic retries.",
+  "Deterministic simulated agents (no provider, no cost) on historical DEMO bars when the gateway is connected, otherwise on synthetic bars. Results are labelled SIMULATED and never count as real AI.",
+  "Paid AI analysis is disabled on the server. To allow it, the operator sets MAQ_API_ENABLE_PAID_ANALYSIS=1 on the API server after configuring provider access and accepting possible provider costs. Each run still needs its own confirmation.",
+  "day mean ATR14 / median of the previous 20 complete days: < 0.8 low, > 1.25 high",
+  "lot size from the risk budget and stop distance; an LLM volume can only shrink it; a failed size never falls back to a default lot",
+  "needs MT5 tools on the Windows machine; not part of Phase 2 analysis",
+  "deterministic reconstruction of the recorded trial (all run digests reproduced): metrics derived from it, never the original trial output"
 ]
