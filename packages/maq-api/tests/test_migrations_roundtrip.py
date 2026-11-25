@@ -330,7 +330,9 @@ def test_0011_adds_four_append_only_campaign_tables_and_changes_nothing_else(db_
         db.engine.dispose()
 
 
-def test_0012_adds_the_append_only_router_table_and_changes_nothing_else(db_url: str) -> None:
+def test_0012_adds_the_append_only_router_table_and_changes_nothing_else(
+    db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """0012 (P4 Strategy Router): ``strategy_assignments`` is append-only (UPDATE/DELETE, and
     TRUNCATE on PostgreSQL, refused); no existing table or trigger changes; the rollback drops only
     it and keeps the factory records."""
@@ -376,6 +378,24 @@ def test_0012_adds_the_append_only_router_table_and_changes_nothing_else(db_url:
                 connection.execute(text(statement))
     finally:
         db.engine.dispose()
+    # D-1 (v03.4.6): a rollback never drops assignment records silently
+    monkeypatch.delenv("MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS", raising=False)
+    with pytest.raises(ValueError, match="holds 1 record"):
+        command.downgrade(config, "0011")
+    monkeypatch.setenv("MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS", "2")  # the wrong count
+    with pytest.raises(ValueError, match="holds 1 record"):
+        command.downgrade(config, "0011")
+    db = Database(db_url)
+    try:
+        assert "strategy_assignments" in set(inspect(db.engine).get_table_names())
+        with db.engine.connect() as connection:
+            assert (
+                connection.execute(text("SELECT count(*) FROM strategy_assignments")).scalar() == 1
+            )
+        assert db.current_revision() == "0012"
+    finally:
+        db.engine.dispose()
+    monkeypatch.setenv("MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS", "1")  # exported, confirmed
     command.downgrade(config, "0011")
     db = Database(db_url)
     try:
