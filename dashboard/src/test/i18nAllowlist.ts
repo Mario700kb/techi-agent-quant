@@ -30,4 +30,6 @@ export const SAME_IN_BOTH_ALLOWED = new Set([
   // v03.5: broker account type + versioned format ids
   "IC Raw (techi-cost-profile/2)", "IC Standard (techi-cost-profile/1)",
   "Draft", "TF", "Hold-out", "PAPER", "{action}: {name}",
+  // v03.5.0 Trading Control Center: protocol terms
+  "HEARTBEAT OK", "Heartbeat", "{action}: {id}",
 ]);

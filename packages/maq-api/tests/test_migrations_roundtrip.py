@@ -507,7 +507,7 @@ def test_0015_adds_append_only_lifecycle_tables_and_changes_nothing_else(
     from sqlalchemy.exc import DatabaseError, IntegrityError
 
     config = alembic_config(db_url)
-    command.upgrade(config, "0013")
+    command.upgrade(config, "0014_ea_portfolios")  # v03.5.0 chain: 0013 -> 0014 -> 0015
     db = Database(db_url)
     try:
         with db.engine.begin() as connection:
@@ -567,9 +567,9 @@ def test_0015_adds_append_only_lifecycle_tables_and_changes_nothing_else(
         db.engine.dispose()
     monkeypatch.delenv("MAQ_ALLOW_DROP_STRATEGY_LIFECYCLE", raising=False)
     with pytest.raises(ValueError, match="holds 1 and"):
-        command.downgrade(config, "0013")
+        command.downgrade(config, "0014_ea_portfolios")
     monkeypatch.setenv("MAQ_ALLOW_DROP_STRATEGY_LIFECYCLE", "1+1")
-    command.downgrade(config, "0013")
+    command.downgrade(config, "0014_ea_portfolios")
     db = Database(db_url)
     try:
         assert not {"strategy_lifecycle_events", "strategy_drafts"} & set(

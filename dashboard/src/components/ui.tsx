@@ -295,13 +295,15 @@ const HIDE: Record<NonNullable<Column<unknown>["hideBelow"]>, string> = {
   lg: "hidden lg:table-cell",
 };
 
-export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense }: {
+export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, selectedKey }: {
   rows: T[];
   columns: Column<T>[];
   rowKey: (row: T) => string;
   empty?: ReactNode;
   onRowClick?: (row: T) => void;
   dense?: boolean;
+  /** The selected row (highlighted, aria-selected). */
+  selectedKey?: string | null;
 }) {
   const tr = useTr();
   const t = useT();
@@ -310,7 +312,7 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense }
     <div className="max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:thin]" role="region" aria-label={t("Scrollable table")} tabIndex={0}>
       <table className="w-full min-w-full border-collapse text-sm">
         <thead>
-          <tr className="border-b border-line text-left text-xs text-ink-3">
+          <tr className="sticky top-0 z-[1] border-b border-line bg-surface text-left text-xs text-ink-3">
             {columns.map((column) => (
               <th key={column.key} scope="col" className={cx("whitespace-nowrap px-3 py-2 font-medium", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow])}>
                 {tr(column.header)}
@@ -325,7 +327,9 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense }
               onClick={onRowClick ? () => onRowClick(row) : undefined}
               onKeyDown={onRowClick ? (event) => { if (event.key === "Enter") onRowClick(row); } : undefined}
               tabIndex={onRowClick ? 0 : undefined}
-              className={cx(onRowClick && "cursor-pointer hover:bg-surface-2 focus:bg-surface-2 focus:outline-none")}
+              aria-selected={selectedKey !== undefined ? rowKey(row) === selectedKey : undefined}
+              className={cx(onRowClick && "cursor-pointer hover:bg-surface-2 focus:bg-surface-2 focus:outline-none",
+                selectedKey !== undefined && rowKey(row) === selectedKey && "bg-surface-2 shadow-[inset_2px_0_0_var(--accent)]")}
             >
               {columns.map((column) => (
                 <td key={column.key} className={cx("px-3 align-middle text-ink-2", column.wrap ? "min-w-[12rem] [overflow-wrap:anywhere]" : "whitespace-nowrap", dense ? "py-1.5" : "py-2.5", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow], column.className)}>

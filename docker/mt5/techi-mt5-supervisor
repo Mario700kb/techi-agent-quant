@@ -14,6 +14,10 @@
 #   MAQ_GATEWAY_ADMIN_TOKEN_FILE   optional admin token: enables POST /admin/session (ADR-0018 §5)
 #   TECHI_MT5_TLS_CERT, TECHI_MT5_TLS_KEY           gateway TLS (required)
 #   TECHI_MT5_TERMINAL       Windows path of terminal64.exe (default: C:\Program Files\MetaTrader 5)
+#   MAQ_EA_HMAC_KEY_FILE     optional TECHI EA HMAC key (hex; compose.onprem.mt5-ea.yaml). Only when
+#                            it is readable is it copied to <terminal>/MQL5/Files/techi/ea.key (0600)
+#                            and passed to the gateway; otherwise any old copy is removed and every
+#                            EA write is refused by the gateway (fail closed). Never logged.
 set -eu
 log() { printf 'techi-mt5-supervisor: %s\n' "$*" >&2; }
 STATE=${TECHI_MT5_STATE_DIR:-/var/lib/techi-mt5}
@@ -68,6 +72,23 @@ fi
 
 # Secret and certificate files reach Windows code as \\?\unix\... paths (there is no Z: drive).
 winpath() { winepath -w "$1" 2>/dev/null; }
+
+# TECHI EA file bridge (v03.5.0): the terminal data dir (portable mode) holds MQL5/Files/techi.
+EA_DIR="$(dirname "$TERMINAL_UNIX")/MQL5/Files/techi"
+EA_STATE="$STATE/ea"
+mkdir -p -m 0700 "$EA_DIR" "$EA_STATE"
+if [ -n "${MAQ_EA_HMAC_KEY_FILE:-}" ] && [ -r "$MAQ_EA_HMAC_KEY_FILE" ] && [ -s "$MAQ_EA_HMAC_KEY_FILE" ]; then
+  ( umask 077 && cp "$MAQ_EA_HMAC_KEY_FILE" "$EA_DIR/ea.key.tmp.$$" && chmod 0600 "$EA_DIR/ea.key.tmp.$$" \
+    && mv -f "$EA_DIR/ea.key.tmp.$$" "$EA_DIR/ea.key" ) || { log "the EA key copy failed"; exit 2; }
+  MAQ_EA_HMAC_KEY_FILE=$(winpath "$MAQ_EA_HMAC_KEY_FILE"); export MAQ_EA_HMAC_KEY_FILE
+  log "EA bridge: key installed for the EA (techi/ea.key)"
+else
+  if [ -n "${MAQ_EA_HMAC_KEY_FILE:-}" ]; then
+    log "EA bridge: MAQ_EA_HMAC_KEY_FILE is not readable; EA writes stay refused"
+  fi
+  rm -f "$EA_DIR/ea.key"
+  unset MAQ_EA_HMAC_KEY_FILE
+fi
 MAQ_GATEWAY_TOKEN_FILE=$(winpath "$MAQ_GATEWAY_TOKEN_FILE"); export MAQ_GATEWAY_TOKEN_FILE
 if [ -n "${MAQ_MT5_PASSWORD_FILE:-}" ]; then
   MAQ_MT5_PASSWORD_FILE=$(winpath "$MAQ_MT5_PASSWORD_FILE"); export MAQ_MT5_PASSWORD_FILE
@@ -75,12 +96,13 @@ fi
 if [ -n "${MAQ_GATEWAY_ADMIN_TOKEN_FILE:-}" ]; then
   MAQ_GATEWAY_ADMIN_TOKEN_FILE=$(winpath "$MAQ_GATEWAY_ADMIN_TOKEN_FILE"); export MAQ_GATEWAY_ADMIN_TOKEN_FILE
 fi
-unset MAQ_GATEWAY_TOKEN MAQ_MT5_PASSWORD MAQ_GATEWAY_ADMIN_TOKEN
+unset MAQ_GATEWAY_TOKEN MAQ_MT5_PASSWORD MAQ_GATEWAY_ADMIN_TOKEN MAQ_EA_HMAC_KEY
 set -- --host "$TECHI_MT5_GATEWAY_HOST" --port "${TECHI_MT5_GATEWAY_PORT:-8765}" \
   --terminal "$TERMINAL_WIN" --portable --require-secret-files \
   --ssl-certfile "$(winpath "$TECHI_MT5_TLS_CERT")" --ssl-keyfile "$(winpath "$TECHI_MT5_TLS_KEY")" \
   --server-offset-hours "${TECHI_MT5_SERVER_OFFSET:-auto}" \
-  --mt5-timeout-ms "${TECHI_MT5_TIMEOUT_MS:-120000}"
+  --mt5-timeout-ms "${TECHI_MT5_TIMEOUT_MS:-120000}" \
+  --ea-files-dir "$(winpath "$EA_DIR")" --ea-state-dir "$(winpath "$EA_STATE")"
 if [ -n "${TECHI_MT5_LOGIN:-}" ]; then
   set -- "$@" --login "$TECHI_MT5_LOGIN" --server "$TECHI_MT5_SERVER"
 fi

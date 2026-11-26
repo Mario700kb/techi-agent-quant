@@ -22,8 +22,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
-from sqlalchemy import inspect as sa_inspect
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -341,7 +340,7 @@ def register_assignment_provider(provider: AssignmentProvider) -> None:
 
 def register_trade_counter(counter: TradeCounter) -> None:
     """The EA bridge may register the closed-trade count of a version's qualified_paper portfolio
-    since a time (None = not available). Without one, ``ea_trades`` is read if present."""
+    since a time (None = not available). Without one the count is not available (requirement not met)."""
     if counter not in _TRADE_COUNTERS:
         _TRADE_COUNTERS.append(counter)
 
@@ -362,22 +361,6 @@ def active_assignments(session: Session, version_id: str) -> list[dict[str, Any]
     for provider in _ASSIGNMENT_PROVIDERS:
         out += list(provider(session, version_id))
     return out
-
-
-def _ea_trades_closed(session: Session, version_id: str, since: datetime) -> tuple[int | None, str]:
-    """Closed trades of the version's qualified_paper portfolio in ``ea_trades`` (interface: columns
-    ``strategy_version_id``, ``closed_at`` and ``portfolio_kind``). Absent or other: not available."""
-    insp = sa_inspect(session.connection())  # sees a table of this transaction too
-    if not insp.has_table("ea_trades"):
-        return None, "ea_trades_absent"
-    cols = {c["name"] for c in insp.get_columns("ea_trades")}
-    if not {"strategy_version_id", "closed_at", "portfolio_kind"} <= cols:
-        return None, "ea_trades_unrecognised"
-    count = session.execute(text(
-        "SELECT count(*) FROM ea_trades WHERE strategy_version_id = :v AND closed_at IS NOT NULL "
-        "AND closed_at >= :since AND portfolio_kind = :kind"),
-        {"v": version_id, "since": since, "kind": QUALIFIED_PAPER_PORTFOLIO}).scalar_one()  # fmt: skip
-    return int(count), "ea_trades"
 
 
 def paper_progress(session: Session, version_id: str, now: datetime | None = None,
@@ -407,7 +390,7 @@ def paper_progress(session: Session, version_id: str, now: datetime | None = Non
                 source = "bridge"
                 break
         if trades is None:
-            trades, source = _ea_trades_closed(session, version_id, started)
+            source = "no_trade_counter"  # the EA bridge registers one at app start (fail closed)
     weeks = active.total_seconds() / (7 * 86400)
     met = (
         started is not None

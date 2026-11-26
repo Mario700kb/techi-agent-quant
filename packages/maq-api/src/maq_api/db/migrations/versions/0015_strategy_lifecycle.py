@@ -1,7 +1,7 @@
 """strategy lifecycle: append-only lifecycle transitions, the once-only hold-out guard, research drafts
 
 Revision ID: 0015_strategy_lifecycle
-Revises: 0013
+Revises: 0014_ea_portfolios
 Create Date: 2026-11-26
 
 Three new tables (v03.5.0, ``maq_api.factory.lifecycle`` / ``factory.holdout`` / ``factory.manager``):
@@ -22,8 +22,8 @@ Nothing existing changes: no ``factory_*`` row, trial, campaign, DSR basis or ga
 written, and no state is stored for the existing versions: their initial lifecycle state is derived
 at read time from the recorded evidence (``lifecycle.derive``).
 
-Integration note: this revision chains after 0013 on its branch; the integration re-chains it after
-0014 (``down_revision`` only).
+Integration note: written after 0013 on its own branch; the v03.5.0 integration chains it after
+0014_ea_portfolios (``down_revision`` only).
 
 Downgrade drops the three tables (the 0010 function stays). The two append-only tables are
 data-bearing: the downgrade refuses while they hold a record unless
@@ -40,7 +40,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0015_strategy_lifecycle"
-down_revision: str | None = "0013"
+down_revision: str | None = "0014_ea_portfolios"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

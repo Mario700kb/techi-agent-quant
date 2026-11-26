@@ -127,6 +127,11 @@ def _int(env: Mapping[str, str], key: str, default: int, low: int, high: int) ->
     return max(low, min(high, value))
 
 
+def _choice(env: Mapping[str, str], key: str, default: str, choices: tuple[str, ...]) -> str:
+    value = (env.get(key) or default).strip().lower()
+    return value if value in choices else default
+
+
 def _int_map(env: Mapping[str, str], key: str, low: int, high: int) -> dict[str, int]:
     out: dict[str, int] = {}
     for item in _list(env, key, ()):
@@ -255,6 +260,9 @@ class ApiSettings:
     build_commit: str | None = None
     build_branch: str | None = None
     background_tasks: bool = True
+    # v03.5.0 TECHI EA bridge: telemetry import every N s (0 = off) and the manifest environment
+    ea_import_seconds: int = 10
+    ea_environment: str = "lab"
     auto_migrate: bool = True
     event_retention: int = 20_000
     snapshot_retention: int = 50_000
@@ -412,6 +420,8 @@ class ApiSettings:
             build_commit=env.get("MAQ_BUILD_COMMIT") or None,
             build_branch=env.get("MAQ_BUILD_BRANCH") or None,
             background_tasks=env.get("MAQ_API_BACKGROUND", "1") != "0",
+            ea_import_seconds=_int(env, "MAQ_EA_IMPORT_SECONDS", 10, 0, 3600),
+            ea_environment=_choice(env, "MAQ_EA_ENVIRONMENT", "lab", ("production", "lab", "test")),
             auto_migrate=env.get("MAQ_API_AUTO_MIGRATE", "1") != "0",
             event_retention=_int(env, "MAQ_API_EVENT_RETENTION", 20_000, 100, 10_000_000),
             snapshot_retention=_int(env, "MAQ_API_SNAPSHOT_RETENTION", 50_000, 100, 10_000_000),

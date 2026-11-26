@@ -456,20 +456,22 @@ def test_paper_completion_needs_eight_active_weeks_and_100_closed_trades(
     act(db, vid, "start_paper")
     assert lifecycle.lifecycle_state(vid, db) == "paper_active"
     assert refused(db, vid, "archive") == "not_allowed"  # a running strategy is paused first
+    trades = {"n": None}
+
+    def counter(_s: Session, version: str, since: datetime) -> int | None:
+        assert version == vid and since == t0  # counted from the start of paper_active
+        return trades["n"]
+
+    monkeypatch.setattr(lifecycle, "_TRADE_COUNTERS", [])  # no bridge: not available, fail closed
     progress = lifecycle.paper_progress(db, vid)
-    assert progress["trades_source"] == "ea_trades_absent" and progress["closed_trades"] is None
+    assert progress["trades_source"] == "no_trade_counter" and progress["closed_trades"] is None
     clock["now"] = t0 + timedelta(weeks=9)
-    assert refused(db, vid, "complete_paper") == "paper_requirement"  # no ea_trades table: not met
-    db.execute(text("CREATE TABLE ea_trades (id INTEGER PRIMARY KEY, strategy_version_id VARCHAR(64),"
-                    " closed_at TIMESTAMP, portfolio_kind VARCHAR(32))"))  # fmt: skip
-    for i in range(100):
-        kind = "qualified_paper" if i < 99 else "experimental"
-        db.execute(text("INSERT INTO ea_trades (strategy_version_id, closed_at, portfolio_kind) VALUES (:v, :c, :k)"),
-                   {"v": vid, "c": t0 + timedelta(days=1, minutes=i), "k": kind})  # fmt: skip
+    assert refused(db, vid, "complete_paper") == "paper_requirement"  # no trade count: not met
+    monkeypatch.setattr(lifecycle, "_TRADE_COUNTERS", [counter])
+    trades["n"] = 99
     assert lifecycle.paper_progress(db, vid)["closed_trades"] == 99
     assert refused(db, vid, "complete_paper") == "paper_requirement"
-    db.execute(text("INSERT INTO ea_trades (strategy_version_id, closed_at, portfolio_kind) VALUES (:v, :c, 'qualified_paper')"),
-               {"v": vid, "c": t0 + timedelta(days=2)})  # fmt: skip
+    trades["n"] = 100
     # pausing excludes time: 9 weeks elapsed, paused for 2 of them -> 7 active weeks: not met
     clock["now"] = t0 + timedelta(weeks=4)
     act(db, vid, "pause_paper")
@@ -490,8 +492,11 @@ def test_paper_completion_needs_eight_active_weeks_and_100_closed_trades(
     assert act(db, vid, "mark_demo_eligible").to_state == "demo_eligible"
 
 
-def test_a_bridge_trade_counter_takes_precedence(client: TestClient, db: Session) -> None:
+def test_a_bridge_trade_counter_takes_precedence(
+    client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     vid = make_version(db, config_dir(client))
+    monkeypatch.setattr(lifecycle, "_TRADE_COUNTERS", [])
     calls: list[str] = []
 
     def counter(s: Session, version: str, since: datetime) -> int | None:
@@ -499,14 +504,11 @@ def test_a_bridge_trade_counter_takes_precedence(client: TestClient, db: Session
         return 7
 
     lifecycle.register_trade_counter(counter)
-    try:
-        db.add(StrategyLifecycleEvent(strategy_version_id=vid, action="x", from_state="qualified_paper_eligible",
-                                      to_state="paper_active", reason="t", details={}, row_hash="h" * 64))  # fmt: skip
-        db.flush()
-        p = lifecycle.paper_progress(db, vid)
-        assert p["closed_trades"] == 7 and p["trades_source"] == "bridge" and calls == [vid]
-    finally:
-        lifecycle._TRADE_COUNTERS.remove(counter)
+    db.add(StrategyLifecycleEvent(strategy_version_id=vid, action="x", from_state="qualified_paper_eligible",
+                                  to_state="paper_active", reason="t", details={}, row_hash="h" * 64))  # fmt: skip
+    db.flush()
+    p = lifecycle.paper_progress(db, vid)
+    assert p["closed_trades"] == 7 and p["trades_source"] == "bridge" and calls == [vid]
 
 
 # --------------------------------------------------------------------------- archive / restore / bulk

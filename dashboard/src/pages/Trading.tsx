@@ -355,7 +355,7 @@ export function ServerTimeNotice({ serverTime }: { serverTime: ServerTime | null
   }
   return (
     <p className="text-[11px] text-ink-3">
-      {t("Broker server time: {offset} ({source}); converted to UTC by the gateway.", { offset: formatUtcOffset(serverTime.configured_offset_hours), source: t(serverTime.offset_source === "auto" ? "auto-detected" : "configured") })}
+      {t("Broker server time: {offset} ({source}); converted to UTC by the gateway.", { offset: formatUtcOffset(serverTime.configured_offset_hours), source: t(serverTime.offset_source === "auto" ? "auto-detected" : serverTime.offset_source === "server_rule" ? "from the server's DST rule, not verified by ticks" : "configured") })}
     </p>
   );
 }

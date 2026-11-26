@@ -1,0 +1,794 @@
+{
+  "ea": {
+    "actions": [
+      "start",
+      "pause",
+      "resume",
+      "stop",
+      "emergency_stop"
+    ],
+    "effects": {
+      "emergency_stop": {
+        "new_entries": "blocked",
+        "positions": "closed_now"
+      },
+      "pause": {
+        "new_entries": "blocked",
+        "positions": "managed"
+      },
+      "resume": {
+        "new_entries": "allowed",
+        "positions": "managed"
+      },
+      "revoke": {
+        "new_entries": "blocked",
+        "positions": "managed_until_closed"
+      },
+      "start": {
+        "new_entries": "allowed",
+        "positions": "managed"
+      },
+      "stop": {
+        "new_entries": "blocked",
+        "positions": "managed_until_closed"
+      }
+    },
+    "environment": "lab",
+    "gateway": {
+      "account": {
+        "account_kind": "demo",
+        "account_login_masked": "*****361",
+        "broker_company": "Raw Trading Ltd",
+        "broker_server": "Sim-Demo"
+      },
+      "checked_at": "2026-11-26T01:51:08.601836+00:00",
+      "configured": false,
+      "connection": "connected",
+      "detail": null,
+      "ea_bridge": {
+        "bridge": {
+          "files_dir_configured": true,
+          "key": "configured",
+          "refusal": null,
+          "state_dir_configured": true,
+          "writes": "available"
+        },
+        "configured": true,
+        "last_error": null,
+        "last_ok_at": "2026-11-26T01:51:08.687462+00:00",
+        "last_run_at": "2026-11-26T01:51:08.687462+00:00",
+        "writable": true
+      },
+      "server_time": null,
+      "terminal_live": true,
+      "terminal_problem": null
+    },
+    "generated_at": "2026-11-26T01:51:08.703228+00:00",
+    "heartbeat_stale_seconds": 30,
+    "kinds": [
+      "experimental_paper",
+      "qualified_paper",
+      "demo"
+    ],
+    "locks": {
+      "auto_demo_writes_enabled": false,
+      "broker_writes_locked": true,
+      "demo_available": false,
+      "demo_blocked_reason": "Execution locks are enabled",
+      "manual_demo_writes_enabled": false,
+      "real_available": false
+    },
+    "portfolios": [
+      {
+        "archived_at": null,
+        "assignment": {
+          "costs": {
+            "commission_per_lot_round_turn": 0.0,
+            "profile_id": null,
+            "slippage_points": 10,
+            "spread_gate": {
+              "max_points": 60,
+              "rule": "max_points"
+            }
+          },
+          "counts_as_qualification": false,
+          "created_at": "2026-11-26T01:51:08.665207+00:00",
+          "details": {
+            "hybrid_results_separate": false,
+            "replaces": null,
+            "strategy_id": "SF-XAU-M15-MOM-001",
+            "version_label": "0.4"
+          },
+          "id": 1,
+          "manifest_hours": 24,
+          "mode": "experimental_paper",
+          "qualification": "not_qualification",
+          "reason": "assign C07-06",
+          "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+          "risk": {
+            "cooldown_bars": 1,
+            "leverage_cap": 200,
+            "max_daily_loss": 0.02,
+            "max_drawdown": 0.1,
+            "max_margin_usage": 0.5,
+            "max_positions": 1,
+            "max_trades_per_day": 10,
+            "policy_version": "techi-risk/1",
+            "risk_per_trade": 0.0025
+          },
+          "sessions": {
+            "after_open_minutes": 15,
+            "before_break_minutes": 30,
+            "rule": "server_session_window",
+            "weekend_close_buffer_minutes": 30
+          },
+          "status": "active",
+          "strategy_id": "SF-XAU-M15-MOM-001",
+          "symbol": "XAUUSD",
+          "timeframe": "M15",
+          "trading_mode": "STRATEGY_ONLY",
+          "valid_until": null,
+          "version_id": "5340e645e332c8667ae9cfd4f80c00a7bc9cff702e0607435c09c80708223e70",
+          "version_label": "0.4"
+        },
+        "control": {
+          "effects": {
+            "new_entries": "allowed",
+            "positions": "managed"
+          },
+          "last_action": {
+            "action": "start",
+            "assignment_id": 1,
+            "created_at": "2026-11-26T01:51:08.685139+00:00",
+            "details": {
+              "account_server": "Sim-Demo",
+              "config_version": 1,
+              "effects": {
+                "new_entries": "allowed",
+                "positions": "managed"
+              },
+              "gateway_code": null,
+              "gateway_error": null,
+              "gateway_status": 201,
+              "issued_at": "2026-11-26T01:51:08Z",
+              "mode": "experimental_paper",
+              "trading_mode": "STRATEGY_ONLY",
+              "valid_from": "2026-11-26T01:50:08Z"
+            },
+            "digest": "b5638f18815a2948fcf23236a7f208d52fc4ac5b9671a62dea416831a82d155f",
+            "file_id": "f8d14badd07d47cfacd2a298217c60aa",
+            "id": 1,
+            "outcome": "delivered",
+            "reason": "operator start",
+            "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+            "seq": 1,
+            "valid_until": "2026-11-27T01:51:08+00:00"
+          },
+          "manifest": {
+            "action": "start",
+            "assignment_id": 1,
+            "created_at": "2026-11-26T01:51:08.685139+00:00",
+            "details": {
+              "account_server": "Sim-Demo",
+              "config_version": 1,
+              "effects": {
+                "new_entries": "allowed",
+                "positions": "managed"
+              },
+              "gateway_code": null,
+              "gateway_error": null,
+              "gateway_status": 201,
+              "issued_at": "2026-11-26T01:51:08Z",
+              "mode": "experimental_paper",
+              "trading_mode": "STRATEGY_ONLY",
+              "valid_from": "2026-11-26T01:50:08Z"
+            },
+            "digest": "b5638f18815a2948fcf23236a7f208d52fc4ac5b9671a62dea416831a82d155f",
+            "file_id": "f8d14badd07d47cfacd2a298217c60aa",
+            "id": 1,
+            "outcome": "delivered",
+            "reason": "operator start",
+            "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+            "seq": 1,
+            "valid_until": "2026-11-27T01:51:08+00:00"
+          },
+          "state": "running"
+        },
+        "created_at": "2026-11-26T01:51:08.647077+00:00",
+        "created_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+        "currency": "USD",
+        "ea": {
+          "gateway_command": null,
+          "gateway_manifest": {
+            "assignment_id": "1",
+            "config_version": 1,
+            "digest": "b5638f18815a2948fcf23236a7f208d52fc4ac5b9671a62dea416831a82d155f",
+            "issued_at": "2026-11-26T01:51:08Z",
+            "manifest_id": "f8d14badd07d47cfacd2a298217c60aa",
+            "mode": "experimental_paper",
+            "seq": 1,
+            "trading_mode": "STRATEGY_ONLY",
+            "valid_from": "2026-11-26T01:50:08Z",
+            "valid_until": "2026-11-27T01:51:08Z"
+          },
+          "health": "ok",
+          "heartbeat_age_seconds": 0.7,
+          "received_at": "2026-11-26T01:51:08.687462+00:00",
+          "status": {
+            "ea_build": "host",
+            "ea_version": "1.0.0",
+            "errors": [],
+            "format": "techi-ea-status/1",
+            "heartbeat_at": "2026-11-26T01:51:08Z",
+            "last_bar": {
+              "evaluated_at": "2026-11-26T02:15:01Z",
+              "open_time": "2026-11-26T02:00:00Z",
+              "timeframe": "M15"
+            },
+            "last_risk_decision": {
+              "at": "2026-11-26T02:15:01Z",
+              "code": "volume_below_minimum",
+              "decision": "rejected",
+              "detail": "0.004 < 0.01",
+              "volume": 0.0
+            },
+            "last_signal": {
+              "bar_open_time": "2026-11-26T02:00:00Z",
+              "reasons": [
+                "ema_cross_missing"
+              ],
+              "side": "none"
+            },
+            "ledger": {
+              "balance": 10107.1,
+              "closed_trades": 2,
+              "daily_pnl": 20.0,
+              "equity": 10120.4,
+              "initial_capital": 10000.0,
+              "last_trade_seq": 2,
+              "max_drawdown": 0.004,
+              "open_positions": [
+                {
+                  "bars_held": 1,
+                  "entry_price": 2650.4,
+                  "opened_at": "2026-11-26T02:15:02Z",
+                  "side": "buy",
+                  "sl": 2640.0,
+                  "ticket": "v-1-3",
+                  "tp": 2670.0,
+                  "unrealized": 13.3,
+                  "volume": 0.2
+                }
+              ],
+              "realized_pnl": 107.1,
+              "unrealized_pnl": 13.3
+            },
+            "manifest": {
+              "accepted_at": "2026-11-26T01:51:08Z",
+              "digest": "d",
+              "manifest_id": "m",
+              "refusal": null,
+              "seq": 1
+            },
+            "portfolio_id": "exp-c07-06",
+            "seq_written": 9,
+            "state": "running",
+            "terminal_connected": true
+          }
+        },
+        "id": "exp-c07-06",
+        "initial_capital": 10000.0,
+        "kind": "experimental_paper",
+        "ledger": {
+          "closed_trades": 3,
+          "realized_pnl": 117.1
+        },
+        "name": "C07-06 experimental",
+        "virtual": true
+      },
+      {
+        "archived_at": null,
+        "assignment": null,
+        "control": {
+          "effects": null,
+          "last_action": null,
+          "manifest": null,
+          "state": "not_started"
+        },
+        "created_at": "2026-11-26T01:51:08.653132+00:00",
+        "created_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+        "currency": "USD",
+        "ea": {
+          "health": "no_telemetry",
+          "status": null
+        },
+        "id": "qual-1",
+        "initial_capital": 10000.0,
+        "kind": "qualified_paper",
+        "ledger": {
+          "closed_trades": 0,
+          "realized_pnl": 0.0
+        },
+        "name": "C07-06 experimental",
+        "virtual": true
+      }
+    ],
+    "reauth_actions": [
+      "resume",
+      "start"
+    ],
+    "reauth_expires_at": null,
+    "reauth_window_seconds": 300,
+    "trading_modes": [
+      "STRATEGY_ONLY",
+      "HYBRID"
+    ],
+    "versions": [
+      {
+        "allowed": {
+          "demo": false,
+          "experimental_paper": true,
+          "qualified_paper": false
+        },
+        "instrument": "XAUUSD",
+        "lifecycle_state": "unknown",
+        "readable": true,
+        "status": "RESEARCH",
+        "strategy_id": "SF-XAU-M15-MOM-001",
+        "timeframe": "M15",
+        "version_id": "5340e645e332c8667ae9cfd4f80c00a7bc9cff702e0607435c09c80708223e70",
+        "version_label": "0.4"
+      }
+    ]
+  },
+  "ea/portfolios/exp-c07-06": {
+    "archived_at": null,
+    "assignment": {
+      "costs": {
+        "commission_per_lot_round_turn": 0.0,
+        "profile_id": null,
+        "slippage_points": 10,
+        "spread_gate": {
+          "max_points": 60,
+          "rule": "max_points"
+        }
+      },
+      "counts_as_qualification": false,
+      "created_at": "2026-11-26T01:51:08.665207+00:00",
+      "details": {
+        "hybrid_results_separate": false,
+        "replaces": null,
+        "strategy_id": "SF-XAU-M15-MOM-001",
+        "version_label": "0.4"
+      },
+      "id": 1,
+      "manifest_hours": 24,
+      "mode": "experimental_paper",
+      "qualification": "not_qualification",
+      "reason": "assign C07-06",
+      "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+      "risk": {
+        "cooldown_bars": 1,
+        "leverage_cap": 200,
+        "max_daily_loss": 0.02,
+        "max_drawdown": 0.1,
+        "max_margin_usage": 0.5,
+        "max_positions": 1,
+        "max_trades_per_day": 10,
+        "policy_version": "techi-risk/1",
+        "risk_per_trade": 0.0025
+      },
+      "sessions": {
+        "after_open_minutes": 15,
+        "before_break_minutes": 30,
+        "rule": "server_session_window",
+        "weekend_close_buffer_minutes": 30
+      },
+      "status": "active",
+      "strategy_id": "SF-XAU-M15-MOM-001",
+      "symbol": "XAUUSD",
+      "timeframe": "M15",
+      "trading_mode": "STRATEGY_ONLY",
+      "valid_until": null,
+      "version_id": "5340e645e332c8667ae9cfd4f80c00a7bc9cff702e0607435c09c80708223e70",
+      "version_label": "0.4"
+    },
+    "assignments": [
+      {
+        "costs": {
+          "commission_per_lot_round_turn": 0.0,
+          "profile_id": null,
+          "slippage_points": 10,
+          "spread_gate": {
+            "max_points": 60,
+            "rule": "max_points"
+          }
+        },
+        "counts_as_qualification": false,
+        "created_at": "2026-11-26T01:51:08.665207+00:00",
+        "details": {
+          "hybrid_results_separate": false,
+          "replaces": null,
+          "strategy_id": "SF-XAU-M15-MOM-001",
+          "version_label": "0.4"
+        },
+        "id": 1,
+        "manifest_hours": 24,
+        "mode": "experimental_paper",
+        "qualification": "not_qualification",
+        "reason": "assign C07-06",
+        "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+        "risk": {
+          "cooldown_bars": 1,
+          "leverage_cap": 200,
+          "max_daily_loss": 0.02,
+          "max_drawdown": 0.1,
+          "max_margin_usage": 0.5,
+          "max_positions": 1,
+          "max_trades_per_day": 10,
+          "policy_version": "techi-risk/1",
+          "risk_per_trade": 0.0025
+        },
+        "sessions": {
+          "after_open_minutes": 15,
+          "before_break_minutes": 30,
+          "rule": "server_session_window",
+          "weekend_close_buffer_minutes": 30
+        },
+        "status": "active",
+        "strategy_id": "SF-XAU-M15-MOM-001",
+        "symbol": "XAUUSD",
+        "timeframe": "M15",
+        "trading_mode": "STRATEGY_ONLY",
+        "valid_until": null,
+        "version_id": "5340e645e332c8667ae9cfd4f80c00a7bc9cff702e0607435c09c80708223e70",
+        "version_label": "0.4"
+      }
+    ],
+    "control": {
+      "effects": {
+        "new_entries": "allowed",
+        "positions": "managed"
+      },
+      "last_action": {
+        "action": "start",
+        "assignment_id": 1,
+        "created_at": "2026-11-26T01:51:08.685139+00:00",
+        "details": {
+          "account_server": "Sim-Demo",
+          "config_version": 1,
+          "effects": {
+            "new_entries": "allowed",
+            "positions": "managed"
+          },
+          "gateway_code": null,
+          "gateway_error": null,
+          "gateway_status": 201,
+          "issued_at": "2026-11-26T01:51:08Z",
+          "mode": "experimental_paper",
+          "trading_mode": "STRATEGY_ONLY",
+          "valid_from": "2026-11-26T01:50:08Z"
+        },
+        "digest": "b5638f18815a2948fcf23236a7f208d52fc4ac5b9671a62dea416831a82d155f",
+        "file_id": "f8d14badd07d47cfacd2a298217c60aa",
+        "id": 1,
+        "outcome": "delivered",
+        "reason": "operator start",
+        "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+        "seq": 1,
+        "valid_until": "2026-11-27T01:51:08+00:00"
+      },
+      "manifest": {
+        "action": "start",
+        "assignment_id": 1,
+        "created_at": "2026-11-26T01:51:08.685139+00:00",
+        "details": {
+          "account_server": "Sim-Demo",
+          "config_version": 1,
+          "effects": {
+            "new_entries": "allowed",
+            "positions": "managed"
+          },
+          "gateway_code": null,
+          "gateway_error": null,
+          "gateway_status": 201,
+          "issued_at": "2026-11-26T01:51:08Z",
+          "mode": "experimental_paper",
+          "trading_mode": "STRATEGY_ONLY",
+          "valid_from": "2026-11-26T01:50:08Z"
+        },
+        "digest": "b5638f18815a2948fcf23236a7f208d52fc4ac5b9671a62dea416831a82d155f",
+        "file_id": "f8d14badd07d47cfacd2a298217c60aa",
+        "id": 1,
+        "outcome": "delivered",
+        "reason": "operator start",
+        "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+        "seq": 1,
+        "valid_until": "2026-11-27T01:51:08+00:00"
+      },
+      "state": "running"
+    },
+    "created_at": "2026-11-26T01:51:08.647077+00:00",
+    "created_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+    "currency": "USD",
+    "ea": {
+      "gateway_command": null,
+      "gateway_manifest": {
+        "assignment_id": "1",
+        "config_version": 1,
+        "digest": "b5638f18815a2948fcf23236a7f208d52fc4ac5b9671a62dea416831a82d155f",
+        "issued_at": "2026-11-26T01:51:08Z",
+        "manifest_id": "f8d14badd07d47cfacd2a298217c60aa",
+        "mode": "experimental_paper",
+        "seq": 1,
+        "trading_mode": "STRATEGY_ONLY",
+        "valid_from": "2026-11-26T01:50:08Z",
+        "valid_until": "2026-11-27T01:51:08Z"
+      },
+      "health": "ok",
+      "heartbeat_age_seconds": 0.7,
+      "received_at": "2026-11-26T01:51:08.687462+00:00",
+      "status": {
+        "ea_build": "host",
+        "ea_version": "1.0.0",
+        "errors": [],
+        "format": "techi-ea-status/1",
+        "heartbeat_at": "2026-11-26T01:51:08Z",
+        "last_bar": {
+          "evaluated_at": "2026-11-26T02:15:01Z",
+          "open_time": "2026-11-26T02:00:00Z",
+          "timeframe": "M15"
+        },
+        "last_risk_decision": {
+          "at": "2026-11-26T02:15:01Z",
+          "code": "volume_below_minimum",
+          "decision": "rejected",
+          "detail": "0.004 < 0.01",
+          "volume": 0.0
+        },
+        "last_signal": {
+          "bar_open_time": "2026-11-26T02:00:00Z",
+          "reasons": [
+            "ema_cross_missing"
+          ],
+          "side": "none"
+        },
+        "ledger": {
+          "balance": 10107.1,
+          "closed_trades": 2,
+          "daily_pnl": 20.0,
+          "equity": 10120.4,
+          "initial_capital": 10000.0,
+          "last_trade_seq": 2,
+          "max_drawdown": 0.004,
+          "open_positions": [
+            {
+              "bars_held": 1,
+              "entry_price": 2650.4,
+              "opened_at": "2026-11-26T02:15:02Z",
+              "side": "buy",
+              "sl": 2640.0,
+              "ticket": "v-1-3",
+              "tp": 2670.0,
+              "unrealized": 13.3,
+              "volume": 0.2
+            }
+          ],
+          "realized_pnl": 107.1,
+          "unrealized_pnl": 13.3
+        },
+        "manifest": {
+          "accepted_at": "2026-11-26T01:51:08Z",
+          "digest": "d",
+          "manifest_id": "m",
+          "refusal": null,
+          "seq": 1
+        },
+        "portfolio_id": "exp-c07-06",
+        "seq_written": 9,
+        "state": "running",
+        "terminal_connected": true
+      }
+    },
+    "events": [
+      {
+        "action": "start",
+        "assignment_id": 1,
+        "created_at": "2026-11-26T01:51:08.685139+00:00",
+        "details": {
+          "account_server": "Sim-Demo",
+          "config_version": 1,
+          "effects": {
+            "new_entries": "allowed",
+            "positions": "managed"
+          },
+          "gateway_code": null,
+          "gateway_error": null,
+          "gateway_status": 201,
+          "issued_at": "2026-11-26T01:51:08Z",
+          "mode": "experimental_paper",
+          "trading_mode": "STRATEGY_ONLY",
+          "valid_from": "2026-11-26T01:50:08Z"
+        },
+        "digest": "b5638f18815a2948fcf23236a7f208d52fc4ac5b9671a62dea416831a82d155f",
+        "file_id": "f8d14badd07d47cfacd2a298217c60aa",
+        "id": 1,
+        "outcome": "delivered",
+        "reason": "operator start",
+        "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+        "seq": 1,
+        "valid_until": "2026-11-27T01:51:08+00:00"
+      }
+    ],
+    "id": "exp-c07-06",
+    "initial_capital": 10000.0,
+    "kind": "experimental_paper",
+    "ledger": {
+      "closed_trades": 3,
+      "realized_pnl": 117.1
+    },
+    "name": "C07-06 experimental",
+    "virtual": true
+  },
+  "ea/portfolios/exp-c07-06/equity": {
+    "basis": "virtual_ledger_closed_trades",
+    "currency": "USD",
+    "current_drawdown": 0.003241,
+    "initial_capital": 10000.0,
+    "live": {
+      "balance": 10107.1,
+      "equity": 10120.4,
+      "t": "2026-11-26T01:51:08Z",
+      "unrealized_pnl": 13.3
+    },
+    "max_drawdown": 0.004227,
+    "points": [
+      {
+        "balance": 10000.0,
+        "drawdown": 0.0,
+        "kind": "initial",
+        "t": "2026-11-26T01:51:08.647077+00:00"
+      },
+      {
+        "balance": 10150.0,
+        "drawdown": 0.0,
+        "kind": "closed_trade",
+        "t": "2026-11-26T01:11:00+00:00",
+        "trade_seq": 1
+      },
+      {
+        "balance": 10107.1,
+        "drawdown": 0.004227,
+        "kind": "closed_trade",
+        "t": "2026-11-26T01:12:00+00:00",
+        "trade_seq": 2
+      },
+      {
+        "balance": 10117.1,
+        "drawdown": 0.003241,
+        "kind": "closed_trade",
+        "t": "2026-11-26T01:13:00+00:00",
+        "trade_seq": 3
+      }
+    ],
+    "portfolio_id": "exp-c07-06"
+  },
+  "ea/portfolios/exp-c07-06/ledger": {
+    "currency": "USD",
+    "portfolio_id": "exp-c07-06",
+    "trades": [
+      {
+        "balance_after": 10117.1,
+        "bar_open_time": "2026-11-26T00:45:00+00:00",
+        "commission": 0.0,
+        "entry_price": 2640.0,
+        "entry_time": "2026-11-26T01:00:00+00:00",
+        "exit_price": 2645.0,
+        "exit_reason": "tp",
+        "exit_time": "2026-11-26T01:13:00+00:00",
+        "gross": 10.0,
+        "manifest_id": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+        "net": 10.0,
+        "side": "buy",
+        "slippage_cost": 0.0,
+        "swap": 0.0,
+        "ticket": "v-1-3",
+        "trade_seq": 3,
+        "version_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "volume": 0.2
+      },
+      {
+        "balance_after": 10107.1,
+        "bar_open_time": "2026-11-26T00:45:00+00:00",
+        "commission": 0.0,
+        "entry_price": 2640.0,
+        "entry_time": "2026-11-26T01:00:00+00:00",
+        "exit_price": 2645.0,
+        "exit_reason": "tp",
+        "exit_time": "2026-11-26T01:12:00+00:00",
+        "gross": -42.9,
+        "manifest_id": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+        "net": -42.9,
+        "side": "buy",
+        "slippage_cost": 0.0,
+        "swap": 0.0,
+        "ticket": "v-1-2",
+        "trade_seq": 2,
+        "version_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "volume": 0.2
+      },
+      {
+        "balance_after": 10150.0,
+        "bar_open_time": "2026-11-26T00:45:00+00:00",
+        "commission": 0.0,
+        "entry_price": 2640.0,
+        "entry_time": "2026-11-26T01:00:00+00:00",
+        "exit_price": 2645.0,
+        "exit_reason": "tp",
+        "exit_time": "2026-11-26T01:11:00+00:00",
+        "gross": 150.0,
+        "manifest_id": "mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm",
+        "net": 150.0,
+        "side": "buy",
+        "slippage_cost": 0.0,
+        "swap": 0.0,
+        "ticket": "v-1-1",
+        "trade_seq": 1,
+        "version_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "volume": 0.2
+      }
+    ],
+    "virtual": true
+  },
+  "ea/portfolios/qual-1": {
+    "archived_at": null,
+    "assignment": null,
+    "assignments": [],
+    "control": {
+      "effects": null,
+      "last_action": null,
+      "manifest": null,
+      "state": "not_started"
+    },
+    "created_at": "2026-11-26T01:51:08.653132+00:00",
+    "created_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+    "currency": "USD",
+    "ea": {
+      "health": "no_telemetry",
+      "status": null
+    },
+    "events": [],
+    "id": "qual-1",
+    "initial_capital": 10000.0,
+    "kind": "qualified_paper",
+    "ledger": {
+      "closed_trades": 0,
+      "realized_pnl": 0.0
+    },
+    "name": "C07-06 experimental",
+    "virtual": true
+  },
+  "ea/portfolios/qual-1/equity": {
+    "basis": "virtual_ledger_closed_trades",
+    "currency": "USD",
+    "current_drawdown": 0.0,
+    "initial_capital": 10000.0,
+    "live": null,
+    "max_drawdown": 0.0,
+    "points": [
+      {
+        "balance": 10000.0,
+        "drawdown": 0.0,
+        "kind": "initial",
+        "t": "2026-11-26T01:51:08.653132+00:00"
+      }
+    ],
+    "portfolio_id": "qual-1"
+  },
+  "ea/portfolios/qual-1/ledger": {
+    "currency": "USD",
+    "portfolio_id": "qual-1",
+    "trades": [],
+    "virtual": true
+  }
+}

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
-import { API_BASE, aiConfig, api, managerApi, mt5Config, routerApi } from "./client";
+import { API_BASE, aiConfig, api, eaApi, managerApi, mt5Config, routerApi } from "./client";
 import type { ManagerFilters, RunFilters, SignalFilters } from "./types";
 
 /** Polling interval from the operator's preferences (ms). */
@@ -175,3 +175,11 @@ export const useManagerVersion = (id: string | null) =>
   useQuery({ queryKey: ["factory-manager-version", id], queryFn: () => managerApi.version(id!), enabled: Boolean(id) });
 export const useManagerCompare = (ids: string[]) =>
   useQuery({ queryKey: ["factory-manager-compare", ids], queryFn: () => managerApi.compare(ids), enabled: ids.length >= 2 && ids.length <= 4 });
+/** Trading Control Center (v03.5.0): EA portfolios; telemetry is imported by the server every few seconds. */
+export const useEaOverview = () => useQuery({ queryKey: ["ea"], queryFn: eaApi.overview, refetchInterval: Math.min(useRefresh(), 5000) });
+export const useEaPortfolio = (id: string | null) =>
+  useQuery({ queryKey: ["ea", "portfolio", id], queryFn: () => eaApi.portfolio(id!), enabled: Boolean(id), refetchInterval: Math.min(useRefresh(), 5000) });
+export const useEaTrades = (id: string | null) =>
+  useQuery({ queryKey: ["ea", "trades", id], queryFn: () => eaApi.trades(id!), enabled: Boolean(id), refetchInterval: useRefresh() });
+export const useEaEquity = (id: string | null) =>
+  useQuery({ queryKey: ["ea", "equity", id], queryFn: () => eaApi.equity(id!), enabled: Boolean(id), refetchInterval: useRefresh() });

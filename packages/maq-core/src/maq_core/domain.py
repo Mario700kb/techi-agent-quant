@@ -391,6 +391,9 @@ class AccountState(DomainModel):
     login: int | None = None
     server: str | None = None
     trade_allowed: bool = True
+    #: The broker company of the ACCOUNT (MT5 ``account_info().company``, e.g. "Raw Trading Ltd");
+    #: the terminal's own company (``terminal_info().company``) can differ (v03.5.0).
+    company: str | None = None
 
     @property
     def margin_level(self) -> float | None:

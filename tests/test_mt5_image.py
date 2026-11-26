@@ -24,6 +24,7 @@ DOCKERFILE = (MT5 / "Dockerfile").read_text(encoding="utf-8")
 SUPERVISOR = MT5 / "techi-mt5-supervisor"
 HEALTHCHECK = MT5 / "techi-mt5-healthcheck"
 OVERLAY = ROOT / "compose.onprem.mt5.yaml"
+EA_OVERLAY = ROOT / "compose.onprem.mt5-ea.yaml"
 
 
 def arg(name: str) -> str:
@@ -168,7 +169,8 @@ SYNTHETIC = {
 }  # fmt: skip
 
 
-def compose_config(tmp_path: Path, *profiles: str, **overrides: str) -> dict[str, Any]:
+def compose_config(tmp_path: Path, *profiles: str, extra: tuple[str, ...] = (),
+                   **overrides: str) -> dict[str, Any]:  # fmt: skip
     docker = shutil.which("docker")
     if docker is None or subprocess.run([docker, "compose", "version"], capture_output=True,
                                          check=False).returncode != 0:  # fmt: skip
@@ -177,14 +179,15 @@ def compose_config(tmp_path: Path, *profiles: str, **overrides: str) -> dict[str
     secrets.mkdir(exist_ok=True)
     for name in ("techi_db_password", "techi_db_password_pg", "techi_kek_v1", "techi_session_key",
                  "techi_gateway_token", "techi_gateway_token_mt5", "techi_mt5_password",
-                 "techi_mt5_tls_cert", "techi_mt5_tls_key", "techi_mt5_ca"):  # fmt: skip
+                 "techi_mt5_tls_cert", "techi_mt5_tls_key", "techi_mt5_ca",
+                 "techi_ea_hmac_key"):  # fmt: skip
         (secrets / name).write_text("synthetic")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("TECHI_", "MAQ_"))}
     env.update({"TECHI_SECRETS_DIR": str(secrets), "TECHI_BACKUP_DIR": str(tmp_path / "staging"),
                 **SYNTHETIC, **overrides})  # fmt: skip
     args = [docker, "compose"]
     for name in ("compose.yaml", "compose.onprem.yaml", "compose.onprem.edge.yaml",
-                 "compose.onprem.lan.yaml", "compose.onprem.mt5.yaml"):  # fmt: skip
+                 "compose.onprem.lan.yaml", "compose.onprem.mt5.yaml", *extra):  # fmt: skip
         args += ["-f", str(ROOT / name)]
     for profile in profiles:
         args += ["--profile", profile]
@@ -197,6 +200,51 @@ def compose_config(tmp_path: Path, *profiles: str, **overrides: str) -> dict[str
 
 def test_overlay_policy() -> None:
     assert check_compose(OVERLAY) == []
+    assert check_compose(EA_OVERLAY) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux deployment target")
+class TestEaKeyOverlay:
+    """v03.5.0: the TECHI EA HMAC key reaches only the mt5 service, as a file secret, opt-in."""
+
+    def test_without_the_overlay_no_service_gets_the_key(self, tmp_path: Path) -> None:
+        services = compose_config(tmp_path)["services"]
+        for name, service in services.items():
+            assert "techi_ea_hmac_key" not in json.dumps(service.get("secrets", [])), name
+            assert "MAQ_EA_HMAC_KEY_FILE" not in (service.get("environment") or {}), name
+
+    def test_the_overlay_gives_the_key_file_to_the_mt5_service_only(self, tmp_path: Path) -> None:
+        services = compose_config(tmp_path, extra=("compose.onprem.mt5-ea.yaml",))["services"]
+        mt5 = {s["source"] for s in services["mt5"]["secrets"]}
+        assert (
+            "techi_ea_hmac_key" in mt5 and "techi_gateway_token_mt5" in mt5
+        )  # merged, not replaced
+        assert (
+            services["mt5"]["environment"]["MAQ_EA_HMAC_KEY_FILE"]
+            == "/run/secrets/techi_ea_hmac_key"
+        )
+        assert "MAQ_EA_HMAC_KEY" not in services["mt5"]["environment"]
+        for name, service in services.items():
+            if name != "mt5":
+                assert "techi_ea_hmac_key" not in json.dumps(service.get("secrets", [])), name
+        assert services["api"]["environment"]["MAQ_EA_ENVIRONMENT"] == "production"
+        assert not services["mt5"].get("ports")
+
+
+@posix_shell
+def test_the_supervisor_installs_the_ea_key_only_when_it_exists() -> None:
+    text = SUPERVISOR.read_text(encoding="utf-8")
+    body = text.split("set -eu", 1)[1]
+    assert '[ -r "$MAQ_EA_HMAC_KEY_FILE" ] && [ -s "$MAQ_EA_HMAC_KEY_FILE" ]' in body
+    assert "umask 077" in body and 'chmod 0600 "$EA_DIR/ea.key.tmp.$$"' in body
+    assert 'mv -f "$EA_DIR/ea.key.tmp.$$" "$EA_DIR/ea.key"' in body
+    assert 'rm -f "$EA_DIR/ea.key"' in body  # no key: no stale copy for the EA either
+    assert "unset MAQ_EA_HMAC_KEY_FILE" in body
+    assert (
+        "MAQ_GATEWAY_ADMIN_TOKEN MAQ_EA_HMAC_KEY" in body
+    )  # the env variant never reaches Windows
+    assert '--ea-files-dir "$(winpath "$EA_DIR")"' in body
+    assert not re.search(r"(cat|echo|printf)[^\n]*MAQ_EA_HMAC_KEY_FILE\"?\)", body)  # never printed
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Linux deployment target")

@@ -1,0 +1,28 @@
+# TECHI Agent Quant — TECHI EA file bridge key (v03.5.0; TECHI_EA_PROTOCOL_V1). OPT-IN, on top of
+# compose.onprem.mt5.yaml:
+#
+#   ... -f compose.onprem.mt5.yaml -f compose.onprem.mt5-ea.yaml config
+#
+# Secret (TECHI_SECRETS_DIR, a file secret, never an environment value):
+#   techi_ea_hmac_key   10003 0400  hex text, >= 32 random bytes (e.g. `openssl rand -hex 32`)
+#
+# Only the mt5 service gets it: the gateway signs manifests/commands/AI contexts with it and the
+# supervisor copies it to <terminal>/MQL5/Files/techi/ea.key (0600) for the EA. The api never holds
+# the key (it sends unsigned bodies over the admin token). Without this overlay the gateway serves
+# the EA status read-only and refuses every EA write (503 ea_key_unavailable).
+# The bridge has no order path: EA PAPER runs in the EA's virtual ledger; DEMO stays refused while
+# BROKER_WRITES_LOCKED (api, gateway and EA).
+
+services:
+  mt5:
+    environment:
+      MAQ_EA_HMAC_KEY_FILE: /run/secrets/techi_ea_hmac_key
+    secrets: [techi_ea_hmac_key]
+
+  api:
+    environment:
+      MAQ_EA_ENVIRONMENT: production   # the manifest's `environment` field
+
+secrets:
+  techi_ea_hmac_key:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_ea_hmac_key

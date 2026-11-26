@@ -17,6 +17,16 @@ import type { AiCostSummary, CostModelsView, LabCreated, LabForm, LabOptions, La
   Mt5AccountView,
   Reauth,
   RouterAssignmentOutcome,
+  EaAction,
+  EaAssignment,
+  EaControlOutcome,
+  EaEquity,
+  EaKind,
+  EaOverview,
+  EaPortfolioDetail,
+  EaRisk,
+  EaTrade,
+  EaTradingMode,
   RouterStatus,
   SignalPaperView,
   SymbolDiagnosticsView,
@@ -312,4 +322,26 @@ export const routerApi = {
   status: () => get<RouterStatus>("/router"),
   recordDisabled: (reauth: Reauth, versionId: string, reason: string) =>
     request<RouterAssignmentOutcome>("POST", "/router/assignments", undefined, { version_id: versionId, mode: "disabled", reason, ...reauth }),
+};
+
+/**
+ * Trading Control Center (v03.5.0): TECHI EA PAPER portfolios. Control actions write manifest/command
+ * files for the EA's VIRTUAL ledger through the gateway; there is no broker order route.
+ */
+const eaPortfolio = (id: string) => `/ea/portfolios/${encodeURIComponent(id)}`;
+export const eaApi = {
+  overview: () => get<EaOverview>("/ea"),
+  portfolio: (id: string) => get<EaPortfolioDetail>(eaPortfolio(id)),
+  trades: (id: string) => get<{ portfolio_id: string; currency: string; virtual: true; trades: EaTrade[] }>(`${eaPortfolio(id)}/ledger`),
+  equity: (id: string) => get<EaEquity>(`${eaPortfolio(id)}/equity`),
+  create: (reauth: Reauth, body: { portfolio_id: string; name: string; kind: EaKind; initial_capital: number; currency: string; reason: string }) =>
+    request<{ portfolio_id: string }>("POST", "/ea/portfolios", undefined, { ...body, ...reauth }),
+  archive: (reauth: Reauth, id: string, reason: string) =>
+    request<{ portfolio_id: string }>("POST", `${eaPortfolio(id)}/archive`, undefined, { reason, ...reauth }),
+  assign: (reauth: Reauth, id: string, body: { version_id: string; trading_mode: EaTradingMode; risk?: Partial<EaRisk>; manifest_hours?: number; reason: string }) =>
+    request<{ assignment: EaAssignment; created: boolean }>("POST", `${eaPortfolio(id)}/assignments`, undefined, { ...body, ...reauth }),
+  withdraw: (reauth: Reauth, id: string, reason: string) =>
+    request<{ assignment: EaAssignment }>("POST", `${eaPortfolio(id)}/assignments/withdraw`, undefined, { reason, ...reauth }),
+  control: (reauth: Reauth, id: string, action: EaAction, reason: string) =>
+    request<EaControlOutcome>("POST", `${eaPortfolio(id)}/control`, undefined, { action, reason, ...reauth }),
 };
