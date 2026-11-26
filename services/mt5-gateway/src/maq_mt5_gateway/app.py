@@ -129,6 +129,7 @@ from maq_core.safety import (
 )
 from maq_mt5_gateway import __version__
 from maq_mt5_gateway.clock import ServerClock
+from maq_mt5_gateway.ea import EaBridge, EaUnavailable
 
 
 class CloseRequest(BaseModel):
@@ -314,6 +315,8 @@ def create_app(
     bootstrap_account: tuple[int, str, str] | None = None,
     on_fatal: Callable[[int], None] | None = None,
     demo_servers: frozenset[str] = DEFAULT_DEMO_SERVERS,
+    ea_bridge: EaBridge | None = None,
+    recalibrate: Callable[[str], Awaitable[None]] | None = None,
 ) -> FastAPI:
     """Build the API around a connected broker.
 
@@ -323,6 +326,8 @@ def create_app(
     checked against it and ``/status`` reports it.
     ``demo_servers`` is the explicit allowlist of DEMO trade servers ``/admin/session`` may log
     into (checked before ``mt5.login``; ``maq_core.demo_servers``).
+    ``ea_bridge`` (v03.5.0) serves the TECHI EA file bridge (``maq_mt5_gateway.ea``);
+    ``recalibrate(trigger)`` re-detects the trade server's offset after a successful admin login.
     """
     clock = server_clock or ServerClock()
     if len(token) < 16:
@@ -584,6 +589,14 @@ def create_app(
                         return JSONResponse({"error": "account_not_demo", "account_kind": kind,
                                              "restored_previous": restored}, 423)  # fmt: skip
                     last_good[:] = [(body.login, body.password, body.server)]
+                    if recalibrate is not None:  # v03.5.0: another account, maybe another zone
+                        try:
+                            await asyncio.wait_for(recalibrate("admin_login"), 30)
+                        except Exception as error:  # the login stands; the offset is flagged
+                            clock.source = "auto_unverified"
+                            clock.detail = (
+                                f"re-detection after the login failed ({type(error).__name__})"
+                            )
                     session.set("idle")
                     admin_log.info("admin session: DEMO account %s on %s", mask_login(account.login),
                                    account.server)  # fmt: skip
@@ -595,6 +608,9 @@ def create_app(
                         account_guard.invalidate()
                         session.set("degraded", "the account switch was interrupted")
                     raise
+
+    if ea_bridge is not None:
+        _ea_routes(app, ea_bridge, auth=auth, admin=[Depends(admin_authorized)], session=session)
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -634,6 +650,7 @@ def create_app(
             "admin_session": admin_token is not None,  # ADR-0018 §5 route present
             "session": session.view(),  # v03.4.8: the account switch state
             "demo_servers": sorted(demo_servers),
+            "ea": ea_bridge.view() if ea_bridge is not None else None,
         }
         if session.state in ("switching", "restoring"):  # the account is mid-switch: not read
             return {**info, "account_connected": False, "detail": "account switch in progress"}
@@ -651,6 +668,9 @@ def create_app(
             "server": acct.server,
             "currency": acct.currency,
             "login_masked": mask_login(acct.login),
+            # v03.5.0: the ACCOUNT's company (account_info().company, e.g. "Raw Trading Ltd"); the
+            # terminal's company (terminal_info().company) stays in `terminal`
+            "account_company": acct.company,
             "terminal": terminal,
         }
 
@@ -748,6 +768,68 @@ def create_app(
         return {"events": items, "last": last}
 
     return app
+
+
+def _ea_routes(app: FastAPI, bridge: EaBridge, *, auth: list[Any], admin: list[Any],
+               session: SessionState) -> None:  # fmt: skip
+    """The TECHI EA file bridge (v03.5.0): signed control files in, telemetry out. No order path."""
+    from maq_core import ea_protocol
+
+    async def body_of(request: Request) -> Any:
+        declared = request.headers.get("content-length")
+        if declared is not None and (not declared.isdigit()
+                                     or int(declared) > ea_protocol.MAX_CONTROL_BYTES):  # fmt: skip
+            raise ea_protocol.ProtocolError("too_large", "the body exceeds 256 KiB")
+        raw = await request.body()
+        if len(raw) > ea_protocol.MAX_CONTROL_BYTES:
+            raise ea_protocol.ProtocolError("too_large", "the body exceeds 256 KiB")
+        return ea_protocol.strict_loads(raw)
+
+    async def write(kind: str, request: Request) -> JSONResponse:
+        try:
+            body = await body_of(request)
+            if session.state != "idle":  # the account the body names may be switching
+                return session.refusal()
+            result = await bridge.write(kind, body)
+        except ea_protocol.ProtocolError as error:
+            status = (
+                423 if error.code == "demo_locked" else 413 if error.code == "too_large" else 422
+            )
+            admin_log.warning("ea: %s refused (%s)", kind, error.code)
+            return JSONResponse({"error": "ea_refused", "code": error.code, "detail": str(error)},
+                                status)  # fmt: skip
+        except EaUnavailable as error:
+            admin_log.warning("ea: %s refused (%s)", kind, error.code)
+            return JSONResponse({"error": error.code, "detail": error.detail}, 503)
+        return JSONResponse(result, 201)
+
+    @app.post("/admin/ea/manifest", dependencies=admin)
+    async def ea_manifest(request: Request) -> JSONResponse:
+        return await write("manifest", request)
+
+    @app.post("/admin/ea/command", dependencies=admin)
+    async def ea_command(request: Request) -> JSONResponse:
+        return await write("command", request)
+
+    @app.post("/admin/ea/context", dependencies=admin)
+    async def ea_context(request: Request) -> JSONResponse:
+        return await write("context", request)
+
+    @app.get("/ea/status", dependencies=auth)
+    async def ea_status() -> dict[str, Any]:
+        result = await asyncio.to_thread(bridge.status)
+        return {**result, "bridge": bridge.view()}
+
+    @app.get("/ea/ledger/{portfolio_id}", dependencies=auth)
+    async def ea_ledger(portfolio_id: str, after_seq: Annotated[int, Query(ge=0)] = 0,
+                        limit: Annotated[int, Query(ge=1, le=500)] = 500) -> JSONResponse:  # fmt: skip
+        try:
+            result = await asyncio.to_thread(bridge.ledger, portfolio_id, after_seq, limit)
+        except ea_protocol.ProtocolError as error:
+            return JSONResponse(
+                {"error": "ea_refused", "code": error.code, "detail": str(error)}, 422
+            )
+        return JSONResponse(result)
 
 
 async def _forward(subscription: Subscription, events: EventLog) -> None:

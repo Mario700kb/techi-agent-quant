@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -223,6 +224,94 @@ class ResearchSnapshotRef(_Model):
     trial_lessons: Literal["is_only"] = "is_only"
 
 
+# v03.5 (research laboratory): the operator's objective / custom instructions. Bounded text, stored in the
+# pre-registration (part of preregistration_sha256) and rendered by techi-generator/5 only, as quoted data. D-1:
+# it must not carry anything the operator learned outside the in-sample window, so the text is refused when it
+# names a date or year, an out-of-sample / hold-out / forward period, a result, verdict, gate or statistic, a
+# trial / candidate / version / campaign reference, a percentage, or an instruction-like phrase. Conservative on
+# purpose: a refused objective is rewritten in plain words about the hypothesis, never relaxed by a flag.
+OBJECTIVE_MIN, OBJECTIVE_MAX = 10, 1000
+OBJECTIVE_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "a date or year (the objective may not point at a period)",
+        re.compile(
+            r"\b(19|20)\d{2}\b|\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b|\b\d{1,2}[./]\d{1,2}[./]\d{4}\b|\b(january|february|march|april|june|july|"
+            r"august|september|october|november|december)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "an out-of-sample, hold-out or forward period",
+        re.compile(
+            r"out[\s_-]*of[\s_-]*sample|\boos\b|hold[\s_-]*out|walk[\s_-]*forward|forward[\s_-]*test|"
+            r"\b(validation|test|evaluation)[\s_-]+(set|period|window|data)\b|unseen\s+data|future\s+(data|bars|prices)|"
+            r"\blater\s+(bars|data|period)\b|\brecent\s+(months|weeks|results)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "a result, verdict, gate or performance statistic",
+        re.compile(
+            r"\bverdicts?\b|\bgates?\b|\bG[1-6]\b|\bdsr\b|deflated|sharpe|sortino|calmar|profit[\s_-]*factor|"
+            r"win[\s_-]*rate|hit[\s_-]*rate|expectancy|\bpass(ed|es)?\b|\bfail(ed|s|ure)?\b|\bqualified\b|"
+            r"\bresults?\b|\bbacktest(s|ed)?\b|\bp\s*&\s*l\b|\bpnl\b|net\s+(profit|return)|equity\s+curve|"
+            r"\bbenchmark",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "a trial, candidate, version or campaign reference",
+        re.compile(
+            r"\b(tr|ai|tl):|\b[0-9a-f]{12,}\b|\bSF-[A-Z0-9-]*-C\d+|\bcampaign[\s_-]*\d+|\bcandidate[\s_-]*\d+|"
+            r"\bC\d{2,}\b|\btrial[\s_-]*(row\s*)?\d+",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "a percentage or money amount (a number learned from results)",
+        re.compile(
+            r"\d\s*%|%\s*\d|\bpercent\b|\$\s*\d|\b(usd|eur)\s*\d|\d\s*(usd|eur)\b", re.IGNORECASE
+        ),
+    ),
+)
+_OBJECTIVE_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def objective_problems(text: str, campaign_names: tuple[str, ...] = ()) -> list[str]:
+    """Why an objective may not be pre-registered (empty: allowed). ``campaign_names``: the recorded campaigns
+    (an objective naming one points at its results)."""
+    from maq_api.factory.research import INJECTION
+
+    problems = []
+    if not OBJECTIVE_MIN <= len(text) <= OBJECTIVE_MAX:
+        problems.append(f"the objective is {OBJECTIVE_MIN} to {OBJECTIVE_MAX} characters")
+    if _OBJECTIVE_CONTROL.search(text):
+        problems.append("the objective holds control characters")
+    if text != text.strip():
+        problems.append("the objective starts or ends with white space")
+    for why, pattern in OBJECTIVE_RULES:
+        if pattern.search(text):
+            problems.append(f"the objective may not name {why}")
+    if INJECTION.search(text):
+        problems.append("the objective may not hold an instruction-like phrase")
+    lowered = text.lower()
+    named = sorted(n for n in campaign_names if len(n) >= 3 and n.lower() in lowered)
+    if named:
+        problems.append("the objective may not name a recorded campaign: " + ", ".join(named))
+    return problems
+
+
+class CostModelRef(_Model):
+    """v03.5: an explicitly chosen evaluation cost model other than the template's verified Standard profile
+    (``techi-cost-profile/2`` IC Raw, recorded with the host command). Its unverified assumptions must be
+    acknowledged in the pre-registration. Absent: the Standard profile (the earlier body, byte for byte)."""
+
+    format: Literal["techi-cost-profile/2"]
+    kind: Literal["ic_raw_modeled"]
+    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    unverified_assumptions_acknowledged: Literal[True]
+
+
 class Preregistration(_Model):
     format: Literal["techi-campaign/1"] = "techi-campaign/1"
     name: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{2,63}$")]
@@ -255,6 +344,11 @@ class Preregistration(_Model):
     # v03.4.10: or techi-generator/5 (v4 + the validator's bounds in the contract and the prompt, and the
     # earlier calls' validation feedback); also only when named here.
     generator: Literal["techi-generator/4", "techi-generator/5"] | None = None
+    # v03.5 (research laboratory): both dropped from the stored body when unset (the earlier body, byte for byte)
+    objective: Annotated[str, Field(min_length=OBJECTIVE_MIN, max_length=OBJECTIVE_MAX)] | None = (
+        None
+    )
+    cost_model: CostModelRef | None = None
     holdout_selection: Literal[
         "<=2 candidates passing all six gate runs, by corrected DSR, then OOS net / max DD; chosen before any hold-out result"
     ] = (  # fmt: skip
@@ -289,6 +383,16 @@ class Preregistration(_Model):
             raise ValueError(
                 "a budget override needs a model_profile (pre-register the model's effort)"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _objective(self) -> Preregistration:
+        if self.objective is not None:
+            if self.generator != "techi-generator/5":
+                raise ValueError("an objective is rendered by techi-generator/5 only")
+            problems = objective_problems(self.objective)
+            if problems:
+                raise ValueError("; ".join(problems))
         return self
 
     def uses_model_profile(self) -> bool:
@@ -401,7 +505,19 @@ def create(session: Session, raw: bytes, operator: str | None, *, approved_budge
         raise CampaignError("an is_only research context comes with its research_snapshot")
     generator_body = _check_generator(session, pre, template)
     profile = model_profile(pre)
+    if pre.objective is not None:  # v03.5: a recorded campaign's name points at its results (D-1)
+        names = tuple(str(n) for n in session.scalars(select(FactoryCampaign.name)))
+        problems = objective_problems(pre.objective, names)
+        if problems:
+            raise CampaignError("; ".join(problems))
+    cost_model = _check_cost_model(session, pre) if pre.cost_model is not None else None
     body = pre.model_dump(mode="json")
+    if pre.objective is None:
+        body.pop("objective")  # v03.5: unset = the earlier body, byte for byte
+    if cost_model is None:
+        body.pop("cost_model")  # v03.5: unset = the Standard profile, the earlier body
+    else:
+        body["cost_model"] = cost_model
     if pre.budget.operator_override is None:
         body["budget"].pop("operator_override")  # v03.4.9: unset = the earlier body, byte for byte
     if pre.effort is None:
@@ -500,6 +616,28 @@ def _check_generator(
             "allowed_values": allowed}  # fmt: skip
     body["schema_sha256"] = gen.schema_sha256(pre.generator, {"generator": body})
     return body
+
+
+def _check_cost_model(session: Session, pre: Preregistration) -> dict[str, Any]:
+    """v03.5: the chosen Raw cost model must be recorded (intact), of the campaign's server and instrument; its
+    unverified assumptions are copied into the body (part of the sha)."""
+    from maq_api.factory import cost_models
+
+    assert pre.cost_model is not None
+    try:
+        row, doc = cost_models.load_verified(session, pre.cost_model.sha256)
+    except cost_models.CostModelError as error:
+        raise CampaignError(str(error)) from None
+    if doc.get("format") != pre.cost_model.format or doc.get("kind") != pre.cost_model.kind:
+        raise CampaignError("the recorded cost model is not of the pre-registered format and kind")
+    if doc.get("server") != pre.server or doc.get("instrument") != pre.instrument:
+        raise CampaignError(
+            "the recorded cost model is not of the campaign's server and instrument"
+        )
+    return {**pre.cost_model.model_dump(mode="json"), "row": row.id, "row_hash": row.row_hash,
+            "account_type": doc.get("account_type"),
+            "unverified_assumptions": list(doc.get("unverified_assumptions") or []),
+            "use": "declared evaluation cost basis; the generator's research keeps the snapshot's own costs"}  # fmt: skip
 
 
 def _check_trial_count_method(

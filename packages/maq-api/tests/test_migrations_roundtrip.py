@@ -495,3 +495,145 @@ def test_0013_adds_nullable_provenance_to_market_snapshots_and_changes_nothing_e
             )
     finally:
         db.engine.dispose()
+
+
+def test_0015_adds_append_only_lifecycle_tables_and_changes_nothing_else(
+    db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """0015 (v03.5.0 strategy lifecycle): ``strategy_lifecycle_events`` and
+    ``strategy_holdout_evaluations`` are append-only (UPDATE/DELETE, and TRUNCATE on PostgreSQL,
+    refused); the hold-out guard is UNIQUE per version + kind; ``strategy_drafts`` rows may be deleted;
+    no existing table or trigger changes; the rollback refuses while records exist unless confirmed."""
+    from sqlalchemy.exc import DatabaseError, IntegrityError
+
+    config = alembic_config(db_url)
+    command.upgrade(config, "0014_ea_portfolios")  # v03.5.0 chain: 0013 -> 0014 -> 0015
+    db = Database(db_url)
+    try:
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO factory_strategy_versions (id, strategy_id, version_label, status,"
+                " engine, instrument, timeframe, spec, registered_at) VALUES (:id, 'SF-T', '0.1',"
+                " 'RESEARCH', 'agent_quant_mt5', 'XAUUSD', 'M5', '{}', CURRENT_TIMESTAMP)"), {"id": "d" * 64})  # fmt: skip
+        before = _schema(db, skip_prefix="strategy_")
+        triggers_before = _triggers(db)
+    finally:
+        db.engine.dispose()
+    command.upgrade(config, "0015_strategy_lifecycle")
+    db = Database(db_url)
+    try:
+        tables = set(inspect(db.engine).get_table_names())
+        assert {
+            "strategy_lifecycle_events",
+            "strategy_holdout_evaluations",
+            "strategy_drafts",
+        } <= tables
+        assert _schema(db, skip_prefix="strategy_") == before
+        assert set(triggers_before) <= set(_triggers(db))
+        event = text(
+            "INSERT INTO strategy_lifecycle_events (strategy_version_id, action, from_state, to_state,"
+            " reason, details, created_at, prev_hash, row_hash) VALUES (:v, 'archive', 'registered', :to,"
+            " 'test', '{}', CURRENT_TIMESTAMP, NULL, :h)"
+        )
+        claim = text(
+            "INSERT INTO strategy_holdout_evaluations (strategy_version_id, kind, synthetic, details,"
+            " created_at) VALUES (:v, 'claimed', :s, '{}', CURRENT_TIMESTAMP)"
+        )
+        with db.engine.begin() as connection:
+            connection.execute(event, {"v": "d" * 64, "to": "archived", "h": "a" * 64})
+            connection.execute(claim, {"v": "d" * 64, "s": True})
+            connection.execute(text(
+                "INSERT INTO strategy_drafts (id, strategy_id, version_label, spec, spec_sha256, note,"
+                " created_at) VALUES ('f0f0', 'SF-T', '0.2', '{}', :sha, '', CURRENT_TIMESTAMP)"), {"sha": "c" * 64})  # fmt: skip
+        with pytest.raises(IntegrityError), db.engine.begin() as connection:
+            connection.execute(event, {"v": "d" * 64, "to": "live", "h": "b" * 64})  # not a state
+        with pytest.raises(IntegrityError), db.engine.begin() as connection:
+            connection.execute(claim, {"v": "d" * 64, "s": False})  # the once-only guard
+        refused = [f"{verb} {t}" for t in ("strategy_lifecycle_events", "strategy_holdout_evaluations")
+                   for verb in ("DELETE FROM",)]  # fmt: skip
+        refused += ["UPDATE strategy_lifecycle_events SET reason = 'rewritten'",
+                    "UPDATE strategy_holdout_evaluations SET outcome = 'validated'"]  # fmt: skip
+        if db.engine.dialect.name == "postgresql":
+            refused += [
+                "TRUNCATE strategy_lifecycle_events",
+                "TRUNCATE strategy_holdout_evaluations",
+            ]
+        for statement in refused:
+            with pytest.raises(DatabaseError, match="append-only"), db.engine.begin() as connection:
+                connection.execute(text(statement))
+        with db.engine.begin() as connection:  # a draft is not a registered record: deletable
+            connection.execute(text("DELETE FROM strategy_drafts WHERE id = 'f0f0'"))
+    finally:
+        db.engine.dispose()
+    monkeypatch.delenv("MAQ_ALLOW_DROP_STRATEGY_LIFECYCLE", raising=False)
+    with pytest.raises(ValueError, match="holds 1 and"):
+        command.downgrade(config, "0014_ea_portfolios")
+    monkeypatch.setenv("MAQ_ALLOW_DROP_STRATEGY_LIFECYCLE", "1+1")
+    command.downgrade(config, "0014_ea_portfolios")
+    db = Database(db_url)
+    try:
+        assert not {"strategy_lifecycle_events", "strategy_drafts"} & set(
+            inspect(db.engine).get_table_names()
+        )
+        assert _schema(db, skip_prefix="strategy_") == before
+        assert _triggers(db) == triggers_before
+        with db.engine.connect() as connection:
+            assert (
+                connection.execute(text("SELECT count(*) FROM factory_strategy_versions")).scalar()
+                == 1
+            )
+    finally:
+        db.engine.dispose()
+
+
+def test_0017_adds_the_scheduler_tables_and_changes_nothing_else(db_url: str) -> None:
+    """0017_scheduler_context (v03.5.0): two new tables on top of 0016 (v03.5.0 chain); every
+    existing table, index and trigger unchanged; the downgrade drops exactly the two tables and keeps every row."""
+    config = alembic_config(db_url)
+    command.upgrade(config, "0016_ai_model_registry")  # v03.5.0 chain
+    db = Database(db_url)
+    new = {"ai_market_contexts", "scheduler_scan_events"}
+    try:
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO dashboard_settings (key, value, updated_at) VALUES ('sc-probe', '{}',"
+                " CURRENT_TIMESTAMP)"))  # fmt: skip
+        before, triggers_before = _schema(db, skip_prefix="~"), _triggers(db)
+    finally:
+        db.engine.dispose()
+    command.upgrade(config, "0017_scheduler_context")
+    db = Database(db_url)
+    try:
+        after = _schema(db, skip_prefix="~")
+        assert set(after) - set(before) == new
+        assert {k: v for k, v in after.items() if k not in new} == before
+        assert _triggers(db) == triggers_before
+        assert ("ix_ai_contexts_symbol_created", ("symbol", "created_at")) in after[
+            "ai_market_contexts"
+        ]["indexes"]
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO scheduler_scan_events (dedup_key, symbol, kind, at, mode, created_at)"
+                " VALUES ('k1', 'XAUUSD', 'candle_closed', CURRENT_TIMESTAMP, 'EVENT_DRIVEN',"
+                " CURRENT_TIMESTAMP)"))  # fmt: skip
+        with pytest.raises(Exception), db.engine.begin() as connection:  # noqa: B017 - unique key
+            connection.execute(text(
+                "INSERT INTO scheduler_scan_events (dedup_key, symbol, kind, at, mode, created_at)"
+                " VALUES ('k1', 'XAUUSD', 'candle_closed', CURRENT_TIMESTAMP, 'EVENT_DRIVEN',"
+                " CURRENT_TIMESTAMP)"))  # fmt: skip
+        with pytest.raises(Exception), db.engine.begin() as connection:  # noqa: B017 - state check
+            connection.execute(text(
+                "INSERT INTO ai_market_contexts (id, symbol, request_id, state, body, analysed_at,"
+                " expires_at, created_at) VALUES ('c1', 'XAUUSD', 'r1', 'MAYBE', '{}',"
+                " CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"))  # fmt: skip
+    finally:
+        db.engine.dispose()
+    command.downgrade(config, "0016_ai_model_registry")
+    db = Database(db_url)
+    try:
+        assert _schema(db, skip_prefix="~") == before
+        with db.engine.connect() as connection:
+            assert connection.execute(text(
+                "SELECT count(*) FROM dashboard_settings WHERE key = 'sc-probe'")).scalar_one() == 1  # fmt: skip
+    finally:
+        db.engine.dispose()

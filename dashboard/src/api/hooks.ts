@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
-import { API_BASE, aiConfig, api, mt5Config, routerApi } from "./client";
-import type { RunFilters, SignalFilters } from "./types";
+import { API_BASE, aiConfig, aiRegistry, api, eaApi, managerApi, mt5Config, routerApi, schedulerApi } from "./client";
+import type { ManagerFilters, RunFilters, SignalFilters } from "./types";
 
 /** Polling interval from the operator's preferences (ms). */
 export function useRefresh(): number {
@@ -83,6 +83,8 @@ export const useCryptoPaper = (ledger: "binance_spot" | "binance_rule" | "binanc
 /** Strategy Factory SF-1 (research only). */
 export const useFactoryStrategies = () => useQuery({ queryKey: ["factory-strategies"], queryFn: api.factoryStrategies });
 export const useFactoryResearch = () => useQuery({ queryKey: ["factory-research"], queryFn: api.factoryResearch, refetchInterval: 60_000 });
+export const useFactoryLab = () => useQuery({ queryKey: ["factory-lab"], queryFn: api.factoryLab });
+export const useFactoryCostModels = () => useQuery({ queryKey: ["factory-cost-models"], queryFn: api.factoryCostModels });
 export const useFactoryVersion = (id: string | null) =>
   useQuery({ queryKey: ["factory-version", id], queryFn: () => api.factoryVersion(id!), enabled: id !== null });
 export const useFactoryCostProfile = (instrument: string) =>
@@ -112,8 +114,23 @@ export const useAnalysisSchedule = (profile?: "binance_spot") =>
 export const useAiProviders = () => useQuery({ queryKey: ["ai-providers"], queryFn: aiConfig.providers, staleTime: 60_000 });
 export const useMt5Accounts = () => useQuery({ queryKey: ["mt5-accounts"], queryFn: mt5Config.accounts, refetchInterval: useRefresh() });
 /** Strategy Router (P4): read-only status of the single MT5 gateway's assignments. */
+export const useScheduler = () => useQuery({ queryKey: ["scheduler"], queryFn: schedulerApi.view, refetchInterval: useRefresh() });
+export const useHoldAnalytics = (days: number) =>
+  useQuery({ queryKey: ["scheduler-hold", days], queryFn: () => schedulerApi.holdAnalytics(days), refetchInterval: 60_000 });
 export const useStrategyRouter = () => useQuery({ queryKey: ["router"], queryFn: routerApi.status, refetchInterval: useRefresh() });
 export const useAiAccounts = () => useQuery({ queryKey: ["ai-accounts"], queryFn: aiConfig.accounts, refetchInterval: useRefresh() });
+
+/** v03.5.0: AI Models, AI Profiles, Configuration history (configuration: no fast polling). */
+export const useAiModels = () => useQuery({ queryKey: ["ai-models"], queryFn: aiRegistry.models, refetchInterval: 60_000 });
+export const useAiProfiles = () => useQuery({ queryKey: ["ai-profiles"], queryFn: aiRegistry.profiles, refetchInterval: 60_000 });
+export const useConfigKinds = () => useQuery({ queryKey: ["config-versions"], queryFn: aiRegistry.kinds, refetchInterval: 60_000 });
+export const useConfigHistory = (kind: string | null, key: string | null) =>
+  useQuery({ queryKey: ["config-versions", kind, key], queryFn: () => aiRegistry.history(kind!, key!), enabled: Boolean(kind && key) });
+export const useConfigDiff = (kind: string | null, key: string | null, a: number | null, b: number | null) =>
+  useQuery({ queryKey: ["config-versions", kind, key, "diff", a, b], queryFn: () => aiRegistry.diff(kind!, key!, a!, b!),
+    enabled: Boolean(kind && key && a && b && a !== b) });
+export const useResearchExport = (key: string | null) =>
+  useQuery({ queryKey: ["ai-models", key, "research-entry"], queryFn: () => aiRegistry.researchEntry(key!), enabled: Boolean(key) });
 
 export type LiveState = "live" | "polling";
 
@@ -165,3 +182,19 @@ export function useLiveUpdates(): LiveState {
 export function isLoadingFirst(query: UseQueryResult<unknown>): boolean {
   return query.isPending && !query.isError;
 }
+
+// v03.5.0 Strategy Manager (read only; the writes go through useReauth)
+export const useManagerList = (filters: ManagerFilters) =>
+  useQuery({ queryKey: ["factory-manager", filters], queryFn: () => managerApi.list(filters), refetchInterval: 60_000, placeholderData: (prev) => prev });
+export const useManagerVersion = (id: string | null) =>
+  useQuery({ queryKey: ["factory-manager-version", id], queryFn: () => managerApi.version(id!), enabled: Boolean(id) });
+export const useManagerCompare = (ids: string[]) =>
+  useQuery({ queryKey: ["factory-manager-compare", ids], queryFn: () => managerApi.compare(ids), enabled: ids.length >= 2 && ids.length <= 4 });
+/** Trading Control Center (v03.5.0): EA portfolios; telemetry is imported by the server every few seconds. */
+export const useEaOverview = () => useQuery({ queryKey: ["ea"], queryFn: eaApi.overview, refetchInterval: Math.min(useRefresh(), 5000) });
+export const useEaPortfolio = (id: string | null) =>
+  useQuery({ queryKey: ["ea", "portfolio", id], queryFn: () => eaApi.portfolio(id!), enabled: Boolean(id), refetchInterval: Math.min(useRefresh(), 5000) });
+export const useEaTrades = (id: string | null) =>
+  useQuery({ queryKey: ["ea", "trades", id], queryFn: () => eaApi.trades(id!), enabled: Boolean(id), refetchInterval: useRefresh() });
+export const useEaEquity = (id: string | null) =>
+  useQuery({ queryKey: ["ea", "equity", id], queryFn: () => eaApi.equity(id!), enabled: Boolean(id), refetchInterval: useRefresh() });

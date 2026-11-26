@@ -105,6 +105,12 @@ def planned_runs(db: Session, now: datetime | None = None, profile: Profile = MT
     due = datetime.fromisoformat(state["next_run_at"]) if state.get("next_run_at") else now
     due = max(due, now)
     midnight = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    if profile is MT5_PROFILE:  # v03.5.0: EVENT_DRIVEN / ADAPTIVE_HYBRID bound their own starts
+        from maq_api.scheduling.runtime import planned_runs as mode_planned
+
+        bound = mode_planned(db, now, left)
+        if bound is not None:
+            return bound
     interval = timedelta(minutes=int(config["interval_minutes"]))
     cycles = 0 if due >= midnight else (midnight - due - timedelta(microseconds=1)) // interval + 1
     return min(left, queued + cycles * instruments)
@@ -231,8 +237,11 @@ class AnalysisScheduler:
     """Starts due scheduled runs; ``tick`` is called every ~20 s by the app."""
 
     def __init__(self, context: Any) -> None:
+        from maq_api.scheduling.runtime import ModeRunner
+
         self.ctx = context
         self._profile = MT5_PROFILE  # the profile the current tick works on
+        self.modes = ModeRunner(self)  # v03.5.0: EVENT_DRIVEN / ADAPTIVE_HYBRID (MT5 only)
 
     def _state(self, db: Session, **changes: Any) -> None:
         key = self._profile.state_key
@@ -266,6 +275,10 @@ class AnalysisScheduler:
         """Both profiles in turn (MT5 first); returns the MT5 profile's result."""
         self._profile = MT5_PROFILE
         result = await self._tick(now)
+        try:  # v03.5.0: AI contexts of finished runs; nothing unless context_enabled
+            await self.modes.after_tick(now or _now())
+        except Exception:
+            log.exception("AI context pass failed")
         self._profile = CRYPTO_PROFILE
         try:
             await self._tick(now)
@@ -282,6 +295,14 @@ class AnalysisScheduler:
             return await self._tick(now)
         finally:
             self._profile = MT5_PROFILE
+
+    @staticmethod
+    def _context_enabled(db: Session, given: bool | None) -> bool:
+        if given is not None:
+            return given
+        from maq_api.scheduling import settings as scheduler_modes
+
+        return bool(scheduler_modes.stored(db).get("context_enabled"))
 
     async def _tick(self, now: datetime | None = None) -> str:
         ctx, service = self.ctx, self.ctx.analysis
@@ -300,51 +321,66 @@ class AnalysisScheduler:
             if not service.paid_enabled:
                 self._outcome(db, "skipped: real AI analysis is off", now, repeat=False)
                 return "paid_off"
-            if service.active(db) is not None:
-                return "busy"
-            queue = list(state.get("queue") or [])
-            due = datetime.fromisoformat(state["next_run_at"]) if state.get("next_run_at") else now
-            if not queue:
-                if now < due:
-                    return "waiting"
-                queue = list(config["instruments"])
-                self._state(db, queue=queue, cycle_started_at=now.isoformat(),
-                            next_run_at=(now + timedelta(minutes=config["interval_minutes"])).isoformat())  # fmt: skip
-            if runs_today(db, now, profile) >= config["max_runs_per_day"]:
-                self._outcome(db, f"skipped: {config['max_runs_per_day']} scheduled runs today "
-                              "(the daily maximum)", now, repeat=False, queue=[])  # fmt: skip
-                return "max_runs"
-            # A closed market (weekend, holiday, the metals' daily break) is not a failed run:
-            # skip it without any call, and when nothing is open, restart at the reopening.
-            from maq_api.services.freshness import Freshness
+            hand_off = False
+            if profile is MT5_PROFILE:  # v03.5.0: FIXED_INTERVAL (default) continues below
+                from maq_api.scheduling import settings as scheduler_modes
 
-            closed: list[tuple[str, datetime | None]] = []
-            instrument = None
-            while queue:
-                candidate = queue.pop(0)
-                if service.market_for(candidate)[0] != profile.name:
-                    continue  # never run another market's instrument (stale config, phase 0)
-                verdict = service.verdict(candidate, now=now)  # MT5 or Binance (Phase 3.5)
-                if verdict.state is Freshness.MARKET_CLOSED:
-                    closed.append((candidate, verdict.session.opens_at))
-                    continue
-                instrument = candidate
-                break
-            if instrument is None and not closed:
-                self._outcome(db, f"skipped: no {profile.label} instrument in this schedule "
-                              "(no AI call)", now, repeat=False, queue=[])  # fmt: skip
-                return "no_instrument"
-            if instrument is None:
-                reopen = min((at for _, at in closed if at is not None), default=None)
-                retry = max(reopen or now + timedelta(minutes=5), now + timedelta(minutes=1))
-                names = ", ".join(name for name, _ in closed)
-                self._outcome(db, f"waiting: market closed for {names}; next try {retry:%H:%M} UTC "
-                              "(no AI call)", now, queue=[], next_run_at=retry.isoformat())  # fmt: skip
-                return "market_closed"
-            self._state(db, queue=queue)
+                hand_off = scheduler_modes.mode(db) is not scheduler_modes.Mode.FIXED_INTERVAL
+            if not hand_off:
+                if service.active(db) is not None:
+                    return "busy"
+                queue = list(state.get("queue") or [])
+                due = (
+                    datetime.fromisoformat(state["next_run_at"])
+                    if state.get("next_run_at")
+                    else now
+                )
+                if not queue:
+                    if now < due:
+                        return "waiting"
+                    queue = list(config["instruments"])
+                    self._state(db, queue=queue, cycle_started_at=now.isoformat(),
+                                next_run_at=(now + timedelta(minutes=config["interval_minutes"])).isoformat())  # fmt: skip
+                if runs_today(db, now, profile) >= config["max_runs_per_day"]:
+                    self._outcome(db, f"skipped: {config['max_runs_per_day']} scheduled runs today "
+                                  "(the daily maximum)", now, repeat=False, queue=[])  # fmt: skip
+                    return "max_runs"
+                # A closed market (weekend, holiday, the metals' daily break) is not a failed run:
+                # skip it without any call, and when nothing is open, restart at the reopening.
+                from maq_api.services.freshness import Freshness
+
+                closed: list[tuple[str, datetime | None]] = []
+                instrument = None
+                while queue:
+                    candidate = queue.pop(0)
+                    if service.market_for(candidate)[0] != profile.name:
+                        continue  # never run another market's instrument (stale config, phase 0)
+                    verdict = service.verdict(candidate, now=now)  # MT5 or Binance (Phase 3.5)
+                    if verdict.state is Freshness.MARKET_CLOSED:
+                        closed.append((candidate, verdict.session.opens_at))
+                        continue
+                    instrument = candidate
+                    break
+                if instrument is None and not closed:
+                    self._outcome(db, f"skipped: no {profile.label} instrument in this schedule "
+                                  "(no AI call)", now, repeat=False, queue=[])  # fmt: skip
+                    return "no_instrument"
+                if instrument is None:
+                    reopen = min((at for _, at in closed if at is not None), default=None)
+                    retry = max(reopen or now + timedelta(minutes=5), now + timedelta(minutes=1))
+                    names = ", ".join(name for name, _ in closed)
+                    self._outcome(db, f"waiting: market closed for {names}; next try {retry:%H:%M} UTC "
+                                  "(no AI call)", now, queue=[], next_run_at=retry.isoformat())  # fmt: skip
+                    return "market_closed"
+                self._state(db, queue=queue)
+        if hand_off:
+            return await self.modes.tick(config, now)
+        assert instrument is not None
         return await self._start(instrument, config, now)
 
-    async def _start(self, instrument: str, config: dict[str, Any], now: datetime) -> str:
+    async def _start(self, instrument: str, config: dict[str, Any], now: datetime,
+                     trigger: dict[str, Any] | None = None,
+                     context_enabled: bool | None = None) -> str:  # fmt: skip
         profile = self._profile
         from maq_api.routes.operator import analysis_preferences
         from maq_api.services.analysis import AnalysisError
@@ -375,6 +411,13 @@ class AnalysisScheduler:
                     "kind": "schedule", "profile": profile.name,
                     "interval_minutes": config["interval_minutes"],
                     "enabled_by": config.get("enabled_by"), "enabled_at": config.get("enabled_at")}}  # fmt: skip
+                if trigger is not None:  # v03.5.0: the scanner event / periodic run behind it
+                    request.provenance["trigger"]["scheduler_mode"] = trigger
+                if profile is MT5_PROFILE and self._context_enabled(db, context_enabled):
+                    from maq_api.scheduling.runtime import features_from_snapshot
+
+                    request.provenance = {**request.provenance,
+                                          "context_features": features_from_snapshot(market.snapshot)}  # fmt: skip
                 request_id = request.id
                 service.recorder.record(db, EventCategory.ANALYSIS, Severity.INFO,
                                         "analysis_scheduled_run",

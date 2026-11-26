@@ -305,13 +305,33 @@ code reads, add it to the schema too.
   billed cut-off/refusal keeps its tokens (`ProviderOutputError.usage`). The direct DeepSeek API gets
   `request_defaults.thinking` as `thinking.type` (NVIDIA as `chat_template_kwargs.thinking`).
 
+### AI configuration from the UI (v03.5.0, branch techi/v0350-aiconfig; migration `0016_ai_model_registry`)
+- `services/config_versions.py`: generic versioned documents (`config_versions`; immutable content + sha256,
+  ORM listeners + triggers; statuses pending/active/superseded/published/discarded; one active per document).
+  Writes: validate -> permission -> new version -> audit (`config.version_*`, with the diff). Rollback = a NEW
+  version copying a previously applied one (re-validated). Never edit or delete a version row.
+- `services/ai_registry.py` (kind `ai_model`): provider/model, capabilities (descriptive only), timeout, retries
+  (RECORDED ONLY: the live pipeline keeps `max_retries=0`, one call per agent), pricing (a layer of
+  `ai_costs.prices`: default < registry < operator override), USD budgets (daily/monthly, checked in
+  `AnalysisService.usage_limits` next to the call limits; a budget needs a price; a billed call without an
+  estimate makes it uncheckable = refused), enabled, roles. The research generator still reads ONLY the reviewed
+  `research_models.yaml`; `research_options`/`research_entry_yaml` only list/export (status unverified).
+- `services/ai_profiles.py`: prompts (`ai_prompt`, shipped prompt imported as v1), profiles (`ai_profile`),
+  live selection (`ai_profile_selection`/`live`, activation = confirm + reauth). Default = "Current
+  (imported)": account model, shipped prompt, fusion_config.yaml unchanged (byte-identical bodies,
+  `test_ai_config.py::TestByteIdenticalRequests`). Fusion overrides are bounded (>= 2 agreeing agents, regime
+  ratio >= 0.66) and merged for the MT5 engine only; profiles hold no risk, lock, gate or call-limit field.
+- The start-up import (`ai_profiles.import_all`, no operator, one `config.versions_imported` audit entry) runs
+  once; without the rows the analysis behaves as before. The model connection test is free (models list);
+  a billed test needs `confirm_paid`, fresh password + code, the paid gates and the budget (UI does not offer it).
+
 ### Strategy Factory SF-1 (2026-11-23; docs/phase-3/SF_0_AUDIT.md, SF_1_FORMAT_REGISTRY.md)
 - Research only: `maq_api.factory` (format `techi-strategy/1`, registry, spread profile) and
   `routes/factory.py` never backtest, open PAPER or reach a broker. A strategy is a declarative
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head is 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head is 0017_scheduler_context (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter
@@ -339,6 +359,24 @@ code reads, add it to the schema too.
 - SF-2C (v0.3): the MT5 bar spread column is the bar MINIMUM, never an execution cost; fills pay the
   frozen `evidence_spread_profile` of the server and account type (`factory/spread_profile.py`, streamed;
   `engine.SpreadModel`); server time only via `factory/timezone.py` and the recorded D-SF-9 rule.
+
+### Strategy lifecycle + Strategy Manager (v03.5.0; migration 0015_strategy_lifecycle, after 0014_ea_portfolios)
+- `factory/lifecycle.py` (second half): a version's state = its latest `strategy_lifecycle_events` row (append-only,
+  hash-chained, each linked to a `config_audit_events` row), except that the evidence states (registered / backtested /
+  qualification_passed) are DERIVED at read time from `factory_trials` + campaign `results` (never stored, never
+  rewritten), and any recorded backtest FAIL dominates every non-terminal state. Only `EDGES_FROM` exists;
+  `qualification_passed` only from a PASS trial listed as PASS in its campaign's recorded results.
+  `lifecycle_state(version_id)` is the EA bridge interface (fail closed: unknown id raises); bridges register
+  `register_assignment_provider` / `register_trade_counter`.
+- Hold-out (`factory/holdout.py`): once per version (the `claimed` row of `strategy_holdout_evaluations` is committed
+  BEFORE evaluating; UNIQUE version + kind), needs `qualification_passed`, a non-synthetic source needs
+  `MAQ_HOLDOUT_EVALUATION_AUTHORIZED=<version id>`; no route/CLI/job evaluates it and this build ships no real source.
+  A synthetic outcome never makes a version PAPER-eligible. Never read the protected hold-out (>= 2026-08-11T01:30Z).
+- `paper_completed` / `demo_eligible` need >= 8 weeks IN paper_active (paused time excluded) AND >= 100 closed trades
+  of the version's `qualified_paper` portfolio (`ea_trades`: strategy_version_id, closed_at, portfolio_kind; absent =
+  not met). Archive = a lifecycle transition (refused with an active assignment); it changes no count, N or gate.
+- `factory/manager.py`: only `strategy_drafts` rows may be deleted, and only unregistered drafts without evidence or
+  dependents; registered versions, trials, campaigns and their DSR contribution are never deleted. Clone = new draft.
 
 ### Market data provenance (v03.4.8, F-02/F-05/F-06/F-07; migration 0013)
 - `maq_api.market_provenance.AccountIdentity` = server + MASKED login (+ broker company, account kind); the raw
@@ -389,6 +427,40 @@ code reads, add it to the schema too.
   `candidates.allowed_values` (frozen in the pre-registration, rechecked before every call) and appears in the v5
   schema (`contract_v5`) and the ALLOWED_VALUES prompt section: never write a bound by hand in one place only.
   FEEDBACK (call 2+) reads candidate/generation rows only, never a trial or any out-of-sample datum (D-1).
+
+### Research laboratory v03.5 (local; docs/phase-3/SF_RESEARCH_LAB.md)
+- `factory/research_lab.py` composes a closed `LabForm` into a `techi-campaign/1` (generator 5); preview = create(preview)
+  + `generator.preview`, always rolled back; create needs reauth + `approve_budget_usd` = the exact budget + the previewed
+  shas (the request is re-rendered; any difference rolls back). `PAID_GENERATION_FROM_UI` and
+  `SCHEDULED_RESEARCH_RELEASED` are `Final = False`: never add a web route that generates (paid calls: host
+  `--confirm-paid-call` only). Models come from `research_lab.research_models()` (the adapter point; verified entries only).
+- `objective` (v5 only, in the sha, quoted data) is refused when `campaign.objective_problems` finds a date/year, OOS /
+  hold-out / forward period, result/statistic, trial/candidate/campaign reference, percentage/money or an instruction.
+- `factory/cost_models.py`: `techi-cost-profile/1` = read-only view of the recorded Standard evidence (never rewritten);
+  `techi-cost-profile/2` = IC Raw from recorded data only, every assumption labelled verified/unverified, commission
+  3.50/side "public price, not yet verified on an account statement"; recorded (`evidence_cost_model`, never counted in N)
+  only by `maq-api factory raw-cost-model --execute --approve-sha256 <sha>`. Raw in a campaign = explicit `cost_model`
+  with `unverified_assumptions_acknowledged`; absent = Standard, the earlier body byte for byte.
+- Release post-checks: append-only histories are checked as prefix + ">= N" (`tools/release/postcheck_helpers.py`),
+  never "== exactly these".
+### TECHI EA bridge (v03.5.0, local; work/specs/TECHI_EA_PROTOCOL_V1.md; migration 0014_ea_portfolios)
+- `maq_core.ea_protocol` is the only canonical JSON / digest / HMAC implementation (Python `json.dumps`
+  sort_keys, compact, `ensure_ascii=False`; key = decoded hex of the key file). The published vectors
+  `tests/fixtures/ea_protocol_vectors.json` are shared with the MQL5 EA: a change is a new protocol version.
+- Gateway (`maq_mt5_gateway.ea`): `POST /admin/ea/manifest|command|context` (ADMIN token) validate, number
+  (manifest+command share one per-portfolio stream, context one per symbol; persisted BEFORE the write),
+  sign and write atomically into `MQL5/Files/techi`; `GET /ea/status`, `GET /ea/ledger/{portfolio}` (read
+  token). The key only from `MAQ_EA_HMAC_KEY_FILE` (opt-in `compose.onprem.mt5-ea.yaml`); without it every
+  EA write is 503. Never log or return the key; never add an order route; demo refused while locked.
+- api (`maq_api.ea`, `routes/ea.py`): append-only `ea_portfolios`/`ea_assignments`/`ea_events`/`ea_trades`.
+  experimental_paper = any registered version, flagged `not_qualification` (never a factory trial, DSR,
+  hold-out or AI Fusion PAPER row); qualified_paper only when `ea.lifecycle.lifecycle_state` is
+  `qualified_paper_eligible` (`unknown` refuses; re-checked at every start); demo refused while any
+  `maq_core.safety` lock holds; REAL does not exist; AI_FUSION never runs in the EA. Risk/sessions only
+  tighten the version. start/resume and configuration need reauth; pause/stop/emergency_stop do not
+  (risk-reducing). GET handlers read the DB and the importer's memory only (no gateway call).
+- Gateway `/status` reports `account_company` (MT5 `account_info().company`); the api identity uses it.
+  The trade-server offset is re-detected after every successful admin login (`clock.KNOWN_SERVER_RULES`).
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

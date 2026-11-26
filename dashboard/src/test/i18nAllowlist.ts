@@ -27,4 +27,13 @@ export const SAME_IN_BOTH_ALLOWED = new Set([
   "Equity (OOS)", "Drawdown % (OOS)", "Slippage", "Swap", "Snapshot (host)", "SNAPSHOT {hash}", "Binance …",
   "M5 σ bps", "Spread p50", "ping {ms} ms", "spread", "slippage", "drawdown {pct}", "SIM", "REAL",
   "Spread: {v}.", "Slippage: {v}.",
+  // v03.5: broker account type + versioned format ids
+  "IC Raw (techi-cost-profile/2)", "IC Standard (techi-cost-profile/1)",
+  "Draft", "TF", "Hold-out", "PAPER", "{action}: {name}",
+  // v03.5.0 Trading Control Center: protocol terms
+  "HEARTBEAT OK", "Heartbeat", "{action}: {id}",
+  // v03.5.0 AI Profiles: trading-style names and a pure placeholder label
+  "Live", "LIVE v{v}", "Scalping", "Swing", "{kind} · {key}",
+  // v03.5.0 AI Scheduler: units and trading terms
+  "{n} min", "HOLD %", "BUY / SELL / HOLD",
 ]);

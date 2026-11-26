@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -36,6 +37,8 @@ from maq_core.config import AppConfig, ConfigError, load_config
 from maq_core.safety import RefusalRecord
 from maq_risk.kill_switch import KillSwitch
 
+log = logging.getLogger(__name__)
+
 PREFERENCES_KEY = "preferences"
 
 
@@ -49,10 +52,17 @@ class AppContext:
     analysis: AnalysisService = field(init=False)
     gateway_admin: Any = field(init=False)  # services.mt5_accounts.GatewayAdmin (ADR-0018 §5)
     mt5_reconciler: Any = field(init=False)
+    ea_gateway: Any = field(init=False)  # ea.gateway.EaGateway (v03.5.0 TECHI EA bridge)
+    ea_importer: Any = field(init=False)  # ea.importer.EaImporter
+    # ea.context_sender.EaContextSender: the scheduler's ContextSender for techi-ai-context/1
+    ea_context_sender: Any = field(init=False)
     # v03.4.8 F-01: the one MT5 account transition state (activation + reconcile share it)
     mt5_transitions: Any = field(init=False)  # services.account_transition.AccountTransitions
     scheduler: Any = field(init=False)  # services.analysis_schedule.AnalysisScheduler
     strategy: Any = field(init=False)  # services.crypto_strategy.CryptoStrategy (crypto phase 2)
+    # v03.5.0: the EA bridge's techi-ai-context/1 transport (scheduling.context.ContextSender);
+    # the default sends nothing. The bridge branch replaces it with the gateway client.
+    context_sender: Any = field(init=False, default=None)
     auth: AuthService = field(init=False)
     build: BuildInfo = field(init=False)
     head: HeadWatcher = field(init=False)
@@ -108,6 +118,17 @@ class AppContext:
             url=settings.gateway_url, admin_token=settings.gateway_admin_token,
             read_token=settings.gateway_token, verify=settings.gateway_ca_bundle or True,
         )  # fmt: skip
+        from maq_api.ea.gateway import EaGateway
+        from maq_api.ea.importer import EaImporter
+
+        context.ea_gateway = EaGateway(
+            url=settings.gateway_url, admin_token=settings.gateway_admin_token,
+            read_token=settings.gateway_token, verify=settings.gateway_ca_bundle or True,
+        )  # fmt: skip
+        context.ea_importer = EaImporter(database, context.ea_gateway)
+        from maq_api.ea.context_sender import EaContextSender
+
+        context.ea_context_sender = EaContextSender(database, context.ea_gateway)
         context.mt5_transitions = AccountTransitions()
         context.mt5_reconciler = Mt5Reconciler(
             database, context.gateway_admin, lambda: context.auth.store(),
@@ -121,6 +142,10 @@ class AppContext:
         from maq_api.services.analysis_schedule import AnalysisScheduler
 
         context.scheduler = AnalysisScheduler(context)
+        # v03.5.0 integration: the scheduler's techi-ai-context/1 transport is the EA bridge. It sends
+        # nothing unless the gateway admin route is configured AND an active HYBRID EA assignment
+        # exists for the symbol (none today); the scheduler's context pass is off by default.
+        context.context_sender = context.ea_context_sender
         from maq_api.services.crypto_strategy import CryptoStrategy
 
         context.strategy = CryptoStrategy(context)
@@ -245,6 +270,14 @@ class AppContext:
                     f"database schema is at {current or 'none'}, this build needs {head}: "
                     "run `maq-api db upgrade` (the migrate service) first"
                 )
+        imported: int | None = None
+        try:  # v03.5.0: the current AI configuration as versioned documents (once; idempotent)
+            from maq_api.services import ai_profiles
+
+            with self.database.session() as session:
+                imported = ai_profiles.import_all(session, self.settings.project_root)
+        except Exception:  # without the rows the analysis behaves exactly as before
+            log.exception("could not import the current AI configuration")
         with self.database.session() as session:
             self.monitor.set_instruments(tuple(self.preferences(session).instruments))
             self.sync_agents(session)
@@ -258,7 +291,7 @@ class AppContext:
                 f"maq-api {self.build.build} started (monitoring and analysis only, execution DISABLED)",
                 details={"database": self.database.backend, "commit": self.build.commit,
                          "branch": self.build.branch, "interrupted_requests": interrupted,
-                         "ai_costs_updated": costed},
+                         "ai_costs_updated": costed, "ai_config_imported": imported},
             )  # fmt: skip
 
     def agent_definitions(self, session: Session) -> list[AgentDefinition]:

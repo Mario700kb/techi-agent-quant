@@ -1019,3 +1019,356 @@ def _assignment_append_only(*_: Any) -> None:
 
 event.listen(StrategyAssignment, "before_update", _assignment_append_only)
 event.listen(StrategyAssignment, "before_delete", _assignment_append_only)
+
+
+# =========================================================================== 0015 strategy lifecycle
+# v03.5.0 (factory/lifecycle.py): the lifecycle of a registered strategy version. Its state is DERIVED
+# from the recorded evidence (registered / backtested / qualification_failed / qualification_passed) and
+# from these append-only operator transitions (hash-chained, each linked to a ``config_audit_events``
+# event). ``strategy_holdout_evaluations`` is the persisted once-only guard of the hold-out evaluation
+# (UNIQUE version + kind). ``strategy_drafts`` are research drafts that are NOT registered versions: the
+# only Strategy Factory records that may be deleted (manager.delete_draft refuses any draft that is
+# registered, has evidence or has dependents). No foreign key points at an operator or an audit event
+# (an ON DELETE SET NULL would rewrite append-only rows).
+LIFECYCLE_STATES = (
+    "draft", "registered", "backtested", "qualification_failed", "qualification_passed",
+    "holdout_pending", "holdout_validated", "experimental_paper", "qualified_paper_eligible",
+    "paper_active", "paper_paused", "paper_completed", "demo_eligible", "disabled", "archived",
+)  # fmt: skip
+_STATE_LIST = ", ".join(f"'{s}'" for s in LIFECYCLE_STATES)
+
+
+class StrategyLifecycleEvent(Base):
+    """One recorded lifecycle transition of a strategy version (append-only, hash-chained)."""
+
+    __tablename__ = "strategy_lifecycle_events"
+    __table_args__ = (
+        CheckConstraint(f"from_state IN ({_STATE_LIST})", name="ck_lifecycle_from_state"),
+        CheckConstraint(f"to_state IN ({_STATE_LIST})", name="ck_lifecycle_to_state"),
+        Index("ix_strategy_lifecycle_version", "strategy_version_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    strategy_version_id: Mapped[str] = mapped_column(ForeignKey("factory_strategy_versions.id"))
+    action: Mapped[str] = mapped_column(String(32))
+    from_state: Mapped[str] = mapped_column(String(32))
+    to_state: Mapped[str] = mapped_column(String(32))
+    reason: Mapped[str] = mapped_column(Text)
+    actor: Mapped[str | None] = mapped_column(String(64))
+    audit_event_id: Mapped[int | None] = mapped_column(Integer)
+    details: Mapped[dict[str, Any]]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    prev_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    row_hash: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+class StrategyHoldoutEvaluation(Base):
+    """The once-only hold-out guard: ``claimed`` before the evaluation, ``completed`` with its outcome."""
+
+    __tablename__ = "strategy_holdout_evaluations"
+    __table_args__ = (
+        UniqueConstraint("strategy_version_id", "kind", name="uq_strategy_holdout_once"),
+        CheckConstraint("kind IN ('claimed', 'completed')", name="ck_strategy_holdout_kind"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    strategy_version_id: Mapped[str] = mapped_column(ForeignKey("factory_strategy_versions.id"))
+    kind: Mapped[str] = mapped_column(String(16))
+    outcome: Mapped[str | None] = mapped_column(String(16))  # validated | failed (completed only)
+    synthetic: Mapped[bool] = mapped_column(Boolean, default=False)
+    actor: Mapped[str | None] = mapped_column(String(64))
+    details: Mapped[dict[str, Any]]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class StrategyDraft(Base):
+    """A research draft (never a registered version): e.g. a clone of a version with a new label."""
+
+    __tablename__ = "strategy_drafts"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    strategy_id: Mapped[str] = mapped_column(String(48), index=True)
+    version_label: Mapped[str] = mapped_column(String(16))
+    spec: Mapped[dict[str, Any]]
+    spec_sha256: Mapped[str] = mapped_column(String(64), index=True)  # the version id it would get
+    source_version_id: Mapped[str | None] = mapped_column(
+        ForeignKey("factory_strategy_versions.id")
+    )
+    source_draft_id: Mapped[str | None] = mapped_column(String(32))  # no FK: no self-reference
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+def _lifecycle_append_only(*_: Any) -> None:
+    raise RuntimeError("strategy lifecycle records are append-only")
+
+
+for _lc_model in (StrategyLifecycleEvent, StrategyHoldoutEvaluation):
+    event.listen(_lc_model, "before_update", _lifecycle_append_only)
+    event.listen(_lc_model, "before_delete", _lifecycle_append_only)
+# --------------------------------------------------------------------------- TECHI EA bridge (0014)
+EA_PORTFOLIO_KINDS = ("experimental_paper", "qualified_paper", "demo")
+EA_TRADING_MODES = ("STRATEGY_ONLY", "HYBRID")
+EA_ASSIGNMENT_STATUSES = ("active", "withdrawn")
+
+
+class EaPortfolio(Base):
+    """A virtual EA portfolio (append-only; archiving is an ``ea_events`` row). ``id`` is the
+    protocol ``portfolio_id`` (``^[a-z0-9][a-z0-9-]{2,47}$``), the EA's file name."""
+
+    __tablename__ = "ea_portfolios"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('experimental_paper', 'qualified_paper', 'demo')",
+            name="ck_ea_portfolios_kind",
+        ),
+        CheckConstraint("initial_capital > 0", name="ck_ea_portfolios_capital"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(24))
+    initial_capital: Mapped[float] = mapped_column(Float)
+    currency: Mapped[str] = mapped_column(String(3))
+    created_by: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    details: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class EaAssignment(Base):
+    """One assignment event of a strategy version to an EA portfolio (append-only). The latest row
+    of a portfolio is its current assignment; ``withdrawn`` ends it."""
+
+    __tablename__ = "ea_assignments"
+    __table_args__ = (
+        CheckConstraint(
+            "mode IN ('experimental_paper', 'qualified_paper', 'demo')",
+            name="ck_ea_assignments_mode",
+        ),
+        CheckConstraint(
+            "trading_mode IN ('STRATEGY_ONLY', 'HYBRID')", name="ck_ea_assignments_trading_mode"
+        ),
+        CheckConstraint("status IN ('active', 'withdrawn')", name="ck_ea_assignments_status"),
+        Index("ix_ea_assignments_portfolio", "portfolio_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    portfolio_id: Mapped[str] = mapped_column(ForeignKey("ea_portfolios.id"))
+    strategy_version_id: Mapped[str] = mapped_column(ForeignKey("factory_strategy_versions.id"))
+    mode: Mapped[str] = mapped_column(String(24))
+    trading_mode: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    symbol: Mapped[str] = mapped_column(String(32))
+    risk_policy: Mapped[dict[str, Any]]
+    sessions: Mapped[dict[str, Any]]
+    costs: Mapped[dict[str, Any]]
+    manifest_hours: Mapped[int] = mapped_column(Integer, default=24)
+    valid_until: Mapped[datetime | None]
+    qualification: Mapped[str] = mapped_column(String(32))
+    requested_by: Mapped[str | None] = mapped_column(String(64))
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    details: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class EaEvent(Base):
+    """Append-only control record of an EA portfolio: archive, control actions and their delivery
+    to the gateway (``seq``/``digest`` of the signed file), refusals."""
+
+    __tablename__ = "ea_events"
+    __table_args__ = (Index("ix_ea_events_portfolio", "portfolio_id", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    portfolio_id: Mapped[str] = mapped_column(ForeignKey("ea_portfolios.id"))
+    assignment_id: Mapped[int | None] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(16))  # archive | control
+    action: Mapped[str] = mapped_column(String(24))
+    outcome: Mapped[str] = mapped_column(String(16))  # recorded | delivered | failed | refused
+    seq: Mapped[int | None] = mapped_column(BigInteger)
+    digest: Mapped[str | None] = mapped_column(String(64))
+    file_id: Mapped[str | None] = mapped_column(String(36))  # manifest_id / command_id
+    valid_until: Mapped[datetime | None]
+    requested_by: Mapped[str | None] = mapped_column(String(64))
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    details: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class EaStatusSnapshot(Base):
+    """EA telemetry (``techi-ea-status/1``) as imported from the gateway (throttled history)."""
+
+    __tablename__ = "ea_status_snapshots"
+    __table_args__ = (Index("ix_ea_status_snapshots_portfolio", "portfolio_id", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    portfolio_id: Mapped[str] = mapped_column(String(48))
+    received_at: Mapped[datetime] = mapped_column(default=utcnow)
+    heartbeat_at: Mapped[datetime | None]
+    state: Mapped[str | None] = mapped_column(String(24))
+    digest: Mapped[str] = mapped_column(String(64))
+    body: Mapped[dict[str, Any]]
+
+
+class EaTrade(Base):
+    """One closed VIRTUAL trade of the EA's ledger (append-only, imported once per trade_seq).
+    Experimental/qualified PAPER results: never a Strategy Factory trial, never counted in DSR."""
+
+    __tablename__ = "ea_trades"
+    __table_args__ = (UniqueConstraint("portfolio_id", "trade_seq", name="uq_ea_trades_seq"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    portfolio_id: Mapped[str] = mapped_column(String(48))
+    trade_seq: Mapped[int] = mapped_column(BigInteger)
+    ticket: Mapped[str] = mapped_column(String(64))
+    side: Mapped[str] = mapped_column(String(4))
+    volume: Mapped[float] = mapped_column(Float)
+    entry_price: Mapped[float] = mapped_column(Float)
+    entry_time: Mapped[datetime]
+    exit_price: Mapped[float] = mapped_column(Float)
+    exit_time: Mapped[datetime]
+    exit_reason: Mapped[str] = mapped_column(String(16))
+    gross: Mapped[float] = mapped_column(Float)
+    commission: Mapped[float] = mapped_column(Float)
+    swap: Mapped[float] = mapped_column(Float)
+    slippage_cost: Mapped[float] = mapped_column(Float)
+    net: Mapped[float] = mapped_column(Float)
+    balance_after: Mapped[float] = mapped_column(Float)
+    manifest_id: Mapped[str] = mapped_column(String(64))
+    version_id: Mapped[str] = mapped_column(String(64))
+    bar_open_time: Mapped[datetime]
+    imported_at: Mapped[datetime] = mapped_column(default=utcnow)
+    raw: Mapped[dict[str, Any]]
+
+
+def _ea_append_only(mapper: Any, *_: Any) -> None:
+    raise RuntimeError(f"{mapper.local_table.name} is append-only")
+
+
+for _ea_model in (EaPortfolio, EaAssignment, EaEvent, EaTrade):
+    event.listen(_ea_model, "before_update", _ea_append_only)
+    event.listen(_ea_model, "before_delete", _ea_append_only)
+# v03.5.0 (migration 0016_ai_model_registry): versioned configuration documents
+# (``services/config_versions.py``). A version's identity and content never change; only its
+# status moves (pending -> active -> superseded, pending -> discarded; library kinds are
+# ``published`` at once). One active version per (kind, doc_key).
+CONFIG_VERSION_STATUSES = ("pending", "active", "superseded", "published", "discarded")
+
+
+class ConfigVersion(Base):
+    __tablename__ = "config_versions"
+    __table_args__ = (
+        UniqueConstraint("kind", "doc_key", "version", name="uq_config_versions_kind_key_version"),
+        CheckConstraint(
+            "status IN ('pending', 'active', 'superseded', 'published', 'discarded')",
+            name="ck_config_versions_status",
+        ),
+        CheckConstraint("version >= 1", name="ck_config_versions_version"),
+        Index("uq_config_versions_one_active", "kind", "doc_key", unique=True,
+              postgresql_where=text("status = 'active'"), sqlite_where=text("status = 'active'")),
+        Index("ix_config_versions_kind_status", "kind", "status"),
+    )  # fmt: skip
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(32))
+    doc_key: Mapped[str] = mapped_column(String(64))
+    version: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16))
+    content: Mapped[dict[str, Any]]
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    parent_version: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("operators.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None]
+    decided_by: Mapped[str | None] = mapped_column(ForeignKey("operators.id", ondelete="SET NULL"))
+
+
+IMMUTABLE_VERSION_FIELDS = ("kind", "doc_key", "version", "content", "content_sha256",
+                            "parent_version", "created_at")  # fmt: skip
+
+
+def _config_version_immutable(_: Any, __: Any, target: ConfigVersion) -> None:
+    from sqlalchemy import inspect as sa_inspect
+
+    state = sa_inspect(target)
+    changed = [f for f in IMMUTABLE_VERSION_FIELDS if state.attrs[f].history.has_changes()]
+    if changed:
+        raise RuntimeError(f"config_versions: {', '.join(changed)} never change")
+
+
+def _config_version_no_delete(*_: Any) -> None:
+    raise RuntimeError("config_versions rows are never deleted")
+
+
+event.listen(ConfigVersion, "before_update", _config_version_immutable)
+event.listen(ConfigVersion, "before_delete", _config_version_no_delete)
+# =========================================================================== 0017 scheduler context
+# v03.5.0 (scheduler modes, local): the techi-ai-context/1 objects built from analysis runs and the
+# deterministic scanner's event log. Neither is a trading record: a context never authorizes a
+# trade by itself (the EA's HYBRID rule does), and a scanner event never starts anything on its own.
+CONTEXT_STATES = ("ACTIONABLE", "WATCH", "HOLD")
+
+
+class AiMarketContext(Base):
+    """One ``techi-ai-context/1`` body per analysis request (TECHI EA protocol v1, section 8).
+
+    ``body`` is exactly what the EA bridge sends (the gateway adds seq/issued_at/digest/hmac);
+    ``details`` holds the standardized HOLD reasons, the risk status and the checks. The body, its
+    state and timestamps never change after insert; only ``delivery`` (the sender's answer) does.
+    """
+
+    __tablename__ = "ai_market_contexts"
+    __table_args__ = (
+        CheckConstraint("state IN ('ACTIONABLE', 'WATCH', 'HOLD')", name="ck_ai_contexts_state"),
+        Index("ix_ai_contexts_symbol_created", "symbol", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # = body.context_id
+    symbol: Mapped[str] = mapped_column(String(32))
+    request_id: Mapped[str] = mapped_column(String(64), unique=True)  # = body.analysis_id
+    run_id: Mapped[str | None] = mapped_column(String(64))
+    state: Mapped[str] = mapped_column(String(12))
+    body: Mapped[dict[str, Any]]
+    details: Mapped[dict[str, Any] | None]
+    market_data_at: Mapped[datetime | None]
+    analysed_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+    delivery: Mapped[dict[str, Any] | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+def _context_immutable(_mapper: Any, _connection: Any, target: AiMarketContext) -> None:
+    from sqlalchemy import inspect
+
+    state = inspect(target)
+    changed = [a.key for a in state.attrs if a.key != "delivery" and a.history.has_changes()]
+    if changed:
+        raise RuntimeError(f"ai_market_contexts: {', '.join(changed)} never change after insert")
+
+
+event.listen(AiMarketContext, "before_update", _context_immutable)
+event.listen(AiMarketContext, "before_delete", _assignment_append_only)
+
+
+class SchedulerScanEvent(Base):
+    """A deterministic scanner event (no AI call) and, for a trigger candidate, the gate's decision."""
+
+    __tablename__ = "scheduler_scan_events"
+    __table_args__ = (
+        Index("ix_scan_events_created", "created_at"),
+        Index("ix_scan_events_kind_created", "kind", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    dedup_key: Mapped[str] = mapped_column(String(200), unique=True)
+    symbol: Mapped[str] = mapped_column(String(32))
+    timeframe: Mapped[str | None] = mapped_column(String(8))
+    kind: Mapped[str] = mapped_column(String(32))
+    direction: Mapped[str | None] = mapped_column(String(8))
+    at: Mapped[datetime]
+    bar_time: Mapped[datetime | None]
+    detail: Mapped[dict[str, Any] | None]
+    decision: Mapped[str | None] = mapped_column(String(32))  # gate code when it was the trigger
+    mode: Mapped[str] = mapped_column(String(24))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)

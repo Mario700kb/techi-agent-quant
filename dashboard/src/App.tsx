@@ -4,7 +4,11 @@ import { EmptyState } from "./components/ui";
 import { AuthGate } from "./lib/auth";
 import { PreferencesProvider } from "./lib/preferences";
 import { AgentsPage } from "./pages/Agents";
+import { AiModelsPage } from "./pages/AiModels";
+import { AiProfilesPage } from "./pages/AiProfiles";
 import { AiProvidersPage } from "./pages/AiProviders";
+import { ControlPage } from "./pages/Control";
+import { ConfigHistoryPage } from "./pages/ConfigHistory";
 import { FactoryPage } from "./pages/Factory";
 import { HealthPage } from "./pages/Health";
 import { Mt5Page } from "./pages/Mt5";
@@ -13,6 +17,7 @@ import { OverviewPage } from "./pages/Overview";
 import { RiskPage } from "./pages/Risk";
 import { RouterPage } from "./pages/Router";
 import { RunPage } from "./pages/Run";
+import { SchedulerPage } from "./pages/Scheduler";
 import { SettingsPage } from "./pages/Settings";
 import { SignalsPage } from "./pages/Signals";
 import { TradingPage } from "./pages/Trading";
@@ -30,13 +35,18 @@ export function App() {
           <Route path="/factory" element={<FactoryPage />} />
           <Route path="/mt5" element={<Mt5Page />} />
           <Route path="/router" element={<RouterPage />} />
+          <Route path="/scheduler" element={<SchedulerPage />} />
           <Route path="/signals" element={<SignalsPage />} />
           <Route path="/signals/:signalId" element={<SignalsPage />} />
           <Route path="/risk" element={<RiskPage />} />
           <Route path="/trading" element={<TradingPage />} />
+          <Route path="/control" element={<ControlPage />} />
           <Route path="/health" element={<HealthPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/ai-providers" element={<AiProvidersPage />} />
+          <Route path="/settings/ai-models" element={<AiModelsPage />} />
+          <Route path="/settings/ai-profiles" element={<AiProfilesPage />} />
+          <Route path="/settings/config-history" element={<ConfigHistoryPage />} />
           <Route path="/settings/mt5-accounts" element={<Mt5AccountsPage />} />
           <Route path="*" element={<EmptyState title="Page not found" />} />
         </Routes>

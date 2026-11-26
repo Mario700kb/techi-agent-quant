@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { AiCostSummary, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview,
+import type { AiCostSummary, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   AiAccountSettings,
   AiAccountsView,
@@ -17,6 +17,16 @@ import type { AiCostSummary, BarsView, LiveTicksView, FactoryCostProfile, Factor
   Mt5AccountView,
   Reauth,
   RouterAssignmentOutcome,
+  EaAction,
+  EaAssignment,
+  EaControlOutcome,
+  EaEquity,
+  EaKind,
+  EaOverview,
+  EaPortfolioDetail,
+  EaRisk,
+  EaTrade,
+  EaTradingMode,
   RouterStatus,
   SignalPaperView,
   SymbolDiagnosticsView,
@@ -53,6 +63,16 @@ import type { AiCostSummary, BarsView, LiveTicksView, FactoryCostProfile, Factor
   CryptoHealth,
   CryptoInstrumentView,
   CryptoStrategyView,
+  AiModelEntry,
+  AiModelsView,
+  AiModelTestResult,
+  AiProfileContent,
+  AiProfilesView,
+  AiResearchExport,
+  ConfigDiffView,
+  ConfigHistoryView,
+  ConfigKindsView,
+  ConfigVersionView,
 } from "./types";
 
 export const API_BASE = "/api/v1";
@@ -179,6 +199,8 @@ export const api = {
   aiCosts: () => get<AiCostSummary>("/ai-costs"),
   factoryStrategies: () => get<FactoryStrategies>("/factory/strategies"),
   factoryResearch: () => get<ResearchOverview>("/factory/research"),
+  factoryLab: () => get<LabOptions>("/factory/lab"),
+  factoryCostModels: () => get<CostModelsView>("/factory/cost-models"),
   factoryVersion: (id: string) => get<FactoryVersionDetail>(`/factory/versions/${encodeURIComponent(id)}`),
   factoryCostProfile: (instrument: string) => get<FactoryCostProfile>("/factory/cost-profile", { instrument }),
   factoryCostProfiles: (instrument: string) => get<FactoryStoredProfile[]>("/factory/cost-profiles", { instrument }),
@@ -234,6 +256,11 @@ export const aiConfig = {
   createCampaign: (reauth: Reauth, preregistration: Record<string, unknown>) =>
     request<{ campaign: string; id: number; preregistration_sha256: string; prior_runs_at_creation: number }>(
       "POST", "/factory/campaigns", undefined, { ...reauth, preregistration }),
+  /** v03.5: compose and preview (rolled back on the server: nothing recorded, reserved or sent). */
+  labPreview: (form: LabForm) => request<LabPreview>("POST", "/factory/lab/preview", undefined, { form }),
+  /** v03.5: create the previewed campaign (reauth + the exact budget approval). It never starts a generation. */
+  labCreate: (reauth: Reauth, form: LabForm, approve_budget_usd: number, preregistration_sha256: string, request_sha256: string) =>
+    request<LabCreated>("POST", "/factory/lab/campaigns", undefined, { ...reauth, form, approve_budget_usd, preregistration_sha256, request_sha256 }),
   registerCandidates: (reauth: Reauth, campaign: string) =>
     request<{ campaign: string; candidates: Array<Record<string, unknown>> }>("POST", `/factory/campaigns/${encodeURIComponent(campaign)}/register`, undefined, { ...reauth }),
   freezeCampaign: (reauth: Reauth, campaign: string) =>
@@ -284,8 +311,89 @@ export const mt5Config = {
  * DISABLED assignment. There is intentionally no function that requests another mode: while the
  * execution locks hold the server refuses it anyway, and the dashboard never offers it.
  */
+/** v03.5.0 Strategy Manager: GETs read; every POST needs reauth (records only, never a broker). */
+export const managerApi = {
+  list: (filters: ManagerFilters) => get<ManagerList>("/factory/manager", { ...filters }),
+  version: (id: string) => get<ManagerVersionDetail>(`/factory/manager/versions/${encodeURIComponent(id)}`),
+  compare: (ids: string[]) => get<{ versions: CompareVersion[] }>("/factory/manager/compare", { ids: ids.join(",") }),
+  lifecycle: (id: string) => get<LifecycleView>(`/factory/lifecycle/${encodeURIComponent(id)}`),
+  draft: (id: string) => get<DraftDetail>(`/factory/drafts/${encodeURIComponent(id)}`),
+  transition: (id: string, action: LifecycleAction, reason: string, reauth: Reauth) =>
+    request<{ event: number; from: string; to: string; lifecycle: LifecycleView }>("POST", `/factory/lifecycle/${encodeURIComponent(id)}`, undefined, { action, reason, ...reauth }),
+  bulk: (ids: string[], action: "archive" | "restore" | "disable", reason: string, reauth: Reauth) =>
+    request<{ done: Array<{ version_id: string; to: string; event: number }> }>("POST", "/factory/manager/bulk", undefined, { ids, action, reason, ...reauth }),
+  clone: (sourceId: string, version: string, note: string, reauth: Reauth) =>
+    request<DraftDetail>("POST", "/factory/drafts", undefined, { source_id: sourceId, version, note, ...reauth }),
+  deleteDraft: (id: string, reauth: Reauth) =>
+    request<{ deleted: DraftRow }>("POST", `/factory/drafts/${encodeURIComponent(id)}/delete`, undefined, { ...reauth }),
+};
+
+export const schedulerApi = {
+  view: () => get<SchedulerView>("/scheduler"),
+  holdAnalytics: (days: number) => get<HoldAnalytics>(`/scheduler/hold-analytics?days=${days}`),
+  update: (reauth: Reauth, changes: SchedulerChanges) => request<SchedulerView>("PUT", "/scheduler/settings", undefined, { ...changes, ...reauth }),
+};
+
 export const routerApi = {
   status: () => get<RouterStatus>("/router"),
   recordDisabled: (reauth: Reauth, versionId: string, reason: string) =>
     request<RouterAssignmentOutcome>("POST", "/router/assignments", undefined, { version_id: versionId, mode: "disabled", reason, ...reauth }),
+};
+
+/**
+ * Trading Control Center (v03.5.0): TECHI EA PAPER portfolios. Control actions write manifest/command
+ * files for the EA's VIRTUAL ledger through the gateway; there is no broker order route.
+ */
+const eaPortfolio = (id: string) => `/ea/portfolios/${encodeURIComponent(id)}`;
+export const eaApi = {
+  overview: () => get<EaOverview>("/ea"),
+  portfolio: (id: string) => get<EaPortfolioDetail>(eaPortfolio(id)),
+  trades: (id: string) => get<{ portfolio_id: string; currency: string; virtual: true; trades: EaTrade[] }>(`${eaPortfolio(id)}/ledger`),
+  equity: (id: string) => get<EaEquity>(`${eaPortfolio(id)}/equity`),
+  create: (reauth: Reauth, body: { portfolio_id: string; name: string; kind: EaKind; initial_capital: number; currency: string; reason: string }) =>
+    request<{ portfolio_id: string }>("POST", "/ea/portfolios", undefined, { ...body, ...reauth }),
+  archive: (reauth: Reauth, id: string, reason: string) =>
+    request<{ portfolio_id: string }>("POST", `${eaPortfolio(id)}/archive`, undefined, { reason, ...reauth }),
+  assign: (reauth: Reauth, id: string, body: { version_id: string; trading_mode: EaTradingMode; risk?: Partial<EaRisk>; manifest_hours?: number; reason: string }) =>
+    request<{ assignment: EaAssignment; created: boolean }>("POST", `${eaPortfolio(id)}/assignments`, undefined, { ...body, ...reauth }),
+  withdraw: (reauth: Reauth, id: string, reason: string) =>
+    request<{ assignment: EaAssignment }>("POST", `${eaPortfolio(id)}/assignments/withdraw`, undefined, { reason, ...reauth }),
+  control: (reauth: Reauth, id: string, action: EaAction, reason: string) =>
+    request<EaControlOutcome>("POST", `${eaPortfolio(id)}/control`, undefined, { action, reason, ...reauth }),
+};
+
+const seg = (value: string | number) => encodeURIComponent(String(value));
+
+/**
+ * v03.5.0 Settings → AI Models / AI Profiles / Configuration history. Every write is a new
+ * version on the server (audited, reversible by a rollback) and carries the reauth. No key ever
+ * passes here. The connection test is the free one only (paid: false); the dashboard never
+ * offers the billed test.
+ */
+export const aiRegistry = {
+  models: () => get<AiModelsView>("/config/ai-models"),
+  createModel: (reauth: Reauth, entry: AiModelEntry, note?: string) =>
+    request<ConfigVersionView>("POST", "/config/ai-models", undefined, { entry, apply: true, note, ...reauth }),
+  updateModel: (key: string, baseVersion: number | null, reauth: Reauth, entry: AiModelEntry, note?: string) =>
+    request<ConfigVersionView>("PUT", `/config/ai-models/${seg(key)}`, undefined, { entry, base_version: baseVersion, apply: true, note, ...reauth }),
+  testModel: (key: string, reauth: Reauth) =>
+    request<AiModelTestResult & { key: string }>("POST", `/config/ai-models/${seg(key)}/test`, undefined, { paid: false, ...reauth }),
+  researchEntry: (key: string) => get<AiResearchExport>(`/config/ai-models/${seg(key)}/research-entry`),
+  profiles: () => get<AiProfilesView>("/config/ai-profiles"),
+  saveProfile: (key: string, baseVersion: number | null, reauth: Reauth, profile: AiProfileContent, note?: string) =>
+    request<ConfigVersionView>("POST", `/config/ai-profiles/${seg(key)}`, undefined, { profile, base_version: baseVersion, note, ...reauth }),
+  activateProfile: (key: string, version: number, reauth: Reauth) =>
+    request<ConfigVersionView>("POST", `/config/ai-profiles/${seg(key)}/activate`, undefined, { version, confirm: true, ...reauth }),
+  savePrompt: (key: string, baseVersion: number | null, reauth: Reauth, text: string, note?: string) =>
+    request<ConfigVersionView>("POST", `/config/ai-prompts/${seg(key)}`, undefined, { text, base_version: baseVersion, note, ...reauth }),
+  kinds: () => get<ConfigKindsView>("/config/versions"),
+  history: (kind: string, key: string) => get<ConfigHistoryView>(`/config/versions/${seg(kind)}/${seg(key)}`),
+  version: (kind: string, key: string, version: number) => get<ConfigVersionView>(`/config/versions/${seg(kind)}/${seg(key)}/${seg(version)}`),
+  diff: (kind: string, key: string, a: number, b: number) => get<ConfigDiffView>(`/config/versions/${seg(kind)}/${seg(key)}/diff`, { a, b }),
+  activateVersion: (kind: string, key: string, version: number, reauth: Reauth) =>
+    request<ConfigVersionView>("POST", `/config/versions/${seg(kind)}/${seg(key)}/${seg(version)}/activate`, undefined, { confirm: true, ...reauth }),
+  discardVersion: (kind: string, key: string, version: number, reauth: Reauth) =>
+    request<ConfigVersionView>("POST", `/config/versions/${seg(kind)}/${seg(key)}/${seg(version)}/discard`, undefined, { ...reauth }),
+  rollback: (kind: string, key: string, toVersion: number, reauth: Reauth) =>
+    request<ConfigVersionView>("POST", `/config/versions/${seg(kind)}/${seg(key)}/rollback`, undefined, { to_version: toVersion, confirm: true, ...reauth }),
 };

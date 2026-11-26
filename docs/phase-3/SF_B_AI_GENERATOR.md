@@ -73,7 +73,9 @@ live AI scheduler never reads it (its models come from the AI accounts, its pric
   absolute code ceilings `ABSOLUTE_MAX_USD` 8.00 and `ABSOLUTE_MAX_OUTPUT_TOKENS` 64 000. `max_calls` (2)
   and `max_candidates` (10) are never raised. The operator approves the exact amount at creation:
   `maq-api factory campaign-create --approve-budget-usd 6.00 < prereg.json`; without the flag, or with
-  another amount, creation is refused. The HTTP route never approves one. `campaign-preview` prints
+  another amount, creation is refused. The HTTP route `POST /factory/campaigns` never approves one; v03.5:
+  the research laboratory route `POST /factory/lab/campaigns` takes the exact amount after reauth
+  (`approve_budget_usd`, docs/phase-3/SF_RESEARCH_LAB.md). Paid generation stays host-only. `campaign-preview` prints
   `budget_approval_required` and needs no approval (nothing is recorded).
 - **Transport.** A profile with `streaming_recommended` (Fable 5.2) sends the same body through
   `messages.stream` and waits for the final message: still one request, `max_retries=0`. Between two stream

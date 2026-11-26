@@ -11,7 +11,8 @@ const STATES: Record<string, StatusStyle> = {
   // connection
   connected: { tone: "ok", label: "Connected" },
   disconnected: { tone: "bad", label: "Disconnected" },
-  stale: { tone: "warn", label: "Stale" },
+  // the broker link is up but no monitored quote is current ("i vjetër" read as "old link")
+  stale: { tone: "warn", label: "No fresh quotes" },
   error: { tone: "bad", label: "Error" },
   not_configured: { tone: "neutral", label: "Not configured" },
   // "rejected" doubles as the risk outcome; for the broker link it means a non-DEMO account

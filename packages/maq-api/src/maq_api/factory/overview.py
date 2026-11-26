@@ -4,6 +4,8 @@ Three statuses per version are kept apart and never merged:
 
 * ``readiness``: is the version backtest-ready (per broker server, from the recorded evidence)?
 * ``outcome``: the verdict of its latest recorded backtest trial (or none);
+* ``lifecycle``: the v03.5.0 lifecycle state (``factory.lifecycle``: derived from the evidence plus the
+  recorded operator transitions);
 * ``eligibility``: may it be promoted to trading? Today always NOT ELIGIBLE: promotion needs a
   passing backtest, a one-time hold-out, forward PAPER and an operator approval, and none of
   those steps exists yet. A recorded FAIL makes the reason explicit.
@@ -185,6 +187,8 @@ def _eligibility(outcome: str | None, row: int | None) -> dict[str, Any]:
 
 
 def build(session: Session) -> dict[str, Any]:
+    from maq_api.factory import manager  # manager reads this module's trial views
+
     versions = {
         v.id: v
         for v in session.scalars(
@@ -221,7 +225,8 @@ def build(session: Session) -> dict[str, Any]:
                             "readiness": {"label": "BACKTEST READY" if any(readiness.values()) else "NOT READY",
                                           "by_server": readiness},
                             "outcome": {"label": outcome or "NO BACKTEST", "trial_row": last_trial.id if last_trial else None},
-                            "eligibility": _eligibility(outcome, last_trial.id if last_trial else None)})  # fmt: skip
+                            "eligibility": _eligibility(outcome, last_trial.id if last_trial else None),
+                            "lifecycle": lifecycle.version_state(session, v.id).state})  # fmt: skip
     camps = []
     for c in session.scalars(select(FactoryCampaign).order_by(FactoryCampaign.id)):
         cs = session.scalars(
@@ -285,5 +290,7 @@ def build(session: Session) -> dict[str, Any]:
             "artifacts": [_artifact(t) for t in trials if t.kind == evidence.ANALYSIS_KIND],
             "market_research": [_market_research(t) for t in reversed(trials) if t.kind == market_research.KIND],
             "campaigns": camps, "candidates": candidates, "activity": activity[:60], "cost_profiles": profiles,
-            "accounting": [campaigns.program_accounting(session, p) for p in programs],
+            "accounting": [{**campaigns.program_accounting(session, p), "family": campaigns.program_family(p)[0]}
+                           for p in programs],
+            "counters": manager.counters(session),
             "chain": evidence.verify_chain(session)}  # fmt: skip

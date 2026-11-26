@@ -1,0 +1,136 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AiContextView, HoldAnalytics, SchedulerView } from "../api/types";
+import { NAV_GROUPS } from "../components/Layout";
+import { mockApi, renderApp, scenarios, type Scenario } from "./render";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const FORBIDDEN = /\b(buy|sell|order|execute|place|trade now|close position|flatten|go live|enable trading|unlock)\b/i;
+
+function view(): SchedulerView {
+  return JSON.parse(JSON.stringify(scenarios.loaded.scheduler)) as SchedulerView;
+}
+
+function context(state: AiContextView["state"], extra: Partial<AiContextView> = {}): AiContextView {
+  const actionable = state === "ACTIONABLE";
+  return {
+    context_id: `c-${state}`, symbol: "XAUUSD", state, request_id: `r-${state}`,
+    body: {
+      format: "techi-ai-context/1", context_id: `c-${state}`, symbol: "XAUUSD", analysis_id: `r-${state}`, regime: "trending_down",
+      trend: "down", momentum: "down", volatility: "normal", preferred_direction: state === "HOLD" ? "none" : "sell",
+      allowed_directions: actionable ? ["sell"] : [], state, confidence: 0.55, market_data_at: "2026-11-26T09:00:02Z",
+      analysed_at: "2026-11-26T09:01:00Z", expires_at: "2099-11-26T09:46:00Z", invalidation: { price_above: actionable ? 3577.68 : null, price_below: null },
+    },
+    details: {
+      hold_reasons: actionable ? [] : state === "WATCH" ? ["fusion_regime_disagreement"] : ["fusion_unanimous_hold"],
+      risk_status: actionable ? "risk_passed" : "risk_not_evaluated", conditional_setup: [], agent_hold_themes: {},
+      provenance: { verified: true, problems: [] }, ttl_minutes: 45, units_check: null,
+    },
+    delivery: null, expires_at: "2099-11-26T09:46:00Z", analysed_at: "2026-11-26T09:01:00Z", expired: false,
+    executable: actionable, created_at: "2026-11-26T09:01:01Z", ...extra,
+  };
+}
+
+function busy(): SchedulerView {
+  const data = view();
+  data.settings = { ...data.settings, mode: "ADAPTIVE_HYBRID", dry_run: true, context_enabled: true };
+  data.schedule.enabled = true;
+  data.contexts.latest = [context("WATCH")];
+  data.contexts.recent = [context("WATCH"), context("ACTIONABLE", { expired: true, executable: false }), context("HOLD")];
+  data.events = [
+    { id: 2, kind: "breakout", symbol: "XAUUSD", timeframe: "M15", direction: "down", at: "2026-11-26T09:00:00Z", bar_time: "2026-11-26T08:45:00Z", detail: {}, decision: "dry_run", mode: "ADAPTIVE_HYBRID" },
+    { id: 1, kind: "candle_closed", symbol: "XAUUSD", timeframe: "M15", direction: null, at: "2026-11-26T09:00:00Z", bar_time: "2026-11-26T08:45:00Z", detail: {}, decision: null, mode: "ADAPTIVE_HYBRID" },
+  ];
+  data.state.last_decision = { at: "2026-11-26T09:00:05Z", code: "dry_run", detail: "dry run: no AI call", trigger: { kind: "breakout", timeframe: "M15", direction: "down", version_id: null, key: "k" } };
+  data.quota.accounts = [{ agent: "gpt", account: "OpenAI", used: 37, limit: 48, reserved_for_schedule: 10, left: 11, left_for_manual: 1, selected: true }];
+  return data;
+}
+
+function analytics(): HoldAnalytics {
+  return {
+    window: { days: 7, since: "2026-11-19T00:00:00Z", until: "2026-11-26T00:00:00Z", instrument: null, runs: 160, truncated: false },
+    fused: { total: 160, hold: 127, hold_pct: 79.4, by_reason: { fusion_unanimous_hold: 60, fusion_single_vote: 52, directional_sell: 31, fusion_regime_disagreement: 12 } },
+    agents: [{ agent: "gpt", ok: 158, failed: 1, buy: 0, sell: 4, hold: 154, hold_pct: 97.5, confidence_hold: 0.41, confidence_directional: 0.59, latency_p50_s: 8.8, latency_p90_s: 12.1 }],
+    risk: { risk_not_evaluated: 127, risk_passed: 33, risk_rejected: 0 },
+    paper: { opened: 22, "a PAPER SELL XAUUSD position is already open": 11 },
+    timing: { samples: 155, after_close_p50_s: 361, after_close_p90_s: 645, over_5_min: 103 },
+    hold_themes: { hold_outputs: 440, themes: { no_edge: 297, poor_risk_reward: 263 } },
+  };
+}
+
+describe("AI Scheduler page", () => {
+  it("is in the navigation under Intelligence", () => {
+    const group = NAV_GROUPS.find((g) => g.group === "Intelligence")!;
+    expect(group.items.find((i) => i.to === "/scheduler")!.label).toBe("AI Scheduler");
+  });
+
+  it("shows the default fixed interval mode with explicit empty states", async () => {
+    mockApi(scenarios.loaded);
+    renderApp("/scheduler");
+    const status = await screen.findByRole("region", { name: "Scheduler status" });
+    expect(within(status).getByText("Fixed interval")).toBeInTheDocument();
+    expect(within(status).getByText("OFF")).toBeInTheDocument();
+    expect(within(status).getByText("No context yet")).toBeInTheDocument();
+    expect(screen.getByText("AI contexts are not built")).toBeInTheDocument();
+    expect(screen.getByText("The scanner runs only in the event-driven and adaptive modes")).toBeInTheDocument();
+    expect(await screen.findByText("No real analysis in this window")).toBeInTheDocument();
+    expect(screen.getByText("NOT ACTIVE")).toBeInTheDocument(); // the stored test profile
+    expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled(); // nothing changed yet
+    for (const button of screen.queryAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
+  });
+
+  it("shows context states as text, the dry run, decisions and quotas", async () => {
+    mockApi(scenarios.loaded, { scheduler: busy(), "scheduler/hold-analytics": analytics() });
+    renderApp("/scheduler");
+    const status = await screen.findByRole("region", { name: "Scheduler status" });
+    expect(within(status).getByText("Adaptive hybrid")).toBeInTheDocument();
+    expect(within(status).getByText("DRY RUN")).toBeInTheDocument();
+    expect(within(status).getByText("WATCH")).toBeInTheDocument();
+    expect(screen.getAllByText("ACTIONABLE").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("EXPIRED").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Regime agreement not reached").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Every agent said HOLD").length).toBeGreaterThan(0);
+    expect(screen.getByText("Risk passed")).toBeInTheDocument();
+    expect(screen.getAllByText("Risk not evaluated").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Dry run: no AI call").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("cell", { name: "Breakout" }).length).toBe(1);
+    expect(screen.queryAllByRole("cell", { name: "Candle closed" })).toHaveLength(0); // hidden by default
+    expect(screen.getByText("37 / 48")).toBeInTheDocument();
+    expect(await screen.findByText("Only one directional vote")).toBeInTheDocument();
+    expect(screen.getByText("97.5")).toBeInTheDocument();
+    expect(screen.getByText("No edge / range / waiting for confirmation")).toBeInTheDocument();
+    expect(screen.getByText("6.0 min")).toBeInTheDocument();
+  });
+
+  it("asks for the admin confirmation before a change is saved", async () => {
+    mockApi(scenarios.loaded, { scheduler: busy() });
+    renderApp("/scheduler");
+    await screen.findByRole("region", { name: "Scheduler status" });
+    await userEvent.click(screen.getByLabelText(/Event-driven/));
+    expect(screen.getByText("UNSAVED CHANGES")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(await screen.findByText("Change the scheduler settings")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Password/)).toBeInTheDocument();
+  });
+
+  it("shows an error state when the API fails", async () => {
+    mockApi(scenarios.loaded, { scheduler: new Response("{}", { status: 500 }) });
+    renderApp("/scheduler");
+    expect(await screen.findByText("Could not load this data")).toBeInTheDocument();
+  });
+
+  it("is fully localized in Albanian", async () => {
+    const data = JSON.parse(JSON.stringify(scenarios.loaded)) as Scenario;
+    (data.settings as { preferences: Record<string, unknown> }).preferences.language = "sq";
+    mockApi(data, { scheduler: busy(), "scheduler/hold-analytics": analytics() });
+    renderApp("/scheduler");
+    expect((await screen.findAllByText("Planifikuesi AI")).length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getAllByText("Pajtimi i regjimit nuk u arrit").length).toBeGreaterThan(0));
+    expect(screen.getAllByText("Hibrid adaptiv").length).toBeGreaterThan(0);
+    expect(screen.getByText("PROVË PA THIRRJE")).toBeInTheDocument();
+    expect(screen.getByText("Ngjarjet e skanerit")).toBeInTheDocument();
+    expect(screen.getAllByText("WATCH").length).toBeGreaterThan(0); // trading state codes stay as they are
+  });
+});

@@ -72,9 +72,10 @@ export function ChainStatus({ data }: { data: ResearchOverview }) {
 
 export function ProgramAccounting({ data }: { data: ResearchOverview }) {
   return (
-    <Card title="Program accounting" subtitle="Backtest configurations counted per program: the N of the deflated Sharpe ratio">
+    <Card title="Program accounting" subtitle="Backtest configurations counted per program family (cumulative across M5, M15 and H1): the N of the deflated Sharpe ratio, the same for every member">
       <DataTable rows={data.accounting} rowKey={(a) => a.program} dense empty={<EmptyState compact title="No backtest recorded yet" />} columns={[
         { key: "p", header: "Program", cell: (a) => <span className="font-mono text-xs">{a.program}</span> },
+        { key: "f", header: "Family", cell: (a) => <span className="font-mono text-xs">{a.family ?? a.program}</span> },
         { key: "t", header: "Trials", align: "right", cell: (a) => <span className="num">{a.backtest_trials}</span> },
         { key: "r", header: "Configurations (N)", align: "right", cell: (a) => <span className="num">{a.backtest_runs}</span> },
       ]} />

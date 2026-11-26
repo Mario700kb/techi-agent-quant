@@ -31,11 +31,16 @@ Safety rules enforced at start-up (Phase 2):
   DEMO trade server names the gateway may log into. ``--login`` needs ``--server`` on the list;
   otherwise the gateway refuses to start (exit 2) before the password reaches the terminal, and
   ``POST /admin/session`` refuses any other server before ``mt5.login``.
+* **TECHI EA file bridge (v03.5.0, optional).** ``--ea-files-dir`` (the terminal's
+  ``MQL5/Files/techi``) and ``--ea-state-dir`` enable ``POST /admin/ea/manifest|command|context``
+  (admin token) and ``GET /ea/status``, ``GET /ea/ledger/{portfolio}`` (read token). The HMAC key
+  comes only from ``MAQ_EA_HMAC_KEY_FILE``; without it every EA write answers 503. No order route.
 * **Server time.** ``--server-offset-hours`` is the trade server's zone minus UTC
   (MetaQuotes-Demo: 2 in winter, 3 in summer). ``auto`` infers it from live ticks
   of liquid symbols at start-up; when that is impossible (weekend, quiet market)
-  the gateway starts with 0, reports the offset as ``auto_unverified`` and the
-  dashboard flags quotes that arrive from the future.
+  the gateway starts with the known server's DST rule (``server_rule``) or 0
+  (``auto_unverified``), and the dashboard flags quotes that arrive from the future. The offset is
+  re-detected after every successful ``POST /admin/session`` (v03.5.0).
 """
 
 from __future__ import annotations
@@ -57,6 +62,8 @@ PASSWORD_ENV = "MAQ_MT5_PASSWORD"
 ADMIN_TOKEN_ENV = "MAQ_GATEWAY_ADMIN_TOKEN"
 REQUIRE_FILES_ENV = "MAQ_GATEWAY_REQUIRE_SECRET_FILES"
 DEMO_SERVERS_ENV = "MAQ_MT5_DEMO_SERVERS"
+EA_FILES_ENV = "MAQ_EA_FILES_DIR"
+EA_STATE_ENV = "MAQ_EA_STATE_DIR"
 # Explicit allowlist (ipaddress.is_private also counts documentation and reserved ranges).
 PRIVATE_NETWORKS = tuple(
     ipaddress.ip_network(net)
@@ -96,8 +103,10 @@ def offset_hours(value: str) -> float | str:
     return hours
 
 
-async def detect_offset(broker: Any, now: datetime | None = None) -> tuple[float | None, str]:
-    """Infer the trade server's offset from raw tick times (the broker must use offset 0)."""
+async def detect_offset(broker: Any, now: datetime | None = None,
+                        applied_offset_hours: float = 0.0) -> tuple[float | None, str]:  # fmt: skip
+    """Infer the trade server's offset from raw tick times. ``applied_offset_hours`` is the offset
+    the broker subtracts now (added back, so a re-detection sees the raw server times)."""
     from maq_mt5_gateway.clock import CLOCK_SYMBOLS, estimate_offset
 
     try:
@@ -110,10 +119,37 @@ async def detect_offset(broker: Any, now: datetime | None = None) -> tuple[float
         if not matches:
             continue
         try:
-            raw.append((await broker.tick(matches[0])).time)
+            raw.append((await broker.tick(matches[0])).time + timedelta(hours=applied_offset_hours))
         except Exception:
             continue
     return estimate_offset(raw, now or datetime.now(UTC))
+
+
+async def calibrate_clock(broker: Any, clock: Any, *, trigger: str, auto: bool,
+                          now: datetime | None = None) -> None:  # fmt: skip
+    """Detect the offset from live ticks and apply it (``auto`` only; a manual offset is kept, but
+    the server is recorded so ``/status`` can compare it with the server's known DST rule)."""
+    server = None
+    try:
+        server = (await broker.account()).server
+    except Exception:  # not logged in yet
+        server = None
+    if not auto:
+        clock.server = server
+        return
+    detected, why = await detect_offset(broker, now, clock.configured_offset_hours)
+    applied = clock.calibrate(detected, why, trigger=trigger, server=server, now=now)
+    if applied is not None:
+        broker.set_server_time_offset(timedelta(hours=applied))
+    if detected is not None:
+        print(f"maq-gateway: trade server offset UTC{detected:+g} ({trigger}; {why})")
+    elif applied is not None:
+        print(f"WARNING: server offset not detected ({why}); using UTC{applied:+g} from the "
+              f"{server} rule ({trigger}).", file=sys.stderr)  # fmt: skip
+    else:
+        print(f"WARNING: server offset not detected ({why}); keeping UTC"
+              f"{clock.configured_offset_hours:+g} ({trigger}). Quotes from the future will be "
+              "flagged; pass --server-offset-hours explicitly.", file=sys.stderr)  # fmt: skip
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -158,6 +194,17 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=os.environ.get(DEMO_SERVERS_ENV),
         help=f"comma-separated exact DEMO trade server names the gateway may log into "
         f"(default: ${DEMO_SERVERS_ENV}, else MetaQuotes-Demo,ICMarketsSC-Demo)",
+    )
+    parser.add_argument(
+        "--ea-files-dir",
+        default=os.environ.get(EA_FILES_ENV) or None,
+        help="the terminal data dir's MQL5/Files/techi (TECHI EA file bridge; default: "
+        f"${EA_FILES_ENV}); the HMAC key comes from MAQ_EA_HMAC_KEY_FILE",
+    )
+    parser.add_argument(
+        "--ea-state-dir",
+        default=os.environ.get(EA_STATE_ENV) or None,
+        help=f"where the EA sequence numbers persist (default: ${EA_STATE_ENV})",
     )
     parser.add_argument(
         "--require-secret-files",
@@ -242,7 +289,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     from maq_brokers.mt5 import Mt5Broker
     from maq_mt5_gateway.app import GatewayKillSwitch, create_app, mask_login
     from maq_mt5_gateway.clock import ServerClock
+    from maq_mt5_gateway.ea import EaBridge
 
+    ea_bridge = EaBridge.from_settings(args.ea_files_dir, args.ea_state_dir)
     auto = args.server_offset_hours == "auto"
     hours = 0.0 if auto else float(args.server_offset_hours)
     broker = Mt5Broker(
@@ -256,19 +305,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     clock = ServerClock(configured_offset_hours=hours, source="manual")
 
+    async def calibrate(trigger: str) -> None:
+        """Detect the trade server's offset (start-up and after every admin login, v03.5.0)."""
+        await calibrate_clock(broker, clock, trigger=trigger, auto=auto)
+
     async def serve() -> int:
         await broker.connect()
-        if auto:
-            detected, why = await detect_offset(broker)
-            if detected is None:
-                clock.source, clock.detail = "auto_unverified", why
-                print(f"WARNING: server offset not detected ({why}); using 0. Quotes from the "
-                      "future will be flagged; pass --server-offset-hours explicitly.",
-                      file=sys.stderr)  # fmt: skip
-            else:
-                broker.set_server_time_offset(timedelta(hours=detected))
-                clock.configured_offset_hours, clock.source, clock.detail = detected, "auto", why
-                print(f"maq-gateway: trade server offset detected as UTC{detected:+g} ({why})")
+        await calibrate("startup")
         try:
             account = await broker.account()
         except BrokerConnectionError:
@@ -305,7 +348,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         app = create_app(broker, token=token, poll=broker.poll, poll_interval=args.poll_interval,
                          server_clock=clock, kill_switch=switch, admin_token=admin_token,
                          bootstrap_account=bootstrap, on_fatal=on_fatal,
-                         demo_servers=demo_servers)  # fmt: skip
+                         demo_servers=demo_servers, ea_bridge=ea_bridge,
+                         recalibrate=calibrate)  # fmt: skip
         config = uvicorn.Config(
             app,
             host=args.host,

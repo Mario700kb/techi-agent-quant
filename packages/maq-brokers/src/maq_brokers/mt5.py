@@ -393,6 +393,7 @@ class Mt5Broker:
             server=str(getattr(info, "server", "")) or None,
             trade_allowed=bool(getattr(info, "trade_allowed", True))
             and bool(getattr(info, "trade_expert", True)),
+            company=str(getattr(info, "company", "") or "")[:128] or None,
         )
         self._account_kind = state.kind.value
         self._account_server = state.server

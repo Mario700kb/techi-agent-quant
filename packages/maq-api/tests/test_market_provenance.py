@@ -355,6 +355,27 @@ def test_paper_exit_evidence_names_the_server_and_flags_a_change(
     assert "quote_provenance" not in no_provenance  # e.g. the crypto feed: nothing invented
 
 
+def test_the_identity_names_the_account_company_not_the_terminal_company(
+    make_client: Callable[..., TestClient],
+) -> None:
+    """v03.5.0 (6a): IC's terminal says "MetaQuotes Ltd." but the account is "Raw Trading Ltd"."""
+    from maq_api.services.market import account_company
+
+    sim = terminal(company="Raw Trading Ltd")
+    client = make_client(broker_factory=lambda: Mt5Broker(sim, clock=ManualClock(sim.now)))
+    poll(client)
+    assert monitor_of(client).snapshot.identity == AccountIdentity(
+        "Sim-Demo", "*****884", "Raw Trading Ltd", "demo"
+    )
+    assert {r.broker_company for r in rows(client)} == {"Raw Trading Ltd"}
+    gateway = {"account_company": "Raw Trading Ltd", "terminal": {"company": "MetaQuotes Ltd."}}
+    assert account_company(gateway) == "Raw Trading Ltd"
+    assert (
+        account_company({"terminal": {"company": "MetaQuotes Ltd."}}) == "MetaQuotes Ltd."
+    )  # old gateway
+    assert account_company({"account_company": None, "terminal": {}}) is None
+
+
 # --------------------------------------------------------------------------- analysis (F-07)
 def test_analysis_provenance_names_the_server_and_a_switch_during_the_read_is_refused(
     build: Callable[..., TestClient],  # noqa: F811

@@ -51,11 +51,17 @@ ROUTES = [
     "market/specs", "timeframes/analysed", "analysis/config", "analysis/requests", "runtime",
     "config/ai-providers", "config/ai-accounts", "config/mt5-accounts", "paper/signals",
     "config/analysis-schedule",
+    # v03.5.0: AI Models / AI Profiles / Configuration history
+    "config/ai-models", "config/ai-profiles", "config/versions",
     # Phase 3.4: Binance public market data
     "crypto/instruments", "crypto/ticks", "crypto/health", "crypto/strategy",
     "ai-costs",
     # Strategy Factory SF-1
     "factory/strategies", "factory/cost-profile", "factory/cost-profiles",
+    # v03.5 research laboratory
+    "factory/lab", "factory/cost-models",
+    # v03.5.0 scheduler modes
+    "scheduler", "scheduler/hold-analytics",
 ]  # fmt: skip
 POST_ROUTES = ["gateway/diagnostics"]  # records an event, so it is not a GET (ADR-0015 §3)
 

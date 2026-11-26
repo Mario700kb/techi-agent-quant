@@ -24,15 +24,20 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from maq_api import __version__
 from maq_api.context import AppContext
+from maq_api.ea import service as ea_service
+from maq_api.factory import lifecycle as factory_lifecycle
 from maq_api.logging_setup import RequestContextMiddleware
 from maq_api.routes import (
+    ai_config,
     analysis,
     auth,
     config_center,
     crypto,
+    ea,
     factory,
     mt5_accounts,
     operator,
+    scheduler,
     settings,
     strategy_router,
     system,
@@ -62,9 +67,26 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/factory/campaigns"),
         ("POST", f"{API_PREFIX}/factory/campaigns/{{name}}/register"),
         ("POST", f"{API_PREFIX}/factory/campaigns/{{name}}/freeze"),
+        ("POST", f"{API_PREFIX}/factory/lab/preview"),
+        ("POST", f"{API_PREFIX}/factory/lab/campaigns"),
+        # v03.5.0 Strategy Manager: lifecycle transitions, bulk archive/restore/disable, research
+        # drafts (clone, delete of an eligible draft only); reauth; records only, never a broker
+        ("POST", f"{API_PREFIX}/factory/lifecycle/{{version_id}}"),
+        ("POST", f"{API_PREFIX}/factory/manager/bulk"),
+        ("POST", f"{API_PREFIX}/factory/drafts"),
+        ("POST", f"{API_PREFIX}/factory/drafts/{{target_id}}/delete"),
         # Strategy Router P4 (ADR-0020 Proposed): records an assignment (only `disabled` while the
         # execution locks hold) or a refusal; reauth; never reaches a broker
         ("POST", f"{API_PREFIX}/router/assignments"),
+        # v03.5.0 Trading Control Center (TECHI EA PAPER): portfolios, assignments and control
+        # actions write records and EA manifest/command files through the gateway; no broker order
+        ("POST", f"{API_PREFIX}/ea/portfolios"),
+        ("POST", f"{API_PREFIX}/ea/portfolios/{{portfolio_id}}/archive"),
+        ("POST", f"{API_PREFIX}/ea/portfolios/{{portfolio_id}}/assignments"),
+        ("POST", f"{API_PREFIX}/ea/portfolios/{{portfolio_id}}/assignments/withdraw"),
+        ("POST", f"{API_PREFIX}/ea/portfolios/{{portfolio_id}}/control"),
+        # v03.5.0 scheduler modes: reauth; never turns the schedule on, never reaches a broker
+        ("PUT", f"{API_PREFIX}/scheduler/settings"),
         # crypto plan phase 0: stop / resume the crypto engine (stop: no reauth; resume: reauth)
         ("PUT", f"{API_PREFIX}/config/crypto-halt"),
         ("PUT", f"{API_PREFIX}/settings/analysis"),
@@ -99,6 +121,17 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/test"),
         ("POST", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/key/delete"),
         ("POST", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/delete"),
+        # v03.5.0 AI Models / AI Profiles / Configuration history: reauth on every write; new
+        # versions only (never a broker, never a provider call unless the gated billed test)
+        ("POST", f"{API_PREFIX}/config/ai-models"),
+        ("PUT", f"{API_PREFIX}/config/ai-models/{{key}}"),
+        ("POST", f"{API_PREFIX}/config/ai-models/{{key}}/test"),
+        ("POST", f"{API_PREFIX}/config/ai-profiles/{{key}}"),
+        ("POST", f"{API_PREFIX}/config/ai-profiles/{{key}}/activate"),
+        ("POST", f"{API_PREFIX}/config/ai-prompts/{{key}}"),
+        ("POST", f"{API_PREFIX}/config/versions/{{kind}}/{{key}}/{{version}}/activate"),
+        ("POST", f"{API_PREFIX}/config/versions/{{kind}}/{{key}}/{{version}}/discard"),
+        ("POST", f"{API_PREFIX}/config/versions/{{kind}}/{{key}}/rollback"),
     }
 )
 
@@ -169,6 +202,11 @@ def create_app(
             tasks.append(asyncio.create_task(_schedule_loop(context)))  # off unless enabled
             # crypto plan phase 2: the D1 trend ensemble (decides once per closed daily candle)
             tasks.append(asyncio.create_task(_strategy_loop(context)))
+            if (
+                app_settings.ea_import_seconds and context.ea_gateway.readable
+            ):  # v03.5.0 EA telemetry
+                tasks.append(asyncio.create_task(
+                    _repeat(context.ea_importer.run_once, app_settings.ea_import_seconds)))  # fmt: skip
             if context.gateway_admin.configured:  # keep the gateway on the active DEMO account
                 tasks.append(asyncio.create_task(_repeat(context.mt5_reconciler.tick, 30)))
         try:
@@ -201,6 +239,10 @@ def create_app(
         dependencies=[Depends(authorize)],
     )
     app.state.context = context
+    factory_lifecycle.bind_database(
+        context.database
+    )  # lifecycle_state(version_id) for the EA bridge
+    ea_service.register_lifecycle_hooks()  # EA assignments + qualified PAPER trade count
     app.state.settings = app_settings
     app.state.behind_proxy = behind_proxy
     app.add_middleware(
@@ -279,9 +321,12 @@ def create_app(
         settings.router,
         operator.router,
         config_center.router,
+        ai_config.router,
         mt5_accounts.router,
         factory.router,
         strategy_router.router,
+        ea.router,
+        scheduler.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
 

@@ -362,7 +362,7 @@ export interface AccountTransitionView {
 /** The gateway's report of the trade server's UTC offset. */
 export interface ServerTime {
   configured_offset_hours: number;
-  offset_source: "manual" | "auto" | "auto_unverified";
+  offset_source: "manual" | "auto" | "auto_unverified" | "server_rule";
   detail: string | null;
   last_tick_skew_seconds: number | null;
   last_tick_symbol: string | null;
@@ -1313,6 +1313,8 @@ export interface ResearchVersionStatus {
   readiness: { label: "BACKTEST READY" | "NOT READY"; by_server: Record<string, boolean> };
   outcome: { label: string; trial_row: number | null };
   eligibility: { eligible: false; label: "NOT ELIGIBLE"; reason: string };
+  /** v03.5.0: the lifecycle state (factory/lifecycle.py; derived from the evidence + recorded transitions). */
+  lifecycle?: LifecycleState;
 }
 export interface ResearchCampaign {
   name: string; program: string; server: string; created_at: string; preregistration_sha256: string; model: string | null;
@@ -1377,7 +1379,10 @@ export interface ResearchOverview {
     row: number; server: string | null; account_type: string | null; verdict: string; representativeness: string | null;
     profile_sha256: string | null; overall: Record<string, number> | null; markup: Record<string, unknown> | null; created_at: string;
   }>;
-  accounting: Array<{ program: string; backtest_trials: number; backtest_runs: number }>;
+  /** Per program; ``backtest_runs`` is the program FAMILY's count (the same N for every member). */
+  accounting: Array<{ program: string; backtest_trials: number; backtest_runs: number; family?: string }>;
+  /** v03.5.0: the overview counters, each from its record (family N counted once; campaigns as recorded rows). */
+  counters?: FactoryCounters;
   /** v03.4.4 (R-6): recorded in-sample market-research snapshots, newest first; identity re-verified on read. */
   market_research?: MarketResearchSnapshot[];
   /** v03.4.3: ``attested`` lists rows accepted through a row-specific signed-zero attestation. */
@@ -1497,3 +1502,609 @@ export interface EndpointSecurity {
   certificate_check: "ca_bundle" | "system_trust" | null;
   certificate_verified: boolean | null;
 }
+
+// ------------------------------------------------------------------ v03.5 research laboratory
+export interface LabModel {
+  id: string; provider: string; display_name: string; effort_levels: string[]; default_effort: string;
+  max_output_tokens: number; input_per_mtok: number; output_per_mtok: number; pricing_source: string;
+  verified_on: string; requires_30_day_retention: boolean; transport: string; default: boolean;
+}
+export interface LabTemplate {
+  version_id: string; strategy_id: string; version: string; instrument: string; timeframe: string; family: string;
+  family_members: string[]; ready_servers: string[]; account_type: string | null; generator_supported: boolean;
+}
+export interface LabSnapshot {
+  sha256: string; row: number; format: string | null; template_version_id: string; dataset_sha256: string | null;
+  server: string | null; timeframe: string | null; derived: boolean; window: string | null; usable_by_lab: boolean;
+}
+export interface LabSpreadStats { minutes?: number; p50?: number; p95?: number; p99?: number; max?: number; mean?: number; covered_days?: number }
+export interface StandardCostView {
+  format: "techi-cost-profile/1"; kind: string; server: string; account_type: string | null; template_version_id: string; verified: boolean;
+  spread: {
+    profile_sha256: string | null; base_profile_sha256: string | null; tick_file_sha256: string | null; markup_spread_adjust: number | null;
+    overall: LabSpreadStats | null; hours: Record<string, LabSpreadStats> | null; windows: Record<string, LabSpreadStats & { window_minutes?: number }> | null;
+    row: number; row_hash: string; verdict: string; representativeness: string | null; status: string; source: string;
+  };
+  commission: { round_turn_usd: number | null; status: string; row: number | null; source: string | null };
+  swap: Record<string, string | number | null> | null;
+  unverified_assumptions: string[];
+}
+export interface RawAssumption { id: string; status: "verified" | "unverified"; statement: string; source: string }
+export interface RawCostDocument {
+  format: "techi-cost-profile/2"; kind: string; instrument: string; server: string; account_type: string; template_version_id: string; label: string;
+  spread: { profile_sha256: string; tick_file_sha256: string | null; derived_from_row: number; standard_profile_sha256: string | null;
+            standard_markup_spread_adjust: number; status: string; scenarios: Array<{ name: string; rule: string }> };
+  commission: { per_lot_per_side_usd: number; round_turn_usd: number; currency: string; source: string; status: string; note: string };
+  slippage: { scenarios_price_units: number[]; status: string };
+  swap: Record<string, string | number | null> & { status: string };
+  rollover: { daily_break: Record<string, unknown> | null; timezone_rule: string | null; triple_swap_day: string | number | null;
+              pre_break_minutes: number; post_open_minutes: number; status: string };
+  session_costs: { by_server_hour: Record<string, LabSpreadStats> | null; windows: Record<string, LabSpreadStats & { window_minutes?: number }> | null; status: string };
+  contract: Record<string, string | number | null> & { status: string };
+  assumptions: RawAssumption[];
+  unverified_assumptions: string[];
+  historical_raw_execution_costs: string;
+}
+export interface RawRecorded {
+  row: number; row_hash: string; sha256: string | null; format: string | null; kind: string | null; server: string | null;
+  account_type: string | null; unverified_assumptions: string[] | null; intact: boolean; created_at: string; operator: string | null;
+}
+export interface LabOptions {
+  format: string; generator: string; models: LabModel[]; efforts: string[]; templates: LabTemplate[]; snapshots: LabSnapshot[];
+  cost_profiles: { standard: StandardCostView[]; raw_recorded: RawRecorded[]; default: "standard" };
+  limits: { max_candidates: number; max_calls: number; default_max_usd: number; default_max_output_tokens: number;
+            absolute_max_usd: number; absolute_max_output_tokens: number; objective_max_chars: number };
+  paid_generation: { from_ui: false; host_command: string };
+  family_dsr: Record<string, string[]>;
+  scheduled_research: { key: string; enabled: false; released: false; can_run: false; stored: unknown; note: string };
+}
+export interface CostModelsView {
+  standard: StandardCostView[]; raw_recorded: RawRecorded[]; default: "standard"; record_command: string;
+  raw_candidates: Array<{ template_version_id: string; server: string; available: boolean; reason?: string; sha256?: string;
+                          recorded?: boolean; document?: RawCostDocument }>;
+}
+export interface LabForm {
+  name: string; template_version_id: string; server: string; research_snapshot_sha256: string; model: string;
+  effort?: string | null; objective?: string | null; cost_profile: "standard" | "raw"; raw_cost_model_sha256?: string | null;
+  acknowledge_unverified?: boolean; max_candidates: number; max_calls: number; max_usd: number; max_output_tokens: number;
+  override_reason?: string | null;
+}
+export interface LabPreview {
+  format: string; campaign: string; preregistration: Record<string, unknown>; preregistration_sha256: string;
+  request_sha256: string; request_bytes: number; request_canonical: string; generator_version: string; model: string;
+  effort: string | null; transport: string; candidates_this_call: number | null;
+  cost: { first_call_worst_case_usd: number; later_call_bound_usd: number; calls_worst_case_usd: number; budget_usd: number;
+          campaign_worst_case_usd: number; basis: string };
+  dsr: { n_now: number; planned_runs_max: number; n_max: number; method: string; note: string };
+  budget_approval: { approve_usd: number; override: { max_usd: number; max_output_tokens: number; reason: string } | null;
+                     default_caps: { max_usd: number; max_output_tokens: number }; absolute_ceilings: { max_usd: number; max_output_tokens: number } };
+  cost_profile: { kind: string; unverified_assumptions: string[]; verified: boolean };
+  paid_generation: { from_ui: false; host_command: string };
+  sent: false;
+}
+export interface LabCreated {
+  campaign: string; id: number; preregistration_sha256: string; request_sha256: string; approved_budget_usd: number;
+  prior_runs_at_creation: number; paid_generation: { from_ui: false; host_command: string };
+}
+// ------------------------------------------------------------------------------------------ v03.5.0 lifecycle
+export type LifecycleState =
+  | "draft" | "registered" | "backtested" | "qualification_failed" | "qualification_passed" | "holdout_pending"
+  | "holdout_validated" | "experimental_paper" | "qualified_paper_eligible" | "paper_active" | "paper_paused"
+  | "paper_completed" | "demo_eligible" | "disabled" | "archived";
+export type LifecycleAction =
+  | "request_holdout" | "start_experimental_paper" | "mark_paper_eligible" | "start_paper" | "pause_paper"
+  | "resume_paper" | "complete_paper" | "mark_demo_eligible" | "disable" | "enable" | "archive" | "restore";
+export interface FactoryCounters {
+  versions: number; chain_rows: number; backtest_trials: number; evidence_rows: number; campaigns: number;
+  campaign_names: string[]; dsr_n: number; qualified: number; failed: number; archived: number; drafts: number;
+  dsr_families: Array<{ family: string; members: string[]; backtest_trials: number; backtest_runs: number; next_campaign_basis: number }>;
+}
+export interface LifecycleView {
+  version_id: string; state: LifecycleState; source: "evidence" | "recorded";
+  derived: { state: LifecycleState; basis: string; basis_msg?: MessageRef | null; trial_rows: number[]; passing_trial: number | null;
+             campaign: string | null; results_event: number | null };
+  actions: Array<{ action: LifecycleAction; to: LifecycleState | null; allowed: boolean; blocked: string | null; blocked_msg?: MessageRef | null }>;
+  events: Array<{ id: number; action: string; from: LifecycleState; to: LifecycleState; reason: string; actor: string | null;
+                  audit_event_id: number | null; at: string; row_hash: string }>;
+  holdout: Array<{ kind: "claimed" | "completed"; outcome: string | null; synthetic: boolean; at: string }>;
+  paper: { started_at: string | null; active_weeks: number; closed_trades: number | null; trades_source: string;
+           min_weeks: number; min_closed_trades: number; met: boolean };
+  assignments: Array<Record<string, unknown>>;
+  runtime: boolean;
+}
+export interface ManagerRow {
+  version_id: string; strategy_id: string; version: string; program: string; program_family: string; family: string | null;
+  campaign: string | null; instrument: string; timeframe: string; engine: string; source: "bundled" | "generated";
+  registered_at: string; state: LifecycleState; state_source: "evidence" | "recorded"; archived: boolean; trials: number;
+  verdict: string | null; trial_row: number | null; dsr_max: number | null;
+}
+export interface DraftRow {
+  id: string; strategy_id: string; version: string; spec_sha256: string; source_version_id: string | null;
+  source_draft_id: string | null; note: string; created_by: string | null; created_at: string; state: "draft"; registered: boolean;
+}
+export interface DeletionEligibility { eligible: boolean; reasons: string[]; reasons_msg?: MessageRef[] }
+export interface DraftDetail extends DraftRow { spec: Record<string, unknown>; deletion: DeletionEligibility }
+export interface ManagerList {
+  view: "active" | "archived" | "all"; versions: ManagerRow[]; total: number; archived: number;
+  facets: { state: string[]; family: string[]; timeframe: string[]; campaign: string[]; verdict: string[] };
+  drafts: DraftRow[]; reauth_expires_at: string | null;
+}
+export interface ManagerFilters { view?: "active" | "archived"; q?: string; state?: string; family?: string; timeframe?: string; campaign?: string; verdict?: string }
+export interface CompareVersion {
+  version_id: string; strategy_id: string; version: string; instrument: string; timeframe: string; state: LifecycleState;
+  indicators: string[]; entries: number; exits: Record<string, unknown> | null; risk: Record<string, unknown> | null; trials: number;
+  latest: null | { row: number; verdict: string; campaign: string | null; gate_runs: number; gates_passed: Record<string, number>;
+                   net_min: number | null; net_max: number | null; trades_min: number | null; max_drawdown_max: number | null;
+                   expectancy_min: number | null; dsr_corrected_max: number | null; dsr_n: number | null };
+}
+export interface ManagerVersionDetail extends FactoryVersionDetail {
+  family: string | null; campaign: string | null; lifecycle: LifecycleView; backtests: ResearchBacktest[];
+}
+export interface LifecycleRefusal { error: string; detail: string; detail_msg?: MessageRef | null }
+// ---------------------------------------------------------------- Trading Control Center (v03.5.0, TECHI EA)
+export type EaKind = "experimental_paper" | "qualified_paper" | "demo";
+export type EaTradingMode = "STRATEGY_ONLY" | "HYBRID";
+export type EaAction = "start" | "pause" | "resume" | "stop" | "emergency_stop";
+export type EaControlState = "not_started" | "running" | "paused" | "stopped" | "emergency_stopped" | "revoked" | "expired";
+export interface EaEffects { new_entries: "allowed" | "blocked"; positions: "managed" | "managed_until_closed" | "closed_now" }
+export interface EaRisk {
+  policy_version: string; risk_per_trade: number; max_positions: number; max_trades_per_day: number;
+  max_daily_loss: number; max_drawdown: number; cooldown_bars: number; max_margin_usage: number; leverage_cap: number;
+}
+export interface EaSessions { rule: string; before_break_minutes: number; after_open_minutes: number; weekend_close_buffer_minutes: number }
+export interface EaCosts { profile_id: string | null; commission_per_lot_round_turn: number; slippage_points: number; spread_gate: { rule: string; max_points?: number } }
+export interface EaAssignment {
+  id: number; status: "active" | "withdrawn"; mode: EaKind; trading_mode: EaTradingMode; version_id: string;
+  strategy_id: string | null; version_label: string | null; timeframe: string | null; symbol: string;
+  risk: EaRisk; sessions: EaSessions; costs: EaCosts; manifest_hours: number; valid_until: string | null;
+  qualification: string; counts_as_qualification: boolean; requested_by: string | null; reason: string; created_at: string;
+  details?: { risk_loosened_vs_version?: Record<string, { version: number; assigned: number }>; [key: string]: unknown };
+}
+export interface EaEvent {
+  id: number; action: string; outcome: "recorded" | "delivered" | "failed" | "refused"; seq: number | null; digest: string | null;
+  file_id: string | null; assignment_id: number | null; valid_until: string | null; requested_by: string | null; reason: string;
+  created_at: string; details: Record<string, unknown>;
+}
+export interface EaPosition { ticket: string; side: "buy" | "sell"; volume: number; entry_price: number; sl: number; tp: number; opened_at: string; bars_held: number; unrealized: number }
+export interface EaStatus {
+  format: string; portfolio_id: string; ea_version?: string; ea_build?: string; heartbeat_at: string; terminal_connected?: boolean;
+  state: string;
+  manifest?: { manifest_id?: string; seq?: number; digest?: string; accepted_at?: string; refusal?: string | null } | null;
+  last_command?: { command_id?: string; seq?: number; action?: string; applied_at?: string; refusal?: string | null } | null;
+  market?: { symbol?: string; bid?: number; ask?: number; quote_time?: string; stale?: boolean } | null;
+  last_bar?: { timeframe?: string; open_time?: string; evaluated_at?: string } | null;
+  last_signal?: { bar_open_time?: string; side?: string; reasons?: string[] } | null;
+  last_risk_decision?: { at?: string; decision?: string; code?: string; volume?: number; detail?: string } | null;
+  ledger?: {
+    initial_capital?: number; balance?: number; equity?: number; realized_pnl?: number; unrealized_pnl?: number; daily_pnl?: number;
+    max_drawdown?: number; open_positions?: EaPosition[]; closed_trades?: number; last_trade_seq?: number;
+  } | null;
+  errors?: string[];
+}
+export interface EaTelemetry {
+  health: "ok" | "stale" | "unreadable" | "no_telemetry"; heartbeat_age_seconds?: number | null; received_at?: string;
+  status: EaStatus | null; status_error?: string | null;
+}
+export interface EaPortfolio {
+  id: string; name: string; kind: EaKind; initial_capital: number; currency: string; virtual: true;
+  created_by: string | null; created_at: string; archived_at: string | null; assignment: EaAssignment | null;
+  control: { state: EaControlState; manifest: EaEvent | null; last_action: EaEvent | null; effects: EaEffects | null };
+  ea: EaTelemetry; ledger: { closed_trades: number; realized_pnl: number };
+}
+export interface EaPortfolioDetail extends EaPortfolio { assignments: EaAssignment[]; events: EaEvent[] }
+export interface EaVersion {
+  version_id: string; strategy_id: string; version_label: string; instrument: string; timeframe: string; status: string;
+  readable: boolean; lifecycle_state: string; allowed: Record<EaKind, boolean>;
+}
+export interface EaOverview {
+  environment: "production" | "lab" | "test";
+  locks: { broker_writes_locked: boolean; manual_demo_writes_enabled: boolean; auto_demo_writes_enabled: boolean;
+    demo_available: boolean; demo_blocked_reason: string | null; real_available: false };
+  gateway: {
+    configured: boolean; connection: ConnectionState; checked_at: string | null; detail: string | null;
+    account: { broker_server: string | null; broker_company: string | null; account_kind: string | null; account_login_masked: string | null } | null;
+    terminal_live: boolean; terminal_problem: string | null;
+    ea_bridge: { configured: boolean; writable: boolean; last_run_at: string | null; last_ok_at: string | null; last_error: string | null;
+      bridge: { files_dir_configured: boolean; key: "missing" | "invalid" | "configured"; writes: "available" | "refused"; refusal: string | null } | null };
+  };
+  kinds: EaKind[]; trading_modes: EaTradingMode[]; actions: EaAction[]; effects: Record<string, EaEffects>;
+  heartbeat_stale_seconds: number; portfolios: EaPortfolio[]; versions: EaVersion[];
+  reauth_expires_at: string | null; reauth_window_seconds: number; reauth_actions: EaAction[]; generated_at: string;
+}
+export interface EaTrade {
+  trade_seq: number; ticket: string; side: "buy" | "sell"; volume: number; entry_price: number; entry_time: string;
+  exit_price: number; exit_time: string; exit_reason: string; gross: number; commission: number; swap: number;
+  slippage_cost: number; net: number; balance_after: number; manifest_id: string; version_id: string; bar_open_time: string;
+}
+export interface EaEquity {
+  portfolio_id: string; currency: string; initial_capital: number; basis: string;
+  points: Array<{ t: string; balance: number; drawdown: number; kind: string; trade_seq?: number }>;
+  max_drawdown: number; current_drawdown: number;
+  live: { t: string; equity: number; balance: number | null; unrealized_pnl: number | null } | null;
+}
+export interface EaControlOutcome { action: string; delivered: boolean; event: EaEvent; effects: EaEffects; gateway: { status: number; error?: string; code?: string; detail?: string } | null }
+// ---------------------------------------------------------------- v03.5.0 AI Models / AI Profiles / history
+export type AiSlot = "gpt" | "claude" | "gemini" | "deepseek";
+
+export interface AiModelCapabilities {
+  structured_output: boolean | null;
+  reasoning_effort_levels: string[];
+  thinking_mode: string;
+  max_input_tokens: number | null;
+  max_output_tokens: number | null;
+}
+
+export interface AiModelPricing {
+  currency: "USD";
+  input_per_mtok: number;
+  output_per_mtok: number;
+  cache_read_per_mtok: number | null;
+  cache_write_per_mtok: number | null;
+  source: string | null;
+  verified_on: string | null;
+  verified: boolean;
+}
+
+/** The registry entry document (techi-ai-model/1) as it is saved. */
+export interface AiModelEntry {
+  format?: "techi-ai-model/1";
+  provider: AiSlot;
+  model_id: string;
+  display_name: string;
+  aliases: string[];
+  enabled: boolean;
+  capabilities: AiModelCapabilities;
+  request: { timeout_seconds: number | null; max_retries: number };
+  pricing: AiModelPricing | null;
+  budgets: { daily_usd: number | null; monthly_usd: number | null };
+  roles: string[];
+  research_capable: boolean;
+  notes: string;
+}
+
+export interface AiBudgetPeriod {
+  limit_usd: number | null;
+  spent_usd: number;
+  calls: number;
+  unpriced_calls: number;
+  reached: boolean;
+}
+
+export interface AiModelTestResult {
+  kind: "free" | "paid";
+  state: "yes" | "no" | "unverified";
+  detail: string;
+  prompt_sent: boolean;
+  cost_usd?: number;
+  latency_ms?: number | null;
+  authenticated?: { state: string; detail: string };
+  reachable?: { state: string; detail: string };
+  model_accessible?: { state: string; detail: string };
+  at?: string;
+}
+
+export interface AiModelView extends AiModelEntry {
+  key: string;
+  version: number | null;
+  updated_at: string | null;
+  effective_price: { input_per_mtok: number; output_per_mtok: number; source: string } | null;
+  budget: { daily: AiBudgetPeriod; monthly: AiBudgetPeriod };
+  account_default: boolean;
+  retry_note: string | null;
+  last_test: AiModelTestResult | null;
+}
+
+export interface AiResearchOption {
+  key: string;
+  model_id: string;
+  display_name: string;
+  provider: string;
+  pricing: AiModelPricing;
+  review_state: string;
+  preregistrable: boolean;
+}
+
+export interface AiModelsView {
+  models: AiModelView[];
+  providers: AiSlot[];
+  roles: string[];
+  effort_levels: string[];
+  thinking_modes: string[];
+  max_retries_bound: number;
+  retry_policy: string;
+  research_options: AiResearchOption[];
+  reauth_expires_at: string | null;
+  reauth_window_seconds: number;
+}
+
+export interface AiResearchExport {
+  exportable: boolean;
+  issues: string[];
+  yaml: string | null;
+}
+
+export type ConfigVersionStatus = "pending" | "active" | "superseded" | "published" | "discarded";
+
+export interface ConfigVersionView {
+  kind: string;
+  key: string;
+  version: number;
+  status: ConfigVersionStatus;
+  sha256: string;
+  parent_version: number | null;
+  note: string | null;
+  created_at: string | null;
+  created_by: string | null;
+  decided_at: string | null;
+  decided_by: string | null;
+  content?: Record<string, unknown>;
+}
+
+export interface ConfigDocumentSummary {
+  key: string;
+  versions: number;
+  latest_version: number;
+  active_version: number | null;
+  pending_versions: number[];
+  updated_at: string | null;
+}
+
+export interface ConfigKindsView {
+  kinds: Array<{ kind: string; mode: "single" | "library"; label: string; documents: ConfigDocumentSummary[] }>;
+  reauth_expires_at: string | null;
+  reauth_window_seconds: number;
+}
+
+export interface ConfigHistoryView {
+  kind: string;
+  key: string;
+  mode: "single" | "library";
+  versions: ConfigVersionView[];
+}
+
+export interface ConfigDiffChange {
+  path: string;
+  op: "added" | "removed" | "changed";
+  old: unknown;
+  new: unknown;
+  lines?: string[];
+}
+
+export interface ConfigDiffView {
+  kind: string;
+  key: string;
+  from: ConfigVersionView;
+  to: ConfigVersionView;
+  changes: ConfigDiffChange[];
+}
+
+export interface AiPromptRef { key: string; version: number }
+
+export interface AiSlotSettings {
+  enabled: boolean;
+  role: "research_analyst";
+  model: string; // "account_default" or a registry key
+  prompt: "builtin" | AiPromptRef;
+}
+
+export interface AiThresholds { strong_buy: number; buy: number; sell: number; strong_sell: number }
+
+export interface AiFusionOverrides {
+  weights: Partial<Record<AiSlot, number>> | null;
+  min_agreeing_agents: number | null;
+  thresholds: AiThresholds | null;
+  regime_min_agreement_ratio: number | null;
+}
+
+export interface AiProfileContent {
+  format?: "techi-ai-profile/1";
+  name: string;
+  style: "imported" | "scalping" | "intraday" | "swing" | "custom";
+  description: string;
+  slots: Record<AiSlot, AiSlotSettings>;
+  fusion: AiFusionOverrides | null;
+  scheduler: { schedule_profile: "mt5" | "binance_spot" | null; mode: string | null; settings: Record<string, string | number | boolean | null> };
+  context: { expiration_minutes: number | null };
+}
+
+export interface AiPromptVersionView extends ConfigVersionView {
+  origin: string | null;
+  chars: number;
+  text: string | null;
+}
+
+export interface AiProfilesView {
+  live: {
+    key: string;
+    version: number | null;
+    name: string;
+    style: string;
+    sha256: string;
+    selection_version: number | null;
+    slots: Record<string, { enabled: boolean; model: string; prompt_ref: AiPromptRef | null }>;
+    fusion_patch: Record<string, unknown> | null;
+    is_default: boolean;
+    scheduler: Record<string, unknown>;
+    context_expiration_minutes: number | null;
+  };
+  selection: ConfigVersionView | null;
+  profiles: Array<ConfigDocumentSummary & { latest: Omit<ConfigVersionView, "content"> & { content: AiProfileContent }; live_version: number | null }>;
+  prompts: Array<ConfigDocumentSummary & { versions_list: AiPromptVersionView[] }>;
+  slots: AiSlot[];
+  floors: { min_agreeing_agents: number; regime_min_agreement_ratio: number };
+  not_editable: string[];
+  account_models: Partial<Record<AiSlot, string | null>>;
+  models: Array<{ key: string; provider: string; model_id: string; display_name: string; enabled: boolean; roles: string[] }>;
+  fusion_file: { weights: Record<string, number>; thresholds: AiThresholds & Record<string, number>; min_agreeing_agents: number; regime_min_agreement_ratio: number } | null;
+  reauth_expires_at: string | null;
+  reauth_window_seconds: number;
+}
+// --------------------------------------------------------------------------- v03.5.0 scheduler modes
+export type SchedulerMode = "FIXED_INTERVAL" | "EVENT_DRIVEN" | "ADAPTIVE_HYBRID";
+export type ContextState = "ACTIONABLE" | "WATCH" | "HOLD";
+export type RiskStatus = "risk_not_evaluated" | "risk_passed" | "risk_rejected";
+
+export interface SchedulerSettings {
+  mode: SchedulerMode;
+  dry_run: boolean;
+  entry_timeframe: string;
+  context_timeframes: string[];
+  periodic_context_minutes: number;
+  cooldown_minutes: number;
+  dedup_minutes: number;
+  max_cycles_per_hour: number;
+  retry_budget: number;
+  trigger_events: string[];
+  atr_expansion_factor: number;
+  spread_wide_multiple: number;
+  breakout_lookback: number;
+  context_enabled: boolean;
+  context_ttl_minutes: number;
+}
+
+export interface SchedulerProfile {
+  name: string;
+  label: string;
+  settings: Partial<SchedulerSettings>;
+  notes: string[];
+  active: boolean;
+}
+
+export interface SchedulerAccountQuota {
+  agent: string;
+  account: string;
+  used: number;
+  limit: number;
+  reserved_for_schedule: number;
+  left: number;
+  left_for_manual: number;
+  selected: boolean;
+}
+
+export interface SchedulerQuota {
+  runs_today: number;
+  max_runs_per_day: number;
+  planned_runs: number;
+  starts_last_hour: number;
+  max_cycles_per_hour: number;
+  cooldown_minutes: number;
+  cooldown_until: string | null;
+  retry_budget: number;
+  accounts: SchedulerAccountQuota[];
+  scope: Record<string, string>;
+}
+
+export interface SchedulerNextAction {
+  code: string;
+  at: string | null;
+  [key: string]: unknown;
+}
+
+export interface SchedulerEvent {
+  id: number;
+  kind: string;
+  symbol: string;
+  timeframe: string | null;
+  direction: string | null;
+  at: string | null;
+  bar_time: string | null;
+  detail: Record<string, unknown> | null;
+  decision: string | null;
+  mode: string;
+}
+
+export interface AiContextBody {
+  format: "techi-ai-context/1";
+  context_id: string;
+  symbol: string;
+  analysis_id: string;
+  regime: string;
+  trend: string;
+  momentum: string;
+  volatility: string;
+  preferred_direction: "buy" | "sell" | "none";
+  allowed_directions: Array<"buy" | "sell">;
+  state: ContextState;
+  confidence: number;
+  market_data_at: string | null;
+  analysed_at: string;
+  expires_at: string;
+  invalidation: { price_above: number | null; price_below: number | null };
+}
+
+export interface AiContextView {
+  context_id: string;
+  symbol: string;
+  state: ContextState;
+  body: AiContextBody;
+  details: {
+    hold_reasons: string[];
+    risk_status: RiskStatus;
+    conditional_setup: string[];
+    agent_hold_themes: Record<string, number>;
+    provenance: { verified: boolean; problems: string[] };
+    ttl_minutes: number;
+    units_check: string | null;
+  } | null;
+  delivery: { sent: boolean; detail: string; seq: number | null; at: string } | null;
+  expires_at: string | null;
+  analysed_at: string | null;
+  expired: boolean;
+  executable: boolean;
+  created_at: string | null;
+  request_id: string;
+}
+
+export interface SchedulerDecision {
+  at: string;
+  code: string;
+  detail: string;
+  trigger: { kind: string | null; timeframe: string | null; direction: string | null; version_id: string | null; key: string | null } | null;
+}
+
+export interface SchedulerView {
+  now: string;
+  settings: SchedulerSettings;
+  stored: boolean;
+  updated_by: string | null;
+  updated_at: string | null;
+  applied_profile: string | null;
+  modes: SchedulerMode[];
+  defaults: SchedulerSettings;
+  profiles: SchedulerProfile[];
+  event_kinds: string[];
+  trigger_kinds: string[];
+  scan_timeframes: string[];
+  limits: Record<string, number>;
+  schedule: { enabled: boolean; interval_minutes: number; instruments: string[]; timeframe: string; agents: string[]; max_runs_per_day: number };
+  fixed_state: { next_run_at: string | null; last_run_at: string | null; last_result: string | null; last_checked_at: string | null };
+  state: {
+    mode_since: string | null;
+    last_decision: SchedulerDecision | null;
+    pending: Record<string, unknown> | null;
+    last_periodic_at: string | null;
+    scan: Record<string, { scanned_at: string | null; session: string | null; last_bar: Record<string, string> | null; features: Record<string, Record<string, unknown>> | null; spread_wide: boolean | null }>;
+  };
+  quota: SchedulerQuota;
+  next_actions: SchedulerNextAction[];
+  events: SchedulerEvent[];
+  event_counts_24h: Record<string, number>;
+  contexts: { latest: AiContextView[]; recent: AiContextView[]; counts_24h: Record<string, number>; sender_configured: boolean };
+  paid_analysis_enabled: boolean;
+  scheduled_requests_today: number;
+  reauth_expires_at: string | null;
+  reauth_window_seconds: number;
+}
+
+export interface HoldAnalytics {
+  window: { days: number; since: string; until: string; instrument: string | null; runs: number; truncated: boolean };
+  fused: { total: number; hold: number; hold_pct: number | null; by_reason: Record<string, number> };
+  agents: Array<{ agent: string; ok: number; failed: number; buy: number; sell: number; hold: number; hold_pct: number | null;
+    confidence_hold: number | null; confidence_directional: number | null; latency_p50_s: number | null; latency_p90_s: number | null }>;
+  risk: Record<RiskStatus, number>;
+  paper: Record<string, number>;
+  timing: { samples: number; after_close_p50_s: number | null; after_close_p90_s: number | null; over_5_min: number };
+  hold_themes: { hold_outputs: number; themes: Record<string, number> };
+}
+
+export type SchedulerChanges = Partial<SchedulerSettings> & { apply_profile?: string };
