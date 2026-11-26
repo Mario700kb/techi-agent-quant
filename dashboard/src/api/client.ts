@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { AiCostSummary, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
+import type { AiCostSummary, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   AiAccountSettings,
   AiAccountsView,
@@ -326,6 +326,15 @@ export const managerApi = {
     request<DraftDetail>("POST", "/factory/drafts", undefined, { source_id: sourceId, version, note, ...reauth }),
   deleteDraft: (id: string, reauth: Reauth) =>
     request<{ deleted: DraftRow }>("POST", `/factory/drafts/${encodeURIComponent(id)}/delete`, undefined, { ...reauth }),
+  // v03.5.1 promotion: the gating chain (read only) and the two steps of an operator approval
+  promotion: (id: string) => get<PromotionChain>(`/factory/promotion/${encodeURIComponent(id)}`),
+  approvals: (status: "pending" | "decided" | "all") => get<ApprovalList>("/factory/approvals", { status }),
+  requestApproval: (versionId: string, action: ApprovalAction, reason: string, reauth: Reauth) =>
+    request<ApprovalRequest>("POST", "/factory/approvals", undefined, { version_id: versionId, action, reason, ...reauth }),
+  /** A decision always needs a fresh password + code (the reauth window never covers it). */
+  decideApproval: (id: number, decision: "approved" | "rejected", reason: string, evidenceSha256: string, reauth: Reauth) =>
+    request<ApprovalRequest & { lifecycle: LifecycleView }>("POST", `/factory/approvals/${id}/decision`, undefined,
+      { decision, reason, evidence_sha256: evidenceSha256, ...reauth }),
 };
 
 export const schedulerApi = {

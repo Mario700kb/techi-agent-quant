@@ -15,6 +15,7 @@ import { useServerText } from "../../lib/serverText";
 import type { Tone } from "../../lib/status";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../reauth";
 import { Badge, Button, Card, cx, EmptyState, ErrorState, Loading, Modal, Notice, Timestamp } from "../ui";
+import { ApprovalsPanel, PROMOTION_INVALIDATE, PromotionChainPanel, requestApproval } from "./Promotion";
 import { dsrNum, short } from "./Research";
 import { useSearchParam } from "./Tabs";
 
@@ -43,7 +44,7 @@ const FILTERS = [
   { key: "verdict", label: "Filter by verdict", all: "All verdicts" },
 ] as const;
 const DRAFT_HEADERS = ["Draft", "Source", "Note", "Created", "Registered"];
-const INVALIDATE = [["factory-manager"], ["factory-manager-version"], ["factory-research"], ["factory-manager-compare"]];
+const INVALIDATE = [...PROMOTION_INVALIDATE, ["factory-manager-compare"]];
 const SELECT = "rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink focus:border-sky-500 focus:outline-none";
 
 export function StateBadge({ state }: { state: LifecycleState | undefined | null }) {
@@ -66,7 +67,7 @@ const SORTERS: Record<SortKey, (r: ManagerRow) => string | number> = {
 export function ManagerPanel() {
   const t = useT();
   const [viewParam, setView] = useSearchParam("mview");
-  const view = viewParam === "archived" || viewParam === "drafts" ? viewParam : "active";
+  const view = viewParam === "archived" || viewParam === "drafts" || viewParam === "approvals" ? viewParam : "active";
   const [expanded, setExpanded] = useSearchParam("version");
   const [compareParam, setCompare] = useSearchParam("compare");
   const [filters, setFilters] = useState<ManagerFilters>({});
@@ -107,14 +108,14 @@ export function ManagerPanel() {
       <div className="flex flex-wrap items-center gap-2" role="toolbar" aria-label={t("Strategy Manager filters")}>
         <div role="tablist" aria-label={t("Strategy Manager views")} className="flex overflow-hidden rounded-md border border-line text-xs">
           {([["active", "Active", list.data ? list.data.total - list.data.archived : null], ["archived", "Archived", list.data?.archived ?? null],
-             ["drafts", "Drafts", list.data?.drafts.length ?? null]] as const).map(([id, label, n]) => (
+             ["drafts", "Drafts", list.data?.drafts.length ?? null], ["approvals", "Approvals", null]] as const).map(([id, label, n]) => (
             <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { setView(id === "active" ? null : id); setSelected([]); }}
               className={cx("px-2.5 py-1 font-medium", view === id ? "bg-surface-2 text-ink" : "text-ink-3 hover:text-ink-2")}>
               {t(label)} {n !== null && <span className="tabular-nums text-ink-3">{n}</span>}
             </button>
           ))}
         </div>
-        {view !== "drafts" && (
+        {view !== "drafts" && view !== "approvals" && (
           <>
             <input type="search" aria-label={t("Search strategies")} placeholder={t("Search id, version, family")} value={filters.q ?? ""}
               onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value || undefined }))} className={cx(SELECT, "w-52")} />
@@ -129,7 +130,7 @@ export function ManagerPanel() {
           </>
         )}
       </div>
-      {view !== "drafts" && visibleSelected.length > 0 && (
+      {view !== "drafts" && view !== "approvals" && visibleSelected.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-line bg-surface-2 px-2 py-1.5 text-xs" aria-label={t("Selection actions")}>
           <span className="tabular-nums text-ink-2">{t("{n} selected", { n: visibleSelected.length })}</span>
           <Button disabled={visibleSelected.length < 2 || visibleSelected.length > 4}
@@ -145,7 +146,7 @@ export function ManagerPanel() {
         </div>
       )}
       {compareIds.length >= 2 && <ComparePanel ids={compareIds} onClose={() => setCompare(null)} />}
-      {list.isPending ? <Loading /> : list.isError ? <ErrorState error={list.error} onRetry={() => void list.refetch()} /> : view === "drafts"
+      {view === "approvals" ? <ApprovalsPanel /> : list.isPending ? <Loading /> : list.isError ? <ErrorState error={list.error} onRetry={() => void list.refetch()} /> : view === "drafts"
         ? <DraftsTable drafts={list.data.drafts} ask={reauth.ask} />
         : (
           <div className="max-h-[70vh] overflow-auto rounded-md border border-line" role="region" aria-label={t("Strategy versions")} tabIndex={0}>
@@ -247,7 +248,11 @@ export function VersionLifecycle({ id, ask }: { id: string; ask: Ask }) {
     run: (r) => managerApi.transition(id, action, reason.trim(), r),
     done: () => setReason(""),
   });
+  const request = (action: LifecycleAction) => {
+    if (action === "mark_paper_eligible" || action === "mark_demo_eligible") requestApproval(ask, t, id, name, action, reason.trim(), () => setReason(""));
+  };
   return (
+    <div className="space-y-4">
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)]" aria-label={t("Lifecycle of {name}", { name })} role="region">
       <div className="space-y-2 text-xs">
         <h3 className="text-[11px] font-semibold uppercase tracking-wide text-ink-3"><T>Lifecycle</T></h3>
@@ -275,11 +280,13 @@ export function VersionLifecycle({ id, ask }: { id: string; ask: Ask }) {
             <ul className="space-y-1.5">
               {lc.actions.map((a) => (
                 <li key={a.action} className="flex flex-wrap items-center gap-2">
-                  <Button disabled={!a.allowed || reason.trim().length < 3} onClick={() => run(a.action)} tone={a.action === "archive" || a.action === "disable" ? "neutral" : "primary"}
+                  <Button disabled={!a.allowed || reason.trim().length < 3} onClick={() => (a.approval ? request(a.action) : run(a.action))}
+                    tone={a.action === "archive" || a.action === "disable" ? "neutral" : "primary"}
                     title={!a.allowed ? (a.blocked ? st(a.blocked, a.blocked_msg) : undefined) : reason.trim().length < 3 ? t("Give a reason of at least 3 characters") : undefined}>
-                    {t(ACTION_LABEL[a.action])}
+                    {a.approval ? t("Request approval: {action}", { action: t(ACTION_LABEL[a.action]) }) : t(ACTION_LABEL[a.action])}
                   </Button>
                   {a.to && <span className="text-ink-3">→ {t(STATE_LABEL[a.to])}</span>}
+                  {a.approval && <span className="text-ink-3"><T>(operator approval, then a decision in Approvals)</T></span>}
                   {!a.allowed && a.blocked && <span className="text-amber-500"><T>Blocked:</T> {st(a.blocked, a.blocked_msg)}</span>}
                 </li>
               ))}
@@ -331,6 +338,8 @@ export function VersionLifecycle({ id, ask }: { id: string; ask: Ask }) {
         )}
         <p className="font-mono text-[10px] text-ink-3" title={d.version_id}>{short(d.version_id)} · {d.instrument} {d.timeframe} · {d.family ?? DASH}</p>
       </div>
+    </div>
+    <PromotionChainPanel id={id} />
     </div>
   );
 }
@@ -505,7 +514,8 @@ function CloneDialog({ source, ask, onClose }: { source: ManagerRow; ask: Ask; o
 export function ManagerNotice() {
   return (
     <Notice tone="info" title="Strategy lifecycle">
-      <T>States come from the recorded evidence and from audited operator transitions. A failed strategy is never promoted; Qualified PAPER needs a one-time hold-out validation, then at least 8 active weeks and 100 closed trades before DEMO eligibility.</T>
+      <T>States come from the recorded evidence and from audited operator transitions. A failed strategy is never promoted; Qualified PAPER needs a one-time hold-out validation, then at least 8 active weeks and 100 closed trades before DEMO eligibility.</T>{" "}
+      <T>Qualified PAPER eligibility and DEMO eligibility each need an operator approval (request, then a decision with password and code).</T>
     </Notice>
   );
 }
