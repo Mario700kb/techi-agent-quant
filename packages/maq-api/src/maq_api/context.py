@@ -53,6 +53,9 @@ class AppContext:
     mt5_transitions: Any = field(init=False)  # services.account_transition.AccountTransitions
     scheduler: Any = field(init=False)  # services.analysis_schedule.AnalysisScheduler
     strategy: Any = field(init=False)  # services.crypto_strategy.CryptoStrategy (crypto phase 2)
+    # v03.5.0: the EA bridge's techi-ai-context/1 transport (scheduling.context.ContextSender);
+    # the default sends nothing. The bridge branch replaces it with the gateway client.
+    context_sender: Any = field(init=False, default=None)
     auth: AuthService = field(init=False)
     build: BuildInfo = field(init=False)
     head: HeadWatcher = field(init=False)
@@ -121,6 +124,9 @@ class AppContext:
         from maq_api.services.analysis_schedule import AnalysisScheduler
 
         context.scheduler = AnalysisScheduler(context)
+        from maq_api.scheduling.context import NoopContextSender
+
+        context.context_sender = NoopContextSender()
         from maq_api.services.crypto_strategy import CryptoStrategy
 
         context.strategy = CryptoStrategy(context)

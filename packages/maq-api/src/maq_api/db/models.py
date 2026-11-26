@@ -1019,3 +1019,74 @@ def _assignment_append_only(*_: Any) -> None:
 
 event.listen(StrategyAssignment, "before_update", _assignment_append_only)
 event.listen(StrategyAssignment, "before_delete", _assignment_append_only)
+
+
+# =========================================================================== 0017 scheduler context
+# v03.5.0 (scheduler modes, local): the techi-ai-context/1 objects built from analysis runs and the
+# deterministic scanner's event log. Neither is a trading record: a context never authorizes a
+# trade by itself (the EA's HYBRID rule does), and a scanner event never starts anything on its own.
+CONTEXT_STATES = ("ACTIONABLE", "WATCH", "HOLD")
+
+
+class AiMarketContext(Base):
+    """One ``techi-ai-context/1`` body per analysis request (TECHI EA protocol v1, section 8).
+
+    ``body`` is exactly what the EA bridge sends (the gateway adds seq/issued_at/digest/hmac);
+    ``details`` holds the standardized HOLD reasons, the risk status and the checks. The body, its
+    state and timestamps never change after insert; only ``delivery`` (the sender's answer) does.
+    """
+
+    __tablename__ = "ai_market_contexts"
+    __table_args__ = (
+        CheckConstraint("state IN ('ACTIONABLE', 'WATCH', 'HOLD')", name="ck_ai_contexts_state"),
+        Index("ix_ai_contexts_symbol_created", "symbol", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)  # = body.context_id
+    symbol: Mapped[str] = mapped_column(String(32))
+    request_id: Mapped[str] = mapped_column(String(64), unique=True)  # = body.analysis_id
+    run_id: Mapped[str | None] = mapped_column(String(64))
+    state: Mapped[str] = mapped_column(String(12))
+    body: Mapped[dict[str, Any]]
+    details: Mapped[dict[str, Any] | None]
+    market_data_at: Mapped[datetime | None]
+    analysed_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+    delivery: Mapped[dict[str, Any] | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+def _context_immutable(_mapper: Any, _connection: Any, target: AiMarketContext) -> None:
+    from sqlalchemy import inspect
+
+    state = inspect(target)
+    changed = [a.key for a in state.attrs if a.key != "delivery" and a.history.has_changes()]
+    if changed:
+        raise RuntimeError(f"ai_market_contexts: {', '.join(changed)} never change after insert")
+
+
+event.listen(AiMarketContext, "before_update", _context_immutable)
+event.listen(AiMarketContext, "before_delete", _assignment_append_only)
+
+
+class SchedulerScanEvent(Base):
+    """A deterministic scanner event (no AI call) and, for a trigger candidate, the gate's decision."""
+
+    __tablename__ = "scheduler_scan_events"
+    __table_args__ = (
+        Index("ix_scan_events_created", "created_at"),
+        Index("ix_scan_events_kind_created", "kind", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    dedup_key: Mapped[str] = mapped_column(String(200), unique=True)
+    symbol: Mapped[str] = mapped_column(String(32))
+    timeframe: Mapped[str | None] = mapped_column(String(8))
+    kind: Mapped[str] = mapped_column(String(32))
+    direction: Mapped[str | None] = mapped_column(String(8))
+    at: Mapped[datetime]
+    bar_time: Mapped[datetime | None]
+    detail: Mapped[dict[str, Any] | None]
+    decision: Mapped[str | None] = mapped_column(String(32))  # gate code when it was the trigger
+    mode: Mapped[str] = mapped_column(String(24))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
