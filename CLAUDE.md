@@ -390,6 +390,25 @@ code reads, add it to the schema too.
   schema (`contract_v5`) and the ALLOWED_VALUES prompt section: never write a bound by hand in one place only.
   FEEDBACK (call 2+) reads candidate/generation rows only, never a trial or any out-of-sample datum (D-1).
 
+### TECHI EA bridge (v03.5.0, local; work/specs/TECHI_EA_PROTOCOL_V1.md; migration 0014_ea_portfolios)
+- `maq_core.ea_protocol` is the only canonical JSON / digest / HMAC implementation (Python `json.dumps`
+  sort_keys, compact, `ensure_ascii=False`; key = decoded hex of the key file). The published vectors
+  `tests/fixtures/ea_protocol_vectors.json` are shared with the MQL5 EA: a change is a new protocol version.
+- Gateway (`maq_mt5_gateway.ea`): `POST /admin/ea/manifest|command|context` (ADMIN token) validate, number
+  (manifest+command share one per-portfolio stream, context one per symbol; persisted BEFORE the write),
+  sign and write atomically into `MQL5/Files/techi`; `GET /ea/status`, `GET /ea/ledger/{portfolio}` (read
+  token). The key only from `MAQ_EA_HMAC_KEY_FILE` (opt-in `compose.onprem.mt5-ea.yaml`); without it every
+  EA write is 503. Never log or return the key; never add an order route; demo refused while locked.
+- api (`maq_api.ea`, `routes/ea.py`): append-only `ea_portfolios`/`ea_assignments`/`ea_events`/`ea_trades`.
+  experimental_paper = any registered version, flagged `not_qualification` (never a factory trial, DSR,
+  hold-out or AI Fusion PAPER row); qualified_paper only when `ea.lifecycle.lifecycle_state` is
+  `qualified_paper_eligible` (`unknown` refuses; re-checked at every start); demo refused while any
+  `maq_core.safety` lock holds; REAL does not exist; AI_FUSION never runs in the EA. Risk/sessions only
+  tighten the version. start/resume and configuration need reauth; pause/stop/emergency_stop do not
+  (risk-reducing). GET handlers read the DB and the importer's memory only (no gateway call).
+- Gateway `/status` reports `account_company` (MT5 `account_info().company`); the api identity uses it.
+  The trade-server offset is re-detected after every successful admin login (`clock.KNOWN_SERVER_RULES`).
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

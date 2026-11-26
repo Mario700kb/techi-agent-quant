@@ -114,6 +114,17 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     # Strategy Router P4 (single MT5 gateway; records only, never executes; write needs reauth)
     ("GET", f"{API}/router"): _R,
     ("POST", f"{API}/router/assignments"): _C,
+    # Trading Control Center (v03.5.0): TECHI EA PAPER portfolios; no broker order. Configuration
+    # writes and start/resume need reauth; pause/stop/emergency_stop need a session and CSRF only.
+    ("GET", f"{API}/ea"): _R,
+    ("GET", f"{API}/ea/portfolios/{{portfolio_id}}"): _R,
+    ("GET", f"{API}/ea/portfolios/{{portfolio_id}}/ledger"): _R,
+    ("GET", f"{API}/ea/portfolios/{{portfolio_id}}/equity"): _R,
+    ("POST", f"{API}/ea/portfolios"): _C,
+    ("POST", f"{API}/ea/portfolios/{{portfolio_id}}/archive"): _C,
+    ("POST", f"{API}/ea/portfolios/{{portfolio_id}}/assignments"): _C,
+    ("POST", f"{API}/ea/portfolios/{{portfolio_id}}/assignments/withdraw"): _C,
+    ("POST", f"{API}/ea/portfolios/{{portfolio_id}}/control"): _O,
     # settings
     ("GET", f"{API}/settings"): _R,
     ("PUT", f"{API}/settings/preferences"): _C,

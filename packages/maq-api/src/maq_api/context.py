@@ -49,6 +49,10 @@ class AppContext:
     analysis: AnalysisService = field(init=False)
     gateway_admin: Any = field(init=False)  # services.mt5_accounts.GatewayAdmin (ADR-0018 §5)
     mt5_reconciler: Any = field(init=False)
+    ea_gateway: Any = field(init=False)  # ea.gateway.EaGateway (v03.5.0 TECHI EA bridge)
+    ea_importer: Any = field(init=False)  # ea.importer.EaImporter
+    # ea.context_sender.EaContextSender: the scheduler's ContextSender for techi-ai-context/1
+    ea_context_sender: Any = field(init=False)
     # v03.4.8 F-01: the one MT5 account transition state (activation + reconcile share it)
     mt5_transitions: Any = field(init=False)  # services.account_transition.AccountTransitions
     scheduler: Any = field(init=False)  # services.analysis_schedule.AnalysisScheduler
@@ -108,6 +112,17 @@ class AppContext:
             url=settings.gateway_url, admin_token=settings.gateway_admin_token,
             read_token=settings.gateway_token, verify=settings.gateway_ca_bundle or True,
         )  # fmt: skip
+        from maq_api.ea.gateway import EaGateway
+        from maq_api.ea.importer import EaImporter
+
+        context.ea_gateway = EaGateway(
+            url=settings.gateway_url, admin_token=settings.gateway_admin_token,
+            read_token=settings.gateway_token, verify=settings.gateway_ca_bundle or True,
+        )  # fmt: skip
+        context.ea_importer = EaImporter(database, context.ea_gateway)
+        from maq_api.ea.context_sender import EaContextSender
+
+        context.ea_context_sender = EaContextSender(database, context.ea_gateway)
         context.mt5_transitions = AccountTransitions()
         context.mt5_reconciler = Mt5Reconciler(
             database, context.gateway_admin, lambda: context.auth.store(),

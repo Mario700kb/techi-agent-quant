@@ -235,6 +235,15 @@ async def test_names_cannot_leave_the_files_dir(tmp_path: Path, portfolio: str) 
     assert not any(tmp_path.rglob("*.json"))
 
 
+async def test_an_expired_ai_context_is_refused(tmp_path: Path) -> None:
+    client = await make(tmp_path)
+    body = {**context(), "market_data_at": p.stamp(NOW - timedelta(hours=3)),
+            "analysed_at": p.stamp(NOW - timedelta(hours=2)), "expires_at": p.stamp(NOW - timedelta(hours=1))}  # fmt: skip
+    response = await client.post("/admin/ea/context", json=body, headers=ADMIN_H)
+    assert response.status_code == 422 and response.json()["code"] == "expired"
+    assert not (files(tmp_path) / "context").exists()
+
+
 @pytest.mark.parametrize("symbol", ["../XAU", ".XAU", "XAU/USD", "X", "XAU\\USD"])
 async def test_context_symbols_cannot_leave_the_files_dir(tmp_path: Path, symbol: str) -> None:
     client = await make(tmp_path)

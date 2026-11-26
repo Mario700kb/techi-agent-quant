@@ -370,7 +370,9 @@ def test_the_identity_names_the_account_company_not_the_terminal_company(
     assert {r.broker_company for r in rows(client)} == {"Raw Trading Ltd"}
     gateway = {"account_company": "Raw Trading Ltd", "terminal": {"company": "MetaQuotes Ltd."}}
     assert account_company(gateway) == "Raw Trading Ltd"
-    assert account_company({"terminal": {"company": "MetaQuotes Ltd."}}) == "MetaQuotes Ltd."  # old gateway
+    assert (
+        account_company({"terminal": {"company": "MetaQuotes Ltd."}}) == "MetaQuotes Ltd."
+    )  # old gateway
     assert account_company({"account_company": None, "terminal": {}}) is None
 
 

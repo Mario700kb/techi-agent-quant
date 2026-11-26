@@ -1019,3 +1019,146 @@ def _assignment_append_only(*_: Any) -> None:
 
 event.listen(StrategyAssignment, "before_update", _assignment_append_only)
 event.listen(StrategyAssignment, "before_delete", _assignment_append_only)
+
+
+# --------------------------------------------------------------------------- TECHI EA bridge (0014)
+EA_PORTFOLIO_KINDS = ("experimental_paper", "qualified_paper", "demo")
+EA_TRADING_MODES = ("STRATEGY_ONLY", "HYBRID")
+EA_ASSIGNMENT_STATUSES = ("active", "withdrawn")
+
+
+class EaPortfolio(Base):
+    """A virtual EA portfolio (append-only; archiving is an ``ea_events`` row). ``id`` is the
+    protocol ``portfolio_id`` (``^[a-z0-9][a-z0-9-]{2,47}$``), the EA's file name."""
+
+    __tablename__ = "ea_portfolios"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('experimental_paper', 'qualified_paper', 'demo')",
+            name="ck_ea_portfolios_kind",
+        ),
+        CheckConstraint("initial_capital > 0", name="ck_ea_portfolios_capital"),
+    )
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(24))
+    initial_capital: Mapped[float] = mapped_column(Float)
+    currency: Mapped[str] = mapped_column(String(3))
+    created_by: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    details: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class EaAssignment(Base):
+    """One assignment event of a strategy version to an EA portfolio (append-only). The latest row
+    of a portfolio is its current assignment; ``withdrawn`` ends it."""
+
+    __tablename__ = "ea_assignments"
+    __table_args__ = (
+        CheckConstraint(
+            "mode IN ('experimental_paper', 'qualified_paper', 'demo')",
+            name="ck_ea_assignments_mode",
+        ),
+        CheckConstraint(
+            "trading_mode IN ('STRATEGY_ONLY', 'HYBRID')", name="ck_ea_assignments_trading_mode"
+        ),
+        CheckConstraint("status IN ('active', 'withdrawn')", name="ck_ea_assignments_status"),
+        Index("ix_ea_assignments_portfolio", "portfolio_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    portfolio_id: Mapped[str] = mapped_column(ForeignKey("ea_portfolios.id"))
+    strategy_version_id: Mapped[str] = mapped_column(ForeignKey("factory_strategy_versions.id"))
+    mode: Mapped[str] = mapped_column(String(24))
+    trading_mode: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    symbol: Mapped[str] = mapped_column(String(32))
+    risk_policy: Mapped[dict[str, Any]]
+    sessions: Mapped[dict[str, Any]]
+    costs: Mapped[dict[str, Any]]
+    manifest_hours: Mapped[int] = mapped_column(Integer, default=24)
+    valid_until: Mapped[datetime | None]
+    qualification: Mapped[str] = mapped_column(String(32))
+    requested_by: Mapped[str | None] = mapped_column(String(64))
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    details: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class EaEvent(Base):
+    """Append-only control record of an EA portfolio: archive, control actions and their delivery
+    to the gateway (``seq``/``digest`` of the signed file), refusals."""
+
+    __tablename__ = "ea_events"
+    __table_args__ = (Index("ix_ea_events_portfolio", "portfolio_id", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    portfolio_id: Mapped[str] = mapped_column(ForeignKey("ea_portfolios.id"))
+    assignment_id: Mapped[int | None] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(16))  # archive | control
+    action: Mapped[str] = mapped_column(String(24))
+    outcome: Mapped[str] = mapped_column(String(16))  # recorded | delivered | failed | refused
+    seq: Mapped[int | None] = mapped_column(BigInteger)
+    digest: Mapped[str | None] = mapped_column(String(64))
+    file_id: Mapped[str | None] = mapped_column(String(36))  # manifest_id / command_id
+    valid_until: Mapped[datetime | None]
+    requested_by: Mapped[str | None] = mapped_column(String(64))
+    reason: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    details: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class EaStatusSnapshot(Base):
+    """EA telemetry (``techi-ea-status/1``) as imported from the gateway (throttled history)."""
+
+    __tablename__ = "ea_status_snapshots"
+    __table_args__ = (Index("ix_ea_status_snapshots_portfolio", "portfolio_id", "id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    portfolio_id: Mapped[str] = mapped_column(String(48))
+    received_at: Mapped[datetime] = mapped_column(default=utcnow)
+    heartbeat_at: Mapped[datetime | None]
+    state: Mapped[str | None] = mapped_column(String(24))
+    digest: Mapped[str] = mapped_column(String(64))
+    body: Mapped[dict[str, Any]]
+
+
+class EaTrade(Base):
+    """One closed VIRTUAL trade of the EA's ledger (append-only, imported once per trade_seq).
+    Experimental/qualified PAPER results: never a Strategy Factory trial, never counted in DSR."""
+
+    __tablename__ = "ea_trades"
+    __table_args__ = (UniqueConstraint("portfolio_id", "trade_seq", name="uq_ea_trades_seq"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    portfolio_id: Mapped[str] = mapped_column(String(48))
+    trade_seq: Mapped[int] = mapped_column(BigInteger)
+    ticket: Mapped[str] = mapped_column(String(64))
+    side: Mapped[str] = mapped_column(String(4))
+    volume: Mapped[float] = mapped_column(Float)
+    entry_price: Mapped[float] = mapped_column(Float)
+    entry_time: Mapped[datetime]
+    exit_price: Mapped[float] = mapped_column(Float)
+    exit_time: Mapped[datetime]
+    exit_reason: Mapped[str] = mapped_column(String(16))
+    gross: Mapped[float] = mapped_column(Float)
+    commission: Mapped[float] = mapped_column(Float)
+    swap: Mapped[float] = mapped_column(Float)
+    slippage_cost: Mapped[float] = mapped_column(Float)
+    net: Mapped[float] = mapped_column(Float)
+    balance_after: Mapped[float] = mapped_column(Float)
+    manifest_id: Mapped[str] = mapped_column(String(64))
+    version_id: Mapped[str] = mapped_column(String(64))
+    bar_open_time: Mapped[datetime]
+    imported_at: Mapped[datetime] = mapped_column(default=utcnow)
+    raw: Mapped[dict[str, Any]]
+
+
+def _ea_append_only(mapper: Any, *_: Any) -> None:
+    raise RuntimeError(f"{mapper.local_table.name} is append-only")
+
+
+for _ea_model in (EaPortfolio, EaAssignment, EaEvent, EaTrade):
+    event.listen(_ea_model, "before_update", _ea_append_only)
+    event.listen(_ea_model, "before_delete", _ea_append_only)

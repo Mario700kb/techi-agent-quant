@@ -1,4 +1,4 @@
-import { type LucideIcon, Activity, Bot, CandlestickChart, ChevronsLeft, FlaskConical, KeyRound, LayoutDashboard, Menu, Monitor, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, Waypoints, X } from "lucide-react";
+import { type LucideIcon, Activity, Bot, CandlestickChart, ChevronsLeft, Gauge, FlaskConical, KeyRound, LayoutDashboard, Menu, Monitor, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, Waypoints, X } from "lucide-react";
 import { CredentialStoreBanner, SessionControls } from "../lib/auth";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
@@ -23,6 +23,7 @@ export const NAV_GROUPS: Array<{ group: string; items: NavItem[] }> = [
   { group: "Monitor", items: [
     { to: "/", label: "Overview", icon: LayoutDashboard },
     { to: "/trading", label: "Trading terminal", icon: CandlestickChart },
+    { to: "/control", label: "Trading Control Center", icon: Gauge },
     { to: "/signals", label: "Signals & Fusion", icon: Signal },
   ] },
   { group: "Intelligence", items: [{ to: "/agents", label: "AI Agents", icon: Bot }, { to: "/factory", label: "Strategy Factory", icon: FlaskConical }] },

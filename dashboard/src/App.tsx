@@ -5,6 +5,7 @@ import { AuthGate } from "./lib/auth";
 import { PreferencesProvider } from "./lib/preferences";
 import { AgentsPage } from "./pages/Agents";
 import { AiProvidersPage } from "./pages/AiProviders";
+import { ControlPage } from "./pages/Control";
 import { FactoryPage } from "./pages/Factory";
 import { HealthPage } from "./pages/Health";
 import { Mt5Page } from "./pages/Mt5";
@@ -34,6 +35,7 @@ export function App() {
           <Route path="/signals/:signalId" element={<SignalsPage />} />
           <Route path="/risk" element={<RiskPage />} />
           <Route path="/trading" element={<TradingPage />} />
+          <Route path="/control" element={<ControlPage />} />
           <Route path="/health" element={<HealthPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/ai-providers" element={<AiProvidersPage />} />

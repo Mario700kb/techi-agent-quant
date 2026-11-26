@@ -362,7 +362,7 @@ export interface AccountTransitionView {
 /** The gateway's report of the trade server's UTC offset. */
 export interface ServerTime {
   configured_offset_hours: number;
-  offset_source: "manual" | "auto" | "auto_unverified";
+  offset_source: "manual" | "auto" | "auto_unverified" | "server_rule";
   detail: string | null;
   last_tick_skew_seconds: number | null;
   last_tick_symbol: string | null;
@@ -1497,3 +1497,85 @@ export interface EndpointSecurity {
   certificate_check: "ca_bundle" | "system_trust" | null;
   certificate_verified: boolean | null;
 }
+
+// ---------------------------------------------------------------- Trading Control Center (v03.5.0, TECHI EA)
+export type EaKind = "experimental_paper" | "qualified_paper" | "demo";
+export type EaTradingMode = "STRATEGY_ONLY" | "HYBRID";
+export type EaAction = "start" | "pause" | "resume" | "stop" | "emergency_stop";
+export type EaControlState = "not_started" | "running" | "paused" | "stopped" | "emergency_stopped" | "revoked" | "expired";
+export interface EaEffects { new_entries: "allowed" | "blocked"; positions: "managed" | "managed_until_closed" | "closed_now" }
+export interface EaRisk {
+  policy_version: string; risk_per_trade: number; max_positions: number; max_trades_per_day: number;
+  max_daily_loss: number; max_drawdown: number; cooldown_bars: number; max_margin_usage: number; leverage_cap: number;
+}
+export interface EaSessions { rule: string; before_break_minutes: number; after_open_minutes: number; weekend_close_buffer_minutes: number }
+export interface EaCosts { profile_id: string | null; commission_per_lot_round_turn: number; slippage_points: number; spread_gate: { rule: string; max_points?: number } }
+export interface EaAssignment {
+  id: number; status: "active" | "withdrawn"; mode: EaKind; trading_mode: EaTradingMode; version_id: string;
+  strategy_id: string | null; version_label: string | null; timeframe: string | null; symbol: string;
+  risk: EaRisk; sessions: EaSessions; costs: EaCosts; manifest_hours: number; valid_until: string | null;
+  qualification: string; counts_as_qualification: boolean; requested_by: string | null; reason: string; created_at: string;
+}
+export interface EaEvent {
+  id: number; action: string; outcome: "recorded" | "delivered" | "failed" | "refused"; seq: number | null; digest: string | null;
+  file_id: string | null; assignment_id: number | null; valid_until: string | null; requested_by: string | null; reason: string;
+  created_at: string; details: Record<string, unknown>;
+}
+export interface EaPosition { ticket: string; side: "buy" | "sell"; volume: number; entry_price: number; sl: number; tp: number; opened_at: string; bars_held: number; unrealized: number }
+export interface EaStatus {
+  format: string; portfolio_id: string; ea_version?: string; ea_build?: string; heartbeat_at: string; terminal_connected?: boolean;
+  state: string;
+  manifest?: { manifest_id?: string; seq?: number; digest?: string; accepted_at?: string; refusal?: string | null } | null;
+  last_command?: { command_id?: string; seq?: number; action?: string; applied_at?: string; refusal?: string | null } | null;
+  market?: { symbol?: string; bid?: number; ask?: number; quote_time?: string; stale?: boolean } | null;
+  last_bar?: { timeframe?: string; open_time?: string; evaluated_at?: string } | null;
+  last_signal?: { bar_open_time?: string; side?: string; reasons?: string[] } | null;
+  last_risk_decision?: { at?: string; decision?: string; code?: string; volume?: number; detail?: string } | null;
+  ledger?: {
+    initial_capital?: number; balance?: number; equity?: number; realized_pnl?: number; unrealized_pnl?: number; daily_pnl?: number;
+    max_drawdown?: number; open_positions?: EaPosition[]; closed_trades?: number; last_trade_seq?: number;
+  } | null;
+  errors?: string[];
+}
+export interface EaTelemetry {
+  health: "ok" | "stale" | "unreadable" | "no_telemetry"; heartbeat_age_seconds?: number | null; received_at?: string;
+  status: EaStatus | null; status_error?: string | null;
+}
+export interface EaPortfolio {
+  id: string; name: string; kind: EaKind; initial_capital: number; currency: string; virtual: true;
+  created_by: string | null; created_at: string; archived_at: string | null; assignment: EaAssignment | null;
+  control: { state: EaControlState; manifest: EaEvent | null; last_action: EaEvent | null; effects: EaEffects | null };
+  ea: EaTelemetry; ledger: { closed_trades: number; realized_pnl: number };
+}
+export interface EaPortfolioDetail extends EaPortfolio { assignments: EaAssignment[]; events: EaEvent[] }
+export interface EaVersion {
+  version_id: string; strategy_id: string; version_label: string; instrument: string; timeframe: string; status: string;
+  readable: boolean; lifecycle_state: string; allowed: Record<EaKind, boolean>;
+}
+export interface EaOverview {
+  environment: "production" | "lab" | "test";
+  locks: { broker_writes_locked: boolean; manual_demo_writes_enabled: boolean; auto_demo_writes_enabled: boolean;
+    demo_available: boolean; demo_blocked_reason: string | null; real_available: false };
+  gateway: {
+    configured: boolean; connection: ConnectionState; checked_at: string | null; detail: string | null;
+    account: { broker_server: string | null; broker_company: string | null; account_kind: string | null; account_login_masked: string | null } | null;
+    terminal_live: boolean; terminal_problem: string | null;
+    ea_bridge: { configured: boolean; writable: boolean; last_run_at: string | null; last_ok_at: string | null; last_error: string | null;
+      bridge: { files_dir_configured: boolean; key: "missing" | "invalid" | "configured"; writes: "available" | "refused"; refusal: string | null } | null };
+  };
+  kinds: EaKind[]; trading_modes: EaTradingMode[]; actions: EaAction[]; effects: Record<string, EaEffects>;
+  heartbeat_stale_seconds: number; portfolios: EaPortfolio[]; versions: EaVersion[];
+  reauth_expires_at: string | null; reauth_window_seconds: number; reauth_actions: EaAction[]; generated_at: string;
+}
+export interface EaTrade {
+  trade_seq: number; ticket: string; side: "buy" | "sell"; volume: number; entry_price: number; entry_time: string;
+  exit_price: number; exit_time: string; exit_reason: string; gross: number; commission: number; swap: number;
+  slippage_cost: number; net: number; balance_after: number; manifest_id: string; version_id: string; bar_open_time: string;
+}
+export interface EaEquity {
+  portfolio_id: string; currency: string; initial_capital: number; basis: string;
+  points: Array<{ t: string; balance: number; drawdown: number; kind: string; trade_seq?: number }>;
+  max_drawdown: number; current_drawdown: number;
+  live: { t: string; equity: number; balance: number | null; unrealized_pnl: number | null } | null;
+}
+export interface EaControlOutcome { action: string; delivered: boolean; event: EaEvent; effects: EaEffects; gateway: { status: number; error?: string; code?: string; detail?: string } | null }

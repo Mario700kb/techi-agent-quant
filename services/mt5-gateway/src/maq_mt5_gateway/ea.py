@@ -165,6 +165,8 @@ class EaBridge:
             name, folder = checked["portfolio_id"], "commands"
         elif kind == "context":
             checked = protocol.validate_context_body(body)
+            if protocol.parse_stamp(checked["expires_at"], "expires_at") <= now:
+                raise ProtocolError("expired", "the AI context has already expired")
             name, folder = checked["symbol"], "context"
         else:  # pragma: no cover - routes pass a fixed kind
             raise ValueError(kind)
