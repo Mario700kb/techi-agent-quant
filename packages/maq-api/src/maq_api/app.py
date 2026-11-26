@@ -62,6 +62,8 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/factory/campaigns"),
         ("POST", f"{API_PREFIX}/factory/campaigns/{{name}}/register"),
         ("POST", f"{API_PREFIX}/factory/campaigns/{{name}}/freeze"),
+        ("POST", f"{API_PREFIX}/factory/lab/preview"),
+        ("POST", f"{API_PREFIX}/factory/lab/campaigns"),
         # Strategy Router P4 (ADR-0020 Proposed): records an assignment (only `disabled` while the
         # execution locks hold) or a refusal; reauth; never reaches a broker
         ("POST", f"{API_PREFIX}/router/assignments"),
