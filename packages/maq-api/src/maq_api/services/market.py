@@ -161,6 +161,18 @@ def resolve_symbol(
     return candidates[0] if candidates else None
 
 
+def account_company(link: dict[str, Any] | None, account: AccountState | None = None) -> str | None:
+    """v03.5.0: the broker company of the ACCOUNT (gateway ``account_company`` = MT5
+    ``account_info().company``, e.g. "Raw Trading Ltd"), else the account read itself, and only as a
+    last resort the terminal's company (``terminal_info().company``, an older gateway)."""
+    link = link or {}
+    for value in (link.get("account_company"), getattr(account, "company", None),
+                  (link.get("terminal") or {}).get("company")):  # fmt: skip
+        if value:
+            return str(value)
+    return None
+
+
 class MarketMonitor:
     def __init__(
         self,
@@ -388,7 +400,7 @@ class MarketMonitor:
     def _identity_from(self, account: AccountState, link: dict[str, Any] | None) -> AccountIdentity:
         link = link or {}
         return identity_of(account.server, link.get("login_masked") or mask_login(account.login),
-                           (link.get("terminal") or {}).get("company"), account.kind.value,
+                           account_company(link, account), account.kind.value,
                            previous=self._last_identity)  # fmt: skip
 
     async def _read_identity(self, broker: ReadOnlyBroker) -> AccountIdentity:
@@ -399,7 +411,7 @@ class MarketMonitor:
             if not link.get("account_connected"):
                 raise BrokerConnectionError(str(link.get("detail") or "no account connected"))
             return identity_of(link.get("server"), link.get("login_masked"),
-                               (link.get("terminal") or {}).get("company"), link.get("account_kind"),
+                               account_company(link), link.get("account_kind"),
                                previous=self._last_identity)  # fmt: skip
         return self._identity_from(await broker.account(), link)
 
