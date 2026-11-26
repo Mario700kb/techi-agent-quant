@@ -714,7 +714,10 @@ def test_0018_adds_append_only_promotion_tables_and_changes_nothing_else(
                     "UPDATE strategy_approval_decisions SET decision = 'rejected'",
                     "UPDATE strategy_holdout_datasets SET synthetic = false"]  # fmt: skip
         if db.engine.dialect.name == "postgresql":
-            refused += [f"TRUNCATE {t}" for t in sorted(new)]
+            # (requests is referenced by decisions: a plain TRUNCATE stops at the FK; CASCADE reaches the triggers)
+            refused += [
+                f"TRUNCATE {t}{' CASCADE' if t.endswith('requests') else ''}" for t in sorted(new)
+            ]
         for statement in refused:
             with pytest.raises(DatabaseError, match="append-only"), db.engine.begin() as connection:
                 connection.execute(text(statement))
