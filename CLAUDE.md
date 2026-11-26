@@ -402,6 +402,9 @@ code reads, add it to the schema too.
 - A synthetic hold-out never promotes in production paths (`promotion.production_policy`). `promotion.synthetic_test_policy`
   is the only, TEST-ONLY seam (raises outside pytest; rows marked `synthetic_seam`). Tests use synthetic sealed fixtures only.
 - `demo_eligible` is a record: it never lifts a `maq_core.safety` lock or enables an order.
+- Release line: `factory/holdout_eval.py` is engine-only (with engine/backtest/protocol). Promotion code that ships must
+  not import them at module level: gates via `campaign_results.GATES`; `holdout_dataset.engine_available()` gates the loader
+  and the evaluation (`promotion.engine_not_in_build`, refused before any claim or read).
 
 ### Market data provenance (v03.4.8, F-02/F-05/F-06/F-07; migration 0013)
 - `maq_api.market_provenance.AccountIdentity` = server + MASKED login (+ broker company, account kind); the raw

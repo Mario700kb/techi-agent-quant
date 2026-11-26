@@ -625,7 +625,7 @@ def _factory_holdout(args: argparse.Namespace, settings: ApiSettings, environ: A
     from pathlib import Path
 
     from maq_api.db.session import Database
-    from maq_api.factory import holdout, holdout_dataset, holdout_eval, lifecycle, promotion
+    from maq_api.factory import holdout, holdout_dataset, lifecycle, promotion
 
     env = os.environ if environ is None else environ
     if args.action == "holdout-seal":
@@ -673,6 +673,12 @@ def _factory_holdout(args: argparse.Namespace, settings: ApiSettings, environ: A
                     file=sys.stderr,
                 )
                 return 2
+            if (
+                not holdout_dataset.engine_available()
+            ):  # the release image: refused before any claim or read
+                raise holdout_dataset.engine_refusal()
+            from maq_api.factory import holdout_eval  # engine-only (absent from the release image)
+
             source = holdout_dataset.SealedHoldoutSource(database, args.dataset, args.version, args.file,
                                                          rule="", environ=env)  # fmt: skip
             blocked: list[str] = []

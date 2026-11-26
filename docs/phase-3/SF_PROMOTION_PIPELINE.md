@@ -121,3 +121,16 @@ and decision (`policy.decisions`), every hold-out claim and evaluation, and the 
 
 OD-P5 (the operator procedure for the real protected export) is written in
 [SF_PROTECTED_HOLDOUT_PROCEDURE.md](SF_PROTECTED_HOLDOUT_PROCEDURE.md) (`maq-api factory holdout-seal`).
+
+## 8. Release line (image without the research engine)
+
+The release image ships without the engine-only files: `factory/engine.py`, `backtest.py` and `protocol.py`,
+and now also `factory/holdout_eval.py` and `tests/test_factory_holdout_eval.py`. On that build
+(`holdout_dataset.engine_available()` is False) the hold-out evaluation degrades safely:
+- `maq-api factory holdout-evaluate` (dry run or `--execute`) refuses with `promotion.engine_not_in_build`.
+- A sealed source is refused before the one-time claim, and the loader never opens the file.
+
+Sealing, registration, `holdout-status`, the promotion chain and the approvals keep working. The gate copy they
+record is `campaign_results.GATES`, which a test pins to `protocol.GATES`.
+`tests/test_factory_promotion_release.py` exercises this path on both lines (on the development line the
+absence is simulated).

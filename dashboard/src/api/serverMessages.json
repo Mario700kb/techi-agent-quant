@@ -48,6 +48,7 @@
   "lifecycle.unknown_action": "unknown lifecycle action {action}",
   "lifecycle.unknown_version": "unknown strategy version or draft {id}",
   "promotion.already_decided": "approval request #{request} is already decided ({decision})",
+  "promotion.engine_not_in_build": "the hold-out evaluation engine is not in this build (release line): nothing was claimed or read",
   "promotion.evidence_changed": "the evidence changed since the request (requested {requested}, now {current}): reject it and request again",
   "promotion.evidence_mismatch": "the decision names evidence {given}, the request rests on {requested}",
   "promotion.holdout_approval_not_required": "the hold-out evaluation needs no operator approval under the current decisions (OD-P1)",

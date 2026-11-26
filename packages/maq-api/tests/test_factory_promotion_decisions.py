@@ -19,14 +19,13 @@ from sqlalchemy.orm import Session
 from maq_api import cli
 from maq_api.db.models import Operator, StrategyHoldoutEvaluation
 from maq_api.factory import (
+    campaign_results,
     holdout,
     holdout_dataset,
-    holdout_eval,
     lifecycle,
     mt5_export,
     promotion,
     promotion_decisions,
-    protocol,
 )
 from maq_api.factory import timezone as tz
 
@@ -34,11 +33,14 @@ from .test_factory_evidence import export_bytes
 from .test_factory_lifecycle import _validated, config_dir, ctx, make_version, op, reauth
 from .test_factory_promotion import (
     API,
+    ENGINE,
     IN_WINDOW_END,
     RULE,
     SERVER,
     Reads,
     _args,
+    holdout_source,
+    needs_engine,
     qualified,
     qualified_on,
     register_sealed,
@@ -101,7 +103,7 @@ def test_od_p1_on_the_hold_out_needs_an_approved_unchanged_approval(
     dataset_id = register_sealed(database, desc)
 
     def evaluate() -> dict[str, Any]:
-        return holdout.evaluate(database, vid, source=sealed_source(database, dataset_id, vid, path),
+        return holdout.evaluate(database, vid, source=holdout_source(database, dataset_id, vid, path),
                                 evaluator=synthetic_pass, actor=None, environ={}, allow_synthetic=True)  # fmt: skip
 
     with pytest.raises(holdout.HoldoutError) as missing:
@@ -168,6 +170,7 @@ def _m15(session: Session, cfg: Path, name: str) -> str:
     return vid
 
 
+@needs_engine
 def test_od_p2_default_only_m5_versions_are_evaluated(client: TestClient, tmp_path: Path) -> None:
     database = ctx(client).database
     path, desc = sealed(tmp_path)
@@ -180,6 +183,7 @@ def test_od_p2_default_only_m5_versions_are_evaluated(client: TestClient, tmp_pa
     assert caught.value.code == "holdout_dataset_mismatch" and "OD-P2" in str(caught.value)
 
 
+@needs_engine
 def test_od_p2_m15_runs_on_buckets_derived_from_the_sealed_m5_bars(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -216,9 +220,19 @@ def test_od_p2_m15_runs_on_buckets_derived_from_the_sealed_m5_bars(
 METRICS = {"expectancy": 1.0, "net": 10.0, "max_drawdown": 0.01, "trades": 120}
 
 
+def test_od_p3_a_trade_minimum_below_g5_is_refused() -> None:
+    assert D().holdout_min_trades == campaign_results.GATES["min_oos_trades"] == 100
+    with pytest.raises(ValueError, match="OD-P3"):
+        D(holdout_min_trades=99)  # never relaxed (release-safe: no engine needed)
+    assert D(holdout_min_trades=150).record()["holdout_min_trades"] == 150
+
+
+@needs_engine
 def test_od_p3_the_hold_out_trade_minimum_is_g5_or_stricter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from maq_api.factory import holdout_eval, protocol
+
     assert holdout_eval.min_trades() == protocol.GATES["min_oos_trades"] == 100
     assert holdout_eval._gates(METRICS, 0.0)["G5_trades"] is True
     decide(monkeypatch, holdout_min_trades=150)
@@ -346,6 +360,16 @@ def test_od_p5_the_procedure_end_to_end_with_a_synthetic_sealed_fixture(
     assert cli._factory_holdout(_args(action="holdout-status", version=vid), settings, {}) == 0
     assert json.loads(capsys.readouterr().out)["holdout"]["status"] == "unused"
     assert reads.paths == []  # sealed, verified, registered, reported: the loader never ran
+    if (
+        not ENGINE
+    ):  # release line: the one evaluation is refused before the claim, and nothing is read
+        with pytest.raises(holdout.HoldoutError) as absent:
+            holdout.evaluate(database, vid, source=sealed_source(database, dataset_id, vid, path),
+                             evaluator=synthetic_pass, actor=None, environ={}, allow_synthetic=True)  # fmt: skip
+        assert absent.value.code == "engine_not_in_build" and reads.paths == []
+        with database.session() as s:
+            assert not holdout.claimed(s, vid)
+        return
     out = holdout.evaluate(database, vid, source=sealed_source(database, dataset_id, vid, path),
                            evaluator=synthetic_pass, actor=None, environ={}, allow_synthetic=True)  # fmt: skip
     assert out["outcome"] == "validated" and reads.paths == [

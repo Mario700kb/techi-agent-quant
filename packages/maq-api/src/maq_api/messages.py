@@ -86,6 +86,9 @@ _TEMPLATES: dict[str, str] = {
         "the hold-out evaluation needs no operator approval under the current decisions (OD-P1)"
     ),
     "promotion.holdout_seal_refused": "the export cannot be sealed as the protected hold-out: {detail}",
+    "promotion.engine_not_in_build": (
+        "the hold-out evaluation engine is not in this build (release line): nothing was claimed or read"
+    ),
     "promotion.holdout_dataset_invalid": "the sealed hold-out descriptor is not valid: {detail}",
     "promotion.holdout_dataset_synthetic": "a synthetic hold-out descriptor is refused here",
     "promotion.holdout_dataset_known": "this sealed hold-out dataset is already registered ({dataset})",

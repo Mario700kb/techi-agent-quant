@@ -153,7 +153,9 @@ def evidence(
 ) -> dict[str, Any]:
     """What an approval of ``action`` rests on (canonical, hashed). Read only."""
     from maq_api.db.models import StrategyHoldoutDataset
-    from maq_api.factory import protocol
+    from maq_api.factory.campaign_results import (
+        GATES,
+    )  # = protocol.GATES (pinned; the release has no protocol)
 
     trial = (
         session.get(FactoryTrial, st.derived.passing_trial) if st.derived.passing_trial else None
@@ -178,7 +180,7 @@ def evidence(
                     "details_sha256": _sha(done.details) if done else None,
                     "dataset": dataset_id, "data_sha256": dataset.data_sha256 if dataset else None},
         "lifecycle_head": {"id": head.id, "row_hash": head.row_hash, "to": head.to_state} if head else None,
-        "gates": dict(protocol.GATES),
+        "gates": dict(GATES),
         "paper_minimum": {"weeks": lifecycle.PAPER_MIN_WEEKS, "closed_trades": lifecycle.PAPER_MIN_CLOSED_TRADES},
         "locks": locks(), "synthetic_seam": policy.synthetic_seam,
         "decisions": promotion_decisions.current().record(),

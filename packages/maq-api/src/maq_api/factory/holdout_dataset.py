@@ -230,6 +230,20 @@ def passing_trial_server(session: Session, trial_row: int | None) -> str | None:
     return evidence.trial_server(session, trial) or (trial.result or {}).get("server")
 
 
+def engine_available() -> bool:
+    """Whether this build ships the research engine (``factory.engine`` / ``backtest`` / ``protocol``). The
+    release image does not: the sealed loader and the evaluation then refuse BEFORE any claim or read."""
+    try:
+        from maq_api.factory import backtest, engine, holdout_eval, protocol  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def engine_refusal() -> HoldoutDatasetError:
+    return _refuse("promotion.engine_not_in_build", 501)
+
+
 def check_fit(
     session: Session, st: Any, dataset_id: str, *, synthetic: bool
 ) -> StrategyHoldoutDataset:
@@ -238,6 +252,8 @@ def check_fit(
     data, IC-2a) and the source's synthetic flag. Reads no bar."""
     from maq_api.db.models import FactoryStrategyVersion
 
+    if not engine_available():  # release line: never claim a hold-out this build cannot evaluate
+        raise engine_refusal()
     row = find(session, dataset_id)
     if row is None:
         raise _refuse("promotion.holdout_dataset_unknown", 404, dataset=dataset_id[:12])
@@ -395,9 +411,11 @@ def load_derived(database: Any, dataset_id: str, version_id: str, path: str, *, 
                  timeframe: str = "M5") -> tuple[list[Any], Any, dict[str, Any] | None]:  # fmt: skip
     """``load`` plus, for an M15/H1 version (OD-P2), the bars DERIVED from the sealed M5 bars
     (``techi-aggregate/1``: complete buckets only, never broker-verified) and their provenance."""
-    from maq_api.factory import backtest, engine, mt5_export, timeframes
-
     row = load_guard(database, dataset_id, version_id, environ=environ)
+    try:  # release line: the engine-only modules are absent -> refused before the file is opened
+        from maq_api.factory import backtest, engine, mt5_export, timeframes
+    except ImportError:
+        raise engine_refusal() from None
     data = (reader or _read_sealed)(path)
     sha = hashlib.sha256(data).hexdigest()
     if sha != row.data_sha256 or len(data) != row.data_bytes:

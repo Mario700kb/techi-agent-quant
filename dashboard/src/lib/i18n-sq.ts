@@ -3112,4 +3112,5 @@ export const SQ: Record<string, string> = {
   "the hold-out evaluation needs an approved operator approval of evaluate_holdout (decision OD-P1)": "vlerësimi hold-out kërkon një miratim të miratuar nga operatori për evaluate_holdout (vendimi OD-P1)",
   "the hold-out evaluation needs no operator approval under the current decisions (OD-P1)": "vlerësimi hold-out nuk kërkon miratim nga operatori sipas vendimeve aktuale (OD-P1)",
   "the export cannot be sealed as the protected hold-out: {detail}": "eksporti nuk mund të vuloset si hold-out i mbrojtur: {detail}",
+  "the hold-out evaluation engine is not in this build (release line): nothing was claimed or read": "motori i vlerësimit hold-out nuk është në këtë build (linja e release): asgjë nuk u rezervua e nuk u lexua",
 };

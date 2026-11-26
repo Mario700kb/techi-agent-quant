@@ -12,7 +12,8 @@ v03.5.1 as first built. Every value is validated here, recorded with every appro
   M5 bars; M15/H1 on buckets derived from them (``techi-aggregate/1``, complete buckets only, never
   broker-verified). Default: ("M5",).
 * OD-P3 ``holdout_min_trades``: G5 on the hold-out (closed trades of every gate run). It may only be
-  STRICTER than the protocol's G5 (``protocol.GATES["min_oos_trades"]``, 100): a lower value is refused at
+  STRICTER than the protocol's G5 (``campaign_results.GATES["min_oos_trades"]`` = ``protocol.GATES``, 100,
+  pinned by a test; the release image has no ``protocol``): a lower value is refused at
   import, because a gate is never relaxed. Default: 100.
 * OD-P4 ``self_approval``: ``allowed`` (default, a single operator), ``forbidden``, or
   ``forbidden_if_multiple_operators`` (forbidden once a second enabled operator exists).
@@ -36,7 +37,9 @@ class Decisions:
     self_approval: SelfApproval = "allowed"  # OD-P4
 
     def __post_init__(self) -> None:
-        from maq_api.factory import protocol
+        from maq_api.factory.campaign_results import (
+            GATES,
+        )  # = protocol.GATES (pinned; release-safe)
 
         if not isinstance(self.holdout_needs_approval, bool):
             raise ValueError("OD-P1 holdout_needs_approval is True or False")
@@ -46,7 +49,7 @@ class Decisions:
             raise ValueError(
                 f"OD-P2 holdout_timeframes is a non-empty subset of {HOLDOUT_TIMEFRAMES}"
             )
-        floor = int(protocol.GATES["min_oos_trades"])
+        floor = int(GATES["min_oos_trades"])
         if not isinstance(self.holdout_min_trades, int) or self.holdout_min_trades < floor:
             raise ValueError(f"OD-P3 holdout_min_trades may only be stricter than G5 (>= {floor})")
         if self.self_approval not in SELF_APPROVAL_RULES:
