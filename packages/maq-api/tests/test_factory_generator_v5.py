@@ -652,3 +652,35 @@ def test_a_v4_campaign_keeps_its_body_and_gets_no_allowed_values_or_feedback(
             select(FactoryGenerationRun).where(FactoryGenerationRun.kind == "reserved")
         ):
             assert "feedback" not in r.details and r.details["schema_sha256"] == V4_SCHEMA_SHA
+
+
+def _jsonb_order(value: Any) -> Any:
+    """PostgreSQL JSONB key order: shorter keys first, then bytewise (what a stored pre-registration returns)."""
+    if isinstance(value, dict):
+        return {
+            k: _jsonb_order(value[k])
+            for k in sorted(value, key=lambda k: (len(k.encode()), k.encode()))
+        }
+    if isinstance(value, list):
+        return [_jsonb_order(v) for v in value]
+    return value
+
+
+def test_the_request_is_byte_identical_from_memory_and_from_a_jsonb_stored_pre_registration() -> (
+    None
+):
+    # v03.4.11 (Campaign-5, 2026-11-26): campaign-preview (in memory) and generate (pre-registration read back
+    # from PostgreSQL JSONB) rendered ALLOWED_VALUES lines in different orders, so the approved request sha
+    # differed from the request about to be sent. allowed_of() now returns the record in canonical order.
+    a = _allowed()
+    memory, stored = _pre(V5, a), _jsonb_order(json.loads(json.dumps(_pre(V5, a))))
+    assert list(stored["generator"]["allowed_values"]) != list(
+        memory["generator"]["allowed_values"]
+    )
+    assert generator.allowed_of(memory) == generator.allowed_of(stored)
+    assert json.dumps(generator.allowed_of(memory)) == json.dumps(generator.allowed_of(stored))
+    refs = ["ds:a", "mr:b"]
+    assert generator.allowed_values_section(generator.allowed_of(memory), refs) == \
+        generator.allowed_values_section(generator.allowed_of(stored), refs)  # fmt: skip
+    assert json.dumps(generator.provider_schema(V5, memory), sort_keys=False) == \
+        json.dumps(generator.provider_schema(V5, stored), sort_keys=False)  # fmt: skip
