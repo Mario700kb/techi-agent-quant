@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import { aiConfig } from "../api/client";
 import { useFactoryCostProfile, useFactoryCostProfiles, useFactoryResearch, useFactoryStrategies, useFactoryVersion, useOverview } from "../api/hooks";
 import type { FactoryBundled, FactoryCondition, FactoryRegistered, FactoryServerStatus, FactorySpec, ResearchOverview } from "../api/types";
+import { CostProfilesPanel, ResearchLabPanel } from "../components/factory/Lab";
 import { MarketCostEfficiency } from "../components/factory/MarketResearch";
 import { BacktestsPanel, CampaignsPanel, EvidencePanel, OverviewPanel, ResearchPanel, type Go } from "../components/factory/Panels";
 import { CostProfiles, StatusTriple, VersionStatuses } from "../components/factory/Research";
@@ -33,6 +34,8 @@ const TABS = [
   { id: "overview", label: "Overview" },
   { id: "research", label: "Research" },
   { id: "campaigns", label: "Campaigns" },
+  { id: "lab", label: "Research Lab" },
+  { id: "cost-profiles", label: "Cost Profiles" },
   { id: "strategies", label: "Strategies" },
   { id: "backtests", label: "Backtests" },
   { id: "market-costs", label: "Market Costs" },
@@ -58,6 +61,8 @@ export function FactoryPage() {
           case "overview": return <WithResearch>{(data) => <OverviewPanel data={data} go={go} />}</WithResearch>;
           case "research": return <WithResearch>{(data) => <ResearchPanel data={data} go={go} />}</WithResearch>;
           case "campaigns": return <WithResearch>{(data) => <CampaignsPanel data={data} />}</WithResearch>;
+          case "lab": return <WithResearch>{(data) => <ResearchLabPanel data={data} />}</WithResearch>;
+          case "cost-profiles": return <CostProfilesPanel />;
           case "strategies": return <StrategiesPanel go={go} />;
           case "backtests": return <WithResearch>{(data) => <BacktestsPanel data={data} />}</WithResearch>;
           case "market-costs": return <MarketCostsPanel />;

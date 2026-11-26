@@ -157,7 +157,7 @@ def options(session: Session) -> dict[str, Any]:
                        "absolute_max_output_tokens": campaigns.ABSOLUTE_MAX_OUTPUT_TOKENS,
                        "objective_max_chars": campaigns.OBJECTIVE_MAX},
             "paid_generation": {"from_ui": PAID_GENERATION_FROM_UI, "host_command": PAID_CALL_COMMAND},
-            "family_dsr": {name: campaigns.program_family(name)[1] for name in campaigns.PROGRAM_FAMILIES}}  # fmt: skip
+            "family_dsr": {name: list(members) for name, members in campaigns.PROGRAM_FAMILIES.items()}}  # fmt: skip
 
 
 # --------------------------------------------------------------------------- composition

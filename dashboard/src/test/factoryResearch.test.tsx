@@ -272,19 +272,19 @@ function renderWithLocation(path: string) {
   );
 }
 const location = () => screen.getByTestId("location").textContent;
-const TAB_NAMES = ["Overview", "Research", "Campaigns", "Strategies", "Backtests", "Market Costs", "Evidence"];
+const TAB_NAMES = ["Overview", "Research", "Campaigns", "Research Lab", "Cost Profiles", "Strategies", "Backtests", "Market Costs", "Evidence"];
 const EMPTY: ResearchOverview = { versions: [], backtests: [], artifacts: [], campaigns: [], candidates: [], activity: [], cost_profiles: [],
   accounting: [], market_research: [], chain: { rows: 0, ok: true, first_bad: null, head: null } };
 
 describe("Strategy Factory tabs (v03.4.5)", () => {
-  it("has seven accessible tabs, Overview first, each controlling its own panel", async () => {
+  it("has nine accessible tabs, Overview first, each controlling its own panel", async () => {
     load(RESEARCH);
     const list = await screen.findByRole("tablist", { name: "Strategy Factory sections" });
     const tabs = within(list).getAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(TAB_NAMES);
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     expect(tabs.filter((t) => t.getAttribute("aria-selected") === "true")).toHaveLength(1);
-    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1, -1, -1]); // roving tab stop
+    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1, -1, -1, -1, -1]); // roving tab stop
     for (const tab of tabs) {
       const panel = document.getElementById(tab.getAttribute("aria-controls")!);
       expect(panel).toHaveAttribute("role", "tabpanel");
