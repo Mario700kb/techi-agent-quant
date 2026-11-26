@@ -239,6 +239,34 @@ def test_lifecycle_state_comes_from_the_integrated_lifecycle_and_fails_closed(
             lifecycle.set_provider(None)
 
 
+def test_experimental_paper_may_size_up_to_one_percent_and_records_it(
+    make_env: Callable[..., Env],
+) -> None:
+    """Operator brief (v03.5.0): experimental PAPER at 1 % risk per trade even when the researched
+    version uses less; recorded as loosened; never above 1 %; qualified PAPER stays tighten-only."""
+    env = make_env()
+    env.portfolio()
+    too_much = env.assign(risk={"risk_per_trade": 0.011})
+    assert too_much.status_code == 422 and too_much.json()["error"] == "risk_loosened"
+    assert "experimental PAPER allows up to 0.01" in too_much.json()["reasons"][0]
+    looser_other = env.assign(risk={"risk_per_trade": 0.01, "max_daily_loss": 0.5})
+    assert looser_other.status_code == 422  # only risk_per_trade may exceed the version
+    one = env.assign(risk={"risk_per_trade": 0.01})
+    assert one.status_code == 201, one.text
+    assignment = one.json()["assignment"]
+    assert assignment["risk"]["risk_per_trade"] == 0.01
+    loosened = assignment["details"]["risk_loosened_vs_version"]["risk_per_trade"]
+    assert loosened["assigned"] == 0.01 and loosened["version"] < 0.01
+    assert assignment["counts_as_qualification"] is False
+    env.portfolio("qual-2", kind="qualified_paper")
+    lifecycle.set_provider(lambda _db, _v: "qualified_paper_eligible")
+    try:
+        qualified = env.assign("qual-2", risk={"risk_per_trade": 0.01})
+        assert qualified.status_code == 422 and qualified.json()["error"] == "risk_loosened"
+    finally:
+        lifecycle.set_provider(None)
+
+
 def test_the_risk_policy_may_only_tighten_the_version(make_env: Callable[..., Env]) -> None:
     env = make_env()
     env.portfolio()

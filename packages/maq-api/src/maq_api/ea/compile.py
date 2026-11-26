@@ -26,6 +26,11 @@ RISK_DEFAULTS: Final = {"max_trades_per_day": 10, "max_daily_loss": 0.02, "max_d
 RISK_CEILINGS: Final = ("risk_per_trade", "max_positions", "max_trades_per_day", "max_daily_loss",
                         "max_drawdown", "max_margin_usage", "leverage_cap")  # fmt: skip
 RISK_FLOORS: Final = ("cooldown_bars",)  # "at least": may be raised only
+#: v03.5.0 operator brief (overnight 2026-11-26): an EXPERIMENTAL PAPER portfolio may size a trade at up
+#: to 1 % of its virtual balance even when the researched version uses less. Only ``risk_per_trade`` and
+#: only for ``experimental_paper`` (never qualification evidence); qualified PAPER and DEMO stay
+#: tighten-only. Every other risk key stays tighten-only for every mode.
+EXPERIMENTAL_MAX_RISK_PER_TRADE: Final = 0.01
 SESSION_KEYS: Final = ("before_break_minutes", "after_open_minutes", "weekend_close_buffer_minutes")
 DEFAULT_COSTS: Final = {"profile_id": None, "commission_per_lot_round_turn": 0.0, "slippage_points": 10,
                         "spread_gate": {"rule": "max_points", "max_points": 60}}  # fmt: skip
@@ -56,8 +61,12 @@ def base_risk(spec: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def risk_policy(spec: Mapping[str, Any], override: Mapping[str, Any] | None) -> dict[str, Any]:
-    """The version's risk, tightened by ``override`` (never loosened)."""
+def risk_policy(
+    spec: Mapping[str, Any], override: Mapping[str, Any] | None, *, experimental: bool = False
+) -> dict[str, Any]:
+    """The version's risk, tightened by ``override`` (never loosened). ``experimental`` (an
+    experimental_paper portfolio) also allows ``risk_per_trade`` up to
+    ``EXPERIMENTAL_MAX_RISK_PER_TRADE`` (see ``loosened_keys``)."""
     base = base_risk(spec)
     out = dict(base)
     reasons: list[str] = []
@@ -71,8 +80,19 @@ def risk_policy(spec: Mapping[str, Any], override: Mapping[str, Any] | None) -> 
         whole = isinstance(base[key], int)
         if whole and not float(value).is_integer():
             reasons.append(f"{key} must be a whole number")
+        elif (
+            experimental
+            and key == "risk_per_trade"
+            and base[key] < value <= EXPERIMENTAL_MAX_RISK_PER_TRADE
+        ):
+            out[key] = float(value)  # experimental only; recorded by loosened_keys()
         elif key in RISK_CEILINGS and value > base[key]:
-            reasons.append(f"{key} {value:g} is looser than the version's {base[key]:g}")
+            extra = (
+                f" (experimental PAPER allows up to {EXPERIMENTAL_MAX_RISK_PER_TRADE:g})"
+                if experimental and key == "risk_per_trade"
+                else ""
+            )
+            reasons.append(f"{key} {value:g} is looser than the version's {base[key]:g}{extra}")
         elif key in RISK_FLOORS and value < base[key]:
             reasons.append(f"{key} {value:g} is shorter than the version's {base[key]:g}")
         else:
@@ -84,6 +104,18 @@ def risk_policy(spec: Mapping[str, Any], override: Mapping[str, Any] | None) -> 
     except ProtocolError as error:
         raise CompileError("risk_invalid", str(error), [str(error)]) from None
     return out
+
+
+def loosened_keys(
+    spec: Mapping[str, Any], policy: Mapping[str, Any]
+) -> dict[str, dict[str, float]]:
+    """Risk keys of ``policy`` that are looser than the version (experimental PAPER only)."""
+    base = base_risk(spec)
+    return {
+        key: {"version": float(base[key]), "assigned": float(policy[key])}
+        for key in RISK_CEILINGS
+        if key in policy and policy[key] > base[key]
+    }
 
 
 def base_sessions(spec: Mapping[str, Any]) -> dict[str, Any]:

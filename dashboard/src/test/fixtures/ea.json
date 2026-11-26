@@ -41,7 +41,7 @@
         "broker_company": "Raw Trading Ltd",
         "broker_server": "Sim-Demo"
       },
-      "checked_at": "2026-11-26T01:51:08.601836+00:00",
+      "checked_at": "2026-11-26T02:28:55.150081+00:00",
       "configured": false,
       "connection": "connected",
       "detail": null,
@@ -55,15 +55,15 @@
         },
         "configured": true,
         "last_error": null,
-        "last_ok_at": "2026-11-26T01:51:08.687462+00:00",
-        "last_run_at": "2026-11-26T01:51:08.687462+00:00",
+        "last_ok_at": "2026-11-26T02:28:55.232427+00:00",
+        "last_run_at": "2026-11-26T02:28:55.232427+00:00",
         "writable": true
       },
       "server_time": null,
       "terminal_live": true,
       "terminal_problem": null
     },
-    "generated_at": "2026-11-26T01:51:08.703228+00:00",
+    "generated_at": "2026-11-26T02:28:55.248255+00:00",
     "heartbeat_stale_seconds": 30,
     "kinds": [
       "experimental_paper",
@@ -92,10 +92,11 @@
             }
           },
           "counts_as_qualification": false,
-          "created_at": "2026-11-26T01:51:08.665207+00:00",
+          "created_at": "2026-11-26T02:28:55.212058+00:00",
           "details": {
             "hybrid_results_separate": false,
             "replaces": null,
+            "risk_loosened_vs_version": {},
             "strategy_id": "SF-XAU-M15-MOM-001",
             "version_label": "0.4"
           },
@@ -104,7 +105,7 @@
           "mode": "experimental_paper",
           "qualification": "not_qualification",
           "reason": "assign C07-06",
-          "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+          "requested_by": "9eda070ed75a442ebabdbc2f4dbe12e6",
           "risk": {
             "cooldown_bars": 1,
             "leverage_cap": 200,
@@ -139,7 +140,7 @@
           "last_action": {
             "action": "start",
             "assignment_id": 1,
-            "created_at": "2026-11-26T01:51:08.685139+00:00",
+            "created_at": "2026-11-26T02:28:55.230011+00:00",
             "details": {
               "account_server": "Sim-Demo",
               "config_version": 1,
@@ -150,24 +151,24 @@
               "gateway_code": null,
               "gateway_error": null,
               "gateway_status": 201,
-              "issued_at": "2026-11-26T01:51:08Z",
+              "issued_at": "2026-11-26T02:28:55Z",
               "mode": "experimental_paper",
               "trading_mode": "STRATEGY_ONLY",
-              "valid_from": "2026-11-26T01:50:08Z"
+              "valid_from": "2026-11-26T02:27:55Z"
             },
-            "digest": "b5638f18815a2948fcf23236a7f208d52fc4ac5b9671a62dea416831a82d155f",
-            "file_id": "f8d14badd07d47cfacd2a298217c60aa",
+            "digest": "69bf913638ffd709b842e49926b00a2ad319aeeeafb3b94ce645991864a1fb9f",
+            "file_id": "d8abaeabcd7a4a64ac303b43c30b5188",
             "id": 1,
             "outcome": "delivered",
             "reason": "operator start",
-            "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+            "requested_by": "9eda070ed75a442ebabdbc2f4dbe12e6",
             "seq": 1,
-            "valid_until": "2026-11-27T01:51:08+00:00"
+            "valid_until": "2026-11-27T02:28:55+00:00"
           },
           "manifest": {
             "action": "start",
             "assignment_id": 1,
-            "created_at": "2026-11-26T01:51:08.685139+00:00",
+            "created_at": "2026-11-26T02:28:55.230011+00:00",
             "details": {
               "account_server": "Sim-Demo",
               "config_version": 1,
@@ -178,48 +179,48 @@
               "gateway_code": null,
               "gateway_error": null,
               "gateway_status": 201,
-              "issued_at": "2026-11-26T01:51:08Z",
+              "issued_at": "2026-11-26T02:28:55Z",
               "mode": "experimental_paper",
               "trading_mode": "STRATEGY_ONLY",
-              "valid_from": "2026-11-26T01:50:08Z"
+              "valid_from": "2026-11-26T02:27:55Z"
             },
-            "digest": "b5638f18815a2948fcf23236a7f208d52fc4ac5b9671a62dea416831a82d155f",
-            "file_id": "f8d14badd07d47cfacd2a298217c60aa",
+            "digest": "69bf913638ffd709b842e49926b00a2ad319aeeeafb3b94ce645991864a1fb9f",
+            "file_id": "d8abaeabcd7a4a64ac303b43c30b5188",
             "id": 1,
             "outcome": "delivered",
             "reason": "operator start",
-            "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+            "requested_by": "9eda070ed75a442ebabdbc2f4dbe12e6",
             "seq": 1,
-            "valid_until": "2026-11-27T01:51:08+00:00"
+            "valid_until": "2026-11-27T02:28:55+00:00"
           },
           "state": "running"
         },
-        "created_at": "2026-11-26T01:51:08.647077+00:00",
-        "created_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+        "created_at": "2026-11-26T02:28:55.197347+00:00",
+        "created_by": "9eda070ed75a442ebabdbc2f4dbe12e6",
         "currency": "USD",
         "ea": {
           "gateway_command": null,
           "gateway_manifest": {
             "assignment_id": "1",
             "config_version": 1,
-            "digest": "b5638f18815a2948fcf23236a7f208d52fc4ac5b9671a62dea416831a82d155f",
-            "issued_at": "2026-11-26T01:51:08Z",
-            "manifest_id": "f8d14badd07d47cfacd2a298217c60aa",
+            "digest": "69bf913638ffd709b842e49926b00a2ad319aeeeafb3b94ce645991864a1fb9f",
+            "issued_at": "2026-11-26T02:28:55Z",
+            "manifest_id": "d8abaeabcd7a4a64ac303b43c30b5188",
             "mode": "experimental_paper",
             "seq": 1,
             "trading_mode": "STRATEGY_ONLY",
-            "valid_from": "2026-11-26T01:50:08Z",
-            "valid_until": "2026-11-27T01:51:08Z"
+            "valid_from": "2026-11-26T02:27:55Z",
+            "valid_until": "2026-11-27T02:28:55Z"
           },
           "health": "ok",
-          "heartbeat_age_seconds": 0.7,
-          "received_at": "2026-11-26T01:51:08.687462+00:00",
+          "heartbeat_age_seconds": 0.2,
+          "received_at": "2026-11-26T02:28:55.232427+00:00",
           "status": {
             "ea_build": "host",
             "ea_version": "1.0.0",
             "errors": [],
             "format": "techi-ea-status/1",
-            "heartbeat_at": "2026-11-26T01:51:08Z",
+            "heartbeat_at": "2026-11-26T02:28:55Z",
             "last_bar": {
               "evaluated_at": "2026-11-26T02:15:01Z",
               "open_time": "2026-11-26T02:00:00Z",
@@ -264,7 +265,7 @@
               "unrealized_pnl": 13.3
             },
             "manifest": {
-              "accepted_at": "2026-11-26T01:51:08Z",
+              "accepted_at": "2026-11-26T02:28:55Z",
               "digest": "d",
               "manifest_id": "m",
               "refusal": null,
@@ -295,8 +296,8 @@
           "manifest": null,
           "state": "not_started"
         },
-        "created_at": "2026-11-26T01:51:08.653132+00:00",
-        "created_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+        "created_at": "2026-11-26T02:28:55.203226+00:00",
+        "created_by": "9eda070ed75a442ebabdbc2f4dbe12e6",
         "currency": "USD",
         "ea": {
           "health": "no_telemetry",
@@ -331,7 +332,7 @@
           "qualified_paper": false
         },
         "instrument": "XAUUSD",
-        "lifecycle_state": "unknown",
+        "lifecycle_state": "registered",
         "readable": true,
         "status": "RESEARCH",
         "strategy_id": "SF-XAU-M15-MOM-001",
@@ -354,10 +355,11 @@
         }
       },
       "counts_as_qualification": false,
-      "created_at": "2026-11-26T01:51:08.665207+00:00",
+      "created_at": "2026-11-26T02:28:55.212058+00:00",
       "details": {
         "hybrid_results_separate": false,
         "replaces": null,
+        "risk_loosened_vs_version": {},
         "strategy_id": "SF-XAU-M15-MOM-001",
         "version_label": "0.4"
       },
@@ -366,7 +368,7 @@
       "mode": "experimental_paper",
       "qualification": "not_qualification",
       "reason": "assign C07-06",
-      "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+      "requested_by": "9eda070ed75a442ebabdbc2f4dbe12e6",
       "risk": {
         "cooldown_bars": 1,
         "leverage_cap": 200,
@@ -405,10 +407,11 @@
           }
         },
         "counts_as_qualification": false,
-        "created_at": "2026-11-26T01:51:08.665207+00:00",
+        "created_at": "2026-11-26T02:28:55.212058+00:00",
         "details": {
           "hybrid_results_separate": false,
           "replaces": null,
+          "risk_loosened_vs_version": {},
           "strategy_id": "SF-XAU-M15-MOM-001",
           "version_label": "0.4"
         },
@@ -417,7 +420,7 @@
         "mode": "experimental_paper",
         "qualification": "not_qualification",
         "reason": "assign C07-06",
-        "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+        "requested_by": "9eda070ed75a442ebabdbc2f4dbe12e6",
         "risk": {
           "cooldown_bars": 1,
           "leverage_cap": 200,
@@ -453,7 +456,7 @@
       "last_action": {
         "action": "start",
         "assignment_id": 1,
-        "created_at": "2026-11-26T01:51:08.685139+00:00",
+        "created_at": "2026-11-26T02:28:55.230011+00:00",
         "details": {
           "account_server": "Sim-Demo",
           "config_version": 1,
@@ -464,24 +467,24 @@
           "gateway_code": null,
           "gateway_error": null,
           "gateway_status": 201,
-          "issued_at": "2026-11-26T01:51:08Z",
+          "issued_at": "2026-11-26T02:28:55Z",
           "mode": "experimental_paper",
           "trading_mode": "STRATEGY_ONLY",
-          "valid_from": "2026-11-26T01:50:08Z"
+          "valid_from": "2026-11-26T02:27:55Z"
         },
-        "digest": "b5638f18815a2948fcf23236a7f208d52fc4ac5b9671a62dea416831a82d155f",
-        "file_id": "f8d14badd07d47cfacd2a298217c60aa",
+        "digest": "69bf913638ffd709b842e49926b00a2ad319aeeeafb3b94ce645991864a1fb9f",
+        "file_id": "d8abaeabcd7a4a64ac303b43c30b5188",
         "id": 1,
         "outcome": "delivered",
         "reason": "operator start",
-        "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+        "requested_by": "9eda070ed75a442ebabdbc2f4dbe12e6",
         "seq": 1,
-        "valid_until": "2026-11-27T01:51:08+00:00"
+        "valid_until": "2026-11-27T02:28:55+00:00"
       },
       "manifest": {
         "action": "start",
         "assignment_id": 1,
-        "created_at": "2026-11-26T01:51:08.685139+00:00",
+        "created_at": "2026-11-26T02:28:55.230011+00:00",
         "details": {
           "account_server": "Sim-Demo",
           "config_version": 1,
@@ -492,48 +495,48 @@
           "gateway_code": null,
           "gateway_error": null,
           "gateway_status": 201,
-          "issued_at": "2026-11-26T01:51:08Z",
+          "issued_at": "2026-11-26T02:28:55Z",
           "mode": "experimental_paper",
           "trading_mode": "STRATEGY_ONLY",
-          "valid_from": "2026-11-26T01:50:08Z"
+          "valid_from": "2026-11-26T02:27:55Z"
         },
-        "digest": "b5638f18815a2948fcf23236a7f208d52fc4ac5b9671a62dea416831a82d155f",
-        "file_id": "f8d14badd07d47cfacd2a298217c60aa",
+        "digest": "69bf913638ffd709b842e49926b00a2ad319aeeeafb3b94ce645991864a1fb9f",
+        "file_id": "d8abaeabcd7a4a64ac303b43c30b5188",
         "id": 1,
         "outcome": "delivered",
         "reason": "operator start",
-        "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+        "requested_by": "9eda070ed75a442ebabdbc2f4dbe12e6",
         "seq": 1,
-        "valid_until": "2026-11-27T01:51:08+00:00"
+        "valid_until": "2026-11-27T02:28:55+00:00"
       },
       "state": "running"
     },
-    "created_at": "2026-11-26T01:51:08.647077+00:00",
-    "created_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+    "created_at": "2026-11-26T02:28:55.197347+00:00",
+    "created_by": "9eda070ed75a442ebabdbc2f4dbe12e6",
     "currency": "USD",
     "ea": {
       "gateway_command": null,
       "gateway_manifest": {
         "assignment_id": "1",
         "config_version": 1,
-        "digest": "b5638f18815a2948fcf23236a7f208d52fc4ac5b9671a62dea416831a82d155f",
-        "issued_at": "2026-11-26T01:51:08Z",
-        "manifest_id": "f8d14badd07d47cfacd2a298217c60aa",
+        "digest": "69bf913638ffd709b842e49926b00a2ad319aeeeafb3b94ce645991864a1fb9f",
+        "issued_at": "2026-11-26T02:28:55Z",
+        "manifest_id": "d8abaeabcd7a4a64ac303b43c30b5188",
         "mode": "experimental_paper",
         "seq": 1,
         "trading_mode": "STRATEGY_ONLY",
-        "valid_from": "2026-11-26T01:50:08Z",
-        "valid_until": "2026-11-27T01:51:08Z"
+        "valid_from": "2026-11-26T02:27:55Z",
+        "valid_until": "2026-11-27T02:28:55Z"
       },
       "health": "ok",
-      "heartbeat_age_seconds": 0.7,
-      "received_at": "2026-11-26T01:51:08.687462+00:00",
+      "heartbeat_age_seconds": 0.3,
+      "received_at": "2026-11-26T02:28:55.232427+00:00",
       "status": {
         "ea_build": "host",
         "ea_version": "1.0.0",
         "errors": [],
         "format": "techi-ea-status/1",
-        "heartbeat_at": "2026-11-26T01:51:08Z",
+        "heartbeat_at": "2026-11-26T02:28:55Z",
         "last_bar": {
           "evaluated_at": "2026-11-26T02:15:01Z",
           "open_time": "2026-11-26T02:00:00Z",
@@ -578,7 +581,7 @@
           "unrealized_pnl": 13.3
         },
         "manifest": {
-          "accepted_at": "2026-11-26T01:51:08Z",
+          "accepted_at": "2026-11-26T02:28:55Z",
           "digest": "d",
           "manifest_id": "m",
           "refusal": null,
@@ -594,7 +597,7 @@
       {
         "action": "start",
         "assignment_id": 1,
-        "created_at": "2026-11-26T01:51:08.685139+00:00",
+        "created_at": "2026-11-26T02:28:55.230011+00:00",
         "details": {
           "account_server": "Sim-Demo",
           "config_version": 1,
@@ -605,19 +608,19 @@
           "gateway_code": null,
           "gateway_error": null,
           "gateway_status": 201,
-          "issued_at": "2026-11-26T01:51:08Z",
+          "issued_at": "2026-11-26T02:28:55Z",
           "mode": "experimental_paper",
           "trading_mode": "STRATEGY_ONLY",
-          "valid_from": "2026-11-26T01:50:08Z"
+          "valid_from": "2026-11-26T02:27:55Z"
         },
-        "digest": "b5638f18815a2948fcf23236a7f208d52fc4ac5b9671a62dea416831a82d155f",
-        "file_id": "f8d14badd07d47cfacd2a298217c60aa",
+        "digest": "69bf913638ffd709b842e49926b00a2ad319aeeeafb3b94ce645991864a1fb9f",
+        "file_id": "d8abaeabcd7a4a64ac303b43c30b5188",
         "id": 1,
         "outcome": "delivered",
         "reason": "operator start",
-        "requested_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+        "requested_by": "9eda070ed75a442ebabdbc2f4dbe12e6",
         "seq": 1,
-        "valid_until": "2026-11-27T01:51:08+00:00"
+        "valid_until": "2026-11-27T02:28:55+00:00"
       }
     ],
     "id": "exp-c07-06",
@@ -638,7 +641,7 @@
     "live": {
       "balance": 10107.1,
       "equity": 10120.4,
-      "t": "2026-11-26T01:51:08Z",
+      "t": "2026-11-26T02:28:55Z",
       "unrealized_pnl": 13.3
     },
     "max_drawdown": 0.004227,
@@ -647,7 +650,7 @@
         "balance": 10000.0,
         "drawdown": 0.0,
         "kind": "initial",
-        "t": "2026-11-26T01:51:08.647077+00:00"
+        "t": "2026-11-26T02:28:55.197347+00:00"
       },
       {
         "balance": 10150.0,
@@ -750,8 +753,8 @@
       "manifest": null,
       "state": "not_started"
     },
-    "created_at": "2026-11-26T01:51:08.653132+00:00",
-    "created_by": "ce0eee76c61a489dbd69a1c5c1d6e295",
+    "created_at": "2026-11-26T02:28:55.203226+00:00",
+    "created_by": "9eda070ed75a442ebabdbc2f4dbe12e6",
     "currency": "USD",
     "ea": {
       "health": "no_telemetry",
@@ -780,7 +783,7 @@
         "balance": 10000.0,
         "drawdown": 0.0,
         "kind": "initial",
-        "t": "2026-11-26T01:51:08.653132+00:00"
+        "t": "2026-11-26T02:28:55.203226+00:00"
       }
     ],
     "portfolio_id": "qual-1"

@@ -267,6 +267,7 @@ function AssignmentBlock({ p }: { p: EaPortfolioDetail }) {
   const a = p.assignment;
   if (!a) return <section aria-label={t("Assignment")}><EmptyState compact title="No strategy version assigned" /></section>;
   const r = a.risk;
+  const loosened = a.details?.risk_loosened_vs_version?.risk_per_trade;
   return (
     <section aria-label={t("Assignment")}>
       <h3 className="mb-1.5 text-xs font-semibold text-ink-3"><T>Assignment and risk</T></h3>
@@ -276,7 +277,7 @@ function AssignmentBlock({ p }: { p: EaPortfolioDetail }) {
         ["Trading mode", a.trading_mode],
         ["Qualification", a.counts_as_qualification ? t("counts as qualified PAPER") : t("not qualification")],
         ["Symbol", `${a.symbol} ${a.timeframe ?? ""}`],
-        ["Risk per trade", <span key="r" className="tabular-nums">{formatPercent(r.risk_per_trade, 2)}</span>],
+        ["Risk per trade", <span key="r" className="tabular-nums">{formatPercent(r.risk_per_trade, 2)}{loosened ? <span className="ml-2 text-amber-500">{t("above the version's {v} (experimental only)", { v: formatPercent(loosened.version, 2) })}</span> : null}</span>],
         ["Max positions · trades/day", <span key="m" className="tabular-nums">{r.max_positions} · {r.max_trades_per_day}</span>],
         ["Daily loss · drawdown limit", <span key="d" className="tabular-nums">{formatPercent(r.max_daily_loss, 1)} · {formatPercent(r.max_drawdown, 1)}</span>],
         ["Cooldown · margin · leverage cap", <span key="c" className="tabular-nums">{r.cooldown_bars} · {formatPercent(r.max_margin_usage, 0)} · 1:{r.leverage_cap}</span>],
@@ -423,7 +424,7 @@ function AssignmentForm({ p, data, ask }: { p: EaPortfolioDetail; data: EaOvervi
             <option value="HYBRID">{"HYBRID"}</option>
           </select>
         </label>
-        <label className="block text-xs text-ink-3"><T>Risk per trade % (only lower)</T>
+        <label className="block text-xs text-ink-3"><T>{p.kind === "experimental_paper" ? "Risk per trade % (experimental: up to 1)" : "Risk per trade % (only lower)"}</T>
           <input className={cx(FIELD, "tabular-nums")} inputMode="decimal" value={risk} onChange={(e) => setRisk(e.target.value)} placeholder={t("version default")} />
         </label>
         <label className="block text-xs text-ink-3 md:col-span-3"><T>Reason</T>

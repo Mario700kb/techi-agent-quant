@@ -298,7 +298,7 @@ def assign(session: Session, portfolio_id: str, *, version_id: str, trading_mode
     version, spec = _version(session, version_id)
     try:
         qualification = mode_rule(session, owner.kind, version.id)
-        policy = build.risk_policy(spec, risk)
+        policy = build.risk_policy(spec, risk, experimental=owner.kind == "experimental_paper")
         session_block = build.sessions(spec, sessions)
         cost_block = build.costs(costs)
     except build.CompileError as error:
@@ -322,7 +322,8 @@ def assign(session: Session, portfolio_id: str, *, version_id: str, trading_mode
                        requested_by=actor, reason=reason.strip(),
                        details={"replaces": replaced, "strategy_id": version.strategy_id,
                                 "version_label": version.version_label,
-                                "hybrid_results_separate": trading_mode == "HYBRID"},
+                                "hybrid_results_separate": trading_mode == "HYBRID",
+                                "risk_loosened_vs_version": build.loosened_keys(spec, policy)},
                        **values)  # fmt: skip
     session.add(row)
     session.flush()
@@ -331,6 +332,7 @@ def assign(session: Session, portfolio_id: str, *, version_id: str, trading_mode
                  f"{owner.kind} {trading_mode}" + (f" (replaces #{replaced})" if replaced else ""),
                  details={"assignment_id": row.id, "version_id": version.id, "mode": owner.kind,
                           "trading_mode": trading_mode, "qualification": qualification, "risk": policy,
+                          "risk_loosened_vs_version": build.loosened_keys(spec, policy),
                           "replaces": replaced, "reason": reason.strip()}, actor=actor, ip=ip)  # fmt: skip
     return AssignOutcome(row, True, replaced)
 

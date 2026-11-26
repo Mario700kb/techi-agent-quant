@@ -2624,6 +2624,8 @@ export const SQ: Record<string, string> = {
   "Append-only record; a running EA keeps its manifest until the next start": "Regjistër vetëm-shtues; një EA në punë e mban manifestin deri në nisjen e radhës",
   "No version is eligible for qualified PAPER (lifecycle state qualified_paper_eligible)": "Asnjë version nuk është i pranueshëm për PAPER të kualifikuar (gjendja e ciklit qualified_paper_eligible)",
   "Assign a strategy version to {id}": "Cakto një version strategjie te {id}",
+  "Risk per trade % (experimental: up to 1)": "Rreziku për tregti % (eksperimental: deri në 1)",
+  "above the version's {v} (experimental only)": "mbi {v} e versionit (vetëm eksperimental)",
   "Risk per trade % (only lower)": "Rreziku për tregtim % (vetëm më i ulët)",
   "version default": "vlera e versionit",
   "Why (kept in the audit log)": "Pse (ruhet në regjistrin e auditimit)",
