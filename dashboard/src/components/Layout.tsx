@@ -110,6 +110,7 @@ function NavItems({ onNavigate, collapsed = false }: { onNavigate?: () => void; 
 /** A live UTC clock (2026-11-20): the paper day, the trade limits and the schedule count in UTC. */
 export function UtcClock({ now: fixed }: { now?: Date } = {}) {
   const t = useT();
+  const language = useLanguage();
   const [now, setNow] = useState(() => fixed ?? new Date());
   useEffect(() => {
     if (fixed) return;
@@ -117,8 +118,10 @@ export function UtcClock({ now: fixed }: { now?: Date } = {}) {
     return () => window.clearInterval(id);
   }, [fixed]);
   const time = now.toISOString().slice(11, 19);
-  const date = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "2-digit", month: "short" }).format(now);
-  const local = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(now);
+  // weekday/month in the chosen language (Albanian: "enj 26 nën"); 24-hour local time, never "AM/PM"
+  const locale = language === "sq" ? "sq-AL" : "en-GB";
+  const date = new Intl.DateTimeFormat(locale, { timeZone: "UTC", weekday: "short", day: "2-digit", month: "short" }).format(now);
+  const local = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(now);
   return (
     <span
       className="inline-flex items-baseline gap-1.5 rounded-md border border-line bg-surface px-2 py-0.5 font-mono text-xs text-ink"

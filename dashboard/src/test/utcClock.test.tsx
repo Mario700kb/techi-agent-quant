@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { UtcClock } from "../components/Layout";
+import { LanguageScope } from "../lib/preferences";
 
 describe("UtcClock", () => {
   it("shows the UTC time and date whatever the browser's zone", () => {
@@ -10,5 +11,15 @@ describe("UtcClock", () => {
     expect(clock).toHaveTextContent("UTC");
     expect(clock).toHaveTextContent("Thu 19 Nov");
     expect(clock.getAttribute("title")).toContain("reset at 00:00 UTC");
+  });
+
+  it("shows the weekday and month in Albanian and the local time without AM/PM", () => {
+    render(<LanguageScope language="sq"><UtcClock now={new Date("2026-11-26T02:44:00Z")} /></LanguageScope>);
+    const clock = screen.getByTestId("utc-clock");
+    expect(clock).toHaveTextContent("02:44:00");
+    expect(clock.textContent).toMatch(/enj/);
+    expect(clock.textContent).toMatch(/nën/);
+    expect(clock.textContent).not.toMatch(/Thu|Nov/);
+    expect(clock.getAttribute("title")).not.toMatch(/\b(AM|PM)\b/);
   });
 });
