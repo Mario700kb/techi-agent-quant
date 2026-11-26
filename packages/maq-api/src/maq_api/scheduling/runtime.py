@@ -308,7 +308,9 @@ class ModeRunner:
             if not modes.stored(db).get("context_enabled"):
                 return 0
             cfg = modes.load(db)
-            done = {r for (r,) in db.execute(select(AiMarketContext.request_id))}
+            since = now - timedelta(days=2)  # requests of the last day; their contexts are newer
+            done = {r for (r,) in db.execute(select(AiMarketContext.request_id)
+                                             .where(AiMarketContext.created_at >= since))}  # fmt: skip
             pending = [r for r in db.scalars(
                 select(AnalysisRequest).where(AnalysisRequest.state.in_(TERMINAL),
                                               AnalysisRequest.idempotency_key.like("sched-%"),
