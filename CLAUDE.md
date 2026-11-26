@@ -334,7 +334,7 @@ code reads, add it to the schema too.
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head is 0017_scheduler_context (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head is 0018_strategy_promotion (v03.5.1, below); before it 0017_scheduler_context (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter
@@ -373,13 +373,32 @@ code reads, add it to the schema too.
   `register_assignment_provider` / `register_trade_counter`.
 - Hold-out (`factory/holdout.py`): once per version (the `claimed` row of `strategy_holdout_evaluations` is committed
   BEFORE evaluating; UNIQUE version + kind), needs `qualification_passed`, a non-synthetic source needs
-  `MAQ_HOLDOUT_EVALUATION_AUTHORIZED=<version id>`; no route/CLI/job evaluates it and this build ships no real source.
+  `MAQ_HOLDOUT_EVALUATION_AUTHORIZED=<version id>`; no route or job evaluates it (v03.5.1: only the host command, with a
+  sealed dataset source; see "Strategy promotion" below).
   A synthetic outcome never makes a version PAPER-eligible. Never read the protected hold-out (>= 2026-08-11T01:30Z).
 - `paper_completed` / `demo_eligible` need >= 8 weeks IN paper_active (paused time excluded) AND >= 100 closed trades
   of the version's `qualified_paper` portfolio (`ea_trades`: strategy_version_id, closed_at, portfolio_kind; absent =
   not met). Archive = a lifecycle transition (refused with an active assignment); it changes no count, N or gate.
 - `factory/manager.py`: only `strategy_drafts` rows may be deleted, and only unregistered drafts without evidence or
   dependents; registered versions, trials, campaigns and their DSR contribution are never deleted. Clone = new draft.
+
+### Strategy promotion + operator approvals (v03.5.1, local; docs/phase-3/SF_PROMOTION_PIPELINE.md; migration 0018)
+- Migration head is now `0018_strategy_promotion` (after 0017): append-only `strategy_holdout_datasets`,
+  `strategy_approval_requests`, `strategy_approval_decisions` (triggers + ORM listeners; downgrade refuses with rows
+  unless `MAQ_ALLOW_DROP_STRATEGY_PROMOTION=<datasets>+<requests>+<decisions>`). `factory_approvals` (0010) stays unused.
+- `mark_paper_eligible` / `mark_demo_eligible` exist ONLY through `factory/promotion.py` (request -> decision; an approved
+  decision records the transition via `lifecycle.transition_version(grant=...)`, every guard re-checked). Never record
+  them as a plain operator action, never build a `lifecycle.Grant` outside `promotion`. A decision needs a FRESH
+  password + TOTP (the reauth window never counts) and the evidence sha256 of its request; a changed evidence refuses.
+  Approvals are never edited or deleted. Self-approval: `MAQ_PROMOTION_SELF_APPROVAL` (`allowed` default, else forbidden), recorded.
+- The protected hold-out is read ONLY by `holdout_dataset.load` (committed claim naming the dataset + the authorization env
+  naming the version; sha256/size before parse). Descriptors are registered/verified without reading a bar. The one-time
+  evaluation runs only from the host command `maq-api factory holdout-evaluate` (dry run default; `--execute
+  --confirm-version <id>` + `MAQ_HOLDOUT_EVALUATION_AUTHORIZED=<id>`), never from a route or a job; it uses the frozen
+  `protocol.GATES` and the passing trial's recorded costs and is never a `factory_trials` row (N unchanged).
+- A synthetic hold-out never promotes in production paths (`promotion.production_policy`). `promotion.synthetic_test_policy`
+  is the only, TEST-ONLY seam (raises outside pytest; rows marked `synthetic_seam`). Tests use synthetic sealed fixtures only.
+- `demo_eligible` is a record: it never lifts a `maq_core.safety` lock or enables an order.
 
 ### Market data provenance (v03.4.8, F-02/F-05/F-06/F-07; migration 0013)
 - `maq_api.market_provenance.AccountIdentity` = server + MASKED login (+ broker company, account kind); the raw
