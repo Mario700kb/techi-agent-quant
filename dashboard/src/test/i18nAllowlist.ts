@@ -29,4 +29,5 @@ export const SAME_IN_BOTH_ALLOWED = new Set([
   "Spread: {v}.", "Slippage: {v}.",
   // v03.5: broker account type + versioned format ids
   "IC Raw (techi-cost-profile/2)", "IC Standard (techi-cost-profile/1)",
+  "Draft", "TF", "Hold-out", "PAPER", "{action}: {name}",
 ]);

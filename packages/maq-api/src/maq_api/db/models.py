@@ -1019,3 +1019,91 @@ def _assignment_append_only(*_: Any) -> None:
 
 event.listen(StrategyAssignment, "before_update", _assignment_append_only)
 event.listen(StrategyAssignment, "before_delete", _assignment_append_only)
+
+
+# =========================================================================== 0015 strategy lifecycle
+# v03.5.0 (factory/lifecycle.py): the lifecycle of a registered strategy version. Its state is DERIVED
+# from the recorded evidence (registered / backtested / qualification_failed / qualification_passed) and
+# from these append-only operator transitions (hash-chained, each linked to a ``config_audit_events``
+# event). ``strategy_holdout_evaluations`` is the persisted once-only guard of the hold-out evaluation
+# (UNIQUE version + kind). ``strategy_drafts`` are research drafts that are NOT registered versions: the
+# only Strategy Factory records that may be deleted (manager.delete_draft refuses any draft that is
+# registered, has evidence or has dependents). No foreign key points at an operator or an audit event
+# (an ON DELETE SET NULL would rewrite append-only rows).
+LIFECYCLE_STATES = (
+    "draft", "registered", "backtested", "qualification_failed", "qualification_passed",
+    "holdout_pending", "holdout_validated", "experimental_paper", "qualified_paper_eligible",
+    "paper_active", "paper_paused", "paper_completed", "demo_eligible", "disabled", "archived",
+)  # fmt: skip
+_STATE_LIST = ", ".join(f"'{s}'" for s in LIFECYCLE_STATES)
+
+
+class StrategyLifecycleEvent(Base):
+    """One recorded lifecycle transition of a strategy version (append-only, hash-chained)."""
+
+    __tablename__ = "strategy_lifecycle_events"
+    __table_args__ = (
+        CheckConstraint(f"from_state IN ({_STATE_LIST})", name="ck_lifecycle_from_state"),
+        CheckConstraint(f"to_state IN ({_STATE_LIST})", name="ck_lifecycle_to_state"),
+        Index("ix_strategy_lifecycle_version", "strategy_version_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    strategy_version_id: Mapped[str] = mapped_column(ForeignKey("factory_strategy_versions.id"))
+    action: Mapped[str] = mapped_column(String(32))
+    from_state: Mapped[str] = mapped_column(String(32))
+    to_state: Mapped[str] = mapped_column(String(32))
+    reason: Mapped[str] = mapped_column(Text)
+    actor: Mapped[str | None] = mapped_column(String(64))
+    audit_event_id: Mapped[int | None] = mapped_column(Integer)
+    details: Mapped[dict[str, Any]]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    prev_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
+    row_hash: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+class StrategyHoldoutEvaluation(Base):
+    """The once-only hold-out guard: ``claimed`` before the evaluation, ``completed`` with its outcome."""
+
+    __tablename__ = "strategy_holdout_evaluations"
+    __table_args__ = (
+        UniqueConstraint("strategy_version_id", "kind", name="uq_strategy_holdout_once"),
+        CheckConstraint("kind IN ('claimed', 'completed')", name="ck_strategy_holdout_kind"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    strategy_version_id: Mapped[str] = mapped_column(ForeignKey("factory_strategy_versions.id"))
+    kind: Mapped[str] = mapped_column(String(16))
+    outcome: Mapped[str | None] = mapped_column(String(16))  # validated | failed (completed only)
+    synthetic: Mapped[bool] = mapped_column(Boolean, default=False)
+    actor: Mapped[str | None] = mapped_column(String(64))
+    details: Mapped[dict[str, Any]]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class StrategyDraft(Base):
+    """A research draft (never a registered version): e.g. a clone of a version with a new label."""
+
+    __tablename__ = "strategy_drafts"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    strategy_id: Mapped[str] = mapped_column(String(48), index=True)
+    version_label: Mapped[str] = mapped_column(String(16))
+    spec: Mapped[dict[str, Any]]
+    spec_sha256: Mapped[str] = mapped_column(String(64), index=True)  # the version id it would get
+    source_version_id: Mapped[str | None] = mapped_column(
+        ForeignKey("factory_strategy_versions.id")
+    )
+    source_draft_id: Mapped[str | None] = mapped_column(String(32))  # no FK: no self-reference
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_by: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+def _lifecycle_append_only(*_: Any) -> None:
+    raise RuntimeError("strategy lifecycle records are append-only")
+
+
+for _lc_model in (StrategyLifecycleEvent, StrategyHoldoutEvaluation):
+    event.listen(_lc_model, "before_update", _lifecycle_append_only)
+    event.listen(_lc_model, "before_delete", _lifecycle_append_only)

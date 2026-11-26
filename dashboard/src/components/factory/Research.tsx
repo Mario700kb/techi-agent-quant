@@ -69,7 +69,12 @@ export function Kpis({ data }: { data: ResearchOverview }) {
   const accepted = data.candidates.filter((c) => c.status === "accepted").length;
   const refused = data.candidates.filter((c) => c.status === "refused").length;
   const spent = data.campaigns.reduce((sum, c) => sum + c.budget.usd_spent, 0);
-  const runs = data.accounting.reduce((sum, a) => sum + a.backtest_runs, 0);
+  // v03.5.0: N is the program FAMILY's count, the same for every member program: counted once per family
+  // (the per-program sum showed 3 x 270 = 810 in production)
+  const perFamily = new Map<string, number>();
+  for (const a of data.accounting) perFamily.set(a.family ?? a.program, Math.max(perFamily.get(a.family ?? a.program) ?? 0, a.backtest_runs));
+  const runs = data.counters?.dsr_n ?? [...perFamily.values()].reduce((sum, n) => sum + n, 0);
+  const campaignCount = data.counters?.campaigns ?? data.campaigns.length;
   const passing = data.backtests.filter((b) => b.verdict === "PASS").length;
   const generated = data.versions.filter((v) => v.source === "generated").length;
   // eligibility is the recorded status (GET /factory/research), never inferred from a verdict
@@ -82,18 +87,23 @@ export function Kpis({ data }: { data: ResearchOverview }) {
     ["Eligible for promotion", qualified,
       qualified ? t("of {n} versions", { n: data.versions.length }) : "none: needs hold-out and forward PAPER"],
     ["Backtest trials", data.backtests.length, t("{n} passing", { n: passing })],
-    ["Configurations counted (N)", runs, "program-wide, failures included"],
-    ["Research campaigns", data.campaigns.length, data.campaigns.length ? "pre-registered" : "none yet"],
+    ["Configurations counted (N)", runs, "program family, counted once, failures included"],
+    ["Research campaigns", campaignCount, campaignCount ? data.campaigns.map((c) => c.name).join(", ") : "none yet"],
+    ["Qualified (campaign PASS)", data.counters?.qualified ?? 0, data.counters ? t("{n} failed · {a} archived", { n: data.counters.failed, a: data.counters.archived }) : "lifecycle: qualification passed or later"],
     ["AI candidates", `${accepted} / ${refused}`, "accepted / refused"],
     ["AI generation spend", `${spent.toFixed(4)} USD`, "recorded per call"],
   ];
   return (
-    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-4 xl:grid-cols-7" aria-label={t("Research totals")}>
+    <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-4 xl:grid-cols-8" aria-label={t("Research totals")}>
       {tiles.map(([label, value, hint]) => (
         <div key={label} className="bg-surface px-3 py-2.5"><Stat label={label} value={value} hint={hint} tone="neutral" /></div>
       ))}
     </div>
   );
+}
+
+function inStates(data: ResearchOverview, states: string[]): number {
+  return data.versions.filter((v) => v.lifecycle && states.includes(v.lifecycle)).length;
 }
 
 export function Pipeline({ data }: { data: ResearchOverview }) {
@@ -104,9 +114,10 @@ export function Pipeline({ data }: { data: ResearchOverview }) {
     { name: "Generation", count: generated, note: "candidates proposed" },
     { name: "Registry", count: data.versions.filter((v) => v.source === "generated").length, note: "AI versions registered" },
     { name: "Backtest", count: data.backtests.length, note: "trials recorded" },
-    { name: "Validation", count: null, note: "hold-out: v03.6" },
-    { name: "PAPER", count: null, note: "forward PAPER: v03.6" },
-    { name: "Approval", count: null, note: "operator decision" },
+    // v03.5.0: lifecycle states (GET /factory/research ``versions[].lifecycle``), each a recorded transition
+    { name: "Validation", count: inStates(data, ["holdout_pending", "holdout_validated"]), note: "one-time hold-out pending or validated" },
+    { name: "PAPER", count: inStates(data, ["qualified_paper_eligible", "paper_active", "paper_paused", "paper_completed"]), note: "Qualified PAPER (8 weeks, 100 trades)" },
+    { name: "Approval", count: inStates(data, ["demo_eligible"]), note: "DEMO eligible (operator transition)" },
   ];
   return (
     <Card title="Research pipeline" subtitle="Each stage counts recorded rows only">

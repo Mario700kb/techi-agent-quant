@@ -114,6 +114,17 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("GET", f"{API}/factory/cost-models"): _R,
     ("POST", f"{API}/factory/lab/preview"): _C,
     ("POST", f"{API}/factory/lab/campaigns"): _C,
+    # v03.5.0 Strategy Manager + lifecycle (records only; every write needs reauth)
+    ("GET", f"{API}/factory/manager"): _R,
+    ("GET", f"{API}/factory/manager/compare"): _R,
+    ("GET", f"{API}/factory/manager/versions/{{version_id}}"): _R,
+    ("GET", f"{API}/factory/lifecycle/{{version_id}}"): _R,
+    ("POST", f"{API}/factory/lifecycle/{{version_id}}"): _C,
+    ("POST", f"{API}/factory/manager/bulk"): _C,
+    ("POST", f"{API}/factory/drafts"): _C,
+    ("GET", f"{API}/factory/drafts/{{draft_id}}"): _R,
+    ("GET", f"{API}/factory/deletion/{{target_id}}"): _R,
+    ("POST", f"{API}/factory/drafts/{{target_id}}/delete"): _C,
     ("PUT", f"{API}/settings/ai-prices"): _C,
     # Strategy Router P4 (single MT5 gateway; records only, never executes; write needs reauth)
     ("GET", f"{API}/router"): _R,
