@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { AiCostSummary, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview,
+import type { AiCostSummary, HoldAnalytics, SchedulerChanges, SchedulerView, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview,
   AgentDetail,
   AiAccountSettings,
   AiAccountsView,
@@ -284,6 +284,12 @@ export const mt5Config = {
  * DISABLED assignment. There is intentionally no function that requests another mode: while the
  * execution locks hold the server refuses it anyway, and the dashboard never offers it.
  */
+export const schedulerApi = {
+  view: () => get<SchedulerView>("/scheduler"),
+  holdAnalytics: (days: number) => get<HoldAnalytics>(`/scheduler/hold-analytics?days=${days}`),
+  update: (reauth: Reauth, changes: SchedulerChanges) => request<SchedulerView>("PUT", "/scheduler/settings", undefined, { ...changes, ...reauth }),
+};
+
 export const routerApi = {
   status: () => get<RouterStatus>("/router"),
   recordDisabled: (reauth: Reauth, versionId: string, reason: string) =>

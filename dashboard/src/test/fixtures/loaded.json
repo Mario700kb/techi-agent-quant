@@ -6069,6 +6069,228 @@
     },
     "uptime_seconds": 0.548289
   },
+  "scheduler": {
+    "applied_profile": null,
+    "contexts": {
+      "counts_24h": {},
+      "latest": [],
+      "recent": [],
+      "sender_configured": false
+    },
+    "defaults": {
+      "atr_expansion_factor": 1.3,
+      "breakout_lookback": 10,
+      "context_enabled": false,
+      "context_timeframes": [
+        "M15",
+        "H1"
+      ],
+      "context_ttl_minutes": 60,
+      "cooldown_minutes": 10,
+      "dedup_minutes": 60,
+      "dry_run": true,
+      "entry_timeframe": "M5",
+      "max_cycles_per_hour": 2,
+      "mode": "FIXED_INTERVAL",
+      "periodic_context_minutes": 60,
+      "retry_budget": 0,
+      "spread_wide_multiple": 2.0,
+      "trigger_events": [
+        "strategy_setup",
+        "context_expired",
+        "breakout",
+        "trend_change"
+      ]
+    },
+    "event_counts_24h": {},
+    "event_kinds": [
+      "strategy_setup",
+      "context_expired",
+      "breakout",
+      "trend_change",
+      "volatility_expansion",
+      "momentum_change",
+      "spread_normalized",
+      "session_transition",
+      "candle_closed",
+      "spread_widened"
+    ],
+    "events": [],
+    "fixed_state": {
+      "last_checked_at": null,
+      "last_result": null,
+      "last_run_at": null,
+      "next_run_at": null
+    },
+    "limits": {
+      "max_cooldown": 240,
+      "max_cycles_cap": 6,
+      "max_periodic": 240,
+      "max_retry_budget": 3,
+      "max_ttl": 240,
+      "min_cooldown": 10,
+      "min_periodic": 30,
+      "min_ttl": 5
+    },
+    "modes": [
+      "FIXED_INTERVAL",
+      "EVENT_DRIVEN",
+      "ADAPTIVE_HYBRID"
+    ],
+    "next_actions": [
+      {
+        "at": null,
+        "code": "schedule_off"
+      }
+    ],
+    "now": "2026-11-26T01:48:08.972645+00:00",
+    "paid_analysis_enabled": false,
+    "profiles": [
+      {
+        "active": false,
+        "label": "XAUUSD: M5 entry evaluation, M15/H1 context, AI context every 60 min",
+        "name": "xau-m5-entry-m15-h1-context",
+        "notes": [
+          "The analysis timeframe stays the schedule's own (M15 today); the scanner evaluates strategy entries on closed M5 bars and the trend/momentum context on M15 and H1.",
+          "At most 24 periodic runs a day plus event-driven runs, all inside max_runs_per_day and each account's daily_call_limit (scheduled runs keep the v03.4.8 reserve)."
+        ],
+        "settings": {
+          "context_enabled": true,
+          "context_timeframes": [
+            "M15",
+            "H1"
+          ],
+          "context_ttl_minutes": 60,
+          "cooldown_minutes": 10,
+          "dedup_minutes": 60,
+          "dry_run": true,
+          "entry_timeframe": "M5",
+          "max_cycles_per_hour": 3,
+          "mode": "ADAPTIVE_HYBRID",
+          "periodic_context_minutes": 60,
+          "retry_budget": 0,
+          "trigger_events": [
+            "strategy_setup",
+            "context_expired",
+            "breakout",
+            "trend_change",
+            "volatility_expansion"
+          ]
+        }
+      }
+    ],
+    "quota": {
+      "accounts": [],
+      "cooldown_minutes": 10,
+      "cooldown_until": null,
+      "max_cycles_per_hour": 2,
+      "max_runs_per_day": 40,
+      "planned_runs": 0,
+      "retry_budget": 0,
+      "runs_today": 0,
+      "scope": {
+        "daily_call_limit": "per AI account (Settings -> AI Providers; production 48): real (non-simulated) agent calls since 00:00 UTC, counted as agent output rows of every caller (scheduled, manual, crypto veto; errors and timeouts included). Strategy Factory generation calls and free probes are not counted.",
+        "max_cycles_per_hour": "event-driven / adaptive modes only: AI analyses this scheduler started in the last 60 minutes (virtual starts in dry run).",
+        "max_runs_per_day": "per schedule profile: scheduled requests (sched- / schedc-) created since 00:00 UTC, whatever their outcome; one request = one call per selected agent.",
+        "reserve": "a run the schedule did not start may only use an account's calls left after the scheduled runs still planned today (v03.4.8); scheduled runs keep the plain limit."
+      },
+      "starts_last_hour": 0
+    },
+    "reauth_expires_at": null,
+    "reauth_window_seconds": 300,
+    "scan_timeframes": [
+      "M5",
+      "M15",
+      "H1"
+    ],
+    "schedule": {
+      "agents": [],
+      "enabled": false,
+      "instruments": [],
+      "interval_minutes": 15,
+      "max_runs_per_day": 40,
+      "timeframe": "M15"
+    },
+    "scheduled_requests_today": 0,
+    "settings": {
+      "atr_expansion_factor": 1.3,
+      "breakout_lookback": 10,
+      "context_enabled": false,
+      "context_timeframes": [
+        "M15",
+        "H1"
+      ],
+      "context_ttl_minutes": 60,
+      "cooldown_minutes": 10,
+      "dedup_minutes": 60,
+      "dry_run": true,
+      "entry_timeframe": "M5",
+      "max_cycles_per_hour": 2,
+      "mode": "FIXED_INTERVAL",
+      "periodic_context_minutes": 60,
+      "retry_budget": 0,
+      "spread_wide_multiple": 2.0,
+      "trigger_events": [
+        "strategy_setup",
+        "context_expired",
+        "breakout",
+        "trend_change"
+      ]
+    },
+    "state": {
+      "last_decision": null,
+      "last_periodic_at": null,
+      "mode_since": null,
+      "pending": null,
+      "scan": {}
+    },
+    "stored": false,
+    "trigger_kinds": [
+      "strategy_setup",
+      "context_expired",
+      "breakout",
+      "trend_change",
+      "volatility_expansion",
+      "momentum_change",
+      "spread_normalized",
+      "session_transition"
+    ],
+    "updated_at": null,
+    "updated_by": null
+  },
+  "scheduler/hold-analytics": {
+    "agents": [],
+    "fused": {
+      "by_reason": {},
+      "hold": 0,
+      "hold_pct": null,
+      "total": 0
+    },
+    "hold_themes": {
+      "hold_outputs": 0,
+      "themes": {}
+    },
+    "paper": {},
+    "risk": {
+      "risk_not_evaluated": 0,
+      "risk_passed": 0,
+      "risk_rejected": 0
+    },
+    "timing": {
+      "after_close_p50_s": null,
+      "after_close_p90_s": null,
+      "over_5_min": 0,
+      "samples": 0
+    },
+    "window": {
+      "days": 7,
+      "instrument": null,
+      "runs": 0,
+      "since": "2026-11-19T01:48:08.980141+00:00",
+      "truncated": false,
+      "until": "2026-11-26T01:48:08.980141+00:00"
+    }
+  },
   "settings": {
     "agents": [
       {
