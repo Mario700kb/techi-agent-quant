@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
-import { API_BASE, aiConfig, aiRegistry, api, eaApi, managerApi, mt5Config, routerApi } from "./client";
+import { API_BASE, aiConfig, aiRegistry, api, eaApi, managerApi, mt5Config, routerApi, schedulerApi } from "./client";
 import type { ManagerFilters, RunFilters, SignalFilters } from "./types";
 
 /** Polling interval from the operator's preferences (ms). */
@@ -114,6 +114,9 @@ export const useAnalysisSchedule = (profile?: "binance_spot") =>
 export const useAiProviders = () => useQuery({ queryKey: ["ai-providers"], queryFn: aiConfig.providers, staleTime: 60_000 });
 export const useMt5Accounts = () => useQuery({ queryKey: ["mt5-accounts"], queryFn: mt5Config.accounts, refetchInterval: useRefresh() });
 /** Strategy Router (P4): read-only status of the single MT5 gateway's assignments. */
+export const useScheduler = () => useQuery({ queryKey: ["scheduler"], queryFn: schedulerApi.view, refetchInterval: useRefresh() });
+export const useHoldAnalytics = (days: number) =>
+  useQuery({ queryKey: ["scheduler-hold", days], queryFn: () => schedulerApi.holdAnalytics(days), refetchInterval: 60_000 });
 export const useStrategyRouter = () => useQuery({ queryKey: ["router"], queryFn: routerApi.status, refetchInterval: useRefresh() });
 export const useAiAccounts = () => useQuery({ queryKey: ["ai-accounts"], queryFn: aiConfig.accounts, refetchInterval: useRefresh() });
 

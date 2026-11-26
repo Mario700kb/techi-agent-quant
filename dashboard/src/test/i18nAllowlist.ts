@@ -34,4 +34,6 @@ export const SAME_IN_BOTH_ALLOWED = new Set([
   "HEARTBEAT OK", "Heartbeat", "{action}: {id}",
   // v03.5.0 AI Profiles: trading-style names and a pure placeholder label
   "Live", "LIVE v{v}", "Scalping", "Swing", "{kind} · {key}",
+  // v03.5.0 AI Scheduler: units and trading terms
+  "{n} min", "HOLD %", "BUY / SELL / HOLD",
 ]);

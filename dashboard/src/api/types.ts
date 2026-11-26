@@ -1938,3 +1938,172 @@ export interface AiProfilesView {
   reauth_expires_at: string | null;
   reauth_window_seconds: number;
 }
+// --------------------------------------------------------------------------- v03.5.0 scheduler modes
+export type SchedulerMode = "FIXED_INTERVAL" | "EVENT_DRIVEN" | "ADAPTIVE_HYBRID";
+export type ContextState = "ACTIONABLE" | "WATCH" | "HOLD";
+export type RiskStatus = "risk_not_evaluated" | "risk_passed" | "risk_rejected";
+
+export interface SchedulerSettings {
+  mode: SchedulerMode;
+  dry_run: boolean;
+  entry_timeframe: string;
+  context_timeframes: string[];
+  periodic_context_minutes: number;
+  cooldown_minutes: number;
+  dedup_minutes: number;
+  max_cycles_per_hour: number;
+  retry_budget: number;
+  trigger_events: string[];
+  atr_expansion_factor: number;
+  spread_wide_multiple: number;
+  breakout_lookback: number;
+  context_enabled: boolean;
+  context_ttl_minutes: number;
+}
+
+export interface SchedulerProfile {
+  name: string;
+  label: string;
+  settings: Partial<SchedulerSettings>;
+  notes: string[];
+  active: boolean;
+}
+
+export interface SchedulerAccountQuota {
+  agent: string;
+  account: string;
+  used: number;
+  limit: number;
+  reserved_for_schedule: number;
+  left: number;
+  left_for_manual: number;
+  selected: boolean;
+}
+
+export interface SchedulerQuota {
+  runs_today: number;
+  max_runs_per_day: number;
+  planned_runs: number;
+  starts_last_hour: number;
+  max_cycles_per_hour: number;
+  cooldown_minutes: number;
+  cooldown_until: string | null;
+  retry_budget: number;
+  accounts: SchedulerAccountQuota[];
+  scope: Record<string, string>;
+}
+
+export interface SchedulerNextAction {
+  code: string;
+  at: string | null;
+  [key: string]: unknown;
+}
+
+export interface SchedulerEvent {
+  id: number;
+  kind: string;
+  symbol: string;
+  timeframe: string | null;
+  direction: string | null;
+  at: string | null;
+  bar_time: string | null;
+  detail: Record<string, unknown> | null;
+  decision: string | null;
+  mode: string;
+}
+
+export interface AiContextBody {
+  format: "techi-ai-context/1";
+  context_id: string;
+  symbol: string;
+  analysis_id: string;
+  regime: string;
+  trend: string;
+  momentum: string;
+  volatility: string;
+  preferred_direction: "buy" | "sell" | "none";
+  allowed_directions: Array<"buy" | "sell">;
+  state: ContextState;
+  confidence: number;
+  market_data_at: string | null;
+  analysed_at: string;
+  expires_at: string;
+  invalidation: { price_above: number | null; price_below: number | null };
+}
+
+export interface AiContextView {
+  context_id: string;
+  symbol: string;
+  state: ContextState;
+  body: AiContextBody;
+  details: {
+    hold_reasons: string[];
+    risk_status: RiskStatus;
+    conditional_setup: string[];
+    agent_hold_themes: Record<string, number>;
+    provenance: { verified: boolean; problems: string[] };
+    ttl_minutes: number;
+    units_check: string | null;
+  } | null;
+  delivery: { sent: boolean; detail: string; seq: number | null; at: string } | null;
+  expires_at: string | null;
+  analysed_at: string | null;
+  expired: boolean;
+  executable: boolean;
+  created_at: string | null;
+  request_id: string;
+}
+
+export interface SchedulerDecision {
+  at: string;
+  code: string;
+  detail: string;
+  trigger: { kind: string | null; timeframe: string | null; direction: string | null; version_id: string | null; key: string | null } | null;
+}
+
+export interface SchedulerView {
+  now: string;
+  settings: SchedulerSettings;
+  stored: boolean;
+  updated_by: string | null;
+  updated_at: string | null;
+  applied_profile: string | null;
+  modes: SchedulerMode[];
+  defaults: SchedulerSettings;
+  profiles: SchedulerProfile[];
+  event_kinds: string[];
+  trigger_kinds: string[];
+  scan_timeframes: string[];
+  limits: Record<string, number>;
+  schedule: { enabled: boolean; interval_minutes: number; instruments: string[]; timeframe: string; agents: string[]; max_runs_per_day: number };
+  fixed_state: { next_run_at: string | null; last_run_at: string | null; last_result: string | null; last_checked_at: string | null };
+  state: {
+    mode_since: string | null;
+    last_decision: SchedulerDecision | null;
+    pending: Record<string, unknown> | null;
+    last_periodic_at: string | null;
+    scan: Record<string, { scanned_at: string | null; session: string | null; last_bar: Record<string, string> | null; features: Record<string, Record<string, unknown>> | null; spread_wide: boolean | null }>;
+  };
+  quota: SchedulerQuota;
+  next_actions: SchedulerNextAction[];
+  events: SchedulerEvent[];
+  event_counts_24h: Record<string, number>;
+  contexts: { latest: AiContextView[]; recent: AiContextView[]; counts_24h: Record<string, number>; sender_configured: boolean };
+  paid_analysis_enabled: boolean;
+  scheduled_requests_today: number;
+  reauth_expires_at: string | null;
+  reauth_window_seconds: number;
+}
+
+export interface HoldAnalytics {
+  window: { days: number; since: string; until: string; instrument: string | null; runs: number; truncated: boolean };
+  fused: { total: number; hold: number; hold_pct: number | null; by_reason: Record<string, number> };
+  agents: Array<{ agent: string; ok: number; failed: number; buy: number; sell: number; hold: number; hold_pct: number | null;
+    confidence_hold: number | null; confidence_directional: number | null; latency_p50_s: number | null; latency_p90_s: number | null }>;
+  risk: Record<RiskStatus, number>;
+  paper: Record<string, number>;
+  timing: { samples: number; after_close_p50_s: number | null; after_close_p90_s: number | null; over_5_min: number };
+  hold_themes: { hold_outputs: number; themes: Record<string, number> };
+}
+
+export type SchedulerChanges = Partial<SchedulerSettings> & { apply_profile?: string };

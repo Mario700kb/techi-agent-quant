@@ -140,6 +140,9 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", f"{API}/ea/portfolios/{{portfolio_id}}/assignments"): _C,
     ("POST", f"{API}/ea/portfolios/{{portfolio_id}}/assignments/withdraw"): _C,
     ("POST", f"{API}/ea/portfolios/{{portfolio_id}}/control"): _O,
+    ("GET", f"{API}/scheduler"): _R,
+    ("GET", f"{API}/scheduler/hold-analytics"): _R,
+    ("PUT", f"{API}/scheduler/settings"): _C,
     # settings
     ("GET", f"{API}/settings"): _R,
     ("PUT", f"{API}/settings/preferences"): _C,

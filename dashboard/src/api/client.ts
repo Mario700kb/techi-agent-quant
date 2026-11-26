@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { AiCostSummary, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ManagerFilters, ManagerList, ManagerVersionDetail,
+import type { AiCostSummary, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   AiAccountSettings,
   AiAccountsView,
@@ -326,6 +326,12 @@ export const managerApi = {
     request<DraftDetail>("POST", "/factory/drafts", undefined, { source_id: sourceId, version, note, ...reauth }),
   deleteDraft: (id: string, reauth: Reauth) =>
     request<{ deleted: DraftRow }>("POST", `/factory/drafts/${encodeURIComponent(id)}/delete`, undefined, { ...reauth }),
+};
+
+export const schedulerApi = {
+  view: () => get<SchedulerView>("/scheduler"),
+  holdAnalytics: (days: number) => get<HoldAnalytics>(`/scheduler/hold-analytics?days=${days}`),
+  update: (reauth: Reauth, changes: SchedulerChanges) => request<SchedulerView>("PUT", "/scheduler/settings", undefined, { ...changes, ...reauth }),
 };
 
 export const routerApi = {

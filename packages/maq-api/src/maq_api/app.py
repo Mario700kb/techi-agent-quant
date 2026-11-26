@@ -37,6 +37,7 @@ from maq_api.routes import (
     factory,
     mt5_accounts,
     operator,
+    scheduler,
     settings,
     strategy_router,
     system,
@@ -84,6 +85,8 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/ea/portfolios/{{portfolio_id}}/assignments"),
         ("POST", f"{API_PREFIX}/ea/portfolios/{{portfolio_id}}/assignments/withdraw"),
         ("POST", f"{API_PREFIX}/ea/portfolios/{{portfolio_id}}/control"),
+        # v03.5.0 scheduler modes: reauth; never turns the schedule on, never reaches a broker
+        ("PUT", f"{API_PREFIX}/scheduler/settings"),
         # crypto plan phase 0: stop / resume the crypto engine (stop: no reauth; resume: reauth)
         ("PUT", f"{API_PREFIX}/config/crypto-halt"),
         ("PUT", f"{API_PREFIX}/settings/analysis"),
@@ -323,6 +326,7 @@ def create_app(
         factory.router,
         strategy_router.router,
         ea.router,
+        scheduler.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
 

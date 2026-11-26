@@ -331,8 +331,7 @@ code reads, add it to the schema too.
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head is 0015_strategy_lifecycle (v03.5.0, below), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
-- Migration head is 0016_ai_model_registry (v03.5.0, config_versions; down_revision 0013); before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head is 0017_scheduler_context (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter
@@ -361,7 +360,7 @@ code reads, add it to the schema too.
   frozen `evidence_spread_profile` of the server and account type (`factory/spread_profile.py`, streamed;
   `engine.SpreadModel`); server time only via `factory/timezone.py` and the recorded D-SF-9 rule.
 
-### Strategy lifecycle + Strategy Manager (v03.5.0; migration 0015_strategy_lifecycle, down_revision 0013)
+### Strategy lifecycle + Strategy Manager (v03.5.0; migration 0015_strategy_lifecycle, after 0014_ea_portfolios)
 - `factory/lifecycle.py` (second half): a version's state = its latest `strategy_lifecycle_events` row (append-only,
   hash-chained, each linked to a `config_audit_events` row), except that the evidence states (registered / backtested /
   qualification_passed) are DERIVED at read time from `factory_trials` + campaign `results` (never stored, never

@@ -379,7 +379,7 @@ def test_cli_commands(project: Path, monkeypatch: pytest.MonkeyPatch, capsys: An
 
     monkeypatch.setenv("MAQ_API_DATABASE_URL", f"sqlite:///{project / 'logs' / 'cli.db'}")
     assert main(["db", "upgrade"]) == 0
-    assert "revision: 0016_ai_model_registry" in capsys.readouterr().out
+    assert "revision: 0017_scheduler_context" in capsys.readouterr().out
     assert main(["ingest"]) == 0
     assert '"cycles_scanned": 0' in capsys.readouterr().out
     assert main(["fixtures", "seed"]) == 0

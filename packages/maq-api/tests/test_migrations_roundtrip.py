@@ -584,3 +584,56 @@ def test_0015_adds_append_only_lifecycle_tables_and_changes_nothing_else(
             )
     finally:
         db.engine.dispose()
+
+
+def test_0017_adds_the_scheduler_tables_and_changes_nothing_else(db_url: str) -> None:
+    """0017_scheduler_context (v03.5.0): two new tables on top of 0016 (v03.5.0 chain); every
+    existing table, index and trigger unchanged; the downgrade drops exactly the two tables and keeps every row."""
+    config = alembic_config(db_url)
+    command.upgrade(config, "0016_ai_model_registry")  # v03.5.0 chain
+    db = Database(db_url)
+    new = {"ai_market_contexts", "scheduler_scan_events"}
+    try:
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO dashboard_settings (key, value, updated_at) VALUES ('sc-probe', '{}',"
+                " CURRENT_TIMESTAMP)"))  # fmt: skip
+        before, triggers_before = _schema(db, skip_prefix="~"), _triggers(db)
+    finally:
+        db.engine.dispose()
+    command.upgrade(config, "0017_scheduler_context")
+    db = Database(db_url)
+    try:
+        after = _schema(db, skip_prefix="~")
+        assert set(after) - set(before) == new
+        assert {k: v for k, v in after.items() if k not in new} == before
+        assert _triggers(db) == triggers_before
+        assert ("ix_ai_contexts_symbol_created", ("symbol", "created_at")) in after[
+            "ai_market_contexts"
+        ]["indexes"]
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO scheduler_scan_events (dedup_key, symbol, kind, at, mode, created_at)"
+                " VALUES ('k1', 'XAUUSD', 'candle_closed', CURRENT_TIMESTAMP, 'EVENT_DRIVEN',"
+                " CURRENT_TIMESTAMP)"))  # fmt: skip
+        with pytest.raises(Exception), db.engine.begin() as connection:  # noqa: B017 - unique key
+            connection.execute(text(
+                "INSERT INTO scheduler_scan_events (dedup_key, symbol, kind, at, mode, created_at)"
+                " VALUES ('k1', 'XAUUSD', 'candle_closed', CURRENT_TIMESTAMP, 'EVENT_DRIVEN',"
+                " CURRENT_TIMESTAMP)"))  # fmt: skip
+        with pytest.raises(Exception), db.engine.begin() as connection:  # noqa: B017 - state check
+            connection.execute(text(
+                "INSERT INTO ai_market_contexts (id, symbol, request_id, state, body, analysed_at,"
+                " expires_at, created_at) VALUES ('c1', 'XAUUSD', 'r1', 'MAYBE', '{}',"
+                " CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"))  # fmt: skip
+    finally:
+        db.engine.dispose()
+    command.downgrade(config, "0016_ai_model_registry")
+    db = Database(db_url)
+    try:
+        assert _schema(db, skip_prefix="~") == before
+        with db.engine.connect() as connection:
+            assert connection.execute(text(
+                "SELECT count(*) FROM dashboard_settings WHERE key = 'sc-probe'")).scalar_one() == 1  # fmt: skip
+    finally:
+        db.engine.dispose()
