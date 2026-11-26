@@ -75,6 +75,10 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/factory/manager/bulk"),
         ("POST", f"{API_PREFIX}/factory/drafts"),
         ("POST", f"{API_PREFIX}/factory/drafts/{{target_id}}/delete"),
+        # v03.5.1 strategy promotion: the two steps of an operator approval (reauth; a decision needs a
+        # fresh password + TOTP); an approved decision records a lifecycle transition, never an order
+        ("POST", f"{API_PREFIX}/factory/approvals"),
+        ("POST", f"{API_PREFIX}/factory/approvals/{{request_id}}/decision"),
         # Strategy Router P4 (ADR-0020 Proposed): records an assignment (only `disabled` while the
         # execution locks hold) or a refusal; reauth; never reaches a broker
         ("POST", f"{API_PREFIX}/router/assignments"),

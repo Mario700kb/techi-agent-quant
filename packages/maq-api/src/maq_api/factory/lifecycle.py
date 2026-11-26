@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from maq_api import messages
 from maq_api.db.models import (
+    APPROVAL_ACTIONS,
     LIFECYCLE_STATES,
     FactoryCandidate,
     FactoryCandidateEvent,
@@ -177,6 +178,24 @@ HOLDOUT_EDGES: Final[dict[str, tuple[str, ...]]] = {
 }
 #: re-enabling never resumes a running state by itself
 ENABLE_MAP: Final[dict[str, str]] = {"paper_active": "paper_paused"}
+#: v03.5.1: these two transitions exist only through an APPROVED operator approval
+#: (``factory.promotion``: request -> decision, reauth, evidence hash); a plain operator action is refused.
+PROMOTION_ACTIONS: Final = ("mark_paper_eligible", "mark_demo_eligible")
+assert set(PROMOTION_ACTIONS) <= set(APPROVAL_ACTIONS)
+PROMOTION_VIA: Final = "approval"
+
+
+@dataclass(frozen=True)
+class Grant:
+    """An approved operator approval, built only by ``factory.promotion.decide`` while it records the decision.
+
+    ``synthetic_seam`` is True only under the TEST-ONLY promotion policy (the test-only seam of ``factory.promotion``):
+    it lets a synthetic hold-out outcome stand in for a real one so the whole lifecycle can be exercised with
+    isolated synthetic fixtures. No production path (route, CLI, job) builds a grant with it."""
+
+    request_id: int
+    evidence_sha256: str
+    synthetic_seam: bool = False
 
 
 def _now() -> datetime:
@@ -440,8 +459,17 @@ def target_of(session: Session, st: VersionState, action: str) -> str:
     return before
 
 
-def check(session: Session, st: VersionState, action: str) -> str:
-    """Every guard of ``action``; returns the target state or raises ``VersionLifecycleError``."""
+def holdout_accepted(done: StrategyHoldoutEvaluation | None, *, synthetic_ok: bool = False) -> bool:
+    """A completed hold-out evaluation that validated the version (a synthetic one only under the test seam)."""
+    return done is not None and done.outcome == "validated" and (not done.synthetic or synthetic_ok)
+
+
+def check(session: Session, st: VersionState, action: str, *, grant: Grant | None = None,
+          preview: bool = False) -> str:  # fmt: skip
+    """Every guard of ``action``; returns the target state or raises ``VersionLifecycleError``.
+
+    ``preview`` (the actions list only) checks everything except the approval of a ``PROMOTION_ACTIONS``
+    transition; a recorded transition needs the ``grant`` of an approved approval (``factory.promotion``)."""
     to = target_of(session, st, action)
     failed = st.derived.state == FAILED
     if failed and to not in TERMINAL_FOR_PROMOTION and to != FAILED:
@@ -452,9 +480,14 @@ def check(session: Session, st: VersionState, action: str) -> str:
         if session.scalars(select(StrategyHoldoutEvaluation).where(
                 StrategyHoldoutEvaluation.strategy_version_id == st.version_id)).first() is not None:  # fmt: skip
             raise _refuse("lifecycle.holdout_already_used")
-    if action == "mark_paper_eligible":
-        done = _holdout_completed(session, st.version_id)
-        if done is None or done.outcome != "validated" or done.synthetic:
+    synthetic_ok = grant is not None and grant.synthetic_seam
+    # a promotion checks the whole chain again: the qualification PASS and a validated hold-out
+    if action in PROMOTION_ACTIONS:
+        if st.derived.state != "qualification_passed" or st.derived.passing_trial is None:
+            raise _refuse("lifecycle.needs_campaign_pass")
+        if not holdout_accepted(
+            _holdout_completed(session, st.version_id), synthetic_ok=synthetic_ok
+        ):
             raise _refuse("lifecycle.needs_holdout_validated")
     if action in ("complete_paper", "mark_demo_eligible"):
         progress = paper_progress(session, st.version_id, events=st.events)
@@ -466,6 +499,8 @@ def check(session: Session, st: VersionState, action: str) -> str:
         active = active_assignments(session, st.version_id)
         if active:
             raise _refuse("lifecycle.active_assignment", count=len(active))
+    if action in PROMOTION_ACTIONS and grant is None and not preview:
+        raise _refuse("lifecycle.needs_approval", action=action)
     return to  # a state is a record: running anything stays behind the execution locks
 
 
@@ -476,17 +511,22 @@ class ActionView:
     allowed: bool
     blocked: str | None
     blocked_msg: messages.MessageRef | None
+    approval: bool = False  # v03.5.1: recorded only through an approved operator approval (``allowed``: may be requested)
 
 
 def actions(session: Session, st: VersionState) -> list[ActionView]:
-    """Every operator action from the current state with whether it is allowed and why not."""
+    """Every operator action from the current state with whether it is allowed and why not. For a
+    ``PROMOTION_ACTIONS`` transition ``allowed`` means "an approval may be requested" (``approval: true``)."""
     out = []
     for action in EDGES_FROM.get(st.state, ()):
+        approval = action in PROMOTION_ACTIONS
         try:
-            to = check(session, st, action)
-            out.append(ActionView(action, to, True, None, None))
+            to = check(session, st, action, preview=True)
+            out.append(ActionView(action, to, True, None, None, approval))
         except VersionLifecycleError as error:
-            out.append(ActionView(action, ACTIONS.get(action), False, str(error), error.message))
+            out.append(
+                ActionView(action, ACTIONS.get(action), False, str(error), error.message, approval)
+            )
     return out
 
 
@@ -545,23 +585,27 @@ def _append(session: Session, version: FactoryStrategyVersion, *, action: str, f
 
 
 def transition_version(session: Session, version_id: str, action: str, *, actor: str | None,
-                       reason: str, ip: str | None = None) -> StrategyLifecycleEvent:  # fmt: skip
-    """Record one OPERATOR action if every guard passes (call inside one transaction)."""
+                       reason: str, ip: str | None = None, grant: Grant | None = None) -> StrategyLifecycleEvent:  # fmt: skip
+    """Record one OPERATOR action if every guard passes (call inside one transaction). A
+    ``PROMOTION_ACTIONS`` transition needs the ``grant`` of an approved approval (``factory.promotion``)."""
     reason = (reason or "").strip()
     if len(reason) < 3:
         raise _refuse("lifecycle.reason_required", 422)
     _lock(session)
     st = version_state(session, version_id)
-    to = check(session, st, action)
+    to = check(session, st, action, grant=grant)
     version = session.get(FactoryStrategyVersion, version_id)
     assert version is not None
-    details: dict[str, Any] = {"via": "operator", "source": st.source,
+    details: dict[str, Any] = {"via": PROMOTION_VIA if grant is not None else "operator", "source": st.source,
                                "derived": {"state": st.derived.state, "basis": messages.render(st.derived.basis),
                                            "trial_rows": list(st.derived.trial_rows),
                                            "campaign": st.derived.campaign,
                                            "results_event": st.derived.results_event}}  # fmt: skip
     if action in ("complete_paper", "mark_demo_eligible"):
         details["paper_progress"] = paper_progress(session, version_id, events=st.events)
+    if grant is not None:
+        details["approval"] = {"request": grant.request_id, "evidence_sha256": grant.evidence_sha256,
+                               "synthetic_seam": grant.synthetic_seam}  # fmt: skip
     return _append(session, version, action=action, from_state=st.state, to_state=to, reason=reason,
                    actor=actor, ip=ip, details=details)  # fmt: skip
 
@@ -595,7 +639,7 @@ def view(session: Session, version_id: str, now: datetime | None = None) -> dict
                     "passing_trial": st.derived.passing_trial, "campaign": st.derived.campaign,
                     "results_event": st.derived.results_event},
         "actions": [{"action": a.action, "to": a.to, "allowed": a.allowed, "blocked": a.blocked,
-                     "blocked_msg": a.blocked_msg} for a in actions(session, st)],
+                     "blocked_msg": a.blocked_msg, "approval": a.approval} for a in actions(session, st)],
         "events": [{"id": e.id, "action": e.action, "from": e.from_state, "to": e.to_state, "reason": e.reason,
                     "actor": e.actor, "audit_event_id": e.audit_event_id, "at": e.created_at.isoformat(),
                     "row_hash": e.row_hash} for e in st.events],

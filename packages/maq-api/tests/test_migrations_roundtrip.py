@@ -637,3 +637,110 @@ def test_0017_adds_the_scheduler_tables_and_changes_nothing_else(db_url: str) ->
                 "SELECT count(*) FROM dashboard_settings WHERE key = 'sc-probe'")).scalar_one() == 1  # fmt: skip
     finally:
         db.engine.dispose()
+
+
+def test_0018_adds_append_only_promotion_tables_and_changes_nothing_else(
+    db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """0018_strategy_promotion (v03.5.1): the sealed hold-out descriptors and the two-step approvals are
+    append-only (UPDATE/DELETE, and TRUNCATE on PostgreSQL, refused); one decision per request (UNIQUE);
+    only the two promotion transitions and approved/rejected exist; no existing table or trigger changes;
+    the rollback refuses while records exist unless the exact counts are confirmed."""
+    from sqlalchemy.exc import DatabaseError, IntegrityError
+
+    config = alembic_config(db_url)
+    command.upgrade(config, "0017_scheduler_context")
+    db = Database(db_url)
+    new = {"strategy_holdout_datasets", "strategy_approval_requests", "strategy_approval_decisions"}
+    try:
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO factory_strategy_versions (id, strategy_id, version_label, status,"
+                " engine, instrument, timeframe, spec, registered_at) VALUES (:id, 'SF-T', '0.1',"
+                " 'RESEARCH', 'agent_quant_mt5', 'XAUUSD', 'M5', '{}', CURRENT_TIMESTAMP)"), {"id": "d" * 64})  # fmt: skip
+        before, triggers_before = _schema(db, skip_prefix="~"), _triggers(db)
+    finally:
+        db.engine.dispose()
+    command.upgrade(config, "0018_strategy_promotion")
+    db = Database(db_url)
+    request = text(
+        "INSERT INTO strategy_approval_requests (strategy_version_id, action, from_state, to_state, evidence,"
+        " evidence_sha256, reason, policy, created_at) VALUES (:v, :a, 'holdout_validated',"
+        " 'qualified_paper_eligible', '{}', :s, 'test', '{}', CURRENT_TIMESTAMP)"
+    )
+    decision = text(
+        "INSERT INTO strategy_approval_decisions (request_id, strategy_version_id, decision, evidence_sha256,"
+        " reason, self_approval, policy, created_at) VALUES (:r, :v, :d, :s, 'test', :own, '{}', CURRENT_TIMESTAMP)"
+    )
+    dataset = text(
+        "INSERT INTO strategy_holdout_datasets (id, format, instrument, timeframe, server, window_start,"
+        " window_end, data_sha256, data_bytes, rows, synthetic, descriptor, created_at) VALUES (:id,"
+        " 'techi-holdout-dataset/1', 'XAUUSD', 'M5', 'Test-Demo', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, :sha,"
+        " 10, 1, :syn, '{}', CURRENT_TIMESTAMP)"
+    )
+    try:
+        after = _schema(db, skip_prefix="~")
+        assert set(after) - set(before) == new
+        assert {k: v for k, v in after.items() if k not in new} == before
+        assert set(triggers_before) <= set(_triggers(db))
+        with db.engine.begin() as connection:
+            connection.execute(request, {"v": "d" * 64, "a": "mark_paper_eligible", "s": "a" * 64})
+            rid = connection.execute(
+                text("SELECT max(id) FROM strategy_approval_requests")
+            ).scalar_one()
+            connection.execute(
+                decision, {"r": rid, "v": "d" * 64, "d": "approved", "s": "a" * 64, "own": True}
+            )
+            connection.execute(dataset, {"id": "e" * 64, "sha": "f" * 64, "syn": True})
+        with (
+            pytest.raises(IntegrityError),
+            db.engine.begin() as connection,
+        ):  # one decision per request
+            connection.execute(
+                decision, {"r": rid, "v": "d" * 64, "d": "rejected", "s": "a" * 64, "own": False}
+            )
+        with (
+            pytest.raises(IntegrityError),
+            db.engine.begin() as connection,
+        ):  # never a live/real transition
+            connection.execute(request, {"v": "d" * 64, "a": "mark_live_eligible", "s": "b" * 64})
+        with (
+            pytest.raises(IntegrityError),
+            db.engine.begin() as connection,
+        ):  # one descriptor per sealed file
+            connection.execute(dataset, {"id": "c" * 64, "sha": "f" * 64, "syn": True})
+        refused = [f"DELETE FROM {t}" for t in sorted(new)]  # noqa: S608 (constants)
+        refused += ["UPDATE strategy_approval_requests SET reason = 'rewritten'",
+                    "UPDATE strategy_approval_decisions SET decision = 'rejected'",
+                    "UPDATE strategy_holdout_datasets SET synthetic = false"]  # fmt: skip
+        if db.engine.dialect.name == "postgresql":
+            # (requests is referenced by decisions: a plain TRUNCATE stops at the FK; CASCADE reaches the triggers)
+            refused += [
+                f"TRUNCATE {t}{' CASCADE' if t.endswith('requests') else ''}" for t in sorted(new)
+            ]
+        for statement in refused:
+            with pytest.raises(DatabaseError, match="append-only"), db.engine.begin() as connection:
+                connection.execute(text(statement))
+    finally:
+        db.engine.dispose()
+    monkeypatch.delenv("MAQ_ALLOW_DROP_STRATEGY_PROMOTION", raising=False)
+    with pytest.raises(ValueError, match="holds 1, strategy_approval_requests 1"):
+        command.downgrade(config, "0017_scheduler_context")
+    monkeypatch.setenv("MAQ_ALLOW_DROP_STRATEGY_PROMOTION", "1+1+0")
+    with pytest.raises(
+        ValueError, match="confirm with MAQ_ALLOW_DROP_STRATEGY_PROMOTION=1\\+1\\+1"
+    ):
+        command.downgrade(config, "0017_scheduler_context")
+    monkeypatch.setenv("MAQ_ALLOW_DROP_STRATEGY_PROMOTION", "1+1+1")
+    command.downgrade(config, "0017_scheduler_context")
+    db = Database(db_url)
+    try:
+        assert _schema(db, skip_prefix="~") == before
+        assert _triggers(db) == triggers_before
+        with db.engine.connect() as connection:
+            assert (
+                connection.execute(text("SELECT count(*) FROM factory_strategy_versions")).scalar()
+                == 1
+            )
+    finally:
+        db.engine.dispose()

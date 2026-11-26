@@ -14,6 +14,14 @@ maq-api mt5 audit-servers [--json]   # read only: stored MT5 accounts whose serv
                                 # DEMO allowlist (masked logins, no secrets; exit 0 none, 1 found)
 maq-api factory native-parity --m5-file F --native-file F --rule R [--out report.json]
                                 # native M5/M15/H1 parity, read only (exit 0 PASS, 1 not PASS, 2 refused)
+maq-api factory holdout-seal --file SEALED --rule R --exported-by NAME --sealed-by NAME [--note T] --out D.json
+                                # OD-P5: the descriptor of the fresh protected export (no DB; never parses a bar;
+                                # docs/phase-3/SF_PROTECTED_HOLDOUT_PROCEDURE.md)
+maq-api factory holdout-register --descriptor D.json [--file SEALED] [--execute --approve-sha256 ID]
+maq-api factory holdout-status --version V      # the promotion chain of a version (read only)
+maq-api factory holdout-evaluate --version V --dataset ID --file SEALED
+                                [--execute --confirm-version V]   # + MAQ_HOLDOUT_EVALUATION_AUTHORIZED=V
+                                # the ONE-TIME protected hold-out evaluation; dry run by default (reads no bar)
 """
 
 from __future__ import annotations
@@ -83,7 +91,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                  "campaign-status", "campaign-freeze", "generate", "register-candidates",
                  "campaign-snapshot", "campaign-snapshot-show", "record-campaign", "generator-change",
                  "chain-attest", "market-research", "generate-preview", "native-parity",
-                 "campaign-preview", "raw-cost-model"],
+                 "campaign-preview", "raw-cost-model", "holdout-seal", "holdout-register",
+                 "holdout-status", "holdout-evaluate"],
     )  # fmt: skip
     factory.add_argument("--version", help="the registered strategy version id")
     factory.add_argument("--campaign", help="campaign-*/generate: the campaign name")
@@ -186,6 +195,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--execute", action="store_true",
         help="record-trial: write the row (without it: every check, then nothing is written)",
     )  # fmt: skip
+    factory.add_argument(
+        "--descriptor",
+        help="holdout-register: the sealed hold-out descriptor (techi-holdout-dataset/1 JSON)",
+    )
+    factory.add_argument("--dataset", help="holdout-evaluate: the registered sealed dataset id")
+    factory.add_argument(
+        "--exported-by", help="holdout-seal: who ran TechiFactoryExport.mq5 (recorded)"
+    )
+    factory.add_argument("--sealed-by", help="holdout-seal: who sealed the file (recorded)")
+    factory.add_argument(
+        "--note", default="", help="holdout-seal: a note recorded in the provenance"
+    )
+    factory.add_argument(
+        "--file",
+        help="holdout-register / holdout-evaluate: the SEALED file (register: size checked, never read)",
+    )
+    factory.add_argument(
+        "--confirm-version",
+        help="holdout-evaluate --execute: repeat the exact version id (the one-time evaluation is irreversible)",
+    )
     args = parser.parse_args(argv)
 
     from maq_api import logging_setup
@@ -410,6 +439,8 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
         return _native_parity(args)
     if args.action in CAMPAIGN_ACTIONS:
         return _factory_campaign(args, settings)
+    if args.action in HOLDOUT_ACTIONS:
+        return _factory_holdout(args, settings)
     if not args.version:
         print(f"maq-api factory {args.action}: --version is required", file=sys.stderr)
         return 2
@@ -546,6 +577,159 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
             else:
                 result = evidence.status(session, args.version, args.server)
     except (evidence.EvidenceError, mt5_export.ExportError, OSError, ValueError) as error:
+        print(f"maq-api factory {args.action}: refused: {error}", file=sys.stderr)
+        return 2
+    finally:
+        database.dispose()
+    print(json.dumps(result, sort_keys=True, default=str, indent=1))
+    return 0
+
+
+HOLDOUT_ACTIONS = ("holdout-seal", "holdout-register", "holdout-status", "holdout-evaluate")
+
+
+def _holdout_seal(args: argparse.Namespace, settings: ApiSettings) -> int:
+    """OD-P5 ``holdout-seal``: the descriptor of a fresh protected TechiFactoryExport file. No database, no
+    registration. Never parses a bar (sha256 + size + counted lines; the ``#`` header only). Writes the descriptor
+    to ``--out`` (never overwrites; mode 0444) and prints its dataset id and the next commands."""
+    from maq_api.factory import holdout_dataset
+
+    if not (args.file and args.rule and args.exported_by and args.sealed_by and args.out):
+        print("maq-api factory holdout-seal: --file, --rule, --exported-by, --sealed-by and --out are required",
+              file=sys.stderr)  # fmt: skip
+        return 2
+    try:
+        desc = holdout_dataset.seal(args.file, rule=args.rule, exported_by=args.exported_by,
+                                    sealed_by=args.sealed_by, note=args.note,
+                                    demo_servers=tuple(settings.mt5_demo_servers))  # fmt: skip
+        with open(args.out, "xb") as handle:  # a descriptor is never overwritten
+            handle.write(desc.canonical() + b"\n")
+        os.chmod(args.out, 0o444)
+    except (holdout_dataset.HoldoutDatasetError, OSError, ValueError) as error:
+        print(f"maq-api factory holdout-seal: refused: {error}", file=sys.stderr)
+        return 2
+    dataset_id = desc.dataset_id()
+    print(json.dumps({**holdout_dataset.verify(desc), "descriptor": args.out, "bars_parsed": 0,
+                      "next": [f"maq-api factory holdout-register --descriptor {args.out} --file <sealed file>",
+                               f"maq-api factory holdout-register --descriptor {args.out} --file <sealed file> "
+                               f"--execute --approve-sha256 {dataset_id}"]}, sort_keys=True, indent=1))  # fmt: skip
+    return 0
+
+
+def _factory_holdout(args: argparse.Namespace, settings: ApiSettings, environ: Any = None) -> int:
+    """v03.5.1 protected hold-out, host only. ``holdout-register`` records a sealed descriptor (never reads
+    the file); ``holdout-evaluate`` is the ONE-TIME evaluation: a dry run (default) checks every guard and the
+    recorded inputs and reads no bar; ``--execute`` also needs ``--confirm-version <id>`` and
+    ``MAQ_HOLDOUT_EVALUATION_AUTHORIZED=<id>``. Synthetic descriptors are refused here (tests only).
+    Exit 0 done/ready, 2 refused or blocked."""
+    from pathlib import Path
+
+    from maq_api.db.session import Database
+    from maq_api.factory import holdout, holdout_dataset, lifecycle, promotion
+
+    env = os.environ if environ is None else environ
+    if args.action == "holdout-seal":
+        return _holdout_seal(args, settings)
+    database = Database(settings.database_url)
+    result: dict[str, Any]
+    try:
+        if args.action == "holdout-register":
+            if not args.descriptor:
+                print("maq-api factory holdout-register: --descriptor is required", file=sys.stderr)
+                return 2
+            desc = holdout_dataset.parse(Path(args.descriptor).read_bytes())
+            if (
+                desc.synthetic and args.execute
+            ):  # a synthetic descriptor: verified, never registered here
+                raise holdout_dataset._refuse("promotion.holdout_dataset_synthetic")
+            result = {**holdout_dataset.verify(desc, args.file), "dry_run": not args.execute,
+                      "approve_with": f"--execute --approve-sha256 {desc.dataset_id()}"}  # fmt: skip
+            with database.session() as session:
+                result["already_registered"] = (
+                    holdout_dataset.find(session, desc.dataset_id()) is not None
+                )
+                if args.execute:
+                    if (args.approve_sha256 or "").strip().lower() != desc.dataset_id():
+                        raise ValueError(
+                            "--approve-sha256 must be the exact dataset id printed by the dry run"
+                        )
+                    if not result["ok"]:
+                        raise ValueError("; ".join(result["problems"]))
+                    row = holdout_dataset.register(session, desc, actor=None)
+                    result["registered"] = holdout_dataset.view(row)
+                else:
+                    session.rollback()
+        elif not args.version:
+            print(f"maq-api factory {args.action}: --version is required", file=sys.stderr)
+            return 2
+        elif args.action == "holdout-status":
+            with database.session() as session:
+                result = promotion.chain(session, args.version)
+                session.rollback()
+        else:
+            if not (args.dataset and args.file):
+                print(
+                    "maq-api factory holdout-evaluate: --dataset and --file are required",
+                    file=sys.stderr,
+                )
+                return 2
+            if (
+                not holdout_dataset.engine_available()
+            ):  # the release image: refused before any claim or read
+                raise holdout_dataset.engine_refusal()
+            holdout_eval = holdout_dataset.engine_module(
+                "holdout_eval"
+            )  # engine-only (not in the release image)
+
+            source = holdout_dataset.SealedHoldoutSource(database, args.dataset, args.version, args.file,
+                                                         rule="", environ=env)  # fmt: skip
+            blocked: list[str] = []
+            with database.session() as session:  # read only: every guard, no claim, no bar
+                inputs, rule = holdout_eval.gather_inputs(session, args.version)
+                try:
+                    holdout.guard(
+                        session, args.version, source=source, environ=env, allow_synthetic=False
+                    )
+                except holdout.HoldoutError as error:
+                    if error.code != "holdout_not_authorized":
+                        raise
+                    blocked.append(str(error))
+                found = holdout_dataset.find(session, args.dataset)
+                assert found is not None
+                desc = holdout_dataset.Descriptor.model_validate(found.descriptor)
+                check = holdout_dataset.verify(desc, args.file)
+                blocked += check["problems"]
+                state = lifecycle.version_state(session, args.version).state
+                session.rollback()
+            result = {"version_id": args.version, "state": state, "dataset": check, "rule": rule,
+                      "runs": [{"scenario": r.scenario, "slippage": r.slippage, "gate": r.gate} for r in inputs.runs],
+                      "recorded_n": len(inputs.prior_trial_sharpes), "basis": inputs.basis,
+                      "authorized": env.get(holdout.AUTH_ENV, "") == args.version, "blocked": blocked,
+                      "dry_run": not args.execute, "bars_read": 0,
+                      "execute_with": f"{holdout.AUTH_ENV}={args.version} maq-api factory holdout-evaluate "
+                                      f"--version {args.version} --dataset {args.dataset} --file <sealed file> "
+                                      f"--execute --confirm-version {args.version}"}  # fmt: skip
+            if args.execute:
+                if args.confirm_version != args.version:
+                    raise ValueError(
+                        "--confirm-version must repeat the exact --version (the evaluation runs once)"
+                    )
+                if blocked:
+                    raise ValueError("; ".join(blocked))
+                source.rule = rule
+                outcome = holdout.evaluate(database, args.version, source=source,
+                                           evaluator=holdout_eval.protocol_evaluator(inputs), actor=None,
+                                           environ=env, allow_synthetic=False)  # fmt: skip
+                result = {**outcome, "bars_read": source.reads, "dry_run": False}
+            elif blocked:
+                print(json.dumps(result, sort_keys=True, default=str, indent=1))
+                return 2
+    except (
+        lifecycle.VersionLifecycleError,
+        lifecycle.UnknownVersionError,
+        OSError,
+        ValueError,
+    ) as error:
         print(f"maq-api factory {args.action}: refused: {error}", file=sys.stderr)
         return 2
     finally:

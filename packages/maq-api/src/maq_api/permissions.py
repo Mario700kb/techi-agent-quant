@@ -125,6 +125,12 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("GET", f"{API}/factory/drafts/{{draft_id}}"): _R,
     ("GET", f"{API}/factory/deletion/{{target_id}}"): _R,
     ("POST", f"{API}/factory/drafts/{{target_id}}/delete"): _C,
+    # v03.5.1 strategy promotion: the gating chain, approvals (request / decision), sealed hold-out descriptors
+    ("GET", f"{API}/factory/promotion/{{version_id}}"): _R,
+    ("GET", f"{API}/factory/approvals"): _R,
+    ("GET", f"{API}/factory/holdout-datasets"): _R,
+    ("POST", f"{API}/factory/approvals"): _C,
+    ("POST", f"{API}/factory/approvals/{{request_id}}/decision"): _C,
     ("PUT", f"{API}/settings/ai-prices"): _C,
     # Strategy Router P4 (single MT5 gateway; records only, never executes; write needs reauth)
     ("GET", f"{API}/router"): _R,

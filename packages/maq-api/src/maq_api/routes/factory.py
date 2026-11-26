@@ -16,6 +16,7 @@ from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from maq_api.db.models import StrategyApprovalRequest
 from maq_api.factory import campaign as campaigns
 from maq_api.factory import (
     cost_models,
@@ -23,9 +24,11 @@ from maq_api.factory import (
     dynamic_registry,
     evidence,
     generator,
+    holdout_dataset,
     lifecycle,
     manager,
     overview,
+    promotion,
     registry,
     research_lab,
 )
@@ -560,5 +563,123 @@ def delete_draft(target_id: TARGET_ID, body: Reauth, request: Request, ctx: Ctx)
                          details={"spec_sha256": gone["spec_sha256"]}, actor=operator.id, ip=client_ip(request))  # fmt: skip
             ctx.bump()
             return JSONResponse({"deleted": gone}, 200)
+    assert refused is not None
+    return error_response(refused)
+
+
+# --------------------------------------------------------------------------- v03.5.1 promotion + approvals
+# GET routes read only (the gating chain, the approvals, the sealed hold-out descriptors: never a bar). The
+# two POST routes are the two steps of an operator approval: a REQUEST (CONFIGURE + reauth) and a DECISION
+# (CONFIGURE + a FRESH password + TOTP in the request: the reauth window never covers a decision). An
+# approved decision records the lifecycle transition through ``factory.promotion`` (every guard re-checked).
+# No route evaluates the hold-out (host command ``maq-api factory holdout-evaluate`` only), and the synthetic
+# promotion seam is never used here (``promotion.production_policy``).
+REQUEST_ID = Annotated[int, PathParam(ge=1, le=2_147_483_647)]
+
+
+class ApprovalRequestBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    version_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    action: Literal[
+        "mark_paper_eligible", "mark_demo_eligible", "evaluate_holdout"
+    ]  # the last: OD-P1
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class ApprovalDecisionBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["approved", "rejected"]
+    reason: str = Field(min_length=3, max_length=500)
+    evidence_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+def _audit_approval_refusal(db: Db, request: Request, operator: str, target: str, what: str,
+                            error: lifecycle.VersionLifecycleError) -> None:  # fmt: skip
+    audit.append(db, action=promotion.AUDIT_REFUSED, target_type=promotion.AUDIT_TARGET, target_id=target,
+                 summary=f"approval: {what} refused ({error.code})",
+                 details={"what": what, "code": error.code, "detail": str(error)},
+                 actor=operator, ip=client_ip(request), severity="warning")  # fmt: skip
+
+
+@router.get("/promotion/{version_id}")
+def promotion_chain(version_id: VERSION_ID, db: Db) -> dict[str, Any]:
+    """The gating chain of one version: every link, what is met and what is missing (read only)."""
+    try:
+        return promotion.chain(db, version_id)
+    except lifecycle.UnknownVersionError:
+        raise HTTPException(404, detail="unknown strategy version") from None
+
+
+@router.get("/approvals")
+def approval_list(request: Request, ctx: Ctx,
+                  status: Literal["pending", "decided", "all"] = "all") -> dict[str, Any]:  # fmt: skip
+    with ctx.database.session() as db:
+        return {"approvals": promotion.approvals(db, status=status),
+                "policy": promotion.production_policy(db).record(),
+                "reauth_expires_at": _reauth_expires(request, db)}  # fmt: skip
+
+
+@router.get("/holdout-datasets")
+def holdout_datasets(db: Db) -> dict[str, Any]:
+    """The registered SEALED hold-out descriptors (sha256, server, window, provenance; never a bar)."""
+    return {"datasets": holdout_dataset.listing(db)}
+
+
+@router.post("/approvals")
+def approval_request(body: ApprovalRequestBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """Step 1: request the approval of a promotion transition (refused unless every guard passes now)."""
+    refused: AuthError | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+        except AuthError as error:
+            refused = error
+        else:
+            try:
+                with db.begin_nested():
+                    row = promotion.request_approval(db, body.version_id, body.action, actor=operator.id,
+                                                     reason=body.reason, policy=promotion.production_policy(db),
+                                                     ip=client_ip(request))  # fmt: skip
+            except lifecycle.UnknownVersionError:
+                raise HTTPException(404, detail="unknown strategy version") from None
+            except lifecycle.VersionLifecycleError as error:
+                _audit_approval_refusal(
+                    db, request, operator.id, body.version_id, f"request {body.action}", error
+                )
+                return _lifecycle_error(error)
+            ctx.bump()
+            return JSONResponse(promotion.request_view(db, row), 201)
+    assert refused is not None
+    return error_response(refused)
+
+
+@router.post("/approvals/{request_id}/decision")
+def approval_decision(request_id: REQUEST_ID, body: ApprovalDecisionBody, request: Request,
+                      ctx: Ctx) -> JSONResponse:  # fmt: skip
+    """Step 2: approve or reject; needs a FRESH password + TOTP (never the reauth window)."""
+    refused: AuthError | None = None
+    with ctx.database.session() as db:
+        try:
+            if body.password is None or body.code is None:  # the window never covers an approval
+                raise AuthError(403, "reauth_required")
+            operator = _reauth(ctx, request, db, body)
+        except AuthError as error:
+            refused = error
+        else:
+            try:
+                with db.begin_nested():
+                    row = promotion.decide(db, request_id, body.decision, actor=operator.id, reason=body.reason,
+                                           evidence_sha=body.evidence_sha256,
+                                           policy=promotion.production_policy(db), ip=client_ip(request))  # fmt: skip
+            except lifecycle.VersionLifecycleError as error:
+                _audit_approval_refusal(
+                    db, request, operator.id, str(request_id), f"decision {body.decision}", error
+                )
+                return _lifecycle_error(error)
+            ctx.bump()
+            req = db.get(StrategyApprovalRequest, row.request_id)
+            assert req is not None
+            return JSONResponse({**promotion.request_view(db, req),
+                                 "lifecycle": lifecycle.view(db, req.strategy_version_id)}, 201)  # fmt: skip
     assert refused is not None
     return error_response(refused)

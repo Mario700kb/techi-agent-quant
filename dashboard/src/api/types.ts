@@ -1603,7 +1603,8 @@ export interface LifecycleView {
   version_id: string; state: LifecycleState; source: "evidence" | "recorded";
   derived: { state: LifecycleState; basis: string; basis_msg?: MessageRef | null; trial_rows: number[]; passing_trial: number | null;
              campaign: string | null; results_event: number | null };
-  actions: Array<{ action: LifecycleAction; to: LifecycleState | null; allowed: boolean; blocked: string | null; blocked_msg?: MessageRef | null }>;
+  /** ``approval``: v03.5.1, recorded only through an approved operator approval (``allowed``: it may be requested). */
+  actions: Array<{ action: LifecycleAction; to: LifecycleState | null; allowed: boolean; blocked: string | null; blocked_msg?: MessageRef | null; approval?: boolean }>;
   events: Array<{ id: number; action: string; from: LifecycleState; to: LifecycleState; reason: string; actor: string | null;
                   audit_event_id: number | null; at: string; row_hash: string }>;
   holdout: Array<{ kind: "claimed" | "completed"; outcome: string | null; synthetic: boolean; at: string }>;
@@ -1641,6 +1642,44 @@ export interface ManagerVersionDetail extends FactoryVersionDetail {
   family: string | null; campaign: string | null; lifecycle: LifecycleView; backtests: ResearchBacktest[];
 }
 export interface LifecycleRefusal { error: string; detail: string; detail_msg?: MessageRef | null }
+// ---------------------------------------------------------------- v03.5.1 strategy promotion + operator approvals
+export type ApprovalAction = "mark_paper_eligible" | "mark_demo_eligible" | "evaluate_holdout"; // the last: decision OD-P1
+export type PromotionStepKey =
+  | "qualification" | "approval_holdout" | "holdout" | "approval_paper" | "qualified_paper_eligible" | "paper_active" | "paper_requirement"
+  | "paper_completed" | "approval_demo" | "demo_eligible" | "execution";
+export type PromotionStepStatus = "met" | "pending" | "missing" | "failed" | "blocked" | "locked";
+export interface PromotionStep { key: PromotionStepKey; status: PromotionStepStatus; detail: string; detail_msg?: MessageRef | null }
+/** The operator's decisions OD-P1..OD-P4 in force (maq_api.factory.promotion_decisions), recorded with every approval. */
+export interface PromotionDecisions {
+  holdout_needs_approval: boolean; holdout_timeframes: string[]; holdout_min_trades: number;
+  self_approval: "allowed" | "forbidden" | "forbidden_if_multiple_operators";
+}
+export interface ApprovalPolicy {
+  self_approval: "allowed" | "forbidden"; operators: number | null; synthetic_seam: boolean;
+  rule?: PromotionDecisions["self_approval"]; decisions?: PromotionDecisions;
+}
+export interface HoldoutDatasetView {
+  dataset_id: string; instrument: string; timeframe: string; server: string; window: { start: string; end: string };
+  data_sha256: string; bytes: number; rows: number; synthetic: boolean; provenance: Record<string, unknown> | null;
+  registered_by: string | null; audit_event_id: number | null; registered_at: string;
+}
+export interface ApprovalRequest {
+  id: number; version_id: string; strategy_id: string | null; version: string | null; action: ApprovalAction;
+  from: LifecycleState; to: LifecycleState; reason: string; requested_by: string | null; requested_at: string;
+  evidence: Record<string, unknown>; evidence_sha256: string; policy: ApprovalPolicy; audit_event_id: number | null;
+  status: "pending" | "approved" | "rejected";
+  decision: null | { id: number; decision: "approved" | "rejected"; reason: string; decided_by: string | null; decided_at: string;
+                     self_approval: boolean; policy: ApprovalPolicy; lifecycle_event_id: number | null; audit_event_id: number | null };
+}
+export interface ApprovalList { approvals: ApprovalRequest[]; policy: ApprovalPolicy; reauth_expires_at: string | null }
+export interface PromotionChain {
+  version_id: string; state: LifecycleState; steps: PromotionStep[]; next: PromotionStepKey | null;
+  holdout: { status: "unused" | "claimed" | "validated" | "failed" | "error"; synthetic: boolean | null; claimed_at: string | null;
+             completed_at: string | null; verdict: string | null; dataset: HoldoutDatasetView | null };
+  paper: LifecycleView["paper"];
+  locks: { broker_writes_locked: boolean; manual_demo_writes_enabled: boolean; auto_demo_writes_enabled: boolean };
+  policy: ApprovalPolicy; approvals: ApprovalRequest[]; decisions?: PromotionDecisions;
+}
 // ---------------------------------------------------------------- Trading Control Center (v03.5.0, TECHI EA)
 export type EaKind = "experimental_paper" | "qualified_paper" | "demo";
 export type EaTradingMode = "STRATEGY_ONLY" | "HYBRID";

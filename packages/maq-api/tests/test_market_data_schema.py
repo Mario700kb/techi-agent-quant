@@ -70,14 +70,14 @@ def test_instruments_and_provider_status(db: Database) -> None:
 def test_downgrade_to_0006_drops_only_the_market_tables(db: Database) -> None:
     with db.session() as session:
         session.add(_candle())
-    assert db.current_revision() == "0017_scheduler_context"
+    assert db.current_revision() == "0018_strategy_promotion"
     db.downgrade("0006")
     assert db.current_revision() == "0006"
     tables = set(inspect(db.engine).get_table_names())
     assert not {"instruments", "market_candles", "provider_status"} & tables
     assert SignalPaperTrade.__tablename__ in tables  # PAPER trades are untouched
     db.upgrade()
-    assert db.current_revision() == "0017_scheduler_context"
+    assert db.current_revision() == "0018_strategy_promotion"
 
 
 def test_downgrade_refuses_unknown_or_newer_revisions(db: Database) -> None:
@@ -96,5 +96,5 @@ def test_cli_db_downgrade(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsy
     capsys.readouterr()
     assert main(["db", "downgrade"]) == 2  # --to is required
     assert main(["db", "downgrade", "--to", "0006"]) == 0
-    assert "revision: 0006 (was 0017_scheduler_context)" in capsys.readouterr().out
+    assert "revision: 0006 (was 0018_strategy_promotion)" in capsys.readouterr().out
     assert main(["db", "downgrade", "--to", "0010"]) == 2  # never "downgrade" forwards

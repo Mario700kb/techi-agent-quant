@@ -36,6 +36,8 @@ export interface Pending {
   danger?: boolean;
   run: (reauth: Reauth) => Promise<unknown>;
   done?: () => void;
+  /** Always ask for the password and a new code (an approval decision: the reauth window never covers it). */
+  fresh?: boolean;
 }
 
 interface Open extends Pending {
@@ -68,7 +70,7 @@ export function useReauth(windowOpen: boolean, invalidate: string[][] = []) {
     for (const queryKey of invalidate) void client.invalidateQueries({ queryKey });
   };
   const ask = (pending: Pending) => {
-    if (!windowOpen) return setOpen({ ...pending, credentials: true });
+    if (!windowOpen || pending.fresh) return setOpen({ ...pending, credentials: true });
     if (pending.danger) return setOpen({ ...pending, credentials: false });
     pending.run({}).then(
       () => finish(pending),
@@ -111,7 +113,9 @@ function ReauthDialog({ open, onClose, onDone, onExpired }: { open: Open; onClos
         {open.credentials ? (
           <>
             <p className="text-xs text-ink-3">
-              <T>Confirm with your password and a code from your authenticator app. Further changes in this session need no code for 5 minutes.</T>
+              {open.fresh
+                ? <T>An approval decision always needs your password and a new code from your authenticator app.</T>
+                : <T>Confirm with your password and a code from your authenticator app. Further changes in this session need no code for 5 minutes.</T>}
             </p>
             <label className="block text-xs text-ink-3"><T>Password</T>
               <input type="password" autoComplete="current-password" required className={FIELD} value={password}

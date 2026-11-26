@@ -190,6 +190,11 @@ export const useManagerVersion = (id: string | null) =>
   useQuery({ queryKey: ["factory-manager-version", id], queryFn: () => managerApi.version(id!), enabled: Boolean(id) });
 export const useManagerCompare = (ids: string[]) =>
   useQuery({ queryKey: ["factory-manager-compare", ids], queryFn: () => managerApi.compare(ids), enabled: ids.length >= 2 && ids.length <= 4 });
+/** v03.5.1: the promotion chain of one version and the operator approvals (read only). */
+export const usePromotion = (id: string | null) =>
+  useQuery({ queryKey: ["factory-promotion", id], queryFn: () => managerApi.promotion(id!), enabled: Boolean(id) });
+export const useApprovals = (status: "pending" | "decided" | "all") =>
+  useQuery({ queryKey: ["factory-approvals", status], queryFn: () => managerApi.approvals(status), refetchInterval: 60_000 });
 /** Trading Control Center (v03.5.0): EA portfolios; telemetry is imported by the server every few seconds. */
 export const useEaOverview = () => useQuery({ queryKey: ["ea"], queryFn: eaApi.overview, refetchInterval: Math.min(useRefresh(), 5000) });
 export const useEaPortfolio = (id: string | null) =>
