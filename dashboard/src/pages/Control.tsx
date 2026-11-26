@@ -21,6 +21,8 @@ import { useServerText } from "../lib/serverText";
 import type { Tone } from "../lib/status";
 
 /** The four strategy modes and their unmistakable labels (REAL does not exist). */
+/** Operator decision 2026-11-26 (mirrors maq_api.ea.compile.EXPERIMENTAL_DEFAULT_RISK_PER_TRADE; the server enforces it). */
+const EXPERIMENTAL_DEFAULT_RISK = 0.0025;
 const KIND: Record<EaKind, { label: string; short: string; tone: Tone; hint: string }> = {
   experimental_paper: { label: "EXPERIMENTAL STRATEGY PAPER", short: "EXP. PAPER", tone: "warn", hint: "Virtual ledger; any registered version; never counts as qualification" },
   qualified_paper: { label: "QUALIFIED STRATEGY PAPER", short: "QUAL. PAPER", tone: "accent", hint: "Virtual ledger; only versions eligible for qualified PAPER" },
@@ -401,16 +403,20 @@ function AssignmentForm({ p, data, ask }: { p: EaPortfolioDetail; data: EaOvervi
   const [mode, setMode] = useState<EaTradingMode>(p.assignment?.trading_mode ?? "STRATEGY_ONLY");
   const [risk, setRisk] = useState("");
   const [reason, setReason] = useState("");
+  const [confirmIncrease, setConfirmIncrease] = useState(false);
+  const riskValue = risk.trim() ? Number(risk) / 100 : undefined;
+  // operator decision 2026-11-26: experimental default 0.25 %; above it (up to 1 %) only with an explicit confirmation
+  const increase = p.kind === "experimental_paper" && riskValue !== undefined && riskValue > EXPERIMENTAL_DEFAULT_RISK;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const riskValue = risk.trim() ? Number(risk) / 100 : undefined;
     ask({
       title: "Record EA assignment",
       detail: `${p.id} · ${versions.find((v) => v.version_id === version)?.strategy_id ?? version.slice(0, 12)} · ${mode}`,
       confirmLabel: "Record assignment",
       run: (reauth) => eaApi.assign(reauth, p.id, { version_id: version, trading_mode: mode, reason: reason.trim(),
-        ...(riskValue !== undefined ? { risk: { risk_per_trade: riskValue } } : {}) }),
-      done: () => setReason(""),
+        ...(riskValue !== undefined ? { risk: { risk_per_trade: riskValue } } : {}),
+        ...(increase ? { confirm_risk_increase: true } : {}) }),
+      done: () => { setReason(""); setConfirmIncrease(false); },
     });
   };
   const active = p.assignment?.status === "active";
@@ -431,9 +437,15 @@ function AssignmentForm({ p, data, ask }: { p: EaPortfolioDetail; data: EaOvervi
             <option value="HYBRID">{"HYBRID"}</option>
           </select>
         </label>
-        <label className="block text-xs text-ink-3"><T>{p.kind === "experimental_paper" ? "Risk per trade % (experimental: up to 1)" : "Risk per trade % (only lower)"}</T>
-          <input className={cx(FIELD, "tabular-nums")} inputMode="decimal" value={risk} onChange={(e) => setRisk(e.target.value)} placeholder={t("version default")} />
+        <label className="block text-xs text-ink-3"><T>{p.kind === "experimental_paper" ? "Risk per trade % (experimental: default 0.25, up to 1)" : "Risk per trade % (only lower)"}</T>
+          <input className={cx(FIELD, "tabular-nums")} inputMode="decimal" value={risk} onChange={(e) => setRisk(e.target.value)} placeholder={t(p.kind === "experimental_paper" ? "0.25 (default)" : "version default")} />
         </label>
+        {increase && (
+          <label className="flex items-start gap-2 text-xs text-amber-500 md:col-span-3">
+            <input type="checkbox" required checked={confirmIncrease} onChange={(e) => setConfirmIncrease(e.target.checked)} />
+            <span>{t("I confirm the risk increase above the experimental default of 0.25 % (recorded in the audit log under my name)")}</span>
+          </label>
+        )}
         <label className="block text-xs text-ink-3 md:col-span-3"><T>Reason</T>
           <input className={FIELD} required minLength={3} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("Why (kept in the audit log)")} />
         </label>

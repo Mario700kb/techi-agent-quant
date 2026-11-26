@@ -31,6 +31,10 @@ RISK_FLOORS: Final = ("cooldown_bars",)  # "at least": may be raised only
 #: only for ``experimental_paper`` (never qualification evidence); qualified PAPER and DEMO stay
 #: tighten-only. Every other risk key stays tighten-only for every mode.
 EXPERIMENTAL_MAX_RISK_PER_TRADE: Final = 0.01
+#: Operator decision 2026-11-26 (V0350_GATEWAY_AND_EA_ACCEPTANCE): an experimental_paper assignment without a
+#: risk_per_trade uses min(version, 0.25 %); a risk_per_trade ABOVE 0.25 % (up to the 1 % ceiling) needs the
+#: explicit ``confirm_risk_increase`` (plus the reauth every assignment already needs) and is audited.
+EXPERIMENTAL_DEFAULT_RISK_PER_TRADE: Final = 0.0025
 SESSION_KEYS: Final = ("before_break_minutes", "after_open_minutes", "weekend_close_buffer_minutes")
 DEFAULT_COSTS: Final = {"profile_id": None, "commission_per_lot_round_turn": 0.0, "slippage_points": 10,
                         "spread_gate": {"rule": "max_points", "max_points": 60}}  # fmt: skip
@@ -62,14 +66,21 @@ def base_risk(spec: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def risk_policy(
-    spec: Mapping[str, Any], override: Mapping[str, Any] | None, *, experimental: bool = False
+    spec: Mapping[str, Any],
+    override: Mapping[str, Any] | None,
+    *,
+    experimental: bool = False,
+    confirm_risk_increase: bool = False,
 ) -> dict[str, Any]:
     """The version's risk, tightened by ``override`` (never loosened). ``experimental`` (an
-    experimental_paper portfolio) also allows ``risk_per_trade`` up to
-    ``EXPERIMENTAL_MAX_RISK_PER_TRADE`` (see ``loosened_keys``)."""
+    experimental_paper portfolio) defaults ``risk_per_trade`` to min(version,
+    ``EXPERIMENTAL_DEFAULT_RISK_PER_TRADE``) and allows it up to ``EXPERIMENTAL_MAX_RISK_PER_TRADE``
+    (see ``loosened_keys``); a value above the default needs ``confirm_risk_increase``."""
     base = base_risk(spec)
     out = dict(base)
     reasons: list[str] = []
+    if experimental:
+        out["risk_per_trade"] = min(base["risk_per_trade"], EXPERIMENTAL_DEFAULT_RISK_PER_TRADE)
     for key, value in (override or {}).items():
         if key not in base or key == "policy_version":
             reasons.append(f"unknown risk key {key}")
@@ -99,11 +110,30 @@ def risk_policy(
             out[key] = int(value) if whole else float(value)
     if reasons:
         raise CompileError("risk_loosened", "the risk policy may only tighten the version", reasons)
+    if (
+        experimental
+        and out["risk_per_trade"] > EXPERIMENTAL_DEFAULT_RISK_PER_TRADE
+        and not confirm_risk_increase
+    ):
+        raise CompileError(
+            "risk_increase_unconfirmed",
+            "a risk_per_trade above the experimental default needs confirm_risk_increase",
+            [f"risk_per_trade {out['risk_per_trade']:g} is above the experimental default "
+             f"{EXPERIMENTAL_DEFAULT_RISK_PER_TRADE:g}; confirm the increase explicitly"],
+        )  # fmt: skip
     try:
         protocol.validate_risk(out)
     except ProtocolError as error:
         raise CompileError("risk_invalid", str(error), [str(error)]) from None
     return out
+
+
+def risk_increase(policy: Mapping[str, Any]) -> dict[str, float] | None:
+    """The experimental risk above the default (the audited, confirmed increase), else None."""
+    value = float(policy["risk_per_trade"])
+    if value <= EXPERIMENTAL_DEFAULT_RISK_PER_TRADE:
+        return None
+    return {"default": EXPERIMENTAL_DEFAULT_RISK_PER_TRADE, "assigned": value}
 
 
 def loosened_keys(

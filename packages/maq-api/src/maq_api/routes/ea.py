@@ -55,6 +55,8 @@ class AssignmentBody(Reauth):
     costs: dict[str, Any] | None = None
     manifest_hours: int = Field(default=24, ge=1, le=168)
     valid_until: datetime | None = None
+    #: experimental PAPER: required for a risk_per_trade above the 0.25 % default (operator decision 2026-11-26)
+    confirm_risk_increase: bool = False
     reason: Reason
 
 
@@ -193,7 +195,8 @@ def assign(portfolio_id: str, body: AssignmentBody, request: Request, ctx: Ctx) 
         outcome = service.assign(db, portfolio_id, version_id=body.version_id, trading_mode=body.trading_mode,
                                  risk=body.risk, sessions=body.sessions, costs=body.costs,
                                  manifest_hours=body.manifest_hours, valid_until=until, actor=actor,
-                                 ip=client_ip(request), reason=body.reason)  # fmt: skip
+                                 ip=client_ip(request), reason=body.reason,
+                                 confirm_risk_increase=body.confirm_risk_increase)  # fmt: skip
         return (201 if outcome.created else 200), {"assignment": service.assignment_view(outcome.row),
                                                    "created": outcome.created, "replaced": outcome.replaced,
                                                    "note": "a running EA keeps its manifest until the next start"}  # fmt: skip

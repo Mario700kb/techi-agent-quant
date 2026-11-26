@@ -354,7 +354,7 @@ export const eaApi = {
     request<{ portfolio_id: string }>("POST", "/ea/portfolios", undefined, { ...body, ...reauth }),
   archive: (reauth: Reauth, id: string, reason: string) =>
     request<{ portfolio_id: string }>("POST", `${eaPortfolio(id)}/archive`, undefined, { reason, ...reauth }),
-  assign: (reauth: Reauth, id: string, body: { version_id: string; trading_mode: EaTradingMode; risk?: Partial<EaRisk>; manifest_hours?: number; reason: string }) =>
+  assign: (reauth: Reauth, id: string, body: { version_id: string; trading_mode: EaTradingMode; risk?: Partial<EaRisk>; manifest_hours?: number; confirm_risk_increase?: boolean; reason: string }) =>
     request<{ assignment: EaAssignment; created: boolean }>("POST", `${eaPortfolio(id)}/assignments`, undefined, { ...body, ...reauth }),
   withdraw: (reauth: Reauth, id: string, reason: string) =>
     request<{ assignment: EaAssignment }>("POST", `${eaPortfolio(id)}/assignments/withdraw`, undefined, { reason, ...reauth }),

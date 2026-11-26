@@ -242,29 +242,73 @@ def test_lifecycle_state_comes_from_the_integrated_lifecycle_and_fails_closed(
 def test_experimental_paper_may_size_up_to_one_percent_and_records_it(
     make_env: Callable[..., Env],
 ) -> None:
-    """Operator brief (v03.5.0): experimental PAPER at 1 % risk per trade even when the researched
-    version uses less; recorded as loosened; never above 1 %; qualified PAPER stays tighten-only."""
+    """Operator decisions 2026-11-26: experimental PAPER defaults to min(version, 0.25 %); a risk per trade above
+    0.25 % (up to 1 %) needs the explicit confirm_risk_increase and is audited; never above 1 %; qualified PAPER
+    stays tighten-only."""
     env = make_env()
     env.portfolio()
-    too_much = env.assign(risk={"risk_per_trade": 0.011})
+    default = env.assign()
+    assert default.status_code == 201, default.text
+    assert default.json()["assignment"]["risk"]["risk_per_trade"] == 0.0025
+    assert default.json()["assignment"]["details"]["risk_increase_confirmed"] is None
+    unconfirmed = env.assign(risk={"risk_per_trade": 0.01})
+    assert (
+        unconfirmed.status_code == 422
+        and unconfirmed.json()["error"] == "risk_increase_unconfirmed"
+    )
+    assert "above the experimental default 0.0025" in unconfirmed.json()["reasons"][0]
+    too_much = env.assign(risk={"risk_per_trade": 0.011}, confirm_risk_increase=True)
     assert too_much.status_code == 422 and too_much.json()["error"] == "risk_loosened"
     assert "experimental PAPER allows up to 0.01" in too_much.json()["reasons"][0]
-    looser_other = env.assign(risk={"risk_per_trade": 0.01, "max_daily_loss": 0.5})
+    looser_other = env.assign(
+        risk={"risk_per_trade": 0.01, "max_daily_loss": 0.5}, confirm_risk_increase=True
+    )
     assert looser_other.status_code == 422  # only risk_per_trade may exceed the version
-    one = env.assign(risk={"risk_per_trade": 0.01})
+    one = env.assign(risk={"risk_per_trade": 0.01}, confirm_risk_increase=True)
     assert one.status_code == 201, one.text
     assignment = one.json()["assignment"]
     assert assignment["risk"]["risk_per_trade"] == 0.01
     loosened = assignment["details"]["risk_loosened_vs_version"]["risk_per_trade"]
     assert loosened["assigned"] == 0.01 and loosened["version"] < 0.01
+    assert assignment["details"]["risk_increase_confirmed"] == {"default": 0.0025, "assigned": 0.01}
     assert assignment["counts_as_qualification"] is False
     env.portfolio("qual-2", kind="qualified_paper")
     lifecycle.set_provider(lambda _db, _v: "qualified_paper_eligible")
     try:
-        qualified = env.assign("qual-2", risk={"risk_per_trade": 0.01})
+        qualified = env.assign("qual-2", risk={"risk_per_trade": 0.01}, confirm_risk_increase=True)
         assert qualified.status_code == 422 and qualified.json()["error"] == "risk_loosened"
     finally:
         lifecycle.set_provider(None)
+
+
+def test_compile_experimental_default_and_confirmation() -> None:
+    from maq_api.ea import compile as build
+
+    low = {"risk": {"risk_per_trade": 0.001, "max_positions": 1}}
+    high = {"risk": {"risk_per_trade": 0.005, "max_positions": 1}}
+    assert (
+        build.risk_policy(low, None, experimental=True)["risk_per_trade"] == 0.001
+    )  # version below default
+    assert (
+        build.risk_policy(high, None, experimental=True)["risk_per_trade"] == 0.0025
+    )  # default caps it
+    assert build.risk_policy(high, None)["risk_per_trade"] == 0.005  # non-experimental: the version
+    with pytest.raises(build.CompileError) as refused:
+        build.risk_policy(
+            high, {"risk_per_trade": 0.004}, experimental=True
+        )  # below the version, above 0.25 %
+    assert refused.value.code == "risk_increase_unconfirmed"
+    ok = build.risk_policy(
+        high, {"risk_per_trade": 0.004}, experimental=True, confirm_risk_increase=True
+    )
+    assert ok["risk_per_trade"] == 0.004 and build.risk_increase(ok) == {
+        "default": 0.0025,
+        "assigned": 0.004,
+    }
+    assert (
+        build.risk_increase(build.risk_policy(high, {"risk_per_trade": 0.002}, experimental=True))
+        is None
+    )
 
 
 def test_the_risk_policy_may_only_tighten_the_version(make_env: Callable[..., Env]) -> None:

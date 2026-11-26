@@ -287,7 +287,8 @@ class AssignOutcome:
 def assign(session: Session, portfolio_id: str, *, version_id: str, trading_mode: str,
            risk: dict[str, Any] | None, sessions: dict[str, Any] | None, costs: dict[str, Any] | None,
            manifest_hours: int, valid_until: datetime | None, actor: str | None, ip: str | None,
-           reason: str, now: datetime | None = None) -> AssignOutcome:  # fmt: skip
+           reason: str, now: datetime | None = None,
+           confirm_risk_increase: bool = False) -> AssignOutcome:  # fmt: skip
     now = now or datetime.now(UTC)
     owner = portfolio(session, portfolio_id)
     if archive_event(session, portfolio_id) is not None:
@@ -298,11 +299,16 @@ def assign(session: Session, portfolio_id: str, *, version_id: str, trading_mode
     version, spec = _version(session, version_id)
     try:
         qualification = mode_rule(session, owner.kind, version.id)
-        policy = build.risk_policy(spec, risk, experimental=owner.kind == "experimental_paper")
+        experimental = owner.kind == "experimental_paper"
+        policy = build.risk_policy(spec, risk, experimental=experimental,
+                                   confirm_risk_increase=confirm_risk_increase)  # fmt: skip
         session_block = build.sessions(spec, sessions)
         cost_block = build.costs(costs)
     except build.CompileError as error:
-        raise EaError(error.code, str(error), 422, error.reasons) from None
+        refused = EaError(error.code, str(error), 422, error.reasons)
+        if error.code == "risk_increase_unconfirmed":
+            _audit_refusal(session, portfolio_id, "assign", refused, actor, ip)
+        raise refused from None
     except EaError as error:
         _audit_refusal(session, portfolio_id, "assign", error, actor, ip)
         raise
@@ -318,12 +324,14 @@ def assign(session: Session, portfolio_id: str, *, version_id: str, trading_mode
             getattr(current, k) == v for k, v in values.items()):  # fmt: skip
         return AssignOutcome(current, False)
     replaced = current.id if current is not None and current.status == "active" else None
+    increase = build.risk_increase(policy) if experimental else None
     row = EaAssignment(portfolio_id=portfolio_id, mode=owner.kind, status="active", qualification=qualification,
                        requested_by=actor, reason=reason.strip(),
                        details={"replaces": replaced, "strategy_id": version.strategy_id,
                                 "version_label": version.version_label,
                                 "hybrid_results_separate": trading_mode == "HYBRID",
-                                "risk_loosened_vs_version": build.loosened_keys(spec, policy)},
+                                "risk_loosened_vs_version": build.loosened_keys(spec, policy),
+                                "risk_increase_confirmed": increase},
                        **values)  # fmt: skip
     session.add(row)
     session.flush()
@@ -333,6 +341,7 @@ def assign(session: Session, portfolio_id: str, *, version_id: str, trading_mode
                  details={"assignment_id": row.id, "version_id": version.id, "mode": owner.kind,
                           "trading_mode": trading_mode, "qualification": qualification, "risk": policy,
                           "risk_loosened_vs_version": build.loosened_keys(spec, policy),
+                          "risk_increase_confirmed": increase,
                           "replaces": replaced, "reason": reason.strip()}, actor=actor, ip=ip)  # fmt: skip
     return AssignOutcome(row, True, replaced)
 
