@@ -56,6 +56,8 @@ ROUTES = [
     "ai-costs",
     # Strategy Factory SF-1
     "factory/strategies", "factory/cost-profile", "factory/cost-profiles",
+    # v03.5 research laboratory
+    "factory/lab", "factory/cost-models",
 ]  # fmt: skip
 POST_ROUTES = ["gateway/diagnostics"]  # records an event, so it is not a GET (ADR-0015 §3)
 

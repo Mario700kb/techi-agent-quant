@@ -1497,3 +1497,87 @@ export interface EndpointSecurity {
   certificate_check: "ca_bundle" | "system_trust" | null;
   certificate_verified: boolean | null;
 }
+
+// ------------------------------------------------------------------ v03.5 research laboratory
+export interface LabModel {
+  id: string; provider: string; display_name: string; effort_levels: string[]; default_effort: string;
+  max_output_tokens: number; input_per_mtok: number; output_per_mtok: number; pricing_source: string;
+  verified_on: string; requires_30_day_retention: boolean; transport: string; default: boolean;
+}
+export interface LabTemplate {
+  version_id: string; strategy_id: string; version: string; instrument: string; timeframe: string; family: string;
+  family_members: string[]; ready_servers: string[]; account_type: string | null; generator_supported: boolean;
+}
+export interface LabSnapshot {
+  sha256: string; row: number; format: string | null; template_version_id: string; dataset_sha256: string | null;
+  server: string | null; timeframe: string | null; derived: boolean; window: string | null; usable_by_lab: boolean;
+}
+export interface LabSpreadStats { minutes?: number; p50?: number; p95?: number; p99?: number; max?: number; mean?: number; covered_days?: number }
+export interface StandardCostView {
+  format: "techi-cost-profile/1"; kind: string; server: string; account_type: string | null; template_version_id: string; verified: boolean;
+  spread: {
+    profile_sha256: string | null; base_profile_sha256: string | null; tick_file_sha256: string | null; markup_spread_adjust: number | null;
+    overall: LabSpreadStats | null; hours: Record<string, LabSpreadStats> | null; windows: Record<string, LabSpreadStats & { window_minutes?: number }> | null;
+    row: number; row_hash: string; verdict: string; representativeness: string | null; status: string; source: string;
+  };
+  commission: { round_turn_usd: number | null; status: string; row: number | null; source: string | null };
+  swap: Record<string, string | number | null> | null;
+  unverified_assumptions: string[];
+}
+export interface RawAssumption { id: string; status: "verified" | "unverified"; statement: string; source: string }
+export interface RawCostDocument {
+  format: "techi-cost-profile/2"; kind: string; instrument: string; server: string; account_type: string; template_version_id: string; label: string;
+  spread: { profile_sha256: string; tick_file_sha256: string | null; derived_from_row: number; standard_profile_sha256: string | null;
+            standard_markup_spread_adjust: number; status: string; scenarios: Array<{ name: string; rule: string }> };
+  commission: { per_lot_per_side_usd: number; round_turn_usd: number; currency: string; source: string; status: string; note: string };
+  slippage: { scenarios_price_units: number[]; status: string };
+  swap: Record<string, string | number | null> & { status: string };
+  rollover: { daily_break: Record<string, unknown> | null; timezone_rule: string | null; triple_swap_day: string | number | null;
+              pre_break_minutes: number; post_open_minutes: number; status: string };
+  session_costs: { by_server_hour: Record<string, LabSpreadStats> | null; windows: Record<string, LabSpreadStats & { window_minutes?: number }> | null; status: string };
+  contract: Record<string, string | number | null> & { status: string };
+  assumptions: RawAssumption[];
+  unverified_assumptions: string[];
+  historical_raw_execution_costs: string;
+}
+export interface RawRecorded {
+  row: number; row_hash: string; sha256: string | null; format: string | null; kind: string | null; server: string | null;
+  account_type: string | null; unverified_assumptions: string[] | null; intact: boolean; created_at: string; operator: string | null;
+}
+export interface LabOptions {
+  format: string; generator: string; models: LabModel[]; efforts: string[]; templates: LabTemplate[]; snapshots: LabSnapshot[];
+  cost_profiles: { standard: StandardCostView[]; raw_recorded: RawRecorded[]; default: "standard" };
+  limits: { max_candidates: number; max_calls: number; default_max_usd: number; default_max_output_tokens: number;
+            absolute_max_usd: number; absolute_max_output_tokens: number; objective_max_chars: number };
+  paid_generation: { from_ui: false; host_command: string };
+  family_dsr: Record<string, string[]>;
+  scheduled_research: { key: string; enabled: false; released: false; can_run: false; stored: unknown; note: string };
+}
+export interface CostModelsView {
+  standard: StandardCostView[]; raw_recorded: RawRecorded[]; default: "standard"; record_command: string;
+  raw_candidates: Array<{ template_version_id: string; server: string; available: boolean; reason?: string; sha256?: string;
+                          recorded?: boolean; document?: RawCostDocument }>;
+}
+export interface LabForm {
+  name: string; template_version_id: string; server: string; research_snapshot_sha256: string; model: string;
+  effort?: string | null; objective?: string | null; cost_profile: "standard" | "raw"; raw_cost_model_sha256?: string | null;
+  acknowledge_unverified?: boolean; max_candidates: number; max_calls: number; max_usd: number; max_output_tokens: number;
+  override_reason?: string | null;
+}
+export interface LabPreview {
+  format: string; campaign: string; preregistration: Record<string, unknown>; preregistration_sha256: string;
+  request_sha256: string; request_bytes: number; request_canonical: string; generator_version: string; model: string;
+  effort: string | null; transport: string; candidates_this_call: number | null;
+  cost: { first_call_worst_case_usd: number; later_call_bound_usd: number; calls_worst_case_usd: number; budget_usd: number;
+          campaign_worst_case_usd: number; basis: string };
+  dsr: { n_now: number; planned_runs_max: number; n_max: number; method: string; note: string };
+  budget_approval: { approve_usd: number; override: { max_usd: number; max_output_tokens: number; reason: string } | null;
+                     default_caps: { max_usd: number; max_output_tokens: number }; absolute_ceilings: { max_usd: number; max_output_tokens: number } };
+  cost_profile: { kind: string; unverified_assumptions: string[]; verified: boolean };
+  paid_generation: { from_ui: false; host_command: string };
+  sent: false;
+}
+export interface LabCreated {
+  campaign: string; id: number; preregistration_sha256: string; request_sha256: string; approved_budget_usd: number;
+  prior_runs_at_creation: number; paid_generation: { from_ui: false; host_command: string };
+}

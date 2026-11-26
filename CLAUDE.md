@@ -390,6 +390,22 @@ code reads, add it to the schema too.
   schema (`contract_v5`) and the ALLOWED_VALUES prompt section: never write a bound by hand in one place only.
   FEEDBACK (call 2+) reads candidate/generation rows only, never a trial or any out-of-sample datum (D-1).
 
+### Research laboratory v03.5 (local; docs/phase-3/SF_RESEARCH_LAB.md)
+- `factory/research_lab.py` composes a closed `LabForm` into a `techi-campaign/1` (generator 5); preview = create(preview)
+  + `generator.preview`, always rolled back; create needs reauth + `approve_budget_usd` = the exact budget + the previewed
+  shas (the request is re-rendered; any difference rolls back). `PAID_GENERATION_FROM_UI` and
+  `SCHEDULED_RESEARCH_RELEASED` are `Final = False`: never add a web route that generates (paid calls: host
+  `--confirm-paid-call` only). Models come from `research_lab.research_models()` (the adapter point; verified entries only).
+- `objective` (v5 only, in the sha, quoted data) is refused when `campaign.objective_problems` finds a date/year, OOS /
+  hold-out / forward period, result/statistic, trial/candidate/campaign reference, percentage/money or an instruction.
+- `factory/cost_models.py`: `techi-cost-profile/1` = read-only view of the recorded Standard evidence (never rewritten);
+  `techi-cost-profile/2` = IC Raw from recorded data only, every assumption labelled verified/unverified, commission
+  3.50/side "public price, not yet verified on an account statement"; recorded (`evidence_cost_model`, never counted in N)
+  only by `maq-api factory raw-cost-model --execute --approve-sha256 <sha>`. Raw in a campaign = explicit `cost_model`
+  with `unverified_assumptions_acknowledged`; absent = Standard, the earlier body byte for byte.
+- Release post-checks: append-only histories are checked as prefix + ">= N" (`tools/release/postcheck_helpers.py`),
+  never "== exactly these".
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

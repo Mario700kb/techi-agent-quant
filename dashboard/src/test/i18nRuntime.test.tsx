@@ -31,7 +31,7 @@ function scenario(language: "en" | "sq"): Scenario {
 const ROUTES = [
   "/", "/agents", "/signals", "/trading", "/risk", "/mt5", "/health", "/router", "/settings",
   "/settings/ai-providers", "/settings/mt5-accounts",
-  ...["overview", "research", "campaigns", "strategies", "backtests", "market-costs", "evidence"].map((t) => `/factory?tab=${t}`),
+  ...["overview", "research", "campaigns", "lab", "cost-profiles", "strategies", "backtests", "market-costs", "evidence"].map((t) => `/factory?tab=${t}`),
 ];
 
 async function render(route: string, language: "en" | "sq") {

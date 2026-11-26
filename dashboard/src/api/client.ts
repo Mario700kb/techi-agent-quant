@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { AiCostSummary, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview,
+import type { AiCostSummary, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview,
   AgentDetail,
   AiAccountSettings,
   AiAccountsView,
@@ -179,6 +179,8 @@ export const api = {
   aiCosts: () => get<AiCostSummary>("/ai-costs"),
   factoryStrategies: () => get<FactoryStrategies>("/factory/strategies"),
   factoryResearch: () => get<ResearchOverview>("/factory/research"),
+  factoryLab: () => get<LabOptions>("/factory/lab"),
+  factoryCostModels: () => get<CostModelsView>("/factory/cost-models"),
   factoryVersion: (id: string) => get<FactoryVersionDetail>(`/factory/versions/${encodeURIComponent(id)}`),
   factoryCostProfile: (instrument: string) => get<FactoryCostProfile>("/factory/cost-profile", { instrument }),
   factoryCostProfiles: (instrument: string) => get<FactoryStoredProfile[]>("/factory/cost-profiles", { instrument }),
@@ -234,6 +236,11 @@ export const aiConfig = {
   createCampaign: (reauth: Reauth, preregistration: Record<string, unknown>) =>
     request<{ campaign: string; id: number; preregistration_sha256: string; prior_runs_at_creation: number }>(
       "POST", "/factory/campaigns", undefined, { ...reauth, preregistration }),
+  /** v03.5: compose and preview (rolled back on the server: nothing recorded, reserved or sent). */
+  labPreview: (form: LabForm) => request<LabPreview>("POST", "/factory/lab/preview", undefined, { form }),
+  /** v03.5: create the previewed campaign (reauth + the exact budget approval). It never starts a generation. */
+  labCreate: (reauth: Reauth, form: LabForm, approve_budget_usd: number, preregistration_sha256: string, request_sha256: string) =>
+    request<LabCreated>("POST", "/factory/lab/campaigns", undefined, { ...reauth, form, approve_budget_usd, preregistration_sha256, request_sha256 }),
   registerCandidates: (reauth: Reauth, campaign: string) =>
     request<{ campaign: string; candidates: Array<Record<string, unknown>> }>("POST", `/factory/campaigns/${encodeURIComponent(campaign)}/register`, undefined, { ...reauth }),
   freezeCampaign: (reauth: Reauth, campaign: string) =>

@@ -83,7 +83,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                  "campaign-status", "campaign-freeze", "generate", "register-candidates",
                  "campaign-snapshot", "campaign-snapshot-show", "record-campaign", "generator-change",
                  "chain-attest", "market-research", "generate-preview", "native-parity",
-                 "campaign-preview"],
+                 "campaign-preview", "raw-cost-model"],
     )  # fmt: skip
     factory.add_argument("--version", help="the registered strategy version id")
     factory.add_argument("--campaign", help="campaign-*/generate: the campaign name")
@@ -96,6 +96,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="campaign-create: the operator's approval of a budget ABOVE the default caps (2.00 USD / 32 000 "
         "output tokens): the exact budget.max_usd of the pre-registration's budget.operator_override",
     )  # fmt: skip
+    factory.add_argument(
+        "--approve-sha256",
+        help="raw-cost-model --execute: the operator's approval of the EXACT techi-cost-profile/2 document "
+        "(its sha256, as printed by the dry run)",
+    )
     factory.add_argument("--analysis-sha256", help="record-analysis: sha256 of the file on stdin")
     factory.add_argument(
         "--engine-commit", help="campaign-snapshot: the engine commit that will evaluate it"
@@ -516,6 +521,24 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
                 # v03.4.4 (R-2): the in-sample market-research snapshot (dry run unless --execute)
                 result = _market_research(session, args, sys.stdin.buffer.read())
                 if not args.execute:
+                    session.rollback()
+            elif args.action == "raw-cost-model":
+                # v03.5: the IC Raw cost model (techi-cost-profile/2) from recorded data only; dry run unless
+                # --execute, and recorded only with --approve-sha256 of the exact document
+                from maq_api.factory import cost_models
+
+                doc = cost_models.build_raw(session, args.version, args.server or "")
+                digest = cost_models.sha256(doc)
+                result = {"sha256": digest, "format": doc["format"], "kind": doc["kind"],
+                          "server": doc["server"], "unverified_assumptions": doc["unverified_assumptions"],
+                          "assumptions": doc["assumptions"], "dry_run": not args.execute,
+                          "already_recorded": cost_models.find(session, digest) is not None,
+                          "approve_with": f"--execute --approve-sha256 {digest}"}  # fmt: skip
+                if args.execute:
+                    row = cost_models.record(session, doc, approve_sha256=args.approve_sha256,
+                                             operator=args.operator)  # fmt: skip
+                    result.update({"row": row.id, "row_hash": row.row_hash})
+                else:
                     session.rollback()
             elif args.action == "verify-chain":
                 result = evidence.verify_chain(session)

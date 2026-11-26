@@ -83,6 +83,8 @@ export const useCryptoPaper = (ledger: "binance_spot" | "binance_rule" | "binanc
 /** Strategy Factory SF-1 (research only). */
 export const useFactoryStrategies = () => useQuery({ queryKey: ["factory-strategies"], queryFn: api.factoryStrategies });
 export const useFactoryResearch = () => useQuery({ queryKey: ["factory-research"], queryFn: api.factoryResearch, refetchInterval: 60_000 });
+export const useFactoryLab = () => useQuery({ queryKey: ["factory-lab"], queryFn: api.factoryLab });
+export const useFactoryCostModels = () => useQuery({ queryKey: ["factory-cost-models"], queryFn: api.factoryCostModels });
 export const useFactoryVersion = (id: string | null) =>
   useQuery({ queryKey: ["factory-version", id], queryFn: () => api.factoryVersion(id!), enabled: id !== null });
 export const useFactoryCostProfile = (instrument: string) =>

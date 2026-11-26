@@ -1144,6 +1144,13 @@
     "items": [],
     "source": "events.db"
   },
+  "factory/cost-models": {
+    "default": "standard",
+    "raw_candidates": [],
+    "raw_recorded": [],
+    "record_command": "maq-api factory raw-cost-model --version <template> --server <server> [--execute --approve-sha256 <sha256> --operator <name>]",
+    "standard": []
+  },
   "factory/cost-profile": {
     "by_hour": {},
     "days": 0,
@@ -1169,6 +1176,93 @@
     "window_start": null
   },
   "factory/cost-profiles": [],
+  "factory/lab": {
+    "cost_profiles": {
+      "default": "standard",
+      "raw_recorded": [],
+      "standard": []
+    },
+    "efforts": [
+      "low",
+      "medium",
+      "high",
+      "xhigh"
+    ],
+    "family_dsr": {
+      "SF-XAU-MOM-001": [
+        "SF-XAU-M5-MOM-001",
+        "SF-XAU-M15-MOM-001",
+        "SF-XAU-H1-MOM-001"
+      ]
+    },
+    "format": "techi-research-lab/1",
+    "generator": "techi-generator/5",
+    "limits": {
+      "absolute_max_output_tokens": 64000,
+      "absolute_max_usd": 8.0,
+      "default_max_output_tokens": 32000,
+      "default_max_usd": 2.0,
+      "max_calls": 2,
+      "max_candidates": 10,
+      "objective_max_chars": 1000
+    },
+    "models": [
+      {
+        "default": true,
+        "default_effort": "medium",
+        "display_name": "Claude Opus 5.5",
+        "effort_levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "id": "claude-opus-5-5",
+        "input_per_mtok": 4.0,
+        "max_output_tokens": 128000,
+        "output_per_mtok": 20.0,
+        "pricing_source": "https://platform.claude.com/docs/en/about-claude/pricing",
+        "provider": "claude",
+        "requires_30_day_retention": false,
+        "transport": "messages.create",
+        "verified_on": "2026-11-25"
+      },
+      {
+        "default": false,
+        "default_effort": "high",
+        "display_name": "Claude Fable 5.2",
+        "effort_levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "id": "claude-fable-5-2",
+        "input_per_mtok": 8.0,
+        "max_output_tokens": 128000,
+        "output_per_mtok": 40.0,
+        "pricing_source": "https://platform.claude.com/docs/en/about-claude/pricing",
+        "provider": "claude",
+        "requires_30_day_retention": true,
+        "transport": "messages.stream",
+        "verified_on": "2026-11-25"
+      }
+    ],
+    "paid_generation": {
+      "from_ui": false,
+      "host_command": "maq-api factory generate --campaign {name} --confirm-paid-call"
+    },
+    "scheduled_research": {
+      "can_run": false,
+      "enabled": false,
+      "key": "research_schedule",
+      "note": "scheduled research is not released: the setting stays disabled and nothing runs it",
+      "released": false,
+      "stored": null
+    },
+    "snapshots": [],
+    "templates": []
+  },
   "factory/strategies": {
     "bundled": [
       {

@@ -17,7 +17,17 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from maq_api.factory import campaign as campaigns
-from maq_api.factory import costs, dynamic_registry, lifecycle, overview, registry
+from maq_api.factory import (
+    cost_models,
+    costs,
+    dynamic_registry,
+    evidence,
+    generator,
+    lifecycle,
+    overview,
+    registry,
+    research_lab,
+)
 from maq_api.market_provenance import active_server
 from maq_api.routes.auth import error_response
 from maq_api.routes.config_center import Reauth, _reauth
@@ -238,3 +248,106 @@ def freeze_campaign(name: CAMPAIGN, body: Reauth, request: Request, ctx: Ctx) ->
     if refused is not None:
         return error_response(refused)
     return JSONResponse(result)
+
+
+# --------------------------------------------------------------------------- v03.5 research laboratory
+# Compose / preview / create only. No route here (or anywhere in the API) starts a paid generation call:
+# research_lab.PAID_GENERATION_FROM_UI is False and paid calls stay the host command --confirm-paid-call.
+class LabPreview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    form: dict[str, Any]
+
+
+class LabCreate(Reauth):
+    """The previewed form, the operator's explicit approval of its exact USD budget and the two shas the
+    operator saw (the request is rendered again and must be byte-identical)."""
+
+    model_config = ConfigDict(extra="forbid")
+    form: dict[str, Any]
+    approve_budget_usd: float = Field(gt=0, le=campaigns.ABSOLUTE_MAX_USD)
+    preregistration_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    request_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+def _lab_refused(error: Exception) -> JSONResponse:
+    return JSONResponse({"error": "refused", "detail": str(error)}, 422)
+
+
+_LAB_ERRORS = (research_lab.LabError, campaigns.CampaignError, generator.GenerationError, evidence.EvidenceError,
+               cost_models.CostModelError)  # fmt: skip
+
+
+@router.get("/lab")
+def lab_options(db: Db) -> dict[str, Any]:
+    """The research laboratory's choices (models, templates, snapshots, cost profiles, limits) and the scheduled
+    research setting (disabled; not released)."""
+    from maq_api.db.models import DashboardSetting
+
+    stored = db.get(DashboardSetting, research_lab.SCHEDULE_SETTING_KEY)
+    return {**research_lab.options(db),
+            "scheduled_research": research_lab.schedule_setting(stored.value if stored else None)}  # fmt: skip
+
+
+@router.get("/cost-models")
+def cost_model_list(db: Db) -> dict[str, Any]:
+    """Standard (techi-cost-profile/1, the recorded C-16/C-18 evidence, read only) next to Raw
+    (techi-cost-profile/2): the recorded documents and, per Standard profile, the Raw document that the host
+    command would record (built read only; never recorded from here)."""
+    opts = research_lab.options(db)
+    candidates: list[dict[str, Any]] = []
+    for view in opts["cost_profiles"]["standard"]:
+        try:
+            doc = cost_models.build_raw(db, view["template_version_id"], view["server"])
+        except (cost_models.CostModelError, evidence.EvidenceError) as error:
+            candidates.append({"template_version_id": view["template_version_id"], "server": view["server"],
+                               "available": False, "reason": str(error)})  # fmt: skip
+            continue
+        digest = cost_models.sha256(doc)
+        candidates.append({"template_version_id": view["template_version_id"], "server": view["server"],
+                           "available": True, "sha256": digest, "recorded": cost_models.find(db, digest) is not None,
+                           "document": doc})  # fmt: skip
+    return {"standard": opts["cost_profiles"]["standard"], "raw_recorded": opts["cost_profiles"]["raw_recorded"],
+            "raw_candidates": candidates, "default": "standard",
+            "record_command": "maq-api factory raw-cost-model --version <template> --server <server> "
+                              "[--execute --approve-sha256 <sha256> --operator <name>]"}  # fmt: skip
+
+
+@router.post("/lab/preview")
+def lab_preview(body: LabPreview, request: Request, ctx: Ctx) -> JSONResponse:
+    """The pre-registration and the exact first request of a form, in a transaction that is always rolled back:
+    nothing is recorded, reserved or sent (no provider is contacted)."""
+    operator = getattr(request.state, "operator_id", None)
+    with ctx.database.session() as db:
+        try:
+            result = research_lab.preview(db, body.form, operator)
+        except _LAB_ERRORS as error:
+            db.rollback()
+            return _lab_refused(error)
+        finally:
+            db.rollback()
+    return JSONResponse(result)
+
+
+@router.post("/lab/campaigns")
+def lab_create(body: LabCreate, request: Request, ctx: Ctx) -> JSONResponse:
+    """Create the previewed campaign (CONFIGURE + reauth + the explicit budget approval). Any difference from
+    the approved preview rolls everything back. Generation is NOT started (host command only)."""
+    refused: AuthError | None = None
+    result: dict[str, Any] = {}
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            result = research_lab.create(db, body.form, operator.id, approved_budget_usd=body.approve_budget_usd,
+                                         expected_preregistration_sha256=body.preregistration_sha256,
+                                         expected_request_sha256=body.request_sha256)  # fmt: skip
+        except AuthError as error:
+            refused = error
+        except _LAB_ERRORS as error:
+            db.rollback()
+            return _lab_refused(error)
+        if refused is None:
+            ctx.recorder.record(db, EventCategory.CONFIG, Severity.INFO, "factory_campaign_created",
+                                f"campaign {result['campaign']} pre-registered", details=result)  # fmt: skip
+    if refused is not None:
+        return error_response(refused)
+    return JSONResponse(result, 201)
