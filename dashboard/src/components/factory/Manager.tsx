@@ -339,7 +339,7 @@ export function VersionLifecycle({ id, ask }: { id: string; ask: Ask }) {
         <p className="font-mono text-[10px] text-ink-3" title={d.version_id}>{short(d.version_id)} · {d.instrument} {d.timeframe} · {d.family ?? DASH}</p>
       </div>
     </div>
-    <PromotionChainPanel id={id} />
+    <PromotionChainPanel id={id} ask={ask} />
     </div>
   );
 }

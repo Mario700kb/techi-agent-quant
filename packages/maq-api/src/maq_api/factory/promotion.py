@@ -20,9 +20,11 @@ Approvals are two-step and append-only (``strategy_approval_requests`` / ``strat
   evidence changed since the request (a new FAIL, another lifecycle event, a lock...). ``approved`` records the
   lifecycle transition in the same transaction through ``lifecycle.transition_version(grant=...)``, which
   re-checks every guard: the approval never bypasses a gate, a FAIL or the hold-out rule;
-* the self-approval policy is a recorded flag (``MAQ_PROMOTION_SELF_APPROVAL``: ``allowed`` (default, single
-  operator) or ``forbidden``; anything else = forbidden); the policy in force is stored with every request and
-  decision, and ``self_approval`` says whether the decider was the requester.
+* the self-approval policy is a recorded decision (OD-P4, ``promotion_decisions.DECISIONS.self_approval``:
+  ``allowed`` (default, single operator), ``forbidden`` or ``forbidden_if_multiple_operators``); the policy in
+  force is stored with every request and decision, and ``self_approval`` says whether the decider was the
+  requester. OD-P1 (``holdout_needs_approval``) adds the ``evaluate_holdout`` approval (no transition: the host
+  evaluation checks it before the claim).
 
 A synthetic hold-out outcome never promotes in production code paths. ``synthetic_test_policy`` is the ONLY
 seam that lets one stand in for a real outcome, so the complete lifecycle can be exercised with isolated
@@ -34,7 +36,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Final, Literal
@@ -51,9 +52,8 @@ from maq_api.db.models import (
     StrategyApprovalRequest,
     StrategyHoldoutEvaluation,
 )
-from maq_api.factory import lifecycle
+from maq_api.factory import lifecycle, promotion_decisions
 
-SELF_APPROVAL_ENV: Final = "MAQ_PROMOTION_SELF_APPROVAL"
 AUDIT_REQUESTED: Final = "factory.approval_requested"
 AUDIT_APPROVED: Final = "factory.approval_approved"
 AUDIT_REJECTED: Final = "factory.approval_rejected"
@@ -61,6 +61,8 @@ AUDIT_REFUSED: Final = "factory.approval_refused"
 AUDIT_TARGET: Final = "strategy_approval"
 EVIDENCE_FORMAT: Final = "techi-promotion-evidence/1"
 DECISIONS: Final = ("approved", "rejected")
+#: OD-P1: the approval of the one-time hold-out evaluation (only while ``holdout_needs_approval`` is decided)
+HOLDOUT_ACTION: Final = "evaluate_holdout"
 
 
 class PromotionError(lifecycle.VersionLifecycleError):
@@ -74,13 +76,15 @@ def _refuse(code: str, status: int = 409, **params: messages.Param) -> Promotion
 # --------------------------------------------------------------------------- policy
 @dataclass(frozen=True)
 class Policy:
-    self_approval: Literal["allowed", "forbidden"] = "allowed"
+    self_approval: Literal["allowed", "forbidden"] = "allowed"  # resolved from the OD-P4 rule
     operators: int | None = None
     synthetic_seam: bool = False  # TEST ONLY (synthetic_test_policy)
+    rule: str = "allowed"  # OD-P4 as decided (promotion_decisions.DECISIONS.self_approval)
+    decisions: tuple[tuple[str, Any], ...] = ()  # the recorded OD-P1..OD-P4 decisions in force
 
     def record(self) -> dict[str, Any]:
-        return {"self_approval": self.self_approval, "operators": self.operators,
-                "synthetic_seam": self.synthetic_seam}  # fmt: skip
+        return {"self_approval": self.self_approval, "rule": self.rule, "operators": self.operators,
+                "synthetic_seam": self.synthetic_seam, "decisions": dict(self.decisions)}  # fmt: skip
 
 
 def _operators(session: Session | None) -> int | None:
@@ -94,24 +98,28 @@ def _operators(session: Session | None) -> int | None:
     )
 
 
-def production_policy(
-    session: Session | None = None, environ: Mapping[str, str] | None = None
-) -> Policy:
-    """The policy of every route and host command: never the synthetic seam."""
-    env = os.environ if environ is None else environ
-    value = env.get(SELF_APPROVAL_ENV, "allowed").strip().lower()
-    self_approval: Literal["allowed", "forbidden"] = (
-        "allowed" if value in ("", "allowed") else "forbidden"
-    )
-    return Policy(self_approval=self_approval, operators=_operators(session))
+def _policy(session: Session | None, *, synthetic_seam: bool) -> Policy:
+    d = promotion_decisions.current()
+    operators = _operators(session)
+    forbidden = d.self_approval == "forbidden" or (
+        d.self_approval == "forbidden_if_multiple_operators"
+        and (operators is None or operators > 1)
+    )  # an unknown operator count never allows it under the conditional rule (fail closed)
+    return Policy(self_approval="forbidden" if forbidden else "allowed", operators=operators,
+                  synthetic_seam=synthetic_seam, rule=d.self_approval,
+                  decisions=tuple(sorted(d.record().items())))  # fmt: skip
 
 
-def synthetic_test_policy(session: Session | None = None, *,
-                          self_approval: Literal["allowed", "forbidden"] = "allowed") -> Policy:  # fmt: skip
+def production_policy(session: Session | None = None) -> Policy:
+    """The policy of every route and host command (OD-P4 from ``promotion_decisions``): never the seam."""
+    return _policy(session, synthetic_seam=False)
+
+
+def synthetic_test_policy(session: Session | None = None) -> Policy:
     """TEST-ONLY seam: a synthetic hold-out outcome may stand in for a real one (recorded as such)."""
     if "PYTEST_CURRENT_TEST" not in os.environ:
         raise RuntimeError("the synthetic promotion seam exists for the test suite only")
-    return Policy(self_approval=self_approval, operators=_operators(session), synthetic_seam=True)
+    return _policy(session, synthetic_seam=True)
 
 
 # --------------------------------------------------------------------------- evidence
@@ -173,6 +181,7 @@ def evidence(
         "gates": dict(protocol.GATES),
         "paper_minimum": {"weeks": lifecycle.PAPER_MIN_WEEKS, "closed_trades": lifecycle.PAPER_MIN_CLOSED_TRADES},
         "locks": locks(), "synthetic_seam": policy.synthetic_seam,
+        "decisions": promotion_decisions.current().record(),
     }  # fmt: skip
     if action == "mark_demo_eligible":
         completed = next((e for e in reversed(st.events) if e.to_state == "paper_completed"), None)
@@ -212,17 +221,50 @@ def _preview_grant(policy: Policy) -> lifecycle.Grant | None:
     return lifecycle.Grant(0, "", synthetic_seam=True) if policy.synthetic_seam else None
 
 
+def _holdout_target(session: Session, st: lifecycle.VersionState) -> str:
+    """OD-P1: the hold-out evaluation may be approved only while it is decided to need it, and only for a
+    version that could be evaluated now (qualified, the one-time claim unused)."""
+    from maq_api.factory import holdout
+
+    if not promotion_decisions.current().holdout_needs_approval:
+        raise _refuse("promotion.holdout_approval_not_required", 422)
+    if st.state not in holdout.QUALIFIED or st.derived.state != "qualification_passed":
+        raise holdout._refuse("lifecycle.holdout_needs_qualified", state=st.state)
+    if holdout.claimed(session, st.version_id):
+        raise holdout._refuse("lifecycle.holdout_already_used")
+    return "holdout_pending"
+
+
+def holdout_approval(session: Session, version_id: str) -> StrategyApprovalRequest | None:
+    """OD-P1: the latest APPROVED ``evaluate_holdout`` request of the version whose evidence is unchanged
+    (recomputed under the production policy), else None."""
+    reqs = list(session.scalars(select(StrategyApprovalRequest).where(
+        StrategyApprovalRequest.strategy_version_id == version_id, StrategyApprovalRequest.action == HOLDOUT_ACTION)
+        .order_by(StrategyApprovalRequest.id.desc())))  # fmt: skip
+    for req in reqs:
+        d = decision_of(session, req.id)
+        if d is None or d.decision != "approved":
+            continue
+        st = lifecycle.version_state(session, version_id)
+        body = evidence(session, st, HOLDOUT_ACTION, policy=production_policy(session))
+        return req if evidence_sha256(body) == req.evidence_sha256 else None
+    return None
+
+
 def request_approval(session: Session, version_id: str, action: str, *, actor: str | None, reason: str,
                      policy: Policy, ip: str | None = None) -> StrategyApprovalRequest:  # fmt: skip
     """Step 1: refused unless every guard of ``action`` passes now (call inside one transaction)."""
     from maq_api.security import audit
 
-    if action not in lifecycle.PROMOTION_ACTIONS:
+    if action not in (*lifecycle.PROMOTION_ACTIONS, HOLDOUT_ACTION):
         raise _refuse("promotion.not_an_approval_action", 422, action=action)
     reason = _reason(reason)
     lifecycle._lock(session)
     st = lifecycle.version_state(session, version_id)
-    to = lifecycle.check(session, st, action, grant=_preview_grant(policy), preview=True)
+    if action == HOLDOUT_ACTION:
+        to = _holdout_target(session, st)
+    else:
+        to = lifecycle.check(session, st, action, grant=_preview_grant(policy), preview=True)
     found = open_request(session, version_id, action)
     if found is not None:
         raise _refuse("promotion.request_open", action=action, request=found.id)
@@ -280,10 +322,17 @@ def decide(session: Session, request_id: int, decision: str, *, actor: str | Non
                 requested=req.evidence_sha256[:12],
                 current=current[:12],
             )
-        grant = lifecycle.Grant(req.id, req.evidence_sha256, synthetic_seam=policy.synthetic_seam)
-        event = lifecycle.transition_version(session, req.strategy_version_id, req.action, actor=actor,
-                                             reason=f"approval #{req.id}: {reason}", ip=ip, grant=grant)  # fmt: skip
-        event_id = event.id
+        if (
+            req.action == HOLDOUT_ACTION
+        ):  # OD-P1: no transition; the host evaluation consumes it once
+            _holdout_target(session, st)
+        else:
+            grant = lifecycle.Grant(
+                req.id, req.evidence_sha256, synthetic_seam=policy.synthetic_seam
+            )
+            event = lifecycle.transition_version(session, req.strategy_version_id, req.action, actor=actor,
+                                                 reason=f"approval #{req.id}: {reason}", ip=ip, grant=grant)  # fmt: skip
+            event_id = event.id
     version = session.get(FactoryStrategyVersion, req.strategy_version_id)
     assert version is not None
     audit_row = audit.append(
@@ -402,8 +451,14 @@ def chain(session: Session, version_id: str, now: datetime | None = None) -> dic
     paper = _step("paper_requirement", "met" if progress["met"] else ("pending" if progress["started_at"] else "missing"),
                   "promotion.step_paper_progress", weeks=progress["active_weeks"], min_weeks=progress["min_weeks"],
                   trades=str(trades) if trades is not None else "n/a", min_trades=progress["min_closed_trades"])  # fmt: skip
+    decided = promotion_decisions.current()
     steps = [
         qual,
+        *(
+            [_approval_step(session, "approval_holdout", version_id, HOLDOUT_ACTION)]
+            if decided.holdout_needs_approval
+            else []
+        ),
         _holdout_step(rows),
         _approval_step(session, "approval_paper", version_id, "mark_paper_eligible"),
         _reached(st, "qualified_paper_eligible", "qualified_paper_eligible"),
@@ -434,5 +489,6 @@ def chain(session: Session, version_id: str, now: datetime | None = None) -> dic
                     "verdict": ((done.details or {}).get("metrics") or {}).get("verdict") if done else None,
                     "dataset": holdout_dataset.view(dataset) if dataset else None},
         "paper": progress, "locks": locks(), "policy": production_policy(session).record(),
+        "decisions": decided.record(),
         "approvals": approvals(session, version_id=version_id),
     }  # fmt: skip

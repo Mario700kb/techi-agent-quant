@@ -3100,4 +3100,16 @@ export const SQ: Record<string, string> = {
   "not reached": "i paarritur",
   "{weeks} of {min_weeks} weeks active, {trades} of {min_trades} closed qualified PAPER trades": "{weeks} nga {min_weeks} javë aktive, {trades} nga {min_trades} tregtime të mbyllura PAPER të kualifikuar",
   "execution stays locked: DEMO eligibility is a record and never enables an order": "ekzekutimi mbetet i kyçur: pranueshmëria për DEMO është një regjistrim dhe nuk aktivizon kurrë një urdhër",
+  // v03.5.1 promotion decisions OD-P1..OD-P4 and the OD-P5 seal
+  "Operator approval: hold-out evaluation": "Miratimi i operatorit: vlerësimi hold-out",
+  "Evaluate the one-time hold-out": "Vlerëso hold-out njëherësh",
+  "forbidden once a second operator exists": "e ndaluar sapo të ketë një operator të dytë",
+  "Decisions in force": "Vendimet në fuqi",
+  "hold-out approval: {approval} · timeframes: {timeframes} · hold-out minimum trades: {trades}": "miratimi i hold-out: {approval} · kornizat kohore: {timeframes} · minimumi i tregtimeve në hold-out: {trades}",
+  "required": "i kërkuar",
+  "not required": "jo i kërkuar",
+  "Reason for the hold-out approval request": "Arsyeja e kërkesës për miratimin e hold-out",
+  "the hold-out evaluation needs an approved operator approval of evaluate_holdout (decision OD-P1)": "vlerësimi hold-out kërkon një miratim të miratuar nga operatori për evaluate_holdout (vendimi OD-P1)",
+  "the hold-out evaluation needs no operator approval under the current decisions (OD-P1)": "vlerësimi hold-out nuk kërkon miratim nga operatori sipas vendimeve aktuale (OD-P1)",
+  "the export cannot be sealed as the protected hold-out: {detail}": "eksporti nuk mund të vuloset si hold-out i mbrojtur: {detail}",
 };

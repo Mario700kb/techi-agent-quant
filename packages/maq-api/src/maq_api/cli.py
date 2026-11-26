@@ -14,6 +14,9 @@ maq-api mt5 audit-servers [--json]   # read only: stored MT5 accounts whose serv
                                 # DEMO allowlist (masked logins, no secrets; exit 0 none, 1 found)
 maq-api factory native-parity --m5-file F --native-file F --rule R [--out report.json]
                                 # native M5/M15/H1 parity, read only (exit 0 PASS, 1 not PASS, 2 refused)
+maq-api factory holdout-seal --file SEALED --rule R --exported-by NAME --sealed-by NAME [--note T] --out D.json
+                                # OD-P5: the descriptor of the fresh protected export (no DB; never parses a bar;
+                                # docs/phase-3/SF_PROTECTED_HOLDOUT_PROCEDURE.md)
 maq-api factory holdout-register --descriptor D.json [--file SEALED] [--execute --approve-sha256 ID]
 maq-api factory holdout-status --version V      # the promotion chain of a version (read only)
 maq-api factory holdout-evaluate --version V --dataset ID --file SEALED
@@ -88,8 +91,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                  "campaign-status", "campaign-freeze", "generate", "register-candidates",
                  "campaign-snapshot", "campaign-snapshot-show", "record-campaign", "generator-change",
                  "chain-attest", "market-research", "generate-preview", "native-parity",
-                 "campaign-preview", "raw-cost-model", "holdout-register", "holdout-status",
-                 "holdout-evaluate"],
+                 "campaign-preview", "raw-cost-model", "holdout-seal", "holdout-register",
+                 "holdout-status", "holdout-evaluate"],
     )  # fmt: skip
     factory.add_argument("--version", help="the registered strategy version id")
     factory.add_argument("--campaign", help="campaign-*/generate: the campaign name")
@@ -197,6 +200,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="holdout-register: the sealed hold-out descriptor (techi-holdout-dataset/1 JSON)",
     )
     factory.add_argument("--dataset", help="holdout-evaluate: the registered sealed dataset id")
+    factory.add_argument(
+        "--exported-by", help="holdout-seal: who ran TechiFactoryExport.mq5 (recorded)"
+    )
+    factory.add_argument("--sealed-by", help="holdout-seal: who sealed the file (recorded)")
+    factory.add_argument(
+        "--note", default="", help="holdout-seal: a note recorded in the provenance"
+    )
     factory.add_argument(
         "--file",
         help="holdout-register / holdout-evaluate: the SEALED file (register: size checked, never read)",
@@ -575,7 +585,35 @@ def _factory(args: argparse.Namespace, settings: ApiSettings) -> int:
     return 0
 
 
-HOLDOUT_ACTIONS = ("holdout-register", "holdout-status", "holdout-evaluate")
+HOLDOUT_ACTIONS = ("holdout-seal", "holdout-register", "holdout-status", "holdout-evaluate")
+
+
+def _holdout_seal(args: argparse.Namespace, settings: ApiSettings) -> int:
+    """OD-P5 ``holdout-seal``: the descriptor of a fresh protected TechiFactoryExport file. No database, no
+    registration. Never parses a bar (sha256 + size + counted lines; the ``#`` header only). Writes the descriptor
+    to ``--out`` (never overwrites; mode 0444) and prints its dataset id and the next commands."""
+    from maq_api.factory import holdout_dataset
+
+    if not (args.file and args.rule and args.exported_by and args.sealed_by and args.out):
+        print("maq-api factory holdout-seal: --file, --rule, --exported-by, --sealed-by and --out are required",
+              file=sys.stderr)  # fmt: skip
+        return 2
+    try:
+        desc = holdout_dataset.seal(args.file, rule=args.rule, exported_by=args.exported_by,
+                                    sealed_by=args.sealed_by, note=args.note,
+                                    demo_servers=tuple(settings.mt5_demo_servers))  # fmt: skip
+        with open(args.out, "xb") as handle:  # a descriptor is never overwritten
+            handle.write(desc.canonical() + b"\n")
+        os.chmod(args.out, 0o444)
+    except (holdout_dataset.HoldoutDatasetError, OSError, ValueError) as error:
+        print(f"maq-api factory holdout-seal: refused: {error}", file=sys.stderr)
+        return 2
+    dataset_id = desc.dataset_id()
+    print(json.dumps({**holdout_dataset.verify(desc), "descriptor": args.out, "bars_parsed": 0,
+                      "next": [f"maq-api factory holdout-register --descriptor {args.out} --file <sealed file>",
+                               f"maq-api factory holdout-register --descriptor {args.out} --file <sealed file> "
+                               f"--execute --approve-sha256 {dataset_id}"]}, sort_keys=True, indent=1))  # fmt: skip
+    return 0
 
 
 def _factory_holdout(args: argparse.Namespace, settings: ApiSettings, environ: Any = None) -> int:
@@ -590,6 +628,8 @@ def _factory_holdout(args: argparse.Namespace, settings: ApiSettings, environ: A
     from maq_api.factory import holdout, holdout_dataset, holdout_eval, lifecycle, promotion
 
     env = os.environ if environ is None else environ
+    if args.action == "holdout-seal":
+        return _holdout_seal(args, settings)
     database = Database(settings.database_url)
     result: dict[str, Any]
     try:
@@ -598,7 +638,9 @@ def _factory_holdout(args: argparse.Namespace, settings: ApiSettings, environ: A
                 print("maq-api factory holdout-register: --descriptor is required", file=sys.stderr)
                 return 2
             desc = holdout_dataset.parse(Path(args.descriptor).read_bytes())
-            if desc.synthetic:
+            if (
+                desc.synthetic and args.execute
+            ):  # a synthetic descriptor: verified, never registered here
                 raise holdout_dataset._refuse("promotion.holdout_dataset_synthetic")
             result = {**holdout_dataset.verify(desc, args.file), "dry_run": not args.execute,
                       "approve_with": f"--execute --approve-sha256 {desc.dataset_id()}"}  # fmt: skip

@@ -180,7 +180,8 @@ HOLDOUT_EDGES: Final[dict[str, tuple[str, ...]]] = {
 ENABLE_MAP: Final[dict[str, str]] = {"paper_active": "paper_paused"}
 #: v03.5.1: these two transitions exist only through an APPROVED operator approval
 #: (``factory.promotion``: request -> decision, reauth, evidence hash); a plain operator action is refused.
-PROMOTION_ACTIONS: Final = APPROVAL_ACTIONS
+PROMOTION_ACTIONS: Final = ("mark_paper_eligible", "mark_demo_eligible")
+assert set(PROMOTION_ACTIONS) <= set(APPROVAL_ACTIONS)
 PROMOTION_VIA: Final = "approval"
 
 

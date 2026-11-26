@@ -49,6 +49,7 @@ from maq_api.factory import (
     holdout_eval,
     lifecycle,
     promotion,
+    promotion_decisions,
     protocol,
     registry,
 )
@@ -208,11 +209,13 @@ def test_register_and_verify_never_read_the_sealed_file(
     with database.session() as s, pytest.raises(holdout.HoldoutError) as synthetic:
         holdout_dataset.register(s, desc, actor=None)  # the production default refuses synthetic
     assert synthetic.value.code == "holdout_dataset_synthetic"
+    path.chmod(0o644)  # not the sealed mode (independent of the test runner's umask)
     check = holdout_dataset.verify(desc, str(path))
-    assert check["ok"] and check["file"] == {
-        "bytes": desc.data.bytes,
-        "matches_declared_size": True,
-    }
+    assert check["ok"] and check["file"]["bytes"] == desc.data.bytes
+    assert check["file"]["matches_declared_size"] is True and check["file"]["mode"] == "0644"
+    assert (
+        check["file"]["sealed_permissions"] is False
+    )  # reported; a problem only for a real descriptor
     assert check["bars_read"] == 0
     short = holdout_dataset.Descriptor.model_validate({**json.loads(desc.canonical()),
                                                        "data": {**desc.data.model_dump(), "bytes": 5}})  # fmt: skip
@@ -497,7 +500,8 @@ def test_approval_routes_need_reauth_and_a_decision_needs_a_fresh_password_and_c
     assert created.status_code == 201, created.text
     req = created.json()
     assert req["status"] == "pending" and req["to"] == "qualified_paper_eligible"
-    assert req["policy"] == {"self_approval": "allowed", "operators": 1, "synthetic_seam": False}
+    assert req["policy"] == {"self_approval": "allowed", "rule": "allowed", "operators": 1, "synthetic_seam": False,
+                             "decisions": promotion_decisions.current().record()}  # fmt: skip
     assert req["evidence"]["holdout"]["synthetic"] is False and req["evidence"]["locks"] == LOCKS
     assert req["evidence_sha256"] == promotion.evidence_sha256(req["evidence"])
     dup = client.post(
@@ -569,20 +573,21 @@ def test_the_self_approval_policy_is_an_explicit_recorded_flag(
     client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert (
-        promotion.production_policy(environ={}).self_approval == "allowed"
-    )  # single operator by default
-    assert (
-        promotion.production_policy(environ={promotion.SELF_APPROVAL_ENV: "maybe"}).self_approval
-        == "forbidden"
+        promotion.production_policy(db).self_approval == "allowed"
+    )  # OD-P4 default: a single operator
+    monkeypatch.setattr(
+        promotion_decisions, "DECISIONS", promotion_decisions.Decisions(self_approval="forbidden")
     )
-    monkeypatch.setenv(promotion.SELF_APPROVAL_ENV, "forbidden")
     vid = qualified(db, config_dir(client), "campaign-policy")
     _validated(db, vid)
     policy = promotion.production_policy(db)
     req = promotion.request_approval(
         db, vid, "mark_paper_eligible", actor=op(db), reason="request", policy=policy
     )
-    assert req.policy["self_approval"] == "forbidden"
+    assert (
+        req.policy["self_approval"] == "forbidden"
+        and req.policy["decisions"]["self_approval"] == "forbidden"
+    )
     with pytest.raises(promotion.PromotionError) as own:
         promotion.decide(db, req.id, "approved", actor=op(db), reason="mine", evidence_sha=req.evidence_sha256,
                          policy=policy)  # fmt: skip
@@ -810,7 +815,12 @@ def test_the_host_command_dry_runs_by_default_and_execute_needs_every_confirmati
     synth_path, synth = sealed(tmp_path, name="cli-synth")
     (tmp_path / "synth.json").write_bytes(synth.canonical())
     assert cli._factory_holdout(_args(action="holdout-register", descriptor=str(tmp_path / "synth.json")),
-                                settings, {}) == 2  # fmt: skip
+                                settings, {}) == 0  # fmt: skip
+    assert (
+        json.loads(capsys.readouterr().out)["synthetic"] is True
+    )  # a dry run verifies it (no bar read)
+    assert cli._factory_holdout(_args(action="holdout-register", descriptor=str(tmp_path / "synth.json"),
+                                      execute=True, approve_sha256=synth.dataset_id()), settings, {}) == 2  # fmt: skip
     assert "synthetic hold-out descriptor is refused" in capsys.readouterr().err
     synth_id = register_sealed(database, synth)
     assert cli._factory_holdout(_args(version=vid, dataset=synth_id, file=str(synth_path), execute=True,

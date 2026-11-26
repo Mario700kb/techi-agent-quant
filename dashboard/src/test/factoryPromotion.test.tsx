@@ -142,6 +142,33 @@ describe("Strategy promotion (v03.5.1)", () => {
     for (const button of screen.getAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
   });
 
+  it("decision OD-P1 on: the chain asks for the hold-out evaluation approval (reason + reauth), never evaluates", async () => {
+    const decisions = { holdout_needs_approval: true, holdout_timeframes: ["M5"], holdout_min_trades: 100, self_approval: "allowed" as const };
+    const chain: PromotionChain = {
+      ...CHAIN, state: "qualification_passed", next: "approval_holdout", decisions,
+      holdout: { status: "unused", synthetic: null, claimed_at: null, completed_at: null, verdict: null, dataset: null },
+      steps: [CHAIN.steps[0]!, step("approval_holdout", "missing", "no approval requested", "promotion.step_approval_none"),
+              step("holdout", "missing", "not evaluated: the one-time evaluation is a host command with the operator's authorization",
+                   "promotion.step_holdout_unused"), ...CHAIN.steps.slice(2)],
+    };
+    const { calls } = mockApi(scenarios.loaded, {
+      "factory/manager": LIST, [`factory/manager/versions/${VID}`]: DETAIL, [`factory/promotion/${VID}`]: chain, "factory/approvals": APPROVALS,
+    });
+    renderApp(`/factory?tab=manager&version=${VID}`);
+    const panel = await screen.findByRole("region", { name: "Promotion chain" });
+    expect(within(panel).getByText("Operator approval: hold-out evaluation")).toBeInTheDocument();
+    expect(within(panel).getByText(/hold-out approval: required · timeframes: M5 · hold-out minimum trades: 100/)).toBeInTheDocument();
+    const button = within(panel).getByRole("button", { name: "Request approval: Evaluate the one-time hold-out" });
+    expect(button).toBeDisabled();
+    await userEvent.type(within(panel).getByLabelText("Reason for the hold-out approval request"), "evaluate once");
+    await userEvent.click(button);
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Request approval" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/factory/approvals")).toBe(true));
+    expect(calls.find((c) => c.method === "POST" && c.url === "/api/v1/factory/approvals")!.body)
+      .toEqual({ version_id: VID, action: "evaluate_holdout", reason: "evaluate once" });
+  });
+
   it("Albanian: the chain, the approvals and the server's step texts are translated", async () => {
     const sq = JSON.parse(JSON.stringify(scenarios.loaded)) as Scenario;
     (sq.settings as { preferences: Record<string, unknown> }).preferences.language = "sq";

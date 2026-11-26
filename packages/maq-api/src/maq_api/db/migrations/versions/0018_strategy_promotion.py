@@ -51,7 +51,11 @@ REQUESTS = "strategy_approval_requests"
 DECISIONS = "strategy_approval_decisions"
 TABLES = (DATASETS, REQUESTS, DECISIONS)
 ALLOW_DROP = "MAQ_ALLOW_DROP_STRATEGY_PROMOTION"
-ACTIONS = ("mark_paper_eligible", "mark_demo_eligible")
+ACTIONS = (
+    "mark_paper_eligible",
+    "mark_demo_eligible",
+    "evaluate_holdout",
+)  # evaluate_holdout: OD-P1 only
 ACTION_LIST = ", ".join(f"'{a}'" for a in ACTIONS)
 
 

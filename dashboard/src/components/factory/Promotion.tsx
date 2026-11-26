@@ -17,7 +17,8 @@ import { ACTION_LABEL, STATE_LABEL } from "./Manager";
 import { short } from "./Research";
 
 const STEP_LABEL: Record<PromotionStepKey, string> = {
-  qualification: "Qualification PASS (recorded campaign result)", holdout: "One-time hold-out (validated, non-synthetic)",
+  qualification: "Qualification PASS (recorded campaign result)", approval_holdout: "Operator approval: hold-out evaluation",
+  holdout: "One-time hold-out (validated, non-synthetic)",
   approval_paper: "Operator approval: Qualified PAPER", qualified_paper_eligible: "Qualified PAPER eligible",
   paper_active: "Qualified PAPER started", paper_requirement: "At least 8 active weeks and 100 closed trades",
   paper_completed: "Qualified PAPER completed", approval_demo: "Operator approval: DEMO eligibility",
@@ -34,13 +35,22 @@ const HOLDOUT_STATUS: Record<PromotionChain["holdout"]["status"], { label: strin
 const APPROVAL_STATUS: Record<ApprovalRequest["status"], { label: string; tone: Tone }> = {
   pending: { label: "pending", tone: "warn" }, approved: { label: "approved", tone: "ok" }, rejected: { label: "rejected", tone: "bad" },
 };
+const HOLDOUT_APPROVAL_LABEL = "Evaluate the one-time hold-out";
+/** The label of an approval's action (the two promotion transitions, or OD-P1's hold-out evaluation). */
+function actionLabel(action: ApprovalRequest["action"]): string {
+  return action === "evaluate_holdout" ? HOLDOUT_APPROVAL_LABEL : ACTION_LABEL[action];
+}
+const SELF_APPROVAL_LABEL: Record<NonNullable<ApprovalRequest["policy"]["rule"]>, string> = {
+  allowed: "allowed (single operator)", forbidden: "forbidden", forbidden_if_multiple_operators: "forbidden once a second operator exists",
+};
 export const PROMOTION_INVALIDATE = [["factory-manager"], ["factory-manager-version"], ["factory-promotion"], ["factory-approvals"], ["factory-research"]];
 
 // ------------------------------------------------------------------------------------------ the gating chain
-export function PromotionChainPanel({ id }: { id: string }) {
+export function PromotionChainPanel({ id, ask }: { id: string; ask?: Ask }) {
   const t = useT();
   const st = useServerText();
   const q = usePromotion(id);
+  const [reason, setReason] = useState("");
   if (q.isPending) return <Loading />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const c = q.data;
@@ -81,8 +91,29 @@ export function PromotionChainPanel({ id }: { id: string }) {
           ) : <span className="text-ink-3">{DASH}</span>}
         </dd>
         <dt className="text-ink-3"><T>Self-approval</T></dt>
-        <dd className="text-ink-2">{c.policy.self_approval === "allowed" ? t("allowed (single operator)") : t("forbidden")}</dd>
+        <dd className="text-ink-2">{t(SELF_APPROVAL_LABEL[c.policy.rule ?? c.policy.self_approval])}</dd>
+        {c.decisions && (
+          <>
+            <dt className="text-ink-3"><T>Decisions in force</T></dt>
+            <dd className="text-ink-2">
+              {t("hold-out approval: {approval} · timeframes: {timeframes} · hold-out minimum trades: {trades}", {
+                approval: t(c.decisions.holdout_needs_approval ? "required" : "not required"),
+                timeframes: c.decisions.holdout_timeframes.join(", "), trades: c.decisions.holdout_min_trades })}
+            </dd>
+          </>
+        )}
       </dl>
+      {ask && c.steps.some((s) => s.key === "approval_holdout" && s.status === "missing") && c.holdout.status === "unused" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input aria-label={t("Reason for the hold-out approval request")} placeholder={t("Reason (required)")} value={reason}
+            maxLength={500} onChange={(e) => setReason(e.target.value)} className={cx(FIELD, "mt-0 w-64")} />
+          <Button tone="primary" disabled={reason.trim().length < 3}
+            title={reason.trim().length < 3 ? t("Give a reason of at least 3 characters") : undefined}
+            onClick={() => requestApproval(ask, t, id, short(id), "evaluate_holdout", reason.trim(), () => setReason(""))}>
+            {t("Request approval: {action}", { action: t(HOLDOUT_APPROVAL_LABEL) })}
+          </Button>
+        </div>
+      )}
       <p className="text-ink-3">
         <T>The hold-out is evaluated once, by a host command with the operator's authorization; no button here evaluates it. DEMO eligibility is a record: the execution locks stay.</T>
       </p>
@@ -129,7 +160,7 @@ export function ApprovalsPanel() {
           onChange={(e) => setReason(e.target.value)} className={cx(FIELD, "mt-0 w-64")} />
         {list.data && (
           <span className="text-ink-3">
-            {t("Self-approval: {policy}", { policy: list.data.policy.self_approval === "allowed" ? t("allowed (single operator)") : t("forbidden") })}
+            {t("Self-approval: {policy}", { policy: t(SELF_APPROVAL_LABEL[list.data.policy.rule ?? list.data.policy.self_approval]) })}
           </span>
         )}
       </div>
@@ -149,7 +180,7 @@ export function ApprovalsPanel() {
                     <td className="px-2 py-1 tabular-nums">#{r.id}</td>
                     <td className="whitespace-nowrap px-2 py-1 text-ink">{r.strategy_id ?? short(r.version_id)} v{r.version ?? ""}</td>
                     <td className="px-2 py-1">
-                      <div>{t(ACTION_LABEL[r.action])}</div>
+                      <div>{t(actionLabel(r.action))}</div>
                       <div className="text-ink-3">{t(STATE_LABEL[r.from])} → {t(STATE_LABEL[r.to])}</div>
                     </td>
                     <td className="whitespace-nowrap px-2 py-1 text-ink-3"><Timestamp iso={r.requested_at} relative={false} /></td>
@@ -195,7 +226,7 @@ export function ApprovalsPanel() {
 export function requestApproval(ask: Ask, t: (text: string, vars?: Record<string, string | number>) => string, id: string, name: string,
   action: ApprovalRequest["action"], reason: string, done: () => void) {
   ask({
-    title: t("Request approval: {action} ({name})", { action: t(ACTION_LABEL[action]), name }),
+    title: t("Request approval: {action} ({name})", { action: t(actionLabel(action)), name }),
     detail: (
       <div className="space-y-1 text-xs">
         <p>{t("Reason: {reason}", { reason })}</p>

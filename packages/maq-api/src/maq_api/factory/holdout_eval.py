@@ -28,7 +28,7 @@ from typing import Any, Final
 from sqlalchemy.orm import Session
 
 from maq_api import messages
-from maq_api.factory import backtest, engine, holdout, protocol
+from maq_api.factory import backtest, engine, holdout, promotion_decisions, protocol
 from maq_api.factory.spec import StrategySpec, load
 
 METHOD: Final = "techi-holdout-eval/1"
@@ -72,15 +72,22 @@ def plan_runs(spec: StrategySpec, *, profile_result: dict[str, Any], rule: str, 
     )  # fmt: skip
 
 
+def min_trades() -> int:
+    """G5 on the hold-out: OD-P3 (``promotion_decisions``), never below the protocol's G5."""
+    return max(
+        int(protocol.GATES["min_oos_trades"]), promotion_decisions.current().holdout_min_trades
+    )
+
+
 def _gates(m: dict[str, Any], p95: float) -> dict[str, bool]:
     g = protocol.GATES
     return {"G1_expectancy": m["expectancy"] is not None and m["expectancy"] > g["min_expectancy"],
             "G2_benchmark": m["net"] > p95, "G3_drawdown": m["max_drawdown"] <= g["max_drawdown"],
-            "G4_dsr": False, "G5_trades": m["trades"] >= g["min_oos_trades"]}  # fmt: skip
+            "G4_dsr": False, "G5_trades": m["trades"] >= min_trades()}  # fmt: skip
 
 
 def evaluate_bars(spec: StrategySpec, bars: Sequence[engine.Bar], contract: engine.Contract,
-                  inputs: EvalInputs) -> dict[str, Any]:  # fmt: skip
+                  inputs: EvalInputs, derived: dict[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
     """Every planned run on ALL the hold-out bars; the gates and verdict as a backtest trial's."""
     if not inputs.runs:
         raise _refuse("no planned run")
@@ -111,7 +118,9 @@ def evaluate_bars(spec: StrategySpec, bars: Sequence[engine.Bar], contract: engi
     body = {"method": METHOD, "bars": n, "first_utc": bars[0].time.isoformat() if bars else None,
             "last_utc": bars[-1].time.isoformat() if bars else None, "gates": dict(protocol.GATES),
             "dsr_n": len(sharpes), "recorded_n": len(inputs.prior_trial_sharpes), "runs": runs,
-            "verdict": verdict, "basis": inputs.basis,
+            "verdict": verdict, "basis": inputs.basis, "holdout_min_trades": min_trades(),
+            "decisions": promotion_decisions.current().record(), "timeframe": spec.timeframe,
+            "derived": derived,
             "note": "the hold-out is not a backtest trial: no factory_trials row, the recorded N is unchanged"}  # fmt: skip
     body["sha256"] = hashlib.sha256(
         json.dumps(body, sort_keys=True, separators=(",", ":"), default=str).encode()
@@ -133,7 +142,7 @@ def protocol_evaluator(
         used = contract if contract is not None else getattr(source, "contract", None)
         if used is None:
             raise _refuse("no symbol specification for the hold-out bars")
-        out = evaluate_bars(spec, bars, used, inputs)
+        out = evaluate_bars(spec, bars, used, inputs, getattr(source, "derived", None))
         return holdout.HoldoutOutcome(out["verdict"] == "PASS", out)
 
     return evaluate

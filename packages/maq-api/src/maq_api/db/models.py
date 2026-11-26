@@ -1115,7 +1115,11 @@ for _lc_model in (StrategyLifecycleEvent, StrategyHoldoutEvaluation):
 # decision). All three tables are append-only (ORM listeners here, triggers in 0018): an approval is
 # never edited or deleted; a decision is a new row and there is at most one per request. No foreign
 # key points at an operator or an audit event (an ON DELETE SET NULL would rewrite append-only rows).
-APPROVAL_ACTIONS = ("mark_paper_eligible", "mark_demo_eligible")
+APPROVAL_ACTIONS = (
+    "mark_paper_eligible",
+    "mark_demo_eligible",
+    "evaluate_holdout",
+)  # the last: OD-P1 only
 APPROVAL_DECISIONS = ("approved", "rejected")
 
 

@@ -1643,13 +1643,21 @@ export interface ManagerVersionDetail extends FactoryVersionDetail {
 }
 export interface LifecycleRefusal { error: string; detail: string; detail_msg?: MessageRef | null }
 // ---------------------------------------------------------------- v03.5.1 strategy promotion + operator approvals
-export type ApprovalAction = "mark_paper_eligible" | "mark_demo_eligible";
+export type ApprovalAction = "mark_paper_eligible" | "mark_demo_eligible" | "evaluate_holdout"; // the last: decision OD-P1
 export type PromotionStepKey =
-  | "qualification" | "holdout" | "approval_paper" | "qualified_paper_eligible" | "paper_active" | "paper_requirement"
+  | "qualification" | "approval_holdout" | "holdout" | "approval_paper" | "qualified_paper_eligible" | "paper_active" | "paper_requirement"
   | "paper_completed" | "approval_demo" | "demo_eligible" | "execution";
 export type PromotionStepStatus = "met" | "pending" | "missing" | "failed" | "blocked" | "locked";
 export interface PromotionStep { key: PromotionStepKey; status: PromotionStepStatus; detail: string; detail_msg?: MessageRef | null }
-export interface ApprovalPolicy { self_approval: "allowed" | "forbidden"; operators: number | null; synthetic_seam: boolean }
+/** The operator's decisions OD-P1..OD-P4 in force (maq_api.factory.promotion_decisions), recorded with every approval. */
+export interface PromotionDecisions {
+  holdout_needs_approval: boolean; holdout_timeframes: string[]; holdout_min_trades: number;
+  self_approval: "allowed" | "forbidden" | "forbidden_if_multiple_operators";
+}
+export interface ApprovalPolicy {
+  self_approval: "allowed" | "forbidden"; operators: number | null; synthetic_seam: boolean;
+  rule?: PromotionDecisions["self_approval"]; decisions?: PromotionDecisions;
+}
 export interface HoldoutDatasetView {
   dataset_id: string; instrument: string; timeframe: string; server: string; window: { start: string; end: string };
   data_sha256: string; bytes: number; rows: number; synthetic: boolean; provenance: Record<string, unknown> | null;
@@ -1670,7 +1678,7 @@ export interface PromotionChain {
              completed_at: string | null; verdict: string | null; dataset: HoldoutDatasetView | null };
   paper: LifecycleView["paper"];
   locks: { broker_writes_locked: boolean; manual_demo_writes_enabled: boolean; auto_demo_writes_enabled: boolean };
-  policy: ApprovalPolicy; approvals: ApprovalRequest[];
+  policy: ApprovalPolicy; approvals: ApprovalRequest[]; decisions?: PromotionDecisions;
 }
 // ---------------------------------------------------------------- Trading Control Center (v03.5.0, TECHI EA)
 export type EaKind = "experimental_paper" | "qualified_paper" | "demo";

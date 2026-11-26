@@ -76,7 +76,13 @@ class HoldoutError(lifecycle.VersionLifecycleError):
 def _refuse(code: str, status: int = 409, **params: Any) -> HoldoutError:
     from maq_api import messages
 
-    return HoldoutError(code.removeprefix("lifecycle."), messages.ref(code, **params), status)
+    return HoldoutError(code.split(".", 1)[1], messages.ref(code, **params), status)
+
+
+def _decided() -> Any:
+    from maq_api.factory import promotion_decisions
+
+    return promotion_decisions.current()
 
 
 def claimed(session: Session, version_id: str) -> bool:
@@ -97,10 +103,14 @@ def guard(session: Session, version_id: str, *, source: HoldoutSource, environ: 
             raise _refuse("lifecycle.holdout_synthetic_refused")
     elif environ.get(AUTH_ENV, "") != version_id:
         raise _refuse("lifecycle.holdout_not_authorized", env=AUTH_ENV)
+    if _decided().holdout_needs_approval:  # OD-P1: an approved evaluate_holdout approval as well
+        from maq_api.factory import promotion
+
+        if promotion.holdout_approval(session, version_id) is None:
+            raise _refuse("promotion.holdout_needs_approval")
     dataset_id = getattr(source, "dataset_id", None)
-    if (
-        dataset_id is not None
-    ):  # a sealed dataset (v03.5.1): it must fit the version before the claim
+    # a sealed dataset (v03.5.1): it must fit the version before the claim
+    if dataset_id is not None:
         from maq_api.factory import holdout_dataset
 
         holdout_dataset.check_fit(session, st, str(dataset_id), synthetic=source.synthetic)
@@ -118,7 +128,8 @@ def evaluate(database: Any, version_id: str, *, source: HoldoutSource, evaluator
                                           actor=actor, details={"source": source.description[:200],
                                                                 "passing_trial": st.derived.passing_trial,
                                                                 "campaign": st.derived.campaign,
-                                                                "dataset": getattr(source, "dataset_id", None)})  # fmt: skip
+                                                                "dataset": getattr(source, "dataset_id", None),
+                                                                "decisions": _decided().record()})  # fmt: skip
         try:
             with session.begin_nested():
                 session.add(claim)

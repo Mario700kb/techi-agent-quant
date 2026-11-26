@@ -580,7 +580,9 @@ REQUEST_ID = Annotated[int, PathParam(ge=1, le=2_147_483_647)]
 class ApprovalRequestBody(Reauth):
     model_config = ConfigDict(extra="forbid")
     version_id: str = Field(pattern=r"^[0-9a-f]{64}$")
-    action: Literal["mark_paper_eligible", "mark_demo_eligible"]
+    action: Literal[
+        "mark_paper_eligible", "mark_demo_eligible", "evaluate_holdout"
+    ]  # the last: OD-P1
     reason: str = Field(min_length=3, max_length=500)
 
 

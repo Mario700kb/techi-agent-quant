@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 
 from maq_api import messages
 from maq_api.db.models import StrategyHoldoutDataset, StrategyHoldoutEvaluation
-from maq_api.factory import holdout
+from maq_api.factory import holdout, promotion_decisions
 
 FORMAT: Final = "techi-holdout-dataset/1"
 FILE_FORMAT: Final = "techi-mt5-export/1"
@@ -147,7 +147,14 @@ def verify(desc: Descriptor, path: str | None = None) -> dict[str, Any]:
         except OSError:
             found.append("the sealed file is not there")
         else:
-            file = {"bytes": size, "matches_declared_size": size == desc.data.bytes}
+            mode = os.stat(path).st_mode & 0o777
+            sealed_mode = mode & 0o222 == 0 and mode & 0o007 == 0  # read-only, nothing for others
+            file = {"bytes": size, "matches_declared_size": size == desc.data.bytes, "mode": f"{mode:04o}",
+                    "sealed_permissions": sealed_mode}  # fmt: skip
+            if not sealed_mode and not desc.synthetic:
+                found.append(
+                    f"the sealed file's mode is {mode:04o}: read-only, no access for others (0400/0440)"
+                )
             if size != desc.data.bytes:
                 found.append(
                     f"the sealed file has {size} bytes, the descriptor declares {desc.data.bytes}"
@@ -242,8 +249,10 @@ def check_fit(
         found.append("the source's synthetic flag differs from the descriptor's")
     if row.instrument != version.instrument:
         found.append(f"the dataset is {row.instrument}, the version {version.instrument}")
-    if version.timeframe != row.timeframe:
-        found.append(f"the version is {version.timeframe}; only M5 hold-outs are supported")
+    allowed = promotion_decisions.current().holdout_timeframes  # OD-P2
+    if version.timeframe not in allowed:
+        found.append(f"the version is {version.timeframe}; the hold-out timeframes decided are "
+                     f"{', '.join(allowed)} (OD-P2)")  # fmt: skip
     if server != row.server:
         found.append(
             f"the dataset is of server {row.server}, the passing trial of {server or 'an unknown server'}"
@@ -251,6 +260,92 @@ def check_fit(
     if found:
         raise _refuse("promotion.holdout_dataset_mismatch", detail="; ".join(found))
     return row
+
+
+# --------------------------------------------------------------------------- sealing (OD-P5, the operator's step)
+SEAL_CHUNK: Final = 1 << 20
+REAL_SOURCE: Final = "TechiFactoryExport.mq5"
+
+
+def _server_time(value: str) -> datetime:
+    return datetime.strptime(value.strip(), "%Y.%m.%d %H:%M:%S")
+
+
+def seal(path: str, *, rule: str, exported_by: str, sealed_by: str, note: str = "",
+         demo_servers: Sequence[str] = (), synthetic: bool = False) -> Descriptor:  # fmt: skip
+    """The descriptor of a fresh TechiFactoryExport file (OD-P5; docs/phase-3/SF_PROTECTED_HOLDOUT_PROCEDURE.md).
+
+    Never parses a bar: the bytes stream once into sha256 and the size, the data lines are COUNTED (newlines),
+    and only the ``#`` header lines are read (format, server, account kind, symbol, timeframe, first/last bar
+    in server time, exported_gmt, terminal build). The window is the header's first/last bar converted to UTC by
+    the server's RECORDED rule; the loader later proves every bar lies inside it. A real seal needs a DEMO
+    server of ``demo_servers``, an M5 export and a first bar at or after the protected start."""
+    from maq_api.factory import timezone as tz
+
+    sha = hashlib.sha256()
+    meta: dict[str, str] = {}
+    size = 0
+    with open(path, "rb") as handle:
+        while True:  # the header (and the column line) only
+            line = handle.readline()
+            if not line:
+                break
+            sha.update(line)
+            size += len(line)
+            if line.startswith(b"#"):
+                key, _, value = line[1:].decode("utf-8", "replace").strip().partition("=")
+                meta[key.strip()] = value.strip()
+                continue
+            break  # the column line; everything after it is data, counted, never read as values
+        rows, last = 0, b"\n"
+        while chunk := handle.read(SEAL_CHUNK):
+            sha.update(chunk)
+            size += len(chunk)
+            rows += chunk.count(b"\n")
+            last = chunk[-1:]
+        rows += 0 if last == b"\n" else 1
+    issues: list[str] = []
+    if meta.get("format") != FILE_FORMAT:
+        issues.append(f"not a {FILE_FORMAT} export")
+    if meta.get("account_kind") != "demo":
+        issues.append("not exported from a DEMO account")
+    if meta.get("timeframe") != "PERIOD_M5":
+        issues.append("not an M5 export")
+    server = meta.get("server", "")
+    if not synthetic and server not in demo_servers:
+        issues.append(f"server {server or '?'} is not on the DEMO server allowlist")
+    try:
+        start = tz.to_utc(rule, _server_time(meta["first_bar"]))
+        end = tz.to_utc(rule, _server_time(meta["last_bar"]))
+        exported = datetime.strptime(meta["exported_gmt"], "%Y.%m.%d %H:%M:%S").replace(tzinfo=UTC)
+    except (KeyError, ValueError) as error:
+        raise _refuse(
+            "promotion.holdout_seal_refused",
+            422,
+            detail=f"header field missing or unreadable: {error}",
+        ) from None
+    if rows <= 0:
+        issues.append("the export holds no bar")
+    if issues:
+        raise _refuse("promotion.holdout_seal_refused", 422, detail="; ".join(issues))
+    source = (f"synthetic fixture sealed by holdout_dataset.seal ({meta.get('exporter', '?')})" if synthetic
+              else f"{REAL_SOURCE} ({meta.get('exporter', '?')}, terminal build {meta.get('terminal_build', '?')})")  # fmt: skip
+    try:
+        desc = Descriptor.model_validate({
+            "format": FORMAT, "instrument": meta.get("symbol", ""), "timeframe": "M5", "server": server,
+            "window": {"start": start.isoformat(), "end": end.isoformat()},
+            "data": {"sha256": sha.hexdigest(), "bytes": size, "rows": rows, "file_format": FILE_FORMAT},
+            "provenance": {"source": source, "exported_by": exported_by, "exported_at": exported.isoformat(),
+                           "sealed_by": sealed_by, "note": note},
+            "synthetic": synthetic})  # fmt: skip
+    except ValidationError as error:
+        raise _refuse(
+            "promotion.holdout_seal_refused", 422, detail=str(error.errors()[0]["msg"])[:200]
+        ) from None
+    found = problems(desc)
+    if found:
+        raise _refuse("promotion.holdout_seal_refused", 422, detail="; ".join(found))
+    return desc
 
 
 # --------------------------------------------------------------------------- the loader (the only read)
@@ -287,9 +382,20 @@ def load_guard(database: Any, dataset_id: str, version_id: str, *,
 
 
 def load(database: Any, dataset_id: str, version_id: str, path: str, *, rule: str,
-         environ: Mapping[str, str], reader: Reader | None = None) -> tuple[list[Any], Any]:  # fmt: skip
+         environ: Mapping[str, str], reader: Reader | None = None,
+         timeframe: str = "M5") -> tuple[list[Any], Any]:  # fmt: skip
     """(UTC bars, contract) of the sealed dataset, only for the version holding its committed claim."""
-    from maq_api.factory import backtest, mt5_export
+    bars, contract, _ = load_derived(database, dataset_id, version_id, path, rule=rule, environ=environ,
+                                     reader=reader, timeframe=timeframe)  # fmt: skip
+    return bars, contract
+
+
+def load_derived(database: Any, dataset_id: str, version_id: str, path: str, *, rule: str,
+                 environ: Mapping[str, str], reader: Reader | None = None,
+                 timeframe: str = "M5") -> tuple[list[Any], Any, dict[str, Any] | None]:  # fmt: skip
+    """``load`` plus, for an M15/H1 version (OD-P2), the bars DERIVED from the sealed M5 bars
+    (``techi-aggregate/1``: complete buckets only, never broker-verified) and their provenance."""
+    from maq_api.factory import backtest, engine, mt5_export, timeframes
 
     row = load_guard(database, dataset_id, version_id, environ=environ)
     data = (reader or _read_sealed)(path)
@@ -314,7 +420,28 @@ def load(database: Any, dataset_id: str, version_id: str, path: str, *, rule: st
             "promotion.holdout_load_file",
             detail="the bars are not the declared rows inside the window",
         )
-    return bars, backtest.contract_from(export)
+    contract = backtest.contract_from(export)
+    if timeframe == "M5":
+        return bars, contract, None
+    if timeframe not in promotion_decisions.current().holdout_timeframes:
+        raise _refuse(
+            "promotion.holdout_dataset_mismatch",
+            detail=f"{timeframe} is not a decided hold-out timeframe",
+        )
+    agg = timeframes.aggregate_export(export, rule, timeframe)
+    point = float(export.meta["point"])
+    derived = [
+        engine.Bar(b.time, b.open, b.high, b.low, b.close, b.spread_points * point)
+        for b in agg.bars
+    ]
+    if not derived:
+        raise _refuse(
+            "promotion.holdout_load_file", detail=f"no complete {timeframe} bucket in the window"
+        )
+    prov = agg.provenance
+    return derived, contract, {"timeframe": timeframe, "method": prov["method"], "broker_verified": False,
+                               "bars": len(derived), "bars_sha256": prov["bars_sha256"],
+                               "dropped_gap": prov["dropped_gap"], "m5_bars": len(bars)}  # fmt: skip
 
 
 class SealedHoldoutSource:
@@ -327,6 +454,10 @@ class SealedHoldoutSource:
             if row is None:
                 raise _refuse("promotion.holdout_dataset_unknown", 404, dataset=dataset_id[:12])
             self.synthetic: bool = bool(row.synthetic)
+            from maq_api.db.models import FactoryStrategyVersion
+
+            version = session.get(FactoryStrategyVersion, version_id)
+            self.timeframe: str = version.timeframe if version is not None else "M5"
             session.rollback()
         self.database, self.dataset_id, self.version_id, self.path = (
             database,
@@ -339,10 +470,12 @@ class SealedHoldoutSource:
             " (synthetic)" if self.synthetic else ""
         )
         self.contract: Any = None
+        self.derived: dict[str, Any] | None = None
         self.reads = 0
 
     def bars(self) -> Sequence[Any]:
-        bars, self.contract = load(self.database, self.dataset_id, self.version_id, self.path, rule=self.rule,
-                                   environ=self.environ, reader=self.reader)  # fmt: skip
+        bars, self.contract, self.derived = load_derived(
+            self.database, self.dataset_id, self.version_id, self.path, rule=self.rule, environ=self.environ,
+            reader=self.reader, timeframe=self.timeframe)  # fmt: skip
         self.reads += 1
         return bars

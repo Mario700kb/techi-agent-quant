@@ -79,6 +79,13 @@ _TEMPLATES: dict[str, str] = {
     "promotion.evidence_changed": (
         "the evidence changed since the request (requested {requested}, now {current}): reject it and request again"
     ),
+    "promotion.holdout_needs_approval": (
+        "the hold-out evaluation needs an approved operator approval of evaluate_holdout (decision OD-P1)"
+    ),
+    "promotion.holdout_approval_not_required": (
+        "the hold-out evaluation needs no operator approval under the current decisions (OD-P1)"
+    ),
+    "promotion.holdout_seal_refused": "the export cannot be sealed as the protected hold-out: {detail}",
     "promotion.holdout_dataset_invalid": "the sealed hold-out descriptor is not valid: {detail}",
     "promotion.holdout_dataset_synthetic": "a synthetic hold-out descriptor is refused here",
     "promotion.holdout_dataset_known": "this sealed hold-out dataset is already registered ({dataset})",
