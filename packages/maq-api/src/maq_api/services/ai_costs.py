@@ -65,7 +65,7 @@ DEFAULT_PRICES: dict[str, tuple[float, float]] = {
 class Price:
     input_per_mtok: float
     output_per_mtok: float
-    source: str  # "default" | "operator"
+    source: str  # "default" | "registry" | "operator"
 
     def cost(self, tokens_in: int | None, tokens_out: int | None) -> float:
         return ((tokens_in or 0) * self.input_per_mtok
@@ -87,7 +87,16 @@ def overrides(session: Session) -> dict[str, dict[str, float]]:
 
 
 def prices(session: Session) -> dict[str, Price]:
+    """default table < AI model registry entry (v03.5.0) < operator override (Settings).
+
+    A registry price equal to the default keeps the label "default" (the imported entries copy
+    the table, so nothing changes until the operator edits a price)."""
+    from maq_api.services import ai_registry
+
     table = {m: Price(i, o, "default") for m, (i, o) in DEFAULT_PRICES.items()}
+    for model, (pin, pout) in ai_registry.registry_prices(session).items():
+        if DEFAULT_PRICES.get(model) != (pin, pout):
+            table[model] = Price(pin, pout, "registry")
     for model, value in overrides(session).items():
         table[model] = Price(value["input_per_mtok"], value["output_per_mtok"], "operator")
     return table
