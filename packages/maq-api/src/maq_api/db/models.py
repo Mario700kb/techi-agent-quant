@@ -1107,6 +1107,99 @@ def _lifecycle_append_only(*_: Any) -> None:
 for _lc_model in (StrategyLifecycleEvent, StrategyHoldoutEvaluation):
     event.listen(_lc_model, "before_update", _lifecycle_append_only)
     event.listen(_lc_model, "before_delete", _lifecycle_append_only)
+
+
+# =========================================================================== 0018 strategy promotion
+# v03.5.1 (factory/holdout_dataset.py, factory/promotion.py): the sealed hold-out dataset descriptors
+# (registered WITHOUT reading a bar) and the two-step operator approvals of a promotion (request ->
+# decision). All three tables are append-only (ORM listeners here, triggers in 0018): an approval is
+# never edited or deleted; a decision is a new row and there is at most one per request. No foreign
+# key points at an operator or an audit event (an ON DELETE SET NULL would rewrite append-only rows).
+APPROVAL_ACTIONS = ("mark_paper_eligible", "mark_demo_eligible")
+APPROVAL_DECISIONS = ("approved", "rejected")
+
+
+class StrategyHoldoutDataset(Base):
+    """A sealed hold-out dataset: its descriptor (sha256, server, window, provenance), never its bars."""
+
+    __tablename__ = "strategy_holdout_datasets"
+    __table_args__ = (UniqueConstraint("data_sha256", name="uq_holdout_dataset_data"),)
+
+    id: Mapped[str] = mapped_column(
+        String(64), primary_key=True
+    )  # sha256 of the canonical descriptor
+    format: Mapped[str] = mapped_column(String(32))
+    instrument: Mapped[str] = mapped_column(String(16))
+    timeframe: Mapped[str] = mapped_column(String(8))
+    server: Mapped[str] = mapped_column(String(128))
+    window_start: Mapped[datetime]
+    window_end: Mapped[datetime]
+    data_sha256: Mapped[str] = mapped_column(String(64))
+    data_bytes: Mapped[int] = mapped_column(BigInteger)
+    rows: Mapped[int] = mapped_column(Integer)
+    synthetic: Mapped[bool] = mapped_column(Boolean)
+    descriptor: Mapped[dict[str, Any]]
+    registered_by: Mapped[str | None] = mapped_column(String(64))
+    audit_event_id: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+_ACTION_LIST = ", ".join(f"'{a}'" for a in APPROVAL_ACTIONS)
+
+
+class StrategyApprovalRequest(Base):
+    """Step 1 of an operator approval: what transition of which version, on which evidence (hash)."""
+
+    __tablename__ = "strategy_approval_requests"
+    __table_args__ = (
+        CheckConstraint(f"action IN ({_ACTION_LIST})", name="ck_approval_request_action"),
+        Index("ix_strategy_approval_requests_version", "strategy_version_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    strategy_version_id: Mapped[str] = mapped_column(ForeignKey("factory_strategy_versions.id"))
+    action: Mapped[str] = mapped_column(String(32))
+    from_state: Mapped[str] = mapped_column(String(32))
+    to_state: Mapped[str] = mapped_column(String(32))
+    evidence: Mapped[dict[str, Any]]
+    evidence_sha256: Mapped[str] = mapped_column(String(64))
+    reason: Mapped[str] = mapped_column(Text)
+    requested_by: Mapped[str | None] = mapped_column(String(64))
+    policy: Mapped[dict[str, Any]]
+    audit_event_id: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class StrategyApprovalDecision(Base):
+    """Step 2: the decision on one request (at most one, UNIQUE request id), never edited."""
+
+    __tablename__ = "strategy_approval_decisions"
+    __table_args__ = (
+        UniqueConstraint("request_id", name="uq_approval_decision_request"),
+        CheckConstraint("decision IN ('approved', 'rejected')", name="ck_approval_decision"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    request_id: Mapped[int] = mapped_column(ForeignKey("strategy_approval_requests.id"))
+    strategy_version_id: Mapped[str] = mapped_column(ForeignKey("factory_strategy_versions.id"))
+    decision: Mapped[str] = mapped_column(String(16))
+    evidence_sha256: Mapped[str] = mapped_column(String(64))
+    reason: Mapped[str] = mapped_column(Text)
+    decided_by: Mapped[str | None] = mapped_column(String(64))
+    self_approval: Mapped[bool] = mapped_column(Boolean)
+    policy: Mapped[dict[str, Any]]
+    lifecycle_event_id: Mapped[int | None] = mapped_column(Integer)
+    audit_event_id: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+def _promotion_append_only(mapper: Any, *_: Any) -> None:
+    raise RuntimeError(f"{mapper.local_table.name} is append-only")
+
+
+for _pr_model in (StrategyHoldoutDataset, StrategyApprovalRequest, StrategyApprovalDecision):
+    event.listen(_pr_model, "before_update", _promotion_append_only)
+    event.listen(_pr_model, "before_delete", _promotion_append_only)
 # --------------------------------------------------------------------------- TECHI EA bridge (0014)
 EA_PORTFOLIO_KINDS = ("experimental_paper", "qualified_paper", "demo")
 EA_TRADING_MODES = ("STRATEGY_ONLY", "HYBRID")

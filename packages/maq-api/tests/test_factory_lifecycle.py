@@ -148,6 +148,21 @@ def act(session: Session, vid: str, action: str) -> StrategyLifecycleEvent:
     )
 
 
+def approve(session: Session, vid: str, action: str) -> StrategyLifecycleEvent:
+    """v03.5.1: a promotion transition through the two-step operator approval (production policy)."""
+    from maq_api.factory import promotion
+
+    policy = promotion.production_policy(session)
+    req = promotion.request_approval(
+        session, vid, action, actor=op(session), reason="test request", policy=policy
+    )
+    done = promotion.decide(session, req.id, "approved", actor=op(session), reason="test approval",
+                            evidence_sha=req.evidence_sha256, policy=policy)  # fmt: skip
+    event = session.get(StrategyLifecycleEvent, done.lifecycle_event_id)
+    assert event is not None
+    return event
+
+
 def refused(session: Session, vid: str, action: str) -> str:
     with pytest.raises(lifecycle.VersionLifecycleError) as caught:
         act(session, vid, action)
@@ -414,9 +429,10 @@ def test_holdout_guard_refuses_without_the_operator_flag_and_the_qualified_state
         assert not holdout.claimed(s, vid) and not holdout.claimed(
             s, plain
         )  # refused before the claim
-    # this build has no route, CLI or job that evaluates a hold-out
-    paths = {getattr(r, "path", "") for r in client.app.routes}  # type: ignore[attr-defined]
-    assert not [p for p in paths if "holdout" in p]
+    # no route evaluates a hold-out (v03.5.1: the host command only; the descriptor list is a GET)
+    writes = {getattr(r, "path", "") for r in client.app.routes  # type: ignore[attr-defined]
+              if set(getattr(r, "methods", None) or ()) - {"GET", "HEAD"}}  # fmt: skip
+    assert not [p for p in writes if "holdout" in p]
 
 
 # --------------------------------------------------------------------------- forward Qualified PAPER
@@ -452,7 +468,10 @@ def test_paper_completion_needs_eight_active_weeks_and_100_closed_trades(
     t0 = datetime(2027, 1, 4, tzinfo=UTC)
     clock = {"now": t0}
     monkeypatch.setattr(lifecycle, "_now", lambda: clock["now"])
-    act(db, vid, "mark_paper_eligible")
+    assert (
+        refused(db, vid, "mark_paper_eligible") == "needs_approval"
+    )  # v03.5.1: only through an approval
+    approve(db, vid, "mark_paper_eligible")
     act(db, vid, "start_paper")
     assert lifecycle.lifecycle_state(vid, db) == "paper_active"
     assert refused(db, vid, "archive") == "not_allowed"  # a running strategy is paused first
@@ -489,7 +508,8 @@ def test_paper_completion_needs_eight_active_weeks_and_100_closed_trades(
     clock["now"] = t0 + timedelta(weeks=10, days=1)
     done = act(db, vid, "complete_paper")
     assert done.to_state == "paper_completed" and done.details["paper_progress"]["met"] is True
-    assert act(db, vid, "mark_demo_eligible").to_state == "demo_eligible"
+    assert refused(db, vid, "mark_demo_eligible") == "needs_approval"
+    assert approve(db, vid, "mark_demo_eligible").to_state == "demo_eligible"
 
 
 def test_a_bridge_trade_counter_takes_precedence(

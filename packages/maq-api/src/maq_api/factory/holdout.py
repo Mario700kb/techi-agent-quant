@@ -14,6 +14,11 @@ real hold-out data: the caller supplies a ``HoldoutSource`` and an ``Evaluator``
   the claim. No route and no automatic job calls this.
 * A synthetic source (tests) needs ``allow_synthetic=True`` and is recorded ``synthetic: true``; a
   synthetic outcome never makes a version eligible for Qualified PAPER (``lifecycle.check``).
+* v03.5.1: a source over a registered SEALED dataset (``factory.holdout_dataset.SealedHoldoutSource``,
+  ``dataset_id``) must fit the version (instrument, M5, the passing trial's broker server, synthetic flag)
+  before the claim, and the claim names the dataset: the loader reads the file only for that claim. The
+  host command ``maq-api factory holdout-evaluate`` (dry run unless ``--execute``) is the only caller in
+  production; no route and no job evaluates.
 """
 
 from __future__ import annotations
@@ -92,6 +97,13 @@ def guard(session: Session, version_id: str, *, source: HoldoutSource, environ: 
             raise _refuse("lifecycle.holdout_synthetic_refused")
     elif environ.get(AUTH_ENV, "") != version_id:
         raise _refuse("lifecycle.holdout_not_authorized", env=AUTH_ENV)
+    dataset_id = getattr(source, "dataset_id", None)
+    if (
+        dataset_id is not None
+    ):  # a sealed dataset (v03.5.1): it must fit the version before the claim
+        from maq_api.factory import holdout_dataset
+
+        holdout_dataset.check_fit(session, st, str(dataset_id), synthetic=source.synthetic)
     return st
 
 
@@ -105,7 +117,8 @@ def evaluate(database: Any, version_id: str, *, source: HoldoutSource, evaluator
         claim = StrategyHoldoutEvaluation(strategy_version_id=version_id, kind="claimed", synthetic=source.synthetic,
                                           actor=actor, details={"source": source.description[:200],
                                                                 "passing_trial": st.derived.passing_trial,
-                                                                "campaign": st.derived.campaign})  # fmt: skip
+                                                                "campaign": st.derived.campaign,
+                                                                "dataset": getattr(source, "dataset_id", None)})  # fmt: skip
         try:
             with session.begin_nested():
                 session.add(claim)
@@ -134,7 +147,8 @@ def evaluate(database: Any, version_id: str, *, source: HoldoutSource, evaluator
     with database.session() as session:
         done = StrategyHoldoutEvaluation(strategy_version_id=version_id, kind="completed", outcome=verdict,
                                          synthetic=source.synthetic, actor=actor,
-                                         details={"claim": claim_id, "metrics": outcome.metrics})  # fmt: skip
+                                         details={"claim": claim_id, "metrics": outcome.metrics,
+                                                  "dataset": getattr(source, "dataset_id", None)})  # fmt: skip
         session.add(done)
         session.flush()
         event = lifecycle.record_holdout_transition(

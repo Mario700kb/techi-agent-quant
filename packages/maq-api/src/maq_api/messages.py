@@ -68,6 +68,51 @@ _TEMPLATES: dict[str, str] = {
     "lifecycle.delete_has_evidence": "the draft has evidence or records and cannot be deleted",
     "lifecycle.delete_has_dependents": "{count} draft(s) were cloned from this draft",
     "lifecycle.bulk_invalid": "a bulk action takes 1 to {max} versions and archive, restore or disable",
+    # ----------------------------------------------------------------- strategy promotion (v03.5.1)
+    "lifecycle.needs_approval": "{action} is recorded only through an approved operator approval (Approvals)",
+    "promotion.not_an_approval_action": "{action} needs no operator approval",
+    "promotion.request_open": "an approval request for {action} of this version is already open (#{request})",
+    "promotion.unknown_request": "unknown approval request #{request}",
+    "promotion.already_decided": "approval request #{request} is already decided ({decision})",
+    "promotion.self_approval_forbidden": "the approval policy forbids deciding your own request (self_approval: forbidden)",
+    "promotion.evidence_mismatch": "the decision names evidence {given}, the request rests on {requested}",
+    "promotion.evidence_changed": (
+        "the evidence changed since the request (requested {requested}, now {current}): reject it and request again"
+    ),
+    "promotion.holdout_dataset_invalid": "the sealed hold-out descriptor is not valid: {detail}",
+    "promotion.holdout_dataset_synthetic": "a synthetic hold-out descriptor is refused here",
+    "promotion.holdout_dataset_known": "this sealed hold-out dataset is already registered ({dataset})",
+    "promotion.holdout_dataset_unknown": "unknown sealed hold-out dataset {dataset}",
+    "promotion.holdout_dataset_mismatch": "the sealed hold-out dataset does not fit the version: {detail}",
+    "promotion.holdout_load_needs_claim": (
+        "the protected hold-out is read only after this version's one-time claim is committed"
+    ),
+    "promotion.holdout_load_other_dataset": "the committed claim of this version names another dataset",
+    "promotion.holdout_load_completed": "the hold-out evaluation of this version is complete: its data are never read again",
+    "promotion.holdout_load_file": "the sealed file does not match its descriptor: {detail}",
+    "promotion.holdout_inputs_missing": "the recorded inputs of the hold-out evaluation are incomplete: {detail}",
+    "promotion.step_qualification_met": "trial #{row} PASS in the recorded results of {campaign}",
+    "promotion.step_qualification_missing": "no backtest PASS listed in a recorded campaign result",
+    "promotion.step_holdout_unused": (
+        "not evaluated: the one-time evaluation is a host command with the operator's authorization"
+    ),
+    "promotion.step_holdout_claimed": "claimed; the evaluation is running or was interrupted (never repeated)",
+    "promotion.step_holdout_validated": "validated (non-synthetic)",
+    "promotion.step_holdout_synthetic": "validated by a SYNTHETIC source: never counts for a promotion",
+    "promotion.step_holdout_failed": "failed: the version is qualification_failed (final)",
+    "promotion.step_holdout_error": "the evaluation failed ({error}); its one-time use is consumed",
+    "promotion.step_approval_none": "no approval requested",
+    "promotion.step_approval_pending": "request #{request} waits for a decision",
+    "promotion.step_approval_approved": "approved (request #{request})",
+    "promotion.step_approval_rejected": "request #{request} rejected: a new request is needed",
+    "promotion.step_reached": "reached",
+    "promotion.step_not_reached": "not reached",
+    "promotion.step_paper_progress": (
+        "{weeks} of {min_weeks} weeks active, {trades} of {min_trades} closed qualified PAPER trades"
+    ),
+    "promotion.step_execution_locked": (
+        "execution stays locked: DEMO eligibility is a record and never enables an order"
+    ),
     # ----------------------------------------------------------------- Strategy Router: qualification
     "router.backtest_pass": "trial #{trial} PASS on {server}",
     "router.backtest_pass_unknown_server": "trial #{trial} PASS on an unknown server",
