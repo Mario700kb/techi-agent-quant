@@ -258,6 +258,12 @@ def engine_refusal() -> HoldoutDatasetError:
     return _refuse("promotion.engine_not_in_build", 501)
 
 
+def inputs_refusal(detail: str) -> HoldoutDatasetError:
+    """The evaluation's recorded inputs are incomplete (raised by the engine-only ``holdout_eval``; the code
+    lives here so the release build, which ships the message, also emits it)."""
+    return _refuse("promotion.holdout_inputs_missing", detail=detail[:200])
+
+
 def check_fit(
     session: Session, st: Any, dataset_id: str, *, synthetic: bool
 ) -> StrategyHoldoutDataset:

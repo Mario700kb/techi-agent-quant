@@ -27,7 +27,6 @@ from typing import Any, Final
 
 from sqlalchemy.orm import Session
 
-from maq_api import messages
 from maq_api.factory import backtest, engine, holdout, promotion_decisions, protocol
 from maq_api.factory.spec import StrategySpec, load
 
@@ -37,8 +36,9 @@ DEFAULT_MARGIN_LEVERAGE: Final = 200.0  # the broker's HMR 1:200, as tools/facto
 
 
 def _refuse(detail: str) -> holdout.HoldoutError:
-    return holdout.HoldoutError("holdout_inputs_missing",
-                                messages.ref("promotion.holdout_inputs_missing", detail=detail[:200]), 409)  # fmt: skip
+    from maq_api.factory import holdout_dataset
+
+    return holdout_dataset.inputs_refusal(detail)
 
 
 @dataclass(frozen=True)
