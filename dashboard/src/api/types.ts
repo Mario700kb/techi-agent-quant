@@ -1658,7 +1658,7 @@ export interface EaAssignment {
   strategy_id: string | null; version_label: string | null; timeframe: string | null; symbol: string;
   risk: EaRisk; sessions: EaSessions; costs: EaCosts; manifest_hours: number; valid_until: string | null;
   qualification: string; counts_as_qualification: boolean; requested_by: string | null; reason: string; created_at: string;
-  details?: { risk_loosened_vs_version?: Record<string, { version: number; assigned: number }>; [key: string]: unknown };
+  details?: { risk_loosened_vs_version?: Record<string, { version: number; assigned: number }>; risk_increase_confirmed?: { default: number; assigned: number } | null; [key: string]: unknown };
 }
 export interface EaEvent {
   id: number; action: string; outcome: "recorded" | "delivered" | "failed" | "refused"; seq: number | null; digest: string | null;
