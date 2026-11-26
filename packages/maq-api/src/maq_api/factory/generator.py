@@ -379,7 +379,11 @@ def allowed_of(pre: Mapping[str, Any] | None) -> dict[str, Any]:
         raise GenerationError(
             f"a {GENERATOR_VERSION_V5} contract needs the pre-registration's allowed_values"
         )
-    return dict(allowed)
+    # v03.4.11: canonical key order. The record is rendered into the request (schema, ALLOWED_VALUES), and
+    # PostgreSQL JSONB returns object keys in its own order (shorter keys first), so without this the request
+    # built from the stored pre-registration differed in bytes from the campaign-preview built in memory.
+    canonical: dict[str, Any] = json.loads(json.dumps(allowed, sort_keys=True))
+    return canonical
 
 
 def answer_schema(
