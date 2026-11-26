@@ -1019,3 +1019,60 @@ def _assignment_append_only(*_: Any) -> None:
 
 event.listen(StrategyAssignment, "before_update", _assignment_append_only)
 event.listen(StrategyAssignment, "before_delete", _assignment_append_only)
+
+
+# v03.5.0 (migration 0016_ai_model_registry): versioned configuration documents
+# (``services/config_versions.py``). A version's identity and content never change; only its
+# status moves (pending -> active -> superseded, pending -> discarded; library kinds are
+# ``published`` at once). One active version per (kind, doc_key).
+CONFIG_VERSION_STATUSES = ("pending", "active", "superseded", "published", "discarded")
+
+
+class ConfigVersion(Base):
+    __tablename__ = "config_versions"
+    __table_args__ = (
+        UniqueConstraint("kind", "doc_key", "version", name="uq_config_versions_kind_key_version"),
+        CheckConstraint(
+            "status IN ('pending', 'active', 'superseded', 'published', 'discarded')",
+            name="ck_config_versions_status",
+        ),
+        CheckConstraint("version >= 1", name="ck_config_versions_version"),
+        Index("uq_config_versions_one_active", "kind", "doc_key", unique=True,
+              postgresql_where=text("status = 'active'"), sqlite_where=text("status = 'active'")),
+        Index("ix_config_versions_kind_status", "kind", "status"),
+    )  # fmt: skip
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(32))
+    doc_key: Mapped[str] = mapped_column(String(64))
+    version: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16))
+    content: Mapped[dict[str, Any]]
+    content_sha256: Mapped[str] = mapped_column(String(64))
+    parent_version: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    created_by: Mapped[str | None] = mapped_column(ForeignKey("operators.id", ondelete="SET NULL"))
+    decided_at: Mapped[datetime | None]
+    decided_by: Mapped[str | None] = mapped_column(ForeignKey("operators.id", ondelete="SET NULL"))
+
+
+IMMUTABLE_VERSION_FIELDS = ("kind", "doc_key", "version", "content", "content_sha256",
+                            "parent_version", "created_at")  # fmt: skip
+
+
+def _config_version_immutable(_: Any, __: Any, target: ConfigVersion) -> None:
+    from sqlalchemy import inspect as sa_inspect
+
+    state = sa_inspect(target)
+    changed = [f for f in IMMUTABLE_VERSION_FIELDS if state.attrs[f].history.has_changes()]
+    if changed:
+        raise RuntimeError(f"config_versions: {', '.join(changed)} never change")
+
+
+def _config_version_no_delete(*_: Any) -> None:
+    raise RuntimeError("config_versions rows are never deleted")
+
+
+event.listen(ConfigVersion, "before_update", _config_version_immutable)
+event.listen(ConfigVersion, "before_delete", _config_version_no_delete)
