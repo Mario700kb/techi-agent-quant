@@ -67,7 +67,7 @@ from maq_api.db.models import Agent, AiAccount, AnalysisRequest, DashboardSettin
 from maq_api.db.session import Database
 from maq_api.market_provenance import AccountIdentity
 from maq_api.redaction import redact
-from maq_api.services import ai_accounts, ai_costs, api_agents
+from maq_api.services import ai_accounts, ai_costs, ai_profiles, ai_registry, api_agents
 from maq_api.services import providers as ai_providers
 from maq_api.services.events import EventRecorder
 from maq_api.services.freshness import Verdict, bars_current, classify
@@ -200,6 +200,17 @@ class AnalysisService:
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="analysis")
         self._lock = threading.Lock()
         self.running: dict[str, str] = {}  # agent id -> running | done | failed (current run)
+        # v03.5.0: the live AI profile one run uses from start to end (runs are serial: one worker)
+        self._run_profile: ai_profiles.LiveProfile | None = None
+
+    # ------------------------------------------------------------------ AI profile (v03.5.0)
+    def live_profile(self) -> ai_profiles.LiveProfile:
+        """The AI profile in force: the current run's, else the live one. The imported default
+        changes nothing (account model, shipped prompt, fusion_config.yaml as it is)."""
+        if self._run_profile is not None:
+            return self._run_profile
+        with self.database.session() as session:
+            return ai_profiles.live(session)
 
     # ------------------------------------------------------------------ paid switch
     def paid_switch(self) -> dict[str, Any]:
@@ -293,8 +304,15 @@ class AnalysisService:
                 out[name] = int(seconds)
         try:  # an enabled UI account sets its provider's timeout (Settings → AI Providers)
             with self.database.session() as session:
-                for name, account in self.enabled_accounts(session).items():
+                accounts = self.enabled_accounts(session)
+                for name, account in accounts.items():
                     out[name] = int(account.timeout_seconds)
+            # v03.5.0: a registry entry the live AI profile selects may set its own timeout
+            live = self.live_profile()
+            for name in accounts:
+                plan = live.slots.get(name)
+                if plan is not None and plan.timeout_seconds:
+                    out[name] = int(plan.timeout_seconds)
         except Exception:
             log.exception("could not read AI account timeouts")
         return out
@@ -323,8 +341,18 @@ class AnalysisService:
 
             reserved = analysis_schedule.reserved_calls(session)
         out: dict[str, str] = {}
+        live = ai_profiles.live(session) if self._run_profile is None else self._run_profile
         for name, account in self.enabled_accounts(session).items():
             if name not in agent_ids:
+                continue
+            # v03.5.0: the model's USD budgets (AI Models) apply alongside the call limit
+            plan = live.slots.get(name)
+            model = (plan.model if plan is not None else None) or getattr(
+                account, "default_model", None
+            )
+            budget = ai_registry.budget_refusal(session, name, model)
+            if budget:
+                out[name] = budget
                 continue
             used = ai_accounts.calls_today(session, account.id)
             limit = account.daily_call_limit
@@ -389,6 +417,23 @@ class AnalysisService:
                 out[name] = limits.get(name)
         except Exception:
             log.exception("could not read AI accounts")
+        try:  # v03.5.0: the live AI profile can switch a slot off or point it at a registry model
+            with self.database.session() as session:
+                live = ai_profiles.live(session)
+                accounts = self.enabled_accounts(session)
+                for name in list(out):
+                    plan = live.slots.get(name)
+                    if plan is None:
+                        continue
+                    account = accounts.get(name)
+                    reason = ai_profiles.slot_refusal(
+                        session, plan, live, account_model=account.default_model if account else None,
+                        has_account=account is not None)  # fmt: skip
+                    if reason:
+                        out[name] = reason
+        except Exception:  # an unreadable profile never lets a paid call through: fail closed
+            log.exception("could not read the live AI profile")
+            out = dict.fromkeys(out, "the live AI profile could not be read")
         return out
 
     # ------------------------------------------------------------------ commands
@@ -998,6 +1043,28 @@ class AnalysisService:
             self._on_change()
         paid = MODES[mode]
         started = time.perf_counter()
+        try:
+            self._run_profile = None
+            self._run_profile = self.live_profile()
+        except Exception:  # never run on a profile that cannot be read
+            log.exception("could not read the live AI profile")
+            self._run_profile = None
+            if paid:
+                with self.database.session() as session:
+                    request = self._get(session, request_id)
+                    request.state, request.finished_at = "failed", datetime.now(UTC)
+                    request.error = "the live AI profile could not be read; nothing was called"
+                return
+        try:
+            self._run_with_profile(request_id, market, agent_ids, mode, instrument, timeframe,
+                                   confirmed_at, acknowledged, trigger, paid, started)  # fmt: skip
+        finally:
+            self._run_profile = None
+
+    def _run_with_profile(self, request_id: str, market: MarketContext, agent_ids: list[str],
+                          mode: str, instrument: str, timeframe: str, confirmed_at: datetime | None,
+                          acknowledged: bool, trigger: str | None, paid: bool,
+                          started: float) -> None:  # fmt: skip
         timeouts = self.provider_timeouts()
         agents = self._factory(mode, agent_ids)
         signals: list[dict[str, Any]] = []
@@ -1221,6 +1288,8 @@ class AnalysisService:
             },
             "code": self._build_info() if self._build_info else None,
             "execution": {"authorized": False, "broker_writes_locked": True, "note": EXECUTION_NOTE},
+            # v03.5.0: the AI profile version this run used (models, prompts, fusion overrides)
+            "ai_profile": self._run_profile.provenance() if self._run_profile is not None else None,
         }  # fmt: skip
 
     def _progress(self, request_id: str, progress: dict[str, str]) -> None:
@@ -1267,6 +1336,11 @@ class AnalysisService:
         profile = self._profile(engine)  # crypto plan phase 0: per-engine fusion / risk values
         fusion_cfg = (profile.fusion if profile is not None
                       else tools.load_yaml(config_dir / "fusion_config.yaml"))  # fmt: skip
+        patch = self.live_profile().fusion_patch if profile is None else None
+        if (
+            patch
+        ):  # v03.5.0: the live AI profile's Fusion overrides (MT5 engine; bounded, validated)
+            fusion_cfg = ai_profiles.merged_fusion(fusion_cfg, patch)
         fused = fusion.fuse_signals(signals, fusion_cfg)
         final = fusion.decision_signal(fused)
         voting, regime_cfg = fusion_cfg.get("voting", {}), fusion_cfg.get("regime_agreement", {})
@@ -1334,6 +1408,7 @@ class AnalysisService:
             self.project_root,
             timeouts=self.provider_timeouts(),
             accounts=self.resolve_accounts(agent_ids),
+            system_prompts=self.live_profile().system_prompts(),
         )
 
     def resolve_accounts(self, agent_ids: list[str]) -> dict[str, api_agents.ResolvedAccount]:
@@ -1346,8 +1421,15 @@ class AnalysisService:
                 raise AnalysisError("disabled", "the credential store is unavailable")
             sealed = {name: (account, ai_accounts.sealed_key(session, account))
                       for name, account in accounts.items()}  # fmt: skip
-            facts = {name: (a.id, a.default_model, a.timeout_seconds, a.provider)
-                     for name, (a, _) in sealed.items()}  # fmt: skip
+            # v03.5.0: a registry entry the live AI profile selects sets the model (and its own
+            # timeout when it has one); the imported profile keeps the account's (as before)
+            live = self._run_profile or ai_profiles.live(session)
+            facts = {}
+            for name, (a, _) in sealed.items():
+                plan = live.slots.get(name)
+                model = (plan.model if plan is not None else None) or a.default_model
+                timeout = (plan.timeout_seconds if plan is not None else None) or a.timeout_seconds
+                facts[name] = (a.id, model, timeout, a.provider)
         out: dict[str, api_agents.ResolvedAccount] = {}
         for name, (_, secret) in sealed.items():
             assert store is not None
@@ -1415,17 +1497,21 @@ def build_provider_agents(
     *,
     timeouts: dict[str, int] | None = None,
     accounts: dict[str, api_agents.ResolvedAccount] | None = None,
+    system_prompts: dict[str, str] | None = None,
 ) -> list[SignalAgent]:
     """Real agents with every paid-call amplifier switched off: no retries, no repair, no tools.
 
     A provider with an enabled UI account (``accounts``) is called through its API with that
     key; the others keep the legacy transport (CLI, or the NVIDIA key from the environment).
+    ``system_prompts`` (v03.5.0): a stored prompt version per agent from the live AI profile;
+    an agent without one gets the shipped prompt, exactly as before.
     """
     if config is None:
         raise AnalysisError("invalid", "configuration is invalid")
     timeouts, accounts = timeouts or {}, accounts or {}
     loader = legacy("agents.prompt_loader", root)
-    schema, system_prompt = loader.load_output_schema(), loader.load_system_prompt()
+    schema, shipped_prompt = loader.load_output_schema(), loader.load_system_prompt()
+    prompts = system_prompts or {}
     base = legacy("agents.base_agent", root)
     no_tools = {"tool_calls": {"enabled": False}}
     agents: list[SignalAgent] = []
@@ -1444,6 +1530,7 @@ def build_provider_agents(
         deepseek = api_agents.DeepSeekParams(api.base_url, defaults.temperature, defaults.top_p,
                                              defaults.max_tokens, bool(defaults.thinking))  # fmt: skip
     for name in dict.fromkeys(agent_ids):
+        system_prompt = prompts.get(name, shipped_prompt)
         if name in accounts:
             account = accounts[name]
             agents.append(api_agents.ApiSignalAgent(

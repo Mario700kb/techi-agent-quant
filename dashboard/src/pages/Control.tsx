@@ -181,7 +181,7 @@ function PortfoliosCard({ data, selected, onSelect, onCreate }: { data: EaOvervi
         dense
         rows={data.portfolios}
         rowKey={(p) => p.id}
-        selectedKey={selected}
+        selected={selected}
         onRowClick={(p) => onSelect(p.id)}
         empty={<EmptyState compact title="No EA portfolio yet" />}
         columns={[

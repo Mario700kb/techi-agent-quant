@@ -32,4 +32,6 @@ export const SAME_IN_BOTH_ALLOWED = new Set([
   "Draft", "TF", "Hold-out", "PAPER", "{action}: {name}",
   // v03.5.0 Trading Control Center: protocol terms
   "HEARTBEAT OK", "Heartbeat", "{action}: {id}",
+  // v03.5.0 AI Profiles: trading-style names and a pure placeholder label
+  "Live", "LIVE v{v}", "Scalping", "Swing", "{kind} · {key}",
 ]);

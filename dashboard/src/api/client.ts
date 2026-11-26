@@ -63,6 +63,16 @@ import type { AiCostSummary, CostModelsView, LabCreated, LabForm, LabOptions, La
   CryptoHealth,
   CryptoInstrumentView,
   CryptoStrategyView,
+  AiModelEntry,
+  AiModelsView,
+  AiModelTestResult,
+  AiProfileContent,
+  AiProfilesView,
+  AiResearchExport,
+  ConfigDiffView,
+  ConfigHistoryView,
+  ConfigKindsView,
+  ConfigVersionView,
 } from "./types";
 
 export const API_BASE = "/api/v1";
@@ -344,4 +354,40 @@ export const eaApi = {
     request<{ assignment: EaAssignment }>("POST", `${eaPortfolio(id)}/assignments/withdraw`, undefined, { reason, ...reauth }),
   control: (reauth: Reauth, id: string, action: EaAction, reason: string) =>
     request<EaControlOutcome>("POST", `${eaPortfolio(id)}/control`, undefined, { action, reason, ...reauth }),
+};
+
+const seg = (value: string | number) => encodeURIComponent(String(value));
+
+/**
+ * v03.5.0 Settings → AI Models / AI Profiles / Configuration history. Every write is a new
+ * version on the server (audited, reversible by a rollback) and carries the reauth. No key ever
+ * passes here. The connection test is the free one only (paid: false); the dashboard never
+ * offers the billed test.
+ */
+export const aiRegistry = {
+  models: () => get<AiModelsView>("/config/ai-models"),
+  createModel: (reauth: Reauth, entry: AiModelEntry, note?: string) =>
+    request<ConfigVersionView>("POST", "/config/ai-models", undefined, { entry, apply: true, note, ...reauth }),
+  updateModel: (key: string, baseVersion: number | null, reauth: Reauth, entry: AiModelEntry, note?: string) =>
+    request<ConfigVersionView>("PUT", `/config/ai-models/${seg(key)}`, undefined, { entry, base_version: baseVersion, apply: true, note, ...reauth }),
+  testModel: (key: string, reauth: Reauth) =>
+    request<AiModelTestResult & { key: string }>("POST", `/config/ai-models/${seg(key)}/test`, undefined, { paid: false, ...reauth }),
+  researchEntry: (key: string) => get<AiResearchExport>(`/config/ai-models/${seg(key)}/research-entry`),
+  profiles: () => get<AiProfilesView>("/config/ai-profiles"),
+  saveProfile: (key: string, baseVersion: number | null, reauth: Reauth, profile: AiProfileContent, note?: string) =>
+    request<ConfigVersionView>("POST", `/config/ai-profiles/${seg(key)}`, undefined, { profile, base_version: baseVersion, note, ...reauth }),
+  activateProfile: (key: string, version: number, reauth: Reauth) =>
+    request<ConfigVersionView>("POST", `/config/ai-profiles/${seg(key)}/activate`, undefined, { version, confirm: true, ...reauth }),
+  savePrompt: (key: string, baseVersion: number | null, reauth: Reauth, text: string, note?: string) =>
+    request<ConfigVersionView>("POST", `/config/ai-prompts/${seg(key)}`, undefined, { text, base_version: baseVersion, note, ...reauth }),
+  kinds: () => get<ConfigKindsView>("/config/versions"),
+  history: (kind: string, key: string) => get<ConfigHistoryView>(`/config/versions/${seg(kind)}/${seg(key)}`),
+  version: (kind: string, key: string, version: number) => get<ConfigVersionView>(`/config/versions/${seg(kind)}/${seg(key)}/${seg(version)}`),
+  diff: (kind: string, key: string, a: number, b: number) => get<ConfigDiffView>(`/config/versions/${seg(kind)}/${seg(key)}/diff`, { a, b }),
+  activateVersion: (kind: string, key: string, version: number, reauth: Reauth) =>
+    request<ConfigVersionView>("POST", `/config/versions/${seg(kind)}/${seg(key)}/${seg(version)}/activate`, undefined, { confirm: true, ...reauth }),
+  discardVersion: (kind: string, key: string, version: number, reauth: Reauth) =>
+    request<ConfigVersionView>("POST", `/config/versions/${seg(kind)}/${seg(key)}/${seg(version)}/discard`, undefined, { ...reauth }),
+  rollback: (kind: string, key: string, toVersion: number, reauth: Reauth) =>
+    request<ConfigVersionView>("POST", `/config/versions/${seg(kind)}/${seg(key)}/rollback`, undefined, { to_version: toVersion, confirm: true, ...reauth }),
 };

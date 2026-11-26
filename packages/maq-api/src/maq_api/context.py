@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -35,6 +36,8 @@ from maq_api.status import EventCategory, Severity
 from maq_core.config import AppConfig, ConfigError, load_config
 from maq_core.safety import RefusalRecord
 from maq_risk.kill_switch import KillSwitch
+
+log = logging.getLogger(__name__)
 
 PREFERENCES_KEY = "preferences"
 
@@ -260,6 +263,14 @@ class AppContext:
                     f"database schema is at {current or 'none'}, this build needs {head}: "
                     "run `maq-api db upgrade` (the migrate service) first"
                 )
+        imported: int | None = None
+        try:  # v03.5.0: the current AI configuration as versioned documents (once; idempotent)
+            from maq_api.services import ai_profiles
+
+            with self.database.session() as session:
+                imported = ai_profiles.import_all(session, self.settings.project_root)
+        except Exception:  # without the rows the analysis behaves exactly as before
+            log.exception("could not import the current AI configuration")
         with self.database.session() as session:
             self.monitor.set_instruments(tuple(self.preferences(session).instruments))
             self.sync_agents(session)
@@ -273,7 +284,7 @@ class AppContext:
                 f"maq-api {self.build.build} started (monitoring and analysis only, execution DISABLED)",
                 details={"database": self.database.backend, "commit": self.build.commit,
                          "branch": self.build.branch, "interrupted_requests": interrupted,
-                         "ai_costs_updated": costed},
+                         "ai_costs_updated": costed, "ai_config_imported": imported},
             )  # fmt: skip
 
     def agent_definitions(self, session: Session) -> list[AgentDefinition]:

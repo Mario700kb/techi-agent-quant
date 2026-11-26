@@ -142,6 +142,9 @@ export function SettingsTabs() {
   const tabs = [
     { to: "/settings", label: "General & read-only config" },
     { to: "/settings/ai-providers", label: "AI providers" },
+    { to: "/settings/ai-models", label: "AI models" },
+    { to: "/settings/ai-profiles", label: "AI profiles" },
+    { to: "/settings/config-history", label: "Configuration history" },
     { to: "/settings/mt5-accounts", label: "MT5 accounts" },
   ];
   return (

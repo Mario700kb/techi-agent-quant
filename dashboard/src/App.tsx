@@ -4,8 +4,11 @@ import { EmptyState } from "./components/ui";
 import { AuthGate } from "./lib/auth";
 import { PreferencesProvider } from "./lib/preferences";
 import { AgentsPage } from "./pages/Agents";
+import { AiModelsPage } from "./pages/AiModels";
+import { AiProfilesPage } from "./pages/AiProfiles";
 import { AiProvidersPage } from "./pages/AiProviders";
 import { ControlPage } from "./pages/Control";
+import { ConfigHistoryPage } from "./pages/ConfigHistory";
 import { FactoryPage } from "./pages/Factory";
 import { HealthPage } from "./pages/Health";
 import { Mt5Page } from "./pages/Mt5";
@@ -39,6 +42,9 @@ export function App() {
           <Route path="/health" element={<HealthPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/settings/ai-providers" element={<AiProvidersPage />} />
+          <Route path="/settings/ai-models" element={<AiModelsPage />} />
+          <Route path="/settings/ai-profiles" element={<AiProfilesPage />} />
+          <Route path="/settings/config-history" element={<ConfigHistoryPage />} />
           <Route path="/settings/mt5-accounts" element={<Mt5AccountsPage />} />
           <Route path="*" element={<EmptyState title="Page not found" />} />
         </Routes>

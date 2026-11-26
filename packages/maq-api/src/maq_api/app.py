@@ -28,6 +28,7 @@ from maq_api.ea import service as ea_service
 from maq_api.factory import lifecycle as factory_lifecycle
 from maq_api.logging_setup import RequestContextMiddleware
 from maq_api.routes import (
+    ai_config,
     analysis,
     auth,
     config_center,
@@ -117,6 +118,17 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/test"),
         ("POST", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/key/delete"),
         ("POST", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/delete"),
+        # v03.5.0 AI Models / AI Profiles / Configuration history: reauth on every write; new
+        # versions only (never a broker, never a provider call unless the gated billed test)
+        ("POST", f"{API_PREFIX}/config/ai-models"),
+        ("PUT", f"{API_PREFIX}/config/ai-models/{{key}}"),
+        ("POST", f"{API_PREFIX}/config/ai-models/{{key}}/test"),
+        ("POST", f"{API_PREFIX}/config/ai-profiles/{{key}}"),
+        ("POST", f"{API_PREFIX}/config/ai-profiles/{{key}}/activate"),
+        ("POST", f"{API_PREFIX}/config/ai-prompts/{{key}}"),
+        ("POST", f"{API_PREFIX}/config/versions/{{kind}}/{{key}}/{{version}}/activate"),
+        ("POST", f"{API_PREFIX}/config/versions/{{kind}}/{{key}}/{{version}}/discard"),
+        ("POST", f"{API_PREFIX}/config/versions/{{kind}}/{{key}}/rollback"),
     }
 )
 
@@ -306,6 +318,7 @@ def create_app(
         settings.router,
         operator.router,
         config_center.router,
+        ai_config.router,
         mt5_accounts.router,
         factory.router,
         strategy_router.router,

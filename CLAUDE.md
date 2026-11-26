@@ -305,6 +305,26 @@ code reads, add it to the schema too.
   billed cut-off/refusal keeps its tokens (`ProviderOutputError.usage`). The direct DeepSeek API gets
   `request_defaults.thinking` as `thinking.type` (NVIDIA as `chat_template_kwargs.thinking`).
 
+### AI configuration from the UI (v03.5.0, branch techi/v0350-aiconfig; migration `0016_ai_model_registry`)
+- `services/config_versions.py`: generic versioned documents (`config_versions`; immutable content + sha256,
+  ORM listeners + triggers; statuses pending/active/superseded/published/discarded; one active per document).
+  Writes: validate -> permission -> new version -> audit (`config.version_*`, with the diff). Rollback = a NEW
+  version copying a previously applied one (re-validated). Never edit or delete a version row.
+- `services/ai_registry.py` (kind `ai_model`): provider/model, capabilities (descriptive only), timeout, retries
+  (RECORDED ONLY: the live pipeline keeps `max_retries=0`, one call per agent), pricing (a layer of
+  `ai_costs.prices`: default < registry < operator override), USD budgets (daily/monthly, checked in
+  `AnalysisService.usage_limits` next to the call limits; a budget needs a price; a billed call without an
+  estimate makes it uncheckable = refused), enabled, roles. The research generator still reads ONLY the reviewed
+  `research_models.yaml`; `research_options`/`research_entry_yaml` only list/export (status unverified).
+- `services/ai_profiles.py`: prompts (`ai_prompt`, shipped prompt imported as v1), profiles (`ai_profile`),
+  live selection (`ai_profile_selection`/`live`, activation = confirm + reauth). Default = "Current
+  (imported)": account model, shipped prompt, fusion_config.yaml unchanged (byte-identical bodies,
+  `test_ai_config.py::TestByteIdenticalRequests`). Fusion overrides are bounded (>= 2 agreeing agents, regime
+  ratio >= 0.66) and merged for the MT5 engine only; profiles hold no risk, lock, gate or call-limit field.
+- The start-up import (`ai_profiles.import_all`, no operator, one `config.versions_imported` audit entry) runs
+  once; without the rows the analysis behaves as before. The model connection test is free (models list);
+  a billed test needs `confirm_paid`, fresh password + code, the paid gates and the budget (UI does not offer it).
+
 ### Strategy Factory SF-1 (2026-11-23; docs/phase-3/SF_0_AUDIT.md, SF_1_FORMAT_REGISTRY.md)
 - Research only: `maq_api.factory` (format `techi-strategy/1`, registry, spread profile) and
   `routes/factory.py` never backtest, open PAPER or reach a broker. A strategy is a declarative
@@ -312,6 +332,7 @@ code reads, add it to the schema too.
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
 - Migration head is 0015_strategy_lifecycle (v03.5.0, below), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head is 0016_ai_model_registry (v03.5.0, config_versions; down_revision 0013); before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter

@@ -219,5 +219,12 @@
   "day mean ATR14 / median of the previous 20 complete days: < 0.8 low, > 1.25 high",
   "lot size from the risk budget and stop distance; an LLM volume can only shrink it; a failed size never falls back to a default lot",
   "needs MT5 tools on the Windows machine; not part of Phase 2 analysis",
-  "deterministic reconstruction of the recorded trial (all run digests reproduced): metrics derived from it, never the original trial output"
+  "deterministic reconstruction of the recorded trial (all run digests reproduced): metrics derived from it, never the original trial output",
+  "recorded only: the live analysis keeps one call per agent with no retries (max_retries=0); a non-zero value needs a reviewed ADR amendment",
+  "no enabled {provider} AI account: nothing was checked (Settings → AI Providers)",
+  "switched off in the active AI profile '{name}'",
+  "{model} is disabled in AI Models",
+  "listed by the provider",
+  "not in the provider's model list",
+  "a free check cannot prove it"
 ]

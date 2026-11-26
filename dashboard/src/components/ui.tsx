@@ -295,26 +295,28 @@ const HIDE: Record<NonNullable<Column<unknown>["hideBelow"]>, string> = {
   lg: "hidden lg:table-cell",
 };
 
-export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, selectedKey }: {
+export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, sticky, selected }: {
   rows: T[];
   columns: Column<T>[];
   rowKey: (row: T) => string;
   empty?: ReactNode;
   onRowClick?: (row: T) => void;
   dense?: boolean;
-  /** The selected row (highlighted, aria-selected). */
-  selectedKey?: string | null;
+  /** Sticky header inside a height-limited scroll area (long configuration tables). */
+  sticky?: boolean;
+  /** Key of the highlighted (selected) row. */
+  selected?: string | null;
 }) {
   const tr = useTr();
   const t = useT();
   if (rows.length === 0) return <>{empty ?? <EmptyState title="Nothing recorded yet" />}</>;
   return (
-    <div className="max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:thin]" role="region" aria-label={t("Scrollable table")} tabIndex={0}>
+    <div className={cx("max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:thin]", sticky && "max-h-[70vh] overflow-y-auto")} role="region" aria-label={t("Scrollable table")} tabIndex={0}>
       <table className="w-full min-w-full border-collapse text-sm">
         <thead>
           <tr className="sticky top-0 z-[1] border-b border-line bg-surface text-left text-xs text-ink-3">
             {columns.map((column) => (
-              <th key={column.key} scope="col" className={cx("whitespace-nowrap px-3 py-2 font-medium", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow])}>
+              <th key={column.key} scope="col" className={cx("whitespace-nowrap px-3 py-2 font-medium", sticky && "sticky top-0 z-10 bg-surface shadow-[inset_0_-1px_0_var(--color-line)]", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow])}>
                 {tr(column.header)}
               </th>
             ))}
@@ -327,9 +329,9 @@ export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, 
               onClick={onRowClick ? () => onRowClick(row) : undefined}
               onKeyDown={onRowClick ? (event) => { if (event.key === "Enter") onRowClick(row); } : undefined}
               tabIndex={onRowClick ? 0 : undefined}
-              aria-selected={selectedKey !== undefined ? rowKey(row) === selectedKey : undefined}
+              aria-selected={selected !== undefined ? selected === rowKey(row) : undefined}
               className={cx(onRowClick && "cursor-pointer hover:bg-surface-2 focus:bg-surface-2 focus:outline-none",
-                selectedKey !== undefined && rowKey(row) === selectedKey && "bg-surface-2 shadow-[inset_2px_0_0_var(--accent)]")}
+                selected !== undefined && selected === rowKey(row) && "bg-surface-2 shadow-[inset_2px_0_0_var(--accent)]")}
             >
               {columns.map((column) => (
                 <td key={column.key} className={cx("px-3 align-middle text-ink-2", column.wrap ? "min-w-[12rem] [overflow-wrap:anywhere]" : "whitespace-nowrap", dense ? "py-1.5" : "py-2.5", column.align === "right" && "text-right", column.align === "center" && "text-center", column.hideBelow && HIDE[column.hideBelow], column.className)}>

@@ -1722,3 +1722,219 @@ export interface EaEquity {
   live: { t: string; equity: number; balance: number | null; unrealized_pnl: number | null } | null;
 }
 export interface EaControlOutcome { action: string; delivered: boolean; event: EaEvent; effects: EaEffects; gateway: { status: number; error?: string; code?: string; detail?: string } | null }
+// ---------------------------------------------------------------- v03.5.0 AI Models / AI Profiles / history
+export type AiSlot = "gpt" | "claude" | "gemini" | "deepseek";
+
+export interface AiModelCapabilities {
+  structured_output: boolean | null;
+  reasoning_effort_levels: string[];
+  thinking_mode: string;
+  max_input_tokens: number | null;
+  max_output_tokens: number | null;
+}
+
+export interface AiModelPricing {
+  currency: "USD";
+  input_per_mtok: number;
+  output_per_mtok: number;
+  cache_read_per_mtok: number | null;
+  cache_write_per_mtok: number | null;
+  source: string | null;
+  verified_on: string | null;
+  verified: boolean;
+}
+
+/** The registry entry document (techi-ai-model/1) as it is saved. */
+export interface AiModelEntry {
+  format?: "techi-ai-model/1";
+  provider: AiSlot;
+  model_id: string;
+  display_name: string;
+  aliases: string[];
+  enabled: boolean;
+  capabilities: AiModelCapabilities;
+  request: { timeout_seconds: number | null; max_retries: number };
+  pricing: AiModelPricing | null;
+  budgets: { daily_usd: number | null; monthly_usd: number | null };
+  roles: string[];
+  research_capable: boolean;
+  notes: string;
+}
+
+export interface AiBudgetPeriod {
+  limit_usd: number | null;
+  spent_usd: number;
+  calls: number;
+  unpriced_calls: number;
+  reached: boolean;
+}
+
+export interface AiModelTestResult {
+  kind: "free" | "paid";
+  state: "yes" | "no" | "unverified";
+  detail: string;
+  prompt_sent: boolean;
+  cost_usd?: number;
+  latency_ms?: number | null;
+  authenticated?: { state: string; detail: string };
+  reachable?: { state: string; detail: string };
+  model_accessible?: { state: string; detail: string };
+  at?: string;
+}
+
+export interface AiModelView extends AiModelEntry {
+  key: string;
+  version: number | null;
+  updated_at: string | null;
+  effective_price: { input_per_mtok: number; output_per_mtok: number; source: string } | null;
+  budget: { daily: AiBudgetPeriod; monthly: AiBudgetPeriod };
+  account_default: boolean;
+  retry_note: string | null;
+  last_test: AiModelTestResult | null;
+}
+
+export interface AiResearchOption {
+  key: string;
+  model_id: string;
+  display_name: string;
+  provider: string;
+  pricing: AiModelPricing;
+  review_state: string;
+  preregistrable: boolean;
+}
+
+export interface AiModelsView {
+  models: AiModelView[];
+  providers: AiSlot[];
+  roles: string[];
+  effort_levels: string[];
+  thinking_modes: string[];
+  max_retries_bound: number;
+  retry_policy: string;
+  research_options: AiResearchOption[];
+  reauth_expires_at: string | null;
+  reauth_window_seconds: number;
+}
+
+export interface AiResearchExport {
+  exportable: boolean;
+  issues: string[];
+  yaml: string | null;
+}
+
+export type ConfigVersionStatus = "pending" | "active" | "superseded" | "published" | "discarded";
+
+export interface ConfigVersionView {
+  kind: string;
+  key: string;
+  version: number;
+  status: ConfigVersionStatus;
+  sha256: string;
+  parent_version: number | null;
+  note: string | null;
+  created_at: string | null;
+  created_by: string | null;
+  decided_at: string | null;
+  decided_by: string | null;
+  content?: Record<string, unknown>;
+}
+
+export interface ConfigDocumentSummary {
+  key: string;
+  versions: number;
+  latest_version: number;
+  active_version: number | null;
+  pending_versions: number[];
+  updated_at: string | null;
+}
+
+export interface ConfigKindsView {
+  kinds: Array<{ kind: string; mode: "single" | "library"; label: string; documents: ConfigDocumentSummary[] }>;
+  reauth_expires_at: string | null;
+  reauth_window_seconds: number;
+}
+
+export interface ConfigHistoryView {
+  kind: string;
+  key: string;
+  mode: "single" | "library";
+  versions: ConfigVersionView[];
+}
+
+export interface ConfigDiffChange {
+  path: string;
+  op: "added" | "removed" | "changed";
+  old: unknown;
+  new: unknown;
+  lines?: string[];
+}
+
+export interface ConfigDiffView {
+  kind: string;
+  key: string;
+  from: ConfigVersionView;
+  to: ConfigVersionView;
+  changes: ConfigDiffChange[];
+}
+
+export interface AiPromptRef { key: string; version: number }
+
+export interface AiSlotSettings {
+  enabled: boolean;
+  role: "research_analyst";
+  model: string; // "account_default" or a registry key
+  prompt: "builtin" | AiPromptRef;
+}
+
+export interface AiThresholds { strong_buy: number; buy: number; sell: number; strong_sell: number }
+
+export interface AiFusionOverrides {
+  weights: Partial<Record<AiSlot, number>> | null;
+  min_agreeing_agents: number | null;
+  thresholds: AiThresholds | null;
+  regime_min_agreement_ratio: number | null;
+}
+
+export interface AiProfileContent {
+  format?: "techi-ai-profile/1";
+  name: string;
+  style: "imported" | "scalping" | "intraday" | "swing" | "custom";
+  description: string;
+  slots: Record<AiSlot, AiSlotSettings>;
+  fusion: AiFusionOverrides | null;
+  scheduler: { schedule_profile: "mt5" | "binance_spot" | null; mode: string | null; settings: Record<string, string | number | boolean | null> };
+  context: { expiration_minutes: number | null };
+}
+
+export interface AiPromptVersionView extends ConfigVersionView {
+  origin: string | null;
+  chars: number;
+  text: string | null;
+}
+
+export interface AiProfilesView {
+  live: {
+    key: string;
+    version: number | null;
+    name: string;
+    style: string;
+    sha256: string;
+    selection_version: number | null;
+    slots: Record<string, { enabled: boolean; model: string; prompt_ref: AiPromptRef | null }>;
+    fusion_patch: Record<string, unknown> | null;
+    is_default: boolean;
+    scheduler: Record<string, unknown>;
+    context_expiration_minutes: number | null;
+  };
+  selection: ConfigVersionView | null;
+  profiles: Array<ConfigDocumentSummary & { latest: Omit<ConfigVersionView, "content"> & { content: AiProfileContent }; live_version: number | null }>;
+  prompts: Array<ConfigDocumentSummary & { versions_list: AiPromptVersionView[] }>;
+  slots: AiSlot[];
+  floors: { min_agreeing_agents: number; regime_min_agreement_ratio: number };
+  not_editable: string[];
+  account_models: Partial<Record<AiSlot, string | null>>;
+  models: Array<{ key: string; provider: string; model_id: string; display_name: string; enabled: boolean; roles: string[] }>;
+  fusion_file: { weights: Record<string, number>; thresholds: AiThresholds & Record<string, number>; min_agreeing_agents: number; regime_min_agreement_ratio: number } | null;
+  reauth_expires_at: string | null;
+  reauth_window_seconds: number;
+}
