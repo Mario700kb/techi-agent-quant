@@ -22,6 +22,16 @@ release reports.
 - No EA installed in the production terminal; no EA portfolio exists in production (`ea_portfolios` = 0).
 - Strategy Factory unchanged: 23 versions, 134 trials, 4 campaigns, no qualified candidate, DSR N 270.
 
+## v03.5.1 (PREPARED on the release line `techi/v0351-release`; NOT built, NOT deployed)
+
+- Port of `techi/v0350` `65f62c9` (experimental PAPER risk 0.25 % default) and of `techi/v0351-promotion`
+  (`403f788..38a957e`) without the engine-only files.
+- Contents: the strategy promotion pipeline, migration `0018_strategy_promotion` (downgrade guard
+  `MAQ_ALLOW_DROP_STRATEGY_PROMOTION=<datasets>+<requests>+<decisions>`), the operator decisions OD-P1..OD-P4 at their
+  defaults, and the OD-P5 procedure. See docs/phase-3/RELEASE_NOTES_v0351.md.
+- On this build the hold-out evaluation refuses (`promotion.engine_not_in_build`: the image has no research engine).
+  Production v03.5.0 (below) is unchanged.
+
 ## Confirmed functional gaps (production v03.5.0; not cosmetic)
 
 - No hold-out evaluation engine (request is recordable, nothing evaluates), no protected hold-out dataset integration,
