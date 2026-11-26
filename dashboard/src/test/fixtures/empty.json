@@ -411,11 +411,6 @@
     "by_day": [
       {
         "calls": 0,
-        "day": "2026-10-27",
-        "usd": 0.0
-      },
-      {
-        "calls": 0,
         "day": "2026-10-28",
         "usd": 0.0
       },
@@ -558,12 +553,24 @@
         "calls": 0,
         "day": "2026-11-25",
         "usd": 0.0
+      },
+      {
+        "calls": 0,
+        "day": "2026-11-26",
+        "usd": 0.0
       }
     ],
     "by_model": [],
     "currency": "USD",
     "latest": [],
     "prices": [
+      {
+        "input_per_mtok": 8.0,
+        "model": "claude-fable-5-2",
+        "output_per_mtok": 40.0,
+        "source": "default",
+        "used": false
+      },
       {
         "input_per_mtok": 4.0,
         "model": "claude-opus-5-5",
@@ -745,7 +752,7 @@
       "detail": null,
       "last": null,
       "operation": null,
-      "since": "2026-11-25T16:35:49.056288+00:00",
+      "since": "2026-11-26T02:03:31.446527+00:00",
       "started_at": null,
       "state": "idle"
     },
@@ -781,6 +788,947 @@
     "accounts": [],
     "reauth_expires_at": null,
     "reauth_window_seconds": 300
+  },
+  "config/ai-models": {
+    "effort_levels": [
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ],
+    "max_retries_bound": 2,
+    "models": [
+      {
+        "account_default": false,
+        "aliases": [],
+        "budget": {
+          "daily": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          },
+          "monthly": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          }
+        },
+        "budgets": {
+          "daily_usd": null,
+          "monthly_usd": null
+        },
+        "capabilities": {
+          "max_input_tokens": 1000000,
+          "max_output_tokens": 128000,
+          "reasoning_effort_levels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "structured_output": true,
+          "thinking_mode": "adaptive_always_on"
+        },
+        "display_name": "Claude Fable 5.2",
+        "effective_price": {
+          "input_per_mtok": 8.0,
+          "output_per_mtok": 40.0,
+          "source": "default"
+        },
+        "enabled": true,
+        "format": "techi-ai-model/1",
+        "key": "claude.claude-fable-5-2",
+        "last_test": null,
+        "model_id": "claude-fable-5-2",
+        "notes": "imported from factory/research_models.yaml (reviewed)",
+        "pricing": {
+          "cache_read_per_mtok": 0.2,
+          "cache_write_per_mtok": 10.0,
+          "currency": "USD",
+          "input_per_mtok": 8.0,
+          "output_per_mtok": 40.0,
+          "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+          "verified": true,
+          "verified_on": "2026-11-25"
+        },
+        "provider": "claude",
+        "request": {
+          "max_retries": 0,
+          "timeout_seconds": null
+        },
+        "research_capable": true,
+        "retry_note": null,
+        "roles": [
+          "analysis:claude",
+          "research_generator"
+        ],
+        "updated_at": "2026-11-26T02:03:31.541563+00:00",
+        "version": 1
+      },
+      {
+        "account_default": false,
+        "aliases": [],
+        "budget": {
+          "daily": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          },
+          "monthly": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          }
+        },
+        "budgets": {
+          "daily_usd": null,
+          "monthly_usd": null
+        },
+        "capabilities": {
+          "max_input_tokens": 1000000,
+          "max_output_tokens": 128000,
+          "reasoning_effort_levels": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "structured_output": true,
+          "thinking_mode": "adaptive_always_on"
+        },
+        "display_name": "Claude Opus 5.5",
+        "effective_price": {
+          "input_per_mtok": 4.0,
+          "output_per_mtok": 20.0,
+          "source": "default"
+        },
+        "enabled": true,
+        "format": "techi-ai-model/1",
+        "key": "claude.claude-opus-5-5",
+        "last_test": null,
+        "model_id": "claude-opus-5-5",
+        "notes": "imported from factory/research_models.yaml (reviewed)",
+        "pricing": {
+          "cache_read_per_mtok": 0.2,
+          "cache_write_per_mtok": 5.0,
+          "currency": "USD",
+          "input_per_mtok": 4.0,
+          "output_per_mtok": 20.0,
+          "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+          "verified": true,
+          "verified_on": "2026-11-25"
+        },
+        "provider": "claude",
+        "request": {
+          "max_retries": 0,
+          "timeout_seconds": null
+        },
+        "research_capable": true,
+        "retry_note": null,
+        "roles": [
+          "analysis:claude",
+          "research_generator"
+        ],
+        "updated_at": "2026-11-26T02:03:31.544830+00:00",
+        "version": 1
+      },
+      {
+        "account_default": false,
+        "aliases": [],
+        "budget": {
+          "daily": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          },
+          "monthly": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          }
+        },
+        "budgets": {
+          "daily_usd": null,
+          "monthly_usd": null
+        },
+        "capabilities": {
+          "max_input_tokens": null,
+          "max_output_tokens": null,
+          "reasoning_effort_levels": [],
+          "structured_output": null,
+          "thinking_mode": "unknown"
+        },
+        "display_name": "claude-sonnet-5-5",
+        "effective_price": {
+          "input_per_mtok": 2.0,
+          "output_per_mtok": 10.0,
+          "source": "default"
+        },
+        "enabled": true,
+        "format": "techi-ai-model/1",
+        "key": "claude.claude-sonnet-5-5",
+        "last_test": null,
+        "model_id": "claude-sonnet-5-5",
+        "notes": "imported from the analysis price table",
+        "pricing": {
+          "cache_read_per_mtok": null,
+          "cache_write_per_mtok": null,
+          "currency": "USD",
+          "input_per_mtok": 2.0,
+          "output_per_mtok": 10.0,
+          "source": "services/ai_costs.py DEFAULT_PRICES (list price as of 2026-11-25; check the provider's pricing page)",
+          "verified": false,
+          "verified_on": null
+        },
+        "provider": "claude",
+        "request": {
+          "max_retries": 0,
+          "timeout_seconds": null
+        },
+        "research_capable": false,
+        "retry_note": null,
+        "roles": [
+          "analysis:claude"
+        ],
+        "updated_at": "2026-11-26T02:03:31.546476+00:00",
+        "version": 1
+      },
+      {
+        "account_default": false,
+        "aliases": [],
+        "budget": {
+          "daily": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          },
+          "monthly": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          }
+        },
+        "budgets": {
+          "daily_usd": null,
+          "monthly_usd": null
+        },
+        "capabilities": {
+          "max_input_tokens": null,
+          "max_output_tokens": null,
+          "reasoning_effort_levels": [],
+          "structured_output": null,
+          "thinking_mode": "unknown"
+        },
+        "display_name": "deepseek-ai/deepseek-v3.2",
+        "effective_price": null,
+        "enabled": true,
+        "format": "techi-ai-model/1",
+        "key": "deepseek.deepseek-ai_deepseek-v3.2",
+        "last_test": null,
+        "model_id": "deepseek-ai/deepseek-v3.2",
+        "notes": "imported: the provider's default model (no price known)",
+        "pricing": null,
+        "provider": "deepseek",
+        "request": {
+          "max_retries": 0,
+          "timeout_seconds": null
+        },
+        "research_capable": false,
+        "retry_note": null,
+        "roles": [
+          "analysis:deepseek"
+        ],
+        "updated_at": "2026-11-26T02:03:31.548335+00:00",
+        "version": 1
+      },
+      {
+        "account_default": false,
+        "aliases": [],
+        "budget": {
+          "daily": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          },
+          "monthly": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          }
+        },
+        "budgets": {
+          "daily_usd": null,
+          "monthly_usd": null
+        },
+        "capabilities": {
+          "max_input_tokens": null,
+          "max_output_tokens": null,
+          "reasoning_effort_levels": [],
+          "structured_output": null,
+          "thinking_mode": "unknown"
+        },
+        "display_name": "deepseek-flash",
+        "effective_price": {
+          "input_per_mtok": 0.3,
+          "output_per_mtok": 1.2,
+          "source": "default"
+        },
+        "enabled": true,
+        "format": "techi-ai-model/1",
+        "key": "deepseek.deepseek-flash",
+        "last_test": null,
+        "model_id": "deepseek-flash",
+        "notes": "imported from the analysis price table",
+        "pricing": {
+          "cache_read_per_mtok": null,
+          "cache_write_per_mtok": null,
+          "currency": "USD",
+          "input_per_mtok": 0.3,
+          "output_per_mtok": 1.2,
+          "source": "services/ai_costs.py DEFAULT_PRICES (list price as of 2026-11-25; check the provider's pricing page)",
+          "verified": false,
+          "verified_on": null
+        },
+        "provider": "deepseek",
+        "request": {
+          "max_retries": 0,
+          "timeout_seconds": null
+        },
+        "research_capable": false,
+        "retry_note": null,
+        "roles": [
+          "analysis:deepseek"
+        ],
+        "updated_at": "2026-11-26T02:03:31.550138+00:00",
+        "version": 1
+      },
+      {
+        "account_default": false,
+        "aliases": [],
+        "budget": {
+          "daily": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          },
+          "monthly": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          }
+        },
+        "budgets": {
+          "daily_usd": null,
+          "monthly_usd": null
+        },
+        "capabilities": {
+          "max_input_tokens": null,
+          "max_output_tokens": null,
+          "reasoning_effort_levels": [],
+          "structured_output": null,
+          "thinking_mode": "unknown"
+        },
+        "display_name": "gemini-2.5-flash",
+        "effective_price": {
+          "input_per_mtok": 0.3,
+          "output_per_mtok": 2.5,
+          "source": "default"
+        },
+        "enabled": true,
+        "format": "techi-ai-model/1",
+        "key": "gemini.gemini-2.5-flash",
+        "last_test": null,
+        "model_id": "gemini-2.5-flash",
+        "notes": "imported from the analysis price table",
+        "pricing": {
+          "cache_read_per_mtok": null,
+          "cache_write_per_mtok": null,
+          "currency": "USD",
+          "input_per_mtok": 0.3,
+          "output_per_mtok": 2.5,
+          "source": "services/ai_costs.py DEFAULT_PRICES (list price as of 2026-11-25; check the provider's pricing page)",
+          "verified": false,
+          "verified_on": null
+        },
+        "provider": "gemini",
+        "request": {
+          "max_retries": 0,
+          "timeout_seconds": null
+        },
+        "research_capable": false,
+        "retry_note": null,
+        "roles": [
+          "analysis:gemini"
+        ],
+        "updated_at": "2026-11-26T02:03:31.552011+00:00",
+        "version": 1
+      },
+      {
+        "account_default": false,
+        "aliases": [],
+        "budget": {
+          "daily": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          },
+          "monthly": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          }
+        },
+        "budgets": {
+          "daily_usd": null,
+          "monthly_usd": null
+        },
+        "capabilities": {
+          "max_input_tokens": null,
+          "max_output_tokens": null,
+          "reasoning_effort_levels": [],
+          "structured_output": null,
+          "thinking_mode": "unknown"
+        },
+        "display_name": "gemini-3.8-flash",
+        "effective_price": {
+          "input_per_mtok": 0.75,
+          "output_per_mtok": 3.75,
+          "source": "default"
+        },
+        "enabled": true,
+        "format": "techi-ai-model/1",
+        "key": "gemini.gemini-3.8-flash",
+        "last_test": null,
+        "model_id": "gemini-3.8-flash",
+        "notes": "imported from the analysis price table",
+        "pricing": {
+          "cache_read_per_mtok": null,
+          "cache_write_per_mtok": null,
+          "currency": "USD",
+          "input_per_mtok": 0.75,
+          "output_per_mtok": 3.75,
+          "source": "services/ai_costs.py DEFAULT_PRICES (list price as of 2026-11-25; check the provider's pricing page)",
+          "verified": false,
+          "verified_on": null
+        },
+        "provider": "gemini",
+        "request": {
+          "max_retries": 0,
+          "timeout_seconds": null
+        },
+        "research_capable": false,
+        "retry_note": null,
+        "roles": [
+          "analysis:gemini"
+        ],
+        "updated_at": "2026-11-26T02:03:31.553734+00:00",
+        "version": 1
+      },
+      {
+        "account_default": false,
+        "aliases": [],
+        "budget": {
+          "daily": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          },
+          "monthly": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          }
+        },
+        "budgets": {
+          "daily_usd": null,
+          "monthly_usd": null
+        },
+        "capabilities": {
+          "max_input_tokens": null,
+          "max_output_tokens": null,
+          "reasoning_effort_levels": [],
+          "structured_output": null,
+          "thinking_mode": "unknown"
+        },
+        "display_name": "gemini-4-hydrogen",
+        "effective_price": {
+          "input_per_mtok": 1.5,
+          "output_per_mtok": 7.5,
+          "source": "default"
+        },
+        "enabled": true,
+        "format": "techi-ai-model/1",
+        "key": "gemini.gemini-4-hydrogen",
+        "last_test": null,
+        "model_id": "gemini-4-hydrogen",
+        "notes": "imported from the analysis price table",
+        "pricing": {
+          "cache_read_per_mtok": null,
+          "cache_write_per_mtok": null,
+          "currency": "USD",
+          "input_per_mtok": 1.5,
+          "output_per_mtok": 7.5,
+          "source": "services/ai_costs.py DEFAULT_PRICES (list price as of 2026-11-25; check the provider's pricing page)",
+          "verified": false,
+          "verified_on": null
+        },
+        "provider": "gemini",
+        "request": {
+          "max_retries": 0,
+          "timeout_seconds": null
+        },
+        "research_capable": false,
+        "retry_note": null,
+        "roles": [
+          "analysis:gemini"
+        ],
+        "updated_at": "2026-11-26T02:03:31.555359+00:00",
+        "version": 1
+      },
+      {
+        "account_default": false,
+        "aliases": [],
+        "budget": {
+          "daily": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          },
+          "monthly": {
+            "calls": 0,
+            "limit_usd": null,
+            "reached": false,
+            "spent_usd": 0,
+            "unpriced_calls": 0
+          }
+        },
+        "budgets": {
+          "daily_usd": null,
+          "monthly_usd": null
+        },
+        "capabilities": {
+          "max_input_tokens": null,
+          "max_output_tokens": null,
+          "reasoning_effort_levels": [],
+          "structured_output": null,
+          "thinking_mode": "unknown"
+        },
+        "display_name": "gpt-6.1-terra",
+        "effective_price": {
+          "input_per_mtok": 1.0,
+          "output_per_mtok": 5.0,
+          "source": "default"
+        },
+        "enabled": true,
+        "format": "techi-ai-model/1",
+        "key": "gpt.gpt-6.1-terra",
+        "last_test": null,
+        "model_id": "gpt-6.1-terra",
+        "notes": "imported from the analysis price table",
+        "pricing": {
+          "cache_read_per_mtok": null,
+          "cache_write_per_mtok": null,
+          "currency": "USD",
+          "input_per_mtok": 1.0,
+          "output_per_mtok": 5.0,
+          "source": "services/ai_costs.py DEFAULT_PRICES (list price as of 2026-11-25; check the provider's pricing page)",
+          "verified": false,
+          "verified_on": null
+        },
+        "provider": "gpt",
+        "request": {
+          "max_retries": 0,
+          "timeout_seconds": null
+        },
+        "research_capable": false,
+        "retry_note": null,
+        "roles": [
+          "analysis:gpt"
+        ],
+        "updated_at": "2026-11-26T02:03:31.556948+00:00",
+        "version": 1
+      }
+    ],
+    "providers": [
+      "claude",
+      "gpt",
+      "gemini",
+      "deepseek"
+    ],
+    "reauth_expires_at": null,
+    "reauth_window_seconds": 300,
+    "research_options": [
+      {
+        "display_name": "Claude Fable 5.2",
+        "key": "claude.claude-fable-5-2",
+        "model_id": "claude-fable-5-2",
+        "preregistrable": true,
+        "pricing": {
+          "cache_read_per_mtok": 0.2,
+          "cache_write_per_mtok": 10.0,
+          "currency": "USD",
+          "input_per_mtok": 8.0,
+          "output_per_mtok": 40.0,
+          "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+          "verified": true,
+          "verified_on": "2026-11-25"
+        },
+        "provider": "claude",
+        "review_state": "reviewed"
+      },
+      {
+        "display_name": "Claude Opus 5.5",
+        "key": "claude.claude-opus-5-5",
+        "model_id": "claude-opus-5-5",
+        "preregistrable": true,
+        "pricing": {
+          "cache_read_per_mtok": 0.2,
+          "cache_write_per_mtok": 5.0,
+          "currency": "USD",
+          "input_per_mtok": 4.0,
+          "output_per_mtok": 20.0,
+          "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+          "verified": true,
+          "verified_on": "2026-11-25"
+        },
+        "provider": "claude",
+        "review_state": "reviewed"
+      }
+    ],
+    "retry_policy": "recorded only: the live analysis keeps one call per agent with no retries (max_retries=0); a non-zero value needs a reviewed ADR amendment",
+    "roles": [
+      "analysis:claude",
+      "analysis:gpt",
+      "analysis:gemini",
+      "analysis:deepseek",
+      "research_generator"
+    ],
+    "thinking_modes": [
+      "unknown",
+      "none",
+      "optional",
+      "adaptive_always_on",
+      "budget"
+    ]
+  },
+  "config/ai-profiles": {
+    "account_models": {},
+    "floors": {
+      "min_agreeing_agents": 2,
+      "regime_min_agreement_ratio": 0.66
+    },
+    "fusion_file": {
+      "min_agreeing_agents": 2,
+      "regime_min_agreement_ratio": 0.66,
+      "thresholds": {
+        "buy": 0.35,
+        "sell": -0.35,
+        "strong_buy": 0.5,
+        "strong_sell": -0.5
+      },
+      "weights": {
+        "claude": 0.25,
+        "deepseek": 0.25,
+        "gemini": 0.25,
+        "gpt": 0.25
+      }
+    },
+    "live": {
+      "context_expiration_minutes": null,
+      "fusion_patch": null,
+      "is_default": true,
+      "key": "current-imported",
+      "name": "Current (imported)",
+      "scheduler": {
+        "mode": null,
+        "schedule_profile": null,
+        "settings": {}
+      },
+      "selection_version": 1,
+      "sha256": "7555158372d3718027c8a9904c40064045093078efa2ac29fbf98d68f448200b",
+      "slots": {
+        "claude": {
+          "enabled": true,
+          "model": "account_default",
+          "prompt_ref": null
+        },
+        "deepseek": {
+          "enabled": true,
+          "model": "account_default",
+          "prompt_ref": null
+        },
+        "gemini": {
+          "enabled": true,
+          "model": "account_default",
+          "prompt_ref": null
+        },
+        "gpt": {
+          "enabled": true,
+          "model": "account_default",
+          "prompt_ref": null
+        }
+      },
+      "style": "imported",
+      "version": 1
+    },
+    "models": [
+      {
+        "display_name": "Claude Fable 5.2",
+        "enabled": true,
+        "key": "claude.claude-fable-5-2",
+        "model_id": "claude-fable-5-2",
+        "provider": "claude",
+        "roles": [
+          "analysis:claude",
+          "research_generator"
+        ]
+      },
+      {
+        "display_name": "Claude Opus 5.5",
+        "enabled": true,
+        "key": "claude.claude-opus-5-5",
+        "model_id": "claude-opus-5-5",
+        "provider": "claude",
+        "roles": [
+          "analysis:claude",
+          "research_generator"
+        ]
+      },
+      {
+        "display_name": "claude-sonnet-5-5",
+        "enabled": true,
+        "key": "claude.claude-sonnet-5-5",
+        "model_id": "claude-sonnet-5-5",
+        "provider": "claude",
+        "roles": [
+          "analysis:claude"
+        ]
+      },
+      {
+        "display_name": "deepseek-ai/deepseek-v3.2",
+        "enabled": true,
+        "key": "deepseek.deepseek-ai_deepseek-v3.2",
+        "model_id": "deepseek-ai/deepseek-v3.2",
+        "provider": "deepseek",
+        "roles": [
+          "analysis:deepseek"
+        ]
+      },
+      {
+        "display_name": "deepseek-flash",
+        "enabled": true,
+        "key": "deepseek.deepseek-flash",
+        "model_id": "deepseek-flash",
+        "provider": "deepseek",
+        "roles": [
+          "analysis:deepseek"
+        ]
+      },
+      {
+        "display_name": "gemini-2.5-flash",
+        "enabled": true,
+        "key": "gemini.gemini-2.5-flash",
+        "model_id": "gemini-2.5-flash",
+        "provider": "gemini",
+        "roles": [
+          "analysis:gemini"
+        ]
+      },
+      {
+        "display_name": "gemini-3.8-flash",
+        "enabled": true,
+        "key": "gemini.gemini-3.8-flash",
+        "model_id": "gemini-3.8-flash",
+        "provider": "gemini",
+        "roles": [
+          "analysis:gemini"
+        ]
+      },
+      {
+        "display_name": "gemini-4-hydrogen",
+        "enabled": true,
+        "key": "gemini.gemini-4-hydrogen",
+        "model_id": "gemini-4-hydrogen",
+        "provider": "gemini",
+        "roles": [
+          "analysis:gemini"
+        ]
+      },
+      {
+        "display_name": "gpt-6.1-terra",
+        "enabled": true,
+        "key": "gpt.gpt-6.1-terra",
+        "model_id": "gpt-6.1-terra",
+        "provider": "gpt",
+        "roles": [
+          "analysis:gpt"
+        ]
+      }
+    ],
+    "not_editable": [
+      "execution locks",
+      "qualification policy",
+      "risk limits (limits.py)",
+      "paid gates",
+      "daily call limits"
+    ],
+    "profiles": [
+      {
+        "active_version": null,
+        "key": "current-imported",
+        "latest": {
+          "content": {
+            "context": {
+              "expiration_minutes": null
+            },
+            "description": "Production behaviour as it was before profiles: every agent on, the AI account's model, the shipped system prompt, fusion_config.yaml unchanged.",
+            "format": "techi-ai-profile/1",
+            "fusion": null,
+            "name": "Current (imported)",
+            "scheduler": {
+              "mode": null,
+              "schedule_profile": null,
+              "settings": {}
+            },
+            "slots": {
+              "claude": {
+                "enabled": true,
+                "model": "account_default",
+                "prompt": "builtin",
+                "role": "research_analyst"
+              },
+              "deepseek": {
+                "enabled": true,
+                "model": "account_default",
+                "prompt": "builtin",
+                "role": "research_analyst"
+              },
+              "gemini": {
+                "enabled": true,
+                "model": "account_default",
+                "prompt": "builtin",
+                "role": "research_analyst"
+              },
+              "gpt": {
+                "enabled": true,
+                "model": "account_default",
+                "prompt": "builtin",
+                "role": "research_analyst"
+              }
+            },
+            "style": "imported"
+          },
+          "created_at": "2026-11-26T02:03:31.561897+00:00",
+          "created_by": null,
+          "decided_at": null,
+          "decided_by": null,
+          "key": "current-imported",
+          "kind": "ai_profile",
+          "note": "production behaviour imported",
+          "parent_version": null,
+          "sha256": "7555158372d3718027c8a9904c40064045093078efa2ac29fbf98d68f448200b",
+          "status": "published",
+          "version": 1
+        },
+        "latest_version": 1,
+        "live_version": 1,
+        "pending_versions": [],
+        "updated_at": "2026-11-26T02:03:31.561897+00:00",
+        "versions": 1
+      }
+    ],
+    "prompts": [
+      {
+        "active_version": null,
+        "key": "analysis-system",
+        "latest_version": 1,
+        "pending_versions": [],
+        "updated_at": "2026-11-26T02:03:31.560084+00:00",
+        "versions": 1,
+        "versions_list": [
+          {
+            "chars": 2484,
+            "created_at": "2026-11-26T02:03:31.560084+00:00",
+            "created_by": null,
+            "decided_at": null,
+            "decided_by": null,
+            "key": "analysis-system",
+            "kind": "ai_prompt",
+            "note": "shipped system prompt imported unchanged",
+            "origin": "imported: agents/prompts/system_prompt.md",
+            "parent_version": null,
+            "sha256": "6e23cc35d643b1bdd19779227755953f652a8eb305fadbd2f234f0ab19ec424f",
+            "status": "published",
+            "text": "You are a senior quantitative trading analyst. Use the provided market snapshot to produce a single trading recommendation.\n\nCRITICAL RULES:\n- Output ONLY a valid JSON object. No markdown, no prose, no code fences, no comments.\n- Every field must have a concrete value - NO placeholders, NO variable names, NO descriptions as values.\n- `volume` MUST be a decimal number (e.g., 0.01, 0.1, 1.0) representing lot size. NEVER use text.\n- `confidence` MUST be a decimal between 0.0 and 1.0 (e.g., 0.65).\n- `stop_loss_pips` and `take_profit_pips` MUST be positive integers (e.g., 25, 50).\n- When the snapshot has `stop_units`, count `stop_loss_pips` and `take_profit_pips` in its `pip_size` (1 pip = `pip_size` in price; read `definition`). Never use another pip convention (for example 0.10 for gold). Use `atr14_pips` and `spread_pips` to size the stop for the timeframe; a stop below `minimum_stop_loss_pips` is not traded.\n- `rates` are COMPLETED bars of the timeframe. When present, `forming_bar` is the current bar that has NOT closed yet (`complete: false`, `minutes_elapsed` of `minutes_total`): use it to see what price did after the last completed bar, but remember it can still change. `recent_m5` are the last completed M5 bars, `quote` is the live bid/ask/spread with its age, and `levels` gives ATR, the recent and window high/low and the nearest intact swing high above / swing low below the bid. `account` is the PAPER account the system trades (positions are simulated and sized by the system at no more than 1 % risk); use it for context, not for the size. A SELL stop should sit beyond `levels.swing_high_above` and a BUY stop beyond `levels.swing_low_below`; a paper stop inside that level is widened to it (with a smaller size), or the trade is refused when that is too far.\n- `ttl_minutes` MUST be a positive integer (e.g., 60).\n- Use valid enums exactly as specified: action=BUY|SELL|HOLD, horizon=intra|swing, regime=trending_up|trending_down|ranging|volatile.\n- Use UTC ISO-8601 timestamps (e.g., \"2026-01-22T12:00:00Z\").\n- If uncertain, return action=\"HOLD\" with confidence < 0.5 and volume=0.\n- Choose `symbol` from `symbol_universe` when provided.\n- When `positions` are provided, your signal may manage existing trades.\n- `analysis` MUST explain the decision: basis (technical/fundamental/mixed), time_horizon (short_term/long_term),\n  setup summary, and why SL/TP are placed where they are.\n\nExample volume values: 0.01 (micro), 0.1 (mini), 1.0 (standard lot).",
+            "version": 1
+          }
+        ]
+      }
+    ],
+    "reauth_expires_at": null,
+    "reauth_window_seconds": 300,
+    "selection": {
+      "content": {
+        "format": "techi-ai-profile-selection/1",
+        "profile": "current-imported",
+        "version": 1
+      },
+      "created_at": "2026-11-26T02:03:31.563270+00:00",
+      "created_by": null,
+      "decided_at": "2026-11-26T02:03:31.564501+00:00",
+      "decided_by": null,
+      "key": "live",
+      "kind": "ai_profile_selection",
+      "note": "the imported profile is live",
+      "parent_version": null,
+      "sha256": "0f94b3afbe9c163671c7233cc4b1a1d173ee989e783caba4eb493839c17ed003",
+      "status": "active",
+      "version": 1
+    },
+    "slots": [
+      "gpt",
+      "claude",
+      "gemini",
+      "deepseek"
+    ]
   },
   "config/ai-providers": {
     "notice": "A stored key never starts a paid call by itself. Paid analysis needs the server switch, an enabled account, a request and a one-time confirmation.",
@@ -890,10 +1838,140 @@
       "detail": null,
       "last": null,
       "operation": null,
-      "since": "2026-11-25T16:35:49.056288+00:00",
+      "since": "2026-11-26T02:03:31.446527+00:00",
       "started_at": null,
       "state": "idle"
     }
+  },
+  "config/versions": {
+    "kinds": [
+      {
+        "documents": [
+          {
+            "active_version": 1,
+            "key": "claude.claude-fable-5-2",
+            "latest_version": 1,
+            "pending_versions": [],
+            "updated_at": "2026-11-26T02:03:31.541563+00:00",
+            "versions": 1
+          },
+          {
+            "active_version": 1,
+            "key": "claude.claude-opus-5-5",
+            "latest_version": 1,
+            "pending_versions": [],
+            "updated_at": "2026-11-26T02:03:31.544830+00:00",
+            "versions": 1
+          },
+          {
+            "active_version": 1,
+            "key": "claude.claude-sonnet-5-5",
+            "latest_version": 1,
+            "pending_versions": [],
+            "updated_at": "2026-11-26T02:03:31.546476+00:00",
+            "versions": 1
+          },
+          {
+            "active_version": 1,
+            "key": "deepseek.deepseek-ai_deepseek-v3.2",
+            "latest_version": 1,
+            "pending_versions": [],
+            "updated_at": "2026-11-26T02:03:31.548335+00:00",
+            "versions": 1
+          },
+          {
+            "active_version": 1,
+            "key": "deepseek.deepseek-flash",
+            "latest_version": 1,
+            "pending_versions": [],
+            "updated_at": "2026-11-26T02:03:31.550138+00:00",
+            "versions": 1
+          },
+          {
+            "active_version": 1,
+            "key": "gemini.gemini-2.5-flash",
+            "latest_version": 1,
+            "pending_versions": [],
+            "updated_at": "2026-11-26T02:03:31.552011+00:00",
+            "versions": 1
+          },
+          {
+            "active_version": 1,
+            "key": "gemini.gemini-3.8-flash",
+            "latest_version": 1,
+            "pending_versions": [],
+            "updated_at": "2026-11-26T02:03:31.553734+00:00",
+            "versions": 1
+          },
+          {
+            "active_version": 1,
+            "key": "gemini.gemini-4-hydrogen",
+            "latest_version": 1,
+            "pending_versions": [],
+            "updated_at": "2026-11-26T02:03:31.555359+00:00",
+            "versions": 1
+          },
+          {
+            "active_version": 1,
+            "key": "gpt.gpt-6.1-terra",
+            "latest_version": 1,
+            "pending_versions": [],
+            "updated_at": "2026-11-26T02:03:31.556948+00:00",
+            "versions": 1
+          }
+        ],
+        "kind": "ai_model",
+        "label": "AI model registry",
+        "mode": "single"
+      },
+      {
+        "documents": [
+          {
+            "active_version": null,
+            "key": "current-imported",
+            "latest_version": 1,
+            "pending_versions": [],
+            "updated_at": "2026-11-26T02:03:31.561897+00:00",
+            "versions": 1
+          }
+        ],
+        "kind": "ai_profile",
+        "label": "AI profiles",
+        "mode": "library"
+      },
+      {
+        "documents": [
+          {
+            "active_version": 1,
+            "key": "live",
+            "latest_version": 1,
+            "pending_versions": [],
+            "updated_at": "2026-11-26T02:03:31.563270+00:00",
+            "versions": 1
+          }
+        ],
+        "kind": "ai_profile_selection",
+        "label": "Live AI profile",
+        "mode": "single"
+      },
+      {
+        "documents": [
+          {
+            "active_version": null,
+            "key": "analysis-system",
+            "latest_version": 1,
+            "pending_versions": [],
+            "updated_at": "2026-11-26T02:03:31.560084+00:00",
+            "versions": 1
+          }
+        ],
+        "kind": "ai_prompt",
+        "label": "AI prompts",
+        "mode": "library"
+      }
+    ],
+    "reauth_expires_at": null,
+    "reauth_window_seconds": 300
   },
   "crypto/BTCUSDT/bars": {
     "available": false,
@@ -1000,7 +2078,7 @@
           "take_profit": 0
         },
         "closed_trades": 0,
-        "day": "2026-11-25",
+        "day": "2026-11-26",
         "drawdown": 0.0,
         "engine": "binance_rule",
         "open_notional": 0,
@@ -1028,7 +2106,7 @@
           "take_profit": 0
         },
         "closed_trades": 0,
-        "day": "2026-11-25",
+        "day": "2026-11-26",
         "drawdown": 0.0,
         "engine": "binance_spot",
         "open_notional": 0,
@@ -1056,7 +2134,7 @@
           "take_profit": 0
         },
         "closed_trades": 0,
-        "day": "2026-11-25",
+        "day": "2026-11-26",
         "drawdown": 0.0,
         "engine": "binance_veto",
         "open_notional": 0,
@@ -1095,7 +2173,7 @@
     "symbols": {}
   },
   "crypto/ticks": {
-    "observed_at": "2026-11-25T16:35:49.421306Z",
+    "observed_at": "2026-11-26T02:03:31.892963Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -1126,6 +2204,7 @@
       "category": "system",
       "code": "api_started",
       "details": {
+        "ai_config_imported": 12,
         "ai_costs_updated": 0,
         "branch": null,
         "commit": null,
@@ -1136,7 +2215,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-25T16:35:49.170620Z"
+      "ts": "2026-11-26T02:03:31.589338Z"
     }
   ],
   "events/engine": {
@@ -1336,7 +2415,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-11-25T16:35:49.544757Z",
+    "ran_at": "2026-11-26T02:03:32.021960Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -1366,7 +2445,7 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-25T16:35:49.260318Z",
+        "checked_at": "2026-11-26T02:03:31.694199Z",
         "detail": "maq-api, uptime 0s",
         "detail_msg": {
           "code": "health.backend_uptime",
@@ -1379,10 +2458,10 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-25T16:35:49.260318Z",
+        "checked_at": "2026-11-26T02:03:31.694199Z",
         "detail": "sqlite",
         "detail_msg": null,
-        "latency_ms": 0.07212499622255564,
+        "latency_ms": 0.11970799823757261,
         "name": "database",
         "state": "ok"
       },
@@ -1395,7 +2474,7 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-25T16:35:49.260318Z",
+        "checked_at": "2026-11-26T02:03:31.694199Z",
         "detail": "config/ is valid",
         "detail_msg": {
           "code": "health.config_valid",
@@ -1408,7 +2487,7 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-25T16:35:49.260318Z",
+        "checked_at": "2026-11-26T02:03:31.694199Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "detail_msg": {
           "code": "health.execution_disabled",
@@ -1514,11 +2593,11 @@
     ],
     "recent_errors": [],
     "restart_required": null,
-    "schema_head": "0013",
-    "schema_revision": "0013",
-    "started_at": "2026-11-25T16:35:49.033198Z",
+    "schema_head": "0016_ai_model_registry",
+    "schema_revision": "0016_ai_model_registry",
+    "started_at": "2026-11-26T02:03:31.426870Z",
     "status": "ok",
-    "uptime_seconds": 0.227118,
+    "uptime_seconds": 0.267325,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -1836,7 +2915,7 @@
     }
   ],
   "market/ticks": {
-    "observed_at": "2026-11-25T16:35:49.351426Z",
+    "observed_at": "2026-11-26T02:03:31.783081Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -1938,7 +3017,7 @@
         "detail": null,
         "last": null,
         "operation": null,
-        "since": "2026-11-25T16:35:49.056288+00:00",
+        "since": "2026-11-26T02:03:31.446527+00:00",
         "started_at": null,
         "state": "idle"
       },
@@ -1991,7 +3070,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-25T16:35:49.253897Z",
+    "generated_at": "2026-11-26T02:03:31.685622Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -2022,6 +3101,7 @@
         "category": "system",
         "code": "api_started",
         "details": {
+          "ai_config_imported": 12,
           "ai_costs_updated": 0,
           "branch": null,
           "commit": null,
@@ -2032,13 +3112,13 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-25T16:35:49.170620Z"
+        "ts": "2026-11-26T02:03:31.589338Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-25T16:35:49.251861Z",
+        "checked_at": "2026-11-26T02:03:31.683525Z",
         "detail": "maq-api, uptime 0s",
         "detail_msg": {
           "code": "health.backend_uptime",
@@ -2051,10 +3131,10 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-25T16:35:49.251861Z",
+        "checked_at": "2026-11-26T02:03:31.683525Z",
         "detail": "sqlite",
         "detail_msg": null,
-        "latency_ms": 0.9367090096930042,
+        "latency_ms": 0.9212919976562262,
         "name": "database",
         "state": "ok"
       },
@@ -2067,7 +3147,7 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-25T16:35:49.251861Z",
+        "checked_at": "2026-11-26T02:03:31.683525Z",
         "detail": "config/ is valid",
         "detail_msg": {
           "code": "health.config_valid",
@@ -2080,7 +3160,7 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-25T16:35:49.251861Z",
+        "checked_at": "2026-11-26T02:03:31.683525Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "detail_msg": {
           "code": "health.execution_disabled",
@@ -2140,7 +3220,7 @@
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-11-25",
+      "day": "2026-11-26",
       "drawdown": 0.0,
       "engine": "mt5",
       "open_notional": 0,
@@ -2181,7 +3261,7 @@
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-11-25",
+      "day": "2026-11-26",
       "drawdown": 0.0,
       "engine": "binance_rule",
       "open_notional": 0,
@@ -2222,7 +3302,7 @@
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-11-25",
+      "day": "2026-11-26",
       "drawdown": 0.0,
       "engine": "binance_spot",
       "open_notional": 0,
@@ -2263,7 +3343,7 @@
     "recent_closed": [],
     "risk": {
       "balance": 10000.0,
-      "day": "2026-11-25",
+      "day": "2026-11-26",
       "drawdown": 0.0,
       "engine": "binance_veto",
       "open_notional": 0,
@@ -2397,8 +3477,8 @@
     },
     "database": {
       "backend": "sqlite",
-      "head": "0013",
-      "revision": "0013"
+      "head": "0016_ai_model_registry",
+      "revision": "0016_ai_model_registry"
     },
     "gateway": {
       "configured": false,
@@ -2409,9 +3489,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-11-25T16:35:49.389020Z",
+    "generated_at": "2026-11-26T02:03:31.827689Z",
     "restart_required": null,
-    "started_at": "2026-11-25T16:35:49.033198Z",
+    "started_at": "2026-11-26T02:03:31.426870Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -2457,7 +3537,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.355822
+    "uptime_seconds": 0.400819
   },
   "settings": {
     "agents": [

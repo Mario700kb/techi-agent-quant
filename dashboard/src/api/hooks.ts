@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
-import { API_BASE, aiConfig, api, mt5Config, routerApi } from "./client";
+import { API_BASE, aiConfig, aiRegistry, api, mt5Config, routerApi } from "./client";
 import type { RunFilters, SignalFilters } from "./types";
 
 /** Polling interval from the operator's preferences (ms). */
@@ -114,6 +114,18 @@ export const useMt5Accounts = () => useQuery({ queryKey: ["mt5-accounts"], query
 /** Strategy Router (P4): read-only status of the single MT5 gateway's assignments. */
 export const useStrategyRouter = () => useQuery({ queryKey: ["router"], queryFn: routerApi.status, refetchInterval: useRefresh() });
 export const useAiAccounts = () => useQuery({ queryKey: ["ai-accounts"], queryFn: aiConfig.accounts, refetchInterval: useRefresh() });
+
+/** v03.5.0: AI Models, AI Profiles, Configuration history (configuration: no fast polling). */
+export const useAiModels = () => useQuery({ queryKey: ["ai-models"], queryFn: aiRegistry.models, refetchInterval: 60_000 });
+export const useAiProfiles = () => useQuery({ queryKey: ["ai-profiles"], queryFn: aiRegistry.profiles, refetchInterval: 60_000 });
+export const useConfigKinds = () => useQuery({ queryKey: ["config-versions"], queryFn: aiRegistry.kinds, refetchInterval: 60_000 });
+export const useConfigHistory = (kind: string | null, key: string | null) =>
+  useQuery({ queryKey: ["config-versions", kind, key], queryFn: () => aiRegistry.history(kind!, key!), enabled: Boolean(kind && key) });
+export const useConfigDiff = (kind: string | null, key: string | null, a: number | null, b: number | null) =>
+  useQuery({ queryKey: ["config-versions", kind, key, "diff", a, b], queryFn: () => aiRegistry.diff(kind!, key!, a!, b!),
+    enabled: Boolean(kind && key && a && b && a !== b) });
+export const useResearchExport = (key: string | null) =>
+  useQuery({ queryKey: ["ai-models", key, "research-entry"], queryFn: () => aiRegistry.researchEntry(key!), enabled: Boolean(key) });
 
 export type LiveState = "live" | "polling";
 
