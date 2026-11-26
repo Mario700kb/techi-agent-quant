@@ -286,13 +286,15 @@ export interface Column<T> {
   /** Allow this column to wrap (long text). Other columns stay on one line and the table scrolls. */
   wrap?: boolean;
   /** Hide below this breakpoint to keep small screens readable. */
-  hideBelow?: "sm" | "md" | "lg";
+  hideBelow?: "sm" | "md" | "lg" | "xl" | "2xl";
 }
 
 const HIDE: Record<NonNullable<Column<unknown>["hideBelow"]>, string> = {
   sm: "hidden sm:table-cell",
   md: "hidden md:table-cell",
   lg: "hidden lg:table-cell",
+  xl: "hidden xl:table-cell",
+  "2xl": "hidden 2xl:table-cell",
 };
 
 export function DataTable<T>({ rows, columns, rowKey, empty, onRowClick, dense, sticky, selected }: {

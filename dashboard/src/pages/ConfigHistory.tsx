@@ -51,12 +51,12 @@ function HistoryBody({ data, ask }: { data: ConfigKindsView; ask: Ask }) {
     { key: "kind", header: "Kind", cell: (d) => t(KIND_LABEL[d.kind] ?? d.kind) },
     { key: "key", header: "Document", cell: (d) => <span className="font-mono text-xs">{d.key}</span> },
     { key: "versions", header: "Versions", align: "right", cell: (d) => <span className="num">{d.versions}</span> },
-    { key: "active", header: "Applied", align: "right", cell: (d) => d.mode === "library" ? <span className="text-xs text-ink-3">{t("all published")}</span> : <span className="num">{d.active !== null ? `v${d.active}` : DASH}</span> },
+    { key: "active", header: "Applied", align: "right", cell: (d) => d.mode === "library" ? <span className="text-xs text-ink-3" title={t("all published")}>{t("all@published")}</span> : <span className="num">{d.active !== null ? `v${d.active}` : DASH}</span> },
     { key: "pending", header: "Pending", align: "right", cell: (d) => d.pending.length ? <Badge tone="warn">{t("{n} PENDING", { n: d.pending.length })}</Badge> : <span className="text-ink-3">{DASH}</span> },
     { key: "updated", header: "Last change", hideBelow: "md", cell: (d) => <Timestamp iso={d.updated} /> },
   ];
   return (
-    <div className="grid gap-4 2xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+    <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <Card title="Documents" padded={false} actions={
         <select aria-label={t("Kind")} className="rounded-md border border-line bg-surface-2 px-2 py-1 text-xs text-ink" value={filter} onChange={(e) => setFilter(e.target.value)}>
           <option value="">{t("All kinds")}</option>

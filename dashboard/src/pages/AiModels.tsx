@@ -71,10 +71,20 @@ function ModelsBody({ data, ask, windowOpen, until }: { data: AiModelsView; ask:
           {m.account_default && <Badge tone="info" title={t("The enabled AI account of this provider uses this model")}>{t("ACCOUNT MODEL")}</Badge>}
         </div>
         <div className="font-mono text-[11px] text-ink-3">{m.model_id}</div>
+        {m.research_capable && (
+          <button type="button" className="mt-0.5 text-[11px] text-accent underline-offset-2 hover:underline" onClick={() => setExporting(m.key)}><T>Research export</T></button>
+        )}
       </div>
     ) },
     { key: "provider", header: "Provider", cell: (m) => PROVIDER_LABEL[m.provider] ?? m.provider },
-    { key: "state", header: "State", cell: (m) => <Badge tone={m.enabled ? "ok" : "neutral"}>{t(m.enabled ? "ENABLED@ai-model" : "DISABLED@ai-model")}</Badge> },
+    { key: "state", header: "State", cell: (m) => (
+      <div>
+        <Badge tone={m.enabled ? "ok" : "neutral"}>{t(m.enabled ? "ENABLED@ai-model" : "DISABLED@ai-model")}</Badge>
+        <div className="mt-0.5 text-[11px] text-ink-3" title={m.last_test ? st(m.last_test.model_accessible?.detail ?? m.last_test.detail) : undefined}>
+          {m.last_test ? <>{t("model listed: {state}", { state: t(m.last_test.model_accessible?.state ?? m.last_test.state) })} · <Timestamp iso={m.last_test.at} /></> : t("never tested")}
+        </div>
+      </div>
+    ) },
     { key: "roles", header: "Roles", hideBelow: "lg", cell: (m) => <span className="text-xs">{m.roles.map(roleLabel).join(", ") || DASH}</span> },
     { key: "price", header: "In / out USD per MTok", align: "right", cell: (m) => m.effective_price ? (
       <div>
@@ -84,18 +94,11 @@ function ModelsBody({ data, ask, windowOpen, until }: { data: AiModelsView; ask:
     ) : <Badge tone="warn" title={t("An unknown price is never guessed: the model stays unpriced and a USD budget is refused")}>{t("NO PRICE")}</Badge> },
     { key: "daily", header: "Today (UTC)", align: "right", cell: (m) => <BudgetCell period={m.budget.daily} /> },
     { key: "monthly", header: "This month", align: "right", hideBelow: "md", cell: (m) => <BudgetCell period={m.budget.monthly} /> },
-    { key: "research", header: "Research", hideBelow: "lg", cell: (m) => (m.research_capable ? t("yes") : DASH) },
-    { key: "test", header: "Last test", hideBelow: "md", cell: (m) => m.last_test ? (
-      <span className="text-xs" title={st(m.last_test.model_accessible?.detail ?? m.last_test.detail)}>
-        {t("model listed: {state}", { state: t(m.last_test.model_accessible?.state ?? m.last_test.state) })} · <Timestamp iso={m.last_test.at} />
-      </span>
-    ) : <span className="text-xs text-ink-3">{t("never")}</span> },
     { key: "actions", header: "", align: "right", cell: (m) => (
       <div className="flex justify-end gap-1.5">
         <Button onClick={() => setEditing(m)}><T>Edit</T></Button>
         <Button onClick={() => toggle(m)}>{t(m.enabled ? "Disable" : "Enable")}</Button>
         <Button onClick={() => test(m)}><T>Free test</T></Button>
-        {m.research_capable && <Button onClick={() => setExporting(m.key)}><T>Research export</T></Button>}
       </div>
     ) },
   ];

@@ -21,10 +21,10 @@ import { useServerText } from "../lib/serverText";
 import type { Tone } from "../lib/status";
 
 /** The four strategy modes and their unmistakable labels (REAL does not exist). */
-const KIND: Record<EaKind, { label: string; tone: Tone; hint: string }> = {
-  experimental_paper: { label: "EXPERIMENTAL STRATEGY PAPER", tone: "warn", hint: "Virtual ledger; any registered version; never counts as qualification" },
-  qualified_paper: { label: "QUALIFIED STRATEGY PAPER", tone: "accent", hint: "Virtual ledger; only versions eligible for qualified PAPER" },
-  demo: { label: "DEMO · LOCKED", tone: "neutral", hint: "Refused while BROKER_WRITES_LOCKED" },
+const KIND: Record<EaKind, { label: string; short: string; tone: Tone; hint: string }> = {
+  experimental_paper: { label: "EXPERIMENTAL STRATEGY PAPER", short: "EXP. PAPER", tone: "warn", hint: "Virtual ledger; any registered version; never counts as qualification" },
+  qualified_paper: { label: "QUALIFIED STRATEGY PAPER", short: "QUAL. PAPER", tone: "accent", hint: "Virtual ledger; only versions eligible for qualified PAPER" },
+  demo: { label: "DEMO · LOCKED", short: "DEMO · LOCKED", tone: "neutral", hint: "Refused while BROKER_WRITES_LOCKED" },
 };
 const CONTROL: Record<EaControlState, { label: string; tone: Tone }> = {
   not_started: { label: "NOT STARTED", tone: "neutral" },
@@ -150,9 +150,17 @@ function StatusBar({ data }: { data: EaOverview }) {
 }
 
 // --------------------------------------------------------------------------- portfolios
-function KindTag({ kind }: { kind: EaKind }) {
+/** "SF-XAU-M15-MOM-001-C07-01" -> "C07-01 · M15" style short name for narrow tables (full id in the title). */
+function shortStrategy(id: string | null): string {
+  if (!id) return "?";
+  const m = /^SF-[A-Z]+-(M\d+|H\d+)-[A-Z]+-\d+(?:-(C\d+-\d+))?$/.exec(id);
+  return m?.[2] ? `${m[2]} · ${m[1]}` : id;
+}
+
+function KindTag({ kind, compact }: { kind: EaKind; compact?: boolean }) {
   const t = useT();
-  return <Badge tone={KIND[kind].tone} title={t(KIND[kind].hint)}>{t(KIND[kind].label)}</Badge>;
+  // compact (portfolio table): a short label, the full name stays in the title
+  return <Badge tone={KIND[kind].tone} title={`${t(KIND[kind].label)}: ${t(KIND[kind].hint)}`}>{t(compact ? KIND[kind].short : KIND[kind].label)}</Badge>;
 }
 
 function ControlTag({ state }: { state: EaControlState }) {
@@ -186,10 +194,9 @@ function PortfoliosCard({ data, selected, onSelect, onCreate }: { data: EaOvervi
         empty={<EmptyState compact title="No EA portfolio yet" />}
         columns={[
           { key: "id", header: "Portfolio", cell: (p) => <span><span className="font-mono text-xs text-ink">{p.id}</span>{p.archived_at && <span className="ml-1 text-ink-3">✕</span>}</span> },
-          { key: "kind", header: "Mode", cell: (p) => <KindTag kind={p.kind} /> },
-          { key: "strategy", header: "Strategy", hideBelow: "lg", cell: (p) => p.assignment ? `${p.assignment.strategy_id ?? "?"} v${p.assignment.version_label ?? "?"}` : DASH },
-          { key: "state", header: "State", cell: (p) => <ControlTag state={p.control.state} /> },
-          { key: "ea", header: "EA", cell: (p) => <HealthTag p={p} /> },
+          { key: "kind", header: "Mode", cell: (p) => <KindTag kind={p.kind} compact /> },
+          { key: "strategy", header: "Strategy", hideBelow: "lg", cell: (p) => p.assignment ? <span className="block max-w-[13rem] truncate" title={`${p.assignment.strategy_id ?? "?"} v${p.assignment.version_label ?? "?"}`}>{`${shortStrategy(p.assignment.strategy_id)} v${p.assignment.version_label ?? "?"}`}</span> : DASH },
+          { key: "state", header: "State · EA", cell: (p) => <div className="flex flex-col items-start gap-0.5"><ControlTag state={p.control.state} /><HealthTag p={p} /></div> },
           { key: "equity", header: "Equity", align: "right", cell: (p) => num(p.ea.status?.ledger?.equity ?? null) },
           { key: "pnl", header: "Realized", align: "right", cell: (p) => pnl(p.ledger.realized_pnl) },
         ]}

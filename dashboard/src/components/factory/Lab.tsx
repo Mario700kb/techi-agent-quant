@@ -295,9 +295,10 @@ function PreviewPanel({ pv, stale, approve, setApprove, onCreate, created }: {
 }
 
 // ------------------------------------------------------------------------------------------- campaigns
-function verdicts(c: ResearchCampaign): string {
+function verdicts(c: ResearchCampaign, compact = false): string {
   if (!c.results) return DASH;
-  const parts = Object.entries(c.results.verdicts ?? {}).map(([k, n]) => `${k} ${n}`);
+  // compact: "F7 · P0 · I1" (the full "FAIL 7 · PASS 0 · INCONCLUSIVE 1" stays in the title)
+  const parts = Object.entries(c.results.verdicts ?? {}).map(([k, n]) => (compact ? `${k.charAt(0)}${n}` : `${k} ${n}`));
   return parts.length ? parts.join(" · ") : DASH;
 }
 
@@ -307,15 +308,15 @@ export function LabCampaigns({ data }: { data: ResearchOverview }) {
   return (
     <DataTable rows={rows} rowKey={(c) => c.name} dense empty={<EmptyState compact title="No research campaign yet" />} columns={[
       { key: "n", header: "Campaign", cell: (c) => <span className="font-medium text-ink">{c.name}</span> },
-      { key: "p", header: "Program", cell: (c) => c.program, hideBelow: "lg" },
+      { key: "p", header: "Program", cell: (c) => c.program, hideBelow: "2xl" },
       { key: "m", header: "Model", cell: (c) => c.research_model?.model ?? c.model ?? DASH },
       { key: "e", header: "Effort", cell: (c) => c.research_model?.effort ?? t("API default") },
       { key: "b", header: "Budget USD", cell: (c) => <span className="num">{usd(c.budget.max_usd, 2)}</span>, align: "right" },
       { key: "s", header: "Cost USD", cell: (c) => <span className="num">{usd(c.budget.usd_spent)}</span>, align: "right" },
       { key: "k", header: "Calls", cell: (c) => <span className="num">{c.budget.calls_used}/{c.budget.max_calls}</span>, align: "right" },
-      { key: "c", header: "Candidates (acc./ref.)", cell: (c) => <span className="num">{c.candidates.accepted}/{c.candidates.refused}</span>, align: "right" },
+      { key: "c", header: "Cand. acc./ref.", cell: (c) => <span className="num">{c.candidates.accepted}/{c.candidates.refused}</span>, align: "right" },
       { key: "f", header: "State", cell: (c) => t(c.results ? "results recorded" : c.snapshot ? "snapshot taken" : c.budget.frozen ? "frozen" : "open") },
-      { key: "v", header: "Verdicts", cell: (c) => <span className="num text-xs">{verdicts(c)}</span>, hideBelow: "md" },
+      { key: "v", header: "Verdicts", cell: (c) => <span className="num text-xs" title={verdicts(c)}>{verdicts(c, true)}</span>, hideBelow: "md" },
       { key: "r", header: "Result", cell: (c) => c.results ? <Badge tone={c.results.label === "NO QUALIFIED CANDIDATES" ? "warn" : "ok"}><>{c.results.label}</></Badge> : DASH },
       { key: "h", header: "Pre-registration", cell: (c) => <Mono>{c.preregistration_sha256.slice(0, 12)}</Mono>, hideBelow: "lg" },
     ]} />

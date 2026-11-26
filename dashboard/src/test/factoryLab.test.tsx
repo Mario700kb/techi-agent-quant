@@ -158,9 +158,12 @@ describe("Strategy Factory → Research Lab", () => {
     load();
     renderApp("/factory?tab=lab");
     const row = (await screen.findByText("campaign-5")).closest("tr")!;
-    for (const text of ["claude-fable-5-2", "xhigh", "6.00", "5.1235", "2/2", "3/4", "FAIL 3", "NO QUALIFIED CANDIDATES"]) {
+    for (const text of ["claude-fable-5-2", "xhigh", "6.00", "5.1235", "2/2", "3/4", "NO QUALIFIED CANDIDATES"]) {
       expect(within(row).getByText(text)).toBeInTheDocument();
     }
+    // verdicts are compact in the table ("F3 · …"); the full counts stay in the title
+    const verdict = within(row).getByTitle(/FAIL 3/);
+    expect(verdict.textContent).toMatch(/^F3\b/);
   });
 
   it("renders in Albanian", async () => {
