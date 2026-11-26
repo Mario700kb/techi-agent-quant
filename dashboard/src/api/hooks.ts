@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { usePreferences } from "../lib/preferences";
-import { API_BASE, aiConfig, api, mt5Config, routerApi } from "./client";
-import type { RunFilters, SignalFilters } from "./types";
+import { API_BASE, aiConfig, api, managerApi, mt5Config, routerApi } from "./client";
+import type { ManagerFilters, RunFilters, SignalFilters } from "./types";
 
 /** Polling interval from the operator's preferences (ms). */
 export function useRefresh(): number {
@@ -165,3 +165,11 @@ export function useLiveUpdates(): LiveState {
 export function isLoadingFirst(query: UseQueryResult<unknown>): boolean {
   return query.isPending && !query.isError;
 }
+
+// v03.5.0 Strategy Manager (read only; the writes go through useReauth)
+export const useManagerList = (filters: ManagerFilters) =>
+  useQuery({ queryKey: ["factory-manager", filters], queryFn: () => managerApi.list(filters), refetchInterval: 60_000, placeholderData: (prev) => prev });
+export const useManagerVersion = (id: string | null) =>
+  useQuery({ queryKey: ["factory-manager-version", id], queryFn: () => managerApi.version(id!), enabled: Boolean(id) });
+export const useManagerCompare = (ids: string[]) =>
+  useQuery({ queryKey: ["factory-manager-compare", ids], queryFn: () => managerApi.compare(ids), enabled: ids.length >= 2 && ids.length <= 4 });

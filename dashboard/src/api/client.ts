@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { AiCostSummary, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview,
+import type { AiCostSummary, BarsView, LiveTicksView, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ManagerFilters, ManagerList, ManagerVersionDetail, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview,
   AgentDetail,
   AiAccountSettings,
   AiAccountsView,
@@ -284,6 +284,23 @@ export const mt5Config = {
  * DISABLED assignment. There is intentionally no function that requests another mode: while the
  * execution locks hold the server refuses it anyway, and the dashboard never offers it.
  */
+/** v03.5.0 Strategy Manager: GETs read; every POST needs reauth (records only, never a broker). */
+export const managerApi = {
+  list: (filters: ManagerFilters) => get<ManagerList>("/factory/manager", { ...filters }),
+  version: (id: string) => get<ManagerVersionDetail>(`/factory/manager/versions/${encodeURIComponent(id)}`),
+  compare: (ids: string[]) => get<{ versions: CompareVersion[] }>("/factory/manager/compare", { ids: ids.join(",") }),
+  lifecycle: (id: string) => get<LifecycleView>(`/factory/lifecycle/${encodeURIComponent(id)}`),
+  draft: (id: string) => get<DraftDetail>(`/factory/drafts/${encodeURIComponent(id)}`),
+  transition: (id: string, action: LifecycleAction, reason: string, reauth: Reauth) =>
+    request<{ event: number; from: string; to: string; lifecycle: LifecycleView }>("POST", `/factory/lifecycle/${encodeURIComponent(id)}`, undefined, { action, reason, ...reauth }),
+  bulk: (ids: string[], action: "archive" | "restore" | "disable", reason: string, reauth: Reauth) =>
+    request<{ done: Array<{ version_id: string; to: string; event: number }> }>("POST", "/factory/manager/bulk", undefined, { ids, action, reason, ...reauth }),
+  clone: (sourceId: string, version: string, note: string, reauth: Reauth) =>
+    request<DraftDetail>("POST", "/factory/drafts", undefined, { source_id: sourceId, version, note, ...reauth }),
+  deleteDraft: (id: string, reauth: Reauth) =>
+    request<{ deleted: DraftRow }>("POST", `/factory/drafts/${encodeURIComponent(id)}/delete`, undefined, { ...reauth }),
+};
+
 export const routerApi = {
   status: () => get<RouterStatus>("/router"),
   recordDisabled: (reauth: Reauth, versionId: string, reason: string) =>

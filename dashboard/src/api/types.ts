@@ -1313,6 +1313,8 @@ export interface ResearchVersionStatus {
   readiness: { label: "BACKTEST READY" | "NOT READY"; by_server: Record<string, boolean> };
   outcome: { label: string; trial_row: number | null };
   eligibility: { eligible: false; label: "NOT ELIGIBLE"; reason: string };
+  /** v03.5.0: the lifecycle state (factory/lifecycle.py; derived from the evidence + recorded transitions). */
+  lifecycle?: LifecycleState;
 }
 export interface ResearchCampaign {
   name: string; program: string; server: string; created_at: string; preregistration_sha256: string; model: string | null;
@@ -1377,7 +1379,10 @@ export interface ResearchOverview {
     row: number; server: string | null; account_type: string | null; verdict: string; representativeness: string | null;
     profile_sha256: string | null; overall: Record<string, number> | null; markup: Record<string, unknown> | null; created_at: string;
   }>;
-  accounting: Array<{ program: string; backtest_trials: number; backtest_runs: number }>;
+  /** Per program; ``backtest_runs`` is the program FAMILY's count (the same N for every member). */
+  accounting: Array<{ program: string; backtest_trials: number; backtest_runs: number; family?: string }>;
+  /** v03.5.0: the overview counters, each from its record (family N counted once; campaigns as recorded rows). */
+  counters?: FactoryCounters;
   /** v03.4.4 (R-6): recorded in-sample market-research snapshots, newest first; identity re-verified on read. */
   market_research?: MarketResearchSnapshot[];
   /** v03.4.3: ``attested`` lists rows accepted through a row-specific signed-zero attestation. */
@@ -1497,3 +1502,59 @@ export interface EndpointSecurity {
   certificate_check: "ca_bundle" | "system_trust" | null;
   certificate_verified: boolean | null;
 }
+
+// ------------------------------------------------------------------------------------------ v03.5.0 lifecycle
+export type LifecycleState =
+  | "draft" | "registered" | "backtested" | "qualification_failed" | "qualification_passed" | "holdout_pending"
+  | "holdout_validated" | "experimental_paper" | "qualified_paper_eligible" | "paper_active" | "paper_paused"
+  | "paper_completed" | "demo_eligible" | "disabled" | "archived";
+export type LifecycleAction =
+  | "request_holdout" | "start_experimental_paper" | "mark_paper_eligible" | "start_paper" | "pause_paper"
+  | "resume_paper" | "complete_paper" | "mark_demo_eligible" | "disable" | "enable" | "archive" | "restore";
+export interface FactoryCounters {
+  versions: number; chain_rows: number; backtest_trials: number; evidence_rows: number; campaigns: number;
+  campaign_names: string[]; dsr_n: number; qualified: number; failed: number; archived: number; drafts: number;
+  dsr_families: Array<{ family: string; members: string[]; backtest_trials: number; backtest_runs: number; next_campaign_basis: number }>;
+}
+export interface LifecycleView {
+  version_id: string; state: LifecycleState; source: "evidence" | "recorded";
+  derived: { state: LifecycleState; basis: string; basis_msg?: MessageRef | null; trial_rows: number[]; passing_trial: number | null;
+             campaign: string | null; results_event: number | null };
+  actions: Array<{ action: LifecycleAction; to: LifecycleState | null; allowed: boolean; blocked: string | null; blocked_msg?: MessageRef | null }>;
+  events: Array<{ id: number; action: string; from: LifecycleState; to: LifecycleState; reason: string; actor: string | null;
+                  audit_event_id: number | null; at: string; row_hash: string }>;
+  holdout: Array<{ kind: "claimed" | "completed"; outcome: string | null; synthetic: boolean; at: string }>;
+  paper: { started_at: string | null; active_weeks: number; closed_trades: number | null; trades_source: string;
+           min_weeks: number; min_closed_trades: number; met: boolean };
+  assignments: Array<Record<string, unknown>>;
+  runtime: boolean;
+}
+export interface ManagerRow {
+  version_id: string; strategy_id: string; version: string; program: string; program_family: string; family: string | null;
+  campaign: string | null; instrument: string; timeframe: string; engine: string; source: "bundled" | "generated";
+  registered_at: string; state: LifecycleState; state_source: "evidence" | "recorded"; archived: boolean; trials: number;
+  verdict: string | null; trial_row: number | null; dsr_max: number | null;
+}
+export interface DraftRow {
+  id: string; strategy_id: string; version: string; spec_sha256: string; source_version_id: string | null;
+  source_draft_id: string | null; note: string; created_by: string | null; created_at: string; state: "draft"; registered: boolean;
+}
+export interface DeletionEligibility { eligible: boolean; reasons: string[]; reasons_msg?: MessageRef[] }
+export interface DraftDetail extends DraftRow { spec: Record<string, unknown>; deletion: DeletionEligibility }
+export interface ManagerList {
+  view: "active" | "archived" | "all"; versions: ManagerRow[]; total: number; archived: number;
+  facets: { state: string[]; family: string[]; timeframe: string[]; campaign: string[]; verdict: string[] };
+  drafts: DraftRow[]; reauth_expires_at: string | null;
+}
+export interface ManagerFilters { view?: "active" | "archived"; q?: string; state?: string; family?: string; timeframe?: string; campaign?: string; verdict?: string }
+export interface CompareVersion {
+  version_id: string; strategy_id: string; version: string; instrument: string; timeframe: string; state: LifecycleState;
+  indicators: string[]; entries: number; exits: Record<string, unknown> | null; risk: Record<string, unknown> | null; trials: number;
+  latest: null | { row: number; verdict: string; campaign: string | null; gate_runs: number; gates_passed: Record<string, number>;
+                   net_min: number | null; net_max: number | null; trades_min: number | null; max_drawdown_max: number | null;
+                   expectancy_min: number | null; dsr_corrected_max: number | null; dsr_n: number | null };
+}
+export interface ManagerVersionDetail extends FactoryVersionDetail {
+  family: string | null; campaign: string | null; lifecycle: LifecycleView; backtests: ResearchBacktest[];
+}
+export interface LifecycleRefusal { error: string; detail: string; detail_msg?: MessageRef | null }

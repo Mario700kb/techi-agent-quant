@@ -8,6 +8,7 @@ import { useFactoryCostProfile, useFactoryCostProfiles, useFactoryResearch, useF
 import type { FactoryBundled, FactoryCondition, FactoryRegistered, FactoryServerStatus, FactorySpec, ResearchOverview } from "../api/types";
 import { MarketCostEfficiency } from "../components/factory/MarketResearch";
 import { BacktestsPanel, CampaignsPanel, EvidencePanel, OverviewPanel, ResearchPanel, type Go } from "../components/factory/Panels";
+import { LifecycleCard, ManagerNotice, ManagerPanel } from "../components/factory/Manager";
 import { CostProfiles, StatusTriple, VersionStatuses } from "../components/factory/Research";
 import { TabBar, TabPanels, useSearchParam, useTab, type TabDef } from "../components/factory/Tabs";
 import { errorText } from "../components/reauth";
@@ -34,6 +35,7 @@ const TABS = [
   { id: "research", label: "Research" },
   { id: "campaigns", label: "Campaigns" },
   { id: "strategies", label: "Strategies" },
+  { id: "manager", label: "Strategy Manager" },
   { id: "backtests", label: "Backtests" },
   { id: "market-costs", label: "Market Costs" },
   { id: "evidence", label: "Evidence" },
@@ -59,6 +61,7 @@ export function FactoryPage() {
           case "research": return <WithResearch>{(data) => <ResearchPanel data={data} go={go} />}</WithResearch>;
           case "campaigns": return <WithResearch>{(data) => <CampaignsPanel data={data} />}</WithResearch>;
           case "strategies": return <StrategiesPanel go={go} />;
+          case "manager": return <div className="space-y-3"><ManagerNotice /><ManagerPanel /></div>;
           case "backtests": return <WithResearch>{(data) => <BacktestsPanel data={data} />}</WithResearch>;
           case "market-costs": return <MarketCostsPanel />;
           case "evidence": return <WithResearch>{(data) => <EvidencePanel data={data} />}</WithResearch>;
@@ -84,6 +87,7 @@ function StrategiesPanel({ go }: { go: Go }) {
         </div>
         <VersionSummary id={selected} data={research.data} go={go} />
       </Grid>
+      {selected && <LifecycleCard id={selected} registered={Boolean(research.data?.versions.some((v) => v.version_id === selected))} />}
       <VersionsCard selected={selected} onSelect={(id) => setSelected(id)} />
       {selected && <VersionDetail id={selected} />}
     </div>

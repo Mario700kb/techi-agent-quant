@@ -27,4 +27,5 @@ export const SAME_IN_BOTH_ALLOWED = new Set([
   "Equity (OOS)", "Drawdown % (OOS)", "Slippage", "Swap", "Snapshot (host)", "SNAPSHOT {hash}", "Binance …",
   "M5 σ bps", "Spread p50", "ping {ms} ms", "spread", "slippage", "drawdown {pct}", "SIM", "REAL",
   "Spread: {v}.", "Slippage: {v}.",
+  "Draft", "TF", "Hold-out", "PAPER", "{action}: {name}",
 ]);
