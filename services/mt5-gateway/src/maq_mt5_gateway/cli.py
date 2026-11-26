@@ -35,6 +35,11 @@ Safety rules enforced at start-up (Phase 2):
   ``MQL5/Files/techi``) and ``--ea-state-dir`` enable ``POST /admin/ea/manifest|command|context``
   (admin token) and ``GET /ea/status``, ``GET /ea/ledger/{portfolio}`` (read token). The HMAC key
   comes only from ``MAQ_EA_HMAC_KEY_FILE``; without it every EA write answers 503. No order route.
+* **Verified bootstrap (v03.4.8).** With ``--login``, the account the terminal reports after
+  connecting must be exactly that login on ``--server`` (and DEMO). Otherwise the gateway refuses
+  to start (exit 2) or, with the admin route, starts with the session ``degraded`` (nothing is
+  served) until ``POST /admin/session`` verifies a DEMO account; the unverified bootstrap account
+  is never used to restore a failed switch.
 * **Server time.** ``--server-offset-hours`` is the trade server's zone minus UTC
   (MetaQuotes-Demo: 2 in winter, 3 in summer). ``auto`` infers it from live ticks
   of liquid symbols at start-up; when that is impossible (weekend, quiet market)
@@ -287,7 +292,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     from maq_brokers.base import BrokerConnectionError
     from maq_brokers.mt5 import Mt5Broker
-    from maq_mt5_gateway.app import GatewayKillSwitch, create_app, mask_login
+    from maq_mt5_gateway.app import GatewayKillSwitch, _same, create_app, mask_login
     from maq_mt5_gateway.clock import ServerClock
     from maq_mt5_gateway.ea import EaBridge
 
@@ -328,6 +333,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             await broker.close()
             return 3
+        unverified = None
+        if args.login is not None and not _same(account, args.login, args.server):
+            unverified = (f"the terminal does not report the --login account "
+                          f"{mask_login(args.login)} on {args.server}")  # fmt: skip
+            if admin_token is None:
+                print(f"Refusing to serve: {unverified}.", file=sys.stderr)
+                await broker.close()
+                return 2
+            print(f"maq-gateway: {unverified}; the session starts degraded (nothing is served) "
+                  "until POST /admin/session verifies a DEMO account", file=sys.stderr)  # fmt: skip
         scheme = "https" if args.ssl_certfile else "http"
         who = (f"DEMO account {mask_login(account.login)} on {account.server}" if account
                else "no account yet")  # fmt: skip
@@ -344,12 +359,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 server_ref[0].should_exit = True
 
         bootstrap = ((int(args.login), password, args.server)
-                     if args.login and password and args.server else None)  # fmt: skip
+                     if args.login and password and args.server and unverified is None
+                     else None)  # fmt: skip
         app = create_app(broker, token=token, poll=broker.poll, poll_interval=args.poll_interval,
                          server_clock=clock, kill_switch=switch, admin_token=admin_token,
                          bootstrap_account=bootstrap, on_fatal=on_fatal,
                          demo_servers=demo_servers, ea_bridge=ea_bridge,
-                         recalibrate=calibrate)  # fmt: skip
+                         recalibrate=calibrate, start_degraded=unverified)  # fmt: skip
         config = uvicorn.Config(
             app,
             host=args.host,

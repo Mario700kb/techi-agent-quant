@@ -288,6 +288,9 @@ code reads, add it to the schema too.
 - Fail closed: while not idle, or when the terminal is not on the active DEMO row (`AppContext.account_hold`),
   the monitor holds its data and paid analysis refuses. The gateway's session state (`/status` `session`)
   refuses data/events/writes unless idle; a failed login is restored + verified or ends `degraded`.
+- Gateway (v03.4.8 image): every data request reads the account fresh (no cached kind authorizes data), bounded
+  by `account_read_timeout` (10 s; unreadable = 502); a `--login` bootstrap the terminal does not report exactly
+  refuses to start (exit 2) or, with the admin route, starts `degraded` and is never used as a restore target.
 - `maq-api mt5 audit-servers` (read only, masked) lists stored rows off the allowlist; remove them in
   Settings -> MT5 accounts (Delete).
 

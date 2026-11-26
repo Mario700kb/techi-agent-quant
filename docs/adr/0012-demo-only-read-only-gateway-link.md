@@ -12,7 +12,8 @@ The Mac dashboard must monitor the Windows MT5 Demo account. The gateway exposes
 - **Gateway:**
   - binds only to loopback or private ranges (RFC 1918, Tailscale 100.64/10, IPv6 ULA); `0.0.0.0` and public addresses are refused;
   - refuses to start on a non-DEMO account (exit 3);
-  - data routes answer 423 for any non-DEMO account type (re-checked every 30 s);
+  - data routes answer 423 for any non-DEMO account type (re-checked every 30 s; since v03.4.8 read fresh on every request, bounded by
+    `account_read_timeout`);
   - `/account` never carries the login; `/status` reports it masked;
   - writes stay 403 (ADR-0010);
   - optional TLS.
