@@ -20,6 +20,7 @@ development and never read by research. This module is its integration interface
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import os
 from collections.abc import Callable, Mapping, Sequence
@@ -230,11 +231,24 @@ def passing_trial_server(session: Session, trial_row: int | None) -> str | None:
     return evidence.trial_server(session, trial) or (trial.result or {}).get("server")
 
 
+ENGINE_MODULES: Final = ("backtest", "engine", "holdout_eval", "protocol")  # engine-only files
+
+
+def engine_module(name: str) -> Any:
+    """An engine-only module of ``maq_api.factory`` (absent from the release image: ImportError). Imported by
+    name, so the release build type-checks without the files."""
+    if name not in ENGINE_MODULES:
+        raise ValueError(f"{name} is not an engine-only module")
+    return importlib.import_module(f"maq_api.factory.{name}")
+
+
 def engine_available() -> bool:
-    """Whether this build ships the research engine (``factory.engine`` / ``backtest`` / ``protocol``). The
-    release image does not: the sealed loader and the evaluation then refuse BEFORE any claim or read."""
+    """Whether this build ships the research engine (``factory.engine`` / ``backtest`` / ``protocol`` /
+    ``holdout_eval``). The release image does not: the sealed loader and the evaluation then refuse BEFORE any
+    claim or read."""
     try:
-        from maq_api.factory import backtest, engine, holdout_eval, protocol  # noqa: F401
+        for name in ENGINE_MODULES:
+            engine_module(name)
     except ImportError:
         return False
     return True
@@ -412,8 +426,10 @@ def load_derived(database: Any, dataset_id: str, version_id: str, path: str, *, 
     """``load`` plus, for an M15/H1 version (OD-P2), the bars DERIVED from the sealed M5 bars
     (``techi-aggregate/1``: complete buckets only, never broker-verified) and their provenance."""
     row = load_guard(database, dataset_id, version_id, environ=environ)
+    from maq_api.factory import mt5_export, timeframes
+
     try:  # release line: the engine-only modules are absent -> refused before the file is opened
-        from maq_api.factory import backtest, engine, mt5_export, timeframes
+        backtest, engine = engine_module("backtest"), engine_module("engine")
     except ImportError:
         raise engine_refusal() from None
     data = (reader or _read_sealed)(path)

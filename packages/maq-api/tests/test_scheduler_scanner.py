@@ -103,20 +103,18 @@ def test_the_replay_is_deterministic_and_every_event_is_on_its_own_closed_bar() 
 
 def test_without_the_research_engine_no_setup_is_claimed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Release line (engine-only files absent): the strategy_setup trigger is inert, never an error."""
-    import builtins
+    import importlib
 
     from maq_api.scheduling import scanner
 
-    real_import = builtins.__import__
+    real_import = importlib.import_module
 
-    def no_engine(
-        name: str, globals: Any = None, locals: Any = None, fromlist: Any = (), level: int = 0
-    ) -> Any:
-        if name == "maq_api.factory" and fromlist and "engine" in fromlist:
+    def no_engine(name: str, package: str | None = None) -> Any:
+        if name == "maq_api.factory.engine":
             raise ImportError("engine-only file absent")
-        return real_import(name, globals, locals, fromlist, level)
+        return real_import(name, package)
 
-    monkeypatch.setattr(builtins, "__import__", no_engine)
+    monkeypatch.setattr(scanner.importlib, "import_module", no_engine)
     ref = scanner.StrategyRef(version_id="v" * 64, strategy_id="SF-T", spec=_m15_spec())
     bars = bars_from(wave(260))
     assert scanner._setups("XAUUSD", "M15", bars, bars[-1].time, [ref]) == []

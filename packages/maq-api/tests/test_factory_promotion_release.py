@@ -7,7 +7,6 @@ engine-only imports raise ImportError); on the release line it is real. SYNTHETI
 
 from __future__ import annotations
 
-import builtins
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -38,20 +37,13 @@ ENGINE_ONLY = {"engine", "backtest", "protocol", "holdout_eval"}
 
 @pytest.fixture
 def no_engine(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The release image: the engine-only modules cannot be imported."""
-    real = builtins.__import__
+    """The release image: the engine-only modules cannot be imported (the only way the code reaches them)."""
+    assert set(holdout_dataset.ENGINE_MODULES) == ENGINE_ONLY
 
-    def guarded(
-        name: str, globals: Any = None, locals: Any = None, fromlist: Any = (), level: int = 0
-    ) -> Any:
-        short = name.rsplit(".", 1)[-1]
-        if name.startswith("maq_api.factory.") and short in ENGINE_ONLY:
-            raise ImportError(f"{name}: engine-only file absent")
-        if name == "maq_api.factory" and fromlist and ENGINE_ONLY & set(fromlist):
-            raise ImportError("engine-only file absent")
-        return real(name, globals, locals, fromlist, level)
+    def absent(name: str) -> Any:
+        raise ImportError(f"maq_api.factory.{name}: engine-only file absent")
 
-    monkeypatch.setattr(builtins, "__import__", guarded)
+    monkeypatch.setattr(holdout_dataset, "engine_module", absent)
 
 
 @pytest.fixture

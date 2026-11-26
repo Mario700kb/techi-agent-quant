@@ -27,6 +27,7 @@ in points against ``spread_wide_multiple`` x the median of the recent scans), ``
 
 from __future__ import annotations
 
+import importlib
 import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -239,8 +240,8 @@ def _setups(symbol: str, timeframe: str, bars: list[ScanBar], at: datetime,
             strategies: Sequence[StrategyRef]) -> list[ScanEvent]:  # fmt: skip
     """Entry predicates of the registered specs on the last closed bar (never a trade). The
     release image ships without the research engine (engine-only files): then no setup is claimed."""
-    try:
-        from maq_api.factory import engine
+    try:  # by name: the release build type-checks without the engine-only file
+        engine = importlib.import_module("maq_api.factory.engine")
     except ImportError:  # release line: no factory.engine -> the strategy_setup trigger is inert
         return []
 
