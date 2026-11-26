@@ -8,9 +8,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
-from maq_api.factory import engine
 from maq_api.factory import indicators as ind
 from maq_api.factory.spec import load as load_spec
 from maq_api.scheduling.scanner import (
@@ -101,6 +101,27 @@ def test_the_replay_is_deterministic_and_every_event_is_on_its_own_closed_bar() 
         assert event.at == bars[t].time + M15
 
 
+def test_without_the_research_engine_no_setup_is_claimed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Release line (engine-only files absent): the strategy_setup trigger is inert, never an error."""
+    import builtins
+
+    from maq_api.scheduling import scanner
+
+    real_import = builtins.__import__
+
+    def no_engine(
+        name: str, globals: Any = None, locals: Any = None, fromlist: Any = (), level: int = 0
+    ) -> Any:
+        if name == "maq_api.factory" and fromlist and "engine" in fromlist:
+            raise ImportError("engine-only file absent")
+        return real_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", no_engine)
+    ref = scanner.StrategyRef(version_id="v" * 64, strategy_id="SF-T", spec=_m15_spec())
+    bars = bars_from(wave(260))
+    assert scanner._setups("XAUUSD", "M15", bars, bars[-1].time, [ref]) == []
+
+
 def test_pinned_event_counts_of_the_fixture() -> None:
     counts: dict[str, int] = {}
     for event in replay(bars_from(wave(260))):
@@ -164,6 +185,7 @@ def _m15_spec() -> Any:
 
 
 def test_a_registered_spec_setup_is_reported_on_its_closed_bar_and_never_trades() -> None:
+    engine = pytest.importorskip("maq_api.factory.engine")  # absent on the release line
     spec = _m15_spec()
     rnd = random.Random(11)
     price, closes = 3600.0, []

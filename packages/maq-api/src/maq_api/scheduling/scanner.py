@@ -237,8 +237,12 @@ def _bar_events(symbol: str, timeframe: str, bars: list[ScanBar], cfg: Mapping[s
 
 def _setups(symbol: str, timeframe: str, bars: list[ScanBar], at: datetime,
             strategies: Sequence[StrategyRef]) -> list[ScanEvent]:  # fmt: skip
-    """Entry predicates of the registered specs on the last closed bar (never a trade)."""
-    from maq_api.factory import engine
+    """Entry predicates of the registered specs on the last closed bar (never a trade). The
+    release image ships without the research engine (engine-only files): then no setup is claimed."""
+    try:
+        from maq_api.factory import engine
+    except ImportError:  # release line: no factory.engine -> the strategy_setup trigger is inert
+        return []
 
     out: list[ScanEvent] = []
     for ref in strategies:
