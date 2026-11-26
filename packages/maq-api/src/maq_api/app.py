@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from maq_api import __version__
 from maq_api.context import AppContext
+from maq_api.factory import lifecycle as factory_lifecycle
 from maq_api.logging_setup import RequestContextMiddleware
 from maq_api.routes import (
     analysis,
@@ -62,6 +63,12 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/factory/campaigns"),
         ("POST", f"{API_PREFIX}/factory/campaigns/{{name}}/register"),
         ("POST", f"{API_PREFIX}/factory/campaigns/{{name}}/freeze"),
+        # v03.5.0 Strategy Manager: lifecycle transitions, bulk archive/restore/disable, research
+        # drafts (clone, delete of an eligible draft only); reauth; records only, never a broker
+        ("POST", f"{API_PREFIX}/factory/lifecycle/{{version_id}}"),
+        ("POST", f"{API_PREFIX}/factory/manager/bulk"),
+        ("POST", f"{API_PREFIX}/factory/drafts"),
+        ("POST", f"{API_PREFIX}/factory/drafts/{{target_id}}/delete"),
         # Strategy Router P4 (ADR-0020 Proposed): records an assignment (only `disabled` while the
         # execution locks hold) or a refusal; reauth; never reaches a broker
         ("POST", f"{API_PREFIX}/router/assignments"),
@@ -201,6 +208,9 @@ def create_app(
         dependencies=[Depends(authorize)],
     )
     app.state.context = context
+    factory_lifecycle.bind_database(
+        context.database
+    )  # lifecycle_state(version_id) for the EA bridge
     app.state.settings = app_settings
     app.state.behind_proxy = behind_proxy
     app.add_middleware(

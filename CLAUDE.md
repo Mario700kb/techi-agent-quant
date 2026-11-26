@@ -311,7 +311,7 @@ code reads, add it to the schema too.
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head is 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head is 0015_strategy_lifecycle (v03.5.0, below), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter
@@ -339,6 +339,24 @@ code reads, add it to the schema too.
 - SF-2C (v0.3): the MT5 bar spread column is the bar MINIMUM, never an execution cost; fills pay the
   frozen `evidence_spread_profile` of the server and account type (`factory/spread_profile.py`, streamed;
   `engine.SpreadModel`); server time only via `factory/timezone.py` and the recorded D-SF-9 rule.
+
+### Strategy lifecycle + Strategy Manager (v03.5.0; migration 0015_strategy_lifecycle, down_revision 0013)
+- `factory/lifecycle.py` (second half): a version's state = its latest `strategy_lifecycle_events` row (append-only,
+  hash-chained, each linked to a `config_audit_events` row), except that the evidence states (registered / backtested /
+  qualification_passed) are DERIVED at read time from `factory_trials` + campaign `results` (never stored, never
+  rewritten), and any recorded backtest FAIL dominates every non-terminal state. Only `EDGES_FROM` exists;
+  `qualification_passed` only from a PASS trial listed as PASS in its campaign's recorded results.
+  `lifecycle_state(version_id)` is the EA bridge interface (fail closed: unknown id raises); bridges register
+  `register_assignment_provider` / `register_trade_counter`.
+- Hold-out (`factory/holdout.py`): once per version (the `claimed` row of `strategy_holdout_evaluations` is committed
+  BEFORE evaluating; UNIQUE version + kind), needs `qualification_passed`, a non-synthetic source needs
+  `MAQ_HOLDOUT_EVALUATION_AUTHORIZED=<version id>`; no route/CLI/job evaluates it and this build ships no real source.
+  A synthetic outcome never makes a version PAPER-eligible. Never read the protected hold-out (>= 2026-08-11T01:30Z).
+- `paper_completed` / `demo_eligible` need >= 8 weeks IN paper_active (paused time excluded) AND >= 100 closed trades
+  of the version's `qualified_paper` portfolio (`ea_trades`: strategy_version_id, closed_at, portfolio_kind; absent =
+  not met). Archive = a lifecycle transition (refused with an active assignment); it changes no count, N or gate.
+- `factory/manager.py`: only `strategy_drafts` rows may be deleted, and only unregistered drafts without evidence or
+  dependents; registered versions, trials, campaigns and their DSR contribution are never deleted. Clone = new draft.
 
 ### Market data provenance (v03.4.8, F-02/F-05/F-06/F-07; migration 0013)
 - `maq_api.market_provenance.AccountIdentity` = server + MASKED login (+ broker company, account kind); the raw

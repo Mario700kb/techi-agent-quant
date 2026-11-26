@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi import Path as PathParam
@@ -17,11 +17,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from maq_api.factory import campaign as campaigns
-from maq_api.factory import costs, dynamic_registry, lifecycle, overview, registry
+from maq_api.factory import costs, dynamic_registry, lifecycle, manager, overview, registry
 from maq_api.market_provenance import active_server
 from maq_api.routes.auth import error_response
-from maq_api.routes.config_center import Reauth, _reauth
-from maq_api.routes.deps import Ctx, Db
+from maq_api.routes.config_center import Reauth, _reauth, _reauth_expires
+from maq_api.routes.deps import Ctx, Db, client_ip
+from maq_api.security import audit
 from maq_api.security.auth import AuthError
 from maq_api.status import EventCategory, Severity
 
@@ -238,3 +239,212 @@ def freeze_campaign(name: CAMPAIGN, body: Reauth, request: Request, ctx: Ctx) ->
     if refused is not None:
         return error_response(refused)
     return JSONResponse(result)
+
+
+# --------------------------------------------------------------------------- v03.5.0 Strategy Manager
+# GET routes read only. Every POST needs CONFIGURE, CSRF and the admin reauth (password + TOTP, or the
+# 5-minute window); a recorded transition is a ``strategy_lifecycle_events`` row linked to a
+# ``config_audit_events`` event, a refused one only an audit event. Nothing here backtests, opens PAPER,
+# reaches a broker, evaluates the hold-out or deletes a registered record.
+VERSION_ID = Annotated[str, PathParam(pattern=r"^[0-9a-f]{64}$")]
+DRAFT_ID = Annotated[str, PathParam(pattern=r"^[0-9a-f]{32}$")]
+TARGET_ID = Annotated[str, PathParam(pattern=r"^([0-9a-f]{32}|[0-9a-f]{64})$")]
+FILTER = Annotated[str | None, Query(max_length=64, pattern=r"^[A-Za-z0-9_.\- ]*$")]
+ACTION = Literal["request_holdout", "start_experimental_paper", "mark_paper_eligible", "start_paper",
+                 "pause_paper", "resume_paper", "complete_paper", "mark_demo_eligible", "disable", "enable",
+                 "archive", "restore"]  # fmt: skip
+
+
+class TransitionBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    action: ACTION
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class BulkBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]] = Field(min_length=1, max_length=50)
+    action: Literal["archive", "restore", "disable"]
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class CloneBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    source_id: str = Field(pattern=r"^([0-9a-f]{32}|[0-9a-f]{64})$")
+    version: str = Field(pattern=r"^\d+\.\d+(\.\d+)?$", max_length=16)
+    note: str = Field(default="", max_length=500)
+
+
+def _lifecycle_error(error: lifecycle.VersionLifecycleError) -> JSONResponse:
+    return JSONResponse(
+        {"error": error.code, "detail": str(error), "detail_msg": error.message}, error.status
+    )
+
+
+@router.get("/manager")
+def manager_list(request: Request, ctx: Ctx, view: Literal["active", "archived", "all"] = "active",
+                 q: FILTER = None, state: FILTER = None, family: FILTER = None, timeframe: FILTER = None,
+                 campaign: FILTER = None, verdict: FILTER = None) -> dict[str, Any]:  # fmt: skip
+    """The Strategy Manager list (``active`` hides archived versions; ``archived`` is the archived view)."""
+    with ctx.database.session() as db:
+        body = manager.listing(db, view=view, q=q, state=state, family=family, timeframe=timeframe,
+                               campaign=campaign, verdict=verdict)  # fmt: skip
+        body["reauth_expires_at"] = _reauth_expires(request, db)
+    return body
+
+
+@router.get("/manager/compare")
+def manager_compare(
+    db: Db, ids: Annotated[str, Query(max_length=400, pattern=r"^[0-9a-f,]+$")]
+) -> JSONResponse:
+    try:
+        return JSONResponse(manager.compare(db, [i for i in ids.split(",") if i]))
+    except lifecycle.VersionLifecycleError as error:
+        return _lifecycle_error(error)
+
+
+@router.get("/manager/versions/{version_id}")
+def manager_version(version_id: VERSION_ID, db: Db) -> dict[str, Any]:
+    try:
+        found = manager.detail(db, version_id)
+    except registry.RegistryError as error:
+        raise HTTPException(409, detail=str(error)) from None
+    if found is None:
+        raise HTTPException(404, detail="unknown strategy version")
+    return found
+
+
+@router.get("/lifecycle/{version_id}")
+def lifecycle_view(version_id: VERSION_ID, db: Db) -> dict[str, Any]:
+    try:
+        return lifecycle.view(db, version_id)
+    except lifecycle.UnknownVersionError:
+        raise HTTPException(404, detail="unknown strategy version") from None
+
+
+def _audit_refusal(db: Db, request: Request, operator: str, target: str, action: str,
+                   error: lifecycle.VersionLifecycleError) -> None:  # fmt: skip
+    audit.append(db, action=lifecycle.AUDIT_REFUSED, target_type=lifecycle.AUDIT_TARGET, target_id=target,
+                 summary=f"lifecycle: {action} refused ({error.code})",
+                 details={"action": action, "code": error.code, "detail": str(error)},
+                 actor=operator, ip=client_ip(request), severity="warning")  # fmt: skip
+
+
+@router.post("/lifecycle/{version_id}")
+def lifecycle_transition(version_id: VERSION_ID, body: TransitionBody, request: Request,
+                         ctx: Ctx) -> JSONResponse:  # fmt: skip
+    refused: AuthError | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+        except AuthError as error:
+            refused = error
+        else:
+            try:
+                with db.begin_nested():
+                    event = lifecycle.transition_version(db, version_id, body.action, actor=operator.id,
+                                                         reason=body.reason, ip=client_ip(request))  # fmt: skip
+            except lifecycle.UnknownVersionError:
+                raise HTTPException(404, detail="unknown strategy version") from None
+            except lifecycle.VersionLifecycleError as error:
+                _audit_refusal(db, request, operator.id, version_id, body.action, error)
+                return _lifecycle_error(error)
+            ctx.bump()
+            return JSONResponse({"event": event.id, "from": event.from_state, "to": event.to_state,
+                                 "audit_event_id": event.audit_event_id,
+                                 "lifecycle": lifecycle.view(db, version_id)}, 201)  # fmt: skip
+    assert refused is not None
+    return error_response(refused)
+
+
+@router.post("/manager/bulk")
+def manager_bulk(body: BulkBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """Archive / restore / disable several versions: all or nothing."""
+    refused: AuthError | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+        except AuthError as error:
+            refused = error
+        else:
+            try:
+                done = manager.bulk(db, body.ids, body.action, actor=operator.id, reason=body.reason,
+                                    ip=client_ip(request))  # fmt: skip
+            except manager.BulkRefused as error:
+                audit.append(db, action=lifecycle.AUDIT_REFUSED, target_type=lifecycle.AUDIT_TARGET,
+                             summary=f"lifecycle: bulk {body.action} refused ({len(error.refused)} version(s))",
+                             details={"action": body.action, "refused": [r["version_id"] for r in error.refused]},
+                             actor=operator.id, ip=client_ip(request), severity="warning")  # fmt: skip
+                return JSONResponse({"error": "bulk_refused", "refused": error.refused}, 409)
+            except lifecycle.VersionLifecycleError as error:
+                return _lifecycle_error(error)
+            ctx.bump()
+            return JSONResponse({"done": done}, 201)
+    assert refused is not None
+    return error_response(refused)
+
+
+@router.post("/drafts")
+def create_draft(body: CloneBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """Clone a version (or a draft) into a new research DRAFT; the source is never changed."""
+    refused: AuthError | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+        except AuthError as error:
+            refused = error
+        else:
+            try:
+                with db.begin_nested():
+                    row = manager.clone(
+                        db, body.source_id, body.version, actor=operator.id, note=body.note
+                    )
+            except lifecycle.VersionLifecycleError as error:
+                return _lifecycle_error(error)
+            audit.append(db, action="factory.draft_created", target_type="strategy_draft", target_id=row.id,
+                         summary=f"draft {row.strategy_id} {row.version_label} cloned from {body.source_id[:12]}",
+                         details={"source_id": body.source_id, "spec_sha256": row.spec_sha256},
+                         actor=operator.id, ip=client_ip(request))  # fmt: skip
+            ctx.bump()
+            return JSONResponse(manager.draft(db, row.id), 201)
+    assert refused is not None
+    return error_response(refused)
+
+
+@router.get("/drafts/{draft_id}")
+def get_draft(draft_id: DRAFT_ID, db: Db) -> dict[str, Any]:
+    found = manager.draft(db, draft_id)
+    if found is None:
+        raise HTTPException(404, detail="unknown draft")
+    return found
+
+
+@router.get("/deletion/{target_id}")
+def deletion_check(target_id: TARGET_ID, db: Db) -> dict[str, Any]:
+    """Whether an id (draft or version) may be deleted, and why not (read only)."""
+    return manager.deletion_eligibility(db, target_id)
+
+
+@router.post("/drafts/{target_id}/delete")
+def delete_draft(target_id: TARGET_ID, body: Reauth, request: Request, ctx: Ctx) -> JSONResponse:
+    """Physically delete an ELIGIBLE draft; a registered version is always refused."""
+    refused: AuthError | None = None
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+        except AuthError as error:
+            refused = error
+        else:
+            try:
+                with db.begin_nested():
+                    gone = manager.delete_draft(db, target_id)
+            except lifecycle.VersionLifecycleError as error:
+                _audit_refusal(db, request, operator.id, target_id, "delete", error)
+                return _lifecycle_error(error)
+            audit.append(db, action="factory.draft_deleted", target_type="strategy_draft", target_id=target_id,
+                         summary=f"draft {gone['strategy_id']} {gone['version']} deleted",
+                         details={"spec_sha256": gone["spec_sha256"]}, actor=operator.id, ip=client_ip(request))  # fmt: skip
+            ctx.bump()
+            return JSONResponse({"deleted": gone}, 200)
+    assert refused is not None
+    return error_response(refused)
