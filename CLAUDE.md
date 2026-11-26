@@ -390,7 +390,10 @@ code reads, add it to the schema too.
   decision records the transition via `lifecycle.transition_version(grant=...)`, every guard re-checked). Never record
   them as a plain operator action, never build a `lifecycle.Grant` outside `promotion`. A decision needs a FRESH
   password + TOTP (the reauth window never counts) and the evidence sha256 of its request; a changed evidence refuses.
-  Approvals are never edited or deleted. Self-approval: `MAQ_PROMOTION_SELF_APPROVAL` (`allowed` default, else forbidden), recorded.
+  Approvals are never edited or deleted.
+- OD-P1..OD-P4 live ONLY in `factory/promotion_decisions.py` (`DECISIONS`, one reviewed constant, validated, recorded with
+  every approval/claim/evaluation; defaults = the first build). Never add a second switch (env/web) for them; OD-P3 can
+  only be stricter than G5. OD-P5 procedure: docs/phase-3/SF_PROTECTED_HOLDOUT_PROCEDURE.md (`holdout-seal` never parses a bar).
 - The protected hold-out is read ONLY by `holdout_dataset.load` (committed claim naming the dataset + the authorization env
   naming the version; sha256/size before parse). Descriptors are registered/verified without reading a bar. The one-time
   evaluation runs only from the host command `maq-api factory holdout-evaluate` (dry run default; `--execute

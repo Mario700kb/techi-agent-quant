@@ -85,9 +85,10 @@ claims nothing and reads no bar (exit 2 while anything is blocked). `--execute` 
   password + TOTP in the request; the reauth window never counts; names the evidence sha256). GET
   `/factory/approvals`, `/factory/promotion/{id}`, `/factory/holdout-datasets` read only. Audit actions
   `factory.approval_requested | approval_approved | approval_rejected | approval_refused`.
-* Self-approval policy: `MAQ_PROMOTION_SELF_APPROVAL` = `allowed` (default: a single operator) or
-  `forbidden` (any other value = forbidden). Stored with every request and decision; `self_approval`
-  records whether the decider was the requester. A requester may always reject (withdraw) its request.
+* Self-approval policy: decision OD-P4 (`promotion_decisions.DECISIONS.self_approval`: `allowed` (default: a
+  single operator), `forbidden`, `forbidden_if_multiple_operators`). Stored with every request and decision;
+  `self_approval` records whether the decider was the requester. A requester may always reject (withdraw) its
+  request.
 
 ## 5. Synthetic outcomes and the test seam
 
@@ -103,16 +104,20 @@ Strategy Manager: the lifecycle panel shows the gating chain (what is met / miss
 status, sealed dataset, policy); promotion actions become "Request approval"; the Approvals view lists
 pending / decided requests with approve / reject (reason + fresh password and code). Albanian throughout.
 
-## 7. Open decisions
+## 7. Open decisions: one recorded configuration point
 
-* OD-P1: whether the hold-out evaluation itself should also need a recorded operator approval
-  (SF_2_BACKTEST_LAB.md originally said `factory_approvals` stage `holdout`); today the authorization is
-  the env flag + `--confirm-version` on the host.
-* OD-P2: M15/H1 hold-outs (derived from sealed M5 bars after the split) are refused (`check_fit`); only
-  M5 versions can be evaluated.
-* OD-P3: the hold-out applies G5 (>= 100 trades) unchanged; on a short protected window an otherwise good
-  strategy ends INCONCLUSIVE = not validated (final). A hold-out-specific trade minimum may only be stricter
-  or needs a reviewed protocol amendment.
-* OD-P4: forbid self-approval once a second operator exists (the flag exists; the default is `allowed`).
-* OD-P5: the real sealed hold-out descriptor (export from the DEMO server, sealing, custody of the file)
-  is an operator procedure, not yet written.
+`packages/maq-api/src/maq_api/factory/promotion_decisions.py` holds OD-P1..OD-P4 as ONE reviewed code constant
+(`DECISIONS = Decisions(...)`, validated at import, never an environment variable or a web setting). The
+operator's decision is a one-line change there. The values in force are recorded with every approval request
+and decision (`policy.decisions`), every hold-out claim and evaluation, and the promotion chain view.
+`tests/test_factory_promotion_decisions.py` covers both settings of each point.
+
+| Point | Field | Default (current behaviour) | Other setting |
+| --- | --- | --- | --- |
+| OD-P1 | `holdout_needs_approval` | `False`: authorization = env + `--confirm-version` | `True`: also an APPROVED `evaluate_holdout` approval whose evidence is unchanged (checked by `holdout.guard` before the claim; the chain shows the step `approval_holdout`) |
+| OD-P2 | `holdout_timeframes` | `("M5",)` | add `"M15"` / `"H1"`: buckets derived from the sealed M5 bars (`techi-aggregate/1`, complete buckets only, `broker_verified: false`) |
+| OD-P3 | `holdout_min_trades` | `100` (= G5) | a larger number only; a value below G5 is refused at import (a gate is never relaxed) |
+| OD-P4 | `self_approval` | `"allowed"` | `"forbidden"`, or `"forbidden_if_multiple_operators"` |
+
+OD-P5 (the operator procedure for the real protected export) is written in
+[SF_PROTECTED_HOLDOUT_PROCEDURE.md](SF_PROTECTED_HOLDOUT_PROCEDURE.md) (`maq-api factory holdout-seal`).
