@@ -168,6 +168,54 @@ def test_backup_run_overlays_default_to_the_cloud_file() -> None:
     assert 'OVERLAYS="${TECHI_COMPOSE_OVERLAYS:-compose.linode.yaml}"' in script
 
 
+@posix_shell
+@pytest.mark.parametrize("upload_status", [0, 1])
+def test_backup_run_uses_current_manifest_and_reports_upload_failure(
+    fake_path: dict[str, str], tmp_path: Path, upload_status: int
+) -> None:
+    kit = tmp_path / "kit"
+    kit.mkdir()
+    script = kit / "techi-backup-run"
+    shutil.copy(DEPLOY / "bin" / script.name, script)
+    ctl = kit / "techi-backupctl"
+    ctl.write_text(
+        """#!/bin/sh
+printf '%s\n' "$*" >> "$CALLS"
+case "$1" in
+  staging) printf '%s\n' '{"staging":"synthetic staging"}' ;;
+  seal) printf '%s\n' '{"manifest":"techi-backup-20261116T030000Z.manifest.json"}' ;;
+  upload) exit "$UPLOAD_STATUS" ;;
+esac
+"""
+    )
+    ctl.chmod(0o755)
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text("#!/bin/sh\nexit 0\n")
+    local = tmp_path / "local"
+    local.mkdir()
+    (local / "techi-backup-20261116T040000Z.manifest.json").touch()
+    calls = tmp_path / "calls"
+    env = {
+        **fake_path,
+        "CALLS": str(calls),
+        "TECHI_SEALED_DIR": str(local),
+        "TECHI_OFFSITE_DIR": str(tmp_path / "mount" / "backups"),
+        "TECHI_OFFSITE_MOUNT": str(tmp_path / "mount"),
+        "UPLOAD_STATUS": str(upload_status),
+    }
+
+    result = subprocess.run(
+        ["bash", str(script), "--execute"], env=env, capture_output=True, text=True, check=False
+    )
+
+    upload = next(line for line in calls.read_text().splitlines() if line.startswith("upload "))
+    assert f"--manifest {local}/techi-backup-20261116T030000Z.manifest.json" in upload
+    assert f"--target {env['TECHI_OFFSITE_DIR']} --mount {env['TECHI_OFFSITE_MOUNT']}" in upload
+    assert result.returncode == upload_status
+    assert ("FAILED step=offsite-upload exit=1" in result.stderr) is bool(upload_status)
+    assert ("status --offsite" in calls.read_text()) is not bool(upload_status)
+
+
 def test_runbooks_exist_and_name_their_approval_gates() -> None:
     runbooks = DEPLOY / "runbooks"
     for name in ("deploy-dry-run.md", "rollback.md", "disaster-recovery.md",

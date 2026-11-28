@@ -16,13 +16,13 @@ tool is the one place where encryption happens:
               ``docker compose --profile backup run --rm restore <dump>`` (a NEW database).
               Plugin identities (``AGE-PLUGIN-…``) and passphrase-encrypted identity files
               (uninspectable) are refused before age runs (R5-G, H1).
-``upload``    copy a sealed set off-site through a backend and verify it there. Backends:
-              ``local-dir`` (a mounted directory; also the test double). ``s3`` is BLOCKED: no
-              S3 client is approved (D-06) and no bucket exists (3.2b).
+``upload``    copy a sealed set off-VM and publish it after verification. ``--mount`` guards
+              the mounted ``local-dir`` target. ``s3`` is BLOCKED (D-06, 3.2b).
 ``prune``     retention over VERIFIED sets: invalid sets never count and are never deleted;
               dry run unless ``--apply --confirm PRUNE``; never the newest ``--keep-last``
               valid sets or one younger than ``--keep-days``; only the set's own files.
 ``status``    freshness of the newest sealed set, for monitoring (exit 1 when stale/missing).
+              ``--offsite`` selects the timestamp-directory layout for ``prune`` and ``status``.
 
 ``age`` itself is not installed or approved yet (D-06): ``seal``/``decrypt``/``verify
 --identity`` exit 3 (BLOCKED) until the operator approves and installs it.
@@ -31,10 +31,13 @@ tool is the one place where encryption happens:
 from __future__ import annotations
 
 import argparse
+import errno
+import os
 import re
 import shutil
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -63,6 +66,8 @@ AGE_HEADER = b"age-encryption.org/v1\n"
 DUMP = re.compile(r"^techi-(\d{8}T\d{6}Z)\.dump$")
 STATE = re.compile(r"^techi-state-(\d{8}T\d{6}Z)\.tar$")
 MANIFEST = re.compile(r"^techi-backup-(\d{8}T\d{6}Z)\.manifest\.json$")
+SET_DIRECTORY = re.compile(r"^\d{8}T\d{6}Z$")
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
 PLAINTEXT_MAGIC = (b"PGDMP",)  # pg_dump custom format; a ciphertext must never start like this
 RECIPIENT = re.compile(r"^(age1[02-9ac-hj-np-z]{58}|ssh-(ed25519|rsa) [A-Za-z0-9+/=]+( \S+)?)$")
 IDENTITY_LINE = re.compile(r"^AGE-SECRET-KEY-1[0-9A-Z]+$")  # X25519 identity; age checks the key
@@ -230,6 +235,7 @@ class Ctl:
             }  # fmt: skip
             write_exclusive(manifest_path, (dump_json(manifest) + "\n").encode())
             written.append(manifest_path)
+            self.verify(manifest_path)
         except BaseException:
             for path in written:  # only what this call created; staging stays as it was
                 path.unlink(missing_ok=True)
@@ -288,34 +294,46 @@ class Ctl:
     def decrypt(self, manifest_path: Path, identity: Path, to: Path,
                 age_path: str | None = None, allow_disk: bool = False) -> dict[str, Any]:  # fmt: skip
         manifest = load_set(manifest_path)
+        self.verify(manifest_path)
         require_private_dir(to, "decrypt directory")
         require_tmpfs(to, "decrypt directory", self.mounts, allow_disk)
         identity = identity.absolute()  # age reads stdin for `-i -`: never hand it a bare name
         identity_kind = check_identity_file(identity)
         require_private_dir(identity.parent, "identity directory")
         age = find_age(age_path)
-        restored = []
-        for entry in manifest["entries"]:
-            source = manifest_path.parent / entry["ciphertext"]
-            if sha256_file(source) != entry["ciphertext_sha256"]:
-                raise OpsError(f"ciphertext SHA-256 mismatch for {source.name}")
-            target = to / entry["payload"]
-            if target.exists():
-                raise Refused(f"{target.name} already exists in {to}")
-            self._age(age, ["-d", "-i", str(identity), "-o", str(target), str(source)])
-            if sha256_file(target) != entry["plaintext_sha256"]:
-                target.unlink()
-                raise OpsError(f"decrypted {target.name} does not match its recorded SHA-256")
-            target.chmod(0o600)
-            write_exclusive(to / f"{target.name}.sha256",
-                            f"{entry['plaintext_sha256']}  {target.name}\n".encode())  # fmt: skip
-            restored.append(target.name)
-        write_exclusive(to / manifest["anchor_file"], (manifest["anchor"] + "\n").encode())
+        restored = [e["payload"] for e in manifest["entries"]]
+        names = [*restored, *(f"{name}.sha256" for name in restored), manifest["anchor_file"]]
+        for name in names:
+            if os.path.lexists(to / name):
+                raise Refused(f"{name} already exists in {to}")
+        with tempfile.TemporaryDirectory(prefix=".techi-decrypt-", dir=to) as temporary:
+            work = Path(temporary)
+            for entry in manifest["entries"]:
+                source = manifest_path.parent / entry["ciphertext"]
+                target = work / entry["payload"]
+                self._age(age, ["-d", "-i", str(identity), "-o", str(target), str(source)])
+                if sha256_file(target) != entry["plaintext_sha256"]:
+                    raise OpsError(f"decrypted {target.name} does not match its recorded SHA-256")
+                target.chmod(0o600)
+                write_exclusive(work / f"{target.name}.sha256",
+                                f"{entry['plaintext_sha256']}  {target.name}\n".encode())  # fmt: skip
+            write_exclusive(work / manifest["anchor_file"], (manifest["anchor"] + "\n").encode())
+            published = []
+            try:
+                for name in names:
+                    os.link(work / name, to / name)  # publish without overwriting existing files
+                    published.append(to / name)
+            except OSError:
+                for path in published:
+                    path.unlink(missing_ok=True)
+                raise
         return {"decrypted": restored, "to": str(to), "anchor": manifest["anchor"],
                 "identity": identity_kind}  # fmt: skip
 
     # ------------------------------------------------------------------ upload
-    def upload(self, manifest_path: Path, backend: str, target: Path | None) -> dict[str, Any]:
+    def upload(
+        self, manifest_path: Path, backend: str, target: Path | None, mount: Path | None = None
+    ) -> dict[str, Any]:
         manifest = load_set(manifest_path)
         self.verify(manifest_path)
         if backend == "s3":
@@ -325,12 +343,12 @@ class Ctl:
             raise Refused("backend must be local-dir with --target, or s3 (blocked)")
         store = LocalDirBackend(target)
         files = set_files(manifest, manifest_path.name)  # verified: age structure, own names
-        shipped = store.put_set(manifest["stamp"], manifest_path.parent, files)
+        shipped = store.put_set(manifest["stamp"], manifest_path.parent, files, self.verify, mount)
         return {"backend": backend, "stamp": manifest["stamp"], "files": shipped}
 
     # ------------------------------------------------------------------ prune
     def prune(self, directory: Path, keep_last: int, keep_days: int, apply: bool = False,
-              confirm: str | None = None) -> dict[str, Any]:  # fmt: skip
+              confirm: str | None = None, *, offsite: bool = False) -> dict[str, Any]:  # fmt: skip
         """Retention over VERIFIED sets only (R5-D P1-2).
 
         * Every set is verified (``verify``: SHA-256, age structure, anchor, own file names,
@@ -346,19 +364,24 @@ class Ctl:
             raise Refused("retention must keep at least 2 sets and 1 day")
         valid: list[tuple[datetime, Path, dict[str, Any]]] = []
         invalid: list[dict[str, str]] = []
-        owners: dict[str, list[str]] = {}
-        for path in sorted(p for p in directory.iterdir() if MANIFEST.match(p.name)):
+        owners: dict[Path, list[str]] = {}
+        for path in list_manifests(directory, offsite):
             stamp = MANIFEST.match(path.name).group(1)  # type: ignore[union-attr]
             try:
                 manifest = load_set(path)
                 self.verify(path)
+                if offsite and {p.name for p in path.parent.iterdir()} != set(
+                    set_files(manifest, path.name)
+                ):
+                    raise OpsError("unexpected files in off-VM set directory")
+                created = stamp_time(stamp)
             except (OpsError, OSError, KeyError, ValueError) as error:
                 invalid.append({"set": stamp, "reason": str(error)[:200]})
                 continue
             for name in set_files(manifest, path.name):
-                owners.setdefault(name, []).append(stamp)
-            valid.append((stamp_time(stamp), path, manifest))
-        shared = sorted(name for name, sets in owners.items() if len(sets) > 1)
+                owners.setdefault(path.parent / name, []).append(stamp)
+            valid.append((created, path, manifest))
+        shared = sorted(path.name for path, sets in owners.items() if len(sets) > 1)
         cutoff = self.clock() - timedelta(days=keep_days)
         keep = {p for _, p, _ in valid[-keep_last:]} | {p for t, p, _ in valid if t >= cutoff}
         candidates = [(p, m) for _, p, m in valid if p not in keep]
@@ -379,30 +402,70 @@ class Ctl:
         for path, manifest in candidates:
             self.verify(path)  # again, right before deleting: any doubt stops the run
             for name in set_files(manifest, path.name)[1:]:
-                (directory / name).unlink()
+                (path.parent / name).unlink()
             path.unlink()  # manifest last: a half-pruned set stays listed (and invalid)
+            if offsite:
+                path.parent.rmdir()
             deleted.append({"set": manifest["stamp"], "files": set_files(manifest, path.name)})
         return {"dry_run": False, **report, "deleted": deleted}
 
     # ------------------------------------------------------------------ status
-    def status(self, directory: Path, max_age_hours: float) -> dict[str, Any]:
-        manifests = sorted(p for p in directory.iterdir() if MANIFEST.match(p.name)) if (
-            directory.is_dir()) else []  # fmt: skip
+    def status(
+        self, directory: Path, max_age_hours: float, *, offsite: bool = False
+    ) -> dict[str, Any]:
+        manifests = list_manifests(directory, offsite) if directory.is_dir() else []
         if not manifests:
             return {"fresh": False, "sets": 0, "detail": "no sealed backup set"}
         newest = manifests[-1]
         stamp = MANIFEST.match(newest.name).group(1)  # type: ignore[union-attr]
-        age_hours = (self.clock() - stamp_time(stamp)).total_seconds() / 3600
+        try:
+            age_hours = (self.clock() - stamp_time(stamp)).total_seconds() / 3600
+        except ValueError:
+            age_hours = None
         try:
             self.verify(newest)
             intact = True
-        except OpsError:
+        except (OpsError, OSError, ValueError):
             intact = False
-        fresh = intact and age_hours <= max_age_hours
+        fresh = intact and age_hours is not None and 0 <= age_hours <= max_age_hours
+        detail = "ok"
+        if not intact or age_hours is None:
+            detail = "newest set fails verification"
+        elif age_hours < 0:
+            detail = "newest set has a future timestamp"
+        elif not fresh:
+            detail = "newest set is older than allowed"
         return {"fresh": fresh, "sets": len(manifests), "newest": stamp, "intact": intact,
-                "age_hours": round(age_hours, 2), "max_age_hours": max_age_hours,
-                "detail": "ok" if fresh else ("newest set fails verification" if not intact
-                                              else "newest set is older than allowed")}  # fmt: skip
+                "age_hours": round(age_hours, 2) if age_hours is not None else None,
+                "max_age_hours": max_age_hours, "detail": detail}  # fmt: skip
+
+
+def require_backup_mount(directory: Path, mount: Path) -> os.stat_result:
+    mount = mount.resolve()
+    if not mount.is_mount():
+        raise Refused("configured off-VM mount is unavailable")
+    if not directory.resolve().is_relative_to(mount):
+        raise Refused("off-VM destination is outside the configured mount")
+    require_private_dir(directory, "off-VM backup directory")
+    return directory.stat()
+
+
+def sync_directory(fd: int) -> None:
+    try:
+        os.fsync(fd)
+    except OSError as error:
+        if error.errno not in {errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP}:
+            raise
+
+
+def list_manifests(directory: Path, offsite: bool) -> list[Path]:
+    if offsite:
+        return [
+            path / f"techi-backup-{path.name}.manifest.json"
+            for path in sorted(directory.iterdir())
+            if SET_DIRECTORY.fullmatch(path.name)
+        ]
+    return sorted(p for p in directory.iterdir() if MANIFEST.fullmatch(p.name))
 
 
 class LocalDirBackend:
@@ -412,15 +475,76 @@ class LocalDirBackend:
         require_private_dir(root, "upload target")
         self.root = root
 
-    def put_set(self, stamp: str, source: Path, files: list[str]) -> list[str]:
+    def put_set(
+        self,
+        stamp: str,
+        source: Path,
+        files: list[str],
+        verify: Callable[[Path], dict[str, Any]],
+        mount: Path | None = None,
+    ) -> list[str]:
+        root_info = require_backup_mount(self.root, mount) if mount is not None else None
+        if root_info is not None and root_info.st_dev == source.stat().st_dev:
+            raise Refused("off-VM destination must be on a different filesystem")
         target = self.root / stamp
-        target.mkdir(mode=0o700)  # FileExistsError: a set is never overwritten
-        for name in files:
-            data = (source / name).read_bytes()
-            write_exclusive(target / name, data)
-            if sha256_file(target / name) != sha256_file(source / name):
-                raise OpsError(f"verification after upload failed for {name}")
+        if os.path.lexists(target):
+            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), target)
+        staging = Path(tempfile.mkdtemp(prefix=f".{stamp}-", dir=self.root))
+        try:
+            staged_info = staging.stat()
+            if root_info is not None and staged_info.st_dev != root_info.st_dev:
+                raise OpsError("off-VM filesystem changed before transfer")
+            for name in files:
+                origin, copy = source / name, staging / name
+                with origin.open("rb") as reader, copy.open("xb") as writer:
+                    copy.chmod(0o600)
+                    shutil.copyfileobj(reader, writer)
+                    writer.flush()
+                    os.fsync(writer.fileno())
+                if sha256_file(copy) != sha256_file(origin):
+                    raise OpsError(f"verification after upload failed for {name}")
+            verify(staging / files[0])
+            if os.path.lexists(target):
+                raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), target)
+            if mount is not None and root_info is not None:
+                self._publish_mounted(staging, target, mount, root_info, staged_info)
+            else:
+                staging.rename(target)  # same filesystem; the complete set appears together
+        finally:
+            if staging.exists():
+                shutil.rmtree(staging)
         return files
+
+    def _publish_mounted(
+        self,
+        staging: Path,
+        target: Path,
+        mount: Path,
+        expected_root: os.stat_result,
+        expected_staging: os.stat_result,
+    ) -> None:
+        root_fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            if not os.path.samestat(expected_root, os.fstat(root_fd)):
+                raise OpsError("off-VM filesystem changed before publication")
+            staging_fd = os.open(
+                staging.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd
+            )
+            try:
+                if not os.path.samestat(expected_staging, os.fstat(staging_fd)):
+                    raise OpsError("off-VM staging directory changed before publication")
+                sync_directory(staging_fd)
+            finally:
+                os.close(staging_fd)
+            if not os.path.samestat(expected_root, require_backup_mount(self.root, mount)):
+                raise OpsError("off-VM filesystem changed before publication")
+            # Relative descriptors stay on the verified filesystem if the mount is detached.
+            os.rename(staging.name, target.name, src_dir_fd=root_fd, dst_dir_fd=root_fd)
+            sync_directory(root_fd)
+        finally:
+            os.close(root_fd)
+        if not os.path.samestat(expected_root, require_backup_mount(self.root, mount)):
+            raise OpsError("off-VM filesystem changed after publication")
 
 
 def ciphertext_problems(head: bytes) -> list[str]:
@@ -481,6 +605,12 @@ def load_set(path: Path) -> dict[str, Any]:
         raise Refused(f"{path.name} is not a techi-backup-<stamp>.manifest.json")
     stamp = match.group(1)
     try:
+        snapshot_time = stamp_time(stamp)
+    except ValueError:
+        raise OpsError(f"{path.name} has an invalid timestamp") from None
+    try:
+        if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+            raise OpsError(f"{path.name} is missing or not a regular file in a set directory")
         manifest = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         raise OpsError(f"{path.name} unreadable ({type(error).__name__})") from None
@@ -489,20 +619,25 @@ def load_set(path: Path) -> dict[str, Any]:
     entries = manifest.get("entries")
     if manifest.get("stamp") != stamp or not isinstance(entries, list) or not entries:
         raise OpsError(f"{path.name}: stamp or entries do not match the file name")
-    if manifest.get("anchor_file") != f"techi-{stamp}.anchor":
+    if manifest.get("anchor_file") != f"techi-{stamp}.anchor" or not isinstance(
+        manifest.get("anchor"), str
+    ):
         raise OpsError(f"{path.name} lists an unsafe or foreign anchor file name")
     dumps = states = 0
     for entry in entries:
         payload = str(entry.get("payload", "")) if isinstance(entry, dict) else ""
         if not isinstance(entry, dict) or entry.get("ciphertext") != payload + ".age":
             raise OpsError(f"{path.name} lists an unsafe file name")
+        if not all(
+            isinstance(digest, str) and SHA256.fullmatch(digest)
+            for digest in (entry.get("ciphertext_sha256"), entry.get("plaintext_sha256"))
+        ):
+            raise OpsError(f"{path.name} lists a missing or malformed SHA-256")
         if payload == f"techi-{stamp}.dump":
             dumps += 1
             continue
         state = STATE.match(payload)
-        if state and timedelta(0) <= stamp_time(state.group(1)) - stamp_time(stamp) <= (
-            STATE_WINDOW
-        ):
+        if state and timedelta(0) <= stamp_time(state.group(1)) - snapshot_time <= STATE_WINDOW:
             states += 1
             continue
         raise OpsError(f"{path.name} lists an unsafe or foreign file name")
@@ -550,15 +685,20 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
     u.add_argument("--manifest", required=True)
     u.add_argument("--backend", choices=["local-dir", "s3"], required=True)
     u.add_argument("--target")
+    u.add_argument("--mount", help="refuse if this off-VM filesystem is not mounted")
     p = sub.add_parser("prune")
     p.add_argument("--dir", required=True)
     p.add_argument("--keep-last", type=int, default=7)
     p.add_argument("--keep-days", type=int, default=14)
     p.add_argument("--apply", action="store_true")
     p.add_argument("--confirm")
+    p.add_argument("--offsite", action="store_true", help="use the off-VM set directory layout")
+    p.add_argument("--mount", help="refuse if this off-VM filesystem is not mounted")
     st = sub.add_parser("status")
     st.add_argument("--dir", required=True)
     st.add_argument("--max-age-hours", type=float, default=7.0)
+    st.add_argument("--offsite", action="store_true", help="use the off-VM set directory layout")
+    st.add_argument("--mount", help="refuse if this off-VM filesystem is not mounted")
     args = parser.parse_args(argv)
     ctl = ctl or Ctl()
     try:
@@ -576,12 +716,19 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
             result = ctl.staging(Path(args.env_file))
         elif args.command == "upload":
             result = ctl.upload(Path(args.manifest), args.backend,
-                                Path(args.target) if args.target else None)  # fmt: skip
+                                Path(args.target) if args.target else None,
+                                Path(args.mount) if args.mount else None)  # fmt: skip
         elif args.command == "prune":
-            result = ctl.prune(Path(args.dir), args.keep_last, args.keep_days, args.apply,
-                               args.confirm)  # fmt: skip
+            directory = Path(args.dir)
+            if args.mount:
+                require_backup_mount(directory, Path(args.mount))
+            result = ctl.prune(directory, args.keep_last, args.keep_days, args.apply,
+                               args.confirm, offsite=args.offsite)  # fmt: skip
         else:
-            result = ctl.status(Path(args.dir), args.max_age_hours)
+            directory = Path(args.dir)
+            if args.mount:
+                require_backup_mount(directory, Path(args.mount))
+            result = ctl.status(directory, args.max_age_hours, offsite=args.offsite)
             print(dump_json(result))
             return EXIT_OK if result["fresh"] else 1
     except OpsError as error:
@@ -591,5 +738,8 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
     except FileExistsError as error:
         print(f"techi-backupctl {args.command}: REFUSED: {error.filename} exists", file=sys.stderr)
         return 2
+    except (OSError, ValueError) as error:
+        print(f"techi-backupctl {args.command}: FAILED: {type(error).__name__}", file=sys.stderr)
+        return 1
     print(dump_json(result))
     return EXIT_OK

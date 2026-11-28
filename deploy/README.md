@@ -99,15 +99,22 @@ delivery waits for OD-12. An external uptime monitor (3.2b) can only see `/api/v
 
 Every 6 h (`techi-backup.timer`): `pg_dump` + audit anchor and the api state snapshot land in
 the tmpfs staging directory; `techi-backupctl seal` encrypts them to the public recipients,
-checks the ciphertext, writes a set manifest, and removes the plaintext. `upload` copies the
-set off-site (`local-dir` now; `s3` BLOCKED). `prune` counts **verified** sets only (invalid
-sets are never counted and never deleted), keeps at least the last 7 valid sets and 14 days by
-default, and deletes only on `--apply --confirm PRUNE`. The staging directory is the env file's
-`TECHI_BACKUP_DIR`, checked to be private, tmpfs and empty before every cycle. NPM's own `npm_data` volume is
-an external boundary: it is backed up by the operator's NPM procedure (D-53), not by this kit.
+verifies the manifest and ciphertext checksums, then removes the plaintext. The staging
+directory is the env file's `TECHI_BACKUP_DIR`, checked for private mode, tmpfs and emptiness.
+The optional off-VM copy uses the mounted `local-dir` backend. The runner uses the manifest
+returned by its own seal step. The copy becomes visible under its timestamp directory after
+verification. A failed step and its exit status appear in the systemd journal.
 
-RPO/RTO: see runbooks/disaster-recovery.md §1 (targets are assumptions until drills D1/D2/D6
-measure them).
+`techi-backupctl status --offsite` checks freshness and integrity at the destination.
+`prune --offsite` previews retention for that layout and needs `--apply --confirm PRUNE` to
+delete. Only verified sets count toward retention. The operator chooses off-VM storage and
+retention under [OD-02](../docs/phase-3/DECISIONS.md#od-02). NPM has its own backup
+procedure (D-53).
+
+Wave 1 rehearsed the [isolated recovery path](runbooks/disaster-recovery.md#4-isolated-off-vm-restore-drill)
+with a synthetic PostgreSQL backup and network-disabled local containers. The source
+and restored row counts matched and the audit anchor verified. Production configuration
+and the operator restore drill are **NOT VERIFIED** (A0 M-02/M-03).
 
 ## 7. What is still blocked
 

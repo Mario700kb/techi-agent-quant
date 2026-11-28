@@ -7,8 +7,8 @@
 #   2. api state snapshot               (compose service `state-snapshot`, same dir)
 #   3. seal: age to public recipients   (techi-backupctl seal; plaintext leaves staging only
 #                                        after the encrypted set is complete and verified)
-#   4. off-site copy, if configured     (techi-backupctl upload --backend local-dir; s3 BLOCKED)
-#   5. freshness report                 (techi-backupctl status)
+#   4. off-VM copy and status, if configured (mounted local-dir backend)
+#   5. local freshness report           (techi-backupctl status)
 #
 # TECHI_COMPOSE_OVERLAYS (C-6): the overlay file names of the RUNNING stack, space-separated,
 # inside the project dir (default compose.linode.yaml). It must be exactly the set the stack was
@@ -27,6 +27,7 @@ ENV_FILE="${TECHI_ENV_FILE:-$PROJECT/techi.env}"
 OUT="${TECHI_SEALED_DIR:-/var/backups/techi}"
 RECIPIENTS="${TECHI_AGE_RECIPIENTS:-/etc/techi/backup/age-recipients.txt}"
 OFFSITE="${TECHI_OFFSITE_DIR:-}"
+OFFSITE_MOUNT="${TECHI_OFFSITE_MOUNT:-$OFFSITE}"
 CTL="$HERE/techi-backupctl"
 OVERLAYS="${TECHI_COMPOSE_OVERLAYS:-compose.linode.yaml}"
 C=(docker compose --project-directory "$PROJECT" --env-file "$ENV_FILE" -f "$PROJECT/compose.yaml")
@@ -54,20 +55,31 @@ steps=(
   "${C[*]} run --rm state-snapshot"
   "$CTL seal --staging $STAGING --out $OUT --recipients $RECIPIENTS"
 )
-[ -n "$OFFSITE" ] && steps+=("$CTL upload --manifest <newest> --backend local-dir --target $OFFSITE")
+if [ -n "$OFFSITE" ]; then
+  steps+=("$CTL upload --manifest <sealed-set> --backend local-dir --target $OFFSITE --mount $OFFSITE_MOUNT")
+  steps+=("$CTL status --offsite --dir $OFFSITE --mount $OFFSITE_MOUNT")
+fi
 steps+=("$CTL status --dir $OUT")
-
 if [ "$EXECUTE" -ne 1 ]; then
   echo "techi-backup-run: DRY RUN (nothing executed). Plan:"
   printf '  %s\n' "${steps[@]}"
   exit 0
 fi
 
+trap 'status=$?; printf "techi-backup-run: FAILED step=%s exit=%s\n" "$step" "$status" >&2' ERR
+step=database-dump
 "${C[@]}" run --rm backup
+step=state-snapshot
 "${C[@]}" run --rm state-snapshot
-"$CTL" seal --staging "$STAGING" --out "$OUT" --recipients "$RECIPIENTS"
+step=seal
+sealed="$("$CTL" seal --staging "$STAGING" --out "$OUT" --recipients "$RECIPIENTS")"
+printf '%s\n' "$sealed"
 if [ -n "$OFFSITE" ]; then
-  newest="$(ls "$OUT"/techi-backup-*.manifest.json | sort | tail -n 1)"
-  "$CTL" upload --manifest "$newest" --backend local-dir --target "$OFFSITE"
+  step=offsite-upload
+  manifest="$(printf '%s' "$sealed" | python3 -c 'import json,sys; print(json.load(sys.stdin)["manifest"])')"
+  "$CTL" upload --manifest "$OUT/$manifest" --backend local-dir --target "$OFFSITE" --mount "$OFFSITE_MOUNT"
+  step=offsite-status
+  "$CTL" status --offsite --dir "$OFFSITE" --mount "$OFFSITE_MOUNT"
 fi
+step=local-status
 "$CTL" status --dir "$OUT"

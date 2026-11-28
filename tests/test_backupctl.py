@@ -247,6 +247,19 @@ class TestVerifyAndDecrypt:
         with pytest.raises(OpsError, match="anchor"):
             make_ctl().verify(env["out"] / result["manifest"])
 
+    def test_second_plaintext_checksum_failure_leaves_restore_empty(self, env: dict) -> None:
+        result = seal(env)
+        manifest_path = env["out"] / result["manifest"]
+        manifest = json.loads(manifest_path.read_text())
+        manifest["entries"][1]["plaintext_sha256"] = "0" * 64
+        manifest_path.write_text(json.dumps(manifest))
+        restore = private(env["tmp"] / "restore")
+
+        with pytest.raises(OpsError, match="recorded SHA-256"):
+            make_ctl().decrypt(manifest_path, env["identity"], restore, env["age"])
+
+        assert list(restore.iterdir()) == []
+
     def test_wrong_identity_fails(self, env: dict) -> None:
         result = seal(env)
         env["identity"].write_text("AGE-SECRET-KEY-1SOMEONEELSE\n")
@@ -284,6 +297,89 @@ class TestUpload:
             assert (target / STAMP / name).read_bytes() == (env["out"] / name).read_bytes()
         with pytest.raises(FileExistsError):
             make_ctl().upload(env["out"] / result["manifest"], "local-dir", target)
+
+    def test_failed_transfer_does_not_publish_and_can_retry(
+        self, env: dict, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result = seal(env)
+        source = env["out"] / result["manifest"]
+        target = private(env["tmp"] / "offsite")
+        ctl = make_ctl()
+
+        def interrupted(reader: object, writer: object) -> None:
+            assert not (target / STAMP).exists()
+            raise OSError("synthetic transfer failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(shutil, "copyfileobj", interrupted)
+            with pytest.raises(OSError, match="transfer failure"):
+                ctl.upload(source, "local-dir", target)
+
+        assert list(target.iterdir()) == []
+        assert ctl.verify(source)["entries"] == 2
+        ctl.upload(source, "local-dir", target)
+        assert ctl.verify(target / STAMP / source.name)["entries"] == 2
+
+    def test_mount_guard_refuses_unmounted_directory(
+        self, env: dict, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        result = seal(env)
+        target = private(env["tmp"] / "offsite")
+        manifest = env["out"] / result["manifest"]
+        assert (
+            backup.main(
+                [
+                    "upload",
+                    "--manifest",
+                    str(manifest),
+                    "--backend",
+                    "local-dir",
+                    "--target",
+                    str(target),
+                    "--mount",
+                    str(target),
+                ],
+                make_ctl(),
+            )
+            == 2
+        )
+        assert "configured off-VM mount is unavailable" in capsys.readouterr().err
+        assert list(target.iterdir()) == []
+
+    @posix_only
+    def test_upload_rechecks_the_mount_before_publication(
+        self, env: dict, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        result = seal(env)
+        target = private(env["tmp"] / "offsite")
+        source = env["out"]
+        original_stat = Path.stat
+        mount_checks = 0
+
+        def source_on_another_device(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+            info = original_stat(path, follow_symlinks=follow_symlinks)
+            if path == source:
+                fields = list(info)
+                fields[2] += 1  # st_dev
+                return os.stat_result(fields)
+            return info
+
+        def disappearing_mount(directory: Path, _mount: Path) -> os.stat_result:
+            nonlocal mount_checks
+            mount_checks += 1
+            if mount_checks > 1:
+                raise Refused("configured off-VM mount is unavailable")
+            return original_stat(directory)
+
+        monkeypatch.setattr(Path, "stat", source_on_another_device)
+        monkeypatch.setattr(backup, "require_backup_mount", disappearing_mount)
+        manifest = source / result["manifest"]
+
+        with pytest.raises(Refused, match="off-VM mount is unavailable"):
+            make_ctl().upload(manifest, "local-dir", target, target)
+
+        assert mount_checks == 2
+        assert list(target.iterdir()) == []
 
     def test_s3_is_blocked(self, env: dict) -> None:
         result = seal(env)
@@ -339,6 +435,29 @@ class TestRetentionAndStatus:
         cipher.write_bytes(b"age-encryption.org/v1\nbroken")
         report = make_ctl(now=NOW).status(env["out"], 7)
         assert report["fresh"] is False and report["intact"] is False
+
+    def test_offsite_retention_keeps_verified_sets_and_incomplete_copies(self, env: dict) -> None:
+        oldest, *kept = self.make_sets(env, [24 * 40, 24 * 20, 1])
+        ctl = make_ctl(now=NOW)
+        target = private(env["tmp"] / "offsite")
+        for manifest in env["out"].glob("*.manifest.json"):
+            ctl.upload(manifest, "local-dir", target)
+        assert ctl.status(target, 7, offsite=True)["fresh"]
+
+        incomplete = (NOW - timedelta(minutes=10)).strftime("%Y%m%dT%H%M%SZ")
+        private(target / incomplete)
+        assert ctl.status(target, 7, offsite=True)["detail"] == "newest set fails verification"
+        plan = ctl.prune(target, keep_last=2, keep_days=14, offsite=True)
+        assert [row["set"] for row in plan["would_delete"]] == [oldest]
+        assert [row["set"] for row in plan["invalid_kept"]] == [incomplete]
+        assert (target / oldest).is_dir()
+
+        report = ctl.prune(
+            target, keep_last=2, keep_days=14, apply=True, confirm="PRUNE", offsite=True
+        )
+        assert [row["set"] for row in report["deleted"]] == [oldest]
+        assert {entry.name for entry in target.iterdir()} == {incomplete, *kept}
+        assert (env["out"] / f"techi-backup-{oldest}.manifest.json").is_file()
 
 
 class TestCli:
