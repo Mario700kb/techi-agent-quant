@@ -187,6 +187,12 @@ Beyond the master findings. Reduced under S4-D2: area, reference, severity, stat
 §2–§15 and `parts/agent6_findings.json` (A6-xx), A0 09 (A8-xx), `findings.json` (A1-xx). Details: restricted evidence
 only (`work/a0-full-system-audit/07_…`, `09_…`, `18_…` "All agent findings").
 
+A2 Wave 1 host-security tooling exists in source under
+[`deploy/bin/techi-host-policy`](../deploy/bin/techi-host-policy). The targeted
+[`test_host_policy.py`](../tests/test_host_policy.py) covers candidate rendering, role separation and
+credential metadata. M-04, M-05 and M-06 remain OPEN. Production rollout and recovery access remain
+NOT VERIFIED pending operator decisions and host rehearsal.
+
 | Area (category) | Ref | Severity | Status | Remediation owner |
 |---|---|---|---|---|
 | Remote access | A6-01 (M-04) | HIGH | OPEN | Operator (OD-03) |
