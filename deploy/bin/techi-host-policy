@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""Host entry point for local policy candidates and metadata checks."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from deploy.techi_ops.host_policy import main  # noqa: E402
+
+raise SystemExit(main())

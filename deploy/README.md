@@ -19,6 +19,7 @@ the MT5 gateway stays on Windows (ZeroTier, 3.3). Caddy is local/CI only.
 | `bin/techi-backupctl` | seal / verify / decrypt / upload / prune / status | `prune` is a dry run unless `--apply --confirm PRUNE` |
 | `bin/techi-restore-promote` | make a restored DB the live one | **dry run** unless `--apply --confirm "PROMOTE <db> TO techi"` |
 | `bin/techi-healthcheck` | host health, change-only alerts | read-only |
+| `bin/techi-host-policy` | A2 local security candidates and account/credential metadata checks | writes candidate files only |
 | `systemd/*` | unit and timer **templates** | not installed |
 | `runbooks/*` | deploy (dry run), rollback, disaster recovery, TOTP enrolment (host; BLOCKED) | — |
 | `host/docker-user-metadata.rules` | host rule template: containers cannot reach 169.254.169.254 | not applied |
@@ -109,7 +110,58 @@ an external boundary: it is backed up by the operator's NPM procedure (D-53), no
 RPO/RTO: see runbooks/disaster-recovery.md §1 (targets are assumptions until drills D1/D2/D6
 measure them).
 
-## 7. What is still blocked
+## 7. Infrastructure access policy (A2 P0)
+
+The local host-policy tool generates OpenSSH and sudoers fragments, plus an optional systemd
+drop-in for retained remote management. It can check local Unix account separation and
+credential file metadata. Production policy and effects are NOT VERIFIED. OD-03, OD-04 and
+OD-05 remain open in [the decision register](../docs/phase-3/DECISIONS.md#od-03).
+
+Keep the policy JSON and generated files in a private workstation directory outside Git. The
+required policy keys are `agent`, `administrator` and `recovery` (three distinct account names)
+and `management_networks` (one or more selected private IPv4 or ULA IPv6 CIDRs). When the
+approved RMM approach retains the service, `remote_management` names its `service` unit,
+dedicated non-login `account` and dedicated `state_directory`. Omit the object to generate only
+the SSH and sudoers candidates.
+
+```bash
+deploy/bin/techi-host-policy render --policy "$policy" --output "$candidate"
+deploy/bin/techi-host-policy check-accounts --policy "$policy"
+deploy/bin/techi-host-policy check-credential --file "$credential_file" --owner-uid "$consumer_uid"
+```
+
+Run the account check in the isolated Linux rehearsal environment with matching account and group
+assignments. The credential check inspects ownership, file type, link count, directory ancestry and
+modes using filesystem metadata. Keep credential values in the approved file-backed store and
+pass only the file reference to the service. Credential creation, rotation and revocation remain
+operator-only under [governance](../docs/GOVERNANCE.md#7-operator-only-actions).
+
+For an operator-approved change, validate the following on an isolated copy of the target
+configuration before installation.
+
+1. Keep an existing administrative session and a separately verified console recovery path. The
+   recovery identity is outside the generated SSH and sudo policies.
+2. Check the full staged sudo policy with `visudo -c -f`. A sudo include-directory entry needs a
+   root-owned, mode `0440` file with a name free of dots. Use `sudo -l -U` to check effective
+   privileges for the agent and both administrators. The agent rule accepts only the exact
+   application status query, with normal sudo authentication. Check inherited grants and
+   privileged group or socket access before relying on the restriction. Deploys use a separate
+   operator-controlled path. [Sudoers manual](https://www.sudo.ws/docs/man/1.9.14/sudoers.man.pdf)
+3. Stage the SSH fragment after global directives and review earlier matching blocks. Use
+   `sshd -t` on the combined configuration and `sshd -T -C` for the agent and administrator
+   from both permitted and denied source addresses, and for the recovery identity. Verify the
+   site's approved key and MFA flow, including any keyboard-interactive PAM policy. Check a
+   second login from a management client before closing the retained session.
+   [OpenSSH configuration manual](https://man.openbsd.org/sshd_config)
+4. If retaining RMM, verify the effective systemd unit in rehearsal with `systemd-analyze verify`.
+   Review inherited privileged commands, writable mounts and sockets, supplementary groups,
+   and ownership of paths managed by systemd.
+   Verify enrollment, health and required vendor functions under the dedicated service account
+   while a separate administrative path remains available. Keep the prior host configuration
+   available for operator rollback.
+   [systemd service execution manual](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec)
+
+## 8. What is still blocked
 
 See docs/phase-3/R5B_SPRINT_REPORT.md (§13–14). In short: the VM is 1 GB (the preflight fails
 below 3.5 GiB); PostgreSQL 18.7 is not pinned (eligible 2026-11-19/22); `age` and an S3 client
