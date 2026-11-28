@@ -8,8 +8,9 @@
 import { CalendarClock } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { schedulerApi } from "../api/client";
-import { useHoldAnalytics, useScheduler } from "../api/hooks";
-import type { ContextState, HoldAnalytics, RiskStatus, SchedulerChanges, SchedulerEvent, SchedulerMode, SchedulerSettings, SchedulerView } from "../api/types";
+import { useControlState, useHoldAnalytics, useScheduler } from "../api/hooks";
+import type { ContextState, ControlState, HoldAnalytics, RiskStatus, SchedulerChanges, SchedulerEvent, SchedulerMode, SchedulerSettings, SchedulerView } from "../api/types";
+import { MODE_LABEL, SchedulerBanner } from "../components/ControlState";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, EmptyState, ErrorState, KeyValue, Loading, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
 import { DASH } from "../lib/format";
@@ -17,11 +18,6 @@ import { T, useT } from "../lib/i18n";
 import { useServerText } from "../lib/serverText";
 import type { Tone } from "../lib/status";
 
-const MODE_LABEL: Record<SchedulerMode, string> = {
-  FIXED_INTERVAL: "Fixed interval",
-  EVENT_DRIVEN: "Event-driven",
-  ADAPTIVE_HYBRID: "Adaptive hybrid",
-};
 const MODE_HINT: Record<SchedulerMode, string> = {
   FIXED_INTERVAL: "One analysis every interval (today's behaviour).",
   EVENT_DRIVEN: "An analysis only on a selected scanner event.",
@@ -91,6 +87,9 @@ export const THEME_LABEL: Record<string, string> = {
 };
 const ACTION_LABEL: Record<string, string> = {
   schedule_off: "The schedule is off (Settings → AI analysis schedule)",
+  halted: "Kill switch engaged",
+  worker_off: "Scheduler worker off",
+  paid_off: "Paid AI analysis off",
   fixed_next_run: "Next fixed-interval run",
   dry_run_only: "Dry run: decisions are logged, no AI call",
   cooldown_until: "Cooldown until",
@@ -101,21 +100,28 @@ const ACTION_LABEL: Record<string, string> = {
 
 export function SchedulerPage() {
   const query = useScheduler();
+  const control = useControlState();
   const windowOpen = useWindowOpen(query.data?.reauth_expires_at ?? null);
-  const reauth = useReauth(windowOpen, [["scheduler"]]);
+  const reauth = useReauth(windowOpen, [["scheduler"], ["control-state"]]);
   return (
     <>
       <PageHeader title="AI Scheduler" description="When the AI analysis runs, what the market scanner sees, and the AI market context. Nothing on this page can trade." />
-      <QueryView query={query}>{(data) => <Body data={data} ask={reauth.ask} />}</QueryView>
+      <div className="space-y-4">
+        {control.isError && <Notice tone="warn" title="Control state unavailable" />}
+        {!control.isError && control.data && <SchedulerBanner state={control.data.scheduler} />}
+        <QueryView query={query}>{(data) => (
+          <Body data={data} state={control.isError ? undefined : control.data?.scheduler} ask={reauth.ask} />
+        )}</QueryView>
+      </div>
       {reauth.dialog}
     </>
   );
 }
 
-function Body({ data, ask }: { data: SchedulerView; ask: Ask }) {
+function Body({ data, state, ask }: { data: SchedulerView; state?: ControlState["scheduler"]; ask: Ask }) {
   return (
     <div className="space-y-4">
-      <StatusBar data={data} />
+      <StatusBar data={data} state={state} />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <ModeCard data={data} ask={ask} />
         <div className="space-y-4">
@@ -136,13 +142,12 @@ function StateBadge({ state }: { state: ContextState }) {
   return <Badge tone={STATE_TONE[state]}>{state}</Badge>;
 }
 
-function StatusBar({ data }: { data: SchedulerView }) {
+function StatusBar({ data, state }: { data: SchedulerView; state?: ControlState["scheduler"] }) {
   const t = useT();
-  const s = data.settings;
   const latest = data.contexts.latest[0];
   const items: Array<{ label: string; value: ReactNode }> = [
-    { label: "Mode", value: <span className="inline-flex flex-wrap items-center gap-1.5"><span className="font-semibold text-ink">{t(MODE_LABEL[s.mode])}</span>{s.mode !== "FIXED_INTERVAL" && s.dry_run && <Badge tone="warn">{t("DRY RUN")}</Badge>}</span> },
-    { label: "Schedule", value: <Badge tone={data.schedule.enabled ? "ok" : "neutral"}>{data.schedule.enabled ? t("ON") : t("OFF")}</Badge> },
+    { label: "Mode", value: state ? <span className="inline-flex flex-wrap items-center gap-1.5"><span className="font-semibold text-ink">{t(MODE_LABEL[state.mode])}</span>{state.dry_run && <Badge tone="warn">{t("DRY RUN")}</Badge>}</span> : DASH },
+    { label: "Master switch", value: state ? <Badge tone={state.master_switch ? "ok" : "neutral"}>{t(state.master_switch ? "ON" : "OFF")}</Badge> : DASH },
     { label: "Scheduled runs today", value: <span className="num font-semibold text-ink">{data.quota.runs_today} / {data.quota.max_runs_per_day}</span> },
     { label: "AI context", value: latest ? (
       <span className="inline-flex flex-wrap items-center gap-1.5">
@@ -224,7 +229,7 @@ function ModeCard({ data, ask }: { data: SchedulerView; ask: Ask }) {
         </fieldset>
         {fixed && <Notice tone="info" title="Fixed interval: today's behaviour"><T>The controls below apply only to the event-driven and adaptive modes. The interval and the daily maximum are set in the AI analysis schedule.</T></Notice>}
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-          <label className="inline-flex items-center gap-2"><input type="checkbox" checked={draft.dry_run} onChange={(e) => set("dry_run", e.target.checked)} /> <T>Dry run (log decisions, no AI call)</T></label>
+          <label className="inline-flex items-center gap-2"><input type="checkbox" checked={!fixed && draft.dry_run} disabled={fixed} onChange={(e) => set("dry_run", e.target.checked)} /> <T>Dry run (log decisions, no AI call)</T></label>
           <label className="inline-flex items-center gap-2"><input type="checkbox" checked={draft.context_enabled} onChange={(e) => set("context_enabled", e.target.checked)} /> <T>Build AI market contexts</T></label>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -287,7 +292,11 @@ function NextActionsCard({ data }: { data: SchedulerView }) {
       <ul className="divide-y divide-line text-sm">
         {data.next_actions.map((a) => (
           <li key={a.code} className="flex items-center justify-between gap-3 px-3 py-2">
-            <span className="text-ink-2">{t(ACTION_LABEL[a.code] ?? a.code)}</span>
+            <span className="text-ink-2">
+              {t(a.code === "periodic_due" && data.settings.dry_run
+                ? "Next periodic dry-run decision due"
+                : ACTION_LABEL[a.code] ?? a.code)}
+            </span>
             <span className="text-xs text-ink-3">{a.at ? <Timestamp iso={a.at} relative={false} /> : null}</span>
           </li>
         ))}

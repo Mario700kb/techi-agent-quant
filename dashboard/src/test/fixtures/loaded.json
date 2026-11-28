@@ -8273,5 +8273,21 @@
     "items": [],
     "origin": "demo",
     "state": "connected"
+  },
+  "control-state": {
+    "build": "0.1.0+unknown",
+    "commit": null,
+    "ea_bridge_status": "inert",
+    "kill_switch_engaged": false,
+    "mt5_login_masked": "*****001",
+    "paid_execution_enabled": false,
+    "release": null,
+    "scheduler": {
+      "dry_run": false,
+      "last_actual_run_at": null,
+      "master_switch": false,
+      "mode": "FIXED_INTERVAL",
+      "status": "off"
+    }
   }
 }

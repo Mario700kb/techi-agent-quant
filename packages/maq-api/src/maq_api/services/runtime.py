@@ -48,6 +48,7 @@ from maq_api.settings import ApiSettings
 UNKNOWN = "UNKNOWN"
 _SHA = re.compile(r"^[0-9a-f]{7,64}$")
 _BRANCH = re.compile(r"^[A-Za-z0-9._/\-]{1,200}$")
+_RELEASE = re.compile(r"^v[0-9]+\.[0-9]+\.[0-9]+(?:[-.][A-Za-z0-9]+)*$")
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,7 @@ class BuildInfo:
     commit_time: datetime | None
     source: str  # git | env | unknown
     captured_at: datetime
+    release: str | None = None
 
     @property
     def short_commit(self) -> str | None:
@@ -127,6 +129,7 @@ def read_build_info(root: Path, settings: ApiSettings | None = None) -> BuildInf
     env_commit = (settings.build_commit or "").strip().lower() if settings else ""
     if env_commit and _SHA.match(env_commit):
         env_branch = settings.build_branch if settings else None
+        release = settings.build_release if settings else None
         return BuildInfo(
             version=__version__,
             commit=env_commit,
@@ -135,6 +138,7 @@ def read_build_info(root: Path, settings: ApiSettings | None = None) -> BuildInf
             commit_time=None,
             source="env",
             captured_at=now,
+            release=release if release and _RELEASE.fullmatch(release) else None,
         )
     return BuildInfo(__version__, None, None, None, None, "unknown", now)
 

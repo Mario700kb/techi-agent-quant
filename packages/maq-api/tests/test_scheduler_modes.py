@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -240,6 +241,9 @@ def test_adaptive_dry_run_scans_and_decides_without_any_ai_call(paid: TestClient
 
     enable(paid)
     assert set_mode(paid, mode="ADAPTIVE_HYBRID").status_code == 200  # dry run by default
+    # Drive ticks manually with the effective production worker configuration.
+    ctx = paid.app.state.context  # type: ignore[attr-defined]
+    monkeypatch.setattr(ctx, "settings", replace(ctx.settings, background_tasks=True))
     now = datetime.now(UTC)
     holder = {"now": now}
     fake_bars(paid, monkeypatch, holder)

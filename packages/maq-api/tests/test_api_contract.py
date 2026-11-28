@@ -61,7 +61,7 @@ ROUTES = [
     # v03.5 research laboratory
     "factory/lab", "factory/cost-models",
     # v03.5.0 scheduler modes
-    "scheduler", "scheduler/hold-analytics",
+    "scheduler", "scheduler/hold-analytics", "control-state",
 ]  # fmt: skip
 POST_ROUTES = ["gateway/diagnostics"]  # records an event, so it is not a GET (ADR-0015 §3)
 

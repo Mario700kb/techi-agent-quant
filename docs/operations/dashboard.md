@@ -78,6 +78,7 @@ No MT5 terminal is needed on that machine. Without a gateway the broker shows `N
 | `MAQ_API_PROVIDER_TIMEOUTS` | config CLI timeout; 180 s DeepSeek | Per-provider call timeout for operator runs, e.g. `claude=120,deepseek=90` |
 | `MAQ_DEPLOYMENT_TOPOLOGY` | detected | `single_host` or `split` |
 | `MAQ_BUILD_COMMIT` / `MAQ_BUILD_BRANCH` | unset | Build metadata for a copy without `.git`; otherwise read from git at start-up (UNKNOWN if neither) |
+| `MAQ_BUILD_RELEASE` | unset | API image release name, supplied by `tools/release/release.py build --release VERSION` |
 | `MAQ_API_EVENT_RETENTION` / `MAQ_API_SNAPSHOT_RETENTION` | 20000 / 50000 | Row limits for event and snapshot history |
 | `MAQ_API_AUTO_MIGRATE` | 1 | Run `alembic upgrade head` at start-up |
 | `MAQ_KILL_SWITCH_FILE` | `<project>/logs/kill_switch.json` | The one kill switch shared by the CLI, loops and API |
@@ -152,3 +153,20 @@ Data-origin badges: **DEMO** (a broker account that reports itself as demo), **R
 | Quotes `UNAVAILABLE` with "ahead of UTC" | Restart the gateway with `--server-offset-hours 2` (winter) / `3` (summer) for MetaQuotes-Demo, or `auto` while the market is open |
 | "Restart the API to run the checked-out code" | The checkout moved (e.g. `git pull`) after the API started; restart `maq-api serve` |
 | Build shows UNKNOWN | No `.git` in the project root (or git not on PATH): set `MAQ_BUILD_COMMIT` for a copied release |
+
+## UI-1 effective controls
+
+The dashboard ribbon and Scheduler banner read the same authenticated
+`GET /api/v1/control-state` snapshot. The scheduler status uses the master switch, global kill
+switch, background worker, paid-analysis ceiling and panel switch, and effective mode. Fixed
+interval ignores the dry-run setting. The last actual run is the worker start time of the latest
+scheduled MT5 analysis, including a run that later failed. Queued requests, dry-run decisions,
+manual analyses and the crypto scheduler cannot advance it.
+
+The EA bridge uses cached gateway signing and heartbeat observations. The endpoint serves the
+masked DEMO login while the account snapshot is current. The API captures its build and commit
+at start-up. Supply the operator-assigned release name when building the API image. Images and
+checkout runs without release metadata display an unknown release.
+
+UI-1 is implemented on `task/a8-ui1-control-state` for local review. OD-26 release acceptance
+and deployment remain pending.
