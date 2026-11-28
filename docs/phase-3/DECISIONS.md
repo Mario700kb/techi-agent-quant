@@ -1112,7 +1112,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | Id | Pri | Topic | Depends on | Status |
 |---|---|---|---|---|
 | OD-01 | P0 | Source preservation off the Mac | — | OPEN |
-| OD-02 | P0 | Off-VM backups, audit anchor, retention | — | OPEN |
+| OD-02 | P0 | Off-VM backups, audit anchor, retention | — | TEMPORARY LOCAL BACKUP APPROVED |
 | OD-03 | P0 | Host remote access on the production VM (M-04) | — | OPEN |
 | OD-04 | P0 | Host remote management on the production VM (M-05) | — | OPEN |
 | OD-05 | P0 | AI-agent privileges on production | — | OPEN |
@@ -1174,7 +1174,12 @@ granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS.
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D09, A2-D7, OD-A6-5, D-A8-05).
 - **Context (2026-11-28):** Production database backups still sit on the same virtual disk as the database (M-02). The A2a.1 external disk holds Mac-side source and documents; whether it holds any production backup set is NOT VERIFIED. An earlier operator deferral of the off-VM copy ("until we have a final", 2026-11-17) exists *(memory only)*.
-- **Status: OPEN.** No written operator decision recorded.
+- **Status: TEMPORARY LOCAL BACKUP APPROVED.** On 2026-11-28 the operator approved a daily
+03:00 server-local backup on existing server storage with five-day retention and verified
+replacement before pruning. Confirm the destination, free space and current scheduler with the
+operator before production activation. QNAP and cloud are deferred until software development
+is complete. **OFF-VM BACKUP** and production disaster recovery acceptance remain pending.
+[Deployment procedure](../../deploy/runbooks/disaster-recovery.md#temporary-local-backup-od-02).
 
 <a id="od-03"></a>
 ### OD-03 · [P0] Host remote access on the production VM (M-04): remove the tool or keep it?

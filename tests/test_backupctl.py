@@ -119,6 +119,32 @@ def seal(env: dict, ctl: Ctl | None = None) -> dict:
     )
 
 
+def test_local_backup_seals_compressed_configuration(env: dict) -> None:
+    import tarfile
+
+    config = env["tmp"] / "techi.env"
+    config.write_text("TECHI_EXAMPLE=synthetic\n")
+    ctl = make_ctl(now=NOW)
+    with pytest.raises(Refused, match="configuration archive"):
+        ctl.seal(env["staging"], env["out"], env["recipients"], env["age"], local_policy=True)
+
+    backup.archive_local_config(env["staging"], config, env["mounts"])
+    result = ctl.seal(env["staging"], env["out"], env["recipients"], env["age"], local_policy=True)
+    assert result["entries"] == 3
+    restored = env["tmp"] / "restore"
+    restored.mkdir(mode=0o700)
+    ctl.decrypt(env["out"] / result["manifest"], env["identity"], restored, env["age"])
+    with tarfile.open(restored / f"techi-config-{STAMP}.tar.gz", "r:gz") as archive:
+        assert archive.getnames() == ["techi.env"]
+        content = archive.extractfile("techi.env")
+        assert content is not None and content.read() == b"TECHI_EXAMPLE=synthetic\n"
+
+
+def test_local_backup_refuses_insufficient_space(env: dict) -> None:
+    with pytest.raises(Refused, match="insufficient local backup space"):
+        backup.local_space(env["staging"], env["out"], 1, 10**30, env["recipients"])
+
+
 class TestSeal:
     def test_seal_encrypts_manifests_and_clears_staging(self, env: dict) -> None:
         result = seal(env)

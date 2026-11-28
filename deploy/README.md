@@ -112,6 +112,10 @@ delete. Only verified sets count toward retention. The operator chooses off-VM s
 retention under [OD-02](../docs/phase-3/DECISIONS.md#od-02). NPM has its own backup
 procedure (D-53).
 
+OD-02 authorizes the [temporary local mode](runbooks/disaster-recovery.md#temporary-local-backup-od-02)
+at 03:00 server-local time. The runbook includes the timer override, capacity checks and five-day
+retention. The destination and active schedule require operator confirmation.
+
 Wave 1 rehearsed the [isolated recovery path](runbooks/disaster-recovery.md#4-isolated-off-vm-restore-drill)
 with a synthetic PostgreSQL backup and network-disabled local containers. The source
 and restored row counts matched and the audit anchor verified. Production configuration

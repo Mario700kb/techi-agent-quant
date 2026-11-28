@@ -216,6 +216,52 @@ esac
     assert ("status --offsite" in calls.read_text()) is not bool(upload_status)
 
 
+@posix_shell
+@pytest.mark.parametrize("failure", ["local-space", "seal", "verify", "none"])
+def test_local_backup_prunes_only_after_verification(tmp_path: Path, failure: str) -> None:
+    script = tmp_path / "techi-backup-run"
+    shutil.copy(DEPLOY / "bin" / script.name, script)
+    ctl = tmp_path / "techi-backupctl"
+    ctl.write_text("""#!/bin/sh
+printf '%s\n' "$*" >> "$CALLS"
+if [ "$1" = "$FAILURE" ]; then exit 1; fi
+case "$1" in
+  staging) printf '%s\n' '{"staging":"synthetic staging"}' ;;
+  seal) printf '%s\n' '{"manifest":"techi-backup-20261116T030000Z.manifest.json"}' ;;
+esac
+""")
+    for name in ("docker", "flock"):
+        tool = tmp_path / name
+        tool.write_text("#!/bin/sh\nexit 0\n")
+        tool.chmod(0o755)
+    ctl.chmod(0o755)
+    calls = tmp_path / "calls"
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "TECHI_BACKUP_MODE": "local",
+        "TECHI_SEALED_DIR": str(tmp_path),
+        "TECHI_OFFSITE_DIR": "",
+        "TECHI_OFFSITE_MOUNT": "",
+        "CALLS": str(calls),
+        "FAILURE": failure,
+    }
+    result = subprocess.run(
+        ["bash", str(script), "--execute"], env=env, capture_output=True, text=True, check=False
+    )
+
+    lines = calls.read_text().splitlines()
+    if failure == "none":
+        assert result.returncode == 0, result.stderr
+        assert lines[-2].endswith("/techi-backup-20261116T030000Z.manifest.json")
+        assert lines[-2].startswith("verify ")
+        assert lines[-1].endswith("--keep-days 5 --keep-last 2 --apply --confirm PRUNE")
+    else:
+        assert result.returncode == 1
+        assert "FAILED step=" in result.stderr
+        assert not any(line.startswith("prune ") for line in lines)
+
+
 def test_runbooks_exist_and_name_their_approval_gates() -> None:
     runbooks = DEPLOY / "runbooks"
     for name in ("deploy-dry-run.md", "rollback.md", "disaster-recovery.md",

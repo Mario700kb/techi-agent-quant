@@ -135,3 +135,94 @@ Full rebuild on a new VM: host baseline (LINODE_DEPLOYMENT_DESIGN §7) → `/opt
 release commit → secrets from the password manager (including the KEK) → load the verified
 images → `postgres` + `migrate` → restore + promote as above → state archive → TOTP still
 enrolled (operators are in the DB) → NPM restored from its own backup (external boundary).
+
+## Temporary local backup (OD-02)
+
+Use the existing `techi-backup.service` and `techi-backup.timer`. Before changing the server,
+the operator confirms the existing private destination, available bytes there and in
+the staging tmpfs, server timezone, and active backup schedule (including any cron job).
+Set minimum free bytes for a complete new set with headroom in addition to the retained
+sets. Size the destination and staging independently using the last complete set, DB
+growth, state snapshot size and staging's temporary working copies.
+
+The `pg_dump` custom format uses its default compression. The same set includes the
+API state snapshot and an age-encrypted gzip archive of the site's Compose environment file.
+Keep file-backed credentials and recovery identities under their existing custody procedure.
+Restore the environment archive into private scratch storage for review. Checked-in
+Compose and application configuration are recoverable from the recorded release commit.
+
+The following commands assume the operator has confirmed that the existing units are
+the named TECHI units. Set `source` to the verified, clean checkout holding this change,
+`project` and `env_file` to the active Compose deployment, `compose_project` and
+`overlays` to its exact Compose project name and ordered overlay filenames, `destination`
+and `recipients` to the approved existing paths, and `staging_bytes` and `destination_bytes`
+to the confirmed minimum free bytes. The latter values must be positive integers.
+
+```bash
+sudo systemctl list-timers --all techi-backup.timer
+sudo systemctl show techi-backup.service -p ActiveState -p FragmentPath -p DropInPaths
+timedatectl show --property=Timezone
+sudo df -B1 -- "$destination" "$staging"
+sudo findmnt --target "$destination"
+sudo findmnt --target "$staging"
+
+# Install the host backup tools alongside the deployed checkout.
+tools=/opt/techi-backup-tools
+sudo install -d -m 0755 "$tools/deploy/bin" "$tools/deploy/techi_ops"
+sudo install -m 0644 "$source/deploy/__init__.py" "$tools/deploy/"
+sudo install -m 0644 "$source"/deploy/techi_ops/*.py "$tools/deploy/techi_ops/"
+sudo install -m 0755 "$source/deploy/bin/techi-backup-run" \
+  "$source/deploy/bin/techi-backupctl" "$tools/deploy/bin/"
+
+sudo env TECHI_BACKUP_MODE=local TECHI_SEALED_DIR="$destination" \
+  TECHI_PROJECT_DIR="$project" TECHI_ENV_FILE="$env_file" \
+  COMPOSE_PROJECT_NAME="$compose_project" TECHI_COMPOSE_OVERLAYS="$overlays" \
+  TECHI_AGE_RECIPIENTS="$recipients" TECHI_OFFSITE_DIR= TECHI_OFFSITE_MOUNT= \
+  TECHI_LOCAL_MIN_STAGING_BYTES="$staging_bytes" \
+  TECHI_LOCAL_MIN_FREE_BYTES="$destination_bytes" \
+  "$tools/deploy/bin/techi-backup-run" --dry-run
+
+sudo install -d -m 0755 /etc/systemd/system/techi-backup.service.d \
+  /etc/systemd/system/techi-backup.timer.d
+sudo tee /etc/systemd/system/techi-backup.service.d/90-local-policy.conf >/dev/null <<UNIT
+[Service]
+ExecStart=
+ExecStart=$tools/deploy/bin/techi-backup-run --execute
+ReadWritePaths="$destination"
+Environment="TECHI_BACKUP_MODE=local" "TECHI_SEALED_DIR=$destination"
+Environment="TECHI_PROJECT_DIR=$project" "TECHI_ENV_FILE=$env_file"
+Environment="COMPOSE_PROJECT_NAME=$compose_project" "TECHI_COMPOSE_OVERLAYS=$overlays"
+Environment="TECHI_AGE_RECIPIENTS=$recipients" "TECHI_OFFSITE_DIR=" "TECHI_OFFSITE_MOUNT="
+Environment="TECHI_LOCAL_MIN_STAGING_BYTES=$staging_bytes" "TECHI_LOCAL_MIN_FREE_BYTES=$destination_bytes"
+UNIT
+sudo tee /etc/systemd/system/techi-backup.timer.d/90-local-policy.conf >/dev/null <<'UNIT'
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* 03:00:00
+AccuracySec=1s
+RandomizedDelaySec=0
+Persistent=false
+UNIT
+sudo systemd-analyze verify techi-backup.service techi-backup.timer
+sudo systemctl daemon-reload
+sudo systemctl enable techi-backup.timer
+sudo systemctl restart techi-backup.timer
+sudo systemctl list-timers --all techi-backup.timer
+```
+
+Use the inspected staging path for `staging`. Retain the existing unit configuration for
+rollback. The timer does not catch up missed runs during installation. Leave the backup
+service unstarted during configuration. Each scheduled run checks space before dumping,
+verifies the exact new set, then prunes verified sets older than five days with a two-set
+recovery floor. A failed run leaves older sets in place and reports the failed step and
+nonzero exit status to the service journal.
+
+```bash
+sudo journalctl -u techi-backup.service -n 50 --no-pager
+sudo /opt/techi-backup-tools/deploy/bin/techi-backupctl status \
+  --dir "$destination" --max-age-hours 26
+```
+
+If the existing healthcheck watches backup age, update its existing arguments to use
+`--backup-dir "$destination" --backup-max-age-hours 26` and retain its notification
+settings. Production restore and off-VM copy remain pending.

@@ -40,11 +40,21 @@ classification, Compose configuration and trading locks, plus shell syntax, shar
 documentation and diff checks. The published implementation tree matches the tested tree.
 GitHub Actions jobs stopped before executing steps. CI billing (OD-29) remains open.
 
-Pending operational work includes OD-02 destination and retention, OD-03 through OD-05
+Pending operational work includes OD-02 local backup activation and off-VM destination, OD-03 through OD-05
 production host changes, OD-26 UI-1 deployment authorization, and D3 deployment and
-operational acceptance. The two Linux tmpfs tests remain pending. Ubuntu RMM and
+operational acceptance. Ubuntu RMM and
 administrative recovery remain NOT VERIFIED. A0 remains CONDITIONAL PASS. The Wave 1
 acceptance covers development integration.
+
+### Temporary local backup (OD-02)
+
+**TEMPORARY LOCAL BACKUP APPROVED** on 2026-11-28. Local backup mode exists in source.
+It uses the existing backup timer and retains verified sets for five days, with the newest
+two verified sets kept as a recovery floor. Production activation is pending confirmation
+of the directory, available space and current schedule. OFF-VM BACKUP and production
+disaster recovery acceptance remain pending. Targeted backup and deploy-kit tests had
+111 passes on macOS. The two tmpfs-dependent cases passed in an isolated Linux container.
+[Deployment procedure](../deploy/runbooks/disaster-recovery.md#temporary-local-backup-od-02).
 
 ## 2. Production: v03.5.0 (deployed 2026-11-26)
 

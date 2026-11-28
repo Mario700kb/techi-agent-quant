@@ -36,6 +36,7 @@ import os
 import re
 import shutil
 import sys
+import tarfile
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -176,7 +177,7 @@ class Ctl:
 
     # ------------------------------------------------------------------ seal
     def seal(self, staging: Path, out: Path, recipients_file: Path,
-             age_path: str | None = None) -> dict[str, Any]:  # fmt: skip
+             age_path: str | None = None, *, local_policy: bool = False) -> dict[str, Any]:  # fmt: skip
         require_private_dir(staging, "staging directory")
         require_private_dir(out, "backup directory")
         recipients = load_recipients(recipients_file)
@@ -191,7 +192,12 @@ class Ctl:
         anchor_file = staging / f"techi-{stamp}.anchor"
         if not anchor_file.is_file():
             raise Refused(f"{anchor_file.name} is missing (the audit anchor is part of the set)")
+        config = staging / f"techi-config-{stamp}.tar.gz"
+        if local_policy and (not states or not config.is_file()):
+            raise Refused("local backup needs both the state snapshot and configuration archive")
         payloads = [dump, *states]
+        if config.is_file():
+            payloads.append(config)
         expected: dict[str, str] = {}
         for payload in payloads:
             sums = payload.with_name(payload.name + ".sha256")
@@ -440,6 +446,54 @@ class Ctl:
                 "max_age_hours": max_age_hours, "detail": detail}  # fmt: skip
 
 
+def local_space(staging: Path, out: Path, staging_bytes: int, out_bytes: int,
+                recipients: Path) -> dict[str, int]:  # fmt: skip
+    if not out.is_absolute():
+        raise Refused("local backup destination must be an absolute path")
+    require_private_dir(out, "local backup destination")
+    if staging.resolve() == out.resolve() or out.resolve().is_relative_to(staging.resolve()):
+        raise Refused("local backup destination must be outside plaintext staging")
+    if min(staging_bytes, out_bytes) <= 0:
+        raise Refused("local backup requires positive staging and destination space budgets")
+    free = {"staging_free_bytes": shutil.disk_usage(staging).free,
+            "destination_free_bytes": shutil.disk_usage(out).free}  # fmt: skip
+    if free["staging_free_bytes"] < staging_bytes or free["destination_free_bytes"] < out_bytes:
+        raise Refused(f"insufficient local backup space: {free}; required staging={staging_bytes}, "
+                      f"destination={out_bytes} bytes")  # fmt: skip
+    load_recipients(recipients)
+    find_age(None)
+    return free
+
+
+def archive_local_config(staging: Path, env_file: Path, mounts: Path) -> dict[str, str]:
+    require_private_dir(staging, "staging directory")
+    require_tmpfs(staging, "staging directory", mounts, False)
+    dumps = [p for p in staging.iterdir() if DUMP.fullmatch(p.name)]
+    if len(dumps) != 1:
+        raise Refused("local configuration archive requires exactly one staged database dump")
+    stamp = dumps[0].stem.removeprefix("techi-")
+    if env_file.is_symlink() or not env_file.is_file():
+        raise Refused("site configuration must be a regular environment file")
+    require_not_writable_by_others(env_file, "site configuration")
+    target = staging / f"techi-config-{stamp}.tar.gz"
+    with target.open("xb") as output:
+        target.chmod(0o600)
+        try:
+            with (
+                tarfile.open(fileobj=output, mode="w:gz") as archive,
+                env_file.open("rb") as source,
+            ):
+                info = tarfile.TarInfo("techi.env")
+                info.size, info.mode = os.fstat(source.fileno()).st_size, 0o600
+                archive.addfile(info, source)
+        except BaseException:
+            target.unlink()
+            raise
+    write_exclusive(target.with_name(target.name + ".sha256"),
+                    f"{sha256_file(target)}  {target.name}\n".encode())  # fmt: skip
+    return {"archive": target.name}
+
+
 def require_backup_mount(directory: Path, mount: Path) -> os.stat_result:
     mount = mount.resolve()
     if not mount.is_mount():
@@ -593,7 +647,8 @@ def load_set(path: Path) -> dict[str, Any]:
     """Read a set manifest and bind every file it names to THIS set (R5-D P1-2).
 
     Allowed, exactly: ``techi-<stamp>.dump.age`` (one), at most one
-    ``techi-state-<s>.tar.age`` with ``stamp <= s <= stamp + 1 h``, and
+    ``techi-state-<s>.tar.age`` with ``stamp <= s <= stamp + 1 h``,
+    an optional ``techi-config-<stamp>.tar.gz.age``, and
     ``techi-<stamp>.anchor``; each ciphertext is its payload name + ``.age``. A manifest that
     names any other file (another set's, a plaintext, a path) is invalid, so verification,
     upload and retention can never act outside their own set.
@@ -623,7 +678,7 @@ def load_set(path: Path) -> dict[str, Any]:
         manifest.get("anchor"), str
     ):
         raise OpsError(f"{path.name} lists an unsafe or foreign anchor file name")
-    dumps = states = 0
+    dumps = states = configs = 0
     for entry in entries:
         payload = str(entry.get("payload", "")) if isinstance(entry, dict) else ""
         if not isinstance(entry, dict) or entry.get("ciphertext") != payload + ".age":
@@ -636,13 +691,18 @@ def load_set(path: Path) -> dict[str, Any]:
         if payload == f"techi-{stamp}.dump":
             dumps += 1
             continue
+        if payload == f"techi-config-{stamp}.tar.gz":
+            configs += 1
+            continue
         state = STATE.match(payload)
         if state and timedelta(0) <= stamp_time(state.group(1)) - snapshot_time <= STATE_WINDOW:
             states += 1
             continue
         raise OpsError(f"{path.name} lists an unsafe or foreign file name")
-    if dumps != 1 or states > 1:
-        raise OpsError(f"{path.name}: a set has exactly one dump and at most one state archive")
+    if dumps != 1 or states > 1 or configs > 1:
+        raise OpsError(
+            f"{path.name}: expected one dump and at most one state and configuration archive"
+        )
     return dict(manifest)
 
 
@@ -665,6 +725,16 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
     s.add_argument("--out", required=True)
     s.add_argument("--recipients", required=True)
     s.add_argument("--age")
+    s.add_argument("--local-policy", action="store_true")
+    local = sub.add_parser("local-space")
+    local.add_argument("--staging", required=True)
+    local.add_argument("--out", required=True)
+    local.add_argument("--staging-bytes", type=int, required=True)
+    local.add_argument("--out-bytes", type=int, required=True)
+    local.add_argument("--recipients", required=True)
+    config = sub.add_parser("local-config")
+    config.add_argument("--staging", required=True)
+    config.add_argument("--env-file", required=True)
     v = sub.add_parser("verify")
     v.add_argument("--manifest", required=True)
     v.add_argument("--identity")
@@ -703,7 +773,13 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
     ctl = ctl or Ctl()
     try:
         if args.command == "seal":
-            result = ctl.seal(Path(args.staging), Path(args.out), Path(args.recipients), args.age)
+            result = ctl.seal(Path(args.staging), Path(args.out), Path(args.recipients), args.age,
+                              local_policy=args.local_policy)  # fmt: skip
+        elif args.command == "local-space":
+            result = local_space(Path(args.staging), Path(args.out), args.staging_bytes,
+                                 args.out_bytes, Path(args.recipients))  # fmt: skip
+        elif args.command == "local-config":
+            result = archive_local_config(Path(args.staging), Path(args.env_file), ctl.mounts)
         elif args.command == "verify":
             result = ctl.verify(Path(args.manifest),
                                 Path(args.identity) if args.identity else None, args.age,

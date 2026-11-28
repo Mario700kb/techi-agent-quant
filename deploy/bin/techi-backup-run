@@ -28,6 +28,17 @@ OUT="${TECHI_SEALED_DIR:-/var/backups/techi}"
 RECIPIENTS="${TECHI_AGE_RECIPIENTS:-/etc/techi/backup/age-recipients.txt}"
 OFFSITE="${TECHI_OFFSITE_DIR:-}"
 OFFSITE_MOUNT="${TECHI_OFFSITE_MOUNT:-$OFFSITE}"
+MODE="${TECHI_BACKUP_MODE:-legacy}"
+case "$MODE" in
+  legacy) ;;
+  local)
+    if [ -z "${TECHI_SEALED_DIR:-}" ] || [ -n "$OFFSITE" ] || [ -n "$OFFSITE_MOUNT" ]; then
+      echo "techi-backup-run: REFUSED: local mode requires an explicit local destination and empty off-VM settings" >&2
+      exit 2
+    fi
+    ;;
+  *) echo "techi-backup-run: REFUSED: unknown backup mode" >&2; exit 2 ;;
+esac
 CTL="$HERE/techi-backupctl"
 OVERLAYS="${TECHI_COMPOSE_OVERLAYS:-compose.linode.yaml}"
 C=(docker compose --project-directory "$PROJECT" --env-file "$ENV_FILE" -f "$PROJECT/compose.yaml")
@@ -50,29 +61,60 @@ if ! STAGING_JSON="$("$CTL" staging --env-file "$ENV_FILE")"; then
 fi
 STAGING="$(printf '%s' "$STAGING_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["staging"])')"
 
+trap 'status=$?; printf "techi-backup-run: FAILED step=%s exit=%s\n" "$step" "$status" >&2' ERR
+run_options=(--rm)
+seal_option=""
+max_age_hours=7
+if [ "$MODE" = local ]; then
+  step=local-preflight
+  "$CTL" local-space --staging "$STAGING" --out "$OUT" --recipients "$RECIPIENTS" \
+    --staging-bytes "${TECHI_LOCAL_MIN_STAGING_BYTES:-0}" --out-bytes "${TECHI_LOCAL_MIN_FREE_BYTES:-0}"
+  export TECHI_BACKUP_DIR="$STAGING"
+  run_options+=(--no-deps --pull never)
+  seal_option=--local-policy
+  max_age_hours=26
+fi
+
 steps=(
-  "${C[*]} run --rm backup"
-  "${C[*]} run --rm state-snapshot"
-  "$CTL seal --staging $STAGING --out $OUT --recipients $RECIPIENTS"
+  "${C[*]} run ${run_options[*]} backup"
+  "${C[*]} run ${run_options[*]} state-snapshot"
 )
+if [ "$MODE" = local ]; then
+  steps+=("$CTL local-config --staging $STAGING --env-file $ENV_FILE")
+fi
+steps+=("$CTL seal --staging $STAGING --out $OUT --recipients $RECIPIENTS $seal_option")
 if [ -n "$OFFSITE" ]; then
   steps+=("$CTL upload --manifest <sealed-set> --backend local-dir --target $OFFSITE --mount $OFFSITE_MOUNT")
   steps+=("$CTL status --offsite --dir $OFFSITE --mount $OFFSITE_MOUNT")
 fi
-steps+=("$CTL status --dir $OUT")
+steps+=("$CTL status --dir $OUT --max-age-hours $max_age_hours")
+if [ "$MODE" = local ]; then
+  steps+=("$CTL verify --manifest <sealed-set>")
+  steps+=("$CTL prune --dir $OUT --keep-days 5 --keep-last 2 --apply --confirm PRUNE")
+fi
 if [ "$EXECUTE" -ne 1 ]; then
   echo "techi-backup-run: DRY RUN (nothing executed). Plan:"
   printf '  %s\n' "${steps[@]}"
   exit 0
 fi
 
-trap 'status=$?; printf "techi-backup-run: FAILED step=%s exit=%s\n" "$step" "$status" >&2' ERR
+if [ "$MODE" = local ]; then
+  step=local-lock
+  exec 9< "$OUT"
+  flock --nonblock 9
+  step=staging-recheck
+  "$CTL" staging --env-file "$ENV_FILE"
+fi
 step=database-dump
-"${C[@]}" run --rm backup
+"${C[@]}" run "${run_options[@]}" backup
 step=state-snapshot
-"${C[@]}" run --rm state-snapshot
+"${C[@]}" run "${run_options[@]}" state-snapshot
+if [ "$MODE" = local ]; then
+  step=local-config
+  "$CTL" local-config --staging "$STAGING" --env-file "$ENV_FILE"
+fi
 step=seal
-sealed="$("$CTL" seal --staging "$STAGING" --out "$OUT" --recipients "$RECIPIENTS")"
+sealed="$("$CTL" seal --staging "$STAGING" --out "$OUT" --recipients "$RECIPIENTS" ${seal_option:+"$seal_option"})"
 printf '%s\n' "$sealed"
 if [ -n "$OFFSITE" ]; then
   step=offsite-upload
@@ -82,4 +124,11 @@ if [ -n "$OFFSITE" ]; then
   "$CTL" status --offsite --dir "$OFFSITE" --mount "$OFFSITE_MOUNT"
 fi
 step=local-status
-"$CTL" status --dir "$OUT"
+"$CTL" status --dir "$OUT" --max-age-hours "$max_age_hours"
+if [ "$MODE" = local ]; then
+  step=verify-new-local-set
+  manifest="$(printf '%s' "$sealed" | python3 -c 'import json,sys; print(json.load(sys.stdin)["manifest"])')"
+  "$CTL" verify --manifest "$OUT/$manifest"
+  step=local-retention
+  "$CTL" prune --dir "$OUT" --keep-days 5 --keep-last 2 --apply --confirm PRUNE
+fi
