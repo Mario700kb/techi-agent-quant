@@ -23,6 +23,29 @@ was not re-verified after 2026-11-28 01:50 UTC.
 | A2a.1 Stage 2 (external backup) | CONDITIONAL PASS: unencrypted by operator choice; secret-bearing items excluded | same |
 | A2a.1 Stage 3 (private Git sync) | PASS. 38/38 AQ local branches equal GitHub at Stage 3 (the local docs branch `techi/docs` created in Stage 4 is not pushed); no tags; 0 Actions runs | same; `git for-each-ref` (local = `origin/*`) |
 
+### Wave 1 development integration
+
+The operator accepted all four changes for development integration on 2026-11-28. GitHub
+merged them into `techi/development` from baseline `df4b8c1`.
+
+| Scope | Implementation | Development merge | Prior targeted tests |
+|---|---|---|---|
+| Verified off-VM backups and isolated recovery | `ef780d9` | `407cbe2` | 125 passed, 2 skipped |
+| Least-privilege host tooling | `97b5ed3` | `9bda995` | 61 passed |
+| D3 MT5 clock correction (OD-25 A) | `f129659` | `3423d23` | 269 passed |
+| UI-1 read-only operational state | `10edb53` | `c46ec3a` | 139 Python and 53 dashboard tests passed |
+
+The 647 prior passes were reused. The combined tree passed 98 targeted checks for route
+classification, Compose configuration and trading locks, plus shell syntax, shared
+documentation and diff checks. The published implementation tree matches the tested tree.
+GitHub Actions jobs stopped before executing steps. CI billing (OD-29) remains open.
+
+Pending operational work includes OD-02 destination and retention, OD-03 through OD-05
+production host changes, OD-26 UI-1 deployment authorization, and D3 deployment and
+operational acceptance. The two Linux tmpfs tests remain pending. Ubuntu RMM and
+administrative recovery remain NOT VERIFIED. A0 remains CONDITIONAL PASS. The Wave 1
+acceptance covers development integration.
+
 ## 2. Production: v03.5.0 (deployed 2026-11-26)
 
 Production is one on-prem Hyper-V VM (Ubuntu 26.04.1 LTS, 8 vCPU, 15 GiB RAM) running a Docker Compose stack
