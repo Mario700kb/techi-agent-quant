@@ -218,3 +218,28 @@ def test_next_backup_uses_only_the_confirmed_running_timer(monkeypatch: pytest.M
     assert full_backup.next_schedule() == (NOW.replace(hour=3) + timedelta(days=1)).isoformat()
     values["ActiveState"] = "inactive"
     assert full_backup.next_schedule() is None
+
+
+def test_release_archive_accepts_digest_checked_oci_manifest(tmp_path: Path) -> None:
+    import hashlib
+    import io
+    import tarfile
+
+    config_id = "sha256:" + "a" * 64
+    body = json.dumps({"config": {"digest": config_id}, "layers": []}).encode()
+    image = hashlib.sha256(body).hexdigest()
+    index = json.dumps({"manifests": [{"digest": f"sha256:{image}"}]}).encode()
+
+    def verify_body(payload: bytes) -> set[str]:
+        archive = tmp_path / "image.tar"
+        with tarfile.open(archive, "w") as bundle:
+            for name, data in {"index.json": index, f"blobs/sha256/{image}": payload}.items():
+                member = tarfile.TarInfo(name)
+                member.size = len(data)
+                bundle.addfile(member, io.BytesIO(data))
+        with tarfile.open(archive) as bundle:
+            return full_backup.oci_image_ids(bundle, {config_id})
+
+    assert verify_body(body) == {f"sha256:{image}"}
+    with pytest.raises(backup.Refused, match="descriptor checksum differs"):
+        verify_body(body + b" ")

@@ -110,6 +110,64 @@ def recovery_descriptor(release: dict[str, Any]) -> tuple[Path, str]:
     return archive, record["sha256"]
 
 
+def oci_image_ids(contents: tarfile.TarFile, config_ids: set[str]) -> set[str]:
+    """Resolve archived OCI identities back to configurations in Docker's manifest."""
+    try:
+        index = contents.getmember("index.json")
+    except KeyError:
+        return set()
+
+    def read_json(member: tarfile.TarInfo) -> tuple[Any, str]:
+        if not member.isfile() or member.size > 16 * 1024 * 1024:
+            raise Refused("invalid OCI archive metadata member")
+        stream = contents.extractfile(member)
+        if stream is None:
+            raise Refused("missing OCI archive metadata member")
+        with stream:
+            data = stream.read()
+        return json.loads(data), "sha256:" + hashlib.sha256(data).hexdigest()
+
+    def blob(digest: str) -> tarfile.TarInfo:
+        if not isinstance(digest, str) or not IMAGE_ID.fullmatch(digest):
+            raise Refused("invalid OCI archive digest")
+        member = contents.getmember("blobs/sha256/" + digest.removeprefix("sha256:"))
+        if not member.isfile():
+            raise Refused("invalid OCI archive blob")
+        return member
+
+    found: set[str] = set()
+
+    def visit(digest: str, depth: int) -> bool:
+        if digest in found:
+            return True
+        if depth > 8:
+            raise Refused("OCI image index exceeds nesting limit")
+        node, actual = read_json(blob(digest))
+        if actual != digest:
+            raise Refused("OCI archive descriptor checksum differs")
+        if not isinstance(node, dict):
+            raise Refused("invalid OCI archive descriptor")
+        if "manifests" in node:
+            children = [visit(child["digest"], depth + 1) for child in node["manifests"]]
+            complete = bool(children) and all(children)
+        else:
+            complete = node.get("config", {}).get("digest") in config_ids
+            if complete:
+                for layer in node["layers"]:
+                    blob(layer["digest"])
+        if complete:
+            found.add(digest)
+        return complete
+
+    try:
+        document, _ = read_json(index)
+        for descriptor in document["manifests"]:
+            visit(descriptor["digest"], 0)
+    except (KeyError, TypeError, AttributeError, ValueError):
+        raise Refused("OCI archive descriptors are incomplete or malformed") from None
+    return found
+
+
 def verify_release(path: Path) -> None:
     _, release = inventory(path)
     archive, digest = recovery_descriptor(release)
@@ -129,8 +187,10 @@ def verify_release(path: Path) -> None:
             if len(config_bytes) > 16 * 1024 * 1024:
                 raise Refused("release image configuration exceeds size limit")
             image_ids.add("sha256:" + hashlib.sha256(config_bytes).hexdigest())
-        if not set(release["images"].values()) <= image_ids:
-            raise Refused("release image archive lacks an inventoried image")
+        expected = set(release["images"].values())
+        if not expected <= image_ids:
+            if not expected <= (image_ids | oci_image_ids(contents, image_ids)):
+                raise Refused("release image archive lacks an inventoried image")
 
 
 def add_file(archive: tarfile.TarFile, path: Path, name: str) -> None:
