@@ -19,10 +19,12 @@
 | [0013](0013-freshness-simulation-integrity-provenance.md) | Explicit market-data freshness, simulation integrity and run provenance | 📝 Proposed (2026-11-14) |
 | [0014](0014-cloud-first-deployment.md) | Cloud-first deployment on one Linode VM with Docker Compose | ✅ Accepted (2026-11-14; architecture only, not implementation) |
 | [0015](0015-local-security-foundation.md) | Phase 3.2a local security foundation: operator auth + TOTP, credential store (file KEK), safe CLI execution | 📝 Proposed (2026-11-15) |
-| [0016](0016-mt5-wine-demo-gateway.md) | MetaTrader 5 under Wine for DEMO accounts, on a dedicated on-premises VM (after a passed PoC) | 📝 Proposed (2026-11-16) |
-| [0017](0017-on-premises-deployment.md) | On-premises deployment on a dedicated Proxmox server, office LAN only (supersedes 0014 as the site on acceptance) | 📝 Proposed (2026-11-16) |
+| [0016](0016-mt5-wine-demo-gateway.md) | MetaTrader 5 under Wine for DEMO accounts, containerized in the single on-premises Ubuntu VM (Revision 2; after a passed PoC) | 📝 Proposed (2026-11-16) |
+| [0017](0017-on-premises-deployment.md) | On-premises deployment on one Ubuntu VM on a Microsoft Hyper-V host, office LAN only (Revision 2; supersedes 0014 as the site on acceptance) | 📝 Proposed (2026-11-16) |
+| [0018](0018-ui-managed-credentials.md) | UI-managed credentials for AI providers and MT5 DEMO accounts | ✅ Accepted (2026-11-17, as recorded in the ADR file; index row added in A2a.1 Stage 5) |
 | [0019](0019-market-only-strategy-research.md) | Market-only Strategy Research: an in-sample research snapshot as a separate source; live analyses are not research when the hold-out covers them | ✅ Accepted (2026-11-25) |
 | [0020](0020-single-mt5-strategy-router.md) | Single-MT5 Strategy Router: an append-only assignment record with qualification and broker-compatibility validation; only `disabled` while the execution locks hold | ✅ Accepted (2026-11-25; record only, no other mode) |
+| [0021](0021-automated-demo-execution.md) | Automated execution of approved ensemble signals on the MT5 DEMO account (renumbered from draft 0019) | 📝 Proposed (2026-11-18) |
 
 ## 怎么写一篇新的 ADR
 

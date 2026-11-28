@@ -1,5 +1,12 @@
 # R5-H3-C — On-Premises Infrastructure Review
 
+> **Superseded in part (2026-11-16, INFRA-03 Revision 2).** OD-H3-5 is answered by the
+> operator: a container in the single VM. OD-H3-6 (§5, PoC location) is answered: the same VM
+> while it is pre-production (D-57 Rev. 2 in `H3_B_GOVERNANCE_DRAFTS.md` §8.2). The
+> Proxmox-specific findings refer to a platform that is no longer selected. ADR-0016 and ADR-0017
+> Revision 2 are **Proposed** drafts; nothing is accepted, installed or deployed. The original
+> text below is unchanged.
+
 - **Date:** 2026-11-16 · **Branch:** `techi/development` · **HEAD:** `73e8125` (= origin;
   unchanged since H3-A)
 - **Authorization:** continue H3-C under the operator's access amendment (office LAN only; no

@@ -1,5 +1,12 @@
 # Phase 3 — Revised Roadmap (Cloud-First)
 
+> **Superseded in part (2026-11-16, INFRA-03 Revision 2).** The production site is proposed to
+> be one Ubuntu VM on an on-premises Hyper-V host (ADR-0017 Revision 2); the Linode provisioning
+> of 3.2b and the disposable-VM Wine PoC of 3.7 describe the deferred cloud option. No phase
+> boundary or authorization in this roadmap is changed. ADR-0016 and ADR-0017 Revision 2 are
+> **Proposed** drafts; nothing is accepted, installed or deployed. The original text below is
+> unchanged.
+
 - Status: **Accepted with ADR-0014 at the Phase 3.1B closure (2026-11-14).** These are
   phase boundaries, **not implementation authorization**. **Update 2026-11-15 (D-48):
   Phase 3.2a M1–M8 are authorized for local implementation only** (no cloud resource, no

@@ -1,5 +1,11 @@
 # R5-H2 — Final Review: Linux MT5/Wine Architecture and Demo Trading Readiness
 
+> **Superseded in part (2026-11-16, INFRA-03 Revision 2).** The on-premises platform is one
+> Hyper-V host with one Ubuntu VM (ADR-0017 Revision 2), not the Proxmox server named in the note
+> below, and MT5/Wine is co-located in that VM (ADR-0016 Revision 2). ADR-0016 and ADR-0017
+> Revision 2 are **Proposed** drafts; nothing is accepted, installed or deployed. The original
+> text below is unchanged.
+
 > **Historical record. Superseded in part (2026-11-16).** H1 was pushed and passed CI in
 > H3-A (`H3_A_REVIEW.md`). The target moved from Linode to an **on-premises Proxmox server**
 > that is reachable **from the office LAN only**: ADR-0017 Revision 1, `H3_C_ONPREM_INFRASTRUCTURE.md`.
