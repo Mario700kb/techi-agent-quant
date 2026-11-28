@@ -352,7 +352,8 @@ def create_app(
     on_fatal: Callable[[int], None] | None = None,
     demo_servers: frozenset[str] = DEFAULT_DEMO_SERVERS,
     ea_bridge: EaBridge | None = None,
-    recalibrate: Callable[[str], Awaitable[None]] | None = None,
+    recalibrate: Callable[[str, str | None], Awaitable[None]] | None = None,
+    advance_clock: Callable[[], None] | None = None,
     start_degraded: str | None = None,
 ) -> FastAPI:
     """Build the API around a connected broker.
@@ -364,7 +365,8 @@ def create_app(
     ``demo_servers`` is the explicit allowlist of DEMO trade servers ``/admin/session`` may log
     into (checked before ``mt5.login``; ``maq_core.demo_servers``).
     ``ea_bridge`` (v03.5.0) serves the TECHI EA file bridge (``maq_mt5_gateway.ea``);
-    ``recalibrate(trigger)`` re-detects the trade server's offset after a successful admin login.
+    ``recalibrate(trigger, server)`` re-detects the verified trade server's offset after an admin
+    login. ``advance_clock`` applies DST transitions for that server before serving data.
     ``account_check_ttl`` 0 (default): every data request reads the account fresh, within
     ``account_read_timeout`` seconds (v03.4.8: a stale account snapshot never authorizes data).
     ``start_degraded`` (a reason) starts the session ``degraded``: the start-up account could not
@@ -429,6 +431,9 @@ def create_app(
 
     async def demo_only() -> None:
         await account_guard.check()
+        if advance_clock is not None:
+            await session_idle()
+            advance_clock()
 
     auth = [Depends(authorized)]
     data = [Depends(authorized), Depends(session_idle), Depends(demo_only)]
@@ -534,6 +539,16 @@ def create_app(
 
     if admin_token is not None:
 
+        async def recalibrate_session(trigger: str, account: AccountState) -> None:
+            if recalibrate is None:
+                return
+            try:
+                await asyncio.wait_for(recalibrate(trigger, account.server), 30)
+            except Exception as error:  # the verified login still stands
+                clock.set_server(account.server)
+                clock.source = "auto_unverified"
+                clock.detail = f"re-detection after the login failed ({type(error).__name__})"
+
         async def read_account() -> AccountState | None:
             try:
                 return await read_account_within(broker, account_read_timeout)
@@ -558,16 +573,20 @@ def create_app(
             current = await read_account()
             restored = (target is not None and _same(current, *target) and current is not None
                         and current.kind.value in allowed_account_kinds)  # fmt: skip
+            logged_back_in = False
             if not restored and previous is not None and (previous[0], previous[2]) != failed:
                 try:
                     current = await login(*previous)
                     restored = (_same(current, previous[0], previous[2])
                                 and current.kind.value in allowed_account_kinds)  # fmt: skip
+                    logged_back_in = restored
                 except BrokerConnectionError:
                     current = await read_account()
             if restored:
                 with contextlib.suppress(BrokerConnectionError):
                     await account_guard.fresh()
+                if logged_back_in and current is not None:
+                    await recalibrate_session("admin_restore", current)
                 session.set("idle")
                 return True, current
             account_guard.invalidate()
@@ -601,10 +620,7 @@ def create_app(
                         account, failure = None, str(error)[:200]
                     if failure is None and account is not None \
                             and account.kind.value in allowed_account_kinds:  # fmt: skip
-                        with contextlib.suppress(BrokerConnectionError):
-                            account = (
-                                await account_guard.fresh()
-                            )  # verify what the terminal reports
+                        account = await read_account()  # verify what the terminal reports
                         if account is None or not _same(account, body.login, body.server) or \
                                 account.kind.value not in allowed_account_kinds:  # fmt: skip
                             failure = (
@@ -635,14 +651,7 @@ def create_app(
                         return JSONResponse({"error": "account_not_demo", "account_kind": kind,
                                              "restored_previous": restored}, 423)  # fmt: skip
                     last_good[:] = [(body.login, body.password, body.server)]
-                    if recalibrate is not None:  # v03.5.0: another account, maybe another zone
-                        try:
-                            await asyncio.wait_for(recalibrate("admin_login"), 30)
-                        except Exception as error:  # the login stands; the offset is flagged
-                            clock.source = "auto_unverified"
-                            clock.detail = (
-                                f"re-detection after the login failed ({type(error).__name__})"
-                            )
+                    await recalibrate_session("admin_login", account)
                     session.set("idle")
                     admin_log.info("admin session: DEMO account %s on %s", mask_login(account.login),
                                    account.server)  # fmt: skip
@@ -685,6 +694,8 @@ def create_app(
     @app.get("/status", dependencies=auth)
     async def status() -> dict[str, Any]:
         """Read-only link and account summary. Answers even for a non-demo account."""
+        if advance_clock is not None and session.state == "idle":
+            advance_clock()
         info: dict[str, Any] = {
             "gateway_version": __version__,
             "broker": broker.name,

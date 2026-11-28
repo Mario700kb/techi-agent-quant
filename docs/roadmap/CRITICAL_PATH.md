@@ -1,13 +1,14 @@
 # Critical path, parallel tracks and decision gates
 
-**Date:** 2026-11-28 · **Status:** planning document. Nothing here approves work. All 35 operator decisions (OD-01..OD-35) are **OPEN**.
+**Date:** 2026-11-28 · **Status:** planning document. Written approvals and their scope are in the [decision register](../phase-3/DECISIONS.md).
 **Companion files:** [README.md](README.md) (roadmap) · [PHASE_REGISTRY.json](PHASE_REGISTRY.json) · [../PENDING.md](../PENDING.md).
 **Sources:** A0 docs 16 and 17, `roadmap.json` and `dependencies.json` (`work/a0-full-system-audit/`). Where this file differs from A0, it says so.
 
 > **HARD DEADLINE: 2027-03-14.** The gateway D3 server-time offset fix (historical `MT5-D3`, phase **A1**) must be live before the US DST change on 2027-03-14. Without it, from 2027-03-14 to 2027-03-28 the freshness classifier refuses IC Markets quotes (fail-safe). That means no AI analyses, no PAPER and no factory quote history for about two weeks.
 > - **Target: 2027-02-28.** Doc 02 recommends it, and it leaves two weeks of buffer.
 > - **Evidence:** `pending_phases.json` `MT5-D3.deadline`; doc 18 M-23; doc 02, `MT5-D3` row.
-> - **Approach:** decision OD-25 (OPEN). A0 recommends option A: re-detect the offset after the account login.
+> - **Approach:** OD-25 option A was approved for local code and synthetic tests. Re-detect the offset after the account
+>   login. Integration acceptance and deployment approval remain pending ([OD-25](../phase-3/DECISIONS.md#od-25)).
 
 ## 1. How A2 is represented
 
@@ -146,7 +147,7 @@ Each track has one owner area. Two phases in the same track run **one after the 
 
 A gate opens only when the listed decisions are **recorded in writing**. Today every gate is **closed**.
 
-| Gate | Opens | Needs (all OPEN today) | Notes |
+| Gate | Opens | Needs and approval scope | Notes |
 |---|---|---|---|
 | G0 A0 acceptance | everything after A0 | Waiver of I-01, I-03, I-04 (not granted); host remote access remediated (OD-03, M-04; operator); OD-06; OD-23 | Doc 21 §6 |
 | G1 P0 track | A2-P0 remaining items | OD-01, OD-02, OD-03, OD-04, OD-05, OD-06, OD-07, OD-28 | OD-01's substance was executed by A2a.1 Stage 3, but the decision is still OPEN |

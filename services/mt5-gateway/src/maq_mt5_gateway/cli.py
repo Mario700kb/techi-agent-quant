@@ -45,7 +45,8 @@ Safety rules enforced at start-up (Phase 2):
   of liquid symbols at start-up; when that is impossible (weekend, quiet market)
   the gateway starts with the known server's DST rule (``server_rule``) or 0
   (``auto_unverified``), and the dashboard flags quotes that arrive from the future. The offset is
-  re-detected after every successful ``POST /admin/session`` (v03.5.0).
+  re-detected after every verified ``POST /admin/session`` and follows a known server's
+  DST transitions while the session stays connected.
 """
 
 from __future__ import annotations
@@ -58,7 +59,11 @@ import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from maq_brokers.mt5 import Mt5Broker
+    from maq_mt5_gateway.clock import ServerClock
 
 TOKEN_ENV = "MAQ_GATEWAY_TOKEN"
 KILL_SWITCH_ENV = "MAQ_GATEWAY_KILL_SWITCH_FILE"
@@ -69,6 +74,7 @@ REQUIRE_FILES_ENV = "MAQ_GATEWAY_REQUIRE_SECRET_FILES"
 DEMO_SERVERS_ENV = "MAQ_MT5_DEMO_SERVERS"
 EA_FILES_ENV = "MAQ_EA_FILES_DIR"
 EA_STATE_ENV = "MAQ_EA_STATE_DIR"
+CLOCK_DETECTION_TIMEOUT = 25  # within the admin route's 30-second recalibration budget
 # Explicit allowlist (ipaddress.is_private also counts documentation and reserved ranges).
 PRIVATE_NETWORKS = tuple(
     ipaddress.ip_network(net)
@@ -130,27 +136,35 @@ async def detect_offset(broker: Any, now: datetime | None = None,
     return estimate_offset(raw, now or datetime.now(UTC))
 
 
-async def calibrate_clock(broker: Any, clock: Any, *, trigger: str, auto: bool,
-                          now: datetime | None = None) -> None:  # fmt: skip
+async def calibrate_clock(
+    broker: Mt5Broker,
+    clock: ServerClock,
+    *,
+    trigger: str,
+    auto: bool,
+    server: str | None,
+    now: datetime | None = None,
+) -> None:
     """Detect the offset from live ticks and apply it (``auto`` only; a manual offset is kept, but
-    the server is recorded so ``/status`` can compare it with the server's known DST rule)."""
-    server = None
-    try:
-        server = (await broker.account()).server
-    except Exception:  # not logged in yet
-        server = None
+    the verified server is recorded for ``/status``)."""
     if not auto:
-        clock.server = server
+        clock.set_server(server)
         return
-    detected, why = await detect_offset(broker, now, clock.configured_offset_hours)
+    now = now or clock.utc_clock.now()
+    try:
+        async with asyncio.timeout(CLOCK_DETECTION_TIMEOUT):
+            current_offset = broker.server_time_offset.total_seconds() / 3600
+            detected, why = await detect_offset(broker, now, current_offset)
+    except TimeoutError:
+        detected, why = None, "the terminal did not answer the clock probes in time"
     applied = clock.calibrate(detected, why, trigger=trigger, server=server, now=now)
     if applied is not None:
         broker.set_server_time_offset(timedelta(hours=applied))
-    if detected is not None:
-        print(f"maq-gateway: trade server offset UTC{detected:+g} ({trigger}; {why})")
+    if clock.source == "auto" and applied is not None:
+        print(f"maq-gateway: trade server offset UTC{applied:+g} ({trigger}; {why})")
     elif applied is not None:
-        print(f"WARNING: server offset not detected ({why}); using UTC{applied:+g} from the "
-              f"{server} rule ({trigger}).", file=sys.stderr)  # fmt: skip
+        print(f"WARNING: server offset UTC{applied:+g} ({trigger}; {clock.detail})",
+              file=sys.stderr)  # fmt: skip
     else:
         print(f"WARNING: server offset not detected ({why}); keeping UTC"
               f"{clock.configured_offset_hours:+g} ({trigger}). Quotes from the future will be "
@@ -310,13 +324,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     clock = ServerClock(configured_offset_hours=hours, source="manual")
 
-    async def calibrate(trigger: str) -> None:
-        """Detect the trade server's offset (start-up and after every admin login, v03.5.0)."""
-        await calibrate_clock(broker, clock, trigger=trigger, auto=auto)
+    async def calibrate(trigger: str, server: str | None) -> None:
+        await calibrate_clock(broker, clock, trigger=trigger, auto=auto, server=server)
+
+    def advance_clock() -> None:
+        offset = clock.advance_rule()
+        if offset is not None:
+            broker.set_server_time_offset(timedelta(hours=offset))
+
+    async def poll() -> None:
+        if auto:
+            advance_clock()
+        await broker.poll()
 
     async def serve() -> int:
         await broker.connect()
-        await calibrate("startup")
         try:
             account = await broker.account()
         except BrokerConnectionError:
@@ -343,6 +365,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 return 2
             print(f"maq-gateway: {unverified}; the session starts degraded (nothing is served) "
                   "until POST /admin/session verifies a DEMO account", file=sys.stderr)  # fmt: skip
+        if account is not None and unverified is None:
+            await calibrate("startup", account.server)
+        elif auto:
+            clock.calibrate(
+                None,
+                "the startup account could not be verified",
+                trigger="startup",
+                server=None,
+            )
         scheme = "https" if args.ssl_certfile else "http"
         who = (f"DEMO account {mask_login(account.login)} on {account.server}" if account
                else "no account yet")  # fmt: skip
@@ -361,11 +392,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         bootstrap = ((int(args.login), password, args.server)
                      if args.login and password and args.server and unverified is None
                      else None)  # fmt: skip
-        app = create_app(broker, token=token, poll=broker.poll, poll_interval=args.poll_interval,
+        app = create_app(broker, token=token, poll=poll, poll_interval=args.poll_interval,
                          server_clock=clock, kill_switch=switch, admin_token=admin_token,
                          bootstrap_account=bootstrap, on_fatal=on_fatal,
                          demo_servers=demo_servers, ea_bridge=ea_bridge,
-                         recalibrate=calibrate, start_degraded=unverified)  # fmt: skip
+                         recalibrate=calibrate, advance_clock=advance_clock if auto else None,
+                         start_degraded=unverified)  # fmt: skip
         config = uvicorn.Config(
             app,
             host=args.host,

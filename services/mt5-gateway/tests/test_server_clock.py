@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
+import uvicorn
 
+import maq_brokers.mt5 as mt5_module
+import maq_mt5_gateway.clock as gateway_clock
+from maq_api.services.freshness import Freshness, classify
 from maq_brokers.mt5 import Mt5Broker
 from maq_core.clock import ManualClock
 from maq_mt5_gateway import cli
@@ -78,6 +85,95 @@ class TestCli:
         with pytest.raises(ValueError):
             broker.set_server_time_offset(timedelta(hours=20))
         await broker.close()
+
+    async def test_timed_out_detection_uses_the_verified_servers_rule(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        now = datetime(2027, 3, 15, 12, tzinfo=UTC)
+        clock = ServerClock(configured_offset_hours=2.0, utc_clock=ManualClock(now))
+        broker = Mt5Broker(SimulatedTerminal(), server_time_offset=timedelta(hours=2))
+
+        async def unresponsive(*args: Any) -> tuple[float | None, str]:
+            await asyncio.Event().wait()
+            raise AssertionError("the probe should be cancelled")
+
+        monkeypatch.setattr(cli, "detect_offset", unresponsive)
+        monkeypatch.setattr(cli, "CLOCK_DETECTION_TIMEOUT", 0)
+        try:
+            await cli.calibrate_clock(
+                broker,
+                clock,
+                trigger="admin_login",
+                auto=True,
+                server="ICMarketsSC-Demo",
+            )
+            assert broker.server_time_offset == timedelta(hours=3)
+            assert clock.source == "server_rule" and "in time" in (clock.detail or "")
+        finally:
+            await broker.close()
+
+    @pytest.mark.parametrize("offset_mode", ["auto", "2"])
+    def test_running_gateway_follows_transitions_only_in_auto_mode(
+        self,
+        offset_mode: str,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        before = datetime(2027, 3, 12, 12, tzinfo=UTC)
+        utc_clock = ManualClock(before)
+        terminal = SimulatedTerminal(now=before + timedelta(hours=2))
+        assert terminal.account is not None
+        terminal.account["server"] = "ICMarketsSC-Demo"
+        for symbol in ("EURUSD", "GBPUSD"):
+            terminal.add_symbol(symbol)
+
+        def make_broker(**options: Any) -> Mt5Broker:
+            return Mt5Broker(terminal, clock=utc_clock, **options)
+
+        def make_clock(**options: Any) -> ServerClock:
+            return ServerClock(utc_clock=utc_clock, **options)
+
+        async def exercise_gateway(server: uvicorn.Server) -> None:
+            transport = httpx.ASGITransport(app=server.config.app)
+            async with httpx.AsyncClient(
+                transport=transport,
+                base_url="http://gw",
+                headers={"Authorization": f"Bearer {TOKEN}"},
+            ) as client:
+                for now, server_offset, detections in (
+                    (before, 2, 1),
+                    (datetime(2027, 3, 15, 12, tzinfo=UTC), 3, 2),
+                    (datetime(2027, 3, 29, 12, tzinfo=UTC), 3, 2),
+                    (datetime(2027, 11, 8, 12, tzinfo=UTC), 2, 3),
+                ):
+                    utc_clock.set(now)
+                    terminal.now = now + timedelta(hours=server_offset)
+                    tick = await client.get("/ticks/EURUSD")
+                    assert tick.status_code == 200
+                    quoted = datetime.fromisoformat(tick.json()["time"])
+                    verdict = classify("EURUSD", quoted, now=now, threshold_seconds=120)
+                    status = (await client.get("/status")).json()["server_time"]
+                    if offset_mode == "auto":
+                        assert quoted == now and verdict.state is Freshness.FRESH
+                        assert status["configured_offset_hours"] == server_offset
+                        assert status["detections"] == detections
+                        assert status["detection_trigger"] == (
+                            "startup" if detections == 1 else "dst_transition"
+                        )
+                    else:
+                        assert quoted == now + timedelta(hours=server_offset - 2)
+                        assert status["configured_offset_hours"] == 2
+                        assert status["offset_source"] == "manual"
+
+        token_file = tmp_path / "gateway-test-token"
+        token_file.write_text(TOKEN, encoding="utf-8")
+        monkeypatch.delenv(cli.TOKEN_ENV, raising=False)
+        monkeypatch.setenv(f"{cli.TOKEN_ENV}_FILE", str(token_file))
+        monkeypatch.setattr(mt5_module, "Mt5Broker", make_broker)
+        monkeypatch.setattr(gateway_clock, "ServerClock", make_clock)
+        monkeypatch.setattr(uvicorn.Server, "serve", exercise_gateway)
+        assert cli.main(["--server-offset-hours", offset_mode, "--require-secret-files"]) == 0
 
 
 async def test_status_reports_server_time_and_platform() -> None:

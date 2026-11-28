@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Current state:** [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
   This file describes code; it is not a state record.
 - **Risks and incidents:** [docs/SECURITY_AND_RISK.md](docs/SECURITY_AND_RISK.md). **Decisions:**
-  [docs/phase-3/DECISIONS.md](docs/phase-3/DECISIONS.md) (A0 register OD-01 … OD-35, all OPEN).
+  [docs/phase-3/DECISIONS.md](docs/phase-3/DECISIONS.md) (A0 register OD-01 … OD-35, with current approval scope).
 - Every section below names the release or phase it was written for. "local" or "not deployed" in an older heading may
   be out of date; the state documents above are authoritative.
 

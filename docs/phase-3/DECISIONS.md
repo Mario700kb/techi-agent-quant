@@ -1085,8 +1085,8 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 <a id="a0-register"></a>
 # A0 / A2a.1 operator decision register (2026-11-28)
 
-- **Status:** recorded 2026-11-28 in A2a.1 Stage 4 (documentation recovery). **Every decision in this section is OPEN.**
-  None of them is approved. A decision changes to APPROVED only when a written operator approval is cited next to it
+- **Status:** recorded 2026-11-28 in A2a.1 Stage 4 (documentation recovery). Decisions start as OPEN.
+  A decision changes to APPROVED only when a written operator approval is cited next to it
   (date, wording or message, scope). A recommendation, a Lead "GO" or an agent report is never an approval.
 - **Entries D-01 … D-60 above are unchanged.** D-55 … D-58 were never recorded in this log: they exist only as drafts
   in `H3_B_GOVERNANCE_DRAFTS.md` (listed below as open earlier decisions).
@@ -1135,7 +1135,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-22 | P1 | Separate DEMO account for Windows EA tests | — | OPEN |
 | OD-23 | P1 | AI-signal PAPER evaluation policy | OD-06, OD-07 | OPEN |
 | OD-24 | P2 | Crypto AI PAPER | — | OPEN |
-| OD-25 | P1 | Gateway time-offset defect D3 (deadline 2027-03-14) | — | OPEN |
+| OD-25 | P1 | Gateway time-offset defect D3 (deadline 2027-03-14) | — | APPROVED (A, local code and synthetic tests) |
 | OD-26 | P2 | Control Center delivery | — | OPEN |
 | OD-27 | P1 | Monitoring alert channel | — | OPEN |
 | OD-28 | P2 | Confirm no REAL credentials on any TECHI terminal | — | OPEN |
@@ -1442,7 +1442,9 @@ granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS.
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D17).
 - **Context (2026-11-28):** Hard deadline 2027-03-14 (M-23).
-- **Status: OPEN.** No written operator decision recorded.
+- **Status: APPROVED for local implementation and synthetic testing.** In the Engineering Wave 1 decision reply
+  dated 2026-11-28, the operator selected “A · Rizbulim i offset-it pas hyrjes në llogari (rekomanduar në plan)”
+  (re-detect the offset after the account login). Integration acceptance and a separate deployment approval are pending.
 
 <a id="od-26"></a>
 ### OD-26 · [P2] Control Center delivery and controls

@@ -20,6 +20,7 @@ from typing import Any
 import httpx
 import pytest
 
+from maq_api.services.freshness import Freshness, classify
 from maq_brokers.mt5 import Mt5Broker
 from maq_core import ea_protocol as p
 from maq_core.clock import ManualClock
@@ -437,7 +438,7 @@ def test_the_us_eu_dst_gap_of_march_2027() -> None:
     assert rule_offset_hours("gmt2_gmt3_us_dst", datetime(2027, 11, 3, tzinfo=UTC)) == 3
 
 
-def test_calibration_prefers_ticks_then_the_server_rule() -> None:
+def test_calibration_uses_ticks_consistent_with_the_verified_server_rule() -> None:
     gap = datetime(2027, 3, 20, 12, tzinfo=UTC)
     clock = ServerClock()
     assert (
@@ -462,48 +463,79 @@ def test_calibration_prefers_ticks_then_the_server_rule() -> None:
         clock.calibrate(None, "quiet", trigger="admin_login", server="Other-Demo", now=gap) is None
     )
     assert clock.source == "auto_unverified" and clock.configured_offset_hours == 2.0
-    # ticks that disagree with the known rule are applied but reported
+    # A cluster of stale ticks can imply a different offset.
     clock.calibrate(2.0, "ticks", trigger="admin_login", server="ICMarketsSC-Demo", now=gap)
-    assert clock.view(gap)["rule_mismatch"] is True and "differs" in clock.view(gap)["warning"]
+    view = clock.view(gap)
+    assert view["configured_offset_hours"] == 3.0 and view["offset_source"] == "server_rule"
+    assert view["rule_mismatch"] is False and "UTC+2 disagrees" in view["detail"]
 
 
-async def test_the_offset_is_re_detected_after_every_admin_login(tmp_path: Path) -> None:
-    gap = datetime(
-        2027, 3, 20, 12, tzinfo=UTC
-    )  # a Saturday-free weekday? (it is a Saturday: ticks given)
+@pytest.mark.parametrize("cached", [False, True])
+async def test_the_offset_is_re_detected_after_verified_admin_login(
+    cached: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gap = datetime(2027, 3, 15, 12, tzinfo=UTC)  # Monday after the US switch
     sim = SimulatedTerminal(now=gap + timedelta(hours=2))  # MetaQuotes-Demo server clock: UTC+2
     for name in ("EURUSD", "XAUUSD"):
         sim.add_symbol(name, bid=1.1, ask=1.1001)
     sim.account = {**sim.account, "trade_mode": c.ACCOUNT_TRADE_MODE_DEMO, "login": 11111111,
                    "server": "MetaQuotes-Demo"}  # fmt: skip
     sim.add_account(22222222, "synthetic-pass", "ICMarketsSC-Demo", company="Raw Trading Ltd")
-    broker = Mt5Broker(sim, clock=ManualClock(gap))
+    login = sim.login
+    quote_age = timedelta(hours=1 if cached else 0)
+
+    def switch_server(*args: Any, **kwargs: Any) -> bool:
+        authenticated = login(*args, **kwargs)
+        if authenticated:
+            sim.now = gap + timedelta(hours=3) - quote_age
+        return authenticated
+
+    monkeypatch.setattr(sim, "login", switch_server)
+    utc_clock = ManualClock(gap)
+    broker = Mt5Broker(sim, clock=utc_clock)
     await broker.connect()
-    clock = ServerClock(source="auto")
+    clock = ServerClock(utc_clock=utc_clock)
 
-    async def recalibrate(trigger: str) -> None:
-        await cli.calibrate_clock(broker, clock, trigger=trigger, auto=True, now=gap)
+    async def recalibrate(trigger: str, server: str | None) -> None:
+        await cli.calibrate_clock(broker, clock, trigger=trigger, auto=True, server=server)
 
-    await recalibrate("startup")
+    await recalibrate("startup", (await broker.account()).server)
     assert clock.configured_offset_hours == 2.0 and clock.server == "MetaQuotes-Demo"
     app = create_app(broker, token=TOKEN, admin_token=ADMIN, server_clock=clock, recalibrate=recalibrate,
                      demo_servers=frozenset({"MetaQuotes-Demo", "ICMarketsSC-Demo"}))  # fmt: skip
-    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://gw")
-    sim.now = gap + timedelta(hours=3)  # the IC server clock runs on UTC+3 in the gap
-    response = await client.post("/admin/session", headers=ADMIN_H,
-                                 json={"login": 22222222, "password": "synthetic-pass", "server": "ICMarketsSC-Demo"})  # fmt: skip
-    assert response.status_code == 200, response.text
-    status = (await client.get("/status", headers=READ)).json()
-    server_time = status["server_time"]
-    assert server_time["configured_offset_hours"] == 3.0 and server_time["offset_source"] == "auto"
-    assert server_time["detection_trigger"] == "admin_login" and server_time["detections"] == 2
-    assert (
-        server_time["server"] == "ICMarketsSC-Demo"
-        and server_time["server_rule"] == "gmt2_gmt3_us_dst"
-    )
-    assert status["account_company"] == "Raw Trading Ltd"
-    tick = (await client.get("/ticks/XAUUSD", headers=READ)).json()
-    assert tick["time"].startswith("2027-03-20T12:00")  # converted with the new offset
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://gw"
+        ) as client:
+            response = await client.post(
+                "/admin/session",
+                headers=ADMIN_H,
+                json={
+                    "login": 22222222,
+                    "password": "synthetic-pass",
+                    "server": "ICMarketsSC-Demo",
+                },
+            )
+            assert response.status_code == 200, response.text
+            status = (await client.get("/status", headers=READ)).json()
+            server_time = status["server_time"]
+            assert server_time["configured_offset_hours"] == 3.0
+            assert server_time["offset_source"] == ("server_rule" if cached else "auto")
+            assert (
+                server_time["detection_trigger"] == "admin_login" and server_time["detections"] == 2
+            )
+            assert server_time["server"] == "ICMarketsSC-Demo"
+            assert server_time["server_rule"] == "gmt2_gmt3_us_dst"
+            assert status["login_masked"] == "*****222"
+            assert status["account_company"] == "Raw Trading Ltd"
+            tick = (await client.get("/ticks/XAUUSD", headers=READ)).json()
+            when = datetime.fromisoformat(tick["time"])
+            assert when == gap - quote_age
+            verdict = classify("XAUUSD", when, now=gap, threshold_seconds=120)
+            assert verdict.state == (Freshness.STALE if cached else Freshness.FRESH)
+    finally:
+        await broker.close()
 
 
 def test_env_key_variable_is_ignored(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:

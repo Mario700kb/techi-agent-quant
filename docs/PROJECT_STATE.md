@@ -17,7 +17,7 @@ was not re-verified after 2026-11-28 01:50 UTC.
 | Item | State | Evidence |
 |---|---|---|
 | A0 Full System Audit | **CONDITIONAL PASS**. PASS needs an operator waiver of incidents I-01, I-03 and I-04, and **no waiver has been granted**. | `work/a0-full-system-audit/21_A0_FINAL_ACCEPTANCE_REPORT.md` §1, §6 |
-| Operator decisions OD-01..OD-35 | all **OPEN** | `work/a0-full-system-audit/operator_decisions.json` |
+| Operator decisions OD-01..OD-35 | OD-25 A approved for local code and synthetic tests | [Decision register](phase-3/DECISIONS.md#od-25) |
 | Protected hold-out | Never evaluated and never used for selection or tuning, but **not untouched** (I-01, I-08). The boundary is contested (C-02 → OD-06). | doc 21 §3; `findings.json` C-02 |
 | A2a.1 Stage 1 (inventory) | PASS | A2a.1 Stage 4 brief §2 |
 | A2a.1 Stage 2 (external backup) | CONDITIONAL PASS: unencrypted by operator choice; secret-bearing items excluded | same |
@@ -191,8 +191,9 @@ OD-32; detail in restricted `work/a0-full-system-audit/07_…` §6).
 - monitoring and alerting (M-20);
 - CI (blocked since 2026-11-21, M-24).
 
-**Time-bound defect:** gateway offset defect D3. From 2027-03-14 IC quotes would be refused for about two weeks
-(M-23, OD-25 OPEN).
+**Time-bound defect:** D3 remains a production release blocker (M-23, deadline 2027-03-14). The gateway correction
+exists in source on `task/a1-d3-gateway`; local synthetic validation and release gates are recorded in
+[RELEASE_STATUS §6](RELEASE_STATUS.md#6-gateway-d3-deadline-2027-03-14).
 
 **Research:** no component has demonstrated an edge (M-14).
 - Factory: 0/270 runs pass.
