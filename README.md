@@ -35,7 +35,7 @@ cd dashboard && npm ci && npm run dev          # dashboard on http://127.0.0.1:5
 
 A multi-agent quantitative trading system that uses four independent Large Language Models (GPT, Claude, Gemini, DeepSeek) as research analysts, fuses their signals via weighted ensemble voting, and executes trades on a MetaTrader 5 demo account through a dedicated trading department.
 
-> 🚧 **2026 upgrade in progress / 大升级进行中** — see the [upgrade plan](docs/roadmap/README.md) (written in Chinese).
+> **Current state and roadmap:** see [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/roadmap/README.md](docs/roadmap/README.md); every authoritative document is listed in [docs/evidence/DOCUMENTATION_INDEX.md](docs/evidence/DOCUMENTATION_INDEX.md). The original 2026 upstream upgrade plan (in Chinese) is archived at [docs/roadmap/archive/README-upstream-plan-2026-11-03.md](docs/roadmap/archive/README-upstream-plan-2026-11-03.md).
 
 ## Architecture
 

@@ -1,68 +1,188 @@
-# Repository Guidelines
+# Repository Guidelines for AI agents
 
-Multi-agent LLM trading system: four research agents (GPT/Codex, Claude, Gemini, DeepSeek) analyse an MT5 market snapshot, their signals are fused by weighted voting, a DeepSeek trading agent turns the result into an order, and risk guards decide whether it reaches MetaTrader 5. `CLAUDE.md` has the full architecture; the 2026 upgrade plan is in `docs/roadmap/`.
+TECHI Agent Quant is the control plane of a gold (XAUUSD) research and trading system. Four API-based AI analysts
+(Claude, GPT, Gemini, DeepSeek) analyse MT5 market data; their signals are fused by weighted voting with a quorum, and
+the result drives **PAPER trading only**. Every broker write is locked in code. The Gold Bot repository holds the
+MQL5 EAs (research EA, DEMO execution EA, TECHI Strategy EA). The original multi-agent "hedge fund loop"
+(`scripts/run_loop.py`) is legacy and cannot send orders.
+
+**Read before any task:**
+
+| What | Where |
+|---|---|
+| Rules (locks, hold-out, releases, approvals, operator-only actions) | [docs/GOVERNANCE.md](docs/GOVERNANCE.md) |
+| Current state of production and releases | [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md), [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md) |
+| Risks, incidents, the exact hold-out statement | [docs/SECURITY_AND_RISK.md](docs/SECURITY_AND_RISK.md) |
+| Decisions (D-01 … D-60, OPEN A0 register OD-01 … OD-35) | [docs/phase-3/DECISIONS.md](docs/phase-3/DECISIONS.md) |
+| Roadmap, pending work, critical path | [docs/roadmap/README.md](docs/roadmap/README.md), [docs/PENDING.md](docs/PENDING.md), [docs/roadmap/CRITICAL_PATH.md](docs/roadmap/CRITICAL_PATH.md) |
+| Architecture | `docs/architecture/` (AS-IS, TO-BE, integration map, Windows research lab), `docs/adr/` |
+| Technical detail per subsystem | [CLAUDE.md](CLAUDE.md) |
+| Documentation and evidence index | `docs/evidence/` |
+
+Restricted evidence (infrastructure detail, production dumps) stays local under `work/` and is cited by path only,
+never copied into Git.
+
+## Safety rules (never weaken)
+
+- **Execution is locked.** `BROKER_WRITES_LOCKED = True`, `MANUAL_DEMO_WRITES_ENABLED = False`,
+  `AUTO_DEMO_WRITES_ENABLED = False` are `Final` code constants in `maq_core.safety` (verified at runtime 2026-11-28).
+  Never flip a constant, never add a write path around `require_broker_write`, and keep
+  `tests/test_execution_lockdown.py` passing without the `simulated_broker_writes` fixture.
+- **REAL trading is prohibited.** Never enter, store, request or use a REAL account or credential. Autonomous DEMO is
+  locked. PAPER behaviour does not change without explicit approval.
+- **`WriteOrigin.AI` never writes**, PAPER included. No production module may construct an `operator_ticket` origin.
+- **Protected hold-out:** until OD-06 is decided, treat all XAUUSD data **on or after 2026-08-10T00:00Z** as
+  protected. Do not open, print, sample or analyse it (`work/ic-evidence/`, post-boundary exports, price rows of the
+  PAPER ledger). Never write "HOLD-OUT: UNTOUCHED"; use the exact statement in `docs/SECURITY_AND_RISK.md` §4.
+- **N is never reset.** Never delete a trial, a FAIL, a lifecycle event, an approval or an audit row. Append-only
+  tables stay append-only.
+- **No martingale, grid, averaging down or loss-recovery sizing.** Lot size comes from the risk budget
+  (`use_risk_sizing: true`); an LLM-proposed volume may only shrink it; never switch on `use_signal_volume`.
+- Keep `enforcement.enabled: true` in `config/risk_config.yaml`. Never raise a hard limit in `limits.py`, a gate or a
+  call limit to make something pass.
+- Act on `decision_signal(fused)`, never on `fused["representative_signal"]`.
+- Only `fresh` quotes are prices (`services.freshness.classify`); simulated or fixture runs never count in provider
+  statistics, costs or evidence (`AnalysisRun.simulated`).
+- The MT5 gateway is DEMO-only and never bound publicly; keep its write routes refused and never serve the login.
+- Keep `TradingAgent._validate_decision` strict: only the researched symbol and direction may be executed or modified.
+- Never resend an order whose `order_send` returned no answer; look it up (`find_order`).
+- New orders in new code go through `OrderManager` (persisted before sending), sized by `RiskKernel` (stop loss
+  required, no rounding up to the minimum lot, mandate for real money).
+- Paid AI calls need the server ceiling, the panel switch and a per-run confirmation; one call per agent, no retries
+  (ADR-0011, ADR-0018). The research generator runs paid calls only from the host command with
+  `--confirm-paid-call`.
+- Every API route is classified in `maq_api.permissions`; non-GET routes need Origin + CSRF and an entry in
+  `ALLOWED_WRITE_ROUTES`. CLI agents run only through `maq_core.process.CliRunner` (no shell).
+
+## Forbidden actions (unless the operator approves the exact action in writing)
+
+- Deploying, restarting, migrating or writing to the production database; running schema downgrades.
+- Any change on the production VM beyond read-only checks: packages, services, host privileges, firewall, remote-access tools.
+- Touching the Windows PC, MT5 terminals, EA installations or DEMO authorizations.
+- Changing GitHub settings, apps, deploy keys, branch protection, billing or visibility.
+- Rotating, creating or revoking credentials (operator-only; see `docs/GOVERNANCE.md` §7).
+- Reading the protected hold-out; tuning or evaluating strategies outside an authorised phase.
+- Starting a campaign, a paid research call, a hold-out evaluation or a DEMO test.
+- Pruning release images, rollback images, backups, bundles or `work/` evidence.
+- Starting the next phase after a STOP.
+
+## Secret handling
+
+- Never print, log, copy or commit a secret: passwords, API keys, tokens, HMAC keys, TOTP seeds, KEK or backup-key
+  material, private keys, host remote-access or remote-management credentials.
+- Mask MT5 logins as `*****` + the last three digits (for example `*****361`), everywhere, including reports.
+- Secrets come from `*_FILE` settings only; a bad file fails closed. Never fall back to environment variables in new
+  code; never commit `.env`, `logs/` or `reports/`.
+- On a host, list secret files by **name, owner and mode only**. Read environment files by key name only. Never read
+  token unit files or credential directories.
+- Redaction must handle multi-line values (an A0 incident leaked a TOML array). Pipe process listings and config dumps
+  through a masking filter before they reach the session (A0 I-03, I-04).
+- In Git documents write infrastructure at a safe level: no IP addresses, ports, host user names, secret file paths or
+  token locations. Say "production VM" or "on-prem host" and cite restricted evidence by its `work/…` path.
+- Run `gitleaks dir --redact=100` (or `gitleaks git --redact=100`) on new documents and diffs before handing them
+  over. Synthetic test vectors need an exact-fingerprint waiver with a reason, not a blanket ignore.
+- If a secret is exposed anyway: stop, report it as an incident with where it appeared, and recommend rotation to the
+  operator. Do not rotate it yourself.
+
+## Evidence discipline
+
+- Every factual claim cites evidence: `path:line`, a commit hash, a report name, or a finding / decision id.
+- Use the state vocabulary exactly: exists in source / built / tested / deployed / configured / operational / accepted
+  / superseded / NOT VERIFIED. Never infer "accepted" from "implemented" or "deployed".
+- What cannot be verified from existing evidence is written **NOT VERIFIED**.
+- Memory notes and earlier chat are not evidence: cite them as *(memory only)* until a file or the operator confirms
+  them.
+- Decisions are OPEN until a written operator approval is cited (`docs/GOVERNANCE.md` §5). Never present a
+  recommendation or a "GO" in a report as approved.
+- Report contradictions between sources instead of silently picking one.
+- Quote live-growing numbers (row counts, disk use) with their timestamp.
+
+## Git rules
+
+- Commit or push only when the operator asks. Work on a feature branch, never directly on a release line.
+- **Never force-push, never rewrite history** (no `rebase -i`, `reset --hard` on shared refs, `filter-repo`, amend of
+  pushed commits), never delete remote branches.
+- **Never push to `upstream`** (the original public project). Its push URL is disabled on purpose
+  (`no-push://upstream-disabled`); do not re-enable it. `origin` is the private TECHI repository.
+- `gh` resolves to the upstream project in this checkout: always pass `-R <owner>/techi-agent-quant` (see
+  `git remote get-url origin`).
+- Do not commit generated build artefacts (`dashboard/tsconfig.tsbuildinfo`, `node_modules`), production dumps,
+  market data or anything under `work/`.
+- Uncommitted work in other checkouts belongs to its owner: never `stash`, `checkout --`, `clean` or overwrite it
+  (register: `docs/evidence/UNCOMMITTED_WORK_REGISTER.md`).
+- During audits run git read-only with `GIT_OPTIONAL_LOCKS=0`. Release branch tips are not the deployed commits
+  (`docs/RELEASE_STATUS.md`).
+
+## Testing policy
+
+- Run **targeted tests** for the code you changed (`uv run pytest path/to/test_x.py::TestY -q`), plus the lock tests
+  when execution code is near (`tests/test_execution_lockdown.py`). Run the full suite only when the task asks for it.
+- Never run tests, migrations or benchmarks against production or its database. PostgreSQL tests use a throw-away
+  database whose name ends in `_test` (`MAQ_TEST_POSTGRES_URL`).
+- Tests use fakes and synthetic fixtures only (`tests/fakes/`); never real account numbers, real keys or hold-out
+  data. Add a test for every bug fix.
+- Report the exact command and the pass / skip / fail counts. If you could not run a test, say so (NOT VERIFIED).
+- MT5 integration tests need `MT5_INTEGRATION=1` and a running DEMO terminal; they are operator-run.
+
+## Reporting and language
+
+- **Repository files are in English** (code, docs, ADRs, commit messages).
+- **Messages to the operator are in Albanian**, including progress notes and final summaries; tool output stays as the
+  tool prints it *(operator instruction, memory only)*.
+- End every phase with a report (what changed, evidence, NOT VERIFIED items, open decisions) and a STOP.
 
 ## Project Structure
 
-- `scripts/run_loop.py` – main entry point (scan → research → fusion → risk → trading dept → execution).
-- `orchestrator/` – single-cycle runner used by `scripts/run_cycle.py`.
-- `agents/` – CLI and DeepSeek agent wrappers, trading agent, prompts and output schema.
-- `fusion/` – weighted voting with regime agreement; `decision_signal()` is what downstream code acts on.
-- `risk/` – trade/daily/account/exposure/correlation guards and position sizing.
-- `execution/` – MT5 order execution and safety checks.
-- `data/`, `tools/`, `deepseek/`, `validation/`, `plugins/` – state, MT5 helpers, auxiliary DeepSeek tasks, paper trading/backtests, external data.
-- `packages/maq-core` – domain types, events, clock, typed config schema (hard risk limits, `MAQ_*` overrides), structured logging.
+- `packages/maq-core` – domain types, events, clock, typed config schema (hard risk limits, `MAQ_*` overrides),
+  `safety` (the locks), `ea_protocol`, structured logging.
+- `packages/maq-api` – the production API (FastAPI, SQLAlchemy, Alembic): auth, AI analysis and scheduler, PAPER
+  ledgers, Strategy Factory (`maq_api.factory`), EA bridge (`maq_api.ea`). `dashboard/` – React + Vite SPA it serves.
+- `services/mt5-gateway` – HTTP service that owns one MT5 terminal (in production: under Wine in a container);
+  DEMO-only, write routes locked.
 - `packages/maq-brokers` – `Broker` interface, `PaperBroker`, MT5 adapter, gateway client, broker contract tests.
 - `packages/maq-risk` – deterministic risk kernel, circuit breakers, kill switch, mandate.
 - `packages/maq-engine` – hash-chained event log, order manager, execution pipeline.
 - `packages/maq-cli` – the `maq` command (`doctor`, `config`, `kill-switch`, `audit`).
-- `services/mt5-gateway` – HTTP service that owns one MT5 terminal on Windows (write routes locked in Phase 1).
-- `packages/maq-api` – read-only dashboard API; `dashboard/` – React dashboard (TECHI Agent Quant Phase 1).
-- `config/*.yaml` – all runtime configuration. `tests/` – pytest suite; `tests/fakes/` has a fake MT5 terminal and a fake OpenAI-compatible server.
-- `docs/roadmap/` – the upgrade plan; `docs/adr/` – architecture decisions.
+- Legacy loop: `scripts/run_loop.py`, `orchestrator/`, `agents/`, `fusion/`, `risk/`, `execution/`, `data/`,
+  `tools/`, `deepseek/`, `validation/`, `plugins/` (migrated gradually; `--live` refuses to start).
+- `deploy/` – host tools, systemd units, runbooks; `docker/` – images and compose overlays.
+- `config/*.yaml` – runtime configuration; `config/strategies/` – declarative strategy files.
+- `tests/` – pytest suite; `tests/fakes/` has a fake MT5 terminal, a simulated trade server and a fake
+  OpenAI-compatible server.
+- `docs/` – governance, state, roadmap, ADRs (`docs/adr/`), phase-3 design and decisions (`docs/phase-3/`).
 
 ## Commands
 
-Managed with uv; development and tests work on any OS, live trading needs Windows.
+Managed with uv; development and tests work on any OS.
 
 ```bash
 uv sync                                         # install everything
-uv run pytest                                   # tests (MT5 and LLM APIs are faked)
+uv run pytest path/to/test_x.py -q              # targeted tests (MT5 and LLM APIs are faked)
 uv run ruff check . && uv run ruff format .     # lint + format
 uv run mypy                                     # strict typing for packages/
 uv run maq doctor                               # is this machine ready?
 uv run maq config validate                      # config/*.yaml + MAQ_* overrides
 uv run maq kill-switch engage -r "reason"       # stop new positions (--mode flatten closes ours)
 uv run maq audit verify                         # check the event log's hash chain
-uv run python scripts/run_loop.py --max-cycles 1   # one dry-run cycle
-uv run maq-api serve                               # dashboard API (read-only); UI: cd dashboard && npm run dev
+uv run maq-api serve                            # local API; UI: cd dashboard && npm run dev
+uv run python scripts/run_loop.py --max-cycles 1   # legacy loop, one dry-run cycle (no orders)
 ```
 
-MT5 integration tests only run with `MT5_INTEGRATION=1` and a running terminal.
-
-## Safety Rules
-
-- Phase 3.2a: CLI agents only via `maq_core.process.CliRunner` (no shell, pinned executable, approved templates, stdin prompt, env allowlist, tree kill). Every API route passes the auth gate and is classified in `maq_api.permissions`; non-GET needs Origin + CSRF. Secrets via `*_FILE` only (fail closed). TOTP is mandatory with no bypass. 18.6 PostgreSQL only in throw-away test containers.
-- Phase 2.5: only FRESH quotes are prices (`services.freshness`); real analysis refuses anything else. Simulated runs (`simulated = true`) never count as real AI. No paid call is ever retried or resumed after a restart (`interrupted`). Readiness that cannot be proven for free is UNVERIFIED.
-- Phase 2: the gateway serves DEMO accounts only and never binds publicly; paid AI analysis needs the server switch plus a per-run confirmation, and calls each agent once (no retries).
-- Phase 1: every broker write is refused by `maq_core.safety` (`BROKER_WRITES_LOCKED` is a code constant); `run_loop.py --live` refuses to start. Never add a write path around `require_broker_write`, and keep `tests/test_execution_lockdown.py` passing without the `simulated_broker_writes` fixture.
-- Keep `enforcement.enabled: true` in `config/risk_config.yaml`; turning it off skips the drawdown hard stop and all daily/exposure limits.
-- Lot size comes from the risk budget (`use_risk_sizing: true`). An LLM-proposed volume may only shrink it (`risk/position_sizer.py::size_order`); do not switch on `use_signal_volume`.
-- Act on `decision_signal(fused)`, never on `fused["representative_signal"]` directly: the representative can be BUY/SELL when the ensemble decided HOLD.
-- The trading department may only execute the researched symbol and direction; keep `TradingAgent._validate_decision` strict.
-- Config keys read by code must exist in the schema (`packages/maq-core/src/maq_core/config/models.py`); never raise the hard limits in `limits.py` to make a config pass.
-- Keep API keys in environment variables (`NVIDIA_API_KEY`); never commit `.env`, `logs/` or `reports/`.
-- Never resend an order whose `order_send` returned no answer; look it up instead (`find_order`).
-- In new code, orders go through `OrderManager` (persisted before sending), sized by `RiskKernel`; the kernel's rules (stop loss required, no rounding up to the minimum lot, mandate for real money) stay strict.
+Host commands (`maq-api factory …`, `maq-api audit …`, backup and release tools) default to dry runs; `--execute`
+on production needs a separate written operator approval for that exact action (`docs/GOVERNANCE.md` §4); there is no standing approval.
 
 ## Coding Style
 
-- Python 3.11+, Ruff (100 columns), 4-space indentation, `snake_case` functions and variables, `CapWords` classes.
+- Python 3.11+ (production images use 3.13/3.14), Ruff (100 columns), 4-space indentation, `snake_case` functions
+  and variables, `CapWords` classes.
 - New code goes into `packages/` with strict typing; legacy top-level modules are migrated gradually.
-- YAML/JSON config keys use `lower_snake_case`.
-- Tests live in `tests/test_*.py`, mirroring module names; add a test for every bug fix.
+- YAML/JSON config keys use `lower_snake_case`. Config keys read by code must exist in the schema
+  (`packages/maq-core/src/maq_core/config/models.py`).
+- Tests live in `tests/test_*.py` (package tests in `packages/*/tests/`), mirroring module names.
 
 ## Commits and Pull Requests
 
 - Concise, imperative commit messages (e.g. "Add MT5 tool registry").
-- PRs state the problem, the approach, and how it was tested.
+- PRs state the problem, the approach, how it was tested, and any open decision they depend on.
+- A PR that touches locks, risk limits, the hold-out, approvals or append-only tables says so in its title and needs
+  the operator's review.

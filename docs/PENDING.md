@@ -1,0 +1,535 @@
+# Pending work: Agent Quant and Gold Bot programme
+
+**Date:** 2026-11-28 · **Status:** planning document. It approves nothing.
+- **Roadmap:** [roadmap/README.md](roadmap/README.md)
+- **Critical path and gates:** [roadmap/CRITICAL_PATH.md](roadmap/CRITICAL_PATH.md)
+- **Machine-readable:** [roadmap/PHASE_REGISTRY.json](roadmap/PHASE_REGISTRY.json)
+- **Decisions:** [phase-3/DECISIONS.md](phase-3/DECISIONS.md). The A0 source is `work/a0-full-system-audit/19_OPERATOR_DECISION_REGISTER.md`.
+
+**Ground rules:**
+- **All 35 operator decisions are OPEN.** "Approvals required" below means "must be recorded before the work starts". It never means "approved".
+- A0 is a **CONDITIONAL PASS**. The waiver of I-01, I-03 and I-04 is **not granted**.
+- **Only parts of A2 have started** (A2a.1 Stages 1–3). Every other phase is NOT STARTED, and **B5 is BLOCKED**.
+- **Locks are unchanged:**
+  - `BROKER_WRITES_LOCKED=True`;
+  - MANUAL and AUTO DEMO writes False;
+  - REAL locked;
+  - autonomous DEMO locked.
+
+## 1. How to read this
+
+Each phase in §3 lists:
+- objective;
+- status;
+- dependencies;
+- required implementation;
+- acceptance criteria;
+- minimum tests;
+- recommended model;
+- parallel work;
+- approvals.
+
+**Tests are deliberately minimal:** only the tests that prove the acceptance criterion and protect a lock or the hold-out. Full-suite runs happen once per release candidate, not per change.
+
+**Model guidance:**
+
+| Model | Use for |
+|---|---|
+| **Opus 5.5** | architecture, security, trust boundaries, methodology (hold-out, trial counting, experiment design), release-gate and acceptance reviews |
+| **Sonnet 5.5** | routine implementation (Python, TypeScript, MQL5, PowerShell), migrations, runbooks, documentation |
+| **Haiku 5.5** | mechanical work: hash and manifest checks, i18n keys, closure records, table updates, collector ZIP checklists |
+
+Secret rotation, credentials, Windows execution and broker-account actions are **operator-only**. No model performs them.
+
+## 2. Summary
+
+| Phase | Status | Next concrete action | Blocking gate (see CRITICAL_PATH §5) |
+|---|---|---|---|
+| A0 | COMPLETE (CONDITIONAL PASS) | Operator records the waiver decision for I-01/I-03/I-04 | G0 |
+| A1 | NOT STARTED | D3 gateway fix (deadline 2027-03-14), then Part A | G3 (after the A2 P0 track) |
+| A2 | STARTED (partial) | P0 track: host remote access, remote management and agent privileges (M-04..M-06), off-VM backup + restore drill, hold-out boundary | G0, G1 |
+| A3 | NOT STARTED | Host capacity + architecture decision | G6 |
+| A4 | NOT STARTED | Waits for A3 bundle format and the A2 role split | — |
+| A5 | NOT STARTED | Methodology decisions OD-16..OD-19 | G7 |
+| A6 | NOT STARTED | Operator 2018–2023 export (after OD-06, OD-34) | G1 (OD-06), OD-34 |
+| A7 | NOT STARTED | Epoch freeze + read-only counterfactual | G8 |
+| A8 | NOT STARTED | UI-1 effective-state ribbon | G9 |
+| A9 | NOT STARTED | — | G12 |
+| B1 | NOT STARTED | R6.4.1 F-3/F-4 fixes | G2 |
+| B2 | NOT STARTED | Record the terminal state; then W9–W13 after B1 | G2 + B1 QA |
+| B3 | NOT STARTED | Close W8 (operator artefacts, OD-15) | G7 |
+| B4 | NOT STARTED | — | G10 |
+| B5 | **BLOCKED** | — | G11 (explicit written approval) |
+| B6 | NOT STARTED | EA location decision (OD-20) | — |
+
+## 3. Program phases
+
+### A0 Full System Audit: acceptance only
+
+| Field | Content |
+|---|---|
+| Objective | Turn CONDITIONAL PASS into PASS, or record that it stays conditional |
+| Status | COMPLETE, CONDITIONAL PASS (doc 21 §1) |
+| Pending | (1) Operator waiver of I-01 (hold-out rows displayed), I-03 (remote-access credential material displayed in a session) and I-04 (a full MT5 login displayed). (2) Host remote-access credentials rotated or the tool removed (OD-03, M-04; owner: operator). (3) Canonical hold-out boundary (OD-06) and the AI PAPER forward-data policy (OD-23). (4) Optional: delete local agent transcripts that may hold that material. Whether those transcripts exist is NOT VERIFIED (doc 21 §6) |
+| Acceptance | Written waiver, or written refusal, recorded in the decision log |
+| Model | Operator decision. No model work |
+| Approvals | Waiver; OD-03, OD-06, OD-23 |
+
+### A1 Pending Release Completion
+
+| Field | Content |
+|---|---|
+| Objective | Ship what is built but not released, in the smallest safe releases, and meet the D3 deadline |
+| Status | NOT STARTED. Production is v03.5.0. The v03.5.1 RC (`techi/v0351-release` 1a21bd9) is **not built and not deployed** (doc 10; `RELEASE_NOTES_v0351.md`) |
+| Historical ids | `MT5-D3`, `MT5-D2`, `MT5-LU`, `v0351`, `RISK-025`, `SF-2B` (host decision), `OD-P5` (sealing), `LC`, `3.2a`, `P2.5/ADR-0013`, `3.7/ADR-0016`, `H3-B`, `H3-C`; closure records for the 17 phases **recommended** for closure as superseded (only after the operator decides OD-30) |
+| Dependencies | A2 P0 track (doc 17). Part B also needs the A2 stabilization track (DB role split) and PostgreSQL test evidence. Recommendation: if the P0 track slips past 2027-02-14, ship D3 as an exception ([CRITICAL_PATH §2](roadmap/CRITICAL_PATH.md#2-critical-path)) |
+| Required implementation | Step 1 below is time-critical. Each release needs its own deploy approval |
+| Acceptance | Gateway with D3 live before **2027-03-14**: the DST-gap simulation gives the IC rule, and a 2027-03-15 dry run refuses no quote (`pending_phases.json` `MT5-D3`). Part A live: an assignment above 0.25 % is refused without confirmation. Runbooks name the new rollback baseline. ADR statuses match production. Closures recorded once OD-30 is decided (until then they stay recommendations). Part B gate written down |
+| Minimum tests | Unit: refusal above 0.25 % without confirmation. Unit/simulation: offset re-detection across 2027-03-14..03-28. One rehearsal per release on an isolated production-like copy. Post-deploy smoke + 24 h watch, with locks confirmed True/False/False |
+| Model | **Sonnet 5.5** for the implementation, scripts and ADR text. **Opus 5.5** for the D3 time-offset design review, the release-gate review and the Part B gate. **Haiku 5.5** for the closure records |
+| Parallel | B1, A6, the A7 counterfactual, A8 UI-1. Inside A1, the D3 gateway work runs in parallel with Part A (different images) |
+| Approvals | OD-25, OD-10, OD-12, OD-13, OD-31, OD-30. Part B: OD-08, OD-09, OD-11, OD-32. Deploy approval per release |
+
+A1 required implementation, in order:
+
+1. **Gateway release (deadline-bound).**
+   - Re-detect the server-time offset after the account login (OD-25 option A).
+   - `broker_company` taken from the account (D2).
+   - After an MT5 LiveUpdate, restart only the terminal (`MT5-LU`).
+2. **v03.5.1 Part A alone.**
+   - Ship 274f05c, which is the same patch as 65f62c9: 9 files, migration-free.
+   - It affects EA experimental PAPER only. AI-signal PAPER stays at 1 % unless OD-12 = A (doc 20 §6 item 5).
+3. **Rollback baseline.**
+   - The previous release image with a forward-only schema replaces "F17 final safe point" (OD-13 recommendation; M-22).
+   - Update the runbooks.
+   - F17 images become archive-only.
+4. **ADR and governance sync** (OD-31).
+   - Statuses of ADR-0013, 0015, 0016 Rev. 2 and 0017 Rev. 2.
+   - Mark ADR-0014 and ADR-0021 superseded.
+   - Re-draft H3-B for the EA execution path.
+   - Commit the preserved uncommitted doc edits ([evidence/UNCOMMITTED_WORK_REGISTER.md](evidence/UNCOMMITTED_WORK_REGISTER.md)).
+5. **Closure records** for the 17 phases recommended as *close as superseded*, written only after the operator decides OD-30 (OD-31 for the ADR items, OD-13 for `F17-BL`). Until then they are recommended, not accepted, closures. Deleting the Linode VM and closing Gold Bot PRs or issues are operator actions.
+6. **Part B gate.**
+   - Covers migration 0018, the sealed hold-out and TOTP approvals.
+   - Preconditions: OD-08, OD-09, OD-11, OD-32 decided; the role split live; PostgreSQL tests run; 0018 up/down rehearsed on a production copy.
+   - Seal the hold-out (`OD-P5`) only after Part B.
+   - `LC` is exercised by the first real lifecycle transition.
+
+### A2 Core Platform Stabilization
+
+| Field | Content |
+|---|---|
+| Objective | Remove single points of loss and remote-control paths (P0 track). Then make tamper evidence binding and failures visible (stabilization track) |
+| Status | **STARTED (partial)**: the P0 track was partly executed by A2a.1 Stages 1–3. The stabilization track is NOT STARTED. Item status is in [roadmap/README.md §3](roadmap/README.md#3-a2-how-the-a0-a2aa2b-split-is-represented) |
+| Historical ids | P0 track: `GH-SYNC` (done, closure pending), `BK-9`, `SEC-ROT`, `OD-P5` (custody), `3.8` (restore drill). Stabilization track: `CI-BILL`, `SCH` (retention), `H2`, `B-2` (kept deferred), `BASE`, `3.8` (monitoring) |
+| Dependencies | A0. The stabilization track depends on the P0 track |
+| Model | **Opus 5.5** for security, the hold-out boundary and the role split design. **Sonnet 5.5** for the healthcheck, CI, retention and runbooks. **Haiku 5.5** for checksum and manifest checks. **Secret rotation is operator-only** |
+| Parallel | B1 and A8 UI-1 alongside the P0 track. A1 alongside the stabilization track (one release at a time) |
+
+**A2 P0 continuity & security track** (A0 label "A2a"). Decisions: OD-01, OD-02, OD-03, OD-04, OD-05, OD-06, OD-07, OD-28.
+
+| Work item | Required implementation | Acceptance | Minimum test |
+|---|---|---|---|
+| Source off the Mac | **Done** by Stage 3. Record the closure of `GH-SYNC` and OD-01 (both still OPEN). Fix the Gold Bot origin transport (operator) | Remote contains 52ebfc2, f397d0b, 1a21bd9, dc32283, 883cfa0 | `git log --remotes=origin` check (done 2026-11-28) |
+| Mac backup on HDD | **Done, CONDITIONAL**. Decide whether to keep it unencrypted. Record where the excluded secret-bearing items are held (the operator states the KEK and recovery keys are recorded separately: NOT VERIFIED) | Decision recorded | — |
+| Off-VM production backup | Pull the sealed backups to an off-VM target with retention (OD-02) | Backups survive the loss of the VM | Backup prune unit test |
+| Restore drill | Restore from the off-VM copy into an isolated VM | Report shows equal row counts | One restore |
+| Host remote access (M-04) | Per OD-03 (A0 recommendation: remove the tool; otherwise rotate its credentials). Owner: operator | The A0 acceptance criterion of M-04 (`findings.json` → `master_findings` → `acceptance`, restricted) | Read-only host check defined in the restricted evidence |
+| Host remote management (M-05) | Per OD-04 (remove or reduce; rotate credentials either way). Owner: operator | The A0 acceptance criterion of M-05 (restricted) | Read-only host check defined in the restricted evidence |
+| Agent host privileges (M-06) | Separate agent account with a read-only allowlist; deploys go through an operator-held path (OD-05 B). Owner: operator | The decided privilege scope is in effect (M-06 acceptance, restricted) | Privilege audit + app smoke |
+| Hold-out | One canonical boundary constant for AQ, EA and docs (OD-06). Custody per OD-07: sealed storage; post-boundary files removed from the Mac with recorded hashes; every look counted | Boundary record + test plan; custody record | Constant test in AQ and EA (implemented later via A1/B1/B3) |
+| REAL credentials | Operator statement that no live credentials exist on any TECHI terminal (OD-28) | Statement recorded | — |
+| GitHub access hygiene | Review third-party app access and deploy-key permissions (A2a.1 Stage 3 finding; S4-D6 DEFERRED); enable secret scanning and dependency alerts if wanted. Settings changes are operator actions | Settings recorded | — |
+| Test fixtures ending in 361 | Operator confirms whether the two 8-digit fixture numbers are real logins; if real, replace them | Statement recorded | — |
+
+**A2 stabilization track** (A0 label "A2b"). Decisions: OD-27, OD-29, OD-32, OD-35.
+
+| Work item | Required implementation | Acceptance | Minimum test |
+|---|---|---|---|
+| DB role split (M-07) | Non-login owner role; least-privilege application role; migration-free grants (OD-32) | The append-only guarantees bind the application role (M-07 acceptance) | Existing suite once under the app role; negative grant test |
+| DB timeouts, session lock (M-25) | Statement and lock timeouts, lock logging, session-touch throttle | Dashboard no longer freezes on the session row lock | Throttle unit test |
+| Monitoring (M-20, `SCH`, `3.8`) | Healthcheck with outbox + alert channel (OD-27); scheduler-event retention | An alert fires on a forced failure | One forced-failure drill; retention test |
+| CI (M-24, `CI-BILL`) | Fix billing (OD-29, operator); add a PostgreSQL CI job; CVE review | CI + Security green on the synced head | First CI run |
+| Edge, egress, terminal (M-28) | api egress allowlist; edge identity; MT5 terminal build pin and alert | Egress denied outside the allowlist | One deny check |
+| Maintenance | Backup prune; log retention; next base-image bump (`BASE`, ≥ 2026-12-01, 7-day rule); release signing stays deferred while LAN-only (`B-2`); map the H2 findings H2-F01..F16 (`H2`) | Records exist | Grype gate on the base bump |
+| Home access path (M-28) | Per OD-35; owner: operator (router change) | The edge allowlist identifies individual clients (M-28 acceptance) | Access test from one client |
+
+### A3 Windows Research Lab
+
+| Field | Content |
+|---|---|
+| Objective | One dedicated, reproducible Windows research worker under AQ control (architecture C, doc 14) |
+| Status | NOT STARTED. Today tester research and DEMO execution share one operator laptop (M-17) |
+| Historical ids | `EA-LAB` (ToDate discrepancy re-test) |
+| Dependencies | A2 P0 track, B1 (doc 17) |
+| Required implementation | (1) VM build per doc 13. Host capacity and edition are confirmed first (OD-21). (2) Worker agent with signed jobs and a signed evidence bundle; no DEMO trading keys on the worker (doc 14). (3) Research DEMO account with investor login (OD-22). (4) PoC-1..PoC-8. (5) `EA-LAB`: one tester run printing the first and last bar times |
+| Acceptance | All PoC-1..PoC-8 PASS (PoC-5 with explained differences) |
+| Minimum tests | Job-schema and signature unit tests. PoC-8 negative tests (tampered bundle, hold-out job, planted DEMO artefact). S01 July re-run gives byte-identical `trades.csv`/`deals.csv` (seen data only) |
+| Model | **Opus 5.5** for signing, isolation and trust boundaries. **Sonnet 5.5** for the agent and PowerShell |
+| Parallel | A6, A7, B2 (on the laptop, not the VM) |
+| Approvals | OD-20, OD-21, OD-22. VM creation; research DEMO account; each job |
+
+### A4 Evidence Integration
+
+| Field | Content |
+|---|---|
+| Objective | Windows and DEMO evidence becomes AQ data (M-19) |
+| Status | NOT STARTED. `ea_*` tables exist in production but are empty (doc 02 `EAB` row) |
+| Historical ids | `TQIP-P1-P2` (P1-1/P1-2 importer and DEMO ledger), `LIVE-PAPER` (evidence import) |
+| Dependencies | A3 (bundle format); A2 stabilization track (role split) |
+| Required implementation | (1) `research_*` append-only tables + importer, separate from `ea_*`. (2) Import of the W8 S01/S02 ZIPs. (3) DEMO ledger import. (4) Live PAPER evidence import, plus the shipped `Stop-LivePaper.ps1` OBS-04 fix. (5) Read-only cards, built inside the A8 dashboard track. Migration numbering must follow Part B's 0018 |
+| Acceptance | S01/S02 imported byte-faithfully; re-import is a no-op; a tampered bundle is rejected; existing `ea_*` untouched |
+| Minimum tests | Bundle verification + idempotency unit tests; import of the W8 ZIPs and one PoC bundle; tamper rejection |
+| Model | **Sonnet 5.5** for the importer and migration. **Opus 5.5** for the provenance review |
+| Parallel | A6, A7, B2 |
+| Approvals | Deploy approval |
+
+### A5 Strategy Factory & Learning Loop v2
+
+| Field | Content |
+|---|---|
+| Objective | Learn why strategies fail without leaking validation or hold-out data (M-12, M-13, M-14, M-26) |
+| Status | NOT STARTED. 23 versions, 0 PASS (doc 05) |
+| Historical ids | `TQIP-P1-P2` (P2 Learning Loop) |
+| Dependencies | A4. Validator host from A6 |
+| Required implementation | LL-0..LL-7 (doc 15): decisions; span registry; lesson builder; external-trial importer; trial ledger v2 with N_raw binding (OD-17); hypothesis registry + diagnosis/QA agents (AI budget approval before LL-4); `techi-prereg/2`; validator host |
+| Acceptance | L-1..L-9 PASS (doc 15); no validation or hold-out datum in any generator payload |
+| Minimum tests | Lesson-builder determinism; firewall test on generator payloads; existing trial digests reproduce |
+| Model | **Opus 5.5** for the methodology and leakage rules. **Sonnet 5.5** for builders and reports |
+| Parallel | B3, A6, A7, A8 |
+| Approvals | OD-16, OD-17, OD-18, OD-19, OD-09, OD-08. AI budget before LL-4 |
+
+### A6 Research Infrastructure & Historical Data
+
+| Field | Content |
+|---|---|
+| Objective | A data foundation that can test regime robustness (M-27, M-32) |
+| Status | NOT STARTED. Research data cover one regime (2024–2026) |
+| Historical ids | `TQIP-P3`, `SF-2B` (engine and evaluator host) |
+| Dependencies | A2 P0 track (hold-out boundary OD-06) |
+| Required implementation | (1) Operator export of XAUUSD M1/ticks 2018–2023 (OD-34; runs on the shared laptop, so serialize with B2). (2) Timezone verdict per year. (3) Historical news calendars with SHA-256. (4) Cost-model register: IC Standard vs Raw (OD-33). (5) Linux research VM / validator, plus an isolated hold-out evaluator image with network none (OD-09) |
+| Acceptance | Coverage report per year with gaps listed; CONSISTENT timezone per year (or a corrected rule); calendars hashed; cost register version recorded |
+| Minimum tests | Calendar builder tests; history probe vs export spot check; evaluator network-none check |
+| Model | **Sonnet 5.5** for the tools. **Opus 5.5** for the timezone and cost methodology. **Haiku 5.5** for coverage tables and hash lists |
+| Parallel | A1, A3, A4, A5, A7, B1 |
+| Approvals | OD-06, OD-09, OD-33, OD-34; the operator export |
+
+### A7 AI Trading & PAPER Improvement
+
+| Field | Content |
+|---|---|
+| Objective | Make PAPER evidence attributable and fix the exit geometry under controlled experiments (M-15, M-31) |
+| Status | NOT STARTED. AI-signal PAPER is deployed and running: 31 rows = 30 counted + 1 sizing_error; net −510.26 USD (doc 20 §6) |
+| Historical ids | `TQIP-P5`, `F7`, `F17-A`, `AIR`, `3.4`, `3.5`, `CR-2`, `CR-3..5` (not authorised) |
+| Dependencies | A2 P0 track (OD-06, OD-07). The counterfactual replays quotes inside the open hold-out window, so it runs only under the OD-23 policy |
+| Required implementation | (1) Freeze an evaluation epoch. (2) Read-only counterfactual (TQIP P5-1), reusing the F18-B evidence. (3) Shadow A/B (P5-2) with pre-declared criteria and ≥ 50 trades per arm; needs a deploy approval. (4) SL/TP representative rule + optional Gemini `time_horizon` (`F17-A`). (5) Apply or hide the three AI-registry settings (`AIR`). (6) Crypto: record 3.4 acceptance (72 h + one restart); decide 3.5 and the crypto schedule (OD-24); CR-2 review ~2027-02-22. `CR-3..5` stay not authorised |
+| Acceptance | Pre-declared criteria evaluated at a fixed trade count before any live PAPER change; shadow arms never place orders; locks unchanged |
+| Minimum tests | Representative-selection unit test; "shadow arms place no orders" test; signal_paper regression |
+| Model | **Opus 5.5** for the experiment design and data policy. **Sonnet 5.5** for the implementation |
+| Parallel | A1, A3–A6, B1–B3 |
+| Approvals | OD-06, OD-07, OD-12, OD-23, OD-24. Deploy approval; any live PAPER change |
+
+### A8 Dashboard & Operational Integration
+
+| Field | Content |
+|---|---|
+| Objective | One Control Center that tells the truth about state (M-21, M-29, M-20) |
+| Status | NOT STARTED |
+| Historical ids | `SCH` (dry-run/off banner), `L10N`, `TQIP-P1-P2` (P1-3 views) |
+| Dependencies | UI-1 can start after A0 acceptance (doc 16). The rest depends on the A2 stabilization track (health). UI-4 depends on A4 |
+| Required implementation | UI-1: effective-state ribbon + scheduler banner (one read-only endpoint). UI-2: navigation and terminology. UI-3: governance, history and release views. UI-4: workers, EA, learning, data and health. Message codes for the lab and AI-config errors (`L10N`). OD-26 recommends adding an engage-only kill switch and a read-only viewer role |
+| Acceptance | Doc 08 criteria per increment; no new write path without reauth |
+| Minimum tests | Component tests of the changed views; the existing dashboard suite stays green; a route check that no new write route lacks reauth |
+| Model | **Sonnet 5.5** for the UI. **Haiku 5.5** for i18n keys and message codes |
+| Parallel | Everything except other dashboard work (single owner) |
+| Approvals | OD-26. Deploy approval per increment |
+
+### A9 Final Integrated Acceptance
+
+| Field | Content |
+|---|---|
+| Objective | Accept the integrated system end to end |
+| Status | NOT STARTED |
+| Historical ids | `LC` (first lifecycle transition), `3.8` (release acceptance), `FACR` (backlog after A9 only; its labels "A1–A7/B1–B3" are not program ids) |
+| Dependencies | A1..A8, B1..B3 (doc 17). B4..B6 are optional |
+| Required implementation | Run: research job → evidence → lesson → campaign → (only if a PASS exists) hold-out → Qualified PAPER. Import the DEMO evidence, if B5 ran. Independent QA |
+| Acceptance | Operator acceptance against the phase acceptance criteria above |
+| Minimum tests | One E2E run; a trust-boundary review |
+| Model | **Opus 5.5** (independent QA) |
+| Approvals | Operator acceptance |
+
+### B1 R6.4.1 Safety Remediation
+
+> Not to be confused with the 2026-11-16 Ubuntu "B1" installation preparation report (historical; redacted copy on branch `techi/docs-recovery`).
+
+| Field | Content |
+|---|---|
+| Objective | Fix the confirmed DEMO-path defects in R6.4 (M-16) |
+| Status | NOT STARTED. R6.4 package 2e2bddbf is built but must not be installed (F-3, F-4 confirmed) |
+| Historical ids | `R6.4.1`, `R6.4` |
+| Dependencies | A0; OD-14 |
+| Required implementation | F-3: reset the slippage-failure counter and use `abs()`. F-4: entry counters after a D-3 close. Optional F-2: research limits on commission-adjusted equity. R6.2 stays disabled. Package + QA (TQIP P0-1). Gold Bot repo only |
+| Acceptance | QA PASS: host tests for F-3/F-4; mutation suite 28/28 + new; R5 profile unchanged; lab compile 0/0 |
+| Minimum tests | Host tests F-3 and F-4; mutation suite; one lab compile (network none) |
+| Model | **Sonnet 5.5** for the MQL5 fix. **Opus 5.5** for the safety QA |
+| Parallel | A1, A2, A6, A7, A8 (different repository) |
+| Approvals | OD-14 to implement. Installing the package is a separate approval |
+
+### B2 Windows Acceptance W9–W13
+
+| Field | Content |
+|---|---|
+| Objective | Native proof of the R6.4.1 operating procedures |
+| Status | NOT STARTED (W9–W13 NOT RUN) |
+| Historical ids | `W9-W13`, `R5-SB` (state statement), `R5` (retire after PASS) |
+| Dependencies | B1 QA PASS |
+| Required implementation | (1) Operator records the current terminal state first: did R5 Stage B run, Live PAPER state, R6.2 state (A1-D27). (2) W9–W13: migration, smoke, W12 expiry drill (separate approval), restart latch, N-01..N-07. (3) Archive R6.2 at W10. (4) Retire R5 for execution tests |
+| Acceptance | All N-tests PASS; collector ZIP SHA-256 reviewed; R5 untouched |
+| Minimum tests | N-01..N-07 (operator, native) |
+| Model | **Opus 5.5** for the acceptance verdict. **Haiku 5.5** for the collector-ZIP checklist |
+| Parallel | A3, A4, A7. Not with any other laptop activity |
+| Approvals | OD-14 (covers W9–W13), OD-22 (separate DEMO account), the W12 drill approval |
+
+### B3 R6.5 Research Integration
+
+| Field | Content |
+|---|---|
+| Objective | A research EA v2 that produces methodology-grade evidence (M-12, M-18) |
+| Status | NOT STARTED. R6.5 is BLOCKED on OD-16/OD-17 and on data. W8: technical PASS, data CONDITIONAL, financial FAIL (reported by the W8 report) |
+| Historical ids | `W8`, `R6.3`, `R6.5`, `R6-C` (keep disabled), `TQIP-P6` (optional, tester-only) |
+| Dependencies | A6 (data), A3 (worker). W8 closure can happen now (operator ~1 h) |
+| Required implementation | (1) Close W8/R6.3: the operator supplies the native report, Journal and Settings (OD-15). (2) R6.5 B-1..B-13: immutable versions; engine/2 with July regression; tick MFE/MAE; random-entry benchmark; period-class guard; provenance fields. (3) Hold-out guard on both clocks per OD-06 |
+| Acceptance | July regression byte-identical; guards tested; QA PASS |
+| Minimum tests | Host tests; July regression on the worker; hold-out guard test |
+| Model | **Opus 5.5** for the methodology. **Sonnet 5.5** for MQL5 |
+| Parallel | A5, A7, A8 |
+| Approvals | OD-15, OD-16, OD-17, OD-06, OD-34. Approval to build |
+
+### B4 Strategy Campaigns
+
+| Field | Content |
+|---|---|
+| Objective | Test pre-registered hypotheses on new data |
+| Status | NOT STARTED |
+| Historical ids | `R6.5` (Campaign 6), `SF-MTF-H1` (decide the H1 basis before any H1 campaign) |
+| Dependencies | B3; A5 (LL-3..LL-5) |
+| Required implementation | S01/S02 unchanged on 2018–2021. Then ≤ 6 pre-registered variants → D → V once → C veto → H once (separate approval) |
+| Acceptance | Gates as decided. If nothing passes, the result is NO QUALIFIED VARIANT, and V is never reused |
+| Minimum tests | Pre-registration hash check; hold-out job token required |
+| Model | **Opus 5.5** |
+| Parallel | A7, A8 |
+| Approvals | OD-16, OD-17, OD-19. Campaign approval, AI budget approval, hold-out approval |
+
+### B5 Controlled DEMO Execution: BLOCKED
+
+| Field | Content |
+|---|---|
+| Objective | Bounded execution evidence (not profit) |
+| Status | **BLOCKED**. Autonomous DEMO is locked |
+| Historical ids | `W15` |
+| Dependencies | B2 PASS, A4, OD-22, **explicit written operator approval** |
+| Required implementation | W15: one supervised campaign, ≤ 3 trades, S01 or S02, on a separate DEMO account. Evidence imported via A4 |
+| Acceptance | Execution evidence only |
+| Minimum tests | Locks verified before and after; emergency-stop drill |
+| Model | **Opus 5.5** for the safety gate review |
+| Parallel | None (exclusive use of the laptop) |
+| Approvals | OD-22 + explicit written approval |
+
+### B6 Integrated EA Lifecycle Management
+
+| Field | Content |
+|---|---|
+| Objective | EA versions, assignments and evidence managed from AQ |
+| Status | NOT STARTED. The EA bridge code is in production but inert: no key, overlay off, 0 portfolios (doc 02 `EAB` row) |
+| Historical ids | `EA-PROD`, `EAB`, `SF-3`, `EA-V1`, `LIVE-PAPER` |
+| Dependencies | A4, A8 UI-4, B5 |
+| Required implementation | (1) Decide where the EA runs (OD-20; `EA-PROD` is blocked by architecture drift). (2) Bridge key + heartbeat. (3) Experimental/Qualified PAPER portfolios at 0.25 % with `counts_as_qualification` false (`SF-3`). (4) EA interpreter v1 native acceptance: E01–E12, parity, restart (`EA-V1`) |
+| Acceptance | Lifecycle visible and audited; telemetry authenticity proven |
+| Minimum tests | Bridge signature tests; heartbeat end to end; `ea_*` append-only |
+| Model | **Opus 5.5** for telemetry authenticity. **Sonnet 5.5** for the implementation |
+| Parallel | A7 |
+| Approvals | OD-20. Approval per install |
+
+## 4. The 69 historical phases by recommended action
+
+Source: `work/a0-full-system-audit/pending_phases.json`. That file lists every historical phase whose A0 class is not COMPLETE; the COMPLETE ones are only in doc 02.
+
+What each column means:
+- **Original id, title, A0 class, priority, still relevant:** copied unchanged from `pending_phases.json`, except that the `SEC-ROT` title is reduced to categories under S4-D2.
+- **Recommended action:** A0's recommendation word.
+- **Target:** the program phase that owns the work. *Close as superseded* is an A0 **recommendation** (no program work; record the closure with a pointer during the A1 ADR sync). It becomes a closure only when the operator decides OD-30; none of the 17 is closed or accepted today.
+- **ODs:** the consolidated decisions, mapped from A0's agent-level decision ids through doc 19 "Source mapping". Lower-level decisions that were not consolidated keep their `A1-Dxx` id.
+
+Current status per phase (2026-11-28) is in [roadmap/PHASE_REGISTRY.json](roadmap/PHASE_REGISTRY.json) (`current_status_2026_11_28`).
+
+**Changed since A0:**
+- `GH-SYNC` is done by A2a.1 Stage 3.
+- Its A0 blocker "repository is PUBLIC" was refuted by A0 QA (doc 20 §2.2): both repositories are private.
+
+### complete (15)
+
+| Original id | Title | A0 class | Pri | Target | ODs | Still relevant |
+|---|---|---|---|---|---|---|
+| `BK-9` | Off-VM backup copy | PENDING | P0 | A2 (P0 continuity & security track) | OD-02 | yes |
+| `GH-SYNC` | Source of production and EA work exists only on the Mac | PENDING | P0 | A2 (P0 continuity & security track) | OD-01 | yes |
+| `W8` | R6.3 S01/S02 July research acceptance | IMPLEMENTED_NOT_ACCEPTED | P0 | B3 | OD-15 | yes |
+| `OD-P5` | Seal the real protected hold-out | PENDING | P2 | A1, A2 (P0 continuity & security track) | OD-09, OD-10, OD-06, OD-07, OD-08 | yes |
+| `TQIP-P5` | AI-signal PAPER counterfactual (P5-1) and shadow A/B (P5-2) | PENDING | P1 | A7 | OD-23 | yes |
+| `TQIP-P1-P2` | v03.5.2: Windows evidence importer, DEMO ledger import, dashboard views, Strategy Learning Loop v2 | PENDING | P1 | A4, A5, A8 | OD-09, OD-10 | yes |
+| `TQIP-P3` | Data foundation 2018-2023 | PENDING | P1 | A6 | OD-34, OD-06 | yes |
+| `R5-SB` | R5 Stage B time-boxed autonomous DEMO | NOT_VERIFIABLE | P1 | B2 | A1-D27 | yes |
+| `R6.3` | R6.3 research EA (Strategy-Tester only), Phases A-F | IMPLEMENTED_NOT_ACCEPTED | P1 | B3 | OD-15 | yes |
+| `3.8` | Production readiness (re-scoped to on-prem) | PENDING | P2 | A2, A9 (P0 continuity & security track; stabilization track) | OD-02, OD-27 | yes |
+| `3.2a` | Local security foundation (ADR-0015 still Proposed) | IMPLEMENTED_NOT_ACCEPTED | P3 | A1 | OD-30, OD-31 | yes |
+| `P2.5/ADR-0013` | Freshness/provenance ADR-0013 (OD-11) | IMPLEMENTED_NOT_ACCEPTED | P3 | A1 | OD-30, OD-31 | yes |
+| `3.7/ADR-0016` | MT5 under Wine in the VM (ADR-0016 Proposed) | IMPLEMENTED_NOT_ACCEPTED | P3 | A1 | OD-30, OD-31 | yes |
+| `H3-C` | On-prem infrastructure docs (Proxmox → Hyper-V Rev. 2) | PARTIALLY_IMPLEMENTED | P3 | A1 | OD-30, OD-31 | yes |
+| `SEC-ROT` | Secret rotation (host remote-management and remote-access credentials, test-generated DB password/session key) | PENDING | P1 | A2 (P0 continuity & security track) | OD-03, OD-04 | yes |
+
+### fix (10)
+
+| Original id | Title | A0 class | Pri | Target | ODs | Still relevant |
+|---|---|---|---|---|---|---|
+| `R6.4.1` | R6.4 DEMO-path fixes F-3, F-4 (optional F-2) | PENDING | P0 | B1 | OD-14 | yes |
+| `R6.4` | R6.4 simplified DEMO operation package | IMPLEMENTED_NOT_DEPLOYED | P0 | B1 | OD-14 | yes |
+| `MT5-D3` | Gateway server-time offset detected on the MetaQuotes bootstrap | PENDING | P1 | A1 | OD-25 | yes |
+| `SCH` | AI Scheduler modes (0017), ADAPTIVE_HYBRID live | IMPLEMENTED_NOT_ACCEPTED | P2 | A8, A2 (stabilization track) | — | yes |
+| `AIR` | AI model registry gaps (max_retries, effort/thinking, Fusion overrides MT5-only) | IMPLEMENTED_NOT_ACCEPTED | P3 | A7 | — | yes |
+| `MT5-D2` | Provenance broker_company shows the terminal distributor | PENDING | P3 | A1 | — | yes |
+| `MT5-LU` | Supervisor restart after MT5 LiveUpdate | PENDING | P3 | A1 | — | yes |
+| `L10N` | Message codes for lab / AI-config errors | PARTIALLY_IMPLEMENTED | P3 | A8 | — | yes |
+| `CI-BILL` | GitHub Actions unavailable since 2026-11-21 | BLOCKED | P2 | A2 (stabilization track) | OD-29 | yes |
+| `F17-A` | SL/TP representative and Gemini time_horizon | PENDING | P3 | A7 | A1-D22 | yes |
+
+### release (2)
+
+| Original id | Title | A0 class | Pri | Target | ODs | Still relevant |
+|---|---|---|---|---|---|---|
+| `v0351` | v03.5.1 promotion pipeline + 0.25 % experimental PAPER risk | IMPLEMENTED_NOT_DEPLOYED | P1 | A1 | OD-09, OD-10, OD-08, OD-11, OD-32 | yes |
+| `RISK-025` | Experimental PAPER risk 0.25 % default (65f62c9) | IMPLEMENTED_NOT_DEPLOYED | P1 | A1 | OD-09, OD-10, OD-12 | yes |
+
+### integrate (5)
+
+| Original id | Title | A0 class | Pri | Target | ODs | Still relevant |
+|---|---|---|---|---|---|---|
+| `SF-2B` | Research engine (engine.py, backtest.py, protocol.py) not in any release image | IMPLEMENTED_NOT_DEPLOYED | P1 | A6, A1 | OD-09, OD-10 | yes |
+| `LIVE-PAPER` | Live PAPER on the operator's Windows terminal (EX5 446aa496, C07-06) | NOT_VERIFIABLE | P1 | A4, B6 | A1-D27 | yes |
+| `EAB` | EA file bridge (signed manifests) in production | IMPLEMENTED_NOT_DEPLOYED | P2 | B6 | OD-20 | yes |
+| `SF-3` | Isolated factory PAPER (Experimental/Qualified PAPER portfolios) | IMPLEMENTED_NOT_DEPLOYED | P2 | B6 | OD-20 | yes |
+| `H2` | H2 findings H2-F01..F16 closure tracking | PARTIALLY_IMPLEMENTED | P3 | A2 (stabilization track) | — | partly |
+
+### re-test (6)
+
+| Original id | Title | A0 class | Pri | Target | ODs | Still relevant |
+|---|---|---|---|---|---|---|
+| `W9-W13` | Windows native N-tests with R6.4.1 | PENDING | P0 | B2 | OD-14, OD-22 | yes |
+| `F7` | AI-signal PAPER trading (signal_paper) | IMPLEMENTED_NOT_ACCEPTED | P1 | A7 | OD-23 | yes |
+| `EA-V1` | TECHI Strategy EA interpreter v1 native acceptance | IMPLEMENTED_NOT_ACCEPTED | P2 | B6 | — | yes |
+| `EA-LAB` | Windows acceptance R1-R4 / R4.2 (ToDate discrepancy) | IMPLEMENTED_NOT_ACCEPTED | P3 | A3 | — | partly |
+| `LC` | Strategy lifecycle + Strategy Manager (0015) | IMPLEMENTED_NOT_ACCEPTED | P3 | A1, A9 | — | yes |
+| `3.4` | Binance market data acceptance (T-BINR-02/03) | IMPLEMENTED_NOT_ACCEPTED | P3 | A7 | OD-24 | yes |
+
+### replace (1)
+
+| Original id | Title | A0 class | Pri | Target | ODs | Still relevant |
+|---|---|---|---|---|---|---|
+| `H3-B` | Governance drafts: ADR-0010/0012 amendments, D-55..D-58 | IMPLEMENTED_NOT_ACCEPTED | P3 | A1 | OD-30, OD-31, OD-20 | yes |
+
+### defer (13)
+
+| Original id | Title | A0 class | Pri | Target | ODs | Still relevant |
+|---|---|---|---|---|---|---|
+| `R6.5` | R6.5 research build and Campaign 6 | BLOCKED | P2 | B3, B4 | OD-16, OD-17, OD-34 | yes |
+| `W15` | One bounded autonomous DEMO execution campaign | BLOCKED | P2 | B5 | OD-14, OD-22 | yes |
+| `EA-PROD` | TECHI Strategy EA install in the production server terminal | BLOCKED | P2 | B6 | OD-20 | uncertain |
+| `R5` | R5 DEMO_ONLY execution EA (frozen) | IMPLEMENTED_NOT_ACCEPTED | P3 | B2 | A1-D27 | until R6.4.1 is accepted |
+| `R6-C` | S03-S06 advanced modules | PENDING | P3 | B3 | A1-D24 | low |
+| `TQIP-P6` | Martingale/grid tester-only lab | PENDING | P3 | B3 | — | low |
+| `SF-MTF-H1` | H1 research programme | PARTIALLY_IMPLEMENTED | P3 | B4 | A1-D18 | maybe |
+| `3.5` | Crypto LLM-signal paper | IMPLEMENTED_NOT_ACCEPTED | P3 | A7 | OD-24 | partly |
+| `CR-2` | Crypto Phase 2 paper (rule ensemble + LLM veto, three ledgers) | IMPLEMENTED_NOT_ACCEPTED | P3 | A7 | OD-24 | yes |
+| `CR-3..5` | Crypto real-money readiness / minimal real money / scale | PENDING | P3 | A7 | — | later |
+| `FACR` | Future roadmap: AI Research Lab A1-A7, trading modes B1-B3, adaptive capital C1-C4, multi-MT5 | PARTIALLY_IMPLEMENTED | P3 | A9 | A1-D26 | later |
+| `B-2` | Release signing | PENDING | P3 | A2 (stabilization track) | A1-D10 | low (LAN-only) |
+| `BASE` | December base-image bump (D-P1-1) | SUPERSEDED | P3 | A2 (stabilization track) | A1-D28 | maintenance |
+
+### close-as-superseded (17)
+
+**Recommended closures, not accepted.** A0 recommends closing these 17 as superseded. Each closure is pending the
+operator decision OD-30 (plus OD-31 for `ADR-0021` and `3.1B`, OD-13 for `F17-BL`, OD-14 for `R6-A..D/R6.1/R6.2`).
+None is closed, accepted or done; the A0 class column is unchanged.
+
+| Original id | Title | A0 class | Pri | Target | ODs | Still relevant |
+|---|---|---|---|---|---|---|
+| `R6-A..D/R6.1/R6.2` | R6 scalping DEMO build and news-signer fixes | SUPERSEDED | P3 | close as superseded | OD-14 | no |
+| `SF-4` | Library / compare UI incl. Gold Bot + Binance | PARTIALLY_IMPLEMENTED | P3 | close as superseded | — | low |
+| `3.3` | Configuration Center (history cutover never done) | PARTIALLY_IMPLEMENTED | P3 | close as superseded | — | no |
+| `3.6` | Dual-engine AI (budgets rejected, crypto schedule unused) | PARTIALLY_IMPLEMENTED | P3 | close as superseded | OD-24 | partly |
+| `F17-BL` | F17 'final safe point' rollback rule | SUPERSEDED | P2 | close as superseded | OD-13 | no |
+| `ADR-0021` | Automated DEMO execution of ensemble signals via the gateway | SUPERSEDED | P3 | close as superseded | OD-30, OD-31 | no |
+| `F18-B` | Offline PAPER simulator audit series B2-B6 | ABANDONED | P3 | close as superseded | — | evidence only |
+| `F18-C2` | Shadow ledgers | SUPERSEDED | P3 | close as superseded | — | no |
+| `3.2b` | Linode provisioning (and the existing Linode VM / NPM) | SUPERSEDED | P2 | close as superseded | OD-30 | no |
+| `3.1B` | Cloud-first architecture (ADR-0014 Accepted) | SUPERSEDED | P3 | close as superseded | OD-30, OD-31 | no |
+| `R5-B..G` | Linode readiness sprint (Linode parts) | SUPERSEDED | P3 | close as superseded | — | no |
+| `P2` | Phase 2 Windows gateway host items | SUPERSEDED | P3 | close as superseded | — | no |
+| `L-1` | Legacy hedge-fund loop (checkpoints 0001-0050) | SUPERSEDED | P3 | close as superseded | — | no |
+| `L-0` | Upstream roadmap / ADR 0001-0008 | SUPERSEDED | P3 | close as superseded | — | no |
+| `GB-LEG` | Original Gold Bot programme (D1-D10, 10 open PRs, 20 open issues) | SUPERSEDED | P3 | close as superseded | OD-30 | no |
+| `CAMP-3` | Campaign-3 (M15) | SUPERSEDED | P3 | close as superseded | — | no |
+| `v03.4.5` | v03.4.5 release | SUPERSEDED | P3 | close as superseded | — | no |
+
+
+## 5. Operator decisions → phases
+
+All **OPEN**. Questions, options and recommendations are in [phase-3/DECISIONS.md](phase-3/DECISIONS.md); the A0 source is doc 19. Rows marked † had no blocked phase in A0 doc 17; Stage 4 assigns them here.
+
+| OD | Topic (short) | Pri | Phase(s) |
+|---|---|---|---|
+| OD-01 | Off-Mac source preservation | P0 | A2 P0 (substance executed by A2a.1 Stage 3; still OPEN) |
+| OD-02 | Off-VM backup target + retention | P0 | A2 P0 |
+| OD-03 | Host remote access on the production VM (M-04) | P0 | A2 P0; A0 acceptance |
+| OD-04 | Host remote management + credential rotation (M-05) | P0 | A2 P0 |
+| OD-05 | AI-agent host privileges on production (M-06) | P0 | A2 P0 |
+| OD-06 | Canonical hold-out boundary | P0 | A2 P0, A6, A7, B3; A0 acceptance |
+| OD-07 | Hold-out custody and budget | P0 | A2 P0, A7 |
+| OD-08 † | Role of the hold-out | P1 | A1 (Part B gate), A5 |
+| OD-09 | Research engine + hold-out evaluator host | P1 | A1 (Part B gate), A5, A6 |
+| OD-10 | How v03.5.1 ships (split Part A / Part B) | P1 | A1 |
+| OD-11 † | Approval policy with a single operator | P1 | A1 (Part B gate) |
+| OD-12 | 0.25 % default for AI-signal PAPER too? | P1 | A1, A7 |
+| OD-13 | Rollback baseline replacing F17 | P1 | A1 |
+| OD-14 | Approve R6.4.1, then W9–W13 | P0 | B1, B2 |
+| OD-15 † | W8 native artefacts | P0 | B3 |
+| OD-16 | G3 definition / drawdown latch | P1 | A5, B3, B4 |
+| OD-17 | Trial count binding G4 | P1 | A5, B3, B4 |
+| OD-18 | Reclassify the factory OOS window as seen | P1 | A5 |
+| OD-19 | Next factory direction | P1 | A5, B4 |
+| OD-20 | Architecture for automated MT5 research | P1 | A3, B6 |
+| OD-21 | Windows research VM placement/edition/identity | P1 | A3 |
+| OD-22 | Separate DEMO account for Windows EA tests | P1 | A3, B2, B5 |
+| OD-23 | AI-signal PAPER evaluation policy | P1 | A7; A0 acceptance |
+| OD-24 | Crypto AI PAPER | P2 | A7 |
+| OD-25 | D3 gateway fix approach (deadline 2027-03-14) | P1 | A1 |
+| OD-26 | Control Center delivery and controls | P2 | A8 |
+| OD-27 | Alert channel | P1 | A2 stabilization |
+| OD-28 | No REAL credentials on any terminal | P2 | A2 P0 |
+| OD-29 | GitHub Actions billing | P2 | A2 stabilization |
+| OD-30 † | Formal closure of superseded phases | P2 | A1 (closure records) |
+| OD-31 | ADR governance sync + uncommitted doc edits | P2 | A1 |
+| OD-32 † | PostgreSQL owner/app role split | P1 | A2 stabilization; A1 Part B gate |
+| OD-33 † | Which account's costs the gates represent | P1 | A6 |
+| OD-34 † | 2018–2023 export timing | P1 | A6, B3 |
+| OD-35 † | Home access path (M-28) | P2 | A2 stabilization |
+
+## 6. NOT VERIFIED items that affect planning
+
+| Item | Why it matters | Where it is resolved |
+|---|---|---|
+| Whether R5 Stage B ever ran; the current Live PAPER, R5 and R6.2 state on the Windows terminal | B2 migration starts from an unknown state | B2 step 1 (A1-D27) |
+| Linode VM current state (`3.2b`) | Decommissioning is irreversible | OD-30 (operator) |
+| Earlier restore drill of 2026-11-16 (memory only) | There is no evidenced restore | A2 P0 restore drill |
+| KEK and recovery keys "recorded separately" (operator statement) | Continuity if the Mac is lost | A2 P0, HDD backup item |
+| Two 8-digit test-fixture numbers ending in 361 | They may be real DEMO logins in pushed history | A2 P0 |
+| Host capacity, edition and licensing for a Windows research VM | A3 placement | OD-21 |
+| HDD read-back possibly served from cache | Backup integrity | A2 P0, HDD backup item |
