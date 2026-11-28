@@ -53,7 +53,7 @@
                                    analysis, e.g. ``claude=120,deepseek=90`` (default:
                                    the CLI timeout from config, 180 s for DeepSeek).
 ``MAQ_DEPLOYMENT_TOPOLOGY``        ``single_host`` or ``split`` to override detection.
-``MAQ_BUILD_COMMIT`` / ``_BRANCH`` Build metadata when the checkout has no ``.git``
+``MAQ_BUILD_COMMIT`` / ``_BRANCH`` / ``_RELEASE`` Build metadata without ``.git``
                                    (e.g. a copied release). Otherwise read from git.
 ``MAQ_API_BACKGROUND``             ``0`` disables background tasks (tests).
 ``MAQ_API_AUTO_MIGRATE``           ``0`` disables ``alembic upgrade head`` at start-up.
@@ -259,6 +259,7 @@ class ApiSettings:
     topology_override: str | None = None
     build_commit: str | None = None
     build_branch: str | None = None
+    build_release: str | None = None
     background_tasks: bool = True
     # v03.5.0 TECHI EA bridge: telemetry import every N s (0 = off) and the manifest environment
     ea_import_seconds: int = 10
@@ -419,6 +420,7 @@ class ApiSettings:
             ),
             build_commit=env.get("MAQ_BUILD_COMMIT") or None,
             build_branch=env.get("MAQ_BUILD_BRANCH") or None,
+            build_release=env.get("MAQ_BUILD_RELEASE") or None,
             background_tasks=env.get("MAQ_API_BACKGROUND", "1") != "0",
             ea_import_seconds=_int(env, "MAQ_EA_IMPORT_SECONDS", 10, 0, 3600),
             ea_environment=_choice(env, "MAQ_EA_ENVIRONMENT", "lab", ("production", "lab", "test")),

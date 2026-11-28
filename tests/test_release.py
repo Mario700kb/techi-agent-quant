@@ -29,7 +29,9 @@ if args[:2] == ["buildx", "build"]:
     state["image"] = {"Id": "sha256:" + "d" * 64, "Architecture": platform.split("/")[1],
                       "Config": {"User": os.environ.get("FAKE_USER", "10001:10001"),
                                  "Labels": {"org.opencontainers.image.revision":
-                                            build_args.get("MAQ_BUILD_COMMIT")}},
+                                            build_args.get("MAQ_BUILD_COMMIT"),
+                                            "org.opencontainers.image.version":
+                                            build_args.get("MAQ_BUILD_RELEASE")}},
                       "tag": tag}
     state["build_args"] = build_args
     save()
@@ -112,6 +114,22 @@ def test_build_writes_archive_manifest_and_checksums(repo: Path, tmp_path: Path)
     archive = out / manifest["archive"]
     sums = (out / archive.name.replace(".tar", ".sha256")).read_text().split()
     assert sums[0] == release.sha256_file(archive) == manifest["archive_sha256"]
+
+
+def test_release_identity_survives_archive_and_image_verification(
+    repo: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    code, manifest = build(out, "--release", "v03.5.0")
+    assert code == 0 and manifest["release"] == "v03.5.0"
+    manifest_path = next(out.glob("*.manifest.json"))
+    verify = ["verify", "--manifest", str(manifest_path), "--load", "--allow-unsigned"]
+    assert release.main(verify) == 0
+
+    manifest["release"] = "v03.5.1"
+    manifest_path.write_text(json.dumps(manifest))
+    assert release.main(verify) == 1
+    assert "release label" in capsys.readouterr().err
 
 
 def test_dirty_tree_is_refused_unless_explicit(repo: Path, tmp_path: Path) -> None:

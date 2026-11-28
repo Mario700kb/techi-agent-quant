@@ -10,6 +10,7 @@ import { useLanguage, useT } from "../lib/i18n";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { Badge, cx, ExecutionDisabledBadge, StatusPill } from "./ui";
+import { ControlStateRibbon } from "./ControlState";
 import { BrandMark } from "./BrandMark";
 import { InstallAppButton } from "./InstallApp";
 
@@ -318,6 +319,7 @@ export function Layout({ children }: { children: ReactNode }) {
             </div>
           </div>
         </header>
+        <ControlStateRibbon />
         <CredentialStoreBanner />
         <main className="w-full max-w-[2400px] flex-1 px-3 py-4 pb-24 sm:px-4 md:pb-6 lg:px-6 lg:py-5">{children}</main>
         <footer className="hidden flex-wrap gap-x-2 border-t border-line px-6 py-3 text-[11px] text-ink-3 md:flex">

@@ -27,9 +27,11 @@ from maq_api.routes.config_center import (
     _reauth,
     _reauth_expires,
 )
+from maq_api.routes.control_state import scheduler_block
 from maq_api.routes.deps import Ctx
 from maq_api.security.auth import AuthError
 from maq_api.services.ai_accounts import ConfigError
+from maq_api.services.engine_guard import halted
 
 router = APIRouter(prefix="/scheduler", tags=["scheduler (no execution)"])
 
@@ -101,11 +103,12 @@ def _quota(db: Session, ctx: Any, schedule: dict[str, Any], cfg: dict[str, Any],
 
 
 def _next_actions(cfg: dict[str, Any], schedule: dict[str, Any], fixed_state: dict[str, Any],
-                  state: dict[str, Any], quota: dict[str, Any], now: datetime) -> list[dict[str, Any]]:  # fmt: skip
+                  state: dict[str, Any], quota: dict[str, Any], now: datetime,
+                  blocked: str | None) -> list[dict[str, Any]]:  # fmt: skip
     """What the scheduler will do next (codes + times; the dashboard words them)."""
     out: list[dict[str, Any]] = []
-    if not schedule["enabled"]:
-        return [{"code": "schedule_off", "at": None}]
+    if blocked:
+        return [{"code": "schedule_off" if blocked == "off" else blocked, "at": None}]
     if cfg["mode"] == "FIXED_INTERVAL":
         out.append({"code": "fixed_next_run", "at": fixed_state.get("next_run_at"),
                     "interval_minutes": schedule["interval_minutes"]})  # fmt: skip
@@ -142,6 +145,12 @@ def scheduler_view(
         state = modes.state(db)
         schedule = analysis_schedule.load(db)
         fixed_state = analysis_schedule._get(db, analysis_schedule.STATE_KEY)
+        paid_enabled = ctx.analysis.paid_enabled
+        blocked = scheduler_block(
+            master_switch=schedule["enabled"], paid_enabled=paid_enabled,
+            kill_switch_engaged=halted(analysis_schedule.MT5_PROFILE.name) is not None,
+            worker_enabled=ctx.settings.background_tasks,
+        )
         quota = _quota(db, ctx, schedule, cfg, state, now)
         latest: dict[str, Any] = {}
         recent = list(db.scalars(select(AiMarketContext).order_by(AiMarketContext.created_at.desc())
@@ -179,14 +188,14 @@ def scheduler_view(
                                      "spread_wide": s.get("spread_wide")}
                                for sym, s in (state.get("scan") or {}).items()}},
             "quota": quota,
-            "next_actions": _next_actions(cfg, schedule, fixed_state, state, quota, now),
+            "next_actions": _next_actions(cfg, schedule, fixed_state, state, quota, now, blocked),
             "events": runtime.recent_events(db, events),
             "event_counts_24h": runtime.event_counts(db, now - timedelta(days=1)),
             "contexts": {"latest": list(latest.values()),
                          "recent": [runtime.context_view(r, now) for r in recent],
                          "counts_24h": {k: int(v) for k, v in counts.items()},
                          "sender_configured": bool(getattr(ctx.context_sender, "configured", False))},
-            "paid_analysis_enabled": ctx.analysis.paid_enabled,
+            "paid_analysis_enabled": paid_enabled,
             "scheduled_requests_today": int(db.scalar(select(func.count(AnalysisRequest.id)).where(
                 AnalysisRequest.idempotency_key.like("sched-%"),
                 AnalysisRequest.created_at >= now.replace(hour=0, minute=0, second=0, microsecond=0))) or 0),

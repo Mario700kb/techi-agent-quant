@@ -10,6 +10,9 @@ export function useRefresh(): number {
 }
 
 export const useOverview = () => useQuery({ queryKey: ["overview"], queryFn: api.overview, refetchInterval: useRefresh() });
+export const useControlState = () => useQuery({
+  queryKey: ["control-state"], queryFn: api.controlState, refetchInterval: useRefresh(),
+});
 export const useHealth = () => useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: useRefresh() });
 export const useAgents = () => useQuery({ queryKey: ["agents"], queryFn: api.agents, refetchInterval: useRefresh() });
 export const useAgent = (id: string | undefined) =>
