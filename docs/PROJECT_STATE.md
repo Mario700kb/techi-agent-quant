@@ -95,6 +95,33 @@ Both candidate archives passed local SHA-256, image reload and Grype 0.121.2 ver
 with zero Critical matches (backup 25 High, API 82 High). The dashboard requires the host
 status feed and its read-only overlay, and its deployment requires separate approval.
 
+Blocker resolution on 2026-11-28 validated 202 distinct inventory files (236,385,301 bytes),
+the actual Compose overlay set, the four running image IDs, and PostgreSQL role, ACL and
+scheduler catalog metadata in read-only transactions. The empty API volume was confirmed.
+The inventory indexes gateway binaries and selected persistent files, the proxy policy and
+public certificates, and systemd and firewall files. The operator confirmed that separate
+recovery custody of the Caddy internal CA signing keys is NOT VERIFIED. Full recovery scope
+therefore remains incomplete. The public certificate fingerprints were recorded separately.
+
+The separate operator-workstation image archive contains the exact four installed images
+and the scoped backup-job image. The gzip and AGE archive is 1,012,046,982 bytes with
+SHA-256 `c2b79ca6f44ad856b2ae71ec793de6ef2025427a4b35a593b2f1cb7f4c9df5f4`. The exact
+ciphertext was decrypted and reloaded into a fresh network-isolated Docker daemon using a
+disposable in-memory verification recipient. The MT5 image ID matched and the original
+PostgreSQL OCI index and its installed linux/amd64 manifest both matched. No production
+decryption key was used. The protected archive is stored separately from nightly retention.
+Production placement remains pending activation.
+
+At 20:31 UTC the existing backup volume had 15,291,535,360 bytes free and 274,939,904 bytes
+used. Runtime tmpfs had 1,554,878,464 bytes available. The planned minimum for each nightly
+staging and destination check is 1 GiB. The candidate checks were reused. The backup scan's
+25 High matches were in Alpine libcrypto3, libssl3 and libxml2. No candidate was rebuilt.
+The candidate metadata mount was rendered read-only with automatic host-path creation
+disabled. The legacy timer remains in operation. Full activation awaits verified Caddy CA
+custody and written approval for the exact backup digest and host correction. No deployment,
+cleanup activation, database changes or container restarts occurred.
+
+
 ## 2. Production: v03.5.0 (deployed 2026-11-26)
 
 Production is one on-prem Hyper-V VM (Ubuntu 26.04.1 LTS, 8 vCPU, 15 GiB RAM) running a Docker Compose stack

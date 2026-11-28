@@ -1193,6 +1193,14 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   [release governance](../GOVERNANCE.md#4-release-governance). No new backup or cleanup preview ran. API/dashboard deployment, destructive cleanup, off-VM
   backup and production disaster recovery acceptance remain pending.
 
+- **Blocker resolution (2026-11-28):** The 202-file inventory and running Compose and image
+  identities validated. The separate AGE release-image archive passed SHA-256 and isolated
+  exact-ID reload, including MT5. The operator confirmed that Caddy internal CA key custody
+  has not been verified. Full recovery coverage and activation remain NO-GO. Preserve the
+  six-hour timer until exact-candidate approval and required recovery custody are recorded.
+  The scoped 03:00 UTC timer and report-only cleanup settings are prepared.
+  [Deployment procedure](../../deploy/runbooks/disaster-recovery.md#temporary-local-backup-od-02).
+
 <a id="od-03"></a>
 ### OD-03 · [P0] Host remote access on the production VM (M-04): remove the tool or keep it?
 

@@ -218,6 +218,16 @@ Review archive storage capacity separately from the 15 GB backup LVM. For an ind
 managed MT5 gateway, compare its installed ID directly with the inventory before acceptance.
 Prepare a new bundle and descriptor when the installed image set changes.
 
+An AGE-encrypted recovery bundle can be used as the recovery descriptor's archive. Validate
+it by decrypting the exact ciphertext on the isolated recovery host and loading the image
+archive into a fresh Docker daemon. Compare every installed image ID and architecture,
+including MT5. Keep the operator's decryption identity off production. Record the
+ciphertext SHA-256 and attach the exact-ID reload evidence. On production check the ciphertext
+SHA-256 against that evidence. The `verify-release` tar reader is used with plaintext Docker
+archives. The full backup preflight reads the descriptor and checks that its protected
+archive file exists in either case. Keep the recovery directory outside the dated
+nightly-set layout.
+
 Restore on scratch infrastructure under the isolated drill above. Verify the full manifest,
 decrypt into private tmpfs, inspect the configuration inventory and apply roles/grants to a
 fresh scratch cluster. Review conflicts with its bootstrap role before applying globals.
@@ -226,6 +236,13 @@ in place to retain ownership and ACLs. Restore credentials separately and mount 
 state in its inventoried locations. Verify audit anchor, row counts, effective scheduler,
 gateway, service and network settings. The older restore job deliberately omits ownership
 and ACLs and is unsuitable for proving the full permission restore.
+
+For a proxy using Caddy's internal CA, the inventory keeps the Caddy configuration and
+public certificates. The operator must verify separate protected custody of the CA signing
+keys and confirm that a scratch restore presents the same public trust anchor. Record custody
+availability and the public fingerprint. Keep the private key material out of Git, command
+output and the nightly inventory. Until custody is verified, the full recovery scope remains
+incomplete.
 
 ### Backup-only deployment and rollback
 
@@ -259,7 +276,16 @@ sudo install -m 0755 "$source/deploy/bin/techi-backup-run" \
   "$source/deploy/bin/techi-backupctl" "$source/deploy/bin/techi-healthcheck" "$tools/deploy/bin/"
 sudo install -d -o root -g 10001 -m 2750 /var/lib/techi-backup-status
 sudo chmod 2750 /var/lib/techi-backup-status
-sudo "$tools/deploy/bin/techi-backupctl" verify-release --inventory "$inventory"
+# After approval, stage the verified encrypted bundle, descriptor and inventory privately.
+# stage_dir is the protected transfer directory. Set recovery_archive_dir to the descriptor's directory.
+sudo test ! -e "$recovery_archive_dir"
+sudo test ! -e "$inventory"
+sudo install -d -m 0700 "$recovery_archive_dir"
+sudo install -m 0600 "$stage_dir/$recovery_archive_name" "$stage_dir/archive.sha256"   "$stage_dir/recovery.json" "$recovery_archive_dir/"
+sudo sh -c 'cd -- "$1" && sha256sum -c archive.sha256' sh "$recovery_archive_dir"
+sudo install -m 0600 "$stage_dir/inventory.json" "$inventory"
+# For a plaintext Docker archive use techi-backupctl verify-release --inventory
+# in place of the ciphertext checksum command above.
 sudo env TECHI_BACKUP_MODE=full TECHI_SEALED_DIR=/var/backups/techi \
   TECHI_BACKUP_VOLUME="$mountpoint" TECHI_BACKUP_INVENTORY="$inventory" \
   TECHI_PROJECT_DIR="$project" TECHI_ENV_FILE="$env_file" \
@@ -307,10 +333,27 @@ review. Then install a later service drop-in with `[Service]` and
 healthcheck command to use the staged host tool and `--backup-full --backup-dir /var/backups/techi`
 with its existing notification arguments. The full mode switches it to 26 hours.
 
-For backup rollback, stop the timer and wait for an in-progress backup to end. Move
-`91-full-policy.conf` and any later cleanup override out of the unit drop-in directories
-and restore the previous unit files. Run `sudo systemctl daemon-reload` and
-`sudo systemctl restart techi-backup.timer`. Keep all existing and new sets in place.
+For backup rollback, leave the original service and timer files in place. Set
+`rollback_dir` to a new private operator-controlled rollback directory. Move only the
+full-policy overrides there, then restart the original timer. Keep all backup and release
+archives in place.
+
+```bash
+sudo systemctl stop techi-backup.timer
+while case "$(systemctl show -p ActiveState --value techi-backup.service)" in
+  active|activating|deactivating) true ;; *) false ;;
+esac; do sleep 2; done
+sudo install -d -m 0700 "$rollback_dir"
+sudo mv /etc/systemd/system/techi-backup.service.d/91-full-policy.conf "$rollback_dir/backup-service-full.conf"
+sudo mv /etc/systemd/system/techi-backup.timer.d/91-full-policy.conf "$rollback_dir/backup-timer-full.conf"
+sudo systemctl daemon-reload
+sudo systemctl restart techi-backup.timer
+systemctl list-timers --all techi-backup.timer
+```
+
+If a separately approved cleanup override was installed, move that exact file out of the
+service drop-in directory before `daemon-reload`. The original service references its
+original Compose environment and backup image, which remain in place.
 
 ### Separate dashboard deployment
 
