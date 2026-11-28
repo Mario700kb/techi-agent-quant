@@ -1,6 +1,6 @@
 # TEMPLATE (R5-B5/B6). Not installed. Runs one backup cycle: dump + state snapshot into the
 # tmpfs staging directory, seal with age (public recipients only), optional off-site copy,
-# freshness report. Fails (and the health check alerts) while age is not approved (D-06).
+# freshness report. A failed cycle writes its step and exit status to the journal.
 [Unit]
 Description=TECHI encrypted backup cycle
 Requires=docker.service
@@ -15,6 +15,7 @@ ProtectHome=yes
 # ProtectHome hides /root: the Docker CLI then uses this config dir (R5-D P3-3). The
 # compose plugin must be the system one (/usr/libexec/docker/cli-plugins, Ubuntu package).
 Environment=DOCKER_CONFIG=/etc/techi/docker
+# Set TECHI_OFFSITE_DIR and, for a subdirectory, TECHI_OFFSITE_MOUNT in an operator drop-in.
 ProtectSystem=full
 ReadWritePaths=/run/techi /var/backups/techi /var/lib/techi-ops
 TimeoutStartSec=1800

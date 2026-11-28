@@ -35,10 +35,64 @@ deploy/bin/techi-backupctl status --dir /var/backups/techi
 deploy/bin/techi-backupctl prune --dir /var/backups/techi            # dry run
 ```
 
-## 4. Restore drill into a new database (D1 / D6)
+For OD-02, choose a separate failure domain and mount the approved filesystem. Set
+`TECHI_OFFSITE_DIR` to its private backup directory in the backup service environment.
+If the directory is below the mount point, set `TECHI_OFFSITE_MOUNT` to that mount point.
+The runner seals locally first. It reports a failed off-VM step if the mount is absent or
+the copy cannot be verified. Inspect the unit's journal and the destination status.
 
-On a machine that holds the identity (the operator workstation, or the VM for the drill only,
-with the identity on tmpfs and removed afterwards):
+```bash
+deploy/bin/techi-backupctl status --offsite --dir "$OFFSITE_DIR" --mount "$OFFSITE_MOUNT"
+deploy/bin/techi-backupctl prune --offsite --dir "$OFFSITE_DIR" --mount "$OFFSITE_MOUNT" \
+  --keep-last "$APPROVED_KEEP_LAST" --keep-days "$APPROVED_KEEP_DAYS"
+```
+
+After reviewing the plan, add `--apply --confirm PRUNE` with the operator's approval for
+that deletion. Retention keeps the newest approved count of verified sets plus every
+verified set within the age window. Inspect `invalid_kept` for sets that failed verification.
+If upload failed after seal, retry the reported local manifest with `upload --backend
+local-dir --target "$OFFSITE_DIR" --mount "$OFFSITE_MOUNT"`.
+
+## 4. Isolated off-VM restore drill
+
+Use a disposable scratch VM with egress disabled, a fresh Docker project and an empty
+database volume. Use a scratch environment file with the verified PostgreSQL and API
+images and scratch database credentials. Load the verified backup image with the local
+tag `techi-backup:local` on the scratch VM before starting. Mount the off-VM copy read-only.
+Leave `MAQ_API_DATABASE_URL_FILE` unset in the scratch audit job so it uses the explicit
+restore database URL and the separate scratch database password file.
+Keep the decryption identity with the operator and use a new private tmpfs directory for
+the plaintext. The Compose restore job runs as UID/GID 10001. Arrange for that user to
+read the restored files and the scratch database credential file.
+
+```bash
+offsite_manifest="$OFFSITE_DIR/$BACKUP_STAMP/techi-backup-$BACKUP_STAMP.manifest.json"
+deploy/bin/techi-backupctl verify --manifest "$offsite_manifest"
+deploy/bin/techi-backupctl decrypt --manifest "$offsite_manifest" \
+  --identity "$DRILL_IDENTITY" --to "$RESTORE_DIR"
+anchor="$(cat "$RESTORE_DIR/techi-$BACKUP_STAMP.anchor")"
+
+export TECHI_BACKUP_DIR="$RESTORE_DIR"
+scratch=(docker compose --project-name techi-restore-drill --env-file "$DRILL_ENV" \
+  -f compose.yaml --profile backup)
+"${scratch[@]}" up --wait --pull never --no-build postgres
+"${scratch[@]}" run --rm --no-deps --pull never -e TECHI_RESTORE_DB=techi_restore \
+  restore "techi-$BACKUP_STAMP.dump"
+"${scratch[@]}" run --rm --no-deps --pull never \
+  -e MAQ_API_DATABASE_URL=postgresql+psycopg://techi@postgres/techi_restore \
+  migrate audit verify-config --anchor "$anchor"
+```
+
+The restore job checks the plaintext SHA-256 and PostgreSQL archive before creating the
+database, then reports the schema revision and table count. Compare counts for the drill's
+approved tables against counts captured from the same source snapshot. Record elapsed
+time, the matching counts, the schema revision and the audit result. Record any missing
+reference counts as **NOT VERIFIED**. Leave production promotion outside the drill. After
+the operator records the result, dispose of the scratch VM and its plaintext.
+
+### Restoring into a new database for an approved rollback (D1 / D6)
+
+Run on the approved rollback host using the operator-held identity and private tmpfs:
 
 ```bash
 install -d -m 0700 /run/techi/restore
