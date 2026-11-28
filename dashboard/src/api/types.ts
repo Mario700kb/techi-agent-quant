@@ -1980,6 +1980,23 @@ export interface AiProfilesView {
 }
 // --------------------------------------------------------------------------- v03.5.0 scheduler modes
 export type SchedulerMode = "FIXED_INTERVAL" | "EVENT_DRIVEN" | "ADAPTIVE_HYBRID";
+
+export interface ControlState {
+  scheduler: {
+    mode: SchedulerMode;
+    dry_run: boolean;
+    master_switch: boolean;
+    last_actual_run_at: string | null;
+    status: "off" | "halted" | "worker_off" | "paid_off" | "dry_run" | "waiting" | "overdue" | "recent";
+  };
+  paid_execution_enabled: boolean;
+  kill_switch_engaged: boolean;
+  ea_bridge_status: "inert" | "unverified" | "waiting" | "stale" | "ready";
+  mt5_login_masked: string | null;
+  release: string | null;
+  build: string;
+  commit: string | null;
+}
 export type ContextState = "ACTIONABLE" | "WATCH" | "HOLD";
 export type RiskStatus = "risk_not_evaluated" | "risk_passed" | "risk_rejected";
 

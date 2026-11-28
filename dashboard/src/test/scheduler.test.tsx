@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AiContextView, HoldAnalytics, SchedulerView } from "../api/types";
+import type { AiContextView, ControlState, HoldAnalytics, SchedulerView } from "../api/types";
 import { NAV_GROUPS } from "../components/Layout";
 import { mockApi, renderApp, scenarios, type Scenario } from "./render";
 
@@ -48,6 +48,24 @@ function busy(): SchedulerView {
   return data;
 }
 
+const actualRun = "2026-11-25T09:00:00Z";
+const controlState: ControlState = {
+  scheduler: {
+    mode: "ADAPTIVE_HYBRID",
+    dry_run: true,
+    master_switch: true,
+    status: "dry_run",
+    last_actual_run_at: actualRun,
+  },
+  paid_execution_enabled: true,
+  kill_switch_engaged: false,
+  ea_bridge_status: "inert",
+  mt5_login_masked: "*****234",
+  release: "v03.5.0",
+  build: "0.1.0+gabcdef123456",
+  commit: "abcdef1234567890abcdef1234567890abcdef12",
+};
+
 function analytics(): HoldAnalytics {
   return {
     window: { days: 7, since: "2026-11-19T00:00:00Z", until: "2026-11-26T00:00:00Z", instrument: null, runs: 160, truncated: false },
@@ -72,6 +90,10 @@ describe("AI Scheduler page", () => {
     const status = await screen.findByRole("region", { name: "Scheduler status" });
     expect(within(status).getByText("Fixed interval")).toBeInTheDocument();
     expect(within(status).getByText("OFF")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Dry run/)).toBeDisabled();
+    expect(screen.getByRole("link", { name: "Open AI analysis schedule" })).toHaveAttribute(
+      "href", "/settings/ai-providers#analysis-schedule",
+    );
     expect(within(status).getByText("No context yet")).toBeInTheDocument();
     expect(screen.getByText("AI contexts are not built")).toBeInTheDocument();
     expect(screen.getByText("The scanner runs only in the event-driven and adaptive modes")).toBeInTheDocument();
@@ -82,11 +104,22 @@ describe("AI Scheduler page", () => {
   });
 
   it("shows context states as text, the dry run, decisions and quotas", async () => {
-    mockApi(scenarios.loaded, { scheduler: busy(), "scheduler/hold-analytics": analytics() });
+    const { calls } = mockApi(scenarios.loaded, {
+      scheduler: busy(), "scheduler/hold-analytics": analytics(), "control-state": controlState,
+    });
     renderApp("/scheduler");
     const status = await screen.findByRole("region", { name: "Scheduler status" });
     expect(within(status).getByText("Adaptive hybrid")).toBeInTheDocument();
     expect(within(status).getByText("DRY RUN")).toBeInTheDocument();
+    const ribbon = screen.getByRole("region", { name: "Effective system state" });
+    expect(within(ribbon).getByRole("link", { name: "Dry run · Adaptive hybrid" })).toBeInTheDocument();
+    expect(within(ribbon).getByText("Paid AI · ON")).toBeInTheDocument();
+    expect(within(ribbon).getByText("EA bridge · Inert")).toBeInTheDocument();
+    expect(within(ribbon).getByText("MT5 *****234")).toBeInTheDocument();
+    expect(within(ribbon).getByText("v03.5.0 · abcdef123456")).toBeInTheDocument();
+    const lastRun = screen.getByText(/Last actual scheduler run/).querySelector("time");
+    expect(lastRun).toHaveAttribute("datetime", actualRun);
+    expect(calls.filter(({ url }) => url.endsWith("/control-state")).map(({ method }) => method)).toEqual(["GET"]);
     expect(within(status).getByText("WATCH")).toBeInTheDocument();
     expect(screen.getAllByText("ACTIONABLE").length).toBeGreaterThan(0);
     expect(screen.getAllByText("EXPIRED").length).toBeGreaterThan(0);
@@ -124,7 +157,7 @@ describe("AI Scheduler page", () => {
   it("is fully localized in Albanian", async () => {
     const data = JSON.parse(JSON.stringify(scenarios.loaded)) as Scenario;
     (data.settings as { preferences: Record<string, unknown> }).preferences.language = "sq";
-    mockApi(data, { scheduler: busy(), "scheduler/hold-analytics": analytics() });
+    mockApi(data, { scheduler: busy(), "scheduler/hold-analytics": analytics(), "control-state": controlState });
     renderApp("/scheduler");
     expect((await screen.findAllByText("Planifikuesi AI")).length).toBeGreaterThan(0);
     await waitFor(() => expect(screen.getAllByText("Pajtimi i regjimit nuk u arrit").length).toBeGreaterThan(0));

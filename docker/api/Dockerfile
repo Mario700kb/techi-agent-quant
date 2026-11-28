@@ -53,9 +53,11 @@ RUN uv run --no-sync pytest -q -p no:cacheprovider packages/maq-api packages/maq
 FROM ${PYTHON_IMAGE} AS runtime
 ARG MAQ_BUILD_COMMIT=unknown
 ARG MAQ_BUILD_BRANCH=unknown
+ARG MAQ_BUILD_RELEASE=
 LABEL org.opencontainers.image.title="techi-api" \
       org.opencontainers.image.description="TECHI Agent Quant dashboard API (execution disabled)" \
-      org.opencontainers.image.revision="${MAQ_BUILD_COMMIT}"
+      org.opencontainers.image.revision="${MAQ_BUILD_COMMIT}" \
+      org.opencontainers.image.version="${MAQ_BUILD_RELEASE}"
 RUN groupadd --system --gid 10001 techi \
  && useradd --system --uid 10001 --gid 10001 --home-dir /var/lib/techi --no-create-home \
       --shell /usr/sbin/nologin techi \
@@ -84,6 +86,7 @@ ENV PATH=/opt/venv/bin:$PATH \
     MAQ_EVENT_DB=/var/lib/techi/state/logs/events.db \
     MAQ_KILL_SWITCH_FILE=/var/lib/techi/state/kill_switch.json \
     MAQ_BUILD_COMMIT=${MAQ_BUILD_COMMIT} MAQ_BUILD_BRANCH=${MAQ_BUILD_BRANCH} \
+    MAQ_BUILD_RELEASE=${MAQ_BUILD_RELEASE} \
     MAQ_API_AUTO_MIGRATE=0 MAQ_API_PORT=8000
 USER 10001:10001
 EXPOSE 8000

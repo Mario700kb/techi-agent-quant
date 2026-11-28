@@ -27,6 +27,8 @@ Last updated 2026-11-28 (A2a.1 Stage 4).
 1. Port the dev-line change onto the release line, without the engine-only files.
 2. Run the regression locally on the Mac (SQLite). PostgreSQL tests run only if `MAQ_TEST_POSTGRES_URL` is set.
 3. Build from a clean clone with `release.py build` and scan with Grype. The gate fails only on Critical findings.
+   API builds that include UI-1 use `--release VERSION` to carry the operator-approved release name into the
+   image and manifest. Earlier release lines use their original build commands.
 4. Generate the bundle: preflight, update, postcheck, rollback and SHA256SUMS.
 5. Copy the bundle to the production VM and verify the checksums there.
 6. Deploy only after operator approval: backup, `migrate` job, api recreate, postcheck.

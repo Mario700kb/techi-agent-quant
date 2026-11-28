@@ -12,6 +12,7 @@ import { AiCostsCard } from "../components/aiCosts";
 import { useQueryClient } from "@tanstack/react-query";
 import { KeyRound, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { useLocation } from "react-router";
 import { aiConfig } from "../api/client";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { useAiAccounts, useAiProviders, useAnalysisConfig, useAnalysisSchedule } from "../api/hooks";
@@ -35,7 +36,7 @@ export function AiProvidersPage() {
   const accounts = useAiAccounts();
   const until = accounts.data?.reauth_expires_at ?? null;
   const windowOpen = useWindowOpen(until);
-  const reauth = useReauth(windowOpen, [["ai-accounts"], ["analysis-config"], ["agents"]]);
+  const reauth = useReauth(windowOpen, [["ai-accounts"], ["analysis-config"], ["agents"], ["control-state"], ["scheduler"]]);
   return (
     <>
       <PageHeader
@@ -89,7 +90,14 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
   const client = useQueryClient();
   const [draft, setDraft] = useState<Partial<AnalysisScheduleConfig>>({});
   const current = schedule.data?.config;
+  const { hash } = useLocation();
+  const scheduleVisible = Boolean(current && config.data);
   useEffect(() => setDraft({}), [current?.updated_at]);
+  useEffect(() => {
+    if (!crypto && scheduleVisible && hash === "#analysis-schedule") {
+      document.getElementById("analysis-schedule")?.focus();
+    }
+  }, [crypto, hash, scheduleVisible]);
   if (!schedule.data || !config.data || !current) return null;
   const choices = schedule.data.instruments ?? config.data.instruments;
   const dropped = schedule.data.dropped_instruments ?? [];
@@ -113,7 +121,7 @@ function ScheduleCard({ ask, paidEnabled, profile }: { ask: Ask; paidEnabled: bo
       done: () => void client.invalidateQueries({ queryKey: ["analysis-schedule"] }) });
   const perDay = Math.round((24 * 60) / value.interval_minutes) * value.instruments.length;
   return (
-    <section aria-label={t(crypto ? "Scheduled crypto analysis" : "Scheduled analysis")} className="space-y-3 rounded-xl border border-line bg-surface p-4">
+    <section id={crypto ? undefined : "analysis-schedule"} tabIndex={crypto ? undefined : -1} aria-label={t(crypto ? "Scheduled crypto analysis" : "Scheduled analysis")} className="space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
         {crypto ? t("Scheduled analysis · Binance crypto") : t("Scheduled analysis")}
         <Badge tone={current.enabled ? "warn" : "neutral"}>{current.enabled ? t("ON · every {n} min", { n: current.interval_minutes }) : t("OFF")}</Badge>

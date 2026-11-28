@@ -4,7 +4,7 @@
 Python standard library only (it also runs on the VM host). Nothing is pushed anywhere:
 
     python3 tools/release/release.py build  --out DIR [--image api|backup] [--platform linux/amd64]
-                                            [--postgres-image REF] [--allow-dirty]
+                                            [--release VERSION] [--postgres-image REF] [--allow-dirty]
                                             [--scan-with GRYPE --grype-config FILE]
     python3 tools/release/release.py verify --manifest FILE [--load] [--expect-platform P]
                                             --allowed-signers FILE --identity NAME
@@ -56,6 +56,7 @@ FORMAT = "techi-release/1"
 SIGNATURE_NAMESPACE = "techi-release"
 DIGEST_REF = re.compile(r"@sha256:[0-9a-f]{64}$")
 IMAGE_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
+RELEASE = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(?:[-.][A-Za-z0-9]+)*")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
 IMAGES = {
     "api": {"dockerfile": "docker/api/Dockerfile", "repository": "techi-api",
@@ -95,6 +96,9 @@ def base_images(dockerfile: Path) -> dict[str, str]:
 
 def build(args: argparse.Namespace) -> dict[str, Any]:
     spec = IMAGES[args.image]
+    release = args.release
+    if release is not None and (args.image != "api" or not RELEASE.fullmatch(release)):
+        raise ReleaseError("--release requires an API image and a version such as v03.5.0")
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     dirty = bool(run(["git", "status", "--porcelain"], cwd=ROOT))
@@ -114,6 +118,8 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
                "--provenance=false", "-f", spec["dockerfile"], "-t", tag,
                "--build-arg", f"MAQ_BUILD_COMMIT={commit}",
                "--build-arg", f"MAQ_BUILD_BRANCH={branch}"]  # fmt: skip
+    if release is not None:
+        command += ["--build-arg", f"MAQ_BUILD_RELEASE={release}"]
     bases = base_images(ROOT / spec["dockerfile"])
     if args.image == "backup":
         if not args.postgres_image or not DIGEST_REF.search(args.postgres_image):
@@ -148,6 +154,8 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
                   "buildx": run(["docker", "buildx", "version"])},
         "scan": scan,
     }  # fmt: skip
+    if release is not None:
+        manifest["release"] = release
     manifest_path = out / f"{name}.manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     sums = out / f"{name}.sha256"
@@ -192,6 +200,9 @@ def load_manifest(path: Path) -> dict[str, Any]:
         raise ReleaseError(f"unknown manifest format {manifest['format']!r}")
     if not COMMIT.match(str(manifest["commit"])) or not IMAGE_ID.match(str(manifest["image_id"])):
         raise ReleaseError("manifest commit or image id is malformed")
+    if "release" in manifest and (manifest["image"] != "api"
+                                  or not RELEASE.fullmatch(str(manifest["release"]))):  # fmt: skip
+        raise ReleaseError("manifest release is malformed")
     if "/" in manifest["archive"] or manifest["archive"].startswith("."):
         raise ReleaseError("manifest archive must be a plain file name")
     return dict(manifest)
@@ -261,6 +272,11 @@ def verify(args: argparse.Namespace) -> dict[str, Any]:
             and labels.get("org.opencontainers.image.revision") != (manifest["commit"])
         ):
             problems.append("revision label")
+        if (
+            "release" in manifest
+            and labels.get("org.opencontainers.image.version") != manifest["release"]
+        ):
+            problems.append("release label")
         if problems:
             raise ReleaseError(f"loaded image does not match the manifest: {', '.join(problems)}")
         report.update(loaded=True, image_reference=manifest["image_id"])
@@ -289,6 +305,7 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--image", choices=sorted(IMAGES), default="api")
     b.add_argument("--platform", default="linux/amd64", choices=["linux/amd64", "linux/arm64"])
     b.add_argument("--postgres-image")
+    b.add_argument("--release", help="API release identity, such as v03.5.0")
     b.add_argument("--allow-dirty", action="store_true")
     b.add_argument("--scan-with", help="path to the verified grype binary")
     b.add_argument("--grype-config", help="reviewed waivers as a grype config")
