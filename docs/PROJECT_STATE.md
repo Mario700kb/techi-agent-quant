@@ -64,6 +64,37 @@ The host service and API/dashboard update require separate deployment approval. 
 and production disaster recovery acceptance remain pending.
 [Deployment procedure](../deploy/runbooks/disaster-recovery.md#temporary-local-backup-od-02).
 
+### OD-02 controlled production activation preflight
+
+Stage A stopped before host changes on 2026-11-28. The operator authorized only the
+backup service. The required full application inventory and status record were absent.
+No full backup, cleanup preview, image-recovery rehearsal or database restore ran.
+
+At 17:58 UTC the backup destination was a mounted ext4 volume with 15,300,648,960 bytes
+available. The staging filesystem at `/run` had 1,554,866,176 bytes available. The
+existing persistent timer still used the six-hour schedule. Its next observed run was
+18:17:13 UTC. The API, gateway, proxy and PostgreSQL containers all reported healthy.
+The API reported lock constants True / False / False. Existing service files, timer and
+rollback materials were left in place.
+
+The local backup image candidate `d63b5fc` changes only the PostgreSQL backup script on
+the existing backup source baseline. It uses the same immutable PostgreSQL base observed in
+production. Image digest `sha256:52532d0baa8bb2da205bd6c7288db40e79e42f2d90edee014aee67509d20d3cf`.
+Host-tool fix `4331e6d` recognizes verified OCI manifest digests in Docker archives. Three
+focused checks and both candidate archives confirmed the compatibility fix. The protected
+recovery archive for the actual installed image set, including the exact gateway image, remains
+NOT VERIFIED.
+
+Stage B candidate `99417a7` is based on the running API commit `52ebfc2`. It contains the
+authenticated backup status GET route, read-only metadata overlay and Backup & Recovery
+section. The scoped diff contains no database schema, trading, gateway or backup-runner
+changes. Nine API checks, seven dashboard checks and the dashboard build passed.
+Image digest `sha256:18869ca9a2513c9ec2c0543e6c554a6551b16d6865c3a285f01fa000fea81cae`.
+
+Both candidate archives passed local SHA-256, image reload and Grype 0.121.2 verification
+with zero Critical matches (backup 25 High, API 82 High). The dashboard requires the host
+status feed and its read-only overlay, and its deployment requires separate approval.
+
 ## 2. Production: v03.5.0 (deployed 2026-11-26)
 
 Production is one on-prem Hyper-V VM (Ubuntu 26.04.1 LTS, 8 vCPU, 15 GiB RAM) running a Docker Compose stack

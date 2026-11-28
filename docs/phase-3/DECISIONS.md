@@ -1183,6 +1183,16 @@ implementation and targeted tests. Production activation and coverage acceptance
 separate approval and evidence. **OFF-VM BACKUP** and production disaster recovery remain pending.
 [Deployment procedure](../../deploy/runbooks/disaster-recovery.md#temporary-local-backup-od-02).
 
+- **Controlled activation preflight (2026-11-28):** The operator authorized Stage A for the
+  backup service only. Activation stopped before changes because the full application inventory
+  was absent. The old schedule remains active. Production activation requires a verified installed
+  file and image inventory, a protected image recovery bundle or equivalent evidence, and approval
+  naming backup candidate `d63b5fc`, digest
+  `sha256:52532d0baa8bb2da205bd6c7288db40e79e42f2d90edee014aee67509d20d3cf`,
+  and the host-tool OCI compatibility fix `4331e6d` under
+  [release governance](../GOVERNANCE.md#4-release-governance). No new backup or cleanup preview ran. API/dashboard deployment, destructive cleanup, off-VM
+  backup and production disaster recovery acceptance remain pending.
+
 <a id="od-03"></a>
 ### OD-03 · [P0] Host remote access on the production VM (M-04): remove the tool or keep it?
 
