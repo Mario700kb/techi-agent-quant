@@ -5,6 +5,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Read first: rules and current state  <!-- A2a.1 Stage 4: new section -->
 
 - **Agent operating rules** (safety, forbidden actions, secrets, evidence, git, tests, language): [AGENTS.md](AGENTS.md).
+- **Git workflow:** every task starts from `techi/development` on a temporary `task/*` branch in its own worktree; independent QA
+  before integration; operator approval before phase acceptance; `main` holds accepted releases only; historical branches are
+  never baselines ([AGENTS.md "Git workflow"](AGENTS.md#git-workflow-permanent-operator-direction-2026-11-28)).
 - **Governance** (locks, hold-out, research rules, releases, approvals, STOP gates, operator-only actions):
   [docs/GOVERNANCE.md](docs/GOVERNANCE.md). It wins over anything in this file.
 - **Current state:** [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).

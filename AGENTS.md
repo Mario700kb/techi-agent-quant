@@ -97,9 +97,38 @@ never copied into Git.
 - Report contradictions between sources instead of silently picking one.
 - Quote live-growing numbers (row counts, disk use) with their timestamp.
 
+## Git workflow (permanent; operator direction 2026-11-28)
+
+The repository has exactly **two permanent primary branches**:
+
+| Branch | Holds | Who changes it |
+|---|---|---|
+| `main` | **Accepted releases only.** Each one is accepted by the operator and recorded in `CHANGELOG.md` / `docs/RELEASE_STATUS.md` | A reviewed PR, after operator acceptance |
+| `techi/development` | The single active development baseline. Every task starts here | A reviewed PR from a task branch, after independent QA |
+
+How every task runs:
+
+1. **Start from `techi/development`.** Every task branch is cut from the current `techi/development` tip and nothing else.
+2. **One temporary task branch and one isolated worktree per agent or task.**
+   - Names: `task/<phase>-<short-slug>`, e.g. `task/b1-r641-f3-f4`.
+   - Location: `~/TECHI-Dev/tasks/<name>`.
+   - Never develop in the permanent worktree, a release line or a historical branch.
+3. **Independent QA precedes integration.**
+   - The reviewer did not author the change.
+   - It reviews the exact diff against the phase acceptance criteria.
+   - It runs only the minimum necessary tests named in `docs/PENDING.md`.
+4. **Operator approval is required** before a phase is accepted. A passing QA or CI run is not an approval.
+5. **Integration into `techi/development`:**
+   - a PR with a merge commit;
+   - no squash or rebase merge on shared branches, so commit hashes referenced in evidence stay valid;
+   - no force push, no history rewrite, no branch deletion without operator approval.
+6. **`main` receives accepted releases only,** through a PR from `techi/development` or a release branch. Production tags name the deployed commits (e.g. api, gateway).
+7. **Historical branches are not baselines.** `techi/v03*`, `techi/sf2*`, `techi/ea-proscalp-*`, `codex/*`, `techi/docs*` and similar are history: read-only, never extended, and never used as an active development base.
+8. **Temporary task worktrees** are removed only after their branch is merged and the operator approves the cleanup.
+
 ## Git rules
 
-- Commit or push only when the operator asks. Work on a feature branch, never directly on a release line.
+- Commit or push only when the operator asks. Work on a `task/*` branch cut from `techi/development` (see "Git workflow" above), never directly on `main`, `techi/development`, a release line or a historical branch.
 - **Never force-push, never rewrite history** (no `rebase -i`, `reset --hard` on shared refs, `filter-repo`, amend of
   pushed commits), never delete remote branches.
 - **Never push to `upstream`** (the original public project). Its push URL is disabled on purpose
