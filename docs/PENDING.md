@@ -487,7 +487,7 @@ Current decision status and scope are in [phase-3/DECISIONS.md](phase-3/DECISION
 | OD | Topic (short) | Pri | Phase(s) |
 |---|---|---|---|
 | OD-01 | Off-Mac source preservation | P0 | A2 P0 (substance executed by A2a.1 Stage 3; still OPEN) |
-| OD-02 | Off-VM backup target + retention | P0 | A2 P0 |
+| OD-02 | Temporary local full backup approved. Production activation and coverage, off-VM destination and production restore remain pending | P0 | A2 P0 |
 | OD-03 | Host remote access on the production VM (M-04) | P0 | A2 P0; A0 acceptance |
 | OD-04 | Host remote management + credential rotation (M-05) | P0 | A2 P0 |
 | OD-05 | AI-agent host privileges on production (M-06) | P0 | A2 P0 |

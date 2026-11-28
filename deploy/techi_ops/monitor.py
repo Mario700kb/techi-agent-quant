@@ -112,8 +112,8 @@ class Monitor:
         return Check("readiness", "crit", "; ".join(failed) or "not ready", data)
 
     # ------------------------------------------------------------------ backup
-    def backup(self, directory: Path, max_age_hours: float) -> Check:
-        report = BackupCtl(now=self.now()).status(directory, max_age_hours)
+    def backup(self, directory: Path, max_age_hours: float, *, full: bool = False) -> Check:
+        report = BackupCtl(now=self.now()).status(directory, max_age_hours, offsite=full, full_only=full)
         status = "ok" if report["fresh"] else ("crit" if not report.get("sets") or not report.get(
             "intact", True) else "warn")  # fmt: skip
         return Check("backup", status, str(report["detail"]),
@@ -252,7 +252,8 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
     parser.add_argument("--project-dir", default="/opt/techi")
     parser.add_argument("--env-file", default="/opt/techi/techi.env")
     parser.add_argument("--backup-dir", default="/var/backups/techi")
-    parser.add_argument("--backup-max-age-hours", type=float, default=7.0)
+    parser.add_argument("--backup-max-age-hours", type=float)
+    parser.add_argument("--backup-full", action="store_true", help="monitor full application backup sets")
     parser.add_argument("--disk", action="append", default=None, help="path to watch (repeat)")
     parser.add_argument("--log-window", default="15m")
     parser.add_argument("--state", help="state file for change-only alerts")
@@ -273,7 +274,11 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
         "containers": monitor.containers,
         "postgres": monitor.postgres,
         "readiness": monitor.readiness,
-        "backup": lambda: monitor.backup(Path(args.backup_dir), args.backup_max_age_hours),
+        "backup": lambda: monitor.backup(
+            Path(args.backup_dir),
+            args.backup_max_age_hours or (26.0 if args.backup_full else 7.0),
+            full=args.backup_full,
+        ),
         "disk": lambda: monitor.disk(args.disk or ["/", "/var/lib/docker"]),
         "memory": monitor.memory,
         "app_errors": lambda: monitor.app_errors(args.log_window),

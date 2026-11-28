@@ -138,91 +138,197 @@ enrolled (operators are in the DB) → NPM restored from its own backup (externa
 
 ## Temporary local backup (OD-02)
 
-Use the existing `techi-backup.service` and `techi-backup.timer`. Before changing the server,
-the operator confirms the existing private destination, available bytes there and in
-the staging tmpfs, server timezone, and active backup schedule (including any cron job).
-Set minimum free bytes for a complete new set with headroom in addition to the retained
-sets. Size the destination and staging independently using the last complete set, DB
-growth, state snapshot size and staging's temporary working copies.
+The existing service and timer run Full Application Backup at **03:00 UTC daily**, with
+persistent catch-up and a 26-hour freshness threshold (24 hours plus two hours of grace).
+The destination is `/var/backups/techi` on the existing local LVM. Full sets use a timestamp
+subdirectory. A set becomes visible by atomic rename after AGE encryption and SHA-256
+verification. Cleanup previews initially. When enabled, cleanup verifies and removes only
+expired full sets after a newly verified backup. It preserves at least two verified sets.
+Legacy files, rollback archives, incomplete sets and unknown directory contents stay in place.
 
-The `pg_dump` custom format uses its default compression. The same set includes the
-API state snapshot and an age-encrypted gzip archive of the site's Compose environment file.
-Keep file-backed credentials and recovery identities under their existing custody procedure.
-Restore the environment archive into private scratch storage for review. Checked-in
-Compose and application configuration are recoverable from the recorded release commit.
+### Inventory and release recovery
 
-The following commands assume the operator has confirmed that the existing units are
-the named TECHI units. Set `source` to the verified, clean checkout holding this change,
-`project` and `env_file` to the active Compose deployment, `compose_project` and
-`overlays` to its exact Compose project name and ordered overlay filenames, `destination`
-and `recipients` to the approved existing paths, and `staging_bytes` and `destination_bytes`
-to the confirmed minimum free bytes. The latter values must be positive integers.
+Before activation, verify the existing mount and staging free space, active unit, Compose
+project and overlays, and the actual running image IDs. Set positive destination and
+staging byte budgets from the measured dump, configuration and state sizes plus growth and
+working-copy headroom. The previous empty API state snapshot is insufficient for coverage.
+Complete this inventory against the installed release and compare every captured item
+against its recovery use before accepting Full Application Backup.
+
+Prepare a root-owned inventory file `$inventory` using this shape. Each file entry is an
+absolute canonical regular file. List the exact files needed by the installed system.
+
+```json
+{
+  "files": {
+    "application": ["/path/to/application-settings"],
+    "scheduler": ["/path/to/effective-scheduler-settings"],
+    "gateway": ["/path/to/gateway-config", "/path/to/required-gateway-state"],
+    "systemd": ["/path/to/backup.service", "/path/to/backup.timer", "/path/to/unit-drop-in"],
+    "proxy": ["/path/to/effective-proxy-config"],
+    "firewall": ["/path/to/active-firewall-policy"],
+    "persistent": ["/path/to/required-persistent-application-file"]
+  },
+  "release": {
+    "version": "<installed release>",
+    "commit": "<40-character installed commit>",
+    "images": {
+      "api": "<image ID>",
+      "postgres": "<image ID>",
+      "proxy": "<image ID>",
+      "mt5": "<image ID>",
+      "backup": "<scoped backup image ID>"
+    },
+    "recovery_file": "/path/to/recovery-descriptor.json"
+  }
+}
+```
+
+Include every additional active application image. The inventory covers host scheduler and
+service overrides, gateway persistent configuration and state outside the API volume,
+proxy includes and effective firewall policy. Scheduler settings held in PostgreSQL are
+also covered by the database dump. The runner adds the active Compose files and environment
+file, PostgreSQL globals with roles and no role passwords, the full database with ACLs and
+ownership, and the API state snapshot. Encrypted PostgreSQL credential-store rows require
+the separately held application KEK. Keep file-backed credentials, backup decryption keys
+and other private keys in their existing separate custody. Exclude datasets, logs unrelated
+to recovery, Wine caches, temporary files and rollback archives from the inventory.
+Quiesce or use supported exports for mutable persistent configuration files if necessary.
+
+Keep one protected image bundle per installed image set outside nightly retention, preferably
+on independent operator-controlled storage. Prepare it once with these commands on a trusted
+machine where the inventoried images are available. `archive` must be a new absolute path in
+an existing protected directory. Set `tools` to the verified checkout or staged host-tool root.
+Keep the image bundle outside the inventory file list.
+
+```bash
+umask 077
+mapfile -t image_ids < <(jq -r '.release.images[]' "$inventory")
+test ! -e "$archive"
+docker image save -o "$archive" "${image_ids[@]}"
+digest=$(sha256sum "$archive" | cut -d' ' -f1)
+jq --arg archive "$archive" --arg sha "$digest" \
+  '{archive:$archive, sha256:$sha, images:.release.images}' "$inventory" > "$recovery_descriptor"
+"$tools/deploy/bin/techi-backupctl" verify-release --inventory "$inventory"
+```
+
+Keep the protected archive and descriptor accessible to the backup host for inventory validation.
+Test `docker image load -i "$archive"` on the isolated recovery host and compare image IDs.
+Review archive storage capacity separately from the 15 GB backup LVM. For an independently
+managed MT5 gateway, compare its installed ID directly with the inventory before acceptance.
+Prepare a new bundle and descriptor when the installed image set changes.
+
+Restore on scratch infrastructure under the isolated drill above. Verify the full manifest,
+decrypt into private tmpfs, inspect the configuration inventory and apply roles/grants to a
+fresh scratch cluster. Review conflicts with its bootstrap role before applying globals.
+Use `pg_restore --exit-on-error --dbname=<scratch-db> <dump>` with the recovered roles
+in place to retain ownership and ACLs. Restore credentials separately and mount persistent
+state in its inventoried locations. Verify audit anchor, row counts, effective scheduler,
+gateway, service and network settings. The older restore job deliberately omits ownership
+and ACLs and is unsuitable for proving the full permission restore.
+
+### Backup-only deployment and rollback
+
+This procedure requires written production approval naming the scoped host-tool commit and image
+digest. Build a backup image from the accepted backup image source with only the
+`docker/backup/backup.sh` patch. Use the installed PostgreSQL 18.7 Alpine base by verified
+digest and the existing release tool (`release.py build --image backup --postgres-image
+"$postgres_ref" --out "$release_dir" --scan-with "$grype"`). Load only the verified backup
+image using the existing release procedure. Pin `TECHI_BACKUP_IMAGE` in a private **copy**
+of the deployed Compose environment file for this service. Preserve the original and the
+existing active project and overlay order. Use the scoped environment copy as `env_file`.
+Record the actual gateway configuration and any independently managed gateway.
+
+Set `source` to the verified checkout for these host tools, `project` to the active project,
+`compose_project` to the active Compose project name, `overlays` to its exact ordered
+filenames, `mountpoint` to the verified LVM mount point, and `recipients` to the existing
+public recipient file. Supply `inventory`, `staging_bytes` and `destination_bytes`
+from preflight. Save the existing service and timer drop-ins for rollback. These
+commands stage tools without changing the deployed application checkout.
 
 ```bash
 sudo systemctl list-timers --all techi-backup.timer
 sudo systemctl show techi-backup.service -p ActiveState -p FragmentPath -p DropInPaths
-timedatectl show --property=Timezone
-sudo df -B1 -- "$destination" "$staging"
-sudo findmnt --target "$destination"
-sudo findmnt --target "$staging"
-
-# Install the host backup tools alongside the deployed checkout.
+sudo findmnt --target /var/backups/techi
+sudo df -B1 -- /var/backups/techi /run
 tools=/opt/techi-backup-tools
 sudo install -d -m 0755 "$tools/deploy/bin" "$tools/deploy/techi_ops"
 sudo install -m 0644 "$source/deploy/__init__.py" "$tools/deploy/"
 sudo install -m 0644 "$source"/deploy/techi_ops/*.py "$tools/deploy/techi_ops/"
 sudo install -m 0755 "$source/deploy/bin/techi-backup-run" \
-  "$source/deploy/bin/techi-backupctl" "$tools/deploy/bin/"
-
-sudo env TECHI_BACKUP_MODE=local TECHI_SEALED_DIR="$destination" \
+  "$source/deploy/bin/techi-backupctl" "$source/deploy/bin/techi-healthcheck" "$tools/deploy/bin/"
+sudo install -d -o root -g 10001 -m 2750 /var/lib/techi-backup-status
+sudo chmod 2750 /var/lib/techi-backup-status
+sudo "$tools/deploy/bin/techi-backupctl" verify-release --inventory "$inventory"
+sudo env TECHI_BACKUP_MODE=full TECHI_SEALED_DIR=/var/backups/techi \
+  TECHI_BACKUP_VOLUME="$mountpoint" TECHI_BACKUP_INVENTORY="$inventory" \
   TECHI_PROJECT_DIR="$project" TECHI_ENV_FILE="$env_file" \
   COMPOSE_PROJECT_NAME="$compose_project" TECHI_COMPOSE_OVERLAYS="$overlays" \
-  TECHI_AGE_RECIPIENTS="$recipients" TECHI_OFFSITE_DIR= TECHI_OFFSITE_MOUNT= \
-  TECHI_LOCAL_MIN_STAGING_BYTES="$staging_bytes" \
-  TECHI_LOCAL_MIN_FREE_BYTES="$destination_bytes" \
+  TECHI_AGE_RECIPIENTS="$recipients" TECHI_LOCAL_MIN_STAGING_BYTES="$staging_bytes" \
+  TECHI_LOCAL_MIN_FREE_BYTES="$destination_bytes" TECHI_OFFSITE_DIR= TECHI_OFFSITE_MOUNT= \
   "$tools/deploy/bin/techi-backup-run" --dry-run
 
 sudo install -d -m 0755 /etc/systemd/system/techi-backup.service.d \
   /etc/systemd/system/techi-backup.timer.d
-sudo tee /etc/systemd/system/techi-backup.service.d/90-local-policy.conf >/dev/null <<UNIT
+sudo tee /etc/systemd/system/techi-backup.service.d/91-full-policy.conf >/dev/null <<UNIT
 [Service]
 ExecStart=
 ExecStart=$tools/deploy/bin/techi-backup-run --execute
-ReadWritePaths="$destination"
-Environment="TECHI_BACKUP_MODE=local" "TECHI_SEALED_DIR=$destination"
+RuntimeDirectory=techi-full-backup
+RuntimeDirectoryMode=0700
+ReadWritePaths=/var/lib/techi-backup-status
+Environment="TECHI_BACKUP_MODE=full" "TECHI_SEALED_DIR=/var/backups/techi"
+Environment="TECHI_BACKUP_VOLUME=$mountpoint" "TECHI_BACKUP_INVENTORY=$inventory"
 Environment="TECHI_PROJECT_DIR=$project" "TECHI_ENV_FILE=$env_file"
 Environment="COMPOSE_PROJECT_NAME=$compose_project" "TECHI_COMPOSE_OVERLAYS=$overlays"
 Environment="TECHI_AGE_RECIPIENTS=$recipients" "TECHI_OFFSITE_DIR=" "TECHI_OFFSITE_MOUNT="
 Environment="TECHI_LOCAL_MIN_STAGING_BYTES=$staging_bytes" "TECHI_LOCAL_MIN_FREE_BYTES=$destination_bytes"
+Environment="TECHI_FULL_BACKUP_STAGING=/run/techi-full-backup" "TECHI_BACKUP_PRUNE=0"
 UNIT
-sudo tee /etc/systemd/system/techi-backup.timer.d/90-local-policy.conf >/dev/null <<'UNIT'
-[Timer]
-OnCalendar=
-OnCalendar=*-*-* 03:00:00
-AccuracySec=1s
-RandomizedDelaySec=0
-Persistent=false
-UNIT
+sudo install -m 0644 "$source/deploy/systemd/techi-backup-full.timer.conf" \
+  /etc/systemd/system/techi-backup.timer.d/91-full-policy.conf
 sudo systemd-analyze verify techi-backup.service techi-backup.timer
 sudo systemctl daemon-reload
 sudo systemctl enable techi-backup.timer
 sudo systemctl restart techi-backup.timer
+sudo systemctl start techi-backup.service
+sudo journalctl -u techi-backup.service -n 50 --no-pager
+sudo "$tools/deploy/bin/techi-backupctl" status --dir /var/backups/techi --full
 sudo systemctl list-timers --all techi-backup.timer
 ```
 
-Use the inspected staging path for `staging`. Retain the existing unit configuration for
-rollback. The timer does not catch up missed runs during installation. Leave the backup
-service unstarted during configuration. Each scheduled run checks space before dumping,
-verifies the exact new set, then prunes verified sets older than five days with a two-set
-recovery floor. A failed run leaves older sets in place and reports the failed step and
-nonzero exit status to the service journal.
+Timer catch-up and the manual start both use preview-only cleanup. Confirm the exact
+manifest from the journal or latest full-set status with `techi-backupctl verify --manifest
+"$manifest"`. On the isolated restore host inspect the encrypted configuration archive and compare
+coverage against the approved inventory. Check journal and dashboard status plus the next UTC
+execution and trading locks. Approve and enable deletion only after the preview and coverage
+review. Then install a later service drop-in with `[Service]` and
+`Environment=TECHI_BACKUP_PRUNE=1`, and run `sudo systemctl daemon-reload`. Adjust the existing
+healthcheck command to use the staged host tool and `--backup-full --backup-dir /var/backups/techi`
+with its existing notification arguments. The full mode switches it to 26 hours.
+
+For backup rollback, stop the timer and wait for an in-progress backup to end. Move
+`91-full-policy.conf` and any later cleanup override out of the unit drop-in directories
+and restore the previous unit files. Run `sudo systemctl daemon-reload` and
+`sudo systemctl restart techi-backup.timer`. Keep all existing and new sets in place.
+
+### Separate dashboard deployment
+
+Port the API route, API settings and permission registration, dashboard changes and the
+optional `compose.onprem.backup-status.yaml` overlay onto the accepted deployed API
+release. Verify the scoped diff and the migration head. Build and scan from a clean scoped
+release commit under release governance. After separate authorization pin the approved API
+image and add the metadata overlay to the existing Compose overlay list. The only new mount
+is the dedicated read-only status directory. With `compose` as the exact Compose argv
+array including that overlay, run:
 
 ```bash
-sudo journalctl -u techi-backup.service -n 50 --no-pager
-sudo /opt/techi-backup-tools/deploy/bin/techi-backupctl status \
-  --dir "$destination" --max-age-hours 26
+sudo "${compose[@]}" up -d --no-deps --no-build --pull never api
 ```
 
-If the existing healthcheck watches backup age, update its existing arguments to use
-`--backup-dir "$destination" --backup-max-age-hours 26` and retain its notification
-settings. Production restore and off-VM copy remain pending.
+Verify the authenticated Backup & Recovery page, the trading locks and the unchanged
+schema revision. To roll back, restore the prior API image pin and overlay list and
+repeat that command for `api`. The backup timer keeps operating independently.
+
+Production activation, full application coverage acceptance, off-VM backup and production
+disaster recovery acceptance remain pending.

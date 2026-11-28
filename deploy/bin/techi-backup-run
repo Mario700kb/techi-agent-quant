@@ -31,6 +31,12 @@ OFFSITE_MOUNT="${TECHI_OFFSITE_MOUNT:-$OFFSITE}"
 MODE="${TECHI_BACKUP_MODE:-legacy}"
 case "$MODE" in
   legacy) ;;
+  full)
+    if [ "$EXECUTE" = 1 ]; then
+      exec "$HERE/techi-backupctl" full-run --execute
+    fi
+    exec "$HERE/techi-backupctl" full-run
+    ;;
   local)
     if [ -z "${TECHI_SEALED_DIR:-}" ] || [ -n "$OFFSITE" ] || [ -n "$OFFSITE_MOUNT" ]; then
       echo "techi-backup-run: REFUSED: local mode requires an explicit local destination and empty off-VM settings" >&2

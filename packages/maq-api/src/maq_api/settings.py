@@ -268,6 +268,7 @@ class ApiSettings:
     event_retention: int = 20_000
     snapshot_retention: int = 50_000
     static_dir: Path | None = None
+    backup_status_file: Path | None = None
     # MAQ_API_DATABASE_URL or its _FILE was set (False: the SQLite default is in use).
     database_url_configured: bool = False
     db_connect_timeout: int = 5
@@ -428,6 +429,9 @@ class ApiSettings:
             event_retention=_int(env, "MAQ_API_EVENT_RETENTION", 20_000, 100, 10_000_000),
             snapshot_retention=_int(env, "MAQ_API_SNAPSHOT_RETENTION", 50_000, 100, 10_000_000),
             static_dir=static if static.is_dir() else None,
+            backup_status_file=(
+                Path(status_file) if (status_file := env.get("MAQ_BACKUP_STATUS_FILE")) else None
+            ),
             database_url_configured=database.value is not None,
             db_connect_timeout=_int(env, "MAQ_API_DB_CONNECT_TIMEOUT", 5, 1, 60),
             binance_enabled=env.get("MAQ_BINANCE_ENABLED", "0") == "1",

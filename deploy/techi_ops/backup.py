@@ -177,7 +177,7 @@ class Ctl:
 
     # ------------------------------------------------------------------ seal
     def seal(self, staging: Path, out: Path, recipients_file: Path,
-             age_path: str | None = None, *, local_policy: bool = False) -> dict[str, Any]:  # fmt: skip
+             age_path: str | None = None, *, local_policy: bool = False, full: bool = False) -> dict[str, Any]:  # fmt: skip
         require_private_dir(staging, "staging directory")
         require_private_dir(out, "backup directory")
         recipients = load_recipients(recipients_file)
@@ -193,7 +193,7 @@ class Ctl:
         if not anchor_file.is_file():
             raise Refused(f"{anchor_file.name} is missing (the audit anchor is part of the set)")
         config = staging / f"techi-config-{stamp}.tar.gz"
-        if local_policy and (not states or not config.is_file()):
+        if (local_policy or full) and (not states or not config.is_file()):
             raise Refused("local backup needs both the state snapshot and configuration archive")
         payloads = [dump, *states]
         if config.is_file():
@@ -239,6 +239,8 @@ class Ctl:
                 "entries": entries, "anchor": anchor, "anchor_file": anchor_copy.name,
                 "recipients": [_fingerprint(r) for r in recipients], "age_version": version,
             }  # fmt: skip
+            if full:
+                manifest["backup_type"] = "full-application"
             write_exclusive(manifest_path, (dump_json(manifest) + "\n").encode())
             written.append(manifest_path)
             self.verify(manifest_path)
@@ -354,7 +356,7 @@ class Ctl:
 
     # ------------------------------------------------------------------ prune
     def prune(self, directory: Path, keep_last: int, keep_days: int, apply: bool = False,
-              confirm: str | None = None, *, offsite: bool = False) -> dict[str, Any]:  # fmt: skip
+              confirm: str | None = None, *, offsite: bool = False, full_only: bool = False) -> dict[str, Any]:  # fmt: skip
         """Retention over VERIFIED sets only (R5-D P1-2).
 
         * Every set is verified (``verify``: SHA-256, age structure, anchor, own file names,
@@ -375,6 +377,8 @@ class Ctl:
             stamp = MANIFEST.match(path.name).group(1)  # type: ignore[union-attr]
             try:
                 manifest = load_set(path)
+                if full_only and manifest.get("backup_type") != "full-application":
+                    continue
                 self.verify(path)
                 if offsite and {p.name for p in path.parent.iterdir()} != set(
                     set_files(manifest, path.name)
@@ -405,21 +409,41 @@ class Ctl:
         if candidates and len(valid) - len(candidates) < keep_last:  # defence in depth
             raise Refused("refusing: fewer than keep_last verified sets would remain")
         deleted = []
+        reclaimed = 0
         for path, manifest in candidates:
             self.verify(path)  # again, right before deleting: any doubt stops the run
+            size = sum((path.parent / name).stat().st_size
+                       for name in set_files(manifest, path.name))
+            if full_only:
+                names = set_files(manifest, path.name)
+                if {p.name for p in path.parent.iterdir()} != set(names):
+                    raise Refused("full set contains unexpected files")
+                quarantine = Path(tempfile.mkdtemp(dir=directory, prefix=".expired-"))
+                retired = quarantine / path.parent.name
+                path.parent.rename(retired)
+                for name in names:
+                    (retired / name).unlink()
+                retired.rmdir()
+                quarantine.rmdir()
+                deleted.append({"set": manifest["stamp"], "files": names})
+                reclaimed += size
+                continue
             for name in set_files(manifest, path.name)[1:]:
                 (path.parent / name).unlink()
             path.unlink()  # manifest last: a half-pruned set stays listed (and invalid)
             if offsite:
                 path.parent.rmdir()
             deleted.append({"set": manifest["stamp"], "files": set_files(manifest, path.name)})
-        return {"dry_run": False, **report, "deleted": deleted}
+            reclaimed += size
+        return {"dry_run": False, **report, "deleted": deleted, "reclaimed_bytes": reclaimed}
 
     # ------------------------------------------------------------------ status
     def status(
-        self, directory: Path, max_age_hours: float, *, offsite: bool = False
+        self, directory: Path, max_age_hours: float, *, offsite: bool = False, full_only: bool = False
     ) -> dict[str, Any]:
         manifests = list_manifests(directory, offsite) if directory.is_dir() else []
+        if full_only:
+            manifests = [p for p in manifests if p.is_file() and not p.is_symlink()]
         if not manifests:
             return {"fresh": False, "sets": 0, "detail": "no sealed backup set"}
         newest = manifests[-1]
@@ -430,7 +454,7 @@ class Ctl:
             age_hours = None
         try:
             self.verify(newest)
-            intact = True
+            intact = not full_only or load_set(newest).get("backup_type") == "full-application"
         except (OpsError, OSError, ValueError):
             intact = False
         fresh = intact and age_hours is not None and 0 <= age_hours <= max_age_hours
@@ -699,6 +723,8 @@ def load_set(path: Path) -> dict[str, Any]:
             states += 1
             continue
         raise OpsError(f"{path.name} lists an unsafe or foreign file name")
+    if manifest.get("backup_type") == "full-application" and (states != 1 or configs != 1):
+        raise OpsError("full application backup is missing required components")
     if dumps != 1 or states > 1 or configs > 1:
         raise OpsError(
             f"{path.name}: expected one dump and at most one state and configuration archive"
@@ -720,6 +746,10 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
     parser = argparse.ArgumentParser(prog="techi-backupctl", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
     sub = parser.add_subparsers(dest="command", required=True)
+    full = sub.add_parser("full-run")
+    full.add_argument("--execute", action="store_true")
+    recovery = sub.add_parser("verify-release")
+    recovery.add_argument("--inventory", required=True)
     s = sub.add_parser("seal")
     s.add_argument("--staging", required=True)
     s.add_argument("--out", required=True)
@@ -766,12 +796,23 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
     p.add_argument("--mount", help="refuse if this off-VM filesystem is not mounted")
     st = sub.add_parser("status")
     st.add_argument("--dir", required=True)
-    st.add_argument("--max-age-hours", type=float, default=7.0)
+    st.add_argument("--max-age-hours", type=float)
+    st.add_argument("--full", action="store_true", help="check full application sets")
     st.add_argument("--offsite", action="store_true", help="use the off-VM set directory layout")
     st.add_argument("--mount", help="refuse if this off-VM filesystem is not mounted")
     args = parser.parse_args(argv)
     ctl = ctl or Ctl()
     try:
+        if args.command == "full-run":
+            from deploy.techi_ops.full_backup import run_full
+
+            return run_full(ctl, execute=args.execute)
+        if args.command == "verify-release":
+            from deploy.techi_ops.full_backup import verify_release
+
+            verify_release(Path(args.inventory))
+            print("Release archive checksums and image identifiers verified.")
+            return 0
         if args.command == "seal":
             result = ctl.seal(Path(args.staging), Path(args.out), Path(args.recipients), args.age,
                               local_policy=args.local_policy)  # fmt: skip
@@ -804,7 +845,8 @@ def main(argv: list[str] | None = None, ctl: Ctl | None = None) -> int:
             directory = Path(args.dir)
             if args.mount:
                 require_backup_mount(directory, Path(args.mount))
-            result = ctl.status(directory, args.max_age_hours, offsite=args.offsite)
+            result = ctl.status(directory, args.max_age_hours or (26 if args.full else 7),
+                                offsite=args.offsite or args.full, full_only=args.full)  # fmt: skip
             print(dump_json(result))
             return EXIT_OK if result["fresh"] else 1
     except OpsError as error:

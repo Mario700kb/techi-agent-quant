@@ -2164,3 +2164,39 @@ export interface HoldAnalytics {
 }
 
 export type SchedulerChanges = Partial<SchedulerSettings> & { apply_profile?: string };
+
+export type BackupStatus = "SUCCESS" | "RUNNING" | "FAILED" | "STALE" | "NEVER_RUN" | "UNKNOWN";
+export type CleanupStatus = "SUCCESS" | "NOTHING_TO_DELETE" | "FAILED" | "SKIPPED" | "RUNNING" | "NEVER_RUN" | "UNKNOWN";
+
+export interface BackupAttempt {
+  status: BackupStatus;
+  attempted_at: string | null;
+  succeeded_at: string | null;
+  duration_seconds: number | null;
+  size_bytes: number | null;
+  integrity: "VERIFIED" | "FAILED" | null;
+  encrypted: boolean | null;
+  reason: string | null;
+}
+
+export interface BackupView {
+  backup: BackupAttempt;
+  cleanup: {
+    status: CleanupStatus;
+    attempted_at: string | null;
+    succeeded_at: string | null;
+    removed_sets: number | null;
+    reclaimed_bytes: number | null;
+    reason: string | null;
+  };
+  backup_type: "FULL_APPLICATION" | null;
+  location: "LOCAL" | null;
+  capacity_bytes: number | null;
+  used_bytes: number | null;
+  retained_sets: number | null;
+  next_at: string | null;
+  history: BackupAttempt[];
+  retention_days: number;
+  minimum_verified_sets: number;
+  freshness_hours: number;
+}

@@ -16,7 +16,14 @@ anchor="$(psql -X -At -v ON_ERROR_STOP=1 -c "
   SELECT CASE WHEN to_regclass('public.config_audit_events') IS NULL THEN 'absent'
     ELSE coalesce((SELECT id || ' ' || hash FROM config_audit_events ORDER BY id DESC LIMIT 1),
                   'empty') END")"
-pg_dump --format=custom --no-owner --no-privileges --file="$work"
+if [ "${TECHI_FULL_BACKUP:-0}" = 1 ]; then
+  # Keep ownership and ACLs for scratch reconstruction. Role credentials stay in custody.
+  pg_dumpall --globals-only --no-role-passwords --file=/work/postgres-roles.sql
+  pg_dump --format=custom --file="$work"
+  cp /work/postgres-roles.sql /backups/postgres-roles.sql
+else
+  pg_dump --format=custom --no-owner --no-privileges --file="$work"
+fi
 pg_restore --list "$work" > /dev/null          # the dump is readable
 sha256sum "$work" | sed "s#/work/##" > "/backups/techi-${stamp}.dump.sha256"
 cp "$work" "/backups/techi-${stamp}.dump"

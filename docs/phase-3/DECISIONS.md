@@ -1174,11 +1174,13 @@ granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS.
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D09, A2-D7, OD-A6-5, D-A8-05).
 - **Context (2026-11-28):** Production database backups still sit on the same virtual disk as the database (M-02). The A2a.1 external disk holds Mac-side source and documents; whether it holds any production backup set is NOT VERIFIED. An earlier operator deferral of the off-VM copy ("until we have a final", 2026-11-17) exists *(memory only)*.
-- **Status: TEMPORARY LOCAL BACKUP APPROVED.** On 2026-11-28 the operator approved a daily
-03:00 server-local backup on existing server storage with five-day retention and verified
-replacement before pruning. Confirm the destination, free space and current scheduler with the
-operator before production activation. QNAP and cloud are deferred until software development
-is complete. **OFF-VM BACKUP** and production disaster recovery acceptance remain pending.
+- **Status: TEMPORARY LOCAL BACKUP APPROVED.** On 2026-11-28 the operator approved the
+final temporary policy: Full Application Backup to `/var/backups/techi` nightly at 03:00 UTC,
+five days of retention with verified cleanup and a two-set floor, plus read-only backup and
+cleanup monitoring in the existing dashboard. This supersedes the earlier temporary schedule.
+QNAP and cloud are deferred until software development is complete. The approval covers
+implementation and targeted tests. Production activation and coverage acceptance require
+separate approval and evidence. **OFF-VM BACKUP** and production disaster recovery remain pending.
 [Deployment procedure](../../deploy/runbooks/disaster-recovery.md#temporary-local-backup-od-02).
 
 <a id="od-03"></a>

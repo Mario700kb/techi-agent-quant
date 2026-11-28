@@ -170,3 +170,19 @@ checkout runs without release metadata display an unknown release.
 
 UI-1 is implemented on `task/a8-ui1-control-state` for local review. OD-26 release acceptance
 and deployment remain pending.
+
+
+## Backup & Recovery
+
+System Health reads authenticated `GET /api/v1/backup-status`. The API reads the sanitized
+host status directory using the optional read-only Compose overlay. The mount contains only
+status data. The service atomically replaces the record after each backup and cleanup stage.
+
+Backup and cleanup results are independent. A prior success cannot mask a failed attempt.
+Missing or unreadable metadata displays UNKNOWN. A verified backup becomes stale after
+26 hours, and an abandoned RUNNING record becomes UNKNOWN after 35 minutes. The next time
+comes from the systemd timer. History shows the 30 latest recorded backup outcomes.
+
+The panel reports capacity, size, retention and cleanup results. It provides no backup,
+deletion, restore or execution controls. See the
+[OD-02 rollout and recovery procedure](../../deploy/runbooks/disaster-recovery.md#temporary-local-backup-od-02).

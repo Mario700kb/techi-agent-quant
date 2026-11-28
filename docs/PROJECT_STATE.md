@@ -48,12 +48,20 @@ acceptance covers development integration.
 
 ### Temporary local backup (OD-02)
 
-**TEMPORARY LOCAL BACKUP APPROVED** on 2026-11-28. Local backup mode exists in source.
-It uses the existing backup timer and retains verified sets for five days, with the newest
-two verified sets kept as a recovery floor. Production activation is pending confirmation
-of the directory, available space and current schedule. OFF-VM BACKUP and production
-disaster recovery acceptance remain pending. Targeted backup and deploy-kit tests had
-111 passes on macOS. The two tmpfs-dependent cases passed in an isolated Linux container.
+**TEMPORARY LOCAL BACKUP APPROVED** on 2026-11-28. Full Application Backup and the
+read-only Backup & Recovery dashboard section exist in source. The policy is daily at
+03:00 UTC on the existing backup timer, local destination `/var/backups/techi`, five-day
+retention and a two-set minimum. The runtime state snapshot was reported empty by the
+operator. The full runner also requires a populated explicit inventory, database globals
+and release recovery evidence. The production inventory, real image bundle, full backup and
+permission-preserving restore remain NOT VERIFIED. Cleanup starts in preview mode.
+
+Targeted verification passed 146 Python tests on macOS, both tmpfs cases in isolated
+Linux and seven dashboard tests. A separate isolated PostgreSQL 18.7 dump contained the
+synthetic database role and table ACL, with a matching SHA-256.
+
+The host service and API/dashboard update require separate deployment approval. OFF-VM BACKUP
+and production disaster recovery acceptance remain pending.
 [Deployment procedure](../deploy/runbooks/disaster-recovery.md#temporary-local-backup-od-02).
 
 ## 2. Production: v03.5.0 (deployed 2026-11-26)

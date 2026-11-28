@@ -1,0 +1,12 @@
+# Optional read-only adapter for the Backup & Recovery page.
+services:
+  api:
+    environment:
+      MAQ_BACKUP_STATUS_FILE: /run/techi-backup-status/status.json
+    volumes:
+      - type: bind
+        source: /var/lib/techi-backup-status
+        target: /run/techi-backup-status
+        read_only: true
+        bind:
+          create_host_path: false

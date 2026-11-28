@@ -113,8 +113,8 @@ retention under [OD-02](../docs/phase-3/DECISIONS.md#od-02). NPM has its own bac
 procedure (D-53).
 
 OD-02 authorizes the [temporary local mode](runbooks/disaster-recovery.md#temporary-local-backup-od-02)
-at 03:00 server-local time. The runbook includes the timer override, capacity checks and five-day
-retention. The destination and active schedule require operator confirmation.
+at 03:00 UTC. The runbook covers the inventory, separate release-image recovery, timer and
+capacity checks, five-day retention and dashboard status. Production activation requires approval.
 
 Wave 1 rehearsed the [isolated recovery path](runbooks/disaster-recovery.md#4-isolated-off-vm-restore-drill)
 with a synthetic PostgreSQL backup and network-disabled local containers. The source
