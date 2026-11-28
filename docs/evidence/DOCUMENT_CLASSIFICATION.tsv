@@ -1,0 +1,327 @@
+# A2a.1 Stage 4 Agent 6: per-document classification of the 324 documents outside Git under work/ (2026-11-28).
+# Columns: path (relative to work/) | classification | reason | pattern counts (pattern ids, values never shown) | gitleaks findings (--redact=100) | sha256 (first 16 hex; "-" = not opened by rule)
+path	classification	reason	pattern_counts	gitleaks	sha256_16
+a0-full-system-audit/00_A0_EXECUTIVE_SUMMARY.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-RDT=2;P-SUDO=2	0	cbcaf2e7ddbd3275
+a0-full-system-audit/01_VERIFIED_SYSTEM_INVENTORY.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-IP=15;P-LAN=10;P-CLOUD=1;P-RDT=4;P-RMM=1	0	18c63e5edbe6161b
+a0-full-system-audit/02_HISTORICAL_PHASE_RECOVERY_MATRIX.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-IP=1;P-LAN=1;P-CLOUD=1;P-RDT=4;P-SUDO=1;P-RMM=1	0	32af33399d803984
+a0-full-system-audit/03_CORE_PLATFORM_AUDIT.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-IP=1;P-LAN=1;P-UH=1	0	3fb21320949b6b46
+a0-full-system-audit/04_AI_ENGINE_AND_PAPER_AUDIT.md	REQUIRES_OPERATOR_DECISION	A0 raw audit, 0 pattern hits; raw audits not published by default	0	0	d5c65b60a90eecc8
+a0-full-system-audit/05_STRATEGY_FACTORY_AND_LEARNING_AUDIT.md	REQUIRES_OPERATOR_DECISION	A0 raw audit, 0 pattern hits; raw audits not published by default	0	0	f27aecee9e1fddb8
+a0-full-system-audit/06_WINDOWS_MT5_INTEGRATION_AUDIT.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-IP=1	0	3a565b2aa1770739
+a0-full-system-audit/07_SECURITY_RISK_AND_GOVERNANCE_AUDIT.md	RESTRICTED_LOCAL	A0 restricted / full infra detail	P-IP=17;P-LAN=14;P-RDT=17;P-SUDO=6;P-UH=1	0	8916b73730ce9aae
+a0-full-system-audit/08_DASHBOARD_AND_UX_AUDIT.md	REQUIRES_OPERATOR_DECISION	A0 raw audit, 0 pattern hits; raw audits not published by default	0	0	327666befa89b1d7
+a0-full-system-audit/09_INFRASTRUCTURE_DEVOPS_AND_RELEASE_AUDIT.md	RESTRICTED_LOCAL	A0 restricted / full infra detail	P-IP=14;P-LAN=9;P-CLOUD=5;P-SUDO=1;P-RMM=2	0	62209649939994e9
+a0-full-system-audit/10_V0350_V0351_RELEASE_COMPARISON.md	REQUIRES_OPERATOR_DECISION	A0 raw audit, 0 pattern hits; raw audits not published by default	0	0	f2ae596a84b56130
+a0-full-system-audit/11_AS_IS_ARCHITECTURE.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-RDT=2;P-SUDO=2	0	77e17a8fb3bf1b52
+a0-full-system-audit/12_TO_BE_ARCHITECTURE.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-RDT=1	0	83d1c279a311249e
+a0-full-system-audit/13_WINDOWS_RESEARCH_VM_SETUP_PLAN.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-IP=1	0	1e6923c2034150d7
+a0-full-system-audit/14_WINDOWS_WORKER_POC_DESIGN.md	REQUIRES_OPERATOR_DECISION	A0 raw audit, 0 pattern hits; raw audits not published by default	0	0	ac9e3b8561871892
+a0-full-system-audit/15_STRATEGY_LEARNING_LOOP_V2_DESIGN.md	REQUIRES_OPERATOR_DECISION	A0 raw audit, 0 pattern hits; raw audits not published by default	0	0	f1b828769f79317c
+a0-full-system-audit/16_MASTER_DEVELOPMENT_ROADMAP.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-RDT=2	0	2b73a1f126bb1d83
+a0-full-system-audit/17_DEPENDENCY_AND_CRITICAL_PATH_MATRIX.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-RDT=1;P-SUDO=1	0	1f7e2070e36692f2
+a0-full-system-audit/18_RISK_AND_TECHNICAL_DEBT_REGISTER.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-RDT=17;P-SUDO=4	0	15c1cee045ea96cb
+a0-full-system-audit/19_OPERATOR_DECISION_REGISTER.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-RDT=1;P-SUDO=2	0	2eea7309d9d1babf
+a0-full-system-audit/20_INDEPENDENT_QA_REPORT.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-IP=1;P-LAN=1;P-RDT=10;P-SUDO=2;P-RMM=1;P-KEY=1;P-UH=1	0	8c225e936ca1ee5f
+a0-full-system-audit/21_A0_FINAL_ACCEPTANCE_REPORT.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-RDT=5	0	71938d51f0005c6e
+a0-full-system-audit/A0_AGENT_BRIEF.md	REQUIRES_REDACTION	A0 raw audit with infra, IPv4 or credential-status detail	P-IP=1;P-LAN=1;P-SUDO=1;P-RMM=1;P-UH=1	0	6b5f9e4672fa45ff
+a0-full-system-audit/TECHI_A0_ARCHITECTURE_AUDIT_ROADMAP.pdf	RESTRICTED_LOCAL	A0 restricted / full infra detail	not scanned (binary)	0 (directory scan)	-
+a0-full-system-audit/TECHI_A0_ARCHITECTURE_AUDIT_ROADMAP_OFFLINE.html	RESTRICTED_LOCAL	A0 restricted / full infra detail	P-IP=15;P-LAN=10;P-CLOUD=1;P-RDT=35;P-SUDO=10;P-RMM=1	0	893b74e711cca064
+a0-full-system-audit/artifact/index.html	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	P-IP=15;P-LAN=10;P-CLOUD=1;P-RDT=35;P-SUDO=10;P-RMM=1	0	893b74e711cca064
+audits/f17-2026-11-20/F17_PERFORMANCE_AUDIT.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	9a174bbdac2d9802
+audits/f17-2026-11-20/review/F17_EVIDENCE_MANIFEST.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	fa6b0fb986c62f72
+audits/f17-2026-11-20/review/F17_INDEPENDENT_REVIEW.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	b8bfacdf8269db29
+audits/f17-2026-11-20/review/F17_RECOMMENDATION_MATRIX.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	ce4f63506147e04a
+audits/f17-2026-11-20/review/F17_SHADOW_EXPERIMENT_DESIGN.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	e1220f08f75ad8d5
+audits/f17-2026-11-20/review/verifier/VERIFIER_REPORT.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	427d56e9b9f5df59
+audits/f18b-2026-11-20/F17_PERFORMANCE_AUDIT.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	9a174bbdac2d9802
+audits/f18b-2026-11-20/F17_PERFORMANCE_AUDIT_v2.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	1d1be6b48acf43ca
+audits/f18b-2026-11-20/F18B2_FINAL_VALIDATION.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	P-IP=2	0	76865f8025a7aa8a
+audits/f18b-2026-11-20/final/gpt_review_package/F17_PERFORMANCE_AUDIT.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b-2026-11-20/final/gpt_review_package/F17_PERFORMANCE_AUDIT_v2.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b-2026-11-20/final/gpt_review_package/REVIEW_BRIEF.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b3-2026-11-20/F17_PERFORMANCE_AUDIT.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	9a174bbdac2d9802
+audits/f18b3-2026-11-20/F17_PERFORMANCE_AUDIT_v2.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	1d1be6b48acf43ca
+audits/f18b3-2026-11-20/F18_B3_FINAL_VALIDATION.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	d9544c5b7282676e
+audits/f18b3-2026-11-20/F18_B3_NUMERIC_CHANGES.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	127f29bd08e23509
+audits/f18b3-2026-11-20/F18_B3_TIMING_ROOT_CAUSE_AND_PLAN.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	3c7a0ec4f599aec7
+audits/f18b3-2026-11-20/final/gpt_review_package_v3/F17_PERFORMANCE_AUDIT.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b3-2026-11-20/final/gpt_review_package_v3/F17_PERFORMANCE_AUDIT_v2.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b3-2026-11-20/final/gpt_review_package_v3/F18_B3_FINAL_VALIDATION.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b3-2026-11-20/final/gpt_review_package_v3/F18_B3_NUMERIC_CHANGES.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b3-2026-11-20/final/gpt_review_package_v3/F18_B3_TIMING_ROOT_CAUSE_AND_PLAN.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b3-2026-11-20/final/gpt_review_package_v3/REVIEW_BRIEF_F18B2.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b3-2026-11-20/final/gpt_review_package_v3/REVIEW_BRIEF_v3.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b4-2026-11-20/F17_PERFORMANCE_AUDIT.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	9a174bbdac2d9802
+audits/f18b4-2026-11-20/F17_PERFORMANCE_AUDIT_v2.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	1d1be6b48acf43ca
+audits/f18b4-2026-11-20/F18_B4_FINAL_VALIDATION.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	c8dcb6c8d799600c
+audits/f18b4-2026-11-20/F18_B4_NUMERIC_CHANGES.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	91c12f12bdaff915
+audits/f18b4-2026-11-20/REVIEW_BRIEF_v4.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	c0dce72fded8f774
+audits/f18b4-2026-11-20/final/gpt_review_package_v4/F17_PERFORMANCE_AUDIT.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b4-2026-11-20/final/gpt_review_package_v4/F17_PERFORMANCE_AUDIT_v2.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b4-2026-11-20/final/gpt_review_package_v4/F18_B3_FINAL_VALIDATION.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b4-2026-11-20/final/gpt_review_package_v4/F18_B3_NUMERIC_CHANGES.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b4-2026-11-20/final/gpt_review_package_v4/F18_B3_TIMING_ROOT_CAUSE_AND_PLAN.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b4-2026-11-20/final/gpt_review_package_v4/F18_B4_FINAL_VALIDATION.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b4-2026-11-20/final/gpt_review_package_v4/F18_B4_NUMERIC_CHANGES.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b4-2026-11-20/final/gpt_review_package_v4/F18_B4_TEMPORAL_MODEL_DESIGN.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b4-2026-11-20/final/gpt_review_package_v4/REVIEW_BRIEF_F18B2.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b4-2026-11-20/final/gpt_review_package_v4/REVIEW_BRIEF_v3.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b4-2026-11-20/final/gpt_review_package_v4/REVIEW_BRIEF_v4.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b4-design-2026-11-20/F18_B4_TEMPORAL_MODEL_DESIGN.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	c9c7825264a27d59
+audits/f18b5-2026-11-20/F17_PERFORMANCE_AUDIT.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	9a174bbdac2d9802
+audits/f18b5-2026-11-20/F17_PERFORMANCE_AUDIT_v2.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	1d1be6b48acf43ca
+audits/f18b5-2026-11-20/F18_B5_COMPLETENESS_AND_TEMPORAL_SPEC.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	b1eb22227a67f9ef
+audits/f18b5-2026-11-20/F18_B5_FINAL_VALIDATION.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	3dd38ed82917ed5a
+audits/f18b5-2026-11-20/F18_B5_NUMERIC_CHANGES.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	fe54811dfe5fecdd
+audits/f18b5-2026-11-20/REVIEW_BRIEF_v5.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	9f949657eb8d165c
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/F17_PERFORMANCE_AUDIT.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/F17_PERFORMANCE_AUDIT_v2.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/F18_B3_FINAL_VALIDATION.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/F18_B3_NUMERIC_CHANGES.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/F18_B3_TIMING_ROOT_CAUSE_AND_PLAN.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/F18_B4_FINAL_VALIDATION.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/F18_B4_NUMERIC_CHANGES.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/F18_B4_TEMPORAL_MODEL_DESIGN.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/F18_B5_COMPLETENESS_AND_TEMPORAL_SPEC.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/F18_B5_FINAL_VALIDATION.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/F18_B5_NUMERIC_CHANGES.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/REVIEW_BRIEF_F18B2.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/REVIEW_BRIEF_v3.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/REVIEW_BRIEF_v4.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/gpt_review_package_v5/REVIEW_BRIEF_v5.md	RESTRICTED_LOCAL	production audit review package (name-only, not opened)	not scanned (not opened)	not run (not opened)	-
+audits/f18b5-2026-11-20/final/numeric_head.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	bf336b2e668a5f3b
+audits/f18b5-2026-11-20/final/numeric_tail.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	d5733f4b10c4dfca
+audits/f18b5-2026-11-20/final/tables_numeric.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	1a3ddd4f93ade80f
+audits/f18b5-design-2026-11-20/F18_B5_COMPLETENESS_AND_TEMPORAL_SPEC.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	b1eb22227a67f9ef
+audits/f18b6-design-2026-11-20/F18_B6_GLOBAL_SCHEDULE_DESIGN.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	4dc9494dffd957fd
+audits/f18b6-step1b-2026-11-20/F18_B6_GLOBAL_SCHEDULE_DESIGN_V2.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	56a12c73fff126fe
+audits/f18b6-step1b-2026-11-20/F18_B6_STEP1B_REVIEW_RESPONSE.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	eec5b102c4ec9474
+audits/f18b6-step1c-2026-11-20/F18_B6_GLOBAL_SCHEDULE_DESIGN_V3.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	c30f0d8cd87023c7
+audits/f18b6-step1c-2026-11-20/F18_B6_PRODUCTION_MODEL_PARITY_MATRIX.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	76c5c97b82139435
+audits/f18b6-step1c-2026-11-20/F18_B6_REGRESSION_PLAN_V3.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	79a47f6252afa014
+audits/f18b6-step1c-2026-11-20/F18_B6_STEP1C_REVIEW_RESPONSE.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	721f7e8c8f2b92e5
+audits/f18b6-step1c-2026-11-20/evidence/ENVIRONMENT.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	934bb738fba8c317
+audits/f18b6-step1c-2026-11-20/evidence/PROVENANCE.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	4ec4f1d93637c878
+audits/f18b6-step1d-2026-11-21/F18_B6_GLOBAL_SCHEDULE_DESIGN_V4.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	c4233791b46e2eac
+audits/f18b6-step1d-2026-11-21/F18_B6_PHYSICAL_EXECUTION_MODEL.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	95878cd69d549358
+audits/f18b6-step1d-2026-11-21/F18_B6_REGRESSION_PLAN_V4.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	24f53e1700130a4f
+audits/f18b6-step1d-2026-11-21/F18_B6_SEMANTIC_COVERAGE_V4.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	1eb2d71429f4b4ed
+audits/f18b6-step1d-2026-11-21/F18_B6_STEP1D_REVIEW_RESPONSE.md	HISTORICAL_ARCHIVE	F18 simulator design history (offline)	0	0	a6b7c2e6a37ddd69
+audits/f18b6-step1d-2026-11-21/evidence/REPRODUCTION.md	RESTRICTED_LOCAL	derived from production audit dumps / environment detail	0	0	94c74b6f54c73f48
+reports/AI_COST_ACCOUNTING_VERIFICATION.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	2ef06f57747e6508
+reports/AI_PRICING_VERIFICATION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	d6984c0195d42782
+reports/AI_SCHEDULER_OPERATIONAL_AUDIT.md	RESTRICTED_LOCAL	raw report with on-prem infra / remote-access / host-user detail	P-IP=1;P-LAN=1	0	f74bc8b2c1bc444d
+reports/AI_SCHEDULER_POST_DEPLOY_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	d1cacea6ad140162
+reports/AI_SCHEDULER_QUOTA_AND_RELIABILITY_REPORT.md	RESTRICTED_LOCAL	raw report with on-prem infra / remote-access / host-user detail	P-IP=1;P-LAN=1	0	7673c70d0604664b
+reports/AI_STRATEGY_FACTORY_ARCHITECTURE_AUDIT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	c5b3e4c9b02a642c
+reports/ALBANIAN_ENGLISH_TERMINOLOGY_GLOSSARY.md	SAFE_FOR_PRIVATE_GIT	UI glossary, 0 hits, lasting value	0	0	89cf37f305116de3
+reports/AUTONOMOUS_ENGINEERING_JOURNAL.md	RESTRICTED_LOCAL	raw report with on-prem infra / remote-access / host-user detail	P-RDT=1	0	227bf95c2352a353
+reports/AUTONOMOUS_PRODUCTION_SESSION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	24bf11a915d99240
+reports/AUTONOMOUS_REMEDIATION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	43451afa344607c8
+reports/AUTONOMOUS_SESSION_MASTER_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	6646cfbc0a607477
+reports/BACKTEST_READINESS_2026-11-24.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	9a0e71c658b0aa80
+reports/BACKTEST_READY_FINAL_2026-11-24.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	75209e8c29210fd6
+reports/BASE_IMAGE_POLICY_EXCEPTION_2026-11-25.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	817be3cc4723e3ef
+reports/CAMPAIGN_1_PRODUCTION_REGISTRATION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	41089fb006ec6efe
+reports/CAMPAIGN_1_RESEARCH_CONCLUSIONS.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	142bc9d405095aab
+reports/CAMPAIGN_1_VS_CAMPAIGN_2_COMPARISON.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	e60d77242ee4fe24
+reports/CAMPAIGN_2_C02_03_DEEP_ANALYSIS.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	e17fe63c855d109b
+reports/CAMPAIGN_2_COMPLETION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	25b22d4a978cd233
+reports/CAMPAIGN_2_PREFLIGHT_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	6ff1fb19cedafec0
+reports/CAMPAIGN_3_FINAL_READINESS_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	a5604cb93cd70e0a
+reports/CAMPAIGN_3_PREFLIGHT_FINAL_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	588eb2b9797c0c54
+reports/CAMPAIGN_3_PROPOSED_RUNBOOK.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	0fa05136052b8320
+reports/CAMPAIGN_3_READINESS_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	19da6acfb4358e71
+reports/CAMPAIGN_4_COMPLETION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	ab4a26605cf98aab
+reports/CAMPAIGN_5_COMPLETION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	a0790c9a2a891265
+reports/D1_RESEARCH_INTEGRITY_REVIEW.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	b1f12632f460ff02
+reports/DEBIAN_BASE_IMAGE_SECURITY_COMPARISON.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	05003f94ca0acc16
+reports/DECEMBER_BASE_IMAGE_UPDATE_PLAN.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	a39f8b725efa6dd1
+reports/EA_INTEGRATION_RECOMMENDATION.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	5105d27efb4c6d2f
+reports/ENGINEERING_DEFECTS_RESOLUTION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	dfcfb21ad1caa8bf
+reports/ENTERPRISE_DASHBOARD_IMPLEMENTATION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	a1f58fcec874c53f
+reports/ENTERPRISE_DASHBOARD_PRODUCTION_REVIEW.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	a698ea0c23cd28f0
+reports/EVIDENCE_CHAIN_RECOVERY_DESIGN.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	008acec7abce40fa
+reports/EVIDENCE_CHAIN_RECOVERY_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	e79a78e459913452
+reports/FINAL_MULTI_TIMEFRAME_READINESS_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	fb6d7831ba0aa9d9
+reports/FINAL_REGRESSION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	b9a3dcf15fe5dbe7
+reports/FIRST_AI_CAMPAIGN_BACKTEST_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	f4de600635510aae
+reports/FIRST_AI_CAMPAIGN_GENERATION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	140b411b19c169ca
+reports/FIRST_AI_CAMPAIGN_RUNBOOK.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	8c512e2c824553d7
+reports/FULL_REGRESSION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	83c5efed138be819
+reports/FUSION_PROVIDER_FAILURE_VALIDATION.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	883224265eebcd30
+reports/FUSION_RISK_DECISION_CURRENT_STATE.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	fde447108c2e1066
+reports/FUTURE_ADAPTIVE_CAPITAL_ROADMAP.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	4d329cf0cc13405a
+reports/GENERATOR_V4_FINAL_VERIFICATION.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	9895c36bd7459678
+reports/GITHUB_SYNCHRONIZATION_READINESS.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	563200d71f9c44be
+reports/H1_INDICATOR_DEVIATION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	e86238da2d061488
+reports/HIGH_VULNERABILITY_REMEDIATION_MATRIX.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	816073c636899dc8
+reports/LOCALIZATION_COMPLETION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	bd5a784d356315e2
+reports/LOCALIZATION_QUALITY_GATE_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	7d5548dc82cc9258
+reports/M15_DATASET_SELECTION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	00bad5e0ce52a630
+reports/M15_H1_INDICATOR_PARITY_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	efb244620cf5be38
+reports/M15_H1_NATIVE_DATA_PARITY_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	e65ee9af2289f295
+reports/M15_H1_RESEARCH_READINESS_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	d4ba789fb3938f10
+reports/MAINTENANCE_DEFECTS_RESOLUTION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	b518d64eaaea0f9a
+reports/MARKET_RESEARCH_PRODUCTION_REGISTRATION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	548d4866fa73ada9
+reports/MARKET_RESEARCH_SNAPSHOT_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	280a251842a7c5bf
+reports/MIGRATION_0012_FAILURE_INJECTION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	8c57484391bd6e7c
+reports/MIGRATION_ROLLBACK_INTEGRITY_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	a1317c416a6a7e63
+reports/MT5_ACCOUNT_ISOLATION_AUDIT.md	RESTRICTED_LOCAL	raw report with on-prem infra / remote-access / host-user detail	P-IP=1;P-LAN=1;P-UH=1	0	a6ce224996841f08
+reports/MT5_B_DEMO_ACCEPTANCE_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	0bbab38210d32f2f
+reports/MT5_B_INTEGRATION_AND_ROLLBACK_PLAN.md	REQUIRES_REDACTION	raw report with private/public IPv4 (non on-prem)	P-IP=1	0	f8ba18657a236999
+reports/MT5_B_ISOLATED_INSTALLER_TEST_REPORT.md	REQUIRES_REDACTION	raw report with private/public IPv4 (non on-prem)	P-IP=3	0	89fcc3e7d5c35a6d
+reports/MT5_B_ROOT_CAUSE_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	e303265ba911f19e
+reports/MT5_C1_C4_FINAL_DEPLOYMENT_PLAN.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	35ea9150737787a8
+reports/MT5_C5_DEMO_ACTIVATION_PLAN.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	f0661671c2ff39e6
+reports/MT5_GATEWAY_REGRESSION_REPORT.md	REQUIRES_REDACTION	raw report with private/public IPv4 (non on-prem)	P-IP=14	0	e49b820825fd811d
+reports/MT5_GATEWAY_RELEASE_AUDIT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	4e7001bf3885f196
+reports/MT5_GATEWAY_SECURITY_IMPLEMENTATION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	a189a9695eef2a58
+reports/MT5_GATEWAY_STATUS_DIAGNOSTIC.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	97497d1dbe944aec
+reports/MT5_NATIVE_DATA_EXPORT_RUNBOOK.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	628d628422db472f
+reports/MULTI_TIMEFRAME_GENERATOR_IMPLEMENTATION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	8d392d668ab18b32
+reports/MULTI_TIMEFRAME_IMPLEMENTATION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	e6f7eabd82ffef81
+reports/NEXT_PHASE_ARCHITECTURE_ASSESSMENT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	3ed4b786a5d83945
+reports/NEXT_PHASE_IMPLEMENTATION_PLAN.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	6ee5532b1fc578b7
+reports/OPERATIONAL_PROGRESS_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	6f6569694b0ed887
+reports/OVERNIGHT_INTEGRATED_AUTONOMOUS_TRADING_REPORT.md	RESTRICTED_LOCAL	raw report with on-prem infra / remote-access / host-user detail	P-IP=3;P-LAN=3;P-RDT=2;P-UH=3	0	6f57c922f0a6d24c
+reports/PHASE_A_COMPLETION_AND_PLAN_B_F_2026-11-24.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	6fd9757891f5b717
+reports/PHASE_B_COMPLETION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	c3b0b85f43dfd798
+reports/PHASE_B_IMPLEMENTATION_CHECKLIST_2026-11-24.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	c0a609a075a41676
+reports/PHASE_C_COMPLETION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	502071a3429f4bd3
+reports/PHASE_D_COMPLETION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	64a7d422885e2aa4
+reports/POST_V0346_AUTONOMOUS_DEVELOPMENT_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	c9f3a5a3b5f7e79c
+reports/PREMIUM_AI_MODEL_COMPATIBILITY_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	b53abc2894ee53e4
+reports/PREMIUM_AI_MODEL_IMPLEMENTATION_READINESS.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	801f026819fcc613
+reports/PREMIUM_MODEL_SELECTION_IMPLEMENTATION_PLAN.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	d3ee7b41edf38196
+reports/PRODUCTION_DEPLOYMENT_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	faeb61d3d7ae46cb
+reports/PRODUCTION_STABILITY_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	854c1acf16c17872
+reports/RELEASE_READINESS_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	9a78dbb89e65cb0c
+reports/RESEARCH_DATA_INTEGRITY_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	cab1bfc36f9dd8d5
+reports/SECURITY_FINAL_VERIFICATION.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	0b18430b861533d9
+reports/SECURITY_HARDENING_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	987b00f7dd31ed66
+reports/SF_R_MARKET_RESEARCH.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	802d2aab626f9140
+reports/SINGLE_MT5_OPERATIONAL_READINESS_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	224b79b02f03cf00
+reports/SINGLE_MT5_STRATEGY_ROUTER_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	76675e7c53f771d8
+reports/STATIC_SERVER_MESSAGE_LOCALIZATION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	772c42cbf00c2f09
+reports/STRATEGY_RESEARCH_IMPLEMENTATION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	3dfd0696594d887f
+reports/STRATEGY_RESEARCH_IMPLEMENTATION_SCOPE.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	c2ea87b80fbfb4ed
+reports/UPDATED_PROJECT_STATE.md	RESTRICTED_LOCAL	raw report with on-prem infra / remote-access / host-user detail	P-RDT=1	0	0f7b2241e30a8018
+reports/V03410_GENERATOR5_RELEASE.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	0ef33877ee8daca2
+reports/V0341_HOTFIX_READINESS_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	e51d5f33cc70477f
+reports/V0341_PRODUCTION_DEPLOYMENT_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	bdda62d01ec7ed60
+reports/V0342_HOTFIX_READINESS_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	601434842dc0114a
+reports/V0342_PRODUCTION_DEPLOYMENT_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	01a879d283236cee
+reports/V0343_HOTFIX_READINESS_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	e5238f2b6cf5e0c5
+reports/V0343_PRODUCTION_DEPLOYMENT_REPORT.md	RESTRICTED_LOCAL	raw report with on-prem infra / remote-access / host-user detail	P-IP=1;P-LAN=1	0	316de72a507e9bbf
+reports/V0344_PRODUCTION_DEPLOYMENT_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	9e76e17dec341422
+reports/V0344_RELEASE_READINESS_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	c120219b2af46814
+reports/V0345_INDEPENDENT_RELEASE_AUDIT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	ee3b27e611a4d2dc
+reports/V0347_FINAL_MAINTENANCE_RUNBOOK.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	57e1e01f4a8748a5
+reports/V0347_FINAL_RELEASE_AUDIT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	31d13e2459494da4
+reports/V0347_FULL_REGRESSION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	c2ecbded1cf775de
+reports/V0347_PRODUCTION_DEPLOYMENT_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	8c234869fdacb7d7
+reports/V0347_PRODUCTION_STABILITY_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	514a3603c0f9d7bc
+reports/V0347_RELEASE_READINESS_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	a0c0e79a893bd714
+reports/V0348_ACCOUNT_SWITCH_SAFETY_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	a0ced7ffc171d144
+reports/V0348_COPY_REHEARSAL_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	65ffa5a34fe06177
+reports/V0348_CREDENTIAL_BOUNDARY_AUDIT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	44dce5322b113b5d
+reports/V0348_DEPLOYMENT_AND_ROLLBACK_PLAN.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	ec1d80625d2d69e4
+reports/V0348_MARKET_DATA_PROVENANCE_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	230c247507b54de3
+reports/V0348_MIGRATION_0013_VERIFICATION.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	e0144cc9656e479a
+reports/V0348_PRODUCTION_DEPLOYMENT_REPORT.md	RESTRICTED_LOCAL	raw report with on-prem infra / remote-access / host-user detail	P-RDT=3;P-RMM=1	0	357476a64cadc06a
+reports/V0348_PRODUCTION_STABILITY_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	ed6d17813b831f1a
+reports/V0348_REGRESSION_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	31c2c3cd21f54e55
+reports/V0348_RELEASE_CANDIDATE_AUDIT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	cfbb99077d4cb9eb
+reports/V0348_RISK_DECISION_SAFETY_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	f5d836b5a3d2ce54
+reports/V0349_PREMIUM_RELEASE_AND_CAMPAIGN4_PREVIEW.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	0eb6f21a4bb1c70b
+reports/V034_PRODUCTION_DEPLOYMENT_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	d79b58ced09cd2e9
+reports/V034_RELEASE_READINESS.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	81ac68b601c09943
+reports/V0350_GATEWAY_AND_EA_ACCEPTANCE_REPORT.md	RESTRICTED_LOCAL	raw report with on-prem infra / remote-access / host-user detail	P-IP=2;P-LAN=2;P-RDT=2;P-RMM=1;P-UH=1	0	b64605edd50c8754
+reports/campaign_1_results/tables.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	97b864e9dbe3de1c
+reports/campaign_2/CAMPAIGN_2_RUNBOOK.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	56beda85872aafbe
+reports/overnight/AQ_AI_CONFIG.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	c62fb40ea7d9b86e
+reports/overnight/AQ_EA_BRIDGE.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	3c73db5cabfa8ddb
+reports/overnight/AQ_LIFECYCLE.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	2ced0d9c34e51b24
+reports/overnight/AQ_RESEARCH_LAB.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	d8a80c91b096b23c
+reports/overnight/AQ_SCHEDULER.md	RESTRICTED_LOCAL	raw report with on-prem infra / remote-access / host-user detail	P-IP=1;P-LAN=1	0	292fc7dc87563c55
+reports/overnight/GOLDBOT_EA.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	300ba794c8c46d94
+reports/trial_v031_IC_001_REPORT.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	a31b5c67bed0f0da
+reports/v0345_dashboard_screenshots/README.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	2558e439731f604f
+reports/v0346_dashboard_screenshots_isolated/README.md	HISTORICAL_ARCHIVE	raw phase/release report, superseded by Stage 4 consolidated docs	0	0	92ed2025d827d603
+reports/v0346_dashboard_screenshots_production/README.md	RESTRICTED_LOCAL	raw report with on-prem infra / remote-access / host-user detail	P-IP=1;P-LAN=1	0	889daf1bdfee4dbb
+research/backtest/crypto_backtest.md	SAFE_FOR_PRIVATE_GIT	0 hits; spec/research with lasting value, not in Git	0	0	8ce88121329c8b0a
+research/reports/Strategji crypto Binance BTC ETH.md	SAFE_FOR_PRIVATE_GIT	0 hits; spec/research with lasting value, not in Git	0	0	57e33ae5eb6f5c25
+research/research_notes/Strategji crypto Binance BTC ETH/binance_costs_risk_validation.md	SAFE_FOR_PRIVATE_GIT	0 hits; spec/research with lasting value, not in Git	0	0	aca1e86984f1644e
+research/research_notes/Strategji crypto Binance BTC ETH/bot_frameworks_architecture.md	SAFE_FOR_PRIVATE_GIT	0 hits; spec/research with lasting value, not in Git	0	0	0db5747c72d1aac2
+research/research_notes/Strategji crypto Binance BTC ETH/btc_eth_strategy_evidence.md	SAFE_FOR_PRIVATE_GIT	0 hits; spec/research with lasting value, not in Git	0	0	f15df59cdd4a7040
+research/research_notes/Strategji crypto Binance BTC ETH/llm_multi_agent_trading.md	SAFE_FOR_PRIVATE_GIT	0 hits; spec/research with lasting value, not in Git	0	0	f053c89a404dc489
+specs/TECHI_EA_PROTOCOL_V1.md	SAFE_FOR_PRIVATE_GIT	0 hits; spec/research with lasting value, not in Git	0	0	0360d29b90c5f5c7
+specs/TECHI_UI_STANDARD.md	SAFE_FOR_PRIVATE_GIT	0 hits; spec/research with lasting value, not in Git	0	0	2b9ffd33399fb06f
+ui-mockup/techi-ui-mockup.html	HISTORICAL_ARCHIVE	UI mockups superseded by deployed UI v3g	0	0	01b6da87c6c1d744
+ui-mockup/techi-ui-v2-ab.html	HISTORICAL_ARCHIVE	UI mockups superseded by deployed UI v3g	0	0	7943fcc4b2bb8651
+ui-mockup/techi-ui-v3.html	HISTORICAL_ARCHIVE	UI mockups superseded by deployed UI v3g	0	0	6772a7cb43ba93b0
+v0350-ea-accept/EA_NATIVE_ACCEPTANCE.md	REQUIRES_REDACTION	EA evidence with on-prem LAN address	P-IP=1;P-LAN=1	0	1ff95697c0430ef1
+v0350-ea-accept/r4/ROOT_CAUSE_R4.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	ddae6c16ab1cc4e4
+v0350-ea-accept/r5/AGENT_QUANT_INTEGRATION_CONTRACT.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	fcd0c84d8dbb8b00
+v0350-ea-accept/r5/R5_BRIEF.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	abcf085d4c1b0147
+v0350-ea-accept/r5/R5_DEMO_EXECUTION_REPORT.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	fba9cdd0b35f7456
+v0350-ea-accept/r5/R5_FINAL_ACCEPTANCE_REVIEW.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	751ded9468890756
+v0350-ea-accept/r5/R5_STAGE_A_FINAL_AUDIT.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	d23185c89c361234
+v0350-ea-accept/r5/R5_STAGE_B_READINESS.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	3c7826e3cf09758c
+v0350-ea-accept/r5/R6_ADDENDUM.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	a595e91d146ca2fd
+v0350-ea-accept/r5/STAGE_A_RUNBOOK.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	df943a70205484a0
+v0350-ea-accept/r6/M1_OPERATING_RULES.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	713769202bffcb7b
+v0350-ea-accept/r6/R6A_ACCEPTANCE_REPORT.md	REQUIRES_REDACTION	EA evidence with on-prem LAN address	P-IP=1;P-LAN=1	0	01799ba0c5924530
+v0350-ea-accept/r6/R6B_ACCEPTANCE_REPORT.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	a6e1c73a4c233574
+v0350-ea-accept/r6/R6C_ACCEPTANCE_REPORT.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	d200514e71ff3910
+v0350-ea-accept/r6/R6D_STATUS_AND_PLAN.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	846b9c4e23940f14
+v0350-ea-accept/r6/R6_3_PHASE_A_ARCHITECTURE_AUDIT.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	3ded303845b1437d
+v0350-ea-accept/r6/R6_AI_CONTEXT_AND_NEWS_CONTRACTS.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	3fb69454a17de52c
+v0350-ea-accept/r63/R6_3_PHASE_B_IMPLEMENTATION_REPORT.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	65bc40d1f64f6c35
+v0350-ea-accept/r63/R6_3_PHASE_C_DATA_AND_COST_REPORT.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	39e2b5034bc7c003
+v0350-ea-accept/r63/R6_3_PHASE_D_REPORTING_REPORT.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	6af24ee9e51a40b8
+v0350-ea-accept/r63/R6_3_PHASE_E_SAFETY_AUDIT.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	f2fe2a46aa9bc29f
+v0350-ea-accept/r63/R6_3_PHASE_F_WINDOWS_PACKAGE_REPORT.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	29bfb9895ca595f1
+v0350-ea-accept/r63/R6_4_IMPLEMENTATION_REPORT.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	e5645fa148638ebc
+v0350-ea-accept/r63/R6_4_SIMPLIFIED_DEMO_OPERATION_PROPOSAL.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	b9849eb8f9b18444
+v0350-ea-accept/r63/R6_FINAL_ACCEPTANCE_REVIEW.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	b667daf59c9ee31d
+v0350-ea-accept/r63/R6_FINAL_INDEPENDENT_QA_REPORT.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	87b7722a91517c43
+v0350-ea-accept/r63/WINDOWS_DEMO_QUICK_START.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	978f2a82e1543d09
+v0350-ea-accept/r63/WINDOWS_MIGRATION_AND_ROLLBACK.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	0d5b5b0531052ba5
+v0350-ea-accept/r63/WINDOWS_RESEARCH_QUICK_START.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	e39fec5a03b79f2c
+v0350-ea-accept/r63/evidence/S01_JULY_2026_EVIDENCE_REVIEW.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	177badb5772aa730
+v0350-ea-accept/r63/final/AGENT_BRIEF_COMMON.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	dffa8fdf4ede6e22
+v0350-ea-accept/r63/final/LEAD_DECISIONS_GATE3.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	3143e8fda12f3804
+v0350-ea-accept/r63/final/QA05_PART1_RESEARCH.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	925fb3addb533d0f
+v0350-ea-accept/r63/final/R6_4_PHASE1_NOTES.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	069c6bce55fa9e1d
+v0350-ea-accept/r63/final/R6_4_REMEDIATION_SPEC.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	6cfdf9bc73b59f7c
+v0350-ea-accept/r63/final/TECHI-EA-Windows-ProScalping-R6.4/README_R6.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	4e0b08aa62304a53
+v0350-ea-accept/r63/final/TECHI-EA-Windows-ProScalping-R6.4/README_R64.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	f143f4cedf40ae02
+v0350-ea-accept/r63/final/TECHI-EA-Windows-ProScalping-R6.4/README_R64_MIGRATION.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	cbe9c637632cac05
+v0350-ea-accept/r63/final/TECHI-EA-Windows-ProScalping-R6.4/README_R64_RECOVERY.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	642d63857f6a2c56
+v0350-ea-accept/r63/final/TECHI-EA-Windows-ProScalping-R6.4/README_UPDATE.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	4b47c941b37918f5
+v0350-ea-accept/r63/final/TECHI-EA-Windows-ProScalping-R6.4/optional_W12/README_W12_DRILL.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	8a87cfec72727245
+v0350-ea-accept/r63/final/TECHI-EA-Windows-ProScalping-Research-R6.3/ACCEPTANCE_CHECKLIST.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	82360269013b3d50
+v0350-ea-accept/r63/final/TECHI-EA-Windows-ProScalping-Research-R6.3/README_RESEARCH.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	9250ef12af5db0ae
+v0350-ea-accept/r63/final/TECHI-EA-Windows-ProScalping-Research-R6.3/runbooks/TIMEZONE_VERIFICATION_RUNBOOK.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	ff04685ed390d406
+v0350-ea-accept/r63/final/TECHI-EA-Windows-ProScalping-Research-R6.3/runbooks/VISUAL_STRATEGY_TESTER_RUNBOOK.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	4a3d92724d4a4db4
+v0350-ea-accept/r63/final/TECHI-EA-Windows-ProScalping-Research-R6.3/runbooks/WINDOWS_REALTICK_VERIFICATION_RUNBOOK.md	DUPLICATE_REFERENCE	byte-identical (or source-headed) copy of a Git blob or of another local file	0	0	7c2905ed88c9ebe1
+v0350-ea-accept/r63/final/WINDOWS_DEMO_QUICK_START_DRAFT.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	c8decc4e7330dfb6
+v0350-ea-accept/r63/phaseC/TIMEZONE_VERIFICATION_RUNBOOK.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	68c9796041b8a5b8
+v0350-ea-accept/r63/phaseC/WINDOWS_REALTICK_VERIFICATION_RUNBOOK.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	7fe08ecc827dc715
+v0350-ea-accept/r63/w8/AGENT1_EVIDENCE_INTEGRITY.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	73a9789e0f3a523a
+v0350-ea-accept/r63/w8/AGENT2_S01_TRADE_DIAGNOSTICS.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	c79f70263db48785
+v0350-ea-accept/r63/w8/AGENT3_S02_TRADE_DIAGNOSTICS.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	9db291b990946232
+v0350-ea-accept/r63/w8/AGENT4_RISK_EXECUTION_AUDIT.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	f78c07485e56bb3d
+v0350-ea-accept/r63/w8/R6_3_INDEPENDENT_QA_REPORT.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	4e4c12f6055ed6fd
+v0350-ea-accept/r63/w8/R6_3_S01_S02_COMPARATIVE_ANALYSIS.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	d49da06edc4056ef
+v0350-ea-accept/r63/w8/R6_3_TRADE_LEVEL_DIAGNOSTICS.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	bd54c0fd22787c38
+v0350-ea-accept/r63/w8/R6_3_W8_FINAL_RESEARCH_ACCEPTANCE.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	809d4c315ec255f0
+v0350-ea-accept/r63/w8/R6_5_STRATEGY_IMPROVEMENT_PROPOSAL.md	REQUIRES_OPERATOR_DECISION	current acceptance evidence / contract, 0 hits; candidate for Gold Bot docs/evidence	0	0	c784f60603ccb8d6
+v0350-ea-accept/r63/w8/TECHI_QUANT_IMPROVEMENT_PLAN.md	REQUIRES_REDACTION	EA evidence with on-prem LAN address	P-IP=1;P-LAN=1	0	e4f92929b447b61b
+v0350-ea-accept/r63/w8/W8_AGENT_BRIEF.md	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	bda2450a30f3edb3
+v0350-ea-accept/r63/w8/architecture/index.html	HISTORICAL_ARCHIVE	supporting phase report, brief, draft or runbook draft	0	0	5cb5664366c49280
+v0350rc1-ea/README.md	HISTORICAL_ARCHIVE	build package readme	0	0	5f1bd3d4f62ae0c0
+v0350rc1-final/DEPLOY_v0350rc1-final.md	RESTRICTED_LOCAL	deploy procedure with on-prem host detail	P-IP=4;P-LAN=4;P-UH=4	0	60ca07df51da814d
+v0350rc1/DEPLOY_v0350rc1.md	RESTRICTED_LOCAL	deploy procedure with on-prem host detail	P-IP=4;P-LAN=4;P-UH=4	0	7d42164e5390d930

@@ -2,14 +2,40 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Project Overview
+## Read first: rules and current state  <!-- A2a.1 Stage 4: new section -->
 
-Multi-agent quantitative trading system using 4 LLMs (GPT/Codex, Claude, Gemini, DeepSeek V3.2) as independent analysts. They generate trading signals from MT5 market snapshots, which are fused via weighted voting and executed on a MetaTrader 5 demo account. The system enforces three-layer risk management (trade/daily/account level) with a 50% max drawdown hard stop.
+- **Agent operating rules** (safety, forbidden actions, secrets, evidence, git, tests, language): [AGENTS.md](AGENTS.md).
+- **Governance** (locks, hold-out, research rules, releases, approvals, STOP gates, operator-only actions):
+  [docs/GOVERNANCE.md](docs/GOVERNANCE.md). It wins over anything in this file.
+- **Current state:** [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
+  This file describes code; it is not a state record.
+- **Risks and incidents:** [docs/SECURITY_AND_RISK.md](docs/SECURITY_AND_RISK.md). **Decisions:**
+  [docs/phase-3/DECISIONS.md](docs/phase-3/DECISIONS.md) (A0 register OD-01 … OD-35, all OPEN).
+- Every section below names the release or phase it was written for. "local" or "not deployed" in an older heading may
+  be out of date; the state documents above are authoritative.
+
+## Project Overview  <!-- A2a.1 Stage 4: updated -->
+
+TECHI Agent Quant is the control plane of an XAUUSD research and trading system. Four API-based AI analysts (Claude,
+GPT, Gemini, DeepSeek) analyse MT5 market data; their signals are fused by weighted voting with a quorum (at least 2
+agreeing agents, regime agreement >= 0.66) and drive **AI-signal PAPER trading only**. Broker writes are locked in
+code (`BROKER_WRITES_LOCKED = True`, manual and automatic DEMO writes disabled; verified at runtime 2026-11-28, A0
+`07_…` §3). REAL trading is prohibited; autonomous DEMO is locked. The Strategy Factory researches declarative
+strategies (no qualified strategy so far; program N 270). The Gold Bot repository holds the MQL5 EAs; the EA bridge
+in this repository is deployed but inert.
+
+Production (2026-11-28): one Ubuntu VM on an on-prem Hyper-V host runs api v03.5.0 (commit 52ebfc2), the MT5 gateway
+under Wine (commit f397d0b), PostgreSQL 18.7 and the edge proxy; schema head `0017_scheduler_context`; the AI
+scheduler runs ADAPTIVE_HYBRID with dry run off (A0 `01_…` line 19, `04_…` §7). v03.5.1 exists on
+`techi/v0351-release` and is not built and not deployed. The original multi-agent loop (`scripts/run_loop.py`, the
+"two departments" below) is legacy: it cannot send orders, and the 50 % drawdown hard stop and three-layer guards
+described below belong to it.
 
 ## Development Commands
 
 The project is managed with [uv](https://docs.astral.sh/uv/) (`uv.lock` is the source of truth).
-Development and tests work on any OS; live trading needs Windows (MetaTrader5 package).
+Development and tests work on any OS. The MetaTrader5 Python package exists only on Windows; REAL trading is
+prohibited and every broker write is locked (A2a.1 Stage 4: updated).
 
 ```bash
 uv sync                                   # create .venv and install everything (incl. dev tools)
@@ -26,7 +52,8 @@ HYPOTHESIS_PROFILE=thorough uv run pytest packages/maq-risk   # property tests, 
 uv run maq doctor                         # Python, deps, MT5, config, API key, CLI agents
 uv run maq kill-switch engage --mode halt_new --reason "..."   # or flatten; release; status
 uv run maq audit verify                   # check the hash chain of logs/events.db
-setx NVIDIA_API_KEY "<your-key>"          # DeepSeek via the NVIDIA endpoint (Windows)
+setx NVIDIA_API_KEY "<your-key>"          # legacy loop only: DeepSeek via the NVIDIA endpoint (Windows);
+                                          # the api keeps AI keys in the credential store (ADR-0018)
 setx MAQ_TOOL__MT5__TERMINAL_PATH "C:/path/to/terminal64.exe"   # per-machine override
 
 # MT5 connectivity smoke test
@@ -47,7 +74,13 @@ from `uv.lock` by a pre-commit hook; do not edit them by hand).
 
 ## Architecture
 
-### Two-Department Design
+> **A2a.1 Stage 4 note.** The two diagrams below describe the **legacy loop** (`scripts/run_loop.py`), which can no
+> longer send orders. The production path is `maq_api.services.analysis`: the scheduler or the operator starts a run,
+> the four API agents are called **one after another** (not in parallel; `analysis.py:1077-1115`, A0 A3-F19), fusion
+> decides, and `signal_paper` opens or manages a PAPER position. No trading-department LLM and no MT5 executor are on
+> that path. See `docs/architecture/AS_IS_ARCHITECTURE.md`.
+
+### Two-Department Design (legacy loop)
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │  RESEARCH DEPARTMENT (4 LLMs: GPT, Claude, Gemini, DeepSeek)│
@@ -70,7 +103,7 @@ from `uv.lock` by a pre-commit hook; do not edit them by hand).
 
 ### Data Flow (One Cycle)
 ```
-MT5 Terminal → Market Snapshot → Research Dept (4 LLMs parallel)
+MT5 Terminal → Market Snapshot → Research Dept (4 LLMs; legacy loop)
     ↓
 Fusion Engine (regime check + voting) → Trading Dept (1 LLM + tools)
     ↓
@@ -83,7 +116,7 @@ Risk Guards (trade/daily/account) → MT5 Executor
 - **packages/maq-brokers**: async `Broker` protocol, `PaperBroker`, `Mt5Broker` (MT5 adapter), `Mt5GatewayBroker` (HTTP client); `maq_brokers.testing.BrokerContract` is the contract suite every broker must pass
 - **packages/maq-risk**: `RiskKernel.evaluate(proposal, context)` -- pure, deterministic pre-trade checks and sizing; `CircuitBreakers`, `KillSwitch`, `Mandate`; rules in `docs/adr/0008-risk-kernel-rules.md`
 - **packages/maq-engine**: `EventStore` (append-only, hash-chained SQLite), `OrderManager` (persist before send, idempotency, reconciliation), `ExecutionPipeline` (proposal -> kernel -> orders)
-- **services/mt5-gateway**: FastAPI service owning one MT5 terminal (Windows); REST + long-polled events, bearer token
+- **services/mt5-gateway**: FastAPI service owning one MT5 terminal; REST + long-polled events, bearer token. In production it runs with the terminal under Wine in a container on the production VM (D-60, ADR-0016 Proposed), DEMO only
 - The legacy loop (below) still does the trading; it honours the kill switch. Phase 4 moves it onto the new packages.
 
 ### Key Modules (legacy)
@@ -118,7 +151,7 @@ environment variable `MAQ_<FILE>__<KEY>__<SUBKEY>`, e.g. `MAQ_RISK__TRADE_LEVEL_
 `tools/config_loader.load_yaml` applies the same validation for legacy code. When you add a key that
 code reads, add it to the schema too.
 
-### Execution is locked (TECHI Agent Quant Phase 1)
+### Execution is locked (TECHI Agent Quant Phase 1; still in force, verified at runtime 2026-11-28)
 - Every broker write goes through `maq_core.safety.require_broker_write` and is refused while
   `BROKER_WRITES_LOCKED` is `True` (a code constant, not config). See ADR-0010.
 - `run_loop.py --live` refuses to start; `run_once` forces dry runs; `run_paper_cycle.py` never calls
@@ -171,10 +204,11 @@ code reads, add it to the schema too.
 - Credential store: `maq_api.security` (file KEK `…_v<N>`, AES-256-GCM + AAD). TOTP is mandatory;
   there is no bypass flag. `secrets`/`admin` commands are host-only and never run from the web.
 - Tests sign in through the real flow (`tests/auth_support.py`; `make_client(authenticated=False)`
-  for anonymous cases). Migration head is 0006 (signal paper trades); `test_migrations_roundtrip.py` checks every
+  for anonymous cases). Migration head was 0006 at that time (now: see "Strategy Factory SF-1"); `test_migrations_roundtrip.py` checks every
   revision on SQLite and (with `MAQ_TEST_POSTGRES_URL`, db name `*_test`) PostgreSQL.
-- Local Docker (`compose.yaml`) is BLOCKED for real use until PostgreSQL 18.7 is verified; 18.6
-  only in throw-away CI/test containers. Images by digest, binaries by SHA-256, actions by SHA.
+- Historical (3.2a): local Docker (`compose.yaml`) was BLOCKED for real use until PostgreSQL 18.7 was verified; 18.6
+  only in throw-away CI/test containers. Production has run `postgres:18.7-alpine` by digest since 2026-11-16 (A0
+  `07_…` §7; the Alpine choice is draft D-55, never recorded in DECISIONS.md). Images by digest, binaries by SHA-256, actions by SHA.
 - Auth invariants (review R3): accept a TOTP step only through `AuthService._claim_step` (a
   conditional UPDATE, never a plain attribute write); every password/TOTP check honours the
   lockout and refuses with one generic error that does not say which factor failed. A Compose
@@ -193,7 +227,7 @@ code reads, add it to the schema too.
 - `tools/ci/compose-rehearsal.sh` (CI job `compose-linux`) runs the real `compose.yaml` on
   native Linux: migrate, backup, restore, anchor and tamper checks.
 
-### R5-B additions (Linode readiness, local only; nothing deployed)
+### R5-B additions (Linode readiness; Linode target SUPERSEDED by the on-prem VM, ADR-0014 candidate superseded; the generic parts below still apply)
 - Cloud = `compose.yaml` + `compose.linode.yaml`: no Caddy (`local-caddy` profile, no port), no
   published port, no `build:`, every deployment value a required `TECHI_*` variable (no
   production IP or domain in Git). Networks `ingress`/`backend` internal, `egress` outbound;
@@ -334,7 +368,7 @@ code reads, add it to the schema too.
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head is 0018_strategy_promotion (v03.5.1, below); before it 0017_scheduler_context (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head: production is at 0017_scheduler_context; 0018_strategy_promotion exists only on the v03.5.1 release line (not built, not deployed; below). Before 0017 (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter
@@ -375,15 +409,17 @@ code reads, add it to the schema too.
   BEFORE evaluating; UNIQUE version + kind), needs `qualification_passed`, a non-synthetic source needs
   `MAQ_HOLDOUT_EVALUATION_AUTHORIZED=<version id>`; no route or job evaluates it (v03.5.1: only the host command, with a
   sealed dataset source; see "Strategy promotion" below).
-  A synthetic outcome never makes a version PAPER-eligible. Never read the protected hold-out (>= 2026-08-11T01:30Z).
+  A synthetic outcome never makes a version PAPER-eligible. Never read the protected hold-out. The code boundary is `HOLDOUT_START` 2026-08-11T01:30Z (the research EA uses
+  2026-08-11T00:00Z); until OD-06 picks one, agents treat XAUUSD data on or after **2026-08-10T00:00Z** as protected
+  (docs/GOVERNANCE.md §3).
 - `paper_completed` / `demo_eligible` need >= 8 weeks IN paper_active (paused time excluded) AND >= 100 closed trades
   of the version's `qualified_paper` portfolio (`ea_trades`: strategy_version_id, closed_at, portfolio_kind; absent =
   not met). Archive = a lifecycle transition (refused with an active assignment); it changes no count, N or gate.
 - `factory/manager.py`: only `strategy_drafts` rows may be deleted, and only unregistered drafts without evidence or
   dependents; registered versions, trials, campaigns and their DSR contribution are never deleted. Clone = new draft.
 
-### Strategy promotion + operator approvals (v03.5.1, local; docs/phase-3/SF_PROMOTION_PIPELINE.md; migration 0018)
-- Migration head is now `0018_strategy_promotion` (after 0017): append-only `strategy_holdout_datasets`,
+### Strategy promotion + operator approvals (v03.5.1 release line: NOT built, NOT deployed; docs/phase-3/SF_PROMOTION_PIPELINE.md; migration 0018)
+- On the v03.5.1 line the migration head is `0018_strategy_promotion` (after 0017): append-only `strategy_holdout_datasets`,
   `strategy_approval_requests`, `strategy_approval_decisions` (triggers + ORM listeners; downgrade refuses with rows
   unless `MAQ_ALLOW_DROP_STRATEGY_PROMOTION=<datasets>+<requests>+<decisions>`). `factory_approvals` (0010) stays unused.
 - `mark_paper_eligible` / `mark_demo_eligible` exist ONLY through `factory/promotion.py` (request -> decision; an approved
@@ -471,7 +507,7 @@ code reads, add it to the schema too.
   with `unverified_assumptions_acknowledged`; absent = Standard, the earlier body byte for byte.
 - Release post-checks: append-only histories are checked as prefix + ">= N" (`tools/release/postcheck_helpers.py`),
   never "== exactly these".
-### TECHI EA bridge (v03.5.0, local; work/specs/TECHI_EA_PROTOCOL_V1.md; migration 0014_ea_portfolios)
+### TECHI EA bridge (v03.5.0, deployed but inert: no HMAC key mounted, EA overlay off, 0 portfolios; protocol spec kept outside Git at work/specs/TECHI_EA_PROTOCOL_V1.md, not in this repository; migration 0014_ea_portfolios)
 - `maq_core.ea_protocol` is the only canonical JSON / digest / HMAC implementation (Python `json.dumps`
   sort_keys, compact, `ensure_ascii=False`; key = decoded hex of the key file). The published vectors
   `tests/fixtures/ea_protocol_vectors.json` are shared with the MQL5 EA: a change is a new protocol version.
@@ -577,4 +613,4 @@ code reads, add it to the schema too.
 - **Schema enforcement**: Non-conforming agent output is rejected; use `agents/json_utils.py` for robust parsing
 - **Rate limits**: DeepSeek has 40 RPM; see `deepseek/rate_limiter.py`
 - **Capital preservation**: Trading halts when equity drops to 50% of initial balance
-- **Windows for live trading**: the MetaTrader5 package only exists on Windows (dependency marker); everything else, including tests, runs on any OS. CLI agents never route through `cmd.exe`: the runner launches the pinned executable directly (Windows: a Job Object holds the process tree; the npm `codex.cmd` shim is bypassed)
+- **No REAL trading; MetaTrader5 package on Windows only**: REAL trading is prohibited and broker writes are locked (docs/GOVERNANCE.md §2). The MetaTrader5 package only exists on Windows (dependency marker); everything else, including tests, runs on any OS. CLI agents never route through `cmd.exe`: the runner launches the pinned executable directly (Windows: a Job Object holds the process tree; the npm `codex.cmd` shim is bypassed)

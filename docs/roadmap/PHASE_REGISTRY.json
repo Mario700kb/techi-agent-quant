@@ -1,0 +1,2598 @@
+{
+  "schema": "techi-phase-registry/1",
+  "generated_by": "A2a.1 Stage 4 Agent 2 (Engineering Program Manager)",
+  "generated_at": "2026-11-28",
+  "sources": [
+    "work/a0-full-system-audit/pending_phases.json",
+    "work/a0-full-system-audit/02_HISTORICAL_PHASE_RECOVERY_MATRIX.md",
+    "work/a0-full-system-audit/16_MASTER_DEVELOPMENT_ROADMAP.md",
+    "work/a0-full-system-audit/17_DEPENDENCY_AND_CRITICAL_PATH_MATRIX.md",
+    "work/a0-full-system-audit/roadmap.json",
+    "work/a0-full-system-audit/dependencies.json",
+    "work/a0-full-system-audit/19_OPERATOR_DECISION_REGISTER.md",
+    "work/a0-full-system-audit/20_INDEPENDENT_QA_REPORT.md",
+    "work/v0350-ea-accept/r63/w8/TECHI_QUANT_IMPROVEMENT_PLAN.md",
+    "work/a2a1-stage4/STAGE4_BRIEF.md"
+  ],
+  "notes": [
+    "A0 doc 16 proposed splitting A2 into 'A2a' and 'A2b'. This registry keeps the official id A2 and represents the split as two workstreams: 'A2 P0 continuity & security track' (= A2a, runs first) and 'A2 stabilization track' (= A2b).",
+    "Dependency strings of the form 'A2:<track>' refer to one workstream of A2, not to all of A2.",
+    "All 35 operator decisions OD-01..OD-35 are OPEN (operator_decisions.json approval_status). No incident waiver has been granted.",
+    "historical_phases preserve the original A0 id, title, classification, priority, recommended action and still_relevant value from pending_phases.json; program_phase and current_status_2026_11_28 are added by Stage 4. Exception (operator decision S4-D2, 2026-11-28): the SEC-ROT title and a0_acceptance_gate are reduced to categories; the original wording is in pending_phases.json (restricted).",
+    "CLOSE_AS_SUPERSEDED is an A0 recommendation, not a closure: no program work; the closure is recorded with a pointer only after the operator decides OD-30 (and OD-31 / OD-13 / OD-14 where listed in 'decisions'). Each of these 17 entries carries closure_status = 'recommended, not accepted'. The A0 classification is unchanged.",
+    "Security detail (S4-D2): security items name only the finding id, category, status and owner; detail stays in work/a0-full-system-audit/07_*, 09_*, 18_* and findings.json (restricted, local)."
+  ],
+  "status_values": {
+    "program_phases": [
+      "COMPLETE_CONDITIONAL_PASS",
+      "STARTED_PARTIAL",
+      "NOT_STARTED",
+      "BLOCKED"
+    ],
+    "historical_phases": [
+      "COMPLETE",
+      "IMPLEMENTED_NOT_ACCEPTED",
+      "IMPLEMENTED_NOT_DEPLOYED",
+      "PARTIALLY_IMPLEMENTED",
+      "PENDING",
+      "BLOCKED",
+      "SUPERSEDED",
+      "ABANDONED",
+      "NOT_VERIFIABLE"
+    ]
+  },
+  "production_reference": {
+    "release": "v03.5.0",
+    "api_commit": "52ebfc2",
+    "api_image": "d615606b",
+    "gateway_commit": "f397d0b",
+    "gateway_image": "b455c49a",
+    "schema": "0017_scheduler_context",
+    "edge": "techi-edge:448b5f3",
+    "api_commit_note": "deployed commits, not branch tips",
+    "release_branch_tip": {
+      "branch": "techi/v0350-release",
+      "commit": "8cb2d5d",
+      "note": "52ebfc2 + one docs-only commit; not deployed"
+    },
+    "gateway_commit_note": "f397d0b is the parent of 52ebfc2 (the deployed gateway image b455c49a is built from it)",
+    "rollback_reference": {
+      "release": "v03.4.11",
+      "commit": "c1c201a",
+      "branch": "techi/sf2a-release (tip)",
+      "api_image": "5d909d71",
+      "schema": "0013"
+    }
+  },
+  "locks": {
+    "BROKER_WRITES_LOCKED": true,
+    "MANUAL_DEMO_WRITES_ENABLED": false,
+    "AUTO_DEMO_WRITES_ENABLED": false,
+    "real_trading": "locked",
+    "autonomous_demo": "locked"
+  },
+  "hard_deadlines": [
+    {
+      "item": "MT5-D3 gateway offset fix live",
+      "phase": "A1",
+      "date": "2027-03-14",
+      "target": "2027-02-28",
+      "evidence": "pending_phases.json MT5-D3 deadline; doc 18 M-23; doc 02 MT5-D3 row"
+    }
+  ],
+  "dated_items": [
+    {
+      "item": "CR-2 crypto paper review gate",
+      "phase": "A7",
+      "date": "2027-02-22"
+    },
+    {
+      "item": "Next regular base-image bump (7-day rule)",
+      "phase": "A2",
+      "date": ">= 2026-12-01"
+    }
+  ],
+  "critical_path": [
+    "A0",
+    "A2:P0 continuity & security track",
+    "A1",
+    "A2:stabilization track",
+    "A3",
+    "A4",
+    "A5",
+    "B3",
+    "B4",
+    "A9"
+  ],
+  "program_phases": [
+    {
+      "id": "A0",
+      "program": "A",
+      "title": "Full System Audit",
+      "status": "COMPLETE_CONDITIONAL_PASS",
+      "status_detail": "CONDITIONAL PASS (doc 21 section 1). PASS needs an explicit operator waiver of I-01, I-03, I-04: NOT granted.",
+      "dependencies": [],
+      "decisions": [],
+      "workstreams": [],
+      "closes_findings": [],
+      "acceptance": "Operator waives I-01, I-03, I-04; host remote access remediated (OD-03, M-04); OD-06 and OD-23 recorded (doc 21 section 6).",
+      "minimum_tests": [],
+      "recommended_model": {
+        "primary": "Opus 5.5",
+        "notes": "No further work except the acceptance record."
+      },
+      "parallel_with": [],
+      "category": "governance",
+      "effort": "done",
+      "evidence": [
+        "work/a0-full-system-audit/21_A0_FINAL_ACCEPTANCE_REPORT.md",
+        "work/a0-full-system-audit/20_INDEPENDENT_QA_REPORT.md section 7"
+      ],
+      "historical_phase_ids": []
+    },
+    {
+      "id": "A1",
+      "program": "A",
+      "title": "Pending Release Completion",
+      "status": "NOT_STARTED",
+      "status_detail": "Nothing released since v03.5.0. v03.5.1 RC 1a21bd9 not built.",
+      "dependencies": [
+        "A0",
+        "A2:P0 continuity & security track"
+      ],
+      "decisions": [
+        "OD-10",
+        "OD-12",
+        "OD-13",
+        "OD-25",
+        "OD-31",
+        "OD-30",
+        "OD-08",
+        "OD-11"
+      ],
+      "workstreams": [
+        {
+          "name": "Gateway release with the D3 offset fix (+ D2 provenance, LiveUpdate restart)",
+          "deadline": "2027-03-14 (hard); target 2027-02-28",
+          "decisions": [
+            "OD-25"
+          ],
+          "status": "NOT_STARTED"
+        },
+        {
+          "name": "Release v03.5.1 Part A only (274f05c, 0.25 % EA experimental PAPER rule, migration-free)",
+          "decisions": [
+            "OD-10",
+            "OD-12"
+          ],
+          "status": "NOT_STARTED"
+        },
+        {
+          "name": "Rollback baseline replacing 'F17 final safe point' + runbooks",
+          "decisions": [
+            "OD-13"
+          ],
+          "status": "NOT_STARTED"
+        },
+        {
+          "name": "ADR and governance sync; formal closure of superseded phases",
+          "decisions": [
+            "OD-31",
+            "OD-30"
+          ],
+          "status": "NOT_STARTED (Stage 4 documentation recovery prepares the material)"
+        },
+        {
+          "name": "v03.5.1 Part B release gate (promotion, migration 0018, sealed hold-out)",
+          "decisions": [
+            "OD-08",
+            "OD-09",
+            "OD-11",
+            "OD-32"
+          ],
+          "depends_on": [
+            "A2:stabilization track (DB role split)",
+            "PostgreSQL test evidence"
+          ],
+          "status": "NOT_STARTED"
+        }
+      ],
+      "closes_findings": [
+        "M-08",
+        "M-11",
+        "M-22",
+        "M-23",
+        "M-30"
+      ],
+      "acceptance": "Part A live and refusing assignments above 0.25 % without confirmation; D3 DST-gap simulation keeps IC quotes fresh and the gateway release is live before 2027-03-14; runbooks name the new rollback baseline; ADR statuses match production; Part B gate written down.",
+      "minimum_tests": [
+        "Unit: refusal above 0.25 % without confirmation (Part A)",
+        "Unit/sim: offset re-detection across the 2027-03-14..03-28 DST gap (D3)",
+        "Rehearsal of each release on an isolated production-like copy",
+        "Post-deploy smoke + 24 h watch; locks True/False/False"
+      ],
+      "recommended_model": {
+        "primary": "Sonnet 5.5",
+        "secondary": "Opus 5.5",
+        "notes": "Sonnet: implementation and docs; Opus: D3 time-offset design review, release-gate review and Part B gate."
+      },
+      "parallel_with": [
+        "B1",
+        "A6",
+        "A7",
+        "A8"
+      ],
+      "category": "mandatory_stabilization",
+      "effort": "2-3 days + operator approvals (doc 16)",
+      "evidence": [
+        "work/a0-full-system-audit/16_MASTER_DEVELOPMENT_ROADMAP.md A1",
+        "work/a0-full-system-audit/10_V0350_V0351_RELEASE_COMPARISON.md"
+      ],
+      "historical_phase_ids": [
+        "MT5-D3",
+        "v0351",
+        "RISK-025",
+        "SF-2B",
+        "OD-P5",
+        "LC",
+        "MT5-D2",
+        "MT5-LU",
+        "3.2a",
+        "P2.5/ADR-0013",
+        "3.7/ADR-0016",
+        "H3-B",
+        "H3-C"
+      ]
+    },
+    {
+      "id": "A2",
+      "program": "A",
+      "title": "Core Platform Stabilization",
+      "status": "STARTED_PARTIAL",
+      "status_detail": "Only P0-track items executed by A2a.1 Stages 1-3 (source off the Mac, HDD backup). All other A2 work NOT STARTED.",
+      "dependencies": [
+        "A0"
+      ],
+      "decisions": [
+        "OD-01",
+        "OD-02",
+        "OD-03",
+        "OD-04",
+        "OD-05",
+        "OD-06",
+        "OD-07",
+        "OD-28",
+        "OD-27",
+        "OD-29",
+        "OD-32",
+        "OD-35"
+      ],
+      "workstreams": [
+        {
+          "name": "A2 P0 continuity & security track",
+          "a0_label": "A2a (doc 16, proposed split)",
+          "runs": "first",
+          "decisions": [
+            "OD-01",
+            "OD-02",
+            "OD-03",
+            "OD-04",
+            "OD-05",
+            "OD-06",
+            "OD-07",
+            "OD-28"
+          ],
+          "closes_findings": [
+            "M-01",
+            "M-02",
+            "M-03",
+            "M-04",
+            "M-05",
+            "M-06",
+            "M-09",
+            "M-10"
+          ],
+          "items": [
+            {
+              "item": "Repository and documentation inventory (A2a.1 Stage 1)",
+              "status": "DONE (PASS)"
+            },
+            {
+              "item": "Source off the Mac: private push of all branches (A2a.1 Stage 3, M-01)",
+              "status": "DONE (PASS); OD-01 formally OPEN"
+            },
+            {
+              "item": "Mac workspace backup on external HDD (A2a.1 Stage 2)",
+              "status": "DONE, CONDITIONAL (unencrypted by operator choice; secret-bearing items excluded and only on the Mac; read-back possibly cache-served)"
+            },
+            {
+              "item": "Off-VM production backup + retention (M-02, BK-9)",
+              "status": "NOT DONE"
+            },
+            {
+              "item": "First restore drill from the off-VM copy (M-03)",
+              "status": "NOT DONE"
+            },
+            {
+              "item": "Host remote access: removal or credential rotation (M-04, I-03, SEC-ROT; owner: operator)",
+              "status": "NOT DONE"
+            },
+            {
+              "item": "Host remote management: removal or reduction + credential rotation (M-05, SEC-ROT; owner: operator)",
+              "status": "NOT DONE"
+            },
+            {
+              "item": "AI-agent host privileges on production (M-06; owner: operator)",
+              "status": "NOT DONE"
+            },
+            {
+              "item": "REAL-credential statement for all terminals (M-09, OD-28)",
+              "status": "NOT DONE"
+            },
+            {
+              "item": "Canonical hold-out boundary + custody (M-10, OD-06, OD-07)",
+              "status": "NOT DONE"
+            },
+            {
+              "item": "GitHub access hygiene found in Stage 3 (third-party app access and deploy-key permissions, S4-D6 DEFERRED; dependency alerts and secret scanning off; Gold Bot origin transport fails)",
+              "status": "NOT DONE"
+            },
+            {
+              "item": "Test-fixture 8-digit numbers ending in 361: real or synthetic",
+              "status": "NOT VERIFIED"
+            }
+          ]
+        },
+        {
+          "name": "A2 stabilization track",
+          "a0_label": "A2b (doc 16, proposed split)",
+          "runs": "after the P0 track",
+          "decisions": [
+            "OD-27",
+            "OD-29",
+            "OD-32",
+            "OD-35"
+          ],
+          "closes_findings": [
+            "M-07",
+            "M-20",
+            "M-24",
+            "M-25",
+            "M-28"
+          ],
+          "items": [
+            {
+              "item": "PostgreSQL owner/app role split (M-07, OD-32)",
+              "status": "NOT STARTED"
+            },
+            {
+              "item": "DB timeouts, lock logging, session-touch throttle (M-25)",
+              "status": "NOT STARTED"
+            },
+            {
+              "item": "Healthcheck + alert channel; scheduler-event retention (M-20, SCH)",
+              "status": "NOT STARTED"
+            },
+            {
+              "item": "CI billing, PostgreSQL CI job, CVE review (M-24, CI-BILL)",
+              "status": "NOT STARTED"
+            },
+            {
+              "item": "Egress allowlist, edge identity, terminal build pin/alert (M-28)",
+              "status": "NOT STARTED"
+            },
+            {
+              "item": "Backup prune, log retention, base-image bump (BASE), release signing kept deferred (B-2)",
+              "status": "NOT STARTED"
+            },
+            {
+              "item": "On-prem production readiness 3.8 and H2 finding map",
+              "status": "NOT STARTED"
+            }
+          ]
+        }
+      ],
+      "closes_findings": [
+        "M-01",
+        "M-02",
+        "M-03",
+        "M-04",
+        "M-05",
+        "M-06",
+        "M-09",
+        "M-10",
+        "M-07",
+        "M-20",
+        "M-24",
+        "M-25",
+        "M-28"
+      ],
+      "acceptance": "P0 track: restore drill report from the off-VM copy (counts equal); the A0 acceptance criteria of M-04, M-05 and M-06 are met (findings.json master_findings acceptance, restricted); one hold-out constant with a test plan and custody record; OD-28 statement recorded. Stabilization track: the append-only guarantees bind the application role (M-07); healthcheck alert fires on a test; CI + Security green on the synced head; dashboard no longer freezes under the session lock.",
+      "minimum_tests": [
+        "Restore into an isolated VM; row counts equal",
+        "Read-only host checks for M-04..M-06 as defined in the restricted evidence",
+        "App under the least-privilege role passes the existing suite (one run)",
+        "Alert fires on a forced failure",
+        "App smoke after each host change"
+      ],
+      "recommended_model": {
+        "primary": "Opus 5.5",
+        "secondary": "Sonnet 5.5",
+        "tertiary": "Haiku 5.5",
+        "notes": "Opus: security, hold-out boundary, role split design; Sonnet: healthcheck, CI, retention scripts; Haiku: checksum/manifest checks. Secret rotation is operator-only."
+      },
+      "parallel_with": [
+        "B1",
+        "A8"
+      ],
+      "category": "mandatory_stabilization",
+      "effort": "P0: agent 1.5-2.5 days + operator 2-4 h; stabilization: 4-6 days (doc 16)",
+      "evidence": [
+        "work/a0-full-system-audit/16_MASTER_DEVELOPMENT_ROADMAP.md line 8 (split), A2a and A2b sections",
+        "work/a2a1-stage4/STAGE4_BRIEF.md section 2 (Stages 1-3)"
+      ],
+      "historical_phase_ids": [
+        "BK-9",
+        "GH-SYNC",
+        "OD-P5",
+        "SCH",
+        "3.8",
+        "H2",
+        "SEC-ROT",
+        "B-2",
+        "CI-BILL",
+        "BASE"
+      ]
+    },
+    {
+      "id": "A3",
+      "program": "A",
+      "title": "Windows Research Lab",
+      "status": "NOT_STARTED",
+      "dependencies": [
+        "A2:P0 continuity & security track",
+        "B1"
+      ],
+      "decisions": [
+        "OD-20",
+        "OD-21",
+        "OD-22"
+      ],
+      "workstreams": [
+        {
+          "name": "Windows research VM build (doc 13)"
+        },
+        {
+          "name": "Worker agent with signed jobs and signed evidence bundle (doc 14)"
+        },
+        {
+          "name": "PoC-1..PoC-8"
+        },
+        {
+          "name": "EA-LAB ToDate re-test"
+        }
+      ],
+      "closes_findings": [
+        "M-17",
+        "M-18",
+        "M-32"
+      ],
+      "acceptance": "All PoC-1..PoC-8 PASS (PoC-5 with explained differences); worker holds no DEMO trading keys.",
+      "minimum_tests": [
+        "Job schema + signature verification unit tests",
+        "PoC-8 negative tests (tampered bundle, hold-out job, planted DEMO artefact)",
+        "S01 July re-run byte-identical trades.csv/deals.csv (seen data only)"
+      ],
+      "recommended_model": {
+        "primary": "Opus 5.5",
+        "secondary": "Sonnet 5.5",
+        "notes": "Opus: trust boundary, signing, isolation; Sonnet: PowerShell/agent implementation."
+      },
+      "parallel_with": [
+        "A6",
+        "A7",
+        "B2"
+      ],
+      "category": "capability",
+      "effort": "AQ 4-6 d + worker 4-6 d + VM 1-2 d + PoC 1 d (doc 16)",
+      "evidence": [
+        "work/a0-full-system-audit/13_WINDOWS_RESEARCH_VM_SETUP_PLAN.md",
+        "work/a0-full-system-audit/14_WINDOWS_WORKER_POC_DESIGN.md"
+      ],
+      "historical_phase_ids": [
+        "EA-LAB"
+      ]
+    },
+    {
+      "id": "A4",
+      "program": "A",
+      "title": "Evidence Integration",
+      "status": "NOT_STARTED",
+      "dependencies": [
+        "A3 (bundle format)",
+        "A2:stabilization track (DB role split)"
+      ],
+      "decisions": [],
+      "workstreams": [
+        {
+          "name": "research_* tables + importer (not ea_*)"
+        },
+        {
+          "name": "DEMO ledger import"
+        },
+        {
+          "name": "Live PAPER evidence import"
+        },
+        {
+          "name": "Read-only dashboard cards"
+        }
+      ],
+      "closes_findings": [
+        "M-19"
+      ],
+      "acceptance": "S01/S02 July runs imported byte-faithfully; re-import is a no-op; tampered bundle rejected; existing ea_* untouched.",
+      "minimum_tests": [
+        "Bundle verification + idempotency unit tests",
+        "Import of the W8 ZIPs and one PoC bundle",
+        "Tampered bundle rejected"
+      ],
+      "recommended_model": {
+        "primary": "Sonnet 5.5",
+        "secondary": "Opus 5.5",
+        "notes": "Sonnet: importer/migration; Opus: provenance and trust review."
+      },
+      "parallel_with": [
+        "A6",
+        "A7",
+        "B2"
+      ],
+      "category": "capability",
+      "effort": "3-4 days (doc 16)",
+      "evidence": [
+        "work/a0-full-system-audit/16_MASTER_DEVELOPMENT_ROADMAP.md A4"
+      ],
+      "historical_phase_ids": [
+        "TQIP-P1-P2",
+        "LIVE-PAPER"
+      ]
+    },
+    {
+      "id": "A5",
+      "program": "A",
+      "title": "Strategy Factory & Learning Loop v2",
+      "status": "NOT_STARTED",
+      "dependencies": [
+        "A4"
+      ],
+      "decisions": [
+        "OD-16",
+        "OD-17",
+        "OD-18",
+        "OD-19",
+        "OD-09",
+        "OD-08"
+      ],
+      "workstreams": [
+        {
+          "name": "LL-0..LL-7 (doc 15)"
+        },
+        {
+          "name": "Trial ledger v2 (N_raw binding)"
+        },
+        {
+          "name": "Validator host (with A6)"
+        }
+      ],
+      "closes_findings": [
+        "M-12",
+        "M-13",
+        "M-14",
+        "M-26"
+      ],
+      "acceptance": "L-1..L-9 PASS (doc 15); no validation/hold-out datum in any generator payload.",
+      "minimum_tests": [
+        "Lesson builder determinism",
+        "Firewall test: no V/H datum in payloads",
+        "Existing trial digests reproduce"
+      ],
+      "recommended_model": {
+        "primary": "Opus 5.5",
+        "secondary": "Sonnet 5.5",
+        "notes": "Opus: methodology, leakage rules; Sonnet: builders and reports."
+      },
+      "parallel_with": [
+        "B3",
+        "A6",
+        "A7",
+        "A8"
+      ],
+      "category": "capability",
+      "effort": "~10-15 days (doc 16); AI budget approval before LL-4",
+      "evidence": [
+        "work/a0-full-system-audit/15_STRATEGY_LEARNING_LOOP_V2_DESIGN.md"
+      ],
+      "historical_phase_ids": [
+        "TQIP-P1-P2"
+      ]
+    },
+    {
+      "id": "A6",
+      "program": "A",
+      "title": "Research Infrastructure & Historical Data",
+      "status": "NOT_STARTED",
+      "dependencies": [
+        "A2:P0 continuity & security track (hold-out boundary OD-06)"
+      ],
+      "decisions": [
+        "OD-09",
+        "OD-33",
+        "OD-34",
+        "OD-06"
+      ],
+      "workstreams": [
+        {
+          "name": "2018-2023 XAUUSD M1/tick export (operator, Windows)"
+        },
+        {
+          "name": "Timezone verification per year"
+        },
+        {
+          "name": "Historical news calendars"
+        },
+        {
+          "name": "Cost-model register"
+        },
+        {
+          "name": "Linux research VM / validator + isolated hold-out evaluator image"
+        }
+      ],
+      "closes_findings": [
+        "M-27",
+        "M-32"
+      ],
+      "acceptance": "Coverage report per year with gaps listed; CONSISTENT timezone verdict per year; calendars with SHA-256; cost register version recorded; evaluator runs with network none.",
+      "minimum_tests": [
+        "Calendar builder tests",
+        "History probe vs export spot check",
+        "Evaluator network-none check"
+      ],
+      "recommended_model": {
+        "primary": "Sonnet 5.5",
+        "secondary": "Opus 5.5",
+        "tertiary": "Haiku 5.5",
+        "notes": "Sonnet: tools; Opus: cost-register and tz methodology; Haiku: coverage tables and hash lists."
+      },
+      "parallel_with": [
+        "A1",
+        "A3",
+        "A4",
+        "A5",
+        "A7",
+        "B1"
+      ],
+      "category": "capability",
+      "effort": "operator 1-2 h + 3-5 days (doc 16)",
+      "evidence": [
+        "work/v0350-ea-accept/r63/w8/TECHI_QUANT_IMPROVEMENT_PLAN.md P3"
+      ],
+      "historical_phase_ids": [
+        "SF-2B",
+        "TQIP-P3"
+      ]
+    },
+    {
+      "id": "A7",
+      "program": "A",
+      "title": "AI Trading & PAPER Improvement",
+      "status": "NOT_STARTED",
+      "dependencies": [
+        "A2:P0 continuity & security track (OD-06, OD-07)"
+      ],
+      "decisions": [
+        "OD-06",
+        "OD-07",
+        "OD-12",
+        "OD-23",
+        "OD-24"
+      ],
+      "workstreams": [
+        {
+          "name": "Evaluation epoch freeze"
+        },
+        {
+          "name": "Read-only counterfactual (TQIP P5-1)"
+        },
+        {
+          "name": "Shadow A/B (TQIP P5-2)"
+        },
+        {
+          "name": "Representative/TTL rule, AI registry gaps"
+        },
+        {
+          "name": "Crypto decision (3.4, 3.5, CR-2)"
+        }
+      ],
+      "closes_findings": [
+        "M-15",
+        "M-31"
+      ],
+      "acceptance": "Pre-declared criteria evaluated at a fixed trade count before any live PAPER change; shadow arms never place orders; locks unchanged.",
+      "minimum_tests": [
+        "Representative selection unit test",
+        "Shadow arms place no orders",
+        "Live PAPER unchanged (regression of signal_paper)"
+      ],
+      "recommended_model": {
+        "primary": "Opus 5.5",
+        "secondary": "Sonnet 5.5",
+        "notes": "Opus: experiment design and hold-out policy; Sonnet: implementation."
+      },
+      "parallel_with": [
+        "A1",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "B1",
+        "B2",
+        "B3"
+      ],
+      "category": "optional_improvement",
+      "effort": "counterfactual 0.5 d; A/B 1 d + forward time (>= 50 trades per arm)",
+      "evidence": [
+        "work/a0-full-system-audit/04_AI_ENGINE_AND_PAPER_AUDIT.md"
+      ],
+      "historical_phase_ids": [
+        "TQIP-P5",
+        "F7",
+        "AIR",
+        "3.4",
+        "3.5",
+        "CR-2",
+        "CR-3..5",
+        "F17-A"
+      ]
+    },
+    {
+      "id": "A8",
+      "program": "A",
+      "title": "Dashboard & Operational Integration",
+      "status": "NOT_STARTED",
+      "dependencies": [
+        "A2:stabilization track (health)",
+        "A4 (worker data, for UI-4)"
+      ],
+      "decisions": [
+        "OD-26"
+      ],
+      "workstreams": [
+        {
+          "name": "UI-1 effective-state ribbon + scheduler banner",
+          "can_start": "after A0 acceptance"
+        },
+        {
+          "name": "UI-2 navigation/terminology"
+        },
+        {
+          "name": "UI-3 governance/history/release"
+        },
+        {
+          "name": "UI-4 workers/EA/learning/data/health",
+          "depends_on": [
+            "A4"
+          ]
+        },
+        {
+          "name": "L10N message codes"
+        }
+      ],
+      "closes_findings": [
+        "M-21",
+        "M-29",
+        "M-20"
+      ],
+      "acceptance": "Doc 08 criteria per increment; no new write path without reauth.",
+      "minimum_tests": [
+        "Component tests for the changed views",
+        "Existing dashboard suite stays green",
+        "No new write route without reauth"
+      ],
+      "recommended_model": {
+        "primary": "Sonnet 5.5",
+        "secondary": "Haiku 5.5",
+        "notes": "Sonnet: UI work; Haiku: i18n keys and message codes."
+      },
+      "parallel_with": [
+        "A1",
+        "A2",
+        "A3",
+        "A5",
+        "A6",
+        "A7",
+        "B1"
+      ],
+      "category": "mixed (UI-1 mandatory, UI-2..UI-4 optional)",
+      "effort": "UI-1 1-2 d; UI-2..UI-4 ~6-9 d",
+      "evidence": [
+        "work/a0-full-system-audit/08_DASHBOARD_AND_UX_AUDIT.md"
+      ],
+      "historical_phase_ids": [
+        "TQIP-P1-P2",
+        "SCH",
+        "L10N"
+      ]
+    },
+    {
+      "id": "A9",
+      "program": "A",
+      "title": "Final Integrated Acceptance",
+      "status": "NOT_STARTED",
+      "dependencies": [
+        "A1",
+        "A2",
+        "A3",
+        "A4",
+        "A5",
+        "A6",
+        "A7",
+        "A8",
+        "B1",
+        "B2",
+        "B3"
+      ],
+      "decisions": [],
+      "workstreams": [
+        {
+          "name": "End-to-end acceptance + independent QA"
+        }
+      ],
+      "closes_findings": [],
+      "acceptance": "End-to-end: research job -> evidence -> lesson -> campaign -> (only if a PASS exists) hold-out -> Qualified PAPER; DEMO evidence import; operator acceptance.",
+      "minimum_tests": [
+        "One E2E run",
+        "Trust-boundary review"
+      ],
+      "recommended_model": {
+        "primary": "Opus 5.5",
+        "notes": "Independent QA."
+      },
+      "parallel_with": [],
+      "category": "governance",
+      "effort": "2-3 days",
+      "evidence": [
+        "work/a0-full-system-audit/16_MASTER_DEVELOPMENT_ROADMAP.md A9"
+      ],
+      "historical_phase_ids": [
+        "LC",
+        "3.8",
+        "FACR"
+      ]
+    },
+    {
+      "id": "B1",
+      "program": "B",
+      "title": "R6.4.1 Safety Remediation",
+      "status": "NOT_STARTED",
+      "dependencies": [
+        "A0"
+      ],
+      "decisions": [
+        "OD-14"
+      ],
+      "workstreams": [
+        {
+          "name": "F-3, F-4 fixes (optional F-2)"
+        },
+        {
+          "name": "Package + QA"
+        }
+      ],
+      "closes_findings": [
+        "M-16"
+      ],
+      "acceptance": "Host tests for F-3/F-4; QA mutation suite 28/28 + new; R5 profile unchanged; lab compile 0 errors/0 warnings; QA PASS.",
+      "minimum_tests": [
+        "Host tests F-3 and F-4",
+        "Mutation suite",
+        "Lab compile (network none)"
+      ],
+      "recommended_model": {
+        "primary": "Sonnet 5.5",
+        "secondary": "Opus 5.5",
+        "notes": "Sonnet: MQL5 fix; Opus: safety QA."
+      },
+      "parallel_with": [
+        "A1",
+        "A2",
+        "A6",
+        "A7",
+        "A8"
+      ],
+      "category": "mandatory_stabilization (before any R6.4 install)",
+      "effort": "0.5-1 day",
+      "evidence": [
+        "work/v0350-ea-accept/r63/w8/TECHI_QUANT_IMPROVEMENT_PLAN.md P0-1"
+      ],
+      "historical_phase_ids": [
+        "R6.4.1",
+        "R6.4"
+      ]
+    },
+    {
+      "id": "B2",
+      "program": "B",
+      "title": "Windows Acceptance W9-W13",
+      "status": "NOT_STARTED",
+      "dependencies": [
+        "B1"
+      ],
+      "decisions": [
+        "OD-22",
+        "OD-14"
+      ],
+      "workstreams": [
+        {
+          "name": "Record current terminal state (R5 Stage B, Live PAPER, R6.2)"
+        },
+        {
+          "name": "W9-W13 incl. N-01..N-07; W12 drill only with approval"
+        },
+        {
+          "name": "Archive R6.2, retire R5 for execution tests"
+        }
+      ],
+      "closes_findings": [
+        "M-16"
+      ],
+      "acceptance": "All N-tests PASS; collector ZIP SHA-256 reviewed; R5 untouched.",
+      "minimum_tests": [
+        "N-01..N-07 (operator, native)"
+      ],
+      "recommended_model": {
+        "primary": "Opus 5.5",
+        "secondary": "Haiku 5.5",
+        "notes": "Opus: acceptance verdict; Haiku: collector ZIP checklist."
+      },
+      "parallel_with": [
+        "A3",
+        "A4",
+        "A7"
+      ],
+      "category": "capability",
+      "effort": "operator ~1 day",
+      "evidence": [
+        "work/v0350-ea-accept/r63/R6_FINAL_ACCEPTANCE_REVIEW.md sections 10-11"
+      ],
+      "historical_phase_ids": [
+        "W9-W13",
+        "R5-SB",
+        "R5"
+      ]
+    },
+    {
+      "id": "B3",
+      "program": "B",
+      "title": "R6.5 Research Integration",
+      "status": "NOT_STARTED",
+      "dependencies": [
+        "A6 (data)",
+        "A3 (worker)"
+      ],
+      "decisions": [
+        "OD-16",
+        "OD-17",
+        "OD-06",
+        "OD-15",
+        "OD-34"
+      ],
+      "workstreams": [
+        {
+          "name": "Close W8 / R6.3 acceptance (operator artefacts)"
+        },
+        {
+          "name": "R6.5 B-1..B-13 build"
+        },
+        {
+          "name": "Keep R6-C disabled"
+        },
+        {
+          "name": "Optional: tester-only martingale/grid lab (TQIP-P6)"
+        }
+      ],
+      "closes_findings": [
+        "M-12",
+        "M-18"
+      ],
+      "acceptance": "July regression byte-identical; hold-out guard tested on both clocks; QA PASS.",
+      "minimum_tests": [
+        "Host tests",
+        "July regression on the worker",
+        "Hold-out guard test"
+      ],
+      "recommended_model": {
+        "primary": "Opus 5.5",
+        "secondary": "Sonnet 5.5",
+        "notes": "Opus: methodology; Sonnet: MQL5 implementation."
+      },
+      "parallel_with": [
+        "A5",
+        "A7",
+        "A8"
+      ],
+      "category": "capability",
+      "effort": "3-4 days",
+      "evidence": [
+        "work/v0350-ea-accept/r63/w8/R6_5_STRATEGY_IMPROVEMENT_PROPOSAL.md (via doc 02)"
+      ],
+      "historical_phase_ids": [
+        "W8",
+        "R6.5",
+        "R6-C",
+        "R6.3",
+        "TQIP-P6"
+      ]
+    },
+    {
+      "id": "B4",
+      "program": "B",
+      "title": "Strategy Campaigns",
+      "status": "NOT_STARTED",
+      "dependencies": [
+        "B3",
+        "A5 (LL-3..LL-5)"
+      ],
+      "decisions": [
+        "OD-16",
+        "OD-17",
+        "OD-19"
+      ],
+      "workstreams": [
+        {
+          "name": "S01/S02 unchanged on 2018-2021"
+        },
+        {
+          "name": "Campaign 6: <= 6 pre-registered variants -> D -> V once -> C veto -> H once"
+        },
+        {
+          "name": "H1 basis decision before any H1 campaign"
+        }
+      ],
+      "closes_findings": [
+        "M-12",
+        "M-14"
+      ],
+      "acceptance": "Gates as decided; NO QUALIFIED VARIANT if nothing passes; V never reused.",
+      "minimum_tests": [
+        "Pre-registration hash check",
+        "Hold-out job token required"
+      ],
+      "recommended_model": {
+        "primary": "Opus 5.5",
+        "notes": "Multiple-testing discipline."
+      },
+      "parallel_with": [
+        "A7",
+        "A8"
+      ],
+      "category": "conditional",
+      "effort": "1-2 weeks elapsed; AI cost approval per campaign",
+      "evidence": [
+        "work/a0-full-system-audit/16_MASTER_DEVELOPMENT_ROADMAP.md B4"
+      ],
+      "historical_phase_ids": [
+        "R6.5",
+        "SF-MTF-H1"
+      ]
+    },
+    {
+      "id": "B5",
+      "program": "B",
+      "title": "Controlled DEMO Execution",
+      "status": "BLOCKED",
+      "status_detail": "BLOCKED: needs B2 PASS, A4, OD-22 and explicit written operator approval. Autonomous DEMO is locked.",
+      "dependencies": [
+        "B2",
+        "A4",
+        "explicit operator approval"
+      ],
+      "decisions": [
+        "OD-22"
+      ],
+      "workstreams": [
+        {
+          "name": "W15: one supervised campaign, <= 3 trades, S01 or S02, separate DEMO account"
+        }
+      ],
+      "closes_findings": [],
+      "acceptance": "Execution evidence only (not profit), imported into AQ.",
+      "minimum_tests": [
+        "Locks verified before and after",
+        "Emergency stop drill"
+      ],
+      "recommended_model": {
+        "primary": "Opus 5.5",
+        "notes": "Safety gate review."
+      },
+      "parallel_with": [],
+      "category": "conditional",
+      "effort": "operator 5 days elapsed",
+      "evidence": [
+        "work/a0-full-system-audit/16_MASTER_DEVELOPMENT_ROADMAP.md B5"
+      ],
+      "historical_phase_ids": [
+        "W15"
+      ]
+    },
+    {
+      "id": "B6",
+      "program": "B",
+      "title": "Integrated EA Lifecycle Management",
+      "status": "NOT_STARTED",
+      "dependencies": [
+        "A4",
+        "A8 (UI-4)",
+        "B5"
+      ],
+      "decisions": [
+        "OD-20"
+      ],
+      "workstreams": [
+        {
+          "name": "EA location decision (EA-PROD)"
+        },
+        {
+          "name": "EA bridge key + heartbeat (EAB)"
+        },
+        {
+          "name": "Experimental/Qualified PAPER portfolios (SF-3)"
+        },
+        {
+          "name": "EA interpreter v1 native acceptance (EA-V1)"
+        }
+      ],
+      "closes_findings": [
+        "M-19"
+      ],
+      "acceptance": "EA versions, assignments and evidence visible and audited in AQ; telemetry authenticity proven.",
+      "minimum_tests": [
+        "Bridge signature tests",
+        "Heartbeat end-to-end",
+        "ea_* append-only"
+      ],
+      "recommended_model": {
+        "primary": "Opus 5.5",
+        "secondary": "Sonnet 5.5",
+        "notes": "Opus: telemetry authenticity; Sonnet: implementation."
+      },
+      "parallel_with": [
+        "A7"
+      ],
+      "category": "optional_improvement",
+      "effort": "5-8 days",
+      "evidence": [
+        "work/a0-full-system-audit/16_MASTER_DEVELOPMENT_ROADMAP.md B6"
+      ],
+      "historical_phase_ids": [
+        "LIVE-PAPER",
+        "EA-PROD",
+        "EAB",
+        "SF-3",
+        "EA-V1"
+      ]
+    }
+  ],
+  "historical_phases": [
+    {
+      "id": "BK-9",
+      "title": "Off-VM backup copy",
+      "a0_classification": "PENDING",
+      "priority": "P0",
+      "recommended_action": "complete",
+      "program_phase": [
+        "A2"
+      ],
+      "workstreams": [
+        "A2:P0 continuity & security track"
+      ],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D09",
+      "decisions": [
+        "OD-02"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Restore drill from the off-VM copy on a scratch host; counts equal",
+      "current_status_2026_11_28": "NOT DONE. Production backups still on the same VM/VG (A0 M-02)."
+    },
+    {
+      "id": "GH-SYNC",
+      "title": "Source of production and EA work exists only on the Mac",
+      "a0_classification": "PENDING",
+      "priority": "P0",
+      "recommended_action": "complete",
+      "program_phase": [
+        "A2"
+      ],
+      "workstreams": [
+        "A2:P0 continuity & security track"
+      ],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D01",
+      "decisions": [
+        "OD-01"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Remote or verified bundle contains 52ebfc2, f397d0b, 1a21bd9, dc32283, 883cfa0",
+      "current_status_2026_11_28": "DONE by A2a.1 Stage 3 (private push, 38/38 AQ and 25/25 Gold Bot branches equal GitHub at the end of Stage 3, before the Stage 4 branch techi/docs; Lead summary in STAGE4_BRIEF.md section 2). Gate commits 52ebfc2, f397d0b, 1a21bd9 (AQ) and dc32283, 883cfa0 (Gold Bot) present in origin remote-tracking refs (git log --remotes=origin, 2026-11-28). Closure record and OD-01 still OPEN. A0 blocker 'repository is PUBLIC' was refuted by A0 QA (doc 20 section 2.2): both repos are private."
+    },
+    {
+      "id": "R6.4.1",
+      "title": "R6.4 DEMO-path fixes F-3, F-4 (optional F-2)",
+      "a0_classification": "PENDING",
+      "priority": "P0",
+      "recommended_action": "fix",
+      "program_phase": [
+        "B1"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D04",
+      "decisions": [
+        "OD-14"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Host tests for F-3/F-4, QA mutations 28/28 + new, R5 profile unchanged, compile 0/0",
+      "current_status_2026_11_28": "NOT STARTED (proposal only)."
+    },
+    {
+      "id": "R6.4",
+      "title": "R6.4 simplified DEMO operation package",
+      "a0_classification": "IMPLEMENTED_NOT_DEPLOYED",
+      "priority": "P0",
+      "recommended_action": "fix",
+      "program_phase": [
+        "B1"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D04",
+      "decisions": [
+        "OD-14"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Superseded by the R6.4.1 package",
+      "current_status_2026_11_28": "Package 2e2bddbf built, not installed; do not install (F-3/F-4)."
+    },
+    {
+      "id": "W9-W13",
+      "title": "Windows native N-tests with R6.4.1",
+      "a0_classification": "PENDING",
+      "priority": "P0",
+      "recommended_action": "re-test",
+      "program_phase": [
+        "B2"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D04",
+      "decisions": [
+        "OD-14",
+        "OD-22"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "N-01..N-07 PASS; collector ZIP SHA-256 reviewed",
+      "current_status_2026_11_28": "NOT RUN."
+    },
+    {
+      "id": "W8",
+      "title": "R6.3 S01/S02 July research acceptance",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P0",
+      "recommended_action": "complete",
+      "program_phase": [
+        "B3"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D08",
+      "decisions": [
+        "OD-15"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "W8 §3 NOT VERIFIABLE items closed; §7 decisions recorded",
+      "current_status_2026_11_28": "Technical PASS, data CONDITIONAL, financial FAIL (reported by W8 report); awaiting operator artefacts (OD-15)."
+    },
+    {
+      "id": "MT5-D3",
+      "title": "Gateway server-time offset detected on the MetaQuotes bootstrap",
+      "a0_classification": "PENDING",
+      "priority": "P1",
+      "recommended_action": "fix",
+      "program_phase": [
+        "A1"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D17",
+      "decisions": [
+        "OD-25"
+      ],
+      "lower_level_decisions": [],
+      "deadline": "2027-03-14",
+      "a0_acceptance_gate": "DST-gap simulation gives the IC rule; no quote refused in a 2027-03-15 dry run",
+      "current_status_2026_11_28": "NOT STARTED. Hard deadline 2027-03-14."
+    },
+    {
+      "id": "v0351",
+      "title": "v03.5.1 promotion pipeline + 0.25 % experimental PAPER risk",
+      "a0_classification": "IMPLEMENTED_NOT_DEPLOYED",
+      "priority": "P1",
+      "recommended_action": "release",
+      "program_phase": [
+        "A1"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D02",
+      "decisions": [
+        "OD-09",
+        "OD-10",
+        "OD-08",
+        "OD-11",
+        "OD-32"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "0018 up/down rehearsal on a prod copy; approvals with password+TOTP; 0.25 % default enforced; hold-out path behaves as decided",
+      "current_status_2026_11_28": "RC on techi/v0351-release 1a21bd9: not built, not deployed."
+    },
+    {
+      "id": "RISK-025",
+      "title": "Experimental PAPER risk 0.25 % default (65f62c9)",
+      "a0_classification": "IMPLEMENTED_NOT_DEPLOYED",
+      "priority": "P1",
+      "recommended_action": "release",
+      "program_phase": [
+        "A1"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D02",
+      "decisions": [
+        "OD-09",
+        "OD-10",
+        "OD-12"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Assign above 0.25 % refused without confirmation",
+      "current_status_2026_11_28": "In RC as 274f05c (= 65f62c9, identical patch-id); not deployed."
+    },
+    {
+      "id": "SF-2B",
+      "title": "Research engine (engine.py, backtest.py, protocol.py) not in any release image",
+      "a0_classification": "IMPLEMENTED_NOT_DEPLOYED",
+      "priority": "P1",
+      "recommended_action": "integrate",
+      "program_phase": [
+        "A6",
+        "A1"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D02",
+      "decisions": [
+        "OD-09",
+        "OD-10"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Signed evaluation result imported or server worker isolated (CPU-limited)",
+      "current_status_2026_11_28": "Engine exists only on dev lines (techi/sf2c, techi/v0351-promotion); excluded from every release image."
+    },
+    {
+      "id": "OD-P5",
+      "title": "Seal the real protected hold-out",
+      "a0_classification": "PENDING",
+      "priority": "P2",
+      "recommended_action": "complete",
+      "program_phase": [
+        "A1",
+        "A2"
+      ],
+      "workstreams": [
+        "A2:P0 continuity & security track"
+      ],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D02",
+      "decisions": [
+        "OD-09",
+        "OD-10",
+        "OD-06",
+        "OD-07",
+        "OD-08"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "holdout-status shows one sealed descriptor with sha256; no bar read before claim",
+      "current_status_2026_11_28": "Procedure written; 0 sealed datasets."
+    },
+    {
+      "id": "TQIP-P5",
+      "title": "AI-signal PAPER counterfactual (P5-1) and shadow A/B (P5-2)",
+      "a0_classification": "PENDING",
+      "priority": "P1",
+      "recommended_action": "complete",
+      "program_phase": [
+        "A7"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D07",
+      "decisions": [
+        "OD-23"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "P5-1 report; P5-2 >= 50 trades per arm before any decision",
+      "current_status_2026_11_28": "Plan only."
+    },
+    {
+      "id": "F7",
+      "title": "AI-signal PAPER trading (signal_paper)",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P1",
+      "recommended_action": "re-test",
+      "program_phase": [
+        "A7"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D07",
+      "decisions": [
+        "OD-23"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Pre-declared criteria (E[R], max DD) evaluated at a fixed trade count",
+      "current_status_2026_11_28": "Running in production (deployed); no acceptance criterion or review date."
+    },
+    {
+      "id": "TQIP-P1-P2",
+      "title": "v03.5.2: Windows evidence importer, DEMO ledger import, dashboard views, Strategy Learning Loop v2",
+      "a0_classification": "PENDING",
+      "priority": "P1",
+      "recommended_action": "complete",
+      "program_phase": [
+        "A4",
+        "A5",
+        "A8"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D02",
+      "decisions": [
+        "OD-09",
+        "OD-10"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "S01/S02 July imported byte-faithfully, idempotent; lessons for 23 versions; no OOS/hold-out datum in generator payloads (test)",
+      "current_status_2026_11_28": "Plan only."
+    },
+    {
+      "id": "TQIP-P3",
+      "title": "Data foundation 2018-2023",
+      "a0_classification": "PENDING",
+      "priority": "P1",
+      "recommended_action": "complete",
+      "program_phase": [
+        "A6"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D06",
+      "decisions": [
+        "OD-34",
+        "OD-06"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Coverage per year; CONSISTENT timezone each year; calendars validated with SHA-256",
+      "current_status_2026_11_28": "Plan only; waits for operator export."
+    },
+    {
+      "id": "R6.5",
+      "title": "R6.5 research build and Campaign 6",
+      "a0_classification": "BLOCKED",
+      "priority": "P2",
+      "recommended_action": "defer",
+      "program_phase": [
+        "B3",
+        "B4"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D05",
+      "decisions": [
+        "OD-16",
+        "OD-17",
+        "OD-34"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "July regression byte-identical; G1-G7 as decided; NO QUALIFIED VARIANT if nothing passes",
+      "current_status_2026_11_28": "Proposal only; BLOCKED on OD-16/OD-17 and data (A6)."
+    },
+    {
+      "id": "W15",
+      "title": "One bounded autonomous DEMO execution campaign",
+      "a0_classification": "BLOCKED",
+      "priority": "P2",
+      "recommended_action": "defer",
+      "program_phase": [
+        "B5"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D04",
+      "decisions": [
+        "OD-14",
+        "OD-22"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "W14 reviewed; explicit approval recorded",
+      "current_status_2026_11_28": "BLOCKED (B2 PASS + explicit operator approval required)."
+    },
+    {
+      "id": "LIVE-PAPER",
+      "title": "Live PAPER on the operator's Windows terminal (EX5 446aa496, C07-06)",
+      "a0_classification": "NOT_VERIFIABLE",
+      "priority": "P1",
+      "recommended_action": "integrate",
+      "program_phase": [
+        "A4",
+        "B6"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D27",
+      "decisions": [],
+      "lower_level_decisions": [
+        "A1-D27"
+      ],
+      "deadline": null,
+      "a0_acceptance_gate": "Ledger imported with SHA-256; first live virtual trade and a restart recovery shown",
+      "current_status_2026_11_28": "Operator-reported installed 2026-11-26; current state NOT VERIFIED."
+    },
+    {
+      "id": "R5-SB",
+      "title": "R5 Stage B time-boxed autonomous DEMO",
+      "a0_classification": "NOT_VERIFIABLE",
+      "priority": "P1",
+      "recommended_action": "complete",
+      "program_phase": [
+        "B2"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D27",
+      "decisions": [],
+      "lower_level_decisions": [
+        "A1-D27"
+      ],
+      "deadline": null,
+      "a0_acceptance_gate": "Recorded outcome (evidence ZIP or 'not run')",
+      "current_status_2026_11_28": "NOT VERIFIABLE: whether Stage B ran is unknown; operator statement needed before W10 migration."
+    },
+    {
+      "id": "EA-PROD",
+      "title": "TECHI Strategy EA install in the production server terminal",
+      "a0_classification": "BLOCKED",
+      "priority": "P2",
+      "recommended_action": "defer",
+      "program_phase": [
+        "B6"
+      ],
+      "workstreams": [],
+      "still_relevant": "uncertain",
+      "a0_agent_decision": "A1-D03",
+      "decisions": [
+        "OD-20"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "ADR recording where the EA runs",
+      "current_status_2026_11_28": "BLOCKED; architecture decision (OD-20) first."
+    },
+    {
+      "id": "EAB",
+      "title": "EA file bridge (signed manifests) in production",
+      "a0_classification": "IMPLEMENTED_NOT_DEPLOYED",
+      "priority": "P2",
+      "recommended_action": "integrate",
+      "program_phase": [
+        "B6"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D03",
+      "decisions": [
+        "OD-20"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "/ea/status shows a portfolio; signed manifest accepted natively",
+      "current_status_2026_11_28": "Code in production image, inert (no key, overlay off, 0 portfolios)."
+    },
+    {
+      "id": "SF-3",
+      "title": "Isolated factory PAPER (Experimental/Qualified PAPER portfolios)",
+      "a0_classification": "IMPLEMENTED_NOT_DEPLOYED",
+      "priority": "P2",
+      "recommended_action": "integrate",
+      "program_phase": [
+        "B6"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D03",
+      "decisions": [
+        "OD-20"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Portfolios created at 0.25 %, counts_as_qualification false",
+      "current_status_2026_11_28": "Code in production image, not configured (ea_portfolios = 0)."
+    },
+    {
+      "id": "EA-V1",
+      "title": "TECHI Strategy EA interpreter v1 native acceptance",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P2",
+      "recommended_action": "re-test",
+      "program_phase": [
+        "B6"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "E01-E12 positive counts; P1-P4 parity; T6 state carry",
+      "current_status_2026_11_28": "EX5 446aa496 built; native acceptance not recorded."
+    },
+    {
+      "id": "EA-LAB",
+      "title": "Windows acceptance R1-R4 / R4.2 (ToDate discrepancy)",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P3",
+      "recommended_action": "re-test",
+      "program_phase": [
+        "A3"
+      ],
+      "workstreams": [],
+      "still_relevant": "partly",
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "First/last bar times recorded for a known range",
+      "current_status_2026_11_28": "R4.2 ToDate discrepancy unresolved; one tester run needed."
+    },
+    {
+      "id": "R5",
+      "title": "R5 DEMO_ONLY execution EA (frozen)",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P3",
+      "recommended_action": "defer",
+      "program_phase": [
+        "B2"
+      ],
+      "workstreams": [],
+      "still_relevant": "until R6.4.1 is accepted",
+      "a0_agent_decision": "A1-D27",
+      "decisions": [],
+      "lower_level_decisions": [
+        "A1-D27"
+      ],
+      "deadline": null,
+      "a0_acceptance_gate": "n/a",
+      "current_status_2026_11_28": "Frozen; retire for execution tests once R6.4.1 passes B2."
+    },
+    {
+      "id": "R6-A..D/R6.1/R6.2",
+      "title": "R6 scalping DEMO build and news-signer fixes",
+      "a0_classification": "SUPERSEDED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": false,
+      "a0_agent_decision": "A1-D04",
+      "decisions": [
+        "OD-14"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "R6.2 archived, R6.4.1 installed",
+      "current_status_2026_11_28": "R6.2 DISABLED on Windows; archive at the W10 migration (B2)."
+    },
+    {
+      "id": "R6-C",
+      "title": "S03-S06 advanced modules",
+      "a0_classification": "PENDING",
+      "priority": "P3",
+      "recommended_action": "defer",
+      "program_phase": [
+        "B3"
+      ],
+      "workstreams": [],
+      "still_relevant": "low",
+      "a0_agent_decision": "A1-D24",
+      "decisions": [],
+      "lower_level_decisions": [
+        "A1-D24"
+      ],
+      "deadline": null,
+      "a0_acceptance_gate": "-",
+      "current_status_2026_11_28": "disabled_unvalidated; keep disabled."
+    },
+    {
+      "id": "R6.3",
+      "title": "R6.3 research EA (Strategy-Tester only), Phases A-F",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P1",
+      "recommended_action": "complete",
+      "program_phase": [
+        "B3"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D08",
+      "decisions": [
+        "OD-15"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "W8 accepted",
+      "current_status_2026_11_28": "Package 4a864467; acceptance follows W8."
+    },
+    {
+      "id": "TQIP-P6",
+      "title": "Martingale/grid tester-only lab",
+      "a0_classification": "PENDING",
+      "priority": "P3",
+      "recommended_action": "defer",
+      "program_phase": [
+        "B3"
+      ],
+      "workstreams": [],
+      "still_relevant": "low",
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Tester-only guard proven; never in DEMO/live builds",
+      "current_status_2026_11_28": "Plan only; optional, tester-only."
+    },
+    {
+      "id": "SCH",
+      "title": "AI Scheduler modes (0017), ADAPTIVE_HYBRID live",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P2",
+      "recommended_action": "fix",
+      "program_phase": [
+        "A8",
+        "A2"
+      ],
+      "workstreams": [
+        "A2:stabilization track"
+      ],
+      "still_relevant": true,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Retention test; banner visible in dry run/off; 7 days of hybrid runs reviewed",
+      "current_status_2026_11_28": "Deployed and live (ADAPTIVE_HYBRID, dry_run false); retention and banner missing; not accepted."
+    },
+    {
+      "id": "AIR",
+      "title": "AI model registry gaps (max_retries, effort/thinking, Fusion overrides MT5-only)",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P3",
+      "recommended_action": "fix",
+      "program_phase": [
+        "A7"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Each UI setting either applied (test) or hidden",
+      "current_status_2026_11_28": "Deployed; three settings stored but not applied."
+    },
+    {
+      "id": "LC",
+      "title": "Strategy lifecycle + Strategy Manager (0015)",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P3",
+      "recommended_action": "re-test",
+      "program_phase": [
+        "A1",
+        "A9"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "First lifecycle transition recorded and visible",
+      "current_status_2026_11_28": "Deployed; 0 lifecycle events."
+    },
+    {
+      "id": "SF-MTF-H1",
+      "title": "H1 research programme",
+      "a0_classification": "PARTIALLY_IMPLEMENTED",
+      "priority": "P3",
+      "recommended_action": "defer",
+      "program_phase": [
+        "B4"
+      ],
+      "workstreams": [],
+      "still_relevant": "maybe",
+      "a0_agent_decision": "A1-D18",
+      "decisions": [],
+      "lower_level_decisions": [
+        "A1-D18"
+      ],
+      "deadline": null,
+      "a0_acceptance_gate": "Decision recorded before any H1 campaign",
+      "current_status_2026_11_28": "H1 template registered; no H1 campaign."
+    },
+    {
+      "id": "SF-4",
+      "title": "Library / compare UI incl. Gold Bot + Binance",
+      "a0_classification": "PARTIALLY_IMPLEMENTED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": "low",
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "TQIP P1-3 views live",
+      "current_status_2026_11_28": "Gold Bot / Binance compare part folded into A4/A8 views."
+    },
+    {
+      "id": "MT5-D2",
+      "title": "Provenance broker_company shows the terminal distributor",
+      "a0_classification": "PENDING",
+      "priority": "P3",
+      "recommended_action": "fix",
+      "program_phase": [
+        "A1"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Provenance shows the account company",
+      "current_status_2026_11_28": "NOT STARTED; next gateway build."
+    },
+    {
+      "id": "MT5-LU",
+      "title": "Supervisor restart after MT5 LiveUpdate",
+      "a0_classification": "PENDING",
+      "priority": "P3",
+      "recommended_action": "fix",
+      "program_phase": [
+        "A1"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "LiveUpdate exit restarts only the terminal; event recorded",
+      "current_status_2026_11_28": "NOT STARTED; next gateway build."
+    },
+    {
+      "id": "3.8",
+      "title": "Production readiness (re-scoped to on-prem)",
+      "a0_classification": "PENDING",
+      "priority": "P2",
+      "recommended_action": "complete",
+      "program_phase": [
+        "A2",
+        "A9"
+      ],
+      "workstreams": [
+        "A2:P0 continuity & security track",
+        "A2:stabilization track"
+      ],
+      "still_relevant": true,
+      "a0_agent_decision": "none",
+      "decisions": [
+        "OD-02",
+        "OD-27"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Full rebuild from backup on scratch VM; alert fires on a test",
+      "current_status_2026_11_28": "Partial; the 2026-11-16 restore drill is memory only (NOT VERIFIED)."
+    },
+    {
+      "id": "3.4",
+      "title": "Binance market data acceptance (T-BINR-02/03)",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P3",
+      "recommended_action": "re-test",
+      "program_phase": [
+        "A7"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D19",
+      "decisions": [
+        "OD-24"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "72 h gap-free window + one restart recorded",
+      "current_status_2026_11_28": "Feed deployed and live; T-BINR-02/03 acceptance not recorded."
+    },
+    {
+      "id": "3.5",
+      "title": "Crypto LLM-signal paper",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P3",
+      "recommended_action": "defer",
+      "program_phase": [
+        "A7"
+      ],
+      "workstreams": [],
+      "still_relevant": "partly",
+      "a0_agent_decision": "A1-D19",
+      "decisions": [
+        "OD-24"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Decision recorded",
+      "current_status_2026_11_28": "Deployed; 0 crypto paper trades."
+    },
+    {
+      "id": "CR-2",
+      "title": "Crypto Phase 2 paper (rule ensemble + LLM veto, three ledgers)",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P3",
+      "recommended_action": "defer",
+      "program_phase": [
+        "A7"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "none",
+      "decisions": [
+        "OD-24"
+      ],
+      "lower_level_decisions": [],
+      "deadline": "2027-02-22 (review)",
+      "a0_acceptance_gate": "Pre-declared Phase 2 criteria at review",
+      "current_status_2026_11_28": "Deployed, running, both ledgers flat; review gate ~2027-02-22."
+    },
+    {
+      "id": "CR-3..5",
+      "title": "Crypto real-money readiness / minimal real money / scale",
+      "a0_classification": "PENDING",
+      "priority": "P3",
+      "recommended_action": "defer",
+      "program_phase": [
+        "A7"
+      ],
+      "workstreams": [],
+      "still_relevant": "later",
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "-",
+      "current_status_2026_11_28": "Not authorized (REAL trading locked). Kept as deferred backlog only."
+    },
+    {
+      "id": "3.2a",
+      "title": "Local security foundation (ADR-0015 still Proposed)",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P3",
+      "recommended_action": "complete",
+      "program_phase": [
+        "A1"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D13",
+      "decisions": [
+        "OD-30",
+        "OD-31"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "ADR status matches production",
+      "current_status_2026_11_28": "In production; ADR-0015 still Proposed."
+    },
+    {
+      "id": "P2.5/ADR-0013",
+      "title": "Freshness/provenance ADR-0013 (OD-11)",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P3",
+      "recommended_action": "complete",
+      "program_phase": [
+        "A1"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D13",
+      "decisions": [
+        "OD-30",
+        "OD-31"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "ADR status recorded",
+      "current_status_2026_11_28": "In production; ADR-0013 still Proposed. (Its 'OD-11' in doc 02 is the old Phase-3 decision, not A0 OD-11.)"
+    },
+    {
+      "id": "3.7/ADR-0016",
+      "title": "MT5 under Wine in the VM (ADR-0016 Proposed)",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P3",
+      "recommended_action": "complete",
+      "program_phase": [
+        "A1"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D13",
+      "decisions": [
+        "OD-30",
+        "OD-31"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "ADR status matches production",
+      "current_status_2026_11_28": "Gateway under Wine in production; ADR-0016 Rev. 2 edits uncommitted in the main checkout."
+    },
+    {
+      "id": "H3-B",
+      "title": "Governance drafts: ADR-0010/0012 amendments, D-55..D-58",
+      "a0_classification": "IMPLEMENTED_NOT_ACCEPTED",
+      "priority": "P3",
+      "recommended_action": "replace",
+      "program_phase": [
+        "A1"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D13",
+      "decisions": [
+        "OD-30",
+        "OD-31",
+        "OD-20"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Amendment drafts match the EA architecture",
+      "current_status_2026_11_28": "Drafts only."
+    },
+    {
+      "id": "H3-C",
+      "title": "On-prem infrastructure docs (Proxmox → Hyper-V Rev. 2)",
+      "a0_classification": "PARTIALLY_IMPLEMENTED",
+      "priority": "P3",
+      "recommended_action": "complete",
+      "program_phase": [
+        "A1"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D13",
+      "decisions": [
+        "OD-30",
+        "OD-31"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Committed; ADR README consistent",
+      "current_status_2026_11_28": "Rev. 2 (Hyper-V) edits uncommitted in the main checkout."
+    },
+    {
+      "id": "H2",
+      "title": "H2 findings H2-F01..F16 closure tracking",
+      "a0_classification": "PARTIALLY_IMPLEMENTED",
+      "priority": "P3",
+      "recommended_action": "integrate",
+      "program_phase": [
+        "A2"
+      ],
+      "workstreams": [
+        "A2:stabilization track"
+      ],
+      "still_relevant": "partly",
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Each H2-F item closed or carried with an owner",
+      "current_status_2026_11_28": "Findings H2-F01..F16 not mapped."
+    },
+    {
+      "id": "3.3",
+      "title": "Configuration Center (history cutover never done)",
+      "a0_classification": "PARTIALLY_IMPLEMENTED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": false,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Closure recorded",
+      "current_status_2026_11_28": "Config Center live; history cutover never done; close the cutover."
+    },
+    {
+      "id": "3.6",
+      "title": "Dual-engine AI (budgets rejected, crypto schedule unused)",
+      "a0_classification": "PARTIALLY_IMPLEMENTED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": "partly",
+      "a0_agent_decision": "A1-D19",
+      "decisions": [
+        "OD-24"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "-",
+      "current_status_2026_11_28": "Budget part rejected by the operator (memory only, A0 evidence MEM:no-ai-spend-limit); crypto schedule handled in A7 (OD-24)."
+    },
+    {
+      "id": "L10N",
+      "title": "Message codes for lab / AI-config errors",
+      "a0_classification": "PARTIALLY_IMPLEMENTED",
+      "priority": "P3",
+      "recommended_action": "fix",
+      "program_phase": [
+        "A8"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "No English detail in sq on lab/AI config",
+      "current_status_2026_11_28": "Partial; lab and AI-config errors still English."
+    },
+    {
+      "id": "FACR",
+      "title": "Future roadmap: AI Research Lab A1-A7, trading modes B1-B3, adaptive capital C1-C4, multi-MT5",
+      "a0_classification": "PARTIALLY_IMPLEMENTED",
+      "priority": "P3",
+      "recommended_action": "defer",
+      "program_phase": [
+        "A9"
+      ],
+      "workstreams": [],
+      "still_relevant": "later",
+      "a0_agent_decision": "A1-D26",
+      "decisions": [],
+      "lower_level_decisions": [
+        "A1-D26"
+      ],
+      "deadline": null,
+      "a0_acceptance_gate": "-",
+      "current_status_2026_11_28": "Deferred backlog beyond A9; re-prioritise only after an edge exists. Its labels A1-A7/B1-B3 are NOT the program phase ids."
+    },
+    {
+      "id": "SEC-ROT",
+      "title": "Secret rotation (host remote-management and remote-access credentials, test-generated DB password/session key)",
+      "a0_classification": "PENDING",
+      "priority": "P1",
+      "recommended_action": "complete",
+      "program_phase": [
+        "A2"
+      ],
+      "workstreams": [
+        "A2:P0 continuity & security track"
+      ],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D11",
+      "decisions": [
+        "OD-03",
+        "OD-04"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Rotated credentials evidenced; the old credentials are refused (A0 gate wording in pending_phases.json, restricted)",
+      "current_status_2026_11_28": "NOT DONE."
+    },
+    {
+      "id": "B-2",
+      "title": "Release signing",
+      "a0_classification": "PENDING",
+      "priority": "P3",
+      "recommended_action": "defer",
+      "program_phase": [
+        "A2"
+      ],
+      "workstreams": [
+        "A2:stabilization track"
+      ],
+      "still_relevant": "low (LAN-only)",
+      "a0_agent_decision": "A1-D10",
+      "decisions": [],
+      "lower_level_decisions": [
+        "A1-D10"
+      ],
+      "deadline": null,
+      "a0_acceptance_gate": "Bundle signature verified on the host",
+      "current_status_2026_11_28": "Deferred while LAN-only."
+    },
+    {
+      "id": "CI-BILL",
+      "title": "GitHub Actions unavailable since 2026-11-21",
+      "a0_classification": "BLOCKED",
+      "priority": "P2",
+      "recommended_action": "fix",
+      "program_phase": [
+        "A2"
+      ],
+      "workstreams": [
+        "A2:stabilization track"
+      ],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D20",
+      "decisions": [
+        "OD-29"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "CI + Security green on the synced head",
+      "current_status_2026_11_28": "Still BLOCKED: Actions blocked by billing since 2026-11-21; Stage 3 triggered 0 runs (STAGE4_BRIEF.md section 2)."
+    },
+    {
+      "id": "F17-A",
+      "title": "SL/TP representative and Gemini time_horizon",
+      "a0_classification": "PENDING",
+      "priority": "P3",
+      "recommended_action": "fix",
+      "program_phase": [
+        "A7"
+      ],
+      "workstreams": [],
+      "still_relevant": true,
+      "a0_agent_decision": "A1-D22",
+      "decisions": [],
+      "lower_level_decisions": [
+        "A1-D22"
+      ],
+      "deadline": null,
+      "a0_acceptance_gate": "Unit test of representative selection; schema errors 0",
+      "current_status_2026_11_28": "Open item; no change."
+    },
+    {
+      "id": "F17-BL",
+      "title": "F17 'final safe point' rollback rule",
+      "a0_classification": "SUPERSEDED",
+      "priority": "P2",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": false,
+      "a0_agent_decision": "A1-D12",
+      "decisions": [
+        "OD-13"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "New baseline recorded",
+      "current_status_2026_11_28": "Replaced by the rollback-baseline decision OD-13 (A1). F17 rollback would destroy data (M-22)."
+    },
+    {
+      "id": "ADR-0021",
+      "title": "Automated DEMO execution of ensemble signals via the gateway",
+      "a0_classification": "SUPERSEDED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": false,
+      "a0_agent_decision": "A1-D13",
+      "decisions": [
+        "OD-30",
+        "OD-31"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "ADR marked superseded",
+      "current_status_2026_11_28": "Untracked Proposed ADR in the main checkout; mark superseded during the A1 ADR sync."
+    },
+    {
+      "id": "F18-B",
+      "title": "Offline PAPER simulator audit series B2-B6",
+      "a0_classification": "ABANDONED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": "evidence only",
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "Closure recorded",
+      "current_status_2026_11_28": "Reported closed by the operator (memory only, A0 evidence MEM:f17-paper-risk-context); closure not recorded; evidence reused by the A7 counterfactual."
+    },
+    {
+      "id": "F18-C2",
+      "title": "Shadow ledgers",
+      "a0_classification": "SUPERSEDED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": false,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "-",
+      "current_status_2026_11_28": "Re-planned as TQIP-P5 shadow A/B (A7)."
+    },
+    {
+      "id": "3.2b",
+      "title": "Linode provisioning (and the existing Linode VM / NPM)",
+      "a0_classification": "SUPERSEDED",
+      "priority": "P2",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": false,
+      "a0_agent_decision": "A1-D14",
+      "decisions": [
+        "OD-30"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "VM deleted or hardened; record",
+      "current_status_2026_11_28": "Linode VM current state NOT VERIFIED; decommission is an operator decision (OD-30)."
+    },
+    {
+      "id": "3.1B",
+      "title": "Cloud-first architecture (ADR-0014 Accepted)",
+      "a0_classification": "SUPERSEDED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": false,
+      "a0_agent_decision": "A1-D13",
+      "decisions": [
+        "OD-30",
+        "OD-31"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "-",
+      "current_status_2026_11_28": "Mark ADR-0014 superseded when ADR-0017 is accepted (A1 ADR sync)."
+    },
+    {
+      "id": "R5-B..G",
+      "title": "Linode readiness sprint (Linode parts)",
+      "a0_classification": "SUPERSEDED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": false,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "-",
+      "current_status_2026_11_28": "Linode parts unused; B-2 carried separately (A2 stabilization track)."
+    },
+    {
+      "id": "P2",
+      "title": "Phase 2 Windows gateway host items",
+      "a0_classification": "SUPERSEDED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": false,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "-",
+      "current_status_2026_11_28": "Windows gateway host superseded by the on-prem Wine gateway."
+    },
+    {
+      "id": "L-1",
+      "title": "Legacy hedge-fund loop (checkpoints 0001-0050)",
+      "a0_classification": "SUPERSEDED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": false,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "-",
+      "current_status_2026_11_28": "History only; legacy code remains a refusal-matrix target."
+    },
+    {
+      "id": "L-0",
+      "title": "Upstream roadmap / ADR 0001-0008",
+      "a0_classification": "SUPERSEDED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": false,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "-",
+      "current_status_2026_11_28": "History only; the stale 2026-11-03 docs/roadmap/* belong to this line."
+    },
+    {
+      "id": "GB-LEG",
+      "title": "Original Gold Bot programme (D1-D10, 10 open PRs, 20 open issues)",
+      "a0_classification": "SUPERSEDED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": false,
+      "a0_agent_decision": "A1-D15",
+      "decisions": [
+        "OD-30"
+      ],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "PRs/issues closed with a pointer",
+      "current_status_2026_11_28": "10 open PRs and 20 open issues to close with pointers (OD-30)."
+    },
+    {
+      "id": "CAMP-3",
+      "title": "Campaign-3 (M15)",
+      "a0_classification": "SUPERSEDED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": false,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "-",
+      "current_status_2026_11_28": "M15 research ran as campaigns 4 and 5."
+    },
+    {
+      "id": "v03.4.5",
+      "title": "v03.4.5 release",
+      "a0_classification": "SUPERSEDED",
+      "priority": "P3",
+      "recommended_action": "close-as-superseded",
+      "program_phase": [
+        "CLOSE_AS_SUPERSEDED"
+      ],
+      "closure_status": "recommended, not accepted (pending operator decision OD-30)",
+      "workstreams": [],
+      "still_relevant": false,
+      "a0_agent_decision": "none",
+      "decisions": [],
+      "lower_level_decisions": [],
+      "deadline": null,
+      "a0_acceptance_gate": "-",
+      "current_status_2026_11_28": "Never deployed; replaced by v03.4.6."
+    },
+    {
+      "id": "BASE",
+      "title": "December base-image bump (D-P1-1)",
+      "a0_classification": "SUPERSEDED",
+      "priority": "P3",
+      "recommended_action": "defer",
+      "program_phase": [
+        "A2"
+      ],
+      "workstreams": [
+        "A2:stabilization track"
+      ],
+      "still_relevant": "maintenance",
+      "a0_agent_decision": "A1-D28",
+      "decisions": [],
+      "lower_level_decisions": [
+        "A1-D28"
+      ],
+      "deadline": null,
+      "a0_acceptance_gate": "Grype gate + 7-day rule",
+      "current_status_2026_11_28": "Next regular base-image bump pending (7-day rule; plan dated >= 2026-12-01)."
+    }
+  ]
+}

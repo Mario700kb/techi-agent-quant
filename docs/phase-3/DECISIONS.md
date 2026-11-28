@@ -1079,3 +1079,600 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
     gate and the P1/P2 checks. There are no automatic updates. Move back to a WineHQ stable 11.x as
     soon as one carries the fix. Whether the terminal's own login under 11.21 passes is P2's next
     check.
+
+---
+
+<a id="a0-register"></a>
+# A0 / A2a.1 operator decision register (2026-11-28)
+
+- **Status:** recorded 2026-11-28 in A2a.1 Stage 4 (documentation recovery). **Every decision in this section is OPEN.**
+  None of them is approved. A decision changes to APPROVED only when a written operator approval is cited next to it
+  (date, wording or message, scope). A recommendation, a Lead "GO" or an agent report is never an approval.
+- **Entries D-01 … D-60 above are unchanged.** D-55 … D-58 were never recorded in this log: they exist only as drafts
+  in `H3_B_GOVERNANCE_DRAFTS.md` (listed below as open earlier decisions).
+- **Baseline:** A0 Full System Audit = **CONDITIONAL PASS** (`work/a0-full-system-audit/21_A0_FINAL_ACCEPTANCE_REPORT.md`).
+  PASS needs an explicit operator waiver of incidents I-01, I-03 and I-04. **No waiver has been granted.**
+- **Production is unchanged by this section:** v03.5.0 (api commit 52ebfc2, gateway commit f397d0b, schema
+  `0017_scheduler_context`); `BROKER_WRITES_LOCKED=True`, manual and automatic DEMO writes disabled
+  ([GOVERNANCE](../GOVERNANCE.md#2-trading-locks)).
+- **Numbering:** `OD-xx` here are the A0 operator decisions. They are not the Phase 3.1B `OD-1 … OD-12` (D-26 block)
+  and not the v03.5.1 code constants `OD-P1 … OD-P5`.
+- **Format per decision:** question · options · A0 recommendation · rationale · impact · dependencies · status.
+  The text follows `work/a0-full-system-audit/19_OPERATOR_DECISION_REGISTER.md` and `operator_decisions.json`, with
+  infrastructure detail reduced to a safe level. "Context" lines are added by A2a.1 Stage 4 and cite their evidence.
+- **Security detail (S4-D2, approved 2026-11-28):** decisions about host security (OD-03, OD-04, OD-05, OD-32, OD-35)
+  name only the category, the finding id and the restricted evidence. The full question text, options and context are
+  in `work/a0-full-system-audit/19_OPERATOR_DECISION_REGISTER.md` and `operator_decisions.json` (local, restricted).
+  The meaning of each decision and its OPEN status are unchanged.
+- **Related:** risk register [SECURITY_AND_RISK](../SECURITY_AND_RISK.md), rules [GOVERNANCE](../GOVERNANCE.md),
+  pending work `docs/PENDING.md`, roadmap `docs/roadmap/README.md`.
+
+## Summary
+
+| Id | Pri | Topic | Depends on | Status |
+|---|---|---|---|---|
+| OD-01 | P0 | Source preservation off the Mac | — | OPEN |
+| OD-02 | P0 | Off-VM backups, audit anchor, retention | — | OPEN |
+| OD-03 | P0 | Host remote access on the production VM (M-04) | — | OPEN |
+| OD-04 | P0 | Host remote management on the production VM (M-05) | — | OPEN |
+| OD-05 | P0 | AI-agent privileges on production | — | OPEN |
+| OD-06 | P0 | Canonical hold-out boundary | — | OPEN |
+| OD-07 | P0 | Hold-out custody and budget | OD-06 | OPEN |
+| OD-08 | P1 | Role of the hold-out | OD-06 | OPEN |
+| OD-09 | P1 | Host of the research engine and hold-out evaluator | OD-07 | OPEN |
+| OD-10 | P1 | How v03.5.1 ships (split Part A / Part B) | — | OPEN |
+| OD-11 | P1 | Single-operator approval policy (OD-P1 / OD-P4) | — | OPEN |
+| OD-12 | P1 | 0.25 % default for AI-signal PAPER | OD-10 | OPEN |
+| OD-13 | P1 | Rollback baseline replacing "F17 final safe point" | — | OPEN |
+| OD-14 | P0 | R6.4.1 and W9–W13 | — | OPEN |
+| OD-15 | P0 | W8 native artefacts | — | OPEN |
+| OD-16 | P1 | QA-01: G3 and drawdown latch semantics | — | OPEN |
+| OD-17 | P1 | QA-03: trial count binding G4 | — | OPEN |
+| OD-18 | P1 | Reclassify the factory OOS window as seen data | — | OPEN |
+| OD-19 | P1 | Next factory direction | OD-16, OD-17 | OPEN |
+| OD-20 | P1 | Architecture for automated MT5 research | — | OPEN |
+| OD-21 | P1 | Windows research VM placement, edition, identity | OD-20 | OPEN |
+| OD-22 | P1 | Separate DEMO account for Windows EA tests | — | OPEN |
+| OD-23 | P1 | AI-signal PAPER evaluation policy | OD-06, OD-07 | OPEN |
+| OD-24 | P2 | Crypto AI PAPER | — | OPEN |
+| OD-25 | P1 | Gateway time-offset defect D3 (deadline 2027-03-14) | — | OPEN |
+| OD-26 | P2 | Control Center delivery | — | OPEN |
+| OD-27 | P1 | Monitoring alert channel | — | OPEN |
+| OD-28 | P2 | Confirm no REAL credentials on any TECHI terminal | — | OPEN |
+| OD-29 | P2 | GitHub Actions billing | — | OPEN |
+| OD-30 | P2 | Formally close superseded phases | — | OPEN |
+| OD-31 | P2 | ADR governance sync and uncommitted doc edits | — | OPEN |
+| OD-32 | P1 | PostgreSQL owner / application role split | — | OPEN |
+| OD-33 | P1 | Cost model the gates represent | — | OPEN |
+| OD-34 | P1 | 2018–2023 XAUUSD M1/tick export | OD-06 | OPEN |
+| OD-35 | P2 | Home dashboard access path | — | OPEN |
+
+Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
+granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS.
+
+## Decisions OD-01 … OD-35
+
+<a id="od-01"></a>
+### OD-01 · [P0] How is the local-only source (production, v03.5.1, EA R6.3/R6.4) preserved off the Mac?
+
+- **Options:** A: push all branches + tags to the (now private) GitHub repo / B: encrypted git bundle to an off-site disk/NAS / C: both.
+- **A0 recommendation:** C: encrypted bundle today (no push needed), then a private push once you lift the no-push rule.
+- **Rationale:** Removes the single largest loss risk in minutes; the bundle respects the current no-push rule.
+- **Impact:** Without it a Mac failure loses production source and all EA work.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D01, A2-D7, D-A8-04, D-A5-08).
+- **Context (2026-11-28):** A2a.1 Stage 2 wrote an **unencrypted** external-disk copy (git bundles + archives; secret-bearing items excluded) and Stage 3 pushed 31 AQ and 7 Gold Bot branches to the private origins without force (Stage 4 brief §2). This covers option A and an unencrypted variant of B. Still missing: release tags and a restore-and-rebuild test (M-01 acceptance). The decision text itself (chosen option, whether an encrypted off-site copy is still wanted) is not recorded.
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-02"></a>
+### OD-02 · [P0] Where do off-VM backups and the audit anchor go, and with which retention?
+
+- **Options:** A: NAS / second office machine via TECHI_OFFSITE_DIR / B: encrypted cloud object storage / C: removable disk rotated weekly.
+- **A0 recommendation:** A now (keep-last 28 / keep-days 14), B later as a second copy.
+- **Rationale:** Same-LAN copy is cheap and fast to restore; cloud adds disaster coverage.
+- **Impact:** Today one disk failure destroys data and backups.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D09, A2-D7, OD-A6-5, D-A8-05).
+- **Context (2026-11-28):** Production database backups still sit on the same virtual disk as the database (M-02). The A2a.1 external disk holds Mac-side source and documents; whether it holds any production backup set is NOT VERIFIED. An earlier operator deferral of the off-VM copy ("until we have a final", 2026-11-17) exists *(memory only)*.
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-03"></a>
+### OD-03 · [P0] Host remote access on the production VM (M-04): remove the tool or keep it?
+
+- **Options:** A: remove it; LAN-only administration / B: keep it with rotated credentials and restricted access.
+- **A0 recommendation:** A (remove).
+- **Rationale:** The current remote-access path conflicts with the LAN-only design (M-04); credential material was also exposed in a local session transcript (I-03). Detail: `work/a0-full-system-audit/18_RISK_AND_TECHNICAL_DEBT_REGISTER.md` M-04 (restricted).
+- **Impact:** B leaves a remote-access path on the trading host.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (OD-A6-1, A1-D11).
+- **Context (2026-11-28):** Incident I-03 (remote-access credential material shown in an A0 session) makes rotation P0 whichever option is chosen. Whether the credentials were rotated or the tool removed since A0 is NOT VERIFIED. A0 PASS depends on this (doc 21 §6). Remediation owner: operator.
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-04"></a>
+### OD-04 · [P0] Host remote management on the production VM (M-05): remove or reduce?
+
+- **Options:** A: remove it from the production VM / B: keep it with reduced privileges and rotated credentials.
+- **A0 recommendation:** A, or B as a minimum; rotate the credentials in either case (operator only).
+- **Rationale:** M-05 (HIGH): see `work/a0-full-system-audit/18_RISK_AND_TECHNICAL_DEBT_REGISTER.md` M-05 and `09_INFRASTRUCTURE_DEVOPS_AND_RELEASE_AUDIT.md` §2.8 (restricted).
+- **Impact:** Credential rotation NOT VERIFIED.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A8-07, A1-D11, A1-D25).
+- **Context (2026-11-28):** Credential rotation is operator-only. Earlier deferral of secret rotation (2026-11-17) *(memory only)*. Rotation NOT VERIFIED.
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-05"></a>
+### OD-05 · [P0] Which host privileges do AI agent sessions keep on production after A0 (M-06)?
+
+- **Options:** A: revoke / B: separate agent account with a read-only allowlist; deploys via an operator-held path / C: keep the current scope.
+- **A0 recommendation:** B.
+- **Rationale:** Keeps read-only audits possible while making locks and approvals binding against agents.
+- **Impact:** C keeps every web-path control procedural against agents.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (OD-A6-2, A1-D23).
+- **Context (2026-11-28):** The operator granted host privileges to agent sessions on 2026-11-19 with the rule "read-only checks directly; deploys, restarts and DB writes need approval each time" *(memory only)*. A0 M-06: the rule is procedural only. Detail: `work/a0-full-system-audit/18_RISK_AND_TECHNICAL_DEBT_REGISTER.md` M-06 (restricted).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-06"></a>
+### OD-06 · [P0] Which protected hold-out boundary is canonical?
+
+- **Options:** A: 2026-08-10T00:00Z for all reads (A0 rule) / B: 2026-08-11T01:30Z (AQ code) / C: 2026-08-11T00:00Z (EA).
+- **A0 recommendation:** A, with 01:30Z kept only as seal metadata; exclude the 2026-08-10/11 overlap from any hold-out verdict.
+- **Rationale:** Most conservative; one constant for AQ, EA and docs.
+- **Impact:** Code changes in AQ and EA (constant + test); campaign-5 overlap documented.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A2-D1, OD-A6-7).
+- **Context (2026-11-28):** Contradiction C-02, the only one A0 left to the operator. Until decided, agents treat XAUUSD data on or after 2026-08-10T00:00Z as protected (see [GOVERNANCE](../GOVERNANCE.md#3-research-governance)).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-07"></a>
+### OD-07 · [P0] Custody and budget of the hold-out
+
+- **Options:** A: sealed on-host storage (0400 root), delete post-boundary XAUUSD files from the Mac with recorded hashes, one look per span counted in N / B: keep files on the Mac, rely on code guards.
+- **A0 recommendation:** A.
+- **Rationale:** Custody instead of code; every look counted.
+- **Impact:** Removes Mac copies; needs an operator-signed one-time token per evaluation.
+- **Depends on:** OD-06.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A8-03, D-A4-06, D-A5-10, D-A4-01).
+- **Context (2026-11-28):** Post-boundary XAUUSD files are still on the Mac (`work/ic-evidence` and 3 other market-data files) and were excluded from the external-disk backup (Stage 4 brief §2).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-08"></a>
+### OD-08 · [P1] What role does the hold-out play?
+
+- **Options:** A: full re-qualification with frozen G1–G5 (current v03.5.1) / B: pre-registered sanity confirmation + forward PAPER / C: abolish.
+- **A0 recommendation:** B.
+- **Rationale:** ~3.5 months cannot carry G4 at program N; A is structurally unreachable (M-11).
+- **Impact:** Changes the v03.5.1 Part B design.
+- **Depends on:** OD-06.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A4-01).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-09"></a>
+### OD-09 · [P1] Where does the official research engine and the hold-out evaluator run?
+
+- **Options:** A: Mac dev worktree (today) / B: ephemeral techi-holdout-eval image on production, network none, sealed file read-only / C: Linux research VM + independent reproduction / D: inside the api image.
+- **A0 recommendation:** C for research, B for the one-shot hold-out evaluation.
+- **Rationale:** Separates research compute from production and gives a second runner.
+- **Impact:** Needs a Linux research VM and an image build.
+- **Depends on:** OD-07.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A2-D2, A1-D02, D-A4-08, D-A8-01).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-10"></a>
+### OD-10 · [P1] How does v03.5.1 ship?
+
+- **Options:** A: whole RC as is / B: split — Part A (274f05c, 0.25 % rule) now, Part B (promotion, 0018) later / C: fold everything into v03.5.2.
+- **A0 recommendation:** B.
+- **Rationale:** Part A is migration-free, tighten-only and closes today's 1 % ceiling without confirmation before any EA enablement; Part B cannot advance any strategy in a release image.
+- **Impact:** Part B waits for OD-08/09/11, the DB role split and PostgreSQL test evidence. Agents 1 and 8 leaned to shipping approvals+sealing earlier; the Lead follows Agent 2's evidence.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A2-D5, A1-D02, D-A8-08).
+- **Context (2026-11-28):** The 0.25 % experimental-PAPER rule itself was decided by the operator on 2026-11-26 (`docs/PROJECT_STATE.md` on `techi/v0351-release`, "operator decision 2026-11-26"). 274f05c (release line) and 65f62c9 (dev) have the same patch-id, 9 files (A0 C-04, C-17). The release split and the ship date are not decided. v03.5.1 is not built and not deployed.
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-11"></a>
+### OD-11 · [P1] Approval policy OD-P1 / OD-P4 with a single operator
+
+- **Options:** A: self-approval allowed as is / B: allowed + cool-down + SELF-APPROVED badge + OD-P1 True + off-host anchor + preparer recorded / C: forbidden until a second operator exists.
+- **A0 recommendation:** B.
+- **Rationale:** Honest about single-operator reality while adding friction and traceability.
+- **Impact:** Small changes in Part B.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A2-D3, OD-A6-3, D-A4-10, D7-06).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-12"></a>
+### OD-12 · [P1] Should the 0.25 % default also apply to the running AI-signal PAPER (now up to 1 %)?
+
+- **Options:** A: yes / B: no, EA experimental PAPER only (as built).
+- **A0 recommendation:** Operator choice; Lead leans A for comparability with the research EA (0.25 %).
+- **Rationale:** Part A today scopes only EA assignments.
+- **Impact:** A changes PAPER behaviour (needs explicit approval).
+- **Depends on:** OD-10.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A2-D4).
+- **Context (2026-11-28):** Today AI-signal PAPER sizes at up to 1 % (A0 C-04: 24 of 31 rows at 0.01); option A changes PAPER behaviour and needs explicit approval.
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-13"></a>
+### OD-13 · [P1] Rollback baseline replacing 'F17 final safe point'
+
+- **Options:** A: previous release image, forward-only schema; F17 images archive-only / B: keep F17.
+- **A0 recommendation:** A.
+- **Rationale:** F17 rollback drops 0007–0017 data (M-22).
+- **Impact:** Update runbooks and memory; prune F16/F17 images only with approval.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A2-D6, A1-D12, D-A8-02).
+- **Context (2026-11-28):** The standing "F17 final safe point" rule (operator, 2026-11-21) is *(memory only)* and A0 found it unsafe (C-05, M-22: schema 0006 vs 0017). Until this is decided, see the rollback rule in [GOVERNANCE](../GOVERNANCE.md#4-release-governance).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-14"></a>
+### OD-14 · [P0] Approve R6.4.1 (F-3, F-4; optional F-2) and then W9–W13 (with the W12 expiry drill)?
+
+- **Options:** A: approve F-3 + F-4 + F-2 / B: F-3 + F-4 only / C: defer.
+- **A0 recommendation:** A.
+- **Rationale:** Small isolated DEMO-path fixes; unblocks Windows acceptance.
+- **Impact:** No autonomous campaign is authorised by this.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D04, OD-A6-9, OD-A6-10).
+- **Context (2026-11-28):** W8 (`work/v0350-ea-accept/r63/w8/R6_3_W8_FINAL_RESEARCH_ACCEPTANCE.md` §7) lists R6.4.1 as **GO (Lead recommendation)** with the status "STOPPED. Awaiting operator approval". That is not an operator approval. See also the W8 block below.
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-15"></a>
+### OD-15 · [P0] Supply the W8 native artefacts (MT5 report, Journal, Settings) for S01/S02?
+
+- **Options:** A: supply and accept W8 / B: accept W8 technically with data CONDITIONAL.
+- **A0 recommendation:** A.
+- **Rationale:** Closes the NOT VERIFIABLE items.
+- **Impact:** Operator ~1 h.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D08).
+- **Context (2026-11-28):** W8 data acceptance stays CONDITIONAL until the native report, Journal and Settings are supplied (W8 §7; A0 not_verified).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-16"></a>
+### OD-16 · [P1] QA-01: G3 definition and drawdown latch semantics
+
+- **Options:** A: keep 3 % equity DD + live latch / B: research latch record-only; G3 in R or per rolling window; live parity measured separately.
+- **A0 recommendation:** B.
+- **Rationale:** A is near-unreachable over two years.
+- **Impact:** Must be decided before any R6.5 pre-registration.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D05, D-A4-04, OD-A6-8).
+- **Context (2026-11-28):** Same as W8 QA-01 (High). See the W8 block below.
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-17"></a>
+### OD-17 · [P1] QA-03: which trial count binds G4?
+
+- **Options:** A: combined program N_raw (factory + R6 + hold-out looks, never reset) / B: family N / C: N_eff.
+- **A0 recommendation:** A binding, B/C reported.
+- **Rationale:** Conservative and auditable.
+- **Impact:** Needs the R6 run list from the operator.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D05, D-A4-02, D-A4-03).
+- **Context (2026-11-28):** Same as W8 QA-03 / D-R65-1. Program N is 270 and is never reset (W8 QA-03; CLAUDE.md "SF-MTF").
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-18"></a>
+### OD-18 · [P1] Reclassify the factory OOS window 2025-09-25..2026-08-11 as seen confirmation data?
+
+- **Options:** A: yes, with a span registry / B: keep as OOS.
+- **A0 recommendation:** A.
+- **Rationale:** It was reused by four campaigns.
+- **Impact:** New validation spans must come from 2018–2023 or forward data.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A4-05).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-19"></a>
+### OD-19 · [P1] Next factory direction
+
+- **Options:** A: another campaign in the same grammar / B: grammar extension / C: new hypothesis class / D: pause until new data + LL-1..LL-3.
+- **A0 recommendation:** D then C.
+- **Rationale:** More campaigns in the same class mostly add trials.
+- **Impact:** No AI research spend until LL-3.
+- **Depends on:** OD-16, OD-17.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A4-11).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-20"></a>
+### OD-20 · [P1] Which architecture hosts automated MT5 research?
+
+- **Options:** A: laptop + ZIP (today) / B: Wine tester on Linux / C: hybrid — Linux control plane + one dedicated Windows research VM.
+- **A0 recommendation:** C (B only as a non-production spike).
+- **Rationale:** Native tester, no DEMO keys on the worker, signed evidence.
+- **Impact:** Needs host capacity, licence and a research DEMO account.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A5-01, D-A8-09, A1-D03).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-21"></a>
+### OD-21 · [P1] Windows research VM: placement, edition, identity
+
+- **Options:** A: same Hyper-V host on a dedicated VLAN if headroom >= tier + 20 % / B: separate host.
+- **A0 recommendation:** A if capacity is confirmed, else B; Windows 11 Pro/Enterprise (or Server if the host is Datacenter); dedicated research DEMO account with investor password.
+- **Rationale:** Cheapest path that keeps isolation.
+- **Impact:** Operator confirms host edition and capacity first.
+- **Depends on:** OD-20.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A5-02, D-A5-03, D-A5-04, D-A5-06).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-22"></a>
+### OD-22 · [P1] Separate DEMO account for Windows EA execution tests (gateway uses *****361)?
+
+- **Options:** A: separate account / B: keep shared.
+- **A0 recommendation:** A.
+- **Rationale:** Windows DEMO orders currently appear in production broker views and AI prompts.
+- **Impact:** Operator opens an account.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D16).
+- **Context (2026-11-28):** Two possible DEMO-login-like fixtures ending in 361 exist in test files ([SECURITY_AND_RISK](../SECURITY_AND_RISK.md#7-possible-demo-account-identifiers-in-test-fixtures)).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-23"></a>
+### OD-23 · [P1] AI-signal PAPER evaluation policy
+
+- **Options:** A: freeze an evaluation epoch + read-only counterfactual + shadow A/B (no live change) / B: change policy now / C: leave as is.
+- **A0 recommendation:** A.
+- **Rationale:** The sample mixes 38 commits and changing models; decisions need a stable epoch.
+- **Impact:** The counterfactual replays quotes inside the hold-out window: allowed only under an explicit PAPER-forward-data policy (OD-07).
+- **Depends on:** OD-06, OD-07.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A3-D01, A3-D02, A3-D03, A1-D07, A3-D06).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-24"></a>
+### OD-24 · [P2] Crypto AI PAPER
+
+- **Options:** A: record as paused / B: configure a crypto schedule profile.
+- **A0 recommendation:** A.
+- **Rationale:** No evidence is being produced; keep XAUUSD focus.
+- **Impact:** Dashboard label.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A3-D04, A1-D19).
+- **Context (2026-11-28):** A memory note said a multi-day crypto test was running; A0 found 0 crypto PAPER rows (C-07, M-31).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-25"></a>
+### OD-25 · [P1] Fix the D3 gateway time-offset defect before 2027-03-14 — which approach?
+
+- **Options:** A: re-detect offset after the account login / B: bootstrap on the IC DEMO account.
+- **A0 recommendation:** A.
+- **Rationale:** Smallest change; needs a gateway release.
+- **Impact:** Hard deadline 2027-03-14.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D17).
+- **Context (2026-11-28):** Hard deadline 2027-03-14 (M-23).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-26"></a>
+### OD-26 · [P2] Control Center delivery and controls
+
+- **Options:** A: incremental UI-1..UI-4 with redirects / B: one redesign release.
+- **A0 recommendation:** A; add an engage-only kill switch (release needs reauth) and a read-only viewer role.
+- **Rationale:** Lower risk, continuous value.
+- **Impact:** Four small releases.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D7-01, D7-02, D7-03, D7-05, D7-07, D7-08).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-27"></a>
+### OD-27 · [P1] Alert channel for monitoring
+
+- **Options:** A: email via SMTP provider / B: webhook (Telegram/Slack) / C: both.
+- **A0 recommendation:** Operator choice; install the healthcheck with an outbox now.
+- **Rationale:** No alert channel exists today.
+- **Impact:** Provider account needed.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A8-06).
+- **Context (2026-11-28):** D-43 (email) was approved on 2026-11-14 for the Linode design (3.1B OD-7). Whether it carries over to on-prem was never recorded.
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-28"></a>
+### OD-28 · [P2] Confirm that no REAL credentials exist on any TECHI terminal (including one broker-server entry whose live status is NOT VERIFIED)
+
+- **Options:** A: confirm none / B: identify and remove.
+- **A0 recommendation:** Operator statement.
+- **Rationale:** Closes the REAL-prevention scope question (M-09).
+- **Impact:** —
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (OD-A6-12).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-29"></a>
+### OD-29 · [P2] Fix GitHub Actions billing?
+
+- **Options:** A: fix before the next push / B: run CI locally only.
+- **A0 recommendation:** A.
+- **Rationale:** No CI since 2026-11-21.
+- **Impact:** Operator 15 min.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D20).
+- **Context (2026-11-28):** Stage 3 triggered 0 Actions runs; Actions are blocked by billing since 2026-11-21 (Stage 4 brief §2; M-24).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-30"></a>
+### OD-30 · [P2] Formally close superseded phases (Linode VM/NPM, 10 old Gold Bot PRs and 20 issues, ADR-0014/0021, F18-B, Campaign-3, 3.3 cutover)
+
+- **Options:** A: close with pointers / B: keep open.
+- **A0 recommendation:** A.
+- **Rationale:** Reduces noise; nothing revived automatically.
+- **Impact:** Linode VM deletion is irreversible (operator).
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D14, A1-D15, A1-D13).
+- **Context (2026-11-28):** Includes the Linode VM of D-53 (state NOT VERIFIED), ADR-0014, ADR-0021, D-50..D-53 open items and the H3-C OD-H3-* items listed below. Deleting the Linode VM is irreversible and operator-only.
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-31"></a>
+### OD-31 · [P2] ADR governance sync and the 17 uncommitted doc edits in the main checkout
+
+- **Options:** A: accept 0013/0015/0016/0017 Rev. 2, commit Rev. 2 edits, mark 0014/0021 superseded / B: leave.
+- **A0 recommendation:** A.
+- **Rationale:** Docs must describe production.
+- **Impact:** Commit needs your approval.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D13).
+- **Context (2026-11-28):** The uncommitted edits are listed in `docs/evidence/UNCOMMITTED_WORK_REGISTER.md` (Stage 1: 11 modified + 6 untracked files in the main checkout, plus 1 test edit elsewhere). See the ADR status reconciliation below.
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-32"></a>
+### OD-32 · [P1] Split the PostgreSQL owner and application roles in the next RC?
+
+- **Options:** A: yes — a non-login owner role and a least-privilege application role / B: no.
+- **A0 recommendation:** A.
+- **Rationale:** Makes the append-only guarantees binding on the application role (M-07); precondition for v03.5.1 Part B.
+- **Impact:** Migration-free grants change; needs a rehearsal.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (OD-A6-4).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-33"></a>
+### OD-33 · [P1] Which account's costs do the gates represent?
+
+- **Options:** A: IC Standard (commission 0, wider spread) / B: Raw / LIVE_PARITY (7 USD/lot RT) / C: both via a cost register until the target account is chosen.
+- **A0 recommendation:** C.
+- **Rationale:** Factory and R6 currently disagree (M-27).
+- **Impact:** Re-pricing old trials for comparison only.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A4-07).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-34"></a>
+### OD-34 · [P1] When can the 2018–2023 XAUUSD M1/tick export be done on Windows?
+
+- **Options:** A: before any R6.5 build / B: later.
+- **A0 recommendation:** A.
+- **Rationale:** Precondition for regime tests and new validation spans.
+- **Impact:** Operator 1–2 h.
+- **Depends on:** OD-06.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D06).
+- **Status: OPEN.** No written operator decision recorded.
+
+<a id="od-35"></a>
+### OD-35 · [P2] Dashboard access path from home (M-28)
+
+- **Options:** A: change the home access path so that the edge allowlist identifies individual clients / B: keep.
+- **A0 recommendation:** A.
+- **Rationale:** M-28 (MEDIUM): see `work/a0-full-system-audit/18_RISK_AND_TECHNICAL_DEBT_REGISTER.md` M-28 (restricted).
+- **Impact:** Router change.
+- **Depends on:** none.
+- **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (OD-A6-6).
+- **Context (2026-11-28):** The operator chose the current home access path on 2026-11-16 *(memory only)*. Remediation owner: operator (router change).
+- **Status: OPEN.** No written operator decision recorded.
+
+## Open W8 decisions (R6.3 research acceptance, 2026-11-28)
+
+Source: `work/v0350-ea-accept/r63/w8/R6_3_W8_FINAL_RESEARCH_ACCEPTANCE.md` (status "STOPPED. Awaiting operator
+approval"). The "GO" values in its §7 are **Lead recommendations**, not operator approvals.
+
+| Id | Question | W8 recommendation | Same as | Status |
+|---|---|---|---|---|
+| QA-01 (High) | Research-mode drawdown-latch semantics and the G3 definition. The proposed G3 (DD < 3 %) plus the live 3 % latch is close to unreachable over two years (W8 §6) | Latch "record only" in research; G3 in R or per rolling window; must be decided before any R6.5 pre-registration | OD-16 | OPEN |
+| QA-03 / D-R65-1 (Medium) | Which trial count N binds the DSR (G4)? N must not restart at 2; earlier R6 runs count; "N is never reset" (program N = 270) | Combined program N_raw binding; family N and N_eff reported | OD-17 | OPEN |
+| R6.4.1 approval | Implement R6.4.1 (fix F-3 and F-4; F-2 commission-aware research limits optional), tests, lab compile, package | GO for local implementation (W8 §7, §8 step 1: "Your approval") | OD-14 | OPEN |
+| W9–W13 | Windows acceptance runs with R6.4.1 (N-03 at W12 needs its own approval) | CONDITIONAL GO after R6.4.1 passes tests and QA | OD-14 | OPEN |
+| W8 native artefacts | Supply the MT5 report, Journal and Settings for S01 and S02 | GO (operator action) | OD-15 | OPEN |
+| W15 | A bounded autonomous DEMO execution campaign (S01 or S02, 3 trades) | **NO-GO** until W9–W13 PASS and an explicit approval; then an execution test only | — | OPEN (NO-GO recommended) |
+| P4 / R6.5 | R6.5 research build and Campaign 6 | CONDITIONAL GO after the data foundation (P3) and QA-01 / QA-03 | OD-16, OD-17, OD-34 | OPEN |
+| P5 | AI-signal PAPER counterfactual (read-only); any server A/B needs a deploy approval | GO for the read-only part | OD-23 | OPEN |
+
+W8 verdicts that are recorded (not decisions): S01 FAIL (PF 0.44, E[R] −0.34) and S02 FAIL (PF 0.81, E[R] −0.10),
+both NOT QUALIFIED; technical acceptance PASS; data CONDITIONAL. REAL trading: NO-GO (W8 §7).
+
+## Earlier decisions still open (found in the record)
+
+None of these is approved. Several are overtaken by later practice; closing them is OD-30 / OD-31. "Recommended
+disposition" is a Stage 4 recommendation only.
+
+| Where | Item | Recorded state | Observation (evidence) | Recommended disposition |
+|---|---|---|---|---|
+| D-18 | Q5: ADR-0013 (freshness, simulation integrity, provenance) | Not approved; "REVISE" recommended | The classifier is in the production lineage (A0 `02_…` row P2.5); ADR still Proposed | Accept with Amendment 1, or record REVISE (A0 A1-D13, OD-31) |
+| D-26 block | 3.1B OD-1 (CLI in the cloud), OD-8 (Windows PC or VPS), OD-9 (AI model and budget), OD-10 (registry), OD-11 (ADR-0013) | "Still open" | OD-8 moot: MT5 runs under Wine in the VM (D-60; A0 row 3.7). OD-9 budget part rejected by the operator 2026-11-22 *(memory only)*. OD-1 / OD-10: NOT VERIFIED | Close OD-1, OD-8, OD-9 (budget part) as superseded; OD-11 → D-18 |
+| D-50 | Acceptance of review R3 fixes R3-1 … R3-10, the ADR-0015 revision (§13.5), PostgreSQL 18.7 bookworm / trixie (§13.6) | "Open operator decisions" | Production runs `postgres:18.7-alpine` (A0 doc 07 §7); the Alpine choice exists only as draft D-55 | Record D-55 (or a successor) and accept or reject ADR-0015 (OD-31) |
+| D-51, D-52 | GO items B-OP-2, B-REH-1, B-REV-1, B-ADR-1 and the 3.2b authorization | Open for the Linode deployment | The Linode target is superseded (A0 rows 3.1B, 3.2b) | Close as superseded (OD-30) |
+| D-53 | Linode VM plan size, host hardening, NPM | Operator decisions for a VM that never ran TECHI | Current VM state NOT VERIFIED (A0 not_verified); H3-C OD-H3-14 asks keep / power off / delete | Operator decides decommissioning (OD-30); deletion is irreversible |
+| D-55 … D-58 | PostgreSQL Alpine (D-55), on-prem replaces Linode (D-56), MT5 path (D-57), DEMO credential storage (D-58) | Drafts only, never appended (`H3_B_GOVERNANCE_DRAFTS.md`, "Nothing here is applied") | All four describe running production, partly in Proxmox terms; ADR-0018 (Accepted) amends "D-58 Rev. 2" although D-58 was never recorded | Re-draft for Hyper-V and record with an operator approval (OD-31) |
+| H3-B §5, §6 | ADR-0010 Amendment 1 (mode-specific locks) and ADR-0012 Amendment 1 (DEMO writes through the gateway) | Drafts | The three lock constants are in code (CLAUDE.md "R5-H3-D additions"); ADR-0010/0012 stay Accepted without the amendments (A0 row H3-B) | Re-draft for the EA execution architecture before any lock change |
+| H3-C §6 | OD-H3-1 … OD-H3-14 and OD-H3C-1 … 8 (Proxmox-era infrastructure decisions) | Open | The operator-approved target is one Ubuntu VM on Hyper-V (INFRA-02, 2026-11-16, *memory only*); Rev. 2 ADR text uncommitted | Close the Proxmox items as superseded; carry encryption at rest (D-A8-11), off-site (OD-02) and alerting (OD-27) |
+| D-60 | ADR-0016 stays Proposed until P2/P3 pass and the operator accepts; licence and broker-terms review (criterion 9) | Open | P2 passed (A0 row 3.7); the gateway is in production; the MetaQuotes EULA review is NOT VERIFIED (A0 M-32) | Accept ADR-0016 Rev. 2 after the licence review (OD-31) |
+| B-2 | Release signing | Deferred by the operator 2026-11-17 *(memory only)* | Releases ship unsigned; integrity = archive SHA-256 + image id + Grype manifest | Keep deferred while LAN-only (A0 A1-D10); record the deferral |
+| v03.5.1 | OD-P1 … OD-P4 code defaults (`factory/promotion_decisions.py`); OD-P5 procedure | Shipped defaults, not operator decisions (`RELEASE_NOTES_v0351.md`) | OD-P4 `self_approval: allowed`, OD-P1 `False` (A0 M-08) | Decide with OD-11 before Part B ships |
+| ADR-0021 | Automated execution of approved ensemble signals on DEMO | Proposed 2026-11-18; untracked file in the main checkout | The operator chose "fully automatic on DEMO" on 2026-11-18 (ADR text); later architecture makes the TECHI EA the single execution authority (Gold Bot D013-EA, Proposed) | Candidate SUPERSEDED (OD-30, OD-31) |
+| Gold Bot D013-EA | The TECHI Strategy EA is the sole execution authority; AQ is the control plane | Proposed 2026-11-26 (`Gold-Bot docs/decisions/0013-ea-execution-authority.md`) | v03.5.0 is built on it (`docs/PROJECT_STATE.md` "Execution architecture") | Accept or revise together with ADR-0021 |
+| Gold Bot research register | G6 … G10, N1 … N12, SPEC-01 … SPEC-09 | PENDING (`Gold-Bot docs/research/DECISION_REGISTER.md`) | Legacy D-programme; 10 PRs and 20 issues still open (A0 A1-F19) | Close as superseded with pointers (OD-30); detail in the Gold Bot docs (`GOLD_BOT_PENDING.md`) |
+
+## Lower-level A0 decisions (not consolidated)
+
+All OPEN. Source: A0 doc 19, last table.
+
+| Id | Question | A0 recommendation |
+|---|---|---|
+| A1-D10 | Release signing (B-2): keep deferred? | Keep deferred while LAN-only; revisit on any exposure change |
+| A1-D18 | H1 research basis (derived vs native bars) before any H1 campaign | Defer until the Campaign 6 scope is chosen |
+| A1-D21 | Gemini API credit / billing tier | Operator choice; record it |
+| A1-D22 | F17-A SL/TP representative and the Gemini `time_horizon` schema | Median of agreeing agents; make `time_horizon` optional |
+| A1-D24 | R6-C S03–S06: keep disabled, delete or plan? | Keep disabled |
+| A1-D26 | Priority of adaptive capital / trading modes / multi-MT5 | Defer until an edge exists |
+| A1-D27 | Did R5 Stage B run; current state of Live PAPER / R5 / R6.2 on the Windows terminal | Provide collector ZIPs |
+| A1-D28 | Next base-image bump under the 7-day rule | With the next maintenance release |
+| A3-D05 | Keep `context_expired` as a scheduler trigger while no HYBRID consumer exists? | Keep (option a) |
+| D-A4-09 | Storage for Learning Loop v2 records | A first, B once the external importer is stable |
+| D-A5-05 | Tester parallelism and trial counting of attempts | Portable slots now; every started attempt is recorded |
+| D-A5-07 | Research evidence storage and backup | Content-addressed files + append-only DB metadata in the existing backup |
+| D-A5-09 | Compiler of record for research EX5 | Linux lab of record; Windows cross-check recorded |
+| OD-A6-11 | Where Windows DEMO authorizations are signed | On an operator device with an asymmetric key; the EA holds only the public key |
+| D7-04 | Transport for Windows worker / EA evidence | Host CLI import now; EA bridge heartbeat after the key decision |
+| D-A8-10 | MT5 LiveUpdate in the production terminal | Record the build and alert; evaluate blocking |
+| D-A8-11 | Encryption at rest for the production VM | Host-level encryption of the virtual disk |
+
+## Operator decisions already given after D-60 (context, not new approvals)
+
+These were given before A0 but never entered in this log. Each row says where it is written. *(memory only)* means
+the only source is the Lead's memory notes: treat it as NOT VERIFIED until the operator confirms it in writing.
+
+| Date | Decision | Evidence | Current relevance |
+|---|---|---|---|
+| 2026-11-16 | One Ubuntu 26.04.1 VM on one Hyper-V host runs the whole stack, MT5/Wine included (INFRA-02); not Proxmox | *(memory only)*; Rev. 2 ADR drafts (preserved on branch `techi/docs-recovery` (A2a.1 Stage 5; still Proposed); H3_B §8.1) | Base of OD-31; ADR-0016/0017 text still Proxmox on the release line |
+| 2026-11-16 | Home dashboard access path chosen | *(memory only)* | M-28; OD-35. Differs from the ADR-0017 Rev. 1/2 access text |
+| 2026-11-17 | Release signing (B-2) deferred | *(memory only)* | A1-D10 |
+| 2026-11-17 | Secret rotation deferred; key-recovery material created | *(memory only)*; custody detail in restricted evidence | OD-03/OD-04 rotation; M-03 |
+| 2026-11-17 | Off-VM backup copy (B-9) deferred "until we have a final" | *(memory only)* | OD-02, M-02 |
+| 2026-11-17 | ADR-0018 UI-managed credentials accepted | ADR-0018 status line | In force |
+| 2026-11-18 | Fusion quorum: missing agents abstain; BUY/SELL needs 2 agreeing agents | CLAUDE.md "Safety defaults" ("operator decision 2026-11-18") | In force |
+| 2026-11-18 | "Fully automatic on DEMO" chosen as the ADR-0021 direction | ADR-0021 status line (untracked file); ADR still Proposed | Locks unchanged; candidate superseded |
+| 2026-11-19 | Host privileges for agent sessions on the production VM; deploys, restarts and DB writes still need approval each time | *(memory only)* | OD-05, M-06 |
+| 2026-11-19 | Regime agreement gate 0.66 | CLAUDE.md "Key Modules" (date only; operator attribution *(memory only)*) | In force |
+| 2026-11-21 | "F17 final safe point": every deploy must be able to roll back to F17 | *(memory only)* | **Unsafe since schema 0007+** (A0 C-05, M-22); OD-13 |
+| 2026-11-22 | No AI spend or budget limit; spend is controlled through the analysis schedule | *(memory only)*; A0 row 3.6 | In force |
+| 2026-11-25 | ADR-0019 and ADR-0020 accepted | ADR status lines | In force |
+| 2026-11-26 | Experimental PAPER risk: default 0.25 %, up to 1 % only with confirmation + reauth | `docs/PROJECT_STATE.md` on `techi/v0351-release` | Built into v03.5.1 Part A; not deployed (OD-10, OD-12) |
+| 2026-11-27 | Scheduler ADAPTIVE_HYBRID with dry run off | *(memory only)*; state verified in the DB by A0 (`01_…` line 19, `04_…` §7) | In force |
+| 2026-11-28 | External-disk backup without encryption; secret-bearing items excluded instead | Stage 4 brief §2 ("the operator chose this") | Stage 2 limitation ([SECURITY_AND_RISK](../SECURITY_AND_RISK.md#5-a2a1-stage-2-backup-limitations)) |
+| 2026-11-28 | A2a.1 runs one stage at a time; each stage needs explicit approval | *(memory only)* | [GOVERNANCE](../GOVERNANCE.md#6-phase-stop-gates) |
+
+## ADR status reconciliation (recommendations only; no status is changed here)
+
+Recorded status = the status line on `techi/v0351-release` @ 1a21bd9 (`docs/adr/*.md`). Changing any status needs an
+operator approval (OD-31). A0 sources: `M-30`, `A1-F09`, `A1-D13`, doc `02_…` §4.
+
+| ADR | Subject | Recorded status | A0 observation | Recommendation |
+|---|---|---|---|---|
+| 0001 | Repository structure | Accepted 2026-11-03 | — | Keep |
+| 0002 | Agent framework (PydanticAI 2) | Accepted 2026-11-03 | Use in the current api path NOT VERIFIED | Review at the next ADR sync |
+| 0003 | Control room UI (Next.js + shadcn, Streamlit first) | Accepted 2026-11-03 | Amended by 0009 (React + Vite SPA) | Mark "amended by 0009" |
+| 0004 | MT5 deployment: Windows VPS gateway, Wine for dev/CI | Accepted 2026-11-03 | Production gateway runs MT5 under Wine in the VM (D-60; A0 row P2: Windows gateway host SUPERSEDED) | Mark amended / superseded by 0016 when 0016 is accepted |
+| 0005–0008 | Config validation, deferred domain models, gateway REST + long poll, risk-kernel rules | Accepted 2026-11-03 | — | Keep |
+| 0009 | Phase 1 dashboard stack | Accepted 2026-11-14 | — | Keep |
+| 0010 | Execution authorization boundary | Accepted 2026-11-14 | Amendment 1 (mode-specific locks) is draft only, but its three constants are in code (H3-B §5; CLAUDE.md "R5-H3-D") | Keep; re-draft the amendment before any lock change |
+| 0011 | Operator-confirmed AI analysis | Accepted 2026-11-14 | Extended by ADR-0018 Amendment 3 (operator-enabled schedule) | Keep |
+| 0012 | DEMO-only read-only gateway link | Accepted 2026-11-14 | Amendment 1 draft only (H3-B §6) | Keep; re-draft with 0010 |
+| 0013 | Freshness, simulation integrity, provenance | **Proposed** | In production lineage; Q5 not approved (D-18) | Accept with Amendment 1, or record REVISE |
+| 0014 | Cloud-first deployment on Linode | Accepted 2026-11-14 | Site is on-prem; Linode never ran TECHI (D-53) | Candidate **SUPERSEDED** by 0017 |
+| 0015 | Local security foundation (auth, TOTP, file KEK, CLI runner) | **Proposed** | In production; host TOTP enrolment amendment pending (`HOST_TOTP_ENROLMENT_ACTIVATED = False`) | Accept (with the amendment recorded) |
+| 0016 | MT5 under Wine for DEMO | **Proposed** | In production since P2; current deployed gateway commit f397d0b (v03.5.0); Rev. 2 text preserved on branch `techi/docs-recovery` (A2a.1 Stage 5; still Proposed); licence review open | Commit Rev. 2, then accept |
+| 0017 | On-premises deployment | **Proposed** (release-line text and README say Proxmox) | Production on one Hyper-V VM since 2026-11-16; Rev. 2 (Hyper-V) preserved on branch `techi/docs-recovery` (A2a.1 Stage 5; still Proposed); Rev. 2 still says "G-7 is open" although D-59 closed it; access text differs from the current home access path (OD-35) | Update Rev. 2, commit, then accept; supersede 0014 |
+| 0018 | UI-managed credentials | Accepted 2026-11-17 | Missing from the release-line ADR README; amends the never-recorded D-58 | Keep; add to README; record D-58 |
+| 0019 | Market-only strategy research | Accepted 2026-11-25 | — | Keep |
+| 0020 | Single-MT5 strategy router (record only) | Accepted 2026-11-25 | 0 assignments in production (A0 row) | Keep |
+| 0021 | Automated DEMO execution of ensemble signals | **Proposed**; file preserved on branch `techi/docs-recovery` (A2a.1 Stage 5) | Overtaken by the EA single-execution-authority architecture (D013-EA, Proposed) | Candidate **SUPERSEDED**; commit as superseded for traceability |
+
+ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes Chinese and English rows (A0 A1-F09).

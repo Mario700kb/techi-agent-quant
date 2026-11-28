@@ -1,65 +1,210 @@
 # Project state
 
-Last updated 2026-11-26 09:40 UTC (gateway and EA acceptance). Short snapshot; details live in CLAUDE.md, the ADRs and the
-release reports.
+Last updated 2026-11-28 (A2a.1 Stage 4). This replaces the 2026-11-26 snapshot. It is based on the A0 Full System
+Audit (runtime-verified 2026-11-28 00:35–01:50 UTC) and A2a.1 Stages 1–3. No production change has been made or recorded since A0: Stages 1–3 did not access production. The runtime state
+was not re-verified after 2026-11-28 01:50 UTC.
 
-## Production (updated 2026-11-26 after the v03.5.0 api + gateway deployments)
+- **Status words.** Components use exists_in_source / built / tested / deployed / configured / operational /
+  accepted / superseded / NOT VERIFIED. Phases use the A0 classes. Decisions are OPEN unless a written approval is
+  cited.
+- **Evidence.** `work/…` paths are restricted local evidence on the operator's Mac and are not in Git.
+- **Related documents.** Release history: [CHANGELOG](../CHANGELOG.md). Release pipeline and blockers:
+  [RELEASE_STATUS](RELEASE_STATUS.md). Pending work: [PENDING](PENDING.md). Governance: [GOVERNANCE](GOVERNANCE.md).
+  Gold Bot EA state: `GOLD_BOT_PROJECT_STATE.md` in the Gold Bot repository (`docs/`).
 
-- **api v03.5.0** image `sha256:d615606b...` (release commit `52ebfc2`, branch `techi/v0350-release`), deployed
-  2026-11-26 08:48 UTC; schema `0017_scheduler_context`. Rollback: `~/incoming/v0350/techi-api-rollback-v0350.sh`
-  (back to v03.4.11 `5d909d71`, schema 0013).
-- **mt5 gateway v03.5.0** `techi-mt5:f397d0bfd24f` (`sha256:b455c49a...`, commit `f397d0b`), deployed 2026-11-26
-  09:24 UTC (first attempt 09:18 rolled back automatically: MT5 LiveUpdate restarted the terminal for build 6328 ->
-  6331 during start-up). Rollback: `~/incoming/v0350gw/techi-mt5-update-v0350.sh --rollback` (back to `33b6eb90`).
-  The EA file bridge is present but inert: no HMAC key, EA overlay not enabled, `/ea/status` = configured, 0 portfolios,
-  writes refused.
-- MT5 terminal build 6331 (auto-updated by MetaQuotes LiveUpdate). Active account IC Markets DEMO
-  (`ICMarketsSC-Demo`, company Raw Trading Ltd). Every terminal restart first logs into the MetaQuotes-Demo bootstrap
-  account (`TECHI_MT5_SERVER`) and the api reconciler re-logs the active IC Markets account within ~60 s; market data
-  is held meanwhile (no snapshot is recorded under the bootstrap account).
-- Execution locks unchanged: `BROKER_WRITES_LOCKED=True`, `MANUAL_DEMO_WRITES_ENABLED=False`,
-  `AUTO_DEMO_WRITES_ENABLED=False`.
-- No EA installed in the production terminal; no EA portfolio exists in production (`ea_portfolios` = 0).
-- Strategy Factory unchanged: 23 versions, 134 trials, 4 campaigns, no qualified candidate, DSR N 270.
+## 1. Governance status
 
-## v03.5.1 (PREPARED on the release line `techi/v0351-release`; NOT built, NOT deployed)
+| Item | State | Evidence |
+|---|---|---|
+| A0 Full System Audit | **CONDITIONAL PASS**. PASS needs an operator waiver of incidents I-01, I-03 and I-04, and **no waiver has been granted**. | `work/a0-full-system-audit/21_A0_FINAL_ACCEPTANCE_REPORT.md` §1, §6 |
+| Operator decisions OD-01..OD-35 | all **OPEN** | `work/a0-full-system-audit/operator_decisions.json` |
+| Protected hold-out | Never evaluated and never used for selection or tuning, but **not untouched** (I-01, I-08). The boundary is contested (C-02 → OD-06). | doc 21 §3; `findings.json` C-02 |
+| A2a.1 Stage 1 (inventory) | PASS | A2a.1 Stage 4 brief §2 |
+| A2a.1 Stage 2 (external backup) | CONDITIONAL PASS: unencrypted by operator choice; secret-bearing items excluded | same |
+| A2a.1 Stage 3 (private Git sync) | PASS. 38/38 AQ local branches equal GitHub at Stage 3 (the local docs branch `techi/docs` created in Stage 4 is not pushed); no tags; 0 Actions runs | same; `git for-each-ref` (local = `origin/*`) |
 
-- Port of `techi/v0350` `65f62c9` (experimental PAPER risk 0.25 % default) and of `techi/v0351-promotion`
-  (`403f788..38a957e`) without the engine-only files.
-- Contents: the strategy promotion pipeline, migration `0018_strategy_promotion` (downgrade guard
-  `MAQ_ALLOW_DROP_STRATEGY_PROMOTION=<datasets>+<requests>+<decisions>`), the operator decisions OD-P1..OD-P4 at their
-  defaults, and the OD-P5 procedure. See docs/phase-3/RELEASE_NOTES_v0351.md.
-- On this build the hold-out evaluation refuses (`promotion.engine_not_in_build`: the image has no research engine).
-  Production v03.5.0 (below) is unchanged.
+## 2. Production: v03.5.0 (deployed 2026-11-26)
 
-## Confirmed functional gaps (production v03.5.0; not cosmetic)
+Production is one on-prem Hyper-V VM (Ubuntu 26.04.1 LTS, 8 vCPU, 15 GiB RAM) running a Docker Compose stack
+(`work/a0-full-system-audit/01_VERIFIED_SYSTEM_INVENTORY.md` §1).
 
-- No hold-out evaluation engine (request is recordable, nothing evaluates), no protected hold-out dataset integration,
-  hence Qualified PAPER eligibility is unreachable; no operator Approvals; no controlled promotion service.
-  Planned for the next local release (branch `techi/v0351-promotion`, synthetic fixtures only).
-- Experimental PAPER risk rule (operator decision 2026-11-26): default 0.25 %, increases up to 1 % only with explicit
-  confirmation + reauth, audited. Implemented in `techi/v0350` commit `65f62c9`, NOT in production (production stays
-  tighten-only above the version; C07-01/C07-06 are registered at 0.25 %).
+| Container | Image | Deployed commit | Running since (UTC) | Evidence |
+|---|---|---|---|---|
+| `techi-api-1` (api + dashboard) | `d615606bb10d` = `techi-api:52ebfc2b9093` | **52ebfc2** (label `org.opencontainers.image.revision`) | 2026-11-26 08:49:50; healthy; 0 restarts | doc 10 §1 |
+| `techi-mt5-1` (MT5 terminal under Wine + gateway) | `b455c49a59e9` = `techi-mt5:f397d0bfd24f` | **f397d0b** | 2026-11-26 09:24:03 | doc 10 §1; `work/reports/V0350_GATEWAY_AND_EA_ACCEPTANCE_REPORT.md` §0 |
+| `techi-proxy-1` (edge) | `f48b9959c37a` = `techi-edge:448b5f3` | 448b5f3 (D-59) | 2026-11-16 | doc 10 §1 |
+| `techi-postgres-1` | `postgres:18.7-alpine` (PG 18.7) | — | 2026-11-16 | doc 10 §1 |
+| `techi-backup` (systemd timer + one-shot container) | `techi-backup:fb5683d8f483` | fb5683d | every 6 h; last success 2026-11-28 00:15:50 | doc 10 §1 |
 
-## v03.5.0 (branch `techi/v0350`, release line `techi/v0350-release`; api + gateway DEPLOYED 2026-11-26; EA not installed)
+- **Schema head:** `0017_scheduler_context`. 47 tables and 564 columns, identical to the 52ebfc2 models, so there is
+  no drift (doc 10 §1).
+- **Code identity:** `maq_api.__version__` is `0.1.0`, not a release number. The release is identified only by the
+  image label and digest (doc 10 §1).
+- **Gateway code:** `services/` and `docker/` are byte-identical between f397d0b and 52ebfc2 (`git diff f397d0b
+  52ebfc2 -- services docker` is empty).
+- **Not in the image:** the research engine. `factory/engine.py`, `backtest.py`, `protocol.py`, `holdout_eval.py` and
+  `tools/factory` are absent (doc 10 §1; doc 03 §2.3). Backtests and campaigns run only on the Mac.
+- **Rollback images kept on the host:**
+  - api: `5d909d71` (v03.4.11, c1c201a, schema 0013), `60568dbd` (v03.4.10), `082b3b24` (F17.1), `b2410d0e` (F17),
+    `00b5b212` (F16);
+  - mt5: `33b6eb90` (89107cf).
 
-- **Execution architecture:** the TECHI Strategy EA (Gold Bot repository, `MQL5/Experts/TechiStrategyEA.mq5`) is the
-  single future execution authority. This repository is the control plane. Protocol:
-  `work/specs/TECHI_EA_PROTOCOL_V1.md` (`techi-ea-manifest/1`, canonical JSON, digest, HMAC-SHA256, seq). The gateway
-  signs manifest, command and context files.
-- **New pages:**
-  - Trading Control Center (EA portfolios, Experimental / Qualified PAPER, DEMO locked, REAL unavailable);
-  - Strategy Manager and lifecycle;
-  - Research Lab and Cost Profiles (IC Raw);
-  - AI Models, AI Profiles and Configuration history;
-  - AI Scheduler (FIXED_INTERVAL default, EVENT_DRIVEN / ADAPTIVE_HYBRID in dry run, HOLD analytics).
-- **Migrations:** 0014_ea_portfolios → 0015_strategy_lifecycle → 0016_ai_model_registry → 0017_scheduler_context
-  (additive). The rollback to 0013 refuses to drop rows unless the counts are confirmed.
-- **Trading modes:** AI_FUSION (api PAPER, never in the EA), STRATEGY_ONLY and HYBRID (EA; HYBRID needs a valid
-  `techi-ai-context/1`; WATCH/HOLD never authorize). Only STRATEGY_ONLY qualified-PAPER trades count towards
-  qualification. Experimental PAPER never counts.
-- **Open items:**
-  - no real hold-out source;
-  - EA Strategy Tester (layer M) not run;
-  - EA overlay / HMAC key not enabled and EA not installed (approval gate);
-  - see `work/reports/OVERNIGHT_INTEGRATED_AUTONOMOUS_TRADING_REPORT.md` §8.
+  Source: doc 10 §1. The F17 images are **not** a safe rollback target; see
+  [RELEASE_STATUS](RELEASE_STATUS.md) §5 (M-22, OD-13 OPEN).
+- **Broker account:** IC Markets DEMO `*****361` (ICMarketsSC-Demo). Every terminal start first logs into the
+  MetaQuotes-Demo bootstrap account, and the api reconciler then switches to IC within about 60 s
+  (`work/reports/V0350_GATEWAY_AND_EA_ACCEPTANCE_REPORT.md` §4–5). The same DEMO account is used by the Windows EAs
+  (M-09, M-17).
+
+### 2.1 Locks (unchanged)
+
+| Lock | Value | Evidence |
+|---|---|---|
+| `BROKER_WRITES_LOCKED` | True | python import in the running api and in both gateway code copies (doc 01 §1) |
+| `MANUAL_DEMO_WRITES_ENABLED` / `AUTO_DEMO_WRITES_ENABLED` | False / False | same |
+| `execution_policy` | None, so the policy fails closed | doc 01 §1 |
+| REAL trading | locked | doc 00 §5 |
+| Autonomous DEMO | locked | doc 00 §5 |
+| PAPER behaviour | unchanged since v03.5.0 | doc 21 §2 |
+
+### 2.2 Runtime configuration (verified with SELECT, 2026-11-28)
+
+- **Scheduler:** `analysis_scheduler_mode` = **ADAPTIVE_HYBRID**, `dry_run=false`, `context_enabled=true`. The
+  operator has run it live since 2026-11-27 (doc 10 §1; doc 02 row SCH).
+- **Schedule:** `analysis_schedule` is enabled: XAUUSD M15, 30 min, 4 agents, at most 40 runs a day.
+- **Paid analysis:** `paid_analysis_switch` is enabled.
+- The 2026-11-26 snapshot said "EVENT_DRIVEN / ADAPTIVE_HYBRID in dry run". That is stale.
+
+### 2.3 Operational vs inert
+
+| Component | State | Evidence |
+|---|---|---|
+| Dashboard and api: auth with password + TOTP, 133 routes | operational | doc 01 §2; doc 03 |
+| Gateway, read-only (quotes, account) | operational | doc 01; V0350 report §4 |
+| AI analysis: 4 providers, scheduled | operational. Gemini answered HTTP 402 (credit depleted) on 2026-11-26; current credit is NOT VERIFIED | V0350 report §1 |
+| AI-signal PAPER (`signal_paper`, XAUUSD) | operational, not accepted: 31 rows = 30 counted + 1 sizing_error, net −510.26 USD; sizes up to 1 % | doc 10 §1; C-01; C-04 |
+| Strategy Factory records: registry, trials, campaigns, AI generator | operational as a record store. 23 versions, 134 trials, 270 runs, **0 PASS**, DSR N 270 | doc 01 §2; doc 05 |
+| Strategy lifecycle / Strategy Manager (0015) | deployed, 0 lifecycle events, not accepted | doc 10 §1; doc 02 row LC |
+| Strategy Router (0012) | deployed, record-only, 0 assignments | doc 02 row RTR |
+| Binance public market feed | operational | doc 01 (latest candle 2026-11-28 00:29:59) |
+| Crypto strategy ledgers (`binance_rule` / `binance_veto`) | operational, both flat, no trade yet | doc 01 |
+| **Crypto LLM PAPER** (0008) | deployed, **not running: 0 rows**; no crypto schedule key | C-07; doc 02 row 3.5 |
+| **EA file bridge** (signed manifests, `ea/importer.py`) | deployed, **inert**: no EA key mounted, overlay off, EA writes answer 503 | doc 10 §1 |
+| **EA portfolios** (`ea_*` tables) | deployed, **empty (0 rows)**; the EA is not installed in the production terminal | doc 10 §1 |
+| Hold-out evaluation / Qualified PAPER eligibility | **not possible**: no engine in the image (`strategy_holdout_evaluations` = 0) | doc 10 §1; M-11 |
+| Backups | operational, but on the same VM, volume group and disk as the database; no off-VM copy; no restore drill | M-02, M-03 |
+| Monitoring and alerting | absent | M-20 |
+| Audit chain | operational: 361 rows, 0 broken links | doc 01 §2 |
+
+## 3. Release branch tips vs deployed commits
+
+All branches below equal `origin/*` after Stage 3. There are no tags.
+
+| Branch | Tip | Relation to production | Evidence |
+|---|---|---|---|
+| `techi/v0350-release` | 8cb2d5d | 52ebfc2 + one docs-only commit (only `docs/PROJECT_STATE.md` differs). **Deployed api = 52ebfc2; deployed gateway = f397d0b** (the parent of 52ebfc2; 2 commits below the branch tip 8cb2d5d) | `git diff --stat 52ebfc2 8cb2d5d`; `git log techi/v0351-release` |
+| `techi/v0351-release` | 1a21bd9 | v03.5.1 RC = 274f05c (Part A) + d06a66b (Part B) + docs, on 8cb2d5d. **Not built, not deployed** | doc 10 §2 |
+| `techi/sf2a-release` | c1c201a | v03.4.x release line. c1c201a is the v03.4.11 release commit (the branch tip); its image `5d909d71` (schema 0013) is the current rollback reference | `git log -1 c1c201a` (subject "v03.4.11 release line"); `git log --first-parent techi/sf2a-release`; doc 10 §1 |
+| `techi/v0350` | 6dc8b59 | dev line of v03.5.0, with the engine. Carries 65f62c9 (risk rule), which is **not** in production | doc 10 §2 |
+| `techi/v0351-promotion` | 38a957e | dev line of v03.5.1, with the engine and `holdout_eval.py` | doc 10 §4 |
+| `techi/v03410-gen5` | 230b4b4 | dev source of v03.4.11; superseded (C-12) | doc 10 §4 |
+| `techi/v0348-gw` | 89107cf | source of the rollback gateway `33b6eb90` | doc 10 §1 |
+| `techi/binance-3-4` | 81d12be | stale (migrations stop at 0010); the main checkout is on it, with 17 uncommitted items | doc 10 §2; Stage 1 |
+
+## 4. v03.5.1 RC status: NOT built, NOT deployed
+
+| Part | Commit | Content | State |
+|---|---|---|---|
+| **A** | 274f05c (same patch-id as dev 65f62c9) | EA experimental PAPER risk rule: default `min(version risk, 0.25 %)`. Above 0.25 % (ceiling 1 %) it needs `confirm_risk_increase` + reauth and is audited. 9 files, migration-free. It does **not** change AI-signal PAPER sizing. | exists_in_source, tested (scratch subset 113 passed, NOT re-run by QA); not built |
+| **B** | d06a66b (port of 403f788..38a957e without the engine) | Promotion pipeline: sealed hold-out descriptors, two-step TOTP approvals, promotion service, Approvals UI. Migration `0018_strategy_promotion`. OD-P1..OD-P4 ship as defaults. | exists_in_source, tested (RC suite 3204 passed / 84 skipped / 0 failed, SQLite; PostgreSQL NOT VERIFIED); not built. On a release image `holdout-evaluate` refuses with `promotion.engine_not_in_build` |
+
+- **A0 recommendation:** split. Ship Part A alone as v03.5.1-a and hold Part B. This is **OD-10, OPEN**.
+- Release gates, blockers and the v03.5.1-a plan: [RELEASE_STATUS](RELEASE_STATUS.md).
+- Content: [release note](phase-3/RELEASE_NOTES_v0351.md).
+- Sources: doc 10 §3, §5; QA corrections 5 in doc 21 §5.
+
+## 5. Database schema and migration chain
+
+Alembic, linear with no branches (doc 03 §5.1). The "introduced" column names the first production deploy that
+carried the migration.
+
+| Revisions | Purpose | Introduced | Downgrade guard |
+|---|---|---|---|
+| 0001–0004a | dashboard schema, operator analysis, provenance, operator auth, credential store, audit chain (append-only) | Phase 1–3.2a, before on-prem (NOT VERIFIED per revision) | — |
+| 0005, 0005a, 0006 | AI accounts, broker accounts, `signal_paper_trades` | F3, F4, F7 (doc 02); dates 2026-11-18 *memory only* | — |
+| 0007, 0008, 0009 | Binance market data, crypto PAPER, crypto strategy ledgers | 3.4a, 3.5, crypto phase 2 (doc 02); dates 2026-11-22 *memory only* | none |
+| 0010 | Strategy Factory tables (append-only) | SF-1 (doc 02); date 2026-11-23 *memory only* | **none**: it drops evidence |
+| 0011 | factory campaigns | v03.4, 2026-11-24 | **none** |
+| 0012 | `strategy_assignments` | v03.4.6, 2026-11-25 | count-confirmed |
+| 0013 | market snapshot provenance | v03.4.8, 2026-11-25 | — |
+| 0014–0016 | `ea_*`, strategy lifecycle, AI model registry | v03.5.0, 2026-11-26 | count-confirmed (`MAQ_ALLOW_DROP_*`) |
+| **0017_scheduler_context** (production head) | AI market contexts, scheduler scan events | v03.5.0, 2026-11-26 | **none** (`0017:80-82`) |
+| 0018_strategy_promotion | hold-out datasets, approval requests and decisions (append-only) | RC only (Part B) | count-confirmed |
+
+Evidence for the "Introduced" column: the deployment reports in `work/reports/` (`V034_*`, `AUTONOMOUS_PRODUCTION_SESSION_REPORT.md`,
+`V0348_*`) and PROJECT_STATE 2026-11-26 line 56. Database role privileges weaken the append-only guarantees (M-07, HIGH, OPEN;
+OD-32; detail in restricted `work/a0-full-system-audit/07_…` §6).
+
+## 6. Deployment architecture (safe level)
+
+- **Zones** (A0 doc 11):
+  - the production VM runs the 4 containers above;
+  - the Mac holds development, every build, the research engine and the deploy bundles;
+  - one Windows laptop runs the MT5 Strategy Tester research and DEMO execution, linked by hand-carried ZIPs.
+- **Edge:** a LAN-only edge (derived Caddy image) with an allowlist; an MT5 egress filter on the host (F6). Details:
+  `work/a0-full-system-audit/09_…` (RESTRICTED).
+- **Build:** on the Mac from a clean clone, linux/amd64, with base images pinned by digest and Grype scans that block
+  only Critical findings. Images are unsigned (B-2 deferred), and rebuild equality is NOT VERIFIED (doc 09 §6.2).
+- **Deploy:**
+  1. a per-release bundle (preflight, update, postcheck, rollback, SHA256SUMS) is generated by tools outside Git;
+  2. it is copied to the VM and run with elevated host privileges after operator approval;
+  3. the update takes a backup, runs the `migrate` job, then recreates the api only.
+
+  Source: doc 09 §6.3. The gateway is deployed separately.
+- **No HA.** The api runs one uvicorn worker by design (doc 03 §2.2).
+
+## 7. What works / partial / not working
+
+**Works (operational):**
+- the control plane: dashboard, auth/TOTP, audit chain;
+- read-only IC DEMO market data;
+- scheduled 4-agent AI analysis;
+- AI-signal PAPER;
+- the Binance feed;
+- the Strategy Factory record store;
+- the trading locks;
+- the 6-hourly sealed backups.
+
+**Partial:**
+- AI-signal PAPER is running but not accepted. It is −510.26 USD, and its exits are skewed (M-15).
+- Fusion diversity is weak, and the risk kernel is not wired on the PAPER path (doc 11 §2).
+- The AI config registry has 3 gaps (doc 02 row AIR).
+- The lifecycle is deployed but has never been exercised.
+- Backups are not off-VM and have never been restore-tested (M-02, M-03).
+- The scheduler state is hidden from the operator (M-21).
+- The dashboard stalls on a session row lock (M-25).
+
+**Not working / inert:**
+- the EA bridge (inert) and EA portfolios (empty), so there is no operational AQ ↔ EA link (M-19);
+- crypto LLM PAPER (0 rows, M-31);
+- hold-out evaluation and promotion (no engine in the image; Part B not deployed, M-11);
+- monitoring and alerting (M-20);
+- CI (blocked since 2026-11-21, M-24).
+
+**Time-bound defect:** gateway offset defect D3. From 2027-03-14 IC quotes would be refused for about two weeks
+(M-23, OD-25 OPEN).
+
+**Research:** no component has demonstrated an edge (M-14).
+- Factory: 0/270 runs pass.
+- Research EA W8: S01 PF 0.44, S02 PF 0.81, both NOT QUALIFIED.
+
+## 8. Where to look next
+
+- **Gold Bot EA state** (R5, R6.2, R6.3 research, R6.4 with the F-3/F-4 DEMO-path defects, W8):
+  `GOLD_BOT_PROJECT_STATE.md` in the Gold Bot repository `docs/` (Agent 5).
+- **Pending phases and work:** [PENDING](PENDING.md), [roadmap](roadmap/README.md),
+  [critical path](roadmap/CRITICAL_PATH.md).
+- **Governance, decisions, security:** [GOVERNANCE](GOVERNANCE.md), [DECISIONS](phase-3/DECISIONS.md),
+  [SECURITY_AND_RISK](SECURITY_AND_RISK.md).
+- **Architecture:** `docs/architecture/` (AS-IS / TO-BE, Agent 3).
+- **Full A0 evidence:** `work/a0-full-system-audit/` (docs 00–21, `findings.json`, `operator_decisions.json`).

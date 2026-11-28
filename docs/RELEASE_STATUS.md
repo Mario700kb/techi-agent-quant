@@ -1,0 +1,186 @@
+# Release status
+
+Last updated 2026-11-28 (A2a.1 Stage 4).
+
+- **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
+- **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
+  [CHANGELOG](../CHANGELOG.md).
+- **Evidence paths:** `work/…` paths are restricted local evidence and are not in Git.
+- **Decisions:** every decision named here is **OPEN** (`work/a0-full-system-audit/operator_decisions.json`). No
+  incident waiver has been granted.
+
+## 1. Pipeline state at a glance
+
+| Item | State | Evidence |
+|---|---|---|
+| Production | v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
+| Next release | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
+| Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
+| Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
+| Hard deadline | Gateway D3 offset defect must be fixed before **2027-03-14** (OD-25 OPEN) | M-23 |
+| CI | **Blocked since 2026-11-21** (GitHub Actions billing). No run on any v03.4.x or v03.5.x line | doc 09 §6.1; M-24 |
+| Source custody | All release lines pushed to the private origin in A2a.1 Stage 3 (local = `origin/*`). **No tags.** The M-01 acceptance item "restore from the copy builds the same image digest" is NOT VERIFIED | Stage 3; `git tag` empty; M-01 |
+| Image signing | None. `release.py sign` exists, but no `.sig` file and no signer config; integrity relies on SHA256SUMS only (B-2 deferred) | doc 09 §6.2 |
+
+## 2. How a release is produced today (as practised)
+
+1. Port the dev-line change onto the release line, without the engine-only files.
+2. Run the regression locally on the Mac (SQLite). PostgreSQL tests run only if `MAQ_TEST_POSTGRES_URL` is set.
+3. Build from a clean clone with `release.py build` and scan with Grype. The gate fails only on Critical findings.
+4. Generate the bundle: preflight, update, postcheck, rollback and SHA256SUMS.
+5. Copy the bundle to the production VM and verify the checksums there.
+6. Deploy only after operator approval: backup, `migrate` job, api recreate, postcheck.
+7. Monitor for about 30 minutes plus AI cycles, then write a deployment report in `work/reports/`.
+
+Sources: doc 09 §6.3; deployment reports `V034*`–`V0350_*`. Several deploys stopped **after** the switch on defects in
+their own check scripts and were completed read-only, without rollback: v03.4.2, v03.4.7, v03.4.11. The bundle
+checks are therefore a recurring risk ([CHANGELOG](../CHANGELOG.md)).
+
+## 3. Release blockers (A0)
+
+| Id | Sev. | Blocker | What closes it | Affects |
+|---|---|---|---|---|
+| **M-11** | HIGH | The promotion chain cannot advance in any release image: there is no `engine.py`, `backtest.py`, `protocol.py` or `holdout_eval.py`, 0 PASS strategies, and OD-P2 is M5-only | Split v03.5.1. Hold Part B until the engine host (OD-09), OD-P1/P4 (OD-11), the hold-out boundary (OD-06), a non-superuser role (OD-32) and reproducible PostgreSQL tests are settled | Part B |
+| **M-22** | HIGH | Rolling back to F17 (schema 0006) from 0017 runs 11 downgrades. They drop factory evidence (134 trials, N 270), crypto and scheduler tables, partly without a guard. The runbook restore path also loses every write since 2026-11-20 | Retire the rule; rollback = previous release image with a forward-only schema; F17 images archive-only (OD-13) | every release |
+| **M-23** | MEDIUM | The gateway offset is detected on the MetaQuotes bootstrap account. From 2027-03-14 (US DST) the freshness classifier would refuse IC quotes for about two weeks (fail-safe data outage) | Re-detect the offset after the account login, plus a DST-gap simulation test (OD-25, option A recommended) | gateway release |
+| **M-24** | MEDIUM | No CI since 2026-11-21. Dependency alerts and secret scanning are off. 82 High CVEs (api) and 12 (gateway) are accepted under fail-on-critical with no per-CVE record. The PostgreSQL-only tests never ran on v03.5.x | Fix billing (OD-29); CI + Security on every release line; a PostgreSQL test job; a per-CVE review record | every release |
+| **M-01** | HIGH | Production and EA source existed only on the Mac | **Partly addressed** by Stage 3 (private push; bundles on an external disk in Stage 2). Still open: release tags and a restore-build-digest test | every release |
+| M-02 / M-03 | HIGH | Backups share the VM, volume group and disk with the database; there has never been a restore drill | Off-VM copy + retention (OD-02); a first restore drill | migration-bearing releases (Part B) |
+| M-07 | HIGH | Database role privileges weaken the append-only guarantees of the approval tables (detail restricted, S4-D2) | Split the owner and application roles (OD-32) | Part B |
+| M-08 | HIGH | No segregation of duties: OD-P4 `self_approval = "allowed"`, OD-P1 `False`, agent-briefed QA | OD-11 | Part B |
+| M-10 | HIGH | Three hold-out boundaries are in use (A0 brief 2026-08-10, AQ 2026-08-11T01:30Z, EA 2026-08-11T00:00Z) | OD-06, OD-07 | Part B |
+| M-20 | HIGH | No monitoring or alerting for the post-deploy watch | Healthcheck + alert channel (OD-27) | every release |
+| M-30 | MEDIUM | Governance docs do not describe production: ADR-0013/0015/0016/0017 are still Proposed, and the Hyper-V Rev. 2 edits are uncommitted | ADR sync (OD-31) | documentation |
+
+Sources: `work/a0-full-system-audit/findings.json` (`master_findings`); doc 16 (phase A1 closes M-11, M-22, M-23,
+M-30 and M-08; A2b closes M-07, M-20 and M-24).
+
+**Release-readiness gates for v03.5.1, as A0 found them** (doc 09 §8.3):
+
+| Gate | Result |
+|---|---|
+| Scope frozen and decisions taken | not met |
+| Independent code review of 274f05c / d06a66b | not done |
+| Full regression including PostgreSQL | partial / unknown |
+| CI | blocked |
+| Clean-clone image + scan + signature | not done |
+| 0018 rehearsal on a current production copy | not done |
+| Bundle with rollback | not done |
+| Restore drill | not done |
+| Monitoring | not done |
+
+## 4. v03.5.1 shipping decision: OD-10 (OPEN)
+
+| Option | Summary |
+|---|---|
+| A | Ship the whole RC (1a21bd9) as it is |
+| **B (A0 recommendation)** | Split. Ship Part A (274f05c) now as a migration-free, tighten-only patch: v03.5.1-a, or renumbered v03.5.0.1. Do not ship Part B (0018) on this line. Carry it to the release that settles the engine host, OD-P1/P4, the boundary, the role split and PostgreSQL evidence. Do not ship the promotion UI before it can work |
+| C | Fold everything into v03.5.2 |
+
+- **Rationale:** doc 10 §5.1–5.2 and OD-10.
+- **Effect of Part A today:** none. There are 0 EA portfolios, the EA is not installed, and the bridge has no key.
+- **Ordering:** Part A must precede any EA enablement package.
+- **Disagreement inside A0:** Agents 1 and 8 leaned towards shipping approvals and sealing earlier. Doc 09 §8.3 lists
+  option (a) "approvals + sealing only" or (b) fold into v03.5.2. The A0 Lead followed Agent 2's evidence (OD-10
+  `impact`).
+- **Status:** this recommendation is **not approved**.
+- **Related decision:** OD-12 (OPEN) asks whether the 0.25 % default should also apply to AI-signal PAPER, which sizes
+  at up to 1 % today. Part A as built covers only EA experimental PAPER assignments (C-04).
+
+## 5. Rollback baseline: OD-13 (OPEN)
+
+- **Operator rule of 2026-11-21:** "F17 is the final safe point; every deploy must roll back to it" (*memory only*,
+  note `f17-final-baseline`). **The rule is obsolete.**
+  - F17 / F17.1 are at schema 0006, and production is at 0017.
+  - Reaching F17 drops data from 0007–0017, and the path has never been rehearsed.
+  - Sources: M-22; C-05; doc 09 §7.
+- **Practical rollback today:**
+  - api: v03.5.0 → v03.4.11 (`5d909d71`, c1c201a), with a downgrade 0017 → 0013 run from the new image. The
+    per-release rollback script checks the old image identity, backs up first and passes exact-count confirmations.
+    It **drops the 11 v03.5.0 tables**, whose content then survives only in the backup (doc 09 §7).
+  - gateway: rollback to `33b6eb90` (89107cf).
+  - The 0013 ↔ 0017 rehearsal ran on a sanitized copy on the Mac, never on the host.
+- **OD-13 options:**
+  - A (recommended): previous release image, forward-only schema, F17 images archive-only;
+  - B: keep F17.
+- **Until OD-13 is decided:**
+  - do not prune the F16/F17 images without approval;
+  - do not name F17 as a rollback target in new bundles.
+
+## 6. Gateway D3 deadline: 2027-03-14
+
+The gateway takes the server-time offset from the MetaQuotes-Demo bootstrap login, not from the IC Markets account.
+During the US/EU DST gap (2027-03-14 → 2027-03-28) the offsets differ, and fresh IC quotes would be classified as
+stale and refused (M-23; A0 doc 02 row MT5-D3).
+
+- **Fix options (OD-25, OPEN):**
+  - A (recommended): re-detect the offset after the account login;
+  - B: bootstrap on the IC DEMO account.
+- **Plan and acceptance:** the fix goes in a separate gateway release, parallel to v03.5.1-a (doc 16, phase A1). Its
+  acceptance test is "a simulated 2027-03-14 transition keeps quotes fresh".
+- **Same build:** MT5-D2 (`broker_company` provenance) and the MT5-LU supervisor restart can ship with it.
+
+## 7. CI status
+
+- **Blocked:**
+  - Workflows `CI` and `Security` exist. Their last runs, on 2026-11-21 22:20 UTC (`techi/development` 862d625),
+    failed in 3–4 s because "recent account payments have failed or your spending limit needs to be increased" (doc
+    09 §6.1).
+  - The Stage 3 push triggered 0 runs.
+- **Consequence:** every release from v03 to v03.5.0 was validated only locally.
+  - The PostgreSQL tests (approval races, 0018 triggers, JSONB evidence hashing) run only in `security.yml` and have
+    not run since 2026-11-21.
+  - A developer claim of "maq-api on PostgreSQL 1742 passed" is NOT VERIFIED (doc 10 §3.3).
+- **GitHub settings:** Dependabot and secret scanning are off (Stage 3).
+- **Decision:** OD-29 (OPEN): A, fix billing before the next push; or B, run CI locally only.
+
+## 8. Plan: releasing v03.5.1-a if the operator approves (PLAN ONLY; nothing here is authorized)
+
+**Preconditions.** Each item needs written operator approval.
+1. OD-10 = B: split, with the version name chosen (v03.5.1-a or v03.5.0.1).
+2. OD-12 answered:
+   - if "EA only", 274f05c is unchanged;
+   - if AI-signal PAPER is included too, that is a **different change** and needs its own commit, review and tests.
+3. OD-13 answered: the rollback target written in the bundle is v03.5.0 `d615606b`.
+4. The A2a gate as sequenced by A0 (doc 16: A1 depends on A2a), or an explicit operator exception. At minimum a
+   verified pre-deploy backup.
+5. OD-29: CI restored, or a recorded local CI-equivalent accepted.
+
+**Steps.**
+1. **Branch.** Create a release branch at 274f05c, which sits on 8cb2d5d on 52ebfc2. Check that
+   `git diff --stat 52ebfc2 274f05c` shows only the 9 Part A files plus `docs/PROJECT_STATE.md` (10 files, verified
+   2026-11-28). Add one docs commit: a release note stating that the change covers EA `experimental_paper`
+   assignments only and that AI-signal PAPER stays at up to 1 %.
+2. **Review.** Have someone other than the author review the 274f05c diff (`ea/compile.py`, `ea/service.py`,
+   `routes/ea.py`, `Control.tsx`, i18n, `test_ea_bridge.py`).
+3. **Regression at that exact commit.** Run:
+   - the full maq-api suite on SQLite and **PostgreSQL**;
+   - dashboard vitest;
+   - ruff and mypy.
+
+   Record the counts. The comparison baseline is 52ebfc2: 3142 / 77 / 0 (doc 10 §3.3).
+4. **Build.** Build from a clean clone with `release.py build`, linux/amd64, `dirty: false`. Run the Grype scan and
+   compare it with the `d615606b` finding set. Confirm that no engine-only file is in the image. Sign the release if
+   B-2 is reopened.
+5. **Bundle.**
+   - Preflight expects `d615606b` running and schema 0017.
+   - Update is an image swap only (the `migrate` job must report no revision change).
+   - Postcheck verifies:
+     - the locks are True / False / False;
+     - schema 0017 is unchanged;
+     - `EXPERIMENTAL_DEFAULT_RISK_PER_TRADE = 0.0025` is importable;
+     - the label checks accept the current result counts.
+   - Rollback is image-only, back to `d615606b`.
+6. **Rehearsal.** On an isolated, sanitized copy of the current production DB: upgrade, postcheck, the refusal above
+   0.25 % without confirmation (422 `risk_increase_unconfirmed`), the accepted increase with confirmation and
+   reauth, rollback, re-upgrade. Do not create an EA portfolio in production for this test.
+7. **Deploy.** Only with written approval. The api only: gateway, proxy and postgres unchanged. Take the backup first.
+8. **Watch.** At least 30 min, plus 2 scheduled AI cycles. Doc 16 proposes a 24 h watch. **STOP** afterwards.
+9. **Records.** Update [CHANGELOG](../CHANGELOG.md), [PROJECT_STATE](PROJECT_STATE.md) and this file. Push the
+   release branch; add a tag only if a tag policy is approved. Write a deployment report.
+
+**Not in v03.5.1-a:**
+- Part B (0018);
+- the promotion UI;
+- the D3 gateway fix, which is a separate gateway release (§6);
+- any change to the AI-signal PAPER sizing.
