@@ -31,6 +31,7 @@ from maq_api.routes import (
     ai_config,
     analysis,
     auth,
+    backup_status,
     config_center,
     crypto,
     ea,
@@ -315,6 +316,7 @@ def create_app(
     for router in (
         auth.router,
         system.router,
+        backup_status.router,
         analysis.router,
         trading.router,
         crypto.router,

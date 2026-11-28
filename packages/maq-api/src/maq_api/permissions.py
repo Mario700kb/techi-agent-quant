@@ -52,6 +52,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     # system
     ("GET", f"{API}/overview"): _R,
     ("GET", f"{API}/health"): _R,
+    ("GET", f"{API}/backup-status"): _R,
     ("GET", f"{API}/events"): _R,
     ("GET", f"{API}/events/engine"): _R,
     ("POST", f"{API}/ingest"): _O,
