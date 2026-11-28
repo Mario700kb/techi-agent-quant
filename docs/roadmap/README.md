@@ -36,7 +36,7 @@ Source: A0 doc 21; `pending_phases.json` `production_reference`.
 
 **Governance:**
 - **A0 = CONDITIONAL PASS.** PASS requires an operator waiver of incidents I-01, I-03 and I-04, and **that waiver has not been granted** (doc 21 §1, §6).
-- **All 35 operator decisions OD-01..OD-35 are OPEN** (`operator_decisions.json`, `approval_status`).
+- A0 recorded all 35 decisions as OPEN. The [decision register](../phase-3/DECISIONS.md#a0-register) records later approvals and their scope.
 - **No autonomous campaign is authorised by this roadmap.**
 
 **Protected hold-out:** never evaluated and never used for selection or tuning, but **not untouched**. Data on or after 2026-08-10 was displayed incidentally during A0 (I-01, I-08; doc 21 §3).
@@ -58,7 +58,7 @@ Efforts are A0 engineering estimates (doc 16), not commitments.
 
 ### Program A: platform
 
-| Id | Phase | Status | Depends on | Key decisions (all OPEN) | Effort | Class |
+| Id | Phase | Status | Depends on | Key decisions | Effort | Class |
 |---|---|---|---|---|---|---|
 | A0 | Full System Audit | **COMPLETE (CONDITIONAL PASS)** | — | waiver of I-01/I-03/I-04 | done | governance |
 | A1 | Pending Release Completion | NOT STARTED | A2 P0 track | OD-10, OD-12, OD-13, OD-25, OD-31, OD-30; Part B: OD-08, OD-09, OD-11, OD-32 | 2–3 d + approvals | mandatory |
@@ -73,7 +73,7 @@ Efforts are A0 engineering estimates (doc 16), not commitments.
 
 ### Program B: EA and research execution
 
-| Id | Phase | Status | Depends on | Key decisions (all OPEN) | Effort | Class |
+| Id | Phase | Status | Depends on | Key decisions | Effort | Class |
 |---|---|---|---|---|---|---|
 | B1 | R6.4.1 Safety Remediation | NOT STARTED | A0 | OD-14 | 0.5–1 d | mandatory before any R6.4 install |
 | B2 | Windows Acceptance W9–W13 | NOT STARTED | B1 | OD-14, OD-22 | operator ~1 d | capability |

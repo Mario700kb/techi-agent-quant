@@ -7,7 +7,7 @@
 - **Decisions:** [phase-3/DECISIONS.md](phase-3/DECISIONS.md). The A0 source is `work/a0-full-system-audit/19_OPERATOR_DECISION_REGISTER.md`.
 
 **Ground rules:**
-- **All 35 operator decisions are OPEN.** "Approvals required" below means "must be recorded before the work starts". It never means "approved".
+- The decision register records approvals and their scope. OD-25 A covers Wave 1 local code and synthetic tests.
 - A0 is a **CONDITIONAL PASS**. The waiver of I-01, I-03 and I-04 is **not granted**.
 - **Only parts of A2 have started** (A2a.1 Stages 1–3). Every other phase is NOT STARTED, and **B5 is BLOCKED**.
 - **Locks are unchanged:**
@@ -482,7 +482,7 @@ None is closed, accepted or done; the A0 class column is unchanged.
 
 ## 5. Operator decisions → phases
 
-All **OPEN**. Questions, options and recommendations are in [phase-3/DECISIONS.md](phase-3/DECISIONS.md); the A0 source is doc 19. Rows marked † had no blocked phase in A0 doc 17; Stage 4 assigns them here.
+Current decision status and scope are in [phase-3/DECISIONS.md](phase-3/DECISIONS.md); the A0 source is doc 19. Rows marked † had no blocked phase in A0 doc 17; Stage 4 assigns them here.
 
 | OD | Topic (short) | Pri | Phase(s) |
 |---|---|---|---|
@@ -510,7 +510,7 @@ All **OPEN**. Questions, options and recommendations are in [phase-3/DECISIONS.m
 | OD-22 | Separate DEMO account for Windows EA tests | P1 | A3, B2, B5 |
 | OD-23 | AI-signal PAPER evaluation policy | P1 | A7; A0 acceptance |
 | OD-24 | Crypto AI PAPER | P2 | A7 |
-| OD-25 | D3 gateway fix approach (deadline 2027-03-14) | P1 | A1 |
+| OD-25 | D3 option A approved for local code and synthetic tests. Release deadline 2027-03-14 | P1 | A1 |
 | OD-26 | Control Center delivery and controls | P2 | A8 |
 | OD-27 | Alert channel | P1 | A2 stabilization |
 | OD-28 | No REAL credentials on any terminal | P2 | A2 P0 |

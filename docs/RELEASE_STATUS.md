@@ -6,8 +6,8 @@ Last updated 2026-11-28 (A2a.1 Stage 4).
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
   [CHANGELOG](../CHANGELOG.md).
 - **Evidence paths:** `work/…` paths are restricted local evidence and are not in Git.
-- **Decisions:** every decision named here is **OPEN** (`work/a0-full-system-audit/operator_decisions.json`). No
-  incident waiver has been granted.
+- **Decisions:** the [decision register](phase-3/DECISIONS.md) records approvals and their scope. No incident waiver
+  has been granted.
 
 ## 1. Pipeline state at a glance
 
@@ -17,7 +17,7 @@ Last updated 2026-11-28 (A2a.1 Stage 4).
 | Next release | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
-| Hard deadline | Gateway D3 offset defect must be fixed before **2027-03-14** (OD-25 OPEN) | M-23 |
+| Hard deadline | Gateway D3 offset defect must be fixed before **2027-03-14**. OD-25 option A is approved for local implementation and synthetic tests | M-23, [OD-25](phase-3/DECISIONS.md#od-25) |
 | CI | **Blocked since 2026-11-21** (GitHub Actions billing). No run on any v03.4.x or v03.5.x line | doc 09 §6.1; M-24 |
 | Source custody | All release lines pushed to the private origin in A2a.1 Stage 3 (local = `origin/*`). **No tags.** The M-01 acceptance item "restore from the copy builds the same image digest" is NOT VERIFIED | Stage 3; `git tag` empty; M-01 |
 | Image signing | None. `release.py sign` exists, but no `.sig` file and no signer config; integrity relies on SHA256SUMS only (B-2 deferred) | doc 09 §6.2 |
@@ -42,7 +42,7 @@ checks are therefore a recurring risk ([CHANGELOG](../CHANGELOG.md)).
 |---|---|---|---|---|
 | **M-11** | HIGH | The promotion chain cannot advance in any release image: there is no `engine.py`, `backtest.py`, `protocol.py` or `holdout_eval.py`, 0 PASS strategies, and OD-P2 is M5-only | Split v03.5.1. Hold Part B until the engine host (OD-09), OD-P1/P4 (OD-11), the hold-out boundary (OD-06), a non-superuser role (OD-32) and reproducible PostgreSQL tests are settled | Part B |
 | **M-22** | HIGH | Rolling back to F17 (schema 0006) from 0017 runs 11 downgrades. They drop factory evidence (134 trials, N 270), crypto and scheduler tables, partly without a guard. The runbook restore path also loses every write since 2026-11-20 | Retire the rule; rollback = previous release image with a forward-only schema; F17 images archive-only (OD-13) | every release |
-| **M-23** | MEDIUM | The gateway offset is detected on the MetaQuotes bootstrap account. From 2027-03-14 (US DST) the freshness classifier would refuse IC quotes for about two weeks (fail-safe data outage) | Re-detect the offset after the account login, plus a DST-gap simulation test (OD-25, option A recommended) | gateway release |
+| **M-23** | MEDIUM | A wrong offset inherited from the MetaQuotes bootstrap account makes the freshness classifier refuse IC quotes during the US/EU DST gap as of 2027-03-14 | The gateway change uses the verified server after account login. Synthetic DST-gap validation is in §6. Closing M-23 requires a gateway release | gateway release |
 | **M-24** | MEDIUM | No CI since 2026-11-21. Dependency alerts and secret scanning are off. 82 High CVEs (api) and 12 (gateway) are accepted under fail-on-critical with no per-CVE record. The PostgreSQL-only tests never ran on v03.5.x | Fix billing (OD-29); CI + Security on every release line; a PostgreSQL test job; a per-CVE review record | every release |
 | **M-01** | HIGH | Production and EA source existed only on the Mac | **Partly addressed** by Stage 3 (private push; bundles on an external disk in Stage 2). Still open: release tags and a restore-build-digest test | every release |
 | M-02 / M-03 | HIGH | Backups share the VM, volume group and disk with the database; there has never been a restore drill | Off-VM copy + retention (OD-02); a first restore drill | migration-bearing releases (Part B) |
@@ -109,16 +109,22 @@ M-30 and M-08; A2b closes M-07, M-20 and M-24).
 
 ## 6. Gateway D3 deadline: 2027-03-14
 
-The gateway takes the server-time offset from the MetaQuotes-Demo bootstrap login, not from the IC Markets account.
-During the US/EU DST gap (2027-03-14 → 2027-03-28) the offsets differ, and fresh IC quotes would be classified as
-stale and refused (M-23; A0 doc 02 row MT5-D3).
+During the US/EU DST gap (2027-03-14 → 2027-03-28), the MetaQuotes-Demo bootstrap and IC Markets account have
+different UTC offsets (M-23, A0 doc 02 row MT5-D3). The existing free-running tick estimator can mistake an hour-old
+quote for a current quote on a server with an offset one hour smaller.
 
-- **Fix options (OD-25, OPEN):**
-  - A (recommended): re-detect the offset after the account login;
-  - B: bootstrap on the IC DEMO account.
-- **Plan and acceptance:** the fix goes in a separate gateway release, parallel to v03.5.1-a (doc 16, phase A1). Its
-  acceptance test is "a simulated 2027-03-14 transition keeps quotes fresh".
-- **Same build:** MT5-D2 (`broker_company` provenance) and the MT5-LU supervisor restart can ship with it.
+- **Local implementation:** `task/a1-d3-gateway` re-detects the offset against the verified account's server.
+  For known servers the DST rule supplies the offset when tick evidence is missing or disagrees. Long-lived auto
+  sessions advance according to that verified server's rule. A numeric `--server-offset-hours` retains its configured value.
+  See `services/mt5-gateway/src/maq_mt5_gateway/{app,cli,clock}.py`.
+- **Local evidence:** `services/mt5-gateway/tests/test_gateway_ea.py` covers a verified account switch on 2027-03-15,
+  classifies current synthetic quotes as fresh and preserves the age of a cached one-hour-old quote.
+  `services/mt5-gateway/tests/test_server_clock.py` covers US DST transitions in a running gateway, the manual
+  setting and a clock probe timeout. `services/mt5-gateway/tests/test_gateway_admin_session.py` covers a failed
+  verification and calibration for the restored account. The targeted gateway, API link and execution-lock tests
+  passed locally (269 passed, 0 skipped, 0 failed).
+- **Release:** independent QA and operator acceptance precede integration. The gateway image build, isolated
+  rehearsal and a separate operator deploy approval remain pending ([OD-25](phase-3/DECISIONS.md#od-25)).
 
 ## 7. CI status
 

@@ -210,6 +210,38 @@ class TestServerAllowlist:
 
 # --------------------------------------------------------------------------- F-03 recovery
 class TestFailedLoginRecovery:
+    async def test_unreadable_login_confirmation_recalibrates_only_the_restored_account(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        sim = terminal()
+        original_account_info = sim.account_info
+        target_reads = 0
+        detections: list[tuple[str, str | None]] = []
+
+        def account_info() -> Any:
+            nonlocal target_reads
+            info = original_account_info()
+            if info is not None and info.login == 22222222:
+                target_reads += 1
+                if target_reads == 2:  # the route's verification, after login's account read
+                    return None
+            return info
+
+        async def recalibrate(trigger: str, server: str | None) -> None:
+            detections.append((trigger, server))
+
+        monkeypatch.setattr(sim, "account_info", account_info)
+        client, broker, fatal = await make(sim, bootstrap_account=BOOT, recalibrate=recalibrate)
+        try:
+            response = await client.post("/admin/session", **admin(22222222, "New-Demo"))
+            assert response.status_code == 502 and response.json()["restored_previous"] is True
+            assert fatal == [] and await session_state(client) == "idle"
+            assert detections == [("admin_restore", "Old-Demo")]
+        finally:
+            await client.aclose()
+            await broker.close()
+
     async def test_a_failed_login_that_disconnected_the_terminal_restores_last_good(self) -> None:
         sim = terminal()
         sim.login_failure_disconnects = True  # like MT5: the old account is logged out first
