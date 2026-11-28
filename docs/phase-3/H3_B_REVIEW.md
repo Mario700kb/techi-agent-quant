@@ -1,5 +1,12 @@
 # R5-H3-B — Architecture and Governance Review
 
+> **Superseded in part (2026-11-16, INFRA-03 Revision 2).** The platform is one Hyper-V host
+> with one Ubuntu VM, not Proxmox. OD-H3-5 (mt5 VM vs a container in the app VM) is answered as
+> **container in the single VM**, and OD-H3-6 (PoC location) as **the same VM, pre-production**.
+> The "hypervisor boundary" rows (§3) no longer apply. See `H3_B_GOVERNANCE_DRAFTS.md` §8.
+> ADR-0016 and ADR-0017 Revision 2 are **Proposed** drafts; nothing is accepted, installed or
+> deployed. The original text below is unchanged.
+
 > **Superseded in part (2026-11-16, H3-C operator access amendment).** Access is office LAN
 > only. ZeroTier and remote VPN are removed. This resolves OD-H3-2 (LAN-only), makes OD-H3-15
 > moot, and replaces every ZeroTier reference below (§3, §5). TLS is required on the LAN. The

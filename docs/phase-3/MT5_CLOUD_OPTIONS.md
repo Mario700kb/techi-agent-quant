@@ -1,5 +1,11 @@
 # MT5 in a Cloud-First Deployment (Phase 3.1B)
 
+> **Superseded in part (2026-11-16, INFRA-03 Revision 2).** The Wine PoC on a disposable Linode
+> (§3.1, §6) is replaced by a DEMO PoC in the single on-premises Ubuntu VM while it is
+> pre-production (ADR-0016 Revision 2). D-34 and ADR-0004 remain in force until ADR-0016 is
+> accepted. ADR-0016 and ADR-0017 Revision 2 are **Proposed** drafts; nothing is accepted,
+> installed or deployed. The original text below is unchanged.
+
 - Status: **Architecture accepted (ADR-0014, 2026-11-14).** Nothing is implemented or connected.
   Decisions: [D-34, D-35](DECISIONS.md#d-34).
 - Invariants: the MT5 engine is **read-only** and **DEMO-only**; `BROKER_WRITES_LOCKED = True`;

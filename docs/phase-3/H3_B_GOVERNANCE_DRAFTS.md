@@ -14,6 +14,17 @@
   ZeroTier, no remote VPN, TLS required on the LAN, default-deny between zones. Changed: D-56
   (rows D-30, D-36, D-44, D-54 and a new access paragraph), D-57 (fallback path, link row),
   ADR-0012 Amendment 1 (transport). Each change is marked *(Rev. 1)*.
+- **Revision 2 (2026-11-16, INFRA-03 / OD-1, operator infrastructure decision):**
+  - one Microsoft Hyper-V host and exactly **one** Ubuntu 26.04.1 LTS VM;
+  - MT5/Wine is containerized in that VM;
+  - no Proxmox, no separate mt5 VM, no disposable PoC VM, no Linode production deployment.
+
+  New drafts **D-56 Rev. 2, D-57 Rev. 2 and D-58 Rev. 2** are in §8, together with the
+  traceability matrix (§8.5). The Rev. 1 drafts in §2–§4 are kept unchanged as the record. Each
+  carries a supersession note. Short Rev. 2 notes are added to D-55 condition (6), ADR-0012
+  Amendment 1 (transport) and §7. **Revision 2 is a draft: it accepts nothing and authorizes no
+  operation.** The lock line numbers above are historical; today the constants are at
+  `safety.py:58-62`.
 
 ---
 
@@ -48,7 +59,15 @@ site and has **one addition**: condition (6).
 the UID change or the file list. One open check depends on the hardware: the server must be
 x86-64 or arm64, and x86-64 is required anyway for MT5/Wine.
 
+*(Rev. 2 note: on the single Hyper-V VM, condition (6) reads "Hyper-V checkpoints/exports"
+instead of "Proxmox VM backups". The rule itself is unchanged: they are crash- or
+file-system-consistent only, and the logical age-encrypted dump stays authoritative. See
+ADR-0017 Revision 2, Decision 8. The quoted draft text above is not edited.)*
+
 ## 2. D-56 · On-premises deployment replaces Linode as the target (amends D-26, D-27, D-28, D-30, D-36, D-38, D-43, D-44, D-53)
+
+*(Rev. 1 draft, kept as the record. **Superseded by D-56 Rev. 2 (§8.1) where they differ:**
+Hyper-V instead of Proxmox; one VM instead of an application VM plus a disposable MT5/Wine VM.)*
 
 > ### D-56 · The production site is a dedicated on-premises Proxmox server; Linode is deferred
 > - **Recorded (operator, 2026-11-16, H3-B authorization):** a dedicated physical server at the
@@ -87,6 +106,12 @@ x86-64 or arm64, and x86-64 is required anyway for MT5/Wine.
 
 ## 3. D-57 · MT5 path: reconcile D-34 and ADR-0004 with the on-premises architecture
 
+*(Rev. 1 draft, kept as the record. **Superseded by D-57 Rev. 2 (§8.2) where they differ:**
+- MT5/Wine is a container in the single VM, not a persistent mt5 VM;
+- the PoC runs in the same VM while it is pre-production, replacing "the PoC VM never shares a
+  bridge, disk or credential with the app VM";
+- the link is a Docker internal network, not `vmbr-mt5`.)*
+
 > ### D-57 · MT5 for DEMO accounts under Wine on a dedicated on-premises VM, after a passed PoC
 > - **Amends D-34** (Windows gateway preferred, Wine PoC experimental):
 >   - **Target for DEMO:** ADR-0016 option 3 (a persistent mt5 VM running the `techi-mt5`
@@ -117,6 +142,11 @@ x86-64 or arm64, and x86-64 is required anyway for MT5/Wine.
 | Link | HTTP/WebSocket | WireGuard → ZeroTier (D-54) | ZeroTier | internal hypervisor bridge `vmbr-mt5`, TLS required; fallback: an office Windows host in its own zone, TLS required; **no ZeroTier** *(Rev. 1)* |
 
 ## 4. D-58 · DEMO credential storage (amends D-08)
+
+*(Rev. 1 draft, kept as the record. **Superseded by D-58 Rev. 2 (§8.3) where they differ:**
+- "the mt5 VM" becomes the single VM;
+- "never stored in … backups of the app VM" cannot hold when the app VM is the MT5 host. VM-level
+  backups become secret-bearing.)*
 
 D-08 (`DECISIONS.md:120-126`): "terminal selection and `MAQ_MT5_PASSWORD` stay gateway-host
 settings". On-prem with ADR-0016, the gateway host **is** the mt5 VM on TECHI hardware. The
@@ -209,6 +239,15 @@ To be appended to `docs/adr/0012-demo-only-read-only-gateway-link.md` as "Amendm
 > - **Consequence:** accepting this amendment authorizes implementing these checks with
 >   writes still refused.
 
+*(Rev. 2 note:
+- on the single VM, the transport is the Docker internal network `mt5link` (members `api` and
+  `mt5` only), with TLS and a pinned certificate still required (ADR-0016 Revision 2,
+  Decision 5);
+- "the internal hypervisor bridge `vmbr-mt5`" above is the Rev. 1 wording;
+- the Windows-fallback sentence is the record of the Windows path, which is not pursued before the
+  Wine trials;
+- the quoted draft text is not edited.)*
+
 ## 7. What each draft authorizes on acceptance
 
 | Draft | Authorizes | Does **not** authorize |
@@ -219,3 +258,134 @@ To be appended to `docs/adr/0012-demo-only-read-only-gateway-link.md` as "Amendm
 | D-58 | storing an allowlisted DEMO credential on the mt5 VM, once it exists | REAL credentials anywhere; env secrets |
 | ADR-0010 A1 | implementing mode locks with `False` values (H3-D) | lifting any lock |
 | ADR-0012 A1 | implementing gateway write-route checks that still refuse (H3-D) | any broker write |
+
+*(Rev. 2 note: the D-56, D-57 and D-58 rows above are the Rev. 1 record. For the single-VM target,
+§8.4 replaces them. The D-57 row's "does not authorize MT5 on the app VM or host" is superseded
+there **only if** the operator accepts D-57 Rev. 2.)*
+
+---
+
+## 8. Revision 2 drafts (2026-11-16, INFRA-03 / OD-1)
+
+These drafts reflect the operator's infrastructure decision of INFRA-02/INFRA-03. They are
+**drafts**: nothing is inserted into `DECISIONS.md`, no decision is Accepted, and no operation is
+authorized until the operator accepts each one separately. The architecture is in ADR-0016
+Revision 2 and ADR-0017 Revision 2 (both **Proposed**).
+
+### 8.1 D-56 Rev. 2 · Production site: one Ubuntu VM on an on-premises Hyper-V host; Linode deferred
+
+> ### D-56 · The production site is one Ubuntu VM on an on-premises Microsoft Hyper-V host
+> - **Recorded (operator, INFRA-02/INFRA-03, 2026-11-16):**
+>   - one Microsoft Hyper-V host and exactly one Ubuntu 26.04.1 LTS VM;
+>   - the VM, as operator-provided values: 8 vCPU, about 8 GB, about 127 GB, LVM; Docker Engine
+>     29.10.0 and Compose 5.7.1, both subject to D-06;
+>   - the VM runs the api, the dashboard, PostgreSQL, the TLS edge and MT5/Wine;
+>   - no Proxmox, no separate MT5 VM, no Linode production deployment;
+>   - firewall, networking, routing and host access are operator-owned;
+>   - ADR-0017 Revision 2 holds the architecture.
+> - **Effect on earlier decisions:** as in the Rev. 1 table (§2), except:
+>   - D-28 → ADR-0017 Rev. 2 Decision 2 (VM resources and growth);
+>   - D-38 / OD-6 → Hyper-V checkpoints/exports as an **additional, secret-bearing,
+>     non-authoritative** layer. The age-encrypted dumps, pulled off the VM, stay authoritative;
+>   - D-44 → Hyper-V and Windows host administration is operator-owned. There is still no remote
+>     access path.
+> - **Redis:** named by the operator, **reserved and not deployed** until an approved consumer
+>   exists (ADR-0009 and DOCKER_TOPOLOGY unchanged).
+> - *(Rev. 1, superseded: "a dedicated physical server at the TECHI office, Proxmox
+>   virtualization, an isolated Linux application VM, and a disposable MT5/Wine test VM".)*
+> - **Not authorized by this record:** installation, configuration, deployment, or any network or
+>   firewall change.
+
+### 8.2 D-57 Rev. 2 · MT5 for DEMO under Wine, containerized in the single VM, after a passed PoC
+
+> ### D-57 · MT5 for DEMO accounts under Wine in a container in the single VM, after a passed PoC
+> - **Amends D-34:**
+>   - the DEMO target is ADR-0016 Revision 2 option 2: the `mt5` container in the single VM;
+>   - the contingency is host-managed Wine, only after technical evidence;
+>   - the Windows gateway stays implemented and documented, but is **not pursued before the
+>     evidence-based Wine trials**;
+>   - until the PoC passes and ADR-0016 is accepted, D-34 remains formally in force. No MT5 path
+>     is deployed.
+> - **Amends ADR-0004 for DEMO only.** REAL accounts stay on native Windows and need a new ADR.
+>   Wine is never used for a REAL account.
+> - **PoC conditions** (same VM, pre-production):
+>   - no real PostgreSQL data and no operator credentials in use;
+>   - a fresh MetaQuotes-Demo account;
+>   - a Hyper-V checkpoint before the first install, then a revert or a prefix rebuild after the
+>     report;
+>   - writes refused three times over: the master lock, no execution policy, and the kill-switch
+>     file;
+>   - zero open and zero historical orders on the account as a pass condition;
+>   - **no broker order submission**.
+>
+>   *(Rev. 1, superseded: "a disposable VM … the PoC VM never shares a bridge, disk or credential
+>   with the app VM".)*
+> - **Link:** the Docker internal `mt5link` network, TLS with a pinned CA, and the bearer token
+>   from files. *(Rev. 1, superseded: "internal hypervisor bridge `vmbr-mt5`".)*
+> - `BROKER_WRITES_LOCKED: Final = True`, `MANUAL_DEMO_WRITES_ENABLED: Final = False` and
+>   `AUTO_DEMO_WRITES_ENABLED: Final = False` are unchanged.
+
+### 8.3 D-58 Rev. 2 · DEMO credentials in the single VM (amends D-08)
+
+> ### D-58 · DEMO credentials in the single VM (amends D-08)
+> - **Scope:** allowlisted DEMO accounts only. **A REAL credential is never stored in the VM.**
+> - **Storage:**
+>   - `techi_mt5_password` is a file secret, 10003:10003, mode 0400, mounted only into `mt5`;
+>   - the login and server are a non-secret file;
+>   - the gateway token is two file copies with the same value (10001 for the api, 10003 for
+>     `mt5`);
+>   - the gateway TLS key is 10003, 0400;
+>   - none of them is ever an environment variable. This requires the gateway `*_FILE` support
+>     (H2-F09; a code change, not authorized here).
+> - **The terminal must not save the password.** If the PoC shows it must, the prefix becomes
+>   secret-bearing: age-sealed snapshots only, and this record is revised.
+> - **Co-location (new in Rev. 2):**
+>   - the DEMO credential shares the VM, the kernel and every VM-level backup with the KEK and the
+>     database;
+>   - Hyper-V checkpoints and exports are therefore **secret-bearing**, stored encrypted and with
+>     restricted access;
+>   - a Wine compromise followed by a container escape could read the credential and the KEK.
+>     This is an accepted residual risk (ADR-0016 Rev. 2).
+>
+>   *(Rev. 1, superseded: "Never stored in: … backups of the app VM", which cannot hold when the
+>   app VM is the MT5 host.)*
+> - **Never stored in:** the api, PostgreSQL, the credential store, L1 database backups, logs,
+>   Git, the dashboard.
+> - **Rotation and physical risk:** as in Rev. 1 (§4).
+
+### 8.4 What each Revision 2 draft authorizes on acceptance
+
+| Draft | Authorizes | Does **not** authorize |
+|---|---|---|
+| D-56 Rev. 2 / ADR-0017 Rev. 2 | the single-VM site design; later, separately approved preparation of the VM | installation, LVM or network changes, deployment, Redis |
+| D-57 Rev. 2 / ADR-0016 Rev. 2 | the PoC plan in the pre-production VM; after a passed PoC, the persistent `mt5` service in the single VM | REAL accounts; any broker write or order; env secrets; host-managed Wine without the contingency trigger |
+| D-58 Rev. 2 | storing an allowlisted DEMO credential as a file secret in the single VM, once `*_FILE` support exists | REAL credentials anywhere; env secrets; unencrypted VM-level backups |
+
+### 8.5 Traceability matrix (Proxmox, Linode and separate-MT5-VM assumptions)
+
+| # | Requirement | Current reference | Conflict | Proposed correction | Approval needed |
+|---|---|---|---|---|---|
+| T-01 | Hyper-V host, no Proxmox | ADR-0017 Rev. 1 record; `H3_C_ONPREM_INFRASTRUCTURE.md` §2–3 | Proxmox VE, ZFS, PVE accounts | ADR-0017 Rev. 2 Decisions 1–2; H3-C banner | ADR-0017 Rev. 2 |
+| T-02 | exactly one VM | ADR-0017 Rev. 1 §2; H3-C §4 | three VMs | one VM with a service list | ADR-0017 Rev. 2 |
+| T-03 | MT5 in the same VM | ADR-0016 Rev. 1 Decision 1 (option 3); §3 | a separate persistent mt5 VM | option 2 (container) | ADR-0016 Rev. 2; D-57 Rev. 2 |
+| T-04 | same-VM placement authorized | §7 D-57 row | explicit prohibition | §8.4 | D-57 Rev. 2 |
+| T-05 | PoC isolation | ADR-0016 Rev. 1 Decision 2; §3 | a disposable separate VM | pre-production, fresh DEMO account, checkpoint, writes refused three times | ADR-0016 Rev. 2; D-57 Rev. 2 |
+| T-06 | gateway transport | ADR-0016 Rev. 1 Decision 4; §3 link row; §6 | `vmbr-mt5` | Docker `mt5link`, TLS + pinned CA + bearer | ADR-0016 Rev. 2; ADR-0012 A1 note |
+| T-07 | isolation claim | ADR-0016/0017 Rev. 1 Consequences; `H3_B_REVIEW.md` §3 | "hypervisor boundary" | shared kernel, accepted residual risk | ADR-0016/0017 Rev. 2 |
+| T-08 | credential storage | §4 D-58 | "never in backups of the app VM" | VM-level backups are secret-bearing | D-58 Rev. 2 |
+| T-09 | VM backups | ADR-0017 Rev. 1 §7; D-55 (6); H3-C §13 L2 | Proxmox backups | Hyper-V checkpoint/export limits | ADR-0017 Rev. 2; the D-55 note |
+| T-10 | firewall ownership | ADR-0017 Rev. 1 §5; H3-C §6 | the Proxmox firewall as enforcement | operator-owned; TECHI tests the flows | ADR-0017 Rev. 2 |
+| T-11 | administration | ADR-0017 Rev. 1 §9 | Proxmox UI, `root@pam` | Hyper-V and Windows administration, operator-owned | ADR-0017 Rev. 2 |
+| T-12 | no Linode production | ADR-0014 (Accepted); D-26…D-30, D-53, D-54 | the Accepted ADR names Linode | the record of the deferred option on ADR-0017 acceptance | ADR-0017 acceptance |
+| T-13 | Wine status | ADR-0004; D-34 | Wine for dev/CI only; Windows preferred | the DEMO target after the PoC; Windows not pursued before the Wine trials | D-57 Rev. 2 |
+| T-14 | gateway secrets as files | D-32; `services/mt5-gateway/src/maq_mt5_gateway/cli.py` (env) | H2-F09 | `*_FILE` support | code approval (INFRA-04) |
+| T-15 | co-located topology | `packages/maq-api/src/maq_api/settings.py`, `packages/maq-api/src/maq_api/services/runtime.py` | only `single_host` / `split` | a `co_located` value | code approval (INFRA-04) |
+| T-16 | Redis | the operator's list vs ADR-0009 and DOCKER_TOPOLOGY | no consumer | reserved, not deployed | operator (OD-R) |
+| T-17 | Ubuntu version | H3-C §4 (24.04 baseline); `deploy/systemd/techi-tmpfiles.conf`; `deploy/techi_ops/backup.py` | 24.04 assumed | 26.04.1 under D-06 (ADR-0017 Rev. 2 Appendix D) | D-06 records |
+| T-18 | Compose overlay | ADR-0017 §3 | `compose.onprem.yaml` does not exist | contents per ADR-0017 Rev. 2 Decision 3 | code approval (INFRA-04) |
+| T-19 | deploy kit | `deploy/README.md`, `deploy/systemd/techi.service`, `deploy/techi_ops/preflight.py` | Linode, ZeroTier and NPM hard-coded | on-prem variants | code approval (INFRA-04) |
+| T-20 | PostgreSQL variant | `compose.yaml` comment (bookworm), preflight UID 999 | D-55 (alpine, UID 70) | applied with the D-55 pin change | D-55 acceptance |
+| T-21 | PoC location | `H3_B_REVIEW.md` OD-H3-6; `H3_C_REVIEW.md` §5 | open | the same VM, pre-production | D-57 Rev. 2 |
+| T-22 | Approach B status | the `H2_MT5_WINE_DESIGN.md` banner | says superseded | reinstated by ADR-0016 Rev. 2 (banner added) | ADR-0016 Rev. 2 |
+| T-23 | historical documents | `H2_FINAL_REVIEW.md`, `MT5_CLOUD_OPTIONS.md`, `PHASE_3_REVISED_ROADMAP.md`, `G7_REMEDIATION_REVIEW.md` (untracked) | Proxmox / Linode wording | supersession banners; bodies kept. The untracked G-7 review is left untouched | — |
+| T-24 | ADR index | `docs/adr/README.md` rows 0016/0017 | titles | titles updated; status 📝 Proposed unchanged | with Rev. 2 |

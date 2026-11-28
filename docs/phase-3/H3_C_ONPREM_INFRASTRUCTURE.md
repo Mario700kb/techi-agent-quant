@@ -1,5 +1,15 @@
 # R5-H3-C — On-Premises Infrastructure Design (Proxmox, office LAN only)
 
+> **Superseded in part (2026-11-16, INFRA-03 Revision 2).** The selected platform is now **one
+> Microsoft Hyper-V host with exactly one Ubuntu 26.04.1 LTS VM** (ADR-0017 Revision 2), with
+> MT5/Wine containerized in that VM (ADR-0016 Revision 2). Proxmox, ZFS, the `vmbr*` bridges, the
+> Proxmox firewall, the three-VM allocation (§4), the separate mt5 VM and the disposable wine-poc
+> VM no longer describe the target. Firewall, networking and host access are operator-owned.
+> Still valid as requirements: the access policy, the allowed and denied flows as statements of
+> intent, TLS (§7), secrets (§8), backups L1/L3 (§13) and the open decisions that do not concern
+> Proxmox. ADR-0016 and ADR-0017 Revision 2 are **Proposed** drafts; nothing is accepted,
+> installed or deployed. The original text below is unchanged.
+
 - **Status:** design for operator review, 2026-11-16. **Documentation only.** Nothing was
   installed or configured: no server, switch, firewall, DNS, certificate, account, commit
   or push.

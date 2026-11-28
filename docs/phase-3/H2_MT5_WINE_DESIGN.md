@@ -1,5 +1,13 @@
 # R5-H2-B — MetaTrader 5 on Linux through Wine: Design
 
+> **Superseded in part (2026-11-16, INFRA-03 Revision 2).** ADR-0016 Revision 2 **reinstates
+> Approach B** (an `mt5` container in the application VM) for the single Hyper-V VM, so the
+> 2026-11-16 note below that calls Approach B superseded by a dedicated mt5 VM is itself
+> superseded. The PoC runs in the same VM while it is pre-production (not on a disposable Linode
+> or VM). Gateway TLS stays **required**. Host-managed Wine (Approach A) is the contingency after
+> technical evidence. No PoC has been run. ADR-0016 and ADR-0017 Revision 2 are **Proposed**
+> drafts; nothing is accepted, installed or deployed. The original text below is unchanged.
+
 > **Historical record. Superseded in part (2026-11-16).**
 > - The recommended Approach B (an `mt5` container in the application VM) is superseded by
 >   **ADR-0016 (Proposed)**: a dedicated, persistent mt5 VM on the on-premises Proxmox host.
