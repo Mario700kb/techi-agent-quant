@@ -1217,7 +1217,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (OD-A6-1, A1-D11).
 - **Context (2026-11-28):** Incident I-03 (remote-access credential material shown in an A0 session) makes rotation P0 whichever option is chosen. Whether the credentials were rotated or the tool removed since A0 is NOT VERIFIED. A0 PASS depends on this (doc 21 §6). Remediation owner: operator.
 - **Operator direction (2026-11-29):** RustDesk removal approved after independently verified administrative recovery and preservation of rollback material.
-- **Status:** APPROVED WITH PREREQUISITES. The exact rollback package was verified and preserved. Independent console recovery and removal remain pending.
+- **Status:** APPROVED WITH PREREQUISITES. The exact rollback package and encrypted configuration were preserved and verified. The operator approved full removal including residual service and configuration after verification of independent administrative console access.
 
 <a id="od-04"></a>
 ### OD-04 · [P0] Host remote management on the production VM (M-05): remove or reduce?

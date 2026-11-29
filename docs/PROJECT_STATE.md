@@ -131,7 +131,10 @@ The operator approved OD-03 RustDesk removal after independent administrative
 recovery is verified. Current SSH key authentication and sudo were verified.
 Independent console recovery is pending, and RustDesk is still active. The
 publisher's exact RustDesk rollback package was preserved locally and its
-embedded package manifest matched the installed package manifest.
+embedded package manifest matched the installed package manifest. The RustDesk configuration and service
+unit were preserved in an encrypted rollback archive. Its index and checksum
+were verified. Operator approval includes removing residual configuration after
+verification of independent console access.
 
 OD-04 retains the required TECHI Agent. The targeted read-only check identified
 `techi-agent.service` and its running `techi-agent` executable. The process had an
