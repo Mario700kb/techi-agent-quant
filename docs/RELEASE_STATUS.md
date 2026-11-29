@@ -128,12 +128,15 @@ quote for a current quote on a server with an offset one hour smaller.
 - **Release:** development integration was accepted by the operator. The gateway image build, isolated
   rehearsal, operational acceptance and a separate operator deploy approval remain pending ([OD-25](phase-3/DECISIONS.md#od-25)).
 
-The offline D3 package contains the three changed gateway sources from `3423d23`
-and a build recipe pinned to the verified installed gateway image ID. The package
-checksum and shell syntax passed. The exact base remains in the encrypted OD-02
-release archive and is absent in the local Docker store. Loading the exact base,
-building and scanning the candidate, isolated rehearsal and deployment approval
-remain pending.
+The offline D3 package contains the three changed gateway modules from `3423d23`
+and a build recipe pinned to the verified installed gateway image. The package
+checksums, source identity, syntax and archived rollback reference were verified.
+Recovery requires the operator-held AGE identity on the approved recovery host.
+The recovery script checks the archive checksum, loads it into a network-isolated
+Docker daemon and exports only the exact amd64 gateway base to the local build
+daemon. The candidate image, image scan, isolated image acceptance and deployment
+approval remain pending. The rollback image ID is
+`sha256:b455c49a59e93a269dcbad1772644276ea129ffa14aa03c1864287ebf95fc39c`.
 
 ## 7. CI status
 

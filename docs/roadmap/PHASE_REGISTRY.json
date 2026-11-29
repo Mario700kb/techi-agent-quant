@@ -135,7 +135,7 @@
       "program": "A",
       "title": "Pending Release Completion",
       "status": "STARTED_PARTIAL",
-      "status_detail": "D3 integrated in development at 3423d23; gateway release and acceptance pending.",
+      "status_detail": "D3 integrated in development at 3423d23; offline candidate awaits recovery of the exact gateway base using the operator-held AGE identity. Gateway release and acceptance pending.",
       "dependencies": [
         "A0",
         "A2:P0 continuity & security track"

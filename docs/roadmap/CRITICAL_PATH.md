@@ -8,7 +8,7 @@
 > - **Target: 2027-02-28.** Doc 02 recommends it, and it leaves two weeks of buffer.
 > - **Evidence:** `pending_phases.json` `MT5-D3.deadline`; doc 18 M-23; doc 02, `MT5-D3` row.
 > - **Approach:** OD-25 option A was approved for local code and synthetic tests. Re-detect the offset after the account
->   login. Development integration is complete at `3423d23`; operational acceptance and deployment approval remain pending ([OD-25](../phase-3/DECISIONS.md#od-25)).
+>   login. Development integration is complete at `3423d23`. Offline candidate build awaits AGE recovery of the exact gateway base. Operational acceptance and deployment approval remain pending ([OD-25](../phase-3/DECISIONS.md#od-25)).
 
 ## 1. How A2 is represented
 
