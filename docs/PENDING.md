@@ -80,7 +80,7 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | Field | Content |
 |---|---|
 | Objective | Ship what is built but not released, in the smallest safe releases, and meet the D3 deadline |
-| Status | STARTED. D3 was integrated in development at `3423d23` with 269 prior targeted tests. Offline candidate build awaits recovery of the exact gateway base using the operator-held AGE identity. Production is v03.5.0. The v03.5.1 RC (`techi/v0351-release` 1a21bd9) is **not built and not deployed** (doc 10; `RELEASE_NOTES_v0351.md`) |
+| Status | STARTED. D3 was integrated in development at `3423d23` with 269 prior targeted tests. Offline candidate built and checked; deployment approval and operational acceptance remain pending. Production is v03.5.0. The v03.5.1 RC (`techi/v0351-release` 1a21bd9) is **not built and not deployed** (doc 10; `RELEASE_NOTES_v0351.md`) |
 | Historical ids | `MT5-D3`, `MT5-D2`, `MT5-LU`, `v0351`, `RISK-025`, `SF-2B` (host decision), `OD-P5` (sealing), `LC`, `3.2a`, `P2.5/ADR-0013`, `3.7/ADR-0016`, `H3-B`, `H3-C`; closure records for the 17 phases **recommended** for closure as superseded (only after the operator decides OD-30) |
 | Dependencies | A2 P0 track (doc 17). Part B also needs the A2 stabilization track (DB role split) and PostgreSQL test evidence. Recommendation: if the P0 track slips past 2027-02-14, ship D3 as an exception ([CRITICAL_PATH §2](roadmap/CRITICAL_PATH.md#2-critical-path)) |
 | Required implementation | Step 1 below is time-critical. Each release needs its own deploy approval |

@@ -144,7 +144,10 @@ OD-05 preserves SSH key authentication and existing administrative access.
 Any new account or SSH/sudo policy change requires distinct approval. OD-28
 remains OPEN. A2 P0 remains incomplete.
 
-The offline D3 source and build recipe are prepared from the integrated implementation and accepted evidence. The verified OD-02 archive holds the exact gateway base. Recovery and the local candidate build await the operator-held AGE identity. See [RELEASE_STATUS §6](RELEASE_STATUS.md#6-gateway-d3-deadline-2027-03-14).
+The exact gateway base was recovered and the D3 candidate was built offline
+from `3423d23`. OCI checks, isolated archive reload and the targeted Wine
+probe passed. Deployment approval and operational acceptance are pending.
+See [RELEASE_STATUS §6](RELEASE_STATUS.md#6-gateway-d3-deadline-2027-03-14).
 
 ## 2. Production: v03.5.0 (deployed 2026-11-26)
 

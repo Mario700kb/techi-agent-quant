@@ -125,18 +125,24 @@ quote for a current quote on a server with an offset one hour smaller.
   setting and a clock probe timeout. `services/mt5-gateway/tests/test_gateway_admin_session.py` covers a failed
   verification and calibration for the restored account. The targeted gateway, API link and execution-lock tests
   passed locally (269 passed, 0 skipped, 0 failed).
-- **Release:** development integration was accepted by the operator. The gateway image build, isolated
-  rehearsal, operational acceptance and a separate operator deploy approval remain pending ([OD-25](phase-3/DECISIONS.md#od-25)).
-
-The offline D3 package contains the three changed gateway modules from `3423d23`
-and a build recipe pinned to the verified installed gateway image. The package
-checksums, source identity, syntax and archived rollback reference were verified.
-Recovery requires the operator-held AGE identity on the approved recovery host.
-The recovery script checks the archive checksum, loads it into a network-isolated
-Docker daemon and exports only the exact amd64 gateway base to the local build
-daemon. The candidate image, image scan, isolated image acceptance and deployment
-approval remain pending. The rollback image ID is
-`sha256:b455c49a59e93a269dcbad1772644276ea129ffa14aa03c1864287ebf95fc39c`.
+- **Offline candidate:** exact recovered gateway base retained all runtime settings.
+  The only new layer contains the three changed gateway modules from `3423d23`.
+  The archive checksum, OCI digests and reload in a network-isolated Docker daemon
+  passed. Recovery now starts dockerd directly with Unix socket only. A targeted
+  Wine/Windows CPython probe passed imports, D3 calibration with a stale tick,
+  manual offset and trading locks. One emulation warning appeared and the probe
+  exited successfully. The 269 accepted source tests were reused.
+- **Candidate image ID / OCI index:**
+  `sha256:7008f5593033a9eb0d20f483034f74a25b126a59f15a76554f408ed2596c8455`.
+  The linux/amd64 manifest digest is
+  `sha256:4cbdb47abc8f309de2d40f9e740f46f0bbb5d83ca262ca9d367edfeb3588fc0a`.
+- **Rollback image ID:**
+  `sha256:b455c49a59e93a269dcbad1772644276ea129ffa14aa03c1864287ebf95fc39c`,
+  verified in the protected OD-02 release archive.
+- **Vulnerability scan:** Grype 0.121.2 with the approved offline database scored
+  0 Critical and 12 High. The Critical gate passed for the released archive checksum.
+- **Release gate:** separate deployment approval and production acceptance remain
+  pending ([OD-25](phase-3/DECISIONS.md#od-25)).
 
 ## 7. CI status
 

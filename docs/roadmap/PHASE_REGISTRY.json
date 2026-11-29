@@ -135,7 +135,7 @@
       "program": "A",
       "title": "Pending Release Completion",
       "status": "STARTED_PARTIAL",
-      "status_detail": "D3 integrated in development at 3423d23; offline candidate awaits recovery of the exact gateway base using the operator-held AGE identity. Gateway release and acceptance pending.",
+      "status_detail": "D3 integrated in development at 3423d23; offline candidate built and checked from the exact recovered gateway base. Deployment approval and operational acceptance pending.",
       "dependencies": [
         "A0",
         "A2:P0 continuity & security track"
@@ -157,7 +157,7 @@
           "decisions": [
             "OD-25"
           ],
-          "status": "STARTED_PARTIAL: D3 integrated in development; release pending"
+          "status": "STARTED_PARTIAL: D3 offline candidate built; deployment approval pending"
         },
         {
           "name": "Release v03.5.1 Part A only (274f05c, 0.25 % EA experimental PAPER rule, migration-free)",
