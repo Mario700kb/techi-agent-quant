@@ -132,6 +132,10 @@ plan using the integrated tooling and existing M-04 through M-06 evidence. OD-03
 OD-04 and OD-05 decisions and exact host actions remain operator approvals. OD-28
 needs the operator's statement. This does not close A0 or the A2 P0 gate.
 
+The OD-03/04/05 execution proposal is ready for review. Current administrative SSH
+works, RustDesk is still active, and independent recovery and TECHI RMM remain
+NOT VERIFIED. [Execution proposal](../deploy/README.md#od-030405-production-execution-proposal).
+
 ## 2. Production: v03.5.0 (deployed 2026-11-26)
 
 Production is one on-prem Hyper-V VM (Ubuntu 26.04.1 LTS, 8 vCPU, 15 GiB RAM) running a Docker Compose stack

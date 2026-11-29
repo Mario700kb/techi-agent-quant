@@ -1216,7 +1216,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (OD-A6-1, A1-D11).
 - **Context (2026-11-28):** Incident I-03 (remote-access credential material shown in an A0 session) makes rotation P0 whichever option is chosen. Whether the credentials were rotated or the tool removed since A0 is NOT VERIFIED. A0 PASS depends on this (doc 21 §6). Remediation owner: operator.
-- **Status: OPEN.** No written operator decision recorded.
+- **Operator direction (2026-11-29):** Remove RustDesk after independently verified administrative recovery.
+- **Status: OPEN.** Exact removal approval and recovery evidence are pending.
 
 <a id="od-04"></a>
 ### OD-04 · [P0] Host remote management on the production VM (M-05): remove or reduce?
@@ -1228,7 +1229,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A8-07, A1-D11, A1-D25).
 - **Context (2026-11-28):** Credential rotation is operator-only. Earlier deferral of secret rotation (2026-11-17) *(memory only)*. Rotation NOT VERIFIED.
-- **Status: OPEN.** No written operator decision recorded.
+- **Operator direction (2026-11-29):** Retain monitoring only if needed, under least privilege and without remote command execution.
+- **Status: OPEN.** Exact service identity, need and action approval are pending.
 
 <a id="od-05"></a>
 ### OD-05 · [P0] Which host privileges do AI agent sessions keep on production after A0 (M-06)?
@@ -1240,7 +1242,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (OD-A6-2, A1-D23).
 - **Context (2026-11-28):** The operator granted host privileges to agent sessions on 2026-11-19 with the rule "read-only checks directly; deploys, restarts and DB writes need approval each time" *(memory only)*. A0 M-06: the rule is procedural only. Detail: `work/a0-full-system-audit/18_RISK_AND_TECHNICAL_DEBT_REGISTER.md` M-06 (restricted).
-- **Status: OPEN.** No written operator decision recorded.
+- **Operator direction (2026-11-29):** Prepare a dedicated restricted SSH/sudo identity and preserve independent administrative recovery.
+- **Status: OPEN.** Exact account, access policy and change approval are pending.
 
 <a id="od-06"></a>
 ### OD-06 · [P0] Which protected hold-out boundary is canonical?
@@ -1508,6 +1511,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Impact:** —
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (OD-A6-12).
+- **Operator declaration requested:** “I confirm that no REAL trading account credentials are stored, configured or active on any TECHI terminal, including the terminal with the previously unverified broker-server entry.” If unable to confirm, report the exception without credential details.
 - **Status: OPEN.** No written operator decision recorded.
 
 <a id="od-29"></a>

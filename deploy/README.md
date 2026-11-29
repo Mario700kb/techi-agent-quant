@@ -172,6 +172,50 @@ configuration before installation.
    available for operator rollback.
    [systemd service execution manual](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec)
 
+### OD-03/04/05 production execution proposal
+
+Targeted read-only checks on 2026-11-29 confirmed SSH key access with sudo for the
+current administrative identity, valid SSH and sudo configuration, and an active
+RustDesk 1.4.6 root service. Package simulation selects RustDesk alone for removal.
+Independent administrative recovery access is NOT VERIFIED. Targeted service,
+package, process and container name checks did not identify TECHI RMM by name.
+Its identity, need and remote-command capability remain NOT VERIFIED.
+
+1. **Recovery first.** The operator opens the hypervisor console, signs in with
+   the distinct recovery identity and proves sudo access. Keep that session and
+   the current admin SSH session open. Verify a fresh admin SSH login through the
+   approved management path. Save the current unit state, SSH and sudo configuration
+   and a protected copy of the installed RustDesk package and recoverable settings.
+2. **OD-03.** After exact action approval, run `systemctl disable --now rustdesk.service`
+   and `apt-get remove rustdesk` after reviewing the resolver output. Confirm the
+   package binaries and service are gone and repeat both recovery logins. If access
+   fails, use the retained console. Reinstall the saved exact package, restore
+   protected settings and restore the previous start state only with operator approval.
+   Credential revocation or rotation is operator-only.
+3. **OD-04.** The operator identifies the exact service and required monitoring
+   functions. If monitoring is needed, disable remote shell, script execution and
+   job dispatch in the actual controller, remove its command-capable permissions,
+   and apply the existing hardening drop-in under a dedicated non-login account
+   without sudo, privileged groups or socket access. Verify an authenticated health
+   report and that a harmless command request is denied at the controller and host.
+   If monitoring is unnecessary or cannot run without command capability, propose
+   disabling the identified service. Roll back the drop-in and enrollment settings
+   from the saved state only if command execution stays disabled, otherwise keep
+   the service stopped pending the operator's decision.
+4. **OD-05.** Approve the exact operational identity, public key, management CIDRs
+   and sudo command. Create the distinct operator-approved non-privileged account
+   with `useradd --create-home --shell /bin/bash <operational-account>` and install
+   its operator-provided authorized key. Render the existing policy and review the
+   exact staged files. The stock sudo command targets `techi.service`, which is
+   absent on this VM. Adapt only the staged sudo fragment to the proposed
+   `/usr/bin/systemctl is-active --quiet techi-backup.timer` probe. Preserve normal
+   sudo authentication and deny all other root commands. Check first with
+   `sshd -t`, `sshd -T -C`, `visudo -c` and `sudo -l -U`. Reload only SSH.
+   Verify fresh operational and admin logins, recovery console access, a denied
+   off-network login and a denied unrelated sudo command. Only then retire the
+   superseded agent privilege grant. If verification fails, restore the saved
+   fragments from the console, validate and reload SSH, and disable the new account.
+
 ## 8. What is still blocked
 
 See docs/phase-3/R5B_SPRINT_REPORT.md (§13–14). In short: the VM is 1 GB (the preflight fails
