@@ -17,7 +17,7 @@
   "notes": [
     "A0 doc 16 proposed splitting A2 into 'A2a' and 'A2b'. This registry keeps the official id A2 and represents the split as two workstreams: 'A2 P0 continuity & security track' (= A2a, runs first) and 'A2 stabilization track' (= A2b).",
     "Dependency strings of the form 'A2:<track>' refer to one workstream of A2, not to all of A2.",
-    "All 35 operator decisions OD-01..OD-35 are OPEN (operator_decisions.json approval_status). No incident waiver has been granted.",
+    "OD-25 A is approved for local code and tests. OD-02 temporary local policy is approved and its production activation is deferred until centralized NPM migration completes. Other decision statuses are in DECISIONS.md.",
     "historical_phases preserve the original A0 id, title, classification, priority, recommended action and still_relevant value from pending_phases.json; program_phase and current_status_2026_11_28 are added by Stage 4. Exception (operator decision S4-D2, 2026-11-28): the SEC-ROT title and a0_acceptance_gate are reduced to categories; the original wording is in pending_phases.json (restricted).",
     "CLOSE_AS_SUPERSEDED is an A0 recommendation, not a closure: no program work; the closure is recorded with a pointer only after the operator decides OD-30 (and OD-31 / OD-13 / OD-14 where listed in 'decisions'). Each of these 17 entries carries closure_status = 'recommended, not accepted'. The A0 classification is unchanged.",
     "Security detail (S4-D2): security items name only the finding id, category, status and owner; detail stays in work/a0-full-system-audit/07_*, 09_*, 18_* and findings.json (restricted, local)."
@@ -134,8 +134,8 @@
       "id": "A1",
       "program": "A",
       "title": "Pending Release Completion",
-      "status": "NOT_STARTED",
-      "status_detail": "Nothing released since v03.5.0. v03.5.1 RC 1a21bd9 not built.",
+      "status": "STARTED_PARTIAL",
+      "status_detail": "D3 integrated in development at 3423d23; gateway release and acceptance pending.",
       "dependencies": [
         "A0",
         "A2:P0 continuity & security track"
@@ -157,7 +157,7 @@
           "decisions": [
             "OD-25"
           ],
-          "status": "NOT_STARTED"
+          "status": "STARTED_PARTIAL: D3 integrated in development; release pending"
         },
         {
           "name": "Release v03.5.1 Part A only (274f05c, 0.25 % EA experimental PAPER rule, migration-free)",
@@ -249,7 +249,7 @@
       "program": "A",
       "title": "Core Platform Stabilization",
       "status": "STARTED_PARTIAL",
-      "status_detail": "Only P0-track items executed by A2a.1 Stages 1-3 (source off the Mac, HDD backup). All other A2 work NOT STARTED.",
+      "status_detail": "P0 work partially complete; backup and host-security implementations integrated in development. OD-02 activation deferred until centralized NPM migration completes; OD-03/04/05/28 remain open.",
       "dependencies": [
         "A0"
       ],
@@ -757,7 +757,7 @@
       "id": "A8",
       "program": "A",
       "title": "Dashboard & Operational Integration",
-      "status": "NOT_STARTED",
+      "status": "STARTED_PARTIAL",
       "dependencies": [
         "A2:stabilization track (health)",
         "A4 (worker data, for UI-4)"
@@ -820,7 +820,8 @@
         "TQIP-P1-P2",
         "SCH",
         "L10N"
-      ]
+      ],
+      "status_detail": "UI-1 integrated in development at c46ec3a; OD-26 and deployment approval pending."
     },
     {
       "id": "A9",

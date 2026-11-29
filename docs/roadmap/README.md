@@ -61,14 +61,14 @@ Efforts are A0 engineering estimates (doc 16), not commitments.
 | Id | Phase | Status | Depends on | Key decisions | Effort | Class |
 |---|---|---|---|---|---|---|
 | A0 | Full System Audit | **COMPLETE (CONDITIONAL PASS)** | — | waiver of I-01/I-03/I-04 | done | governance |
-| A1 | Pending Release Completion | NOT STARTED | A2 P0 track | OD-10, OD-12, OD-13, OD-25, OD-31, OD-30; Part B: OD-08, OD-09, OD-11, OD-32 | 2–3 d + approvals | mandatory |
+| A1 | Pending Release Completion | STARTED (D3 integrated in development; release pending) | A2 P0 track | OD-10, OD-12, OD-13, OD-25, OD-31, OD-30; Part B: OD-08, OD-09, OD-11, OD-32 | 2–3 d + approvals | mandatory |
 | A2 | Core Platform Stabilization | **STARTED (partial)**: P0 track partly done by A2a.1 | A0 | P0: OD-01..OD-07, OD-28; stabilization: OD-27, OD-29, OD-32, OD-35 | P0 1.5–2.5 d + operator 2–4 h; stabilization 4–6 d | mandatory |
 | A3 | Windows Research Lab | NOT STARTED | A2 P0 track, B1 | OD-20, OD-21, OD-22 | ~10–15 d | capability |
 | A4 | Evidence Integration | NOT STARTED | A3 (bundle format), A2 stabilization track (role split) | — | 3–4 d | capability |
 | A5 | Strategy Factory & Learning Loop v2 | NOT STARTED | A4 | OD-16, OD-17, OD-18, OD-19, OD-09, OD-08 | ~10–15 d | capability |
 | A6 | Research Infrastructure & Historical Data | NOT STARTED | A2 P0 track (hold-out boundary) | OD-09, OD-33, OD-34, OD-06 | operator 1–2 h + 3–5 d | capability |
 | A7 | AI Trading & PAPER Improvement | NOT STARTED | A2 P0 track | OD-06, OD-07, OD-12, OD-23, OD-24 | 0.5 d + 1 d + forward time | optional (counterfactual recommended) |
-| A8 | Dashboard & Operational Integration | NOT STARTED | A2 stabilization track (health); A4 (UI-4 only) | OD-26 | UI-1 1–2 d; UI-2..4 ~6–9 d | UI-1 mandatory, rest optional |
+| A8 | Dashboard & Operational Integration | STARTED (UI-1 integrated in development; deployment pending) | A2 stabilization track (health); A4 (UI-4 only) | OD-26 | UI-1 1–2 d; UI-2..4 ~6–9 d | UI-1 mandatory, rest optional |
 | A9 | Final Integrated Acceptance | NOT STARTED | A1..A8, B1..B3 | operator acceptance | 2–3 d | governance |
 
 ### Program B: EA and research execution
@@ -83,6 +83,11 @@ Efforts are A0 engineering estimates (doc 16), not commitments.
 | B6 | Integrated EA Lifecycle Management | NOT STARTED | A4, A8 (UI-4), B5 | OD-20 | 5–8 d | optional |
 
 Sources: doc 16 overview (lines 26–44), doc 17 phase table, `roadmap.json`. The decision lists add assignments that A0 left open; they are listed in [CRITICAL_PATH.md §7](CRITICAL_PATH.md#7-differences-from-a0-recorded-here).
+
+The operator deferred OD-02 production activation until centralized NPM migration
+is complete on 2026-11-29. The existing six-hour timer remains operational. Caddy
+and its recovery materials remain in place. External HTTPS and the actual proxy
+source remain unverified. A2 P0 remains incomplete.
 
 ## 3. A2: how the A0 "A2a/A2b" split is represented
 
@@ -108,7 +113,7 @@ A0 doc 16 (line 8) recommended splitting A2 into **A2a** (P0 continuity and secu
 | GitHub access hygiene found in Stage 3: third-party app access and deploy-key permissions (S4-D6 DEFERRED), dependency alerts and secret scanning off | **NOT DONE** | Stage 4 brief §2 |
 | Two 8-digit test-fixture numbers ending in 361: real or synthetic | **NOT VERIFIED** | Stage 4 brief §2 |
 
-The A2 stabilization track is **NOT STARTED**. GitHub Actions remain blocked by billing (historical `CI-BILL`).
+Wave 1 backup and host-security tooling are integrated in development. Host-security operational decisions remain OPEN. The broader A2 stabilization track is **NOT STARTED**. GitHub Actions remain blocked by billing (historical `CI-BILL`).
 
 ## 4. Mandatory stabilization vs optional improvement
 

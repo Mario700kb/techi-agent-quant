@@ -1,8 +1,6 @@
 # Project state
 
-Last updated 2026-11-28 (A2a.1 Stage 4). This replaces the 2026-11-26 snapshot. It is based on the A0 Full System
-Audit (runtime-verified 2026-11-28 00:35–01:50 UTC) and A2a.1 Stages 1–3. No production change has been made or recorded since A0: Stages 1–3 did not access production. The runtime state
-was not re-verified after 2026-11-28 01:50 UTC.
+Updated 2026-11-29. The A0 snapshot and the subsequent scoped production changes are recorded below.
 
 - **Status words.** Components use exists_in_source / built / tested / deployed / configured / operational /
   accepted / superseded / NOT VERIFIED. Phases use the A0 classes. Decisions are OPEN unless a written approval is
@@ -53,7 +51,7 @@ read-only Backup & Recovery dashboard section exist in source. The policy is dai
 03:00 UTC on the existing backup timer, local destination `/var/backups/techi`, five-day
 retention and a two-set minimum. The runtime state snapshot was reported empty by the
 operator. The full runner also requires a populated explicit inventory, database globals
-and release recovery evidence. The production inventory, real image bundle, full backup and
+and release recovery evidence. The installed inventory and exact image bundle were verified. A production full backup and
 permission-preserving restore remain NOT VERIFIED. Cleanup starts in preview mode.
 
 Targeted verification passed 146 Python tests on macOS, both tmpfs cases in isolated
@@ -81,9 +79,7 @@ The local backup image candidate `d63b5fc` changes only the PostgreSQL backup sc
 the existing backup source baseline. It uses the same immutable PostgreSQL base observed in
 production. Image digest `sha256:52532d0baa8bb2da205bd6c7288db40e79e42f2d90edee014aee67509d20d3cf`.
 Host-tool fix `4331e6d` recognizes verified OCI manifest digests in Docker archives. Three
-focused checks and both candidate archives confirmed the compatibility fix. The protected
-recovery archive for the actual installed image set, including the exact gateway image, remains
-NOT VERIFIED.
+focused checks and both candidate archives confirmed the compatibility fix. The verified exact-image recovery archive is recorded below.
 
 Stage B candidate `99417a7` is based on the running API commit `52ebfc2`. It contains the
 authenticated backup status GET route, read-only metadata overlay and Backup & Recovery
@@ -121,6 +117,20 @@ disabled. The legacy timer remains in operation. Full activation awaits verified
 custody and written approval for the exact backup digest and host correction. No deployment,
 cleanup activation, database changes or container restarts occurred.
 
+
+### Current operator direction
+
+On 2026-11-29 the operator deferred OD-02 production activation until centralized
+NPM migration is complete. OD-02 remains OPEN. The existing six-hour backup timer
+was active on the last check. Caddy remains operational. The external proxy API
+listener and source firewall are staged for connectivity testing, while the actual
+central NPM source and end-to-end HTTPS remain unverified. Cutover and Caddy
+retirement need separate approval. The previous local NPM trial was removed.
+
+The next independent task is an operator decision-ready A2 host-security execution
+plan using the integrated tooling and existing M-04 through M-06 evidence. OD-03,
+OD-04 and OD-05 decisions and exact host actions remain operator approvals. OD-28
+needs the operator's statement. This does not close A0 or the A2 P0 gate.
 
 ## 2. Production: v03.5.0 (deployed 2026-11-26)
 
@@ -291,7 +301,7 @@ OD-32; detail in restricted `work/a0-full-system-audit/07_…` §6).
 - CI (blocked since 2026-11-21, M-24).
 
 **Time-bound defect:** D3 remains a production release blocker (M-23, deadline 2027-03-14). The gateway correction
-exists in source on `task/a1-d3-gateway`; local synthetic validation and release gates are recorded in
+is integrated in development at `3423d23`; local synthetic validation and release gates are recorded in
 [RELEASE_STATUS §6](RELEASE_STATUS.md#6-gateway-d3-deadline-2027-03-14).
 
 **Research:** no component has demonstrated an edge (M-14).

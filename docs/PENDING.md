@@ -9,7 +9,7 @@
 **Ground rules:**
 - The decision register records approvals and their scope. OD-25 A covers Wave 1 local code and synthetic tests.
 - A0 is a **CONDITIONAL PASS**. The waiver of I-01, I-03 and I-04 is **not granted**.
-- **Only parts of A2 have started** (A2a.1 Stages 1–3). Every other phase is NOT STARTED, and **B5 is BLOCKED**.
+- **A2, A1 D3 and A8 UI-1 have started.** Their Wave 1 implementations are integrated in development. **B5 is BLOCKED**.
 - **Locks are unchanged:**
   - `BROKER_WRITES_LOCKED=True`;
   - MANUAL and AUTO DEMO writes False;
@@ -46,14 +46,14 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | Phase | Status | Next concrete action | Blocking gate (see CRITICAL_PATH §5) |
 |---|---|---|---|
 | A0 | COMPLETE (CONDITIONAL PASS) | Operator records the waiver decision for I-01/I-03/I-04 | G0 |
-| A1 | NOT STARTED | D3 gateway fix (deadline 2027-03-14), then Part A | G3 (after the A2 P0 track) |
+| A1 | STARTED (D3 development integrated) | D3 gateway fix (deadline 2027-03-14), then Part A | G3 (after the A2 P0 track) |
 | A2 | STARTED (partial) | P0 track: host remote access, remote management and agent privileges (M-04..M-06), off-VM backup + restore drill, hold-out boundary | G0, G1 |
 | A3 | NOT STARTED | Host capacity + architecture decision | G6 |
 | A4 | NOT STARTED | Waits for A3 bundle format and the A2 role split | — |
 | A5 | NOT STARTED | Methodology decisions OD-16..OD-19 | G7 |
 | A6 | NOT STARTED | Operator 2018–2023 export (after OD-06, OD-34) | G1 (OD-06), OD-34 |
 | A7 | NOT STARTED | Epoch freeze + read-only counterfactual | G8 |
-| A8 | NOT STARTED | UI-1 effective-state ribbon | G9 |
+| A8 | STARTED (UI-1 development integrated) | UI-1 operational acceptance and deployment | G9 |
 | A9 | NOT STARTED | — | G12 |
 | B1 | NOT STARTED | R6.4.1 F-3/F-4 fixes | G2 |
 | B2 | NOT STARTED | Record the terminal state; then W9–W13 after B1 | G2 + B1 QA |
@@ -80,7 +80,7 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | Field | Content |
 |---|---|
 | Objective | Ship what is built but not released, in the smallest safe releases, and meet the D3 deadline |
-| Status | NOT STARTED. Production is v03.5.0. The v03.5.1 RC (`techi/v0351-release` 1a21bd9) is **not built and not deployed** (doc 10; `RELEASE_NOTES_v0351.md`) |
+| Status | STARTED. D3 was integrated in development at `3423d23` with 269 prior targeted tests. Production is v03.5.0. The v03.5.1 RC (`techi/v0351-release` 1a21bd9) is **not built and not deployed** (doc 10; `RELEASE_NOTES_v0351.md`) |
 | Historical ids | `MT5-D3`, `MT5-D2`, `MT5-LU`, `v0351`, `RISK-025`, `SF-2B` (host decision), `OD-P5` (sealing), `LC`, `3.2a`, `P2.5/ADR-0013`, `3.7/ADR-0016`, `H3-B`, `H3-C`; closure records for the 17 phases **recommended** for closure as superseded (only after the operator decides OD-30) |
 | Dependencies | A2 P0 track (doc 17). Part B also needs the A2 stabilization track (DB role split) and PostgreSQL test evidence. Recommendation: if the P0 track slips past 2027-02-14, ship D3 as an exception ([CRITICAL_PATH §2](roadmap/CRITICAL_PATH.md#2-critical-path)) |
 | Required implementation | Step 1 below is time-critical. Each release needs its own deploy approval |
@@ -132,11 +132,11 @@ A1 required implementation, in order:
 |---|---|---|---|
 | Source off the Mac | **Done** by Stage 3. Record the closure of `GH-SYNC` and OD-01 (both still OPEN). Fix the Gold Bot origin transport (operator) | Remote contains 52ebfc2, f397d0b, 1a21bd9, dc32283, 883cfa0 | `git log --remotes=origin` check (done 2026-11-28) |
 | Mac backup on HDD | **Done, CONDITIONAL**. Decide whether to keep it unencrypted. Record where the excluded secret-bearing items are held (the operator states the KEK and recovery keys are recorded separately: NOT VERIFIED) | Decision recorded | — |
-| Off-VM production backup | Pull the sealed backups to an off-VM target with retention (OD-02) | Backups survive the loss of the VM | Backup prune unit test |
+| Off-VM production backup | OD-02 activation deferred until centralized NPM migration completes; keep existing six-hour timer. Pull the sealed backups to an off-VM target with retention (OD-02) | Backups survive the loss of the VM | Backup prune unit test |
 | Restore drill | Restore from the off-VM copy into an isolated VM | Report shows equal row counts | One restore |
 | Host remote access (M-04) | Per OD-03 (A0 recommendation: remove the tool; otherwise rotate its credentials). Owner: operator | The A0 acceptance criterion of M-04 (`findings.json` → `master_findings` → `acceptance`, restricted) | Read-only host check defined in the restricted evidence |
 | Host remote management (M-05) | Per OD-04 (remove or reduce; rotate credentials either way). Owner: operator | The A0 acceptance criterion of M-05 (restricted) | Read-only host check defined in the restricted evidence |
-| Agent host privileges (M-06) | Separate agent account with a read-only allowlist; deploys go through an operator-held path (OD-05 B). Owner: operator | The decided privilege scope is in effect (M-06 acceptance, restricted) | Privilege audit + app smoke |
+| Agent host privileges (M-06) | Integrated tooling exists; OD-05 remains OPEN. Option B proposes a separate agent account with a read-only allowlist and operator-held deployment path. Owner: operator | The decided privilege scope is in effect (M-06 acceptance, restricted) | Privilege audit + app smoke |
 | Hold-out | One canonical boundary constant for AQ, EA and docs (OD-06). Custody per OD-07: sealed storage; post-boundary files removed from the Mac with recorded hashes; every look counted | Boundary record + test plan; custody record | Constant test in AQ and EA (implemented later via A1/B1/B3) |
 | REAL credentials | Operator statement that no live credentials exist on any TECHI terminal (OD-28) | Statement recorded | — |
 | GitHub access hygiene | Review third-party app access and deploy-key permissions (A2a.1 Stage 3 finding; S4-D6 DEFERRED); enable secret scanning and dependency alerts if wanted. Settings changes are operator actions | Settings recorded | — |
@@ -234,7 +234,7 @@ A1 required implementation, in order:
 | Field | Content |
 |---|---|
 | Objective | One Control Center that tells the truth about state (M-21, M-29, M-20) |
-| Status | NOT STARTED |
+| Status | STARTED. UI-1 integrated in development at `c46ec3a`; production authorization OD-26 remains pending. |
 | Historical ids | `SCH` (dry-run/off banner), `L10N`, `TQIP-P1-P2` (P1-3 views) |
 | Dependencies | UI-1 can start after A0 acceptance (doc 16). The rest depends on the A2 stabilization track (health). UI-4 depends on A4 |
 | Required implementation | UI-1: effective-state ribbon + scheduler banner (one read-only endpoint). UI-2: navigation and terminology. UI-3: governance, history and release views. UI-4: workers, EA, learning, data and health. Message codes for the lab and AI-config errors (`L10N`). OD-26 recommends adding an engage-only kill switch and a read-only viewer role |

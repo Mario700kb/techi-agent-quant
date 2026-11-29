@@ -1112,7 +1112,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | Id | Pri | Topic | Depends on | Status |
 |---|---|---|---|---|
 | OD-01 | P0 | Source preservation off the Mac | — | OPEN |
-| OD-02 | P0 | Off-VM backups, audit anchor, retention | — | TEMPORARY LOCAL BACKUP APPROVED |
+| OD-02 | P0 | Off-VM backups, audit anchor, retention | — | OPEN; temporary local policy approved, activation deferred |
 | OD-03 | P0 | Host remote access on the production VM (M-04) | — | OPEN |
 | OD-04 | P0 | Host remote management on the production VM (M-05) | — | OPEN |
 | OD-05 | P0 | AI-agent privileges on production | — | OPEN |
@@ -1200,6 +1200,11 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   six-hour timer until exact-candidate approval and required recovery custody are recorded.
   The scoped 03:00 UTC timer and report-only cleanup settings are prepared.
   [Deployment procedure](../../deploy/runbooks/disaster-recovery.md#temporary-local-backup-od-02).
+
+- **Operator direction (2026-11-29):** Defer production activation of the full
+  backup service and dashboard until centralized NPM migration is complete. Keep
+  the existing six-hour timer. OD-02 remains OPEN; off-VM recovery and CA custody
+  are pending. This decision does not authorize a proxy cutover or backup deployment.
 
 <a id="od-03"></a>
 ### OD-03 · [P0] Host remote access on the production VM (M-04): remove the tool or keep it?

@@ -8,7 +8,7 @@
 > - **Target: 2027-02-28.** Doc 02 recommends it, and it leaves two weeks of buffer.
 > - **Evidence:** `pending_phases.json` `MT5-D3.deadline`; doc 18 M-23; doc 02, `MT5-D3` row.
 > - **Approach:** OD-25 option A was approved for local code and synthetic tests. Re-detect the offset after the account
->   login. Integration acceptance and deployment approval remain pending ([OD-25](../phase-3/DECISIONS.md#od-25)).
+>   login. Development integration is complete at `3423d23`; operational acceptance and deployment approval remain pending ([OD-25](../phase-3/DECISIONS.md#od-25)).
 
 ## 1. How A2 is represented
 
@@ -23,6 +23,12 @@ Dependency rules:
 - Other phases that A0 made depend on "A2a" depend on the **P0 track** only.
 - Phases that A0 made depend on "A2b" depend on the **stabilization track** only.
 - A2 as a whole is complete only when both tracks are complete.
+
+OD-02 production activation is deferred by operator decision until centralized NPM
+migration completes. The current six-hour timer remains operational. In parallel,
+prepare operator decisions and scoped execution of the existing A2 security tooling
+for OD-03/04/05. OD-28 requires an operator statement. These items do not close
+the A2 P0 gate by themselves.
 
 ## 2. Critical path
 

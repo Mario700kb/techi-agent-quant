@@ -115,7 +115,7 @@ During the US/EU DST gap (2027-03-14 → 2027-03-28), the MetaQuotes-Demo bootst
 different UTC offsets (M-23, A0 doc 02 row MT5-D3). The existing free-running tick estimator can mistake an hour-old
 quote for a current quote on a server with an offset one hour smaller.
 
-- **Local implementation:** `task/a1-d3-gateway` re-detects the offset against the verified account's server.
+- **Development implementation:** `3423d23` re-detects the offset against the verified account's server.
   For known servers the DST rule supplies the offset when tick evidence is missing or disagrees. Long-lived auto
   sessions advance according to that verified server's rule. A numeric `--server-offset-hours` retains its configured value.
   See `services/mt5-gateway/src/maq_mt5_gateway/{app,cli,clock}.py`.
@@ -125,8 +125,8 @@ quote for a current quote on a server with an offset one hour smaller.
   setting and a clock probe timeout. `services/mt5-gateway/tests/test_gateway_admin_session.py` covers a failed
   verification and calibration for the restored account. The targeted gateway, API link and execution-lock tests
   passed locally (269 passed, 0 skipped, 0 failed).
-- **Release:** independent QA and operator acceptance precede integration. The gateway image build, isolated
-  rehearsal and a separate operator deploy approval remain pending ([OD-25](phase-3/DECISIONS.md#od-25)).
+- **Release:** development integration was accepted by the operator. The gateway image build, isolated
+  rehearsal, operational acceptance and a separate operator deploy approval remain pending ([OD-25](phase-3/DECISIONS.md#od-25)).
 
 ## 7. CI status
 
