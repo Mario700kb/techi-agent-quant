@@ -127,14 +127,23 @@ listener and source firewall are staged for connectivity testing, while the actu
 central NPM source and end-to-end HTTPS remain unverified. Cutover and Caddy
 retirement need separate approval. The previous local NPM trial was removed.
 
-The next independent task is an operator decision-ready A2 host-security execution
-plan using the integrated tooling and existing M-04 through M-06 evidence. OD-03,
-OD-04 and OD-05 decisions and exact host actions remain operator approvals. OD-28
-needs the operator's statement. This does not close A0 or the A2 P0 gate.
+The operator approved OD-03 RustDesk removal after independent administrative
+recovery is verified. Current SSH key authentication and sudo were verified.
+Independent console recovery is pending, and RustDesk is still active. The
+publisher's exact RustDesk rollback package was preserved locally and its
+embedded package manifest matched the installed package manifest.
 
-The OD-03/04/05 execution proposal is ready for review. Current administrative SSH
-works, RustDesk is still active, and independent recovery and TECHI RMM remain
-NOT VERIFIED. [Execution proposal](../deploy/README.md#od-030405-production-execution-proposal).
+OD-04 retains the required TECHI Agent. The targeted read-only check identified
+`techi-agent.service` and its running `techi-agent` executable. The process had an
+established TCP connection and ran as root with effective capabilities. The unit
+had no NoNewPrivileges, filesystem protection or private device restriction.
+Remote-command capability and full end-to-end functionality remain unverified.
+OD-05 preserves SSH key authentication and existing administrative access.
+Any new account or SSH/sudo policy change requires distinct approval. OD-28
+remains OPEN. A2 P0 remains incomplete.
+
+The next independent task is offline D3 release readiness using the integrated
+implementation and accepted evidence. See [RELEASE_STATUS §6](RELEASE_STATUS.md#6-gateway-d3-deadline-2027-03-14).
 
 ## 2. Production: v03.5.0 (deployed 2026-11-26)
 

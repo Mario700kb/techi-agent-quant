@@ -1113,9 +1113,9 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 |---|---|---|---|---|
 | OD-01 | P0 | Source preservation off the Mac | — | OPEN |
 | OD-02 | P0 | Off-VM backups, audit anchor, retention | — | OPEN; temporary local policy approved, activation deferred |
-| OD-03 | P0 | Host remote access on the production VM (M-04) | — | OPEN |
-| OD-04 | P0 | Host remote management on the production VM (M-05) | — | OPEN |
-| OD-05 | P0 | AI-agent privileges on production | — | OPEN |
+| OD-03 | P0 | Host remote access on the production VM (M-04) | — | Removal approved; independent recovery pending |
+| OD-04 | P0 | Host remote management on the production VM (M-05) | — | TECHI Agent retention approved; risk acceptance pending |
+| OD-05 | P0 | AI-agent privileges on production | — | Existing access retained; privilege acceptance pending |
 | OD-06 | P0 | Canonical hold-out boundary | — | OPEN |
 | OD-07 | P0 | Hold-out custody and budget | OD-06 | OPEN |
 | OD-08 | P1 | Role of the hold-out | OD-06 | OPEN |
@@ -1216,8 +1216,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (OD-A6-1, A1-D11).
 - **Context (2026-11-28):** Incident I-03 (remote-access credential material shown in an A0 session) makes rotation P0 whichever option is chosen. Whether the credentials were rotated or the tool removed since A0 is NOT VERIFIED. A0 PASS depends on this (doc 21 §6). Remediation owner: operator.
-- **Operator direction (2026-11-29):** Remove RustDesk after independently verified administrative recovery.
-- **Status: OPEN.** Exact removal approval and recovery evidence are pending.
+- **Operator direction (2026-11-29):** RustDesk removal approved after independently verified administrative recovery and preservation of rollback material.
+- **Status:** APPROVED WITH PREREQUISITES. The exact rollback package was verified and preserved. Independent console recovery and removal remain pending.
 
 <a id="od-04"></a>
 ### OD-04 · [P0] Host remote management on the production VM (M-05): remove or reduce?
@@ -1229,8 +1229,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A8-07, A1-D11, A1-D25).
 - **Context (2026-11-28):** Credential rotation is operator-only. Earlier deferral of secret rotation (2026-11-17) *(memory only)*. Rotation NOT VERIFIED.
-- **Operator direction (2026-11-29):** Retain monitoring only if needed, under least privilege and without remote command execution.
-- **Status: OPEN.** Exact service identity, need and action approval are pending.
+- **Operator direction (2026-11-29):** TECHI Agent is required. Preserve its service, connectivity and operational functionality. Document risks without changing configuration.
+- **Status:** RETENTION APPROVED. `techi-agent.service` was running as root with effective capabilities and an established TCP connection. Remote-command capability was not verified. Further security changes require separate approval.
 
 <a id="od-05"></a>
 ### OD-05 · [P0] Which host privileges do AI agent sessions keep on production after A0 (M-06)?
@@ -1242,8 +1242,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (OD-A6-2, A1-D23).
 - **Context (2026-11-28):** The operator granted host privileges to agent sessions on 2026-11-19 with the rule "read-only checks directly; deploys, restarts and DB writes need approval each time" *(memory only)*. A0 M-06: the rule is procedural only. Detail: `work/a0-full-system-audit/18_RISK_AND_TECHNICAL_DEBT_REGISTER.md` M-06 (restricted).
-- **Operator direction (2026-11-29):** Prepare a dedicated restricted SSH/sudo identity and preserve independent administrative recovery.
-- **Status: OPEN.** Exact account, access policy and change approval are pending.
+- **Operator direction (2026-11-29):** Preserve existing SSH key authentication and administrative access. Additional accounts and SSH/sudo configuration changes require separate approval.
+- **Status:** EXISTING ACCESS RETAINED. SSH key access and sudo were verified. Independent recovery and least-privilege acceptance remain pending.
 
 <a id="od-06"></a>
 ### OD-06 · [P0] Which protected hold-out boundary is canonical?

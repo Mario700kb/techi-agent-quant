@@ -26,9 +26,10 @@ Dependency rules:
 
 OD-02 production activation is deferred by operator decision until centralized NPM
 migration completes. The current six-hour timer remains operational. In parallel,
-prepare operator decisions and scoped execution of the existing A2 security tooling
-for OD-03/04/05. OD-28 requires an operator statement. These items do not close
-the A2 P0 gate by themselves.
+OD-03 RustDesk removal awaits verified independent recovery. OD-04 retains the
+required TECHI Agent and OD-05 preserves existing SSH and administrative access.
+OD-28 requires an operator statement. Offline D3 release readiness is independent
+of these actions. The A2 P0 gate remains incomplete.
 
 ## 2. Critical path
 
