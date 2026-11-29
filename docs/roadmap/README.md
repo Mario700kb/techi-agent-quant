@@ -113,7 +113,7 @@ A0 doc 16 (line 8) recommended splitting A2 into **A2a** (P0 continuity and secu
 | GitHub access hygiene found in Stage 3: third-party app access and deploy-key permissions (S4-D6 DEFERRED), dependency alerts and secret scanning off | **NOT DONE** | Stage 4 brief §2 |
 | Two 8-digit test-fixture numbers ending in 361: real or synthetic | **NOT VERIFIED** | Stage 4 brief §2 |
 
-Wave 1 backup and host-security tooling are integrated in development. RustDesk removal is approved pending independent recovery. TECHI Agent and existing SSH administration are retained by operator decision. Host-security acceptance remains pending. The broader A2 stabilization track is **NOT STARTED**. GitHub Actions remain blocked by billing (historical `CI-BILL`).
+Wave 1 backup and host-security tooling are integrated in development. RustDesk removal was verified and OD-03 is closed. TECHI Agent and existing SSH administration are retained by operator decision. Host-security acceptance remains pending. The broader A2 stabilization track is **NOT STARTED**. GitHub Actions remain blocked by billing (historical `CI-BILL`).
 
 ## 4. Mandatory stabilization vs optional improvement
 

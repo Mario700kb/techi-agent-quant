@@ -128,6 +128,13 @@ quote for a current quote on a server with an offset one hour smaller.
 - **Release:** development integration was accepted by the operator. The gateway image build, isolated
   rehearsal, operational acceptance and a separate operator deploy approval remain pending ([OD-25](phase-3/DECISIONS.md#od-25)).
 
+The offline D3 package contains the three changed gateway sources from `3423d23`
+and a build recipe pinned to the verified installed gateway image ID. The package
+checksum and shell syntax passed. The exact base remains in the encrypted OD-02
+release archive and is absent in the local Docker store. Loading the exact base,
+building and scanning the candidate, isolated rehearsal and deployment approval
+remain pending.
+
 ## 7. CI status
 
 - **Blocked:**

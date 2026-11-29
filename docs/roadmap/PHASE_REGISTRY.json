@@ -249,7 +249,7 @@
       "program": "A",
       "title": "Core Platform Stabilization",
       "status": "STARTED_PARTIAL",
-      "status_detail": "P0 work partially complete; backup and host-security implementations integrated in development. OD-02 activation deferred until centralized NPM migration completes; OD-03 removal awaits verified recovery; OD-04 retains TECHI Agent; OD-05 preserves existing SSH and administration; OD-28 remains open.",
+      "status_detail": "P0 work partially complete; backup and host-security implementations integrated in development. OD-02 activation deferred until centralized NPM migration completes; OD-03 removal complete and verified; OD-04 retains TECHI Agent; OD-05 preserves existing SSH and administration; OD-28 remains open.",
       "dependencies": [
         "A0"
       ],

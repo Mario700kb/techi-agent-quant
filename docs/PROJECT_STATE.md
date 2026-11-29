@@ -127,14 +127,13 @@ listener and source firewall are staged for connectivity testing, while the actu
 central NPM source and end-to-end HTTPS remain unverified. Cutover and Caddy
 retirement need separate approval. The previous local NPM trial was removed.
 
-The operator approved OD-03 RustDesk removal after independent administrative
-recovery is verified. Current SSH key authentication and sudo were verified.
-Independent console recovery is pending, and RustDesk is still active. The
-publisher's exact RustDesk rollback package was preserved locally and its
-embedded package manifest matched the installed package manifest. The RustDesk configuration and service
-unit were preserved in an encrypted rollback archive. Its index and checksum
-were verified. Operator approval includes removing residual configuration after
-verification of independent console access.
+OD-03 is closed. The operator directed removal using working SSH and direct Ubuntu
+access if needed. Independent Hyper-V console login was not tested. RustDesk 1.4.6,
+its service and residual configuration were removed. No RustDesk process or listener
+remained. A fresh SSH connection with sudo passed. TECHI Agent kept the same PID and
+an established TCP connection, the original four production containers remained
+healthy, and the backup timer and firewall units were active. The exact rollback
+package and the verified encrypted configuration archive are held outside Git.
 
 OD-04 retains the required TECHI Agent. The targeted read-only check identified
 `techi-agent.service` and its running `techi-agent` executable. The process had an
@@ -145,8 +144,7 @@ OD-05 preserves SSH key authentication and existing administrative access.
 Any new account or SSH/sudo policy change requires distinct approval. OD-28
 remains OPEN. A2 P0 remains incomplete.
 
-The next independent task is offline D3 release readiness using the integrated
-implementation and accepted evidence. See [RELEASE_STATUS §6](RELEASE_STATUS.md#6-gateway-d3-deadline-2027-03-14).
+The offline D3 source and build recipe are prepared from the integrated implementation and accepted evidence. The exact gateway base is needed to build the candidate locally. See [RELEASE_STATUS §6](RELEASE_STATUS.md#6-gateway-d3-deadline-2027-03-14).
 
 ## 2. Production: v03.5.0 (deployed 2026-11-26)
 

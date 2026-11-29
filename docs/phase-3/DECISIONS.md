@@ -1113,7 +1113,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 |---|---|---|---|---|
 | OD-01 | P0 | Source preservation off the Mac | — | OPEN |
 | OD-02 | P0 | Off-VM backups, audit anchor, retention | — | OPEN; temporary local policy approved, activation deferred |
-| OD-03 | P0 | Host remote access on the production VM (M-04) | — | Removal approved; independent recovery pending |
+| OD-03 | P0 | Host remote access on the production VM (M-04) | — | CLOSED; verified removal |
 | OD-04 | P0 | Host remote management on the production VM (M-05) | — | TECHI Agent retention approved; risk acceptance pending |
 | OD-05 | P0 | AI-agent privileges on production | — | Existing access retained; privilege acceptance pending |
 | OD-06 | P0 | Canonical hold-out boundary | — | OPEN |
@@ -1217,7 +1217,12 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (OD-A6-1, A1-D11).
 - **Context (2026-11-28):** Incident I-03 (remote-access credential material shown in an A0 session) makes rotation P0 whichever option is chosen. Whether the credentials were rotated or the tool removed since A0 is NOT VERIFIED. A0 PASS depends on this (doc 21 §6). Remediation owner: operator.
 - **Operator direction (2026-11-29):** RustDesk removal approved after independently verified administrative recovery and preservation of rollback material.
-- **Status:** APPROVED WITH PREREQUISITES. The exact rollback package and encrypted configuration were preserved and verified. The operator approved full removal including residual service and configuration after verification of independent administrative console access.
+- **Outcome:** CLOSED on 2026-11-29. The operator directed removal with current SSH
+  access and direct Ubuntu access if needed. Independent console login was not
+  tested. RustDesk package, service and residual configuration were removed.
+  No process or listener remained. Fresh SSH, TECHI Agent connectivity and
+  production container health passed. The exact rollback package and encrypted
+  configuration were preserved and verified.
 
 <a id="od-04"></a>
 ### OD-04 · [P0] Host remote management on the production VM (M-05): remove or reduce?
