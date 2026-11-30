@@ -1146,11 +1146,12 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-33 | P1 | Cost model the gates represent | — | OPEN |
 | OD-34 | P1 | 2018–2023 XAUUSD M1/tick export | OD-06 | OPEN |
 | OD-35 | P2 | Home dashboard access path | — | OPEN |
+| OD-36 | P2 | Passkey (WebAuthn) sign-in on quant.techi.com.al | — | OPEN (proposed 2026-11-30) |
 
 Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
 granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS.
 
-## Decisions OD-01 … OD-35
+## Decisions OD-01 … OD-36
 
 <a id="od-01"></a>
 ### OD-01 · [P0] How is the local-only source (production, v03.5.1, EA R6.3/R6.4) preserved off the Mac?
@@ -1642,6 +1643,23 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (OD-A6-6).
 - **Context (2026-11-28):** The operator chose the current home access path on 2026-11-16 *(memory only)*. Remediation owner: operator (router change).
 - **Status: OPEN.** No written operator decision recorded.
+
+### OD-36 · [P2] Passkey (WebAuthn) sign-in on quant.techi.com.al
+
+- **Options:**
+  - A: a user-verified passkey is a full sign-in; password + TOTP and recovery codes stay as the fallback.
+  - B: a passkey replaces only TOTP (password + passkey).
+  - C: no passkeys.
+- **Recommendation:** A. It cannot be phished, stores no shared secret, and works without the KEK.
+- **Precondition met 2026-11-30:** the operator moved access behind NPM (`https://quant.techi.com.al`, Let's Encrypt
+  `*.techi.com.al`). Passkeys are impossible on the IP edge.
+- **Impact:**
+  - new table and migration;
+  - public route list 4 → 6;
+  - new dependency `webauthn`;
+  - ADR-0015 amendment "Passkeys".
+- **Design:** [PASSKEY_DESIGN.md](PASSKEY_DESIGN.md).
+- **Status: OPEN.** Implementation and deployment each need operator approval.
 
 ## Open W8 decisions (R6.3 research acceptance, 2026-11-28)
 

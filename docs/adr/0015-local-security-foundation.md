@@ -127,7 +127,8 @@ approved case by case. It is not needed for the PostgreSQL CI service (M0 report
 - Logout deletes the row; "sign out everywhere" revokes all sessions.
 
 **Brute force**
-- Per username: 5 failures → a 15 min lock, growing exponentially to 24 h.
+- Per username: 10 failures (5 until 2026-11-30, operator decision, commit 973fe1e) → a 15 min lock, growing
+  exponentially to 24 h.
 - Per client IP: 10 attempts per minute and 50 per hour, then 429 with `Retry-After`.
 - Responses never reveal whether a username exists (dummy-hash verification).
 - `serve` refuses `--workers > 1` while rate-limit state is in process.
@@ -600,6 +601,15 @@ and without any cycle:
 
 Unchanged and out of scope: `BROKER_WRITES_LOCKED = True`; DEMO-only read-only MT5; read-only
 Binance keys; operator-confirmed paid analysis with no retries; no live trading.
+
+## Amendment: Passkeys (PROPOSED 2026-11-30, OD-36; not accepted, not implemented)
+
+- A full session needs two factors: password + TOTP, password + recovery code, or a passkey with user verification
+  (WebAuthn, RP ID `quant.techi.com.al`, origin from `MAQ_API_PUBLIC_ORIGIN`). There is still no bypass flag.
+- `PUBLIC_ROUTES` would grow from 4 to 6: `POST /auth/passkey/options` and `POST /auth/passkey/verify`.
+- Registration and removal need a fresh password + TOTP; `reset-mfa` revokes every passkey; failures count towards
+  the per-operator lockout.
+- Design: [docs/phase-3/PASSKEY_DESIGN.md](../phase-3/PASSKEY_DESIGN.md).
 
 ## Blocker mapping
 
