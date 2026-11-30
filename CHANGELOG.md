@@ -19,7 +19,22 @@ the release lines in Git, the deployment reports and the operator session memory
 - **State and release status:** current state is in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md); release gates are
   in [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
 
-## v03.5.0-ui1-rc2 (2026-11-30): UI-1 Control Center increment (current production API)
+## v03.5.0-ui1-perf1-rc1 (2026-11-30): dashboard freeze fix, part 1 (current production API)
+
+- **Deployed** 2026-11-30 13:25 UTC, API only: commit `7199e38` (tag `rc/v03.5.0-ui1-perf1-rc1`, on rc2 `77bec76`),
+  image `sha256:594e5c23…`. Schema `0017`.
+- **Content (AQ #16, A0 M-25):**
+  - the session row is written at most once per 60 s, without blocking;
+  - PostgreSQL timeouts of 60 s statement, 15 s lock and 300 s idle-in-transaction for the serving API only (not for
+    migrations or host commands).
+- **Evidence:**
+  - Offline PostgreSQL: p95 243 → 190 ms; with the session row locked, p95 8034 → 113 ms.
+  - Production logs before the change: every statement of 20 s or more was the session touch.
+- **Approvals:** independent QA PASS after one fix round; operator-approved narrow A2 P0 exception. Deferred:
+  `log_lock_waits`, the research cache and a production load test.
+- **Rollback:** API image `sha256:e685717c…` (v03.5.0-ui1-rc2).
+
+## v03.5.0-ui1-rc2 (2026-11-30): UI-1 Control Center increment
 
 - **Deployed** 2026-11-30 12:38 UTC, API only: commit `77bec76` (tag `rc/v03.5.0-ui1-rc2`, on `52ebfc2`), image
   `sha256:e685717c…`. Gateway unchanged (`b455c49a`). Schema `0017`, no migration.

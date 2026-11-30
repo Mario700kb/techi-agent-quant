@@ -136,7 +136,10 @@ QA fixes `ac7562f`). The production-compatible release candidate `v03.5.0-ui1-rc
 on the running API baseline `52ebfc2` without a migration and passed independent QA with nits
 ([RELEASE_STATUS §6a](RELEASE_STATUS.md#6a-ui-1-release-candidate)). **Deployed to production on 2026-11-30 at
 12:38 UTC** after the G0 decisions and the written deployment approval. Only the API container changed; schema 0017;
-trading locks unchanged; the rollback image `d615606b` stays installed.
+trading locks unchanged; the rollback image `d615606b` stays installed. **AQ #16** (session-touch throttle and
+PostgreSQL timeouts) followed at 13:25 UTC as `v03.5.0-ui1-perf1-rc1` under an operator-approved narrow A2 P0
+exception ([RELEASE_STATUS §6b](RELEASE_STATUS.md#6b-aq-16-performance-release-candidate)); rollback is rc2. #16
+remains open for `log_lock_waits`, the research cache and a production load test.
 
 ### Current operator direction
 

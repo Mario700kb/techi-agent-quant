@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-11-30 (UI-1 deployed as v03.5.0-ui1-rc2).
+Last updated 2026-11-30 (AQ #16 deployed as v03.5.0-ui1-perf1-rc1).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -13,7 +13,7 @@ Last updated 2026-11-30 (UI-1 deployed as v03.5.0-ui1-rc2).
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.5.0-ui1-rc2** (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b` is the rollback; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
+| Production | API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
 | Next release | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -302,6 +302,21 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
   proceed with the #16 deploy). The narrow exception above is **APPROVED** for exactly image `sha256:594e5c23…`
   (`v03.5.0-ui1-perf1-rc1`) under the stated conditions. A2 P0 stays incomplete, and G4 stays closed for every other
   A2 stabilization item.
+- **Deployed 2026-11-30 13:24:52–13:25:07 UTC:**
+  - **Backup:** fresh set `20261130T132429Z`, created and verified.
+  - **Switch:** API container only (`--no-deps --no-build --pull never`), with the installed overlay and env set
+    unchanged. Schema stays `0017`; postgres, mt5 and proxy were untouched (same IDs and start times).
+  - **Post-check:**
+    - locks True / False / False;
+    - release identity and `TOUCH_INTERVAL` 60 s;
+    - API database sessions at 1 min / 15 s / 5 min;
+    - `livez` 200, auth configured, `/control-state` 401 without a session;
+    - edge `:8443` serving.
+  - **5-minute observation (13:25–13:31):** 0 restarts, 0 API errors, 0 PostgreSQL statements at or above 1 s, 0 timeout
+    cancellations, 0 idle-in-transaction sessions, about 285 market snapshots per 5 minutes.
+  - **Rollback:** restore `/opt/techi/techi.env.pre-ui1-perf1-rc1`, which pins rc2 `e685717c`, and run the same API-only
+    up command.
+  - **#16 stays OPEN** for the deferred items.
 
 ## 7. CI status
 
