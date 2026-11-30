@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-11-30 (AQ #16 deployed as v03.5.0-ui1-perf1-rc1).
+Last updated 2026-11-30 (AQ #16 permanent fix deployed as A7 RC6, 18:51 UTC).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -13,7 +13,7 @@ Last updated 2026-11-30 (AQ #16 deployed as v03.5.0-ui1-perf1-rc1).
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
+| Production | API **v03.5.0-ui1-a7-rc6** (2026-11-30 18:51 UTC): commit 2f06e16 / image `2f8f7f87`; rollback A7 RC2 / image `01941095` (§6e). Earlier: API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
 | Next release | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -417,7 +417,7 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
     `rc/v03.5.0-ui1-a7-rc3.1` must NOT be deployed.
   - **Status:** the RC3 deployment and the caching flags are held until a correct fix is tested under a slow
     burst.
-- **AQ #16 permanent fix: candidate A7 RC6, prepared and not deployed.**
+- **AQ #16 permanent fix: A7 RC6, deployed 2026-11-30 18:51 UTC (operator approval "aprovoj deploy").**
   - **Candidate:** `sha256:2f8f7f87b689c6e925ba3e8472831de359ddb4533facf6864d5c91aec76c896f`
     (tag `rc/v03.5.0-ui1-a7-rc6`, `2f06e16`; it contains all RC3 functionality).
   - **Rollback:** RC2 `sha256:01941095f71ef59fc7c98f3f4527eee9a9bdafef42d527052e7deda518fd97db`, which is running.
@@ -450,7 +450,18 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
   - **Tests:** full maq-api 1722 passed and dashboard 319 passed (dev); targeted on the RC line passed.
   - Live prompts, fusion, scheduler, trading parameters and locks are unchanged. Compact context, prompt cache and
     the spending limit stay off.
-  - **Deployment needs new operator approval.**
+  - **Deployment (API only, 18:51:34 UTC):**
+    - Backup `techi-backup-20261130T184938Z` was verified before the switch. The image was loaded from the archive
+      (checksum OK). The rendered Compose diff changed only the API image.
+    - Post-checks: container healthy as `techi_app` (`check-api` ok); schema `0017`; locks True / False / False;
+      scheduler state unchanged (md5 `cacc47c6…`, enabled); audit rows 377; `log_lock_waits` on; release label
+      `v03.5.0-ui1-a7-rc6`; compact-context and prompt-cache flags absent (off); `/system/db-pool` and `/ai-usage`
+      answer 401 without a session; edge 200.
+    - 5-minute observation (18:52–18:58): 5/5 samples healthy, API and PostgreSQL errors 0, healthcheck success,
+      edge 200; 550 responses 200, 0 QueuePool / `database_busy` / traceback; end state 5 idle `techi_app`
+      connections, no idle-in-transaction.
+    - No production load test was run. No paid AI call was made for the deployment.
+    - Rollback: `techi.env.pre-a7-rc6` (RC2 `01941095…`), not needed.
 - **A7 RC3, prepared and not deployed:** candidate `sha256:9206c8a08dfb5285db4814c54b67bdecb28f1bcc2bc5a7b4163fec3d28b95dbd`
   (tag `rc/v03.5.0-ui1-a7-rc3`, `1b8d6ae`, built on RC2). Rollback: RC2
   `sha256:01941095f71ef59fc7c98f3f4527eee9a9bdafef42d527052e7deda518fd97db`. Grype: 0 Critical, 82 High (unchanged).
