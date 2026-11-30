@@ -12,7 +12,7 @@
 | [../PROJECT_STATE.md](../PROJECT_STATE.md) · [../RELEASE_STATUS.md](../RELEASE_STATUS.md) | current system and release state |
 | [../phase-3/DECISIONS.md](../phase-3/DECISIONS.md) | decision log, including the A0 operator decisions OD-01..OD-35 |
 | [../SECURITY_AND_RISK.md](../SECURITY_AND_RISK.md) · [../GOVERNANCE.md](../GOVERNANCE.md) | risks, incidents, approval rules |
-| [../architecture/TO_BE_ARCHITECTURE.md](../architecture/TO_BE_ARCHITECTURE.md) · [../architecture/WINDOWS_RESEARCH_LAB.md](../architecture/WINDOWS_RESEARCH_LAB.md) | target architecture behind A3–A5 |
+| [../architecture/TO_BE_ARCHITECTURE.md](../architecture/TO_BE_ARCHITECTURE.md) · [../architecture/INTEGRATED_RESEARCH_ENGINE.md](../architecture/INTEGRATED_RESEARCH_ENGINE.md) | target architecture behind A3–A5 (Docker-first, OD-20 decided 2026-11-30) |
 | Gold Bot repo `docs/GOLD_BOT_ROADMAP.md`, `docs/GOLD_BOT_PENDING.md` | EA-side detail for Program B |
 
 ## 1. Baseline (2026-11-28)
@@ -63,7 +63,7 @@ Efforts are A0 engineering estimates (doc 16), not commitments.
 | A0 | Full System Audit | **COMPLETE (CONDITIONAL PASS)** | — | waiver of I-01/I-03/I-04 | done | governance |
 | A1 | Pending Release Completion | STARTED (D3 candidate verified offline; A2 P0 gate pending) | A2 P0 track | OD-10, OD-12, OD-13, OD-25, OD-31, OD-30; Part B: OD-08, OD-09, OD-11, OD-32 | 2–3 d + approvals | mandatory |
 | A2 | Core Platform Stabilization | **STARTED (partial)**: P0 track partly done by A2a.1 | A0 | P0: OD-01..OD-07, OD-28; stabilization: OD-27, OD-29, OD-32, OD-35 | P0 1.5–2.5 d + operator 2–4 h; stabilization 4–6 d | mandatory |
-| A3 | Windows Research Lab | NOT STARTED | A2 P0 track, B1 | OD-20, OD-21, OD-22 | ~10–15 d | capability |
+| A3 | Integrated Research Engine (Docker-first; was "Windows Research Lab") | NOT STARTED | A2 P0 track, B1 | OD-20 (decided), OD-09, OD-22 | ~8–12 d | capability |
 | A4 | Evidence Integration | NOT STARTED | A3 (bundle format), A2 stabilization track (role split) | — | 3–4 d | capability |
 | A5 | Strategy Factory & Learning Loop v2 | NOT STARTED | A4 | OD-16, OD-17, OD-18, OD-19, OD-09, OD-08 | ~10–15 d | capability |
 | A6 | Research Infrastructure & Historical Data | NOT STARTED | A2 P0 track (hold-out boundary) | OD-09, OD-33, OD-34, OD-06 | operator 1–2 h + 3–5 d | capability |
@@ -77,10 +77,10 @@ Efforts are A0 engineering estimates (doc 16), not commitments.
 |---|---|---|---|---|---|---|
 | B1 | R6.4.1 Safety Remediation | NOT STARTED | A0 | OD-14 | 0.5–1 d | mandatory before any R6.4 install |
 | B2 | Windows Acceptance W9–W13 | NOT STARTED | B1 | OD-14, OD-22 | operator ~1 d | capability |
-| B3 | R6.5 Research Integration | NOT STARTED | A6 (data), A3 (worker) | OD-16, OD-17, OD-06, OD-15, OD-34 | 3–4 d | capability |
+| B3 | R6.5 Research Integration | NOT STARTED | A6 (data), A3 (engine + manual Windows package) | OD-16, OD-17, OD-06, OD-15, OD-34 | 3–4 d | capability |
 | B4 | Strategy Campaigns | NOT STARTED | B3, A5 (LL-3..LL-5) | OD-16, OD-17, OD-19 + campaign/AI budget approval | 1–2 weeks elapsed | conditional |
 | B5 | Controlled DEMO Execution | **BLOCKED** | B2, A4, OD-22, explicit written operator approval | OD-22 | operator 5 d elapsed | conditional |
-| B6 | Integrated EA Lifecycle Management | NOT STARTED | A4, A8 (UI-4), B5 | OD-20 | 5–8 d | optional |
+| B6 | Integrated EA Lifecycle Management | NOT STARTED | A4, A8 (UI-4), B5 | OD-20 (B6 EA location still open) | 5–8 d | optional |
 
 Sources: doc 16 overview (lines 26–44), doc 17 phase table, `roadmap.json`. The decision lists add assignments that A0 left open; they are listed in [CRITICAL_PATH.md §7](CRITICAL_PATH.md#7-differences-from-a0-recorded-here).
 
@@ -130,7 +130,7 @@ Wave 1 backup and host-security tooling are integrated in development. RustDesk 
 | Effective-state ribbon and scheduler banner (UI-1) | A8 | M-21: the operator could not see that scheduled analysis was off |
 
 **Capability building**: needed for the research programme, sequenced after the mandatory work:
-- A3 Windows Research Lab;
+- A3 Integrated Research Engine (Docker-first);
 - A4 Evidence Integration;
 - A5 Learning Loop v2;
 - A6 historical data;

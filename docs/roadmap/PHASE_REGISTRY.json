@@ -447,41 +447,50 @@
     {
       "id": "A3",
       "program": "A",
-      "title": "Windows Research Lab",
+      "title": "Integrated Research Engine",
       "status": "NOT_STARTED",
       "dependencies": [
         "A2:P0 continuity & security track",
         "B1"
       ],
       "decisions": [
-        "OD-20",
-        "OD-21",
+        "OD-20 (decided 2026-11-30)",
+        "OD-09",
         "OD-22"
       ],
       "workstreams": [
         {
-          "name": "Windows research VM build (doc 13)"
+          "name": "IRE-1 research-engine image (engine, backtest, protocol; network none)"
         },
         {
-          "name": "Worker agent with signed jobs and signed evidence bundle (doc 14)"
+          "name": "IRE-2 research_jobs queue + job spec with hold-out refusal"
         },
         {
-          "name": "PoC-1..PoC-8"
+          "name": "IRE-3 ea-build job on the EA lab image + EX5 allow-list"
         },
         {
-          "name": "EA-LAB ToDate re-test"
+          "name": "IRE-4 manual Windows test package builder, checker, PowerShell 5.1 collector"
+        },
+        {
+          "name": "IRE-5 techi-research-evidence/1 spec for the A4 importer"
+        },
+        {
+          "name": "IRE-6 optional Wine Strategy Tester spike (non-production)"
+        },
+        {
+          "name": "IRE-7 EA-LAB ToDate re-test (one manual native run)"
         }
       ],
       "closes_findings": [
-        "M-17",
         "M-18",
-        "M-32"
+        "M-32 (capacity part via OD-09)"
       ],
-      "acceptance": "All PoC-1..PoC-8 PASS (PoC-5 with explained differences); worker holds no DEMO trading keys.",
+      "acceptance": "IRE-1..IRE-5 PASS, IRE-7 recorded, IRE-6 recorded PASS or FAIL; no Windows VM; no DEMO key in any research container or package. M-17 is no longer closed by A3.",
       "minimum_tests": [
-        "Job schema + signature verification unit tests",
-        "PoC-8 negative tests (tampered bundle, hold-out job, planted DEMO artefact)",
-        "S01 July re-run byte-identical trades.csv/deals.csv (seen data only)"
+        "IRE-1 reproduces recorded campaign trial digests on seen data",
+        "Job-schema negative tests (hold-out job, unknown job type, free-form command)",
+        "Package checker; bundle negative tests (tampered file, reused nonce, unknown EX5, hold-out ini, DEMO key inside, backslash paths)",
+        "IRE-6 PASS only on byte-identical S01 July trades.csv/deals.csv"
       ],
       "recommended_model": {
         "primary": "Opus 5.5",
@@ -494,14 +503,16 @@
         "B2"
       ],
       "category": "capability",
-      "effort": "AQ 4-6 d + worker 4-6 d + VM 1-2 d + PoC 1 d (doc 16)",
+      "effort": "~8-12 d: engine image + jobs 4-6 d, ea-build + manual package 3-4 d, Wine spike 1-2 d (estimate 2026-11-30)",
       "evidence": [
-        "work/a0-full-system-audit/13_WINDOWS_RESEARCH_VM_SETUP_PLAN.md",
-        "work/a0-full-system-audit/14_WINDOWS_WORKER_POC_DESIGN.md"
+        "docs/architecture/INTEGRATED_RESEARCH_ENGINE.md",
+        "work/a0-full-system-audit/13_WINDOWS_RESEARCH_VM_SETUP_PLAN.md (superseded)",
+        "work/a0-full-system-audit/14_WINDOWS_WORKER_POC_DESIGN.md (bundle and job rules reused)"
       ],
       "historical_phase_ids": [
         "EA-LAB"
-      ]
+      ],
+      "status_detail": "Architecture decided by the operator 2026-11-30 (OD-20): Docker-first, integrated in TECHI Quant; no permanent Windows research VM; native Windows only for manual tests (W-1..W-4). Title was \"Windows Research Lab\". Not started; no implementation approved."
     },
     {
       "id": "A4",
@@ -977,7 +988,7 @@
       "status": "NOT_STARTED",
       "dependencies": [
         "A6 (data)",
-        "A3 (worker)"
+        "A3 (engine + manual Windows package)"
       ],
       "decisions": [
         "OD-16",
@@ -1007,7 +1018,7 @@
       "acceptance": "July regression byte-identical; hold-out guard tested on both clocks; QA PASS.",
       "minimum_tests": [
         "Host tests",
-        "July regression on the worker",
+        "July regression on the Docker engine twin with a native reference run from an A3 manual package",
         "Hold-out guard test"
       ],
       "recommended_model": {

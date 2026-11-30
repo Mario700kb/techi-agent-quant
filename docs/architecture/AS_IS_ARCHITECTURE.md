@@ -7,7 +7,7 @@
   `work/a0-full-system-audit/07_SECURITY_RISK_AND_GOVERNANCE_AUDIT.md` and `work/a0-full-system-audit/09_INFRASTRUCTURE_DEVOPS_AND_RELEASE_AUDIT.md`.
   This document deliberately stays at a safe level of detail.
 - **Companions:** [TO_BE_ARCHITECTURE.md](TO_BE_ARCHITECTURE.md), [INTEGRATION_MAP.md](INTEGRATION_MAP.md),
-  [WINDOWS_RESEARCH_LAB.md](WINDOWS_RESEARCH_LAB.md). State and releases: [../PROJECT_STATE.md](../PROJECT_STATE.md),
+  [INTEGRATED_RESEARCH_ENGINE.md](INTEGRATED_RESEARCH_ENGINE.md) (WINDOWS_RESEARCH_LAB.md is superseded history). State and releases: [../PROJECT_STATE.md](../PROJECT_STATE.md),
   [../RELEASE_STATUS.md](../RELEASE_STATUS.md). Risks: [../SECURITY_AND_RISK.md](../SECURITY_AND_RISK.md).
 - **Status words:** exists_in_source / built / tested / deployed / configured / operational / accepted / superseded /
   NOT VERIFIED.

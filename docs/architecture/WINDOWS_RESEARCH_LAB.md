@@ -1,5 +1,9 @@
 # Windows Research Lab: architecture C and the `techi-wrw-01` worker
 
+> **SUPERSEDED on 2026-11-30.** The operator decided OD-20: TECHI Quant stays Docker-first and a permanent Windows
+> research VM is not an approved dependency. Current design: [INTEGRATED_RESEARCH_ENGINE.md](INTEGRATED_RESEARCH_ENGINE.md).
+> This file is kept as history. Its job-spec, evidence-bundle and separation rules are reused there where they still apply.
+
 - **Status:** **DESIGN AND PLAN ONLY.** No VM, licence, worker code, schema, route, key or account exists for it.
   Every decision below is **OPEN** (OD-20, OD-21, OD-22 and the agent-level D-A5-01..D-A5-10;
   `work/a0-full-system-audit/19_OPERATOR_DECISION_REGISTER.md`, `parts/agent5_decisions.json`).

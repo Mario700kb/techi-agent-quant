@@ -48,7 +48,7 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | A0 | COMPLETE (CONDITIONAL PASS) | Operator records the waiver decision for I-01/I-03/I-04 | G0 |
 | A1 | STARTED (D3 development integrated) | D3 gateway fix (deadline 2027-03-14), then Part A | G3 (after the A2 P0 track) |
 | A2 | STARTED (partial) | P0 track: host remote access, remote management and agent privileges (M-04..M-06), off-VM backup + restore drill, hold-out boundary | G0, G1 |
-| A3 | NOT STARTED | Host capacity + architecture decision | G6 |
+| A3 | NOT STARTED | Architecture decided 2026-11-30 (OD-20, Docker-first). Next: OD-09 placement, then IRE-1 engine image | G6 |
 | A4 | NOT STARTED | Waits for A3 bundle format and the A2 role split | — |
 | A5 | NOT STARTED | Methodology decisions OD-16..OD-19 | G7 |
 | A6 | NOT STARTED | Operator 2018–2023 export (after OD-06, OD-34) | G1 (OD-06), OD-34 |
@@ -154,20 +154,23 @@ A1 required implementation, in order:
 | Maintenance | Backup prune; log retention; next base-image bump (`BASE`, ≥ 2026-12-01, 7-day rule); release signing stays deferred while LAN-only (`B-2`); map the H2 findings H2-F01..F16 (`H2`) | Records exist | Grype gate on the base bump |
 | Home access path (M-28) | Per OD-35; owner: operator (router change) | The edge allowlist identifies individual clients (M-28 acceptance) | Access test from one client |
 
-### A3 Windows Research Lab
+### A3 Integrated Research Engine
+
+Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture decision (OD-20). Design:
+[architecture/INTEGRATED_RESEARCH_ENGINE.md](architecture/INTEGRATED_RESEARCH_ENGINE.md).
 
 | Field | Content |
 |---|---|
-| Objective | One dedicated, reproducible Windows research worker under AQ control (architecture C, doc 14) |
-| Status | NOT STARTED. Today tester research and DEMO execution share one operator laptop (M-17) |
+| Objective | A Docker-first research engine inside TECHI Quant (engine, jobs, compile of record, evidence) plus a manual native Windows test package for the capabilities that need Windows (W-1..W-4) |
+| Status | NOT STARTED. No Windows VM is planned. Today tester research and DEMO execution share one operator laptop (M-17) |
 | Historical ids | `EA-LAB` (ToDate discrepancy re-test) |
 | Dependencies | A2 P0 track, B1 (doc 17) |
-| Required implementation | (1) VM build per doc 13. Host capacity and edition are confirmed first (OD-21). (2) Worker agent with signed jobs and a signed evidence bundle; no DEMO trading keys on the worker (doc 14). (3) Research DEMO account with investor login (OD-22). (4) PoC-1..PoC-8. (5) `EA-LAB`: one tester run printing the first and last bar times |
-| Acceptance | All PoC-1..PoC-8 PASS (PoC-5 with explained differences) |
-| Minimum tests | Job-schema and signature unit tests. PoC-8 negative tests (tampered bundle, hold-out job, planted DEMO artefact). S01 July re-run gives byte-identical `trades.csv`/`deals.csv` (seen data only) |
-| Model | **Opus 5.5** for signing, isolation and trust boundaries. **Sonnet 5.5** for the agent and PowerShell |
-| Parallel | A6, A7, B2 (on the laptop, not the VM) |
-| Approvals | OD-20, OD-21, OD-22. VM creation; research DEMO account; each job |
+| Required implementation | IRE-1 `research-engine` image (engine, backtest, protocol; network none). IRE-2 `research_jobs` queue and job spec with hold-out refusal. IRE-3 `ea-build` job on the EA lab image + EX5 allow-list. IRE-4 manual Windows package builder, checker and PowerShell 5.1 collector. IRE-5 `techi-research-evidence/1` spec for the A4 importer. IRE-6 optional Wine Strategy Tester spike (non-production). IRE-7 `EA-LAB` ToDate re-test (one manual native run) |
+| Acceptance | IRE-1..IRE-5 PASS, IRE-7 recorded, IRE-6 recorded PASS or FAIL. No Windows VM; no DEMO key in any research container or package |
+| Minimum tests | IRE-1 reproduces recorded campaign trial digests on seen data. Job-schema negative tests (hold-out job, unknown job type, free-form command). Package checker. Bundle negative tests (tampered file, reused nonce, unknown EX5, hold-out `.ini`, DEMO key inside, backslash paths). IRE-6 only on byte-identical S01 July output |
+| Model | **Opus 5.5** for isolation, hold-out and evidence binding. **Sonnet 5.5** for images, jobs and PowerShell |
+| Parallel | A6, A7, B2 (manual Windows steps serialized on the laptop) |
+| Approvals | OD-20 decided (architecture only). OD-09 placement, OD-22 for DEMO EA execution tests; the research DEMO identity (D-A5-04, formerly OD-21) stays OPEN; implementation approval for A3, and each manual native run |
 
 ### A4 Evidence Integration
 
@@ -297,10 +300,10 @@ A1 required implementation, in order:
 | Objective | A research EA v2 that produces methodology-grade evidence (M-12, M-18) |
 | Status | NOT STARTED. R6.5 is BLOCKED on OD-16/OD-17 and on data. W8: technical PASS, data CONDITIONAL, financial FAIL (reported by the W8 report) |
 | Historical ids | `W8`, `R6.3`, `R6.5`, `R6-C` (keep disabled), `TQIP-P6` (optional, tester-only) |
-| Dependencies | A6 (data), A3 (worker). W8 closure can happen now (operator ~1 h) |
+| Dependencies | A6 (data), A3 (engine + manual Windows package). W8 closure can happen now (operator ~1 h) |
 | Required implementation | (1) Close W8/R6.3: the operator supplies the native report, Journal and Settings (OD-15). (2) R6.5 B-1..B-13: immutable versions; engine/2 with July regression; tick MFE/MAE; random-entry benchmark; period-class guard; provenance fields. (3) Hold-out guard on both clocks per OD-06 |
 | Acceptance | July regression byte-identical; guards tested; QA PASS |
-| Minimum tests | Host tests; July regression on the worker; hold-out guard test |
+| Minimum tests | Host tests; July regression on the Docker engine twin, with a native reference run from an A3 manual package; hold-out guard test |
 | Model | **Opus 5.5** for the methodology. **Sonnet 5.5** for MQL5 |
 | Parallel | A5, A7, A8 |
 | Approvals | OD-15, OD-16, OD-17, OD-06, OD-34. Approval to build |
@@ -505,8 +508,8 @@ Current decision status and scope are in [phase-3/DECISIONS.md](phase-3/DECISION
 | OD-17 | Trial count binding G4 | P1 | A5, B3, B4 |
 | OD-18 | Reclassify the factory OOS window as seen | P1 | A5 |
 | OD-19 | Next factory direction | P1 | A5, B4 |
-| OD-20 | Architecture for automated MT5 research | P1 | A3, B6 |
-| OD-21 | Windows research VM placement/edition/identity | P1 | A3 |
+| OD-20 | Architecture for automated MT5 research: **decided 2026-11-30** (Docker-first); B6 EA location still open | P1 | A3, B6 |
+| OD-21 | Windows research VM placement/edition/identity: **superseded** by OD-20 | P1 | — |
 | OD-22 | Separate DEMO account for Windows EA tests | P1 | A3, B2, B5 |
 | OD-23 | AI-signal PAPER evaluation policy | P1 | A7; A0 acceptance |
 | OD-24 | Crypto AI PAPER | P2 | A7 |
@@ -531,5 +534,5 @@ Current decision status and scope are in [phase-3/DECISIONS.md](phase-3/DECISION
 | Earlier restore drill of 2026-11-16 (memory only) | There is no evidenced restore | A2 P0 restore drill |
 | KEK and recovery keys "recorded separately" (operator statement) | Continuity if the Mac is lost | A2 P0, HDD backup item |
 | Two 8-digit test-fixture numbers ending in 361 | They may be real DEMO logins in pushed history | A2 P0 |
-| Host capacity, edition and licensing for a Windows research VM | A3 placement | OD-21 |
+| Host capacity for Docker research containers (no Windows VM after OD-20) | A3 placement | OD-09 |
 | HDD read-back possibly served from cache | Backup integrity | A2 P0, HDD backup item |
