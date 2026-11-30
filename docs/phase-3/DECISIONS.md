@@ -1536,7 +1536,11 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A8-06).
 - **Context (2026-11-28):** D-43 (email) was approved on 2026-11-14 for the Linode design (3.1B OD-7). Whether it carries over to on-prem was never recorded.
-- **Status: OPEN.** No written operator decision recorded.
+- **Operator decision (2026-11-30, written):** "OD-27: choose EMAIL for future external alerts. For this release,
+  journal and durable outbox are sufficient. Do not invent SMTP credentials or enable an unconfigured sender."
+- **Status: DECIDED, option A (email).** The sender is **not configured**: no provider, account or credential exists. The
+  health check alerts go to the journal and the local outbox (`/var/lib/techi-ops/alerts.jsonl`) until an SMTP sender
+  is set up under a separate approval.
 
 <a id="od-28"></a>
 ### OD-28 · [P2] Confirm that no REAL credentials exist on any TECHI terminal (including one broker-server entry whose live status is NOT VERIFIED)
