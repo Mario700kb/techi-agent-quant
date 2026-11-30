@@ -97,38 +97,37 @@ never copied into Git.
 - Report contradictions between sources instead of silently picking one.
 - Quote live-growing numbers (row counts, disk use) with their timestamp.
 
-## Git workflow (permanent; operator direction 2026-11-28)
+## Git workflow (permanent; operator direction 2026-11-30, replaces the 2026-11-28 task-branch workflow)
 
-The repository has exactly **two permanent primary branches**:
+The repository has exactly **two branches**, locally and on GitHub. No other branch and no additional worktree exists.
 
 | Branch | Holds | Who changes it |
 |---|---|---|
-| `main` | **Accepted releases only.** Each one is accepted by the operator and recorded in `CHANGELOG.md` / `docs/RELEASE_STATUS.md` | A reviewed PR, after operator acceptance |
-| `techi/development` | The single active development baseline. Every task starts here | A reviewed PR from a task branch, after independent QA |
+| `main` | **Accepted releases only.** Each one is accepted by the operator and recorded in `CHANGELOG.md` / the release status document | Only by an operator-approved release integration; agents never change it |
+| `techi/development` | The single development line. All work happens here | Direct, normal (non-force) commits and pushes |
 
-How every task runs:
+Rules:
 
-1. **Start from `techi/development`.** Every task branch is cut from the current `techi/development` tip and nothing else.
-2. **One temporary task branch and one isolated worktree per agent or task.**
-   - Names: `task/<phase>-<short-slug>`, e.g. `task/b1-r641-f3-f4`.
-   - Location: `~/TECHI-Dev/tasks/<name>`.
-   - Never develop in the permanent worktree, a release line or a historical branch.
-3. **Independent QA precedes integration.**
-   - The reviewer did not author the change.
-   - It reviews the exact diff against the phase acceptance criteria.
-   - It runs only the minimum necessary tests named in `docs/PENDING.md`.
-4. **Operator approval is required** before a phase is accepted. A passing QA or CI run is not an approval.
-5. **Integration into `techi/development`:**
-   - a PR with a merge commit;
-   - no squash or rebase merge on shared branches, so commit hashes referenced in evidence stay valid;
-   - no force push, no history rewrite, no branch deletion without operator approval.
-6. **`main` receives accepted releases only,** through a PR from `techi/development` or a release branch. Production tags name the deployed commits (e.g. api, gateway).
-7. **Historical branches are not baselines.** `techi/v03*`, `techi/sf2*`, `techi/ea-proscalp-*`, `codex/*`, `techi/docs*` and similar are history: read-only, never extended, and never used as an active development base.
-8. **Temporary task worktrees** are removed only after their branch is merged and the operator approves the cleanup.
+1. **Work directly on `techi/development`** in the permanent checkout (`~/TECHI-Dev/<repository>`).
+2. **GitHub Issues separate tasks**, not branches. Reference the issue in each commit message, for example `(AQ #16)`.
+3. **No new branch or worktree** without explicit operator approval. No pull requests. No force push, no history rewrite,
+   no branch protection change.
+4. **Independent QA still precedes phase acceptance.** The reviewer did not author the change. It reviews the exact
+   commits on `techi/development` against the acceptance criteria and runs only the minimum tests named in the
+   pending-work document. Until QA passes, the issue says "awaiting QA".
+5. **Operator approval still gates** phase acceptance, releases, deployments and production changes. A passing QA or CI
+   run is not an approval. `main`, production and the trading locks are never changed by this workflow.
+6. **Release candidates** that must be built from a commit other than the `techi/development` tip, such as the running
+   production baseline, need explicit operator approval. They are built from that exact commit and preserved by a tag,
+   never by a branch.
+7. **History is preserved by tags.** Former branches live as `archive/*` tags (`docs/git/ARCHIVED_BRANCHES.md`). Tags are
+   never moved or deleted. Deferred or unreviewed work is kept under `archive/task/*` or `archive/wip/*` until it is
+   reviewed and integrated.
+8. Deleting branches on GitHub remains an operator-only action (governance §7). Agents prepare the commands.
 
 ## Git rules
 
-- Commit or push only when the operator asks. Work on a `task/*` branch cut from `techi/development` (see "Git workflow" above), never directly on `main`, `techi/development`, a release line or a historical branch.
+- Commit or push only when the operator asks. Work directly on `techi/development` (see "Git workflow" above); never on `main`, a release line or a historical tag.
 - **Never force-push, never rewrite history** (no `rebase -i`, `reset --hard` on shared refs, `filter-repo`, amend of
   pushed commits), never delete remote branches.
 - **Never push to `upstream`** (the original public project). Its push URL is disabled on purpose

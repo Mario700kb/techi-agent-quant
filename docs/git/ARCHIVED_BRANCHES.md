@@ -78,3 +78,27 @@ git switch -c task/recover-<slug> archive/<branch>
 | `techi/binance-3-4`, `techi/docs`, `techi/docs-recovery`, `techi/ic2b-compat`, `techi/sf2a-release`, `techi/sf2c`, `techi/v03410-gen5`, `techi/v0348`, `techi/v0349-premium`, `techi/v0350`, `techi/v0350-aiconfig`, `techi/v0350-ea-bridge`, `techi/v0350-lifecycle`, `techi/v0350-release`, `techi/v0350-research`, `techi/v0350-scheduler`, `techi/v0351-promotion`, `techi/v0351-release` | local only | Checked out in local worktrees (`techi/binance-3-4` is the original dirty checkout); remote branch deleted, upstream unset; the archive tag is the recovery point |
 
 No remote branch was kept for a blocker. Local-only branches are kept in their local worktrees and are not on GitHub; the other 20 local branches whose tip equalled a verified archive tag were removed locally (the tag is the recovery point).
+
+## Two-branch cleanup (2026-11-30, operator direction)
+
+Only `main` and `techi/development` remain as branches. Every removed branch is reachable from `techi/development`,
+`main` or a pushed annotated tag. All local worktrees except the permanent checkouts were removed.
+
+**New tags for branches whose work is not in `techi/development`:**
+
+| Tag | Commit | Content | State |
+|---|---|---|---|
+| `archive/task/a2-backup-dashboard-release` | `99417a7` | Backup status dashboard on the deployed API baseline (OD-02 Stage B candidate) | candidate, not deployed |
+| `archive/task/a2-od02-backup-release` | `d63b5fc` | Full PostgreSQL backup on the installed backup image (OD-02 candidate) | candidate, not deployed |
+| `archive/task/a2-npm-migration` | `e316f35` | Inactive centralized NPM migration plan and templates (AQ #12, paused) | awaiting QA |
+| `archive/task/a8-ui1-completion` | `2d86cde` | UI-1 completion (`c598b23`) and its docs (AQ #11) | awaiting QA |
+| `archive/task/a8-ui1-release` | `3ac0653` | UI-1 release candidate on `52ebfc2` (image `v03.5.0-ui1-rc1`, RELEASE_STATUS §6a) | awaiting QA and deployment approval |
+| `archive/task/a3-docker-first-architecture` | `1e93f94` | OD-20 documentation | integrated (merge `1eb4656`) |
+| `archive/wip/a2-full-backup-external-proxy` | `ee9f08f` | Previously uncommitted `full_backup.py` and test change (`external_proxy_recovery`), on `e316f35` | unreviewed |
+| `archive/wip/ic2b-compat-test` | `e5d9c93` | Previously uncommitted `test_factory_compat.py` change from two ic2b worktrees, on `606c23d` | unreviewed |
+
+Historical `techi/*` branches deleted locally were already covered by their `archive/techi/*` tags (section above).
+
+**Remote branches awaiting operator deletion** (deleting GitHub branches is operator-only, GOVERNANCE §7):
+`task/a2-npm-migration`, `task/a3-docker-first-architecture`, `task/a8-ui1-completion`, `task/a8-ui1-release`.
+Each is preserved by the tag of the same name above.
