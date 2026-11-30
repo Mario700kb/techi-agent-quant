@@ -181,7 +181,7 @@ def test_release_archive_must_cover_all_image_ids(tmp_path: Path) -> None:
     recovery = root / "recovery.json"
     definition = root / "inventory.json"
 
-    def write_inventory() -> None:
+    def write_inventory(**extra: str) -> None:
         recovery.write_text(
             json.dumps({"archive": str(archive), "sha256": image_digest, "images": images})
         )
@@ -194,6 +194,7 @@ def test_release_archive_must_cover_all_image_ids(tmp_path: Path) -> None:
                         "commit": "a" * 40,
                         "images": images,
                         "recovery_file": str(recovery),
+                        **extra,
                     },
                 }
             )
@@ -201,8 +202,41 @@ def test_release_archive_must_cover_all_image_ids(tmp_path: Path) -> None:
 
     write_inventory()
     full_backup.verify_release(definition)
+    evidence = root / "external.json"
+    write_inventory(external_proxy_recovery=str(evidence))
+    with pytest.raises(backup.Refused, match="missing from proxy inventory"):
+        full_backup.verify_release(definition)
+
+    evidence.write_text("{}")
+    values = {"external_proxy_recovery": str(evidence)}
+    write_inventory(**values)
+
+    def include_evidence() -> None:
+        record = json.loads(definition.read_text())
+        record["files"]["proxy"].append(str(evidence))
+        definition.write_text(json.dumps(record))
+
+    include_evidence()
+    with pytest.raises(backup.Refused, match="invalid external proxy recovery"):
+        full_backup.verify_release(definition)
+    evidence.write_text(
+        json.dumps(
+            {
+                "archive_id": "external-recovery",
+                "sha256": "a" * 64,
+                "image_digest": "sha256:" + "b" * 64,
+                "verified_restore_at": "2026-11-28T00:00:00Z",
+            }
+        )
+    )
+    full_backup.verify_release(definition)  # Caddy is still installed during overlap.
+    images.pop("proxy")
+    write_inventory(**values)
+    include_evidence()
+    full_backup.verify_release(definition)
     images["api"] = "sha256:" + "e" * 64
-    write_inventory()
+    write_inventory(**values)
+    include_evidence()
     with pytest.raises(backup.Refused, match="lacks an inventoried image"):
         full_backup.verify_release(definition)
 

@@ -67,13 +67,21 @@ def inventory(path: Path) -> tuple[dict[str, list[Path]], dict[str, Any]]:
     release = value["release"]
     if not isinstance(files, dict) or set(files) != GROUPS:
         raise Refused("incomplete inventory groups")
-    if not isinstance(release, dict) or set(release) != {
+    mandatory_release_fields = {
         "version",
         "commit",
         "images",
         "recovery_file",
-    }:
+    }
+    if (
+        not isinstance(release, dict)
+        or not mandatory_release_fields <= release.keys()
+        or release.keys() - mandatory_release_fields - {"external_proxy_recovery"}
+    ):
         raise Refused("invalid release inventory")
+    required_images = {"api", "postgres", "mt5", "backup", "proxy"}
+    if "external_proxy_recovery" in release:
+        required_images.remove("proxy")
     if not re.fullmatch(r"v[0-9][A-Za-z0-9.-]{1,60}", str(release["version"])):
         raise Refused("invalid release version")
     if not re.fullmatch(r"[0-9a-f]{40}", str(release["commit"])):
@@ -81,7 +89,7 @@ def inventory(path: Path) -> tuple[dict[str, list[Path]], dict[str, Any]]:
     images = release["images"]
     if (
         not isinstance(images, dict)
-        or not {"api", "postgres", "proxy", "mt5", "backup"} <= images.keys()
+        or not required_images <= images.keys()
         or any(
             not re.fullmatch(r"[a-z][a-z0-9_-]*", name) or not IMAGE_ID.fullmatch(str(image))
             for name, image in images.items()
@@ -93,8 +101,29 @@ def inventory(path: Path) -> tuple[dict[str, list[Path]], dict[str, Any]]:
         if not isinstance(paths, list) or not paths or any(not isinstance(p, str) for p in paths):
             raise Refused("each inventory group requires explicit files")
         selected[group] = [checked_file(Path(name)) for name in paths]
+    if "external_proxy_recovery" in release:
+        external = release["external_proxy_recovery"]
+        if not isinstance(external, str) or Path(external) not in selected["proxy"]:
+            raise Refused("external proxy recovery descriptor is missing from proxy inventory")
+        verify_external_proxy_descriptor(Path(external))
     recovery_descriptor(release)
     return selected, release
+
+
+def verify_external_proxy_descriptor(path: Path) -> None:
+    evidence = json.loads(path.read_text())
+    if (
+        not isinstance(evidence, dict)
+        or set(evidence) != {"archive_id", "sha256", "image_digest", "verified_restore_at"}
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", str(evidence["archive_id"]))
+        or not re.fullmatch(r"[0-9a-f]{64}", str(evidence["sha256"]))
+        or not IMAGE_ID.fullmatch(str(evidence["image_digest"]))
+    ):
+        raise Refused("invalid external proxy recovery evidence")
+    try:
+        datetime.strptime(evidence["verified_restore_at"], "%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError) as exc:
+        raise Refused("external proxy restore verification requires a UTC timestamp") from exc
 
 
 def recovery_descriptor(release: dict[str, Any]) -> tuple[Path, str]:
