@@ -73,8 +73,16 @@ APPEND_ONLY_SQL = (
     "WHERE NOT t.tgisinternal AND n.nspname = 'public' AND t.tgname = c.relname || '_append_only' "
     "ORDER BY 1;"
 )
-# Tables whose rows are never deleted but whose status may change (config_versions, 0016).
-NO_DELETE_TABLES = ("config_versions",)
+# Tables whose rows are never deleted but whose status may change (config_versions, 0016;
+# operator_passkeys, 0017a: a removal sets revoked_at).
+NO_DELETE_TABLES = ("config_versions", "operator_passkeys")
+# Tables the application role may UPDATE only in these columns (OD-36 A: a passkey's identity and
+# public key never change; the 0017a trigger refuses it for every writer as well).
+COLUMN_UPDATE_ONLY = {
+    "operator_passkeys": ("label", "sign_count", "backed_up", "last_used_at", "revoked_at"),
+}
+# Tables newer than some supported schemas: their statements run only when the table exists.
+OPTIONAL_TABLES = frozenset({"operator_passkeys"})
 # Append-only tables the API row-locks (SELECT ... FOR UPDATE needs an UPDATE privilege): only the
 # id column is granted, so the lock works and the append-only trigger still refuses every update.
 ROW_LOCKED = {"factory_campaigns": "id"}  # factory/generator.py reserve()
@@ -180,7 +188,11 @@ def apply_sql(role: str, verifier: str | None, append_only: Sequence[str], datab
         f"REVOKE INSERT, UPDATE, DELETE ON alembic_version FROM {role};",
     ]
     lines += [f"REVOKE UPDATE, DELETE ON {check_ident(t)} FROM {role};" for t in append_only]
-    lines += [f"REVOKE DELETE ON {t} FROM {role};" for t in NO_DELETE_TABLES]
+    lines += [_when_exists(t, f"REVOKE DELETE ON {t} FROM {role};") for t in NO_DELETE_TABLES]
+    for table, columns in COLUMN_UPDATE_ONLY.items():
+        cols = ", ".join(check_ident(c) for c in columns)
+        lines.append(_when_exists(table, f"REVOKE UPDATE ON {check_ident(table)} FROM {role};"
+                                         f" GRANT UPDATE ({cols}) ON {table} TO {role};"))  # fmt: skip
     lines += [
         f"GRANT UPDATE ({column}) ON {table} TO {role};"
         for table, column in ROW_LOCKED.items()
@@ -194,6 +206,16 @@ def apply_sql(role: str, verifier: str | None, append_only: Sequence[str], datab
         "COMMIT;",
     ]
     return "\n".join(lines) + "\n"
+
+
+def _when_exists(table: str, statements: str) -> str:
+    """``statements`` as is, or (for a table newer than some schemas) only when the table exists."""
+    if table not in OPTIONAL_TABLES:
+        return statements
+    # table and every identifier in statements passed check_ident: safe to embed
+    quoted = statements.replace("'", "''")
+    return (f"DO $$ BEGIN IF to_regclass('public.{check_ident(table)}') IS NOT NULL THEN "
+            f"EXECUTE '{quoted}'; END IF; END $$;")  # fmt: skip
 
 
 def revert_sql(role: str, database: str) -> str:
@@ -242,6 +264,11 @@ PROBES: list[tuple[str, str, bool]] = [
     ("factory_campaign_row_lock_ok", "SELECT id FROM factory_campaigns WHERE false FOR UPDATE;", True),
     ("factory_campaign_update_refused", "UPDATE factory_campaigns SET name = name WHERE false;", False),
     ("config_versions_delete_refused", "DELETE FROM config_versions WHERE false;", False),
+    # OD-36 A (schema 0017a and later)
+    ("passkey_use_update_ok",
+     "UPDATE operator_passkeys SET sign_count = sign_count, last_used_at = last_used_at WHERE false;", True),
+    ("passkey_key_update_refused", "UPDATE operator_passkeys SET public_key = public_key WHERE false;", False),
+    ("passkey_delete_refused", "DELETE FROM operator_passkeys WHERE false;", False),
 ]  # fmt: skip
 
 
@@ -307,6 +334,9 @@ def catalog_findings(facts: dict[str, object], append_only: Sequence[str]) -> li
     for column in facts.get("updatable_columns") or []:  # type: ignore[union-attr]
         table = str(column).split(".", 1)[0]
         if table in set(append_only) | {"alembic_version"} and column not in allowed:
+            problems.append(f"UPDATE allowed on {column}")
+        limited = COLUMN_UPDATE_ONLY.get(table)
+        if limited is not None and str(column).split(".", 1)[1] not in limited:
             problems.append(f"UPDATE allowed on {column}")
     return problems
 

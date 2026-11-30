@@ -107,6 +107,7 @@ class TestUnauthenticated:
         assert client.get(f"{API}/auth/status").json() == {
             "auth_configured": False,
             "stage": "none",
+            "passkey_origin": None,  # no https public origin on a domain in this test
         }
 
     def test_livez_is_public_and_health_is_not(self, make_client: Any) -> None:
@@ -116,8 +117,9 @@ class TestUnauthenticated:
         assert client.get(f"{API}/livez").json() == {"status": "ok"}
         assert client.get(f"{API}/health").status_code == 401
 
-    def test_public_routes_are_exactly_four(self) -> None:
-        assert len(PUBLIC_ROUTES) == 4
+    def test_public_routes_are_exactly_six(self) -> None:
+        """Four (ADR-0015) + the two passkey sign-in routes (OD-36 A amendment)."""
+        assert len(PUBLIC_ROUTES) == 6
 
 
 class TestSignIn:

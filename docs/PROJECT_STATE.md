@@ -143,6 +143,18 @@ remains open for `log_lock_waits`, the research cache and a production load test
 its 5-minute timer are installed (13:44 UTC). All 9 checks pass. Alerts go to the journal and the outbox; the email
 sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c-host-monitoring-aq-14-installed-2026-11-30)).
 
+### Passkey sign-in and NPM access (OD-36 A, 2026-11-30)
+
+- **NPM:** the operator moved dashboard access behind the central NPM: `https://quant.techi.com.al` (Let's Encrypt
+  `*.techi.com.al`, valid to 2027-02-05; NPM `10.5.50.79` → API :8000, source-restricted). The Caddy IP edge
+  `https://10.5.50.215:8443` stays available. Verified read-only 2026-11-30.
+- **OD-36 A approved:** passkey (WebAuthn) sign-in, implemented on `techi/development` with the lockout threshold 10 and
+  safe recovery ([PASSKEY_DESIGN](phase-3/PASSKEY_DESIGN.md) §8–9). **Not deployed**: release candidate A7 RC7 awaits
+  a separate operator approval ([RELEASE_STATUS §6e](RELEASE_STATUS.md#6e-a7-releases-2026-11-30)).
+- **M-28 / OD-35 (read-only):** all home clients appear as the router address `10.5.50.1`; through NPM a client-sent
+  `X-Real-IP` sets the client address the API sees (rate-limit evasion, client-chosen session/audit address; no
+  privilege). Recommended NPM change recorded in [OD-35](phase-3/DECISIONS.md#od-35); not made.
+
 ### Current operator direction
 
 On 2026-11-29 the operator deferred OD-02 production activation until centralized

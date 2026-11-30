@@ -242,6 +242,9 @@ class ApiSettings:
     allowed_hosts: tuple[str, ...] = LOOPBACK_HOSTS
     allowed_hosts_configured: bool = False  # MAQ_API_ALLOWED_HOSTS was set explicitly
     public_origin: str | None = None
+    # OD-36 A: passkey sign-in, active only when public_origin is an https origin on a domain name
+    # (WebAuthn refuses IP addresses); MAQ_API_PASSKEYS=0 turns it off without a rebuild.
+    passkeys_enabled: bool = True
     dev_origins: tuple[str, ...] = DEV_ORIGINS
     trusted_proxies: tuple[str, ...] = ()
     enable_docs: bool = False
@@ -295,6 +298,23 @@ class ApiSettings:
     binance_host: str = "data-api.binance.vision"
     binance_symbols: tuple[str, ...] = ("BTCUSDT", "ETHUSDT")
     binance_candle_retention_days: int = 90
+
+    @property
+    def passkey_rp(self) -> tuple[str, str] | None:
+        """(RP ID, the one allowed origin) for passkeys, or None when they cannot work here."""
+        import ipaddress
+
+        if not self.passkeys_enabled or not self.public_origin:
+            return None
+        parts = urlsplit(self.public_origin)
+        host = (parts.hostname or "").lower()
+        if parts.scheme != "https" or not host:
+            return None
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            return host, self.public_origin
+        return None  # an IP address can never be an RP ID
 
     @property
     def gateway_configured(self) -> bool:
@@ -403,6 +423,7 @@ class ApiSettings:
             ),
             trusted_proxies=parse_trusted_proxies(env),
             enable_docs=env.get("MAQ_API_ENABLE_DOCS") == "1",
+            passkeys_enabled=env.get("MAQ_API_PASSKEYS", "1") != "0",
             development=env.get("MAQ_API_ENV", "production").lower() == "development",
             kek_file=Path(os.path.expanduser(kek_file)) if kek_file else None,
             session_key=session_key.value,
@@ -457,7 +478,8 @@ class ApiSettings:
             database_url_configured=database.value is not None,
             db_connect_timeout=_int(env, "MAQ_API_DB_CONNECT_TIMEOUT", 5, 1, 60),
             db_pool_timeout=_int(env, "MAQ_API_DB_POOL_TIMEOUT", 10, 1, 60),
-            db_request_wait_s=float(_int(env, "MAQ_API_DB_REQUEST_WAIT_MS", 2000, 100, 30000)) / 1000,
+            db_request_wait_s=float(_int(env, "MAQ_API_DB_REQUEST_WAIT_MS", 2000, 100, 30000))
+            / 1000,
             db_statement_timeout_ms=_int(
                 env, "MAQ_API_DB_STATEMENT_TIMEOUT_MS", 60_000, 0, 600_000
             ),

@@ -602,14 +602,19 @@ and without any cycle:
 Unchanged and out of scope: `BROKER_WRITES_LOCKED = True`; DEMO-only read-only MT5; read-only
 Binance keys; operator-confirmed paid analysis with no retries; no live trading.
 
-## Amendment: Passkeys (PROPOSED 2026-11-30, OD-36; not accepted, not implemented)
+## Amendment: Passkeys (OD-36 A approved 2026-11-30; implemented on development, not deployed)
 
 - A full session needs two factors: password + TOTP, password + recovery code, or a passkey with user verification
-  (WebAuthn, RP ID `quant.techi.com.al`, origin from `MAQ_API_PUBLIC_ORIGIN`). There is still no bypass flag.
-- `PUBLIC_ROUTES` would grow from 4 to 6: `POST /auth/passkey/options` and `POST /auth/passkey/verify`.
-- Registration and removal need a fresh password + TOTP; `reset-mfa` revokes every passkey; failures count towards
-  the per-operator lockout.
-- Design: [docs/phase-3/PASSKEY_DESIGN.md](../phase-3/PASSKEY_DESIGN.md).
+  (WebAuthn, RP ID `quant.techi.com.al`, origin from `MAQ_API_PUBLIC_ORIGIN`; IP origins never). There is still no
+  bypass flag. `MAQ_API_PASSKEYS=0` only removes the passkey option.
+- `PUBLIC_ROUTES` grows from 4 to 6: `POST /auth/passkey/options` and `POST /auth/passkey/verify` (rate-limited like
+  `/auth/login`).
+- Registration and removal need a fresh password + TOTP (the reauth window never counts); `reset-mfa` and
+  `admin revoke-passkeys` revoke every passkey; `admin unlock` ends a lockout.
+- Brute force: failed passkey assertions count towards the per-operator lockout. A valid passkey signs in during a
+  lockout and ends it: the lockout protects the guessable factors, and a lockout caused by someone else's wrong
+  passwords must not shut the operator out (safe recovery).
+- Design and tests: [docs/phase-3/PASSKEY_DESIGN.md](../phase-3/PASSKEY_DESIGN.md) §8–9.
 
 ## Blocker mapping
 

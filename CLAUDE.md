@@ -200,7 +200,7 @@ code reads, add it to the schema too.
   (`maq_core.process.templates`), prompt on stdin, allowlisted child env (no `NODE_*`, `MAQ_*`,
   provider keys), verified process-tree kill. Never add `shell=True`, `list2cmdline` or `cmd /c`.
 - Every `/api/v1` route passes `maq_api.routes.deps.authorize` (app-level dependency). New routes
-  must be classified in `maq_api.permissions` (public list is exactly 4 routes) and non-GET routes
+  must be classified in `maq_api.permissions` (public list is exactly 6 routes since OD-36 A) and non-GET routes
   added to `ALLOWED_WRITE_ROUTES`; GET handlers have no side effects.
 - Non-GET requests need an allowed `Origin` (`HostOriginGuard`) and `X-CSRF-Token`; unknown
   `Host` → 400. `X-Forwarded-*` are honoured only from `MAQ_API_TRUSTED_PROXIES` (exact IPs).
@@ -242,7 +242,8 @@ code reads, add it to the schema too.
   fallback); `serve --behind-proxy` refuses SQLite regardless. A bad DB URL is a
   `SettingsError` that never echoes the URL.
 - Readiness is `maq-api ready [--json]` (host command), not an HTTP route; `/api/v1/livez`
-  stays exactly `{"status": "ok"}` and the public route list stays exactly four.
+  stays exactly `{"status": "ok"}` and the public route list stays exactly six (four + the two passkey
+  sign-in routes, OD-36 A).
 - Logging: `maq_api.logging_setup` (`MAQ_LOG_FORMAT=json|text`); applied only through
   `uvicorn.run(log_config=…)` in `serve` (never `dictConfig` from other commands: it would
   replace pytest's handlers). `RequestContextMiddleware` writes the access log without the
@@ -570,6 +571,17 @@ code reads, add it to the schema too.
 - Sync GET endpoints commit their session before response serialization (wrapped before `include_router`).
 - Observability: `GET /api/v1/system/db-pool` (async; checked out, overflow, waits, timeouts, nested and
   event-loop checkouts, long holds). The dashboard sends at most 6 parallel reads and shares identical ones.
+
+### Passkeys (OD-36 A, 2026-11-30, techi/development; not deployed)
+- `maq_api.security.webauthn` (cryptography + strict CBOR subset; no new dependency) verifies registrations and
+  assertions: type, single-use challenge, exact origin, RP ID hash, UP + UV, COSE key (ES256 / EdDSA / RS256 >= 2048),
+  signature, counter (synced passkeys report 0). RP ID and origin come only from `MAQ_API_PUBLIC_ORIGIN` (https, not an
+  IP); `MAQ_API_PASSKEYS=0` disables. Never accept another origin and never trust an attestation statement.
+- `AuthService.passkey_*`: sign-in challenges bound to the `__Host-techi_passkey` cookie, registration challenges to
+  the session; registration and revocation need a FRESH password + TOTP (`reauth`, never the window). A valid passkey
+  signs in during a lockout and ends it; failed assertions count towards it. `operator_passkeys` (0017a) is never
+  deleted (trigger); a removal sets `revoked_at`. Host: `admin unlock`, `admin revoke-passkeys`; `reset-mfa` revokes.
+- Lockout threshold is 10 (`LOCK_THRESHOLD`). Tests use the synthetic authenticator in `tests/test_passkeys.py`.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

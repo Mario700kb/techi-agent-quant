@@ -153,6 +153,8 @@ A1 required implementation, in order:
 | Edge, egress, terminal (M-28) | api egress allowlist; edge identity; MT5 terminal build pin and alert | Egress denied outside the allowlist | One deny check |
 | Maintenance | Backup prune; log retention; next base-image bump (`BASE`, ≥ 2026-12-01, 7-day rule); release signing stays deferred while LAN-only (`B-2`); map the H2 findings H2-F01..F16 (`H2`) | Records exist | Grype gate on the base bump |
 | Home access path (M-28) | Per OD-35; owner: operator (router change) | The edge allowlist identifies individual clients (M-28 acceptance) | Access test from one client |
+| NPM client address (M-28, found 2026-11-30) | Stop NPM honouring a client-sent `X-Real-IP` on the `quant.techi.com.al` proxy host (OD-35 record); owner: operator (NPM change) | A probe with `X-Real-IP: 198.51.100.8` is logged with the real client or router address | One header probe |
+| Passkey sign-in (OD-36 A) | **Implemented on development** (PASSKEY_DESIGN §8–9); release candidate A7 RC7 prepared | Manual device acceptance (RELEASE_STATUS §6e) passes after an approved deployment | Done: 80 passkey tests (SQLite + PostgreSQL 18.7), dashboard tests |
 
 ### A3 Integrated Research Engine
 

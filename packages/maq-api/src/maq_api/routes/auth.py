@@ -1,6 +1,7 @@
 """Operator authentication routes (Phase 3.2a / M5; ADR-0015 §1-3).
 
-Public: ``GET /auth/status``, ``POST /auth/login``, ``POST /auth/totp``. Enrolment-only:
+Public: ``GET /auth/status``, ``POST /auth/login``, ``POST /auth/totp``, ``POST /auth/passkey/options``,
+``POST /auth/passkey/verify`` (OD-36 A). Enrolment-only:
 ``GET /auth/session``, ``POST /auth/totp/enrol``, ``POST /auth/totp/enrol/confirm``,
 ``POST /auth/logout``. Everything else needs a full session (``maq_api.routes.deps.authorize``).
 
@@ -17,11 +18,14 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from maq_api.db.models import Operator, OperatorSession
+from maq_api.db.models import Operator, OperatorPasskey, OperatorSession
 from maq_api.routes.deps import Ctx, client_ip
 from maq_api.security.auth import COOKIE, AuthError, Issued
+from maq_api.security.webauthn import CHALLENGE_TTL_S
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+# Holds only the random handle of a pending passkey sign-in challenge (2 minutes, single use).
+PASSKEY_COOKIE = "__Host-techi_passkey"
 
 
 class LoginBody(BaseModel):
@@ -42,6 +46,20 @@ class CodeBody(BaseModel):
 class ReauthBody(BaseModel):
     password: str = Field(min_length=1, max_length=256)
     code: str = Field(min_length=1, max_length=16)
+
+
+class PasskeyBody(BaseModel):
+    credential: dict[str, Any]
+
+
+class PasskeyRegisterBody(BaseModel):
+    handle: str = Field(min_length=1, max_length=64)
+    label: str = Field(default="", max_length=64)
+    credential: dict[str, Any]
+
+
+class PasskeyLabelBody(BaseModel):
+    label: str = Field(min_length=1, max_length=64)
 
 
 def error_response(error: AuthError) -> JSONResponse:
@@ -82,7 +100,9 @@ def status(request: Request, ctx: Ctx) -> dict[str, Any]:
     with ctx.database.session() as db:
         row = ctx.auth.resolve(db, request.cookies.get(COOKIE), stages=("enrolment", "full"),
                                touch=False)  # fmt: skip
-        return {"auth_configured": ctx.auth.configured(db), "stage": row.stage if row else "none"}
+        rp = ctx.auth.passkey_rp
+        return {"auth_configured": ctx.auth.configured(db), "stage": row.stage if row else "none",
+                "passkey_origin": rp.origin if rp else None}  # fmt: skip
 
 
 @router.post("/login")
@@ -241,3 +261,125 @@ def regenerate_recovery_codes(body: ReauthBody, request: Request, ctx: Ctx) -> J
     if refused is not None:
         return error_response(refused)
     return JSONResponse({"recovery_codes": codes})
+
+
+# ---------------------------------------------------------------------------- passkeys (OD-36 A)
+def _passkey_view(passkey: OperatorPasskey) -> dict[str, Any]:
+    return {
+        "id": passkey.id, "label": passkey.label, "created_at": _iso(passkey.created_at),
+        "last_used_at": _iso(passkey.last_used_at), "synced": passkey.backed_up,
+        "backup_eligible": passkey.backup_eligible,
+        "transports": passkey.transports.split(",") if passkey.transports else [],
+    }  # fmt: skip
+
+
+@router.post("/passkey/options")
+def passkey_options(request: Request, ctx: Ctx) -> JSONResponse:
+    try:
+        handle, options = ctx.auth.passkey_login_options(client_ip(request))
+    except AuthError as error:
+        return error_response(error)
+    response = JSONResponse({"publicKey": options})
+    response.set_cookie(PASSKEY_COOKIE, handle, max_age=int(CHALLENGE_TTL_S), httponly=True,
+                        secure=True, samesite="strict", path="/")  # fmt: skip
+    return response
+
+
+@router.post("/passkey/verify")
+def passkey_verify(body: PasskeyBody, request: Request, ctx: Ctx) -> JSONResponse:
+    with ctx.database.session() as db:
+        try:
+            issued = ctx.auth.passkey_login(
+                db, request.cookies.get(PASSKEY_COOKIE), body.credential, ip=client_ip(request),
+                user_agent=request.headers.get("user-agent"),
+            )  # fmt: skip
+        except AuthError as error:
+            refused: AuthError | None = error
+        else:
+            refused = None
+            operator = db.get(Operator, issued.operator_id)
+            payload = _issued_body(ctx, issued, operator) if operator else {}
+    response = error_response(refused) if refused is not None else JSONResponse(payload)
+    response.delete_cookie(PASSKEY_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+    if refused is None:
+        set_session_cookie(response, issued.token)
+    return response
+
+
+@router.get("/passkeys")
+def passkeys(request: Request, ctx: Ctx) -> dict[str, Any]:
+    with ctx.database.session() as db:
+        rows = ctx.auth.active_passkeys(db, request.state.operator_id)
+        rp = ctx.auth.passkey_rp
+        return {"passkeys": [_passkey_view(p) for p in rows], "limit": 5,
+                "rp_id": rp.rp_id if rp else None, "origin": rp.origin if rp else None}  # fmt: skip
+
+
+@router.post("/passkeys/register/options")
+def passkey_register_options(body: ReauthBody, request: Request, ctx: Ctx) -> JSONResponse:
+    with ctx.database.session() as db:
+        row = db.get(OperatorSession, request.state.session_id)
+        assert row is not None
+        try:
+            options = ctx.auth.passkey_registration_options(db, row, body.password, body.code,
+                                                            client_ip(request))  # fmt: skip
+        except AuthError as error:
+            refused: AuthError | None = error
+        else:
+            refused = None
+    if refused is not None:
+        return error_response(refused)
+    return JSONResponse(options)
+
+
+@router.post("/passkeys/register")
+def passkey_register(body: PasskeyRegisterBody, request: Request, ctx: Ctx) -> JSONResponse:
+    with ctx.database.session() as db:
+        row = db.get(OperatorSession, request.state.session_id)
+        assert row is not None
+        try:
+            passkey = ctx.auth.passkey_register(db, row, body.handle, body.label, body.credential,
+                                                client_ip(request))  # fmt: skip
+        except AuthError as error:
+            refused: AuthError | None = error
+        else:
+            refused = None
+            view = _passkey_view(passkey)
+    if refused is not None:
+        return error_response(refused)
+    return JSONResponse(view, status_code=201)
+
+
+@router.put("/passkeys/{passkey_id}")
+def passkey_rename(
+    passkey_id: str, body: PasskeyLabelBody, request: Request, ctx: Ctx
+) -> JSONResponse:
+    with ctx.database.session() as db:
+        try:
+            passkey = ctx.auth.passkey_rename(db, request.state.operator_id, passkey_id, body.label)
+        except AuthError as error:
+            refused: AuthError | None = error
+        else:
+            refused = None
+            view = _passkey_view(passkey)
+    if refused is not None:
+        return error_response(refused)
+    return JSONResponse(view)
+
+
+@router.post("/passkeys/{passkey_id}/revoke")
+def passkey_revoke(passkey_id: str, body: ReauthBody, request: Request, ctx: Ctx) -> JSONResponse:
+    with ctx.database.session() as db:
+        row = db.get(OperatorSession, request.state.session_id)
+        assert row is not None
+        try:
+            ctx.auth.passkey_revoke(
+                db, row, passkey_id, body.password, body.code, client_ip(request)
+            )
+        except AuthError as error:
+            refused: AuthError | None = error
+        else:
+            refused = None
+    if refused is not None:
+        return error_response(refused)
+    return JSONResponse({"revoked": passkey_id})

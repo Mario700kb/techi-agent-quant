@@ -1146,7 +1146,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-33 | P1 | Cost model the gates represent | — | OPEN |
 | OD-34 | P1 | 2018–2023 XAUUSD M1/tick export | OD-06 | OPEN |
 | OD-35 | P2 | Home dashboard access path | — | OPEN |
-| OD-36 | P2 | Passkey (WebAuthn) sign-in on quant.techi.com.al | — | OPEN (proposed 2026-11-30) |
+| OD-36 | P2 | Passkey (WebAuthn) sign-in on quant.techi.com.al | — | **APPROVED A 2026-11-30**; implemented on development; deployment needs separate approval |
 
 Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
 granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS.
@@ -1644,6 +1644,26 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Context (2026-11-28):** The operator chose the current home access path on 2026-11-16 *(memory only)*. Remediation owner: operator (router change).
 - **Status: OPEN.** No written operator decision recorded.
 
+- **Read-only investigation 2026-11-30 (OD-36 work; no production change):**
+  - Every home / ZeroTier client reaches the VM through the router NAT and appears as `10.5.50.1`, on the IP edge
+    (`DOCKER-USER` allows `10.5.50.1` and `10.5.50.111` on :8443) and through NPM (`10.5.50.79` → API :8000, chain
+    `TECHI-NPM-API` allows only the NPM address). One address stands for "the router and everything behind it".
+  - The API (`serve --behind-proxy`, uvicorn 0.54) honours `X-Forwarded-*` only from `10.5.50.79` and `172.30.0.2`
+    and takes the right-most untrusted address. A client-sent `X-Forwarded-For` or `Forwarded` is ignored on both
+    paths. The Caddy edge overwrites `X-Forwarded-For` and drops `X-Real-IP`.
+  - **Finding (MEDIUM):** through NPM a client-sent `X-Real-IP` becomes the client address the API sees (probe:
+    `X-Real-IP: 198.51.100.8` logged as client `198.51.100.8`). NPM's default nginx configuration trusts
+    `X-Real-IP` from every private subnet (`set_real_ip_from 10.0.0.0/8 …; real_ip_header X-Real-IP`), and the
+    router address is private. Effect: the per-IP sign-in rate limit can be evaded and session / audit addresses
+    can be chosen by the client. No privilege follows: behind the proxy a loopback address never counts as the
+    admin network and `MAQ_API_ADMIN_NETWORKS` is empty (a spoofed `127.0.0.1` was probed and gained nothing).
+    The per-account lockout (10) and the global failure delay still bound password guessing.
+  - **Recommended operator change (not made):** on the NPM proxy host for `quant.techi.com.al`, stop honouring the
+    client's `X-Real-IP` (for example a custom location `/` with `proxy_set_header X-Real-IP $realip_remote_addr;`
+    and `proxy_set_header X-Forwarded-For $realip_remote_addr;`), then repeat the probe: the API must log the router
+    or client address, never the header value. Option A of this decision (individual client addresses, ZeroTier
+    routed without masquerade) remains the structural fix.
+
 ### OD-36 · [P2] Passkey (WebAuthn) sign-in on quant.techi.com.al
 
 - **Options:**
@@ -1659,7 +1679,14 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   - new dependency `webauthn`;
   - ADR-0015 amendment "Passkeys".
 - **Design:** [PASSKEY_DESIGN.md](PASSKEY_DESIGN.md).
-- **Status: OPEN.** Implementation and deployment each need operator approval.
+- **Status: APPROVED A (operator, 2026-11-30).** Scope of the approval: implementation on `techi/development` based on
+  PASSKEY_DESIGN.md and the ADR-0015 amendment; mandatory user verification; RP ID `quant.techi.com.al`, origin
+  `https://quant.techi.com.al` only; password + TOTP kept as fallback and on the IP address; several named passkeys
+  with last use and revocation; fresh reauthentication for registration and revocation; lockout threshold 10 with
+  safe recovery; one release candidate prepared. **Not approved:** deployment or any production change (needs a
+  separate approval).
+- **Implemented 2026-11-30** on `techi/development` (PASSKEY_DESIGN §8–9). Lockout detail: a valid passkey signs in
+  during a lockout and ends it (the lockout guards the guessable factors); failed assertions count towards it.
 
 ## Open W8 decisions (R6.3 research acceptance, 2026-11-28)
 

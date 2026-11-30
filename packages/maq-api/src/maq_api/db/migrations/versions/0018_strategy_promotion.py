@@ -1,7 +1,7 @@
 """strategy promotion: sealed hold-out dataset descriptors and two-step operator approvals
 
 Revision ID: 0018_strategy_promotion
-Revises: 0017_scheduler_context
+Revises: 0017a_operator_passkeys (re-chained 2026-11-30; written on 0017_scheduler_context)
 Create Date: 2026-11-26
 
 Additive only (v03.5.1, ``maq_api.factory.holdout_dataset`` / ``factory.promotion``): three new tables,
@@ -40,7 +40,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0018_strategy_promotion"
-down_revision: str | None = "0017_scheduler_context"
+down_revision: str | None = "0017a_operator_passkeys"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

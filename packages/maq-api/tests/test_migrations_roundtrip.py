@@ -639,6 +639,77 @@ def test_0017_adds_the_scheduler_tables_and_changes_nothing_else(db_url: str) ->
         db.engine.dispose()
 
 
+def test_0017a_adds_the_passkey_table_with_its_guard_and_changes_nothing_else(
+    db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """0017a_operator_passkeys (OD-36 A): one new table on the production head 0017; nothing else
+    changes; the guard refuses DELETE, a change of identity/key columns and un-revoking, and allows the
+    mutable columns; the downgrade refuses while passkeys exist unless the count is confirmed."""
+    config = alembic_config(db_url)
+    command.upgrade(config, "0017_scheduler_context")
+    db = Database(db_url)
+    try:
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO operators (id, username, password_hash, role, failed_logins, lockouts,"
+                " password_changed_at, created_at, updated_at) VALUES ('op1', 'op', 'x', 'admin', 0, 0,"
+                " CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"))  # fmt: skip
+        before, triggers_before = _schema(db, skip_prefix="~"), _triggers(db)
+    finally:
+        db.engine.dispose()
+    command.upgrade(config, "0017a_operator_passkeys")
+    db = Database(db_url)
+    insert = text(
+        "INSERT INTO operator_passkeys (id, operator_id, credential_id, public_key, alg, sign_count,"
+        " backup_eligible, backed_up, label, created_at) VALUES (:id, 'op1', :cid, :pk, -7, 0, true,"
+        " true, 'Phone', CURRENT_TIMESTAMP)"
+    )
+    try:
+        after = _schema(db, skip_prefix="~")
+        assert set(after) - set(before) == {"operator_passkeys"}
+        assert {k: v for k, v in after.items() if k != "operator_passkeys"} == before
+        assert set(triggers_before) <= set(_triggers(db))
+        with db.engine.begin() as connection:
+            connection.execute(insert, {"id": "p1", "cid": b"cred-1", "pk": b"key-1"})
+            connection.execute(text(
+                "UPDATE operator_passkeys SET label = 'Laptop', sign_count = 3, backed_up = false,"
+                " last_used_at = CURRENT_TIMESTAMP WHERE id = 'p1'"))  # fmt: skip
+        with pytest.raises(Exception), db.engine.begin() as connection:  # noqa: B017 - unique id
+            connection.execute(insert, {"id": "p2", "cid": b"cred-1", "pk": b"key-2"})
+        with pytest.raises(Exception), db.engine.begin() as connection:  # noqa: B017 - algorithm
+            connection.execute(text(
+                "INSERT INTO operator_passkeys (id, operator_id, credential_id, public_key, alg,"
+                " sign_count, backup_eligible, backed_up, label, created_at) VALUES ('p3', 'op1', :c,"
+                " :k, -65535, 0, false, false, 'x', CURRENT_TIMESTAMP)"), {"c": b"c3", "k": b"k3"})  # fmt: skip
+        for statement in (
+            "UPDATE operator_passkeys SET public_key = :b WHERE id = 'p1'",
+            "UPDATE operator_passkeys SET credential_id = :b WHERE id = 'p1'",
+            "UPDATE operator_passkeys SET operator_id = 'op2' WHERE id = 'p1' AND :b IS NOT NULL",
+            "DELETE FROM operator_passkeys WHERE id = 'p1' AND :b IS NOT NULL",
+        ):
+            with pytest.raises(Exception), db.engine.begin() as connection:  # noqa: B017 - guard
+                connection.execute(text(statement), {"b": b"other"})
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "UPDATE operator_passkeys SET revoked_at = CURRENT_TIMESTAMP WHERE id = 'p1'"))  # fmt: skip
+        with pytest.raises(Exception), db.engine.begin() as connection:  # noqa: B017 - final
+            connection.execute(
+                text("UPDATE operator_passkeys SET revoked_at = NULL WHERE id = 'p1'")
+            )
+    finally:
+        db.engine.dispose()
+    with pytest.raises(ValueError, match="MAQ_ALLOW_DROP_OPERATOR_PASSKEYS=1"):
+        command.downgrade(config, "0017_scheduler_context")
+    monkeypatch.setenv("MAQ_ALLOW_DROP_OPERATOR_PASSKEYS", "1")
+    command.downgrade(config, "0017_scheduler_context")
+    db = Database(db_url)
+    try:
+        assert _schema(db, skip_prefix="~") == before
+        assert _triggers(db) == triggers_before
+    finally:
+        db.engine.dispose()
+
+
 def test_0018_adds_append_only_promotion_tables_and_changes_nothing_else(
     db_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -649,7 +720,7 @@ def test_0018_adds_append_only_promotion_tables_and_changes_nothing_else(
     from sqlalchemy.exc import DatabaseError, IntegrityError
 
     config = alembic_config(db_url)
-    command.upgrade(config, "0017_scheduler_context")
+    command.upgrade(config, "0017a_operator_passkeys")  # 0018 is chained after 0017a
     db = Database(db_url)
     new = {"strategy_holdout_datasets", "strategy_approval_requests", "strategy_approval_decisions"}
     try:
@@ -725,14 +796,14 @@ def test_0018_adds_append_only_promotion_tables_and_changes_nothing_else(
         db.engine.dispose()
     monkeypatch.delenv("MAQ_ALLOW_DROP_STRATEGY_PROMOTION", raising=False)
     with pytest.raises(ValueError, match="holds 1, strategy_approval_requests 1"):
-        command.downgrade(config, "0017_scheduler_context")
+        command.downgrade(config, "0017a_operator_passkeys")
     monkeypatch.setenv("MAQ_ALLOW_DROP_STRATEGY_PROMOTION", "1+1+0")
     with pytest.raises(
         ValueError, match="confirm with MAQ_ALLOW_DROP_STRATEGY_PROMOTION=1\\+1\\+1"
     ):
-        command.downgrade(config, "0017_scheduler_context")
+        command.downgrade(config, "0017a_operator_passkeys")
     monkeypatch.setenv("MAQ_ALLOW_DROP_STRATEGY_PROMOTION", "1+1+1")
-    command.downgrade(config, "0017_scheduler_context")
+    command.downgrade(config, "0017a_operator_passkeys")
     db = Database(db_url)
     try:
         assert _schema(db, skip_prefix="~") == before

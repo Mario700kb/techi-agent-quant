@@ -3,7 +3,8 @@ import { LanguageScope } from "./preferences";
 import { BrandMark } from "../components/BrandMark";
 // Operator sign-in for the dashboard (Phase 3.2a / M5, ADR-0015 §1-3).
 //
-// password -> TOTP (or a single-use recovery code) -> full session. An operator without TOTP
+// password -> TOTP (or a single-use recovery code) -> full session, or (OD-36 A) one passkey with
+// Face ID / Touch ID / Windows Hello / a security key on the passkey origin. An operator without TOTP
 // gets an enrolment-only session: the authenticator secret is shown ONCE, a code confirms it,
 // and ten recovery codes are shown ONCE. The session cookie is HttpOnly; the CSRF token lives
 // only in memory (client.ts). There is no "remember me", no password reset by e-mail and no
@@ -13,6 +14,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { LogOut, ShieldAlert } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, auth, setCsrfToken, setUnauthorizedHandler, type SessionInfo } from "../api/client";
+import { cancelled, getPasskey, passkeysUsableHere } from "./webauthn";
 
 type Phase =
   | { kind: "checking" }
@@ -48,6 +50,8 @@ const MESSAGES: Record<string, string> = {
   invalid_code: "That code was not accepted.",
   invalid_pre_auth: "The sign-in attempt expired. Start again.",
   rate_limited: "Too many attempts. Wait a little and try again.",
+  passkey_challenge_expired: "The passkey request expired. Try again.",
+  passkey_failed: "The passkey was not accepted. Use another passkey or sign in with the password and code.",
   enrolment_not_allowed: "Authenticator enrolment is only possible from this host or the admin network, within 24 hours of the account being created or reset. Ask for `maq-api admin reset-mfa` on the host.",
   credential_store_unavailable: "The credential store is unavailable, so authenticator codes cannot be checked. Use a recovery code.",
   auth_not_configured: "No operator account exists yet.",
@@ -60,11 +64,13 @@ function describe(error: unknown): string {
 
 export function AuthGate({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<Phase>({ kind: "checking" });
+  const [passkeyOrigin, setPasskeyOrigin] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
   const refresh = useCallback(async () => {
     try {
       const status = await auth.status();
+      setPasskeyOrigin(status.passkey_origin ?? null);
       if (!status.auth_configured) return setPhase({ kind: "not_configured" });
       if (status.stage === "none") {
         setCsrfToken(null);
@@ -115,6 +121,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
       {phase.kind === "signed_out" && (
         <PasswordStep
           message={phase.message}
+          passkeyOrigin={passkeyOrigin}
+          onSignedIn={(csrf) => {
+            setCsrfToken(csrf);
+            void refresh();
+          }}
           onTotp={(preAuthToken) => setPhase({ kind: "second_factor", preAuthToken })}
           onEnrolment={(csrf) => {
             setCsrfToken(csrf);
@@ -245,11 +256,44 @@ const plainField = "mt-2 min-h-12 w-full rounded-xl border border-[#2f3546] bg-[
 const primary = "min-h-12 w-full rounded-xl bg-[#c4523a] px-4 text-base font-medium text-white transition-colors hover:bg-[#d25e44] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2603f] disabled:opacity-50";
 const heading = "text-4xl font-bold tracking-tight";
 
-function PasswordStep({ message, onTotp, onEnrolment }: {
+function PasskeyButton({ onSignedIn, onError }: { onSignedIn: (csrf: string) => void; onError: (message: string | null) => void }) {
+  const [busy, setBusy] = useState(false);
+  const signIn = async () => {
+    setBusy(true);
+    onError(null);
+    try {
+      const options = await auth.passkeyOptions();
+      const credential = await getPasskey(options.publicKey);
+      const result = await auth.passkeyVerify(credential);
+      onSignedIn(result.csrf_token);
+    } catch (err) {
+      const failed = MESSAGES.passkey_failed ?? null;
+      if (cancelled(err)) onError(null);
+      else if (err instanceof ApiError) onError(errorCode(err) === "invalid_credentials" ? failed : describe(err));
+      else onError(failed);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <button type="button" onClick={() => void signIn()} disabled={busy}
+      className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-[#2f3546] bg-[#1d2232] px-4 text-base font-medium text-[#f4f1ee] transition-colors hover:border-[#e2603f] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2603f] disabled:opacity-50">
+      <svg viewBox="0 0 24 24" className="size-5 fill-none stroke-[#e2603f]" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21a7 7 0 0 1 11-5.7M17 11a3 3 0 1 1 2.6 4.5l-.6.5v2h-2v2h-2v-2.6l2.1-2.1A3 3 0 0 1 17 11Z" />
+      </svg>
+      <T>Sign in with a passkey</T>
+    </button>
+  );
+}
+
+function PasswordStep({ message, passkeyOrigin, onSignedIn, onTotp, onEnrolment }: {
   message?: string;
+  passkeyOrigin: string | null;
+  onSignedIn: (csrf: string) => void;
   onTotp: (preAuthToken: string) => void;
   onEnrolment: (csrf: string) => void;
 }) {
+  const passkeys = passkeysUsableHere(passkeyOrigin);
   const t = useT();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -278,6 +322,14 @@ function PasswordStep({ message, onTotp, onEnrolment }: {
         <p className="mt-2 text-base text-[#a39e99]"><T>Sign in to your operator account to continue.</T></p>
       </div>
       {message && <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-300"><T>{message}</T></p>}
+      {passkeys && (
+        <>
+          <PasskeyButton onSignedIn={onSignedIn} onError={setError} />
+          <p className="flex items-center gap-3 text-sm text-[#8f8a85]" aria-hidden>
+            <span className="h-px flex-1 bg-[#2f3546]" /><T>or with the password and code</T><span className="h-px flex-1 bg-[#2f3546]" />
+          </p>
+        </>
+      )}
       <Field label={<T>Username</T>} icon={USER_ICON}>
         <input className={field} autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
       </Field>

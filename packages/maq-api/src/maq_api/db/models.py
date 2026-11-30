@@ -501,6 +501,32 @@ class OperatorRecoveryCode(Base):
     used_at: Mapped[datetime | None]
 
 
+class OperatorPasskey(Base):
+    """A WebAuthn credential (passkey) of an operator (OD-36 A; migration 0017a).
+
+    Public key material only (no secret, no KEK). Rows are never deleted: a removal sets
+    ``revoked_at`` (database trigger: identity and key columns never change, a revocation is final).
+    """
+
+    __tablename__ = "operator_passkeys"
+    __table_args__ = (Index("ix_operator_passkeys_operator", "operator_id"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    operator_id: Mapped[str] = mapped_column(String(64), ForeignKey("operators.id"))
+    credential_id: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary)  # COSE key as the authenticator sent it
+    alg: Mapped[int] = mapped_column(Integer)
+    sign_count: Mapped[int] = mapped_column(BigInteger, default=0)
+    backup_eligible: Mapped[bool] = mapped_column(Boolean, default=False)
+    backed_up: Mapped[bool] = mapped_column(Boolean, default=False)
+    aaguid: Mapped[str | None] = mapped_column(String(36))
+    transports: Mapped[str | None] = mapped_column(String(128))
+    label: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    last_used_at: Mapped[datetime | None]
+    revoked_at: Mapped[datetime | None]
+
+
 class Credential(Base):
     """An encrypted secret (AES-256-GCM; ADR-0015 §9). There is no plaintext column."""
 

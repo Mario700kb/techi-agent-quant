@@ -76,6 +76,7 @@ import type { AiCostSummary, CostModelsView, LabCreated, LabForm, LabOptions, La
   ConfigKindsView,
   ConfigVersionView,
 } from "./types";
+import type { CreationOptionsJson, CredentialJson, RequestOptionsJson } from "../lib/webauthn";
 
 export const API_BASE = "/api/v1";
 
@@ -177,7 +178,7 @@ const get = <T>(path: string, params?: Params): Promise<T> => {
   return promise;
 };
 
-export interface AuthStatus { auth_configured: boolean; stage: "none" | "enrolment" | "full" }
+export interface AuthStatus { auth_configured: boolean; stage: "none" | "enrolment" | "full"; passkey_origin?: string | null }
 export interface OperatorInfo { username: string; role: string; totp_enrolled: boolean }
 export interface SessionInfo {
   stage: "enrolment" | "full";
@@ -192,6 +193,16 @@ export interface SessionInfo {
 export interface LoginResult { stage: "totp" | "enrolment"; pre_auth_token?: string; csrf_token?: string }
 export interface SignedIn { stage: "full"; csrf_token: string; operator: OperatorInfo; recovery_codes_remaining?: number; recovery_codes?: string[] }
 export interface Enrolment { otpauth_uri: string; secret: string }
+export interface PasskeyView {
+  id: string;
+  label: string;
+  created_at: string | null;
+  last_used_at: string | null;
+  synced: boolean;
+  backup_eligible: boolean;
+  transports: string[];
+}
+export interface PasskeyList { passkeys: PasskeyView[]; limit: number; rp_id: string | null; origin: string | null }
 
 export const auth = {
   status: () => request<AuthStatus>("GET", "/auth/status"),
@@ -202,6 +213,17 @@ export const auth = {
   enrol: () => request<Enrolment>("POST", "/auth/totp/enrol"),
   confirmEnrolment: (code: string) => request<SignedIn>("POST", "/auth/totp/enrol/confirm", undefined, { code }),
   logout: () => request<{ stage: string }>("POST", "/auth/logout"),
+  // OD-36 A: passkeys. Sign-in is public; register / revoke need a fresh password + TOTP.
+  passkeyOptions: () => request<{ publicKey: RequestOptionsJson }>("POST", "/auth/passkey/options"),
+  passkeyVerify: (credential: CredentialJson) => request<SignedIn>("POST", "/auth/passkey/verify", undefined, { credential }),
+  passkeys: () => request<PasskeyList>("GET", "/auth/passkeys"),
+  passkeyRegisterOptions: (reauth: Reauth) =>
+    request<{ handle: string; publicKey: CreationOptionsJson }>("POST", "/auth/passkeys/register/options", undefined, reauth),
+  passkeyRegister: (handle: string, label: string, credential: CredentialJson) =>
+    request<PasskeyView>("POST", "/auth/passkeys/register", undefined, { handle, label, credential }),
+  passkeyRename: (id: string, label: string) => request<PasskeyView>("PUT", `/auth/passkeys/${encodeURIComponent(id)}`, undefined, { label }),
+  passkeyRevoke: (id: string, reauth: Reauth) =>
+    request<{ revoked: string }>("POST", `/auth/passkeys/${encodeURIComponent(id)}/revoke`, undefined, reauth),
 };
 
 export const api = {

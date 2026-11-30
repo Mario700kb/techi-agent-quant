@@ -154,7 +154,8 @@ def test_apply_dry_run_and_execute_never_put_the_password_on_a_command_line(tmp_
 
 REFUSED_PREFIXES = ("TRUNCATE", "ALTER TABLE", "CREATE TABLE", "UPDATE factory_trials",
                     "DELETE FROM config_audit", "UPDATE alembic", "UPDATE factory_campaigns",
-                    "DELETE FROM config_versions")  # fmt: skip
+                    "DELETE FROM config_versions", "DELETE FROM operator_passkeys",
+                    "UPDATE operator_passkeys SET public_key")  # fmt: skip
 
 
 def test_verify_maps_allowed_and_refused_probes() -> None:
@@ -193,6 +194,23 @@ def test_catalog_findings_catch_every_breach() -> None:
     problems = dbroles.catalog_findings(facts, tables)
     assert len(problems) == 12, problems
     assert dbroles.catalog_findings({}, tables) == ["role missing"]
+
+
+def test_passkey_table_is_no_delete_and_column_limited() -> None:
+    """OD-36 A: no DELETE and UPDATE of the mutable columns only, applied only when 0017a exists."""
+    import json
+
+    sql = dbroles.apply_sql("techi_app", None, ["config_audit_events"], "techi")
+    assert "to_regclass(''public.operator_passkeys'')" not in sql  # quoted once, inside DO
+    assert "to_regclass('public.operator_passkeys') IS NOT NULL" in sql
+    assert "EXECUTE 'REVOKE DELETE ON operator_passkeys FROM techi_app;'" in sql
+    assert ("REVOKE UPDATE ON operator_passkeys FROM techi_app; GRANT UPDATE (label, sign_count, "
+            "backed_up, last_used_at, revoked_at) ON operator_passkeys TO techi_app;") in sql  # fmt: skip
+    facts = json.loads(GOOD_FACTS)
+    facts.update(deletable=["operator_passkeys"],
+                 updatable_columns=["operator_passkeys.sign_count", "operator_passkeys.public_key"])  # fmt: skip
+    assert dbroles.catalog_findings(facts, []) == [
+        "DELETE allowed on operator_passkeys", "UPDATE allowed on operator_passkeys.public_key"]  # fmt: skip
 
 
 def test_revert_refuses_while_connected(capsys: pytest.CaptureFixture[str]) -> None:

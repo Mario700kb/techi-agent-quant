@@ -5,6 +5,10 @@
     admin reset-mfa --username NAME     removes TOTP + recovery codes, revokes every session,
                                         opens a new 24 h enrolment window; audited CRITICAL
     admin reset-password --username NAME  prompted; revokes every session; audited CRITICAL
+    admin unlock --username NAME        ends a running sign-in lockout (no password, factor or
+                                        session changes); audited
+    admin revoke-passkeys --username NAME  revokes every passkey (lost or compromised device;
+                                        OD-36 A); audited CRITICAL. reset-mfa also revokes them
     admin list
     admin enrol-totp --username NAME    host-side TOTP enrolment (R5-D P1-3). PREPARED, NOT
                                         ACTIVATED: refuses (exit 3) while
@@ -44,7 +48,14 @@ EXIT_BLOCKED = 3
 def add_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     admin = sub.add_parser("admin", help="operator accounts (host only)")
     actions = admin.add_subparsers(dest="action", required=True)
-    for name in ("create", "reset-mfa", "reset-password", "enrol-totp"):
+    for name in (
+        "create",
+        "reset-mfa",
+        "reset-password",
+        "enrol-totp",
+        "unlock",
+        "revoke-passkeys",
+    ):
         action = actions.add_parser(name)
         action.add_argument("--username", required=True)
     actions.add_parser("list")
@@ -93,6 +104,12 @@ def run(args: argparse.Namespace, settings: ApiSettings, *, prompt: Prompt = get
             elif args.action == "reset-password":
                 op = service.reset_password(db, args.username, _new_password(prompt))
                 out(f"password of {op.username} changed; every session revoked.")
+            elif args.action == "unlock":
+                op = service.unlock(db, args.username)
+                out(f"sign-in lockout of {op.username} cleared; nothing else changed.")
+            elif args.action == "revoke-passkeys":
+                count = service.revoke_passkeys_host(db, args.username)
+                out(f"{count} passkey(s) of {args.username} revoked; password + TOTP still works.")
         return 0
     except AuthError as error:
         if error.delay:

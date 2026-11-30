@@ -397,7 +397,7 @@ def test_the_routes_are_classified_as_read_and_configure() -> None:
     assert ROUTE_PERMISSIONS[("GET", STATUS)] is Permission.READ
     assert ROUTE_PERMISSIONS[("POST", ASSIGN)] is Permission.CONFIGURE
     assert ("POST", ASSIGN) in ALLOWED_WRITE_ROUTES
-    assert len(PUBLIC_ROUTES) == 4
+    assert len(PUBLIC_ROUTES) == 6
 
 
 # --------------------------------------------------------------------------- v03.4.7: codes, F-03, R-1
