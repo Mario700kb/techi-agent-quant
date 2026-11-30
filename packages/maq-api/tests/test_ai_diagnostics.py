@@ -447,3 +447,14 @@ def test_snapshot_status_and_strict_learning_gate(client: TestClient) -> None:
          "closed_at": "2026-11-20T11:00:00+00:00", "learning_eligible": True},
         {**gate["records"][0], "trade_id": "y", "entry_price": 2400.0}]}  # fmt: skip
     assert learning.ingest(forged)["excluded"] == {"protected_window": 1, "price_level_present": 1}
+
+
+def test_request_handlers_are_bounded_so_the_pool_cannot_deadlock(make_client: Any) -> None:
+    """Incident 2026-11-30: at most ``request_threads`` sync handlers run at once (default 6)."""
+    import anyio.to_thread
+
+    client = make_client()
+    portal = getattr(client, "portal", None)
+    assert portal is not None, "the test client must run the lifespan"
+    tokens = portal.call(lambda: anyio.to_thread.current_default_thread_limiter().total_tokens)
+    assert tokens == client.app.state.context.settings.request_threads == 6  # type: ignore[attr-defined]
