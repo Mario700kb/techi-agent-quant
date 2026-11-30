@@ -3277,4 +3277,13 @@ export const SQ: Record<string, string> = {
   "Evaluation epochs": "Epokat e vlerësimit",
   "Release, fusion configuration and AI profile of the runs (OD-23). Compare epochs, not the mixed total.": "Versioni, konfigurimi i fusion-it dhe profili AI i analizave (OD-23). Krahasoni epokat, jo totalin e përzier.",
   "Epoch": "Epoka",
+  "Signal frequency": "Frekuenca e sinjaleve",
+  "Every real analysis run in the period, with or without a PAPER trade.": "Çdo analizë reale në periudhë, me ose pa tregtim PAPER.",
+  "Ensemble BUY / SELL / HOLD": "Ansambli BUY / SELL / HOLD",
+  "HOLD share": "Pjesa HOLD",
+  "Directional decisions opened in PAPER": "Vendime me drejtim të hapura në PAPER",
+  "{n} of {m}": "{n} nga {m}",
+  "All agents said HOLD": "Të gjithë agjentët thanë HOLD",
+  "Regime disagreement": "Mospajtim për regjimin",
+  "Score below the threshold": "Pikët nën prag",
 };

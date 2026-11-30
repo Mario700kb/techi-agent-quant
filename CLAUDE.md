@@ -539,6 +539,12 @@ code reads, add it to the schema too.
 - Epochs (OD-23 A) = release + fusion config sha + AI profile version from run provenance. Trades opened on or after
   `PROTECTED_FROM` (2026-08-10, OD-06 A) are monitoring only: the evidence export (`techi-ai-evidence/1`, no price
   levels) marks them `learning_eligible: false` until OD-07. Agents test with synthetic fixtures only.
+- `maq_api.intelligence` (offline, never imported by the live path): `counterfactual` (horizons 5..240 min, MFE/MAE,
+  stop-first on ambiguous bars, spread/slippage/commission; bar spread never a cost), `prompts_v2` (experimental
+  `techi-prompt-v2-exp.1`, roles trend/breakout/mean_reversion/risk, mandatory `hold_reason`), `shadow` (arm A = current
+  answers + live fusion, arm B = V2 roles + pre-declared role fusion). CLI `maq-api a7 counterfactual|shadow|prompts`
+  reads a dataset file only. `check_data_access`: synthetic always; `authorized_dev` only with a reference and before
+  2026-08-10; the protected window stays closed while `FORWARD_DATA_POLICY` is None (OD-07); refusal = exit 3.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

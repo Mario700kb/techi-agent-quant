@@ -2253,6 +2253,7 @@ export interface DiagActivity {
   median_latency_ms: number | null;
   cost_usd: number;
 }
+export interface DiagMix { runs: number; buy: number; sell: number; hold: number; hold_share: number | null }
 export interface DiagPair {
   agents: string[];
   runs_both_answered: number;
@@ -2269,6 +2270,16 @@ export interface AiDiagnostics {
   summary: DiagOutcome;
   agents: DiagAgent[];
   activity: DiagActivity[];
+  frequency: {
+    fused: DiagMix;
+    hold_reasons: Record<string, number>;
+    directional_decisions: number;
+    opened_paper: number;
+    conversion_rate: number | null;
+    agents: Array<{ agent_id: string; outputs: number; buy: number; sell: number; hold: number; failed: number; hold_share: number | null }>;
+    by_epoch: Array<DiagMix & { epoch: string }>;
+    runs_considered: number;
+  };
   pairwise: DiagPair[];
   consensus: {
     by_aligned_agents: Array<DiagOutcome & { aligned_agents: number }>;

@@ -31,6 +31,7 @@ import json
 import os
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from maq_api.secret_files import SettingsError
@@ -81,6 +82,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     state.add_argument("action", choices=["snapshot"])
     state.add_argument("--state-dir", help="the state directory (default: MAQ_STATE_DIR)")
     state.add_argument("--out", required=True, help="snapshot: an existing private directory")
+    a7 = sub.add_parser(
+        "a7",
+        help="A7 offline intelligence: counterfactual, shadow A/B, V2 prompts (no DB, no AI call)",
+    )
+    a7.add_argument("action", choices=["counterfactual", "shadow", "prompts"])
+    a7.add_argument("--input", type=Path, help="counterfactual/shadow: the dataset JSON file")
+    a7.add_argument(
+        "--fusion-config", type=Path, help="shadow: fusion_config.yaml (default: config/)"
+    )
+    a7.add_argument("--out", type=Path, help="write the report here instead of stdout")
     factory = sub.add_parser(
         "factory", help="Strategy Factory evidence (host only; reads files on stdin)"
     )
@@ -216,6 +227,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="holdout-evaluate --execute: repeat the exact version id (the one-time evaluation is irreversible)",
     )
     args = parser.parse_args(argv)
+    if args.command == "a7":  # offline: no settings, no database
+        return _a7(args)
 
     from maq_api import logging_setup
 
@@ -1114,3 +1127,43 @@ def _db_downgrade(args: argparse.Namespace, settings: ApiSettings) -> int:
         return 2
     finally:
         database.dispose()
+
+
+def _a7(args: argparse.Namespace) -> int:
+    """A7 offline tools; refused data (hold-out, no authorization) exit 3 (BLOCKED)."""
+    import json as _json
+
+    from maq_api.intelligence import prompts_v2, shadow
+    from maq_api.intelligence.counterfactual import DataGateClosed
+
+    if args.action == "prompts":
+        report: dict[str, Any] = {
+            "prompt_set": prompts_v2.PROMPT_SET, "fingerprint": prompts_v2.fingerprint(),
+            "live": False, "roles": {r: {"system_prompt": prompts_v2.system_prompt(r),
+                                         "schema": prompts_v2.output_schema(r)}
+                                     for r in prompts_v2.ROLES},
+        }  # fmt: skip
+    else:
+        if args.input is None:
+            print("maq-api a7: --input is required", file=sys.stderr)
+            return 2
+        dataset = _json.loads(args.input.read_text(encoding="utf-8"))
+        try:
+            if args.action == "counterfactual":
+                report = shadow.counterfactual_batch(dataset)
+            else:
+                from maq_core.paths import project_root
+
+                root = str(project_root(dict(os.environ)))
+                config = args.fusion_config or Path(root) / "config" / "fusion_config.yaml"
+                fuse, sha = shadow.live_fusion(root, str(config))
+                report = shadow.shadow_compare(dataset, fuse, fusion_sha256=sha)
+        except DataGateClosed as error:
+            print(f"maq-api a7: BLOCKED: {error}", file=sys.stderr)
+            return 3
+    text = _json.dumps(report, indent=2, sort_keys=True, default=str)
+    if args.out:
+        args.out.write_text(text + "\n", encoding="utf-8")
+    else:
+        print(text)
+    return 0

@@ -336,6 +336,77 @@ def pairwise_agreement(session: Session, *, since: datetime | None = None,
     ]  # fmt: skip
 
 
+def fused_hold_reason(fusion: FusionDecision) -> str:
+    """Why the ensemble said HOLD, from what the fusion recorded (no recomputation)."""
+    details = fusion.details or {}
+    if fusion.regime_ok is False:
+        return "regime_disagreement"
+    if (details.get("quorum") or {}).get("ok") is False:
+        return "quorum_not_met"
+    counts = details.get("counts") or {}
+    if not counts.get("BUY") and not counts.get("SELL"):
+        return "all_agents_hold"
+    return "below_threshold"
+
+
+def signal_frequency(session: Session, *, since: datetime | None = None,
+                     limit: int = 20000) -> dict[str, Any]:  # fmt: skip
+    """BUY / SELL / HOLD over every real analysis run (traded or not): the ensemble's decision, why
+    it held, how many directional decisions became a PAPER trade, and each agent's own mix."""
+    query = (
+        select(FusionDecision, AnalysisRun.provenance, AnalysisRun.id)
+        .join(AnalysisRun, AnalysisRun.id == FusionDecision.run_id)
+        .where(AnalysisRun.simulated.is_(False))
+    )
+    if since is not None:
+        query = query.where(AnalysisRun.started_at >= since)
+    rows = session.execute(query.order_by(AnalysisRun.started_at.desc()).limit(limit)).all()
+    traded = set(
+        session.scalars(
+            select(SignalPaperTrade.run_id).where(
+                SignalPaperTrade.run_id.in_([run_id for _, _, run_id in rows])
+            )
+        )
+    ) if rows else set()  # fmt: skip
+    fused: Counter[str] = Counter()
+    reasons: Counter[str] = Counter()
+    by_epoch: dict[str, Counter[str]] = defaultdict(Counter)
+    directional = opened = 0
+    for fusion, provenance, run_id in rows:
+        action = fusion.action if fusion.action in ("BUY", "SELL") else "HOLD"
+        fused[action] += 1
+        by_epoch[epoch_of(provenance)][action] += 1
+        if action == "HOLD":
+            reasons[fused_hold_reason(fusion)] += 1
+        else:
+            directional += 1
+            opened += int(run_id in traded)
+    total = sum(fused.values())
+
+    def mix(counts: Counter[str]) -> dict[str, Any]:
+        n = sum(counts.values())
+        return {"runs": n, **{a.lower(): counts.get(a, 0) for a in ("BUY", "SELL", "HOLD")},
+                "hold_share": round(counts.get("HOLD", 0) / n, 4) if n else None}  # fmt: skip
+
+    agents = []
+    for row in agent_activity(session, since=since, limit=limit):
+        answered = row["buy"] + row["sell"] + row["hold"]
+        agents.append({"agent_id": row["agent_id"], "outputs": row["outputs"],
+                       "buy": row["buy"], "sell": row["sell"], "hold": row["hold"],
+                       "failed": row["outputs"] - answered,
+                       "hold_share": round(row["hold"] / answered, 4) if answered else None})  # fmt: skip
+    return {
+        "fused": mix(fused),
+        "hold_reasons": dict(reasons.most_common()),
+        "directional_decisions": directional,
+        "opened_paper": opened,
+        "conversion_rate": round(opened / directional, 4) if directional else None,
+        "agents": agents,
+        "by_epoch": [{"epoch": key, **mix(counts)} for key, counts in by_epoch.items()],
+        "runs_considered": total,
+    }
+
+
 def consensus(cases: Sequence[Case]) -> dict[str, Any]:
     """Outcome by how many agents backed the trade and whether any agent voted against it."""
     by_count: dict[int, list[Case]] = defaultdict(list)
@@ -459,6 +530,7 @@ def diagnostics(
         "summary": outcome(cases),
         "agents": agent_performance(cases),
         "activity": agent_activity(session, since=since),
+        "frequency": signal_frequency(session, since=since),
         "pairwise": pairwise_agreement(session, since=since),
         "consensus": consensus(cases),
         "calibration": calibration(cases),

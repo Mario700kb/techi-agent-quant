@@ -775,7 +775,23 @@
     },
     "engine": "mt5",
     "epochs": [],
-    "generated_at": "2026-11-30T15:07:32.546178+00:00",
+    "frequency": {
+      "agents": [],
+      "by_epoch": [],
+      "conversion_rate": null,
+      "directional_decisions": 0,
+      "fused": {
+        "buy": 0,
+        "hold": 0,
+        "hold_share": null,
+        "runs": 0,
+        "sell": 0
+      },
+      "hold_reasons": {},
+      "opened_paper": 0,
+      "runs_considered": 0
+    },
+    "generated_at": "2026-11-30T15:26:33.397790+00:00",
     "pairwise": [],
     "plan": {
       "entry": {
@@ -928,7 +944,7 @@
       "detail": null,
       "last": null,
       "operation": null,
-      "since": "2026-11-30T15:07:32.098164+00:00",
+      "since": "2026-11-30T15:26:32.877847+00:00",
       "started_at": null,
       "state": "idle"
     },
@@ -1045,7 +1061,7 @@
           "analysis:claude",
           "research_generator"
         ],
-        "updated_at": "2026-11-30T15:07:32.216406+00:00",
+        "updated_at": "2026-11-30T15:26:33.001309+00:00",
         "version": 1
       },
       {
@@ -1117,7 +1133,7 @@
           "analysis:claude",
           "research_generator"
         ],
-        "updated_at": "2026-11-30T15:07:32.220023+00:00",
+        "updated_at": "2026-11-30T15:26:33.004983+00:00",
         "version": 1
       },
       {
@@ -1182,7 +1198,7 @@
         "roles": [
           "analysis:claude"
         ],
-        "updated_at": "2026-11-30T15:07:32.221992+00:00",
+        "updated_at": "2026-11-30T15:26:33.007414+00:00",
         "version": 1
       },
       {
@@ -1234,7 +1250,7 @@
         "roles": [
           "analysis:deepseek"
         ],
-        "updated_at": "2026-11-30T15:07:32.223686+00:00",
+        "updated_at": "2026-11-30T15:26:33.009423+00:00",
         "version": 1
       },
       {
@@ -1299,7 +1315,7 @@
         "roles": [
           "analysis:deepseek"
         ],
-        "updated_at": "2026-11-30T15:07:32.225127+00:00",
+        "updated_at": "2026-11-30T15:26:33.011393+00:00",
         "version": 1
       },
       {
@@ -1364,7 +1380,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-11-30T15:07:32.226479+00:00",
+        "updated_at": "2026-11-30T15:26:33.013264+00:00",
         "version": 1
       },
       {
@@ -1429,7 +1445,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-11-30T15:07:32.228067+00:00",
+        "updated_at": "2026-11-30T15:26:33.015163+00:00",
         "version": 1
       },
       {
@@ -1494,7 +1510,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-11-30T15:07:32.229654+00:00",
+        "updated_at": "2026-11-30T15:26:33.017120+00:00",
         "version": 1
       },
       {
@@ -1559,7 +1575,7 @@
         "roles": [
           "analysis:gpt"
         ],
-        "updated_at": "2026-11-30T15:07:32.231039+00:00",
+        "updated_at": "2026-11-30T15:26:33.018949+00:00",
         "version": 1
       }
     ],
@@ -1832,7 +1848,7 @@
             },
             "style": "imported"
           },
-          "created_at": "2026-11-30T15:07:32.235024+00:00",
+          "created_at": "2026-11-30T15:26:33.023665+00:00",
           "created_by": null,
           "decided_at": null,
           "decided_by": null,
@@ -1847,7 +1863,7 @@
         "latest_version": 1,
         "live_version": 1,
         "pending_versions": [],
-        "updated_at": "2026-11-30T15:07:32.235024+00:00",
+        "updated_at": "2026-11-30T15:26:33.023665+00:00",
         "versions": 1
       }
     ],
@@ -1857,12 +1873,12 @@
         "key": "analysis-system",
         "latest_version": 1,
         "pending_versions": [],
-        "updated_at": "2026-11-30T15:07:32.233415+00:00",
+        "updated_at": "2026-11-30T15:26:33.022041+00:00",
         "versions": 1,
         "versions_list": [
           {
             "chars": 2484,
-            "created_at": "2026-11-30T15:07:32.233415+00:00",
+            "created_at": "2026-11-30T15:26:33.022041+00:00",
             "created_by": null,
             "decided_at": null,
             "decided_by": null,
@@ -1887,9 +1903,9 @@
         "profile": "current-imported",
         "version": 1
       },
-      "created_at": "2026-11-30T15:07:32.236322+00:00",
+      "created_at": "2026-11-30T15:26:33.025728+00:00",
       "created_by": null,
-      "decided_at": "2026-11-30T15:07:32.237285+00:00",
+      "decided_at": "2026-11-30T15:26:33.027298+00:00",
       "decided_by": null,
       "key": "live",
       "kind": "ai_profile_selection",
@@ -2014,7 +2030,7 @@
       "detail": null,
       "last": null,
       "operation": null,
-      "since": "2026-11-30T15:07:32.098164+00:00",
+      "since": "2026-11-30T15:26:32.877847+00:00",
       "started_at": null,
       "state": "idle"
     }
@@ -2028,7 +2044,7 @@
             "key": "claude.claude-fable-5-2",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T15:07:32.216406+00:00",
+            "updated_at": "2026-11-30T15:26:33.001309+00:00",
             "versions": 1
           },
           {
@@ -2036,7 +2052,7 @@
             "key": "claude.claude-opus-5-5",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T15:07:32.220023+00:00",
+            "updated_at": "2026-11-30T15:26:33.004983+00:00",
             "versions": 1
           },
           {
@@ -2044,7 +2060,7 @@
             "key": "claude.claude-sonnet-5-5",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T15:07:32.221992+00:00",
+            "updated_at": "2026-11-30T15:26:33.007414+00:00",
             "versions": 1
           },
           {
@@ -2052,7 +2068,7 @@
             "key": "deepseek.deepseek-ai_deepseek-v3.2",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T15:07:32.223686+00:00",
+            "updated_at": "2026-11-30T15:26:33.009423+00:00",
             "versions": 1
           },
           {
@@ -2060,7 +2076,7 @@
             "key": "deepseek.deepseek-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T15:07:32.225127+00:00",
+            "updated_at": "2026-11-30T15:26:33.011393+00:00",
             "versions": 1
           },
           {
@@ -2068,7 +2084,7 @@
             "key": "gemini.gemini-2.5-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T15:07:32.226479+00:00",
+            "updated_at": "2026-11-30T15:26:33.013264+00:00",
             "versions": 1
           },
           {
@@ -2076,7 +2092,7 @@
             "key": "gemini.gemini-3.8-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T15:07:32.228067+00:00",
+            "updated_at": "2026-11-30T15:26:33.015163+00:00",
             "versions": 1
           },
           {
@@ -2084,7 +2100,7 @@
             "key": "gemini.gemini-4-hydrogen",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T15:07:32.229654+00:00",
+            "updated_at": "2026-11-30T15:26:33.017120+00:00",
             "versions": 1
           },
           {
@@ -2092,7 +2108,7 @@
             "key": "gpt.gpt-6.1-terra",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T15:07:32.231039+00:00",
+            "updated_at": "2026-11-30T15:26:33.018949+00:00",
             "versions": 1
           }
         ],
@@ -2107,7 +2123,7 @@
             "key": "current-imported",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T15:07:32.235024+00:00",
+            "updated_at": "2026-11-30T15:26:33.023665+00:00",
             "versions": 1
           }
         ],
@@ -2122,7 +2138,7 @@
             "key": "live",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T15:07:32.236322+00:00",
+            "updated_at": "2026-11-30T15:26:33.025728+00:00",
             "versions": 1
           }
         ],
@@ -2137,7 +2153,7 @@
             "key": "analysis-system",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T15:07:32.233415+00:00",
+            "updated_at": "2026-11-30T15:26:33.022041+00:00",
             "versions": 1
           }
         ],
@@ -2365,7 +2381,7 @@
     "symbols": {}
   },
   "crypto/ticks": {
-    "observed_at": "2026-11-30T15:07:32.523235Z",
+    "observed_at": "2026-11-30T15:26:33.370036Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -2407,7 +2423,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-30T15:07:32.260600Z"
+      "ts": "2026-11-30T15:26:33.052966Z"
     }
   ],
   "events/engine": {
@@ -2701,7 +2717,7 @@
     "configured": false,
     "endpoint_transport": "refused",
     "passed": false,
-    "ran_at": "2026-11-30T15:07:32.678516Z",
+    "ran_at": "2026-11-30T15:26:33.533383Z",
     "steps": [
       {
         "detail": "set MAQ_GATEWAY_URL and MAQ_GATEWAY_TOKEN",
@@ -2731,7 +2747,7 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-30T15:07:32.362691Z",
+        "checked_at": "2026-11-30T15:26:33.180612Z",
         "detail": "maq-api, uptime 0s",
         "detail_msg": {
           "code": "health.backend_uptime",
@@ -2744,10 +2760,10 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-30T15:07:32.362691Z",
+        "checked_at": "2026-11-30T15:26:33.180612Z",
         "detail": "sqlite",
         "detail_msg": null,
-        "latency_ms": 0.07837498560547829,
+        "latency_ms": 0.09024998871609569,
         "name": "database",
         "state": "ok"
       },
@@ -2760,7 +2776,7 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-30T15:07:32.362691Z",
+        "checked_at": "2026-11-30T15:26:33.180612Z",
         "detail": "config/ is valid",
         "detail_msg": {
           "code": "health.config_valid",
@@ -2773,7 +2789,7 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-30T15:07:32.362691Z",
+        "checked_at": "2026-11-30T15:26:33.180612Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "detail_msg": {
           "code": "health.execution_disabled",
@@ -2881,9 +2897,9 @@
     "restart_required": null,
     "schema_head": "0018_strategy_promotion",
     "schema_revision": "0018_strategy_promotion",
-    "started_at": "2026-11-30T15:07:32.073261Z",
+    "started_at": "2026-11-30T15:26:32.852561Z",
     "status": "ok",
-    "uptime_seconds": 0.289428,
+    "uptime_seconds": 0.328049,
     "version": "0.1.0"
   },
   "instruments/analysed": [],
@@ -3201,7 +3217,7 @@
     }
   ],
   "market/ticks": {
-    "observed_at": "2026-11-30T15:07:32.441013Z",
+    "observed_at": "2026-11-30T15:26:33.268291Z",
     "origin": "unavailable",
     "state": "not_configured",
     "ticks": [
@@ -3305,7 +3321,7 @@
         "detail": null,
         "last": null,
         "operation": null,
-        "since": "2026-11-30T15:07:32.098164+00:00",
+        "since": "2026-11-30T15:26:32.877847+00:00",
         "started_at": null,
         "state": "idle"
       },
@@ -3358,7 +3374,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-30T15:07:32.356636Z",
+    "generated_at": "2026-11-30T15:26:33.174123Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -3400,13 +3416,13 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-30T15:07:32.260600Z"
+        "ts": "2026-11-30T15:26:33.052966Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-30T15:07:32.355118Z",
+        "checked_at": "2026-11-30T15:26:33.171748Z",
         "detail": "maq-api, uptime 0s",
         "detail_msg": {
           "code": "health.backend_uptime",
@@ -3419,10 +3435,10 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-30T15:07:32.355118Z",
+        "checked_at": "2026-11-30T15:26:33.171748Z",
         "detail": "sqlite",
         "detail_msg": null,
-        "latency_ms": 0.8627080242149532,
+        "latency_ms": 1.1705419747158885,
         "name": "database",
         "state": "ok"
       },
@@ -3435,7 +3451,7 @@
         "state": "not_configured"
       },
       {
-        "checked_at": "2026-11-30T15:07:32.355118Z",
+        "checked_at": "2026-11-30T15:26:33.171748Z",
         "detail": "config/ is valid",
         "detail_msg": {
           "code": "health.config_valid",
@@ -3448,7 +3464,7 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-30T15:07:32.355118Z",
+        "checked_at": "2026-11-30T15:26:33.171748Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "detail_msg": {
           "code": "health.execution_disabled",
@@ -3777,9 +3793,9 @@
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-11-30T15:07:32.473775Z",
+    "generated_at": "2026-11-30T15:26:33.308538Z",
     "restart_required": null,
-    "started_at": "2026-11-30T15:07:32.073261Z",
+    "started_at": "2026-11-30T15:26:32.852561Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -3825,7 +3841,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.400514
+    "uptime_seconds": 0.455977
   },
   "scheduler": {
     "applied_profile": null,
@@ -3901,7 +3917,7 @@
         "code": "schedule_off"
       }
     ],
-    "now": "2026-11-30T15:07:32.659600+00:00",
+    "now": "2026-11-30T15:26:33.515144+00:00",
     "paid_analysis_enabled": false,
     "profiles": [
       {
@@ -4044,9 +4060,9 @@
       "days": 7,
       "instrument": null,
       "runs": 0,
-      "since": "2026-11-23T15:07:32.669480+00:00",
+      "since": "2026-11-23T15:26:33.522484+00:00",
       "truncated": false,
-      "until": "2026-11-30T15:07:32.669480+00:00"
+      "until": "2026-11-30T15:26:33.522484+00:00"
     }
   },
   "settings": {

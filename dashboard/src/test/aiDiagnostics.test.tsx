@@ -19,6 +19,13 @@ const view = {
     confidence_on_wins: 0.8, confidence_on_losses: null, sample_ok: false,
   }],
   activity: [{ agent_id: "gemini", outputs: 10, ok_rate: 0.9, buy: 3, sell: 4, hold: 2, avg_confidence: 0.7, median_latency_ms: 1200, cost_usd: 0.1 }],
+  frequency: {
+    fused: { runs: 10, buy: 2, sell: 1, hold: 7, hold_share: 0.7 },
+    hold_reasons: { quorum_not_met: 4, all_agents_hold: 3 },
+    directional_decisions: 3, opened_paper: 2, conversion_rate: 2 / 3,
+    agents: [{ agent_id: "gemini", outputs: 10, buy: 3, sell: 4, hold: 2, failed: 1, hold_share: 2 / 9 }],
+    by_epoch: [], runs_considered: 10,
+  },
   pairwise: [{ agents: ["claude", "gemini"], runs_both_answered: 4, both_directional: 4, same_side: 1, agreement_rate: 0.25 }],
   consensus: {
     by_aligned_agents: [{ aligned_agents: 2, ...outcome(3, 1, 0.1) }],
@@ -51,6 +58,10 @@ it("shows real diagnostics: agents, consensus, plan and epochs (A7)", async () =
   const plan = screen.getByRole("region", { name: "Trade plan effectiveness" });
   expect(within(plan).getByText("Time limit")).toBeInTheDocument();
   expect(screen.getByText("v03.5.0 · fusion abcdef01 · profile current@1")).toBeInTheDocument();
+  const frequency = screen.getByRole("region", { name: "Signal frequency" });
+  expect(within(frequency).getByText("70.0%")).toBeInTheDocument();
+  expect(within(frequency).getByText("Quorum not met")).toBeInTheDocument();
+  expect(within(frequency).getByText("2 of 3")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Evidence \(JSON\)/ })).toHaveAttribute("href", "/api/v1/ai-diagnostics/evidence");
 });
 

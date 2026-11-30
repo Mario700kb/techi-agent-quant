@@ -229,3 +229,60 @@ def test_read_only(client: TestClient) -> None:
     client.get(f"{URL}/evidence")
     assert snapshot() == before
     assert client.post(URL).status_code in (403, 404, 405)
+
+
+def add_untraded_run(session: Any, n: int, *, action: str, votes: dict[str, str | None],
+                     details: dict[str, Any], regime_ok: bool | None = True) -> None:  # fmt: skip
+    run = AnalysisRun(
+        id=f"run-{n}", source_key=f"src-{n}", source="operator", data_origin="market",
+        instrument="XAUUSD", timeframe="M15", started_at=POST, status="completed",
+        simulated=False, provenance=PROVENANCE, mode="research",
+    )  # fmt: skip
+    session.add(run)
+    for agent, act in votes.items():
+        session.add(AgentOutput(run_id=run.id, agent_id=agent, status="ok" if act else "error",
+                                action=act, confidence=0.5 if act else None))  # fmt: skip
+    session.add(FusionDecision(run_id=run.id, instrument="XAUUSD", action=action,
+                               regime_ok=regime_ok, details=details))  # fmt: skip
+
+
+def test_frequency_covers_runs_without_trades_and_explains_fused_holds(client: TestClient) -> None:
+    seed(client)
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+    quiet = {"claude": "HOLD", "gpt": "HOLD", "gemini": "HOLD", "deepseek": "HOLD"}
+    with db.session() as s:
+        add_untraded_run(
+            s,
+            20,
+            action="HOLD",
+            votes=quiet,
+            details={"counts": {"BUY": 0, "SELL": 0, "HOLD": 4}, "quorum": {"ok": True}},
+        )
+        add_untraded_run(
+            s,
+            21,
+            action="HOLD",
+            votes={"claude": "BUY", "gpt": "HOLD", "gemini": "HOLD", "deepseek": "HOLD"},
+            details={"counts": {"BUY": 1, "SELL": 0, "HOLD": 3}, "quorum": {"ok": False}},
+        )
+        add_untraded_run(s, 22, action="HOLD", votes=quiet, details={}, regime_ok=False)
+        add_untraded_run(
+            s,
+            23,
+            action="BUY",
+            votes={"claude": "BUY", "gpt": "BUY", "gemini": "HOLD", "deepseek": "HOLD"},
+            details={"counts": {"BUY": 2, "SELL": 0, "HOLD": 2}, "quorum": {"ok": True}},
+        )
+    f = client.get(URL).json()["frequency"]
+    # every real run counts, whatever happened after the decision: runs 1-4, 6 (another ledger),
+    # 7 (sizing_error) and the 4 untraded runs; only the simulated run 5 is never counted
+    assert f["fused"] == {"runs": 10, "buy": 6, "sell": 1, "hold": 3, "hold_share": 0.3}
+    assert f["hold_reasons"] == {
+        "all_agents_hold": 1,
+        "quorum_not_met": 1,
+        "regime_disagreement": 1,
+    }
+    assert f["directional_decisions"] == 7 and f["opened_paper"] == 6  # run 23 opened nothing
+    assert f["conversion_rate"] == round(6 / 7, 4)
+    agents = {a["agent_id"]: a for a in f["agents"]}
+    assert agents["deepseek"]["failed"] == 1 and agents["gemini"]["hold"] == 4

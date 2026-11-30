@@ -25,6 +25,13 @@ const REASONS: Record<string, string> = {
   signal: "Signal",
 };
 
+const HOLD_REASONS: Record<string, string> = {
+  all_agents_hold: "All agents said HOLD",
+  quorum_not_met: "Quorum not met",
+  regime_disagreement: "Regime disagreement",
+  below_threshold: "Score below the threshold",
+};
+
 const r = (value: number | null | undefined) => (value === null || value === undefined ? DASH : `${formatSigned(value, 2)} R`);
 const pct = (value: number | null | undefined) => formatPercent(value, 1);
 
@@ -117,6 +124,28 @@ function DiagnosticsBody({ view }: { view: AiDiagnostics }) {
               <Stat label="P&L" value={formatMoney(s.profit)} />
             </Grid>
           )}
+        </Card>
+      </section>
+
+      <section aria-label={t("Signal frequency")}>
+        <Card title="Signal frequency" subtitle="Every real analysis run in the period, with or without a PAPER trade." padded={false}>
+          <div className="grid gap-4 border-b border-line p-3 sm:grid-cols-4 sm:p-4">
+            <Stat label="Ensemble BUY / SELL / HOLD" value={`${view.frequency.fused.buy} / ${view.frequency.fused.sell} / ${view.frequency.fused.hold}`} />
+            <Stat label="HOLD share" value={pct(view.frequency.fused.hold_share)} />
+            <Stat label="Directional decisions opened in PAPER" value={pct(view.frequency.conversion_rate)} hint={t("{n} of {m}", { n: view.frequency.opened_paper, m: view.frequency.directional_decisions })} />
+            <KeyValue items={Object.entries(view.frequency.hold_reasons).map(([reason, n]) => [t(HOLD_REASONS[reason] ?? reason), n])} />
+          </div>
+          <DataTable
+            rows={view.frequency.agents}
+            rowKey={(a) => a.agent_id}
+            empty={<div className="p-4 text-sm text-ink-3">{t("No real analysis run in this period.")}</div>}
+            columns={[
+              { key: "agent", header: "Agent", cell: (a) => <span className="font-medium text-ink">{a.agent_id}</span> },
+              { key: "mix", header: "BUY / SELL / HOLD", align: "right", cell: (a) => `${a.buy} / ${a.sell} / ${a.hold}` },
+              { key: "hold", header: "HOLD share", align: "right", cell: (a) => pct(a.hold_share) },
+              { key: "failed", header: "Failed", align: "right", cell: (a) => a.failed },
+            ]}
+          />
         </Card>
       </section>
 
