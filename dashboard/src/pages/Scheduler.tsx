@@ -169,7 +169,8 @@ function StatusBar({ data, state, ask }: { data: SchedulerView; state?: ControlS
   const t = useT();
   const latest = data.contexts.latest[0];
   const items: Array<{ label: string; value: ReactNode }> = [
-    { label: "Mode", value: state ? <span className="inline-flex flex-wrap items-center gap-1.5"><span className="font-semibold text-ink">{t(MODE_LABEL[state.mode])}</span>{state.dry_run && <Badge tone="warn">{t("DRY RUN")}</Badge>}</span> : DASH },
+    // Mode falls back to the scheduler's own settings when /control-state is unavailable.
+    { label: "Mode", value: <span className="inline-flex flex-wrap items-center gap-1.5"><span className="font-semibold text-ink">{t(MODE_LABEL[state?.mode ?? data.settings.mode])}</span>{(state?.dry_run ?? data.settings.dry_run) && <Badge tone="warn">{t("DRY RUN")}</Badge>}</span> },
     { label: "Master switch", value: state ? <MasterSwitch on={state.master_switch} ask={ask} /> : DASH },
     { label: "Scheduled runs today", value: <span className="num font-semibold text-ink">{data.quota.runs_today} / {data.quota.max_runs_per_day}</span> },
     { label: "AI context", value: latest ? (

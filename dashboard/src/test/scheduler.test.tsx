@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AiContextView, ControlState, HoldAnalytics, SchedulerView } from "../api/types";
+import { MODE_LABEL } from "../components/ControlState";
 import { NAV_GROUPS } from "../components/Layout";
 import { mockApi, renderApp, scenarios, type Scenario } from "./render";
 
@@ -195,5 +196,14 @@ describe("UI-1 mobile sign-out (A7-09)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Open navigation" }));
     const drawer = await screen.findByRole("dialog", { name: "Navigation" });
     expect(within(drawer).getByRole("button", { name: /Sign out/ })).toBeInTheDocument();
+  });
+});
+
+describe("UI-1 QA finding 4", () => {
+  it("shows the mode from the scheduler settings when /control-state fails", async () => {
+    mockApi(scenarios.loaded, { scheduler: busy(), "control-state": new Response("{}", { status: 500 }) });
+    renderApp("/scheduler");
+    const bar = await screen.findByRole("region", { name: "Scheduler status" });
+    expect(within(bar).getByText(MODE_LABEL[busy().settings.mode])).toBeInTheDocument();
   });
 });

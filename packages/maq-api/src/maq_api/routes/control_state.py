@@ -95,10 +95,13 @@ def _scheduler_state(
         if dry_run:
             status = "dry_run"
         else:
-            minutes = (
-                cfg["periodic_context_minutes"]
-                if mode is modes.Mode.ADAPTIVE_HYBRID
-                else schedule["interval_minutes"]
+            minutes = max(
+                1,
+                int(
+                    cfg["periodic_context_minutes"]
+                    if mode is modes.Mode.ADAPTIVE_HYBRID
+                    else schedule["interval_minutes"]
+                ),
             )
             if last_actual is None:
                 status = "waiting"

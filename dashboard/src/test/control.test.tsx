@@ -159,6 +159,42 @@ describe("UI-1 inert states and manifest expiry (A7-08, A7-10)", () => {
     expect(within(panel).getByText("INERT")).toBeInTheDocument();
   });
 
+  it("a gateway refusal marks start INERT even when the API side is writable (QA finding 1)", async () => {
+    const data = withBridge(true, null) as Record<string, any>;
+    data.ea.gateway.ea_bridge.bridge.writes = "refused";
+    data.ea.gateway.ea_bridge.bridge.refusal = "ea_files_dir_missing";
+    mockApi(scenarios.loaded, data as Scenario);
+    renderApp("/control");
+    const panel = await screen.findByRole("region", { name: "Portfolio exp-c07-06" });
+    expect(within(panel).getByRole("button", { name: /^Start$/ })).toHaveAttribute("title", "INERT: ea_files_dir_missing");
+    expect(within(panel).getByRole("button", { name: /^Stop$/ })).toBeEnabled();
+  });
+
+  it("names missing API write access when the gateway has not answered (QA finding 5)", async () => {
+    const data = withBridge(false, null) as Record<string, any>;
+    data.ea.gateway.ea_bridge.bridge = null;
+    mockApi(scenarios.loaded, data as Scenario);
+    renderApp("/control");
+    const panel = await screen.findByRole("region", { name: "Portfolio exp-c07-06" });
+    expect(within(panel).getByRole("button", { name: /^Start$/ })).toHaveAttribute("title", "INERT: The EA bridge has no write access");
+  });
+
+  it("treats an unparseable expiry as unknown, never NaN (QA finding 2)", async () => {
+    mockApi(scenarios.loaded, withExpiry("not-a-date"));
+    renderApp("/control");
+    const panel = await screen.findByRole("region", { name: "Portfolio exp-c07-06" });
+    expect(within(panel).queryByText(/NaN/)).toBeNull();
+  });
+
+  it("labels the assignment expiry as such when no manifest was delivered (QA finding 3)", async () => {
+    const data = withExpiry(new Date(Date.now() + 10 * 3_600_000).toISOString()) as Record<string, any>;
+    data["ea/portfolios/exp-c07-06"].control.manifest = null;
+    mockApi(scenarios.loaded, data as Scenario);
+    renderApp("/control");
+    const panel = await screen.findByRole("region", { name: "Portfolio exp-c07-06" });
+    expect(within(panel).getByText(/^Assignment expires in (9 h 5\d|10 h 0) min$/)).toBeInTheDocument();
+  });
+
   it("shows the manifest countdown below four hours", async () => {
     mockApi(scenarios.loaded, withExpiry(new Date(Date.now() + 2 * 3_600_000).toISOString()));
     renderApp("/control");
