@@ -16,6 +16,7 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from maq_api.intelligence import fusion_v3, prompts_v2
@@ -410,8 +411,6 @@ def _calibration(rows: Sequence[tuple[float, dict[int, float | None]]]) -> dict[
 
 def live_fusion(project_root: str, config_path: str) -> tuple[Fuse, str]:
     """The live fusion function and its configuration (read only), for arm A."""
-    from pathlib import Path
-
     from maq_api.services.analysis import legacy
 
     config = legacy("tools.config_loader", project_root).load_yaml(Path(config_path))
@@ -422,3 +421,58 @@ def live_fusion(project_root: str, config_path: str) -> tuple[Fuse, str]:
 
 def canonical_sha(report: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(report, sort_keys=True, default=str).encode()).hexdigest()
+
+
+# --------------------------------------------------------------------------- cached-answer replay
+# Deterministic fusion variants evaluated on answers already paid for (no provider call). The V1
+# variants change only the live fusion configuration copy given to the live fusion function; the
+# ones outside the live safety bounds (quorum >= 2, regime ratio >= 0.66) are diagnostics only.
+V1_VARIANTS: dict[str, dict[str, Any]] = {
+    "V1-live": {},
+    "V1-quorum1": {"quorum": {"min_agreeing_agents": 1}},
+    "V1-no-regime-gate": {"regime_agreement": {"required": False}},
+    "V1-quorum1-no-regime-gate": {"quorum": {"min_agreeing_agents": 1},
+                                  "regime_agreement": {"required": False}},
+}  # fmt: skip
+OUTSIDE_LIVE_BOUNDS = frozenset({"V1-quorum1", "V1-no-regime-gate", "V1-quorum1-no-regime-gate"})
+
+
+def _merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    out = dict(base)
+    for key, value in patch.items():
+        out[key] = _merge(out.get(key) or {}, value) if isinstance(value, dict) else value
+    return out
+
+
+def replay_variants(dataset: dict[str, Any], project_root: str, config_path: str,
+                    variants: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:  # fmt: skip
+    """Every V1 fusion variant on the cached V1 answers, plus V2 role fusion and V3 on the cached
+    V2 answers: all scored by the same counterfactual engine. Zero AI calls."""
+    from maq_api.services.analysis import legacy
+
+    config = legacy("tools.config_loader", project_root).load_yaml(Path(config_path))
+    engine = legacy("fusion.fusion_engine", project_root)
+    out: dict[str, Any] = {}
+    base_report: dict[str, Any] | None = None
+    for name, patch in (variants or V1_VARIANTS).items():
+        cfg = _merge(config, patch)
+
+        def fuse(signals: list[dict[str, Any]], cfg: dict[str, Any] = cfg) -> dict[str, Any]:
+            result: dict[str, Any] = engine.fuse_signals(signals, cfg)
+            return result
+
+        report = shadow_compare(dataset, fuse)
+        out[name] = {**report["summary"]["A"], "config_patch": patch,
+                     "outside_live_bounds": name in OUTSIDE_LIVE_BOUNDS}  # fmt: skip
+        base_report = base_report or report
+    assert base_report is not None
+    out["V2-role-fusion"] = base_report["summary"]["B"]
+    if "C" in base_report["summary"]:
+        out["V3-adaptive"] = base_report["summary"]["C"]
+    return {
+        "schema": "techi-a7-fusion-replay/1",
+        "ai_calls": 0,
+        "fusion_config_sha256": hashlib.sha256(Path(config_path).read_bytes()).hexdigest(),
+        "variants": out,
+        "note": "cached answers only; variants outside the live bounds are diagnostics, never proposals",
+    }

@@ -1,0 +1,225 @@
+{
+  "ai_calls": 0,
+  "fusion_config_sha256": "e80c88676eb19ca47ddb815468bc062e112a042dcf8add3b25fa6fd8e251796f",
+  "label": "EXP1 cached answers, ENGINEERING DIAGNOSTIC: not validation, not tuning evidence, n=20",
+  "note": "cached answers only; variants outside the live bounds are diagnostics, never proposals",
+  "schema": "techi-a7-fusion-replay/1",
+  "variants": {
+    "V1-live": {
+      "by_horizon": {
+        "15": {
+          "avg_net_r": 0.2273,
+          "direction_rate": 1.0,
+          "missed": 0,
+          "trades": 2,
+          "win_rate": 1.0
+        },
+        "240": {
+          "avg_net_r": -0.6115,
+          "direction_rate": 0.5,
+          "missed": 14,
+          "trades": 2,
+          "win_rate": 0.0
+        },
+        "60": {
+          "avg_net_r": -0.3477,
+          "direction_rate": 0.5,
+          "missed": 7,
+          "trades": 2,
+          "win_rate": 0.5
+        }
+      },
+      "decisions": {
+        "BUY": 1,
+        "HOLD": 18,
+        "SELL": 1
+      },
+      "hold_reasons": {
+        "below_threshold": 9,
+        "regime_disagreement": 9
+      },
+      "outside_live_bounds": false,
+      "trade_rate": 0.1
+    },
+    "V1-no-regime-gate": {
+      "by_horizon": {
+        "15": {
+          "avg_net_r": 0.1851,
+          "direction_rate": 1.0,
+          "missed": 0,
+          "trades": 3,
+          "win_rate": 1.0
+        },
+        "240": {
+          "avg_net_r": 0.0974,
+          "direction_rate": 0.6667,
+          "missed": 13,
+          "trades": 3,
+          "win_rate": 0.3333
+        },
+        "60": {
+          "avg_net_r": -0.2957,
+          "direction_rate": 0.3333,
+          "missed": 7,
+          "trades": 3,
+          "win_rate": 0.3333
+        }
+      },
+      "decisions": {
+        "BUY": 2,
+        "HOLD": 17,
+        "SELL": 1
+      },
+      "hold_reasons": {
+        "below_threshold": 17
+      },
+      "outside_live_bounds": true,
+      "trade_rate": 0.15
+    },
+    "V1-quorum1": {
+      "by_horizon": {
+        "15": {
+          "avg_net_r": 0.2273,
+          "direction_rate": 1.0,
+          "missed": 0,
+          "trades": 2,
+          "win_rate": 1.0
+        },
+        "240": {
+          "avg_net_r": -0.6115,
+          "direction_rate": 0.5,
+          "missed": 14,
+          "trades": 2,
+          "win_rate": 0.0
+        },
+        "60": {
+          "avg_net_r": -0.3477,
+          "direction_rate": 0.5,
+          "missed": 7,
+          "trades": 2,
+          "win_rate": 0.5
+        }
+      },
+      "decisions": {
+        "BUY": 1,
+        "HOLD": 18,
+        "SELL": 1
+      },
+      "hold_reasons": {
+        "below_threshold": 9,
+        "regime_disagreement": 9
+      },
+      "outside_live_bounds": true,
+      "trade_rate": 0.1
+    },
+    "V1-quorum1-no-regime-gate": {
+      "by_horizon": {
+        "15": {
+          "avg_net_r": 0.1851,
+          "direction_rate": 1.0,
+          "missed": 0,
+          "trades": 3,
+          "win_rate": 1.0
+        },
+        "240": {
+          "avg_net_r": 0.0974,
+          "direction_rate": 0.6667,
+          "missed": 13,
+          "trades": 3,
+          "win_rate": 0.3333
+        },
+        "60": {
+          "avg_net_r": -0.2957,
+          "direction_rate": 0.3333,
+          "missed": 7,
+          "trades": 3,
+          "win_rate": 0.3333
+        }
+      },
+      "decisions": {
+        "BUY": 2,
+        "HOLD": 17,
+        "SELL": 1
+      },
+      "hold_reasons": {
+        "below_threshold": 17
+      },
+      "outside_live_bounds": true,
+      "trade_rate": 0.15
+    },
+    "V2-role-fusion": {
+      "by_horizon": {
+        "15": {
+          "avg_net_r": null,
+          "direction_rate": null,
+          "missed": 0,
+          "trades": 0,
+          "win_rate": null
+        },
+        "240": {
+          "avg_net_r": null,
+          "direction_rate": null,
+          "missed": 15,
+          "trades": 0,
+          "win_rate": null
+        },
+        "60": {
+          "avg_net_r": null,
+          "direction_rate": null,
+          "missed": 7,
+          "trades": 0,
+          "win_rate": null
+        }
+      },
+      "decisions": {
+        "HOLD": 20
+      },
+      "hold_reasons": {
+        "below_rule": 2,
+        "conflicting_calls": 2,
+        "risk_veto:costs_too_high": 1,
+        "risk_veto:data_quality": 15
+      },
+      "outside_live_bounds": false,
+      "trade_rate": 0.0
+    },
+    "V3-adaptive": {
+      "by_horizon": {
+        "15": {
+          "avg_net_r": -0.2497,
+          "direction_rate": 0.4444,
+          "missed": 0,
+          "trades": 9,
+          "win_rate": 0.4444
+        },
+        "240": {
+          "avg_net_r": -0.1714,
+          "direction_rate": 0.5,
+          "missed": 9,
+          "trades": 8,
+          "win_rate": 0.375
+        },
+        "60": {
+          "avg_net_r": -0.0145,
+          "direction_rate": 0.4444,
+          "missed": 3,
+          "trades": 9,
+          "win_rate": 0.5556
+        }
+      },
+      "decisions": {
+        "BUY": 3,
+        "HOLD": 11,
+        "SELL": 6
+      },
+      "hold_reasons": {
+        "below_threshold": 3,
+        "hold": 1,
+        "not_triggered": 5,
+        "veto": 2
+      },
+      "outside_live_bounds": false,
+      "trade_rate": 0.45
+    }
+  }
+}

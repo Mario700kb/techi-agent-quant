@@ -464,3 +464,11 @@ def test_shadow_runs_arm_c_when_snapshots_are_present(monkeypatch: pytest.Monkey
         c["decisions"].get("BUY", 0) >= 1
     )  # the stop-entry trend call of case 1 is a valid solo call
     assert report["delta_avg_net_r_c_minus_a"] is not None
+
+
+def test_cached_answers_replay_through_fusion_variants_without_calls() -> None:
+    rep = shadow.replay_variants(dataset(), str(ROOT), str(ROOT / "config/fusion_config.yaml"))
+    assert rep["ai_calls"] == 0 and set(shadow.V1_VARIANTS) <= set(rep["variants"])
+    assert rep["variants"]["V1-live"]["outside_live_bounds"] is False
+    assert rep["variants"]["V1-quorum1"]["outside_live_bounds"] is True
+    assert "V2-role-fusion" in rep["variants"]

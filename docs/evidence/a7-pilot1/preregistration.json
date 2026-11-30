@@ -1,0 +1,87 @@
+{
+  "arms": {
+    "A": "V1 live prompts + live fusion",
+    "B": "V2 techi-prompt-v2-exp.1 + role fusion",
+    "C": "V2 answers + techi-fusion-v3-exp.1",
+    "deterministic_variants": [
+      "V1-live",
+      "V1-no-regime-gate",
+      "V1-quorum1",
+      "V1-quorum1-no-regime-gate"
+    ]
+  },
+  "budget": {
+    "estimate": {
+      "basis": "recorded cost per real call, last 14 days; V2 input assumed no smaller than V1",
+      "calls": {
+        "total": 240,
+        "v1": 120,
+        "v2": 120
+      },
+      "models": {
+        "claude": "claude-sonnet-5-5",
+        "deepseek": "deepseek-flash",
+        "gemini": "gemini-4-hydrogen",
+        "gpt": "gpt-6-luna"
+      },
+      "reused_v1_answers": 0,
+      "role_models": {
+        "breakout": "gemini",
+        "mean_reversion": "gpt",
+        "risk": "deepseek",
+        "trend": "claude"
+      },
+      "usd_cap": 6.07,
+      "usd_expected": 3.96,
+      "usd_p90": 4.85
+    },
+    "exp1_actual_per_scenario_usd": 0.133,
+    "exp1_scaled_30_usd": 3.99,
+    "guard": "runner stops before any 8-call round whose p90 cost would pass 5.00 USD; max 240 calls",
+    "hard_cap_usd": 5.0
+  },
+  "calls": {
+    "max_total": 240,
+    "per_scenario": 8,
+    "reuse": "arm C (V3) and every deterministic fusion variant replay the same cached V1/V2 answers (shadow.replay_variants): zero extra calls",
+    "v1": 120,
+    "v2": 120
+  },
+  "created_at": "2026-11-30",
+  "data": {
+    "holdout": "closed: nothing on or after 2026-08-10 is read; the reader stops at 'to'",
+    "proposed_manifest": {
+      "approved_at": null,
+      "approved_by": null,
+      "from": "2025-10-01T00:00:00Z",
+      "instrument": "XAUUSD",
+      "ref": "OP-A7-PILOT1 (to be issued)",
+      "restrictions": {
+        "independent_validation": false,
+        "learning": false,
+        "prompt_tuning": false
+      },
+      "schema": "techi-a7-data-authorization/1",
+      "to": "2026-03-31T00:00:00Z"
+    },
+    "why_this_window": "pre-boundary and disjoint from EXP1 (2025-01-02..2025-09-25) and EXP2 (2024-01-02..2024-12-20); part of the factory OOS span already reused ('seen confirmation'), so never validation"
+  },
+  "id": "A7-PILOT1",
+  "metrics": "as A7-EXP2 secondary metrics (no primary hypothesis test: n=30 is exploratory)",
+  "prompt_format": "unchanged (identical to live) so the V1 arm stays the live baseline",
+  "relation": "exploratory pilot, separate from the preregistered A7-EXP2 (which stays as written and is not executed); never statistical validation",
+  "schema": "techi-a7-pilot/1",
+  "selection": {
+    "per_regime": 6,
+    "regimes": [
+      "bullish",
+      "bearish",
+      "reversal",
+      "ranging",
+      "high_volatility"
+    ],
+    "rule": "experiment.select_stratified",
+    "scenarios": 30
+  },
+  "status": "PREPARED, NOT EXECUTED: needs (1) the operator's data manifest for the window below, (2) paid-call approval (max 240 calls, hard cap 5.00 USD)"
+}
