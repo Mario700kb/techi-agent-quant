@@ -52,7 +52,8 @@ TOUCH_INTERVAL = timedelta(seconds=60)
 ABSOLUTE = timedelta(hours=12)
 PRE_AUTH = timedelta(minutes=5)
 PRE_AUTH_ATTEMPTS = 5
-LOCK_THRESHOLD = 5
+# Operator decision 2026-11-30 (was 5); TOTP stays mandatory and the per-IP limit is unchanged.
+LOCK_THRESHOLD = 10
 LOCK_BASE = timedelta(minutes=15)
 LOCK_MAX = timedelta(hours=24)
 ENROLMENT_WINDOW = timedelta(hours=24)
