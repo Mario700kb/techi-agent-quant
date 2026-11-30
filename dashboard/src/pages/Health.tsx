@@ -6,6 +6,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { useAgents, useBroker, useCryptoHealth, useEngineEvents, useEvents, useHealth, useRuntime } from "../api/hooks";
 import { BackupRecovery } from "../components/BackupRecovery";
+import { HostHealth } from "../components/HostHealth";
 import { FeedCard } from "../components/crypto";
 import type { BrokerView, CryptoHealth, Health, RuntimeView, TopologyNode } from "../api/types";
 import {
@@ -57,6 +58,7 @@ export function HealthPage() {
           </button>
         }
       />
+      <HostHealth />
       <BackupRecovery />
       {ingest.data && (
         <div className="mb-4">

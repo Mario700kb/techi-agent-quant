@@ -1,0 +1,13 @@
+# Optional read-only adapter for the System Health page (AQ #14): the host timer writes a sanitized
+# report; the API only reads it. No Docker socket, no host path other than this directory.
+services:
+  api:
+    environment:
+      MAQ_HOST_HEALTH_FILE: /run/techi-host-health/health.json
+    volumes:
+      - type: bind
+        source: /var/lib/techi-host-health
+        target: /run/techi-host-health
+        read_only: true
+        bind:
+          create_host_path: false
