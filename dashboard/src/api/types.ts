@@ -667,6 +667,8 @@ export interface Overview {
     ok: number;
     failing: number;
     never_run: number;
+    unavailable: number;
+    disabled: number;
   };
   latest_fusion: FusionView | null;
   latest_signal: SignalView | null;

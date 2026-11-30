@@ -53,7 +53,7 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | A5 | NOT STARTED | Methodology decisions OD-16..OD-19 | G7 |
 | A6 | NOT STARTED | Operator 2018–2023 export (after OD-06, OD-34) | G1 (OD-06), OD-34 |
 | A7 | NOT STARTED | Epoch freeze + read-only counterfactual | G8 |
-| A8 | STARTED (UI-1 development integrated) | UI-1 operational acceptance and deployment | G9 |
+| A8 | STARTED (UI-1 complete; release candidate built) | Written deployment approval for the exact UI-1 image digest | G0 + G9 (OD-26 approved for preparation only) |
 | A9 | NOT STARTED | — | G12 |
 | B1 | NOT STARTED | R6.4.1 F-3/F-4 fixes | G2 |
 | B2 | NOT STARTED | Record the terminal state; then W9–W13 after B1 | G2 + B1 QA |
@@ -237,7 +237,7 @@ Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture d
 | Field | Content |
 |---|---|
 | Objective | One Control Center that tells the truth about state (M-21, M-29, M-20) |
-| Status | STARTED. UI-1 integrated in development at `c46ec3a`; production authorization OD-26 remains pending. |
+| Status | STARTED. UI-1 integrated in development at `c46ec3a` and completed (A7-01, A7-07..A7-10) on `task/a8-ui1-completion`. OD-26 approved 2026-11-30 for offline development and release preparation only. Release candidate on the production baseline: see [RELEASE_STATUS §6a](RELEASE_STATUS.md#6a-ui-1-release-candidate). Deployment approval pending. |
 | Historical ids | `SCH` (dry-run/off banner), `L10N`, `TQIP-P1-P2` (P1-3 views) |
 | Dependencies | UI-1 can start after A0 acceptance (doc 16). The rest depends on the A2 stabilization track (health). UI-4 depends on A4 |
 | Required implementation | UI-1: effective-state ribbon + scheduler banner (one read-only endpoint). UI-2: navigation and terminology. UI-3: governance, history and release views. UI-4: workers, EA, learning, data and health. Message codes for the lab and AI-config errors (`L10N`). OD-26 recommends adding an engage-only kill switch and a read-only viewer role |
@@ -514,7 +514,7 @@ Current decision status and scope are in [phase-3/DECISIONS.md](phase-3/DECISION
 | OD-23 | AI-signal PAPER evaluation policy | P1 | A7; A0 acceptance |
 | OD-24 | Crypto AI PAPER | P2 | A7 |
 | OD-25 | D3 option A approved for local code and synthetic tests. Release deadline 2027-03-14 | P1 | A1 |
-| OD-26 | Control Center delivery and controls | P2 | A8 |
+| OD-26 | Control Center delivery and controls: **approved 2026-11-30** for offline UI-1 development and release preparation only | P2 | A8 |
 | OD-27 | Alert channel | P1 | A2 stabilization |
 | OD-28 | No REAL credentials on any terminal | P2 | A2 P0 |
 | OD-29 | GitHub Actions billing | P2 | A2 stabilization |

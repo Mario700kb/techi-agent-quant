@@ -128,6 +128,14 @@ Phase A3 keeps its id and becomes the Integrated Research Engine
 OPEN. No implementation, VM, account, deployment or gate change is approved by this record. M-17 is no longer closed by
 A3 and needs a new owner disposition.
 
+### UI-1 release preparation (2026-11-30)
+
+The operator paused the NPM migration (preparation artifacts kept, OD-02 deferred, Caddy operational) and approved
+OD-26 for offline UI-1 development and release preparation only. UI-1 is complete in development (`c598b23` on
+`task/a8-ui1-completion`). A production-compatible release candidate `v03.5.0-ui1-rc1` is built on the running API
+baseline `52ebfc2` without a migration ([RELEASE_STATUS §6a](RELEASE_STATUS.md#6a-ui-1-release-candidate)). It is not
+deployed. Deployment needs G0, independent QA and a written deployment approval for the exact digest.
+
 ### Current operator direction
 
 On 2026-11-29 the operator deferred OD-02 production activation until centralized

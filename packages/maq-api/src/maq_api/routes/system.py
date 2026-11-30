@@ -109,6 +109,8 @@ def overview(ctx: Ctx, db: Db) -> Overview:
             ok=states.count(AgentState.OK),
             failing=sum(s in (AgentState.ERROR, AgentState.TIMEOUT) for s in states),
             never_run=states.count(AgentState.NEVER_RUN),
+            unavailable=states.count(AgentState.UNAVAILABLE),
+            disabled=states.count(AgentState.DISABLED),
         ),
         latest_fusion=fusion_view(latest_fusion),
         latest_signal=signal_view(latest_signal) if latest_signal else None,

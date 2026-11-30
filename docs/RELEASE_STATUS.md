@@ -172,6 +172,41 @@ Preserve the MT5 prefix and mounted configuration. On failure of gateway connect
 clock, quote freshness, API linkage or trading-lock checks, restore the original pin
 and verify the original gateway is healthy.
 
+## 6a. UI-1 release candidate
+
+OD-26 is approved for offline UI-1 development and release preparation only (2026-11-30). Nothing below is
+deployed or approved for deployment.
+
+- **Scope:** UI-1 as defined in A0 doc 08 §6: the effective-state ribbon and `/control-state` (`10edb53`), plus the
+  mirrored master switch, agent states, inert reasons, manifest expiry and mobile sign-out (`c598b23`). The change is
+  additive: one read-only route, two additive response fields, no schema change, no new write route, trading locks
+  unchanged.
+- **Baseline:** the running API commit `52ebfc2` (schema `0017_scheduler_context`). The development line carries
+  `0018`, so its images are not production-compatible. Release branch `task/a8-ui1-release`: `b7a9ca7`
+  (cherry-pick of `10edb53`) and `3ac0653` (cherry-pick of `c598b23`).
+- **Image:** `techi-api:3ac0653bf7fb`, release identity `v03.5.0-ui1-rc1` (provisional name; a different name means a
+  rebuild). Image ID `sha256:d96eae3c5da1c90a10777c6fc718ea50089725145d82653dd4d679d8d4291d3a`. Archive SHA-256
+  `ef988305acb44dc27092a78360cc6c11985a8222af8450bc07f74941065bb4d9`. Built clean (`dirty: false`), linux/amd64,
+  user `10001:10001`, the same pinned base images as the deployed API line.
+- **Scan:** Grype 0.121.2 with the approved offline database (built 2026-11-25) and the reviewed waivers: 0 Critical,
+  82 High. That equals the deployed API baseline.
+- **Tests on the release tree:** 105 API (control state, scheduler modes, contract, endpoints, release tooling),
+  23 API security, 71 execution lockdown, 73 dashboard (control, scheduler, pages, i18n, router), type check and
+  dashboard build.
+- **Offline smoke (network none):** schema head 0017, locks True / False / False, `/control-state` present and 401
+  without a session, `livez` ok, dashboard served, release identity in the image.
+- **Rollback:** the running API image `d615606b` (v03.5.0). No migration, so rollback is an image pin swap.
+
+**Minimum outstanding approvals for deployment** (independent of NPM and OD-02):
+
+1. **G0:** the A0 acceptance disposition (#7), since A8 UI-1 follows A0 acceptance.
+2. **Independent QA** of the release diff `52ebfc2..3ac0653`.
+3. **Written deployment approval** for image `sha256:d96eae3c…` with rollback to `d615606b`, including confirmation of
+   the release name.
+
+Release governance then requires a fresh verified PostgreSQL dump at the deployment window, the API-only image pin
+change, the post-check and the 30-minute watch.
+
 ## 7. CI status
 
 - **Blocked:**
