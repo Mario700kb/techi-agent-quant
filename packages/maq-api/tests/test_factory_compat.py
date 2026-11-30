@@ -41,7 +41,10 @@ def test_a_registered_v03_is_listed_as_unreadable_and_v02_keeps_working(
     listed = client.get("/api/v1/factory/strategies")
     assert listed.status_code == 200
     rows = {v["version_id"]: v for v in listed.json()["versions"]}
-    assert rows[V03["version_id"]]["readable"] is False and rows[V03["version_id"]]["backtest_ready"] is False
+    assert (
+        rows[V03["version_id"]]["readable"] is False
+        and rows[V03["version_id"]]["backtest_ready"] is False
+    )
     assert "readable" not in rows[v02_id] and rows[v02_id]["version"] == "0.2"
     assert client.get(f"/api/v1/factory/versions/{V03['version_id']}").status_code == 409
     assert client.get(f"/api/v1/factory/versions/{v02_id}").status_code == 200
