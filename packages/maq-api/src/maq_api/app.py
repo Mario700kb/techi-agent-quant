@@ -190,7 +190,13 @@ def create_app(
             context.auth.close()
             context.database.dispose()
             raise
-        lifecycle.info("api started", extra={"event": "api_started"})
+        # Incident 2026-11-30: bound the sync handlers that run at once so the ones holding a pooled
+        # connection can always get their second one (no pool deadlock under a page-load burst).
+        import anyio.to_thread
+
+        anyio.to_thread.current_default_thread_limiter().total_tokens = app_settings.request_threads
+        lifecycle.info("api started", extra={"event": "api_started",
+                       "request_threads": app_settings.request_threads})  # fmt: skip
         remove_listener = add_refusal_listener(context.record_refusal)
         tasks: list[asyncio.Task[None]] = []
         if app_settings.background_tasks:
