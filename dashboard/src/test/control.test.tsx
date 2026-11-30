@@ -128,3 +128,48 @@ describe("broker link state labels", () => {
     expect(translate("sq", statusStyle("stale").label)).toBe("Pa kuota të freskëta");
   });
 });
+
+describe("UI-1 inert states and manifest expiry (A7-08, A7-10)", () => {
+  function withBridge(writable: boolean, refusal: string | null): Scenario {
+    const data = ea() as Record<string, any>;
+    data.ea.gateway.ea_bridge.writable = writable;
+    if (data.ea.gateway.ea_bridge.bridge) {
+      data.ea.gateway.ea_bridge.bridge.writes = writable ? "available" : "refused";
+      data.ea.gateway.ea_bridge.bridge.refusal = refusal;
+    }
+    return data as Scenario;
+  }
+  function withExpiry(iso: string | null): Scenario {
+    const data = ea() as Record<string, any>;
+    const p = data["ea/portfolios/exp-c07-06"];
+    if (p.control.manifest) p.control.manifest.valid_until = iso;
+    p.assignment.valid_until = iso;
+    return data as Scenario;
+  }
+
+  it("an inert bridge disables start and resume with the server's reason; stop stays available", async () => {
+    mockApi(scenarios.loaded, withBridge(false, "ea_key_unavailable"));
+    renderApp("/control");
+    const panel = await screen.findByRole("region", { name: "Portfolio exp-c07-06" });
+    const start = within(panel).getByRole("button", { name: /^Start$/ });
+    expect(start).toBeDisabled();
+    expect(start).toHaveAttribute("title", "INERT: ea_key_unavailable");
+    expect(within(panel).getByRole("button", { name: /^Resume$/ })).toBeDisabled();
+    expect(within(panel).getByRole("button", { name: /^Stop$/ })).toBeEnabled();
+    expect(within(panel).getByText("INERT")).toBeInTheDocument();
+  });
+
+  it("shows the manifest countdown below four hours", async () => {
+    mockApi(scenarios.loaded, withExpiry(new Date(Date.now() + 2 * 3_600_000).toISOString()));
+    renderApp("/control");
+    const panel = await screen.findByRole("region", { name: "Portfolio exp-c07-06" });
+    expect(within(panel).getByText(/^Manifest expires in (1 h 5\d|2 h 0) min$/)).toBeInTheDocument();
+  });
+
+  it("shows an expired manifest", async () => {
+    mockApi(scenarios.loaded, withExpiry("2026-01-01T00:00:00Z"));
+    renderApp("/control");
+    const panel = await screen.findByRole("region", { name: "Portfolio exp-c07-06" });
+    expect(within(panel).getByText("Manifest expired")).toBeInTheDocument();
+  });
+});

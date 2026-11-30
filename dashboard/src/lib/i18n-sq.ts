@@ -3041,4 +3041,14 @@ export const SQ: Record<string, string> = {
   "PAPER outcome of directional decisions": "Rezultati PAPER i vendimeve me drejtim",
   "HOLD %": "HOLD %",
   "BUY / SELL / HOLD": "BUY / SELL / HOLD",
+  // UI-1 completion (A7-01, A7-07, A7-08, A7-10)
+  "{failing} failing · {unavailable} unavailable · {never} never run · {disabled} disabled": "{failing} me gabim · {unavailable} të padisponueshëm · {never} pa ekzekutim · {disabled} të fikur",
+  "Stops scheduled paid AI analysis. Manual runs are unaffected.": "Ndalon analizën e planifikuar me pagesë të AI. Ekzekutimet manuale nuk preken.",
+  "Starts scheduled real (paid) AI analysis under the current mode, limits and dry-run setting. Turning it on is your cost confirmation.": "Nis analizën e planifikuar reale (me pagesë) të AI sipas modalitetit, kufijve dhe cilësimit dry-run aktual. Ndezja është konfirmimi juaj i kostos.",
+  "The EA bridge refuses writes": "Ura e EA-së refuzon shkrimet",
+  "The EA bridge is not configured": "Ura e EA-së nuk është konfiguruar",
+  "No manifest expiry": "Pa afat skadimi të manifestit",
+  "Manifest expired": "Manifesti ka skaduar",
+  "Manifest expires in {h} h {m} min": "Manifesti skadon pas {h} orë {m} min",
+  "INERT": "JOAKTIV",
 };

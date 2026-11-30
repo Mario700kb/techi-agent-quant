@@ -123,8 +123,9 @@ function OverviewBody({ data }: { data: Overview }) {
         <RibbonItem label="Account type" value={account ? <OriginBadge origin={account.origin} /> : <Badge tone="neutral"><T>UNKNOWN</T></Badge>}
           hint={account ? `${account.server ?? t("server ?")} · ${account.login_masked ?? ""}` : t("no account data")} />
         <RibbonItem label="Risk" value={<StatusPill state={data.risk_status} />} hint={t(data.kill_switch.engaged ? "kill switch engaged" : "kill switch released")} />
-        <RibbonItem label="AI agents" value={<span className="text-sm font-semibold text-ink">{data.agents.ok}/{data.agents.enabled} OK</span>}
-          hint={t("{failing} failing · {never} never run", { failing: data.agents.failing, never: data.agents.never_run })} />
+        <RibbonItem label="AI agents"
+          value={<Badge tone={data.agents.enabled > 0 && data.agents.ok >= data.agents.enabled ? "ok" : data.agents.enabled > 0 ? "warn" : "neutral"}>{data.agents.ok}/{data.agents.enabled} OK</Badge>}
+          hint={t("{failing} failing · {unavailable} unavailable · {never} never run · {disabled} disabled", { failing: data.agents.failing, unavailable: data.agents.unavailable, never: data.agents.never_run, disabled: data.agents.disabled })} />
       </section>
 
       {/* KPI tiles: PAPER ledger (the account the risk guards decide on) */}

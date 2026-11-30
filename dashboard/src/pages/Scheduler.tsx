@@ -7,7 +7,7 @@
 
 import { CalendarClock } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { schedulerApi } from "../api/client";
+import { aiConfig, schedulerApi } from "../api/client";
 import { useControlState, useHoldAnalytics, useScheduler } from "../api/hooks";
 import type { ContextState, ControlState, HoldAnalytics, RiskStatus, SchedulerChanges, SchedulerEvent, SchedulerMode, SchedulerSettings, SchedulerView } from "../api/types";
 import { MODE_LABEL, SchedulerBanner } from "../components/ControlState";
@@ -102,7 +102,7 @@ export function SchedulerPage() {
   const query = useScheduler();
   const control = useControlState();
   const windowOpen = useWindowOpen(query.data?.reauth_expires_at ?? null);
-  const reauth = useReauth(windowOpen, [["scheduler"], ["control-state"]]);
+  const reauth = useReauth(windowOpen, [["scheduler"], ["control-state"], ["analysis-schedule"]]);
   return (
     <>
       <PageHeader title="AI Scheduler" description="When the AI analysis runs, what the market scanner sees, and the AI market context. Nothing on this page can trade." />
@@ -121,7 +121,7 @@ export function SchedulerPage() {
 function Body({ data, state, ask }: { data: SchedulerView; state?: ControlState["scheduler"]; ask: Ask }) {
   return (
     <div className="space-y-4">
-      <StatusBar data={data} state={state} />
+      <StatusBar data={data} state={state} ask={ask} />
       <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <ModeCard data={data} ask={ask} />
         <div className="space-y-4">
@@ -138,16 +138,39 @@ function Body({ data, state, ask }: { data: SchedulerView; state?: ControlState[
   );
 }
 
+/** UI-1 (A7-01): mirrors the AI Providers master switch through the same audited, reauth-gated route. */
+function MasterSwitch({ on, ask }: { on: boolean; ask: Ask }) {
+  const t = useT();
+  const flip = () => ask(on ? {
+    title: t("Turn scheduled analysis OFF"),
+    detail: <T>Stops scheduled paid AI analysis. Manual runs are unaffected.</T>,
+    confirmLabel: t("Turn OFF"),
+    run: (reauth) => aiConfig.setSchedule(reauth, { enabled: false }),
+  } : {
+    title: t("Turn scheduled analysis ON"),
+    detail: <T>Starts scheduled real (paid) AI analysis under the current mode, limits and dry-run setting. Turning it on is your cost confirmation.</T>,
+    confirmLabel: t("Turn ON"),
+    danger: true,
+    run: (reauth) => aiConfig.setSchedule(reauth, { enabled: true }),
+  });
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <Badge tone={on ? "ok" : "neutral"}>{t(on ? "ON" : "OFF")}</Badge>
+      <Button onClick={flip}>{t(on ? "Turn OFF" : "Turn ON")}</Button>
+    </span>
+  );
+}
+
 function StateBadge({ state }: { state: ContextState }) {
   return <Badge tone={STATE_TONE[state]}>{state}</Badge>;
 }
 
-function StatusBar({ data, state }: { data: SchedulerView; state?: ControlState["scheduler"] }) {
+function StatusBar({ data, state, ask }: { data: SchedulerView; state?: ControlState["scheduler"]; ask: Ask }) {
   const t = useT();
   const latest = data.contexts.latest[0];
   const items: Array<{ label: string; value: ReactNode }> = [
     { label: "Mode", value: state ? <span className="inline-flex flex-wrap items-center gap-1.5"><span className="font-semibold text-ink">{t(MODE_LABEL[state.mode])}</span>{state.dry_run && <Badge tone="warn">{t("DRY RUN")}</Badge>}</span> : DASH },
-    { label: "Master switch", value: state ? <Badge tone={state.master_switch ? "ok" : "neutral"}>{t(state.master_switch ? "ON" : "OFF")}</Badge> : DASH },
+    { label: "Master switch", value: state ? <MasterSwitch on={state.master_switch} ask={ask} /> : DASH },
     { label: "Scheduled runs today", value: <span className="num font-semibold text-ink">{data.quota.runs_today} / {data.quota.max_runs_per_day}</span> },
     { label: "AI context", value: latest ? (
       <span className="inline-flex flex-wrap items-center gap-1.5">

@@ -279,6 +279,8 @@ export function Layout({ children }: { children: ReactNode }) {
               </button>
             </div>
             <NavItems onNavigate={() => setOpen(false)} />
+            {/* UI-1 (A7-09): the header hides session controls below sm, so the drawer carries them */}
+            <div className="border-t border-line px-3 py-2 sm:hidden" aria-label={t("Session")}><SessionControls /></div>
             <SidebarFooter collapsed={false} />
           </aside>
         </div>

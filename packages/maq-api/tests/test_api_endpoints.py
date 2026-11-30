@@ -45,6 +45,11 @@ class TestEmptyState:
         assert body["signals_today"]["total"] == 0
         assert body["kill_switch"]["engaged"] is False
         assert body["risk_status"] == "enforced"
+        # UI-1 (A7-07): every agent falls in exactly one counted state.
+        agents = body["agents"]
+        assert agents["total"] == sum(
+            agents[k] for k in ("ok", "failing", "never_run", "unavailable", "disabled")
+        )
 
     def test_market_is_unavailable_per_instrument(self, client: TestClient) -> None:
         market = client.get("/api/v1/market").json()
