@@ -229,3 +229,221 @@ def test_read_only(client: TestClient) -> None:
     client.get(f"{URL}/evidence")
     assert snapshot() == before
     assert client.post(URL).status_code in (403, 404, 405)
+
+
+def add_untraded_run(session: Any, n: int, *, action: str, votes: dict[str, str | None],
+                     details: dict[str, Any], regime_ok: bool | None = True) -> None:  # fmt: skip
+    run = AnalysisRun(
+        id=f"run-{n}", source_key=f"src-{n}", source="operator", data_origin="market",
+        instrument="XAUUSD", timeframe="M15", started_at=POST, status="completed",
+        simulated=False, provenance=PROVENANCE, mode="research",
+    )  # fmt: skip
+    session.add(run)
+    for agent, act in votes.items():
+        session.add(AgentOutput(run_id=run.id, agent_id=agent, status="ok" if act else "error",
+                                action=act, confidence=0.5 if act else None))  # fmt: skip
+    session.add(FusionDecision(run_id=run.id, instrument="XAUUSD", action=action,
+                               regime_ok=regime_ok, details=details))  # fmt: skip
+
+
+def test_frequency_covers_runs_without_trades_and_explains_fused_holds(client: TestClient) -> None:
+    seed(client)
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+    quiet = {"claude": "HOLD", "gpt": "HOLD", "gemini": "HOLD", "deepseek": "HOLD"}
+    with db.session() as s:
+        add_untraded_run(
+            s,
+            20,
+            action="HOLD",
+            votes=quiet,
+            details={"counts": {"BUY": 0, "SELL": 0, "HOLD": 4}, "quorum": {"ok": True}},
+        )
+        add_untraded_run(
+            s,
+            21,
+            action="HOLD",
+            votes={"claude": "BUY", "gpt": "HOLD", "gemini": "HOLD", "deepseek": "HOLD"},
+            details={"counts": {"BUY": 1, "SELL": 0, "HOLD": 3}, "quorum": {"ok": False}},
+        )
+        add_untraded_run(s, 22, action="HOLD", votes=quiet, details={}, regime_ok=False)
+        add_untraded_run(
+            s,
+            23,
+            action="BUY",
+            votes={"claude": "BUY", "gpt": "BUY", "gemini": "HOLD", "deepseek": "HOLD"},
+            details={"counts": {"BUY": 2, "SELL": 0, "HOLD": 2}, "quorum": {"ok": True}},
+        )
+    f = client.get(URL).json()["frequency"]
+    # every real run counts, whatever happened after the decision: runs 1-4, 6 (another ledger),
+    # 7 (sizing_error) and the 4 untraded runs; only the simulated run 5 is never counted
+    assert f["fused"] == {"runs": 10, "buy": 6, "sell": 1, "hold": 3, "hold_share": 0.3}
+    assert f["hold_reasons"] == {
+        "all_agents_hold": 1,
+        "quorum_not_met": 1,
+        "regime_disagreement": 1,
+    }
+    assert f["directional_decisions"] == 7 and f["opened_paper"] == 6  # run 23 opened nothing
+    assert f["conversion_rate"] == round(6 / 7, 4)
+    agents = {a["agent_id"]: a for a in f["agents"]}
+    assert agents["deepseek"]["failed"] == 1 and agents["gemini"]["hold"] == 4
+
+
+def exp_report(**over: Any) -> dict[str, Any]:
+    block = {"decisions": {"HOLD": 18, "BUY": 2}, "trade_rate": 0.1, "hold_reasons": {"below_threshold": 18},
+             "trades": {"60": {"evaluated": 2, "win_rate": 0.5, "avg_net_r": -0.3}},
+             "holds": {"60": {"missed": 7, "measurable": 18}}, "avoided_losses": {"60": {"count": 0}}}  # fmt: skip
+    body = {"schema": "techi-a7-exp1-results/1", "authorization_ref": "OP-1", "calls": 160,
+            "spent_usd": 2.66, "restrictions": {"independent_validation": False, "prompt_tuning": False,
+                                                "learning": False},
+            "fusion": {"A": block, "B": {**block, "decisions": {"HOLD": 20}}},
+            "agents": {"V1:gpt": {"decisions": {"HOLD": 19}, "hold_rate": 0.95,
+                                  "trades_by_horizon": {"60": {"avg_net_r": -1.0}}}},
+            "fusion_per_case": [{"id": "S01", "A": {"action": "HOLD"}}], "snapshot": {"rates": [1]}}  # fmt: skip
+    return {**body, **over}
+
+
+def test_experiments_are_recorded_by_the_host_and_listed_read_only(client: TestClient) -> None:
+    import pytest
+
+    from maq_api.services import a7_experiments
+    from maq_api.services.config_versions import VersionError
+
+    assert client.get(f"{URL}/experiments").json() == {"experiments": []}
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+    with db.session() as s:
+        a7_experiments.record(s, "operator", "exp1", exp_report())
+        with pytest.raises(VersionError):
+            a7_experiments.record(s, "operator", "bad", exp_report(restrictions={}))
+    [doc] = client.get(f"{URL}/experiments").json()["experiments"]
+    content = doc["content"]
+    assert doc["key"] == "exp1" and doc["kind"] == "a7_experiment" and len(doc["sha256"]) == 64
+    assert content["arms"]["A"]["by_horizon"]["60"]["avg_net_r"] == -0.3
+    assert content["arms"]["A"]["by_horizon"]["60"]["missed"] == 7
+    assert content["agents"]["V1:gpt"]["hold_rate"] == 0.95
+    assert "snapshot" not in content and "fusion_per_case" not in content  # metrics only
+    assert client.post(f"{URL}/experiments").status_code in (403, 404, 405)
+
+
+def add_recorded_run(session: Any, n: int, *, fused: str, votes: dict[str, str]) -> None:
+    from maq_api.services import decision_snapshot as ds
+
+    snap = {"timestamp": POST.isoformat(), "rates": [{"time": POST.isoformat(), "open": 1.0, "high": 1.1,
+            "low": 0.9, "close": 1.0, "tick_volume": 5}] * 3, "tick": {"bid": 1.0, "ask": 1.1}}  # fmt: skip
+    prov = {
+        **PROVENANCE,
+        "decision_snapshot": ds.record(snap, prompts=dict.fromkeys(votes, "p"), schema={}),
+    }
+    run = AnalysisRun(id=f"rec-{n}", source_key=f"rec-{n}", source="operator", data_origin="market",
+                      instrument="XAUUSD", timeframe="M15", started_at=POST, status="completed",
+                      simulated=False, provenance=prov, mode="research")  # fmt: skip
+    session.add(run)
+    for agent, action in votes.items():
+        session.add(AgentOutput(
+            run_id=run.id, agent_id=agent, model=f"{agent}-m", status="ok", action=action, confidence=0.7,
+            tokens_in=8000, tokens_out=900, cost_usd=0.02,
+            payload={"model": agent, "action": action, "confidence": 0.7, "context": {"regime": "trending_up"},
+                     "provider_meta": {"reasoning_tokens": 300, "cached_tokens": 1000}},
+        ))  # fmt: skip
+    session.add(FusionDecision(run_id=run.id, instrument="XAUUSD", action=fused, details={}))
+
+
+def test_costs_snapshots_replay_and_savings(client: TestClient) -> None:
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+    with db.session() as s:
+        add_recorded_run(
+            s,
+            1,
+            fused="BUY",
+            votes={"claude": "BUY", "gpt": "BUY", "gemini": "BUY", "deepseek": "BUY"},
+        )
+        add_recorded_run(
+            s,
+            2,
+            fused="HOLD",
+            votes={"claude": "HOLD", "gpt": "HOLD", "gemini": "BUY", "deepseek": "HOLD"},
+        )
+    body = client.get(URL).json()
+    costs = body["costs"]
+    assert costs["analyses"] == 2 and costs["actionable_signals"] == 1
+    assert costs["cost_per_analysis"] == 0.08 and costs["cost_per_actionable_signal"] == 0.16
+    claude = next(p for p in costs["providers"] if p["agent_id"] == "claude")
+    assert claude["avg_reasoning_tokens"] == 300 and claude["avg_cached_tokens"] == 1000
+    assert body["snapshots"] == {"runs": 2, "with_snapshot": 2, "coverage": 1.0, "protected_window": 2,
+                                 "learning_eligible": 0, "prompt_versions": body["snapshots"]["prompt_versions"]}  # fmt: skip
+    replay = client.get(f"{URL}/replay").json()
+    assert replay["ai_calls"] == 0 and replay["runs_with_snapshot"] == 2
+    assert replay["integrity"]["v1_live_reproduces_recorded"] == 1.0  # the record is consistent
+    assert "incompatible" in replay["compatibility"]["V2 role fusion / V3"]
+    savings = client.get(f"{URL}/cost-optimization").json()
+    assert savings["runs"] == 2 and savings["live_requests_changed"] is False
+    assert 0 < savings["input_reduction"] < 1
+
+
+def test_ai_usage_telemetry_projection_and_budget_warnings(client: TestClient) -> None:
+    from maq_api.services import ai_usage
+
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+    now = datetime.now(UTC)
+    with db.session() as s:
+        add_recorded_run(
+            s,
+            1,
+            fused="BUY",
+            votes={"claude": "BUY", "gpt": "BUY", "gemini": "BUY", "deepseek": "BUY"},
+        )
+        for run in s.query(AnalysisRun).all():
+            run.started_at = now - timedelta(minutes=5)
+    body = client.get("/api/v1/ai-usage").json()
+    assert body["today"] == {"usd": 0.08, "calls": 4}
+    assert body["month"]["usd"] == 0.08 and body["month"]["cost_per_actionable_signal"] == 0.08
+    assert (
+        body["by_day"][-1]["reasoning_tokens"] == 1200
+        and body["by_day"][-1]["cached_reported"] == 4
+    )
+    assert body["month"]["projected_usd"] >= 0.08 and len(body["by_day"]) == 30
+    assert body["budget"]["daily"]["level"] == "unset"
+    assert body["budget"]["enforcement"] == {"active": False, "scheduler_affected": False,
+                                             "note": body["budget"]["enforcement"]["note"]}  # fmt: skip
+    set_ = client.put("/api/v1/settings/ai-budget", json={"daily_usd": 0.09, "monthly_usd": 0.05})
+    assert set_.status_code == 200
+    budget = set_.json()["budget"]
+    assert budget["daily"]["level"] == "warn" and budget["monthly"]["level"] == "over"
+    refused = client.put(
+        "/api/v1/settings/ai-budget", json={"daily_usd": 1, "limit_mode": "block_new_paid_runs"}
+    )
+    assert refused.status_code == 409  # prepared, not active
+    assert client.put("/api/v1/settings/ai-budget", json={"daily_usd": -1}).status_code == 422
+    with db.session() as s:
+        assert ai_usage.would_exceed(s, 0.5) == {
+            "exceeds": True,
+            "reasons": ["daily", "monthly"],
+            "active": False,
+        }
+    assert client.get("/api/v1/ai-usage").status_code == 200
+
+
+def test_snapshot_status_and_strict_learning_gate(client: TestClient) -> None:
+    from maq_api.intelligence import learning
+
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+    with db.session() as s:
+        add_recorded_run(s, 1, fused="BUY", votes={"claude": "BUY", "gpt": "BUY"})
+    status = client.get(f"{URL}/snapshots").json()
+    assert status["integrity"] == {"verified": 1} and status["retention"]["recorded"] == 1
+    assert status["replay"]["integrity"]["v1_live_reproduces_recorded"] == 1.0
+    seed(
+        client
+    )  # trade-4 opened before the boundary (eligible), trades 1-3 in the protected window
+    gate = client.get(f"{URL}/learning-evidence").json()
+    assert (
+        gate["records_in"] == 4
+        and gate["accepted"] == 1
+        and gate["excluded"] == {"flagged_not_eligible": 3}
+    )
+    assert gate["records"][0]["trade_id"] == "trade-4"
+    # a forged flag on a protected record is still refused (eligibility is re-derived)
+    forged = {"schema": learning.EVIDENCE_SCHEMA, "records": [
+        {**gate["records"][0], "trade_id": "x", "opened_at": "2026-11-20T10:00:00+00:00",
+         "closed_at": "2026-11-20T11:00:00+00:00", "learning_eligible": True},
+        {**gate["records"][0], "trade_id": "y", "entry_price": 2400.0}]}  # fmt: skip
+    assert learning.ingest(forged)["excluded"] == {"protected_window": 1, "price_level_present": 1}

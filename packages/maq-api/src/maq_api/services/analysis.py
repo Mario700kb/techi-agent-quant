@@ -67,7 +67,7 @@ from maq_api.db.models import Agent, AiAccount, AnalysisRequest, DashboardSettin
 from maq_api.db.session import Database
 from maq_api.market_provenance import AccountIdentity
 from maq_api.redaction import redact
-from maq_api.services import ai_accounts, ai_costs, ai_profiles, ai_registry, api_agents
+from maq_api.services import ai_accounts, ai_context, ai_costs, ai_profiles, ai_registry, api_agents
 from maq_api.services import providers as ai_providers
 from maq_api.services.events import EventRecorder
 from maq_api.services.freshness import Verdict, bars_current, classify
@@ -180,8 +180,10 @@ class AnalysisService:
         build_info: Callable[[], dict[str, Any]] | None = None,
         secret_store: Callable[[], SecretStore | None] | None = None,
         binance: Any = None,
+        request_format: ai_context.RequestFormat = ai_context.STANDARD,
     ) -> None:
         self.database = database
+        self.request_format = request_format  # A7: standard unless the operator enabled an option
         # Phase 3.5: BTCUSDT / ETHUSDT ... are analysed on Binance public data and traded on the
         # separate crypto PAPER ledger (long only); every other instrument stays on MT5.
         from maq_api.services.crypto_market import CryptoMarket
@@ -1303,11 +1305,15 @@ class AnalysisService:
             shipped, schema = loader.load_system_prompt(), loader.load_output_schema()
             live = self.live_profile().system_prompts() or {}
             agents = [str(c.get("agent")) for c in calls if isinstance(c, dict) and c.get("agent")]
-            prompts = {a: live.get(a, shipped) for a in agents}
+            prompts = {a: ai_context.build(live.get(a, shipped), schema, self.request_format)[0]
+                       for a in agents}  # fmt: skip
         except Exception:  # the record is best effort; it never blocks or changes a run
             log.exception("could not hash the prompts of the decision snapshot")
             prompts, schema = {}, None
-        return decision_snapshot.record(market.snapshot, prompts=prompts, schema=schema)
+        record = decision_snapshot.record(market.snapshot, prompts=prompts, schema=schema)
+        if record is not None:
+            record["request_format"] = self.request_format.label
+        return record
 
     def _progress(self, request_id: str, progress: dict[str, str]) -> None:
         with self.database.session() as session:
@@ -1426,6 +1432,7 @@ class AnalysisService:
             timeouts=self.provider_timeouts(),
             accounts=self.resolve_accounts(agent_ids),
             system_prompts=self.live_profile().system_prompts(),
+            request_format=self.request_format,
         )
 
     def resolve_accounts(self, agent_ids: list[str]) -> dict[str, api_agents.ResolvedAccount]:
@@ -1515,6 +1522,7 @@ def build_provider_agents(
     timeouts: dict[str, int] | None = None,
     accounts: dict[str, api_agents.ResolvedAccount] | None = None,
     system_prompts: dict[str, str] | None = None,
+    request_format: ai_context.RequestFormat = ai_context.STANDARD,
 ) -> list[SignalAgent]:
     """Real agents with every paid-call amplifier switched off: no retries, no repair, no tools.
 
@@ -1550,11 +1558,15 @@ def build_provider_agents(
         system_prompt = prompts.get(name, shipped_prompt)
         if name in accounts:
             account = accounts[name]
+            prompt_for: Callable[[dict[str, Any]], str] = lambda snapshot: build_prompt(snapshot, schema)  # noqa: E731
+            if request_format.compact_context:  # A7 experimental, off by default
+                system_prompt, prompt_for = ai_context.build(system_prompt, schema, request_format)
             agents.append(api_agents.ApiSignalAgent(
                 name=name, account=account,
                 provider_label=f"{ai_providers.PROVIDERS[name].label} API",
-                complete=api_agents.completion_for(account, deepseek), system_prompt=system_prompt,
-                prompt_for=lambda snapshot: build_prompt(snapshot, schema), parse=parse,
+                complete=api_agents.completion_for(account, deepseek,
+                                                   prompt_cache=request_format.prompt_cache),
+                system_prompt=system_prompt, prompt_for=prompt_for, parse=parse,
             ))  # fmt: skip
         elif name in ("gpt", "claude", "gemini"):
             settings = getattr(cli, name)

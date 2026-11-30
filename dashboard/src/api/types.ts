@@ -2178,6 +2178,7 @@ export interface DiagActivity {
   median_latency_ms: number | null;
   cost_usd: number;
 }
+export interface DiagMix { runs: number; buy: number; sell: number; hold: number; hold_share: number | null }
 export interface DiagPair {
   agents: string[];
   runs_both_answered: number;
@@ -2194,6 +2195,29 @@ export interface AiDiagnostics {
   summary: DiagOutcome;
   agents: DiagAgent[];
   activity: DiagActivity[];
+  costs: {
+    providers: Array<{ agent_id: string; model: string; calls: number; avg_input_tokens: number | null; avg_output_tokens: number | null;
+      avg_reasoning_tokens: number | null; reasoning_reported: number; avg_cached_tokens: number | null; cached_reported: number;
+      cost_usd: number; cost_per_call: number | null }>;
+    analyses: number;
+    total_cost_usd: number;
+    cost_per_analysis: number | null;
+    actionable_signals: number;
+    cost_per_actionable_signal: number | null;
+    paper_trades: number;
+    cost_per_paper_trade: number | null;
+  };
+  snapshots: { runs: number; with_snapshot: number; coverage: number | null; protected_window: number; learning_eligible: number; prompt_versions: Record<string, number> };
+  frequency: {
+    fused: DiagMix;
+    hold_reasons: Record<string, number>;
+    directional_decisions: number;
+    opened_paper: number;
+    conversion_rate: number | null;
+    agents: Array<{ agent_id: string; outputs: number; buy: number; sell: number; hold: number; failed: number; hold_share: number | null }>;
+    by_epoch: Array<DiagMix & { epoch: string }>;
+    runs_considered: number;
+  };
   pairwise: DiagPair[];
   consensus: {
     by_aligned_agents: Array<DiagOutcome & { aligned_agents: number }>;
@@ -2221,4 +2245,120 @@ export interface AiDiagnostics {
     isolation: string;
     live_effect: string;
   };
+}
+
+// A7 recorded shadow experiments (services/a7_experiments.py; metrics only)
+export interface ExpHorizon {
+  trades: number | null;
+  win_rate: number | null;
+  avg_net_r: number | null;
+  median_mfe_r: number | null;
+  median_mae_r: number | null;
+  direction_rate: number | null;
+  missed: number | null;
+  holds_measurable: number | null;
+  brier: number | null;
+}
+export interface ExpArm {
+  decisions: Record<string, number>;
+  trade_rate: number | null;
+  hold_reasons: Record<string, number>;
+  by_horizon: Record<string, ExpHorizon>;
+  avoided_losses: Record<string, number | null>;
+}
+export interface ExpAgent {
+  decisions: Record<string, number>;
+  hold_rate: number | null;
+  invalid: number | null;
+  errors: number | null;
+  by_horizon: Record<string, ExpHorizon>;
+}
+export interface A7Experiment {
+  kind: string;
+  key: string;
+  version: number;
+  sha256: string;
+  created_at: string | null;
+  created_by: string | null;
+  content: {
+    schema: string;
+    authorization_ref: string | null;
+    calls: number | null;
+    spent_usd: number | null;
+    caveats: string[] | null;
+    restrictions: Record<string, boolean>;
+    arms: Record<string, ExpArm>;
+    agents: Record<string, ExpAgent>;
+  };
+}
+export interface A7ExperimentsView {
+  experiments: A7Experiment[];
+}
+
+export interface RecordedReplay {
+  schema: string;
+  ai_calls: number;
+  runs_with_snapshot: number;
+  integrity: { v1_live_reproduces_recorded: number | null; compared: number };
+  variants: Record<string, { decisions: Record<string, number>; same_as_recorded: number; changed_vs_recorded: number; outside_live_bounds: boolean }>;
+  compatibility: Record<string, string>;
+  outcomes: string;
+}
+export interface CostOptimization {
+  runs: number;
+  note?: string;
+  input_reduction?: number;
+  analysis_cost_now?: number;
+  analysis_cost_compact_cached?: number;
+  saving_per_analysis?: number;
+  saving_share?: number;
+  live_requests_changed?: boolean;
+}
+
+// A7 AI cost & usage (services/ai_usage.py) and snapshot status
+export interface UsageDay {
+  day: string;
+  calls: number;
+  analyses: number;
+  input_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  reasoning_reported: number;
+  cached_tokens: number;
+  cached_reported: number;
+  usd: number;
+}
+export type BudgetLevel = "unset" | "ok" | "warn" | "over";
+export interface AiUsage {
+  currency: string;
+  basis: string;
+  generated_at: string;
+  today: { usd: number; calls: number };
+  month: {
+    start: string; usd: number; analyses: number; projected_usd: number; projected_usd_7d_rate: number;
+    cost_per_analysis: number | null; actionable_signals: number; cost_per_actionable_signal: number | null;
+    paper_trades: number; cost_per_paper_trade: number | null;
+  };
+  by_day: UsageDay[];
+  by_provider: Array<UsageDay & { agent_id: string; model: string }>;
+  budget: {
+    daily_usd: number | null; monthly_usd: number | null; warn_at: number; limit_mode: string;
+    daily: { used: number; level: BudgetLevel };
+    monthly: { used: number; level: BudgetLevel; projected_level: BudgetLevel };
+    enforcement: { active: boolean; scheduler_affected: boolean; note: string };
+  };
+}
+export interface SnapshotStatus {
+  coverage: { runs: number; with_snapshot: number; coverage: number | null; protected_window: number; learning_eligible: number; prompt_versions: Record<string, number> };
+  integrity: Record<string, number>;
+  request_formats: Record<string, number>;
+  retention: { policy: string; recorded: number; body_bytes: number; avg_body_bytes: number | null; oldest: string | null; newest: string | null; growth_bytes_per_day: number | null };
+  replay: { runs_with_snapshot: number; integrity: { v1_live_reproduces_recorded: number | null; compared: number }; compatibility: Record<string, string>; outcomes: string };
+}
+export interface LearningGate {
+  schema: string;
+  records_in: number;
+  accepted: number;
+  excluded: Record<string, number>;
+  rules: string[];
 }

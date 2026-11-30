@@ -19,6 +19,13 @@ const view = {
     confidence_on_wins: 0.8, confidence_on_losses: null, sample_ok: false,
   }],
   activity: [{ agent_id: "gemini", outputs: 10, ok_rate: 0.9, buy: 3, sell: 4, hold: 2, avg_confidence: 0.7, median_latency_ms: 1200, cost_usd: 0.1 }],
+  frequency: {
+    fused: { runs: 10, buy: 2, sell: 1, hold: 7, hold_share: 0.7 },
+    hold_reasons: { quorum_not_met: 4, all_agents_hold: 3 },
+    directional_decisions: 3, opened_paper: 2, conversion_rate: 2 / 3,
+    agents: [{ agent_id: "gemini", outputs: 10, buy: 3, sell: 4, hold: 2, failed: 1, hold_share: 2 / 9 }],
+    by_epoch: [], runs_considered: 10,
+  },
   pairwise: [{ agents: ["claude", "gemini"], runs_both_answered: 4, both_directional: 4, same_side: 1, agreement_rate: 0.25 }],
   consensus: {
     by_aligned_agents: [{ aligned_agents: 2, ...outcome(3, 1, 0.1) }],
@@ -51,6 +58,10 @@ it("shows real diagnostics: agents, consensus, plan and epochs (A7)", async () =
   const plan = screen.getByRole("region", { name: "Trade plan effectiveness" });
   expect(within(plan).getByText("Time limit")).toBeInTheDocument();
   expect(screen.getByText("v03.5.0 · fusion abcdef01 · profile current@1")).toBeInTheDocument();
+  const frequency = screen.getByRole("region", { name: "Signal frequency" });
+  expect(within(frequency).getByText("70.0%")).toBeInTheDocument();
+  expect(within(frequency).getByText("Quorum not met")).toBeInTheDocument();
+  expect(within(frequency).getByText("2 of 3")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Evidence \(JSON\)/ })).toHaveAttribute("href", "/api/v1/ai-diagnostics/evidence");
 });
 
@@ -60,4 +71,83 @@ it("says there is nothing yet instead of inventing numbers, and filters by perio
   expect((await screen.findAllByText("No closed AI-signal PAPER trade in this period.")).length).toBeGreaterThan(0);
   fireEvent.change(screen.getByLabelText("Period"), { target: { value: "30" } });
   await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/v1/ai-diagnostics?since="))).toBe(true));
+});
+
+it("shows recorded shadow experiments with arms, horizons and agents (A7 V3)", async () => {
+  const h = (avg: number | null, trades: number, missed: number) => ({
+    trades, win_rate: null, avg_net_r: avg, median_mfe_r: null, median_mae_r: null, direction_rate: 0.5, missed, holds_measurable: 18, brier: 0.25,
+  });
+  const by = { "5": h(null, 0, 0), "15": h(0.2, 2, 0), "30": h(0.7, 2, 3), "60": h(-0.35, 2, 7), "120": h(-0.4, 2, 11), "240": h(-0.6, 2, 14) };
+  mockApi(scenarios.loaded, {
+    "ai-diagnostics": view,
+    "ai-diagnostics/experiments": { experiments: [{
+      kind: "a7_experiment", key: "exp1", version: 1, sha256: "a".repeat(64), created_at: "2026-11-30T16:00:00+00:00", created_by: "op",
+      content: { schema: "techi-a7-exp1-results/1", authorization_ref: "OP-1", calls: 160, spent_usd: 2.66, caveats: ["20 scenarios"],
+        restrictions: { independent_validation: false, prompt_tuning: false, learning: false },
+        arms: { A: { decisions: { HOLD: 18, BUY: 2 }, trade_rate: 0.1, hold_reasons: {}, by_horizon: by, avoided_losses: {} } },
+        agents: { "V1:gpt": { decisions: { HOLD: 19 }, hold_rate: 0.95, invalid: 0, errors: 0, by_horizon: by } } },
+    }] },
+  });
+  renderApp("/diagnostics");
+  const section = await screen.findByRole("region", { name: "Shadow experiments" });
+  expect(await within(section).findByText("V1: current prompts + live fusion")).toBeInTheDocument();
+  expect(within(section).getByText("Engineering diagnostic: not validation, not for tuning")).toBeInTheDocument();
+  expect(within(section).getByText("V1:gpt")).toBeInTheDocument();
+  expect(within(section).getByText("95%")).toBeInTheDocument();
+  expect(within(section).getAllByText("−0.35 R").length).toBeGreaterThan(0);
+});
+
+it("shows AI cost per provider, snapshot coverage, zero-call replay and the estimated saving (A7)", async () => {
+  mockApi(scenarios.loaded, {
+    "ai-diagnostics": {
+      ...view,
+      costs: {
+        providers: [{ agent_id: "gemini", model: "gemini-4-hydrogen", calls: 10, avg_input_tokens: 8959, avg_output_tokens: 3032, avg_reasoning_tokens: 2400,
+          reasoning_reported: 10, avg_cached_tokens: null, cached_reported: 0, cost_usd: 0.36, cost_per_call: 0.036 }],
+        analyses: 10, total_cost_usd: 0.66, cost_per_analysis: 0.066, actionable_signals: 2, cost_per_actionable_signal: 0.33, paper_trades: 1, cost_per_paper_trade: 0.66,
+      },
+      snapshots: { runs: 3, with_snapshot: 1, coverage: 1 / 3, protected_window: 1, learning_eligible: 0, prompt_versions: {} },
+    },
+    "ai-diagnostics/replay": {
+      schema: "techi-a7-recorded-replay/1", ai_calls: 0, runs_with_snapshot: 1, integrity: { v1_live_reproduces_recorded: 1, compared: 1 },
+      variants: { "V1-live": { decisions: { HOLD: 1 }, same_as_recorded: 1, changed_vs_recorded: 0, outside_live_bounds: false },
+        "V1-quorum1": { decisions: { BUY: 1 }, same_as_recorded: 0, changed_vs_recorded: 1, outside_live_bounds: true } },
+      compatibility: {}, outcomes: "not computed",
+    },
+    "ai-diagnostics/cost-optimization": { runs: 1, input_reduction: 0.44, analysis_cost_now: 0.065, analysis_cost_compact_cached: 0.044, saving_per_analysis: 0.021, saving_share: 0.32, live_requests_changed: false },
+  });
+  renderApp("/diagnostics");
+  const cost = await screen.findByRole("region", { name: "AI cost" });
+  expect(await within(cost).findByText("gemini-4-hydrogen")).toBeInTheDocument();
+  expect(within(cost).getByText("not reported")).toBeInTheDocument();
+  const replay = screen.getByRole("region", { name: "Decision snapshots and replay" });
+  expect(await within(replay).findByText("diagnostic only")).toBeInTheDocument();
+  expect(within(replay).getByText("100%")).toBeInTheDocument();
+  expect(await within(replay).findByText("44%")).toBeInTheDocument();
+});
+
+it("shows AI cost & usage with budget warnings and saves warnings only (A7)", async () => {
+  const usage = scenarios.loaded["ai-usage"] as Record<string, unknown>;
+  const day = { day: "2026-11-30", calls: 4, analyses: 1, input_tokens: 32000, output_tokens: 3600, reasoning_tokens: 1200, reasoning_reported: 4, cached_tokens: 0, cached_reported: 0, usd: 0.08 };
+  const data = {
+    ...usage,
+    today: { usd: 0.08, calls: 4 },
+    month: { start: "2026-11-01", usd: 1.5, analyses: 20, projected_usd: 1.55, projected_usd_7d_rate: 2.1, cost_per_analysis: 0.075, actionable_signals: 3, cost_per_actionable_signal: 0.5, paper_trades: 1, cost_per_paper_trade: 1.5 },
+    by_day: [day],
+    budget: { daily_usd: 0.1, monthly_usd: 1.0, warn_at: 0.8, limit_mode: "warn_only", daily: { used: 0.08, level: "warn" },
+      monthly: { used: 1.5, level: "over", projected_level: "over" }, enforcement: { active: false, scheduler_affected: false, note: "warnings only" } },
+  };
+  const { calls } = mockApi(scenarios.loaded, { "ai-diagnostics": view, "ai-usage": data, "settings/ai-budget": data });
+  renderApp("/diagnostics");
+  const section = await screen.findByRole("region", { name: "AI cost and usage" });
+  expect(await within(section).findByText("Month to date")).toBeInTheDocument();
+  expect(within(section).getByText(/Near budget/)).toBeInTheDocument();
+  expect(within(section).getByText(/Over budget/)).toBeInTheDocument();
+  expect(within(section).getByText("1,200")).toBeInTheDocument();
+  fireEvent.change(within(section).getByLabelText("Daily budget (USD)"), { target: { value: "2" } });
+  fireEvent.click(within(section).getByRole("button", { name: "Save warnings" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url === "/api/v1/settings/ai-budget")).toBe(true));
+  const put = calls.find((c) => c.method === "PUT" && c.url === "/api/v1/settings/ai-budget");
+  expect(put?.body).toMatchObject({ daily_usd: 2, limit_mode: "warn_only" });
+  expect(await screen.findByRole("region", { name: "Snapshot evidence" })).toBeInTheDocument();
 });

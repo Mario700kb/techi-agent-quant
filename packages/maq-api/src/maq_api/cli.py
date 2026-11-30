@@ -23,6 +23,7 @@ import json
 import os
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 from maq_api.secret_files import SettingsError
@@ -73,6 +74,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     state.add_argument("action", choices=["snapshot"])
     state.add_argument("--state-dir", help="the state directory (default: MAQ_STATE_DIR)")
     state.add_argument("--out", required=True, help="snapshot: an existing private directory")
+    a7 = sub.add_parser(
+        "a7",
+        help="A7 offline intelligence: counterfactual, shadow A/B, V2 prompts (no DB, no AI call)",
+    )
+    a7.add_argument(
+        "action",
+        choices=["counterfactual", "shadow", "prompts", "experiment-plan", "record-experiment"],
+    )
+    a7.add_argument("--input", type=Path, help="counterfactual/shadow: the dataset JSON file")
+    a7.add_argument(
+        "--fusion-config", type=Path, help="shadow: fusion_config.yaml (default: config/)"
+    )
+    a7.add_argument("--per-call", type=Path,
+                    help="experiment-plan: recorded cost per call {agent: {avg, p90, model}}")  # fmt: skip
+    a7.add_argument("--key", help="record-experiment: the experiment's document key (e.g. exp1)")
+    a7.add_argument("--operator", help="record-experiment: the operator recording it (audited)")
+    a7.add_argument("--out", type=Path, help="write the report here instead of stdout")
     factory = sub.add_parser(
         "factory", help="Strategy Factory evidence (host only; reads files on stdin)"
     )
@@ -187,6 +205,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="record-trial: write the row (without it: every check, then nothing is written)",
     )  # fmt: skip
     args = parser.parse_args(argv)
+    if args.command == "a7" and args.action != "record-experiment":  # offline: no settings, no DB
+        return _a7(args)
 
     from maq_api import logging_setup
 
@@ -254,6 +274,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _state(args, settings)
     if args.command == "factory":
         return _factory(args, settings)
+    if args.command == "a7":
+        return _a7_record(args, settings)
 
     from maq_api.context import AppContext
 
@@ -930,3 +952,75 @@ def _db_downgrade(args: argparse.Namespace, settings: ApiSettings) -> int:
         return 2
     finally:
         database.dispose()
+
+
+def _a7(args: argparse.Namespace) -> int:
+    """A7 offline tools; refused data (hold-out, no authorization) exit 3 (BLOCKED)."""
+    import json as _json
+
+    from maq_api.intelligence import prompts_v2, shadow
+    from maq_api.intelligence.counterfactual import DataGateClosed
+
+    if args.action == "prompts":
+        report: dict[str, Any] = {
+            "prompt_set": prompts_v2.PROMPT_SET, "fingerprint": prompts_v2.fingerprint(),
+            "live": False, "roles": {r: {"system_prompt": prompts_v2.system_prompt(r),
+                                         "schema": prompts_v2.output_schema(r)}
+                                     for r in prompts_v2.ROLES},
+        }  # fmt: skip
+    else:
+        if args.input is None:
+            print("maq-api a7: --input is required", file=sys.stderr)
+            return 2
+        dataset = _json.loads(args.input.read_text(encoding="utf-8"))
+        try:
+            if args.action == "counterfactual":
+                report = shadow.counterfactual_batch(dataset)
+            elif args.action == "experiment-plan":
+                from maq_api.intelligence import experiment
+
+                if args.per_call is None:
+                    print("maq-api a7: --per-call is required", file=sys.stderr)
+                    return 2
+                per_call = _json.loads(args.per_call.read_text(encoding="utf-8"))
+                report = experiment.plan(dataset, per_call)
+            else:
+                from maq_core.paths import project_root
+
+                root = str(project_root(dict(os.environ)))
+                config = args.fusion_config or Path(root) / "config" / "fusion_config.yaml"
+                fuse, sha = shadow.live_fusion(root, str(config))
+                report = shadow.shadow_compare(dataset, fuse, fusion_sha256=sha)
+        except DataGateClosed as error:
+            print(f"maq-api a7: BLOCKED: {error}", file=sys.stderr)
+            return 3
+    text = _json.dumps(report, indent=2, sort_keys=True, default=str)
+    if args.out:
+        args.out.write_text(text + "\n", encoding="utf-8")
+    else:
+        print(text)
+    return 0
+
+
+def _a7_record(args: argparse.Namespace, settings: ApiSettings) -> int:
+    """Host only: store an A7 evaluation report (metrics only) as an audited, immutable document."""
+    from maq_api.db.session import Database
+    from maq_api.services import a7_experiments
+    from maq_api.services.config_versions import VersionError
+
+    if args.input is None or not args.key or not args.operator:
+        print(
+            "maq-api a7 record-experiment: --input, --key and --operator are required",
+            file=sys.stderr,
+        )
+        return 2
+    report = json.loads(args.input.read_text(encoding="utf-8"))
+    database = Database(settings.database_url)
+    try:
+        with database.session() as session:
+            row = a7_experiments.record(session, args.operator, args.key, report)
+    except VersionError as error:
+        print(f"maq-api a7: REFUSED: {error.message}", file=sys.stderr)
+        return 2
+    print(json.dumps(row, indent=2))
+    return 0

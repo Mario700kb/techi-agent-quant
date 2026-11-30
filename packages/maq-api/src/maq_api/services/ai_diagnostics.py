@@ -336,6 +336,215 @@ def pairwise_agreement(session: Session, *, since: datetime | None = None,
     ]  # fmt: skip
 
 
+def fused_hold_reason(fusion: FusionDecision) -> str:
+    """Why the ensemble said HOLD, from what the fusion recorded (no recomputation)."""
+    details = fusion.details or {}
+    if fusion.regime_ok is False:
+        return "regime_disagreement"
+    if (details.get("quorum") or {}).get("ok") is False:
+        return "quorum_not_met"
+    counts = details.get("counts") or {}
+    if not counts.get("BUY") and not counts.get("SELL"):
+        return "all_agents_hold"
+    return "below_threshold"
+
+
+def signal_frequency(session: Session, *, since: datetime | None = None,
+                     limit: int = 20000) -> dict[str, Any]:  # fmt: skip
+    """BUY / SELL / HOLD over every real analysis run (traded or not): the ensemble's decision, why
+    it held, how many directional decisions became a PAPER trade, and each agent's own mix."""
+    query = (
+        select(FusionDecision, AnalysisRun.provenance, AnalysisRun.id)
+        .join(AnalysisRun, AnalysisRun.id == FusionDecision.run_id)
+        .where(AnalysisRun.simulated.is_(False))
+    )
+    if since is not None:
+        query = query.where(AnalysisRun.started_at >= since)
+    rows = session.execute(query.order_by(AnalysisRun.started_at.desc()).limit(limit)).all()
+    traded = set(
+        session.scalars(
+            select(SignalPaperTrade.run_id).where(
+                SignalPaperTrade.run_id.in_([run_id for _, _, run_id in rows])
+            )
+        )
+    ) if rows else set()  # fmt: skip
+    fused: Counter[str] = Counter()
+    reasons: Counter[str] = Counter()
+    by_epoch: dict[str, Counter[str]] = defaultdict(Counter)
+    directional = opened = 0
+    for fusion, provenance, run_id in rows:
+        action = fusion.action if fusion.action in ("BUY", "SELL") else "HOLD"
+        fused[action] += 1
+        by_epoch[epoch_of(provenance)][action] += 1
+        if action == "HOLD":
+            reasons[fused_hold_reason(fusion)] += 1
+        else:
+            directional += 1
+            opened += int(run_id in traded)
+    total = sum(fused.values())
+
+    def mix(counts: Counter[str]) -> dict[str, Any]:
+        n = sum(counts.values())
+        return {"runs": n, **{a.lower(): counts.get(a, 0) for a in ("BUY", "SELL", "HOLD")},
+                "hold_share": round(counts.get("HOLD", 0) / n, 4) if n else None}  # fmt: skip
+
+    agents = []
+    for row in agent_activity(session, since=since, limit=limit):
+        answered = row["buy"] + row["sell"] + row["hold"]
+        agents.append({"agent_id": row["agent_id"], "outputs": row["outputs"],
+                       "buy": row["buy"], "sell": row["sell"], "hold": row["hold"],
+                       "failed": row["outputs"] - answered,
+                       "hold_share": round(row["hold"] / answered, 4) if answered else None})  # fmt: skip
+    return {
+        "fused": mix(fused),
+        "hold_reasons": dict(reasons.most_common()),
+        "directional_decisions": directional,
+        "opened_paper": opened,
+        "conversion_rate": round(opened / directional, 4) if directional else None,
+        "agents": agents,
+        "by_epoch": [{"epoch": key, **mix(counts)} for key, counts in by_epoch.items()],
+        "runs_considered": total,
+    }
+
+
+def _meta_int(payload: dict[str, Any] | None, *keys: str) -> int | None:
+    meta = (payload or {}).get("provider_meta") or {}
+    details = meta.get("usage_details") or {}
+    for key in keys:
+        for source in (meta, details):
+            value = source.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                return value
+    return None
+
+
+def cost_diagnostics(session: Session, *, since: datetime | None = None,
+                     limit: int = 20000) -> dict[str, Any]:  # fmt: skip
+    """Per provider/model token and cost profile of real calls, and the cost of a decision.
+
+    Input / output come from the recorded usage; reasoning and cached input tokens only where the
+    provider reported them (``None`` = not reported, never 0 by guess). Costs are the recorded
+    estimates (``AgentOutput.cost_usd``)."""
+    query = (
+        select(AgentOutput, AnalysisRun.id)
+        .join(AnalysisRun, AnalysisRun.id == AgentOutput.run_id)
+        .where(AnalysisRun.simulated.is_(False))
+    )
+    if since is not None:
+        query = query.where(AnalysisRun.started_at >= since)
+    rows = session.execute(query.order_by(AgentOutput.created_at.desc()).limit(limit)).all()
+    groups: dict[tuple[str, str], list[AgentOutput]] = defaultdict(list)
+    per_run: dict[str, float] = defaultdict(float)
+    for out, run_id in rows:
+        groups[(out.agent_id, out.model or "unknown")].append(out)
+        per_run[run_id] += out.cost_usd or 0.0
+    providers = []
+    for (agent, model), outs in sorted(groups.items()):
+        reasoning = [_meta_int(o.payload, "reasoning_tokens", "thinking_tokens") for o in outs]
+        cached = [_meta_int(o.payload, "cached_tokens", "cache_read_input_tokens") for o in outs]
+        providers.append({
+            "agent_id": agent, "model": model, "calls": len(outs),
+            "avg_input_tokens": _mean(o.tokens_in for o in outs),
+            "avg_output_tokens": _mean(o.tokens_out for o in outs),
+            "avg_reasoning_tokens": _mean(reasoning),
+            "reasoning_reported": sum(1 for v in reasoning if v is not None),
+            "avg_cached_tokens": _mean(cached),
+            "cached_reported": sum(1 for v in cached if v is not None),
+            "cost_usd": round(sum(o.cost_usd or 0.0 for o in outs), 4),
+            "cost_per_call": _mean(o.cost_usd for o in outs),
+        })  # fmt: skip
+    run_ids = list(per_run)
+    fused = dict(session.execute(select(FusionDecision.run_id, FusionDecision.action)
+                                 .where(FusionDecision.run_id.in_(run_ids))).all()) if run_ids else {}  # fmt: skip
+    traded = set(session.scalars(select(SignalPaperTrade.run_id)
+                                 .where(SignalPaperTrade.run_id.in_(run_ids)))) if run_ids else set()  # fmt: skip
+    total = sum(per_run.values())
+    actionable = sum(1 for r in run_ids if fused.get(r) in DIRECTIONAL)
+    return {
+        "providers": providers,
+        "analyses": len(run_ids),
+        "total_cost_usd": round(total, 4),
+        "cost_per_analysis": round(total / len(run_ids), 5) if run_ids else None,
+        "actionable_signals": actionable,
+        "cost_per_actionable_signal": round(total / actionable, 4) if actionable else None,
+        "paper_trades": len(traded),
+        "cost_per_paper_trade": round(total / len(traded), 4) if traded else None,
+    }
+
+
+def snapshot_coverage(session: Session, *, since: datetime | None = None,
+                      limit: int = 20000) -> dict[str, Any]:  # fmt: skip
+    """How many real runs carry their decision snapshot (A7 V3), and with which prompt versions."""
+    query = select(AnalysisRun.provenance).where(AnalysisRun.simulated.is_(False))
+    if since is not None:
+        query = query.where(AnalysisRun.started_at >= since)
+    runs = recorded = protected = 0
+    prompts: Counter[str] = Counter()
+    for (provenance,) in session.execute(
+        query.order_by(AnalysisRun.started_at.desc()).limit(limit)
+    ):
+        runs += 1
+        rec = (provenance or {}).get("decision_snapshot")
+        if not isinstance(rec, dict):
+            continue
+        recorded += 1
+        protected += int(bool(rec.get("protected_window")))
+        for agent, sha in (rec.get("prompt_sha256") or {}).items():
+            prompts[f"{agent}:{str(sha)[:12]}"] += 1
+    return {"runs": runs, "with_snapshot": recorded, "coverage": round(recorded / runs, 4) if runs else None,
+            "protected_window": protected, "learning_eligible": recorded - protected,
+            "prompt_versions": dict(prompts.most_common())}  # fmt: skip
+
+
+def snapshot_status(session: Session, *, limit: int = 500) -> dict[str, Any]:
+    """Coverage, integrity and retention of the recorded decision snapshots (read only).
+
+    Integrity: the stored body is hashed again. ``verified`` = equal to the recorded sha256 (the hash
+    of what the agents saw); ``redacted_after_hash`` = differs only because the provenance redaction
+    masked a value (a login, a secret-like string) after hashing; ``mismatch`` = anything else."""
+    import hashlib
+    import json
+
+    rows = session.execute(select(AnalysisRun.started_at, AnalysisRun.provenance)
+                           .where(AnalysisRun.simulated.is_(False))
+                           .order_by(AnalysisRun.started_at.desc()).limit(limit)).all()  # fmt: skip
+    integrity: Counter[str] = Counter()
+    sizes: list[int] = []
+    times: list[datetime] = []
+    formats: Counter[str] = Counter()
+    for started, provenance in rows:
+        rec = (provenance or {}).get("decision_snapshot")
+        if not isinstance(rec, dict):
+            continue
+        body = rec.get("body") or {}
+        text = json.dumps(body, sort_keys=True, default=str)
+        sizes.append(len(text))
+        times.append(started if started.tzinfo else started.replace(tzinfo=UTC))
+        formats[str((rec.get("request_format") or {}).get("context", "standard"))] += 1
+        if hashlib.sha256(text.encode()).hexdigest() == rec.get("sha256"):
+            integrity["verified"] += 1
+        elif "[redacted]" in text or '"*' in text:
+            integrity["redacted_after_hash"] += 1
+        else:
+            integrity["mismatch"] += 1
+    span_days = ((max(times) - min(times)).total_seconds() / 86400.0) if len(times) > 1 else None
+    total = sum(sizes)
+    return {
+        "coverage": snapshot_coverage(session, limit=limit),
+        "integrity": dict(integrity),
+        "request_formats": dict(formats),
+        "retention": {
+            "policy": "kept with their run (analysis_runs.provenance), included in every backup; never pruned",
+            "recorded": len(sizes),
+            "body_bytes": total,
+            "avg_body_bytes": round(total / len(sizes)) if sizes else None,
+            "oldest": min(times).isoformat() if times else None,
+            "newest": max(times).isoformat() if times else None,
+            "growth_bytes_per_day": round(total / span_days) if span_days else None,
+        },
+    }
+
+
 def consensus(cases: Sequence[Case]) -> dict[str, Any]:
     """Outcome by how many agents backed the trade and whether any agent voted against it."""
     by_count: dict[int, list[Case]] = defaultdict(list)
@@ -459,6 +668,9 @@ def diagnostics(
         "summary": outcome(cases),
         "agents": agent_performance(cases),
         "activity": agent_activity(session, since=since),
+        "frequency": signal_frequency(session, since=since),
+        "costs": cost_diagnostics(session, since=since),
+        "snapshots": snapshot_coverage(session, since=since),
         "pairwise": pairwise_agreement(session, since=since),
         "consensus": consensus(cases),
         "calibration": calibration(cases),
@@ -484,8 +696,17 @@ def evidence(
 ) -> dict[str, Any]:  # fmt: skip
     """Structured per-trade records for the future Learning Engine (no price levels)."""
     now = now or datetime.now(UTC)
+    cases = load_cases(session, engine=engine, since=since, limit=limit)
+    links: dict[str, dict[str, Any]] = {}
+    for run_id, provenance in session.execute(
+        select(AnalysisRun.id, AnalysisRun.provenance).where(AnalysisRun.id.in_([c.run_id for c in cases]))
+    ) if cases else []:  # fmt: skip
+        rec = (provenance or {}).get("decision_snapshot")
+        if isinstance(rec, dict):  # hashes only: the snapshot body (prices) never leaves here
+            links[run_id] = {"sha256": rec.get("sha256"), "prompt_sha256": rec.get("prompt_sha256"),
+                             "output_schema_sha256": rec.get("output_schema_sha256")}  # fmt: skip
     records = []
-    for c in load_cases(session, engine=engine, since=since, limit=limit):
+    for c in cases:
         records.append({
             "trade_id": c.trade_id,
             "run_id": c.run_id,
@@ -516,6 +737,7 @@ def evidence(
                 "win": c.win,
                 "held_minutes": round(c.held_minutes, 2),
             },
+            "snapshot": links.get(c.run_id),
             "protected_window": c.protected,
             "learning_eligible": not c.protected,
         })  # fmt: skip
@@ -525,5 +747,11 @@ def evidence(
         "engine": engine,
         "policy": {"holdout_boundary": PROTECTED_FROM.isoformat(), "holdout_status": HOLDOUT_STATUS,
                    "learning_note": LEARNING_BLOCKED, "price_levels": "excluded"},
+        "interface": {
+            "schema": "techi-learning-evidence/1",
+            "eligibility": "learning_eligible = opened before the OD-06 boundary; protected-window records are monitoring only until OD-07",
+            "eligible_records": sum(1 for r in records if r["learning_eligible"]),
+            "joins": "snapshot.sha256 identifies the exact input (AnalysisRun.provenance.decision_snapshot); votes carry model and stance",
+        },
         "records": records,
     }  # fmt: skip

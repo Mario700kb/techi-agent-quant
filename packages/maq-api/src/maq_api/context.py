@@ -24,6 +24,7 @@ from maq_api.services.agents import (
     sync_agents,
     with_accounts,
 )
+from maq_api.services.ai_context import RequestFormat
 from maq_api.services.analysis import AgentFactory, AnalysisService
 from maq_api.services.binance_feed import BinanceFeed
 from maq_api.services.events import EventRecorder
@@ -167,6 +168,7 @@ class AppContext:
             agent_factory=agent_factory, on_change=context.bump,
             provider_timeouts=settings.provider_timeouts, build_info=context.build.as_dict,
             secret_store=lambda: context.auth.store(), binance=context.binance,
+            request_format=RequestFormat(settings.ai_compact_context, settings.ai_prompt_cache),
         )  # fmt: skip
         return context
 
