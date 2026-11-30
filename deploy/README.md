@@ -6,7 +6,9 @@ the GO items in DECISIONS D-52. `BROKER_WRITES_LOCKED: Final = True` is unchange
 here can change it.
 
 Topology (D-53 (b), D-54): Nginx Proxy Manager (outside this project) → `api` → `postgres`;
-the MT5 gateway stays on Windows (ZeroTier, 3.3). Caddy is local/CI only.
+the MT5 gateway stays on Windows (ZeroTier, 3.3). This describes the historical Linode kit.
+The on-prem installation uses Caddy. The centralized NPM candidate has an
+[on-prem deployment and rollback procedure](runbooks/deploy-dry-run.md#on-prem-migration-to-centralized-nginx-proxy-manager).
 
 ## 1. Contents
 

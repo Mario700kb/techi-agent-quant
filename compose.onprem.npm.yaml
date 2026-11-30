@@ -1,0 +1,10 @@
+# INACTIVE TEMPLATE (AQ #12, gate N-1 staging). Not referenced by any installed unit or script.
+# TECHI_EXTERNAL_NPM_SOURCE_IP is NOT VERIFIED until the runbook SYN check passes.
+# Apply last for approved external HTTPS health validation. Caddy remains active.
+services:
+  api:
+    environment:
+      MAQ_API_ALLOWED_HOSTS: ${TECHI_NPM_DASHBOARD_HOST:?set the approved dashboard hostname},${TECHI_EDGE_IP:?set the existing Caddy host},127.0.0.1
+      MAQ_API_TRUSTED_PROXIES: ${TECHI_EXTERNAL_NPM_SOURCE_IP:?set the exact external NPM IPv4 peer},${TECHI_CADDY_TRUSTED_IP:?set the existing Caddy container address}
+    ports: !override
+      - "${TECHI_EDGE_IP:?set the production IPv4 bind address}:8000:8000"

@@ -1205,6 +1205,13 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   backup service and dashboard until centralized NPM migration is complete. Keep
   the existing six-hour timer. OD-02 remains OPEN; off-VM recovery and CA custody
   are pending. This decision does not authorize a proxy cutover or backup deployment.
+- **Proxy migration correction (2026-11-29):** The redundant local NPM instance was
+  removed. The external NPM instance will own independent recovery of its database,
+  proxy configuration and certificates. Keep Caddy's current image and protected
+  inventory throughout migration. Caddy CA custody and scratch restoration of the
+  existing trust anchor remain NOT VERIFIED. Full production backup activation,
+  OFF-VM BACKUP and disaster recovery acceptance remain pending.
+  [Central proxy recovery inventory](../../deploy/runbooks/disaster-recovery.md#centralized-npm-recovery-and-inventory).
 
 <a id="od-03"></a>
 ### OD-03 · [P0] Host remote access on the production VM (M-04): remove the tool or keep it?

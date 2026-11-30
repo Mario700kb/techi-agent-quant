@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# INACTIVE TEMPLATE (AQ #12). Installed and run only under gate N-1 approval.
+# Only the external NPM peer can reach the published API through Docker.
+set -euo pipefail
+action="${1:?use apply, remove or status}"
+env_file="${2:?provide the root-owned firewall environment}"
+chain=TECHI-NPM-API
+
+jump() {
+  iptables -w "$1" DOCKER-USER "${@:2}" -p tcp -m conntrack \
+    --ctorigdst "$bind" --ctorigdstport 8000 --ctdir ORIGINAL -j "$chain"
+}
+
+# The unit and Compose must use the same host and source values.
+values=$(python3 - "$env_file" <<'PY'
+import ipaddress
+import sys
+from pathlib import Path
+
+fields = ("TECHI_EDGE_IP", "TECHI_EXTERNAL_NPM_SOURCE_IP")
+values = {}
+for line in Path(sys.argv[1]).read_text().splitlines():
+    name, _, value = line.partition("=")
+    if name in fields:
+        if name in values:
+            sys.exit("duplicate API firewall value")
+        values[name] = ipaddress.IPv4Address(value)
+if set(values) != set(fields):
+    sys.exit("API firewall requires both IPv4 addresses")
+bind, source = (values[name] for name in fields)
+if bind == source or any(x.is_unspecified or x.is_multicast or x.is_loopback for x in (bind, source)):
+    sys.exit("API firewall requires two distinct unicast network addresses")
+print(bind, source)
+PY
+)
+read -r bind source <<< "$values"
+case "$action" in
+  apply)
+    iptables -w -S DOCKER-USER >/dev/null 2>&1 || iptables -w -N DOCKER-USER
+    # Replace only our chain in a single transaction. Keep protection in place
+    # if Docker live-restore leaves the API running across a daemon restart.
+    iptables-restore -w --noflush <<RULES
+*filter
+:$chain - [0:0]
+-F $chain
+-A $chain -s $source/32 -j RETURN
+-A $chain -j DROP
+COMMIT
+RULES
+    jump -C 2>/dev/null || jump -I 1
+    ;;
+  status)
+    jump -C
+    iptables -w -S "$chain"
+    ;;
+  remove)
+    # Run only after removing the API publication.
+    while jump -C 2>/dev/null; do jump -D; done
+    if iptables -w -S "$chain" >/dev/null 2>&1; then
+      iptables -w -F "$chain"
+      iptables -w -X "$chain"
+    fi
+    ;;
+  *) echo "usage: $0 apply|remove|status ENV_FILE" >&2; exit 2 ;;
+esac

@@ -244,6 +244,37 @@ availability and the public fingerprint. Keep the private key material out of Gi
 output and the nightly inventory. Until custody is verified, the full recovery scope remains
 incomplete.
 
+### Centralized NPM recovery and inventory
+
+Keep Caddy configuration, public trust anchor, exact recovery image and separately
+protected CA material throughout the rollback window. The existing Caddy image
+archive remains independent of nightly retention. Record the operator's offline
+restore result and confirm that its public trust anchor matches the deployed root.
+
+The centralized NPM operator independently backs up its database consistently
+(SQLite online backup or a native dump for its database engine), persistent
+configuration and generated routes, access lists, certificate and ACME renewal
+storage and account keys. Preserve the exact image digest and protect DNS provider
+credentials in separate encrypted custody. Use an encrypted archive, record SHA-256
+and verify a scratch restore. Never store central private keys in the TECHI repository
+or send them to the TECHI VM.
+
+The TECHI inventory keeps the external proxy host policy and a root-owned non-secret
+recovery descriptor in `files.proxy`. Set `release.external_proxy_recovery` to the
+canonical absolute path of that same descriptor. The JSON contains `archive_id`
+(an opaque identifier), `sha256` (archive checksum), `image_digest` and
+`verified_restore_at` (UTC timestamp ending in Z). The runner requires this record
+before accepting an inventory without a local proxy image. It verifies local image
+inventories and archives the remote recovery evidence; central archive integrity,
+freshness and recoverability are confirmed on the central system. Keep the known
+Caddy entry as `release.images.proxy` while it still runs. Remove it only from the
+new current-image inventory after accepted retirement, while keeping the old
+release manifest and archive intact. Include the external API Compose overlays in
+`files.application` and the API firewall and link policy in `files.firewall`.
+The new descriptor requires a separately released backup runner. **NOT IMPLEMENTED in Git:** the
+`external_proxy_recovery` runner support is a separate, uncommitted code change pending review (AQ #12); until it
+is reviewed and released, the current runner refuses such an inventory.
+
 ### Backup-only deployment and rollback
 
 This procedure requires written production approval naming the scoped host-tool commit and image

@@ -149,6 +149,23 @@ from `3423d23`. OCI checks, isolated archive reload and the targeted Wine
 probe passed. The exact D3 deployment was conditionally approved. Security and rollback checks passed, but A2 P0 remains incomplete and no D3 exception is recorded. Deployment and operational acceptance remain pending.
 See [RELEASE_STATUS §6](RELEASE_STATUS.md#6-gateway-d3-deadline-2027-03-14).
 
+### On-prem reverse proxy migration
+
+A standalone NPM instance was installed and tested in parallel. On 2026-11-29 the
+operator corrected the target to the existing centralized NPM for the approved dashboard
+hostname (`TECHI_NPM_DASHBOARD_HOST`).
+The local NPM container, networks, startup units and dedicated firewall rules were
+removed. Its two volumes and original configuration were kept for recovery.
+Caddy, API, PostgreSQL and MT5 remained healthy; the API has no published host port.
+
+The external source-specific firewall, staged Compose and cutover Compose are
+prepared as inactive templates (AQ #12). The provisional NPM peer address is operator-supplied
+and **NOT VERIFIED**. Actual source identity,
+centralized HTTPS and private transport acceptance are pending. The existing backup
+schedule and Caddy recovery inventory remain in effect. Centralized NPM backup evidence is **NOT VERIFIED**. Caddy CA custody (**NOT VERIFIED**), OD-02 activation and off-VM recovery
+remain pending.
+[Deployment and rollback](../deploy/runbooks/deploy-dry-run.md#on-prem-migration-to-centralized-nginx-proxy-manager).
+
 ## 2. Production: v03.5.0 (deployed 2026-11-26)
 
 Production is one on-prem Hyper-V VM (Ubuntu 26.04.1 LTS, 8 vCPU, 15 GiB RAM) running a Docker Compose stack

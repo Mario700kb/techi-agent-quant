@@ -1,0 +1,10 @@
+# INACTIVE TEMPLATE (AQ #12, gate N-2 cutover). Not referenced by any installed unit or script.
+# Apply after the external HTTPS gate and explicit operator approval.
+services:
+  api:
+    environment:
+      MAQ_API_ALLOWED_HOSTS: ${TECHI_NPM_DASHBOARD_HOST:?set the approved dashboard hostname},127.0.0.1
+      MAQ_API_PUBLIC_ORIGIN: https://${TECHI_NPM_DASHBOARD_HOST}
+      MAQ_API_TRUSTED_PROXIES: ${TECHI_EXTERNAL_NPM_SOURCE_IP:?set the exact external NPM IPv4 peer}
+  proxy:
+    profiles: !override [rollback-caddy]
