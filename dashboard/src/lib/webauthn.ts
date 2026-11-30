@@ -59,7 +59,10 @@ const descriptor = (d: CredentialDescriptorJson): PublicKeyCredentialDescriptor 
 });
 
 export function creationOptions(json: CreationOptionsJson): PublicKeyCredentialCreationOptions {
+  // WebAuthn L3 "hints": prefer the device's own authenticator (Apple Passwords / iCloud Keychain, Windows Hello,
+  // Google Password Manager) over a QR code or a security key; nothing is forced and older browsers ignore it.
   return {
+    ...({ hints: ["client-device"] } as object),
     challenge: fromB64url(json.challenge),
     rp: json.rp,
     user: { ...json.user, id: fromB64url(json.user.id) },
@@ -96,16 +99,40 @@ export function credentialToJson(credential: PublicKeyCredential): CredentialJso
   return { id: credential.id, rawId: toB64url(credential.rawId), type: "public-key", response: out };
 }
 
-export async function createPasskey(json: CreationOptionsJson): Promise<CredentialJson> {
-  const credential = await navigator.credentials.create({ publicKey: creationOptions(json) });
-  if (!credential) throw new Error("no credential");
-  return credentialToJson(credential as PublicKeyCredential);
+// Safari (and other browsers) allow the passkey prompt only as the direct result of a tap: the options are
+// therefore converted BEFORE the tap, and these functions call the browser API first, with nothing awaited
+// before it. Never put a network request between the click and navigator.credentials.create/get.
+export function createPasskeyNow(options: PublicKeyCredentialCreationOptions): Promise<CredentialJson> {
+  return navigator.credentials.create({ publicKey: options }).then((credential) => {
+    if (!credential) throw new DOMException("The browser returned no passkey.", "NotAllowedError");
+    return credentialToJson(credential as PublicKeyCredential);
+  });
 }
 
-export async function getPasskey(json: RequestOptionsJson): Promise<CredentialJson> {
-  const credential = await navigator.credentials.get({ publicKey: requestOptions(json), mediation: "optional" });
-  if (!credential) throw new Error("no credential");
-  return credentialToJson(credential as PublicKeyCredential);
+export function getPasskeyNow(options: PublicKeyCredentialRequestOptions): Promise<CredentialJson> {
+  return navigator.credentials.get({ publicKey: options, mediation: "optional" }).then((credential) => {
+    if (!credential) throw new DOMException("The browser returned no passkey.", "NotAllowedError");
+    return credentialToJson(credential as PublicKeyCredential);
+  });
+}
+
+/** A browser-side WebAuthn failure in plain words (null when it is not one). */
+export function browserError(error: unknown): string | null {
+  if (!(error instanceof DOMException)) return null;
+  switch (error.name) {
+    case "NotAllowedError":
+      return "The device prompt was cancelled, timed out or not allowed by the browser. Try again.";
+    case "AbortError":
+      return "The device prompt was cancelled.";
+    case "InvalidStateError":
+      return "This device already holds a passkey for this account.";
+    case "SecurityError":
+      return "The browser refused: passkeys work only on the dashboard's own address.";
+    case "NotSupportedError":
+      return "This device cannot create a supported passkey.";
+    default:
+      return "The browser could not complete the passkey request.";
+  }
 }
 
 /** The browser refused or the operator cancelled (no request reached the server). */
