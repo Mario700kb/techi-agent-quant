@@ -1290,7 +1290,24 @@ class AnalysisService:
             "execution": {"authorized": False, "broker_writes_locked": True, "note": EXECUTION_NOTE},
             # v03.5.0: the AI profile version this run used (models, prompts, fusion overrides)
             "ai_profile": self._run_profile.provenance() if self._run_profile is not None else None,
+            # A7 V3: the exact input of this decision (record only; nothing the agents see changes)
+            "decision_snapshot": self._decision_snapshot(market, calls),
         }  # fmt: skip
+
+    def _decision_snapshot(self, market: MarketContext,
+                           calls: list[dict[str, Any]]) -> dict[str, Any] | None:  # fmt: skip
+        from maq_api.services import decision_snapshot
+
+        try:
+            loader = legacy("agents.prompt_loader", self.project_root)
+            shipped, schema = loader.load_system_prompt(), loader.load_output_schema()
+            live = self.live_profile().system_prompts() or {}
+            agents = [str(c.get("agent")) for c in calls if isinstance(c, dict) and c.get("agent")]
+            prompts = {a: live.get(a, shipped) for a in agents}
+        except Exception:  # the record is best effort; it never blocks or changes a run
+            log.exception("could not hash the prompts of the decision snapshot")
+            prompts, schema = {}, None
+        return decision_snapshot.record(market.snapshot, prompts=prompts, schema=schema)
 
     def _progress(self, request_id: str, progress: dict[str, str]) -> None:
         with self.database.session() as session:

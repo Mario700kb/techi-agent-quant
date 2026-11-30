@@ -332,6 +332,28 @@ class TestPipeline:
             done["provenance"]["calls"] and done["provenance"]["market_data"]["kind"] == "live_demo"
         )
 
+    def test_the_decision_snapshot_is_recorded_unchanged(
+        self, build: Callable[..., TestClient]
+    ) -> None:
+        """A7 V3: the run keeps the exact input (the agents' mutation of their copy never reaches it)."""
+        from maq_api.services import decision_snapshot as ds
+        from maq_api.services.analysis import legacy
+
+        client = build(Factory())
+        done = run_research(client)
+        record = client.get(f"/api/v1/analysis-runs/{done['run_id']}").json()["provenance"][
+            "decision_snapshot"
+        ]
+        assert (
+            record["schema"] == ds.SCHEMA and record["body"]["rates"]
+        )  # FakeAgent emptied its copy
+        assert record["sha256"] == ds.sha256_json(record["body"])
+        root = client.app.state.context.analysis.project_root  # type: ignore[attr-defined]
+        shipped = legacy("agents.prompt_loader", root).load_system_prompt()
+        assert record["prompt_sha256"] == {a: ds.sha256_text(shipped) for a in ("claude", "gpt")}
+        assert len(record["output_schema_sha256"]) == 64
+        assert record["protected_window"] is True and record["learning_eligible"] is False
+
     def test_future_dated_quotes_are_refused_for_real_analysis(
         self, build: Callable[..., TestClient]
     ) -> None:
