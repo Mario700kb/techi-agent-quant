@@ -282,6 +282,8 @@ class ApiSettings:
     # MAQ_API_DATABASE_URL or its _FILE was set (False: the SQLite default is in use).
     database_url_configured: bool = False
     db_connect_timeout: int = 5
+    # AQ #16: the longest a request waits for a pooled connection; then a clean 503 (never a hang)
+    db_pool_timeout: int = 10
     db_statement_timeout_ms: int = 60_000
     db_lock_timeout_ms: int = 15_000
     db_idle_tx_timeout_ms: int = 300_000
@@ -452,6 +454,7 @@ class ApiSettings:
             ai_prompt_cache=env.get("MAQ_API_AI_PROMPT_CACHE") == "1",
             database_url_configured=database.value is not None,
             db_connect_timeout=_int(env, "MAQ_API_DB_CONNECT_TIMEOUT", 5, 1, 60),
+            db_pool_timeout=_int(env, "MAQ_API_DB_POOL_TIMEOUT", 10, 1, 60),
             db_statement_timeout_ms=_int(
                 env, "MAQ_API_DB_STATEMENT_TIMEOUT_MS", 60_000, 0, 600_000
             ),

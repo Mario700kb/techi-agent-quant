@@ -94,6 +94,7 @@ class AppContext:
         database = Database(
             settings.database_url,
             connect_timeout=settings.db_connect_timeout,
+            pool_timeout=settings.db_pool_timeout,
             session_timeouts_ms={
                 "statement_timeout": settings.db_statement_timeout_ms,
                 "lock_timeout": settings.db_lock_timeout_ms,

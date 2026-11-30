@@ -135,6 +135,9 @@ class ModeRunner:
             if last is not None and now < last + 2 * step:
                 continue  # no newer bar can have closed: no read
             need = max([SCAN_BARS] + [self._ready(s, tf) + 2 for s in strategies])
+            # AQ #16: nothing is written before the scan, so end the read transaction and give the
+            # pooled connection back while the gateway answers (the session takes one again later)
+            db.commit()
             try:
                 rows = await broker.bars(symbol, Timeframe(tf), min(need, MAX_STRATEGY_BARS))
             except Exception as error:  # a read failure is not an event; try again next tick

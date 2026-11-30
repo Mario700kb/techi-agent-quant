@@ -67,7 +67,7 @@ def get_replay(ctx: Ctx, db: Db, response: Response, since: str | None = None) -
     config = legacy("tools.config_loader", root).load_yaml(
         ctx.settings.config_dir / "fusion_config.yaml"
     )
-    patch = ctx.analysis.live_profile().fusion_patch
+    patch = ctx.analysis.live_profile(db).fusion_patch
     if patch:  # exactly as the live MT5 fusion: the live AI profile's bounded overrides
         config = ai_profiles.merged_fusion(config, patch)
     engine = legacy("fusion.fusion_engine", root)

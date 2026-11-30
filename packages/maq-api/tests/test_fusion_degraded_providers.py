@@ -198,7 +198,7 @@ def run(make_client: Callable[..., TestClient],
         service = client.app.state.context.analysis  # type: ignore[attr-defined]
         by_name = {a.name: a for a in agents}
         service._factory = lambda mode, ids: [by_name[i] for i in ids]
-        monkeypatch.setattr(service, "selectable_agents", lambda: dict.fromkeys(AGENTS))
+        monkeypatch.setattr(service, "selectable_agents", lambda *_a, **_k: dict.fromkeys(AGENTS))
         if timeouts is not None:
             monkeypatch.setattr(analysis_module, "TIMEOUT_GRACE_SECONDS", 0)
             monkeypatch.setattr(service, "provider_timeouts", lambda: timeouts)

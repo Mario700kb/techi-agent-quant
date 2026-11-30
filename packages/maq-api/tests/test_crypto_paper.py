@@ -221,7 +221,7 @@ def test_a_real_crypto_analysis_opens_a_position_on_the_crypto_ledger(
                                          "take_profit_pips": round(atr_pips * 4)})  # fmt: skip
 
     service._factory = lambda mode, ids: [Agent(i) for i in ids]
-    monkeypatch.setattr(service, "selectable_agents", lambda: dict.fromkeys(("gpt", "deepseek")))
+    monkeypatch.setattr(service, "selectable_agents", lambda *_a, **_k: dict.fromkeys(("gpt", "deepseek")))
     created = client.post("/api/v1/analysis/requests", json={
         "instrument": "BTCUSDT", "timeframe": "M15", "mode": "research",
         "agents": ["gpt", "deepseek"]}).json()  # fmt: skip

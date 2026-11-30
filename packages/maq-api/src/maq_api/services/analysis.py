@@ -206,21 +206,29 @@ class AnalysisService:
         self._run_profile: ai_profiles.LiveProfile | None = None
 
     # ------------------------------------------------------------------ AI profile (v03.5.0)
-    def live_profile(self) -> ai_profiles.LiveProfile:
+    def live_profile(self, session: Session | None = None) -> ai_profiles.LiveProfile:
         """The AI profile in force: the current run's, else the live one. The imported default
-        changes nothing (account model, shipped prompt, fusion_config.yaml as it is)."""
+        changes nothing (account model, shipped prompt, fusion_config.yaml as it is).
+        ``session``: a request's session (AQ #16: no second pooled connection)."""
         if self._run_profile is not None:
             return self._run_profile
-        with self.database.session() as session:
+        if session is not None:
             return ai_profiles.live(session)
+        with self.database.session() as own:
+            return ai_profiles.live(own)
 
     # ------------------------------------------------------------------ paid switch
-    def paid_switch(self) -> dict[str, Any]:
-        """The panel's on/off switch for real AI analysis (default off; ADR-0018 Amendment 2)."""
+    def paid_switch(self, session: Session | None = None) -> dict[str, Any]:
+        """The panel's on/off switch for real AI analysis (default off; ADR-0018 Amendment 2).
+        ``session``: a request's session (AQ #16: no second pooled connection)."""
         try:
-            with self.database.session() as session:
+            if session is not None:
                 row = session.get(DashboardSetting, PAID_SWITCH_KEY)
                 value = dict(row.value) if row is not None else {}
+            else:
+                with self.database.session() as own:
+                    row = own.get(DashboardSetting, PAID_SWITCH_KEY)
+                    value = dict(row.value) if row is not None else {}
         except Exception:  # unreadable means off, never on
             log.exception("could not read the paid-analysis switch")
             value = {}
@@ -257,14 +265,14 @@ class AnalysisService:
                          details={"enabled": enabled})  # fmt: skip
 
     # ------------------------------------------------------------------ queries
-    def disabled_reason(self, mode: str) -> str | None:
+    def disabled_reason(self, mode: str, session: Session | None = None) -> str | None:
         if MODES.get(mode) and not self.paid_allowed:
             return (
                 "Paid AI analysis is disabled on the server. To allow it, the operator sets "
                 "MAQ_API_ENABLE_PAID_ANALYSIS=1 on the API server after configuring provider access "
                 "and accepting possible provider costs. Each run still needs its own confirmation."
             )
-        if MODES.get(mode) and not self.paid_switch()["enabled"]:
+        if MODES.get(mode) and not self.paid_switch(session)["enabled"]:
             return (
                 "Real AI analysis is turned off in Settings → AI Providers. An admin turns it on "
                 "there (password + code). Each run still needs its own confirmation."
@@ -375,8 +383,14 @@ class AnalysisService:
             return PROVIDERS[name][0]
         return f"{ai_providers.PROVIDERS[name].label} API ({account.name})"
 
-    def selectable_agents(self) -> dict[str, str | None]:
-        """Agent id -> None when it can be selected for research, else the reason it cannot."""
+    def selectable_agents(self, session: Session | None = None) -> dict[str, str | None]:
+        """Agent id -> None when it can be selected for research, else the reason it cannot.
+
+        ``session``: a request's session; without one, ONE own session serves every read (AQ #16:
+        a request never holds two pooled connections)."""
+        if session is None:
+            with self.database.session() as own:
+                return self.selectable_agents(own)
         config = self._config()
         out: dict[str, str | None] = {}
         if config is None:
@@ -403,7 +417,7 @@ class AnalysisService:
         # A free readiness check that *failed* (not signed in, key rejected, unreachable) blocks
         # selection; UNVERIFIED does not (it cannot be proven for free), but is shown to the user.
         try:
-            with self.database.session() as session:
+            with session.begin_nested():  # a failed read leaves the caller's transaction usable
                 for agent in session.scalars(select(Agent).where(Agent.id.in_(list(out)))):
                     if out.get(agent.id) is None:
                         failed = _failed_readiness(agent.readiness)
@@ -412,7 +426,7 @@ class AnalysisService:
         except Exception:  # the readiness cache must never make the page fail
             log.exception("could not read agent readiness")
         try:  # an enabled API-key account makes its provider selectable, within its daily limit
-            with self.database.session() as session:
+            with session.begin_nested():
                 accounts = self.enabled_accounts(session)
                 limits = self.usage_limits(session, list(accounts))
             for name in accounts:
@@ -420,7 +434,7 @@ class AnalysisService:
         except Exception:
             log.exception("could not read AI accounts")
         try:  # v03.5.0: the live AI profile can switch a slot off or point it at a registry model
-            with self.database.session() as session:
+            with session.begin_nested():
                 live = ai_profiles.live(session)
                 accounts = self.enabled_accounts(session)
                 for name in list(out):
@@ -469,7 +483,7 @@ class AnalysisService:
         if unknown:
             raise AnalysisError("invalid", f"not research agents: {', '.join(unknown)} "
                                 "(the trading department needs MT5 tools on Windows; Phase 3)")  # fmt: skip
-        reason = self.disabled_reason(mode)
+        reason = self.disabled_reason(mode, session)
         if reason:
             raise AnalysisError("disabled", reason)
         paid = MODES[mode]
@@ -485,7 +499,7 @@ class AnalysisService:
                 raise AnalysisError(
                     "usage_limit", "; ".join(f"{a}: {r}" for a, r in limited.items())
                 )
-            blocked = {a: r for a, r in self.selectable_agents().items() if a in chosen and r}
+            blocked = {a: r for a, r in self.selectable_agents(session).items() if a in chosen and r}
             if blocked:
                 raise AnalysisError("invalid", "; ".join(f"{a}: {r}" for a, r in blocked.items()))
         if self.active(session) is not None:
@@ -568,7 +582,7 @@ class AnalysisService:
             raise AnalysisError(
                 "expired", "the confirmation code has expired; create a new request"
             )
-        reason = self.disabled_reason(request.mode)
+        reason = self.disabled_reason(request.mode, session)
         if reason:
             raise AnalysisError("disabled", reason)
         if not acknowledge_costs:

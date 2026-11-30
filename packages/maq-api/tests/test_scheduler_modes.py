@@ -63,7 +63,7 @@ def paid(make_client: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
                                    reason_codes=["mid_range_no_edge"])  # fmt: skip
 
     service._factory = lambda mode, ids: [Agent(i) for i in ids]
-    monkeypatch.setattr(service, "selectable_agents", lambda: dict.fromkeys(("gpt", "deepseek")))
+    monkeypatch.setattr(service, "selectable_agents", lambda *_a, **_k: dict.fromkeys(("gpt", "deepseek")))
     monitor = client.app.state.context.monitor  # type: ignore[attr-defined]
     real = monitor.verdict
     monkeypatch.setattr(monitor, "verdict", lambda instrument, now=None: real(instrument))

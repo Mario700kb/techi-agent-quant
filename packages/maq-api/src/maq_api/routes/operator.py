@@ -73,6 +73,9 @@ def probe_agents(ctx: Ctx, db: Db) -> list[ProbeResultView]:
             409, detail={"error": "invalid_config", "message": "configuration is invalid"}
         )
     accounts = provider_accounts(db)
+    # AQ #16: release the pooled connection before the external checks (CLI runs, /models calls
+    # take seconds); the session re-acquires one for the writes below (expire_on_commit=False).
+    db.commit()
     results = [r for r in AgentProber(config).probe_all() if r.agent_id not in accounts]
     ctx.sync_agents(db)
     apply_probes(db, results)
@@ -97,7 +100,7 @@ def probe_agents(ctx: Ctx, db: Db) -> list[ProbeResultView]:
 @router.get("/analysis/config", response_model=AnalysisConfigView)
 def analysis_config(ctx: Ctx, db: Db) -> AnalysisConfigView:
     service = ctx.analysis
-    selectable = service.selectable_agents()
+    selectable = service.selectable_agents(db)
     names = {
         "gpt": "GPT / Codex",
         "claude": "Claude",
@@ -120,8 +123,8 @@ def analysis_config(ctx: Ctx, db: Db) -> AnalysisConfigView:
                 description="Selected research agents analyse live, FRESH DEMO market data; "
                 "fusion and risk checks run. Each agent is called once (own timeout, no retries) "
                 "and may cost money.",
-                available=service.disabled_reason("research") is None and live,
-                reason=service.disabled_reason("research")
+                available=service.disabled_reason("research", db) is None and live,
+                reason=service.disabled_reason("research", db)
                 or (None if live else "needs a connected MT5 Demo gateway for live market data"),
             ),
             AnalysisMode(

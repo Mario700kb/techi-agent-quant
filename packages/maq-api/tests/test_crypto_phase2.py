@@ -75,7 +75,7 @@ def env(
     service = context.analysis
     service._factory = agents.factory
     monkeypatch.setattr(service, "selectable_agents",
-                        lambda: dict.fromkeys(("gpt", "claude", "gemini", "deepseek")))  # fmt: skip
+                        lambda *_a, **_k: dict.fromkeys(("gpt", "claude", "gemini", "deepseek")))  # fmt: skip
     market: dict[str, Any] = {"D1": (0.003, 0)}  # a steady uptrend: every rule long
     feed = context.binance
     original = feed.live_bars

@@ -40,6 +40,8 @@ from maq_api.redaction import redact
 
 REDACTED = "[redacted]"
 request_id_var: ContextVar[str | None] = ContextVar("maq_request_id", default=None)
+# AQ #16 pool observability: the route template of the current request (never the query string)
+request_path_var: ContextVar[str | None] = ContextVar("maq_request_path", default=None)
 
 _PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     # scheme://user:password@host -> scheme://user:[redacted]@host
@@ -193,6 +195,7 @@ class RequestContextMiddleware:
             return
         request_id = uuid.uuid4().hex[:16]
         token = request_id_var.set(request_id)
+        path_token = request_path_var.set(str(scope.get("path", ""))[:120])
         start = time.perf_counter()
         status = {"code": 500}
 
@@ -219,6 +222,7 @@ class RequestContextMiddleware:
             level = logging.DEBUG if path in QUIET_PATHS and status["code"] < 400 else logging.INFO
             access_log.log(level, "%s %s %s", fields["method"], path, status["code"], extra=fields)
             request_id_var.reset(token)
+            request_path_var.reset(path_token)
 
 
 def _header(scope: Scope, name: bytes) -> str | None:
