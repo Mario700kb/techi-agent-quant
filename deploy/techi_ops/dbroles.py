@@ -9,24 +9,34 @@ command line; the application password is read from a root-only file and never p
 ``apply``       create or update the application role: LOGIN, NOSUPERUSER, NOBYPASSRLS, no CREATEDB /
                 CREATEROLE / REPLICATION; SELECT/INSERT/UPDATE/DELETE on ordinary tables, SELECT and
                 INSERT only on append-only tables (those with a ``<table>_append_only`` trigger),
-                SELECT only on ``alembic_version``; sequences USAGE/SELECT; no TRUNCATE, no DDL.
+                SELECT only on ``alembic_version``, no DELETE on ``config_versions``, UPDATE of the id
+                column only on ``factory_campaigns`` (its row lock); sequences USAGE/SELECT; no
+                TRUNCATE, no DDL. The server receives a SCRAM-SHA-256 verifier, never the password.
                 Idempotent: run it again after every migration (new tables, new append-only tables).
 ``verify``      connects AS the application role and proves the boundary: not a superuser; TRUNCATE,
                 DISABLE TRIGGER, UPDATE/DELETE on an append-only table and CREATE TABLE are refused;
                 SELECT, INSERT and UPDATE of an ordinary table are allowed (all in rolled-back
-                transactions).
-``revert``      revoke every grant and drop the application role; refused while it has connections.
+                transactions), and checks the catalog (attributes, memberships, ownership, per-table
+                TRUNCATE / TRIGGER / REFERENCES / DELETE / column UPDATE).
+``check-api``   post-deploy: every connection from the API container authenticates as the role and
+                none is a superuser.
+``revert``      NOLOGIN first (committed), then re-check connections, revoke, DROP OWNED, DROP ROLE.
 ``lock-waits``  ``on`` / ``off`` / ``status``: ``ALTER SYSTEM SET log_lock_waits = on`` or
                 ``ALTER SYSTEM RESET log_lock_waits``, then ``pg_reload_conf()`` (no restart).
 
 The API switches to the application role only through ``compose.onprem.db-app-role.yaml``; the
-``migrate`` and ``backup`` services keep the owner role.
+``migrate`` and ``backup`` services keep the owner role. ``restore`` (pg_restore --no-privileges)
+drops every grant: run ``apply`` again after a restore, before the API is switched to the new database.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
+import hmac
 import json
+import os
 import re
 import stat
 import subprocess
@@ -63,6 +73,12 @@ APPEND_ONLY_SQL = (
     "WHERE NOT t.tgisinternal AND n.nspname = 'public' AND t.tgname = c.relname || '_append_only' "
     "ORDER BY 1;"
 )
+# Tables whose rows are never deleted but whose status may change (config_versions, 0016).
+NO_DELETE_TABLES = ("config_versions",)
+# Append-only tables the API row-locks (SELECT ... FOR UPDATE needs an UPDATE privilege): only the
+# id column is granted, so the lock works and the append-only trigger still refuses every update.
+ROW_LOCKED = {"factory_campaigns": "id"}  # factory/generator.py reserve()
+CONNECTION_LIMIT = 20
 
 
 class Refused(Exception):
@@ -90,17 +106,39 @@ def check_ident(name: str) -> str:
     return name
 
 
+PASSWORD_CHARS = re.compile(r"^[A-Za-z0-9._~+/=-]{24,128}$")
+
+
 def read_password(path: Path) -> str:
-    """A root-only secret file: regular, not a symlink, mode 0400/0600, one non-empty line."""
+    """A root-only secret file: regular, not a symlink, mode 0400/0600, one line.
+
+    Same rule as the API's ``secret_files.read_secret_file`` (one trailing newline removed, nothing
+    else trimmed), restricted to printable ASCII without spaces so both sides read the same bytes and
+    SASLprep leaves the password unchanged (the SCRAM verifier is computed here).
+    """
     if path.is_symlink() or not path.is_file():
         raise Refused("the password file must be a regular file")
     mode = stat.S_IMODE(path.stat().st_mode)
     if mode & 0o077:
         raise Refused("the password file must not be readable by group or others")
-    value = path.read_text().strip()
-    if not value or "\n" in value or len(value) < 24:
-        raise Refused("the password must be one line of at least 24 characters")
+    value = path.read_text().removesuffix("\n").removesuffix("\r")
+    if not PASSWORD_CHARS.fullmatch(value):
+        raise Refused("the password must be one line of 24-128 characters [A-Za-z0-9._~+/=-]")
     return value
+
+
+def scram_verifier(password: str, salt: bytes | None = None, iterations: int = 4096) -> str:
+    """PostgreSQL's SCRAM-SHA-256 verifier: the server stores it as-is and never sees the password."""
+    salt = salt if salt is not None else os.urandom(16)
+    salted = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, iterations)
+    client_key = hmac.new(salted, b"Client Key", hashlib.sha256).digest()
+    server_key = hmac.new(salted, b"Server Key", hashlib.sha256).digest()
+    stored_key = hashlib.sha256(client_key).digest()
+
+    def b64(raw: bytes) -> str:
+        return base64.b64encode(raw).decode()
+
+    return f"SCRAM-SHA-256${iterations}:{b64(salt)}${b64(stored_key)}:{b64(server_key)}"
 
 
 def append_only_tables(db: Db) -> list[str]:
@@ -114,9 +152,12 @@ def quote_literal(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
-def apply_sql(role: str, password: str | None, append_only: Sequence[str]) -> str:
-    role = check_ident(role)
-    secret = quote_literal(password) if password is not None else "'<redacted>'"
+def apply_sql(role: str, verifier: str | None, append_only: Sequence[str], database: str) -> str:
+    """``verifier`` is a SCRAM-SHA-256 verifier (never the password); ``None`` renders a redacted plan."""
+    role, database = check_ident(role), check_ident(database)
+    if verifier is not None and not verifier.startswith("SCRAM-SHA-256$"):
+        raise Refused("apply needs a SCRAM-SHA-256 verifier, never a password")
+    secret = quote_literal(verifier) if verifier is not None else "'<redacted>'"
     # role passed check_ident (^[a-z_][a-z0-9_]{0,62}$): safe to interpolate as an identifier
     exists = f"SELECT 1 FROM pg_roles WHERE rolname = '{role}'"  # noqa: S608
     create_if_missing = (
@@ -124,13 +165,14 @@ def apply_sql(role: str, password: str | None, append_only: Sequence[str]) -> st
     )
     lines = [
         "BEGIN;",
-        # The password statement must never reach the server log (log_min_duration_statement).
+        # Neither a slow-statement nor an error log line may carry the role statement.
         "SET LOCAL log_min_duration_statement = -1;",
         "SET LOCAL log_statement = 'none';",
+        "SET LOCAL log_min_error_statement = panic;",
         create_if_missing,
         f"ALTER ROLE {role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION "
-        f"NOBYPASSRLS CONNECTION LIMIT 30 PASSWORD {secret};",
-        f"GRANT CONNECT ON DATABASE {{database}} TO {role};",
+        f"NOBYPASSRLS CONNECTION LIMIT {CONNECTION_LIMIT} PASSWORD {secret};",
+        f"GRANT CONNECT ON DATABASE {database} TO {role};",
         f"REVOKE CREATE ON SCHEMA public FROM {role};",
         f"GRANT USAGE ON SCHEMA public TO {role};",
         f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {role};",
@@ -138,6 +180,12 @@ def apply_sql(role: str, password: str | None, append_only: Sequence[str]) -> st
         f"REVOKE INSERT, UPDATE, DELETE ON alembic_version FROM {role};",
     ]
     lines += [f"REVOKE UPDATE, DELETE ON {check_ident(t)} FROM {role};" for t in append_only]
+    lines += [f"REVOKE DELETE ON {t} FROM {role};" for t in NO_DELETE_TABLES]
+    lines += [
+        f"GRANT UPDATE ({column}) ON {table} TO {role};"
+        for table, column in ROW_LOCKED.items()
+        if table in append_only
+    ]
     lines += [
         f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {role};",
         f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {role};",
@@ -148,16 +196,19 @@ def apply_sql(role: str, password: str | None, append_only: Sequence[str]) -> st
     return "\n".join(lines) + "\n"
 
 
-def revert_sql(role: str) -> str:
-    role = check_ident(role)
+def revert_sql(role: str, database: str) -> str:
+    """Step 1 commits NOLOGIN (no new session can start); step 2 re-checks, then drops."""
+    role, database = check_ident(role), check_ident(database)
+    # role passed check_ident above
+    busy = f"SELECT count(*) FROM pg_stat_activity WHERE usename = '{role}'"  # noqa: S608
     return "\n".join([
+        f"ALTER ROLE {role} NOLOGIN;",
         "BEGIN;",
+        f"DO $$ BEGIN IF ({busy}) > 0 THEN RAISE EXCEPTION '{role} still has connections'; END IF; END $$;",
         f"ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM {role};",
         f"ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM {role};",
-        f"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {role};",
-        f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {role};",
-        f"REVOKE ALL ON SCHEMA public FROM {role};",
-        f"REVOKE ALL ON DATABASE {{database}} FROM {role};",
+        f"REVOKE ALL ON DATABASE {database} FROM {role};",
+        f"DROP OWNED BY {role};",
         f"DROP ROLE {role};",
         "COMMIT;",
     ]) + "\n"  # fmt: skip
@@ -188,11 +239,90 @@ PROBES: list[tuple[str, str, bool]] = [
     ("delete_append_only_refused", "DELETE FROM config_audit_events WHERE false;", False),
     ("ddl_refused", "CREATE TABLE techi_dbroles_probe (id int);", False),
     ("alembic_write_refused", "UPDATE alembic_version SET version_num = version_num WHERE false;", False),
+    ("factory_campaign_row_lock_ok", "SELECT id FROM factory_campaigns WHERE false FOR UPDATE;", True),
+    ("factory_campaign_update_refused", "UPDATE factory_campaigns SET name = name WHERE false;", False),
+    ("config_versions_delete_refused", "DELETE FROM config_versions WHERE false;", False),
 ]  # fmt: skip
 
 
+def catalog_sql(role: str) -> str:
+    """Owner-side facts about the role, as one JSON document (read only)."""
+    role = check_ident(role)
+    # role passed check_ident; every value below is a catalog read
+    return f"""SELECT json_build_object(
+ 'role', (SELECT row_to_json(r) FROM (SELECT rolsuper, rolinherit, rolcreaterole, rolcreatedb, rolcanlogin,
+    rolreplication, rolbypassrls, rolconnlimit FROM pg_roles WHERE rolname = '{role}') r),
+ 'memberships', (SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid IN (m.member, m.roleid)
+    WHERE r.rolname = '{role}'),
+ 'owned', (SELECT count(*) FROM pg_shdepend d JOIN pg_roles r ON r.oid = d.refobjid
+    WHERE r.rolname = '{role}' AND d.deptype = 'o'),
+ 'schema_create', has_schema_privilege('{role}', 'public', 'CREATE'),
+ 'forbidden', (SELECT coalesce(json_agg(c.relname || ':' || p), '[]') FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+    CROSS JOIN unnest(ARRAY['TRUNCATE', 'TRIGGER', 'REFERENCES']) p
+    WHERE c.relkind IN ('r', 'p') AND has_table_privilege('{role}', c.oid, p)),
+ 'deletable', (SELECT coalesce(json_agg(c.relname ORDER BY c.relname), '[]') FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+    WHERE c.relkind IN ('r', 'p') AND has_table_privilege('{role}', c.oid, 'DELETE')),
+ 'updatable_columns', (SELECT coalesce(json_agg(c.relname || '.' || a.attname ORDER BY 1), '[]')
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+    WHERE c.relkind IN ('r', 'p') AND has_column_privilege('{role}', c.oid, a.attnum, 'UPDATE'))
+);"""  # noqa: S608
+
+
+def catalog_findings(facts: dict[str, object], append_only: Sequence[str]) -> list[str]:
+    """Every breach of the boundary the catalog shows; empty means the role is as designed."""
+    problems: list[str] = []
+    role = facts.get("role")
+    if not isinstance(role, dict):
+        return ["role missing"]
+    for flag in (
+        "rolsuper",
+        "rolcreaterole",
+        "rolcreatedb",
+        "rolreplication",
+        "rolbypassrls",
+        "rolinherit",
+    ):
+        if role.get(flag):
+            problems.append(f"{flag} is set")
+    if not role.get("rolcanlogin"):
+        problems.append("role cannot log in")
+    if role.get("rolconnlimit") != CONNECTION_LIMIT:
+        problems.append(f"connection limit is {role.get('rolconnlimit')}, not {CONNECTION_LIMIT}")
+    if facts.get("memberships"):
+        problems.append("role has memberships")
+    if facts.get("owned"):
+        problems.append("role owns objects")
+    if facts.get("schema_create"):
+        problems.append("role may CREATE in schema public")
+    for item in facts.get("forbidden") or []:  # type: ignore[union-attr]
+        problems.append(f"forbidden privilege {item}")
+    protected = set(append_only) | set(NO_DELETE_TABLES) | {"alembic_version"}
+    for table in facts.get("deletable") or []:  # type: ignore[union-attr]
+        if table in protected:
+            problems.append(f"DELETE allowed on {table}")
+    allowed = {f"{t}.{c}" for t, c in ROW_LOCKED.items()}
+    for column in facts.get("updatable_columns") or []:  # type: ignore[union-attr]
+        table = str(column).split(".", 1)[0]
+        if table in set(append_only) | {"alembic_version"} and column not in allowed:
+            problems.append(f"UPDATE allowed on {column}")
+    return problems
+
+
 def verify(db: Db, role: str, password: str) -> list[dict[str, object]]:
-    results = []
+    results: list[dict[str, object]] = []
+    facts = db.owner(catalog_sql(role))
+    try:
+        parsed = json.loads(facts.stdout) if facts.returncode == 0 else {}
+    except ValueError:
+        parsed = {}
+    problems = (
+        catalog_findings(parsed, append_only_tables(db)) if parsed else ["catalog unreadable"]
+    )
+    results.append({"probe": "catalog", "ok": not problems, "expected": "as designed",
+                    "problems": problems})  # fmt: skip
     for name, statement, should_pass in PROBES:
         outcome = db.as_role(role, password, f"BEGIN;\n{statement}\nROLLBACK;\n")
         passed = outcome.returncode == 0
@@ -210,6 +340,22 @@ def lock_waits_sql(action: str) -> str:
     if action == "off":
         return "ALTER SYSTEM RESET log_lock_waits;\nSELECT pg_reload_conf();\n"
     raise Refused(f"unknown lock-waits action {action!r}")
+
+
+def api_connections_sql(role: str, addresses: Sequence[str]) -> str:
+    """Who the API container's connections authenticate as (owner-side, read only)."""
+    role = check_ident(role)
+    for address in addresses:
+        if not re.fullmatch(r"[0-9a-f:.]{2,45}", address):
+            raise Refused(f"invalid address {address!r}")
+    listed = ", ".join(f"'{a}'::inet" for a in addresses)
+    return (
+        "SELECT json_build_object('sessions', count(*), "  # noqa: S608
+        f"'as_role', count(*) FILTER (WHERE a.usename = '{role}'), "
+        "'superuser', count(*) FILTER (WHERE r.rolsuper)) "
+        "FROM pg_stat_activity a JOIN pg_roles r ON r.oid = a.usesysid "
+        f"WHERE a.client_addr IN ({listed});"
+    )
 
 
 LOCK_WAITS_STATUS = (
@@ -231,6 +377,8 @@ def main(argv: Sequence[str] | None = None, run: StdinRunner = run_with_input) -
         p.add_argument("--password-file", required=True, type=Path)
         if name == "apply":
             p.add_argument("--execute", action="store_true")
+    check = sub.add_parser("check-api", help="post-deploy: the API connects only as the role")
+    check.add_argument("--api-container", default="techi-api-1")
     revert = sub.add_parser("revert")
     revert.add_argument("--execute", action="store_true")
     locks = sub.add_parser("lock-waits")
@@ -242,18 +390,18 @@ def main(argv: Sequence[str] | None = None, run: StdinRunner = run_with_input) -
         role = check_ident(args.role)
         if args.command == "plan":
             tables = append_only_tables(db)
-            print(apply_sql(role, None, tables).replace("{database}", database_name(db)), end="")
+            print(apply_sql(role, None, tables, database_name(db)), end="")
             print(json.dumps({"append_only_tables": tables}))
             return 0
         if args.command == "apply":
             password = read_password(args.password_file)
             tables = append_only_tables(db)
-            sql = apply_sql(role, password, tables).replace("{database}", database_name(db))
+            database = database_name(db)
             if not args.execute:
-                print(apply_sql(role, None, tables).replace("{database}", "<database>"), end="")
+                print(apply_sql(role, None, tables, database), end="")
                 print("techi-dbroles: DRY RUN (add --execute)")
                 return 0
-            result = db.owner(sql)
+            result = db.owner(apply_sql(role, scram_verifier(password), tables, database))
             if result.returncode != 0:
                 print("techi-dbroles: apply FAILED (transaction rolled back)", file=sys.stderr)
                 return 1
@@ -263,6 +411,21 @@ def main(argv: Sequence[str] | None = None, run: StdinRunner = run_with_input) -
             report = verify(db, role, read_password(args.password_file))
             print(json.dumps({"role": role, "probes": report}, indent=2))
             return 0 if all(r["ok"] for r in report) else 1
+        if args.command == "check-api":
+            inspect = run(["docker", "inspect", "-f",
+                           "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}",
+                           args.api_container], "")  # fmt: skip
+            addresses = inspect.stdout.split() if inspect.returncode == 0 else []
+            if not addresses:
+                raise Refused("could not read the API container's addresses")
+            result = db.owner(api_connections_sql(role, addresses))
+            if result.returncode != 0:
+                raise Refused("could not read pg_stat_activity")
+            counts = json.loads(result.stdout)
+            ok = counts["sessions"] > 0 and counts["as_role"] == counts["sessions"]
+            ok = ok and counts["superuser"] == 0
+            print(json.dumps({"role": role, **counts, "ok": ok}))
+            return 0 if ok else 1
         if args.command == "revert":
             # role passed check_ident (^[a-z_][a-z0-9_]{0,62}$) above
             busy = db.owner(f"SELECT count(*) FROM pg_stat_activity WHERE usename = '{role}';")  # noqa: S608
@@ -272,12 +435,16 @@ def main(argv: Sequence[str] | None = None, run: StdinRunner = run_with_input) -
                 raise Refused(
                     f"{role} still has {busy.stdout.strip()} connection(s); switch the API back first"
                 )
-            sql = revert_sql(role).replace("{database}", database_name(db))
+            sql = revert_sql(role, database_name(db))
             if not args.execute:
                 print(sql, end="")
                 print("techi-dbroles: DRY RUN (add --execute)")
                 return 0
-            return 0 if db.owner(sql).returncode == 0 else 1
+            if db.owner(sql).returncode != 0:
+                print("techi-dbroles: revert FAILED; the role may be NOLOGIN (apply re-enables it)",
+                      file=sys.stderr)  # fmt: skip
+                return 1
+            return 0
         if args.command == "lock-waits":
             if args.action == "status" or not args.execute:
                 if args.action != "status":

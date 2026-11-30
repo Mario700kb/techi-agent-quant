@@ -121,6 +121,28 @@ with a synthetic PostgreSQL backup and network-disabled local containers. The so
 and restored row counts matched and the audit anchor verified. Production configuration
 and the operator restore drill are **NOT VERIFIED** (A0 M-02/M-03).
 
+### 6a. Application database role (AQ #13, A0 M-07; prepared, not deployed)
+
+The API can connect as `techi_app` (no superuser, no DDL, no TRUNCATE, no UPDATE/DELETE on
+append-only tables) instead of the owner role. `migrate` and `backup` keep the owner role.
+
+1. Create `/etc/techi/secrets/techi_db_app_password`: 32+ characters `[A-Za-z0-9._~+/=-]`,
+   owned by `10001:10001`, mode 0400.
+2. `deploy/bin/techi-dbroles plan`, then `apply --password-file <file> --execute`, then
+   `verify --password-file <file>`. The server receives a SCRAM verifier, never the password.
+3. Add `-f compose.onprem.db-app-role.yaml` after `compose.onprem.mt5.yaml` to every compose
+   command, including `TECHI_COMPOSE_OVERLAYS` for the healthcheck and the backup runner. Then
+   run the API-only deploy.
+4. Post-deploy: `techi-dbroles check-api` must report `ok: true`.
+5. Rollback: drop the overlay and redeploy the api, which connects as the owner again. Then
+   `techi-dbroles revert --execute`. Revert first sets NOLOGIN; if it fails, the role stays
+   NOLOGIN until `apply` runs again.
+6. After a restore (`pg_restore --no-privileges`), run `apply` and `verify` again before the API
+   uses the restored database. After every migration, run `apply` again so new tables get grants.
+
+`techi-dbroles lock-waits on|off --execute` sets or resets `log_lock_waits` with ALTER SYSTEM and
+a configuration reload, without a restart.
+
 ## 7. Infrastructure access policy (A2 P0)
 
 The local host-policy tool generates OpenSSH and sudoers fragments, plus an optional systemd
