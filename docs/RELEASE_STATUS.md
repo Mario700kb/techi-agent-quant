@@ -190,7 +190,7 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
   - Operator sign-in was confirmed by the operator's screenshot of the ribbon.
   - Gateway data kept flowing (about 286 market snapshots per 5 minutes).
   - Scheduler: scheduled analysis is OFF by the operator's own action at 10:37 UTC, so there are no scan events.
-- **Observation:** about 5 minutes, shortened by the operator from 30. Zero restarts and zero error log lines.
+- **Observation:** about 5 minutes, shortened by the operator from 30. Zero restarts and zero error log lines. **Accepted by the operator on 2026-11-30 under the five-minute observation policy.**
 - **Rollback:** the installed `/opt/techi/techi.env` now pins the new image; the previous file is kept as
   `techi.env.pre-ui1-rc2`. To roll back, restore that file and run the same `up -d --no-deps ... api` command, which
   returns to `sha256:d615606b…`.
@@ -317,6 +317,7 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
   - **Rollback:** restore `/opt/techi/techi.env.pre-ui1-perf1-rc1`, which pins rc2 `e685717c`, and run the same API-only
     up command.
   - **#16 stays OPEN** for the deferred items.
+  - **Accepted by the operator on 2026-11-30 under the five-minute observation policy.**
 
 ## 7. CI status
 

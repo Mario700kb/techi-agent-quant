@@ -33,6 +33,7 @@ the release lines in Git, the deployment reports and the operator session memory
 - **Approvals:** independent QA PASS after one fix round; operator-approved narrow A2 P0 exception. Deferred:
   `log_lock_waits`, the research cache and a production load test.
 - **Rollback:** API image `sha256:e685717c…` (v03.5.0-ui1-rc2).
+- **Accepted** by the operator on 2026-11-30 under the five-minute observation policy.
 
 ## v03.5.0-ui1-rc2 (2026-11-30): UI-1 Control Center increment
 
@@ -49,6 +50,7 @@ the release lines in Git, the deployment reports and the operator session memory
 - **Approvals and evidence:** OD-26 deployment approval; independent QA PASS WITH NITS (RC1 failed one functional
   check, fixed in RC2); fresh verified backup `20261130T123623Z`; see RELEASE_STATUS §6a.
 - **Rollback:** API image `sha256:d615606b…` (v03.5.0).
+- **Accepted** by the operator on 2026-11-30 under the five-minute observation policy.
 
 ## Unreleased: v03.5.1 RC (prepared 2026-11-26; NOT built, NOT deployed)
 

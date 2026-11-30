@@ -7,7 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Agent operating rules** (safety, forbidden actions, secrets, evidence, git, tests, language): [AGENTS.md](AGENTS.md).
 - **Git workflow (2026-11-30):** exactly two branches, `main` and `techi/development`. Work directly on `techi/development`;
   GitHub Issues separate tasks; no new branch or worktree without explicit operator approval; no PRs, no force push;
-  independent QA before phase acceptance; `main` holds accepted releases only; history lives in `archive/*` tags
+  targeted QA (independent QA only for critical or high-risk changes); five-minute post-deployment observation;
+  no GitHub Actions; reports of at most 150 words; `main` holds accepted releases only; history lives in `archive/*` tags
   ([AGENTS.md "Git workflow"](AGENTS.md#git-workflow-permanent-operator-direction-2026-11-30-replaces-the-2026-11-28-task-branch-workflow)).
 - **Governance** (locks, hold-out, research rules, releases, approvals, STOP gates, operator-only actions):
   [docs/GOVERNANCE.md](docs/GOVERNANCE.md). It wins over anything in this file.

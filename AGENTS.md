@@ -112,9 +112,9 @@ Rules:
 2. **GitHub Issues separate tasks**, not branches. Reference the issue in each commit message, for example `(AQ #16)`.
 3. **No new branch or worktree** without explicit operator approval. No pull requests. No force push, no history rewrite,
    no branch protection change.
-4. **Independent QA still precedes phase acceptance.** The reviewer did not author the change. It reviews the exact
-   commits on `techi/development` against the acceptance criteria and runs only the minimum tests named in the
-   pending-work document. Until QA passes, the issue says "awaiting QA".
+4. **QA precedes phase acceptance.** Targeted QA (the minimum tests for the changed code) is the default.
+   Independent QA, by a reviewer who did not author the change, is required only for critical or high-risk changes
+   (see "Operator working rules"). Until QA passes, the issue says "awaiting QA".
 5. **Operator approval still gates** phase acceptance, releases, deployments and production changes. A passing QA or CI
    run is not an approval. `main`, production and the trading locks are never changed by this workflow.
 6. **Release candidates** that must be built from a commit other than the `techi/development` tip, such as the running
@@ -124,6 +124,22 @@ Rules:
    never moved or deleted. Deferred or unreviewed work is kept under `archive/task/*` or `archive/wip/*` until it is
    reviewed and integrated.
 8. Deleting branches on GitHub remains an operator-only action (governance §7). Agents prepare the commands.
+
+## Operator working rules (permanent; operator direction 2026-11-30)
+
+- **Post-deployment observation:** five minutes is sufficient for routine releases. The operator reports later
+  production issues.
+- **QA:** targeted QA only, meaning the minimum tests for the changed code. Independent QA (a reviewer who did not
+  author the change) is reserved for critical or high-risk changes: security, authentication, database behaviour or
+  schema, trading locks, backup and restore, and the hold-out.
+- **No repeats:** accepted tests and audits are not repeated.
+- **Repository:** no GitHub Actions, no new pull requests, no temporary branches or worktrees. Only `main` and
+  `techi/development` exist. Before closing an obsolete or completed pull request, preserve all of its unique changes
+  (archive tag).
+- **Reports** are at most 150 words.
+- **Mandatory controls stay in force:** security, backup before every deployment, a verified rollback image, and the
+  trading locks (`BROKER_WRITES_LOCKED=True`, DEMO writes False, REAL and autonomous DEMO locked). Operator approval
+  still gates releases, deployments and production changes.
 
 ## Git rules
 
