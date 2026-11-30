@@ -87,7 +87,9 @@ class AppContext:
         agent_factory: AgentFactory | None = None,
         behind_proxy: bool = False,
         binance_transport: httpx.AsyncBaseTransport | None = None,
+        db_timeouts: bool = True,
     ) -> AppContext:
+        # AQ #16: server timeouts for the serving API only; host CLI commands pass db_timeouts=False.
         database = Database(
             settings.database_url,
             connect_timeout=settings.db_connect_timeout,
@@ -95,7 +97,9 @@ class AppContext:
                 "statement_timeout": settings.db_statement_timeout_ms,
                 "lock_timeout": settings.db_lock_timeout_ms,
                 "idle_in_transaction_session_timeout": settings.db_idle_tx_timeout_ms,
-            },
+            }
+            if db_timeouts
+            else None,
         )
         recorder = EventRecorder(settings.event_retention)
         context = cls(

@@ -66,8 +66,9 @@
 ``MAQ_API_DB_STATEMENT_TIMEOUT_MS`` PostgreSQL ``statement_timeout`` for the API process (default 60000; 0 = off).
 ``MAQ_API_DB_LOCK_TIMEOUT_MS``      PostgreSQL ``lock_timeout`` for the API process (default 15000; 0 = off).
 ``MAQ_API_DB_IDLE_TX_TIMEOUT_MS``   PostgreSQL ``idle_in_transaction_session_timeout`` for the API process
-                                   (default 300000; 0 = off). AQ #16 / A0 M-25: migrations and host commands
-                                   are not affected.
+                                   (default 300000; 0 = off). AQ #16 / A0 M-25: host CLI commands
+                                   (db upgrade, ingest, seed, clear, readiness) get none, and every
+                                   migration lifts them with SET LOCAL.
 ``MAQ_LOG_FORMAT``                 ``json`` (cloud) or ``text`` (default): see
                                    ``maq_api.logging_setup``.
 ``MAQ_BINANCE_ENABLED``            ``1`` starts the Binance Spot **public** market-data feed

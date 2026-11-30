@@ -83,3 +83,52 @@ def test_postgres_engine_carries_the_options_and_sqlite_ignores_them(
     assert captured[-1]["connect_args"] == {"connect_timeout": 5}
     Database("sqlite://", session_timeouts_ms=timeouts)
     assert "options" not in captured[-1]["connect_args"]  # type: ignore[operator]
+
+
+class _FakeConnection:
+    def __init__(self, dialect: str) -> None:
+        self.dialect = type("D", (), {"name": dialect})()
+        self.statements: list[str] = []
+
+    def execute(self, statement: object) -> None:
+        self.statements.append(str(statement))
+
+
+def test_migrations_lift_the_timeouts_for_their_own_transaction() -> None:
+    from maq_api.db.session import disable_session_timeouts
+
+    pg = _FakeConnection("postgresql")
+    disable_session_timeouts(pg)
+    assert pg.statements == [
+        "SET LOCAL statement_timeout = 0",
+        "SET LOCAL lock_timeout = 0",
+        "SET LOCAL idle_in_transaction_session_timeout = 0",
+    ]
+    lite = _FakeConnection("sqlite")
+    disable_session_timeouts(lite)
+    assert lite.statements == []
+
+
+def test_sqlite_upgrade_still_works() -> None:
+    db = Database("sqlite://")
+    db.upgrade()
+    assert db.current_revision() == db.head_revision()
+
+
+def test_host_cli_contexts_get_no_timeouts(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: object
+) -> None:
+    from maq_api import cli
+    from maq_api.context import AppContext
+
+    seen: list[dict[str, object]] = []
+
+    def spy(settings: ApiSettings, **kwargs: object) -> AppContext:
+        seen.append(kwargs)
+        raise SystemExit(0)
+
+    monkeypatch.setattr(AppContext, "create", staticmethod(spy))
+    monkeypatch.setenv("MAQ_API_DATABASE_URL", f"sqlite:///{tmp_path}/cli.db")  # type: ignore[str-format]
+    with pytest.raises(SystemExit):
+        cli.main(["db", "current"])
+    assert seen and seen[-1].get("db_timeouts") is False

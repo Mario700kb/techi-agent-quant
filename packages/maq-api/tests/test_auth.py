@@ -535,9 +535,41 @@ class TestSessions:
         set_clock(client, later)
         assert client.get(f"{API}/overview").status_code == 200
         assert seen() == later  # past the interval: one write
+        with database.session() as s:
+            row = s.scalars(
+                select(OperatorSession)
+                .where(OperatorSession.stage == "full")
+                .order_by(OperatorSession.created_at.desc())
+            ).first()
+            assert row is not None
+            assert row.expires_at == min(later + timedelta(minutes=30), row.absolute_expires_at)
         set_clock(client, later + timedelta(seconds=5))
         assert client.get(f"{API}/overview").status_code == 200
         assert seen() == later
+
+    def test_concurrent_touch_writes_once(self, client: TestClient) -> None:
+        """AQ #16 QA: a request holding a stale copy of the row gets rowcount 0 and still a valid row."""
+        from sqlalchemy import select
+
+        from maq_api.db.models import OperatorSession
+        from maq_api.security.auth import TOUCH_INTERVAL
+
+        context = client.app.state.context  # type: ignore[attr-defined]
+        token = client.cookies.get(COOKIE)
+        later = datetime.now(UTC) + TOUCH_INTERVAL + timedelta(seconds=5)
+        context.auth._clock = lambda: later
+        with context.database.session() as stale, context.database.session() as first:
+            stale_row = stale.scalars(
+                select(OperatorSession).where(OperatorSession.stage == "full")
+            ).first()
+            assert stale_row is not None
+            assert context.auth.resolve(first, token) is not None  # writes and commits below
+            first.commit()
+            again = context.auth.resolve(stale, token)
+            assert again is not None and again.id == stale_row.id
+        with context.database.session() as check:
+            row = check.get(OperatorSession, stale_row.id)
+            assert row is not None and row.last_seen_at == later
 
     def test_absolute_expiry_even_when_active(self, client: TestClient) -> None:
         now = datetime.now(UTC)

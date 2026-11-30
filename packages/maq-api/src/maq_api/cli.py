@@ -286,7 +286,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     from maq_api.context import AppContext
 
-    context = AppContext.create(settings)
+    # Host commands (db upgrade, ingest, seed, clear) never get the serving API's DB timeouts (AQ #16).
+    context = AppContext.create(settings, db_timeouts=False)
     try:
         if args.command == "db":
             if args.action == "upgrade":
