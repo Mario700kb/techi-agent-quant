@@ -401,6 +401,8 @@ class TestRouteClassification:
         assert {
             ("GET", "/api/v1/livez"), ("GET", "/api/v1/auth/status"),
             ("POST", "/api/v1/auth/login"), ("POST", "/api/v1/auth/totp"),
+            # OD-36 A (ADR-0015 amendment "Passkeys")
+            ("POST", "/api/v1/auth/passkey/options"), ("POST", "/api/v1/auth/passkey/verify"),
         } == PUBLIC_ROUTES  # fmt: skip
 
     def test_get_handlers_are_read_only(self) -> None:

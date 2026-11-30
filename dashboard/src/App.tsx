@@ -14,6 +14,7 @@ import { FactoryPage } from "./pages/Factory";
 import { HealthPage } from "./pages/Health";
 import { Mt5Page } from "./pages/Mt5";
 import { Mt5AccountsPage } from "./pages/Mt5Accounts";
+import { SecurityPage } from "./pages/Security";
 import { OverviewPage } from "./pages/Overview";
 import { RiskPage } from "./pages/Risk";
 import { RouterPage } from "./pages/Router";
@@ -50,6 +51,7 @@ export function App() {
           <Route path="/settings/ai-profiles" element={<AiProfilesPage />} />
           <Route path="/settings/config-history" element={<ConfigHistoryPage />} />
           <Route path="/settings/mt5-accounts" element={<Mt5AccountsPage />} />
+          <Route path="/settings/security" element={<SecurityPage />} />
           <Route path="*" element={<EmptyState title="Page not found" />} />
         </Routes>
       </Layout>

@@ -146,6 +146,7 @@ export function SettingsTabs() {
     { to: "/settings/ai-profiles", label: "AI profiles" },
     { to: "/settings/config-history", label: "Configuration history" },
     { to: "/settings/mt5-accounts", label: "MT5 accounts" },
+    { to: "/settings/security", label: "Security" },
   ];
   return (
     <nav aria-label={t("Settings sections")} className="-mx-1 mb-4 flex gap-1 overflow-x-auto border-b border-line px-1">

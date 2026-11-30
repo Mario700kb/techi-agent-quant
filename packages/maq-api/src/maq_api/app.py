@@ -97,6 +97,8 @@ def _release_connection_before_serialization(router: Any) -> None:
             wrapped._maq_releases = True  # type: ignore[attr-defined]
             route.dependant.call = wrapped
             route.endpoint = wrapped  # included copies are rebuilt from the endpoint
+
+
 lifecycle = logging.getLogger("maq_api.lifecycle")
 
 API_PREFIX = "/api/v1"
@@ -151,6 +153,12 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/auth/logout"),
         ("POST", f"{API_PREFIX}/auth/logout-all"),
         ("POST", f"{API_PREFIX}/auth/recovery-codes"),
+        ("POST", f"{API_PREFIX}/auth/passkey/options"),
+        ("POST", f"{API_PREFIX}/auth/passkey/verify"),
+        ("POST", f"{API_PREFIX}/auth/passkeys/register/options"),
+        ("POST", f"{API_PREFIX}/auth/passkeys/register"),
+        ("PUT", f"{API_PREFIX}/auth/passkeys/{{passkey_id}}"),
+        ("POST", f"{API_PREFIX}/auth/passkeys/{{passkey_id}}/revoke"),
         # Settings → AI Providers (ADR-0018): reauth on every write; none reaches a broker
         ("POST", f"{API_PREFIX}/config/ai-accounts"),
         ("PUT", f"{API_PREFIX}/config/paid-analysis"),

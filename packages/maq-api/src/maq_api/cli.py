@@ -5,7 +5,7 @@ maq-api db upgrade | db current
 maq-api ingest                  # read logs/cycles and the paper state once
 maq-api fixtures seed | clear   # FIXTURE-labelled sample runs for UI work
 maq-api secrets init | status | export-recovery | import-recovery | rotate-kek | retire-kek
-maq-api admin create | reset-mfa | reset-password --username NAME; admin list
+maq-api admin create | reset-mfa | reset-password | unlock | revoke-passkeys --username NAME; admin list
 maq-api audit head              # "<id> <hash>" of the newest audit event (keep it off the DB)
 maq-api audit verify-config [--anchor "<id> <hash>"]   # exit 1 if the chain was altered
 maq-api ready [--json] [--require-postgres] [--no-auth]  # readiness (exit 0 ready, 1 not)

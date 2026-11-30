@@ -28,6 +28,9 @@ PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", f"{API}/auth/status"),
         ("POST", f"{API}/auth/login"),
         ("POST", f"{API}/auth/totp"),
+        # OD-36 A (ADR-0015 amendment "Passkeys"): passkey sign-in, rate-limited like /auth/login
+        ("POST", f"{API}/auth/passkey/options"),
+        ("POST", f"{API}/auth/passkey/verify"),
     }
 )
 
@@ -162,6 +165,12 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", f"{API}/auth/logout-all"): _O,
     ("GET", f"{API}/auth/sessions"): _R,
     ("POST", f"{API}/auth/recovery-codes"): _M,
+    # OD-36 A: passkeys of the signed-in operator (register / revoke need a fresh password + TOTP)
+    ("GET", f"{API}/auth/passkeys"): _R,
+    ("POST", f"{API}/auth/passkeys/register/options"): _M,
+    ("POST", f"{API}/auth/passkeys/register"): _M,
+    ("PUT", f"{API}/auth/passkeys/{{passkey_id}}"): _M,
+    ("POST", f"{API}/auth/passkeys/{{passkey_id}}/revoke"): _M,
     # Settings → AI Providers (ADR-0018): every write also needs password + TOTP (reauth)
     ("GET", f"{API}/config/ai-providers"): _R,
     ("PUT", f"{API}/config/paid-analysis"): _K,

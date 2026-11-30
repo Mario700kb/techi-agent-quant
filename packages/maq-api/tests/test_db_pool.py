@@ -54,7 +54,7 @@ def nested_by_route(client: TestClient, routes: list[str]) -> dict[str, int]:
     return found
 
 
-EXTRA = ["agents/gpt", "health", "auth/session", "ai-diagnostics", "ai-diagnostics/evidence",
+EXTRA = ["agents/gpt", "health", "auth/session", "auth/passkeys", "ai-diagnostics", "ai-diagnostics/evidence",
          "host-health", "paper/signals?engine=binance_spot"]  # fmt: skip
 
 

@@ -125,6 +125,7 @@ class AppContext:
             session_key=settings.session_key.encode() if settings.session_key else None,
             admin_networks=settings.admin_networks,
             loopback_is_local=not behind_proxy,  # R5-D P1-3
+            passkey_rp=settings.passkey_rp,  # OD-36 A
         )
         from maq_api.services.account_transition import AccountTransitions
         from maq_api.services.mt5_accounts import GatewayAdmin, Mt5Reconciler
