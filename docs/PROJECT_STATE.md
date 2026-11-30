@@ -134,8 +134,9 @@ The operator paused the NPM migration (preparation artifacts kept, OD-02 deferre
 OD-26 for offline UI-1 development and release preparation only. UI-1 is integrated in development (`657f0b0`,
 QA fixes `ac7562f`). The production-compatible release candidate `v03.5.0-ui1-rc2` (tag `rc/v03.5.0-ui1-rc2`) is built
 on the running API baseline `52ebfc2` without a migration and passed independent QA with nits
-([RELEASE_STATUS §6a](RELEASE_STATUS.md#6a-ui-1-release-candidate)). It is not deployed. Deployment needs G0 and a
-written deployment approval for the exact digest.
+([RELEASE_STATUS §6a](RELEASE_STATUS.md#6a-ui-1-release-candidate)). **Deployed to production on 2026-11-30 at
+12:38 UTC** after the G0 decisions and the written deployment approval. Only the API container changed; schema 0017;
+trading locks unchanged; the rollback image `d615606b` stays installed.
 
 ### Current operator direction
 

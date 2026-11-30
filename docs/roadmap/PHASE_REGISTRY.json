@@ -110,7 +110,7 @@
       "program": "A",
       "title": "Full System Audit",
       "status": "COMPLETE_CONDITIONAL_PASS",
-      "status_detail": "CONDITIONAL PASS (doc 21 section 1). PASS needs an explicit operator waiver of I-01, I-03, I-04: NOT granted.",
+      "status_detail": "CONDITIONAL PASS (doc 21 section 1). PASS needs an explicit operator waiver of I-01, I-03, I-04: NOT granted. 2026-11-30: incident-specific waivers of I-01, I-03 and I-04 granted with residual-risk checks; A0 PASS; G0 open (OD-03 closed, OD-06 A, OD-23 A).",
       "dependencies": [],
       "decisions": [],
       "workstreams": [],
@@ -832,7 +832,7 @@
         "SCH",
         "L10N"
       ],
-      "status_detail": "UI-1 integrated in development (c46ec3a) and completed on task/a8-ui1-completion (A7-01, A7-07..A7-10). OD-26 approved 2026-11-30 for offline UI-1 development and release preparation only. A UI-1 release candidate on the production baseline 52ebfc2 (schema 0017, no migration) is recorded in RELEASE_STATUS §6a. Deployment needs G0 and a written deployment approval for the exact digest."
+      "status_detail": "UI-1 deployed to production 2026-11-30 as v03.5.0-ui1-rc2 (commit 77bec76, image sha256:e685717c...), API only, schema 0017, after G0 and the OD-26 deployment approval; independent QA PASS WITH NITS. UI-2..UI-4 not started or approved."
     },
     {
       "id": "A9",

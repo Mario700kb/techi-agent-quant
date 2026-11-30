@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-11-28 (A2a.1 Stage 4).
+Last updated 2026-11-30 (UI-1 deployed as v03.5.0-ui1-rc2).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -13,7 +13,7 @@ Last updated 2026-11-28 (A2a.1 Stage 4).
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
+| Production | API **v03.5.0-ui1-rc2** (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b` is the rollback; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
 | Next release | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -174,8 +174,27 @@ and verify the original gateway is healthy.
 
 ## 6a. UI-1 release candidate
 
-OD-26 is approved for offline UI-1 development and release preparation only (2026-11-30). Nothing below is
-deployed or approved for deployment.
+OD-26 approved UI-1 development, release preparation and the controlled deployment of the exact rc2 image (2026-11-30).
+
+**Deployed 2026-11-30 12:37:22–12:38:00 UTC** (OD-26 deployment approval):
+- **Image:** API image `sha256:e685717c13101f8e7a1126cdf6f13ce6d3e398086cabb3e278b2d4b40cfacb07` (`v03.5.0-ui1-rc2`,
+  commit `77bec76`).
+- **Backup before the switch:** a fresh backup set `20261130T123623Z` was created and verified (ciphertext, age
+  structure, anchor). A decrypting verification needs the operator-held identity.
+- **Switch:** API container only, with `--no-deps --no-build --pull never`. The installed overlay set and env files
+  were kept unchanged. That includes the NPM staging overlay already present in the running configuration; NPM stays
+  deferred. Schema stays `0017`, and postgres, mt5 and proxy were untouched (same container IDs and start times).
+- **Checks:**
+  - Post-check: locks True / False / False; `livez` 200; auth configured; `/control-state` and `/overview` 401
+    without a session; the dashboard serves the UI-1 bundle through the edge (`:8443`).
+  - Operator sign-in was confirmed by the operator's screenshot of the ribbon.
+  - Gateway data kept flowing (about 286 market snapshots per 5 minutes).
+  - Scheduler: scheduled analysis is OFF by the operator's own action at 10:37 UTC, so there are no scan events.
+- **Observation:** about 5 minutes, shortened by the operator from 30. Zero restarts and zero error log lines.
+- **Rollback:** the installed `/opt/techi/techi.env` now pins the new image; the previous file is kept as
+  `techi.env.pre-ui1-rc2`. To roll back, restore that file and run the same `up -d --no-deps ... api` command, which
+  returns to `sha256:d615606b…`.
+
 
 - **Scope:** UI-1 as defined in A0 doc 08 §6:
   - the effective-state ribbon and `/control-state`;

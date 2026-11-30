@@ -19,6 +19,22 @@ the release lines in Git, the deployment reports and the operator session memory
 - **State and release status:** current state is in [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md); release gates are
   in [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
 
+## v03.5.0-ui1-rc2 (2026-11-30): UI-1 Control Center increment (current production API)
+
+- **Deployed** 2026-11-30 12:38 UTC, API only: commit `77bec76` (tag `rc/v03.5.0-ui1-rc2`, on `52ebfc2`), image
+  `sha256:e685717c…`. Gateway unchanged (`b455c49a`). Schema `0017`, no migration.
+- **Content:**
+  - read-only `/control-state` with the effective-state ribbon;
+  - scheduler banner and mirrored master switch;
+  - agent unavailable/disabled counts;
+  - manifest or assignment expiry;
+  - INERT reasons for start/resume;
+  - mobile sign-out;
+  - release identity in the image.
+- **Approvals and evidence:** OD-26 deployment approval; independent QA PASS WITH NITS (RC1 failed one functional
+  check, fixed in RC2); fresh verified backup `20261130T123623Z`; see RELEASE_STATUS §6a.
+- **Rollback:** API image `sha256:d615606b…` (v03.5.0).
+
 ## Unreleased: v03.5.1 RC (prepared 2026-11-26; NOT built, NOT deployed)
 
 - **Branch:** `techi/v0351-release` 1a21bd9, on `techi/v0350-release` 8cb2d5d. Dev lines: `techi/v0350` 65f62c9 and
@@ -41,7 +57,7 @@ the release lines in Git, the deployment reports and the operator session memory
   - see [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
 - **Evidence:** [RELEASE_NOTES_v0351](docs/phase-3/RELEASE_NOTES_v0351.md); `work/a0-full-system-audit/10_V0350_V0351_RELEASE_COMPARISON.md` §3, §5.
 
-## v03.5.0 (2026-11-26): EA control plane (current production)
+## v03.5.0 (2026-11-26): EA control plane (gateway still current; API superseded by v03.5.0-ui1-rc2)
 
 - **api:**
   - deployed commit 52ebfc2 (on `techi/v0350-release`; the branch tip 8cb2d5d is docs-only and not deployed), image `d615606b`;

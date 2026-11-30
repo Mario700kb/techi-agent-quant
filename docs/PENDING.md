@@ -53,7 +53,7 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | A5 | NOT STARTED | Methodology decisions OD-16..OD-19 | G7 |
 | A6 | NOT STARTED | Operator 2018–2023 export (after OD-06, OD-34) | G1 (OD-06), OD-34 |
 | A7 | NOT STARTED | Epoch freeze + read-only counterfactual | G8 |
-| A8 | STARTED (UI-1 complete; release candidate built) | Written deployment approval for the exact UI-1 image digest | G0 + G9 (OD-26 approved for preparation only) |
+| A8 | STARTED (UI-1 deployed 2026-11-30 as v03.5.0-ui1-rc2) | Operator phase acceptance of UI-1; then UI-2 | G9 |
 | A9 | NOT STARTED | — | G12 |
 | B1 | NOT STARTED | R6.4.1 F-3/F-4 fixes | G2 |
 | B2 | NOT STARTED | Record the terminal state; then W9–W13 after B1 | G2 + B1 QA |
