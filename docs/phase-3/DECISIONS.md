@@ -1137,7 +1137,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-24 | P2 | Crypto AI PAPER | — | OPEN |
 | OD-25 | P1 | Gateway time-offset defect D3 (deadline 2027-03-14) | — | APPROVED (A, local code and synthetic tests) |
 | OD-26 | P2 | Control Center delivery | — | **APPROVED 2026-11-30**: UI-1 development, release preparation and the controlled deployment of the exact rc2 image |
-| OD-27 | P1 | Monitoring alert channel | — | OPEN |
+| OD-27 | P1 | Monitoring alert channel | — | **DECIDED 2026-11-30: email** (sender not yet configured; journal + outbox now) |
 | OD-28 | P2 | Confirm no REAL credentials on any TECHI terminal | — | OPEN |
 | OD-29 | P2 | GitHub Actions billing | — | OPEN |
 | OD-30 | P2 | Formally close superseded phases | — | OPEN |
