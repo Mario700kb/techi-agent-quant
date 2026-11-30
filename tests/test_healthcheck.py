@@ -141,7 +141,8 @@ def test_main_exit_code_and_notification(
     m = make(tmp_path, {" ps ": Result(0, PS_OK, ""), "ready --json": Result(0, READY, "")},
              used=0.9)  # fmt: skip
     outbox = tmp_path / "outbox.jsonl"
-    args = ["--json", "--skip", "backup", "--state", str(tmp_path / "s.json"),
+    args = ["--json", "--skip", "backup", "--skip", "gateway_data", "--skip", "scheduler",
+            "--state", str(tmp_path / "s.json"),
             "--notify", f"outbox:{outbox}", "--notify", "stdout"]  # fmt: skip
     assert monitor.main(args, m) == 2
     out = capsys.readouterr().out
@@ -149,3 +150,92 @@ def test_main_exit_code_and_notification(
     assert monitor.main([*args[:-2]], m) == 2  # same state: no new alert
     assert outbox.read_text().count("\n") == 1
     assert monitor.main(["--notify", "email"], m) == 3
+
+
+# ---------------------------------------------------------------------- AQ #14
+def _ops(**values: object) -> Result:
+    return Result(0, json.dumps(values) + "\n", "")
+
+
+def test_onprem_services_are_checked_when_present(tmp_path: Path) -> None:
+    rows = [json.loads(line) for line in PS_OK.splitlines()] + [
+        {"Service": "mt5", "State": "running", "Health": "healthy"},
+        {"Service": "proxy", "State": "running", "Health": "unhealthy"},
+    ]
+    m = make(tmp_path, {" ps ": Result(0, "\n".join(json.dumps(r) for r in rows), "")})
+    check = m.containers()
+    assert check.status == "warn" and "proxy unhealthy" in check.detail
+    rows[-1] = {"Service": "proxy", "State": "exited", "Health": ""}
+    m = make(tmp_path, {" ps ": Result(0, "\n".join(json.dumps(r) for r in rows), "")})
+    assert m.containers().status == "crit"
+
+
+def test_gateway_data_age(tmp_path: Path) -> None:
+    m = make(tmp_path, {})
+    assert m.gateway_data({"snapshot_age_s": 12}).status == "ok"
+    assert m.gateway_data({"snapshot_age_s": 600}).status == "warn"
+    assert m.gateway_data({"snapshot_age_s": 1200}).status == "crit"
+    assert m.gateway_data({"snapshot_age_s": None}).status == "warn"
+    assert m.gateway_data(None).status == "warn"
+
+
+def test_scheduler_states(tmp_path: Path) -> None:
+    m = make(tmp_path, {})  # NOW is a Monday
+    off = {"schedule": {"enabled": False}, "mode": {"mode": "ADAPTIVE_HYBRID"}}
+    assert m.scheduler(off).status == "ok"
+    dry = {"schedule": {"enabled": True}, "mode": {"mode": "ADAPTIVE_HYBRID", "dry_run": True}}
+    assert m.scheduler(dry).status == "ok"
+    fresh = {
+        "schedule": {"enabled": True},
+        "mode": {"mode": "ADAPTIVE_HYBRID", "periodic_context_minutes": 60},
+        "last_scheduled_run_age_s": 1800,
+    }
+    assert m.scheduler(fresh).status == "ok"
+    stale = {**fresh, "last_scheduled_run_age_s": 3 * 3600}
+    assert m.scheduler(stale).status == "warn"
+    fixed = {
+        "schedule": json.dumps({"enabled": True, "interval_minutes": 15}),
+        "mode": json.dumps({"mode": "FIXED_INTERVAL"}),
+        "last_scheduled_run_age_s": None,
+    }
+    assert m.scheduler(fixed).status == "warn"
+    weekend = Monitor(
+        ["docker", "compose"], run=Fake({}), now=lambda: datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+    )
+    assert weekend.scheduler(stale).status == "ok"
+    assert m.scheduler(None).status == "warn"
+
+
+def test_ops_query_is_read_only_and_parsed(tmp_path: Path) -> None:
+    fake = Fake(
+        {
+            "exec -T postgres": _ops(
+                snapshot_age_s=5, schedule=None, mode=None, last_scheduled_run_age_s=None
+            )
+        }
+    )
+    m = Monitor(["docker", "compose"], run=fake, now=lambda: NOW)
+    data = m.ops_data()
+    assert data is not None and data["snapshot_age_s"] == 5
+    call = fake.calls[-1]
+    assert "default_transaction_read_only = on" in call and "SELECT json_build_object" in call
+    assert not any(
+        word in monitor.OPS_QUERY.upper()
+        for word in ("INSERT", "UPDATE ", "DELETE", "DROP", "ALTER")
+    )
+    failing = Monitor(
+        ["docker", "compose"], run=Fake({"exec -T postgres": Result(2, "", "err")}), now=lambda: NOW
+    )
+    assert failing.ops_data() is None
+
+
+def test_compose_command_uses_the_running_overlays() -> None:
+    cmd = monitor.compose_command(
+        "/opt/techi",
+        ["/opt/techi/techi.env", "/etc/techi/external-npm.env"],
+        ["compose.onprem.yaml", "compose.onprem.mt5.yaml"],
+    )
+    assert cmd.count("--env-file") == 2 and "/opt/techi/compose.onprem.mt5.yaml" in cmd
+    assert "/opt/techi/compose.linode.yaml" not in cmd
+    with pytest.raises(ValueError):
+        monitor.compose_command("/opt/techi", [], ["../evil.yaml"])

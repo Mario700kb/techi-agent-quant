@@ -12,6 +12,14 @@ Run by ``techi-healthcheck.timer`` every few minutes. Each check reports ``ok`` 
 ``disk``        used space per path (warn ≥ 70 %, crit ≥ 85 %; LINODE_DEPLOYMENT_DESIGN §4)
 ``memory``      MemAvailable (warn < 30 %, crit < 10 %) and PSI ``some avg60`` (warn ≥ 10)
 ``app_errors``  ERROR / CRITICAL lines in the api's JSON log for the last ``--log-window``
+``gateway_data`` age of the newest market snapshot (written every few seconds, also while the market
+                is closed): warn > 5 min, crit > 15 min (AQ #14)
+``scheduler``   scheduled analysis: OFF or dry run is the operator's choice (ok); ON without a scheduled
+                real run within twice its interval is warn, except in the XAUUSD weekend closure (AQ #14)
+
+The compose overlay set comes from ``--overlay`` or ``TECHI_COMPOSE_OVERLAYS`` (as in
+``techi-backup-run``; default ``compose.linode.yaml``), and ``--env-file`` may be repeated, so the
+checks see exactly the running on-prem stack.
 
 Notifications go through an adapter and only on a **state change** (``--state`` file):
 ``stdout`` (journal) and ``outbox:<file>`` (JSONL, 0600, for the later mail agent) are
@@ -24,11 +32,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +45,24 @@ from deploy.techi_ops.backup import Ctl as BackupCtl
 from deploy.techi_ops.common import Blocked, Runner, dump_json, run_command, write_exclusive
 
 LEVELS = {"ok": 0, "warn": 1, "crit": 2}
+OVERLAY = re.compile(r"^compose\.[a-z0-9.-]+\.yaml$")
+# One read-only query inside the postgres container; no value of the query reaches the alert text.
+OPS_QUERY = (
+    "SELECT json_build_object("
+    "'snapshot_age_s', extract(epoch from now() - (SELECT max(observed_at) FROM market_snapshots)),"
+    "'schedule', (SELECT value FROM dashboard_settings WHERE key = 'analysis_schedule'),"
+    "'mode', (SELECT value FROM dashboard_settings WHERE key = 'analysis_scheduler_mode'),"
+    "'last_scheduled_run_age_s', extract(epoch from now() - (SELECT max(started_at) FROM analysis_requests"
+    " WHERE idempotency_key LIKE 'sched-%' AND mode = 'research'"
+    " AND provenance->'trigger'->>'kind' = 'schedule')))"
+)
+OPTIONAL_SERVICES = ("mt5", "proxy")
+
+
+def weekend_closure(now: datetime) -> bool:
+    """Conservative XAUUSD weekly closure: Friday 21:00 UTC to Monday 00:00 UTC."""
+    weekday, hour = now.weekday(), now.hour
+    return (weekday == 4 and hour >= 21) or weekday in (5, 6)
 
 
 @dataclass(frozen=True)
@@ -83,10 +110,23 @@ class Monitor:
             and migrate.get("ExitCode", 0) != 0
         ):
             problems.append(f"migrate exited {migrate.get('ExitCode')}")
+        # On-prem services (AQ #14): checked when they are part of the running stack.
+        warnings = []
+        for service in OPTIONAL_SERVICES:
+            row = by_service.get(service)
+            if row is None:
+                continue
+            if row.get("State") != "running":
+                problems.append(f"{service} not running")
+            elif row.get("Health") not in ("healthy", ""):
+                warnings.append(f"{service} {row.get('Health')}")
         states = {s: (r.get("State"), r.get("Health")) for s, r in by_service.items()}
         if problems:
-            return Check("containers", "crit", "; ".join(problems), {"services": states})
-        return Check("containers", "ok", "postgres and api running and healthy",
+            return Check("containers", "crit", "; ".join(problems + warnings), {"services": states})
+        if warnings:
+            return Check("containers", "warn", "; ".join(warnings), {"services": states})
+        running = sorted(s for s in by_service if by_service[s].get("State") == "running")
+        return Check("containers", "ok", f"{', '.join(running)} running and healthy",
                      {"services": states})  # fmt: skip
 
     def postgres(self) -> Check:
@@ -111,9 +151,69 @@ class Monitor:
                   if not c.get("ok")]  # fmt: skip
         return Check("readiness", "crit", "; ".join(failed) or "not ready", data)
 
+    # ------------------------------------------------------------------ application data
+    def ops_data(self) -> dict[str, Any] | None:
+        """The read-only OPS_QUERY result, or None when the database cannot be read."""
+        shell = ('PGPASSWORD="$(cat "$POSTGRES_PASSWORD_FILE")" psql -h 127.0.0.1 '
+                 '-U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -v ON_ERROR_STOP=1 '
+                 '-c "SET default_transaction_read_only = on" -c "$1"')  # fmt: skip
+        result = self.run([*self.compose, "exec", "-T", "postgres", "sh", "-c", shell, "ops",
+                           OPS_QUERY])  # fmt: skip
+        if result.returncode != 0:
+            return None
+        lines = [line for line in result.stdout.splitlines() if line.strip().startswith("{")]
+        try:
+            value = json.loads(lines[-1]) if lines else None
+        except ValueError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def gateway_data(self, data: dict[str, Any] | None, warn_s: float = 300,
+                     crit_s: float = 900) -> Check:  # fmt: skip
+        if data is None:
+            return Check("gateway_data", "warn", "database not readable for the market data check")
+        age = data.get("snapshot_age_s")
+        if age is None:
+            return Check("gateway_data", "warn", "no market snapshot recorded")
+        age = float(age)
+        status = "crit" if age > crit_s else "warn" if age > warn_s else "ok"
+        return Check("gateway_data", status, f"newest market snapshot {int(age)} s old",
+                     {"snapshot_age_s": round(age)})  # fmt: skip
+
+    def scheduler(self, data: dict[str, Any] | None) -> Check:
+        if data is None:
+            return Check("scheduler", "warn", "database not readable for the scheduler check")
+        schedule = _json_value(data.get("schedule")) or {}
+        mode_cfg = _json_value(data.get("mode")) or {}
+        if not schedule.get("enabled"):
+            return Check(
+                "scheduler", "ok", "scheduled analysis OFF (operator choice)", {"enabled": False}
+            )
+        mode = str(mode_cfg.get("mode") or "FIXED_INTERVAL")
+        if mode != "FIXED_INTERVAL" and mode_cfg.get("dry_run"):
+            return Check("scheduler", "ok", f"{mode} in dry run", {"enabled": True, "mode": mode})
+        if mode == "EVENT_DRIVEN":
+            return Check("scheduler", "ok", "event-driven: no fixed cadence", {"mode": mode})
+        minutes = max(1, int(mode_cfg.get("periodic_context_minutes") or 60)
+                      if mode == "ADAPTIVE_HYBRID" else int(schedule.get("interval_minutes") or 15))  # fmt: skip
+        info = {"enabled": True, "mode": mode, "interval_minutes": minutes}
+        if weekend_closure(self.now()):
+            return Check("scheduler", "ok", "XAUUSD weekend closure: cadence not checked", info)
+        age = data.get("last_scheduled_run_age_s")
+        limit = timedelta(minutes=2 * minutes).total_seconds()
+        if age is None or float(age) > limit:
+            last = "none" if age is None else f"{int(float(age) // 60)} min ago"
+            return Check("scheduler", "warn", f"schedule ON but no scheduled real run within "
+                                              f"{2 * minutes} min (last: {last})", info)  # fmt: skip
+        return Check(
+            "scheduler", "ok", f"last scheduled real run {int(float(age) // 60)} min ago", info
+        )
+
     # ------------------------------------------------------------------ backup
     def backup(self, directory: Path, max_age_hours: float, *, full: bool = False) -> Check:
-        report = BackupCtl(now=self.now()).status(directory, max_age_hours, offsite=full, full_only=full)
+        report = BackupCtl(now=self.now()).status(
+            directory, max_age_hours, offsite=full, full_only=full
+        )
         status = "ok" if report["fresh"] else ("crit" if not report.get("sets") or not report.get(
             "intact", True) else "warn")  # fmt: skip
         return Check("backup", status, str(report["detail"]),
@@ -176,6 +276,28 @@ def _json_rows(text: str) -> list[dict[str, Any]]:
         value = json.loads(text)
         return [row for row in value if isinstance(row, dict)]
     return [json.loads(line) for line in text.splitlines() if line.strip()]
+
+
+def _json_value(value: Any) -> dict[str, Any] | None:
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    return value if isinstance(value, dict) else None
+
+
+def compose_command(project_dir: str, env_files: list[str], overlays: list[str]) -> list[str]:
+    """The running stack's compose invocation; overlay names are validated like techi-backup-run."""
+    command = ["docker", "compose", "--project-directory", project_dir]
+    for env_file in env_files:
+        command += ["--env-file", env_file]
+    command += ["-f", f"{project_dir}/compose.yaml"]
+    for overlay in overlays:
+        if not OVERLAY.fullmatch(overlay):
+            raise ValueError(f"invalid overlay name: {overlay!r}")
+        command += ["-f", f"{project_dir}/{overlay}"]
+    return command
 
 
 def _meminfo(text: str) -> list[tuple[str, int]]:
@@ -250,10 +372,20 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
     parser = argparse.ArgumentParser(prog="techi-healthcheck", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
     parser.add_argument("--project-dir", default="/opt/techi")
-    parser.add_argument("--env-file", default="/opt/techi/techi.env")
+    parser.add_argument(
+        "--env-file",
+        action="append",
+        default=None,
+        help="compose env file (repeat; default /opt/techi/techi.env)",
+    )
+    parser.add_argument("--overlay", action="append", default=None,
+                        help="compose overlay of the running stack (repeat; default TECHI_COMPOSE_OVERLAYS "
+                             "or compose.linode.yaml)")  # fmt: skip
     parser.add_argument("--backup-dir", default="/var/backups/techi")
     parser.add_argument("--backup-max-age-hours", type=float)
-    parser.add_argument("--backup-full", action="store_true", help="monitor full application backup sets")
+    parser.add_argument(
+        "--backup-full", action="store_true", help="monitor full application backup sets"
+    )
     parser.add_argument("--disk", action="append", default=None, help="path to watch (repeat)")
     parser.add_argument("--log-window", default="15m")
     parser.add_argument("--state", help="state file for change-only alerts")
@@ -261,9 +393,16 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
     parser.add_argument("--skip", action="append", default=[], help="check name to skip")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
-    compose = ["docker", "compose", "--project-directory", args.project_dir, "--env-file",
-               args.env_file, "-f", f"{args.project_dir}/compose.yaml", "-f",
-               f"{args.project_dir}/compose.linode.yaml"]  # fmt: skip
+    overlays = (
+        args.overlay or os.environ.get("TECHI_COMPOSE_OVERLAYS", "compose.linode.yaml").split()
+    )
+    try:
+        compose = compose_command(
+            args.project_dir, args.env_file or ["/opt/techi/techi.env"], overlays
+        )
+    except ValueError as error:
+        print(f"techi-healthcheck: REFUSED: {error}", file=sys.stderr)
+        return 2
     try:
         notifiers = [notifier(spec) for spec in args.notify]
     except Blocked as error:
@@ -283,6 +422,10 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
         "memory": monitor.memory,
         "app_errors": lambda: monitor.app_errors(args.log_window),
     }
+    if not {"gateway_data", "scheduler"} <= set(args.skip):
+        ops = monitor.ops_data()
+        collectors["gateway_data"] = lambda: monitor.gateway_data(ops)
+        collectors["scheduler"] = lambda: monitor.scheduler(ops)
     checks = [collect() for name, collect in collectors.items() if name not in args.skip]
     overall = worst(checks)
     now = monitor.now()
