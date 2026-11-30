@@ -141,6 +141,25 @@ Rules:
   trading locks (`BROKER_WRITES_LOCKED=True`, DEMO writes False, REAL and autonomous DEMO locked). Operator approval
   still gates releases, deployments and production changes.
 
+## Delivery workflow (permanent; operator direction 2026-11-30)
+
+1. **Implement in DEV:** `dev/techi-dev up` (isolated PostgreSQL, simulated MT5 DEMO, paid AI ceiling off, dev-only
+   secrets; FastAPI reload, Vite HMR at http://localhost:5173). Never point it at production data, credentials or a
+   broker.
+2. **Test the affected components:** `python3 tools/release/delivery.py qa --from <deployed ref> --to WORKTREE --run`
+   picks the level (FAST / STANDARD / CRITICAL) and the targeted tests, and reuses passing evidence whose inputs are
+   unchanged. A full suite runs only for a concrete reason (a dependency lock change or a failure).
+3. **Group** compatible finished changes into one release candidate.
+4. **Build only changed components:** `delivery.py plan --from <deployed ref>`; `release.py build` reuses cached
+   layers (a code change no longer reinstalls the dependency layer).
+5. **Operator approval** for every production deployment (unchanged).
+6. **Deploy only affected services:** `techi-deploy apply --label <label> --api-image sha256:<digest> [--migrate]`
+   (dry run first; `--execute` after approval): verified backup, rendered-diff check, migration only when the release
+   has one, recreate only the affected service, check-api. PostgreSQL, the proxy and the MT5 gateway stay up for an API
+   release. Configuration-only changes: `--set MAQ_API_<KEY>=<value>` (no image).
+7. **Verify and keep the rollback:** `techi-deploy observe` (5 minutes); the previous env stays as
+   `techi.env.pre-<label>`.
+
 ## Git rules
 
 - Commit or push only when the operator asks. Work directly on `techi/development` (see "Git workflow" above); never on `main`, a release line or a historical tag.

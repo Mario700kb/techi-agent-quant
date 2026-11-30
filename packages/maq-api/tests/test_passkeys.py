@@ -225,7 +225,9 @@ def test_passkeys_need_an_https_domain_origin(make_client: Callable[..., TestCli
     assert plain.post(f"{API}/auth/passkey/options").status_code == 404
     settings = plain.app.state.context.settings  # type: ignore[attr-defined]
     for origin, expected in (("https://quant.techi.com.al", ("quant.techi.com.al", "https://quant.techi.com.al")),
-                             ("https://10.5.50.215:8443", None), ("http://quant.techi.com.al", None)):  # fmt: skip
+                             ("https://10.5.50.215:8443", None), ("http://quant.techi.com.al", None),
+                             ("http://localhost:5173", ("localhost", "http://localhost:5173")),
+                             ("http://127.0.0.1:5173", None)):  # fmt: skip
         assert replace(settings, public_origin=origin).passkey_rp == expected
     assert (
         replace(

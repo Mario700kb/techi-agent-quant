@@ -24,22 +24,37 @@ FROM ${UV_IMAGE} AS uv
 FROM ${NODE_IMAGE} AS web
 WORKDIR /src/dashboard
 COPY dashboard/package.json dashboard/package-lock.json ./
-# T-IMG-01: `npm ci` fails if package-lock.json drifts; no install scripts run.
-RUN npm ci --ignore-scripts --no-audit --no-fund
+# T-IMG-01: `npm ci` fails if package-lock.json drifts; no install scripts run. The npm download cache is a
+# BuildKit cache mount (never part of an image): a lockfile change re-downloads only what changed.
+RUN --mount=type=cache,target=/root/.npm,id=techi-npm npm ci --ignore-scripts --no-audit --no-fund
 COPY dashboard/ ./
 RUN npm run build
 
 # ---------------------------------------------------------------- Python environment
 FROM ${PYTHON_IMAGE} AS build
 COPY --from=uv /uv /usr/local/bin/uv
-ENV UV_LOCKED=1 UV_NO_CACHE=1 UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy \
-    UV_PROJECT_ENVIRONMENT=/opt/venv UV_COMPILE_BYTECODE=1
+ENV UV_LOCKED=1 UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy \
+    UV_PROJECT_ENVIRONMENT=/opt/venv UV_COMPILE_BYTECODE=1 UV_CACHE_DIR=/root/.cache/uv
 WORKDIR /app
+# Layer 1: third-party dependencies only. Rebuilt only when uv.lock or a member's pyproject.toml changes, so a
+# code change does not reinstall the dependency tree. The uv cache is a BuildKit cache mount (not in the image).
 COPY pyproject.toml uv.lock ./
+COPY packages/maq-api/pyproject.toml packages/maq-api/
+COPY packages/maq-brokers/pyproject.toml packages/maq-brokers/
+COPY packages/maq-cli/pyproject.toml packages/maq-cli/
+COPY packages/maq-core/pyproject.toml packages/maq-core/
+COPY packages/maq-engine/pyproject.toml packages/maq-engine/
+COPY packages/maq-markets/pyproject.toml packages/maq-markets/
+COPY packages/maq-risk/pyproject.toml packages/maq-risk/
+COPY services/mt5-gateway/pyproject.toml services/mt5-gateway/
+# T-IMG-01: --locked fails if uv.lock drifts from pyproject.toml. Runtime dependencies only.
+RUN --mount=type=cache,target=/root/.cache/uv,id=techi-uv \
+    uv sync --locked --no-dev --all-packages --extra postgres --no-install-workspace
+# Layer 2: the workspace packages themselves (seconds).
 COPY packages/ ./packages/
 COPY services/ ./services/
-# T-IMG-01: --locked fails if uv.lock drifts from pyproject.toml. Runtime dependencies only.
-RUN uv sync --locked --no-dev --all-packages --extra postgres --no-editable
+RUN --mount=type=cache,target=/root/.cache/uv,id=techi-uv \
+    uv sync --locked --no-dev --all-packages --extra postgres --no-editable
 
 # ---------------------------------------------------------------- tests inside the image (T-IMG-04)
 FROM build AS test
@@ -47,6 +62,15 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv
 RUN uv sync --locked --all-packages --extra postgres --no-editable
 COPY . /app
 RUN uv run --no-sync pytest -q -p no:cacheprovider packages/maq-api packages/maq-core packages/maq-markets tests/test_cli_agent.py tests/test_no_live_order_paths.py
+
+# ---------------------------------------------------------------- development (dev/techi-dev only)
+# Python + uv only; the source is bind-mounted and the environment lives in a named volume, so code changes
+# never rebuild anything (FastAPI --reload). Never used for a release image.
+FROM ${PYTHON_IMAGE} AS dev
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy UV_PROJECT_ENVIRONMENT=/opt/venv UV_CACHE_DIR=/root/.cache/uv \
+    PATH=/opt/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
 
 # The runtime stage is LAST, so it is the default build target (never the test image).
 # ---------------------------------------------------------------- runtime

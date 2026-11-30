@@ -1,0 +1,318 @@
+"""Component-aware delivery: what changed, what to test, what to build and what to deploy.
+
+    python3 tools/release/delivery.py plan --from <deployed ref> [--to HEAD]      # components + deploy plan
+    python3 tools/release/delivery.py qa   --from <ref> [--to HEAD] [--run]       # risk level + targeted tests
+
+Standard library only, read only (``qa --run`` runs the selected tests and records the evidence). Rules:
+
+* Components: frontend (dashboard/), backend (Python code the API image contains), migration (Alembic versions),
+  gateway (MT5 gateway image inputs), backup image, host tooling (deploy/), compose / edge configuration,
+  dev environment, tests, docs. Docs, tests and dev changes never build or deploy anything.
+* The dashboard is built into the API image (remaining dependency: a frontend change still ships a new API image,
+  but rebuilds only the web stage and recreates only the API container).
+* Only affected containers are recreated: PostgreSQL, the edge proxy and the MT5 gateway are never touched for an
+  API change. A migration runs only when a migration file changed; ``techi-dbroles apply`` only then or when the
+  role tool changed. maq-core / maq-brokers are also gateway inputs: flagged, the gateway rebuild stays a decision.
+* QA levels: CRITICAL (authentication, authorization, sessions, CSRF, migrations, database roles, trading locks,
+  risk, broker / execution, paid AI calls, dependency locks), STANDARD (other backend, configuration, compose),
+  FAST (frontend outside the security boundary, tests only). The highest level of any changed file wins.
+* Evidence reuse: a passing run is recorded in ``.qa-evidence/ledger.jsonl`` with the blob hash of every input
+  (changed files + selected tests). The same command with identical inputs is not run again.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import hashlib
+import json
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+LEDGER = ROOT / ".qa-evidence" / "ledger.jsonl"
+
+# (component, patterns): first match wins, so the specific entries come first.
+COMPONENTS: list[tuple[str, tuple[str, ...]]] = [
+    ("docs", ("docs/*", "*.md", "work/*", "LICENSE*")),
+    ("dev", ("dev/*",)),
+    ("tests", ("tests/*", "packages/*/tests/*", "services/*/tests/*", "dashboard/src/test/*")),
+    ("migration", ("packages/maq-api/src/maq_api/db/migrations/versions/*",)),
+    ("frontend", ("dashboard/*",)),
+    ("gateway", ("services/mt5-gateway/*", "docker/mt5/*")),
+    ("backup_image", ("docker/backup/*",)),
+    ("host_tooling", ("deploy/*",)),
+    ("compose", ("compose*.yaml", "docker/caddy/*", "docker/edge/*")),
+    ("backend", ("packages/*", "config/*", "agents/*", "data/*", "deepseek/*", "execution/*", "fusion/*",
+                 "orchestrator/*", "plugins/*", "risk/*", "tools/*", "validation/*", "pyproject.toml",
+                 "uv.lock", "docker/api/*")),
+]  # fmt: skip
+GATEWAY_SHARED = ("packages/maq-core/src/*", "packages/maq-brokers/src/*")
+
+CRITICAL: tuple[str, ...] = (
+    "packages/maq-api/src/maq_api/security/*", "packages/maq-api/src/maq_api/routes/auth.py",
+    "packages/maq-api/src/maq_api/routes/deps.py", "packages/maq-api/src/maq_api/permissions.py",
+    "packages/maq-api/src/maq_api/web_security.py", "packages/maq-api/src/maq_api/app.py",
+    "packages/maq-api/src/maq_api/settings.py", "packages/maq-api/src/maq_api/db/migrations/*",
+    "packages/maq-api/src/maq_api/db/models.py", "packages/maq-api/src/maq_api/db/session.py",
+    "packages/maq-api/src/maq_api/db/pool_monitor.py", "deploy/techi_ops/dbroles.py",
+    "packages/maq-core/src/maq_core/safety*", "packages/maq-risk/*", "packages/maq-brokers/*",
+    "packages/maq-engine/*", "execution/*", "risk/*", "services/mt5-gateway/*",
+    "packages/maq-api/src/maq_api/services/signal_paper*", "packages/maq-api/src/maq_api/services/analysis*",
+    "packages/maq-api/src/maq_api/services/ai_*", "packages/maq-api/src/maq_api/services/api_agents*",
+    "uv.lock", "pyproject.toml", "packages/*/pyproject.toml", "dashboard/package-lock.json",
+    "dashboard/src/lib/auth.tsx", "dashboard/src/lib/webauthn.ts", "dashboard/src/api/client.ts",
+    "dashboard/src/pages/Security.tsx", "docker/api/Dockerfile",
+)  # fmt: skip
+STANDARD_COMPONENTS = {"backend", "compose", "host_tooling", "gateway", "backup_image"}
+LEVELS = ("NONE", "FAST", "STANDARD", "CRITICAL")
+
+# Focused suites a CRITICAL area always adds (on top of the tests that match the changed files).
+API_TESTS = "packages/maq-api/tests/"
+AREA_SUITES: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
+    (("packages/maq-api/src/maq_api/security/*", "packages/maq-api/src/maq_api/routes/auth.py",
+      "packages/maq-api/src/maq_api/routes/deps.py", "packages/maq-api/src/maq_api/permissions.py",
+      "packages/maq-api/src/maq_api/web_security.py", "packages/maq-api/src/maq_api/settings.py",
+      "dashboard/src/lib/auth.tsx", "dashboard/src/lib/webauthn.ts", "dashboard/src/pages/Security.tsx"),
+     (API_TESTS + "test_auth.py", API_TESTS + "test_passkeys.py", API_TESTS + "test_web_security.py",
+      API_TESTS + "test_api_security.py")),
+    (("packages/maq-api/src/maq_api/db/*", "deploy/techi_ops/dbroles.py"),
+     (API_TESTS + "test_migrations_roundtrip.py", API_TESTS + "test_db_pool.py", API_TESTS + "test_api_database.py",
+      "tests/test_dbroles.py")),
+    (("packages/maq-core/src/maq_core/safety*", "execution/*", "packages/maq-brokers/*", "packages/maq-engine/*"),
+     ("tests/test_execution_lockdown.py", "tests/test_no_live_order_paths.py")),
+    (("packages/maq-risk/*", "risk/*"), ("packages/maq-risk/tests/",)),
+    (("packages/maq-api/src/maq_api/services/analysis*", "packages/maq-api/src/maq_api/services/ai_*"),
+     (API_TESTS + "test_phase25_analysis.py",)),
+    (("packages/maq-api/src/maq_api/app.py",), (API_TESTS + "test_db_pool.py", API_TESTS + "test_api_contract.py")),
+]  # fmt: skip
+
+
+def match(path: str, patterns: tuple[str, ...]) -> bool:
+    return any(fnmatch.fnmatch(path, p) for p in patterns)
+
+
+def git(*args: str) -> str:
+    # argv list, shell=False: git with arguments built here
+    return subprocess.run(
+        ["git", *args], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout  # noqa: S603, S607
+
+
+def changed_files(base: str, head: str) -> list[str]:
+    files = set(
+        git("diff", "--name-only", f"{base}...{head}" if head != "WORKTREE" else base).split()
+    )
+    if head == "WORKTREE":
+        files |= set(git("ls-files", "--others", "--exclude-standard").split())
+    return sorted(f for f in files if f)
+
+
+def component_of(path: str) -> str:
+    for name, patterns in COMPONENTS:
+        if match(path, patterns):
+            return name
+    return "other"
+
+
+def level_of(path: str, component: str) -> str:
+    if match(path, CRITICAL):
+        return "CRITICAL"
+    if component in STANDARD_COMPONENTS or component == "migration":
+        return "STANDARD"
+    if component in ("frontend", "tests", "other"):
+        return "FAST"
+    return "NONE"
+
+
+@dataclass
+class Plan:
+    files: dict[str, list[str]] = field(default_factory=dict)
+    level: str = "NONE"
+    reasons: list[str] = field(default_factory=list)
+
+    @property
+    def components(self) -> set[str]:
+        return set(self.files)
+
+    def as_dict(self) -> dict[str, object]:
+        c = self.components
+        api_image = bool(c & {"frontend", "backend", "migration"})
+        steps: list[str] = []
+        if api_image:
+            steps.append(
+                "build: API image only (release.py build --image api; cached layers reused)"
+            )
+        if "gateway" in c:
+            steps.append("build: MT5 gateway image (its own inputs changed)")
+        if "backup_image" in c:
+            steps.append("build: backup image")
+        steps.append("deploy: fresh verified backup")
+        if "host_tooling" in c:
+            steps.append("deploy: install changed host tooling (deploy/)")
+        if "migration" in c:
+            steps.append("deploy: run the migrate job, then techi-dbroles apply + verify")
+        elif any(f == "deploy/techi_ops/dbroles.py" for f in self.files.get("host_tooling", [])):
+            steps.append("deploy: techi-dbroles apply + verify")
+        recreate = (["api"] if api_image else []) + (["mt5"] if "gateway" in c else [])
+        if "compose" in c:
+            steps.append(
+                "deploy: compose/edge configuration changed: render diff and review before any recreate"
+            )
+        if recreate:
+            steps.append(
+                f"deploy: recreate only {', '.join(recreate)} (--no-deps); 5-minute observation"
+            )
+        untouched = [s for s in ("postgres", "mt5", "proxy") if s not in recreate]
+        warnings = []
+        shared = [f for f in self.files.get("backend", []) if match(f, GATEWAY_SHARED)]
+        if shared and "gateway" not in c:
+            warnings.append("maq-core / maq-brokers changed: they are also MT5 gateway inputs; the gateway keeps its "
+                            "image unless its behaviour must change (decision)")  # fmt: skip
+        if c <= {"docs", "tests", "dev"}:
+            steps = ["nothing to build or deploy"]
+            recreate, untouched = [], ["postgres", "mt5", "proxy", "api"]
+        return {"components": {k: len(v) for k, v in sorted(self.files.items())}, "qa_level": self.level,
+                "qa_reasons": self.reasons[:12], "recreate": recreate, "untouched": untouched, "steps": steps,
+                "warnings": warnings}  # fmt: skip
+
+
+def make_plan(files: list[str]) -> Plan:
+    plan = Plan()
+    for path in files:
+        component = component_of(path)
+        plan.files.setdefault(component, []).append(path)
+        level = level_of(path, component)
+        if LEVELS.index(level) > LEVELS.index(plan.level):
+            plan.level = level
+        if level == "CRITICAL":
+            plan.reasons.append(path)
+    return plan
+
+
+def select_tests(files: list[str]) -> dict[str, list[str]]:
+    """Targeted tests: changed tests, tests that name a changed module, and the CRITICAL area suites."""
+    py: set[str] = set()
+    web: set[str] = set()
+    test_files = [
+        p for p in git("ls-files", "*test_*.py").split() if "/tests/" in p or p.startswith("tests/")
+    ]
+    for path in files:
+        if (
+            path.endswith(".py")
+            and ("/tests/" in path or path.startswith("tests/"))
+            and Path(ROOT / path).exists()
+        ):
+            py.add(path)
+        elif path.endswith(".py") and "/src/" in path:
+            stem = Path(path).stem
+            if stem not in ("__init__", "models", "app", "settings"):
+                py.update(t for t in test_files if stem in Path(t).stem)
+        if path.startswith("dashboard/src/") and path.endswith((".ts", ".tsx")):
+            web.add(path.removeprefix("dashboard/"))
+        for patterns, suites in AREA_SUITES:
+            if match(path, patterns):
+                py.update(suites)
+    if any(match(f, ("uv.lock", "pyproject.toml", "packages/*/pyproject.toml")) for f in files):
+        py = {
+            "packages/maq-api",
+            "tests",
+        }  # shared dependency change: the whole Python suite (a concrete reason)
+    commands: dict[str, list[str]] = {}
+    if py:
+        commands["python"] = ["uv", "run", "pytest", "-q", "-p", "no:cacheprovider", *sorted(py)]
+    if web:
+        full = any(f == "dashboard/package-lock.json" for f in files)
+        commands["web"] = (
+            ["npx", "vitest", "run"]
+            if full
+            else ["npx", "vitest", "related", "--run", *sorted(web)]
+        )
+        commands["typecheck"] = ["npx", "tsc", "--noEmit", "-p", "."]
+    return commands
+
+
+def blob(path: str) -> str:
+    file = ROOT / path
+    if file.is_dir():
+        return hashlib.sha256(
+            "".join(sorted(blob(str(p.relative_to(ROOT))) for p in file.rglob("*.py"))).encode()
+        ).hexdigest()
+    return hashlib.sha256(file.read_bytes()).hexdigest() if file.exists() else "absent"
+
+
+def evidence_key(command: list[str], inputs: list[str]) -> str:
+    return hashlib.sha256(
+        json.dumps([command, {p: blob(p) for p in sorted(set(inputs))}]).encode()
+    ).hexdigest()
+
+
+def reused(key: str) -> dict[str, object] | None:
+    if not LEDGER.exists():
+        return None
+    for line in reversed(LEDGER.read_text().splitlines()):
+        entry = json.loads(line)
+        if entry.get("key") == key and entry.get("ok"):
+            return dict(entry)
+    return None
+
+
+def run_qa(files: list[str], plan: Plan) -> int:
+    failures = 0
+    for name, command in select_tests(files).items():
+        inputs = files + [
+            a for a in command if (ROOT / a).exists() or (ROOT / "dashboard" / a).exists()
+        ]
+        key = evidence_key(command, inputs)
+        previous = reused(key)
+        if previous:
+            print(f"[{name}] reused evidence from {previous['ts']} (identical inputs)")
+            continue
+        cwd = ROOT / "dashboard" if name in ("web", "typecheck") else ROOT
+        started = time.time()
+        ok = subprocess.run(command, cwd=cwd, check=False).returncode == 0  # noqa: S603 - fixed tool argv
+        print(f"[{name}] {'passed' if ok else 'FAILED'} in {time.time() - started:.0f}s")
+        if ok:
+            LEDGER.parent.mkdir(exist_ok=True)
+            with LEDGER.open("a") as handle:
+                handle.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "key": key,
+                                         "name": name, "level": plan.level, "command": command, "ok": True}) + "\n")  # fmt: skip
+        failures += not ok
+    return 1 if failures else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="delivery", description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("plan", "qa"):
+        p = sub.add_parser(name)
+        p.add_argument(
+            "--from", dest="base", required=True, help="the deployed ref (tag or commit)"
+        )
+        p.add_argument(
+            "--to",
+            dest="head",
+            default="HEAD",
+            help="target ref, or WORKTREE for uncommitted changes",
+        )
+        if name == "qa":
+            p.add_argument(
+                "--run", action="store_true", help="run the selected tests (default: show them)"
+            )
+    args = parser.parse_args(argv)
+    files = changed_files(args.base, args.head)
+    plan = make_plan(files)
+    if args.command == "plan":
+        print(json.dumps(plan.as_dict(), indent=2))
+        return 0
+    commands = select_tests(files)
+    print(json.dumps({"qa_level": plan.level, "reasons": plan.reasons[:12],
+                      "commands": {k: " ".join(v) for k, v in commands.items()}}, indent=2))  # fmt: skip
+    return run_qa(files, plan) if args.run else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

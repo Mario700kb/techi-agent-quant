@@ -12,9 +12,9 @@ import { BrandMark } from "../components/BrandMark";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { LogOut, ShieldAlert } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, auth, setCsrfToken, setUnauthorizedHandler, type SessionInfo } from "../api/client";
-import { cancelled, getPasskey, passkeysUsableHere } from "./webauthn";
+import { browserError, cancelled, getPasskeyNow, passkeysUsableHere, requestOptions } from "./webauthn";
 
 type Phase =
   | { kind: "checking" }
@@ -256,27 +256,51 @@ const plainField = "mt-2 min-h-12 w-full rounded-xl border border-[#2f3546] bg-[
 const primary = "min-h-12 w-full rounded-xl bg-[#c4523a] px-4 text-base font-medium text-white transition-colors hover:bg-[#d25e44] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2603f] disabled:opacity-50";
 const heading = "text-4xl font-bold tracking-tight";
 
+// The sign-in options are fetched BEFORE the tap and refreshed before they expire (the server keeps a challenge
+// for 120 s), so the tap itself opens the device prompt at once (Safari requires the prompt to follow the tap).
+const PASSKEY_OPTIONS_MAX_AGE_MS = 90_000;
+
 function PasskeyButton({ onSignedIn, onError }: { onSignedIn: (csrf: string) => void; onError: (message: string | null) => void }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
-  const signIn = async () => {
-    setBusy(true);
-    onError(null);
+  const prepared = useRef<{ options: PublicKeyCredentialRequestOptions; at: number } | null>(null);
+  const prepare = useCallback(async () => {
     try {
-      const options = await auth.passkeyOptions();
-      const credential = await getPasskey(options.publicKey);
-      const result = await auth.passkeyVerify(credential);
-      onSignedIn(result.csrf_token);
-    } catch (err) {
-      const failed = MESSAGES.passkey_failed ?? null;
-      if (cancelled(err)) onError(null);
-      else if (err instanceof ApiError) onError(errorCode(err) === "invalid_credentials" ? failed : describe(err));
-      else onError(failed);
-    } finally {
-      setBusy(false);
+      const { publicKey } = await auth.passkeyOptions();
+      prepared.current = { options: requestOptions(publicKey), at: Date.now() };
+    } catch {
+      prepared.current = null;
     }
+  }, []);
+  useEffect(() => {
+    void prepare();
+    const timer = setInterval(() => void prepare(), PASSKEY_OPTIONS_MAX_AGE_MS);
+    return () => clearInterval(timer);
+  }, [prepare]);
+  const signIn = () => {
+    onError(null);
+    const ready = prepared.current && Date.now() - prepared.current.at < PASSKEY_OPTIONS_MAX_AGE_MS ? prepared.current : null;
+    prepared.current = null; // a challenge is used once
+    setBusy(true);
+    // The browser prompt is the first thing the tap does (no request before it).
+    const credential = ready
+      ? getPasskeyNow(ready.options)
+      : auth.passkeyOptions().then(({ publicKey }) => getPasskeyNow(requestOptions(publicKey)));
+    credential
+      .then((json) => auth.passkeyVerify(json))
+      .then((result) => onSignedIn(result.csrf_token))
+      .catch((err: unknown) => {
+        const failed = MESSAGES.passkey_failed ?? null;
+        if (cancelled(err)) onError(null);
+        else if (browserError(err)) onError(t(browserError(err) ?? ""));
+        else if (err instanceof ApiError) onError(errorCode(err) === "invalid_credentials" ? failed : describe(err));
+        else onError(failed);
+        void prepare();
+      })
+      .finally(() => setBusy(false));
   };
   return (
-    <button type="button" onClick={() => void signIn()} disabled={busy}
+    <button type="button" onClick={signIn} disabled={busy}
       className="flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-[#2f3546] bg-[#1d2232] px-4 text-base font-medium text-[#f4f1ee] transition-colors hover:border-[#e2603f] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e2603f] disabled:opacity-50">
       <svg viewBox="0 0 24 24" className="size-5 fill-none stroke-[#e2603f]" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM2 21a7 7 0 0 1 11-5.7M17 11a3 3 0 1 1 2.6 4.5l-.6.5v2h-2v2h-2v-2.6l2.1-2.1A3 3 0 0 1 17 11Z" />

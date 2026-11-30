@@ -308,7 +308,9 @@ class ApiSettings:
             return None
         parts = urlsplit(self.public_origin)
         host = (parts.hostname or "").lower()
-        if parts.scheme != "https" or not host:
+        # https everywhere; plain http only on "localhost" (a secure context for WebAuthn), which is what the local
+        # development environment uses. Production origins are https by construction (behind the proxy).
+        if not host or (parts.scheme != "https" and not (parts.scheme == "http" and host == "localhost")):
             return None
         try:
             ipaddress.ip_address(host)

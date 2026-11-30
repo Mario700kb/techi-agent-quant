@@ -3397,4 +3397,13 @@ export const SQ: Record<string, string> = {
   "Remove {name}? It can no longer sign in. Confirm with your password and a new authenticator code.": "Të hiqet {name}? Nuk do të mund të hyjë më. Konfirmo me fjalëkalimin dhe një kod të ri autentifikuesi.",
   "The passkey request expired. Try again.": "Kërkesa e passkey-t skadoi. Provo përsëri.",
   "The passkey was not accepted. Use another passkey or sign in with the password and code.": "Passkey-ja nuk u pranua. Përdor një passkey tjetër ose hyr me fjalëkalim dhe kod.",
+  "Password and code accepted. Tap Create passkey: your device asks for Face ID, Touch ID, Windows Hello or the security key and saves the passkey (for example in Apple Passwords).": "Fjalëkalimi dhe kodi u pranuan. Prek Krijo passkey: pajisja kërkon Face ID, Touch ID, Windows Hello ose çelësin e sigurisë dhe e ruan passkey-n (për shembull te Apple Passwords).",
+  "Create passkey": "Krijo passkey",
+  "Step 1 of 2: confirm with your password and a new authenticator code.": "Hapi 1 nga 2: konfirmo me fjalëkalimin dhe një kod të ri autentifikuesi.",
+  "The device prompt was cancelled, timed out or not allowed by the browser. Try again.": "Dritarja e pajisjes u anulua, skadoi ose shfletuesi nuk e lejoi. Provo përsëri.",
+  "The device prompt was cancelled.": "Dritarja e pajisjes u anulua.",
+  "This device already holds a passkey for this account.": "Kjo pajisje ka tashmë një passkey për këtë llogari.",
+  "The browser refused: passkeys work only on the dashboard's own address.": "Shfletuesi refuzoi: passkey-t punojnë vetëm në adresën e vetë dashboard-it.",
+  "This device cannot create a supported passkey.": "Kjo pajisje nuk mund të krijojë një passkey të mbështetur.",
+  "The browser could not complete the passkey request.": "Shfletuesi nuk e përfundoi dot kërkesën për passkey.",
 };

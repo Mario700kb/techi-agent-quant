@@ -1,0 +1,139 @@
+"""Component-aware delivery planning (tools/release/delivery.py) and the host executor (deploy/techi_ops/deploy.py)."""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("delivery", ROOT / "tools/release/delivery.py")
+assert spec and spec.loader
+delivery = importlib.util.module_from_spec(spec)
+sys.modules["delivery"] = delivery  # dataclasses resolve their module by name
+spec.loader.exec_module(delivery)
+
+from deploy.techi_ops import deploy  # noqa: E402
+from deploy.techi_ops.common import Result  # noqa: E402
+
+
+def plan(*files: str) -> dict[str, Any]:
+    return dict(delivery.make_plan(list(files)).as_dict())
+
+
+def test_a_ui_change_is_fast_and_recreates_only_the_api() -> None:
+    p = plan("dashboard/src/pages/Overview.tsx")
+    assert p["qa_level"] == "FAST" and p["recreate"] == ["api"]
+    assert {"postgres", "mt5", "proxy"} <= set(p["untouched"])
+    assert not any("migrate" in s for s in p["steps"])
+
+
+def test_security_boundary_escalates_to_critical() -> None:
+    for path in ("dashboard/src/pages/Security.tsx", "packages/maq-api/src/maq_api/security/auth.py",
+                 "packages/maq-api/src/maq_api/permissions.py", "uv.lock", "deploy/techi_ops/dbroles.py",
+                 "packages/maq-core/src/maq_core/safety.py", "packages/maq-risk/src/maq_risk/kernel.py"):  # fmt: skip
+        assert plan(path)["qa_level"] == "CRITICAL", path
+
+
+def test_migrations_run_only_when_a_migration_changed() -> None:
+    assert any(
+        "migrate job" in s
+        for s in plan("packages/maq-api/src/maq_api/db/migrations/versions/x.py")["steps"]
+    )
+    assert not any(
+        "migrate" in s for s in plan("packages/maq-api/src/maq_api/routes/system.py")["steps"]
+    )
+    assert any("dbroles apply" in s for s in plan("deploy/techi_ops/dbroles.py")["steps"])
+
+
+def test_docs_tests_and_dev_never_deploy() -> None:
+    p = plan("docs/RELEASE_STATUS.md", "dev/compose.yaml", "packages/maq-api/tests/test_auth.py")
+    assert p["steps"] == ["nothing to build or deploy"] and p["recreate"] == []
+
+
+def test_gateway_only_for_its_own_inputs_and_shared_packages_are_flagged() -> None:
+    assert plan("services/mt5-gateway/src/maq_mt5_gateway/app.py")["recreate"] == ["mt5"]
+    shared = plan("packages/maq-core/src/maq_core/domain.py")
+    assert shared["recreate"] == ["api"] and shared["warnings"]
+
+
+def test_test_selection_adds_area_suites_and_frontend_related() -> None:
+    commands = delivery.select_tests(["dashboard/src/lib/webauthn.ts"])
+    assert "packages/maq-api/tests/test_passkeys.py" in commands["python"]
+    assert commands["web"][:3] == ["npx", "vitest", "related"] and "typecheck" in commands
+    assert delivery.select_tests(["uv.lock"])["python"][-2:] == ["packages/maq-api", "tests"]
+
+
+def test_evidence_is_reused_only_for_identical_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(delivery, "LEDGER", tmp_path / "ledger.jsonl")
+    key = delivery.evidence_key(["x"], ["tools/release/delivery.py"])
+    assert delivery.reused(key) is None
+    (tmp_path / "ledger.jsonl").write_text(f'{{"key": "{key}", "ok": true, "ts": "t"}}\n')
+    assert (
+        delivery.reused(key) and delivery.evidence_key(["y"], ["tools/release/delivery.py"]) != key
+    )
+
+
+# ---------------------------------------------------------------------------- host executor
+OLD = "sha256:" + "a" * 64
+NEW = "sha256:" + "b" * 64
+
+
+def test_new_env_changes_only_the_image_and_keys() -> None:
+    env = deploy.new_env(
+        f"A=1\nTECHI_API_IMAGE={OLD}\nMAQ_API_PASSKEYS=1\n", NEW, {"MAQ_API_PASSKEYS": "0"}
+    )
+    assert env == f"A=1\nTECHI_API_IMAGE={NEW}\nMAQ_API_PASSKEYS=0\n"
+
+
+def test_rendered_diff_must_contain_only_the_requested_change() -> None:
+    before = f"services:\n  api:\n    image: {OLD}\n  db:\n    image: postgres\n"
+    assert deploy.unexpected_changes(before, before.replace(OLD, NEW), NEW, {}) == []
+    worse = before.replace(OLD, NEW).replace("image: postgres", "image: postgres:19")
+    assert deploy.unexpected_changes(before, worse, NEW, {}) == ["image: postgres:19"]
+
+
+def test_refusals() -> None:
+    with pytest.raises(deploy.Refused):
+        deploy.services_for(None, {"TECHI_EDGE_IP": "1.2.3.4"})
+    args = argparse.Namespace(
+        label="x1", api_image=None, set=["MAQ_API_SESSION_KEY=x"], migrate=False, execute=False
+    )
+    with pytest.raises(deploy.Refused, match="secrets stay file secrets"):
+        deploy.apply(args)
+    args = argparse.Namespace(label="x1", api_image="latest", set=[], migrate=False, execute=False)
+    with pytest.raises(deploy.Refused, match="sha256"):
+        deploy.apply(args)
+
+
+def test_dry_run_plans_api_only_and_runs_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "stack.env").write_text(
+        'TECHI_COMPOSE_OVERLAYS="compose.onprem.yaml"\nTECHI_EXTRA_ENV_FILES=""\n'
+    )
+    (tmp_path / "techi.env").write_text(f"TECHI_API_IMAGE={OLD}\n")
+    monkeypatch.setattr(deploy, "STACK_ENV", tmp_path / "stack.env")
+    monkeypatch.setattr(deploy, "ENV", tmp_path / "techi.env")
+    calls: list[list[str]] = []
+    lines: list[str] = []
+
+    def runner(command: Any) -> Result:
+        calls.append(list(command))
+        return Result(0, "", "")
+
+    args = argparse.Namespace(label="a7-rc8", api_image=NEW, set=[], migrate=False, execute=False)
+    assert deploy.apply(args, runner=runner, out=lines.append) == 0
+    assert calls == []  # a dry run executes nothing
+    text = "\n".join(lines)
+    assert (
+        "recreate: api (" in text
+        and "postgres, proxy, mt5 untouched" in text
+        and "migrate" not in text
+    )

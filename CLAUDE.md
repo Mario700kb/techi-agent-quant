@@ -583,6 +583,15 @@ code reads, add it to the schema too.
   deleted (trigger); a removal sets `revoked_at`. Host: `admin unlock`, `admin revoke-passkeys`; `reset-mfa` revokes.
 - Lockout threshold is 10 (`LOCK_THRESHOLD`). Tests use the synthetic authenticator in `tests/test_passkeys.py`.
 
+### Delivery workflow (2026-11-30; AGENTS.md "Delivery workflow")
+- DEV: `dev/techi-dev up|down|restart|logs|ps|shell|admin|seed|test|web-test` (dev/compose.yaml: project
+  `techi-dev`, PostgreSQL `techi_dev`, `dev/devapp.py` refuses a non-`*_dev` database, a gateway URL or paid analysis;
+  MT5 is `SimulatedTerminal`). Passkeys work there on `http://localhost:5173` (the only http RP origin allowed).
+- QA and plan: `tools/release/delivery.py qa|plan --from <deployed ref> [--to WORKTREE] [--run]` (component map,
+  CRITICAL paths, area suites, evidence ledger `.qa-evidence/`). Host: `deploy/bin/techi-deploy apply|observe`.
+- The dashboard is built into the API image: a UI change ships a new API image (web stage + final copy only) and
+  recreates only the API container. The Dockerfile installs third-party dependencies in their own cached layer.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

@@ -1,0 +1,78 @@
+# TECHI local development environment (DEV ONLY). Start it with `dev/techi-dev up`.
+#
+# Isolated from production by construction: its own Compose project (techi-dev), its own PostgreSQL 18.7 with a
+# throw-away dev password, generated dev-only KEK and session key, no gateway URL, no broker credentials, no AI
+# keys and the paid-analysis ceiling OFF (zero paid AI calls). MT5 is a simulated DEMO terminal in memory.
+# Code changes need no rebuild: FastAPI reloads (bind-mounted source) and Vite serves the dashboard with HMR.
+name: techi-dev
+
+services:
+  db:
+    image: postgres:18.7
+    environment:
+      POSTGRES_USER: techi
+      POSTGRES_PASSWORD: techi-dev-only   # dev database only; never a production value
+      POSTGRES_DB: techi_dev
+    volumes: [pgdata:/var/lib/postgresql]
+    ports: ["127.0.0.1:55440:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U techi -d techi_dev"]
+      interval: 2s
+      retries: 30
+
+  api:
+    build: {context: .., dockerfile: docker/api/Dockerfile, target: dev}
+    working_dir: /app
+    # uv sync is a no-op unless uv.lock changed (environment and cache are volumes); then uvicorn with --reload.
+    command:
+      - sh
+      - -c
+      - >-
+        uv sync --frozen --all-packages --extra postgres --quiet &&
+        exec uvicorn --factory dev.devapp:make --host 0.0.0.0 --port 8000
+        --reload --reload-dir packages --reload-dir dev --reload-dir config
+    environment:
+      MAQ_API_ENV: development
+      MAQ_API_DATABASE_URL: postgresql+psycopg://techi:techi-dev-only@db:5432/techi_dev
+      MAQ_API_AUTO_MIGRATE: "1"
+      MAQ_API_KEK_FILE: /run/dev-secrets/kek_v1
+      MAQ_API_SESSION_KEY_FILE: /run/dev-secrets/session_key
+      MAQ_API_PUBLIC_ORIGIN: http://localhost:5173      # passkeys work on http://localhost (RP ID localhost)
+      MAQ_API_ALLOWED_HOSTS: localhost,127.0.0.1,api
+      MAQ_API_ADMIN_NETWORKS: 172.16.0.0/12,192.168.0.0/16  # the dev Docker network: TOTP enrolment allowed
+      MAQ_API_ENABLE_PAID_ANALYSIS: "0"                 # the ceiling: no paid AI call can run in dev
+      TECHI_DEV_SIMULATED_MT5: "1"
+    volumes:
+      - ..:/app
+      - venv:/opt/venv
+      - uvcache:/root/.cache/uv
+      - devsecrets:/run/dev-secrets
+    ports: ["127.0.0.1:18000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/livez', timeout=3)"]
+      interval: 3s
+      retries: 60
+    depends_on: {db: {condition: service_healthy}}
+
+  web:
+    image: node:24.22.2-bookworm-slim
+    working_dir: /src/dashboard
+    # npm ci only when package-lock.json changed (stamp kept in the node_modules volume); then Vite with HMR.
+    entrypoint: ["sh", "/src/dev/web-start.sh"]
+    environment:
+      TECHI_API_URL: http://api:8000
+    volumes:
+      - ../dashboard:/src/dashboard
+      - ./web-start.sh:/src/dev/web-start.sh:ro
+      - node_modules:/src/dashboard/node_modules
+      - npmcache:/root/.npm
+    ports: ["127.0.0.1:5173:5173"]
+    depends_on: [api]
+
+volumes:
+  pgdata: {}
+  venv: {}
+  uvcache: {}
+  devsecrets: {}
+  node_modules: {}
+  npmcache: {}

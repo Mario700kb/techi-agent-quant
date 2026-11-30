@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# TECHI local development environment (DEV ONLY). See dev/compose.yaml.
+#   dev/techi-dev up | down | restart [svc] | logs [svc] | ps | shell | admin [name] | seed
+#                 | test <pytest args> | web-test [vitest args] | urls
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+C=(docker compose -f "$ROOT/dev/compose.yaml" --project-directory "$ROOT/dev")
+urls() {
+  echo "dashboard  http://localhost:5173  (Vite HMR; /api proxied to the API)"
+  echo "api        http://127.0.0.1:18000/api/v1/livez  (reloads on save)"
+  echo "postgres   127.0.0.1:55440 techi_dev (dev only)"
+}
+case "${1:-help}" in
+  up)        "${C[@]}" up -d --build --wait "${@:2}"; urls ;;
+  down)      "${C[@]}" down ;;
+  restart)   "${C[@]}" restart "${@:2}" ;;
+  logs)      "${C[@]}" logs -f --tail=100 "${@:2}" ;;
+  ps|status) "${C[@]}" ps ;;
+  shell)     "${C[@]}" exec api bash ;;
+  admin)     "${C[@]}" exec api maq-api admin create --username "${2:-dev}" ;;
+  seed)      "${C[@]}" exec api maq-api fixtures seed ;;
+  test)      "${C[@]}" exec api pytest -q -p no:cacheprovider "${@:2}" ;;
+  web-test)  "${C[@]}" exec web npx vitest run "${@:2}" ;;
+  urls)      urls ;;
+  *)         sed -n '2,4p' "$0" ;;
+esac

@@ -1,5 +1,5 @@
 // OD-36 A: passkey sign-in and Settings → Security (browser WebAuthn API mocked; the server is mocked).
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { creationOptions, credentialToJson, fromB64url, requestOptions, toB64url } from "../lib/webauthn";
@@ -96,13 +96,19 @@ describe("webauthn conversion", () => {
 });
 
 describe("passkey sign-in", () => {
-  it("signs in with one passkey on the passkey origin", async () => {
+  it("signs in with one passkey on the passkey origin; the tap opens the prompt with no request before it", async () => {
     const { get } = stubWebAuthn();
     const { calls } = backend({ stage: "none" });
+    let callsAtPrompt = -1;
+    get.mockImplementationOnce(async () => { callsAtPrompt = calls.length; return fakeAssertion(); });
     renderApp("/");
-    await userEvent.click(await screen.findByRole("button", { name: "Sign in with a passkey" }));
+    const button = await screen.findByRole("button", { name: "Sign in with a passkey" });
+    await waitFor(() => expect(calls.some((c) => c.url === "/api/v1/auth/passkey/options")).toBe(true)); // prepared before the tap
+    const before = calls.length;
+    await userEvent.click(button);
     expect((await screen.findAllByText("TRADING EXECUTION: DISABLED")).length).toBeGreaterThan(0);
     expect(get).toHaveBeenCalledOnce();
+    expect(callsAtPrompt).toBe(before); // no network request between the tap and the prompt
     const verify = calls.find((c) => c.url === "/api/v1/auth/passkey/verify")!;
     expect((verify.body as { credential: { response: { userHandle: string } } }).credential.response.userHandle).toBe("Bg");
     expect(calls.some((c) => c.url === "/api/v1/auth/login")).toBe(false);
@@ -148,7 +154,15 @@ describe("Settings → Security", () => {
     expect(create).not.toHaveBeenCalled();
     await userEvent.type(within(dialog).getByLabelText("Authenticator code"), "123456");
     await userEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    // step 2: the options are ready; the separate tap opens the device prompt with no request before it
+    const createButton = await within(dialog).findByRole("button", { name: "Create passkey" });
+    expect(create).not.toHaveBeenCalled();
+    let callsAtPrompt = -1;
+    create.mockImplementationOnce(async () => { callsAtPrompt = calls.length; return fakeAttestation(); });
+    const before = calls.length;
+    await userEvent.click(createButton);
     expect(await screen.findByText("Passkey added.")).toBeInTheDocument();
+    expect(callsAtPrompt).toBe(before);
     const registered = calls.find((c) => c.url === "/api/v1/auth/passkeys/register")!;
     expect(registered.body).toMatchObject({ handle: "h-1", label: "MacBook", credential: { rawId: "bmV3" } });
     expect(registered.headers["X-CSRF-Token"]).toBe("csrf-full");
@@ -161,6 +175,22 @@ describe("Settings → Security", () => {
     expect(await screen.findByText("Passkey removed.")).toBeInTheDocument();
     const revoke = calls.find((c) => c.url.endsWith("/revoke"))!;
     expect(revoke.body).toEqual({ password: "pw", code: "123456" });
+  });
+
+  it("shows the browser's reason when the device refuses, and adds nothing", async () => {
+    const { create } = stubWebAuthn();
+    create.mockRejectedValueOnce(new DOMException("exists", "InvalidStateError"));
+    const { calls } = backend({ stage: "full", passkeys: [] });
+    renderApp("/settings/security");
+    await userEvent.click(await screen.findByRole("button", { name: "Add a passkey" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText("Password"), "pw");
+    await userEvent.type(within(dialog).getByLabelText("Authenticator code"), "123456");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Create passkey" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("This device already holds a passkey for this account. (InvalidStateError)");
+    expect(calls.some((c) => c.url === "/api/v1/auth/passkeys/register")).toBe(false);
+    expect(screen.queryByText("Passkey added.")).toBeNull();
   });
 
   it("explains where passkeys work when the page is on another address", async () => {

@@ -1,17 +1,19 @@
 import { T, TN, useT } from "../lib/i18n";
 // Settings → Security (OD-36 A): the operator's passkeys. Adding and removing one needs the password and
-// a NEW authenticator code every time (the 5-minute window of other settings never applies). The
-// browser ceremony runs in the same click as the confirmation (Safari needs the user gesture).
+// a NEW authenticator code every time (the 5-minute window of other settings never applies). Adding takes two
+// taps: the password + code step prepares the registration options; the "Create passkey" button then opens the
+// device prompt directly (Safari / Apple Passwords only allow the prompt as the immediate result of a tap). A
+// passkey is reported as added only after the server stored it.
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, ShieldCheck } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ApiError, auth, type PasskeyView } from "../api/client";
 import { SettingsTabs } from "../components/kit";
 import { FIELD } from "../components/reauth";
 import { Badge, Button, Card, KeyValue, Modal, Notice, PageHeader, QueryView } from "../components/ui";
 import { formatTimestamp } from "../lib/format";
-import { cancelled, createPasskey, passkeysUsableHere } from "../lib/webauthn";
+import { browserError, cancelled, createPasskeyNow, creationOptions, passkeysUsableHere } from "../lib/webauthn";
 
 const QUERY = ["auth-passkeys"];
 
@@ -19,6 +21,8 @@ type Pending = { kind: "add"; label: string } | { kind: "remove"; passkey: Passk
 
 function failure(error: unknown, t: (text: string) => string): string {
   if (cancelled(error)) return t("The passkey prompt was closed. Nothing was saved.");
+  const browser = browserError(error);
+  if (browser) return `${t(browser)} (${(error as DOMException).name})`;
   if (error instanceof ApiError) {
     const code = (error.detail as { error?: string } | null)?.error;
     if (error.status === 401) return t("Password or code not accepted. A code works only once: wait for the next code and try again.");
@@ -157,13 +161,26 @@ function PasskeyRow({ passkey, onRemove, onRenamed }: { passkey: PasskeyView; on
   );
 }
 
+// The registration challenge lives 120 s on the server; the prepared options are dropped a little earlier.
+const REGISTRATION_WINDOW_MS = 100_000;
+
 function ConfirmDialog({ pending, onClose, onDone }: { pending: Pending; onClose: () => void; onDone: (message: string) => void }) {
   const t = useT();
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const submit = async (event: FormEvent) => {
+  const [prepared, setPrepared] = useState<{ handle: string; options: PublicKeyCredentialCreationOptions; at: number } | null>(null);
+  useEffect(() => {
+    if (!prepared) return;
+    const timer = setTimeout(() => {
+      setPrepared(null);
+      setError(t("The request expired. Try again."));
+    }, REGISTRATION_WINDOW_MS - (Date.now() - prepared.at));
+    return () => clearTimeout(timer);
+  }, [prepared, t]);
+
+  const confirm = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError(null);
@@ -171,9 +188,8 @@ function ConfirmDialog({ pending, onClose, onDone }: { pending: Pending; onClose
     try {
       if (pending.kind === "add") {
         const options = await auth.passkeyRegisterOptions(reauth);
-        const credential = await createPasskey(options.publicKey);
-        await auth.passkeyRegister(options.handle, pending.label, credential);
-        onDone(t("Passkey added."));
+        setPassword("");
+        setPrepared({ handle: options.handle, options: creationOptions(options.publicKey), at: Date.now() });
       } else {
         await auth.passkeyRevoke(pending.passkey.id, reauth);
         onDone(t("Passkey removed."));
@@ -185,29 +201,58 @@ function ConfirmDialog({ pending, onClose, onDone }: { pending: Pending; onClose
       setBusy(false);
     }
   };
+
+  // Step 2: the tap opens the device prompt at once (nothing awaited before navigator.credentials.create).
+  const create = () => {
+    if (!prepared || pending.kind !== "add") return;
+    const { handle, options } = prepared;
+    setPrepared(null); // the challenge is used once
+    setError(null);
+    setBusy(true);
+    createPasskeyNow(options)
+      .then((credential) => auth.passkeyRegister(handle, pending.label, credential))
+      .then(() => onDone(t("Passkey added.")))
+      .catch((err: unknown) => {
+        setError(failure(err, t));
+        setCode("");
+      })
+      .finally(() => setBusy(false));
+  };
+
   const title = pending.kind === "add" ? "Add a passkey" : "Remove passkey";
   return (
     <Modal title={title} onClose={onClose} labelledBy="passkey-dialog-title">
-      <form onSubmit={submit} aria-label={t("Confirm with password and code")} className="space-y-3">
-        <p className="text-sm text-ink-2">
-          {pending.kind === "add"
-            ? <T>Confirm with your password and a new authenticator code. Your device then asks for Face ID, Touch ID, Windows Hello or the security key.</T>
-            : <TN text="Remove {name}? It can no longer sign in. Confirm with your password and a new authenticator code." nodes={{ name: <b>{pending.passkey.label}</b> }} />}
-        </p>
-        <label className="block text-xs text-ink-3"><T>Password</T>
-          <input type="password" autoComplete="current-password" required className={FIELD} value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
-        <label className="block text-xs text-ink-3"><T>Authenticator code</T>
-          <input inputMode="numeric" autoComplete="one-time-code" required maxLength={8} className={FIELD} value={code} onChange={(e) => setCode(e.target.value)} />
-        </label>
-        {error && <p role="alert" className="text-xs text-rose-500">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose}><T>Cancel</T></Button>
-          <Button type="submit" tone={pending.kind === "add" ? "primary" : "danger"} disabled={busy || !password || !code}>
-            {busy ? t("Working…") : t(pending.kind === "add" ? "Continue" : "Remove")}
-          </Button>
+      {prepared ? (
+        <div className="space-y-3">
+          <p className="text-sm text-ink-2"><T>Password and code accepted. Tap Create passkey: your device asks for Face ID, Touch ID, Windows Hello or the security key and saves the passkey (for example in Apple Passwords).</T></p>
+          {error && <p role="alert" className="text-xs text-rose-500">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <Button onClick={onClose}><T>Cancel</T></Button>
+            <Button tone="primary" onClick={create} disabled={busy}><T>Create passkey</T></Button>
+          </div>
         </div>
-      </form>
+      ) : (
+        <form onSubmit={confirm} aria-label={t("Confirm with password and code")} className="space-y-3">
+          <p className="text-sm text-ink-2">
+            {pending.kind === "add"
+              ? <T>Step 1 of 2: confirm with your password and a new authenticator code.</T>
+              : <TN text="Remove {name}? It can no longer sign in. Confirm with your password and a new authenticator code." nodes={{ name: <b>{pending.passkey.label}</b> }} />}
+          </p>
+          <label className="block text-xs text-ink-3"><T>Password</T>
+            <input type="password" autoComplete="current-password" required className={FIELD} value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <label className="block text-xs text-ink-3"><T>Authenticator code</T>
+            <input inputMode="numeric" autoComplete="one-time-code" required maxLength={8} className={FIELD} value={code} onChange={(e) => setCode(e.target.value)} />
+          </label>
+          {error && <p role="alert" className="text-xs text-rose-500">{error}</p>}
+          <div className="flex justify-end gap-2">
+            <Button onClick={onClose}><T>Cancel</T></Button>
+            <Button type="submit" tone={pending.kind === "add" ? "primary" : "danger"} disabled={busy || !password || !code}>
+              {busy ? t("Working…") : t(pending.kind === "add" ? "Continue" : "Remove")}
+            </Button>
+          </div>
+        </form>
+      )}
     </Modal>
   );
 }
