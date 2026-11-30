@@ -88,7 +88,15 @@ class AppContext:
         behind_proxy: bool = False,
         binance_transport: httpx.AsyncBaseTransport | None = None,
     ) -> AppContext:
-        database = Database(settings.database_url, connect_timeout=settings.db_connect_timeout)
+        database = Database(
+            settings.database_url,
+            connect_timeout=settings.db_connect_timeout,
+            session_timeouts_ms={
+                "statement_timeout": settings.db_statement_timeout_ms,
+                "lock_timeout": settings.db_lock_timeout_ms,
+                "idle_in_transaction_session_timeout": settings.db_idle_tx_timeout_ms,
+            },
+        )
         recorder = EventRecorder(settings.event_retention)
         context = cls(
             settings=settings,

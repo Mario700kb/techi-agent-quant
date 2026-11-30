@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -26,8 +26,27 @@ def alembic_config(url: str) -> Config:
     return config
 
 
+TIMEOUT_SETTINGS = ("statement_timeout", "lock_timeout", "idle_in_transaction_session_timeout")
+
+
+def postgres_timeout_options(timeouts_ms: Mapping[str, int]) -> str:
+    """libpq ``options`` for the given server timeouts in milliseconds; 0 or absent = server default."""
+    unknown = set(timeouts_ms) - set(TIMEOUT_SETTINGS)
+    if unknown:
+        raise ValueError(f"unknown timeout setting(s): {sorted(unknown)}")
+    parts = []
+    for name in TIMEOUT_SETTINGS:
+        value = int(timeouts_ms.get(name, 0))
+        if value < 0:
+            raise ValueError(f"{name} must not be negative")
+        if value:
+            parts.append(f"-c {name}={value}")
+    return " ".join(parts)
+
+
 class Database:
-    def __init__(self, url: str, *, connect_timeout: int = 5) -> None:
+    def __init__(self, url: str, *, connect_timeout: int = 5,
+                 session_timeouts_ms: Mapping[str, int] | None = None) -> None:  # fmt: skip
         self.url = url
         parsed = make_url(url)
         # R5-D P2-6: SQLAlchemy errors never carry bound values ([parameters: …]) into logs or
@@ -42,6 +61,11 @@ class Database:
             # R5-B2: an unreachable server fails within seconds instead of hanging start-up,
             # the readiness check or a request (libpq's default is to wait indefinitely).
             kwargs["connect_args"] = {"connect_timeout": connect_timeout}
+            # AQ #16 / A0 M-25: per-connection server timeouts for the API process only, so a stuck
+            # statement, lock wait or open transaction cannot block every request indefinitely.
+            options = postgres_timeout_options(session_timeouts_ms or {})
+            if options:
+                kwargs["connect_args"]["options"] = options
         self.engine: Engine = create_engine(url, **kwargs)
         if parsed.get_backend_name() == "sqlite":
             event.listen(self.engine, "connect", _sqlite_pragmas)

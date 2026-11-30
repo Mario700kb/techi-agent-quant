@@ -63,6 +63,11 @@
                                    ``MAQ_API_DATABASE_URL[_FILE]`` is set and names
                                    PostgreSQL. There is never a SQLite fallback then.
 ``MAQ_API_DB_CONNECT_TIMEOUT``     PostgreSQL connect timeout in seconds (default 5).
+``MAQ_API_DB_STATEMENT_TIMEOUT_MS`` PostgreSQL ``statement_timeout`` for the API process (default 60000; 0 = off).
+``MAQ_API_DB_LOCK_TIMEOUT_MS``      PostgreSQL ``lock_timeout`` for the API process (default 15000; 0 = off).
+``MAQ_API_DB_IDLE_TX_TIMEOUT_MS``   PostgreSQL ``idle_in_transaction_session_timeout`` for the API process
+                                   (default 300000; 0 = off). AQ #16 / A0 M-25: migrations and host commands
+                                   are not affected.
 ``MAQ_LOG_FORMAT``                 ``json`` (cloud) or ``text`` (default): see
                                    ``maq_api.logging_setup``.
 ``MAQ_BINANCE_ENABLED``            ``1`` starts the Binance Spot **public** market-data feed
@@ -271,6 +276,9 @@ class ApiSettings:
     # MAQ_API_DATABASE_URL or its _FILE was set (False: the SQLite default is in use).
     database_url_configured: bool = False
     db_connect_timeout: int = 5
+    db_statement_timeout_ms: int = 60_000
+    db_lock_timeout_ms: int = 15_000
+    db_idle_tx_timeout_ms: int = 300_000
     # Phase 3.4: Binance Spot public market data (no key, no account, no order path)
     binance_enabled: bool = False
     binance_reachability_passed: str | None = None
@@ -430,6 +438,11 @@ class ApiSettings:
             static_dir=static if static.is_dir() else None,
             database_url_configured=database.value is not None,
             db_connect_timeout=_int(env, "MAQ_API_DB_CONNECT_TIMEOUT", 5, 1, 60),
+            db_statement_timeout_ms=_int(
+                env, "MAQ_API_DB_STATEMENT_TIMEOUT_MS", 60_000, 0, 600_000
+            ),
+            db_lock_timeout_ms=_int(env, "MAQ_API_DB_LOCK_TIMEOUT_MS", 15_000, 0, 600_000),
+            db_idle_tx_timeout_ms=_int(env, "MAQ_API_DB_IDLE_TX_TIMEOUT_MS", 300_000, 0, 3_600_000),
             binance_enabled=env.get("MAQ_BINANCE_ENABLED", "0") == "1",
             binance_reachability_passed=_iso_date(env.get("MAQ_BINANCE_REACHABILITY_PASSED")),
             binance_host=(env.get("MAQ_BINANCE_HOST") or "data-api.binance.vision").strip().lower(),
