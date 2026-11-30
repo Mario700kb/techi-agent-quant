@@ -243,6 +243,62 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
    - post-check: health, `/control-state`, sign-in, trading locks;
    - the 30-minute watch.
 
+## 6b. AQ #16 performance release candidate (not deployed, not approved)
+
+- **Scope:** A0 M-25, part 1:
+  - session-touch throttle: at most one write per 60 s, conditional and non-blocking (`FOR UPDATE SKIP LOCKED`);
+  - PostgreSQL `statement_timeout` 60 s, `lock_timeout` 15 s and `idle_in_transaction_session_timeout` 300 s on the
+    serving API's connections only. Host CLI commands get none, and migrations lift them with `SET LOCAL`.
+
+  No schema, route, permission, lock or broker change.
+- **Deferred, so #16 is not complete:** `log_lock_waits` (PostgreSQL server setting, production change), the
+  `/factory/research` cache (needs profiling on production-sized data), and a load test on production hardware.
+- **Commits:**
+  - development: `b39f97d` + QA fix `37c4ad8`;
+  - release line on the deployed UI-1 rc2 `77bec76`: `72af15d` + `7199e38`, tag `rc/v03.5.0-ui1-perf1-rc1`.
+- **Candidate image:** `v03.5.0-ui1-perf1-rc1`.
+  - Image ID `sha256:594e5c23adb797081a8bd4469e38a0f9ff70fba65935ac9269972d9dc6f8a88e`.
+  - Archive SHA-256 `9d5ec4480784fb808c816f74e59fbb1a3d41c0e24326e9372847be08a27ed381`.
+  - Built clean, the same base images as rc2.
+  - Grype 0 Critical / 82 High.
+  - Offline smoke OK (head 0017, locks True / False / False, `/control-state` 401, `livez` ok).
+- **Independent QA:**
+  - First pass FAIL: migrations and host commands inherited the timeouts, and a held row could cause a 500.
+  - After the fixes: **PASS**.
+- **Evidence, offline PostgreSQL 18.7, emulated amd64 API:**
+
+  | Scenario | rc2 (before) | candidate (after) |
+  |---|---|---|
+  | 32 threads × 60 requests: p50 / p95 / p99 | 155 / 243 / 285 ms | 139 / 190 / 218 ms |
+  | Session row locked for 8 s, 16 × 20 requests: p95 / p99 | 8034 / 8110 ms | 113 / 132 ms |
+
+  Further evidence:
+  - The API connections showed 1 min / 15 s / 5 min, and host connections 0.
+  - A lock wait aborted at 15.0 s.
+  - The touch on a locked row returned in 11 ms without waiting.
+  - The migration ran with `SET LOCAL`.
+  - Production logs (14 days, read-only): every statement of 20 s or more was the session-touch UPDATE (36–41 s), plus
+    two 698 s COMMITs. No legitimate query is near 60 s, and there was no idle-in-transaction session at the check.
+- **Rollback:** the current production API, UI-1 rc2
+  `sha256:e685717c13101f8e7a1126cdf6f13ce6d3e398086cabb3e278b2d4b40cfacb07`. No migration, so rollback is an image pin
+  swap.
+- **Backup readiness:** the newest set `20261130T123623Z` is fresh and intact, and the timer is active. A new verified
+  backup is still required at the window.
+- **Gate:**
+  - #16 sits in the A2 stabilization track (G4), which follows the A2 P0 track. G4 lists OD-27, OD-29, OD-32 and
+    OD-35; none of them concerns #16.
+  - The exact remaining blocker is **A2 P0 incomplete**: OD-01, OD-02 activation (deferred), OD-07, OD-28, and the
+    Hyper-V console recovery test.
+  - **Proposed narrow exception (NOT approved):** allow deploying exactly this image before A2 P0 completes, under the
+    UI-1 procedure:
+    - written approval for the exact digest;
+    - a fresh verified backup;
+    - API container only;
+    - rollback to rc2;
+    - a short observation and a slow-log check after the switch.
+
+    The exception would not open G4 for any other A2 stabilization item.
+
 ## 7. CI status
 
 - **Blocked:**
