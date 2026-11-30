@@ -182,12 +182,19 @@ class AuthService:
             return None
         if touch and row.stage != "pre_auth" and now - row.last_seen_at >= TOUCH_INTERVAL:
             expires = min(now + IDLE, row.absolute_expires_at)
-            # Conditional UPDATE: only the first request after the interval writes; the others skip it.
-            result = db.execute(
-                update(OperatorSession)
+            # Conditional, non-blocking UPDATE: only the first request after the interval writes, and a
+            # row locked by another transaction is skipped (SKIP LOCKED) instead of waited for (QA #16-2).
+            target = (
+                select(OperatorSession.id)
                 .where(
                     OperatorSession.id == row.id, OperatorSession.last_seen_at == row.last_seen_at
                 )
+                .with_for_update(skip_locked=True)
+                .scalar_subquery()
+            )
+            result = db.execute(
+                update(OperatorSession)
+                .where(OperatorSession.id == target)
                 .values(last_seen_at=now, expires_at=expires)
                 .execution_options(synchronize_session=False)
             )

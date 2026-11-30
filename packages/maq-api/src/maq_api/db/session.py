@@ -44,6 +44,19 @@ def postgres_timeout_options(timeouts_ms: Mapping[str, int]) -> str:
     return " ".join(parts)
 
 
+def disable_session_timeouts(connection: Any) -> None:
+    """Inside a migration transaction: lift the API's server timeouts for this transaction only.
+
+    AQ #16 QA finding 1: a migration (index build, backfill, lock wait) must never be cut off by the API
+    process's ``statement_timeout``/``lock_timeout``; ``SET LOCAL`` ends with the transaction, so the
+    pooled connection keeps its settings afterwards.
+    """
+    if connection.dialect.name != "postgresql":
+        return
+    for name in TIMEOUT_SETTINGS:
+        connection.execute(text(f"SET LOCAL {name} = 0"))
+
+
 class Database:
     def __init__(self, url: str, *, connect_timeout: int = 5,
                  session_timeouts_ms: Mapping[str, int] | None = None) -> None:  # fmt: skip
@@ -90,6 +103,7 @@ class Database:
     def upgrade(self) -> None:
         """``alembic upgrade head`` on this database."""
         with self.engine.begin() as connection:
+            disable_session_timeouts(connection)
             config = alembic_config(self.url)
             config.attributes["connection"] = connection
             command.upgrade(config, "head")
@@ -109,6 +123,7 @@ class Database:
         if known.index(target) < known.index(current):  # walk_revisions lists newest first
             raise ValueError(f"{target} is newer than the current revision {current}")
         with self.engine.begin() as connection:
+            disable_session_timeouts(connection)
             config = alembic_config(self.url)
             config.attributes["connection"] = connection
             command.downgrade(config, target)
