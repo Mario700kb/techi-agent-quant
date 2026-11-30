@@ -243,7 +243,7 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
    - post-check: health, `/control-state`, sign-in, trading locks;
    - the 30-minute watch.
 
-## 6b. AQ #16 performance release candidate (not deployed, not approved)
+## 6b. AQ #16 performance release candidate
 
 - **Scope:** A0 M-25, part 1:
   - session-touch throttle: at most one write per 60 s, conditional and non-blocking (`FOR UPDATE SKIP LOCKED`);
@@ -298,6 +298,10 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
     - a short observation and a slow-log check after the switch.
 
     The exception would not open G4 for any other A2 stabilization item.
+- **Operator decision (2026-11-30, written):** "aprovoj perjashtimin, vazhdo me deploy #16" (I approve the exception;
+  proceed with the #16 deploy). The narrow exception above is **APPROVED** for exactly image `sha256:594e5c23…`
+  (`v03.5.0-ui1-perf1-rc1`) under the stated conditions. A2 P0 stays incomplete, and G4 stays closed for every other
+  A2 stabilization item.
 
 ## 7. CI status
 
