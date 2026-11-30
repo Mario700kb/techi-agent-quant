@@ -60,7 +60,7 @@ def disable_session_timeouts(connection: Any) -> None:
 class Database:
     def __init__(self, url: str, *, connect_timeout: int = 5,
                  session_timeouts_ms: Mapping[str, int] | None = None,
-                 pool_timeout: float | None = None) -> None:  # fmt: skip
+                 pool_timeout: float | None = None, request_wait_s: float = 2.0) -> None:  # fmt: skip
         self.url = url
         parsed = make_url(url)
         # R5-D P2-6: SQLAlchemy errors never carry bound values ([parameters: …]) into logs or
@@ -85,7 +85,7 @@ class Database:
         self.engine: Engine = create_engine(url, **kwargs)
         from maq_api.db.pool_monitor import PoolMonitor
 
-        self.pool_monitor = PoolMonitor(self.engine)
+        self.pool_monitor = PoolMonitor(self.engine, request_wait_s=request_wait_s)
         if parsed.get_backend_name() == "sqlite":
             event.listen(self.engine, "connect", _sqlite_pragmas)
         self._sessions = sessionmaker(self.engine, expire_on_commit=False)

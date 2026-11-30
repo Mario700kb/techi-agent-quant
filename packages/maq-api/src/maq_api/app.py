@@ -84,14 +84,20 @@ def _release_session_after(func: Callable[..., Any]) -> Callable[..., Any]:
     return wrapper
 
 
-def _release_connection_before_serialization(app: FastAPI) -> None:
+def _release_connection_before_serialization(router: Any) -> None:
+    """Wrap the sync GET endpoints of ``router`` BEFORE it is included: FastAPI builds the request
+    handler from the route's dependant when the router is included (0.16x)."""
     from fastapi.routing import APIRoute
 
-    for route in app.routes:
+    for route in router.routes:
         call = getattr(getattr(route, "dependant", None), "call", None)
         if (isinstance(route, APIRoute) and "GET" in (route.methods or set()) and call is not None
-                and not asyncio.iscoroutinefunction(call)):  # fmt: skip
-            route.dependant.call = _release_session_after(call)
+                and not asyncio.iscoroutinefunction(call)
+                and not getattr(call, "_maq_releases", False)):  # fmt: skip
+            wrapped = _release_session_after(call)
+            wrapped._maq_releases = True  # type: ignore[attr-defined]
+            route.dependant.call = wrapped
+            route.endpoint = wrapped  # included copies are rebuilt from the endpoint
 lifecycle = logging.getLogger("maq_api.lifecycle")
 
 API_PREFIX = "/api/v1"
@@ -385,8 +391,8 @@ def create_app(
         ea.router,
         scheduler.router,
     ):
+        _release_connection_before_serialization(router)
         app.include_router(router, prefix=API_PREFIX)
-    _release_connection_before_serialization(app)
 
     if app_settings.static_dir is not None:
         _serve_dashboard(app, app_settings.static_dir)

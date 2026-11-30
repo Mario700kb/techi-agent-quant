@@ -312,7 +312,8 @@ async def stream(
 
 
 @router.get("/system/db-pool")
-def db_pool(ctx: Ctx) -> dict[str, Any]:
+async def db_pool(ctx: Ctx) -> dict[str, Any]:
     """Connection-pool observability (AQ #16): checked out, overflow, waits, timeouts, nested
-    checkouts and who holds a connection now. Read only; takes no connection itself."""
+    checkouts and who holds a connection now. Read only; takes no connection itself and runs on the
+    event loop, so it still answers when every worker thread is busy (overload diagnosis)."""
     return ctx.database.pool_monitor.snapshot()

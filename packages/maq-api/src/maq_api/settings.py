@@ -284,6 +284,8 @@ class ApiSettings:
     db_connect_timeout: int = 5
     # AQ #16: the longest a request waits for a pooled connection; then a clean 503 (never a hang)
     db_pool_timeout: int = 10
+    # AQ #16: a request waits at most this long for a pooled connection (background work: db_pool_timeout)
+    db_request_wait_s: float = 2.0
     db_statement_timeout_ms: int = 60_000
     db_lock_timeout_ms: int = 15_000
     db_idle_tx_timeout_ms: int = 300_000
@@ -455,6 +457,7 @@ class ApiSettings:
             database_url_configured=database.value is not None,
             db_connect_timeout=_int(env, "MAQ_API_DB_CONNECT_TIMEOUT", 5, 1, 60),
             db_pool_timeout=_int(env, "MAQ_API_DB_POOL_TIMEOUT", 10, 1, 60),
+            db_request_wait_s=float(_int(env, "MAQ_API_DB_REQUEST_WAIT_MS", 2000, 100, 30000)) / 1000,
             db_statement_timeout_ms=_int(
                 env, "MAQ_API_DB_STATEMENT_TIMEOUT_MS", 60_000, 0, 600_000
             ),

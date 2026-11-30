@@ -258,7 +258,8 @@ class MarketMonitor:
     async def poll_once(self, *, force: bool = False) -> BrokerSnapshot:
         async with self._lock:
             await self._poll(force=force)
-            self._persist()
+            # AQ #16: the database write runs in a worker thread, never on the event loop
+            await asyncio.to_thread(self._persist)
             if self._on_change is not None:
                 self._on_change()
             return self.snapshot

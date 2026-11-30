@@ -71,28 +71,22 @@ def test_no_dashboard_route_takes_a_second_pooled_connection(
 def test_pool_exhaustion_is_a_clean_503_and_is_counted(
     make_client: Callable[..., TestClient],
 ) -> None:
-    from sqlalchemy.exc import TimeoutError as PoolTimeout
-
     client = make_client()
     database = client.app.state.context.database  # type: ignore[attr-defined]
-    pool = database.engine.pool
-    timed = pool._do_get  # the monitor's timing wrapper around the real acquisition
-    real = getattr(timed, "__wrapped__", None)
-
-    def exhausted() -> Any:
-        raise PoolTimeout("QueuePool limit reached (test)")
-
-    # put the failure UNDER the monitor's wrapper, so the monitor sees and counts it
-    database.engine.pool._do_get = exhausted
-    database.engine.pool._maq_timed = False
-    database.pool_monitor.attach()
-    response = client.get("/api/v1/overview")
-    assert response.status_code == 503 and response.headers["retry-after"] == "2"
-    assert response.json()["error"] == "database_busy"
-    assert database.pool_monitor.snapshot()["acquisition_timeouts"] >= 1
-    database.engine.pool._do_get = timed if real is None else real
-    database.engine.pool._maq_timed = True
+    held = [database.engine.connect() for _ in range(15)]  # every pooled connection taken
+    try:
+        started = time.perf_counter()
+        response = client.get("/api/v1/overview")
+        waited = time.perf_counter() - started
+        assert response.status_code == 503 and response.headers["retry-after"] == "2"
+        assert response.json()["error"] == "database_busy"
+        assert waited < 2 * client.app.state.context.settings.db_request_wait_s + 1.0  # type: ignore[attr-defined]
+        assert database.pool_monitor.snapshot()["request_refusals"] >= 1
+    finally:
+        for connection in held:
+            connection.close()
     assert client.get("/api/v1/overview").status_code == 200  # recovered without a restart
+    assert database.engine.pool.checkedout() == 0
 
 
 def test_db_pool_observability_route(make_client: Callable[..., TestClient]) -> None:
@@ -109,25 +103,79 @@ def test_db_pool_observability_route(make_client: Callable[..., TestClient]) -> 
 def test_read_handlers_give_the_connection_back_before_serialization(
     make_client: Callable[..., TestClient], samples: Any
 ) -> None:
-    """A GET handler's connection returns to the pool when the handler returns, not after the
-    response is serialized (priority inversion under overload, AQ #16)."""
-    from sqlalchemy import event
-
-    client = loaded_client(make_client, samples)
-    engine = client.app.state.context.database.engine  # type: ignore[attr-defined]
-    order: list[str] = []
-    event.listen(engine, "checkin", lambda *_: order.append("checkin"))
+    """When FastAPI serializes a GET response, the request holds no pooled connection any more
+    (serialization needs a worker thread; under overload a held connection would wait for it)."""
     import fastapi.routing as routing
 
+    client = loaded_client(make_client, samples)
+    pool = client.app.state.context.database.engine.pool  # type: ignore[attr-defined]
+    seen: list[int] = []
     real = routing.serialize_response
 
     async def spy(*args: Any, **kwargs: Any) -> Any:
-        order.append("serialize")
+        seen.append(pool.checkedout())
         return await real(*args, **kwargs)
 
     routing.serialize_response = spy  # type: ignore[assignment]
     try:
-        assert client.get("/api/v1/signals").status_code == 200
+        for route in ("signals", "events", "instruments/analysed", "paper", "risk", "overview"):
+            assert client.get(f"/api/v1/{route}").status_code == 200
     finally:
         routing.serialize_response = real  # type: ignore[assignment]
-    assert "serialize" in order and order.index("checkin") < order.index("serialize")
+    assert seen and all(n == 0 for n in seen), seen
+
+
+def test_a_request_waits_only_briefly_for_a_connection(tmp_path: Any) -> None:
+    from sqlalchemy.exc import TimeoutError as PoolTimeout
+
+    from maq_api.db.session import Database
+    from maq_api.logging_setup import request_id_var
+
+    db = Database(f"sqlite:///{tmp_path}/pool.db", request_wait_s=0.3)
+    held = [db.engine.connect() for _ in range(15)]
+    token = request_id_var.set("req-1")
+    try:
+        started = time.perf_counter()
+        with pytest.raises(PoolTimeout):
+            db.engine.connect()
+        assert 0.25 < time.perf_counter() - started < 1.5
+    finally:
+        request_id_var.reset(token)
+    assert db.pool_monitor.snapshot()["request_refusals"] == 1
+    for connection in held:
+        connection.close()
+
+
+def test_the_event_loop_never_waits_for_the_pool(tmp_path: Any) -> None:
+    """A checkout on the event-loop thread gets an idle or overflow connection at once, or is
+    refused at once: it never blocks the loop for the pool timeout (AQ #16 root cause)."""
+    import asyncio
+
+    from sqlalchemy import text
+    from sqlalchemy.exc import TimeoutError as PoolTimeout
+    from sqlalchemy.pool import QueuePool
+
+    from maq_api.db.session import Database
+
+    db = Database(f"sqlite:///{tmp_path}/pool.db")
+    assert isinstance(db.engine.pool, QueuePool)
+    held = [db.engine.connect() for _ in range(15)]  # pool 5 + overflow 10: exhausted
+
+    async def blocked() -> float:
+        started = time.perf_counter()
+        with pytest.raises(PoolTimeout):
+            db.engine.connect()
+        return time.perf_counter() - started
+
+    assert asyncio.run(blocked()) < 0.5
+    assert db.pool_monitor.snapshot()["event_loop_refusals"] == 1
+    held.pop().close()
+
+    async def free() -> None:
+        with db.engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+
+    asyncio.run(free())  # an idle connection is handed out on the loop as before
+    for connection in held:
+        connection.close()
+    assert db.engine.pool.checkedout() == 0  # no leak
