@@ -403,6 +403,20 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
   - Observation: the healthcheck run at 16:21:19 fell inside the API restart (`readiness` crit, transient) and was
     ok again at 16:26:23.
   - Rollback: `techi.env.pre-a7-rc2` (`0b17a78b…`).
+- **Incident 2026-11-30 16:59–17:02 UTC (RC2 running): the API stopped answering; the dashboard could not reach maq-api.**
+  - **What happened:** a full dashboard reload (~70 parallel requests) left all 15 pooled connections "idle in
+    transaction". Their handlers each waited for a second pooled connection (`QueuePool limit … reached`), so the
+    container went unhealthy and the edge returned 000.
+  - **Cause:** a pre-existing defect, not introduced by A7. Some request paths open a second session while the
+    request holds the first (the paid-analysis switch, the MT5 management hint, readiness), so 15 connections can
+    be shared by up to 40 handler threads. The diagnostics requests before the reload took 110–350 ms and were not
+    the cause.
+  - **Recovery:** 17:02 restart of the API container (same image and configuration). It is healthy since then:
+    `check-api` ok, edge 200, short transactions.
+  - **First fix not deployed:** a thread limiter hung in the offline burst test, so it was reverted; tag
+    `rc/v03.5.0-ui1-a7-rc3.1` must NOT be deployed.
+  - **Status:** the RC3 deployment and the caching flags are held until a correct fix is tested under a slow
+    burst.
 - **A7 RC3, prepared and not deployed:** candidate `sha256:9206c8a08dfb5285db4814c54b67bdecb28f1bcc2bc5a7b4163fec3d28b95dbd`
   (tag `rc/v03.5.0-ui1-a7-rc3`, `1b8d6ae`, built on RC2). Rollback: RC2
   `sha256:01941095f71ef59fc7c98f3f4527eee9a9bdafef42d527052e7deda518fd97db`. Grype: 0 Critical, 82 High (unchanged).
