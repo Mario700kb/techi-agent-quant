@@ -7,6 +7,7 @@ import type { AiDiagnostics, DiagOutcome } from "../api/types";
 import { Badge, Card, DataTable, Grid, KeyValue, Notice, PageHeader, QueryView, Stat, Timestamp } from "../components/ui";
 import { DASH, formatLatency, formatMoney, formatNumber, formatPercent, formatSigned } from "../lib/format";
 import { useT } from "../lib/i18n";
+import { ShadowExperiments } from "../components/ShadowExperiments";
 
 // A7: read-only diagnostics of the AI agents, their consensus and the PAPER trade plans, computed by the API from
 // recorded outcomes only (no replay, no live change).
@@ -263,6 +264,8 @@ function DiagnosticsBody({ view }: { view: AiDiagnostics }) {
           </div>
         </Card>
       </section>
+
+      <ShadowExperiments />
 
       <section aria-label={t("Evaluation epochs")}>
         <Card title="Evaluation epochs" subtitle="Release, fusion configuration and AI profile of the runs (OD-23). Compare epochs, not the mixed total." padded={false}>

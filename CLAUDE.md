@@ -545,6 +545,13 @@ code reads, add it to the schema too.
   answers + live fusion, arm B = V2 roles + pre-declared role fusion). CLI `maq-api a7 counterfactual|shadow|prompts`
   reads a dataset file only. `check_data_access`: synthetic always; `authorized_dev` only with a reference and before
   2026-08-10; the protected window stays closed while `FORWARD_DATA_POLICY` is None (OD-07); refusal = exit 3.
+- V3 (dev): every live run records `provenance.decision_snapshot` (`services/decision_snapshot.py`: the exact snapshot,
+  its sha256, per-agent prompt sha256, schema sha256, hold-out flags; record only, the agents' input is unchanged).
+  `intelligence/fusion_v3.py` (experimental, offline): regime x horizon specialist fusion; categories DIRECTIONAL /
+  CONDITIONAL / HOLD / ABSTAIN / RISK; deterministic hard checks first and never bypassed; a replay dataset limit (no
+  forming bar) is never a veto. Shadow arm C = V2 answers + V3. Reports are stored by `maq-api a7 record-experiment`
+  (`config_versions` kind `a7_experiment`, metrics only) and shown by `GET /ai-diagnostics/experiments`. EXP2 is
+  preregistered in `docs/evidence/a7-exp2/preregistration.json`; its data window needs its own operator manifest.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

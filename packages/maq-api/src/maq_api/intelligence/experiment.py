@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
-from maq_api.intelligence import counterfactual, prompts_v2
+from maq_api.intelligence import counterfactual, fusion_v3, prompts_v2
 
 EXPERIMENT_SCHEMA: Final = "techi-a7-experiment/1"
 AUTHORIZATION_SCHEMA: Final = "techi-a7-data-authorization/1"
@@ -39,6 +39,10 @@ WARMUP_BARS: Final = 50  # completed bars in the snapshot, as live
 FORWARD_MINUTES: Final = max(counterfactual.HORIZONS)
 FORMING_OFFSET: Final = 7  # minutes into the forming bar (live runs see a forming bar)
 COST_MARGIN: Final = 1.25
+FORMING_NOTE: Final = (
+    "replay dataset has M5 bars only: no forming bar is available (a dataset limit, not a market "
+    "condition; quotes and completed bars are current)"
+)
 PAPER_ACCOUNT: Final = {  # identical for both arms; the system sizes positions, not the models
     "kind": "paper", "balance": 10000.0, "currency": "USD", "open_positions": 0, "positions": [],
     "open_risk": 0.0, "pnl_today": 0.0,
@@ -262,6 +266,19 @@ def build_snapshot(instrument: str, t0: datetime, base: Sequence[M1], m15: Seque
              "errors": []}  # fmt: skip
     snapshot.update(_fresh_context(instrument, f"M{TIMEFRAME_MINUTES}", rates,
                                    completed[-1].time, tick, extra, t0))  # fmt: skip
+    if base_minutes != 1:
+        # V3: the dataset has no M1 bars. Say so as a property of the EXPERIMENT DATA, never as a
+        # market condition (EXP1: a "no forming bar" note was read as a data-quality risk).
+        notes = [
+            n for n in snapshot.get("context_notes") or [] if not n.startswith("no forming bar")
+        ]
+        notes.append(FORMING_NOTE)
+        snapshot["context_notes"] = notes
+    snapshot["data_provenance"] = {
+        "kind": "experiment_replay", "base_timeframe": f"M{base_minutes}",
+        "forming_bar": "point_in_time_from_m1" if base_minutes == 1 else "not_in_dataset",
+        "market_quote_age_seconds": snapshot["quote"]["age_seconds"],
+    }  # fmt: skip
     return snapshot
 
 
@@ -333,12 +350,22 @@ def plan(dataset: Mapping[str, Any], per_call: Mapping[str, Mapping[str, float]]
     else:
         ref = check_authorization(dataset.get("authorization") or {}, instrument, m1[0].time,
                                   m1[-1].time + timedelta(minutes=1))  # fmt: skip
-    m5, m15 = aggregate(m1, 5), aggregate(m1, TIMEFRAME_MINUTES)
-    spread = float(dataset["spread"])
+    base_minutes = int(dataset.get("base_minutes", 1))
+    base = mask(m1) if dataset.get("mask", True) else m1
+    m5 = base if base_minutes == 5 else aggregate(base, 5, base_minutes)
+    m15 = aggregate(base, TIMEFRAME_MINUTES, base_minutes)
+    spread = float(dataset["spread"]) * (MASK_SCALE if dataset.get("mask", True) else 1.0)
+    count = int(dataset.get("scenarios", SCENARIOS))
+    if dataset.get("stratified", True):
+        picked = select_stratified(
+            m15, base, base_minutes, per_regime=max(count // len(REGIMES), 1)
+        )
+    else:
+        picked = [(t, "unstratified") for t in select_scenarios(m15, base, count)]
     scenarios = []
-    for t0 in select_scenarios(m15, m1, int(dataset.get("scenarios", SCENARIOS))):
-        snap = build_snapshot(instrument, t0, m1, m15, m5, spread, dataset["spec"])
-        scenarios.append({"t0": _iso(t0), "snapshot_sha256": snapshot_sha256(snap),
+    for t0, regime in picked:
+        snap = build_snapshot(instrument, t0, base, m15, m5, spread, dataset["spec"], base_minutes)
+        scenarios.append({"t0": _iso(t0), "regime": regime, "snapshot_sha256": snapshot_sha256(snap),
                           "bid0": snap["tick"]["bid"], "atr": (snap.get("levels") or {}).get("atr14")})  # fmt: skip
     estimate = estimate_cost(per_call, len(scenarios))
     return {
@@ -347,7 +374,8 @@ def plan(dataset: Mapping[str, Any], per_call: Mapping[str, Mapping[str, float]]
         "source": source,
         "authorization_ref": ref,
         "scenarios": scenarios,
-        "arms": {"A": "V1: shipped prompt + live fusion", "B": f"V2 {prompts_v2.PROMPT_SET} roles"},
+        "arms": {"A": "V1: shipped prompt + live fusion", "B": f"V2 {prompts_v2.PROMPT_SET} roles",
+                 "C": f"V2 answers + {fusion_v3.FUSION_VERSION} (no extra calls)"},
         "prompt_fingerprint_v2": prompts_v2.fingerprint(),
         "v1_reuse": "not possible: recorded runs keep no input snapshot (snapshot_meta only)",
         "metrics": ["directional_accuracy", "net_r", "missed_opportunities", "avoided_losses",

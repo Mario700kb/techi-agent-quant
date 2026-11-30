@@ -11,7 +11,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Query, Response
 
 from maq_api.routes.deps import Db
-from maq_api.services import ai_diagnostics
+from maq_api.services import a7_experiments, ai_diagnostics
 
 router = APIRouter(tags=["analysis"])
 
@@ -46,3 +46,10 @@ def get_evidence(
 ) -> dict[str, Any]:
     response.headers["Cache-Control"] = "no-store"
     return ai_diagnostics.evidence(db, engine=engine, since=_since(since), limit=limit)
+
+
+@router.get("/ai-diagnostics/experiments")
+def get_experiments(db: Db, response: Response) -> dict[str, Any]:
+    """Recorded A7 shadow experiments (metrics only; never validation, tuning or learning)."""
+    response.headers["Cache-Control"] = "no-store"
+    return {"experiments": a7_experiments.listing(db)}

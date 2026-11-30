@@ -1,0 +1,156 @@
+{
+  "arms": {
+    "A": {
+      "fusion": "config/fusion_config.yaml (sha256 recorded)",
+      "prompts": "live profile prompts at execution time (sha256 recorded per call)"
+    },
+    "B": {
+      "fusion": "shadow.RoleFusion(min_agreeing=1, min_confidence=0.6)",
+      "prompt_fingerprint": "d670f21a511208a2ecc8968df31b19f8695a35309cee58f51172f8d0751be36e",
+      "prompt_set": "techi-prompt-v2-exp.1",
+      "role_models": {
+        "breakout": "gemini",
+        "mean_reversion": "gpt",
+        "risk": "deepseek",
+        "trend": "claude"
+      }
+    },
+    "C": {
+      "answers": "the same V2 answers as arm B (no extra calls)",
+      "fusion_v3_source_sha256": "151bbf59ec131625d8a8f1d0b9e3350bfb0386c0d63997f9dadac37174f70e0f",
+      "fusion_version": "techi-fusion-v3-exp.1"
+    }
+  },
+  "budget": {
+    "basis": "recorded cost per real call, last 14 days; V2 input assumed no smaller than V1",
+    "calls": {
+      "total": 960,
+      "v1": 480,
+      "v2": 480
+    },
+    "exp1_actual_per_scenario_usd": 0.133,
+    "exp1_scaled_120_usd": 15.96,
+    "guard": "runner refuses a round whose p90 cost would pass the cap; max calls = estimate.calls.total",
+    "models": {
+      "claude": "claude-sonnet-5-5",
+      "deepseek": "deepseek-flash",
+      "gemini": "gemini-4-hydrogen",
+      "gpt": "gpt-6-luna"
+    },
+    "per_call_basis": {
+      "claude": {
+        "avg": 0.02643,
+        "model": "claude-sonnet-5-5",
+        "p90": 0.03028
+      },
+      "deepseek": {
+        "avg": 0.00534,
+        "model": "deepseek-flash",
+        "p90": 0.00863
+      },
+      "gemini": {
+        "avg": 0.03485,
+        "model": "gemini-4-hydrogen",
+        "p90": 0.0407
+      },
+      "gpt": {
+        "avg": 0.00112,
+        "model": "gpt-6-luna",
+        "p90": 0.00128
+      }
+    },
+    "reused_v1_answers": 0,
+    "role_models": {
+      "breakout": "gemini",
+      "mean_reversion": "gpt",
+      "risk": "deepseek",
+      "trend": "claude"
+    },
+    "usd_cap": 24.27,
+    "usd_expected": 16.26,
+    "usd_p90": 19.41
+  },
+  "costs_predeclared": {
+    "commission": 0.0,
+    "slippage": 0.05,
+    "spread": 0.3
+  },
+  "created_at": "2026-11-30",
+  "data": {
+    "base_timeframe": "M5 unless an authorized M1 export of the same window is supplied BEFORE execution (then M1, recorded as a new version of this file)",
+    "dataset_limit": "M5: no forming bar; snapshots say so as a dataset limit (experiment.FORMING_NOTE), never as market risk",
+    "disjoint_from": "EXP1 window 2025-01-02..2025-09-25",
+    "holdout": "closed (on or after 2026-08-10 never read)",
+    "proposed_manifest": {
+      "approved_at": null,
+      "approved_by": null,
+      "from": "2024-01-02T00:00:00Z",
+      "instrument": "XAUUSD",
+      "ref": "OP-A7-EXP2 (to be issued)",
+      "restrictions": {
+        "independent_validation": false,
+        "learning": false,
+        "prompt_tuning": false
+      },
+      "schema": "techi-a7-data-authorization/1",
+      "to": "2024-12-20T00:00:00Z"
+    },
+    "source": "factory export 1b8fb2df... (ICMarketsSC-Demo, M5, BID); reader stops at 'to'"
+  },
+  "engine": {
+    "ambiguous_bar": "stop first",
+    "counterfactual_source_sha256": "f88962ff0b5236d9db3797f6c5ee82c731ff31013b91a3aff50a62ef5debafcd",
+    "experiment_source_sha256": "4401b13a2f3367ad8501acea2702ba3285bf336c31b90b3acbed1227160a8805",
+    "horizons": [
+      5,
+      15,
+      30,
+      60,
+      120,
+      240
+    ],
+    "reference_plan_for_holds": "stop 1.5 x ATR, target 1.5 x stop",
+    "shadow_source_sha256": "6cfbe2e61f232dd9e89ed349fef092875beb37727e894ec41f5c442d5cc30772"
+  },
+  "execution": "inside the api container (keys never leave the host), no database write, artifacts hashed (SHA256SUMS), results recorded with maq-api a7 record-experiment",
+  "exp1_role": "EXP1 is an engineering diagnostic only; none of its outcomes set any V3 constant or this design",
+  "id": "A7-EXP2",
+  "mask": {
+    "scale": 1.25,
+    "weeks": 104
+  },
+  "metrics": {
+    "interpretation": "C is called 'worth a forward shadow' only if the primary CI lower bound is > 0 AND C's 60-min missed-opportunity rate is not above A's; anything else is 'no evidence'. No result changes a live prompt, fusion, parameter or lock.",
+    "primary": "mean net R at 60 min of traded decisions, arm C minus arm A, with a bootstrap 95% CI (10,000 resamples over scenarios, seed 7)",
+    "secondary": [
+      "trade rate and HOLD rate (fusion and per agent/role)",
+      "HOLD reasons (V1 fusion) and V3 decision kinds (hold, abstain, disagreement, below_threshold, veto, conditional)",
+      "net R, win rate, median MFE/MAE in R at 5/15/30/60/120/240 min",
+      "directional accuracy (horizon close, net of costs)",
+      "missed opportunities of HOLDs (reference plan)",
+      "avoided losses (held while the other arm lost)",
+      "Brier score of stated confidence",
+      "all of the above per regime",
+      "invalid / failed answers per agent"
+    ]
+  },
+  "purpose": "Compare V1 (live prompts + live fusion), V2 (specialist roles + role fusion) and V3 (the same V2 answers + Adaptive Fusion V3) on identical snapshots. Engineering evaluation only.",
+  "schema": "techi-a7-preregistration/1",
+  "selection": {
+    "decision_offset": "first base-bar close of the M15 bucket",
+    "forward_minutes": 240,
+    "if_infeasible": "if a regime has fewer than 24 eligible times, the experiment is NOT run; a new version of this file decides",
+    "min_coverage": 0.9,
+    "per_regime": 24,
+    "regimes": [
+      "bullish",
+      "bearish",
+      "reversal",
+      "ranging",
+      "high_volatility"
+    ],
+    "rule": "experiment.select_stratified (backward-looking regime on the 50 completed M15 bars; evenly spaced within each regime)",
+    "scenarios": 120
+  },
+  "status": "PREREGISTERED, NOT EXECUTABLE: needs operator approval of (1) the data window and its manifest, (2) the paid calls and budget cap"
+}

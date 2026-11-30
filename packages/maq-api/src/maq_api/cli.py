@@ -86,13 +86,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         "a7",
         help="A7 offline intelligence: counterfactual, shadow A/B, V2 prompts (no DB, no AI call)",
     )
-    a7.add_argument("action", choices=["counterfactual", "shadow", "prompts", "experiment-plan"])
+    a7.add_argument(
+        "action",
+        choices=["counterfactual", "shadow", "prompts", "experiment-plan", "record-experiment"],
+    )
     a7.add_argument("--input", type=Path, help="counterfactual/shadow: the dataset JSON file")
     a7.add_argument(
         "--fusion-config", type=Path, help="shadow: fusion_config.yaml (default: config/)"
     )
     a7.add_argument("--per-call", type=Path,
                     help="experiment-plan: recorded cost per call {agent: {avg, p90, model}}")  # fmt: skip
+    a7.add_argument("--key", help="record-experiment: the experiment's document key (e.g. exp1)")
+    a7.add_argument("--operator", help="record-experiment: the operator recording it (audited)")
     a7.add_argument("--out", type=Path, help="write the report here instead of stdout")
     factory = sub.add_parser(
         "factory", help="Strategy Factory evidence (host only; reads files on stdin)"
@@ -229,7 +234,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="holdout-evaluate --execute: repeat the exact version id (the one-time evaluation is irreversible)",
     )
     args = parser.parse_args(argv)
-    if args.command == "a7":  # offline: no settings, no database
+    if args.command == "a7" and args.action != "record-experiment":  # offline: no settings, no DB
         return _a7(args)
 
     from maq_api import logging_setup
@@ -298,6 +303,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _state(args, settings)
     if args.command == "factory":
         return _factory(args, settings)
+    if args.command == "a7":
+        return _a7_record(args, settings)
 
     from maq_api.context import AppContext
 
@@ -1176,4 +1183,28 @@ def _a7(args: argparse.Namespace) -> int:
         args.out.write_text(text + "\n", encoding="utf-8")
     else:
         print(text)
+    return 0
+
+
+def _a7_record(args: argparse.Namespace, settings: ApiSettings) -> int:
+    """Host only: store an A7 evaluation report (metrics only) as an audited, immutable document."""
+    from maq_api.db.session import Database
+    from maq_api.services import a7_experiments
+    from maq_api.services.config_versions import VersionError
+
+    if args.input is None or not args.key or not args.operator:
+        print(
+            "maq-api a7 record-experiment: --input, --key and --operator are required",
+            file=sys.stderr,
+        )
+        return 2
+    report = json.loads(args.input.read_text(encoding="utf-8"))
+    database = Database(settings.database_url)
+    try:
+        with database.session() as session:
+            row = a7_experiments.record(session, args.operator, args.key, report)
+    except VersionError as error:
+        print(f"maq-api a7: REFUSED: {error.message}", file=sys.stderr)
+        return 2
+    print(json.dumps(row, indent=2))
     return 0

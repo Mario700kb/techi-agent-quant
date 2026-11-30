@@ -72,3 +72,27 @@ it("says there is nothing yet instead of inventing numbers, and filters by perio
   fireEvent.change(screen.getByLabelText("Period"), { target: { value: "30" } });
   await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/v1/ai-diagnostics?since="))).toBe(true));
 });
+
+it("shows recorded shadow experiments with arms, horizons and agents (A7 V3)", async () => {
+  const h = (avg: number | null, trades: number, missed: number) => ({
+    trades, win_rate: null, avg_net_r: avg, median_mfe_r: null, median_mae_r: null, direction_rate: 0.5, missed, holds_measurable: 18, brier: 0.25,
+  });
+  const by = { "5": h(null, 0, 0), "15": h(0.2, 2, 0), "30": h(0.7, 2, 3), "60": h(-0.35, 2, 7), "120": h(-0.4, 2, 11), "240": h(-0.6, 2, 14) };
+  mockApi(scenarios.loaded, {
+    "ai-diagnostics": view,
+    "ai-diagnostics/experiments": { experiments: [{
+      kind: "a7_experiment", key: "exp1", version: 1, sha256: "a".repeat(64), created_at: "2026-11-30T16:00:00+00:00", created_by: "op",
+      content: { schema: "techi-a7-exp1-results/1", authorization_ref: "OP-1", calls: 160, spent_usd: 2.66, caveats: ["20 scenarios"],
+        restrictions: { independent_validation: false, prompt_tuning: false, learning: false },
+        arms: { A: { decisions: { HOLD: 18, BUY: 2 }, trade_rate: 0.1, hold_reasons: {}, by_horizon: by, avoided_losses: {} } },
+        agents: { "V1:gpt": { decisions: { HOLD: 19 }, hold_rate: 0.95, invalid: 0, errors: 0, by_horizon: by } } },
+    }] },
+  });
+  renderApp("/diagnostics");
+  const section = await screen.findByRole("region", { name: "Shadow experiments" });
+  expect(await within(section).findByText("V1: current prompts + live fusion")).toBeInTheDocument();
+  expect(within(section).getByText("Engineering diagnostic: not validation, not for tuning")).toBeInTheDocument();
+  expect(within(section).getByText("V1:gpt")).toBeInTheDocument();
+  expect(within(section).getByText("95%")).toBeInTheDocument();
+  expect(within(section).getAllByText("−0.35 R").length).toBeGreaterThan(0);
+});

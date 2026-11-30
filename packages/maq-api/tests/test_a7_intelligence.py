@@ -264,7 +264,8 @@ def manifest(**over: Any) -> dict[str, Any]:
 
 def test_experiment_plan_identical_snapshots_cost_and_gates() -> None:
     data = {"source": "synthetic", "instrument": "XAUUSD", "spread": 0.25, "m1": m1_rows(),
-            "spec": {"digits": 2, "point": 0.01}}  # fmt: skip
+            "spec": {"digits": 2, "point": 0.01},
+        "stratified": False,}  # fmt: skip
     plan = experiment.plan(data, PER_CALL)
     assert len(plan["scenarios"]) == 20 and len({s["t0"] for s in plan["scenarios"]}) == 20
     again = experiment.plan(data, PER_CALL)
@@ -348,3 +349,118 @@ def test_regime_rule_is_backward_looking_and_ordered() -> None:
     assert experiment.classify({**f, "slope50": -4.5}, atr_p90=2.0) == "bearish"
     assert experiment.classify({**f, "slope50": 0.5, "recent": 0.2}, atr_p90=2.0) == "ranging"
     assert experiment.classify({**f, "slope50": 2.5}, atr_p90=2.0) is None
+
+
+# --------------------------------------------------------------------------- V3: data and fusion
+from maq_api.intelligence import fusion_v3  # noqa: E402
+
+
+def snapshot_at(base_minutes: int = 1) -> dict[str, Any]:
+    m1 = experiment.load_m1(m1_rows(days=2))
+    base = m1 if base_minutes == 1 else experiment.aggregate(m1, 5)
+    m5, m15 = experiment.aggregate(m1, 5), experiment.aggregate(m1, 15)
+    t0 = m15[60].time + timedelta(minutes=7 if base_minutes == 1 else 5)
+    return experiment.build_snapshot("XAUUSD", t0, base, m15, m5, 0.25, {"digits": 2, "point": 0.01},
+                                     base_minutes=base_minutes)  # fmt: skip
+
+
+def test_m1_forming_bar_is_point_in_time() -> None:
+    m1 = experiment.load_m1(m1_rows(days=2))
+    m5, m15 = experiment.aggregate(m1, 5), experiment.aggregate(m1, 15)
+    t0 = m15[60].time + timedelta(minutes=7)
+    snap = experiment.build_snapshot("XAUUSD", t0, m1, m15, m5, 0.25, {"digits": 2, "point": 0.01})
+    assert snap["forming_bar"]["complete"] is False and snap["forming_bar"]["minutes_elapsed"] == 7
+    assert snap["data_provenance"]["forming_bar"] == "point_in_time_from_m1"
+    future = [b if b.time < t0 else experiment.M1(b.time, 1.0, 9e9, 0.5, 1.0) for b in m1]
+    again = experiment.build_snapshot(
+        "XAUUSD", t0, future, m15, m5, 0.25, {"digits": 2, "point": 0.01}
+    )
+    assert experiment.snapshot_sha256(again) == experiment.snapshot_sha256(snap)  # no leakage
+
+
+def test_missing_dataset_bars_are_not_a_market_condition() -> None:
+    snap = snapshot_at(base_minutes=5)
+    notes = snap["context_notes"]
+    assert experiment.FORMING_NOTE in notes and not any(
+        n.startswith("no forming bar") for n in notes
+    )
+    assert snap["data_provenance"]["forming_bar"] == "not_in_dataset"
+    vetoes, facts = fusion_v3.hard_checks(snap)
+    assert vetoes == [] and facts["data_ok"]
+    d = fusion_v3.decide({"risk": v2("risk", hold_reason="data_quality")}, snap)
+    assert d.vetoes == [] and d.advisories == ["risk_role_data_quality_unconfirmed"]
+
+
+def call(
+    role: str, side: str, conf: float, horizon: int = 60, bid: float = 0.0, **extra: Any
+) -> dict[str, Any]:
+    d = 1 if side == "BUY" else -1
+    body = v2(role, side, confidence=conf, horizon_minutes=horizon, entry={"type": "market"},
+              setup_type=prompts_v2.SETUPS[role][0], invalidation=bid - d * 2.0, target=bid + d * 4.0,
+              expiry_minutes=horizon, hold_reason=None)  # fmt: skip
+    return {**body, **extra}
+
+
+def test_v3_categories_specialists_and_vetoes(monkeypatch: pytest.MonkeyPatch) -> None:
+    snap = snapshot_at()
+    bid = snap["tick"]["bid"]
+    monkeypatch.setattr(fusion_v3, "regime_of", lambda s: "bullish")
+    # a well-fitted specialist decides alone; a weak contrary call does not need to agree
+    d = fusion_v3.decide({"trend": call("trend", "BUY", 0.6, bid=bid),
+                          "mean_reversion": call("mean_reversion", "SELL", 0.6, bid=bid),
+                          "breakout": None, "risk": v2("risk")}, snap)  # fmt: skip
+    assert (d.action, d.kind, d.role, d.bucket) == ("BUY", "market", "trend", "medium")
+    cats = {c.role: c.category for c in d.contributions}
+    assert cats == {"trend": "DIRECTIONAL", "mean_reversion": "DIRECTIONAL", "breakout": "ABSTAIN",
+                    "risk": "RISK"}  # fmt: skip
+    # a hard veto is never bypassed, however strong the calls
+    stale = {**snap, "quote": {**snap["quote"], "age_seconds": 999}}
+    v = fusion_v3.decide({"trend": call("trend", "BUY", 0.9, bid=bid)}, stale)
+    assert (v.action, v.kind, v.vetoes) == ("HOLD", "veto", ["data_not_current"])
+    e = fusion_v3.decide(
+        {"trend": call("trend", "BUY", 0.9, bid=bid), "risk": v2("risk", hold_reason="event_risk")},
+        snap,
+    )
+    assert e.kind == "veto" and e.vetoes == ["risk_role_event_risk"]
+    poor = call("trend", "BUY", 0.9, bid=bid, target=bid + 1.0)
+    assert fusion_v3.decide({"trend": poor}, snap).vetoes == ["reward_risk_below_1"]
+
+
+def test_v3_disagreement_horizons_and_conditional(monkeypatch: pytest.MonkeyPatch) -> None:
+    snap = snapshot_at()
+    bid = snap["tick"]["bid"]
+    monkeypatch.setattr(fusion_v3, "regime_of", lambda s: "ranging")
+    split = fusion_v3.decide({"mean_reversion": call("mean_reversion", "SELL", 0.6, bid=bid),
+                              "breakout": call("breakout", "BUY", 0.8, bid=bid)}, snap)  # fmt: skip
+    assert (split.action, split.kind) == ("HOLD", "disagreement")
+    # different horizons never mix: the short SELL and the long BUY are judged apart
+    apart = fusion_v3.decide({"mean_reversion": call("mean_reversion", "SELL", 0.7, horizon=15, bid=bid),
+                              "breakout": call("breakout", "BUY", 0.8, horizon=240, bid=bid)}, snap)  # fmt: skip
+    assert apart.action == "SELL" and apart.bucket == "short"
+    pending = call("mean_reversion", "SELL", 0.7, bid=bid,
+                   entry={"type": "limit", "trigger": bid + 0.5, "valid_minutes": 30},
+                   invalidation=bid + 2.5, target=bid - 3.5)  # fmt: skip
+    cond = fusion_v3.decide({"mean_reversion": pending}, snap)
+    assert (cond.action, cond.kind) == ("SELL", "conditional")
+    holds = fusion_v3.decide(
+        {"trend": v2("trend"), "breakout": v2("breakout", hold_reason="data_quality")}, snap
+    )
+    assert holds.kind == "hold" and {
+        c.category for c in holds.contributions if c.role != "risk"
+    } == {"HOLD", "ABSTAIN"}
+
+
+def test_shadow_runs_arm_c_when_snapshots_are_present(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = dataset()
+    snap = snapshot_at()
+    for case in data["cases"]:
+        case["snapshot"] = {**snap, "tick": {**snap["tick"], "bid": 100.0, "ask": 100.2}}
+    monkeypatch.setattr(fusion_v3, "regime_of", lambda s: "bullish")
+    fuse, sha = shadow.live_fusion(str(ROOT), str(ROOT / "config/fusion_config.yaml"))
+    report = shadow.shadow_compare(data, fuse, fusion_sha256=sha)
+    assert report["arms"]["C"]["fusion_version"] == fusion_v3.FUSION_VERSION
+    c = report["summary"]["C"]
+    assert (
+        c["decisions"].get("BUY", 0) >= 1
+    )  # the stop-entry trend call of case 1 is a valid solo call
+    assert report["delta_avg_net_r_c_minus_a"] is not None

@@ -55,7 +55,7 @@ ROUTES = [
     "config/ai-models", "config/ai-profiles", "config/versions",
     # Phase 3.4: Binance public market data
     "crypto/instruments", "crypto/ticks", "crypto/health", "crypto/strategy",
-    "ai-costs", "ai-diagnostics",
+    "ai-costs", "ai-diagnostics", "ai-diagnostics/experiments",
     # Strategy Factory SF-1
     "factory/strategies", "factory/cost-profile", "factory/cost-profiles",
     # v03.5 research laboratory

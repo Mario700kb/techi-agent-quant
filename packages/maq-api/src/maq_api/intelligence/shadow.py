@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from maq_api.intelligence import prompts_v2
+from maq_api.intelligence import fusion_v3, prompts_v2
 from maq_api.intelligence.counterfactual import (
     HORIZONS,
     Bar,
@@ -251,6 +251,26 @@ def arm_a(case: dict[str, Any], fuse: Fuse, pip_size: float) -> ArmDecision:
     )
 
 
+def arm_c(case: dict[str, Any], bars: Sequence[Bar], spread: float) -> ArmDecision:
+    """V2 answers through the experimental Adaptive Fusion V3 (needs the case's snapshot)."""
+    answers = {str(s.get("role")): s for s in case.get("v2") or []}
+    d = fusion_v3.decide(answers, case["snapshot"])
+    detail = {"regime": d.regime, "kind": d.kind, "bucket": d.bucket, "vetoes": d.vetoes,
+              "advisories": d.advisories}  # fmt: skip
+    if d.action == "HOLD" or d.signal is None:
+        return ArmDecision("HOLD", d.kind, detail=detail)
+    t0, bid0 = _time(case["t0"]), float(case["bid0"])
+    filled = _fill(d.signal, t0, bid0, bars, spread)
+    if filled is None:
+        return ArmDecision("HOLD", "not_triggered", detail=detail)
+    fill_time, fill_bid = filled
+    price = fill_bid + spread if d.action == "BUY" else fill_bid
+    plan = Plan(stop=abs(price - float(d.signal["invalidation"])),
+                target=abs(float(d.signal["target"]) - price))  # fmt: skip
+    return ArmDecision(d.action, None, plan, fill_time, fill_bid, float(d.signal["confidence"]),
+                       {**detail, "role": d.role, "setup_type": d.signal.get("setup_type")})  # fmt: skip
+
+
 def shadow_compare(dataset: dict[str, Any], fuse: Fuse, *, rule: RoleFusion | None = None,
                    fusion_sha256: str | None = None) -> dict[str, Any]:  # fmt: skip
     """Both arms on every case, each scored by the same counterfactual engine and costs."""
@@ -261,14 +281,17 @@ def shadow_compare(dataset: dict[str, Any], fuse: Fuse, *, rule: RoleFusion | No
     pip = float(dataset.get("pip_size") or 0.0)
     if pip <= 0:
         raise ValueError("the dataset needs a positive pip_size")
+    keys = ("A", "B", "C") if cases and all(c.get("snapshot") for c in cases) else ("A", "B")
     arms: dict[str, dict[str, Any]] = {k: {"decisions": Counter(), "reasons": Counter(),
                                            "trades": [], "holds": [], "direction": [],
-                                           "calibration": []} for k in ("A", "B")}  # fmt: skip
+                                           "calibration": []} for k in keys}  # fmt: skip
     outcomes: list[dict[str, Any]] = []  # per case: each arm's action and net R by horizon
     rows = []
     for case in cases:
         bars, costs = _bars(case.get("bars") or []), _costs(dataset, case)
         decisions = {"A": arm_a(case, fuse, pip), "B": arm_b(case, bars, costs.spread, rule)}
+        if "C" in arms:
+            decisions["C"] = arm_c(case, bars, costs.spread)
         row: dict[str, Any] = {"id": case.get("id")}
         outcome: dict[str, Any] = {}
         for key, d in decisions.items():
@@ -310,12 +333,16 @@ def shadow_compare(dataset: dict[str, Any], fuse: Fuse, *, rule: RoleFusion | No
             "holds": _hold_summary(arm["holds"]),
             "directional_accuracy": _accuracy(arm["direction"]),
             "avoided_losses": _avoided(outcomes, key, "B" if key == "A" else "A"),
+            "avoided_losses_vs_a": _avoided(outcomes, key, "A") if key != "A" else None,
             "calibration": _calibration(arm["calibration"]),
         }
-    delta = {}
+    delta: dict[str, float | None] = {}
+    delta_c: dict[str, float | None] = {}
     for h in map(str, HORIZONS):
-        a, b = summary["A"]["trades"][h]["avg_net_r"], summary["B"]["trades"][h]["avg_net_r"]
-        delta[h] = round(b - a, 4) if a is not None and b is not None else None
+        a = summary["A"]["trades"][h]["avg_net_r"]
+        for arm_key, target in (("B", delta), ("C", delta_c)):
+            other = summary.get(arm_key, {}).get("trades", {}).get(h, {}).get("avg_net_r")
+            target[h] = round(other - a, 4) if a is not None and other is not None else None
     return {
         "schema": REPORT_SCHEMA,
         "source": dataset.get("source"),
@@ -331,9 +358,16 @@ def shadow_compare(dataset: dict[str, Any], fuse: Fuse, *, rule: RoleFusion | No
                 "prompt_fingerprint": prompts_v2.fingerprint(),
                 "rule": rule.__dict__,
             },
+            "C": {
+                "label": "V2 specialist roles + Adaptive Fusion V3",
+                "fusion_version": fusion_v3.FUSION_VERSION,
+            }
+            if "C" in arms
+            else None,
         },
         "summary": summary,
         "delta_avg_net_r_b_minus_a": delta,
+        "delta_avg_net_r_c_minus_a": delta_c if "C" in arms else None,
         "isolation": "offline: no provider call, no database, no live prompt/fusion/parameter change",
         "per_case": rows,
     }

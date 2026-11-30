@@ -286,3 +286,39 @@ def test_frequency_covers_runs_without_trades_and_explains_fused_holds(client: T
     assert f["conversion_rate"] == round(6 / 7, 4)
     agents = {a["agent_id"]: a for a in f["agents"]}
     assert agents["deepseek"]["failed"] == 1 and agents["gemini"]["hold"] == 4
+
+
+def exp_report(**over: Any) -> dict[str, Any]:
+    block = {"decisions": {"HOLD": 18, "BUY": 2}, "trade_rate": 0.1, "hold_reasons": {"below_threshold": 18},
+             "trades": {"60": {"evaluated": 2, "win_rate": 0.5, "avg_net_r": -0.3}},
+             "holds": {"60": {"missed": 7, "measurable": 18}}, "avoided_losses": {"60": {"count": 0}}}  # fmt: skip
+    body = {"schema": "techi-a7-exp1-results/1", "authorization_ref": "OP-1", "calls": 160,
+            "spent_usd": 2.66, "restrictions": {"independent_validation": False, "prompt_tuning": False,
+                                                "learning": False},
+            "fusion": {"A": block, "B": {**block, "decisions": {"HOLD": 20}}},
+            "agents": {"V1:gpt": {"decisions": {"HOLD": 19}, "hold_rate": 0.95,
+                                  "trades_by_horizon": {"60": {"avg_net_r": -1.0}}}},
+            "fusion_per_case": [{"id": "S01", "A": {"action": "HOLD"}}], "snapshot": {"rates": [1]}}  # fmt: skip
+    return {**body, **over}
+
+
+def test_experiments_are_recorded_by_the_host_and_listed_read_only(client: TestClient) -> None:
+    import pytest
+
+    from maq_api.services import a7_experiments
+    from maq_api.services.config_versions import VersionError
+
+    assert client.get(f"{URL}/experiments").json() == {"experiments": []}
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+    with db.session() as s:
+        a7_experiments.record(s, "operator", "exp1", exp_report())
+        with pytest.raises(VersionError):
+            a7_experiments.record(s, "operator", "bad", exp_report(restrictions={}))
+    [doc] = client.get(f"{URL}/experiments").json()["experiments"]
+    content = doc["content"]
+    assert doc["key"] == "exp1" and doc["kind"] == "a7_experiment" and len(doc["sha256"]) == 64
+    assert content["arms"]["A"]["by_horizon"]["60"]["avg_net_r"] == -0.3
+    assert content["arms"]["A"]["by_horizon"]["60"]["missed"] == 7
+    assert content["agents"]["V1:gpt"]["hold_rate"] == 0.95
+    assert "snapshot" not in content and "fusion_per_case" not in content  # metrics only
+    assert client.post(f"{URL}/experiments").status_code in (403, 404, 405)

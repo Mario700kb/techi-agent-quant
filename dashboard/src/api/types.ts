@@ -2308,3 +2308,51 @@ export interface AiDiagnostics {
     live_effect: string;
   };
 }
+
+// A7 recorded shadow experiments (services/a7_experiments.py; metrics only)
+export interface ExpHorizon {
+  trades: number | null;
+  win_rate: number | null;
+  avg_net_r: number | null;
+  median_mfe_r: number | null;
+  median_mae_r: number | null;
+  direction_rate: number | null;
+  missed: number | null;
+  holds_measurable: number | null;
+  brier: number | null;
+}
+export interface ExpArm {
+  decisions: Record<string, number>;
+  trade_rate: number | null;
+  hold_reasons: Record<string, number>;
+  by_horizon: Record<string, ExpHorizon>;
+  avoided_losses: Record<string, number | null>;
+}
+export interface ExpAgent {
+  decisions: Record<string, number>;
+  hold_rate: number | null;
+  invalid: number | null;
+  errors: number | null;
+  by_horizon: Record<string, ExpHorizon>;
+}
+export interface A7Experiment {
+  kind: string;
+  key: string;
+  version: number;
+  sha256: string;
+  created_at: string | null;
+  created_by: string | null;
+  content: {
+    schema: string;
+    authorization_ref: string | null;
+    calls: number | null;
+    spent_usd: number | null;
+    caveats: string[] | null;
+    restrictions: Record<string, boolean>;
+    arms: Record<string, ExpArm>;
+    agents: Record<string, ExpAgent>;
+  };
+}
+export interface A7ExperimentsView {
+  experiments: A7Experiment[];
+}
