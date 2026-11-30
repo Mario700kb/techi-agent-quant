@@ -590,6 +590,9 @@ class AgentSummary(Model):
     ok: int
     failing: int
     never_run: int
+    # UI-1 (A7-07): enabled agents that cannot run, and agents switched off.
+    unavailable: int = 0
+    disabled: int = 0
 
 
 class Overview(Model):

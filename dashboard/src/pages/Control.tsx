@@ -8,7 +8,7 @@
 // confirmation, so an emergency is never delayed by a code. The server enforces every rule again.
 
 import { Lock, OctagonX, Pause, Play, Plus, Square, StepForward } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { eaApi } from "../api/client";
 import { useEaEquity, useEaOverview, useEaPortfolio, useEaTrades } from "../api/hooks";
 import type { EaAction, EaControlState, EaKind, EaOverview, EaPortfolio, EaPortfolioDetail, EaTradingMode } from "../api/types";
@@ -218,7 +218,11 @@ function PortfolioPanel({ id, data, ask }: { id: string; data: EaOverview; ask: 
         <div className="space-y-3" role="region" aria-label={t("Portfolio {id}", { id: p.id })}>
           <Card title={p.name} subtitle={`${p.id} · ${t("virtual capital")} ${formatNumber(p.initial_capital, 2)} ${p.currency}`}
             actions={<><KindTag kind={p.kind} /><ControlTag state={p.control.state} /></>}>
-            <Controls p={p} onAction={setConfirm} />
+            <div className="mb-2 flex flex-wrap items-center gap-1.5">
+              <ManifestExpiry until={p.control.manifest?.valid_until ?? p.assignment?.valid_until} />
+              {bridgeInertReason(data) && <Badge tone="neutral" title={bridgeInertReason(data) ?? undefined}>{t("INERT")}</Badge>}
+            </div>
+            <Controls p={p} onAction={setConfirm} inert={bridgeInertReason(data)} />
             <div className="mt-3 grid gap-4 lg:grid-cols-2">
               <AssignmentBlock p={p} />
               <LiveBlock p={p} />
@@ -235,9 +239,18 @@ function PortfolioPanel({ id, data, ask }: { id: string; data: EaOverview; ask: 
   );
 }
 
-function allowed(p: EaPortfolioDetail, action: EaAction): string | null {
+/** UI-1 (A7-10): why the bridge cannot deliver a start/resume, from the server's own state; null when it can. */
+export function bridgeInertReason(data: EaOverview): string | null {
+  const b = data.gateway.ea_bridge;
+  if (b.writable) return null;
+  return b.bridge?.refusal ?? (b.configured ? "The EA bridge refuses writes" : "The EA bridge is not configured");
+}
+
+function allowed(p: EaPortfolioDetail, action: EaAction, inert: string | null = null): string | null {
   const s = p.control.state;
   if (p.archived_at && (action === "start" || action === "resume")) return "The portfolio is archived";
+  // Risk-reducing actions (pause, stop, emergency stop) stay available while the bridge is inert.
+  if (inert && (action === "start" || action === "resume")) return `INERT: ${inert}`;
   if (action === "start") return p.assignment?.status === "active" ? null : "Assign a strategy version first";
   if (s === "not_started") return "Nothing was started on this portfolio";
   if (action === "resume") return s === "paused" ? null : "Resume needs a paused portfolio";
@@ -245,7 +258,27 @@ function allowed(p: EaPortfolioDetail, action: EaAction): string | null {
   return null;
 }
 
-function Controls({ p, onAction }: { p: EaPortfolioDetail; onAction: (a: EaAction) => void }) {
+/** UI-1 (A7-08): the delivered manifest's expiry with a countdown; amber below 4 hours, red once expired. */
+export function ManifestExpiry({ until }: { until: string | null | undefined }) {
+  const t = useT();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  if (!until) return <Badge tone="neutral">{t("No manifest expiry")}</Badge>;
+  const left = Date.parse(until) - now;
+  if (left <= 0) return <Badge tone="bad">{t("Manifest expired")}</Badge>;
+  const hours = Math.floor(left / 3_600_000);
+  const minutes = Math.floor((left % 3_600_000) / 60_000);
+  return (
+    <Badge tone={left < 4 * 3_600_000 ? "warn" : "neutral"} title={until}>
+      {t("Manifest expires in {h} h {m} min", { h: hours, m: minutes })}
+    </Badge>
+  );
+}
+
+function Controls({ p, onAction, inert }: { p: EaPortfolioDetail; onAction: (a: EaAction) => void; inert: string | null }) {
   const t = useT();
   const last = p.control.effects;
   const order: EaAction[] = ["start", "pause", "resume", "stop"];
@@ -253,7 +286,7 @@ function Controls({ p, onAction }: { p: EaPortfolioDetail; onAction: (a: EaActio
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("Control actions")}>
         {order.map((a) => {
-          const why = allowed(p, a);
+          const why = allowed(p, a, inert);
           return (
             <Button key={a} tone={ACTIONS[a].tone === "primary" ? "primary" : "neutral"} disabled={why !== null} title={t(why ?? ACTIONS[a].effect)} onClick={() => onAction(a)}>
               {ICONS[a]}{t(ACTIONS[a].label)}

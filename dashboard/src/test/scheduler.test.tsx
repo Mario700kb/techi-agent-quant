@@ -167,3 +167,33 @@ describe("AI Scheduler page", () => {
     expect(screen.getAllByText("WATCH").length).toBeGreaterThan(0); // trading state codes stay as they are
   });
 });
+
+describe("UI-1 mirrored master switch (A7-01)", () => {
+  it("turns scheduled analysis on through the same reauth-gated schedule route", async () => {
+    const off = JSON.parse(JSON.stringify(scenarios.loaded["control-state"])) as ControlState;
+    off.scheduler.master_switch = false;
+    off.scheduler.status = "off";
+    const { calls } = mockApi(scenarios.loaded, { scheduler: busy(), "control-state": off, "config/analysis-schedule": {} });
+    renderApp("/scheduler");
+    const bar = await screen.findByRole("region", { name: "Scheduler status" });
+    await userEvent.click(within(bar).getByRole("button", { name: "Turn ON" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Turn scheduled analysis ON")).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText("Password"), "pw");
+    await userEvent.type(within(dialog).getByLabelText("Authenticator code"), "123456");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Turn ON" }));
+    await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url.endsWith("/config/analysis-schedule"))).toBe(true));
+    const put = calls.find((c) => c.method === "PUT" && c.url.endsWith("/config/analysis-schedule"))!;
+    expect(put.body).toMatchObject({ enabled: true });
+  });
+});
+
+describe("UI-1 mobile sign-out (A7-09)", () => {
+  it("the navigation drawer carries the sign-out control", async () => {
+    mockApi(scenarios.loaded);
+    renderApp("/scheduler");
+    await userEvent.click(await screen.findByRole("button", { name: "Open navigation" }));
+    const drawer = await screen.findByRole("dialog", { name: "Navigation" });
+    expect(within(drawer).getByRole("button", { name: /Sign out/ })).toBeInTheDocument();
+  });
+});
