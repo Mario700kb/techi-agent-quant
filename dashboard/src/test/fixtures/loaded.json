@@ -5,7 +5,7 @@
       "analysis_reason": "CLI `claude` not found on PATH",
       "analysis_selectable": false,
       "availability": "available",
-      "availability_checked_at": "2026-11-30T14:07:43.454978Z",
+      "availability_checked_at": "2026-11-30T15:16:00.795987Z",
       "availability_detail": "key accepted (models listed; no prompt sent)",
       "availability_latency_ms": null,
       "configuration_detail": "API account 'Claude main' (disabled, key stored; Settings \u2192 AI Providers)",
@@ -52,7 +52,7 @@
           "state": "no"
         }
       },
-      "readiness_checked_at": "2026-11-30T14:07:43.454978Z",
+      "readiness_checked_at": "2026-11-30T15:16:00.795987Z",
       "role": "research",
       "state": "disabled",
       "stats": {
@@ -149,9 +149,9 @@
       "id": "gemini",
       "last_error": "CLI timed out after 180s",
       "last_failure": "CLI timed out after 180s",
-      "last_failure_at": "2026-11-30T14:07:43Z",
+      "last_failure_at": "2026-11-30T15:16:00Z",
       "last_latency_ms": null,
-      "last_run_at": "2026-11-30T14:07:43Z",
+      "last_run_at": "2026-11-30T15:16:00Z",
       "last_status": "timeout",
       "last_success_at": null,
       "model": "gemini",
@@ -411,15 +411,15 @@
         "confidence": 0.66,
         "confidence_basis": "simulated_heuristic",
         "cost_usd": null,
-        "created_at": "2026-11-30T14:07:43.506252Z",
+        "created_at": "2026-11-30T15:16:00.844863Z",
         "error": null,
-        "id": "89c85f9f61394813b02e91d9b6a7679c",
+        "id": "79ce21789d3b437894d6769e8c0fced8",
         "instrument": "EURUSD",
-        "latency_ms": 0.3,
+        "latency_ms": 0.4,
         "model": "simulated-gpt",
         "rationale": "SIMULATED offline analysis (gpt): momentum +0.1069%. Heuristic confidence, not a model estimate.",
         "regime": "trending_up",
-        "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+        "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
         "simulated": true,
         "status": "ok",
         "stop_loss_pips": 25.0,
@@ -435,13 +435,13 @@
         "cost_usd": null,
         "created_at": "2026-11-14T09:00:00Z",
         "error": null,
-        "id": "8ef95cd7ec924f54a4a735ee587da326",
+        "id": "b0908014ad2c4b33b82162f86b82a125",
         "instrument": "XAUUSD",
         "latency_ms": null,
         "model": "gpt",
         "rationale": "gpt sees BUY",
         "regime": "trending_up",
-        "run_id": "d46c4445095f4960bf8e03c2bfdf7097",
+        "run_id": "e56ffe16e02d4378b8ad17a077362cd9",
         "simulated": false,
         "status": "ok",
         "stop_loss_pips": 20.0,
@@ -457,13 +457,13 @@
         "cost_usd": null,
         "created_at": "2026-11-14T09:00:00Z",
         "error": null,
-        "id": "8e9f21b4093140698dab54d823a428b4",
+        "id": "2be26896c33b4d7ea96d7c8c3891a57e",
         "instrument": "EURUSD",
         "latency_ms": null,
         "model": "gpt",
         "rationale": "gpt sees BUY",
         "regime": "trending_up",
-        "run_id": "11efcd7bbb6b4962a5d64761da0cee46",
+        "run_id": "b82eca8d16fb43638857fbcb4aa4ac4f",
         "simulated": false,
         "status": "ok",
         "stop_loss_pips": 20.0,
@@ -679,8 +679,8 @@
           "gpt": null
         },
         "instrument": "EURUSD",
-        "run_id": "11efcd7bbb6b4962a5d64761da0cee46",
-        "started_at": "2026-11-30T14:07:43+00:00",
+        "run_id": "b82eca8d16fb43638857fbcb4aa4ac4f",
+        "started_at": "2026-11-30T15:16:00+00:00",
         "timeframe": "M5",
         "tokens_in": null,
         "tokens_out": null,
@@ -694,8 +694,8 @@
           "gpt": null
         },
         "instrument": "XAUUSD",
-        "run_id": "d46c4445095f4960bf8e03c2bfdf7097",
-        "started_at": "2026-11-30T13:52:43+00:00",
+        "run_id": "e56ffe16e02d4378b8ad17a077362cd9",
+        "started_at": "2026-11-30T15:01:00+00:00",
         "timeframe": "M5",
         "tokens_in": null,
         "tokens_out": null,
@@ -797,28 +797,280 @@
     },
     "unpriced_models": []
   },
+  "ai-diagnostics": {
+    "activity": [
+      {
+        "agent_id": "claude",
+        "avg_confidence": 0.6,
+        "buy": 2,
+        "cost_usd": 0.0,
+        "hold": 0,
+        "median_latency_ms": null,
+        "ok_rate": 1.0,
+        "outputs": 2,
+        "sell": 0
+      },
+      {
+        "agent_id": "deepseek",
+        "avg_confidence": 0.65,
+        "buy": 2,
+        "cost_usd": 0.0,
+        "hold": 0,
+        "median_latency_ms": null,
+        "ok_rate": 1.0,
+        "outputs": 2,
+        "sell": 0
+      },
+      {
+        "agent_id": "gemini",
+        "avg_confidence": null,
+        "buy": 0,
+        "cost_usd": 0.0,
+        "hold": 0,
+        "median_latency_ms": null,
+        "ok_rate": 0.0,
+        "outputs": 2,
+        "sell": 0
+      },
+      {
+        "agent_id": "gpt",
+        "avg_confidence": 0.7,
+        "buy": 2,
+        "cost_usd": 0.0,
+        "hold": 0,
+        "median_latency_ms": null,
+        "ok_rate": 1.0,
+        "outputs": 2,
+        "sell": 0
+      }
+    ],
+    "agents": [],
+    "calibration": [
+      {
+        "avg_r": null,
+        "bucket": "0.0-0.6",
+        "high": 0.6,
+        "low": 0.0,
+        "profit": 0,
+        "profit_factor": null,
+        "sample_ok": false,
+        "total_r": null,
+        "trades": 0,
+        "win_rate": null,
+        "wins": 0
+      },
+      {
+        "avg_r": null,
+        "bucket": "0.6-0.7",
+        "high": 0.7,
+        "low": 0.6,
+        "profit": 0,
+        "profit_factor": null,
+        "sample_ok": false,
+        "total_r": null,
+        "trades": 0,
+        "win_rate": null,
+        "wins": 0
+      },
+      {
+        "avg_r": null,
+        "bucket": "0.7-0.8",
+        "high": 0.8,
+        "low": 0.7,
+        "profit": 0,
+        "profit_factor": null,
+        "sample_ok": false,
+        "total_r": null,
+        "trades": 0,
+        "win_rate": null,
+        "wins": 0
+      },
+      {
+        "avg_r": null,
+        "bucket": "0.8-1.0",
+        "high": 1.0,
+        "low": 0.8,
+        "profit": 0,
+        "profit_factor": null,
+        "sample_ok": false,
+        "total_r": null,
+        "trades": 0,
+        "win_rate": null,
+        "wins": 0
+      }
+    ],
+    "consensus": {
+      "by_agreement_ratio": [
+        {
+          "avg_r": null,
+          "bucket": "< 0.75",
+          "profit": 0,
+          "profit_factor": null,
+          "sample_ok": false,
+          "total_r": null,
+          "trades": 0,
+          "win_rate": null,
+          "wins": 0
+        },
+        {
+          "avg_r": null,
+          "bucket": "0.75-0.99",
+          "profit": 0,
+          "profit_factor": null,
+          "sample_ok": false,
+          "total_r": null,
+          "trades": 0,
+          "win_rate": null,
+          "wins": 0
+        },
+        {
+          "avg_r": null,
+          "bucket": "1.00",
+          "profit": 0,
+          "profit_factor": null,
+          "sample_ok": false,
+          "total_r": null,
+          "trades": 0,
+          "win_rate": null,
+          "wins": 0
+        }
+      ],
+      "by_aligned_agents": [],
+      "contested": {
+        "avg_r": null,
+        "profit": 0,
+        "profit_factor": null,
+        "sample_ok": false,
+        "total_r": null,
+        "trades": 0,
+        "win_rate": null,
+        "wins": 0
+      },
+      "uncontested": {
+        "avg_r": null,
+        "profit": 0,
+        "profit_factor": null,
+        "sample_ok": false,
+        "total_r": null,
+        "trades": 0,
+        "win_rate": null,
+        "wins": 0
+      }
+    },
+    "engine": "mt5",
+    "epochs": [],
+    "generated_at": "2026-11-30T15:16:01.080087+00:00",
+    "pairwise": [
+      {
+        "agents": [
+          "claude",
+          "deepseek"
+        ],
+        "agreement_rate": 1.0,
+        "both_directional": 2,
+        "runs_both_answered": 2,
+        "same_side": 2
+      },
+      {
+        "agents": [
+          "claude",
+          "gpt"
+        ],
+        "agreement_rate": 1.0,
+        "both_directional": 2,
+        "runs_both_answered": 2,
+        "same_side": 2
+      },
+      {
+        "agents": [
+          "deepseek",
+          "gpt"
+        ],
+        "agreement_rate": 1.0,
+        "both_directional": 2,
+        "runs_both_answered": 2,
+        "same_side": 2
+      }
+    ],
+    "plan": {
+      "entry": {
+        "avg_exit_slippage": null,
+        "median_spread_to_stop": null
+      },
+      "exits": [],
+      "expiry": {
+        "avg_r": null,
+        "expired": 0,
+        "in_profit": 0,
+        "median_planned_minutes": null,
+        "share": null
+      },
+      "stop": {
+        "avg_r": null,
+        "early_hits": 0,
+        "early_share": null,
+        "hits": 0,
+        "structure_stop_share": null
+      },
+      "target": {
+        "avg_planned_reward_risk": null,
+        "avg_r": null,
+        "hits": 0
+      }
+    },
+    "policy": {
+      "evaluation_policy": "OD-23 A: frozen epochs, read-only; no live PAPER change",
+      "holdout_boundary": "2026-08-10T00:00:00+00:00",
+      "holdout_decision": "OD-06 A",
+      "holdout_status": "HOLD-OUT: NOT EVALUATED AND NOT USED FOR SELECTION OR TUNING, BUT NOT UNTOUCHED (I-01, I-08)",
+      "isolation": "AI-signal PAPER ledger only; shadow, EA and factory records excluded",
+      "learning_eligible_trades": 0,
+      "learning_note": null,
+      "live_effect": "none: read only, decisions, parameters and locks unchanged",
+      "trades_in_protected_window": 0
+    },
+    "schema": "techi-ai-diagnostics/1",
+    "since": null,
+    "summary": {
+      "avg_r": null,
+      "profit": 0,
+      "profit_factor": null,
+      "sample_ok": false,
+      "total_r": null,
+      "trades": 0,
+      "win_rate": null,
+      "wins": 0
+    },
+    "window": {
+      "first_opened_at": null,
+      "last_closed_at": null,
+      "limit": 2000,
+      "min_sample": 30,
+      "trades": 0
+    }
+  },
   "analysis-runs": {
     "items": [
       {
         "agents_failed": 0,
         "agents_ok": 2,
-        "completed_at": "2026-11-30T14:07:43.519502Z",
+        "completed_at": "2026-11-30T15:16:00.857471Z",
         "cost_usd": null,
-        "data_age_seconds": 0.491066,
+        "data_age_seconds": 0.830741,
         "data_origin": "demo",
         "data_source": "mt5-gateway",
-        "duration_ms": 17.343875020742416,
+        "duration_ms": 16.36666600825265,
         "error": null,
         "final_action": "BUY",
         "fusion_action": "BUY",
-        "id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+        "id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
         "instrument": "EURUSD",
         "mode": "offline_simulation",
-        "request_id": "9d6333ddba6f4ceeb90e1279c164af33",
+        "request_id": "b0beab797a7b4fc6b512ee212b60604a",
         "simulated": true,
         "source": "operator",
-        "source_ref": "9d6333ddba6f4ceeb90e1279c164af33.json",
-        "started_at": "2026-11-30T14:07:43.491066Z",
+        "source_ref": "b0beab797a7b4fc6b512ee212b60604a.json",
+        "started_at": "2026-11-30T15:16:00.830741Z",
         "status": "completed",
         "timeframe": "M15",
         "tokens_in": null,
@@ -827,7 +1079,7 @@
       {
         "agents_failed": 1,
         "agents_ok": 3,
-        "completed_at": "2026-11-30T14:07:43Z",
+        "completed_at": "2026-11-30T15:16:00Z",
         "cost_usd": null,
         "data_age_seconds": null,
         "data_origin": "unknown",
@@ -836,14 +1088,14 @@
         "error": null,
         "final_action": "BUY",
         "fusion_action": "BUY",
-        "id": "11efcd7bbb6b4962a5d64761da0cee46",
+        "id": "b82eca8d16fb43638857fbcb4aa4ac4f",
         "instrument": "EURUSD",
         "mode": null,
         "request_id": null,
         "simulated": false,
         "source": "cycle_file",
-        "source_ref": "20261130T140743Z_EURUSD.json",
-        "started_at": "2026-11-30T14:07:43Z",
+        "source_ref": "20261130T151600Z_EURUSD.json",
+        "started_at": "2026-11-30T15:16:00Z",
         "status": "partial",
         "timeframe": "M5",
         "tokens_in": null,
@@ -852,7 +1104,7 @@
       {
         "agents_failed": 1,
         "agents_ok": 3,
-        "completed_at": "2026-11-30T13:52:43Z",
+        "completed_at": "2026-11-30T15:01:00Z",
         "cost_usd": null,
         "data_age_seconds": null,
         "data_origin": "unknown",
@@ -861,14 +1113,14 @@
         "error": null,
         "final_action": "HOLD",
         "fusion_action": "BUY",
-        "id": "d46c4445095f4960bf8e03c2bfdf7097",
+        "id": "e56ffe16e02d4378b8ad17a077362cd9",
         "instrument": "XAUUSD",
         "mode": null,
         "request_id": null,
         "simulated": false,
         "source": "cycle_file",
-        "source_ref": "20261130T135243Z_XAUUSD.json",
-        "started_at": "2026-11-30T13:52:43Z",
+        "source_ref": "20261130T150100Z_XAUUSD.json",
+        "started_at": "2026-11-30T15:01:00Z",
         "status": "partial",
         "timeframe": "M5",
         "tokens_in": null,
@@ -886,7 +1138,7 @@
       "agreement_ratio": 0.5,
       "average_confidence": 0.7,
       "consensus_basis": "simulated_agents_not_independent",
-      "created_at": "2026-11-30T14:07:43.491066Z",
+      "created_at": "2026-11-30T15:16:00.830741Z",
       "details": {
         "counts": {
           "BUY": 2,
@@ -922,11 +1174,11 @@
         }
       },
       "directional_score": 0.5,
-      "id": "b381a745108144b7ac8ea75d822a07bd",
+      "id": "84eae948172b4ec09a958eee6db45476",
       "instrument": "EURUSD",
       "regime": "trending_up",
       "regime_ok": true,
-      "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+      "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
       "simulated": true
     },
     "fusion_explanation": [
@@ -944,15 +1196,15 @@
         "confidence": 0.74,
         "confidence_basis": "simulated_heuristic",
         "cost_usd": null,
-        "created_at": "2026-11-30T14:07:43.508387Z",
+        "created_at": "2026-11-30T15:16:00.846692Z",
         "error": null,
-        "id": "d1776a593ce84b298b5edc6e8d5b063d",
+        "id": "94fe2873d4484aa0bebd334af89d5b5b",
         "instrument": "EURUSD",
-        "latency_ms": 0.4,
+        "latency_ms": 0.3,
         "model": "simulated-claude",
         "rationale": "SIMULATED offline analysis (claude): momentum +0.1469%. Heuristic confidence, not a model estimate.",
         "regime": "trending_up",
-        "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+        "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
         "simulated": true,
         "status": "ok",
         "stop_loss_pips": 25.0,
@@ -966,15 +1218,15 @@
         "confidence": 0.66,
         "confidence_basis": "simulated_heuristic",
         "cost_usd": null,
-        "created_at": "2026-11-30T14:07:43.506252Z",
+        "created_at": "2026-11-30T15:16:00.844863Z",
         "error": null,
-        "id": "89c85f9f61394813b02e91d9b6a7679c",
+        "id": "79ce21789d3b437894d6769e8c0fced8",
         "instrument": "EURUSD",
-        "latency_ms": 0.3,
+        "latency_ms": 0.4,
         "model": "simulated-gpt",
         "rationale": "SIMULATED offline analysis (gpt): momentum +0.1069%. Heuristic confidence, not a model estimate.",
         "regime": "trending_up",
-        "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+        "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
         "simulated": true,
         "status": "ok",
         "stop_loss_pips": 25.0,
@@ -1021,9 +1273,9 @@
           "agent": "gpt",
           "ai_account_id": null,
           "attempts": 1,
-          "called_at": "2026-11-30T14:07:43.505978Z",
+          "called_at": "2026-11-30T15:16:00.844545Z",
           "error": null,
-          "latency_ms": 0.3,
+          "latency_ms": 0.4,
           "model": "simulated-gpt",
           "provider": "simulated (no provider)",
           "status": "ok",
@@ -1034,9 +1286,9 @@
           "agent": "claude",
           "ai_account_id": null,
           "attempts": 1,
-          "called_at": "2026-11-30T14:07:43.508054Z",
+          "called_at": "2026-11-30T15:16:00.846449Z",
           "error": null,
-          "latency_ms": 0.4,
+          "latency_ms": 0.3,
           "model": "simulated-claude",
           "provider": "simulated (no provider)",
           "status": "ok",
@@ -1073,34 +1325,34 @@
         "account_login_masked": "*001",
         "bars": 50,
         "bars_current": false,
-        "bars_detail": "last completed bar opened 96044183s ago (limit 1860s for M15)",
+        "bars_detail": "last completed bar opened 96048281s ago (limit 1860s for M15)",
         "broker_company": "MetaQuotes Ltd.",
         "broker_server": "Sim-Demo",
         "broker_symbol": "EURUSD",
         "first_bar_time": "2023-11-14T22:22:20Z",
         "freshness": "fresh",
-        "freshness_detail": "0s old (limit 120s)",
+        "freshness_detail": "1s old (limit 120s)",
         "kind": "historical_demo",
         "label": "Historical DEMO bars (not current: fresh)",
         "last_bar_time": "2023-11-14T23:11:20Z",
         "origin": "demo",
-        "quote_age_seconds": 0.491066,
-        "quote_time": "2026-11-30T14:07:43Z",
+        "quote_age_seconds": 0.830741,
+        "quote_time": "2026-11-30T15:16:00Z",
         "server_time": null,
         "session": "open",
-        "snapshot_taken_at": "2026-11-30T14:07:43.491066Z",
+        "snapshot_taken_at": "2026-11-30T15:16:00.830741Z",
         "source": "mt5-gateway",
         "threshold_seconds": 120
       },
       "mode": "offline_simulation",
       "paid": false,
-      "request_id": "9d6333ddba6f4ceeb90e1279c164af33",
+      "request_id": "b0beab797a7b4fc6b512ee212b60604a",
       "retries": 0,
       "schema": 1,
       "simulated": true
     },
     "risk": {
-      "created_at": "2026-11-30T14:07:43.491066Z",
+      "created_at": "2026-11-30T15:16:00.830741Z",
       "daily_stats": {
         "balance": 10000.0,
         "day": "2026-11-30",
@@ -1118,35 +1370,35 @@
         "trades_today": 0,
         "volume_today": 0
       },
-      "id": "fb37c4bce4714a79ac2c761f304f7dde",
+      "id": "99ba9602118345aa89c9c3289c45b428",
       "instrument": "EURUSD",
       "notes": {
         "notes": []
       },
       "outcome": "approved",
-      "signal_id": "c53dc60944074352bd3a19c4ac44a855"
+      "signal_id": "dadbe8e793774efa88ec38bf3842f087"
     },
     "risk_reasons": [],
     "run": {
       "agents_failed": 0,
       "agents_ok": 2,
-      "completed_at": "2026-11-30T14:07:43.519502Z",
+      "completed_at": "2026-11-30T15:16:00.857471Z",
       "cost_usd": null,
-      "data_age_seconds": 0.491066,
+      "data_age_seconds": 0.830741,
       "data_origin": "demo",
       "data_source": "mt5-gateway",
-      "duration_ms": 17.343875020742416,
+      "duration_ms": 16.36666600825265,
       "error": null,
       "final_action": "BUY",
       "fusion_action": "BUY",
-      "id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+      "id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
       "instrument": "EURUSD",
       "mode": "offline_simulation",
-      "request_id": "9d6333ddba6f4ceeb90e1279c164af33",
+      "request_id": "b0beab797a7b4fc6b512ee212b60604a",
       "simulated": true,
       "source": "operator",
-      "source_ref": "9d6333ddba6f4ceeb90e1279c164af33.json",
-      "started_at": "2026-11-30T14:07:43.491066Z",
+      "source_ref": "b0beab797a7b4fc6b512ee212b60604a.json",
+      "started_at": "2026-11-30T15:16:00.830741Z",
       "status": "completed",
       "timeframe": "M15",
       "tokens_in": null,
@@ -1155,13 +1407,13 @@
     "signal": {
       "agents": [],
       "confidence": 0.7,
-      "created_at": "2026-11-30T14:07:43.491066Z",
+      "created_at": "2026-11-30T15:16:00.830741Z",
       "data_origin": "demo",
       "execution_permitted": false,
       "execution_status": null,
       "final_action": "BUY",
       "fusion": null,
-      "id": "c53dc60944074352bd3a19c4ac44a855",
+      "id": "dadbe8e793774efa88ec38bf3842f087",
       "instrument": "EURUSD",
       "lifecycle": {
         "stages": [
@@ -1194,7 +1446,7 @@
       },
       "research_action": "BUY",
       "risk_outcome": "approved",
-      "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+      "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
       "simulated": true,
       "trading_decision": null,
       "warnings": null
@@ -1311,14 +1563,14 @@
       "confirmation_expires_at": null,
       "confirmed_at": null,
       "cost_acknowledged": false,
-      "created_at": "2026-11-30T14:07:43.497042Z",
-      "data_age_seconds": 0.491066,
+      "created_at": "2026-11-30T15:16:00.836621Z",
+      "data_age_seconds": 0.830741,
       "data_source": "mt5-gateway",
-      "duration_ms": 17.343875020742416,
+      "duration_ms": 16.36666600825265,
       "error": null,
       "estimated_cost_usd": null,
-      "finished_at": "2026-11-30T14:07:43.521163Z",
-      "id": "9d6333ddba6f4ceeb90e1279c164af33",
+      "finished_at": "2026-11-30T15:16:00.858886Z",
+      "id": "b0beab797a7b4fc6b512ee212b60604a",
       "instrument": "EURUSD",
       "mode": "offline_simulation",
       "paid_calls": 0,
@@ -1348,9 +1600,9 @@
             "agent": "gpt",
             "ai_account_id": null,
             "attempts": 1,
-            "called_at": "2026-11-30T14:07:43.505978Z",
+            "called_at": "2026-11-30T15:16:00.844545Z",
             "error": null,
-            "latency_ms": 0.3,
+            "latency_ms": 0.4,
             "model": "simulated-gpt",
             "provider": "simulated (no provider)",
             "status": "ok",
@@ -1361,9 +1613,9 @@
             "agent": "claude",
             "ai_account_id": null,
             "attempts": 1,
-            "called_at": "2026-11-30T14:07:43.508054Z",
+            "called_at": "2026-11-30T15:16:00.846449Z",
             "error": null,
-            "latency_ms": 0.4,
+            "latency_ms": 0.3,
             "model": "simulated-claude",
             "provider": "simulated (no provider)",
             "status": "ok",
@@ -1377,38 +1629,38 @@
           "account_login_masked": "*001",
           "bars": 50,
           "bars_current": false,
-          "bars_detail": "last completed bar opened 96044183s ago (limit 1860s for M15)",
+          "bars_detail": "last completed bar opened 96048281s ago (limit 1860s for M15)",
           "broker_company": "MetaQuotes Ltd.",
           "broker_server": "Sim-Demo",
           "broker_symbol": "EURUSD",
           "first_bar_time": "2023-11-14T22:22:20Z",
           "freshness": "fresh",
-          "freshness_detail": "0s old (limit 120s)",
+          "freshness_detail": "1s old (limit 120s)",
           "kind": "historical_demo",
           "label": "Historical DEMO bars (not current: fresh)",
           "last_bar_time": "2023-11-14T23:11:20Z",
           "origin": "demo",
-          "quote_age_seconds": 0.491066,
-          "quote_time": "2026-11-30T14:07:43Z",
+          "quote_age_seconds": 0.830741,
+          "quote_time": "2026-11-30T15:16:00Z",
           "server_time": null,
           "session": "open",
-          "snapshot_taken_at": "2026-11-30T14:07:43.491066Z",
+          "snapshot_taken_at": "2026-11-30T15:16:00.830741Z",
           "source": "mt5-gateway",
           "threshold_seconds": 120
         },
         "retries": 0,
         "simulated": true
       },
-      "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
-      "started_at": "2026-11-30T14:07:43.498453Z",
+      "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
+      "started_at": "2026-11-30T15:16:00.837792Z",
       "state": "completed",
       "timeframe": "M15"
     }
   ],
   "broker": {
     "account": {
-      "age_seconds": 0.152366,
-      "as_of": "2026-11-30T14:07:43.480195Z",
+      "age_seconds": 0.141175,
+      "as_of": "2026-11-30T15:16:00.820792Z",
       "balance": 10000.0,
       "currency": "USD",
       "equity": 10000.0,
@@ -1427,12 +1679,12 @@
       "detail": null,
       "last": null,
       "operation": null,
-      "since": "2026-11-30T14:07:43.058834+00:00",
+      "since": "2026-11-30T15:16:00.398732+00:00",
       "started_at": null,
       "state": "idle"
     },
     "available_symbols": 2,
-    "checked_at": "2026-11-30T14:07:43.480195Z",
+    "checked_at": "2026-11-30T15:16:00.820792Z",
     "configured": true,
     "consecutive_failures": 0,
     "detail": null,
@@ -1446,8 +1698,8 @@
     "gateway_uptime_seconds": null,
     "gateway_version": null,
     "last_error_at": null,
-    "last_ok_at": "2026-11-30T14:07:43.480195Z",
-    "latency_ms": 1.392750011291355,
+    "last_ok_at": "2026-11-30T15:16:00.820792Z",
+    "latency_ms": 1.0219579562544823,
     "managed_account": {
       "active_label": null,
       "state": "not_managed",
@@ -1472,16 +1724,16 @@
         "daily_call_limit": 10,
         "default_model": "claude-opus-5-5",
         "enabled": false,
-        "id": "dc6b77c7d5ea478ba06fd6111b218b85",
+        "id": "ab4bc568b6144c23807999c64a6a847e",
         "key": {
-          "created_at": "2026-11-30T14:07:43.454128+00:00",
-          "fingerprint": "9e9002d0d3fe4deb",
+          "created_at": "2026-11-30T15:16:00.795057+00:00",
+          "fingerprint": "677cde1fd483e17a",
           "hint": "\u20260000"
         },
-        "last_checked_at": "2026-11-30T14:07:43.454978+00:00",
-        "last_success_at": "2026-11-30T14:07:43.454978+00:00",
+        "last_checked_at": "2026-11-30T15:16:00.795987+00:00",
+        "last_success_at": "2026-11-30T15:16:00.795987+00:00",
         "last_test": {
-          "at": "2026-11-30T14:07:43.454978+00:00",
+          "at": "2026-11-30T15:16:00.795987+00:00",
           "detail": "key accepted (models listed; no prompt sent)",
           "latency_ms": 85.0,
           "models": [
@@ -1496,7 +1748,7 @@
         "status": "ready",
         "status_detail": "key accepted (models listed; no prompt sent)",
         "timeout_seconds": 120,
-        "updated_at": "2026-11-30T14:07:43.455242+00:00",
+        "updated_at": "2026-11-30T15:16:00.796272+00:00",
         "version": 2
       }
     ],
@@ -1583,7 +1835,7 @@
           "analysis:claude",
           "research_generator"
         ],
-        "updated_at": "2026-11-30T14:07:43.137788+00:00",
+        "updated_at": "2026-11-30T15:16:00.474141+00:00",
         "version": 1
       },
       {
@@ -1655,7 +1907,7 @@
           "analysis:claude",
           "research_generator"
         ],
-        "updated_at": "2026-11-30T14:07:43.141210+00:00",
+        "updated_at": "2026-11-30T15:16:00.477338+00:00",
         "version": 1
       },
       {
@@ -1720,7 +1972,7 @@
         "roles": [
           "analysis:claude"
         ],
-        "updated_at": "2026-11-30T14:07:43.143588+00:00",
+        "updated_at": "2026-11-30T15:16:00.479646+00:00",
         "version": 1
       },
       {
@@ -1772,7 +2024,7 @@
         "roles": [
           "analysis:deepseek"
         ],
-        "updated_at": "2026-11-30T14:07:43.145609+00:00",
+        "updated_at": "2026-11-30T15:16:00.484625+00:00",
         "version": 1
       },
       {
@@ -1837,7 +2089,7 @@
         "roles": [
           "analysis:deepseek"
         ],
-        "updated_at": "2026-11-30T14:07:43.147374+00:00",
+        "updated_at": "2026-11-30T15:16:00.486720+00:00",
         "version": 1
       },
       {
@@ -1902,7 +2154,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-11-30T14:07:43.149301+00:00",
+        "updated_at": "2026-11-30T15:16:00.488245+00:00",
         "version": 1
       },
       {
@@ -1967,7 +2219,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-11-30T14:07:43.150929+00:00",
+        "updated_at": "2026-11-30T15:16:00.489882+00:00",
         "version": 1
       },
       {
@@ -2032,7 +2284,7 @@
         "roles": [
           "analysis:gemini"
         ],
-        "updated_at": "2026-11-30T14:07:43.152608+00:00",
+        "updated_at": "2026-11-30T15:16:00.491319+00:00",
         "version": 1
       },
       {
@@ -2097,7 +2349,7 @@
         "roles": [
           "analysis:gpt"
         ],
-        "updated_at": "2026-11-30T14:07:43.154405+00:00",
+        "updated_at": "2026-11-30T15:16:00.492802+00:00",
         "version": 1
       }
     ],
@@ -2370,7 +2622,7 @@
             },
             "style": "imported"
           },
-          "created_at": "2026-11-30T14:07:43.157944+00:00",
+          "created_at": "2026-11-30T15:16:00.495770+00:00",
           "created_by": null,
           "decided_at": null,
           "decided_by": null,
@@ -2385,7 +2637,7 @@
         "latest_version": 1,
         "live_version": 1,
         "pending_versions": [],
-        "updated_at": "2026-11-30T14:07:43.157944+00:00",
+        "updated_at": "2026-11-30T15:16:00.495770+00:00",
         "versions": 1
       }
     ],
@@ -2395,12 +2647,12 @@
         "key": "analysis-system",
         "latest_version": 1,
         "pending_versions": [],
-        "updated_at": "2026-11-30T14:07:43.156356+00:00",
+        "updated_at": "2026-11-30T15:16:00.494305+00:00",
         "versions": 1,
         "versions_list": [
           {
             "chars": 2484,
-            "created_at": "2026-11-30T14:07:43.156356+00:00",
+            "created_at": "2026-11-30T15:16:00.494305+00:00",
             "created_by": null,
             "decided_at": null,
             "decided_by": null,
@@ -2425,9 +2677,9 @@
         "profile": "current-imported",
         "version": 1
       },
-      "created_at": "2026-11-30T14:07:43.159623+00:00",
+      "created_at": "2026-11-30T15:16:00.497170+00:00",
       "created_by": null,
-      "decided_at": "2026-11-30T14:07:43.161058+00:00",
+      "decided_at": "2026-11-30T15:16:00.498654+00:00",
       "decided_by": null,
       "key": "live",
       "kind": "ai_profile_selection",
@@ -2544,21 +2796,21 @@
     "accounts": [
       {
         "account_kind": null,
-        "id": "e7ee6ace537540a7b253cfbeb884fcee",
+        "id": "11991ebad17643ad901d246f25fcc2ce",
         "is_active": false,
         "label": "Demo main",
         "last_checked_at": null,
         "last_success_at": null,
         "login_masked": "*****678",
         "password": {
-          "created_at": "2026-11-30T14:07:43.456438+00:00",
-          "fingerprint": "01e5bb047c0bbcbf"
+          "created_at": "2026-11-30T15:16:00.797824+00:00",
+          "fingerprint": "a7bd7b24b343392a"
         },
         "server": "MetaQuotes-Demo",
         "server_allowed": true,
         "status": "untested",
         "status_detail": null,
-        "updated_at": "2026-11-30T14:07:43.457203+00:00",
+        "updated_at": "2026-11-30T15:16:00.798766+00:00",
         "version": 1
       }
     ],
@@ -2575,7 +2827,7 @@
       "detail": null,
       "last": null,
       "operation": null,
-      "since": "2026-11-30T14:07:43.058834+00:00",
+      "since": "2026-11-30T15:16:00.398732+00:00",
       "started_at": null,
       "state": "idle"
     }
@@ -2589,7 +2841,7 @@
             "key": "claude.claude-fable-5-2",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T14:07:43.137788+00:00",
+            "updated_at": "2026-11-30T15:16:00.474141+00:00",
             "versions": 1
           },
           {
@@ -2597,7 +2849,7 @@
             "key": "claude.claude-opus-5-5",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T14:07:43.141210+00:00",
+            "updated_at": "2026-11-30T15:16:00.477338+00:00",
             "versions": 1
           },
           {
@@ -2605,7 +2857,7 @@
             "key": "claude.claude-sonnet-5-5",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T14:07:43.143588+00:00",
+            "updated_at": "2026-11-30T15:16:00.479646+00:00",
             "versions": 1
           },
           {
@@ -2613,7 +2865,7 @@
             "key": "deepseek.deepseek-ai_deepseek-v3.2",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T14:07:43.145609+00:00",
+            "updated_at": "2026-11-30T15:16:00.484625+00:00",
             "versions": 1
           },
           {
@@ -2621,7 +2873,7 @@
             "key": "deepseek.deepseek-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T14:07:43.147374+00:00",
+            "updated_at": "2026-11-30T15:16:00.486720+00:00",
             "versions": 1
           },
           {
@@ -2629,7 +2881,7 @@
             "key": "gemini.gemini-2.5-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T14:07:43.149301+00:00",
+            "updated_at": "2026-11-30T15:16:00.488245+00:00",
             "versions": 1
           },
           {
@@ -2637,7 +2889,7 @@
             "key": "gemini.gemini-3.8-flash",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T14:07:43.150929+00:00",
+            "updated_at": "2026-11-30T15:16:00.489882+00:00",
             "versions": 1
           },
           {
@@ -2645,7 +2897,7 @@
             "key": "gemini.gemini-4-hydrogen",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T14:07:43.152608+00:00",
+            "updated_at": "2026-11-30T15:16:00.491319+00:00",
             "versions": 1
           },
           {
@@ -2653,7 +2905,7 @@
             "key": "gpt.gpt-6.1-terra",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T14:07:43.154405+00:00",
+            "updated_at": "2026-11-30T15:16:00.492802+00:00",
             "versions": 1
           }
         ],
@@ -2668,7 +2920,7 @@
             "key": "current-imported",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T14:07:43.157944+00:00",
+            "updated_at": "2026-11-30T15:16:00.495770+00:00",
             "versions": 1
           }
         ],
@@ -2683,7 +2935,7 @@
             "key": "live",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T14:07:43.159623+00:00",
+            "updated_at": "2026-11-30T15:16:00.497170+00:00",
             "versions": 1
           }
         ],
@@ -2698,7 +2950,7 @@
             "key": "analysis-system",
             "latest_version": 1,
             "pending_versions": [],
-            "updated_at": "2026-11-30T14:07:43.156356+00:00",
+            "updated_at": "2026-11-30T15:16:00.494305+00:00",
             "versions": 1
           }
         ],
@@ -2729,46 +2981,6 @@
   "crypto/BTCUSDT/bars": {
     "available": true,
     "bars": [
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-11-28T12:00:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-11-28T12:15:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-11-28T12:30:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-11-28T12:45:00Z"
-      },
-      {
-        "close": 60300.0,
-        "high": 60360.3,
-        "low": 60239.7,
-        "open": 60300.0,
-        "tick_volume": 12.5,
-        "time": "2026-11-28T13:00:00Z"
-      },
       {
         "close": 60300.0,
         "high": 60360.3,
@@ -4328,6 +4540,46 @@
         "open": 60300.0,
         "tick_volume": 12.5,
         "time": "2026-11-30T13:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-11-30T14:00:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-11-30T14:15:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-11-30T14:30:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-11-30T14:45:00Z"
+      },
+      {
+        "close": 60300.0,
+        "high": 60360.3,
+        "low": 60239.7,
+        "open": 60300.0,
+        "tick_volume": 12.5,
+        "time": "2026-11-30T15:00:00Z"
       }
     ],
     "broker_symbol": "BTCUSDT",
@@ -4338,7 +4590,7 @@
       "low": 60239.7,
       "open": 60300.0,
       "tick_volume": 12.5,
-      "time": "2026-11-30T14:00:00Z"
+      "time": "2026-11-30T15:15:00Z"
     },
     "instrument": "BTCUSDT",
     "origin": "market",
@@ -4347,7 +4599,7 @@
   },
   "crypto/health": {
     "candles_stored": 1998,
-    "checked_at": "2026-11-30T14:07:43.249012Z",
+    "checked_at": "2026-11-30T15:16:00.589123Z",
     "clock_skew_ms": 0,
     "conflicts": 0,
     "deferred": null,
@@ -4366,7 +4618,7 @@
     },
     "host": "data-api.binance.vision",
     "invalid_rows": 0,
-    "last_success_at": "2026-11-30T14:07:43.249012Z",
+    "last_success_at": "2026-11-30T15:16:00.589123Z",
     "latency_ms": 1.2,
     "next_attempt_at": null,
     "rate_limit": {
@@ -4388,19 +4640,19 @@
       "bid": 60300.0,
       "engine": "binance_spot",
       "freshness": {
-        "age_seconds": 0.491968,
+        "age_seconds": 0.466442,
         "detail": "0s old (limit 300s)",
         "reason": "ok",
         "session": "always_open",
         "state": "fresh",
         "threshold_seconds": 300
       },
-      "last_closed_candle": "2026-11-30T13:45:00Z",
+      "last_closed_candle": "2026-11-30T15:00:00Z",
       "min_notional": 5.0,
       "open_gaps": 0,
       "origin": "market",
       "quote_asset": "USDT",
-      "quote_time": "2026-11-30T14:07:43.252712Z",
+      "quote_time": "2026-11-30T15:16:00.592658Z",
       "status": "TRADING",
       "step_size": 1e-05,
       "symbol": "BTCUSDT",
@@ -4415,19 +4667,19 @@
       "bid": 2350.0,
       "engine": "binance_spot",
       "freshness": {
-        "age_seconds": 0.492065,
+        "age_seconds": 0.466503,
         "detail": "0s old (limit 300s)",
         "reason": "ok",
         "session": "always_open",
         "state": "fresh",
         "threshold_seconds": 300
       },
-      "last_closed_candle": "2026-11-30T13:45:00Z",
+      "last_closed_candle": "2026-11-30T15:00:00Z",
       "min_notional": 5.0,
       "open_gaps": 0,
       "origin": "market",
       "quote_asset": "USDT",
-      "quote_time": "2026-11-30T14:07:43.252712Z",
+      "quote_time": "2026-11-30T15:16:00.592658Z",
       "status": "TRADING",
       "step_size": 1e-05,
       "symbol": "ETHUSDT",
@@ -4548,7 +4800,7 @@
         "atr": 120.60000000000582,
         "close": 60300.0,
         "day": "2026-11-29",
-        "decided_at": "2026-11-30T14:07:43.415076+00:00",
+        "decided_at": "2026-11-30T15:16:00.756444+00:00",
         "last_flat_day": "2026-11-29",
         "ledgers": {
           "binance_rule": "flat",
@@ -4563,7 +4815,7 @@
         "atr": 4.699999999999818,
         "close": 2350.0,
         "day": "2026-11-29",
-        "decided_at": "2026-11-30T14:07:43.415076+00:00",
+        "decided_at": "2026-11-30T15:16:00.756444+00:00",
         "last_flat_day": "2026-11-29",
         "ledgers": {
           "binance_rule": "flat",
@@ -4577,29 +4829,29 @@
     }
   },
   "crypto/ticks": {
-    "observed_at": "2026-11-30T14:07:43.747557Z",
+    "observed_at": "2026-11-30T15:16:01.061287Z",
     "origin": "market",
     "state": "connected",
     "ticks": [
       {
-        "age_seconds": 0.495,
+        "age_seconds": 0.469,
         "ask": 60300.01,
         "available": true,
         "bid": 60300.0,
         "broker_symbol": "BTCUSDT",
         "detail": null,
         "instrument": "BTCUSDT",
-        "time": "2026-11-30T14:07:43.252712Z"
+        "time": "2026-11-30T15:16:00.592658Z"
       },
       {
-        "age_seconds": 0.495,
+        "age_seconds": 0.469,
         "ask": 2350.01,
         "available": true,
         "bid": 2350.0,
         "broker_symbol": "ETHUSDT",
         "detail": null,
         "instrument": "ETHUSDT",
-        "time": "2026-11-30T14:07:43.252712Z"
+        "time": "2026-11-30T15:16:00.592658Z"
       }
     ]
   },
@@ -4608,15 +4860,15 @@
       "category": "analysis",
       "code": "analysis_completed",
       "details": {
-        "request_id": "9d6333ddba6f4ceeb90e1279c164af33",
-        "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+        "request_id": "b0beab797a7b4fc6b512ee212b60604a",
+        "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
         "simulated": true
       },
       "id": 8,
       "message": "SIMULATED offline_simulation analysis of EURUSD M15: completed (2 ok, 0 failed) in 0.0s",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-30T14:07:43.521206Z"
+      "ts": "2026-11-30T15:16:00.858930Z"
     },
     {
       "category": "analysis",
@@ -4627,13 +4879,13 @@
           "claude"
         ],
         "paid_calls": 0,
-        "request_id": "9d6333ddba6f4ceeb90e1279c164af33"
+        "request_id": "b0beab797a7b4fc6b512ee212b60604a"
       },
       "id": 7,
       "message": "offline_simulation analysis of EURUSD M15 requested (2 agent(s))",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-30T14:07:43.497552Z"
+      "ts": "2026-11-30T15:16:00.837066Z"
     },
     {
       "category": "broker",
@@ -4650,7 +4902,7 @@
       "message": "gateway diagnostics: all passed",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-30T14:07:43.484621Z"
+      "ts": "2026-11-30T15:16:00.824456Z"
     },
     {
       "category": "broker",
@@ -4663,7 +4915,7 @@
       "message": "MT5 gateway is connected",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-30T14:07:43.482692Z"
+      "ts": "2026-11-30T15:16:00.822738Z"
     },
     {
       "category": "ingest",
@@ -4676,7 +4928,7 @@
       "message": "ingested 2 cycle file(s)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-30T14:07:43.467613Z"
+      "ts": "2026-11-30T15:16:00.808214Z"
     },
     {
       "category": "analysis",
@@ -4691,7 +4943,7 @@
       "message": "ETHUSDT D1 2026-11-29: 0/12 rules long -> FLAT",
       "severity": "info",
       "source": "crypto-strategy",
-      "ts": "2026-11-30T14:07:43.450124Z"
+      "ts": "2026-11-30T15:16:00.791246Z"
     },
     {
       "category": "analysis",
@@ -4706,7 +4958,7 @@
       "message": "BTCUSDT D1 2026-11-29: 0/12 rules long -> FLAT",
       "severity": "info",
       "source": "crypto-strategy",
-      "ts": "2026-11-30T14:07:43.434260Z"
+      "ts": "2026-11-30T15:16:00.775454Z"
     },
     {
       "category": "system",
@@ -4723,7 +4975,7 @@
       "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
       "severity": "info",
       "source": "maq-api",
-      "ts": "2026-11-30T14:07:43.182269Z"
+      "ts": "2026-11-30T15:16:00.521575Z"
     }
   ],
   "events/engine": {
@@ -4740,7 +4992,7 @@
   },
   "factory/cost-profile": {
     "by_hour": {
-      "14": {
+      "15": {
         "max": 0.35,
         "median": 0.35,
         "n": 1,
@@ -4775,8 +5027,8 @@
     "weekdays": [
       0
     ],
-    "window_end": "2026-11-30T14:07:43+00:00",
-    "window_start": "2026-11-30T14:07:43+00:00"
+    "window_end": "2026-11-30T15:16:00+00:00",
+    "window_start": "2026-11-30T15:16:00+00:00"
   },
   "factory/cost-profiles": [],
   "factory/lab": {
@@ -5034,7 +5286,7 @@
       "agreement_ratio": 0.5,
       "average_confidence": 0.7,
       "consensus_basis": "independent_providers",
-      "created_at": "2026-11-30T14:07:43.491066Z",
+      "created_at": "2026-11-30T15:16:00.830741Z",
       "details": {
         "counts": {
           "BUY": 2,
@@ -5070,11 +5322,11 @@
         }
       },
       "directional_score": 0.5,
-      "id": "b381a745108144b7ac8ea75d822a07bd",
+      "id": "84eae948172b4ec09a958eee6db45476",
       "instrument": "EURUSD",
       "regime": "trending_up",
       "regime_ok": true,
-      "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+      "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
       "simulated": false
     },
     {
@@ -5082,18 +5334,18 @@
       "agreement_ratio": 0.75,
       "average_confidence": 0.65,
       "consensus_basis": "independent_providers",
-      "created_at": "2026-11-30T14:07:43Z",
+      "created_at": "2026-11-30T15:16:00Z",
       "details": {
         "counts": {
           "BUY": 3
         }
       },
       "directional_score": 0.6,
-      "id": "c62a813c73f54fca8424772b014fa5a0",
+      "id": "fbb165a7866f4a73944e5cdf4c477fac",
       "instrument": "EURUSD",
       "regime": "trending_up",
       "regime_ok": true,
-      "run_id": "11efcd7bbb6b4962a5d64761da0cee46",
+      "run_id": "b82eca8d16fb43638857fbcb4aa4ac4f",
       "simulated": false
     },
     {
@@ -5101,18 +5353,18 @@
       "agreement_ratio": 0.75,
       "average_confidence": 0.65,
       "consensus_basis": "independent_providers",
-      "created_at": "2026-11-30T13:52:43Z",
+      "created_at": "2026-11-30T15:01:00Z",
       "details": {
         "counts": {
           "BUY": 3
         }
       },
       "directional_score": 0.6,
-      "id": "1a7c415d0b714189b098180396697022",
+      "id": "9f8e17d1201d4c51910890d82e040ddd",
       "instrument": "XAUUSD",
       "regime": "trending_up",
       "regime_ok": true,
-      "run_id": "d46c4445095f4960bf8e03c2bfdf7097",
+      "run_id": "e56ffe16e02d4378b8ad17a077362cd9",
       "simulated": false
     }
   ],
@@ -5120,7 +5372,7 @@
     "configured": true,
     "endpoint_transport": null,
     "passed": true,
-    "ran_at": "2026-11-30T14:07:43.907881Z",
+    "ran_at": "2026-11-30T15:16:01.211537Z",
     "steps": [
       {
         "detail": "connected",
@@ -5144,7 +5396,7 @@
     "checkout_commit": null,
     "components": [
       {
-        "checked_at": "2026-11-30T14:07:43.555418Z",
+        "checked_at": "2026-11-30T15:16:00.891145Z",
         "detail": "maq-api, uptime 0s",
         "detail_msg": {
           "code": "health.backend_uptime",
@@ -5157,23 +5409,23 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-30T14:07:43.555418Z",
+        "checked_at": "2026-11-30T15:16:00.891145Z",
         "detail": "sqlite",
         "detail_msg": null,
-        "latency_ms": 0.07095799082890153,
+        "latency_ms": 0.06983295315876603,
         "name": "database",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-30T14:07:43.480195Z",
+        "checked_at": "2026-11-30T15:16:00.820792Z",
         "detail": null,
         "detail_msg": null,
-        "latency_ms": 1.392750011291355,
+        "latency_ms": 1.0219579562544823,
         "name": "mt5_gateway",
         "state": "connected"
       },
       {
-        "checked_at": "2026-11-30T14:07:43.555418Z",
+        "checked_at": "2026-11-30T15:16:00.891145Z",
         "detail": "config/ is valid",
         "detail_msg": {
           "code": "health.config_valid",
@@ -5186,7 +5438,7 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-30T14:07:43.555418Z",
+        "checked_at": "2026-11-30T15:16:00.891145Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "detail_msg": {
           "code": "health.execution_disabled",
@@ -5220,9 +5472,9 @@
       ]
     },
     "git_commit": null,
-    "last_ingest_at": "2026-11-30T14:07:43.477064Z",
-    "last_simulated_analysis_at": "2026-11-30T14:07:43.491066Z",
-    "last_successful_analysis_at": "2026-11-30T14:07:43Z",
+    "last_ingest_at": "2026-11-30T15:16:00.818195Z",
+    "last_simulated_analysis_at": "2026-11-30T15:16:00.830741Z",
+    "last_successful_analysis_at": "2026-11-30T15:16:00Z",
     "providers": [
       {
         "agent_id": "gpt",
@@ -5302,9 +5554,9 @@
     "restart_required": null,
     "schema_head": "0017_scheduler_context",
     "schema_revision": "0017_scheduler_context",
-    "started_at": "2026-11-30T14:07:43.038964Z",
+    "started_at": "2026-11-30T15:16:00.377684Z",
     "status": "ok",
-    "uptime_seconds": 0.516452,
+    "uptime_seconds": 0.513459,
     "version": "0.1.0"
   },
   "instruments/analysed": [
@@ -5315,7 +5567,7 @@
     "broker_state": "connected",
     "instruments": [
       {
-        "age_seconds": 0.636169,
+        "age_seconds": 0.96482,
         "ask": 2650.45,
         "bid": 2650.1,
         "broker_symbol": "XAUUSD",
@@ -5325,15 +5577,15 @@
         "freshness_reason": "ok",
         "instrument": "XAUUSD",
         "next_open_at": null,
-        "observed_at": "2026-11-30T14:07:43.480195Z",
+        "observed_at": "2026-11-30T15:16:00.820792Z",
         "origin": "demo",
-        "quote_time": "2026-11-30T14:07:43Z",
+        "quote_time": "2026-11-30T15:16:00Z",
         "session": "open",
         "spread": 0.35,
         "threshold_seconds": 120
       },
       {
-        "age_seconds": 0.636236,
+        "age_seconds": 0.964879,
         "ask": 1.08512,
         "bid": 1.085,
         "broker_symbol": "EURUSD",
@@ -5343,9 +5595,9 @@
         "freshness_reason": "ok",
         "instrument": "EURUSD",
         "next_open_at": null,
-        "observed_at": "2026-11-30T14:07:43.480195Z",
+        "observed_at": "2026-11-30T15:16:00.820792Z",
         "origin": "demo",
-        "quote_time": "2026-11-30T14:07:43Z",
+        "quote_time": "2026-11-30T15:16:00Z",
         "session": "open",
         "spread": 0.00012,
         "threshold_seconds": 120
@@ -5961,8 +6213,8 @@
       "broker_server": "Sim-Demo",
       "data_origin": "demo",
       "instrument": "EURUSD",
-      "observed_at": "2026-11-30T14:07:43.480195Z",
-      "quote_time": "2026-11-30T14:07:43Z",
+      "observed_at": "2026-11-30T15:16:00.820792Z",
+      "quote_time": "2026-11-30T15:16:00Z",
       "source": "mt5-gateway"
     }
   ],
@@ -6113,29 +6365,29 @@
     }
   ],
   "market/ticks": {
-    "observed_at": "2026-11-30T14:07:43.647333Z",
+    "observed_at": "2026-11-30T15:16:00.973851Z",
     "origin": "demo",
     "state": "connected",
     "ticks": [
       {
-        "age_seconds": 0.647,
+        "age_seconds": 0.974,
         "ask": 2650.45,
         "available": true,
         "bid": 2650.1,
         "broker_symbol": "XAUUSD",
         "detail": null,
         "instrument": "XAUUSD",
-        "time": "2026-11-30T14:07:43Z"
+        "time": "2026-11-30T15:16:00Z"
       },
       {
-        "age_seconds": 0.647,
+        "age_seconds": 0.974,
         "ask": 1.08512,
         "available": true,
         "bid": 1.085,
         "broker_symbol": "EURUSD",
         "detail": null,
         "instrument": "EURUSD",
-        "time": "2026-11-30T14:07:43Z"
+        "time": "2026-11-30T15:16:00Z"
       },
       {
         "age_seconds": null,
@@ -6212,8 +6464,8 @@
     },
     "broker": {
       "account": {
-        "age_seconds": 0.06898,
-        "as_of": "2026-11-30T14:07:43.480195Z",
+        "age_seconds": 0.0643,
+        "as_of": "2026-11-30T15:16:00.820792Z",
         "balance": 10000.0,
         "currency": "USD",
         "equity": 10000.0,
@@ -6232,12 +6484,12 @@
         "detail": null,
         "last": null,
         "operation": null,
-        "since": "2026-11-30T14:07:43.058834+00:00",
+        "since": "2026-11-30T15:16:00.398732+00:00",
         "started_at": null,
         "state": "idle"
       },
       "available_symbols": 2,
-      "checked_at": "2026-11-30T14:07:43.480195Z",
+      "checked_at": "2026-11-30T15:16:00.820792Z",
       "configured": true,
       "consecutive_failures": 0,
       "detail": null,
@@ -6251,8 +6503,8 @@
       "gateway_uptime_seconds": null,
       "gateway_version": null,
       "last_error_at": null,
-      "last_ok_at": "2026-11-30T14:07:43.480195Z",
-      "latency_ms": 1.392750011291355,
+      "last_ok_at": "2026-11-30T15:16:00.820792Z",
+      "latency_ms": 1.0219579562544823,
       "managed_account": {
         "active_label": null,
         "state": "not_managed",
@@ -6289,7 +6541,7 @@
         "paper simulation never calls the MT5 executor"
       ]
     },
-    "generated_at": "2026-11-30T14:07:43.549141Z",
+    "generated_at": "2026-11-30T15:16:00.885066Z",
     "kill_switch": {
       "engaged": false,
       "engaged_at": null,
@@ -6303,7 +6555,7 @@
       "agreement_ratio": 0.5,
       "average_confidence": 0.7,
       "consensus_basis": "simulated_agents_not_independent",
-      "created_at": "2026-11-30T14:07:43.491066Z",
+      "created_at": "2026-11-30T15:16:00.830741Z",
       "details": {
         "counts": {
           "BUY": 2,
@@ -6339,11 +6591,11 @@
         }
       },
       "directional_score": 0.5,
-      "id": "b381a745108144b7ac8ea75d822a07bd",
+      "id": "84eae948172b4ec09a958eee6db45476",
       "instrument": "EURUSD",
       "regime": "trending_up",
       "regime_ok": true,
-      "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+      "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
       "simulated": true
     },
     "latest_signal": {
@@ -6354,15 +6606,15 @@
           "confidence": 0.74,
           "confidence_basis": "simulated_heuristic",
           "cost_usd": null,
-          "created_at": "2026-11-30T14:07:43.508387Z",
+          "created_at": "2026-11-30T15:16:00.846692Z",
           "error": null,
-          "id": "d1776a593ce84b298b5edc6e8d5b063d",
+          "id": "94fe2873d4484aa0bebd334af89d5b5b",
           "instrument": "EURUSD",
-          "latency_ms": 0.4,
+          "latency_ms": 0.3,
           "model": "simulated-claude",
           "rationale": "SIMULATED offline analysis (claude): momentum +0.1469%. Heuristic confidence, not a model estimate.",
           "regime": "trending_up",
-          "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+          "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
           "simulated": true,
           "status": "ok",
           "stop_loss_pips": 25.0,
@@ -6376,15 +6628,15 @@
           "confidence": 0.66,
           "confidence_basis": "simulated_heuristic",
           "cost_usd": null,
-          "created_at": "2026-11-30T14:07:43.506252Z",
+          "created_at": "2026-11-30T15:16:00.844863Z",
           "error": null,
-          "id": "89c85f9f61394813b02e91d9b6a7679c",
+          "id": "79ce21789d3b437894d6769e8c0fced8",
           "instrument": "EURUSD",
-          "latency_ms": 0.3,
+          "latency_ms": 0.4,
           "model": "simulated-gpt",
           "rationale": "SIMULATED offline analysis (gpt): momentum +0.1069%. Heuristic confidence, not a model estimate.",
           "regime": "trending_up",
-          "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+          "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
           "simulated": true,
           "status": "ok",
           "stop_loss_pips": 25.0,
@@ -6394,7 +6646,7 @@
         }
       ],
       "confidence": 0.7,
-      "created_at": "2026-11-30T14:07:43.491066Z",
+      "created_at": "2026-11-30T15:16:00.830741Z",
       "data_origin": "demo",
       "execution_permitted": false,
       "execution_status": null,
@@ -6404,7 +6656,7 @@
         "agreement_ratio": 0.5,
         "average_confidence": 0.7,
         "consensus_basis": "simulated_agents_not_independent",
-        "created_at": "2026-11-30T14:07:43.491066Z",
+        "created_at": "2026-11-30T15:16:00.830741Z",
         "details": {
           "counts": {
             "BUY": 2,
@@ -6440,14 +6692,14 @@
           }
         },
         "directional_score": 0.5,
-        "id": "b381a745108144b7ac8ea75d822a07bd",
+        "id": "84eae948172b4ec09a958eee6db45476",
         "instrument": "EURUSD",
         "regime": "trending_up",
         "regime_ok": true,
-        "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+        "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
         "simulated": true
       },
-      "id": "c53dc60944074352bd3a19c4ac44a855",
+      "id": "dadbe8e793774efa88ec38bf3842f087",
       "instrument": "EURUSD",
       "lifecycle": {
         "stages": [
@@ -6480,7 +6732,7 @@
       },
       "research_action": "BUY",
       "risk_outcome": "approved",
-      "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+      "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
       "simulated": true,
       "trading_decision": null,
       "warnings": null
@@ -6495,7 +6747,7 @@
           "balance": 10012.5,
           "data_origin": "paper",
           "equity": 10020.0,
-          "ts": "2026-11-30T14:07:43Z"
+          "ts": "2026-11-30T15:16:00Z"
         }
       ],
       "initial_balance": 10000.0,
@@ -6509,7 +6761,7 @@
           "exit_price": null,
           "id": "paper:2",
           "instrument": "EURUSD",
-          "opened_at": "2026-11-30T14:07:43Z",
+          "opened_at": "2026-11-30T15:16:00Z",
           "profit": null,
           "side": "BUY",
           "status": "open",
@@ -6523,13 +6775,13 @@
       "recent_closed": [
         {
           "close_reason": "take_profit",
-          "closed_at": "2026-11-30T14:07:43Z",
+          "closed_at": "2026-11-30T15:16:00Z",
           "data_origin": "paper",
           "entry_price": 2650.0,
           "exit_price": 2637.5,
           "id": "paper:1",
           "instrument": "XAUUSD",
-          "opened_at": "2026-11-30T14:07:43Z",
+          "opened_at": "2026-11-30T15:16:00Z",
           "profit": 12.5,
           "side": "SELL",
           "status": "closed",
@@ -6539,22 +6791,22 @@
         }
       ],
       "source": "paper_state.json",
-      "updated_at": "2026-11-30T14:07:43Z"
+      "updated_at": "2026-11-30T15:16:00Z"
     },
     "recent_activity": [
       {
         "category": "analysis",
         "code": "analysis_completed",
         "details": {
-          "request_id": "9d6333ddba6f4ceeb90e1279c164af33",
-          "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+          "request_id": "b0beab797a7b4fc6b512ee212b60604a",
+          "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
           "simulated": true
         },
         "id": 8,
         "message": "SIMULATED offline_simulation analysis of EURUSD M15: completed (2 ok, 0 failed) in 0.0s",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-30T14:07:43.521206Z"
+        "ts": "2026-11-30T15:16:00.858930Z"
       },
       {
         "category": "analysis",
@@ -6565,13 +6817,13 @@
             "claude"
           ],
           "paid_calls": 0,
-          "request_id": "9d6333ddba6f4ceeb90e1279c164af33"
+          "request_id": "b0beab797a7b4fc6b512ee212b60604a"
         },
         "id": 7,
         "message": "offline_simulation analysis of EURUSD M15 requested (2 agent(s))",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-30T14:07:43.497552Z"
+        "ts": "2026-11-30T15:16:00.837066Z"
       },
       {
         "category": "broker",
@@ -6588,7 +6840,7 @@
         "message": "gateway diagnostics: all passed",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-30T14:07:43.484621Z"
+        "ts": "2026-11-30T15:16:00.824456Z"
       },
       {
         "category": "broker",
@@ -6601,7 +6853,7 @@
         "message": "MT5 gateway is connected",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-30T14:07:43.482692Z"
+        "ts": "2026-11-30T15:16:00.822738Z"
       },
       {
         "category": "ingest",
@@ -6614,7 +6866,7 @@
         "message": "ingested 2 cycle file(s)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-30T14:07:43.467613Z"
+        "ts": "2026-11-30T15:16:00.808214Z"
       },
       {
         "category": "analysis",
@@ -6629,7 +6881,7 @@
         "message": "ETHUSDT D1 2026-11-29: 0/12 rules long -> FLAT",
         "severity": "info",
         "source": "crypto-strategy",
-        "ts": "2026-11-30T14:07:43.450124Z"
+        "ts": "2026-11-30T15:16:00.791246Z"
       },
       {
         "category": "analysis",
@@ -6644,7 +6896,7 @@
         "message": "BTCUSDT D1 2026-11-29: 0/12 rules long -> FLAT",
         "severity": "info",
         "source": "crypto-strategy",
-        "ts": "2026-11-30T14:07:43.434260Z"
+        "ts": "2026-11-30T15:16:00.775454Z"
       },
       {
         "category": "system",
@@ -6661,13 +6913,13 @@
         "message": "maq-api 0.1.0+unknown started (monitoring and analysis only, execution DISABLED)",
         "severity": "info",
         "source": "maq-api",
-        "ts": "2026-11-30T14:07:43.182269Z"
+        "ts": "2026-11-30T15:16:00.521575Z"
       }
     ],
     "risk_status": "enforced",
     "services": [
       {
-        "checked_at": "2026-11-30T14:07:43.548213Z",
+        "checked_at": "2026-11-30T15:16:00.884567Z",
         "detail": "maq-api, uptime 0s",
         "detail_msg": {
           "code": "health.backend_uptime",
@@ -6680,23 +6932,23 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-30T14:07:43.548213Z",
+        "checked_at": "2026-11-30T15:16:00.884567Z",
         "detail": "sqlite",
         "detail_msg": null,
-        "latency_ms": 0.10220904368907213,
+        "latency_ms": 0.08583301678299904,
         "name": "database",
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-30T14:07:43.480195Z",
+        "checked_at": "2026-11-30T15:16:00.820792Z",
         "detail": null,
         "detail_msg": null,
-        "latency_ms": 1.392750011291355,
+        "latency_ms": 1.0219579562544823,
         "name": "mt5_gateway",
         "state": "connected"
       },
       {
-        "checked_at": "2026-11-30T14:07:43.548213Z",
+        "checked_at": "2026-11-30T15:16:00.884567Z",
         "detail": "config/ is valid",
         "detail_msg": {
           "code": "health.config_valid",
@@ -6709,7 +6961,7 @@
         "state": "ok"
       },
       {
-        "checked_at": "2026-11-30T14:07:43.548213Z",
+        "checked_at": "2026-11-30T15:16:00.884567Z",
         "detail": "DISABLED: broker writes are locked in code (Phase 1)",
         "detail_msg": {
           "code": "health.execution_disabled",
@@ -6740,7 +6992,7 @@
         "balance": 10012.5,
         "data_origin": "paper",
         "equity": 10020.0,
-        "ts": "2026-11-30T14:07:43Z"
+        "ts": "2026-11-30T15:16:00Z"
       }
     ],
     "initial_balance": 10000.0,
@@ -6754,7 +7006,7 @@
         "exit_price": null,
         "id": "paper:2",
         "instrument": "EURUSD",
-        "opened_at": "2026-11-30T14:07:43Z",
+        "opened_at": "2026-11-30T15:16:00Z",
         "profit": null,
         "side": "BUY",
         "status": "open",
@@ -6768,13 +7020,13 @@
     "recent_closed": [
       {
         "close_reason": "take_profit",
-        "closed_at": "2026-11-30T14:07:43Z",
+        "closed_at": "2026-11-30T15:16:00Z",
         "data_origin": "paper",
         "entry_price": 2650.0,
         "exit_price": 2637.5,
         "id": "paper:1",
         "instrument": "XAUUSD",
-        "opened_at": "2026-11-30T14:07:43Z",
+        "opened_at": "2026-11-30T15:16:00Z",
         "profit": 12.5,
         "side": "SELL",
         "status": "closed",
@@ -6784,7 +7036,7 @@
       }
     ],
     "source": "paper_state.json",
-    "updated_at": "2026-11-30T14:07:43Z"
+    "updated_at": "2026-11-30T15:16:00Z"
   },
   "paper/signals": {
     "balance": 10000.0,
@@ -6886,52 +7138,52 @@
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-11-30T13:27:43.413528+00:00"
+        "ts": "2026-11-30T14:36:00.755106+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-11-30T13:32:43.413528+00:00"
+        "ts": "2026-11-30T14:41:00.755106+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-11-30T13:37:43.413528+00:00"
+        "ts": "2026-11-30T14:46:00.755106+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-11-30T13:42:43.413528+00:00"
+        "ts": "2026-11-30T14:51:00.755106+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-11-30T13:47:43.413528+00:00"
+        "ts": "2026-11-30T14:56:00.755106+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-11-30T13:52:43.413528+00:00"
+        "ts": "2026-11-30T15:01:00.755106+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-11-30T13:57:43.413528+00:00"
+        "ts": "2026-11-30T15:06:00.755106+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-11-30T14:02:43.413528+00:00"
+        "ts": "2026-11-30T15:11:00.755106+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-11-30T14:07:43.413528+00:00"
+        "ts": "2026-11-30T15:16:00.755106+00:00"
       },
       {
         "balance": 10000.0,
         "equity": 10000.0,
-        "ts": "2026-11-30T14:07:43.754835+00:00"
+        "ts": "2026-11-30T15:16:01.067670+00:00"
       }
     ],
     "equity_marks": [],
@@ -6945,11 +7197,11 @@
         "confidence": 0.7,
         "entry_price": 60300.01,
         "exit_price": null,
-        "expires_at": "2026-11-30T17:07:43.413528+00:00",
-        "id": "b7c7309cfcae405e8244d18a153a2391",
+        "expires_at": "2026-11-30T18:16:00.755106+00:00",
+        "id": "d2d43333d291479cbb543c0121c0ea3f",
         "instrument": "BTCUSDT",
         "last_price": 60350.0,
-        "opened_at": "2026-11-30T13:27:43.413528+00:00",
+        "opened_at": "2026-11-30T14:36:00.755106+00:00",
         "profit": -7.851033711100227,
         "risk_money": 100.0,
         "run_id": null,
@@ -7132,7 +7384,7 @@
       }
     },
     "live_daily": {
-      "as_of": "2026-11-30T14:07:43.480195+00:00",
+      "as_of": "2026-11-30T15:16:00.820792+00:00",
       "daily_loss_limit": 0.03,
       "origin": "demo",
       "pnl_today": 0,
@@ -7143,7 +7395,7 @@
     },
     "recent_decisions": [
       {
-        "created_at": "2026-11-30T14:07:43.491066Z",
+        "created_at": "2026-11-30T15:16:00.830741Z",
         "daily_stats": {
           "balance": 10000.0,
           "day": "2026-11-30",
@@ -7161,35 +7413,35 @@
           "trades_today": 0,
           "volume_today": 0
         },
-        "id": "fb37c4bce4714a79ac2c761f304f7dde",
+        "id": "99ba9602118345aa89c9c3289c45b428",
         "instrument": "EURUSD",
         "notes": {
           "notes": []
         },
         "outcome": "approved",
-        "signal_id": "c53dc60944074352bd3a19c4ac44a855"
+        "signal_id": "dadbe8e793774efa88ec38bf3842f087"
       },
       {
-        "created_at": "2026-11-30T14:07:43Z",
+        "created_at": "2026-11-30T15:16:00Z",
         "daily_stats": {
           "pnl_today": 0.0,
           "trades_today": 0
         },
-        "id": "b601a2860c22465a8b9c68b2d269ecce",
+        "id": "20066d00dfc447b9abc44012ec01b02d",
         "instrument": "EURUSD",
         "notes": {
           "notes": []
         },
         "outcome": "approved",
-        "signal_id": "e17f23d9e90b426eac3be9baa01b6043"
+        "signal_id": "1bd6aeff428d41a4aa0a515455dcad92"
       },
       {
-        "created_at": "2026-11-30T13:52:43Z",
+        "created_at": "2026-11-30T15:01:00Z",
         "daily_stats": {
           "pnl_today": 0.0,
           "trades_today": 0
         },
-        "id": "19502f83f3a444f1beb4042b59f950dd",
+        "id": "07a78706217243d4be33e29052c45aca",
         "instrument": "XAUUSD",
         "notes": {
           "notes": [
@@ -7197,7 +7449,7 @@
           ]
         },
         "outcome": "rejected",
-        "signal_id": "8d0ca2bd25944096b0b586fd7589caed"
+        "signal_id": "0e321434ebd443939de13a7832bba442"
       }
     ],
     "refused_executions": 0,
@@ -7236,15 +7488,15 @@
     "gateway": {
       "configured": true,
       "execution": null,
-      "last_ok_at": "2026-11-30T14:07:43.480195+00:00",
+      "last_ok_at": "2026-11-30T15:16:00.820792+00:00",
       "platform": null,
       "state": "connected",
       "uptime_seconds": null,
       "version": null
     },
-    "generated_at": "2026-11-30T14:07:43.688746Z",
+    "generated_at": "2026-11-30T15:16:01.005385Z",
     "restart_required": null,
-    "started_at": "2026-11-30T14:07:43.038964Z",
+    "started_at": "2026-11-30T15:16:00.377684Z",
     "timezone": {
       "api": "UTC",
       "note": "every timestamp from the API is UTC; the dashboard can show local time",
@@ -7290,7 +7542,7 @@
       "override": null,
       "warnings": []
     },
-    "uptime_seconds": 0.649782
+    "uptime_seconds": 0.627701
   },
   "scheduler": {
     "applied_profile": null,
@@ -7366,7 +7618,7 @@
         "code": "schedule_off"
       }
     ],
-    "now": "2026-11-30T14:07:43.891925+00:00",
+    "now": "2026-11-30T15:16:01.195373+00:00",
     "paid_analysis_enabled": false,
     "profiles": [
       {
@@ -7509,9 +7761,9 @@
       "days": 7,
       "instrument": null,
       "runs": 0,
-      "since": "2026-11-23T14:07:43.898640+00:00",
+      "since": "2026-11-23T15:16:01.202019+00:00",
       "truncated": false,
-      "until": "2026-11-30T14:07:43.898640+00:00"
+      "until": "2026-11-30T15:16:01.202019+00:00"
     }
   },
   "settings": {
@@ -7687,15 +7939,15 @@
             "confidence": 0.74,
             "confidence_basis": "simulated_heuristic",
             "cost_usd": null,
-            "created_at": "2026-11-30T14:07:43.508387Z",
+            "created_at": "2026-11-30T15:16:00.846692Z",
             "error": null,
-            "id": "d1776a593ce84b298b5edc6e8d5b063d",
+            "id": "94fe2873d4484aa0bebd334af89d5b5b",
             "instrument": "EURUSD",
-            "latency_ms": 0.4,
+            "latency_ms": 0.3,
             "model": "simulated-claude",
             "rationale": "SIMULATED offline analysis (claude): momentum +0.1469%. Heuristic confidence, not a model estimate.",
             "regime": "trending_up",
-            "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+            "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
             "simulated": true,
             "status": "ok",
             "stop_loss_pips": 25.0,
@@ -7709,15 +7961,15 @@
             "confidence": 0.66,
             "confidence_basis": "simulated_heuristic",
             "cost_usd": null,
-            "created_at": "2026-11-30T14:07:43.506252Z",
+            "created_at": "2026-11-30T15:16:00.844863Z",
             "error": null,
-            "id": "89c85f9f61394813b02e91d9b6a7679c",
+            "id": "79ce21789d3b437894d6769e8c0fced8",
             "instrument": "EURUSD",
-            "latency_ms": 0.3,
+            "latency_ms": 0.4,
             "model": "simulated-gpt",
             "rationale": "SIMULATED offline analysis (gpt): momentum +0.1069%. Heuristic confidence, not a model estimate.",
             "regime": "trending_up",
-            "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+            "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
             "simulated": true,
             "status": "ok",
             "stop_loss_pips": 25.0,
@@ -7727,7 +7979,7 @@
           }
         ],
         "confidence": 0.7,
-        "created_at": "2026-11-30T14:07:43.491066Z",
+        "created_at": "2026-11-30T15:16:00.830741Z",
         "data_origin": "demo",
         "execution_permitted": false,
         "execution_status": null,
@@ -7737,7 +7989,7 @@
           "agreement_ratio": 0.5,
           "average_confidence": 0.7,
           "consensus_basis": "simulated_agents_not_independent",
-          "created_at": "2026-11-30T14:07:43.491066Z",
+          "created_at": "2026-11-30T15:16:00.830741Z",
           "details": {
             "counts": {
               "BUY": 2,
@@ -7773,14 +8025,14 @@
             }
           },
           "directional_score": 0.5,
-          "id": "b381a745108144b7ac8ea75d822a07bd",
+          "id": "84eae948172b4ec09a958eee6db45476",
           "instrument": "EURUSD",
           "regime": "trending_up",
           "regime_ok": true,
-          "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+          "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
           "simulated": true
         },
-        "id": "c53dc60944074352bd3a19c4ac44a855",
+        "id": "dadbe8e793774efa88ec38bf3842f087",
         "instrument": "EURUSD",
         "lifecycle": {
           "stages": [
@@ -7813,7 +8065,7 @@
         },
         "research_action": "BUY",
         "risk_outcome": "approved",
-        "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+        "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
         "simulated": true,
         "trading_decision": null,
         "warnings": null
@@ -7828,13 +8080,13 @@
             "cost_usd": null,
             "created_at": "2026-11-14T09:00:00Z",
             "error": null,
-            "id": "af4596a4163a4c589b8e1f9e14afd1a8",
+            "id": "745c56bd704a460db9ebd5eee596ad75",
             "instrument": "EURUSD",
             "latency_ms": null,
             "model": "claude",
             "rationale": "claude sees BUY",
             "regime": "trending_up",
-            "run_id": "11efcd7bbb6b4962a5d64761da0cee46",
+            "run_id": "b82eca8d16fb43638857fbcb4aa4ac4f",
             "simulated": false,
             "status": "ok",
             "stop_loss_pips": 20.0,
@@ -7850,13 +8102,13 @@
             "cost_usd": null,
             "created_at": "2026-11-14T09:00:00Z",
             "error": null,
-            "id": "a54bf6d0e4e346b08fddcb3c80b698d3",
+            "id": "3a4c43137c4643e0a570dcde22b984b3",
             "instrument": "EURUSD",
             "latency_ms": null,
             "model": "deepseek",
             "rationale": "deepseek sees BUY",
             "regime": "trending_up",
-            "run_id": "11efcd7bbb6b4962a5d64761da0cee46",
+            "run_id": "b82eca8d16fb43638857fbcb4aa4ac4f",
             "simulated": false,
             "status": "ok",
             "stop_loss_pips": 20.0,
@@ -7870,15 +8122,15 @@
             "confidence": null,
             "confidence_basis": "model_self_reported",
             "cost_usd": null,
-            "created_at": "2026-11-30T14:07:43Z",
+            "created_at": "2026-11-30T15:16:00Z",
             "error": "CLI timed out after 180s",
-            "id": "6a10f043462f4c188e6a2cc2580c704f",
+            "id": "6d2facd0b4464cf1af9f6509558ba625",
             "instrument": "EURUSD",
             "latency_ms": null,
             "model": null,
             "rationale": null,
             "regime": null,
-            "run_id": "11efcd7bbb6b4962a5d64761da0cee46",
+            "run_id": "b82eca8d16fb43638857fbcb4aa4ac4f",
             "simulated": false,
             "status": "timeout",
             "stop_loss_pips": null,
@@ -7894,13 +8146,13 @@
             "cost_usd": null,
             "created_at": "2026-11-14T09:00:00Z",
             "error": null,
-            "id": "8e9f21b4093140698dab54d823a428b4",
+            "id": "2be26896c33b4d7ea96d7c8c3891a57e",
             "instrument": "EURUSD",
             "latency_ms": null,
             "model": "gpt",
             "rationale": "gpt sees BUY",
             "regime": "trending_up",
-            "run_id": "11efcd7bbb6b4962a5d64761da0cee46",
+            "run_id": "b82eca8d16fb43638857fbcb4aa4ac4f",
             "simulated": false,
             "status": "ok",
             "stop_loss_pips": 20.0,
@@ -7910,7 +8162,7 @@
           }
         ],
         "confidence": 0.65,
-        "created_at": "2026-11-30T14:07:43Z",
+        "created_at": "2026-11-30T15:16:00Z",
         "data_origin": "unknown",
         "execution_permitted": false,
         "execution_status": "dry_run",
@@ -7920,21 +8172,21 @@
           "agreement_ratio": 0.75,
           "average_confidence": 0.65,
           "consensus_basis": "independent_providers",
-          "created_at": "2026-11-30T14:07:43Z",
+          "created_at": "2026-11-30T15:16:00Z",
           "details": {
             "counts": {
               "BUY": 3
             }
           },
           "directional_score": 0.6,
-          "id": "c62a813c73f54fca8424772b014fa5a0",
+          "id": "fbb165a7866f4a73944e5cdf4c477fac",
           "instrument": "EURUSD",
           "regime": "trending_up",
           "regime_ok": true,
-          "run_id": "11efcd7bbb6b4962a5d64761da0cee46",
+          "run_id": "b82eca8d16fb43638857fbcb4aa4ac4f",
           "simulated": false
         },
-        "id": "e17f23d9e90b426eac3be9baa01b6043",
+        "id": "1bd6aeff428d41a4aa0a515455dcad92",
         "instrument": "EURUSD",
         "lifecycle": {
           "stages": [
@@ -7967,7 +8219,7 @@
         },
         "research_action": "BUY",
         "risk_outcome": "approved",
-        "run_id": "11efcd7bbb6b4962a5d64761da0cee46",
+        "run_id": "b82eca8d16fb43638857fbcb4aa4ac4f",
         "simulated": false,
         "trading_decision": "EXECUTE",
         "warnings": null
@@ -7982,13 +8234,13 @@
             "cost_usd": null,
             "created_at": "2026-11-14T09:00:00Z",
             "error": null,
-            "id": "fde7ed1745a04a80b23760e4329139fb",
+            "id": "19809d0ff39442ce96ee2e83ea98396a",
             "instrument": "XAUUSD",
             "latency_ms": null,
             "model": "claude",
             "rationale": "claude sees BUY",
             "regime": "trending_up",
-            "run_id": "d46c4445095f4960bf8e03c2bfdf7097",
+            "run_id": "e56ffe16e02d4378b8ad17a077362cd9",
             "simulated": false,
             "status": "ok",
             "stop_loss_pips": 20.0,
@@ -8004,13 +8256,13 @@
             "cost_usd": null,
             "created_at": "2026-11-14T09:00:00Z",
             "error": null,
-            "id": "a94e2217ae294d728bd2e20ca2fd74d3",
+            "id": "a00b3efa0fac451aaac6bf65f95feb38",
             "instrument": "XAUUSD",
             "latency_ms": null,
             "model": "deepseek",
             "rationale": "deepseek sees BUY",
             "regime": "trending_up",
-            "run_id": "d46c4445095f4960bf8e03c2bfdf7097",
+            "run_id": "e56ffe16e02d4378b8ad17a077362cd9",
             "simulated": false,
             "status": "ok",
             "stop_loss_pips": 20.0,
@@ -8024,15 +8276,15 @@
             "confidence": null,
             "confidence_basis": "model_self_reported",
             "cost_usd": null,
-            "created_at": "2026-11-30T13:52:43Z",
+            "created_at": "2026-11-30T15:01:00Z",
             "error": "CLI timed out after 180s",
-            "id": "b98e05c602a54448891ac75c4c559dce",
+            "id": "133d123da9f34b3e9b0e369c1039a322",
             "instrument": "XAUUSD",
             "latency_ms": null,
             "model": null,
             "rationale": null,
             "regime": null,
-            "run_id": "d46c4445095f4960bf8e03c2bfdf7097",
+            "run_id": "e56ffe16e02d4378b8ad17a077362cd9",
             "simulated": false,
             "status": "timeout",
             "stop_loss_pips": null,
@@ -8048,13 +8300,13 @@
             "cost_usd": null,
             "created_at": "2026-11-14T09:00:00Z",
             "error": null,
-            "id": "8ef95cd7ec924f54a4a735ee587da326",
+            "id": "b0908014ad2c4b33b82162f86b82a125",
             "instrument": "XAUUSD",
             "latency_ms": null,
             "model": "gpt",
             "rationale": "gpt sees BUY",
             "regime": "trending_up",
-            "run_id": "d46c4445095f4960bf8e03c2bfdf7097",
+            "run_id": "e56ffe16e02d4378b8ad17a077362cd9",
             "simulated": false,
             "status": "ok",
             "stop_loss_pips": 20.0,
@@ -8064,7 +8316,7 @@
           }
         ],
         "confidence": 0.65,
-        "created_at": "2026-11-30T13:52:43Z",
+        "created_at": "2026-11-30T15:01:00Z",
         "data_origin": "unknown",
         "execution_permitted": false,
         "execution_status": "dry_run",
@@ -8074,21 +8326,21 @@
           "agreement_ratio": 0.75,
           "average_confidence": 0.65,
           "consensus_basis": "independent_providers",
-          "created_at": "2026-11-30T13:52:43Z",
+          "created_at": "2026-11-30T15:01:00Z",
           "details": {
             "counts": {
               "BUY": 3
             }
           },
           "directional_score": 0.6,
-          "id": "1a7c415d0b714189b098180396697022",
+          "id": "9f8e17d1201d4c51910890d82e040ddd",
           "instrument": "XAUUSD",
           "regime": "trending_up",
           "regime_ok": true,
-          "run_id": "d46c4445095f4960bf8e03c2bfdf7097",
+          "run_id": "e56ffe16e02d4378b8ad17a077362cd9",
           "simulated": false
         },
-        "id": "8d0ca2bd25944096b0b586fd7589caed",
+        "id": "0e321434ebd443939de13a7832bba442",
         "instrument": "XAUUSD",
         "lifecycle": {
           "stages": [
@@ -8121,7 +8373,7 @@
         },
         "research_action": "BUY",
         "risk_outcome": "rejected",
-        "run_id": "d46c4445095f4960bf8e03c2bfdf7097",
+        "run_id": "e56ffe16e02d4378b8ad17a077362cd9",
         "simulated": false,
         "trading_decision": "EXECUTE",
         "warnings": {
@@ -8143,15 +8395,15 @@
         "confidence": 0.74,
         "confidence_basis": "simulated_heuristic",
         "cost_usd": null,
-        "created_at": "2026-11-30T14:07:43.508387Z",
+        "created_at": "2026-11-30T15:16:00.846692Z",
         "error": null,
-        "id": "d1776a593ce84b298b5edc6e8d5b063d",
+        "id": "94fe2873d4484aa0bebd334af89d5b5b",
         "instrument": "EURUSD",
-        "latency_ms": 0.4,
+        "latency_ms": 0.3,
         "model": "simulated-claude",
         "rationale": "SIMULATED offline analysis (claude): momentum +0.1469%. Heuristic confidence, not a model estimate.",
         "regime": "trending_up",
-        "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+        "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
         "simulated": true,
         "status": "ok",
         "stop_loss_pips": 25.0,
@@ -8165,15 +8417,15 @@
         "confidence": 0.66,
         "confidence_basis": "simulated_heuristic",
         "cost_usd": null,
-        "created_at": "2026-11-30T14:07:43.506252Z",
+        "created_at": "2026-11-30T15:16:00.844863Z",
         "error": null,
-        "id": "89c85f9f61394813b02e91d9b6a7679c",
+        "id": "79ce21789d3b437894d6769e8c0fced8",
         "instrument": "EURUSD",
-        "latency_ms": 0.3,
+        "latency_ms": 0.4,
         "model": "simulated-gpt",
         "rationale": "SIMULATED offline analysis (gpt): momentum +0.1069%. Heuristic confidence, not a model estimate.",
         "regime": "trending_up",
-        "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+        "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
         "simulated": true,
         "status": "ok",
         "stop_loss_pips": 25.0,
@@ -8183,7 +8435,7 @@
       }
     ],
     "confidence": 0.7,
-    "created_at": "2026-11-30T14:07:43.491066Z",
+    "created_at": "2026-11-30T15:16:00.830741Z",
     "data_origin": "demo",
     "execution_permitted": false,
     "execution_status": null,
@@ -8193,7 +8445,7 @@
       "agreement_ratio": 0.5,
       "average_confidence": 0.7,
       "consensus_basis": "simulated_agents_not_independent",
-      "created_at": "2026-11-30T14:07:43.491066Z",
+      "created_at": "2026-11-30T15:16:00.830741Z",
       "details": {
         "counts": {
           "BUY": 2,
@@ -8229,14 +8481,14 @@
         }
       },
       "directional_score": 0.5,
-      "id": "b381a745108144b7ac8ea75d822a07bd",
+      "id": "84eae948172b4ec09a958eee6db45476",
       "instrument": "EURUSD",
       "regime": "trending_up",
       "regime_ok": true,
-      "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+      "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
       "simulated": true
     },
-    "id": "c53dc60944074352bd3a19c4ac44a855",
+    "id": "dadbe8e793774efa88ec38bf3842f087",
     "instrument": "EURUSD",
     "lifecycle": {
       "stages": [
@@ -8269,7 +8521,7 @@
     },
     "research_action": "BUY",
     "risk_outcome": "approved",
-    "run_id": "e34e67a1cb5940e48d9e5ef8aef5687a",
+    "run_id": "5ba8e3b6089e4c83be61c4ff2d9dad85",
     "simulated": true,
     "trading_decision": null,
     "warnings": null

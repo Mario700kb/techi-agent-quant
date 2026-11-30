@@ -1,0 +1,256 @@
+import { useQuery } from "@tanstack/react-query";
+import { Download } from "lucide-react";
+import { type ReactNode, useState } from "react";
+import { api } from "../api/client";
+import { useRefresh } from "../api/hooks";
+import type { AiDiagnostics, DiagOutcome } from "../api/types";
+import { Badge, Card, DataTable, Grid, KeyValue, Notice, PageHeader, QueryView, Stat, Timestamp } from "../components/ui";
+import { DASH, formatLatency, formatMoney, formatNumber, formatPercent, formatSigned } from "../lib/format";
+import { useT } from "../lib/i18n";
+
+// A7: read-only diagnostics of the AI agents, their consensus and the PAPER trade plans, computed by the API from
+// recorded outcomes only (no replay, no live change).
+const WINDOWS: Array<{ label: string; days: number | null }> = [
+  { label: "All recorded", days: null },
+  { label: "Last 90 days", days: 90 },
+  { label: "Last 30 days", days: 30 },
+  { label: "Last 7 days", days: 7 },
+];
+const REASONS: Record<string, string> = {
+  take_profit: "Take profit",
+  stop_loss: "Stop loss",
+  expired: "Time limit",
+  opposite_signal: "Opposite signal",
+  kill_switch: "Kill switch",
+  signal: "Signal",
+};
+
+const r = (value: number | null | undefined) => (value === null || value === undefined ? DASH : `${formatSigned(value, 2)} R`);
+const pct = (value: number | null | undefined) => formatPercent(value, 1);
+
+function since(days: number | null): string | undefined {
+  if (days === null) return undefined;
+  return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+}
+
+function SampleBadge({ ok }: { ok: boolean }) {
+  const t = useT();
+  return ok ? null : <Badge tone="warn" title={t("Fewer than 30 decided trades: the rate is not yet meaningful.")}>{t("Small sample")}</Badge>;
+}
+
+function outcomeColumns<T extends DiagOutcome>(first: { key: string; header: string; cell: (row: T) => ReactNode }) {
+  return [
+    first,
+    { key: "trades", header: "Trades", align: "right" as const, cell: (row: T) => row.trades },
+    { key: "win_rate", header: "Win rate", align: "right" as const, cell: (row: T) => pct(row.win_rate) },
+    { key: "avg_r", header: "Average R", align: "right" as const, cell: (row: T) => r(row.avg_r) },
+    { key: "total_r", header: "Total R", align: "right" as const, cell: (row: T) => r(row.total_r) },
+  ];
+}
+
+export function DiagnosticsPage() {
+  const t = useT();
+  const refresh = useRefresh();
+  const [period, setPeriod] = useState<number | null>(null);
+  const query = useQuery({
+    queryKey: ["ai-diagnostics", period],
+    queryFn: () => api.aiDiagnostics(since(period)),
+    refetchInterval: refresh,
+  });
+  return (
+    <>
+      <PageHeader
+        title="AI Diagnostics"
+        description="How each AI agent, the consensus and the PAPER trade plans performed, measured in R on recorded AI-signal PAPER outcomes."
+        actions={
+          <>
+            <label className="text-xs text-ink-3">
+              <span className="sr-only">{t("Period")}</span>
+              <select
+                aria-label={t("Period")}
+                className="rounded-md border border-line bg-surface px-2 py-1.5 text-sm text-ink"
+                value={period ?? ""}
+                onChange={(event) => setPeriod(event.target.value ? Number(event.target.value) : null)}
+              >
+                {WINDOWS.map((w) => <option key={w.label} value={w.days ?? ""}>{t(w.label)}</option>)}
+              </select>
+            </label>
+            <a
+              className="inline-flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1.5 text-sm text-ink-2 hover:bg-surface-2"
+              href="/api/v1/ai-diagnostics/evidence"
+              download="techi-ai-evidence.json"
+            >
+              <Download size={14} aria-hidden /> {t("Evidence (JSON)")}
+            </a>
+          </>
+        }
+      />
+      <QueryView query={query}>{(view) => <DiagnosticsBody view={view} />}</QueryView>
+    </>
+  );
+}
+
+function DiagnosticsBody({ view }: { view: AiDiagnostics }) {
+  const t = useT();
+  const s = view.summary;
+  const plan = view.plan;
+  return (
+    <div className="space-y-4">
+      <Notice tone="info" title="Read only: nothing here changes a decision, a parameter or a lock">
+        {t("Computed from recorded AI-signal PAPER trades and the real analysis runs that opened them. Shadow, EA and factory records are excluded.")}
+        {view.policy.trades_in_protected_window > 0 && (
+          <> {t("{n} of these trades lie in the protected hold-out window: shown for monitoring, never used for learning or tuning until OD-07 is decided.", { n: view.policy.trades_in_protected_window })}</>
+        )}
+      </Notice>
+
+      <section aria-label={t("Outcome summary")}>
+        <Card title="Outcome summary" subtitle={view.window.last_closed_at ? <>{t("Latest close")} <Timestamp iso={view.window.last_closed_at} /></> : undefined} actions={<SampleBadge ok={s.sample_ok} />}>
+          {s.trades === 0 ? (
+            <p className="text-sm text-ink-3">{t("No closed AI-signal PAPER trade in this period.")}</p>
+          ) : (
+            <Grid className="grid-cols-2 sm:grid-cols-3 lg:grid-cols-6">
+              <Stat label="Closed trades" value={s.trades} />
+              <Stat label="Win rate" value={pct(s.win_rate)} />
+              <Stat label="Average R" value={r(s.avg_r)} tone={s.avg_r !== null && s.avg_r < 0 ? "bad" : "ok"} />
+              <Stat label="Total R" value={r(s.total_r)} />
+              <Stat label="Profit factor" value={formatNumber(s.profit_factor, 2)} />
+              <Stat label="P&L" value={formatMoney(s.profit)} />
+            </Grid>
+          )}
+        </Card>
+      </section>
+
+      <section aria-label={t("Agent performance")}>
+        <Card title="Agent performance" subtitle="On the trades each agent's run opened. Right = voted with a winning trade or against a losing one; HOLD and failures abstain." padded={false}>
+          <DataTable
+            rows={view.agents}
+            rowKey={(a) => a.agent_id}
+            empty={<div className="p-4 text-sm text-ink-3">{t("No closed AI-signal PAPER trade in this period.")}</div>}
+            columns={[
+              { key: "agent", header: "Agent", cell: (a) => <span className="font-medium text-ink">{a.agent_id}</span> },
+              { key: "aligned", header: "With / against / abstained", align: "right", cell: (a) => `${a.aligned} / ${a.opposed} / ${a.hold + a.failed}` },
+              { key: "hit", header: "Directional hit rate", align: "right", cell: (a) => <>{pct(a.directional_hit_rate)} <SampleBadge ok={a.sample_ok} /></> },
+              { key: "aligned_win", header: "Win rate when with", align: "right", cell: (a) => pct(a.aligned_win_rate) },
+              { key: "aligned_r", header: "R when with", align: "right", cell: (a) => r(a.aligned_total_r) },
+              { key: "conf", header: "Confidence on wins / losses", align: "right", cell: (a) => `${formatNumber(a.confidence_on_wins, 2)} / ${formatNumber(a.confidence_on_losses, 2)}` },
+              { key: "models", header: "Models", wrap: true, cell: (a) => <span className="text-xs text-ink-3">{a.models.join(", ") || DASH}</span> },
+            ]}
+          />
+        </Card>
+      </section>
+
+      <section aria-label={t("Agent reliability")}>
+        <Card title="Agent reliability" subtitle="All real analysis runs in the period, traded or not." padded={false}>
+          <DataTable
+            rows={view.activity}
+            rowKey={(a) => a.agent_id}
+            empty={<div className="p-4 text-sm text-ink-3">{t("No real analysis run in this period.")}</div>}
+            columns={[
+              { key: "agent", header: "Agent", cell: (a) => <span className="font-medium text-ink">{a.agent_id}</span> },
+              { key: "outputs", header: "Answers", align: "right", cell: (a) => a.outputs },
+              { key: "ok", header: "Valid", align: "right", cell: (a) => pct(a.ok_rate) },
+              { key: "mix", header: "BUY / SELL / HOLD", align: "right", cell: (a) => `${a.buy} / ${a.sell} / ${a.hold}` },
+              { key: "conf", header: "Average confidence", align: "right", cell: (a) => formatNumber(a.avg_confidence, 2) },
+              { key: "lat", header: "Median latency", align: "right", cell: (a) => formatLatency(a.median_latency_ms) },
+              { key: "cost", header: "Estimated cost", align: "right", cell: (a) => formatMoney(a.cost_usd) },
+            ]}
+          />
+        </Card>
+      </section>
+
+      <section aria-label={t("Consensus and disagreement")}>
+        <Grid className="lg:grid-cols-2">
+          <Card title="Consensus and disagreement" padded={false}>
+            <DataTable
+              rows={[
+                { key: "uncontested", label: "No agent against", ...view.consensus.uncontested },
+                { key: "contested", label: "At least one agent against", ...view.consensus.contested },
+                ...view.consensus.by_aligned_agents.map((row) => ({ key: `n${row.aligned_agents}`, label: t("{n} agents with the trade", { n: row.aligned_agents }), ...row })),
+              ]}
+              rowKey={(row) => row.key}
+              columns={outcomeColumns<DiagOutcome & { label: string }>({ key: "label", header: "Group", cell: (row) => t(row.label) })}
+            />
+          </Card>
+          <Card title="Agent pairs" subtitle="How often two agents chose the same side when both voted BUY or SELL." padded={false}>
+            <DataTable
+              rows={view.pairwise}
+              rowKey={(p) => p.agents.join("+")}
+              empty={<div className="p-4 text-sm text-ink-3">{t("No real analysis run in this period.")}</div>}
+              columns={[
+                { key: "pair", header: "Pair", cell: (p) => p.agents.join(" + ") },
+                { key: "both", header: "Both directional", align: "right", cell: (p) => p.both_directional },
+                { key: "same", header: "Same side", align: "right", cell: (p) => pct(p.agreement_rate) },
+              ]}
+            />
+          </Card>
+        </Grid>
+      </section>
+
+      <section aria-label={t("Confidence calibration")}>
+        <Grid className="lg:grid-cols-2">
+          <Card title="Confidence calibration" subtitle="Does a higher signal confidence win more often?" padded={false}>
+            <DataTable rows={view.calibration} rowKey={(b) => b.bucket} columns={outcomeColumns<DiagOutcome & { bucket: string }>({ key: "bucket", header: "Confidence", cell: (b) => b.bucket })} />
+          </Card>
+          <Card title="Agreement ratio" padded={false}>
+            <DataTable rows={view.consensus.by_agreement_ratio} rowKey={(b) => b.bucket} columns={outcomeColumns<DiagOutcome & { bucket: string }>({ key: "bucket", header: "Agreement", cell: (b) => b.bucket })} />
+          </Card>
+        </Grid>
+      </section>
+
+      <section aria-label={t("Trade plan effectiveness")}>
+        <Card title="Trade plan effectiveness" subtitle="Entry, stop loss, take profit and time limit, from the recorded exits." padded={false}>
+          <DataTable
+            rows={plan.exits}
+            rowKey={(e) => e.reason}
+            empty={<div className="p-4 text-sm text-ink-3">{t("No closed AI-signal PAPER trade in this period.")}</div>}
+            columns={[
+              ...outcomeColumns<AiDiagnostics["plan"]["exits"][number]>({ key: "reason", header: "Exit", cell: (e) => t(REASONS[e.reason] ?? e.reason) }),
+              { key: "share", header: "Share", align: "right", cell: (e) => pct(e.share) },
+              { key: "held", header: "Held / planned time", align: "right", cell: (e) => pct(e.avg_held_fraction) },
+            ]}
+          />
+          <div className="grid gap-4 border-t border-line p-3 sm:grid-cols-2 sm:p-4 lg:grid-cols-4">
+            <KeyValue items={[
+              [t("Stops hit"), plan.stop.hits],
+              [t("Average R at the stop"), r(plan.stop.avg_r)],
+              [t("Stopped in the first quarter"), pct(plan.stop.early_share)],
+              [t("Structure stop used"), pct(plan.stop.structure_stop_share)],
+            ]} />
+            <KeyValue items={[
+              [t("Targets hit"), plan.target.hits],
+              [t("Average R at the target"), r(plan.target.avg_r)],
+              [t("Planned reward/risk"), formatNumber(plan.target.avg_planned_reward_risk, 2)],
+            ]} />
+            <KeyValue items={[
+              [t("Time limit reached"), `${plan.expiry.expired} (${pct(plan.expiry.share)})`],
+              [t("In profit at the time limit"), plan.expiry.in_profit],
+              [t("Average R at the time limit"), r(plan.expiry.avg_r)],
+              [t("Median planned holding"), plan.expiry.median_planned_minutes === null ? DASH : `${formatNumber(plan.expiry.median_planned_minutes, 0)} min`],
+            ]} />
+            <KeyValue items={[
+              [t("Median spread / stop distance"), pct(plan.entry.median_spread_to_stop)],
+              [t("Average exit slippage"), formatNumber(plan.entry.avg_exit_slippage, 4)],
+            ]} />
+          </div>
+        </Card>
+      </section>
+
+      <section aria-label={t("Evaluation epochs")}>
+        <Card title="Evaluation epochs" subtitle="Release, fusion configuration and AI profile of the runs (OD-23). Compare epochs, not the mixed total." padded={false}>
+          <DataTable
+            rows={view.epochs}
+            rowKey={(e) => e.epoch}
+            empty={<div className="p-4 text-sm text-ink-3">{t("No closed AI-signal PAPER trade in this period.")}</div>}
+            columns={[
+              ...outcomeColumns<AiDiagnostics["epochs"][number]>({ key: "epoch", header: "Epoch", cell: (e) => <span className="font-mono text-xs">{e.epoch}</span> }),
+              { key: "from", header: "From", cell: (e) => <Timestamp iso={e.first_opened_at} relative={false} /> },
+              { key: "to", header: "To", cell: (e) => <Timestamp iso={e.last_opened_at} relative={false} /> },
+            ]}
+          />
+        </Card>
+      </section>
+
+      <p className="text-xs text-ink-3">{view.policy.holdout_status}</p>
+    </div>
+  );
+}

@@ -2138,3 +2138,87 @@ export interface HostHealthView {
   status: HostLevel | null;
   checks: Array<{ name: string; status: HostLevel; detail: string }>;
 }
+
+// A7 AI diagnostics (read only; services/ai_diagnostics.py)
+export interface DiagOutcome {
+  trades: number;
+  wins: number;
+  win_rate: number | null;
+  avg_r: number | null;
+  total_r: number | null;
+  profit: number;
+  profit_factor: number | null;
+  sample_ok: boolean;
+}
+export interface DiagAgent {
+  agent_id: string;
+  models: string[];
+  trades_seen: number;
+  aligned: number;
+  opposed: number;
+  hold: number;
+  failed: number;
+  directional_hit_rate: number | null;
+  aligned_win_rate: number | null;
+  aligned_avg_r: number | null;
+  aligned_total_r: number | null;
+  opposed_trades_lost: number;
+  confidence_on_wins: number | null;
+  confidence_on_losses: number | null;
+  sample_ok: boolean;
+}
+export interface DiagActivity {
+  agent_id: string;
+  outputs: number;
+  ok_rate: number | null;
+  buy: number;
+  sell: number;
+  hold: number;
+  avg_confidence: number | null;
+  median_latency_ms: number | null;
+  cost_usd: number;
+}
+export interface DiagPair {
+  agents: string[];
+  runs_both_answered: number;
+  both_directional: number;
+  same_side: number;
+  agreement_rate: number | null;
+}
+export interface AiDiagnostics {
+  schema: string;
+  generated_at: string;
+  engine: string;
+  since: string | null;
+  window: { trades: number; limit: number; min_sample: number; first_opened_at: string | null; last_closed_at: string | null };
+  summary: DiagOutcome;
+  agents: DiagAgent[];
+  activity: DiagActivity[];
+  pairwise: DiagPair[];
+  consensus: {
+    by_aligned_agents: Array<DiagOutcome & { aligned_agents: number }>;
+    by_agreement_ratio: Array<DiagOutcome & { bucket: string }>;
+    contested: DiagOutcome;
+    uncontested: DiagOutcome;
+  };
+  calibration: Array<DiagOutcome & { bucket: string; low: number; high: number }>;
+  plan: {
+    exits: Array<DiagOutcome & { reason: string; share: number | null; avg_held_fraction: number | null }>;
+    stop: { hits: number; avg_r: number | null; early_hits: number; early_share: number | null; structure_stop_share: number | null };
+    target: { hits: number; avg_r: number | null; avg_planned_reward_risk: number | null };
+    expiry: { expired: number; share: number | null; in_profit: number; avg_r: number | null; median_planned_minutes: number | null };
+    entry: { median_spread_to_stop: number | null; avg_exit_slippage: number | null };
+  };
+  epochs: Array<DiagOutcome & { epoch: string; first_opened_at: string; last_opened_at: string }>;
+  policy: {
+    holdout_boundary: string;
+    holdout_decision: string;
+    trades_in_protected_window: number;
+    learning_eligible_trades: number;
+    learning_note: string | null;
+    holdout_status: string;
+    evaluation_policy: string;
+    isolation: string;
+    live_effect: string;
+  };
+}

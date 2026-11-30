@@ -4,6 +4,7 @@ import { EmptyState } from "./components/ui";
 import { AuthGate } from "./lib/auth";
 import { PreferencesProvider } from "./lib/preferences";
 import { AgentsPage } from "./pages/Agents";
+import { DiagnosticsPage } from "./pages/Diagnostics";
 import { AiModelsPage } from "./pages/AiModels";
 import { AiProfilesPage } from "./pages/AiProfiles";
 import { AiProvidersPage } from "./pages/AiProviders";
@@ -31,6 +32,7 @@ export function App() {
           <Route path="/" element={<OverviewPage />} />
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/agents/:agentId" element={<AgentsPage />} />
+          <Route path="/diagnostics" element={<DiagnosticsPage />} />
           <Route path="/runs/:runId" element={<RunPage />} />
           <Route path="/factory" element={<FactoryPage />} />
           <Route path="/mt5" element={<Mt5Page />} />
