@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 import httpx
 from fastapi import Depends, FastAPI, Request, Response
@@ -56,6 +58,39 @@ from maq_api.web_security import HostOriginGuard
 from maq_core.safety import add_refusal_listener
 
 log = logging.getLogger(__name__)
+
+
+def _release_session_after(func: Callable[..., Any]) -> Callable[..., Any]:
+    """End the request session's transaction as soon as a read handler returns (AQ #16).
+
+    FastAPI serializes a sync handler's response in the threadpool BEFORE the session dependency
+    closes. Under overload every pool thread can be waiting for a database connection, so a
+    finished handler waited for a thread while still holding its connection (priority inversion).
+    Committing here gives the connection back first; loaded objects stay usable
+    (expire_on_commit=False) and the dependency's own commit at exit becomes a no-op. Only GET
+    handlers, which have no side effects beyond what get_session commits anyway, are wrapped.
+    """
+    from sqlalchemy.orm import Session
+
+    @functools.wraps(func)
+    def wrapper(**kwargs: Any) -> Any:
+        result = func(**kwargs)
+        for value in kwargs.values():
+            if isinstance(value, Session):
+                value.commit()
+        return result
+
+    return wrapper
+
+
+def _release_connection_before_serialization(app: FastAPI) -> None:
+    from fastapi.routing import APIRoute
+
+    for route in app.routes:
+        call = getattr(getattr(route, "dependant", None), "call", None)
+        if (isinstance(route, APIRoute) and "GET" in (route.methods or set()) and call is not None
+                and not asyncio.iscoroutinefunction(call)):  # fmt: skip
+            route.dependant.call = _release_session_after(call)
 lifecycle = logging.getLogger("maq_api.lifecycle")
 
 API_PREFIX = "/api/v1"
@@ -345,6 +380,7 @@ def create_app(
         scheduler.router,
     ):
         app.include_router(router, prefix=API_PREFIX)
+    _release_connection_before_serialization(app)
 
     if app_settings.static_dir is not None:
         _serve_dashboard(app, app_settings.static_dir)

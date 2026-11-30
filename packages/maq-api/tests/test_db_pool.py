@@ -104,3 +104,30 @@ def test_db_pool_observability_route(make_client: Callable[..., TestClient]) -> 
                 "wait_avg_ms", "wait_max_ms", "held_now", "longest_held_s"):  # fmt: skip
         assert key in snap
     assert snap["checkouts"] >= 1 and snap["nested_checkouts"] == 0
+
+
+def test_read_handlers_give_the_connection_back_before_serialization(
+    make_client: Callable[..., TestClient], samples: Any
+) -> None:
+    """A GET handler's connection returns to the pool when the handler returns, not after the
+    response is serialized (priority inversion under overload, AQ #16)."""
+    from sqlalchemy import event
+
+    client = loaded_client(make_client, samples)
+    engine = client.app.state.context.database.engine  # type: ignore[attr-defined]
+    order: list[str] = []
+    event.listen(engine, "checkin", lambda *_: order.append("checkin"))
+    import fastapi.routing as routing
+
+    real = routing.serialize_response
+
+    async def spy(*args: Any, **kwargs: Any) -> Any:
+        order.append("serialize")
+        return await real(*args, **kwargs)
+
+    routing.serialize_response = spy  # type: ignore[assignment]
+    try:
+        assert client.get("/api/v1/signals").status_code == 200
+    finally:
+        routing.serialize_response = real  # type: ignore[assignment]
+    assert "serialize" in order and order.index("checkin") < order.index("serialize")
