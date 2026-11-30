@@ -185,7 +185,9 @@ class TestRepositoryPolicy:
         assert ("ARG PYTHON_IMAGE=python:3.13-slim-trixie@sha256:"
                 "7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50\n") in text  # fmt: skip
         assert "slim-bookworm@" not in text
-        assert text.count("FROM ${PYTHON_IMAGE} AS ") == 2
+        # build, runtime and the local dev stage (dev/techi-dev): all on the same pinned base
+        assert text.count("FROM ${PYTHON_IMAGE} AS ") == 3
+        assert "FROM ${PYTHON_IMAGE} AS dev\n" in text and text.rstrip().endswith('"--behind-proxy"]')
 
     def test_pip_audit_is_isolated_and_hash_pinned(self) -> None:
         reqs = (ROOT / "tools" / "ci" / "pip-audit" / "requirements.txt").read_text()

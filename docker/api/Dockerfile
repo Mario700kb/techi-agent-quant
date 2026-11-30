@@ -75,13 +75,6 @@ WORKDIR /app
 # The runtime stage is LAST, so it is the default build target (never the test image).
 # ---------------------------------------------------------------- runtime
 FROM ${PYTHON_IMAGE} AS runtime
-ARG MAQ_BUILD_COMMIT=unknown
-ARG MAQ_BUILD_BRANCH=unknown
-ARG MAQ_BUILD_RELEASE=
-LABEL org.opencontainers.image.title="techi-api" \
-      org.opencontainers.image.description="TECHI Agent Quant dashboard API (execution disabled)" \
-      org.opencontainers.image.revision="${MAQ_BUILD_COMMIT}" \
-      org.opencontainers.image.version="${MAQ_BUILD_RELEASE}"
 RUN groupadd --system --gid 10001 techi \
  && useradd --system --uid 10001 --gid 10001 --home-dir /var/lib/techi --no-create-home \
       --shell /usr/sbin/nologin techi \
@@ -104,6 +97,15 @@ COPY --chown=root:root validation/ ./validation/
 COPY --from=web --chown=root:root /src/dashboard/dist ./dashboard/dist
 # logs/ is the writable state volume (read-only root filesystem, T-IMG-02).
 RUN ln -s /var/lib/techi/state/logs /app/logs
+# Build metadata last: a new commit or release name changes only the image config, never a filesystem layer,
+# so a release reuses every unchanged layer of the previous one.
+ARG MAQ_BUILD_COMMIT=unknown
+ARG MAQ_BUILD_BRANCH=unknown
+ARG MAQ_BUILD_RELEASE=
+LABEL org.opencontainers.image.title="techi-api" \
+      org.opencontainers.image.description="TECHI Agent Quant dashboard API (execution disabled)" \
+      org.opencontainers.image.revision="${MAQ_BUILD_COMMIT}" \
+      org.opencontainers.image.version="${MAQ_BUILD_RELEASE}"
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     MAQ_HOME=/app \

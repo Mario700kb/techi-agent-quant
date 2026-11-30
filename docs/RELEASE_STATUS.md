@@ -569,6 +569,27 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
     The per-IP sign-in limit can be evaded; no privilege follows. The fix is an NPM proxy-host change by the operator,
     recorded in OD-35; it is not part of RC7.
 
+- **A7 RC8: passkey tap fix (dashboard only). Prepared, NOT deployed; needs operator approval.**
+  - **Problem:** production registration never completed (server: 0 credentials; Apple Passwords: no passkey for
+    `quant.techi.com.al`). The device prompt opened only after the password + code request returned, and Safari /
+    Apple Passwords allow the prompt only as the direct result of a tap.
+  - **Fix:** registration takes two steps. Password + code prepare the options; a separate "Create passkey" button
+    calls `navigator.credentials.create` directly. Sign-in options are fetched before the tap, so the tap opens the
+    prompt at once. WebAuthn `hints: client-device` prefers Apple Passwords / Windows Hello over QR. Browser errors
+    are shown by name, and a passkey counts as added only after the server stored it. No backend, schema or
+    dependency change.
+  - **Candidate:** `sha256:6c563fe7ab75a2a344376523df654dcf4ca8beb7a38f9cf33539c3e695f29fe5`
+    (tag `rc/v03.5.0-ui1-a7-rc8`, `e0df1e4`; archive `tasks/a7-rc8/`).
+  - **Rollback:** RC7 `sha256:307cb8578d108b695a1f36acee3dd60037a3200477fa2a5d577641b7921d2c71`. Schema
+    unchanged, so no downgrade is needed.
+  - **Grype:** 0 Critical / 82 High (unchanged). Release build: 56 s, including the scan and the archive.
+  - **QA:** CRITICAL by `delivery.py qa`, 80 s. Python 209 passed (auth, passkeys, web security, API security);
+    dashboard 300 passed (vitest related) + typecheck. Earlier RC7 evidence is reused for the unchanged backend.
+  - **Plan (`delivery.py plan --from rc/v03.5.0-ui1-a7-rc7`):** API image only, no migration, recreate `api` only;
+    PostgreSQL, MT5 and the proxy are untouched.
+  - **Deployment after approval:** load the archive and check its checksum, then
+    `techi-deploy apply --label a7-rc8 --api-image sha256:6c563fe7… --execute`, then `techi-deploy observe`.
+
 ## 7. CI status
 
 - **Blocked:**
