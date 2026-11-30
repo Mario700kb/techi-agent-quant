@@ -239,3 +239,28 @@ def test_compose_command_uses_the_running_overlays() -> None:
     assert "/opt/techi/compose.linode.yaml" not in cmd
     with pytest.raises(ValueError):
         monitor.compose_command("/opt/techi", [], ["../evil.yaml"])
+
+
+def test_report_file_is_sanitized_and_atomic(tmp_path: Path) -> None:
+    report = tmp_path / "health.json"
+    checks = [
+        Check("gateway_data", "ok", "newest market snapshot 1 s old", {"snapshot_age_s": 1}),
+        Check("disk", "warn", "x" * 300, {"used_percent": {"/": 72.0}}),
+    ]
+    monitor.write_report(report, "warn", checks, NOW)
+    body = json.loads(report.read_text())
+    assert (
+        body["version"] == 1
+        and body["status"] == "warn"
+        and body["generated_at"] == "2026-11-16T04:00:00Z"
+    )
+    assert body["checks"][0] == {
+        "name": "gateway_data",
+        "status": "ok",
+        "detail": "newest market snapshot 1 s old",
+    }
+    assert len(body["checks"][1]["detail"]) == 200 and "used_percent" not in report.read_text()
+    assert (
+        oct(report.stat().st_mode & 0o777) == "0o644"
+        and not (tmp_path / "health.json.tmp").exists()
+    )

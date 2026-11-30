@@ -366,6 +366,21 @@ def transitions(checks: list[Check], state_file: Path | None,
     return events
 
 
+def write_report(path: Path, overall: str, checks: list[Check], now: datetime) -> None:
+    """Atomic, world-readable dashboard report: names, levels and short details only (no data)."""
+    body = {
+        "version": 1,
+        "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "status": overall,
+        "checks": [{"name": c.name, "status": c.status, "detail": c.detail[:200]} for c in checks],
+    }
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.unlink(missing_ok=True)
+    write_exclusive(tmp, json.dumps(body).encode())
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
 def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
     parser = argparse.ArgumentParser(prog="techi-healthcheck", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)  # fmt: skip
@@ -387,6 +402,9 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
     parser.add_argument("--notify", action="append", default=[], help="stdout | outbox:FILE")
     parser.add_argument("--skip", action="append", default=[], help="check name to skip")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument(
+        "--report", help="write the sanitized report (0644) for the dashboard (AQ #14)"
+    )
     args = parser.parse_args(argv)
     overlays = (
         args.overlay or os.environ.get("TECHI_COMPOSE_OVERLAYS", "compose.linode.yaml").split()
@@ -423,6 +441,8 @@ def main(argv: list[str] | None = None, monitor: Monitor | None = None) -> int:
     for event in transitions(checks, Path(args.state) if args.state else None, now):
         for target in notifiers:
             target.send(event)
+    if args.report:
+        write_report(Path(args.report), overall, checks, now)
     if args.json:
         print(dump_json({"status": overall, "checks": [c.as_dict() for c in checks]}))
     else:

@@ -1,0 +1,20 @@
+# AQ #13: the API connects as the non-superuser application role created by techi-dbroles.
+# The migrate and backup services keep the owner role. The secret file is 0400 owned by 10001.
+# Order: after compose.onprem.mt5.yaml (its secrets are listed here). The api secret list is
+# REPLACED (!override), so the owner password techi_db_password is no longer mounted in the api.
+# Post-deploy: deploy/bin/techi-dbroles check-api. After a restore: techi-dbroles apply again.
+services:
+  api:
+    environment:
+      MAQ_API_DATABASE_URL: postgresql+psycopg://techi_app@postgres:5432/techi
+      MAQ_API_DATABASE_PASSWORD_FILE: /run/secrets/techi_db_app_password
+    secrets: !override
+      - techi_db_app_password
+      - techi_kek_v1
+      - techi_session_key
+      - techi_gateway_token
+      - techi_gateway_admin_token
+      - techi_mt5_ca
+secrets:
+  techi_db_app_password:
+    file: /etc/techi/secrets/techi_db_app_password
