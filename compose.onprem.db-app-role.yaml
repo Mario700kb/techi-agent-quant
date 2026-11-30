@@ -1,0 +1,12 @@
+# AQ #13: the API connects as the non-superuser application role created by techi-dbroles.
+# The migrate and backup services keep the owner role. The secret file is 0400 owned by 10001.
+services:
+  api:
+    environment:
+      MAQ_API_DATABASE_URL: postgresql+psycopg://techi_app@postgres:5432/techi
+      MAQ_API_DATABASE_PASSWORD_FILE: /run/secrets/techi_db_app_password
+    secrets:
+      - techi_db_app_password
+secrets:
+  techi_db_app_password:
+    file: /etc/techi/secrets/techi_db_app_password
