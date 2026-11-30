@@ -21,7 +21,7 @@ export const MISSING_KEY_ALLOWED = new Set([
 /** Dictionary entries whose Albanian value is deliberately identical to the English key (technical/trading terms). */
 export const SAME_IN_BOTH_ALLOWED = new Set([
   "Ask", "Bid", "Buy", "Dashboard", "Drawdown", "Equity", "FIXTURE", "Fixtures", "Fusion", "Gateway", "Hash", "Info",
-  "Kill switch", "MT5", "N/A", "OK", "SL / TP pips", "Spread", "Stop loss", "Take profit", "Timeframe", "Vol", "ok",
+  "PostgreSQL", "Kill switch", "MT5", "N/A", "OK", "SL / TP pips", "Spread", "Stop loss", "Take profit", "Timeframe", "Vol", "ok",
   "risk_config.yaml · enforcement.enabled", "take profit", "stop loss", "kill switch", "Backtest", "Trailing stop",
   "ID", "DEMO manual", "gateway", "Snapshot", "G2 > benchmark p95", "G4 DSR ≥ 0.95", "hold-out: v03.6",
   "Equity (OOS)", "Drawdown % (OOS)", "Slippage", "Swap", "Snapshot (host)", "SNAPSHOT {hash}", "Binance …",

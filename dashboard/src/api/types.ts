@@ -2127,3 +2127,14 @@ export interface HoldAnalytics {
 }
 
 export type SchedulerChanges = Partial<SchedulerSettings> & { apply_profile?: string };
+
+export type HostLevel = "ok" | "warn" | "crit";
+export interface HostHealthView {
+  configured: boolean;
+  available: boolean;
+  stale: boolean;
+  generated_at: string | null;
+  age_seconds: number | null;
+  status: HostLevel | null;
+  checks: Array<{ name: string; status: HostLevel; detail: string }>;
+}

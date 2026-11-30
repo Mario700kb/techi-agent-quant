@@ -5,6 +5,7 @@ import { ArrowRight, CheckCircle2, CircleDashed, PlugZap, RefreshCw, XCircle } f
 import { useState } from "react";
 import { api } from "../api/client";
 import { useAgents, useBroker, useCryptoHealth, useEngineEvents, useEvents, useHealth, useRuntime } from "../api/hooks";
+import { HostHealth } from "../components/HostHealth";
 import { FeedCard } from "../components/crypto";
 import type { BrokerView, CryptoHealth, Health, RuntimeView, TopologyNode } from "../api/types";
 import {
@@ -56,6 +57,7 @@ export function HealthPage() {
           </button>
         }
       />
+      <HostHealth />
       {ingest.data && (
         <div className="mb-4">
           <Notice tone="info" title={t("Read {scanned} cycle file(s), {ingested} new", { scanned: ingest.data.cycles_scanned, ingested: ingest.data.cycles_ingested })}>

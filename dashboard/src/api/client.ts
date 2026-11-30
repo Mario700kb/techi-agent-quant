@@ -8,6 +8,7 @@
 import type { AiCostSummary, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
+  HostHealthView,
   AiAccountSettings,
   AiAccountsView,
   AiAccountView,
@@ -175,6 +176,7 @@ export const auth = {
 export const api = {
   overview: () => get<Overview>("/overview"),
   health: () => get<Health>("/health"),
+  hostHealth: () => get<HostHealthView>("/host-health"),
   controlState: () => get<ControlState>("/control-state"),
   agents: () => get<AgentView[]>("/agents"),
   agent: (id: string) => get<AgentDetail>(`/agents/${encodeURIComponent(id)}`),
