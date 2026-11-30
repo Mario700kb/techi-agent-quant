@@ -12,11 +12,18 @@
 
 from __future__ import annotations
 
-import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any, Final
 
-SERIES: Final = ("rates", "recent_m5")
+from maq_api.services.ai_context import (  # noqa: F401  (re-exported for the A7 tools)
+    SERIES,
+    cacheable_system,
+    compact_snapshot,
+    compact_user_message,
+    expand,
+    live_user_message,
+)
+
 # Fraction of the input price charged for a cache hit (provider documentation; to be re-checked):
 CACHE_HIT_FRACTION: Final[dict[str, float]] = {
     "claude": 0.10,  # explicit cache_control breakpoint; a cache write costs 1.25x once
@@ -25,47 +32,6 @@ CACHE_HIT_FRACTION: Final[dict[str, float]] = {
     "deepseek": 0.10,  # automatic context caching (disk)
 }
 MIN_CACHEABLE_TOKENS: Final = 1024
-
-
-def live_user_message(snapshot: Mapping[str, Any], schema: Mapping[str, Any]) -> str:
-    """Byte-identical to ``agents.prompt_builder.build_prompt`` (the live request; pinned by a test)."""
-    return ("Market snapshot (JSON):\n" + json.dumps(snapshot, indent=2, sort_keys=True)
-            + "\n\nReturn a JSON object that matches this schema exactly:\n"
-            + json.dumps(schema, indent=2, sort_keys=True) + "\n")  # fmt: skip
-
-
-def _columnar(series: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    columns = list(series[0].keys()) if series else []
-    return {"columns": columns, "rows": [[bar.get(c) for c in columns] for bar in series]}
-
-
-def compact_snapshot(snapshot: Mapping[str, Any]) -> dict[str, Any]:
-    out = dict(snapshot)
-    for key in SERIES:
-        series = out.get(key)
-        if isinstance(series, list) and series and all(isinstance(b, dict) for b in series):
-            out[key] = _columnar(series)
-    return out
-
-
-def expand(compact: Mapping[str, Any]) -> dict[str, Any]:
-    out = dict(compact)
-    for key in SERIES:
-        block = out.get(key)
-        if isinstance(block, dict) and "columns" in block:
-            out[key] = [dict(zip(block["columns"], row, strict=True)) for row in block["rows"]]
-    return out
-
-
-def compact_user_message(snapshot: Mapping[str, Any]) -> str:
-    body = json.dumps(compact_snapshot(snapshot), separators=(",", ":"), sort_keys=True)
-    return ("Market snapshot (compact JSON; bar series are columns: 'columns' names the fields of "
-            "each row in 'rows', oldest first):\n" + body + "\n")  # fmt: skip
-
-
-def cacheable_system(system_prompt: str, schema: Mapping[str, Any]) -> str:
-    return (system_prompt.rstrip() + "\n\nReturn a JSON object that matches this schema exactly:\n"
-            + json.dumps(schema, separators=(",", ":"), sort_keys=True) + "\n")  # fmt: skip
 
 
 def estimate(snapshot: Mapping[str, Any], system_prompt: str, schema: Mapping[str, Any],

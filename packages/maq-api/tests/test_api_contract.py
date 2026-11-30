@@ -56,7 +56,7 @@ ROUTES = [
     # Phase 3.4: Binance public market data
     "crypto/instruments", "crypto/ticks", "crypto/health", "crypto/strategy",
     "ai-costs", "ai-diagnostics", "ai-diagnostics/experiments", "ai-diagnostics/replay",
-    "ai-diagnostics/cost-optimization",
+    "ai-diagnostics/cost-optimization", "ai-usage", "ai-diagnostics/snapshots", "ai-diagnostics/learning-evidence",
     # Strategy Factory SF-1
     "factory/strategies", "factory/cost-profile", "factory/cost-profiles",
     # v03.5 research laboratory

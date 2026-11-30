@@ -276,6 +276,9 @@ class ApiSettings:
     static_dir: Path | None = None
     backup_status_file: Path | None = None
     host_health_file: Path | None = None
+    # A7 experimental request formats (off: requests byte-identical to the shipped builder)
+    ai_compact_context: bool = False
+    ai_prompt_cache: bool = False
     # MAQ_API_DATABASE_URL or its _FILE was set (False: the SQLite default is in use).
     database_url_configured: bool = False
     db_connect_timeout: int = 5
@@ -445,6 +448,8 @@ class ApiSettings:
             host_health_file=(
                 Path(health_file) if (health_file := env.get("MAQ_HOST_HEALTH_FILE")) else None
             ),
+            ai_compact_context=env.get("MAQ_API_AI_COMPACT_CONTEXT") == "1",
+            ai_prompt_cache=env.get("MAQ_API_AI_PROMPT_CACHE") == "1",
             database_url_configured=database.value is not None,
             db_connect_timeout=_int(env, "MAQ_API_DB_CONNECT_TIMEOUT", 5, 1, 60),
             db_statement_timeout_ms=_int(

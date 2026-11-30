@@ -8,7 +8,7 @@
 import type { AiCostSummary, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
-  BackupView, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization,
+  BackupView, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
   AiAccountSettings,
   AiAccountsView,
   AiAccountView,
@@ -204,6 +204,9 @@ export const api = {
   aiCosts: () => get<AiCostSummary>("/ai-costs"),
   aiExperiments: () => get<A7ExperimentsView>("/ai-diagnostics/experiments"),
   aiReplay: () => get<RecordedReplay>("/ai-diagnostics/replay"),
+  aiUsage: () => get<AiUsage>("/ai-usage"),
+  aiSnapshots: () => get<SnapshotStatus>("/ai-diagnostics/snapshots"),
+  aiLearningGate: () => get<LearningGate>("/ai-diagnostics/learning-evidence"),
   aiCostOptimization: () => get<CostOptimization>("/ai-diagnostics/cost-optimization"),
   aiDiagnostics: (since?: string) => get<AiDiagnostics>(`/ai-diagnostics${since ? `?since=${encodeURIComponent(since)}` : ""}`),
   factoryStrategies: () => get<FactoryStrategies>("/factory/strategies"),
@@ -278,6 +281,8 @@ export const aiConfig = {
     request<{ id: string; samples: number; representative: boolean }>("POST", "/factory/cost-profiles", undefined, { instrument }),
   setAiPrices: (prices: Record<string, { input_per_mtok: number; output_per_mtok: number }>) =>
     request<AiCostSummary>("PUT", "/settings/ai-prices", undefined, { prices }),
+  updateAiBudget: (budget: { daily_usd: number | null; monthly_usd: number | null; warn_at: number }) =>
+    request<AiUsage>("PUT", "/settings/ai-budget", undefined, { ...budget, limit_mode: "warn_only" }),
   setCryptoHalt: (reauth: Reauth, halted: boolean, mode: "halt_new" | "flatten" = "halt_new", reason = "") =>
     request<CryptoHealth>("PUT", "/config/crypto-halt", undefined, { halted, mode, reason, ...reauth }),
   setPaidAnalysis: (reauth: Reauth, enabled: boolean) =>

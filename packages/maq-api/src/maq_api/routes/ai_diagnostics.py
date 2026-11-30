@@ -8,10 +8,10 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from maq_api.routes.deps import Ctx, Db
-from maq_api.services import a7_experiments, ai_diagnostics
+from maq_api.services import a7_experiments, ai_diagnostics, ai_usage
 
 router = APIRouter(tags=["analysis"])
 
@@ -88,3 +88,49 @@ def get_cost_optimization(ctx: Ctx, db: Db, response: Response) -> dict[str, Any
     return cost_opt.from_recorded(
         db, loader.load_system_prompt(), loader.load_output_schema(), prices
     )
+
+
+@router.get("/ai-usage")
+def get_ai_usage(db: Db, response: Response) -> dict[str, Any]:
+    """AI cost & usage from provider telemetry, with advisory budget warnings (no enforcement)."""
+    response.headers["Cache-Control"] = "no-store"
+    return ai_usage.usage(db)
+
+
+@router.put("/settings/ai-budget")
+def put_ai_budget(body: ai_usage.Budget, ctx: Ctx, db: Db, http: Request) -> dict[str, Any]:
+    """Daily / monthly AI budget WARNINGS. The scheduler and the analysis never read this."""
+    from maq_api.security import audit
+    from maq_api.status import EventCategory, Severity
+
+    try:
+        saved = ai_usage.save_budget(db, body)
+    except ai_usage.BudgetRefused as error:
+        raise HTTPException(409, detail={"error": "not_active", "message": str(error)}) from None
+    audit.append(db, action="config.ai_budget_updated", target_type="dashboard_setting",
+                 target_id=ai_usage.BUDGET_KEY, actor=getattr(http.state, "operator_id", None),
+                 summary="AI budget warnings updated", details=saved.model_dump())  # fmt: skip
+    ctx.recorder.record(db, EventCategory.CONFIG, Severity.INFO, "ai_budget_updated",
+                        "AI budget warnings updated (warnings only)", details=saved.model_dump())  # fmt: skip
+    ctx.bump()
+    return ai_usage.usage(db)
+
+
+@router.get("/ai-diagnostics/snapshots")
+def get_snapshot_status(ctx: Ctx, db: Db, response: Response) -> dict[str, Any]:
+    """Decision snapshot coverage, integrity, retention and replay status (zero AI calls)."""
+    response.headers["Cache-Control"] = "no-store"
+    status = ai_diagnostics.snapshot_status(db)
+    replay = get_replay(ctx, db, response)
+    status["replay"] = {"runs_with_snapshot": replay["runs_with_snapshot"], "integrity": replay["integrity"],
+                        "compatibility": replay["compatibility"], "outcomes": replay["outcomes"]}  # fmt: skip
+    return status
+
+
+@router.get("/ai-diagnostics/learning-evidence")
+def get_learning_evidence(db: Db, response: Response, engine: Engine = "mt5") -> dict[str, Any]:
+    """The Learning Engine gate: only strictly eligible records (none from the protected window)."""
+    from maq_api.intelligence import learning
+
+    response.headers["Cache-Control"] = "no-store"
+    return learning.ingest(ai_diagnostics.evidence(db, engine=engine))

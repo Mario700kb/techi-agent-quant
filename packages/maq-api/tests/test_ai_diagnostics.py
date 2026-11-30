@@ -377,3 +377,73 @@ def test_costs_snapshots_replay_and_savings(client: TestClient) -> None:
     savings = client.get(f"{URL}/cost-optimization").json()
     assert savings["runs"] == 2 and savings["live_requests_changed"] is False
     assert 0 < savings["input_reduction"] < 1
+
+
+def test_ai_usage_telemetry_projection_and_budget_warnings(client: TestClient) -> None:
+    from maq_api.services import ai_usage
+
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+    now = datetime.now(UTC)
+    with db.session() as s:
+        add_recorded_run(
+            s,
+            1,
+            fused="BUY",
+            votes={"claude": "BUY", "gpt": "BUY", "gemini": "BUY", "deepseek": "BUY"},
+        )
+        for run in s.query(AnalysisRun).all():
+            run.started_at = now - timedelta(minutes=5)
+    body = client.get("/api/v1/ai-usage").json()
+    assert body["today"] == {"usd": 0.08, "calls": 4}
+    assert body["month"]["usd"] == 0.08 and body["month"]["cost_per_actionable_signal"] == 0.08
+    assert (
+        body["by_day"][-1]["reasoning_tokens"] == 1200
+        and body["by_day"][-1]["cached_reported"] == 4
+    )
+    assert body["month"]["projected_usd"] >= 0.08 and len(body["by_day"]) == 30
+    assert body["budget"]["daily"]["level"] == "unset"
+    assert body["budget"]["enforcement"] == {"active": False, "scheduler_affected": False,
+                                             "note": body["budget"]["enforcement"]["note"]}  # fmt: skip
+    set_ = client.put("/api/v1/settings/ai-budget", json={"daily_usd": 0.09, "monthly_usd": 0.05})
+    assert set_.status_code == 200
+    budget = set_.json()["budget"]
+    assert budget["daily"]["level"] == "warn" and budget["monthly"]["level"] == "over"
+    refused = client.put(
+        "/api/v1/settings/ai-budget", json={"daily_usd": 1, "limit_mode": "block_new_paid_runs"}
+    )
+    assert refused.status_code == 409  # prepared, not active
+    assert client.put("/api/v1/settings/ai-budget", json={"daily_usd": -1}).status_code == 422
+    with db.session() as s:
+        assert ai_usage.would_exceed(s, 0.5) == {
+            "exceeds": True,
+            "reasons": ["daily", "monthly"],
+            "active": False,
+        }
+    assert client.get("/api/v1/ai-usage").status_code == 200
+
+
+def test_snapshot_status_and_strict_learning_gate(client: TestClient) -> None:
+    from maq_api.intelligence import learning
+
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+    with db.session() as s:
+        add_recorded_run(s, 1, fused="BUY", votes={"claude": "BUY", "gpt": "BUY"})
+    status = client.get(f"{URL}/snapshots").json()
+    assert status["integrity"] == {"verified": 1} and status["retention"]["recorded"] == 1
+    assert status["replay"]["integrity"]["v1_live_reproduces_recorded"] == 1.0
+    seed(
+        client
+    )  # trade-4 opened before the boundary (eligible), trades 1-3 in the protected window
+    gate = client.get(f"{URL}/learning-evidence").json()
+    assert (
+        gate["records_in"] == 4
+        and gate["accepted"] == 1
+        and gate["excluded"] == {"flagged_not_eligible": 3}
+    )
+    assert gate["records"][0]["trade_id"] == "trade-4"
+    # a forged flag on a protected record is still refused (eligibility is re-derived)
+    forged = {"schema": learning.EVIDENCE_SCHEMA, "records": [
+        {**gate["records"][0], "trade_id": "x", "opened_at": "2026-11-20T10:00:00+00:00",
+         "closed_at": "2026-11-20T11:00:00+00:00", "learning_eligible": True},
+        {**gate["records"][0], "trade_id": "y", "entry_price": 2400.0}]}  # fmt: skip
+    assert learning.ingest(forged)["excluded"] == {"protected_window": 1, "price_level_present": 1}

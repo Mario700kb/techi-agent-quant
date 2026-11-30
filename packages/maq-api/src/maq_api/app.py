@@ -99,6 +99,7 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("PUT", f"{API_PREFIX}/config/crypto-halt"),
         ("PUT", f"{API_PREFIX}/settings/analysis"),
         ("PUT", f"{API_PREFIX}/settings/ai-prices"),
+        ("PUT", f"{API_PREFIX}/settings/ai-budget"),  # A7: warnings only, never read by a run
         ("POST", f"{API_PREFIX}/ingest"),
         ("POST", f"{API_PREFIX}/agents/probe"),
         ("POST", f"{API_PREFIX}/analysis/requests"),

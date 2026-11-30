@@ -92,16 +92,18 @@ def _openai_meta(choice: Any, usage: Any) -> dict[str, Any]:
     the provider reports them in ``completion_tokens_details``)."""
     details = getattr(usage, "completion_tokens_details", None) if usage is not None else None
     prompt_details = getattr(usage, "prompt_tokens_details", None) if usage is not None else None
-    return {
+    meta = {
         "finish_reason": getattr(choice, "finish_reason", None) if choice is not None else None,
         "completion_tokens": _int_or_none(getattr(usage, "completion_tokens", None)),
         "reasoning_tokens": _int_or_none(getattr(details, "reasoning_tokens", None)),
-        # A7: cached input as reported (OpenAI prompt_tokens_details, DeepSeek prompt_cache_hit);
-        # recorded only, nothing in the request changes; None when the provider does not say
-        "cached_tokens": _int_or_none(getattr(prompt_details, "cached_tokens", None))
-        if prompt_details is not None
-        else _int_or_none(getattr(usage, "prompt_cache_hit_tokens", None)),
     }
+    # A7: cached input only when reported (OpenAI prompt_tokens_details, DeepSeek prompt_cache_hit);
+    # recorded only, nothing in the request changes
+    cached = (_int_or_none(getattr(prompt_details, "cached_tokens", None)) if prompt_details is not None
+              else _int_or_none(getattr(usage, "prompt_cache_hit_tokens", None)))  # fmt: skip
+    if cached is not None:
+        meta["cached_tokens"] = cached
+    return meta
 
 
 def _tokens(meta: dict[str, Any]) -> str:
@@ -111,15 +113,22 @@ def _tokens(meta: dict[str, Any]) -> str:
 
 
 def claude_completion(key: str, model: str, timeout: float, *,
-                      max_tokens: int = CLAUDE_MAX_TOKENS) -> Complete:  # fmt: skip
-    """One Messages call, no retry. ``max_tokens`` bounds the billed output (thinking included)."""
+                      max_tokens: int = CLAUDE_MAX_TOKENS, cache_system: bool = False) -> Complete:  # fmt: skip
+    """One Messages call, no retry. ``max_tokens`` bounds the billed output (thinking included).
+
+    ``cache_system`` (A7, off by default): the system prompt is sent as one text block with an ephemeral
+    ``cache_control`` (the static prefix); off, the request is exactly as before."""
     import anthropic
 
     client = anthropic.Anthropic(api_key=key, max_retries=0, timeout=timeout)
 
     def complete(system: str, prompt: str) -> ApiCall:
+        system_param: Any = (
+            [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+            if cache_system else system
+        )  # fmt: skip
         response = client.messages.create(
-            model=model, max_tokens=max_tokens, system=system,
+            model=model, max_tokens=max_tokens, system=system_param,
             messages=[{"role": "user", "content": prompt}],
         )  # fmt: skip
         usage = _usage(response.usage.input_tokens, response.usage.output_tokens)
@@ -129,7 +138,14 @@ def claude_completion(key: str, model: str, timeout: float, *,
         if response.stop_reason == "max_tokens":
             raise ProviderOutputError(f"the answer was cut off at {max_tokens} tokens", usage=usage)
         text = "".join(block.text for block in response.content if block.type == "text")
-        return ApiCall(text, response.model, usage, {"finish_reason": response.stop_reason})
+        meta: dict[str, Any] = {"finish_reason": response.stop_reason}
+        # A7: cache counters only when the provider reports them (recorded only)
+        for key, attr in (("cached_tokens", "cache_read_input_tokens"),
+                          ("cache_creation_tokens", "cache_creation_input_tokens")):  # fmt: skip
+            value = _int_or_none(getattr(response.usage, attr, None))
+            if value is not None:
+                meta[key] = value
+        return ApiCall(text, response.model, usage, meta)
 
     return complete
 
@@ -319,17 +335,24 @@ def gemini_completion(key: str, model: str, timeout: float) -> Complete:
         version = body.get("modelVersion")
         info = {"finish_reason": first.get("finishReason"),
                 "reasoning_tokens": _int_or_none(meta.get("thoughtsTokenCount")),
-                "cached_tokens": _int_or_none(meta.get("cachedContentTokenCount")),
                 "requested_model": model,
                 "response_model_version": str(version) if version else None}  # fmt: skip
+        cached = _int_or_none(meta.get("cachedContentTokenCount"))
+        if cached is not None:  # A7: recorded only when Google reports it
+            info["cached_tokens"] = cached
         return ApiCall(text, str(version or model), usage, info)
 
     return complete
 
 
-def completion_for(account: ResolvedAccount, deepseek: DeepSeekParams | None) -> Complete:
+def completion_for(account: ResolvedAccount, deepseek: DeepSeekParams | None, *,
+                   prompt_cache: bool = False) -> Complete:  # fmt: skip
+    """``prompt_cache`` (A7, off by default) only adds Claude's explicit cache marker; the other providers
+    cache identical prefixes on their own, so their requests never change."""
     timeout = float(account.timeout_seconds)
     if account.provider == "claude":
+        if prompt_cache:
+            return claude_completion(account.key, account.model, timeout, cache_system=True)
         return claude_completion(account.key, account.model, timeout)
     if account.provider == "gpt":
         return openai_completion(account.key, account.model, timeout)

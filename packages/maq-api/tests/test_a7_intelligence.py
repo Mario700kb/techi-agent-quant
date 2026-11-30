@@ -495,3 +495,79 @@ def test_compact_context_keeps_every_value_and_the_live_message_is_pinned() -> N
     p = est["providers"]["claude"]
     assert est["input_reduction"] > 0.25 and p["input_tokens_compact"] < 8000
     assert p["cost_per_call_compact_cached"] <= p["cost_per_call_compact"] < p["cost_per_call_now"]
+
+
+# --------------------------------------------------------------------------- experimental request formats
+def test_request_formats_off_by_default_and_semantically_equal_when_on() -> None:
+    import sys
+
+    from maq_api.services import ai_context
+    from maq_api.settings import ApiSettings
+
+    sys.path.insert(0, str(ROOT))
+    from agents.prompt_builder import build_prompt
+    from agents.prompt_loader import load_output_schema, load_system_prompt
+
+    settings = ApiSettings.from_env({"MAQ_API_PROJECT_ROOT": str(ROOT)})
+    assert settings.ai_compact_context is False and settings.ai_prompt_cache is False
+    schema, system = load_output_schema(), load_system_prompt()
+    snap = snapshot_at()
+    sys_std, user_std = ai_context.build(system, schema)
+    assert sys_std == system and user_std(snap) == build_prompt(snap, schema)  # off: byte-identical
+    sys_c, user_c = ai_context.build(system, schema, ai_context.RequestFormat(compact_context=True))
+    body = json.loads(user_c(snap).split("\n", 1)[1])
+    assert ai_context.expand(body) == json.loads(json.dumps(snap))  # every market value kept
+    assert len(sys_c) + len(user_c(snap)) < 0.7 * (len(sys_std) + len(user_std(snap)))
+
+
+def test_cache_prefix_is_static_and_isolated() -> None:
+    from maq_api.services import ai_context
+
+    schema = {"type": "object"}
+    a, b = snapshot_at(), snapshot_at(base_minutes=5)
+    prefix = ai_context.cacheable_system("You are an analyst.", schema)
+    assert (
+        ai_context.build("You are an analyst.", schema, ai_context.RequestFormat(True, True))[0]
+        == prefix
+    )
+    for snap in (a, b):  # no market value, time or account in the cached prefix
+        for value in (str(snap["tick"]["bid"]), snap["timestamp"], str(snap["rates"][-1]["close"])):
+            assert value not in prefix
+    assert (
+        ai_context.cacheable_system("You are another agent.", schema) != prefix
+    )  # per-agent prefixes
+
+
+def test_claude_cache_marker_only_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    import types
+
+    from maq_api.services import api_agents
+
+    sent: list[dict[str, Any]] = []
+
+    class Usage:
+        input_tokens, output_tokens, cache_read_input_tokens, cache_creation_input_tokens = (
+            100,
+            10,
+            80,
+            None,
+        )
+
+    class Response:
+        usage, stop_reason, model = Usage(), "end_turn", "claude-x"
+        content = (types.SimpleNamespace(type="text", text='{"action": "HOLD"}'),)
+
+    class Client:
+        def __init__(self, **_: Any) -> None:
+            self.messages = types.SimpleNamespace(create=lambda **kw: sent.append(kw) or Response())
+
+    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=Client))
+    account = api_agents.ResolvedAccount("id", "claude", "claude-x", 30, "k")
+    api_agents.completion_for(account, None)("SYS", "USER")
+    call = api_agents.completion_for(account, None, prompt_cache=True)("SYS", "USER")
+    assert sent[0]["system"] == "SYS"  # off: exactly as before
+    assert sent[1]["system"] == [
+        {"type": "text", "text": "SYS", "cache_control": {"type": "ephemeral"}}
+    ]
+    assert call.meta == {"finish_reason": "end_turn", "cached_tokens": 80}

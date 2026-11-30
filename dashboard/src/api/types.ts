@@ -2389,3 +2389,51 @@ export interface CostOptimization {
   saving_share?: number;
   live_requests_changed?: boolean;
 }
+
+// A7 AI cost & usage (services/ai_usage.py) and snapshot status
+export interface UsageDay {
+  day: string;
+  calls: number;
+  analyses: number;
+  input_tokens: number;
+  output_tokens: number;
+  reasoning_tokens: number;
+  reasoning_reported: number;
+  cached_tokens: number;
+  cached_reported: number;
+  usd: number;
+}
+export type BudgetLevel = "unset" | "ok" | "warn" | "over";
+export interface AiUsage {
+  currency: string;
+  basis: string;
+  generated_at: string;
+  today: { usd: number; calls: number };
+  month: {
+    start: string; usd: number; analyses: number; projected_usd: number; projected_usd_7d_rate: number;
+    cost_per_analysis: number | null; actionable_signals: number; cost_per_actionable_signal: number | null;
+    paper_trades: number; cost_per_paper_trade: number | null;
+  };
+  by_day: UsageDay[];
+  by_provider: Array<UsageDay & { agent_id: string; model: string }>;
+  budget: {
+    daily_usd: number | null; monthly_usd: number | null; warn_at: number; limit_mode: string;
+    daily: { used: number; level: BudgetLevel };
+    monthly: { used: number; level: BudgetLevel; projected_level: BudgetLevel };
+    enforcement: { active: boolean; scheduler_affected: boolean; note: string };
+  };
+}
+export interface SnapshotStatus {
+  coverage: { runs: number; with_snapshot: number; coverage: number | null; protected_window: number; learning_eligible: number; prompt_versions: Record<string, number> };
+  integrity: Record<string, number>;
+  request_formats: Record<string, number>;
+  retention: { policy: string; recorded: number; body_bytes: number; avg_body_bytes: number | null; oldest: string | null; newest: string | null; growth_bytes_per_day: number | null };
+  replay: { runs_with_snapshot: number; integrity: { v1_live_reproduces_recorded: number | null; compared: number }; compatibility: Record<string, string>; outcomes: string };
+}
+export interface LearningGate {
+  schema: string;
+  records_in: number;
+  accepted: number;
+  excluded: Record<string, number>;
+  rules: string[];
+}

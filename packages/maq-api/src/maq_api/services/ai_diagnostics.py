@@ -496,6 +496,55 @@ def snapshot_coverage(session: Session, *, since: datetime | None = None,
             "prompt_versions": dict(prompts.most_common())}  # fmt: skip
 
 
+def snapshot_status(session: Session, *, limit: int = 500) -> dict[str, Any]:
+    """Coverage, integrity and retention of the recorded decision snapshots (read only).
+
+    Integrity: the stored body is hashed again. ``verified`` = equal to the recorded sha256 (the hash
+    of what the agents saw); ``redacted_after_hash`` = differs only because the provenance redaction
+    masked a value (a login, a secret-like string) after hashing; ``mismatch`` = anything else."""
+    import hashlib
+    import json
+
+    rows = session.execute(select(AnalysisRun.started_at, AnalysisRun.provenance)
+                           .where(AnalysisRun.simulated.is_(False))
+                           .order_by(AnalysisRun.started_at.desc()).limit(limit)).all()  # fmt: skip
+    integrity: Counter[str] = Counter()
+    sizes: list[int] = []
+    times: list[datetime] = []
+    formats: Counter[str] = Counter()
+    for started, provenance in rows:
+        rec = (provenance or {}).get("decision_snapshot")
+        if not isinstance(rec, dict):
+            continue
+        body = rec.get("body") or {}
+        text = json.dumps(body, sort_keys=True, default=str)
+        sizes.append(len(text))
+        times.append(started if started.tzinfo else started.replace(tzinfo=UTC))
+        formats[str((rec.get("request_format") or {}).get("context", "standard"))] += 1
+        if hashlib.sha256(text.encode()).hexdigest() == rec.get("sha256"):
+            integrity["verified"] += 1
+        elif "[redacted]" in text or '"*' in text:
+            integrity["redacted_after_hash"] += 1
+        else:
+            integrity["mismatch"] += 1
+    span_days = ((max(times) - min(times)).total_seconds() / 86400.0) if len(times) > 1 else None
+    total = sum(sizes)
+    return {
+        "coverage": snapshot_coverage(session, limit=limit),
+        "integrity": dict(integrity),
+        "request_formats": dict(formats),
+        "retention": {
+            "policy": "kept with their run (analysis_runs.provenance), included in every backup; never pruned",
+            "recorded": len(sizes),
+            "body_bytes": total,
+            "avg_body_bytes": round(total / len(sizes)) if sizes else None,
+            "oldest": min(times).isoformat() if times else None,
+            "newest": max(times).isoformat() if times else None,
+            "growth_bytes_per_day": round(total / span_days) if span_days else None,
+        },
+    }
+
+
 def consensus(cases: Sequence[Case]) -> dict[str, Any]:
     """Outcome by how many agents backed the trade and whether any agent voted against it."""
     by_count: dict[int, list[Case]] = defaultdict(list)

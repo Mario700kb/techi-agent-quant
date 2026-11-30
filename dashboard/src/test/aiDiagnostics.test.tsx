@@ -125,3 +125,29 @@ it("shows AI cost per provider, snapshot coverage, zero-call replay and the esti
   expect(within(replay).getByText("100%")).toBeInTheDocument();
   expect(await within(replay).findByText("44%")).toBeInTheDocument();
 });
+
+it("shows AI cost & usage with budget warnings and saves warnings only (A7)", async () => {
+  const usage = scenarios.loaded["ai-usage"] as Record<string, unknown>;
+  const day = { day: "2026-11-30", calls: 4, analyses: 1, input_tokens: 32000, output_tokens: 3600, reasoning_tokens: 1200, reasoning_reported: 4, cached_tokens: 0, cached_reported: 0, usd: 0.08 };
+  const data = {
+    ...usage,
+    today: { usd: 0.08, calls: 4 },
+    month: { start: "2026-11-01", usd: 1.5, analyses: 20, projected_usd: 1.55, projected_usd_7d_rate: 2.1, cost_per_analysis: 0.075, actionable_signals: 3, cost_per_actionable_signal: 0.5, paper_trades: 1, cost_per_paper_trade: 1.5 },
+    by_day: [day],
+    budget: { daily_usd: 0.1, monthly_usd: 1.0, warn_at: 0.8, limit_mode: "warn_only", daily: { used: 0.08, level: "warn" },
+      monthly: { used: 1.5, level: "over", projected_level: "over" }, enforcement: { active: false, scheduler_affected: false, note: "warnings only" } },
+  };
+  const { calls } = mockApi(scenarios.loaded, { "ai-diagnostics": view, "ai-usage": data, "settings/ai-budget": data });
+  renderApp("/diagnostics");
+  const section = await screen.findByRole("region", { name: "AI cost and usage" });
+  expect(await within(section).findByText("Month to date")).toBeInTheDocument();
+  expect(within(section).getByText(/Near budget/)).toBeInTheDocument();
+  expect(within(section).getByText(/Over budget/)).toBeInTheDocument();
+  expect(within(section).getByText("1,200")).toBeInTheDocument();
+  fireEvent.change(within(section).getByLabelText("Daily budget (USD)"), { target: { value: "2" } });
+  fireEvent.click(within(section).getByRole("button", { name: "Save warnings" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.url === "/api/v1/settings/ai-budget")).toBe(true));
+  const put = calls.find((c) => c.method === "PUT" && c.url === "/api/v1/settings/ai-budget");
+  expect(put?.body).toMatchObject({ daily_usd: 2, limit_mode: "warn_only" });
+  expect(await screen.findByRole("region", { name: "Snapshot evidence" })).toBeInTheDocument();
+});
