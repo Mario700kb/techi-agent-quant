@@ -1,0 +1,19 @@
+{
+  "schema": "techi-a7-data-authorization/1",
+  "ref": "OP-2026-11-30-A7-EXP1",
+  "instrument": "XAUUSD",
+  "from": "2025-01-02T00:00:00Z",
+  "to": "2025-09-25T00:00:00Z",
+  "purpose": "A7 bounded V1 vs V2 shadow experiment: 20 scenarios, identical snapshots, counterfactual scoring",
+  "approved_by": "operator",
+  "approved_at": "2026-11-30T15:36:00Z",
+  "approval_text": "Authorize A7 shadow experimentation using explicitly permitted development data strictly before 2026-08-10T00:00:00Z. Record the exact data manifest. Keep holdout closed.",
+  "source": {"file": "work/v0344/techi_factory_XAUUSD_M5.csv", "sha256": "1b8fb2df6631c8506d4b46dbb4a0c41940c4c1952607eafbfa80ab3e0c26c63c",
+             "registered_dataset": "factory_datasets 1b8fb2df... (MT5 export, Raw Trading Ltd / ICMarketsSC-Demo, M5, BID)",
+             "time_basis": "broker server time, converted to UTC with factory.timezone rule gmt2_gmt3_us_dst"},
+  "reader_rule": "rows are chronological; the reader converts only the time field and stops at the first row whose UTC time is >= 'to'; no row at or after 'to' is parsed, kept or analysed",
+  "data_status": "seen: factory in-sample span (before the factory OOS start 2025-09-25); never independent validation",
+  "costs_predeclared": {"spread": 0.30, "slippage": 0.05, "commission": 0.0, "basis": "conservative IC Markets Standard XAUUSD assumption, declared before any scenario was drawn; the MT5 bar spread column is never used"},
+  "restrictions": {"independent_validation": false, "prompt_tuning": false, "learning": false},
+  "holdout": "closed: protected window on or after 2026-08-10T00:00:00Z (OD-06 A) is never read"
+}

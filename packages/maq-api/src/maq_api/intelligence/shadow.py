@@ -25,6 +25,7 @@ from maq_api.intelligence.counterfactual import (
     Costs,
     HorizonResult,
     Plan,
+    Side,
     check_data_access,
     directional_move,
     evaluate,
@@ -256,6 +257,7 @@ def shadow_compare(dataset: dict[str, Any], fuse: Fuse, *, rule: RoleFusion | No
     rule = rule or RoleFusion()
     cases = list(dataset.get("cases") or [])
     _gate(dataset, cases)
+    bm = int(dataset.get("bar_minutes") or 1)
     pip = float(dataset.get("pip_size") or 0.0)
     if pip <= 0:
         raise ValueError("the dataset needs a positive pip_size")
@@ -275,14 +277,16 @@ def shadow_compare(dataset: dict[str, Any], fuse: Fuse, *, rule: RoleFusion | No
             if d.action == "HOLD":
                 arm["reasons"][d.reason or "unknown"] += 1
                 arm["holds"].append(missed_opportunities(_time(case["t0"]), float(case["bid0"]),
-                                                         bars, costs, float(case["atr"])))  # fmt: skip
+                                                         bars, costs, float(case["atr"]),
+                                                         bar_minutes=bm))  # fmt: skip
                 row[key] = {"action": "HOLD", "reason": d.reason}
                 outcome[key] = None
                 continue
             assert d.plan is not None and d.fill_time is not None and d.fill_bid is not None
-            ev = evaluate(d.action, d.fill_time, d.fill_bid, bars, costs, d.plan)  # type: ignore[arg-type]
+            side: Side = "BUY" if d.action == "BUY" else "SELL"
+            ev = evaluate(side, d.fill_time, d.fill_bid, bars, costs, d.plan, bar_minutes=bm)
             arm["trades"].append(ev.horizons)
-            moves = {h: directional_move(d.action, d.fill_time, d.fill_bid, bars, costs, h)  # type: ignore[arg-type]
+            moves = {h: directional_move(side, d.fill_time, d.fill_bid, bars, costs, h, bm)
                      for h in HORIZONS}  # fmt: skip
             arm["direction"].append(moves)
             nets = {h.horizon: h.net_r for h in ev.horizons}

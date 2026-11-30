@@ -1,0 +1,55 @@
+{
+  "label": "EXPLORATORY: risk veto removed after seeing results; not evidence, not for tuning",
+  "decisions": {
+    "HOLD": 20
+  },
+  "hold_reasons": {
+    "below_rule": 9,
+    "conflicting_calls": 10,
+    "all_hold:no_setup": 1
+  },
+  "by_horizon": {
+    "5": {
+      "n": 0,
+      "win": null,
+      "avg_net_r": null,
+      "dir": "0/0",
+      "missed": "0/20"
+    },
+    "15": {
+      "n": 0,
+      "win": null,
+      "avg_net_r": null,
+      "dir": "0/0",
+      "missed": "0/20"
+    },
+    "30": {
+      "n": 0,
+      "win": null,
+      "avg_net_r": null,
+      "dir": "0/0",
+      "missed": "3/20"
+    },
+    "60": {
+      "n": 0,
+      "win": null,
+      "avg_net_r": null,
+      "dir": "0/0",
+      "missed": "7/20"
+    },
+    "120": {
+      "n": 0,
+      "win": null,
+      "avg_net_r": null,
+      "dir": "0/0",
+      "missed": "12/20"
+    },
+    "240": {
+      "n": 0,
+      "win": null,
+      "avg_net_r": null,
+      "dir": "0/0",
+      "missed": "15/20"
+    }
+  }
+}

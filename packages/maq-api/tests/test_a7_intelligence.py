@@ -319,3 +319,32 @@ def test_authorization_records_exact_boundaries() -> None:
                           paid_approval={"calls": 160, "usd": 5.0},
                           estimate={"calls": {"total": 160}, "usd_cap": 4.05})  # fmt: skip
     assert ok["ready"] is True
+
+
+def test_mask_keeps_r_and_sessions_and_m5_bars_score() -> None:
+    bars = flat_then([(0.0, -0.5), (3.0, 0.0)], minutes=300)
+    m5 = experiment.aggregate(
+        [experiment.M1(b.time, b.open, b.high, b.low, b.close) for b in bars], 5
+    )
+    masked = experiment.mask(m5)
+    assert (
+        masked[0].time.weekday() == m5[0].time.weekday() and masked[0].time.hour == m5[0].time.hour
+    )
+    plain = cf.evaluate("BUY", T0, 100.0, [cf.Bar(b.time, b.open, b.high, b.low, b.close) for b in m5],
+                        COSTS, cf.Plan(1.0, 2.0), bar_minutes=5)  # fmt: skip
+    k = experiment.MASK_SCALE
+    scaled = cf.Costs(COSTS.spread * k, COSTS.slippage * k, COSTS.commission * k)
+    hidden = cf.evaluate("BUY", masked[0].time, 100.0 * k,
+                         [cf.Bar(b.time, b.open, b.high, b.low, b.close) for b in masked],
+                         scaled, cf.Plan(1.0 * k, 2.0 * k), bar_minutes=5)  # fmt: skip
+    assert [h.net_r for h in plain.horizons] == pytest.approx([h.net_r for h in hidden.horizons])
+
+
+def test_regime_rule_is_backward_looking_and_ordered() -> None:
+    f = {"atr": 1.0, "slope50": 5.0, "recent": 1.0, "prior": 1.0}
+    assert experiment.classify(f, atr_p90=2.0) == "bullish"
+    assert experiment.classify({**f, "atr": 2.0}, atr_p90=2.0) == "high_volatility"
+    assert experiment.classify({**f, "prior": 3.0, "recent": -2.0}, atr_p90=2.0) == "reversal"
+    assert experiment.classify({**f, "slope50": -4.5}, atr_p90=2.0) == "bearish"
+    assert experiment.classify({**f, "slope50": 0.5, "recent": 0.2}, atr_p90=2.0) == "ranging"
+    assert experiment.classify({**f, "slope50": 2.5}, atr_p90=2.0) is None

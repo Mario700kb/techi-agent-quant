@@ -133,7 +133,7 @@ class Evaluation:
 
 def evaluate(
     side: Side, t0: datetime, bid0: float, bars: Sequence[Bar], costs: Costs, plan: Plan,
-    horizons: Iterable[int] = HORIZONS,
+    horizons: Iterable[int] = HORIZONS, bar_minutes: int = BAR_MINUTES,
 ) -> Evaluation:  # fmt: skip
     """The hypothetical trade opened at ``t0`` (bid ``bid0``) over every horizon.
 
@@ -149,10 +149,12 @@ def evaluate(
     for horizon in horizons:
         end = t0 + timedelta(minutes=horizon)
         window = [b for b in ordered if _utc(b.time) < end]
-        if len(window) * BAR_MINUTES < MIN_COVERAGE * horizon:
+        if len(window) * bar_minutes < MIN_COVERAGE * horizon:
             result.horizons.append(HorizonResult(horizon, "insufficient_data"))
             continue
-        result.horizons.append(_walk(side, direction, entry, window, costs, plan, t0, horizon))
+        result.horizons.append(
+            _walk(side, direction, entry, window, costs, plan, t0, horizon, bar_minutes)
+        )
     return result
 
 
@@ -162,7 +164,7 @@ def _exit_side(bar_price: float, side: Side, costs: Costs) -> float:
 
 
 def _walk(side: Side, direction: float, entry: float, window: Sequence[Bar], costs: Costs,
-          plan: Plan, t0: datetime, horizon: int) -> HorizonResult:  # fmt: skip
+          plan: Plan, t0: datetime, horizon: int, bar_minutes: int = BAR_MINUTES) -> HorizonResult:  # fmt: skip
     best = worst = 0.0
     exit_kind: Literal["target", "stop", "horizon"] = "horizon"
     exit_price = _exit_side(window[-1].close, side, costs) - direction * costs.slippage
@@ -178,7 +180,7 @@ def _walk(side: Side, direction: float, entry: float, window: Sequence[Bar], cos
         hit_target = plan.target is not None and favorable >= plan.target
         if hit_stop or hit_target:
             ambiguous = hit_stop and hit_target
-            minutes = (_utc(bar.time) - t0).total_seconds() / 60.0 + BAR_MINUTES
+            minutes = (_utc(bar.time) - t0).total_seconds() / 60.0 + bar_minutes
             if hit_stop:  # stop first when both are touched inside one bar (conservative)
                 exit_kind = "stop"
                 exit_price = entry - direction * plan.stop - direction * costs.slippage
@@ -197,13 +199,13 @@ def _walk(side: Side, direction: float, entry: float, window: Sequence[Bar], cos
 
 
 def directional_move(side: Side, t0: datetime, bid0: float, bars: Sequence[Bar], costs: Costs,
-                     horizon: int) -> float | None:  # fmt: skip
+                     horizon: int, bar_minutes: int = BAR_MINUTES) -> float | None:  # fmt: skip
     """Plan-independent: the net move in the called direction from the fill to the horizon close
     (exit side, slippage and commission included); None when the bars do not cover the horizon."""
     t0 = _utc(t0)
     end = t0 + timedelta(minutes=horizon)
     window = sorted((b for b in bars if t0 <= _utc(b.time) < end), key=lambda b: b.time)
-    if len(window) * BAR_MINUTES < MIN_COVERAGE * horizon:
+    if len(window) * bar_minutes < MIN_COVERAGE * horizon:
         return None
     direction = 1.0 if side == "BUY" else -1.0
     entry = bid0 + costs.spread + costs.slippage if side == "BUY" else bid0 - costs.slippage
@@ -231,13 +233,14 @@ class MissedOpportunity:
 
 
 def missed_opportunities(t0: datetime, bid0: float, bars: Sequence[Bar], costs: Costs, atr: float,
-                         horizons: Iterable[int] = HORIZONS) -> list[MissedOpportunity]:  # fmt: skip
+                         horizons: Iterable[int] = HORIZONS,
+                         bar_minutes: int = BAR_MINUTES) -> list[MissedOpportunity]:  # fmt: skip
     """A HOLD missed an opportunity at a horizon when one side reached the reference target before
     its stop, net of costs. Both sides reaching it (a whipsaw) is not counted as missed."""
     plan = reference_plan(atr)
     hs = tuple(horizons)
-    buy = evaluate("BUY", t0, bid0, bars, costs, plan, hs)
-    sell = evaluate("SELL", t0, bid0, bars, costs, plan, hs)
+    buy = evaluate("BUY", t0, bid0, bars, costs, plan, hs, bar_minutes)
+    sell = evaluate("SELL", t0, bid0, bars, costs, plan, hs, bar_minutes)
     out = []
     for h in hs:
         b, s = buy.at(h), sell.at(h)

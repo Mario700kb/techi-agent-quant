@@ -72,8 +72,20 @@ def load_m1(rows: Sequence[Sequence[Any]]) -> list[M1]:
     return sorted(bars, key=lambda b: b.time)
 
 
-def aggregate(bars: Sequence[M1], minutes: int) -> list[M1]:
-    """Complete UTC-aligned buckets only (a bucket missing any minute is dropped, never filled)."""
+MASK_WEEKS: Final = 104  # whole weeks: weekday and hour (sessions) are kept
+MASK_SCALE: Final = 1.25  # every price and cost distance scales alike, so R is unchanged
+
+
+def mask(bars: Sequence[M1], weeks: int = MASK_WEEKS, scale: float = MASK_SCALE) -> list[M1]:
+    """Disguise the calendar and price level the models could remember from training (same mask
+    for both arms; R-multiples are invariant). The mask is recorded with every result."""
+    shift = timedelta(weeks=weeks)
+    return [M1(b.time + shift, round(b.open * scale, 4), round(b.high * scale, 4),
+               round(b.low * scale, 4), round(b.close * scale, 4), b.tick_volume) for b in bars]  # fmt: skip
+
+
+def aggregate(bars: Sequence[M1], minutes: int, base_minutes: int = 1) -> list[M1]:
+    """Complete UTC-aligned buckets only (a bucket missing any base bar is dropped, never filled)."""
     buckets: dict[datetime, list[M1]] = {}
     for b in bars:
         epoch = int(b.time.timestamp()) // 60
@@ -81,7 +93,7 @@ def aggregate(bars: Sequence[M1], minutes: int) -> list[M1]:
         buckets.setdefault(start, []).append(b)
     out = []
     for start, group in sorted(buckets.items()):
-        if len(group) != minutes:
+        if len(group) != minutes // base_minutes:
             continue
         out.append(M1(start, group[0].open, max(g.high for g in group), min(g.low for g in group),
                       group[-1].close, sum(g.tick_volume for g in group)))  # fmt: skip
@@ -142,18 +154,95 @@ def select_scenarios(m15: Sequence[M1], m1: Sequence[M1], count: int = SCENARIOS
     return [eligible[int(k * step)] for k in range(count)]
 
 
-def build_snapshot(instrument: str, t0: datetime, m1: Sequence[M1], m15: Sequence[M1],
-                   m5: Sequence[M1], spread: float, spec: Mapping[str, Any]) -> dict[str, Any]:  # fmt: skip
-    """The snapshot a live agent would read at ``t0`` (live helpers, no data after ``t0``)."""
+REGIMES: Final = ("bullish", "bearish", "reversal", "ranging", "high_volatility")
+PER_REGIME: Final = 4
+
+
+def _atr(bars: Sequence[M1], n: int = 14) -> float:
+    trs = [max(b.high - b.low, abs(b.high - a.close), abs(b.low - a.close))
+           for a, b in zip(bars[-n - 1:-1], bars[-n:], strict=True)]  # fmt: skip
+    return sum(trs) / len(trs) if trs else 0.0
+
+
+def regime_features(completed: Sequence[M1]) -> dict[str, float]:
+    """Backward-looking only: the 50 completed M15 bars before the decision time."""
+    c = [b.close for b in completed]
+    atr = _atr(completed) or 1e-9
+    return {"atr": atr, "slope50": (c[-1] - c[0]) / atr, "recent": (c[-1] - c[-12]) / atr,
+            "prior": (c[-12] - c[-36]) / atr}  # fmt: skip
+
+
+def classify(features: Mapping[str, float], atr_p90: float) -> str | None:
+    """Pre-declared rule (2026-11-30, before any scenario was drawn); first match wins."""
+    f = features
+    if f["atr"] >= atr_p90:
+        return "high_volatility"
+    if f["prior"] * f["recent"] < 0 and abs(f["prior"]) >= 2.0 and abs(f["recent"]) >= 1.5:
+        return "reversal"
+    if f["slope50"] >= 4.0:
+        return "bullish"
+    if f["slope50"] <= -4.0:
+        return "bearish"
+    if abs(f["slope50"]) <= 1.5 and abs(f["recent"]) <= 1.0:
+        return "ranging"
+    return None
+
+
+def select_stratified(m15: Sequence[M1], base: Sequence[M1], base_minutes: int,
+                      per_regime: int = PER_REGIME) -> list[tuple[datetime, str]]:  # fmt: skip
+    """``per_regime`` decision times per regime, evenly spaced through each regime's eligible set.
+    Eligibility and regime use only bars before the decision time; outcomes are never looked at."""
+    base_times = {b.time for b in base}
+    offset = timedelta(minutes=base_minutes)  # decide at the first base-bar close of the bucket
+    points = []
+    for i in range(WARMUP_BARS, len(m15)):
+        bucket = m15[i].time
+        if bucket - m15[i - WARMUP_BARS].time != timedelta(minutes=TIMEFRAME_MINUTES * WARMUP_BARS):
+            continue
+        t0 = bucket + offset
+        needed = range(0, FORWARD_MINUTES, base_minutes)
+        if sum(1 for k in needed if t0 + timedelta(minutes=k) in base_times) < (
+            counterfactual.MIN_COVERAGE * len(needed)
+        ):
+            continue
+        points.append((t0, regime_features(m15[i - WARMUP_BARS : i])))
+    if not points:
+        raise ValueError("no eligible decision time")
+    atrs = sorted(f["atr"] for _, f in points)
+    atr_p90 = atrs[int(0.9 * (len(atrs) - 1))]
+    by_regime: dict[str, list[datetime]] = {r: [] for r in REGIMES}
+    for t0, f in points:
+        regime = classify(f, atr_p90)
+        if regime is not None:
+            by_regime[regime].append(t0)
+    chosen = []
+    for regime in REGIMES:
+        pool = by_regime[regime]
+        if len(pool) < per_regime:
+            raise ValueError(f"only {len(pool)} eligible {regime} scenarios, {per_regime} needed")
+        step = len(pool) / per_regime
+        chosen += [(pool[int((k + 0.5) * step)], regime) for k in range(per_regime)]
+    return sorted(chosen)
+
+
+def build_snapshot(instrument: str, t0: datetime, base: Sequence[M1], m15: Sequence[M1],
+                   m5: Sequence[M1], spread: float, spec: Mapping[str, Any],
+                   base_minutes: int = 1) -> dict[str, Any]:  # fmt: skip
+    """The snapshot a live agent would read at ``t0`` (live helpers, no bar that closes after ``t0``).
+
+    With M1 base bars the forming M15 bar is built as live; with M5 base bars there is no M1 data, so
+    the snapshot has no forming bar (identical for both arms, and noted in ``context_notes``)."""
     from maq_api.services.analysis import _fresh_context
     from maq_api.services.stops import stop_units
 
-    bucket = t0 - timedelta(minutes=FORMING_OFFSET)
-    completed = [b for b in m15 if b.time < bucket][-WARMUP_BARS:]
-    seen_m1 = [b for b in m1 if b.time + timedelta(minutes=1) <= t0]
-    bid = seen_m1[-1].close
+    bucket = t0 - timedelta(minutes=(t0.minute % TIMEFRAME_MINUTES), seconds=t0.second)
+    completed = [b for b in m15 if b.time + timedelta(minutes=TIMEFRAME_MINUTES) <= bucket][
+        -WARMUP_BARS:
+    ]
+    seen = [b for b in base if b.time + timedelta(minutes=base_minutes) <= t0]
+    bid = seen[-1].close
     tick = type("Tick", (), {"bid": bid, "ask": round(bid + spread, 10),
-                             "time": seen_m1[-1].time + timedelta(minutes=1)})()  # fmt: skip
+                             "time": seen[-1].time + timedelta(minutes=base_minutes)})()  # fmt: skip
     rates = [{"time": _iso(b.time), "open": b.open, "high": b.high, "low": b.low, "close": b.close,
               "tick_volume": b.tick_volume} for b in completed]  # fmt: skip
     point, digits = float(spec["point"]), int(spec["digits"])
@@ -168,8 +257,9 @@ def build_snapshot(instrument: str, t0: datetime, m1: Sequence[M1], m15: Sequenc
     snapshot["stop_units"] = stop_units(digits, point, tick.bid, tick.ask,
                                         [{"high": b.high, "low": b.low, "close": b.close}
                                          for b in completed])  # fmt: skip
-    extra = {"m1": [b for b in seen_m1 if b.time >= bucket],
-             "m5": [b for b in m5 if b.time + timedelta(minutes=5) <= t0][-12:], "errors": []}  # fmt: skip
+    m1 = [b for b in seen if b.time >= bucket] if base_minutes == 1 else []
+    extra = {"m1": m1, "m5": [b for b in m5 if b.time + timedelta(minutes=5) <= t0][-12:],
+             "errors": []}  # fmt: skip
     snapshot.update(_fresh_context(instrument, f"M{TIMEFRAME_MINUTES}", rates,
                                    completed[-1].time, tick, extra, t0))  # fmt: skip
     return snapshot
@@ -249,7 +339,7 @@ def plan(dataset: Mapping[str, Any], per_call: Mapping[str, Mapping[str, float]]
     for t0 in select_scenarios(m15, m1, int(dataset.get("scenarios", SCENARIOS))):
         snap = build_snapshot(instrument, t0, m1, m15, m5, spread, dataset["spec"])
         scenarios.append({"t0": _iso(t0), "snapshot_sha256": snapshot_sha256(snap),
-                          "bid0": snap["tick"]["bid"], "atr": (snap.get("levels") or {}).get("atr")})  # fmt: skip
+                          "bid0": snap["tick"]["bid"], "atr": (snap.get("levels") or {}).get("atr14")})  # fmt: skip
     estimate = estimate_cost(per_call, len(scenarios))
     return {
         "schema": EXPERIMENT_SCHEMA,

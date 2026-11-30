@@ -1,0 +1,2483 @@
+{
+  "agents": {
+    "V1:claude": {
+      "calibration": {
+        "120": {
+          "brier": 0.2525,
+          "mean_confidence": 0.55,
+          "n": 2,
+          "win_rate": 0.5
+        },
+        "15": {
+          "brier": 0.2025,
+          "mean_confidence": 0.55,
+          "n": 2,
+          "win_rate": 1.0
+        },
+        "240": {
+          "brier": 0.3025,
+          "mean_confidence": 0.55,
+          "n": 2,
+          "win_rate": 0.0
+        },
+        "30": {
+          "brier": 0.2025,
+          "mean_confidence": 0.55,
+          "n": 2,
+          "win_rate": 1.0
+        },
+        "5": {
+          "brier": 0.3025,
+          "mean_confidence": 0.55,
+          "n": 2,
+          "win_rate": 0.0
+        },
+        "60": {
+          "brier": 0.2525,
+          "mean_confidence": 0.55,
+          "n": 2,
+          "win_rate": 0.5
+        }
+      },
+      "decisions": {
+        "BUY": 1,
+        "HOLD": 18,
+        "SELL": 1
+      },
+      "directional_accuracy": {
+        "120": {
+          "calls": 2,
+          "rate": 1.0,
+          "right": 2
+        },
+        "15": {
+          "calls": 2,
+          "rate": 1.0,
+          "right": 2
+        },
+        "240": {
+          "calls": 2,
+          "rate": 0.5,
+          "right": 1
+        },
+        "30": {
+          "calls": 2,
+          "rate": 1.0,
+          "right": 2
+        },
+        "5": {
+          "calls": 2,
+          "rate": 0.0,
+          "right": 0
+        },
+        "60": {
+          "calls": 2,
+          "rate": 0.5,
+          "right": 1
+        }
+      },
+      "errors": 0,
+      "hold_rate": 0.9,
+      "holds": {
+        "120": {
+          "holds": 18,
+          "measurable": 18,
+          "missed": 11,
+          "missed_buy": 3,
+          "missed_rate": 0.6111,
+          "missed_sell": 8
+        },
+        "15": {
+          "holds": 18,
+          "measurable": 18,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "240": {
+          "holds": 18,
+          "measurable": 18,
+          "missed": 14,
+          "missed_buy": 5,
+          "missed_rate": 0.7778,
+          "missed_sell": 9
+        },
+        "30": {
+          "holds": 18,
+          "measurable": 18,
+          "missed": 3,
+          "missed_buy": 0,
+          "missed_rate": 0.1667,
+          "missed_sell": 3
+        },
+        "5": {
+          "holds": 18,
+          "measurable": 18,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "60": {
+          "holds": 18,
+          "measurable": 18,
+          "missed": 7,
+          "missed_buy": 2,
+          "missed_rate": 0.3889,
+          "missed_sell": 5
+        }
+      },
+      "invalid": 0,
+      "net_r_60_by_regime": {
+        "bearish": -0.6776,
+        "bullish": 0.3186
+      },
+      "trades_by_horizon": {
+        "120": {
+          "ambiguous": 0,
+          "at_horizon": 1,
+          "avg_net_r": -0.4339,
+          "evaluated": 2,
+          "insufficient_data": 0,
+          "median_mae_r": 0.5201,
+          "median_mfe_r": 0.7333,
+          "median_net_r": -0.4339,
+          "stops": 1,
+          "targets": 0,
+          "win_rate": 0.5
+        },
+        "15": {
+          "ambiguous": 0,
+          "at_horizon": 2,
+          "avg_net_r": 0.133,
+          "evaluated": 2,
+          "insufficient_data": 0,
+          "median_mae_r": 0.2523,
+          "median_mfe_r": 0.1774,
+          "median_net_r": 0.133,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 1.0
+        },
+        "240": {
+          "ambiguous": 0,
+          "at_horizon": 1,
+          "avg_net_r": -0.6078,
+          "evaluated": 2,
+          "insufficient_data": 0,
+          "median_mae_r": 0.6727,
+          "median_mfe_r": 0.7333,
+          "median_net_r": -0.6078,
+          "stops": 1,
+          "targets": 0,
+          "win_rate": 0.0
+        },
+        "30": {
+          "ambiguous": 0,
+          "at_horizon": 2,
+          "avg_net_r": 0.4263,
+          "evaluated": 2,
+          "insufficient_data": 0,
+          "median_mae_r": 0.2523,
+          "median_mfe_r": 0.588,
+          "median_net_r": 0.4263,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 1.0
+        },
+        "5": {
+          "ambiguous": 0,
+          "at_horizon": 2,
+          "avg_net_r": -0.0487,
+          "evaluated": 2,
+          "insufficient_data": 0,
+          "median_mae_r": 0.1029,
+          "median_mfe_r": 0.088,
+          "median_net_r": -0.0487,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 0.0
+        },
+        "60": {
+          "ambiguous": 0,
+          "at_horizon": 2,
+          "avg_net_r": -0.1795,
+          "evaluated": 2,
+          "insufficient_data": 0,
+          "median_mae_r": 0.3859,
+          "median_mfe_r": 0.617,
+          "median_net_r": -0.1795,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 0.5
+        }
+      }
+    },
+    "V1:deepseek": {
+      "calibration": {
+        "120": {
+          "brier": 0.2715,
+          "mean_confidence": 0.5775,
+          "n": 8,
+          "win_rate": 0.375
+        },
+        "15": {
+          "brier": 0.264,
+          "mean_confidence": 0.5775,
+          "n": 8,
+          "win_rate": 0.375
+        },
+        "240": {
+          "brier": 0.2515,
+          "mean_confidence": 0.5775,
+          "n": 8,
+          "win_rate": 0.5
+        },
+        "30": {
+          "brier": 0.284,
+          "mean_confidence": 0.5775,
+          "n": 8,
+          "win_rate": 0.25
+        },
+        "5": {
+          "brier": 0.294,
+          "mean_confidence": 0.5775,
+          "n": 8,
+          "win_rate": 0.25
+        },
+        "60": {
+          "brier": 0.304,
+          "mean_confidence": 0.5775,
+          "n": 8,
+          "win_rate": 0.125
+        }
+      },
+      "decisions": {
+        "BUY": 8,
+        "HOLD": 12
+      },
+      "directional_accuracy": {
+        "120": {
+          "calls": 8,
+          "rate": 0.375,
+          "right": 3
+        },
+        "15": {
+          "calls": 8,
+          "rate": 0.375,
+          "right": 3
+        },
+        "240": {
+          "calls": 8,
+          "rate": 0.375,
+          "right": 3
+        },
+        "30": {
+          "calls": 8,
+          "rate": 0.25,
+          "right": 2
+        },
+        "5": {
+          "calls": 8,
+          "rate": 0.25,
+          "right": 2
+        },
+        "60": {
+          "calls": 8,
+          "rate": 0.125,
+          "right": 1
+        }
+      },
+      "errors": 0,
+      "hold_rate": 0.6,
+      "holds": {
+        "120": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 9,
+          "missed_buy": 3,
+          "missed_rate": 0.75,
+          "missed_sell": 6
+        },
+        "15": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "240": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 10,
+          "missed_buy": 4,
+          "missed_rate": 0.8333,
+          "missed_sell": 6
+        },
+        "30": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 1,
+          "missed_buy": 0,
+          "missed_rate": 0.0833,
+          "missed_sell": 1
+        },
+        "5": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "60": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 5,
+          "missed_buy": 2,
+          "missed_rate": 0.4167,
+          "missed_sell": 3
+        }
+      },
+      "invalid": 0,
+      "net_r_60_by_regime": {
+        "bearish": -1.0098,
+        "bullish": 1.0399,
+        "high_volatility": -1.0079,
+        "ranging": -1.0125,
+        "reversal": -0.2378
+      },
+      "trades_by_horizon": {
+        "120": {
+          "ambiguous": 0,
+          "at_horizon": 3,
+          "avg_net_r": -0.146,
+          "evaluated": 8,
+          "insufficient_data": 0,
+          "median_mae_r": 0.955,
+          "median_mfe_r": 0.4061,
+          "median_net_r": -0.7109,
+          "stops": 4,
+          "targets": 1,
+          "win_rate": 0.375
+        },
+        "15": {
+          "ambiguous": 0,
+          "at_horizon": 5,
+          "avg_net_r": -0.3196,
+          "evaluated": 8,
+          "insufficient_data": 0,
+          "median_mae_r": 0.3488,
+          "median_mfe_r": 0.1979,
+          "median_net_r": -0.1675,
+          "stops": 3,
+          "targets": 0,
+          "win_rate": 0.375
+        },
+        "240": {
+          "ambiguous": 0,
+          "at_horizon": 1,
+          "avg_net_r": 0.2139,
+          "evaluated": 8,
+          "insufficient_data": 0,
+          "median_mae_r": 0.955,
+          "median_mfe_r": 0.7973,
+          "median_net_r": -0.0897,
+          "stops": 4,
+          "targets": 3,
+          "win_rate": 0.5
+        },
+        "30": {
+          "ambiguous": 0,
+          "at_horizon": 5,
+          "avg_net_r": -0.4248,
+          "evaluated": 8,
+          "insufficient_data": 0,
+          "median_mae_r": 0.675,
+          "median_mfe_r": 0.216,
+          "median_net_r": -0.6,
+          "stops": 3,
+          "targets": 0,
+          "win_rate": 0.25
+        },
+        "5": {
+          "ambiguous": 0,
+          "at_horizon": 6,
+          "avg_net_r": -0.3001,
+          "evaluated": 8,
+          "insufficient_data": 0,
+          "median_mae_r": 0.3037,
+          "median_mfe_r": 0.0963,
+          "median_net_r": -0.1888,
+          "stops": 2,
+          "targets": 0,
+          "win_rate": 0.25
+        },
+        "60": {
+          "ambiguous": 0,
+          "at_horizon": 4,
+          "avg_net_r": -0.4639,
+          "evaluated": 8,
+          "insufficient_data": 0,
+          "median_mae_r": 0.955,
+          "median_mfe_r": 0.3423,
+          "median_net_r": -0.7059,
+          "stops": 4,
+          "targets": 0,
+          "win_rate": 0.125
+        }
+      }
+    },
+    "V1:gemini": {
+      "calibration": {
+        "120": {
+          "brier": 0.2171,
+          "mean_confidence": 0.63,
+          "n": 3,
+          "win_rate": 0.6667
+        },
+        "15": {
+          "brier": 0.1371,
+          "mean_confidence": 0.63,
+          "n": 3,
+          "win_rate": 1.0
+        },
+        "240": {
+          "brier": 0.3171,
+          "mean_confidence": 0.63,
+          "n": 3,
+          "win_rate": 0.3333
+        },
+        "30": {
+          "brier": 0.2171,
+          "mean_confidence": 0.63,
+          "n": 3,
+          "win_rate": 0.6667
+        },
+        "5": {
+          "brier": 0.2371,
+          "mean_confidence": 0.63,
+          "n": 3,
+          "win_rate": 0.6667
+        },
+        "60": {
+          "brier": 0.2171,
+          "mean_confidence": 0.63,
+          "n": 3,
+          "win_rate": 0.6667
+        }
+      },
+      "decisions": {
+        "BUY": 2,
+        "HOLD": 17,
+        "SELL": 1
+      },
+      "directional_accuracy": {
+        "120": {
+          "calls": 3,
+          "rate": 0.6667,
+          "right": 2
+        },
+        "15": {
+          "calls": 3,
+          "rate": 1.0,
+          "right": 3
+        },
+        "240": {
+          "calls": 3,
+          "rate": 0.3333,
+          "right": 1
+        },
+        "30": {
+          "calls": 3,
+          "rate": 0.6667,
+          "right": 2
+        },
+        "5": {
+          "calls": 3,
+          "rate": 0.6667,
+          "right": 2
+        },
+        "60": {
+          "calls": 3,
+          "rate": 0.6667,
+          "right": 2
+        }
+      },
+      "errors": 0,
+      "hold_rate": 0.85,
+      "holds": {
+        "120": {
+          "holds": 17,
+          "measurable": 17,
+          "missed": 12,
+          "missed_buy": 3,
+          "missed_rate": 0.7059,
+          "missed_sell": 9
+        },
+        "15": {
+          "holds": 17,
+          "measurable": 17,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "240": {
+          "holds": 17,
+          "measurable": 17,
+          "missed": 14,
+          "missed_buy": 4,
+          "missed_rate": 0.8235,
+          "missed_sell": 10
+        },
+        "30": {
+          "holds": 17,
+          "measurable": 17,
+          "missed": 3,
+          "missed_buy": 0,
+          "missed_rate": 0.1765,
+          "missed_sell": 3
+        },
+        "5": {
+          "holds": 17,
+          "measurable": 17,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "60": {
+          "holds": 17,
+          "measurable": 17,
+          "missed": 7,
+          "missed_buy": 2,
+          "missed_rate": 0.4118,
+          "missed_sell": 5
+        }
+      },
+      "invalid": 0,
+      "net_r_60_by_regime": {
+        "bullish": 0.3186,
+        "ranging": 0.3929,
+        "reversal": -0.1917
+      },
+      "trades_by_horizon": {
+        "120": {
+          "ambiguous": 0,
+          "at_horizon": 3,
+          "avg_net_r": 0.1293,
+          "evaluated": 3,
+          "insufficient_data": 0,
+          "median_mae_r": 0.4911,
+          "median_mfe_r": 0.8371,
+          "median_net_r": 0.1388,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 0.6667
+        },
+        "15": {
+          "ambiguous": 0,
+          "at_horizon": 3,
+          "avg_net_r": 0.1684,
+          "evaluated": 3,
+          "insufficient_data": 0,
+          "median_mae_r": 0.1518,
+          "median_mfe_r": 0.2553,
+          "median_net_r": 0.1008,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 1.0
+        },
+        "240": {
+          "ambiguous": 0,
+          "at_horizon": 1,
+          "avg_net_r": 0.0983,
+          "evaluated": 3,
+          "insufficient_data": 0,
+          "median_mae_r": 0.7235,
+          "median_mfe_r": 0.8839,
+          "median_net_r": -0.209,
+          "stops": 1,
+          "targets": 1,
+          "win_rate": 0.3333
+        },
+        "30": {
+          "ambiguous": 0,
+          "at_horizon": 3,
+          "avg_net_r": 0.2197,
+          "evaluated": 3,
+          "insufficient_data": 0,
+          "median_mae_r": 0.1518,
+          "median_mfe_r": 0.6311,
+          "median_net_r": 0.2314,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 0.6667
+        },
+        "5": {
+          "ambiguous": 0,
+          "at_horizon": 3,
+          "avg_net_r": 0.152,
+          "evaluated": 3,
+          "insufficient_data": 0,
+          "median_mae_r": 0.0915,
+          "median_mfe_r": 0.2553,
+          "median_net_r": 0.2114,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 0.6667
+        },
+        "60": {
+          "ambiguous": 0,
+          "at_horizon": 3,
+          "avg_net_r": 0.1733,
+          "evaluated": 3,
+          "insufficient_data": 0,
+          "median_mae_r": 0.1518,
+          "median_mfe_r": 0.6311,
+          "median_net_r": 0.3186,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 0.6667
+        }
+      }
+    },
+    "V1:gpt": {
+      "calibration": {
+        "120": {
+          "brier": 0.3136,
+          "mean_confidence": 0.56,
+          "n": 1,
+          "win_rate": 0.0
+        },
+        "15": {
+          "brier": 0.1936,
+          "mean_confidence": 0.56,
+          "n": 1,
+          "win_rate": 1.0
+        },
+        "240": {
+          "brier": 0.3136,
+          "mean_confidence": 0.56,
+          "n": 1,
+          "win_rate": 0.0
+        },
+        "30": {
+          "brier": 0.1936,
+          "mean_confidence": 0.56,
+          "n": 1,
+          "win_rate": 1.0
+        },
+        "5": {
+          "brier": 0.3136,
+          "mean_confidence": 0.56,
+          "n": 1,
+          "win_rate": 0.0
+        },
+        "60": {
+          "brier": 0.3136,
+          "mean_confidence": 0.56,
+          "n": 1,
+          "win_rate": 0.0
+        }
+      },
+      "decisions": {
+        "HOLD": 19,
+        "SELL": 1
+      },
+      "directional_accuracy": {
+        "120": {
+          "calls": 1,
+          "rate": 1.0,
+          "right": 1
+        },
+        "15": {
+          "calls": 1,
+          "rate": 1.0,
+          "right": 1
+        },
+        "240": {
+          "calls": 1,
+          "rate": 1.0,
+          "right": 1
+        },
+        "30": {
+          "calls": 1,
+          "rate": 1.0,
+          "right": 1
+        },
+        "5": {
+          "calls": 1,
+          "rate": 0.0,
+          "right": 0
+        },
+        "60": {
+          "calls": 1,
+          "rate": 0.0,
+          "right": 0
+        }
+      },
+      "errors": 0,
+      "hold_rate": 0.95,
+      "holds": {
+        "120": {
+          "holds": 19,
+          "measurable": 19,
+          "missed": 11,
+          "missed_buy": 3,
+          "missed_rate": 0.5789,
+          "missed_sell": 8
+        },
+        "15": {
+          "holds": 19,
+          "measurable": 19,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "240": {
+          "holds": 19,
+          "measurable": 19,
+          "missed": 14,
+          "missed_buy": 5,
+          "missed_rate": 0.7368,
+          "missed_sell": 9
+        },
+        "30": {
+          "holds": 19,
+          "measurable": 19,
+          "missed": 3,
+          "missed_buy": 0,
+          "missed_rate": 0.1579,
+          "missed_sell": 3
+        },
+        "5": {
+          "holds": 19,
+          "measurable": 19,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "60": {
+          "holds": 19,
+          "measurable": 19,
+          "missed": 7,
+          "missed_buy": 2,
+          "missed_rate": 0.3684,
+          "missed_sell": 5
+        }
+      },
+      "invalid": 0,
+      "net_r_60_by_regime": {
+        "bearish": -1.0139
+      },
+      "trades_by_horizon": {
+        "120": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": -1.0139,
+          "evaluated": 1,
+          "insufficient_data": 0,
+          "median_mae_r": 1.5528,
+          "median_mfe_r": 1.8833,
+          "median_net_r": -1.0139,
+          "stops": 1,
+          "targets": 0,
+          "win_rate": 0.0
+        },
+        "15": {
+          "ambiguous": 0,
+          "at_horizon": 1,
+          "avg_net_r": 0.3583,
+          "evaluated": 1,
+          "insufficient_data": 0,
+          "median_mae_r": 0.9889,
+          "median_mfe_r": 0.5222,
+          "median_net_r": 0.3583,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 1.0
+        },
+        "240": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": -1.0139,
+          "evaluated": 1,
+          "insufficient_data": 0,
+          "median_mae_r": 1.5528,
+          "median_mfe_r": 1.8833,
+          "median_net_r": -1.0139,
+          "stops": 1,
+          "targets": 0,
+          "win_rate": 0.0
+        },
+        "30": {
+          "ambiguous": 0,
+          "at_horizon": 1,
+          "avg_net_r": 1.3111,
+          "evaluated": 1,
+          "insufficient_data": 0,
+          "median_mae_r": 0.9889,
+          "median_mfe_r": 1.8833,
+          "median_net_r": 1.3111,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 1.0
+        },
+        "5": {
+          "ambiguous": 0,
+          "at_horizon": 1,
+          "avg_net_r": -0.1944,
+          "evaluated": 1,
+          "insufficient_data": 0,
+          "median_mae_r": 0.3583,
+          "median_mfe_r": 0.3278,
+          "median_net_r": -0.1944,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 0.0
+        },
+        "60": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": -1.0139,
+          "evaluated": 1,
+          "insufficient_data": 0,
+          "median_mae_r": 1.5528,
+          "median_mfe_r": 1.8833,
+          "median_net_r": -1.0139,
+          "stops": 1,
+          "targets": 0,
+          "win_rate": 0.0
+        }
+      }
+    },
+    "V2:breakout(gemini)": {
+      "calibration": {
+        "120": {
+          "brier": 0.2491,
+          "mean_confidence": 0.5625,
+          "n": 8,
+          "win_rate": 0.5
+        },
+        "15": {
+          "brier": 0.2441,
+          "mean_confidence": 0.5625,
+          "n": 8,
+          "win_rate": 0.5
+        },
+        "240": {
+          "brier": 0.2531,
+          "mean_confidence": 0.5683,
+          "n": 6,
+          "win_rate": 0.5
+        },
+        "30": {
+          "brier": 0.2291,
+          "mean_confidence": 0.5625,
+          "n": 8,
+          "win_rate": 0.625
+        },
+        "5": {
+          "brier": 0.2641,
+          "mean_confidence": 0.5625,
+          "n": 8,
+          "win_rate": 0.375
+        },
+        "60": {
+          "brier": 0.2291,
+          "mean_confidence": 0.5625,
+          "n": 8,
+          "win_rate": 0.625
+        }
+      },
+      "decisions": {
+        "BUY": 6,
+        "HOLD": 6,
+        "NOT_TRIGGERED": 6,
+        "SELL": 2
+      },
+      "directional_accuracy": {
+        "120": {
+          "calls": 8,
+          "rate": 0.5,
+          "right": 4
+        },
+        "15": {
+          "calls": 8,
+          "rate": 0.5,
+          "right": 4
+        },
+        "240": {
+          "calls": 6,
+          "rate": 0.6667,
+          "right": 4
+        },
+        "30": {
+          "calls": 8,
+          "rate": 0.5,
+          "right": 4
+        },
+        "5": {
+          "calls": 8,
+          "rate": 0.375,
+          "right": 3
+        },
+        "60": {
+          "calls": 8,
+          "rate": 0.625,
+          "right": 5
+        }
+      },
+      "errors": 0,
+      "hold_rate": 0.6,
+      "holds": {
+        "120": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 7,
+          "missed_buy": 2,
+          "missed_rate": 0.5833,
+          "missed_sell": 5
+        },
+        "15": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "240": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 9,
+          "missed_buy": 3,
+          "missed_rate": 0.75,
+          "missed_sell": 6
+        },
+        "30": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 2,
+          "missed_buy": 0,
+          "missed_rate": 0.1667,
+          "missed_sell": 2
+        },
+        "5": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "60": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 5,
+          "missed_buy": 2,
+          "missed_rate": 0.4167,
+          "missed_sell": 3
+        }
+      },
+      "invalid": 0,
+      "net_r_60_by_regime": {
+        "bearish": -1.008,
+        "bullish": -0.1025,
+        "high_volatility": 1.1666,
+        "reversal": -0.134
+      },
+      "trades_by_horizon": {
+        "120": {
+          "ambiguous": 0,
+          "at_horizon": 1,
+          "avg_net_r": 0.1357,
+          "evaluated": 8,
+          "insufficient_data": 0,
+          "median_mae_r": 0.7117,
+          "median_mfe_r": 1.0382,
+          "median_net_r": 0.2781,
+          "stops": 3,
+          "targets": 4,
+          "win_rate": 0.5
+        },
+        "15": {
+          "ambiguous": 0,
+          "at_horizon": 6,
+          "avg_net_r": -0.1968,
+          "evaluated": 8,
+          "insufficient_data": 0,
+          "median_mae_r": 0.4838,
+          "median_mfe_r": 0.2036,
+          "median_net_r": -0.0273,
+          "stops": 2,
+          "targets": 0,
+          "win_rate": 0.5
+        },
+        "240": {
+          "ambiguous": 0,
+          "at_horizon": 1,
+          "avg_net_r": 0.0457,
+          "evaluated": 6,
+          "insufficient_data": 2,
+          "median_mae_r": 0.7442,
+          "median_mfe_r": 1.0382,
+          "median_net_r": 0.0332,
+          "stops": 2,
+          "targets": 3,
+          "win_rate": 0.5
+        },
+        "30": {
+          "ambiguous": 0,
+          "at_horizon": 4,
+          "avg_net_r": 0.1261,
+          "evaluated": 8,
+          "insufficient_data": 0,
+          "median_mae_r": 0.6357,
+          "median_mfe_r": 0.725,
+          "median_net_r": 0.4648,
+          "stops": 2,
+          "targets": 2,
+          "win_rate": 0.625
+        },
+        "5": {
+          "ambiguous": 0,
+          "at_horizon": 8,
+          "avg_net_r": -0.0834,
+          "evaluated": 8,
+          "insufficient_data": 0,
+          "median_mae_r": 0.4013,
+          "median_mfe_r": 0.1323,
+          "median_net_r": -0.0567,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 0.375
+        },
+        "60": {
+          "ambiguous": 0,
+          "at_horizon": 2,
+          "avg_net_r": 0.0937,
+          "evaluated": 8,
+          "insufficient_data": 0,
+          "median_mae_r": 0.7117,
+          "median_mfe_r": 0.8162,
+          "median_net_r": 0.3544,
+          "stops": 3,
+          "targets": 3,
+          "win_rate": 0.625
+        }
+      }
+    },
+    "V2:mean_reversion(gpt)": {
+      "calibration": {
+        "120": {
+          "brier": 0.2516,
+          "mean_confidence": 0.5,
+          "n": 7,
+          "win_rate": 0.5714
+        },
+        "15": {
+          "brier": 0.2773,
+          "mean_confidence": 0.5,
+          "n": 7,
+          "win_rate": 0.4286
+        },
+        "240": {
+          "brier": 0.2545,
+          "mean_confidence": 0.5,
+          "n": 7,
+          "win_rate": 0.4286
+        },
+        "30": {
+          "brier": 0.2631,
+          "mean_confidence": 0.5,
+          "n": 7,
+          "win_rate": 0.4286
+        },
+        "5": {
+          "brier": 0.2859,
+          "mean_confidence": 0.5,
+          "n": 7,
+          "win_rate": 0.2857
+        },
+        "60": {
+          "brier": 0.2516,
+          "mean_confidence": 0.5,
+          "n": 7,
+          "win_rate": 0.5714
+        }
+      },
+      "decisions": {
+        "BUY": 3,
+        "FAILED": 1,
+        "HOLD": 6,
+        "NOT_TRIGGERED": 6,
+        "SELL": 4
+      },
+      "directional_accuracy": {
+        "120": {
+          "calls": 7,
+          "rate": 0.8571,
+          "right": 6
+        },
+        "15": {
+          "calls": 7,
+          "rate": 0.4286,
+          "right": 3
+        },
+        "240": {
+          "calls": 7,
+          "rate": 0.2857,
+          "right": 2
+        },
+        "30": {
+          "calls": 7,
+          "rate": 0.4286,
+          "right": 3
+        },
+        "5": {
+          "calls": 7,
+          "rate": 0.2857,
+          "right": 2
+        },
+        "60": {
+          "calls": 7,
+          "rate": 0.5714,
+          "right": 4
+        }
+      },
+      "errors": 1,
+      "hold_rate": 0.6,
+      "holds": {
+        "120": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 7,
+          "missed_buy": 2,
+          "missed_rate": 0.5833,
+          "missed_sell": 5
+        },
+        "15": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "240": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 9,
+          "missed_buy": 3,
+          "missed_rate": 0.75,
+          "missed_sell": 6
+        },
+        "30": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 2,
+          "missed_buy": 0,
+          "missed_rate": 0.1667,
+          "missed_sell": 2
+        },
+        "5": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "60": {
+          "holds": 12,
+          "measurable": 12,
+          "missed": 3,
+          "missed_buy": 1,
+          "missed_rate": 0.25,
+          "missed_sell": 2
+        }
+      },
+      "invalid": 0,
+      "net_r_60_by_regime": {
+        "bearish": 0.9658,
+        "bullish": 0.0512,
+        "high_volatility": -1.0089,
+        "ranging": -1.0278,
+        "reversal": 0.8856
+      },
+      "trades_by_horizon": {
+        "120": {
+          "ambiguous": 0,
+          "at_horizon": 1,
+          "avg_net_r": 0.1162,
+          "evaluated": 7,
+          "insufficient_data": 0,
+          "median_mae_r": 0.7812,
+          "median_mfe_r": 0.9765,
+          "median_net_r": 0.6968,
+          "stops": 3,
+          "targets": 3,
+          "win_rate": 0.5714
+        },
+        "15": {
+          "ambiguous": 0,
+          "at_horizon": 4,
+          "avg_net_r": -0.008,
+          "evaluated": 7,
+          "insufficient_data": 0,
+          "median_mae_r": 0.5869,
+          "median_mfe_r": 0.375,
+          "median_net_r": -0.1516,
+          "stops": 1,
+          "targets": 2,
+          "win_rate": 0.4286
+        },
+        "240": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": -0.1281,
+          "evaluated": 7,
+          "insufficient_data": 0,
+          "median_mae_r": 1.0265,
+          "median_mfe_r": 0.9765,
+          "median_net_r": -1.0089,
+          "stops": 4,
+          "targets": 3,
+          "win_rate": 0.4286
+        },
+        "30": {
+          "ambiguous": 0,
+          "at_horizon": 2,
+          "avg_net_r": -0.1478,
+          "evaluated": 7,
+          "insufficient_data": 0,
+          "median_mae_r": 0.7812,
+          "median_mfe_r": 0.375,
+          "median_net_r": -0.1834,
+          "stops": 3,
+          "targets": 2,
+          "win_rate": 0.4286
+        },
+        "5": {
+          "ambiguous": 0,
+          "at_horizon": 6,
+          "avg_net_r": -0.2381,
+          "evaluated": 7,
+          "insufficient_data": 0,
+          "median_mae_r": 0.4672,
+          "median_mfe_r": 0.1271,
+          "median_net_r": -0.0931,
+          "stops": 1,
+          "targets": 0,
+          "win_rate": 0.2857
+        },
+        "60": {
+          "ambiguous": 0,
+          "at_horizon": 1,
+          "avg_net_r": 0.1147,
+          "evaluated": 7,
+          "insufficient_data": 0,
+          "median_mae_r": 0.7812,
+          "median_mfe_r": 0.9765,
+          "median_net_r": 0.6862,
+          "stops": 3,
+          "targets": 3,
+          "win_rate": 0.5714
+        }
+      }
+    },
+    "V2:risk(deepseek)": {
+      "calibration": {
+        "120": {
+          "brier": null,
+          "mean_confidence": null,
+          "n": 0,
+          "win_rate": null
+        },
+        "15": {
+          "brier": null,
+          "mean_confidence": null,
+          "n": 0,
+          "win_rate": null
+        },
+        "240": {
+          "brier": null,
+          "mean_confidence": null,
+          "n": 0,
+          "win_rate": null
+        },
+        "30": {
+          "brier": null,
+          "mean_confidence": null,
+          "n": 0,
+          "win_rate": null
+        },
+        "5": {
+          "brier": null,
+          "mean_confidence": null,
+          "n": 0,
+          "win_rate": null
+        },
+        "60": {
+          "brier": null,
+          "mean_confidence": null,
+          "n": 0,
+          "win_rate": null
+        }
+      },
+      "decisions": {
+        "HOLD": 20
+      },
+      "directional_accuracy": {
+        "120": {
+          "calls": 0,
+          "rate": null,
+          "right": 0
+        },
+        "15": {
+          "calls": 0,
+          "rate": null,
+          "right": 0
+        },
+        "240": {
+          "calls": 0,
+          "rate": null,
+          "right": 0
+        },
+        "30": {
+          "calls": 0,
+          "rate": null,
+          "right": 0
+        },
+        "5": {
+          "calls": 0,
+          "rate": null,
+          "right": 0
+        },
+        "60": {
+          "calls": 0,
+          "rate": null,
+          "right": 0
+        }
+      },
+      "errors": 0,
+      "hold_rate": 1.0,
+      "holds": {
+        "120": {
+          "holds": 20,
+          "measurable": 20,
+          "missed": 12,
+          "missed_buy": 3,
+          "missed_rate": 0.6,
+          "missed_sell": 9
+        },
+        "15": {
+          "holds": 20,
+          "measurable": 20,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "240": {
+          "holds": 20,
+          "measurable": 20,
+          "missed": 15,
+          "missed_buy": 5,
+          "missed_rate": 0.75,
+          "missed_sell": 10
+        },
+        "30": {
+          "holds": 20,
+          "measurable": 20,
+          "missed": 3,
+          "missed_buy": 0,
+          "missed_rate": 0.15,
+          "missed_sell": 3
+        },
+        "5": {
+          "holds": 20,
+          "measurable": 20,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "60": {
+          "holds": 20,
+          "measurable": 20,
+          "missed": 7,
+          "missed_buy": 2,
+          "missed_rate": 0.35,
+          "missed_sell": 5
+        }
+      },
+      "invalid": 0,
+      "net_r_60_by_regime": {},
+      "trades_by_horizon": {
+        "120": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": null,
+          "evaluated": 0,
+          "insufficient_data": 0,
+          "median_mae_r": null,
+          "median_mfe_r": null,
+          "median_net_r": null,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": null
+        },
+        "15": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": null,
+          "evaluated": 0,
+          "insufficient_data": 0,
+          "median_mae_r": null,
+          "median_mfe_r": null,
+          "median_net_r": null,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": null
+        },
+        "240": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": null,
+          "evaluated": 0,
+          "insufficient_data": 0,
+          "median_mae_r": null,
+          "median_mfe_r": null,
+          "median_net_r": null,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": null
+        },
+        "30": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": null,
+          "evaluated": 0,
+          "insufficient_data": 0,
+          "median_mae_r": null,
+          "median_mfe_r": null,
+          "median_net_r": null,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": null
+        },
+        "5": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": null,
+          "evaluated": 0,
+          "insufficient_data": 0,
+          "median_mae_r": null,
+          "median_mfe_r": null,
+          "median_net_r": null,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": null
+        },
+        "60": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": null,
+          "evaluated": 0,
+          "insufficient_data": 0,
+          "median_mae_r": null,
+          "median_mfe_r": null,
+          "median_net_r": null,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": null
+        }
+      }
+    },
+    "V2:trend(claude)": {
+      "calibration": {
+        "120": {
+          "brier": 0.2577,
+          "mean_confidence": 0.406,
+          "n": 5,
+          "win_rate": 0.6
+        },
+        "15": {
+          "brier": 0.2577,
+          "mean_confidence": 0.406,
+          "n": 5,
+          "win_rate": 0.6
+        },
+        "240": {
+          "brier": 0.2321,
+          "mean_confidence": 0.4075,
+          "n": 4,
+          "win_rate": 0.5
+        },
+        "30": {
+          "brier": 0.2977,
+          "mean_confidence": 0.406,
+          "n": 5,
+          "win_rate": 0.8
+        },
+        "5": {
+          "brier": 0.2177,
+          "mean_confidence": 0.406,
+          "n": 5,
+          "win_rate": 0.4
+        },
+        "60": {
+          "brier": 0.2577,
+          "mean_confidence": 0.406,
+          "n": 5,
+          "win_rate": 0.6
+        }
+      },
+      "decisions": {
+        "BUY": 2,
+        "HOLD": 15,
+        "SELL": 3
+      },
+      "directional_accuracy": {
+        "120": {
+          "calls": 5,
+          "rate": 0.8,
+          "right": 4
+        },
+        "15": {
+          "calls": 5,
+          "rate": 0.6,
+          "right": 3
+        },
+        "240": {
+          "calls": 4,
+          "rate": 0.75,
+          "right": 3
+        },
+        "30": {
+          "calls": 5,
+          "rate": 0.8,
+          "right": 4
+        },
+        "5": {
+          "calls": 5,
+          "rate": 0.4,
+          "right": 2
+        },
+        "60": {
+          "calls": 5,
+          "rate": 0.6,
+          "right": 3
+        }
+      },
+      "errors": 0,
+      "hold_rate": 0.75,
+      "holds": {
+        "120": {
+          "holds": 15,
+          "measurable": 15,
+          "missed": 8,
+          "missed_buy": 1,
+          "missed_rate": 0.5333,
+          "missed_sell": 7
+        },
+        "15": {
+          "holds": 15,
+          "measurable": 15,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "240": {
+          "holds": 15,
+          "measurable": 15,
+          "missed": 11,
+          "missed_buy": 3,
+          "missed_rate": 0.7333,
+          "missed_sell": 8
+        },
+        "30": {
+          "holds": 15,
+          "measurable": 15,
+          "missed": 3,
+          "missed_buy": 0,
+          "missed_rate": 0.2,
+          "missed_sell": 3
+        },
+        "5": {
+          "holds": 15,
+          "measurable": 15,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "60": {
+          "holds": 15,
+          "measurable": 15,
+          "missed": 5,
+          "missed_buy": 1,
+          "missed_rate": 0.3333,
+          "missed_sell": 4
+        }
+      },
+      "invalid": 0,
+      "net_r_60_by_regime": {
+        "bearish": -1.0135,
+        "bullish": 0.4182,
+        "high_volatility": 1.1633
+      },
+      "trades_by_horizon": {
+        "120": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": 0.353,
+          "evaluated": 5,
+          "insufficient_data": 0,
+          "median_mae_r": 0.6628,
+          "median_mfe_r": 1.3292,
+          "median_net_r": 1.1633,
+          "stops": 2,
+          "targets": 3,
+          "win_rate": 0.6
+        },
+        "15": {
+          "ambiguous": 0,
+          "at_horizon": 4,
+          "avg_net_r": -0.1141,
+          "evaluated": 5,
+          "insufficient_data": 0,
+          "median_mae_r": 0.6628,
+          "median_mfe_r": 0.3992,
+          "median_net_r": 0.0889,
+          "stops": 1,
+          "targets": 0,
+          "win_rate": 0.6
+        },
+        "240": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": 0.1504,
+          "evaluated": 4,
+          "insufficient_data": 1,
+          "median_mae_r": 0.8219,
+          "median_mfe_r": 1.3843,
+          "median_net_r": 0.1058,
+          "stops": 2,
+          "targets": 2,
+          "win_rate": 0.5
+        },
+        "30": {
+          "ambiguous": 0,
+          "at_horizon": 3,
+          "avg_net_r": 0.4755,
+          "evaluated": 5,
+          "insufficient_data": 0,
+          "median_mae_r": 0.6628,
+          "median_mfe_r": 1.1709,
+          "median_net_r": 0.9648,
+          "stops": 1,
+          "targets": 1,
+          "win_rate": 0.8
+        },
+        "5": {
+          "ambiguous": 0,
+          "at_horizon": 5,
+          "avg_net_r": -0.1601,
+          "evaluated": 5,
+          "insufficient_data": 0,
+          "median_mae_r": 0.2829,
+          "median_mfe_r": 0.2505,
+          "median_net_r": -0.1486,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 0.4
+        },
+        "60": {
+          "ambiguous": 0,
+          "at_horizon": 2,
+          "avg_net_r": -0.0055,
+          "evaluated": 5,
+          "insufficient_data": 0,
+          "median_mae_r": 0.6628,
+          "median_mfe_r": 1.1709,
+          "median_net_r": 0.1641,
+          "stops": 2,
+          "targets": 1,
+          "win_rate": 0.6
+        }
+      }
+    }
+  },
+  "authorization_ref": "OP-2026-11-30-A7-EXP1",
+  "calls": 160,
+  "caveats": [
+    "20 scenarios: directional, not statistically significant",
+    "seen in-sample data (factory span); never independent validation",
+    "M5 bars: no forming bar in snapshots; coarser stop/target ordering (stop-first)",
+    "masked calendar and price level; R is scale-invariant"
+  ],
+  "cost_by_arm": {
+    "v1": 1.3191,
+    "v2": 1.3406
+  },
+  "errors": {
+    "v2:mean_reversion": 1
+  },
+  "fusion": {
+    "A": {
+      "avoided_losses": {
+        "120": {
+          "count": 0,
+          "r_avoided": 0
+        },
+        "15": {
+          "count": 0,
+          "r_avoided": 0
+        },
+        "240": {
+          "count": 0,
+          "r_avoided": 0
+        },
+        "30": {
+          "count": 0,
+          "r_avoided": 0
+        },
+        "5": {
+          "count": 0,
+          "r_avoided": 0
+        },
+        "60": {
+          "count": 0,
+          "r_avoided": 0
+        }
+      },
+      "calibration": {
+        "120": {
+          "brier": 0.2072,
+          "mean_confidence": 0.515,
+          "n": 2,
+          "win_rate": 0.5
+        },
+        "15": {
+          "brier": 0.2373,
+          "mean_confidence": 0.515,
+          "n": 2,
+          "win_rate": 1.0
+        },
+        "240": {
+          "brier": 0.2672,
+          "mean_confidence": 0.515,
+          "n": 2,
+          "win_rate": 0.0
+        },
+        "30": {
+          "brier": 0.2373,
+          "mean_confidence": 0.515,
+          "n": 2,
+          "win_rate": 1.0
+        },
+        "5": {
+          "brier": 0.2672,
+          "mean_confidence": 0.515,
+          "n": 2,
+          "win_rate": 0.0
+        },
+        "60": {
+          "brier": 0.2072,
+          "mean_confidence": 0.515,
+          "n": 2,
+          "win_rate": 0.5
+        }
+      },
+      "decisions": {
+        "BUY": 1,
+        "HOLD": 18,
+        "SELL": 1
+      },
+      "directional_accuracy": {
+        "120": {
+          "calls": 2,
+          "rate": 1.0,
+          "right": 2
+        },
+        "15": {
+          "calls": 2,
+          "rate": 1.0,
+          "right": 2
+        },
+        "240": {
+          "calls": 2,
+          "rate": 0.5,
+          "right": 1
+        },
+        "30": {
+          "calls": 2,
+          "rate": 1.0,
+          "right": 2
+        },
+        "5": {
+          "calls": 2,
+          "rate": 0.0,
+          "right": 0
+        },
+        "60": {
+          "calls": 2,
+          "rate": 0.5,
+          "right": 1
+        }
+      },
+      "hold_reasons": {
+        "below_threshold": 9,
+        "regime_disagreement": 9
+      },
+      "holds": {
+        "120": {
+          "holds": 18,
+          "measurable": 18,
+          "missed": 11,
+          "missed_buy": 3,
+          "missed_rate": 0.6111,
+          "missed_sell": 8
+        },
+        "15": {
+          "holds": 18,
+          "measurable": 18,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "240": {
+          "holds": 18,
+          "measurable": 18,
+          "missed": 14,
+          "missed_buy": 5,
+          "missed_rate": 0.7778,
+          "missed_sell": 9
+        },
+        "30": {
+          "holds": 18,
+          "measurable": 18,
+          "missed": 3,
+          "missed_buy": 0,
+          "missed_rate": 0.1667,
+          "missed_sell": 3
+        },
+        "5": {
+          "holds": 18,
+          "measurable": 18,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "60": {
+          "holds": 18,
+          "measurable": 18,
+          "missed": 7,
+          "missed_buy": 2,
+          "missed_rate": 0.3889,
+          "missed_sell": 5
+        }
+      },
+      "trade_rate": 0.1,
+      "trades": {
+        "120": {
+          "ambiguous": 0,
+          "at_horizon": 1,
+          "avg_net_r": -0.4375,
+          "evaluated": 2,
+          "insufficient_data": 0,
+          "median_mae_r": 0.7945,
+          "median_mfe_r": 1.2289,
+          "median_net_r": -0.4375,
+          "stops": 1,
+          "targets": 0,
+          "win_rate": 0.5
+        },
+        "15": {
+          "ambiguous": 0,
+          "at_horizon": 2,
+          "avg_net_r": 0.2273,
+          "evaluated": 2,
+          "insufficient_data": 0,
+          "median_mae_r": 0.5125,
+          "median_mfe_r": 0.3148,
+          "median_net_r": 0.2273,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 1.0
+        },
+        "240": {
+          "ambiguous": 0,
+          "at_horizon": 1,
+          "avg_net_r": -0.6115,
+          "evaluated": 2,
+          "insufficient_data": 0,
+          "median_mae_r": 0.9471,
+          "median_mfe_r": 1.2289,
+          "median_net_r": -0.6115,
+          "stops": 1,
+          "targets": 0,
+          "win_rate": 0.0
+        },
+        "30": {
+          "ambiguous": 0,
+          "at_horizon": 2,
+          "avg_net_r": 0.7712,
+          "evaluated": 2,
+          "insufficient_data": 0,
+          "median_mae_r": 0.5125,
+          "median_mfe_r": 1.0837,
+          "median_net_r": 0.7712,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 1.0
+        },
+        "5": {
+          "ambiguous": 0,
+          "at_horizon": 2,
+          "avg_net_r": -0.0998,
+          "evaluated": 2,
+          "insufficient_data": 0,
+          "median_mae_r": 0.1973,
+          "median_mfe_r": 0.1742,
+          "median_net_r": -0.0998,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": 0.0
+        },
+        "60": {
+          "ambiguous": 0,
+          "at_horizon": 1,
+          "avg_net_r": -0.3477,
+          "evaluated": 2,
+          "insufficient_data": 0,
+          "median_mae_r": 0.7945,
+          "median_mfe_r": 1.1126,
+          "median_net_r": -0.3477,
+          "stops": 1,
+          "targets": 0,
+          "win_rate": 0.5
+        }
+      }
+    },
+    "B": {
+      "avoided_losses": {
+        "120": {
+          "count": 1,
+          "r_avoided": 1.0139
+        },
+        "15": {
+          "count": 0,
+          "r_avoided": 0
+        },
+        "240": {
+          "count": 2,
+          "r_avoided": 1.2229
+        },
+        "30": {
+          "count": 0,
+          "r_avoided": 0
+        },
+        "5": {
+          "count": 2,
+          "r_avoided": 0.1997
+        },
+        "60": {
+          "count": 1,
+          "r_avoided": 1.0139
+        }
+      },
+      "calibration": {
+        "120": {
+          "brier": null,
+          "mean_confidence": null,
+          "n": 0,
+          "win_rate": null
+        },
+        "15": {
+          "brier": null,
+          "mean_confidence": null,
+          "n": 0,
+          "win_rate": null
+        },
+        "240": {
+          "brier": null,
+          "mean_confidence": null,
+          "n": 0,
+          "win_rate": null
+        },
+        "30": {
+          "brier": null,
+          "mean_confidence": null,
+          "n": 0,
+          "win_rate": null
+        },
+        "5": {
+          "brier": null,
+          "mean_confidence": null,
+          "n": 0,
+          "win_rate": null
+        },
+        "60": {
+          "brier": null,
+          "mean_confidence": null,
+          "n": 0,
+          "win_rate": null
+        }
+      },
+      "decisions": {
+        "HOLD": 20
+      },
+      "directional_accuracy": {
+        "120": {
+          "calls": 0,
+          "rate": null,
+          "right": 0
+        },
+        "15": {
+          "calls": 0,
+          "rate": null,
+          "right": 0
+        },
+        "240": {
+          "calls": 0,
+          "rate": null,
+          "right": 0
+        },
+        "30": {
+          "calls": 0,
+          "rate": null,
+          "right": 0
+        },
+        "5": {
+          "calls": 0,
+          "rate": null,
+          "right": 0
+        },
+        "60": {
+          "calls": 0,
+          "rate": null,
+          "right": 0
+        }
+      },
+      "hold_reasons": {
+        "below_rule": 2,
+        "conflicting_calls": 2,
+        "risk_veto:costs_too_high": 1,
+        "risk_veto:data_quality": 15
+      },
+      "holds": {
+        "120": {
+          "holds": 20,
+          "measurable": 20,
+          "missed": 12,
+          "missed_buy": 3,
+          "missed_rate": 0.6,
+          "missed_sell": 9
+        },
+        "15": {
+          "holds": 20,
+          "measurable": 20,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "240": {
+          "holds": 20,
+          "measurable": 20,
+          "missed": 15,
+          "missed_buy": 5,
+          "missed_rate": 0.75,
+          "missed_sell": 10
+        },
+        "30": {
+          "holds": 20,
+          "measurable": 20,
+          "missed": 3,
+          "missed_buy": 0,
+          "missed_rate": 0.15,
+          "missed_sell": 3
+        },
+        "5": {
+          "holds": 20,
+          "measurable": 20,
+          "missed": 0,
+          "missed_buy": 0,
+          "missed_rate": 0.0,
+          "missed_sell": 0
+        },
+        "60": {
+          "holds": 20,
+          "measurable": 20,
+          "missed": 7,
+          "missed_buy": 2,
+          "missed_rate": 0.35,
+          "missed_sell": 5
+        }
+      },
+      "trade_rate": 0.0,
+      "trades": {
+        "120": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": null,
+          "evaluated": 0,
+          "insufficient_data": 0,
+          "median_mae_r": null,
+          "median_mfe_r": null,
+          "median_net_r": null,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": null
+        },
+        "15": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": null,
+          "evaluated": 0,
+          "insufficient_data": 0,
+          "median_mae_r": null,
+          "median_mfe_r": null,
+          "median_net_r": null,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": null
+        },
+        "240": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": null,
+          "evaluated": 0,
+          "insufficient_data": 0,
+          "median_mae_r": null,
+          "median_mfe_r": null,
+          "median_net_r": null,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": null
+        },
+        "30": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": null,
+          "evaluated": 0,
+          "insufficient_data": 0,
+          "median_mae_r": null,
+          "median_mfe_r": null,
+          "median_net_r": null,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": null
+        },
+        "5": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": null,
+          "evaluated": 0,
+          "insufficient_data": 0,
+          "median_mae_r": null,
+          "median_mfe_r": null,
+          "median_net_r": null,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": null
+        },
+        "60": {
+          "ambiguous": 0,
+          "at_horizon": 0,
+          "avg_net_r": null,
+          "evaluated": 0,
+          "insufficient_data": 0,
+          "median_mae_r": null,
+          "median_mfe_r": null,
+          "median_net_r": null,
+          "stops": 0,
+          "targets": 0,
+          "win_rate": null
+        }
+      }
+    }
+  },
+  "fusion_config_sha256": "e80c88676eb19ca47ddb815468bc062e112a042dcf8add3b25fa6fd8e251796f",
+  "fusion_delta_avg_net_r_b_minus_a": {
+    "120": null,
+    "15": null,
+    "240": null,
+    "30": null,
+    "5": null,
+    "60": null
+  },
+  "fusion_per_case": [
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "below_threshold"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S01"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "regime_disagreement"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S02"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "below_threshold"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "below_rule"
+      },
+      "id": "S03"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "regime_disagreement"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S04"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "regime_disagreement"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "conflicting_calls"
+      },
+      "id": "S05"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "regime_disagreement"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S06"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "regime_disagreement"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S07"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "regime_disagreement"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S08"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "regime_disagreement"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S09"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "below_threshold"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "below_rule"
+      },
+      "id": "S10"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "regime_disagreement"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "conflicting_calls"
+      },
+      "id": "S11"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "below_threshold"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:costs_too_high"
+      },
+      "id": "S12"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "below_threshold"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S13"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "regime_disagreement"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S14"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "below_threshold"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S15"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "below_threshold"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S16"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "below_threshold"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S17"
+    },
+    {
+      "A": {
+        "action": "SELL",
+        "confidence": 0.47,
+        "net_r": {
+          "120": -1.0139,
+          "15": 0.3583,
+          "240": -1.0139,
+          "30": 1.3111,
+          "5": -0.1944,
+          "60": -1.0139
+        }
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S18"
+    },
+    {
+      "A": {
+        "action": "HOLD",
+        "reason": "below_threshold"
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S19"
+    },
+    {
+      "A": {
+        "action": "BUY",
+        "confidence": 0.56,
+        "net_r": {
+          "120": 0.1388,
+          "15": 0.0963,
+          "240": -0.209,
+          "30": 0.2314,
+          "5": -0.0053,
+          "60": 0.3186
+        }
+      },
+      "B": {
+        "action": "HOLD",
+        "reason": "risk_veto:data_quality"
+      },
+      "id": "S20"
+    }
+  ],
+  "input_sha256": "8480fd48f59a6a2ec61c1ce397137e3c430368c0fcbbf46ab64846726417e8e5",
+  "mask": {
+    "scale": 1.25,
+    "weeks": 104
+  },
+  "prompt_fingerprint_v2": "d670f21a511208a2ecc8968df31b19f8695a35309cee58f51172f8d0751be36e",
+  "prompt_set_v2": "techi-prompt-v2-exp.1",
+  "restrictions": {
+    "independent_validation": false,
+    "learning": false,
+    "prompt_tuning": false
+  },
+  "schema": "techi-a7-exp1-results/1",
+  "spent_usd": 2.659634,
+  "stopped": null,
+  "v1_models": {
+    "claude": "claude-sonnet-5-5",
+    "deepseek": "deepseek-flash",
+    "gemini": "gemini-4-hydrogen",
+    "gpt": "gpt-6-luna"
+  },
+  "v1_prompt_versions": {}
+}
