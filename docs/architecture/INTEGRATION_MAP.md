@@ -72,14 +72,14 @@ flowchart LR
 - Effects: Windows DEMO orders appear as foreign activity in AQ broker views and in AI prompts; research and execution
   share one blast radius (M-09, M-17).
 - Target: a separate DEMO account for EA execution tests (OD-22) and a separate research DEMO account with investor
-  login for the worker (OD-21; [WINDOWS_RESEARCH_LAB.md](WINDOWS_RESEARCH_LAB.md)).
+  login for manual native research runs (OD-22; [INTEGRATED_RESEARCH_ENGINE.md](INTEGRATED_RESEARCH_ENGINE.md) §5). OD-21 is superseded.
 
 ## 7. Evidence ingestion and research orchestration (proposed)
 
 ```mermaid
 flowchart LR
   AQJ["AQ: signed job spec"] --> Q["research_jobs queue"]
-  Q -->|"lease"| W["Windows worker techi-wrw-01"]
+  Q -->|"lease (internal)"| W["research-engine container; manual Windows package for W-1..W-4"]
   W --> B["Signed bundle techi-research-evidence/1"]
   B -->|"upload"| V["Verify: size, strict JSON, Ed25519, file hashes"]
   V --> BIND["Bind: job spec hash, allow-listed EX5, re-derived tester ini"]

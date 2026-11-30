@@ -15,7 +15,7 @@ MQL5 EAs (research EA, DEMO execution EA, TECHI Strategy EA). The original multi
 | Risks, incidents, the exact hold-out statement | [docs/SECURITY_AND_RISK.md](docs/SECURITY_AND_RISK.md) |
 | Decisions (D-01 … D-60, OPEN A0 register OD-01 … OD-35) | [docs/phase-3/DECISIONS.md](docs/phase-3/DECISIONS.md) |
 | Roadmap, pending work, critical path | [docs/roadmap/README.md](docs/roadmap/README.md), [docs/PENDING.md](docs/PENDING.md), [docs/roadmap/CRITICAL_PATH.md](docs/roadmap/CRITICAL_PATH.md) |
-| Architecture | `docs/architecture/` (AS-IS, TO-BE, integration map, Windows research lab), `docs/adr/` |
+| Architecture | `docs/architecture/` (AS-IS, TO-BE, integration map, integrated research engine; Windows research lab kept as history), `docs/adr/` |
 | Technical detail per subsystem | [CLAUDE.md](CLAUDE.md) |
 | Documentation and evidence index | `docs/evidence/` |
 

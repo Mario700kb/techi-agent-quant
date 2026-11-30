@@ -113,7 +113,7 @@ excluded from any hold-out verdict (OD-06).
 - A research result is a record, never a permission: `demo_eligible` lifts no lock (CLAUDE.md "Strategy promotion").
 - The research EA runs only in the Strategy Tester (`INIT_FAILED` otherwise) and self-stops at its hold-out boundary.
 - Research EX5 files and DEMO execution EX5 files are never mixed on one terminal without the operator's instruction
-  (A0 M-17 recommends a dedicated research VM, OD-20/OD-21).
+  (A0 M-17; OD-20 decided 2026-11-30: no permanent Windows research VM, manual native runs only from AQ-built packages).
 
 ## 4. Release governance
 

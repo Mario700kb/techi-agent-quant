@@ -1,6 +1,6 @@
 # Project state
 
-Updated 2026-11-29. The A0 snapshot and the subsequent scoped production changes are recorded below.
+Updated 2026-11-30. The A0 snapshot and the subsequent scoped production changes are recorded below.
 
 - **Status words.** Components use exists_in_source / built / tested / deployed / configured / operational /
   accepted / superseded / NOT VERIFIED. Phases use the A0 classes. Decisions are OPEN unless a written approval is
@@ -117,6 +117,16 @@ disabled. The legacy timer remains in operation. Full activation awaits verified
 custody and written approval for the exact backup digest and host correction. No deployment,
 cleanup activation, database changes or container restarts occurred.
 
+
+### Operator architecture decision (2026-11-30)
+
+The operator decided OD-20: TECHI Agent Quant remains a centralized, Docker-first, integrated trading and research
+platform. A permanent dedicated Windows Research VM is not an approved architectural dependency. Windows may be used
+by the operator for manual native MT5 testing, EA compilation, Strategy Tester validation and compatibility tests.
+Phase A3 keeps its id and becomes the Integrated Research Engine
+([design](architecture/INTEGRATED_RESEARCH_ENGINE.md)). OD-21 is superseded. OD-09, OD-22 and the B6 EA location stay
+OPEN. No implementation, VM, account, deployment or gate change is approved by this record. M-17 is no longer closed by
+A3 and needs a new owner disposition.
 
 ### Current operator direction
 

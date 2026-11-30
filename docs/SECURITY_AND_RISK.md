@@ -208,7 +208,7 @@ NOT VERIFIED pending operator decisions and host rehearsal.
 | Account identifiers on the host | A6-19 | LOW | OPEN | Engineering (A2 stabilization track) |
 | EA telemetry import (inert today) | A6-09 | MEDIUM | OPEN | Engineering (A4) |
 | Windows DEMO key custody | A6-16 | MEDIUM | OPEN | Operator (OD-A6-11); B5 precondition |
-| Windows host | M-17 | HIGH | OPEN | Operator (host); A3 (research VM, OD-20, OD-21) |
+| Windows host | M-17 | HIGH | OPEN | Operator (host). A3 no longer closes M-17 after the OD-20 decision of 2026-11-30 (no research VM); mitigations: package rules, serialized runs, OD-22. Needs a new owner disposition |
 | EA state integrity | A6-23 | LOW | OPEN | Gold Bot B1 / B6 |
 | Host hygiene | A6-24, A1-F16 | LOW | OPEN | Operator (host change) |
 | Evidence ingestion limits | A6-20 | LOW | OPEN | Engineering (A4) |

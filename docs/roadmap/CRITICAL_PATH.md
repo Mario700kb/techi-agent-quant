@@ -52,7 +52,7 @@ A0 -> A2-P0 -> A2-ST -> A4 -> A5 -> B4 -> A9
 ```
 
 **Duration drivers.** Effort figures are the A0 engineering estimates from doc 16. They are not commitments.
-- **A3:** AQ 4–6 d + worker 4–6 d + VM 1–2 d + PoC 1 d.
+- **A3:** engine image + job queue 4–6 d, `ea-build` + manual Windows package 3–4 d, optional Wine tester spike 1–2 d (estimate after the 2026-11-30 OD-20 decision; no VM).
 - **A5:** about 10–15 d.
 - **B4:** 1–2 weeks elapsed.
 - **Operator decision latency** is the largest unknown.
@@ -83,7 +83,7 @@ flowchart TD
   end
   A1["A1 Pending Release Completion<br/>Part A, D3 gateway, rollback baseline, ADR sync"]:::crit
   D3{{"D3 gateway fix live<br/>before 2027-03-14"}}:::gate
-  A3["A3 Windows Research Lab"]:::crit
+  A3["A3 Integrated Research Engine"]:::crit
   A4["A4 Evidence Integration"]:::crit
   A5["A5 Strategy Factory & Learning Loop v2"]:::crit
   A6["A6 Research Infrastructure & Historical Data"]
@@ -139,8 +139,8 @@ Each track has one owner area. Two phases in the same track run **one after the 
 | T1 Host & infrastructure | production VM host: services, backups, host privileges, systemd, network | A2-P0 host items → A2-ST host items (healthcheck, retention, egress) → 3.8 drill | No host change during a deploy window of T2 |
 | T2 AQ release train | `maq-api`, gateway, migrations, deploy scripts | A1 gateway (D3) → A1 Part A → A2-ST role split → A1 Part B → A4 migration/importer → A7 shadow A/B | **One release at a time.** Plan migration numbering: Part B owns 0018, so the A4 `research_*` migration must come after it or be renumbered |
 | T3 Gold Bot repository | EA source (`techi-gold-bot`) | B1 → B3 | No AQ code; no conflict with T2 |
-| T4 Operator Windows laptop | the single laptop that runs both tester research and DEMO execution | W8 artefacts + R5-SB statement → B2 (W9–W13) → A6 export (2018–2023) → EA-LAB re-run → B5 (only if approved) | **One activity at a time.** Never run tester research during N-tests or DEMO execution (M-17). Move research to A3 when it exists |
-| T5 Windows research VM (new) | dedicated research worker | A3 → B3 regression runs → B4 campaigns | Starts only after the A3 VM decision (OD-20, OD-21) |
+| T4 Operator Windows laptop | the manual native Windows bench: tester validation, compile cross-check, DEMO execution acceptance | W8 artefacts + R5-SB statement → B2 (W9–W13) → A6 export (2018–2023) → EA-LAB re-run → manual A3 packages → B5 (only if approved) | **One activity at a time.** Never run tester research during N-tests or DEMO execution (M-17). Research runs only from AQ-built packages (A3 §5) |
+| T5 Integrated Research Engine (Docker) | research-engine and ea-build containers in TECHI Quant | A3 → B3 regression runs → B4 campaigns | No Windows VM (OD-20 decided 2026-11-30); engine placement OD-09 |
 | T6 Dashboard | `dashboard/` | A8 UI-1 → UI-2 → UI-3 → (A4 read-only cards) → UI-4 | A4 cards are built inside this track, so the dashboard has one owner |
 | T7 Offline research & data | research tools, validator host, read-only analysis | A6 data tools → A7 counterfactual (read-only, after OD-23) → A5 lesson builder | The hold-out guard applies (OD-06/OD-07): no read of post-boundary data |
 | T8 Documentation & governance | `docs/`, ADRs, decision log | A2a.1 Stage 4 integration → A1 ADR sync (OD-31) → OD-30 closures | Commits only with operator approval |
@@ -162,7 +162,7 @@ A gate opens only when the listed decisions are **recorded in writing**. Today e
 | G3 Releases | A1 | OD-10, OD-12, OD-13, OD-25, OD-31; OD-30 for the 17 recommended closures (not accepted until decided) | Deploy approval per release |
 | G4 Stabilization | A2-ST | OD-27, OD-29, OD-32, OD-35 | A0 assigned OD-32 and OD-35 to no phase; Stage 4 puts them here |
 | G5 Part B | the v03.5.1 Part B release inside A1 | OD-08, OD-09, OD-11, OD-32 + PostgreSQL test evidence | Doc 19 OD-10 rationale |
-| G6 Research lab | A3 | OD-20, OD-21, OD-22 | Host capacity confirmed first |
+| G6 Research engine | A3 | OD-20 (**decided 2026-11-30**: Docker-first, no permanent Windows VM), OD-09, OD-22; OD-21 superseded | Capacity for research containers confirmed before volume runs. OD-20 grants no implementation approval |
 | G7 Methodology | A5, B3, B4 | OD-16, OD-17, OD-18, OD-19, OD-09 (A5); OD-15, OD-34 (B3) | No new campaign before LL-3 (OD-19 recommendation) |
 | G8 PAPER policy | A7 | OD-06, OD-07, OD-12, OD-23, OD-24 | No live PAPER change without pre-declared criteria |
 | G9 Control Center | A8 | OD-26 | |
@@ -183,7 +183,7 @@ Each step ends at a **STOP** point where the operator reviews before the next st
 | 1 | G0, G1 | **A2-P0** remaining items: host remote access, remote management + credentials, agent host privileges (M-04..M-06), off-VM backup + first restore drill, hold-out boundary + custody, GitHub access hygiene | **B1** (G2); **A8 UI-1** (G9); ADR sync drafting (T8) | Restore drill report |
 | 2 | A2-P0 done, G3 | **A1**: gateway release with D3 (+ D2, LiveUpdate restart) **first**, then Part A, then the rollback baseline and runbooks, then the ADR sync and, once OD-30 is decided, the closure records | **B2** on the laptop once B1 passes QA; **A6** tools; **A7** epoch freeze + counterfactual (G8) | Each deploy + 24 h watch. **D3 live before 2027-03-14** |
 | 3 | G4 | **A2-ST**: CI billing, PostgreSQL CI job, role split rehearsal + rollout, DB timeouts, healthcheck + alerts, retention, egress, base-image bump | **A6** operator export on the laptop, after B2 | Role split and monitoring live |
-| 4 | G6 | **A3**: VM build, worker agent, PoC-1..PoC-8 | A1 **Part B** if G5 is met; A8 UI-2/UI-3 | PoC report |
+| 4 | G6 | **A3**: research-engine image, job queue, ea-build, manual Windows package (IRE-1..IRE-7) | A1 **Part B** if G5 is met; A8 UI-2/UI-3 | IRE report |
 | 5 | A3 + A2-ST | **A4**: importer, W8 import, DEMO ledger, Live PAPER evidence | A7 shadow A/B (deploy approval) | First import |
 | 6 | G7 | **A5** (LL-0..LL-7) together with **B3** (R6.5 build + July regression) | A8 UI-3; A7 continues | LL-3 report; R6.5 package QA |
 | 7 | G10 | **B4**: S01/S02 on 2018–2021, then Campaign 6 | A8 UI-4 (after A4) | Before H (hold-out) |
