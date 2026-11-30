@@ -141,8 +141,36 @@ quote for a current quote on a server with an offset one hour smaller.
   verified in the protected OD-02 release archive.
 - **Vulnerability scan:** Grype 0.121.2 with the approved offline database scored
   0 Critical and 12 High. The Critical gate passed for the released archive checksum.
-- **Release gate:** separate deployment approval and production acceptance remain
-  pending ([OD-25](phase-3/DECISIONS.md#od-25)).
+- **Production preflight (2026-11-30):** the operator conditionally approved the exact
+  candidate and rollback image. The archive SHA-256 and both candidate image identities
+  matched the validated release. The rollback image is present on the production VM.
+  Installed Compose resolves to it and all existing gateway mount sources were present.
+  The most recent scheduled encrypted PostgreSQL dump matched its manifest. Obtain a
+  fresh dump at the deployment window per release governance.
+- **High findings:** six SQLite3 matches, two APT matches for one CVE, and four Python
+  matches for one FIPS-related CVE. All affected files come from layers shared with the
+  running gateway. No new affected dependency or runtime configuration was added.
+  No gateway route was identified that invokes SQLite recovery, untrusted changeset
+  or extension processing, or package management. The Python finding concerns
+  FIPS-mode hashing and does not add a gateway endpoint. The running gateway has no
+  published host port, uses a read-only root filesystem and drops all capabilities.
+  The inherited findings remain open on the shared base.
+  [SQLite advisories](https://sqlite.org/draft/cves.html) ·
+  [Ubuntu APT advisory](https://ubuntu.com/security/CVE-2026-109518).
+- **Gate result:** the A2 P0 dependency remains incomplete. The conditional approval
+  does not grant the separate D3 exception described in the critical path. The gateway
+  remains on the recorded rollback image. Operational acceptance and the 24-hour
+  watch start after a verified deployment.
+
+For the approved deployment window, keep the original Compose environment and the
+running gateway image. Stage a separate protected environment copy with only the
+gateway image pin changed. Render both configurations and compare the resolved
+service model before loading or starting the candidate. Deploy with
+`docker compose up -d --no-deps --no-build --pull never --wait mt5` using the installed
+project and overlays. Use the same command with the original environment to roll back.
+Preserve the MT5 prefix and mounted configuration. On failure of gateway connectivity,
+clock, quote freshness, API linkage or trading-lock checks, restore the original pin
+and verify the original gateway is healthy.
 
 ## 7. CI status
 

@@ -61,7 +61,7 @@ Efforts are A0 engineering estimates (doc 16), not commitments.
 | Id | Phase | Status | Depends on | Key decisions | Effort | Class |
 |---|---|---|---|---|---|---|
 | A0 | Full System Audit | **COMPLETE (CONDITIONAL PASS)** | — | waiver of I-01/I-03/I-04 | done | governance |
-| A1 | Pending Release Completion | STARTED (D3 candidate built offline; deployment approval pending) | A2 P0 track | OD-10, OD-12, OD-13, OD-25, OD-31, OD-30; Part B: OD-08, OD-09, OD-11, OD-32 | 2–3 d + approvals | mandatory |
+| A1 | Pending Release Completion | STARTED (D3 candidate verified offline; A2 P0 gate pending) | A2 P0 track | OD-10, OD-12, OD-13, OD-25, OD-31, OD-30; Part B: OD-08, OD-09, OD-11, OD-32 | 2–3 d + approvals | mandatory |
 | A2 | Core Platform Stabilization | **STARTED (partial)**: P0 track partly done by A2a.1 | A0 | P0: OD-01..OD-07, OD-28; stabilization: OD-27, OD-29, OD-32, OD-35 | P0 1.5–2.5 d + operator 2–4 h; stabilization 4–6 d | mandatory |
 | A3 | Windows Research Lab | NOT STARTED | A2 P0 track, B1 | OD-20, OD-21, OD-22 | ~10–15 d | capability |
 | A4 | Evidence Integration | NOT STARTED | A3 (bundle format), A2 stabilization track (role split) | — | 3–4 d | capability |

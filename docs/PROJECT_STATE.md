@@ -146,7 +146,7 @@ remains OPEN. A2 P0 remains incomplete.
 
 The exact gateway base was recovered and the D3 candidate was built offline
 from `3423d23`. OCI checks, isolated archive reload and the targeted Wine
-probe passed. Deployment approval and operational acceptance are pending.
+probe passed. The exact D3 deployment was conditionally approved. Security and rollback checks passed, but A2 P0 remains incomplete and no D3 exception is recorded. Deployment and operational acceptance remain pending.
 See [RELEASE_STATUS §6](RELEASE_STATUS.md#6-gateway-d3-deadline-2027-03-14).
 
 ## 2. Production: v03.5.0 (deployed 2026-11-26)
