@@ -417,6 +417,40 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
     `rc/v03.5.0-ui1-a7-rc3.1` must NOT be deployed.
   - **Status:** the RC3 deployment and the caching flags are held until a correct fix is tested under a slow
     burst.
+- **AQ #16 permanent fix: candidate A7 RC6, prepared and not deployed.**
+  - **Candidate:** `sha256:2f8f7f87b689c6e925ba3e8472831de359ddb4533facf6864d5c91aec76c896f`
+    (tag `rc/v03.5.0-ui1-a7-rc6`, `2f06e16`; it contains all RC3 functionality).
+  - **Rollback:** RC2 `sha256:01941095f71ef59fc7c98f3f4527eee9a9bdafef42d527052e7deda518fd97db`, which is running.
+  - **Grype:** 0 Critical, 82 High (unchanged).
+  - **Superseded, must NOT be deployed:** RC3 (suspended), RC3.1 (rejected), RC4 and RC5 (intermediate).
+  - **Root cause (thread dumps from the offline reproduction):**
+    1. Sync DB access on the event loop (market persistence, scheduler ticks, async routes) blocked the whole loop
+       for the pool timeout when the pool was exhausted.
+    2. Request handlers took nested connections.
+    3. Up to 40 worker threads waited for the pool while the connection holders needed a worker thread to
+       serialize their response.
+  - **Fix:**
+    - no nested checkouts on any dashboard route;
+    - the event loop never waits for the pool;
+    - requests wait at most 2 s, then get a 503 with Retry-After;
+    - GET handlers release their connection before serialization;
+    - connections are released before external calls;
+    - pool observability: `/api/v1/system/db-pool`;
+    - the dashboard sends at most 6 parallel reads and deduplicates identical ones.
+  - **Offline validation:** PostgreSQL 18.7, `max_connections` 30, `techi_app` (connection limit 20), pool 5+10,
+    an 8 ms latency proxy.
+
+    | scenario | RC2 (before) | RC6 (after) |
+    |---|---|---|
+    | burst 70 | 74×200, max 2.1 s, 14 idle-in-tx | 74×200, max 2.4 s, idle-in-tx ≤ 1.0 s |
+    | gradual 10→70 | 144×200 | 144×200, max 2.0 s |
+    | 5 reloads × 70 | 370×200 | 370×200, max 2.5 s |
+    | overload 210 | 52×200, 170 blocked ≥ 60 s, 15 conns idle-in-tx 181 s, API unresponsive after | 222×200, max 4.5 s, idle-in-tx ≤ 0.9 s, responsive at once |
+    | end state | 15 idle-in-tx, QueuePool errors 96 | 5 idle connections, no leak, 0 QueuePool errors |
+  - **Tests:** full maq-api 1722 passed and dashboard 319 passed (dev); targeted on the RC line passed.
+  - Live prompts, fusion, scheduler, trading parameters and locks are unchanged. Compact context, prompt cache and
+    the spending limit stay off.
+  - **Deployment needs new operator approval.**
 - **A7 RC3, prepared and not deployed:** candidate `sha256:9206c8a08dfb5285db4814c54b67bdecb28f1bcc2bc5a7b4163fec3d28b95dbd`
   (tag `rc/v03.5.0-ui1-a7-rc3`, `1b8d6ae`, built on RC2). Rollback: RC2
   `sha256:01941095f71ef59fc7c98f3f4527eee9a9bdafef42d527052e7deda518fd97db`. Grype: 0 Critical, 82 High (unchanged).

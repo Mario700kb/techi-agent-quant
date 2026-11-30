@@ -559,6 +559,18 @@ code reads, add it to the schema too.
   `costs` (input/output/reasoning/cached tokens as reported; cost per analysis / actionable signal / PAPER trade) and
   `snapshots` (coverage, eligibility); evidence records link `snapshot.sha256` (no body). Live requests never change here.
 
+### Database pool rules (AQ #16 incident 2026-11-30)
+- A request never takes a second pooled connection: helpers called from a route take the request's
+  session (`selectable_agents(db)`, `paid_switch(db)`, `live_profile(db)`, `components(ctx, db)`,
+  `database.ping(db)` / `current_revision(db)`). `tests/test_db_pool.py` walks every dashboard GET route and
+  fails on a nested checkout (`PoolMonitor`).
+- No DB access on the event loop: wrap it in `asyncio.to_thread`. Loop-thread checkouts never wait
+  (`PoolMonitor._acquire_without_waiting`); request threads wait at most `MAQ_API_DB_REQUEST_WAIT_MS` (2 s), then
+  `database_busy` 503 with Retry-After; release the session (`db.commit()`) before external calls.
+- Sync GET endpoints commit their session before response serialization (wrapped before `include_router`).
+- Observability: `GET /api/v1/system/db-pool` (async; checked out, overflow, waits, timeouts, nested and
+  event-loop checkouts, long holds). The dashboard sends at most 6 parallel reads and shares identical ones.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.
