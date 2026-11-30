@@ -1136,7 +1136,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-23 | P1 | AI-signal PAPER evaluation policy | OD-06, OD-07 | OPEN |
 | OD-24 | P2 | Crypto AI PAPER | — | OPEN |
 | OD-25 | P1 | Gateway time-offset defect D3 (deadline 2027-03-14) | — | APPROVED (A, local code and synthetic tests) |
-| OD-26 | P2 | Control Center delivery | — | OPEN |
+| OD-26 | P2 | Control Center delivery | — | **APPROVED 2026-11-30** for offline UI-1 development and release preparation only |
 | OD-27 | P1 | Monitoring alert channel | — | OPEN |
 | OD-28 | P2 | Confirm no REAL credentials on any TECHI terminal | — | OPEN |
 | OD-29 | P2 | GitHub Actions billing | — | OPEN |
@@ -1493,7 +1493,11 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Impact:** Four small releases.
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D7-01, D7-02, D7-03, D7-05, D7-07, D7-08).
-- **Status: OPEN.** No written operator decision recorded.
+- **Operator direction (2026-11-30, written):** "Approve OD-26 for offline UI-1 development and release preparation
+  only." The NPM migration is paused; dashboard and API work take priority.
+- **Status: APPROVED for offline UI-1 development and release preparation only.** It does not approve deployment of
+  any image, later increments (UI-2..UI-4), the engage-only kill switch or the viewer role. Deploying the UI-1 release
+  candidate needs a separate written deployment approval for its exact image digest (see RELEASE_STATUS §6a).
 
 <a id="od-27"></a>
 ### OD-27 · [P1] Alert channel for monitoring

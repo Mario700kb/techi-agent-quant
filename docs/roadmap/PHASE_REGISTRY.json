@@ -821,7 +821,7 @@
         "SCH",
         "L10N"
       ],
-      "status_detail": "UI-1 integrated in development at c46ec3a; OD-26 and deployment approval pending."
+      "status_detail": "UI-1 integrated in development (c46ec3a) and completed on task/a8-ui1-completion (A7-01, A7-07..A7-10). OD-26 approved 2026-11-30 for offline UI-1 development and release preparation only. A UI-1 release candidate on the production baseline 52ebfc2 (schema 0017, no migration) is recorded in RELEASE_STATUS §6a. Deployment needs G0 and a written deployment approval for the exact digest."
     },
     {
       "id": "A9",
