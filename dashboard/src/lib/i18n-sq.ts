@@ -3191,4 +3191,9 @@ export const SQ: Record<string, string> = {
   "Manifest expired": "Manifesti ka skaduar",
   "Manifest expires in {h} h {m} min": "Manifesti skadon pas {h} orë {m} min",
   "INERT": "JOAKTIV",
+  // UI-1 QA fixes
+  "The EA bridge has no write access": "Ura e EA-së nuk ka qasje shkrimi",
+  "No assignment expiry": "Pa afat skadimi të caktimit",
+  "Assignment expired": "Caktimi ka skaduar",
+  "Assignment expires in {h} h {m} min": "Caktimi skadon pas {h} orë {m} min",
 };

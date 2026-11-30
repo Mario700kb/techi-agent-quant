@@ -212,6 +212,7 @@ function PortfolioPanel({ id, data, ask }: { id: string; data: EaOverview; ask: 
   const t = useT();
   const detail = useEaPortfolio(id);
   const [confirm, setConfirm] = useState<EaAction | null>(null);
+  const inert = bridgeInertReason(data);
   return (
     <QueryView query={detail} loading={<Card title="Portfolio"><Loading /></Card>}>
       {(p) => (
@@ -219,10 +220,12 @@ function PortfolioPanel({ id, data, ask }: { id: string; data: EaOverview; ask: 
           <Card title={p.name} subtitle={`${p.id} · ${t("virtual capital")} ${formatNumber(p.initial_capital, 2)} ${p.currency}`}
             actions={<><KindTag kind={p.kind} /><ControlTag state={p.control.state} /></>}>
             <div className="mb-2 flex flex-wrap items-center gap-1.5">
-              <ManifestExpiry until={p.control.manifest?.valid_until ?? p.assignment?.valid_until} />
-              {bridgeInertReason(data) && <Badge tone="neutral" title={bridgeInertReason(data) ?? undefined}>{t("INERT")}</Badge>}
+              {p.control.manifest
+                ? <ManifestExpiry until={p.control.manifest.valid_until} />
+                : <ManifestExpiry until={p.assignment?.valid_until} source="assignment" />}
+              {inert && <Badge tone="neutral" title={inert}>{t("INERT")}</Badge>}
             </div>
-            <Controls p={p} onAction={setConfirm} inert={bridgeInertReason(data)} />
+            <Controls p={p} onAction={setConfirm} inert={inert} />
             <div className="mt-3 grid gap-4 lg:grid-cols-2">
               <AssignmentBlock p={p} />
               <LiveBlock p={p} />
@@ -242,8 +245,12 @@ function PortfolioPanel({ id, data, ask }: { id: string; data: EaOverview; ask: 
 /** UI-1 (A7-10): why the bridge cannot deliver a start/resume, from the server's own state; null when it can. */
 export function bridgeInertReason(data: EaOverview): string | null {
   const b = data.gateway.ea_bridge;
-  if (b.writable) return null;
-  return b.bridge?.refusal ?? (b.configured ? "The EA bridge refuses writes" : "The EA bridge is not configured");
+  // The gateway's own refusal (files dir, state dir or HMAC key missing) is the most specific reason.
+  if (b.bridge?.writes === "refused") return b.bridge.refusal ?? "The EA bridge refuses writes";
+  if (!b.configured) return "The EA bridge is not configured";
+  // configured but not writable: the API side lacks the gateway admin access.
+  if (!b.writable) return "The EA bridge has no write access";
+  return null;
 }
 
 function allowed(p: EaPortfolioDetail, action: EaAction, inert: string | null = null): string | null {
@@ -259,21 +266,22 @@ function allowed(p: EaPortfolioDetail, action: EaAction, inert: string | null = 
 }
 
 /** UI-1 (A7-08): the delivered manifest's expiry with a countdown; amber below 4 hours, red once expired. */
-export function ManifestExpiry({ until }: { until: string | null | undefined }) {
+export function ManifestExpiry({ until, source = "manifest" }: { until: string | null | undefined; source?: "manifest" | "assignment" }) {
   const t = useT();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
-  if (!until) return <Badge tone="neutral">{t("No manifest expiry")}</Badge>;
+  const assignment = source === "assignment";
+  if (!until || Number.isNaN(Date.parse(until))) return <Badge tone="neutral">{t(assignment ? "No assignment expiry" : "No manifest expiry")}</Badge>;
   const left = Date.parse(until) - now;
-  if (left <= 0) return <Badge tone="bad">{t("Manifest expired")}</Badge>;
+  if (left <= 0) return <Badge tone="bad">{t(assignment ? "Assignment expired" : "Manifest expired")}</Badge>;
   const hours = Math.floor(left / 3_600_000);
   const minutes = Math.floor((left % 3_600_000) / 60_000);
   return (
     <Badge tone={left < 4 * 3_600_000 ? "warn" : "neutral"} title={until}>
-      {t("Manifest expires in {h} h {m} min", { h: hours, m: minutes })}
+      {t(assignment ? "Assignment expires in {h} h {m} min" : "Manifest expires in {h} h {m} min", { h: hours, m: minutes })}
     </Badge>
   );
 }
