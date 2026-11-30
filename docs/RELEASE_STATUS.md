@@ -177,35 +177,52 @@ and verify the original gateway is healthy.
 OD-26 is approved for offline UI-1 development and release preparation only (2026-11-30). Nothing below is
 deployed or approved for deployment.
 
-- **Scope:** UI-1 as defined in A0 doc 08 §6: the effective-state ribbon and `/control-state` (`10edb53`), plus the
-  mirrored master switch, agent states, inert reasons, manifest expiry and mobile sign-out (`c598b23`). The change is
-  additive: one read-only route, two additive response fields, no schema change, no new write route, trading locks
-  unchanged.
+- **Scope:** UI-1 as defined in A0 doc 08 §6:
+  - the effective-state ribbon and `/control-state`;
+  - the mirrored master switch, agent states, inert reasons, manifest expiry and mobile sign-out.
+
+  The change is additive: one read-only route, two additive response fields, no schema change, no new write route,
+  trading locks unchanged. It also carries the release-identity tooling (`release.py --release`, Dockerfile
+  `MAQ_BUILD_RELEASE` label and env, `BuildInfo.release`) and new `/scheduler` `next_actions` codes (`halted`,
+  `worker_off`, `paid_off`). These are recorded per QA finding 6.
 - **Baseline:** the running API commit `52ebfc2` (schema `0017_scheduler_context`). The development line carries
-  `0018`, so its images are not production-compatible. Release branch `task/a8-ui1-release`: `b7a9ca7`
-  (cherry-pick of `10edb53`) and `3ac0653` (cherry-pick of `c598b23`).
-- **Image:** `techi-api:3ac0653bf7fb`, release identity `v03.5.0-ui1-rc1` (provisional name; a different name means a
-  rebuild). Image ID `sha256:d96eae3c5da1c90a10777c6fc718ea50089725145d82653dd4d679d8d4291d3a`. Archive SHA-256
-  `ef988305acb44dc27092a78360cc6c11985a8222af8450bc07f74941065bb4d9`. Built clean (`dirty: false`), linux/amd64,
-  user `10001:10001`, the same pinned base images as the deployed API line.
+  `0018`, so its images are not production-compatible. The candidate commit `77bec76` is tag `rc/v03.5.0-ui1-rc2`:
+  - `b7a9ca7` = `10edb53`;
+  - `3ac0653` = `c598b23`;
+  - `77bec76` = the QA fix `ac7562f`.
+
+  RC1 (`3ac0653`) is superseded and stays preserved as `archive/task/a8-ui1-release`.
+- **Candidate image:** `techi-api:77bec76f75c8`, release identity `v03.5.0-ui1-rc2`.
+  - Image ID `sha256:e685717c13101f8e7a1126cdf6f13ce6d3e398086cabb3e278b2d4b40cfacb07`.
+  - Archive SHA-256 `f4fabb824f0c1be7fcd918293a9e5db44d6fba520d410c4acf90b277bbb31d40`.
+  - Built clean, linux/amd64, user `10001:10001`, the same pinned base images as the deployed API line.
 - **Scan:** Grype 0.121.2 with the approved offline database (built 2026-11-25) and the reviewed waivers: 0 Critical,
   82 High. That equals the deployed API baseline.
-- **Tests on the release tree:** 105 API (control state, scheduler modes, contract, endpoints, release tooling),
-  23 API security, 71 execution lockdown, 73 dashboard (control, scheduler, pages, i18n, router), type check and
-  dashboard build.
-- **Offline smoke (network none):** schema head 0017, locks True / False / False, `/control-state` present and 401
-  without a session, `livez` ok, dashboard served, release identity in the image.
-- **Rollback:** the running API image `d615606b` (v03.5.0). No migration, so rollback is an image pin swap.
+- **Independent QA:**
+  - RC1 failed on one major functional defect: A7-10 inert state when the gateway refuses writes. Safety was not
+    affected.
+  - RC2 resolves it and the minor findings: **PASS WITH NITS**. The remaining cosmetic nit, the DRY RUN fallback on the
+    error path, is fixed on `techi/development` only and needs no rebuild.
+- **Tests:**
+  - RC1 tree: API 105, security 23, execution lockdown 71, dashboard 73, tsc, build.
+  - RC2 delta: control_state + contract 10, dashboard control/scheduler/i18n 35, tsc.
+- **Offline smoke (network none):** schema head 0017, locks True / False / False, `/control-state` 401 without a session,
+  `livez` ok, dashboard served, release identity `v03.5.0-ui1-rc2`.
+- **Rollback image:** the running API `sha256:d615606bb10d65242076e2fd57ea7482dd709a8342d4339dd07a9cbdcb9aa8b2`
+  (v03.5.0, revision `52ebfc2`). No migration, so rollback is an image pin swap.
 
-**Minimum outstanding approvals for deployment** (independent of NPM and OD-02):
+**Minimum outstanding prerequisites for deployment** (independent of NPM and OD-02):
 
-1. **G0:** the A0 acceptance disposition (#7), since A8 UI-1 follows A0 acceptance.
-2. **Independent QA** of the release diff `52ebfc2..3ac0653`.
-3. **Written deployment approval** for image `sha256:d96eae3c…` with rollback to `d615606b`, including confirmation of
-   the release name.
-
-Release governance then requires a fresh verified PostgreSQL dump at the deployment window, the API-only image pin
-change, the post-check and the 30-minute watch.
+1. **G0** (#7): the operator's written disposition of the I-01, I-03 and I-04 waivers, OD-06 and OD-23. OD-03 is
+   already closed.
+2. **Written deployment approval** for image `sha256:e685717c…` with rollback to `sha256:d615606b…` and the release
+   name `v03.5.0-ui1-rc2`.
+3. At the window:
+   - a fresh verified PostgreSQL dump;
+   - transfer and checksum of the archive on the VM;
+   - the API-only image pin change (`--no-deps --no-build --pull never`);
+   - post-check: health, `/control-state`, sign-in, trading locks;
+   - the 30-minute watch.
 
 ## 7. CI status
 
