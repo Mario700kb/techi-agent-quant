@@ -1276,7 +1276,15 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** OD-06.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A8-03, D-A4-06, D-A5-10, D-A4-01).
 - **Context (2026-11-28):** Post-boundary XAUUSD files are still on the Mac (`work/ic-evidence` and 3 other market-data files) and were excluded from the external-disk backup (Stage 4 brief §2).
-- **Status: OPEN.** No written operator decision recorded.
+- **Proposed scope (operator, 2026-11-30; NOT an approval):** "permit retrospective counterfactual evaluation of
+  explicitly authorized data, without treating exposed holdout data as independent validation or using restricted
+  outcomes for prompt tuning or learning. Record the exact data boundaries before access."
+- **How it would be enforced (A7, dev `maq_api.intelligence`):** every non-synthetic dataset needs a
+  `techi-a7-data-authorization/1` manifest written before access (ref, instrument, exact `[from, to)`, purpose, approver,
+  time) whose restrictions forbid independent validation, prompt tuning and learning; the gate refuses any span outside
+  it. Protected-window spans (on or after 2026-08-10, OD-06 A) stay refused until approval sets
+  `counterfactual.FORWARD_DATA_POLICY`; every report then carries the three restrictions.
+- **Status: OPEN.** No written operator decision recorded; the custody options A/B above are also undecided.
 
 <a id="od-08"></a>
 ### OD-08 · [P1] What role does the hold-out play?

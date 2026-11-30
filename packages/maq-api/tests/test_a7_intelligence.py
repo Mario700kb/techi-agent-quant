@@ -217,3 +217,105 @@ def test_cli_counterfactual_prompts_and_blocked(
     path.write_text(json.dumps(data))
     assert cli.main(["a7", "counterfactual", "--input", str(path)]) == 3
     assert "BLOCKED" in capsys.readouterr().err
+
+
+# --------------------------------------------------------------------------- shadow metrics
+def test_shadow_reports_accuracy_avoided_losses_and_calibration() -> None:
+    fuse, sha = shadow.live_fusion(str(ROOT), str(ROOT / "config/fusion_config.yaml"))
+    report = shadow.shadow_compare(dataset(), fuse, fusion_sha256=sha)
+    a, b = report["summary"]["A"], report["summary"]["B"]
+    # directional accuracy is plan-independent (horizon close, net of costs): the synthetic rally
+    # touched 103.5 but every bar closes at 100, so arm A's BUY was not right on a close basis even
+    # though its plan reached the target (net R > 0): the two measures are kept apart on purpose.
+    acc = a["directional_accuracy"]["240"]
+    assert acc["calls"] == 1 and acc["right"] == 0
+    assert report["per_case"][1]["A"]["net_r"]["240"] > 0
+    assert b["calibration"]["60"]["n"] == 1 and b["calibration"]["60"]["brier"] is not None
+    assert set(a["avoided_losses"]["60"]) == {"count", "r_avoided"}
+
+
+# --------------------------------------------------------------------------- experiment
+from maq_api.intelligence import experiment  # noqa: E402
+
+PER_CALL = {"claude": {"avg": 0.02643, "p90": 0.03028, "model": "claude-sonnet-5-5"},
+            "deepseek": {"avg": 0.00534, "p90": 0.00863, "model": "deepseek-flash"},
+            "gemini": {"avg": 0.03485, "p90": 0.04070, "model": "gemini-4-hydrogen"},
+            "gpt": {"avg": 0.00112, "p90": 0.00128, "model": "gpt-6-luna"}}  # fmt: skip
+
+
+def m1_rows(days: int = 3, start: datetime = datetime(2026, 3, 2, tzinfo=UTC)) -> list[list[Any]]:
+    import math
+
+    rows = []
+    for i in range(days * 24 * 60):
+        t = start + timedelta(minutes=i)
+        mid = 2000 + 5 * math.sin(i / 90) + (i % 7) * 0.05
+        rows.append([t.isoformat(), mid, mid + 0.6, mid - 0.6, mid + 0.1, 10])
+    return rows
+
+
+def manifest(**over: Any) -> dict[str, Any]:
+    body = {"schema": experiment.AUTHORIZATION_SCHEMA, "ref": "OP-2026-12-01-A7", "instrument": "XAUUSD",
+            "from": "2026-03-01T00:00:00Z", "to": "2026-03-10T00:00:00Z",
+            "purpose": "A7 V1/V2 shadow", "approved_by": "operator", "approved_at": "2026-12-01T09:00:00Z",
+            "restrictions": {"independent_validation": False, "prompt_tuning": False, "learning": False}}  # fmt: skip
+    return {**body, **over}
+
+
+def test_experiment_plan_identical_snapshots_cost_and_gates() -> None:
+    data = {"source": "synthetic", "instrument": "XAUUSD", "spread": 0.25, "m1": m1_rows(),
+            "spec": {"digits": 2, "point": 0.01}}  # fmt: skip
+    plan = experiment.plan(data, PER_CALL)
+    assert len(plan["scenarios"]) == 20 and len({s["t0"] for s in plan["scenarios"]}) == 20
+    again = experiment.plan(data, PER_CALL)
+    assert [s["snapshot_sha256"] for s in plan["scenarios"]] == [
+        s["snapshot_sha256"] for s in again["scenarios"]
+    ]
+    est = plan["estimate"]
+    assert est["calls"] == {"v1": 80, "v2": 80, "total": 160}
+    assert est["usd_expected"] == round(2 * 20 * (0.02643 + 0.00534 + 0.03485 + 0.00112), 2)
+    assert est["usd_cap"] == round(2 * 20 * (0.03028 + 0.00863 + 0.04070 + 0.00128) * 1.25, 2)
+    assert "snapshot_meta only" in plan["v1_reuse"] and not plan["gates"]["ready"]
+
+
+def test_snapshot_has_the_live_fields_and_no_future_bars() -> None:
+    m1 = experiment.load_m1(m1_rows(days=2))
+    m5, m15 = experiment.aggregate(m1, 5), experiment.aggregate(m1, 15)
+    t0 = m15[60].time + timedelta(minutes=experiment.FORMING_OFFSET)
+    snap = experiment.build_snapshot("XAUUSD", t0, m1, m15, m5, 0.25, {"digits": 2, "point": 0.01})
+    for key in (
+        "rates",
+        "stop_units",
+        "forming_bar",
+        "recent_m5",
+        "quote",
+        "levels",
+        "account",
+        "tick",
+    ):
+        assert key in snap
+    assert len(snap["rates"]) == 50 and snap["rates"][-1]["time"] < snap["timestamp"]
+    assert snap["forming_bar"]["complete"] is False
+
+
+def test_authorization_records_exact_boundaries() -> None:
+    lo, hi = datetime(2026, 3, 2, tzinfo=UTC), datetime(2026, 3, 3, tzinfo=UTC)
+    assert experiment.check_authorization(manifest(), "XAUUSD", lo, hi) == "OP-2026-12-01-A7"
+    with pytest.raises(cf.DataGateClosed, match="outside the authorized window"):
+        experiment.check_authorization(manifest(to="2026-03-02T12:00:00Z"), "XAUUSD", lo, hi)
+    with pytest.raises(cf.DataGateClosed, match="forbid"):
+        experiment.check_authorization(manifest(restrictions={}), "XAUUSD", lo, hi)
+    late = datetime(2026, 11, 20, tzinfo=UTC)
+    with pytest.raises(cf.DataGateClosed, match="OD-07"):
+        experiment.check_authorization(manifest(to="2026-12-01T00:00:00Z"), "XAUUSD", late,
+                                       late + timedelta(hours=4))  # fmt: skip
+    gates = experiment.gates(source="authorized_dev", authorization=manifest(to="2026-12-01T00:00:00Z"),
+                             paid_approval={"calls": 160, "usd": 5.0},
+                             estimate={"calls": {"total": 160}, "usd_cap": 4.05})  # fmt: skip
+    assert gates["blockers"] == [
+        "the authorized window reaches the protected hold-out: OD-07 not approved"
+    ]
+    ok = experiment.gates(source="authorized_dev", authorization=manifest(),
+                          paid_approval={"calls": 160, "usd": 5.0},
+                          estimate={"calls": {"total": 160}, "usd_cap": 4.05})  # fmt: skip
+    assert ok["ready"] is True

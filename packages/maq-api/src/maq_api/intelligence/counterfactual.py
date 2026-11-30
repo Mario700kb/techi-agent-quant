@@ -196,6 +196,21 @@ def _walk(side: Side, direction: float, entry: float, window: Sequence[Bar], cos
     )  # fmt: skip
 
 
+def directional_move(side: Side, t0: datetime, bid0: float, bars: Sequence[Bar], costs: Costs,
+                     horizon: int) -> float | None:  # fmt: skip
+    """Plan-independent: the net move in the called direction from the fill to the horizon close
+    (exit side, slippage and commission included); None when the bars do not cover the horizon."""
+    t0 = _utc(t0)
+    end = t0 + timedelta(minutes=horizon)
+    window = sorted((b for b in bars if t0 <= _utc(b.time) < end), key=lambda b: b.time)
+    if len(window) * BAR_MINUTES < MIN_COVERAGE * horizon:
+        return None
+    direction = 1.0 if side == "BUY" else -1.0
+    entry = bid0 + costs.spread + costs.slippage if side == "BUY" else bid0 - costs.slippage
+    exit_price = _exit_side(window[-1].close, side, costs) - direction * costs.slippage
+    return round((exit_price - entry) * direction - costs.commission, 10)
+
+
 def reference_plan(atr: float, *, stop_atr: float = 1.5, reward_risk: float = 1.5) -> Plan:
     """The fixed plan a HOLD is measured with: stop 1.5 x ATR, target 1.5 x the stop (pre-declared)."""
     if atr <= 0:

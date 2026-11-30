@@ -26,6 +26,7 @@ from maq_api.intelligence.counterfactual import (
     HorizonResult,
     Plan,
     check_data_access,
+    directional_move,
     evaluate,
     missed_opportunities,
     summarize,
@@ -46,12 +47,20 @@ def _bars(rows: Sequence[Sequence[Any]]) -> list[Bar]:
 
 
 def _gate(dataset: dict[str, Any], items: Sequence[dict[str, Any]]) -> None:
-    """Every case's whole time span (signal time and every bar) passes the data gate."""
+    """Every case's whole time span (signal time and every bar) passes the data gate; authorized
+    development data also need the recorded authorization manifest covering that span."""
+    from maq_api.intelligence.experiment import check_authorization
+
     for item in items:
         times = [_time(item["t0"]), *(_time(str(b[0])) for b in item.get("bars") or [])]
-        check_data_access(source=str(dataset.get("source")), instrument=str(item["instrument"]),
-                          start=min(times), end=max(times) + timedelta(minutes=1),
-                          authorization_ref=dataset.get("authorization_ref"))  # fmt: skip
+        start, end = min(times), max(times) + timedelta(minutes=1)
+        if dataset.get("source") == "authorized_dev":
+            check_authorization(
+                dataset.get("authorization") or {}, str(item["instrument"]), start, end
+            )
+        else:
+            check_data_access(source=str(dataset.get("source")), instrument=str(item["instrument"]),
+                              start=start, end=end)  # fmt: skip
 
 
 def _costs(dataset: dict[str, Any], item: dict[str, Any]) -> Costs:
@@ -142,6 +151,7 @@ class ArmDecision:
     plan: Plan | None = None
     fill_time: datetime | None = None
     fill_bid: float | None = None
+    confidence: float | None = None
     detail: dict[str, Any] = field(default_factory=dict)
 
 
@@ -209,7 +219,7 @@ def arm_b(
     price = fill_bid + spread if chosen["action"] == "BUY" else fill_bid
     plan = Plan(stop=abs(price - float(chosen["invalidation"])),
                 target=abs(float(chosen["target"]) - price))  # fmt: skip
-    return ArmDecision(chosen["action"], None, plan, fill_time, fill_bid,
+    return ArmDecision(chosen["action"], None, plan, fill_time, fill_bid, float(chosen["confidence"]),
                        {"role": chosen["role"], "setup_type": chosen.get("setup_type"),
                         "horizon_minutes": chosen.get("horizon_minutes"), "invalid": invalid})  # fmt: skip
 
@@ -229,7 +239,15 @@ def arm_a(case: dict[str, Any], fuse: Fuse, pip_size: float) -> ArmDecision:
     if sl <= 0:
         return ArmDecision("HOLD", "no_stop")
     plan = Plan(stop=sl * pip_size, target=tp * pip_size if tp > 0 else None)
-    return ArmDecision(action, None, plan, _time(case["t0"]), float(case["bid0"]))
+    confidence = fused.get("average_confidence", rep.get("confidence"))
+    return ArmDecision(
+        action,
+        None,
+        plan,
+        _time(case["t0"]),
+        float(case["bid0"]),
+        float(confidence) if confidence is not None else None,
+    )
 
 
 def shadow_compare(dataset: dict[str, Any], fuse: Fuse, *, rule: RoleFusion | None = None,
@@ -242,12 +260,15 @@ def shadow_compare(dataset: dict[str, Any], fuse: Fuse, *, rule: RoleFusion | No
     if pip <= 0:
         raise ValueError("the dataset needs a positive pip_size")
     arms: dict[str, dict[str, Any]] = {k: {"decisions": Counter(), "reasons": Counter(),
-                                           "trades": [], "holds": []} for k in ("A", "B")}  # fmt: skip
+                                           "trades": [], "holds": [], "direction": [],
+                                           "calibration": []} for k in ("A", "B")}  # fmt: skip
+    outcomes: list[dict[str, Any]] = []  # per case: each arm's action and net R by horizon
     rows = []
     for case in cases:
         bars, costs = _bars(case.get("bars") or []), _costs(dataset, case)
         decisions = {"A": arm_a(case, fuse, pip), "B": arm_b(case, bars, costs.spread, rule)}
         row: dict[str, Any] = {"id": case.get("id")}
+        outcome: dict[str, Any] = {}
         for key, d in decisions.items():
             arm = arms[key]
             arm["decisions"][d.action] += 1
@@ -256,13 +277,22 @@ def shadow_compare(dataset: dict[str, Any], fuse: Fuse, *, rule: RoleFusion | No
                 arm["holds"].append(missed_opportunities(_time(case["t0"]), float(case["bid0"]),
                                                          bars, costs, float(case["atr"])))  # fmt: skip
                 row[key] = {"action": "HOLD", "reason": d.reason}
+                outcome[key] = None
                 continue
             assert d.plan is not None and d.fill_time is not None and d.fill_bid is not None
             ev = evaluate(d.action, d.fill_time, d.fill_bid, bars, costs, d.plan)  # type: ignore[arg-type]
             arm["trades"].append(ev.horizons)
-            row[key] = {"action": d.action, **d.detail,
-                        "net_r": {str(h.horizon): h.net_r for h in ev.horizons}}  # fmt: skip
+            moves = {h: directional_move(d.action, d.fill_time, d.fill_bid, bars, costs, h)  # type: ignore[arg-type]
+                     for h in HORIZONS}  # fmt: skip
+            arm["direction"].append(moves)
+            nets = {h.horizon: h.net_r for h in ev.horizons}
+            if d.confidence is not None:
+                arm["calibration"].append((d.confidence, nets))
+            outcome[key] = nets
+            row[key] = {"action": d.action, **d.detail, "confidence": d.confidence,
+                        "net_r": {str(h): v for h, v in nets.items()}}  # fmt: skip
         rows.append(row)
+        outcomes.append(outcome)
     summary: dict[str, dict[str, Any]] = {}
     for key, arm in arms.items():
         total = sum(arm["decisions"].values())
@@ -274,6 +304,9 @@ def shadow_compare(dataset: dict[str, Any], fuse: Fuse, *, rule: RoleFusion | No
             "hold_reasons": dict(arm["reasons"]),
             "trades": _by_horizon(arm["trades"]),
             "holds": _hold_summary(arm["holds"]),
+            "directional_accuracy": _accuracy(arm["direction"]),
+            "avoided_losses": _avoided(outcomes, key, "B" if key == "A" else "A"),
+            "calibration": _calibration(arm["calibration"]),
         }
     delta = {}
     for h in map(str, HORIZONS):
@@ -300,6 +333,41 @@ def shadow_compare(dataset: dict[str, Any], fuse: Fuse, *, rule: RoleFusion | No
         "isolation": "offline: no provider call, no database, no live prompt/fusion/parameter change",
         "per_case": rows,
     }
+
+
+def _accuracy(moves: Sequence[dict[int, float | None]]) -> dict[str, Any]:
+    out = {}
+    for h in HORIZONS:
+        known = [m[h] for m in moves if m[h] is not None]
+        right = sum(1 for v in known if v is not None and v > 0)
+        out[str(h)] = {"calls": len(known), "right": right,
+                       "rate": round(right / len(known), 4) if known else None}  # fmt: skip
+    return out
+
+
+def _avoided(outcomes: Sequence[dict[str, Any]], arm: str, other: str) -> dict[str, Any]:
+    """Cases where this arm held and the other arm's trade lost (net R < 0) at the horizon."""
+    out = {}
+    for h in HORIZONS:
+        losses = [o[other][h] for o in outcomes
+                  if o.get(arm) is None and o.get(other) and o[other].get(h) is not None
+                  and o[other][h] < 0]  # fmt: skip
+        out[str(h)] = {"count": len(losses), "r_avoided": round(-sum(losses), 4)}
+    return out
+
+
+def _calibration(rows: Sequence[tuple[float, dict[int, float | None]]]) -> dict[str, Any]:
+    """Brier score of the stated confidence against a win (net R > 0) at each horizon."""
+    out = {}
+    for h in HORIZONS:
+        pairs = [(c, 1.0 if (n.get(h) or 0) > 0 else 0.0) for c, n in rows if n.get(h) is not None]
+        out[str(h)] = {
+            "n": len(pairs),
+            "brier": round(sum((c - w) ** 2 for c, w in pairs) / len(pairs), 4) if pairs else None,
+            "mean_confidence": round(sum(c for c, _ in pairs) / len(pairs), 4) if pairs else None,
+            "win_rate": round(sum(w for _, w in pairs) / len(pairs), 4) if pairs else None,
+        }
+    return out
 
 
 def live_fusion(project_root: str, config_path: str) -> tuple[Fuse, str]:

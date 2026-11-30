@@ -86,11 +86,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         "a7",
         help="A7 offline intelligence: counterfactual, shadow A/B, V2 prompts (no DB, no AI call)",
     )
-    a7.add_argument("action", choices=["counterfactual", "shadow", "prompts"])
+    a7.add_argument("action", choices=["counterfactual", "shadow", "prompts", "experiment-plan"])
     a7.add_argument("--input", type=Path, help="counterfactual/shadow: the dataset JSON file")
     a7.add_argument(
         "--fusion-config", type=Path, help="shadow: fusion_config.yaml (default: config/)"
     )
+    a7.add_argument("--per-call", type=Path,
+                    help="experiment-plan: recorded cost per call {agent: {avg, p90, model}}")  # fmt: skip
     a7.add_argument("--out", type=Path, help="write the report here instead of stdout")
     factory = sub.add_parser(
         "factory", help="Strategy Factory evidence (host only; reads files on stdin)"
@@ -1151,6 +1153,14 @@ def _a7(args: argparse.Namespace) -> int:
         try:
             if args.action == "counterfactual":
                 report = shadow.counterfactual_batch(dataset)
+            elif args.action == "experiment-plan":
+                from maq_api.intelligence import experiment
+
+                if args.per_call is None:
+                    print("maq-api a7: --per-call is required", file=sys.stderr)
+                    return 2
+                per_call = _json.loads(args.per_call.read_text(encoding="utf-8"))
+                report = experiment.plan(dataset, per_call)
             else:
                 from maq_core.paths import project_root
 
