@@ -72,7 +72,7 @@ flowchart LR
 - Effects: Windows DEMO orders appear as foreign activity in AQ broker views and in AI prompts; research and execution
   share one blast radius (M-09, M-17).
 - Target: a separate DEMO account for EA execution tests (OD-22) and a separate research DEMO account with investor
-  login for manual native research runs (OD-22; [INTEGRATED_RESEARCH_ENGINE.md](INTEGRATED_RESEARCH_ENGINE.md) §5). OD-21 is superseded.
+  login for manual native research runs ([INTEGRATED_RESEARCH_ENGINE.md](INTEGRATED_RESEARCH_ENGINE.md) §5). The research DEMO identity (D-A5-04, formerly under OD-21) carries over as OPEN; folding it into OD-22 is a proposal pending the operator.
 
 ## 7. Evidence ingestion and research orchestration (proposed)
 
@@ -81,13 +81,13 @@ flowchart LR
   AQJ["AQ: signed job spec"] --> Q["research_jobs queue"]
   Q -->|"lease (internal)"| W["research-engine container; manual Windows package for W-1..W-4"]
   W --> B["Signed bundle techi-research-evidence/1"]
-  B -->|"upload"| V["Verify: size, strict JSON, Ed25519, file hashes"]
+  B -->|"upload (dashboard reauth)"| V["Verify: size, strict JSON, package nonce, file hashes"]
   V --> BIND["Bind: job spec hash, allow-listed EX5, re-derived tester ini"]
   BIND --> REC["Reconcile: run.json vs native report vs trades.csv"]
   REC --> STORE["Content-addressed blob + research_evidence row"]
   STORE --> RUN["research_runs row: qualification NONE, external trial"]
   RUN --> LED["Trial ledger v2, counted in N"]
-  RUN --> CARD["Dashboard: Workers, Research runs"]
+  RUN --> CARD["Dashboard: Packages, Research runs"]
   DEMOZ["DEMO ledger export"] -->|"import, never a trial"| DEMOREC["DEMO evidence records"]
 ```
 
@@ -151,7 +151,7 @@ Source: A0 15 §4–§12. Every evaluation is a trial (P4); N_raw stays binding 
 | Research evidence not bound to binary and environment | M-18, A5-F02, A5-F15 | A3 | OD-15 |
 | Manual ZIP transport, self-attested hashes, backslash paths | A5-F06 | A3, A4 | D7-04 |
 | Manual GUI tester; no parallelism | A5-F07, A5-F08 | A3 | D-A5-05 |
-| Research and DEMO on one Windows laptop; host hardening open | M-17, A5-F01 | A3 | OD-20, OD-21 |
+| Research and DEMO on one Windows laptop; host hardening open | M-17, A5-F01 | — (new owner disposition; not closed by A3 after OD-20) | OD-22 |
 | Shared DEMO account `*****361` | M-09 | A3, B2 | OD-22, OD-28 |
 | Research storage wrongly allowed in `ea_*` | A5-F10, C-13 | A4 | — |
 | Table naming `worker_evidence` vs `research_evidence` | this document (A0 08 §6.3.7 vs A0 14 §6.1) | A4, A8 | — |

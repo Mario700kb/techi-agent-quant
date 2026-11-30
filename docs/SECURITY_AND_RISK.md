@@ -70,7 +70,7 @@ restricted evidence named in the row (`18_…` = `work/a0-full-system-audit/18_R
 | M-14 | HIGH · P1 | No component has demonstrated an edge (factory 0/270 pass G2/G4; S01 / S02 FAIL; AI PAPER −510.26 USD over 30 counted trades) | OPEN | A5 | OD-19 |
 | M-15 | HIGH · P1 | AI PAPER exits structurally skewed; configured protections (RiskKernel) not on the PAPER path; risk 1 % per trade | OPEN | A7 | OD-12, OD-23 |
 | M-16 | HIGH · P0 | R6.4 carries confirmed DEMO-path defects F-3 and F-4; R6.2 / R5 keep older defects (watcher F-01, OBS-03) | OPEN (R6.4.1 not approved) | B1 | OD-14 |
-| M-17 † | HIGH · P1 | Research tester runs and DEMO execution share one Windows laptop; host hardening and DEMO key custody are open (category: Windows host). Evidence: `18_…` M-17; `07_…` §10, §12 | OPEN; owner: **operator** (host), A3 (research VM) | A3 | OD-20, OD-21 |
+| M-17 † | HIGH · P1 | Research tester runs and DEMO execution share one Windows laptop; host hardening and DEMO key custody are open (category: Windows host). Evidence: `18_…` M-17; `07_…` §10, §12 | OPEN; owner: **operator** (host). A3 no longer closes it after the OD-20 decision of 2026-11-30 (no research VM); new owner disposition needed | — | OD-22 |
 | M-18 | HIGH · P1 | Research evidence is not bound to the binary and environment that produced it (no EX5 hash, terminal build, tick model; native report missing) | OPEN | A3 | OD-15 |
 | M-19 | HIGH · P1 | No operational connection between AQ and any MT5 EA; the EA bridge is deployed but inert | OPEN | A4 | — |
 | M-20 | HIGH · P1 | No monitoring or alerting; healthcheck timer not installed; "System OK" ignores scheduler, providers, EA bridge, backups | OPEN | A2b | OD-27 |
@@ -85,7 +85,7 @@ restricted evidence named in the row (`18_…` = `work/a0-full-system-audit/18_R
 | M-29 | MEDIUM · P2 | Dashboard terminology, duplication and inert controls | OPEN | A8 | OD-26 |
 | M-30 | MEDIUM · P2 | Governance documents do not describe production (ADR statuses, Rev. 2 uncommitted, stale runbooks, CLAUDE.md / PROJECT_STATE) | OPEN; A2a.1 Stage 4 drafts address the docs part once the operator approves their commit | A1 | OD-31 |
 | M-31 | MEDIUM · P2 | Crypto AI PAPER is not running (0 rows) | OPEN | A7 | OD-24 |
-| M-32 | MEDIUM · P1 | Research data cover one regime; Hyper-V host capacity, MetaQuotes EULA and Windows licensing unverified | OPEN | A6 | OD-34, OD-21 |
+| M-32 | MEDIUM · P1 | Research data cover one regime; Hyper-V host capacity, MetaQuotes EULA and Windows licensing unverified | OPEN | A6 | OD-34, OD-09 (capacity); EULA and Windows licensing remain NOT VERIFIED (OD-21 superseded) |
 
 ## 4. Process incidents and the hold-out statement
 

@@ -13,7 +13,7 @@
 | Statement | Effect on the plan |
 |---|---|
 | TECHI Agent Quant remains a centralized, Docker-first, integrated trading and research platform | Research, strategy generation, learning, AI, evidence ingestion and orchestration are TECHI Quant services in its Compose project |
-| A permanent dedicated Windows Research VM is not an approved architectural dependency | OD-20 is decided (operator option D below). OD-21 (VM placement) is superseded. No phase depends on a Windows VM |
+| A permanent dedicated Windows Research VM is not an approved architectural dependency | OD-20 is decided (labelled option D by this plan). OD-21 (VM placement) is superseded. No phase depends on a Windows VM |
 | Windows may be used by the operator for manual native MT5 testing, EA compilation, Strategy Tester validation and compatibility tests when required | Native Windows becomes a manual, operator-run test bench fed by AQ-built packages; its evidence is imported into AQ (§5) |
 
 **Unchanged:**
@@ -22,8 +22,9 @@
 - the trading locks: `BROKER_WRITES_LOCKED=True`, DEMO writes False, REAL and autonomous DEMO locked.
 
 **Not decided by this record:**
-- OD-09 (where the research engine and hold-out evaluator run) stays OPEN. It is now constrained to Docker
-  services of TECHI Quant.
+- OD-09 (where the research engine and hold-out evaluator run) stays OPEN. The Docker-first direction favours
+  Docker services of TECHI Quant; the OD-09 options are to be re-confirmed by the operator.
+- The research DEMO identity (D-A5-04, investor login, formerly under OD-21) stays OPEN.
 - OD-22 (separate DEMO account for Windows EA tests) stays OPEN.
 
 ## 2. What stays integrated in TECHI Quant
@@ -53,7 +54,7 @@ Evidence: A0 06 §2.3 and §4.1, A5-F04, A8 inventory, `docker/mt5/`, `services/
 | Live quotes, bars, account kind, symbol specification | Production gateway: MT5 terminal + Windows CPython under Wine, read-only root, all capabilities dropped | Operational in production | **Reusable** read-only. Research reads through gateway routes. Research must not share the production terminal's process or login |
 | Python strategy backtests | Factory engine | 270 recorded runs, deterministic digests | **Reusable**. This becomes the primary research path, in Docker |
 | MetaEditor compile | EA lab image (Wine) | Every recorded build 0 / 0 | **Reusable** as the compile of record |
-| MQL5 programs running in a Wine terminal (scripts, native export) | EA lab terminal; production terminal has no TECHI EA | The offline lab terminal never ran MQL5 (runs timed out, no history bases) | **NOT VERIFIED**. A spike may test the native export script on DEMO only |
+| MQL5 programs running in a Wine terminal (scripts, native export) | EA lab terminal; production terminal has no TECHI EA | The offline lab terminal layer never ran (A0 06 §2.3) | **NOT VERIFIED**. A spike may test the native export script on DEMO only |
 | Strategy Tester (single test) under Wine | EA lab terminal | Never ran | **Not available.** An optional non-production spike is accepted only if S01 July `trades.csv` and `deals.csv` reproduce the native Windows run byte for byte (A5-F04) |
 | Strategy Tester optimization / agents | none | — | Out of scope. MQL5 Cloud and remote agents stay disabled |
 
@@ -78,7 +79,7 @@ orchestration, the compile of record, reporting and the dashboard.
 | Content | Rule |
 |---|---|
 | EX5 | From the `ea-build` compile of record only, and present in the allow-list. Research packages never contain an execution EX5 |
-| Tester `.ini` and `.set` | Generated from the job spec. `UseLocal=1`, `UseRemote=0`, `UseCloud=0`, `AllowLiveTrading=0`, `AllowDllImport=0`; no `[Common]` section and no credentials. `ToDate` before the protected boundary (reader cut-off 2026-08-10T00:00Z until OD-06), unless a one-time operator-signed hold-out token is attached |
+| Tester `.ini` and `.set` | Generated from the job spec. `UseLocal=1`, `UseRemote=0`, `UseCloud=0`, `AllowLiveTrading=0`, `AllowDllImport=0`; no `[Common]` section and no credentials. `ToDate` before the protected boundary (reader cut-off 2026-08-10T00:00Z until OD-06), unless a one-time operator-signed hold-out token is attached (OD-07, OPEN; no token mechanism exists yet) |
 | Runner and collector | PowerShell 5.1, read-only toward the terminal configuration; no network calls |
 | Manifest | Package id, job spec hash, one-time nonce, SHA-256 of every file, expected evidence list, operator checklist |
 | Never included | DEMO or PAPER HMAC keys, `auth.json`, trading passwords, account numbers, protected hold-out data |
@@ -89,7 +90,8 @@ approvals. Its evidence is never counted as a research trial.
 ### 5.2 Operator steps (manual, when required)
 
 1. Download the package from the dashboard (admin reauth) and verify the manifest checksums.
-2. Run it in a portable MT5 copy. For research, log in to a DEMO account with the investor (read-only) password.
+2. Run it in a portable MT5 copy. For research, log in to a DEMO account with the investor (read-only) password
+   (account per OD-22 / D-A5-04, both OPEN; none approved).
    Keep research and DEMO execution runs serialized on the shared laptop (M-17).
 3. Run the collector. It writes a `techi-research-evidence/1` bundle with: `run.json`, `trades.csv`, `deals.csv`,
    the native tester report, the Journal and tester logs, Settings, the terminal build, the EX5 hash, the `.ini`,

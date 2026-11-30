@@ -170,7 +170,7 @@ Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture d
 | Minimum tests | IRE-1 reproduces recorded campaign trial digests on seen data. Job-schema negative tests (hold-out job, unknown job type, free-form command). Package checker. Bundle negative tests (tampered file, reused nonce, unknown EX5, hold-out `.ini`, DEMO key inside, backslash paths). IRE-6 only on byte-identical S01 July output |
 | Model | **Opus 5.5** for isolation, hold-out and evidence binding. **Sonnet 5.5** for images, jobs and PowerShell |
 | Parallel | A6, A7, B2 (manual Windows steps serialized on the laptop) |
-| Approvals | OD-20 decided (architecture only). OD-09 placement, OD-22 for any DEMO account use, implementation approval for A3, and each manual native run |
+| Approvals | OD-20 decided (architecture only). OD-09 placement, OD-22 for DEMO EA execution tests; the research DEMO identity (D-A5-04, formerly OD-21) stays OPEN; implementation approval for A3, and each manual native run |
 
 ### A4 Evidence Integration
 
@@ -303,7 +303,7 @@ Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture d
 | Dependencies | A6 (data), A3 (engine + manual Windows package). W8 closure can happen now (operator ~1 h) |
 | Required implementation | (1) Close W8/R6.3: the operator supplies the native report, Journal and Settings (OD-15). (2) R6.5 B-1..B-13: immutable versions; engine/2 with July regression; tick MFE/MAE; random-entry benchmark; period-class guard; provenance fields. (3) Hold-out guard on both clocks per OD-06 |
 | Acceptance | July regression byte-identical; guards tested; QA PASS |
-| Minimum tests | Host tests; July regression on the worker; hold-out guard test |
+| Minimum tests | Host tests; July regression on the Docker engine twin, with a native reference run from an A3 manual package; hold-out guard test |
 | Model | **Opus 5.5** for the methodology. **Sonnet 5.5** for MQL5 |
 | Parallel | A5, A7, A8 |
 | Approvals | OD-15, OD-16, OD-17, OD-06, OD-34. Approval to build |

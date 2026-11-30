@@ -1426,12 +1426,14 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   integrated trading and research platform. A permanent dedicated Windows Research VM is not an approved architectural
   dependency. Windows may be used by the operator for manual native MT5 testing, EA compilation, Strategy Tester
   validation and compatibility tests when required." This is a new option **D: Docker-first integrated research engine
-  with manual native Windows tests**. A0 option C is not adopted; B (Wine tester) stays an optional non-production spike.
+  with manual native Windows tests** ("D" is this plan's label). Plan framing, not operator wording: A0 option C is not
+  adopted, and B (Wine tester) stays an optional non-production spike.
 - **Status: DECIDED (research architecture).** Design: [INTEGRATED_RESEARCH_ENGINE.md](../architecture/INTEGRATED_RESEARCH_ENGINE.md).
   Phase A3 keeps its id and becomes "Integrated Research Engine". OD-21 is superseded.
 - **Scope limits:** this record approves no implementation, deployment, VM, account or job. Every gate stays in force.
-  It does not decide OD-09 (engine and evaluator placement, now constrained to Docker services of TECHI Quant), OD-22,
-  or where an EA runs in production for B6 (`EA-PROD`, `EAB`, `SF-3`); those remain OPEN.
+  It does not decide OD-09 (engine and evaluator placement; the Docker-first direction favours Docker services of TECHI
+  Quant, and the OD-09 options are to be re-confirmed by the operator), OD-22, the research DEMO identity (D-A5-04,
+  formerly under OD-21), or where an EA runs in production for B6 (`EA-PROD`, `EAB`, `SF-3`); those remain OPEN.
 
 <a id="od-21"></a>
 ### OD-21 · [P1] Windows research VM: placement, edition, identity
@@ -1444,7 +1446,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A5-02, D-A5-03, D-A5-04, D-A5-06).
 - **Status: SUPERSEDED (2026-11-30)** by the OD-20 operator architecture decision: no permanent Windows research VM is
   planned, so there is nothing to place. Host capacity for Docker research workloads is checked under OD-09 before
-  IRE-1 runs at volume.
+  IRE-1 runs at volume. Its research DEMO identity part (D-A5-04, investor login) is not decided and carries over as
+  OPEN; folding it into OD-22 is a proposal pending the operator.
 
 <a id="od-22"></a>
 ### OD-22 · [P1] Separate DEMO account for Windows EA execution tests (gateway uses *****361)?

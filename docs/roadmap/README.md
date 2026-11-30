@@ -80,7 +80,7 @@ Efforts are A0 engineering estimates (doc 16), not commitments.
 | B3 | R6.5 Research Integration | NOT STARTED | A6 (data), A3 (engine + manual Windows package) | OD-16, OD-17, OD-06, OD-15, OD-34 | 3–4 d | capability |
 | B4 | Strategy Campaigns | NOT STARTED | B3, A5 (LL-3..LL-5) | OD-16, OD-17, OD-19 + campaign/AI budget approval | 1–2 weeks elapsed | conditional |
 | B5 | Controlled DEMO Execution | **BLOCKED** | B2, A4, OD-22, explicit written operator approval | OD-22 | operator 5 d elapsed | conditional |
-| B6 | Integrated EA Lifecycle Management | NOT STARTED | A4, A8 (UI-4), B5 | OD-20 | 5–8 d | optional |
+| B6 | Integrated EA Lifecycle Management | NOT STARTED | A4, A8 (UI-4), B5 | OD-20 (B6 EA location still open) | 5–8 d | optional |
 
 Sources: doc 16 overview (lines 26–44), doc 17 phase table, `roadmap.json`. The decision lists add assignments that A0 left open; they are listed in [CRITICAL_PATH.md §7](CRITICAL_PATH.md#7-differences-from-a0-recorded-here).
 

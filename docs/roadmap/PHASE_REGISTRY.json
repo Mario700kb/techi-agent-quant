@@ -988,7 +988,7 @@
       "status": "NOT_STARTED",
       "dependencies": [
         "A6 (data)",
-        "A3 (worker)"
+        "A3 (engine + manual Windows package)"
       ],
       "decisions": [
         "OD-16",
@@ -1018,7 +1018,7 @@
       "acceptance": "July regression byte-identical; hold-out guard tested on both clocks; QA PASS.",
       "minimum_tests": [
         "Host tests",
-        "July regression on the worker",
+        "July regression on the Docker engine twin with a native reference run from an A3 manual package",
         "Hold-out guard test"
       ],
       "recommended_model": {
