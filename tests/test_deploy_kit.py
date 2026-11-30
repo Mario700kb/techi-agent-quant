@@ -339,3 +339,69 @@ def test_commit_hygiene_flags_ignored_kit_files_and_artifacts() -> None:
     assert hygiene.CACHE.search("deploy/techi_ops/__pycache__/x.pyc")
     if shutil.which("git") and (ROOT / ".git").exists():
         assert hygiene.ignored_kit_files() == []  # the current tree hides nothing in kit paths
+
+
+# ---------------------------------------------------------------------- extra env files (AQ #14 follow-up)
+@posix_shell
+@pytest.mark.skipif(shutil.which("bash") is None, reason="bash not available")
+@pytest.mark.parametrize("problem", ["relative", "missing", "sets_backup_dir"])
+def test_backup_run_refuses_bad_extra_env_files(fake_path: dict[str, str], tmp_path: Path,
+                                                problem: str) -> None:  # fmt: skip
+    staging = _staging(tmp_path, on_tmpfs=False)
+    extra = tmp_path / "extra.env"
+    if problem == "relative":
+        value = "extra.env"
+    elif problem == "missing":
+        value = str(tmp_path / "absent.env")
+    else:
+        extra.write_text("TECHI_BACKUP_DIR=/elsewhere\n")
+        value = str(extra)
+    result = _run({**fake_path, "TECHI_EXTRA_ENV_FILES": value}, staging)
+    assert result.returncode == 2 and "extra env file" in result.stderr
+    assert not Path(fake_path["MARKER"]).exists()
+
+
+@posix_shell
+def test_backup_run_passes_extra_env_files_in_order(fake_path: dict[str, str], tmp_path: Path) -> None:
+    kit = tmp_path / "kit"
+    kit.mkdir()
+    script = kit / "techi-backup-run"
+    shutil.copy(DEPLOY / "bin" / script.name, script)
+    ctl = kit / "techi-backupctl"
+    ctl.write_text(
+        """#!/bin/sh
+printf 'ctl %s\\n' "$*" >> "$CALLS"
+case "$1" in
+  staging) printf '%s\\n' '{"staging":"synthetic staging"}' ;;
+  seal) printf '%s\\n' '{"manifest":"techi-backup-20261116T030000Z.manifest.json"}' ;;
+esac
+"""
+    )
+    ctl.chmod(0o755)
+    calls = tmp_path / "calls"
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(f"#!/bin/sh\nprintf 'docker %s\\n' \"$*\" >> {calls}\nexit 0\n")
+    docker.chmod(0o755)
+    one, two = tmp_path / "npm.env", tmp_path / "other.env"
+    one.write_text("TECHI_EXTERNAL_NPM_SOURCE_IP=192.0.2.1\n")
+    two.write_text("X=1\n")
+    local = tmp_path / "local"
+    local.mkdir()
+    env = {**fake_path, "CALLS": str(calls), "TECHI_SEALED_DIR": str(local),
+           "TECHI_EXTRA_ENV_FILES": f"{one} {two}", "TECHI_COMPOSE_OVERLAYS": "compose.onprem.yaml"}
+    Path(env["TECHI_ENV_FILE"]).write_text("TECHI_BACKUP_DIR=/run/x\n")
+    subprocess.run(["bash", str(script), "--execute"], env=env, capture_output=True, text=True, check=False)
+    docker_calls = [line for line in calls.read_text().splitlines() if line.startswith("docker ")]
+    assert docker_calls, calls.read_text()
+    first = docker_calls[0]
+    expected = f"--env-file {env['TECHI_ENV_FILE']} --env-file {one} --env-file {two} -f"
+    assert expected in first and "compose.onprem.yaml" in first
+    staging_calls = [line for line in calls.read_text().splitlines() if line.startswith("ctl staging")]
+    assert staging_calls == [f"ctl staging --env-file {env['TECHI_ENV_FILE']}"]
+
+
+@posix_shell
+def test_backup_run_without_extra_env_files_is_unchanged(fake_path: dict[str, str], tmp_path: Path) -> None:
+    script = (DEPLOY / "bin" / "techi-backup-run").read_text()
+    assert 'ENV_FILE="${TECHI_ENV_FILE:-$PROJECT/techi.env}"' in script
+    assert '"$CTL" staging --env-file "$ENV_FILE"' in script

@@ -13,6 +13,10 @@
 # TECHI_COMPOSE_OVERLAYS (C-6): the overlay file names of the RUNNING stack, space-separated,
 # inside the project dir (default compose.linode.yaml). It must be exactly the set the stack was
 # started with, otherwise `compose run` may recreate the running services.
+# TECHI_EXTRA_ENV_FILES (AQ #14 follow-up): further env files of the RUNNING stack, space-separated
+# absolute paths, passed to Compose after TECHI_ENV_FILE in that order (for example the on-prem
+# NPM staging env). They must not set TECHI_BACKUP_DIR, so the staging check and Compose always
+# read the same staging directory from TECHI_ENV_FILE. Empty (default) = the previous behaviour.
 set -euo pipefail
 
 EXECUTE=0
@@ -47,7 +51,19 @@ case "$MODE" in
 esac
 CTL="$HERE/techi-backupctl"
 OVERLAYS="${TECHI_COMPOSE_OVERLAYS:-compose.linode.yaml}"
-C=(docker compose --project-directory "$PROJECT" --env-file "$ENV_FILE" -f "$PROJECT/compose.yaml")
+C=(docker compose --project-directory "$PROJECT" --env-file "$ENV_FILE")
+for extra in ${TECHI_EXTRA_ENV_FILES:-}; do
+  if [[ "$extra" != /* ]] || [ ! -f "$extra" ]; then
+    echo "techi-backup-run: REFUSED: extra env file must be an existing absolute path: $extra" >&2
+    exit 2
+  fi
+  if grep -qE '^[[:space:]]*(export[[:space:]]+)?TECHI_BACKUP_DIR=' "$extra"; then
+    echo "techi-backup-run: REFUSED: an extra env file must not set TECHI_BACKUP_DIR: $extra" >&2
+    exit 2
+  fi
+  C+=(--env-file "$extra")
+done
+C+=(-f "$PROJECT/compose.yaml")
 for overlay in $OVERLAYS; do
   # a plain file name inside the project dir, never a path (the same rule as techi-preflight)
   if ! [[ "$overlay" =~ ^compose\.[a-z0-9.-]+\.yaml$ ]]; then
