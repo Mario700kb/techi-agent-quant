@@ -20,7 +20,7 @@ from maq_api.db.models import ConfigAuditEvent, Operator, OperatorRecoveryCode, 
 from maq_api.permissions import ENROLMENT_ROUTES, PUBLIC_ROUTES, ROUTE_PERMISSIONS
 from maq_api.security import passwords, totp
 from maq_api.security.audit import verify_chain
-from maq_api.security.auth import COOKIE, LOCK_BASE, AuthService
+from maq_api.security.auth import COOKIE, LOCK_BASE, LOCK_THRESHOLD, AuthService
 from maq_api.settings import ApiSettings
 from tests.auth_support import (
     LOOPBACK_CLIENT,
@@ -276,12 +276,17 @@ class TestSignIn:
 
 
 class TestLockoutAndRateLimits:
-    def test_five_failures_lock_the_operator(self, make_client: Any) -> None:
+    def test_threshold_failures_lock_the_operator(self, make_client: Any) -> None:
         client = make_client()
         client.cookies.clear()
         context = client.app.state.context  # type: ignore[attr-defined]
         context.auth.limiter._per_minute = 1000  # isolate the per-user lock from the IP limit
-        for _ in range(5):
+        for _ in range(LOCK_THRESHOLD - 1):
+            assert login(client, "wrong-password-value").status_code == 401
+        # below the threshold the right password still works
+        assert login(client).status_code == 200
+        client.cookies.clear()
+        for _ in range(LOCK_THRESHOLD):
             assert login(client, "wrong-password-value").status_code == 401
         locked = login(client)  # the right password, but locked: same generic answer
         assert locked.status_code == 401 and locked.json() == {"error": "invalid_credentials"}
@@ -470,7 +475,7 @@ class TestRecoveryCodes:
         bad_code = client.post(url, json={"password": PASSWORD, "code": "000000"})
         assert bad_password.status_code == bad_code.status_code == 401
         assert bad_password.json() == bad_code.json() == {"error": "invalid_credentials"}
-        for _ in range(3):  # five failures in total lock the operator
+        for _ in range(LOCK_THRESHOLD - 2):  # LOCK_THRESHOLD failures in total lock the operator
             client.post(url, json={"password": "wrong-password-value", "code": "000000"})
         with context.database.session() as db:
             assert db.scalars(select(Operator)).one().locked_until is not None

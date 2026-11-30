@@ -84,7 +84,7 @@ OS user (it can read the keyring), and multi-tenant isolation.
   handler starts a subprocess, makes an outbound request or writes an event or audit row. Neither the session token nor the CSRF
   token goes into localStorage. The SPA keeps the CSRF token in memory and re-reads it from
   `GET /auth/session` after a reload.
-- **Lockout and rate limit:** 5 failed logins → 15 min lock per username, plus a per-IP token
+- **Lockout and rate limit:** 10 failed logins (5 until 2026-11-30, operator decision) → 15 min lock per username, plus a per-IP token
   bucket (10/min). Both are audited.
 - **Logout and revocation:** `POST /auth/logout`. An admin can revoke all sessions of an
   operator. A password change revokes every other session.

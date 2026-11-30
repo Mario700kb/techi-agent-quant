@@ -49,7 +49,7 @@ Every subphase must keep the baseline green. Must-keep regression suites:
 |---|---|---|---|
 | T-AUTH-01 | no admin → every protected route 401 `auth_not_configured`; the public set is exactly `/livez`, `/auth/login`, `/auth/status` | `packages/maq-api/tests/test_auth.py` | 3.2 |
 | T-AUTH-02 | every route declares a permission or is in the public set | route inventory | 3.2 |
-| T-AUTH-03 | login, lockout after 5 failures, per-IP rate limit, generic error text (no user enumeration) | test_auth | 3.2 |
+| T-AUTH-03 | login, lockout after 10 failures (5 until 2026-11-30), per-IP rate limit, generic error text (no user enumeration) | test_auth | 3.2 |
 | T-AUTH-04 | session idle and absolute expiry; logout; revoke-all; a password change revokes others | test_auth with a frozen clock | 3.2 |
 | T-AUTH-05 | non-GET without a valid `X-CSRF-Token` → 403; wrong `Origin` → 403 | test_auth | 3.2 |
 | T-AUTH-06 | unknown `Host` header → 400 (DNS rebinding) | test_auth | 3.2 |
