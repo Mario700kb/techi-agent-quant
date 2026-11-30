@@ -507,6 +507,38 @@ class TestSessions:
         set_clock(client, now + timedelta(minutes=29 + 31))
         assert client.get(f"{API}/overview").status_code == 401
 
+    def test_session_touch_is_throttled(self, client: TestClient) -> None:
+        """AQ #16 / A2-06: the session row is written at most once per TOUCH_INTERVAL."""
+        from sqlalchemy import select
+
+        from maq_api.db.models import OperatorSession
+        from maq_api.security.auth import TOUCH_INTERVAL
+
+        database = client.app.state.context.database  # type: ignore[attr-defined]
+
+        def seen() -> datetime:
+            with database.session() as s:
+                row = s.scalars(
+                    select(OperatorSession)
+                    .where(OperatorSession.stage == "full")
+                    .order_by(OperatorSession.created_at.desc())
+                ).first()
+                assert row is not None
+                return row.last_seen_at
+
+        start = seen()
+        base = datetime.now(UTC)
+        set_clock(client, base + TOUCH_INTERVAL / 2)
+        assert client.get(f"{API}/overview").status_code == 200
+        assert seen() == start  # inside the interval: no write
+        later = base + TOUCH_INTERVAL + timedelta(seconds=30)
+        set_clock(client, later)
+        assert client.get(f"{API}/overview").status_code == 200
+        assert seen() == later  # past the interval: one write
+        set_clock(client, later + timedelta(seconds=5))
+        assert client.get(f"{API}/overview").status_code == 200
+        assert seen() == later
+
     def test_absolute_expiry_even_when_active(self, client: TestClient) -> None:
         now = datetime.now(UTC)
         for minutes in range(25, 12 * 60, 25):

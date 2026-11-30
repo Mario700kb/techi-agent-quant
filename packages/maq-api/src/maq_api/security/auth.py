@@ -46,6 +46,9 @@ log = logging.getLogger(__name__)
 
 COOKIE = "__Host-techi_session"
 IDLE = timedelta(minutes=30)
+# AQ #16 / A0 A2-06: refresh the session row at most this often, so concurrent requests do not queue on one
+# row lock; the idle window can therefore end up to this much earlier (never later).
+TOUCH_INTERVAL = timedelta(seconds=60)
 ABSOLUTE = timedelta(hours=12)
 PRE_AUTH = timedelta(minutes=5)
 PRE_AUTH_ATTEMPTS = 5
@@ -177,9 +180,20 @@ class AuthService:
         operator = db.get(Operator, row.operator_id)
         if operator is None or operator.disabled_at is not None:
             return None
-        if touch and row.stage != "pre_auth":
-            row.last_seen_at = now
-            row.expires_at = min(now + IDLE, row.absolute_expires_at)
+        if touch and row.stage != "pre_auth" and now - row.last_seen_at >= TOUCH_INTERVAL:
+            expires = min(now + IDLE, row.absolute_expires_at)
+            # Conditional UPDATE: only the first request after the interval writes; the others skip it.
+            result = db.execute(
+                update(OperatorSession)
+                .where(
+                    OperatorSession.id == row.id, OperatorSession.last_seen_at == row.last_seen_at
+                )
+                .values(last_seen_at=now, expires_at=expires)
+                .execution_options(synchronize_session=False)
+            )
+            if getattr(result, "rowcount", 0):
+                set_committed_value(row, "last_seen_at", now)
+                set_committed_value(row, "expires_at", expires)
         return row
 
     # ------------------------------------------------------------------ helpers
