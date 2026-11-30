@@ -277,10 +277,6 @@ class ApiSettings:
     backup_status_file: Path | None = None
     host_health_file: Path | None = None
     # A7 experimental request formats (off: requests byte-identical to the shipped builder)
-    # Incident 2026-11-30 17:00: sync request handlers that hold one pooled connection and open a
-    # second one deadlocked the 15-connection pool under a 70-request page load. At most
-    # ``request_threads`` handlers run at once (6 x 2 connections + background threads <= 15).
-    request_threads: int = 6
     ai_compact_context: bool = False
     ai_prompt_cache: bool = False
     # MAQ_API_DATABASE_URL or its _FILE was set (False: the SQLite default is in use).
@@ -452,7 +448,6 @@ class ApiSettings:
             host_health_file=(
                 Path(health_file) if (health_file := env.get("MAQ_HOST_HEALTH_FILE")) else None
             ),
-            request_threads=_int(env, "MAQ_API_REQUEST_THREADS", 6, 1, 40),
             ai_compact_context=env.get("MAQ_API_AI_COMPACT_CONTEXT") == "1",
             ai_prompt_cache=env.get("MAQ_API_AI_PROMPT_CACHE") == "1",
             database_url_configured=database.value is not None,
