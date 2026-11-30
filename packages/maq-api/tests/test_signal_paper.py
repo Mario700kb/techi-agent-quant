@@ -206,7 +206,7 @@ def test_a_real_analysis_with_two_agreeing_agents_opens_a_paper_position(
     seen: list[Any] = []
     snapshots: list[dict[str, Any]] = []
     service._factory = lambda mode, ids: [Agent(i) for i in ids]
-    monkeypatch.setattr(service, "selectable_agents", lambda: dict.fromkeys(("gpt", "deepseek")))
+    monkeypatch.setattr(service, "selectable_agents", lambda *_a, **_k: dict.fromkeys(("gpt", "deepseek")))
     created = client.post("/api/v1/analysis/requests", json={
         "instrument": "EURUSD", "timeframe": "M15", "mode": "research", "agents": ["gpt", "deepseek"]}).json()  # fmt: skip
     client.post(f"/api/v1/analysis/requests/{created['id']}/confirm",

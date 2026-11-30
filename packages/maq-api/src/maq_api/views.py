@@ -243,7 +243,7 @@ def risk_view(risk: RiskEvaluation) -> RiskEvaluationView:
 
 
 # --------------------------------------------------------------------------- broker / market
-def broker_view(ctx: AppContext) -> BrokerView:
+def broker_view(ctx: AppContext, db: Session | None = None) -> BrokerView:
     snap = ctx.monitor.snapshot
     account = ctx.monitor.account_view()
     endpoint = ctx.monitor.endpoint
@@ -278,19 +278,21 @@ def broker_view(ctx: AppContext) -> BrokerView:
         gateway_version=snap.gateway_version,
         gateway_execution=snap.gateway_execution,
         account=AccountView.model_validate(account) if account else None,
-        managed_account=_managed(ctx, account),
+        managed_account=_managed(ctx, account, db),
         account_transition=ctx.mt5_transitions.view(),
     )
 
 
-def _managed(ctx: AppContext, account: dict[str, Any] | None) -> dict[str, Any] | None:
+def _managed(ctx: AppContext, account: dict[str, Any] | None,
+             session: Session | None = None) -> dict[str, Any] | None:  # fmt: skip
     from maq_api.services.mt5_accounts import management
 
+    login, server = (account or {}).get("login_masked"), (account or {}).get("server")
     try:
+        if session is not None:  # AQ #16: the request's own session, never a second connection
+            return management(session, login, server)
         with ctx.database.session() as db:
-            return management(
-                db, (account or {}).get("login_masked"), (account or {}).get("server")
-            )
+            return management(db, login, server)
     except Exception:  # the view must never fail on this hint
         log.exception("could not read the MT5 account management state")
         return None
@@ -386,7 +388,7 @@ def paper_view(ctx: AppContext, session: Session, recent: int = 20) -> PaperView
 
 
 # --------------------------------------------------------------------------- health
-def components(ctx: AppContext) -> list[ComponentHealth]:
+def components(ctx: AppContext, db: Session | None = None) -> list[ComponentHealth]:
     now = datetime.now(UTC)
     uptime, uptime_msg = messages.coded(
         "health.backend_uptime", seconds=int((now - ctx.started_at).total_seconds())
@@ -394,7 +396,7 @@ def components(ctx: AppContext) -> list[ComponentHealth]:
     out = [ComponentHealth(name="backend", state=ServiceState.OK.value, checked_at=now,
                            detail=uptime, detail_msg=MessageRefView.model_validate(uptime_msg))]  # fmt: skip
     try:
-        latency = ctx.database.ping()
+        latency = ctx.database.ping(db)
         out.append(ComponentHealth(name="database", state=ServiceState.OK.value,
                                    detail=ctx.database.backend, latency_ms=latency, checked_at=now))  # fmt: skip
     except Exception as error:

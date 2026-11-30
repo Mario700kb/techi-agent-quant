@@ -46,7 +46,7 @@ def paid(make_client: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
             return research_signal(model=self.name, action="HOLD", context={"regime": "ranging"})
 
     service._factory = lambda mode, ids: [Agent(i) for i in ids]
-    monkeypatch.setattr(service, "selectable_agents", lambda: dict.fromkeys(("gpt", "deepseek")))
+    monkeypatch.setattr(service, "selectable_agents", lambda *_a, **_k: dict.fromkeys(("gpt", "deepseek")))
     return client
 
 

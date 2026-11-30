@@ -105,7 +105,7 @@ def build(
         if factory is not None:
             service._factory = factory
         monkeypatch.setattr(service, "selectable_agents",
-                            lambda: dict.fromkeys(("gpt", "claude", "gemini", "deepseek")))  # fmt: skip
+                            lambda *_a, **_k: dict.fromkeys(("gpt", "claude", "gemini", "deepseek")))  # fmt: skip
         if connect:
             client.post("/api/v1/gateway/diagnostics")  # polls on the app's loop
         return client
@@ -455,7 +455,7 @@ class TestRecovery:
         client = make_client(broker_factory=factory, paid_analysis_enabled=True,
                              instruments=("EURUSD",))  # fmt: skip
         client.app.state.context.analysis.selectable_agents = (  # type: ignore[attr-defined]
-            lambda: dict.fromkeys(("gpt", "claude", "gemini", "deepseek"))
+            lambda *_a, **_k: dict.fromkeys(("gpt", "claude", "gemini", "deepseek"))
         )
         client.post("/api/v1/gateway/diagnostics")
         assert client.get("/api/v1/broker").json()["state"] == "disconnected"

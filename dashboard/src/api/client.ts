@@ -144,7 +144,38 @@ async function request<T>(method: "GET" | "PUT" | "POST", path: string, params?:
   return (await response.json()) as T;
 }
 
-const get = <T>(path: string, params?: Params) => request<T>("GET", path, params);
+// AQ #16 (incident 2026-11-30 17:00): a full reload fired ~70 parallel reads at the API and starved its
+// database pool. Reads now go through a small gate: at most MAX_PARALLEL_READS in flight (the rest
+// queue, in order), and an identical read already in flight is shared instead of sent twice.
+// Writes never wait behind reads.
+export const MAX_PARALLEL_READS = 6;
+let readsInFlight = 0;
+const readQueue: Array<() => void> = [];
+const sharedReads = new Map<string, Promise<unknown>>();
+
+async function readSlot<T>(run: () => Promise<T>): Promise<T> {
+  if (readsInFlight >= MAX_PARALLEL_READS) await new Promise<void>((resolve) => readQueue.push(resolve));
+  readsInFlight += 1;
+  try {
+    return await run();
+  } finally {
+    readsInFlight -= 1;
+    readQueue.shift()?.();
+  }
+}
+
+export function readGateState(): { inFlight: number; queued: number; shared: number } {
+  return { inFlight: readsInFlight, queued: readQueue.length, shared: sharedReads.size };
+}
+
+const get = <T>(path: string, params?: Params): Promise<T> => {
+  const key = `${path}${buildQuery(params)}`;
+  const pending = sharedReads.get(key);
+  if (pending) return pending as Promise<T>;
+  const promise = readSlot(() => request<T>("GET", path, params)).finally(() => sharedReads.delete(key));
+  sharedReads.set(key, promise);
+  return promise;
+};
 
 export interface AuthStatus { auth_configured: boolean; stage: "none" | "enrolment" | "full" }
 export interface OperatorInfo { username: string; role: string; totp_enrolled: boolean }

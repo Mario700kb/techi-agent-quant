@@ -112,7 +112,7 @@ def paid(
         monkeypatch.setattr(
             service,
             "selectable_agents",
-            lambda: dict.fromkeys(("gpt", "claude", "gemini", "deepseek")),
+            lambda *_a, **_k: dict.fromkeys(("gpt", "claude", "gemini", "deepseek")),
         )
         if connect:
             report = client.post("/api/v1/gateway/diagnostics").json()  # polls on the app's loop

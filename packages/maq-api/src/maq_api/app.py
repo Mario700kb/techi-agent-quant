@@ -21,6 +21,7 @@ from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from maq_api import __version__
 from maq_api.context import AppContext
@@ -297,6 +298,14 @@ def create_app(
             for e in error.errors()
         ]
         return JSONResponse({"error": "invalid_request", "detail": errors}, 422)
+
+    @app.exception_handler(PoolTimeout)
+    async def database_busy(_: Request, error: PoolTimeout) -> JSONResponse:
+        # AQ #16: no pooled connection within db_pool_timeout. The request fails cleanly and
+        # releases everything it held; the client retries (never a hung request or a restart).
+        log.warning("database pool busy: request refused with 503", extra={"event": "db_pool_busy"})
+        return JSONResponse({"error": "database_busy", "message": "The database is busy; retry shortly."},
+                            503, headers={"Retry-After": "2"})  # fmt: skip
 
     @app.exception_handler(Exception)
     async def unexpected(_: Request, error: Exception) -> JSONResponse:

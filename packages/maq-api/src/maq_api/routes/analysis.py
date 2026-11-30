@@ -61,7 +61,7 @@ def list_agents(ctx: Ctx, db: Db) -> list[AgentView]:
     ctx.sync_agents(db)
     db.flush()
     agents = db.scalars(select(Agent).order_by(Agent.role, Agent.id))  # research first
-    running, selectable = ctx.analysis.running, ctx.analysis.selectable_agents()
+    running, selectable = ctx.analysis.running, ctx.analysis.selectable_agents(db)
     return [agent_view(db, a, running=running, selectable=selectable) for a in agents]
 
 
@@ -79,7 +79,7 @@ def get_agent(agent_id: str, ctx: Ctx, db: Db, limit: Limit = 50) -> AgentDetail
     ).all()
     return AgentDetail(
         agent=agent_view(
-            db, agent, running=ctx.analysis.running, selectable=ctx.analysis.selectable_agents()
+            db, agent, running=ctx.analysis.running, selectable=ctx.analysis.selectable_agents(db)
         ),
         recent_outputs=[output_view(output, instrument) for output, instrument in outputs],
     )

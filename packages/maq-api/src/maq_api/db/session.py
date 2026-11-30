@@ -59,7 +59,8 @@ def disable_session_timeouts(connection: Any) -> None:
 
 class Database:
     def __init__(self, url: str, *, connect_timeout: int = 5,
-                 session_timeouts_ms: Mapping[str, int] | None = None) -> None:  # fmt: skip
+                 session_timeouts_ms: Mapping[str, int] | None = None,
+                 pool_timeout: float | None = None) -> None:  # fmt: skip
         self.url = url
         parsed = make_url(url)
         # R5-D P2-6: SQLAlchemy errors never carry bound values ([parameters: …]) into logs or
@@ -79,7 +80,12 @@ class Database:
             options = postgres_timeout_options(session_timeouts_ms or {})
             if options:
                 kwargs["connect_args"]["options"] = options
+            if pool_timeout is not None:  # AQ #16: a bounded wait, then a clean 503 (never a hang)
+                kwargs["pool_timeout"] = pool_timeout
         self.engine: Engine = create_engine(url, **kwargs)
+        from maq_api.db.pool_monitor import PoolMonitor
+
+        self.pool_monitor = PoolMonitor(self.engine)
         if parsed.get_backend_name() == "sqlite":
             event.listen(self.engine, "connect", _sqlite_pragmas)
         self._sessions = sessionmaker(self.engine, expire_on_commit=False)
@@ -128,24 +134,33 @@ class Database:
             config.attributes["connection"] = connection
             command.downgrade(config, target)
 
-    def current_revision(self) -> str | None:
+    def current_revision(self, session: Session | None = None) -> str | None:
+        """``session``: a request's session, whose connection is reused (AQ #16: no second
+        pooled connection while the request holds one)."""
+        if session is not None:
+            return MigrationContext.configure(session.connection()).get_current_revision()
         with self.engine.connect() as connection:
             return MigrationContext.configure(connection).get_current_revision()
 
     def head_revision(self) -> str | None:
         return ScriptDirectory.from_config(alembic_config(self.url)).get_current_head()
 
-    def ping(self) -> float:
-        """Round-trip time of ``SELECT 1`` in milliseconds; raises when unreachable."""
+    def ping(self, session: Session | None = None) -> float:
+        """Round-trip time of ``SELECT 1`` in milliseconds; raises when unreachable. ``session``: a
+        request's session, whose connection is reused (AQ #16)."""
         import time
 
         start = time.perf_counter()
-        with self.engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
+        if session is not None:
+            session.execute(text("SELECT 1"))
+        else:
+            with self.engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
         return (time.perf_counter() - start) * 1000
 
     def dispose(self) -> None:
         self.engine.dispose()
+        self.pool_monitor.attach()  # the engine has a new pool
 
 
 def _sqlite_pragmas(dbapi_connection: Any, _: Any) -> None:

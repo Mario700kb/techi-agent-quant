@@ -95,13 +95,13 @@ def overview(ctx: Ctx, db: Db) -> Overview:
         risk_status = "enforcement_off"
     else:
         risk_status = "enforced"
-    parts = components(ctx)
+    parts = components(ctx, db)
     activity = db.scalars(select(SystemEvent).order_by(SystemEvent.id.desc()).limit(12))
     return Overview(
         generated_at=datetime.now(UTC),
         system_status=system_status(parts),
         execution=execution_view(),
-        broker=broker_view(ctx),
+        broker=broker_view(ctx, db),
         agents=AgentSummary(
             total=len(agents),
             enabled=sum(a.enabled for a in agents),
@@ -133,7 +133,7 @@ def overview(ctx: Ctx, db: Db) -> Overview:
 @router.get("/health", response_model=Health)
 def health(ctx: Ctx, db: Db) -> Health:
     now = datetime.now(UTC)
-    parts = components(ctx)
+    parts = components(ctx, db)
     config = ctx.config()
     providers = (
         [
@@ -161,7 +161,7 @@ def health(ctx: Ctx, db: Db) -> Health:
         .limit(20)
     )
     try:
-        revision = ctx.database.current_revision()
+        revision = ctx.database.current_revision(db)
     except Exception:
         revision = None
     return Health(
@@ -309,3 +309,10 @@ async def stream(
 
     headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     return StreamingResponse(events(), media_type="text/event-stream", headers=headers)
+
+
+@router.get("/system/db-pool")
+def db_pool(ctx: Ctx) -> dict[str, Any]:
+    """Connection-pool observability (AQ #16): checked out, overflow, waits, timeouts, nested
+    checkouts and who holds a connection now. Read only; takes no connection itself."""
+    return ctx.database.pool_monitor.snapshot()
