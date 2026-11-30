@@ -421,13 +421,19 @@ def main(argv: Sequence[str] | None = None, run: StdinRunner = run_with_input) -
             result = db.owner(api_connections_sql(role, addresses))
             if result.returncode != 0:
                 raise Refused("could not read pg_stat_activity")
-            counts = json.loads(result.stdout)
+            try:
+                counts = json.loads(result.stdout)
+            except ValueError as error:
+                raise Refused("unexpected pg_stat_activity output") from error
             ok = counts["sessions"] > 0 and counts["as_role"] == counts["sessions"]
             ok = ok and counts["superuser"] == 0
             print(json.dumps({"role": role, **counts, "ok": ok}))
             return 0 if ok else 1
         if args.command == "revert":
             # role passed check_ident (^[a-z_][a-z0-9_]{0,62}$) above
+            known = db.owner(f"SELECT count(*) FROM pg_roles WHERE rolname = '{role}';")  # noqa: S608
+            if known.returncode != 0 or known.stdout.strip() != "1":
+                raise Refused(f"role {role} does not exist (nothing to revert)")
             busy = db.owner(f"SELECT count(*) FROM pg_stat_activity WHERE usename = '{role}';")  # noqa: S608
             if busy.returncode != 0:
                 raise Refused("could not read pg_stat_activity")

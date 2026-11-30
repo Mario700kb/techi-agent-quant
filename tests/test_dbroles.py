@@ -34,6 +34,8 @@ class Fake:
         for needle, reply in self.replies.items():
             if needle in stdin:
                 return reply
+        if stdin.startswith("SELECT count(*) FROM pg_roles"):
+            return Result(0, "1\n", "")
         if "current_database()" in stdin:
             return Result(0, "techi\n", "")
         if "_append_only" in stdin and "pg_trigger" in stdin:
@@ -198,6 +200,22 @@ def test_revert_refuses_while_connected(capsys: pytest.CaptureFixture[str]) -> N
     assert dbroles.main(["revert", "--execute"], run=fake) == 2
     assert "still has 3 connection" in capsys.readouterr().err
     assert not any("DROP ROLE" in stdin for _, stdin in fake.calls)
+
+
+def test_revert_refuses_a_missing_role_and_check_api_bad_output(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake = Fake({"SELECT count(*) FROM pg_roles": Result(0, "0\n", "")})
+    assert dbroles.main(["revert", "--execute"], run=fake) == 2
+    assert "does not exist" in capsys.readouterr().err
+
+    def run(args: Sequence[str], stdin: str) -> Result:
+        if list(args[:2]) == ["docker", "inspect"]:
+            return Result(0, "172.30.0.3\n", "")
+        return Result(0, "not json", "")
+
+    assert dbroles.main(["check-api"], run=run) == 2
+    assert "unexpected" in capsys.readouterr().err
 
 
 def test_revert_commits_nologin_then_rechecks_inside_the_transaction() -> None:
