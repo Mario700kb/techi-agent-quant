@@ -1663,6 +1663,10 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
     and `proxy_set_header X-Forwarded-For $realip_remote_addr;`), then repeat the probe: the API must log the router
     or client address, never the header value. Option A of this decision (individual client addresses, ZeroTier
     routed without masquerade) remains the structural fix.
+  - **2026-11-30 later:** the operator applied `real_ip_header proxy_protocol;` on the NPM host; the probe still
+    showed a client-sent `X-Real-IP` as the client address (not effective). The operator then **accepted the residual
+    risk for the A7 RC7 release** (deferred, not resolved; non-blocking for RC7; AQ #17 open). Next step: the
+    location-based correction above.
 
 ### OD-36 · [P2] Passkey (WebAuthn) sign-in on quant.techi.com.al
 

@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-11-30 (A7 RC6 running; A7 RC7 with passkey sign-in prepared, not deployed).
+Last updated 2026-11-30 (A7 RC7 with passkey sign-in deployed 21:55 UTC).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -13,7 +13,7 @@ Last updated 2026-11-30 (A7 RC6 running; A7 RC7 with passkey sign-in prepared, n
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.5.0-ui1-a7-rc6** (2026-11-30 18:51 UTC): commit 2f06e16 / image `2f8f7f87`; rollback A7 RC2 / image `01941095` (§6e). Next candidate A7 RC7 `307cb857` (passkeys), not deployed. Earlier: API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
+| Production | API **v03.5.0-ui1-a7-rc7** (2026-11-30 21:55 UTC): commit 649d73f / image `307cb857`, schema `0017a_operator_passkeys`; rollback A7 RC6 / image `2f8f7f87` after a schema downgrade (§6e). Earlier: API **v03.5.0-ui1-a7-rc6** (2026-11-30 18:51 UTC): commit 2f06e16 / image `2f8f7f87`; rollback A7 RC2 / image `01941095` (§6e). Earlier: API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
 | Next release | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -485,8 +485,8 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
     live requests are unchanged.
   - PILOT1 and EXP2 are deferred.
 
-- **A7 RC7: passkey sign-in (OD-36 A) and lockout 10. Prepared, NOT deployed; deployment needs a separate operator
-  approval.**
+- **A7 RC7: passkey sign-in (OD-36 A) and lockout 10. DEPLOYED 2026-11-30 21:55:44 UTC** (explicit operator approval,
+  with the M-28 risk acceptance below).
   - **Candidate:** `sha256:307cb8578d108b695a1f36acee3dd60037a3200477fa2a5d577641b7921d2c71`
     (tag `rc/v03.5.0-ui1-a7-rc7`, commit `649d73f`: RC6 + 973fe1e + the port of 66591e4). Archive
     `tasks/a7-rc7/techi-api-649d73f71f83-linux-amd64.tar` with `.sha256` and manifest (outside Git).
@@ -538,6 +538,33 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
        address shows no passkey button.
     9. Configuration history / audit shows `auth.passkey_registered`, `auth.passkey_revoked` and
        `auth.login_succeeded` with factor `passkey`.
+  - **Deployment record (2026-11-30):**
+    - Archive checksum OK; image `307cb857…` loaded; Grype 0 Critical / 82 High, the same as RC6. Backup
+      `techi-backup-20261130T215444Z` was verified first.
+    - Host tool `dbroles.py` was installed from 66591e4 (previous one kept as `dbroles.py.pre-a7-rc7`). The rendered
+      Compose diff changed the API and migrate images only.
+    - Migration 21:55:20 → `0017a_operator_passkeys`. `techi-dbroles apply` ran, then `verify` 17/17 ok, including
+      no DELETE and no key UPDATE on `operator_passkeys`.
+    - API recreated 21:55:44: healthy as `techi_app` (`check-api` ok).
+    - Post-checks: locks True / False / False; scheduler state unchanged; audit rows 397 (= before); AI flags off;
+      lockout threshold 10; `GET /auth/status` returns `passkey_origin = https://quant.techi.com.al` (NPM and IP
+      edge); `POST /auth/passkey/options` 200 through NPM; password login reachable through NPM (401 for an unknown
+      user); `/system/db-pool` 401 without a session.
+    - Observation 21:57–22:02: 5/5 healthy, API and PostgreSQL errors 0, 271×200, 0 QueuePool / `database_busy` /
+      traceback, 5 idle `techi_app` connections. The healthcheck readiness was crit at 21:56:11 (the ~24 s between
+      migration and API restart: schema mismatch) and ok again at 22:01:26.
+    - The scheduler WARN (no scheduled run since 18:45) is the configured `max_runs_per_day` limit (scanner decisions
+      since 19:10): not a regression.
+    - Rollback: `techi.env.pre-a7-rc7` (RC6) after `db downgrade --to 0017_scheduler_context`; not needed.
+  - **Pre-existing, not caused by RC7:** behind the proxy the only allowed Origin is `MAQ_API_PUBLIC_ORIGIN`
+    (`https://quant.techi.com.al`, set by the NPM overlay). Non-GET requests through the IP edge
+    `https://10.5.50.215:8443`, sign-in included, therefore answer `403 origin_refused`; this was already seen at
+    20:40 on RC6. Password + TOTP works at `https://quant.techi.com.al`. Restoring sign-in on the IP address needs a
+    configuration decision, which is outside this release.
+  - **M-28 risk acceptance (operator, 2026-11-30):** the operator accepts the temporary residual risk of M-28 / OD-35
+    for this release and manages network access independently. M-28 is deferred, not resolved, and is not blocking
+    for RC7; AQ #17 stays open. The NPM correction attempt `real_ip_header proxy_protocol;` did not take effect: a
+    client-sent `X-Real-IP` was still honoured. The location-based correction in OD-35 is the next step.
   - **Known limitation (M-28 / OD-35):** through NPM a client-sent `X-Real-IP` sets the client address the API sees.
     The per-IP sign-in limit can be evaded; no privilege follows. The fix is an NPM proxy-host change by the operator,
     recorded in OD-35; it is not part of RC7.
