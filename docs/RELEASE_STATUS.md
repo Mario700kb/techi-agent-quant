@@ -346,6 +346,22 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
   Correcting it first needs `techi-backup-run` to accept several env files (a code change). The drop-in still lists 3
   overlays; today's backups recreated no service.
 
+## 6d. Prepared, awaiting deployment approval (AQ #13 / #14 follow-up)
+
+- **Backup runner:** `TECHI_EXTRA_ENV_FILES` adds Compose env files; without it the runner behaves as before. Host
+  dry run with the 6 running files and both env files passed. Production line: tag `rc/ops-backup-runner-1`.
+- **Host health on the dashboard:** API RC `rc/v03.5.0-ui1-ops1-rc1` (`4d90d0e`, image
+  `sha256:0770c662992d00a96ea13eee09e930f29bbeee8e2c059c1bb93f049344fc3d71`). It adds the read-only `GET /host-health`
+  route (authenticated) and the Health card. The data come from the healthcheck's `--report` file, mounted read-only
+  (`compose.onprem.host-health.yaml`); there is no Docker socket. Rollback: UI-1 Perf RC1
+  `sha256:594e5c23…`.
+- **AQ #13 database role:** `techi-dbroles` and `compose.onprem.db-app-role.yaml` (README §6a). Independent QA PASS
+  after fixes (dev `ef98330`). Offline PG 18.7 checks passed: verify 14/14, API as `techi_app`, row lock, revert,
+  `check-api`, and `log_lock_waits` on/off back to default.
+- **Ops tooling on the production line:** tag `rc/ops-2` (`2fc3228`, on `rc/ops-backup-runner-1`).
+- **Not done without approval:** install, the API switch, role creation, `log_lock_waits`. NPM, OD-02 and the email
+  sender stay deferred.
+
 ## 7. CI status
 
 - **Blocked:**
