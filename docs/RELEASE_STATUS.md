@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-11-30 (A7 RC7 with passkey sign-in deployed 21:55 UTC).
+Last updated 2026-11-30 (A7 RC8 passkey tap fix deployed 23:39 UTC with techi-deploy).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -13,7 +13,7 @@ Last updated 2026-11-30 (A7 RC7 with passkey sign-in deployed 21:55 UTC).
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.5.0-ui1-a7-rc7** (2026-11-30 21:55 UTC): commit 649d73f / image `307cb857`, schema `0017a_operator_passkeys`; rollback A7 RC6 / image `2f8f7f87` after a schema downgrade (§6e). Earlier: API **v03.5.0-ui1-a7-rc6** (2026-11-30 18:51 UTC): commit 2f06e16 / image `2f8f7f87`; rollback A7 RC2 / image `01941095` (§6e). Earlier: API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
+| Production | API **v03.5.0-ui1-a7-rc8** (2026-11-30 23:39 UTC): commit e0df1e4 / image `6c563fe7`, schema `0017a_operator_passkeys`; rollback A7 RC7 / image `307cb857` (no downgrade). Earlier: API **v03.5.0-ui1-a7-rc7** (2026-11-30 21:55 UTC): commit 649d73f / image `307cb857`, schema `0017a_operator_passkeys`; rollback A7 RC6 / image `2f8f7f87` after a schema downgrade (§6e). Earlier: API **v03.5.0-ui1-a7-rc6** (2026-11-30 18:51 UTC): commit 2f06e16 / image `2f8f7f87`; rollback A7 RC2 / image `01941095` (§6e). Earlier: API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
 | Next release | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -569,7 +569,19 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
     The per-IP sign-in limit can be evaded; no privilege follows. The fix is an NPM proxy-host change by the operator,
     recorded in OD-35; it is not part of RC7.
 
-- **A7 RC8: passkey tap fix (dashboard only). Prepared, NOT deployed; needs operator approval.**
+- **A7 RC8: passkey tap fix (dashboard only). DEPLOYED 2026-11-30 23:39:04 UTC** (operator approval), the first
+  release through `techi-deploy`.
+  - **Steps:** archive and tool checksums OK, image loaded; dry run; then `--execute`. Backup
+    `techi-backup-20261130T233908Z` was verified first; the rendered diff changed the image only; no migration; only
+    `api` was recreated. `check-api` ok as `techi_app`; previous env kept as `techi.env.pre-a7-rc8`.
+  - **Not restarted:** PostgreSQL, MT5 and the proxy (start times unchanged: 2026-11-16, 2026-11-26, 2026-11-16).
+  - **Post-checks:** locks True / False / False; scheduler unchanged; audit rows 403 (= before); AI flags off; the
+    bundle contains "Create passkey"; `passkey_origin` set; `/auth/passkey/options` 200; password login path 401 for
+    an unknown user; dashboard 200.
+  - **Observation (`techi-deploy observe`, 23:39–23:44):** 5/5 all healthy, 0 restarts, 0 QueuePool / traceback.
+    The scheduler WARN is the configured `max_runs_per_day`.
+  - **Rollback:** `techi-deploy apply --label a7-rc8-rollback --api-image sha256:307cb857… --execute`; not needed.
+  - Next: the operator's device registration (iPhone / Mac / Windows).
   - **Problem:** production registration never completed (server: 0 credentials; Apple Passwords: no passkey for
     `quant.techi.com.al`). The device prompt opened only after the password + code request returned, and Safari /
     Apple Passwords allow the prompt only as the direct result of a tap.
