@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-11-30 (AQ #16 permanent fix deployed as A7 RC6, 18:51 UTC).
+Last updated 2026-11-30 (A7 RC6 running; A7 RC7 with passkey sign-in prepared, not deployed).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -13,7 +13,7 @@ Last updated 2026-11-30 (AQ #16 permanent fix deployed as A7 RC6, 18:51 UTC).
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.5.0-ui1-a7-rc6** (2026-11-30 18:51 UTC): commit 2f06e16 / image `2f8f7f87`; rollback A7 RC2 / image `01941095` (§6e). Earlier: API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
+| Production | API **v03.5.0-ui1-a7-rc6** (2026-11-30 18:51 UTC): commit 2f06e16 / image `2f8f7f87`; rollback A7 RC2 / image `01941095` (§6e). Next candidate A7 RC7 `307cb857` (passkeys), not deployed. Earlier: API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
 | Next release | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -484,6 +484,63 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
   - **Savings estimate (EXP1 usage):** input −44%, Claude + Gemini cost −32% per analysis. These are estimates;
     live requests are unchanged.
   - PILOT1 and EXP2 are deferred.
+
+- **A7 RC7: passkey sign-in (OD-36 A) and lockout 10. Prepared, NOT deployed; deployment needs a separate operator
+  approval.**
+  - **Candidate:** `sha256:307cb8578d108b695a1f36acee3dd60037a3200477fa2a5d577641b7921d2c71`
+    (tag `rc/v03.5.0-ui1-a7-rc7`, commit `649d73f`: RC6 + 973fe1e + the port of 66591e4). Archive
+    `tasks/a7-rc7/techi-api-649d73f71f83-linux-amd64.tar` with `.sha256` and manifest (outside Git).
+  - **Rollback:** RC6 `sha256:2f8f7f87b689c6e925ba3e8472831de359ddb4533facf6864d5c91aec76c896f` (running), after the
+    schema downgrade below.
+  - **Grype:** 0 Critical, 82 High (unchanged). No new dependency.
+  - **Schema:** `0017a_operator_passkeys` (one new table, additive; head of the release line). Live prompts, fusion,
+    scheduler, trading parameters and locks are unchanged; compact context, prompt cache and the spending limit stay
+    off.
+  - **Tests:** development: full maq-api suite 1786 passed, dashboard 326 passed. RC line: maq-api 1695 passed, dashboard
+    319 passed. Passkey and migration tests also on PostgreSQL 18.7 (118 passed). Offline with the real images (PG 18.7):
+    - RC6 schema 0017 → RC7 migrate → 0017a, guard trigger present.
+    - `techi-dbroles apply` + `verify` as `techi_app`: 17/17 probes, passkey table no DELETE and no key UPDATE.
+    - Downgrade refused while a passkey exists. With `MAQ_ALLOW_DROP_OPERATOR_PASSKEYS=1` it returns to 0017 and
+      keeps the other rows; RC6 then runs on it.
+    - AQ #16 harness as `techi_app`, 8 ms latency: every scenario returned 200. Overload 222×200, max 4.9 s;
+      idle-in-transaction ≤ 1.0 s; 0 nested checkouts; 0 QueuePool errors; 5 idle connections at the end. Same as RC6.
+  - **Deployment procedure (when approved):**
+    1. Take a fresh verified backup, load the archive and check its checksum.
+    2. Create `/etc/techi/a7-rc7/techi.env` with `TECHI_API_IMAGE=sha256:307cb857…`. The rendered Compose diff must
+       change the API and migrate images only.
+    3. Install the host tool `deploy/techi_ops/dbroles.py` from 66591e4. It adds the passkey grants and probes.
+    4. Migrate as the owner role: `docker compose … run --rm --no-deps migrate`, which gives `0017a_operator_passkeys`.
+    5. Run `techi-dbroles apply --execute`, then `techi-dbroles verify`; all probes must be ok.
+    6. Recreate the API only (`up -d --no-deps --no-build --pull never --wait api`), then run `check-api`.
+    7. Post-checks:
+       - locks True / False / False;
+       - scheduler state unchanged;
+       - audit rows ≥ the pre-deploy count;
+       - flags off;
+       - `GET /auth/status` returns `passkey_origin = https://quant.techi.com.al`;
+       - `POST /auth/passkey/options` returns 200 through NPM;
+       - the IP edge still signs in with password + TOTP.
+    8. Observe for 5 minutes.
+  - **Rollback procedure:**
+    1. Run `maq-api db downgrade --to 0017_scheduler_context` with the RC7 image. When passkeys exist, add
+       `MAQ_ALLOW_DROP_OPERATOR_PASSKEYS=<count>`; the operators then re-register after a later upgrade.
+    2. Restore `techi.env.pre-a7-rc7` (RC6) and recreate the API.
+  - **Manual device acceptance (after deployment, at https://quant.techi.com.al):**
+    1. iPhone, Safari, Face ID: Settings → Security → add "iPhone" with the password and a new code. Sign out, then
+       "Sign in with a passkey". The dashboard opens and "last used" is updated.
+    2. Mac, Safari or Chrome, Touch ID: add a passkey. A synced iCloud passkey shows "Synced"; sign in.
+    3. Windows, Edge or Chrome, Windows Hello: add a passkey and sign in.
+    4. Optional: a security key (FIDO2). Add it, sign in; it shows "This device only".
+    5. Phone for a desktop (QR / hybrid): sign in on the desktop with the phone's passkey.
+    6. Cancel the device prompt once: no error, nothing saved.
+    7. Rename one passkey. Remove it with the password and a new code; that device can no longer sign in.
+    8. Fallback: password + TOTP still works at https://quant.techi.com.al and at https://10.5.50.215:8443. The IP
+       address shows no passkey button.
+    9. Configuration history / audit shows `auth.passkey_registered`, `auth.passkey_revoked` and
+       `auth.login_succeeded` with factor `passkey`.
+  - **Known limitation (M-28 / OD-35):** through NPM a client-sent `X-Real-IP` sets the client address the API sees.
+    The per-IP sign-in limit can be evaded; no privilege follows. The fix is an NPM proxy-host change by the operator,
+    recorded in OD-35; it is not part of RC7.
 
 ## 7. CI status
 
