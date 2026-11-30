@@ -1,0 +1,231 @@
+"""A7: AI diagnostics are read only, computed from recorded PAPER outcomes, and respect the hold-out."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from maq_api.db.models import AgentOutput, AnalysisRun, FusionDecision, SignalPaperTrade
+from maq_api.services import ai_diagnostics as diag
+
+URL = "/api/v1/ai-diagnostics"
+POST = datetime(2026, 11, 20, 10, tzinfo=UTC)  # inside the protected window
+PRE = datetime(2026, 7, 1, 10, tzinfo=UTC)  # before the OD-06 boundary
+PROVENANCE = {
+    "code": {"release": "v03.5.0-ui1-ops1-rc1"},
+    "config": {"fusion_config_sha256": "abcdef0123456789"},
+    "ai_profile": {"key": "current", "version": 1},
+}
+
+
+def add_trade(
+    session: Any, n: int, *, opened: datetime, side: str, votes: dict[str, str | None],
+    profit: float, reason: str, simulated: bool = False, engine: str = "mt5",
+    confidence: float = 0.72, agreement: float = 0.75, risk: float = 100.0,
+    held: int = 60, ttl: int = 240,
+) -> None:  # fmt: skip
+    run = AnalysisRun(
+        id=f"run-{n}", source_key=f"src-{n}", source="operator", data_origin="market",
+        instrument="XAUUSD", timeframe="M15", started_at=opened, status="completed",
+        simulated=simulated, provenance=PROVENANCE, mode="research",
+    )  # fmt: skip
+    session.add(run)
+    for agent, action in votes.items():
+        session.add(AgentOutput(
+            run_id=run.id, agent_id=agent, model=f"{agent}-model",
+            status="ok" if action else "error", action=action,
+            confidence=0.8 if action else None, latency_ms=1000.0, cost_usd=0.01,
+        ))  # fmt: skip
+    session.add(FusionDecision(run_id=run.id, instrument="XAUUSD", action=side,
+                               agreement_ratio=agreement, average_confidence=confidence,
+                               directional_score=0.5))  # fmt: skip
+    session.add(SignalPaperTrade(
+        id=f"trade-{n}", run_id=run.id, instrument="XAUUSD", side=side, volume=0.1,
+        entry_price=2400.0, stop_loss=2390.0, take_profit=2420.0, risk_money=risk,
+        confidence=confidence, opened_at=opened, expires_at=opened + timedelta(minutes=ttl),
+        status="closed", exit_price=2410.0, closed_at=opened + timedelta(minutes=held),
+        close_reason=reason, profit=profit, data_origin="paper", engine=engine,
+        details={"sizing_version": 2, "stop_loss_pips": 100, "reward_risk": 2.0, "risk_pct": 0.01,
+                 "spread_at_entry": 0.3, "used_sl_distance": 10.0, "exit_slippage": 0.05},
+    ))  # fmt: skip
+
+
+def seed(client: TestClient) -> None:
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+    four = {"claude": "BUY", "gpt": "BUY", "gemini": "SELL", "deepseek": "HOLD"}
+    with db.session() as s:
+        add_trade(s, 1, opened=POST, side="BUY", votes=four, profit=200.0, reason="take_profit")
+        add_trade(
+            s,
+            2,
+            opened=POST + timedelta(hours=1),
+            side="BUY",
+            votes=four,
+            profit=-100.0,
+            reason="stop_loss",
+            held=30,
+        )  # an early stop (30 of 240 minutes)
+        add_trade(
+            s,
+            3,
+            opened=POST + timedelta(hours=2),
+            side="SELL",
+            votes={"claude": "SELL", "gpt": "SELL", "gemini": "SELL", "deepseek": None},
+            profit=40.0,
+            reason="expired",
+            agreement=1.0,
+            confidence=0.85,
+            held=240,
+        )
+        add_trade(
+            s,
+            4,
+            opened=PRE,
+            side="BUY",
+            votes=four,
+            profit=-50.0,
+            reason="expired",
+            held=240,
+            confidence=0.55,
+        )
+        # never counted: a simulated run, another ledger, an excluded close
+        add_trade(
+            s,
+            5,
+            opened=POST,
+            side="BUY",
+            votes=four,
+            profit=999.0,
+            reason="take_profit",
+            simulated=True,
+        )
+        add_trade(
+            s,
+            6,
+            opened=POST,
+            side="BUY",
+            votes=four,
+            profit=999.0,
+            reason="take_profit",
+            engine="binance_spot",
+        )
+        add_trade(s, 7, opened=POST, side="BUY", votes=four, profit=999.0, reason="sizing_error")
+
+
+def test_requires_authentication(make_client: Any) -> None:
+    client = make_client(authenticated=False)
+    assert client.get(URL).status_code == 401
+    assert client.get(f"{URL}/evidence").status_code == 401
+
+
+def test_empty_install(client: TestClient) -> None:
+    body = client.get(URL).json()
+    assert body["schema"] == diag.SCHEMA and body["summary"]["trades"] == 0
+    assert body["summary"]["win_rate"] is None and body["agents"] == []
+
+
+def test_outcomes_attribution_and_consensus(client: TestClient) -> None:
+    seed(client)
+    response = client.get(URL)
+    assert response.headers["cache-control"] == "no-store"
+    body = response.json()
+    s = body["summary"]
+    # trades 1-4 only; 5 simulated, 6 another ledger, 7 sizing_error
+    assert s["trades"] == 4 and s["wins"] == 2 and s["profit"] == 90.0
+    assert s["avg_r"] == round((2.0 - 1.0 + 0.4 - 0.5) / 4, 4) and s["sample_ok"] is False
+    assert s["profit_factor"] == round(240 / 150, 4)
+
+    agents = {a["agent_id"]: a for a in body["agents"]}
+    # gemini voted against trades 1, 2, 4 (BUY) and with trade 3 (SELL win):
+    # right on 2 (loss) and 4 (loss) and 3 (win) -> 3 of 4
+    assert agents["gemini"]["opposed"] == 3 and agents["gemini"]["aligned"] == 1
+    assert agents["gemini"]["directional_hit_rate"] == 0.75
+    # claude backed every trade: wins 1 and 3 of 4
+    assert agents["claude"]["aligned"] == 4 and agents["claude"]["directional_hit_rate"] == 0.5
+    assert agents["deepseek"]["hold"] == 3 and agents["deepseek"]["failed"] == 1
+    assert agents["deepseek"]["directional_hit_rate"] is None  # abstentions are never scored
+
+    c = body["consensus"]
+    assert c["contested"]["trades"] == 3 and c["uncontested"]["trades"] == 1
+    assert {r["aligned_agents"]: r["trades"] for r in c["by_aligned_agents"]} == {2: 3, 3: 1}
+    pairs = {tuple(p["agents"]): p for p in body["pairwise"]}
+    assert pairs[("claude", "gpt")]["agreement_rate"] == 1.0
+    assert pairs[("claude", "gemini")]["same_side"] == 1  # simulated run 5 never counted
+
+
+def test_plan_effectiveness_and_calibration(client: TestClient) -> None:
+    seed(client)
+    body = client.get(URL).json()
+    plan = body["plan"]
+    assert plan["stop"]["hits"] == 1 and plan["stop"]["early_hits"] == 1
+    assert plan["stop"]["avg_r"] == -1.0
+    assert plan["target"]["avg_r"] == 2.0 and plan["target"]["avg_planned_reward_risk"] == 2.0
+    assert plan["expiry"]["expired"] == 2 and plan["expiry"]["in_profit"] == 1
+    assert plan["entry"]["median_spread_to_stop"] == 0.03
+    reasons = {e["reason"]: e for e in plan["exits"]}
+    assert reasons["expired"]["share"] == 0.5 and reasons["stop_loss"]["avg_held_fraction"] == 0.125
+    buckets = {b["bucket"]: b["trades"] for b in body["calibration"]}
+    assert buckets["0.0-0.6"] == 1 and buckets["0.8-1.0"] == 1 and buckets["0.7-0.8"] == 2
+
+
+def test_epochs_and_holdout_policy(client: TestClient) -> None:
+    seed(client)
+    body = client.get(URL).json()
+    assert [e["trades"] for e in body["epochs"]] == [4]
+    assert body["epochs"][0]["epoch"] == (
+        "v03.5.0-ui1-ops1-rc1 · fusion abcdef01 · profile current@1"
+    )
+    policy = body["policy"]
+    assert policy["trades_in_protected_window"] == 3 and policy["learning_eligible_trades"] == 1
+    assert policy["holdout_boundary"] == "2026-08-10T00:00:00+00:00"
+    assert "UNTOUCHED" not in policy["holdout_status"].replace("NOT UNTOUCHED", "")
+    since = client.get(URL, params={"since": "2026-11-20T11:00:00Z"}).json()
+    assert since["summary"]["trades"] == 2
+
+
+def test_evidence_has_no_price_levels_and_flags_the_protected_window(client: TestClient) -> None:
+    seed(client)
+    body = client.get(f"{URL}/evidence").json()
+    assert body["schema"] == diag.EVIDENCE_SCHEMA and len(body["records"]) == 4
+
+    def keys(value: Any) -> set[str]:
+        if isinstance(value, dict):
+            return set(value) | {k for v in value.values() for k in keys(v)}
+        return {k for v in value for k in keys(v)} if isinstance(value, list) else set()
+
+    found = keys(body["records"])
+    assert not found & {
+        "entry_price",
+        "stop_loss",
+        "take_profit",
+        "exit_price",
+        "last_price",
+        "exit_level",
+        "price",
+    }
+    flags = {
+        r["trade_id"]: (r["protected_window"], r["learning_eligible"]) for r in body["records"]
+    }
+    assert flags["trade-4"] == (False, True) and flags["trade-1"] == (True, False)
+    one = next(r for r in body["records"] if r["trade_id"] == "trade-1")
+    assert one["outcome"]["r_multiple"] == 2.0
+    assert {v["stance"] for v in one["decision"]["votes"]} == {"aligned", "opposed", "hold"}
+
+
+def test_read_only(client: TestClient) -> None:
+    seed(client)
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+
+    def snapshot() -> list[tuple[Any, ...]]:
+        with db.session() as s:
+            return [(t.id, t.status, t.profit, t.close_reason, json.dumps(t.details, sort_keys=True))
+                    for t in s.query(SignalPaperTrade).order_by(SignalPaperTrade.id)]  # fmt: skip
+
+    before = snapshot()
+    client.get(URL)
+    client.get(f"{URL}/evidence")
+    assert snapshot() == before
+    assert client.post(URL).status_code in (403, 404, 405)

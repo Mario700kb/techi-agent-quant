@@ -531,6 +531,15 @@ code reads, add it to the schema too.
 - Gateway `/status` reports `account_company` (MT5 `account_info().company`); the api identity uses it.
   The trade-server offset is re-detected after every successful admin login (`clock.KNOWN_SERVER_RULES`).
 
+### A7 AI diagnostics (2026-11-30, techi/development; not deployed)
+- `services/ai_diagnostics.py` + `GET /ai-diagnostics[/evidence]` (read only, `_R`), page `/diagnostics`. Computed only
+  from closed AI-signal PAPER trades of one ledger joined to their real (`simulated = false`) run, agent outputs and
+  fusion decision; outcomes in R (`profit / risk_money`). Never replays quotes or bars, never changes a decision,
+  parameter or lock. Shadow/EA/factory records are other tables and stay out.
+- Epochs (OD-23 A) = release + fusion config sha + AI profile version from run provenance. Trades opened on or after
+  `PROTECTED_FROM` (2026-08-10, OD-06 A) are monitoring only: the evidence export (`techi-ai-evidence/1`, no price
+  levels) marks them `learning_eligible: false` until OD-07. Agents test with synthetic fixtures only.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

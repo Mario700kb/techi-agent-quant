@@ -1,0 +1,63 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { mockApi, renderApp, scenarios } from "./render";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const outcome = (trades: number, wins: number, avg: number | null) => ({
+  trades, wins, win_rate: trades ? wins / trades : null, avg_r: avg, total_r: avg === null ? null : avg * trades,
+  profit: 0, profit_factor: null, sample_ok: trades >= 30,
+});
+const base = scenarios.loaded["ai-diagnostics"] as Record<string, unknown>;
+const view = {
+  ...base,
+  window: { trades: 4, limit: 2000, min_sample: 30, first_opened_at: "2026-11-20T10:00:00+00:00", last_closed_at: "2026-11-20T14:00:00+00:00" },
+  summary: { ...outcome(4, 2, 0.225), profit: 90, profit_factor: 1.6 },
+  agents: [{
+    agent_id: "gemini", models: ["gemini-model"], trades_seen: 4, aligned: 1, opposed: 3, hold: 0, failed: 0,
+    directional_hit_rate: 0.75, aligned_win_rate: 1, aligned_avg_r: 0.4, aligned_total_r: 0.4, opposed_trades_lost: 2,
+    confidence_on_wins: 0.8, confidence_on_losses: null, sample_ok: false,
+  }],
+  activity: [{ agent_id: "gemini", outputs: 10, ok_rate: 0.9, buy: 3, sell: 4, hold: 2, avg_confidence: 0.7, median_latency_ms: 1200, cost_usd: 0.1 }],
+  pairwise: [{ agents: ["claude", "gemini"], runs_both_answered: 4, both_directional: 4, same_side: 1, agreement_rate: 0.25 }],
+  consensus: {
+    by_aligned_agents: [{ aligned_agents: 2, ...outcome(3, 1, 0.1) }],
+    by_agreement_ratio: [{ bucket: "1.00", ...outcome(1, 1, 0.4) }],
+    contested: outcome(3, 1, 0.1), uncontested: outcome(1, 1, 0.4),
+  },
+  calibration: [{ bucket: "0.7-0.8", low: 0.7, high: 0.8, ...outcome(2, 1, 0.5) }],
+  plan: {
+    exits: [{ reason: "expired", share: 0.5, avg_held_fraction: 1, ...outcome(2, 1, -0.05) }],
+    stop: { hits: 1, avg_r: -1, early_hits: 1, early_share: 1, structure_stop_share: 0 },
+    target: { hits: 1, avg_r: 2, avg_planned_reward_risk: 2 },
+    expiry: { expired: 2, share: 0.5, in_profit: 1, avg_r: -0.05, median_planned_minutes: 240 },
+    entry: { median_spread_to_stop: 0.03, avg_exit_slippage: 0.05 },
+  },
+  epochs: [{ epoch: "v03.5.0 · fusion abcdef01 · profile current@1", first_opened_at: "2026-11-20T10:00:00+00:00", last_opened_at: "2026-11-20T12:00:00+00:00", ...outcome(4, 2, 0.225) }],
+  policy: { ...(base.policy as object), trades_in_protected_window: 3, learning_eligible_trades: 1 },
+};
+
+it("shows real diagnostics: agents, consensus, plan and epochs (A7)", async () => {
+  mockApi(scenarios.loaded, { "ai-diagnostics": view });
+  renderApp("/diagnostics");
+  const agents = await screen.findByRole("region", { name: "Agent performance" });
+  expect(await within(agents).findByText("gemini")).toBeInTheDocument();
+  expect(within(agents).getByText("75.0%")).toBeInTheDocument();
+  expect(within(agents).getByText("1 / 3 / 0")).toBeInTheDocument();
+  const summary = screen.getByRole("region", { name: "Outcome summary" });
+  expect(within(summary).getByText("+0.23 R")).toBeInTheDocument();
+  expect(within(summary).getByText("Small sample")).toBeInTheDocument();
+  expect(screen.getByText(/3 of these trades lie in the protected hold-out window/)).toBeInTheDocument();
+  const plan = screen.getByRole("region", { name: "Trade plan effectiveness" });
+  expect(within(plan).getByText("Time limit")).toBeInTheDocument();
+  expect(screen.getByText("v03.5.0 · fusion abcdef01 · profile current@1")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Evidence \(JSON\)/ })).toHaveAttribute("href", "/api/v1/ai-diagnostics/evidence");
+});
+
+it("says there is nothing yet instead of inventing numbers, and filters by period", async () => {
+  const { calls } = mockApi(scenarios.empty);
+  renderApp("/diagnostics");
+  expect((await screen.findAllByText("No closed AI-signal PAPER trade in this period.")).length).toBeGreaterThan(0);
+  fireEvent.change(screen.getByLabelText("Period"), { target: { value: "30" } });
+  await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/v1/ai-diagnostics?since="))).toBe(true));
+});

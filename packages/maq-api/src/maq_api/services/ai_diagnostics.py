@@ -1,0 +1,529 @@
+"""A7 AI diagnostics: how the AI agents, their consensus and the PAPER trade plans performed.
+
+Read only. Everything is computed from what this system already recorded: the closed AI-signal PAPER
+trades of one ledger (``signal_paper_trades``), the real analysis run that opened each of them
+(``analysis_runs``, never ``simulated``), its agent outputs and its fusion decision. Nothing is
+replayed, no quote or bar is read, no decision, parameter or lock is changed.
+
+Outcomes are measured in R: the realized profit divided by the trade's own loss at the stop
+(``risk_money``, costs included), so trades of different sizes and instruments are comparable.
+
+Boundaries:
+- Shadow and research ledgers stay apart: only the requested AI-signal PAPER ledger is read (default
+  ``mt5``); the Strategy Router's ``paper_shadow``, EA portfolios and factory trials are other tables.
+- Evaluation epochs (OD-23 A): every trade carries the epoch of the run that opened it (release,
+  fusion configuration, AI profile version). Totals mix epochs; the per-epoch rows do not.
+- Hold-out (OD-06 A, GOVERNANCE §3): trades opened on or after 2026-08-10T00:00Z lie in the protected
+  window. They are shown to the operator as operational PAPER monitoring, but the evidence export
+  marks them ``learning_eligible: false`` until the PAPER forward-data policy (OD-07) decides
+  otherwise. The export carries no price level (distances, R and votes only).
+"""
+
+from __future__ import annotations
+
+import statistics
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from itertools import combinations
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from maq_api.db.models import AgentOutput, AnalysisRun, FusionDecision, SignalPaperTrade
+from maq_api.services.signal_paper import EXCLUDED_REASONS, MT5
+
+SCHEMA = "techi-ai-diagnostics/1"
+EVIDENCE_SCHEMA = "techi-ai-evidence/1"
+# OD-06 A (2026-11-30): the canonical hold-out boundary for every read.
+PROTECTED_FROM = datetime(2026, 8, 10, tzinfo=UTC)
+HOLDOUT_STATUS = (
+    "HOLD-OUT: NOT EVALUATED AND NOT USED FOR SELECTION OR TUNING, BUT NOT UNTOUCHED (I-01, I-08)"
+)
+LEARNING_BLOCKED = (
+    "Protected window (OD-06 A): learning use needs the PAPER forward-data policy (OD-07, open)."
+)
+MAX_TRADES = 2000  # the latest closes; bounded so the page stays cheap
+MIN_SAMPLE = 30  # below this a rate is shown but flagged as not yet meaningful
+DIRECTIONAL = frozenset({"BUY", "SELL"})
+CONFIDENCE_BUCKETS = ((0.0, 0.6), (0.6, 0.7), (0.7, 0.8), (0.8, 1.0001))
+EARLY_STOP = 0.25  # a stop hit within the first quarter of the planned holding time
+
+
+@dataclass(frozen=True)
+class Vote:
+    agent_id: str
+    model: str | None
+    status: str
+    action: str | None
+    confidence: float | None
+
+
+@dataclass
+class Case:
+    """One closed AI-signal PAPER trade with the decision that opened it."""
+
+    trade_id: str
+    run_id: str
+    instrument: str
+    side: str
+    opened_at: datetime
+    closed_at: datetime
+    expires_at: datetime
+    close_reason: str
+    profit: float
+    risk_money: float | None
+    confidence: float | None
+    details: dict[str, Any]
+    epoch: str
+    agreement_ratio: float | None
+    average_confidence: float | None
+    directional_score: float | None
+    votes: list[Vote] = field(default_factory=list)
+
+    @property
+    def r(self) -> float | None:
+        if not self.risk_money or self.risk_money <= 0:
+            return None
+        return self.profit / self.risk_money
+
+    @property
+    def win(self) -> bool:
+        return self.profit > 0
+
+    @property
+    def held_minutes(self) -> float:
+        return max((self.closed_at - self.opened_at).total_seconds() / 60.0, 0.0)
+
+    @property
+    def planned_minutes(self) -> float:
+        return max((self.expires_at - self.opened_at).total_seconds() / 60.0, 0.0)
+
+    @property
+    def protected(self) -> bool:
+        return self.opened_at >= PROTECTED_FROM
+
+    def stance(self, vote: Vote) -> str:
+        """aligned / opposed / hold / failed, relative to the side the trade took."""
+        if vote.status != "ok" or vote.action is None:
+            return "failed"
+        if vote.action not in DIRECTIONAL:
+            return "hold"
+        return "aligned" if vote.action == self.side else "opposed"
+
+
+def _utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def epoch_of(provenance: dict[str, Any] | None) -> str:
+    """The evaluation epoch of a run: release (or commit), fusion configuration, AI profile version."""
+    p = provenance or {}
+    code = p.get("code") or {}
+    release = str(code.get("release") or code.get("commit") or "unknown")[:40]
+    fusion = str(((p.get("config") or {}).get("fusion_config_sha256")) or "")[:8] or "unknown"
+    profile = p.get("ai_profile") or {}
+    tag = f"{profile.get('key')}@{profile.get('version')}" if profile.get("key") else "default"
+    return f"{release} · fusion {fusion} · profile {tag}"
+
+
+def load_cases(
+    session: Session,
+    *,
+    engine: str = MT5,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    limit: int = MAX_TRADES,
+) -> list[Case]:
+    """The latest closed trades of one ledger opened by a real (never simulated) analysis run."""
+    query = (
+        select(SignalPaperTrade, AnalysisRun, FusionDecision)
+        .join(AnalysisRun, AnalysisRun.id == SignalPaperTrade.run_id)
+        .outerjoin(FusionDecision, FusionDecision.run_id == AnalysisRun.id)
+        .where(
+            SignalPaperTrade.engine == engine,
+            SignalPaperTrade.status == "closed",
+            SignalPaperTrade.closed_at.is_not(None),
+            SignalPaperTrade.profit.is_not(None),
+            SignalPaperTrade.close_reason.not_in(EXCLUDED_REASONS),
+            AnalysisRun.simulated.is_(False),
+        )
+    )
+    if since is not None:
+        query = query.where(SignalPaperTrade.opened_at >= since)
+    if until is not None:
+        query = query.where(SignalPaperTrade.opened_at < until)
+    rows = session.execute(
+        query.order_by(SignalPaperTrade.closed_at.desc(), SignalPaperTrade.id.desc()).limit(limit)
+    ).all()
+    run_ids = [run.id for _, run, _ in rows]
+    votes: dict[str, list[Vote]] = defaultdict(list)
+    if run_ids:
+        for out in session.scalars(
+            select(AgentOutput)
+            .where(AgentOutput.run_id.in_(run_ids))
+            .order_by(AgentOutput.agent_id)
+        ):
+            votes[out.run_id].append(
+                Vote(out.agent_id, out.model, out.status, out.action, out.confidence)
+            )
+    cases = []
+    for trade, run, fusion in rows:
+        assert trade.closed_at is not None and trade.profit is not None
+        cases.append(
+            Case(
+                trade_id=trade.id,
+                run_id=run.id,
+                instrument=trade.instrument,
+                side=trade.side,
+                opened_at=_utc(trade.opened_at),
+                closed_at=_utc(trade.closed_at),
+                expires_at=_utc(trade.expires_at),
+                close_reason=trade.close_reason or "unknown",
+                profit=float(trade.profit),
+                risk_money=trade.risk_money,
+                confidence=trade.confidence,
+                details=dict(trade.details or {}),
+                epoch=epoch_of(run.provenance),
+                agreement_ratio=fusion.agreement_ratio if fusion else None,
+                average_confidence=fusion.average_confidence if fusion else None,
+                directional_score=fusion.directional_score if fusion else None,
+                votes=votes.get(run.id, []),
+            )
+        )
+    return cases
+
+
+# --------------------------------------------------------------------------- summaries
+def _mean(values: Iterable[float | None]) -> float | None:
+    kept = [v for v in values if v is not None]
+    return round(statistics.fmean(kept), 4) if kept else None
+
+
+def _median(values: Iterable[float | None]) -> float | None:
+    kept = [v for v in values if v is not None]
+    return round(statistics.median(kept), 4) if kept else None
+
+
+def outcome(cases: Sequence[Case]) -> dict[str, Any]:
+    """Count, win rate, average R, expectancy, profit factor and money of a set of trades."""
+    n = len(cases)
+    wins = sum(1 for c in cases if c.win)
+    gains = sum(c.profit for c in cases if c.profit > 0)
+    losses = -sum(c.profit for c in cases if c.profit < 0)
+    return {
+        "trades": n,
+        "wins": wins,
+        "win_rate": round(wins / n, 4) if n else None,
+        "avg_r": _mean(c.r for c in cases),
+        "total_r": round(sum(c.r for c in cases if c.r is not None), 4) if n else None,
+        "profit": round(sum(c.profit for c in cases), 2),
+        "profit_factor": round(gains / losses, 4) if losses > 0 else None,
+        "sample_ok": n >= MIN_SAMPLE,
+    }
+
+
+def agent_performance(cases: Sequence[Case]) -> list[dict[str, Any]]:
+    """Per agent, on the trades its run opened: where it stood and how those trades ended.
+
+    ``directional_hit_rate`` counts the agent as right when it voted with a winning trade or against
+    a losing one; HOLD and failures are abstentions, never counted as right or wrong.
+    """
+    by_agent: dict[str, dict[str, list[Case]]] = defaultdict(lambda: defaultdict(list))
+    models: dict[str, Counter[str]] = defaultdict(Counter)
+    confidence: dict[str, list[tuple[bool, float]]] = defaultdict(list)
+    for case in cases:
+        for vote in case.votes:
+            stance = case.stance(vote)
+            by_agent[vote.agent_id][stance].append(case)
+            if vote.model:
+                models[vote.agent_id][vote.model] += 1
+            if stance == "aligned" and vote.confidence is not None:
+                confidence[vote.agent_id].append((case.win, vote.confidence))
+    rows = []
+    for agent_id in sorted(by_agent):
+        groups = by_agent[agent_id]
+        aligned, opposed = groups.get("aligned", []), groups.get("opposed", [])
+        right = sum(1 for c in aligned if c.win) + sum(1 for c in opposed if not c.win)
+        decided = len(aligned) + len(opposed)
+        seen = sum(len(v) for v in groups.values())
+        rows.append({
+            "agent_id": agent_id,
+            "models": [m for m, _ in models[agent_id].most_common(3)],
+            "trades_seen": seen,
+            "aligned": len(aligned),
+            "opposed": len(opposed),
+            "hold": len(groups.get("hold", [])),
+            "failed": len(groups.get("failed", [])),
+            "directional_hit_rate": round(right / decided, 4) if decided else None,
+            "aligned_win_rate": outcome(aligned)["win_rate"],
+            "aligned_avg_r": outcome(aligned)["avg_r"],
+            "aligned_total_r": outcome(aligned)["total_r"],
+            "opposed_trades_lost": sum(1 for c in opposed if not c.win),
+            "confidence_on_wins": _mean(v for w, v in confidence[agent_id] if w),
+            "confidence_on_losses": _mean(v for w, v in confidence[agent_id] if not w),
+            "sample_ok": decided >= MIN_SAMPLE,
+        })  # fmt: skip
+    return rows
+
+
+def agent_activity(session: Session, *, since: datetime | None = None,
+                   limit: int = 20000) -> list[dict[str, Any]]:  # fmt: skip
+    """Per agent, over the latest real analysis runs (traded or not): reliability and stance mix."""
+    query = (
+        select(AgentOutput)
+        .join(AnalysisRun, AnalysisRun.id == AgentOutput.run_id)
+        .where(AnalysisRun.simulated.is_(False))
+    )
+    if since is not None:
+        query = query.where(AnalysisRun.started_at >= since)
+    outputs = list(session.scalars(query.order_by(AgentOutput.created_at.desc()).limit(limit)))
+    by_agent: dict[str, list[AgentOutput]] = defaultdict(list)
+    for out in outputs:
+        by_agent[out.agent_id].append(out)
+    rows = []
+    for agent_id in sorted(by_agent):
+        outs = by_agent[agent_id]
+        ok = [o for o in outs if o.status == "ok"]
+        actions = Counter(o.action for o in ok if o.action)
+        rows.append({
+            "agent_id": agent_id,
+            "outputs": len(outs),
+            "ok_rate": round(len(ok) / len(outs), 4) if outs else None,
+            "buy": actions.get("BUY", 0),
+            "sell": actions.get("SELL", 0),
+            "hold": actions.get("HOLD", 0),
+            "avg_confidence": _mean(o.confidence for o in ok),
+            "median_latency_ms": _median(o.latency_ms for o in outs),
+            "cost_usd": round(sum(o.cost_usd or 0.0 for o in outs), 4),
+        })  # fmt: skip
+    return rows
+
+
+def pairwise_agreement(session: Session, *, since: datetime | None = None,
+                       limit: int = 20000) -> list[dict[str, Any]]:  # fmt: skip
+    """For each agent pair: of the real runs where both answered, how often they took the same side.
+
+    ``both_directional`` counts runs where both voted BUY/SELL; ``same_side`` how many of those agreed.
+    """
+    query = (
+        select(AgentOutput.run_id, AgentOutput.agent_id, AgentOutput.action)
+        .join(AnalysisRun, AnalysisRun.id == AgentOutput.run_id)
+        .where(AnalysisRun.simulated.is_(False), AgentOutput.status == "ok")
+    )
+    if since is not None:
+        query = query.where(AnalysisRun.started_at >= since)
+    per_run: dict[str, dict[str, str | None]] = defaultdict(dict)
+    for run_id, agent_id, action in session.execute(
+        query.order_by(AgentOutput.created_at.desc()).limit(limit)
+    ):
+        per_run[run_id][agent_id] = action
+    tally: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0, 0])
+    for actions in per_run.values():
+        for a, b in combinations(sorted(actions), 2):
+            t = tally[(a, b)]
+            t[0] += 1
+            x, y = actions[a], actions[b]
+            if x in DIRECTIONAL and y in DIRECTIONAL:
+                t[1] += 1
+                t[2] += int(x == y)
+    return [
+        {"agents": [a, b], "runs_both_answered": n, "both_directional": d, "same_side": s,
+         "agreement_rate": round(s / d, 4) if d else None}
+        for (a, b), (n, d, s) in sorted(tally.items())
+    ]  # fmt: skip
+
+
+def consensus(cases: Sequence[Case]) -> dict[str, Any]:
+    """Outcome by how many agents backed the trade and whether any agent voted against it."""
+    by_count: dict[int, list[Case]] = defaultdict(list)
+    contested: list[Case] = []
+    clean: list[Case] = []
+    for case in cases:
+        stances = [case.stance(v) for v in case.votes]
+        by_count[stances.count("aligned")].append(case)
+        (contested if "opposed" in stances else clean).append(case)
+    ratio_buckets = (("< 0.75", 0.0, 0.75), ("0.75-0.99", 0.75, 0.9999), ("1.00", 0.9999, 1.01))
+    by_ratio = []
+    for label, low, high in ratio_buckets:
+        group = [
+            c for c in cases if c.agreement_ratio is not None and low <= c.agreement_ratio < high
+        ]
+        by_ratio.append({"bucket": label, **outcome(group)})
+    return {
+        "by_aligned_agents": [
+            {"aligned_agents": k, **outcome(by_count[k])} for k in sorted(by_count)
+        ],
+        "by_agreement_ratio": by_ratio,
+        "contested": outcome(contested),
+        "uncontested": outcome(clean),
+    }
+
+
+def calibration(cases: Sequence[Case]) -> list[dict[str, Any]]:
+    """Win rate and R by the signal confidence the trade was opened with."""
+    rows = []
+    for low, high in CONFIDENCE_BUCKETS:
+        group = [c for c in cases if c.confidence is not None and low <= c.confidence < high]
+        rows.append({"bucket": f"{low:.1f}-{min(high, 1.0):.1f}", "low": low,
+                     "high": min(high, 1.0), **outcome(group)})  # fmt: skip
+    return rows
+
+
+def plan_effectiveness(cases: Sequence[Case]) -> dict[str, Any]:
+    """Entry, stop, target and time limit: what ended each trade and what that cost or earned."""
+    n = len(cases)
+    exits = []
+    for reason in sorted({c.close_reason for c in cases}):
+        group = [c for c in cases if c.close_reason == reason]
+        exits.append({
+            "reason": reason, "share": round(len(group) / n, 4) if n else None,
+            "avg_held_fraction": _mean(c.held_minutes / c.planned_minutes
+                                       for c in group if c.planned_minutes > 0),
+            **outcome(group),
+        })  # fmt: skip
+    stops = [c for c in cases if c.close_reason == "stop_loss"]
+    targets = [c for c in cases if c.close_reason == "take_profit"]
+    expired = [c for c in cases if c.close_reason == "expired"]
+    early = [c for c in stops if c.planned_minutes > 0
+             and c.held_minutes / c.planned_minutes < EARLY_STOP]  # fmt: skip
+    planned_rr = [c.details.get("reward_risk") for c in targets]
+    spread_to_stop = [
+        float(c.details["spread_at_entry"]) / float(c.details["used_sl_distance"])
+        for c in cases
+        if c.details.get("spread_at_entry") is not None and c.details.get("used_sl_distance")
+    ]
+    return {
+        "exits": exits,
+        "stop": {
+            "hits": len(stops),
+            "avg_r": _mean(c.r for c in stops),  # about -1.0; lower means slippage beyond the stop
+            "early_hits": len(early),
+            "early_share": round(len(early) / len(stops), 4) if stops else None,
+            "structure_stop_share": round(sum(1 for c in cases if c.details.get("structure_stop"))
+                                          / n, 4) if n else None,
+        },
+        "target": {
+            "hits": len(targets),
+            "avg_r": _mean(c.r for c in targets),
+            "avg_planned_reward_risk": _mean(float(v) for v in planned_rr if v is not None),
+        },
+        "expiry": {
+            "expired": len(expired),
+            "share": round(len(expired) / n, 4) if n else None,
+            "in_profit": sum(1 for c in expired if c.win),
+            "avg_r": _mean(c.r for c in expired),
+            "median_planned_minutes": _median(c.planned_minutes for c in cases),
+        },
+        "entry": {
+            "median_spread_to_stop": _median(spread_to_stop),
+            "avg_exit_slippage": _mean(float(c.details["exit_slippage"]) for c in cases
+                                       if c.details.get("exit_slippage") is not None),
+        },
+    }  # fmt: skip
+
+
+def epochs(cases: Sequence[Case]) -> list[dict[str, Any]]:
+    by_epoch: dict[str, list[Case]] = defaultdict(list)
+    for case in cases:
+        by_epoch[case.epoch].append(case)
+    rows = [
+        {"epoch": key, "first_opened_at": min(c.opened_at for c in group).isoformat(),
+         "last_opened_at": max(c.opened_at for c in group).isoformat(), **outcome(group)}
+        for key, group in by_epoch.items()
+    ]  # fmt: skip
+    return sorted(rows, key=lambda r: r["last_opened_at"], reverse=True)
+
+
+def diagnostics(
+    session: Session,
+    *,
+    engine: str = MT5,
+    since: datetime | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """The whole A7 diagnostics view of one AI-signal PAPER ledger."""
+    now = now or datetime.now(UTC)
+    cases = load_cases(session, engine=engine, since=since)
+    protected = sum(1 for c in cases if c.protected)
+    return {
+        "schema": SCHEMA,
+        "generated_at": now.isoformat(),
+        "engine": engine,
+        "since": since.isoformat() if since else None,
+        "window": {"trades": len(cases), "limit": MAX_TRADES, "min_sample": MIN_SAMPLE,
+                   "first_opened_at": min(c.opened_at for c in cases).isoformat() if cases else None,
+                   "last_closed_at": max(c.closed_at for c in cases).isoformat() if cases else None},
+        "summary": outcome(cases),
+        "agents": agent_performance(cases),
+        "activity": agent_activity(session, since=since),
+        "pairwise": pairwise_agreement(session, since=since),
+        "consensus": consensus(cases),
+        "calibration": calibration(cases),
+        "plan": plan_effectiveness(cases),
+        "epochs": epochs(cases),
+        "policy": {
+            "holdout_boundary": PROTECTED_FROM.isoformat(),
+            "holdout_decision": "OD-06 A",
+            "trades_in_protected_window": protected,
+            "learning_eligible_trades": len(cases) - protected,
+            "learning_note": LEARNING_BLOCKED if protected else None,
+            "holdout_status": HOLDOUT_STATUS,
+            "evaluation_policy": "OD-23 A: frozen epochs, read-only; no live PAPER change",
+            "isolation": "AI-signal PAPER ledger only; shadow, EA and factory records excluded",
+            "live_effect": "none: read only, decisions, parameters and locks unchanged",
+        },
+    }  # fmt: skip
+
+
+def evidence(
+    session: Session, *, engine: str = MT5, since: datetime | None = None,
+    limit: int = MAX_TRADES, now: datetime | None = None,
+) -> dict[str, Any]:  # fmt: skip
+    """Structured per-trade records for the future Learning Engine (no price levels)."""
+    now = now or datetime.now(UTC)
+    records = []
+    for c in load_cases(session, engine=engine, since=since, limit=limit):
+        records.append({
+            "trade_id": c.trade_id,
+            "run_id": c.run_id,
+            "epoch": c.epoch,
+            "instrument": c.instrument,
+            "side": c.side,
+            "opened_at": c.opened_at.isoformat(),
+            "closed_at": c.closed_at.isoformat(),
+            "decision": {
+                "confidence": c.confidence,
+                "agreement_ratio": c.agreement_ratio,
+                "average_confidence": c.average_confidence,
+                "directional_score": c.directional_score,
+                "votes": [{"agent_id": v.agent_id, "model": v.model, "status": v.status,
+                           "action": v.action, "confidence": v.confidence,
+                           "stance": c.stance(v)} for v in c.votes],
+            },
+            "plan": {
+                "stop_loss_pips": c.details.get("stop_loss_pips"),
+                "planned_reward_risk": c.details.get("reward_risk"),
+                "risk_pct": c.details.get("risk_pct"),
+                "planned_minutes": round(c.planned_minutes, 2),
+                "structure_stop": bool(c.details.get("structure_stop")),
+            },
+            "outcome": {
+                "close_reason": c.close_reason,
+                "r_multiple": round(c.r, 4) if c.r is not None else None,
+                "win": c.win,
+                "held_minutes": round(c.held_minutes, 2),
+            },
+            "protected_window": c.protected,
+            "learning_eligible": not c.protected,
+        })  # fmt: skip
+    return {
+        "schema": EVIDENCE_SCHEMA,
+        "generated_at": now.isoformat(),
+        "engine": engine,
+        "policy": {"holdout_boundary": PROTECTED_FROM.isoformat(), "holdout_status": HOLDOUT_STATUS,
+                   "learning_note": LEARNING_BLOCKED, "price_levels": "excluded"},
+        "records": records,
+    }  # fmt: skip
