@@ -403,8 +403,28 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
   - Observation: the healthcheck run at 16:21:19 fell inside the API restart (`readiness` crit, transient) and was
     ok again at 16:26:23.
   - Rollback: `techi.env.pre-a7-rc2` (`0b17a78b…`).
-- **Dev only (not deployed):** cached-token recording (OpenAI, DeepSeek, Gemini) and the A7 cost, snapshot, replay and
-  cost-optimization views. PILOT1 and EXP2 are deferred.
+- **A7 RC3, prepared and not deployed:** candidate `sha256:9206c8a08dfb5285db4814c54b67bdecb28f1bcc2bc5a7b4163fec3d28b95dbd`
+  (tag `rc/v03.5.0-ui1-a7-rc3`, `1b8d6ae`, built on RC2). Rollback: RC2
+  `sha256:01941095f71ef59fc7c98f3f4527eee9a9bdafef42d527052e7deda518fd97db`. Grype: 0 Critical, 82 High (unchanged).
+  - **AI cost & usage:** `/ai-usage` with daily series, tokens and month to date. Tokens: input, output, reasoning and
+    cached, as reported. Spend: projected month, cost per analysis, per actionable signal and per PAPER trade.
+  - **Budget warnings:** `PUT /settings/ai-budget`, audited, warnings only. The spending limit is prepared but
+    inactive and is never read by a run.
+  - **Snapshots:** `/ai-diagnostics/snapshots` reports coverage, integrity (the stored body is re-hashed),
+    retention and replay.
+  - **Learning gate:** `/ai-diagnostics/learning-evidence` re-derives eligibility from the timestamps. It refuses
+    the protected window and any record with a price level.
+  - **Zero-call replay and cost views.**
+  - **Request formats:** compact context and prompt cache stay off (`MAQ_API_AI_COMPACT_CONTEXT`,
+    `MAQ_API_AI_PROMPT_CACHE`). With both off, requests are byte-identical. Claude's `cache_control` is sent only
+    when enabled, and cache counters are recorded only when the provider reports them.
+  - **Offline PG 18.7 as `techi_app`:** both formats recorded as off, the budget saved, block mode refused, no
+    permission errors.
+  - **Verification:** the compact context is lossless (`expand` test). The cached prefix holds no market data. All
+    80 recorded EXP1 V1 answers validate against the live parser and schema.
+  - **Savings estimate (EXP1 usage):** input −44%, Claude + Gemini cost −32% per analysis. These are estimates;
+    live requests are unchanged.
+  - PILOT1 and EXP2 are deferred.
 
 ## 7. CI status
 
