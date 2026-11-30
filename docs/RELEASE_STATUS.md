@@ -319,6 +319,33 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
   - **#16 stays OPEN** for the deferred items.
   - **Accepted by the operator on 2026-11-30 under the five-minute observation policy.**
 
+## 6c. Host monitoring (AQ #14), installed 2026-11-30
+
+- **Approval:** operator approval of the controlled installation (2026-11-30). OD-27 is decided as email, but the sender
+  is not configured: alerts go to the journal and the outbox only.
+- **Installed (13:44 UTC):**
+  - `/opt/techi/deploy/techi_ops/monitor.py` from tag `rc/ops-healthcheck-1` (`937ffcf`): the #14 checks on the
+    production-line tooling, keeping the host's backup-check signature;
+  - `techi-healthcheck.service` and `.timer` (every 5 minutes);
+  - drop-in `techi-healthcheck.service.d/onprem.conf` with the 5 running overlays and both env files.
+  - State file `/var/lib/techi-ops/health.json` (0600); outbox `/var/lib/techi-ops/alerts.jsonl`, written on a state
+    change.
+- **Verification:**
+  - All 9 checks OK (containers incl. mt5 and proxy, postgres, readiness, backup, disk, memory, app errors, gateway
+    data, scheduler).
+  - A synthetic warn→ok transition with a temporary state and outbox produced the alert in the journal and the outbox
+    (0600); the temporary files were removed.
+  - Timer runs at 13:44 and 13:50 succeeded.
+  - Containers untouched (same IDs and start times); locks True / False / False.
+- **Rollback:**
+  1. Disable the timer.
+  2. Remove the unit, timer and drop-in.
+  3. Restore `/opt/techi/deploy/techi_ops/monitor.py.pre-aq14`.
+- **Backup drop-in not changed:** verification failed. `techi-backup-run` accepts one env file (`TECHI_ENV_FILE`), and
+  the running stack's NPM overlay needs `/etc/techi/external-npm.env`, so the full 5-overlay set makes compose refuse.
+  Correcting it first needs `techi-backup-run` to accept several env files (a code change). The drop-in still lists 3
+  overlays; today's backups recreated no service.
+
 ## 7. CI status
 
 - **Blocked:**

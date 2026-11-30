@@ -139,7 +139,9 @@ on the running API baseline `52ebfc2` without a migration and passed independent
 trading locks unchanged; the rollback image `d615606b` stays installed. **AQ #16** (session-touch throttle and
 PostgreSQL timeouts) followed at 13:25 UTC as `v03.5.0-ui1-perf1-rc1` under an operator-approved narrow A2 P0
 exception ([RELEASE_STATUS §6b](RELEASE_STATUS.md#6b-aq-16-performance-release-candidate)); rollback is rc2. #16
-remains open for `log_lock_waits`, the research cache and a production load test.
+remains open for `log_lock_waits`, the research cache and a production load test. **AQ #14:** `techi-healthcheck` and
+its 5-minute timer are installed (13:44 UTC). All 9 checks pass. Alerts go to the journal and the outbox; the email
+sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c-host-monitoring-aq-14-installed-2026-11-30)).
 
 ### Current operator direction
 
