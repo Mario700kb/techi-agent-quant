@@ -472,3 +472,26 @@ def test_cached_answers_replay_through_fusion_variants_without_calls() -> None:
     assert rep["variants"]["V1-live"]["outside_live_bounds"] is False
     assert rep["variants"]["V1-quorum1"]["outside_live_bounds"] is True
     assert "V2-role-fusion" in rep["variants"]
+
+
+def test_compact_context_keeps_every_value_and_the_live_message_is_pinned() -> None:
+    import sys
+
+    from maq_api.intelligence import cost_opt
+
+    snap = snapshot_at()
+    assert cost_opt.expand(json.loads(json.dumps(cost_opt.compact_snapshot(snap)))) == json.loads(
+        json.dumps(snap)
+    )
+    sys.path.insert(0, str(ROOT))
+    from agents.prompt_builder import build_prompt
+    from agents.prompt_loader import load_output_schema, load_system_prompt
+
+    schema, system = load_output_schema(), load_system_prompt()
+    assert cost_opt.live_user_message(snap, schema) == build_prompt(snap, schema)
+    est = cost_opt.estimate(snap, system, schema,
+                            {"claude": {"input_tokens": 8000, "output_tokens": 900, "model": "m"}},
+                            {"m": (3.0, 15.0)})  # fmt: skip
+    p = est["providers"]["claude"]
+    assert est["input_reduction"] > 0.25 and p["input_tokens_compact"] < 8000
+    assert p["cost_per_call_compact_cached"] <= p["cost_per_call_compact"] < p["cost_per_call_now"]

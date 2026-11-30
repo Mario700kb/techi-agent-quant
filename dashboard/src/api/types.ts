@@ -2270,6 +2270,19 @@ export interface AiDiagnostics {
   summary: DiagOutcome;
   agents: DiagAgent[];
   activity: DiagActivity[];
+  costs: {
+    providers: Array<{ agent_id: string; model: string; calls: number; avg_input_tokens: number | null; avg_output_tokens: number | null;
+      avg_reasoning_tokens: number | null; reasoning_reported: number; avg_cached_tokens: number | null; cached_reported: number;
+      cost_usd: number; cost_per_call: number | null }>;
+    analyses: number;
+    total_cost_usd: number;
+    cost_per_analysis: number | null;
+    actionable_signals: number;
+    cost_per_actionable_signal: number | null;
+    paper_trades: number;
+    cost_per_paper_trade: number | null;
+  };
+  snapshots: { runs: number; with_snapshot: number; coverage: number | null; protected_window: number; learning_eligible: number; prompt_versions: Record<string, number> };
   frequency: {
     fused: DiagMix;
     hold_reasons: Record<string, number>;
@@ -2355,4 +2368,24 @@ export interface A7Experiment {
 }
 export interface A7ExperimentsView {
   experiments: A7Experiment[];
+}
+
+export interface RecordedReplay {
+  schema: string;
+  ai_calls: number;
+  runs_with_snapshot: number;
+  integrity: { v1_live_reproduces_recorded: number | null; compared: number };
+  variants: Record<string, { decisions: Record<string, number>; same_as_recorded: number; changed_vs_recorded: number; outside_live_bounds: boolean }>;
+  compatibility: Record<string, string>;
+  outcomes: string;
+}
+export interface CostOptimization {
+  runs: number;
+  note?: string;
+  input_reduction?: number;
+  analysis_cost_now?: number;
+  analysis_cost_compact_cached?: number;
+  saving_per_analysis?: number;
+  saving_share?: number;
+  live_requests_changed?: boolean;
 }

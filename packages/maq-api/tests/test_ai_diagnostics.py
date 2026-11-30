@@ -322,3 +322,58 @@ def test_experiments_are_recorded_by_the_host_and_listed_read_only(client: TestC
     assert content["agents"]["V1:gpt"]["hold_rate"] == 0.95
     assert "snapshot" not in content and "fusion_per_case" not in content  # metrics only
     assert client.post(f"{URL}/experiments").status_code in (403, 404, 405)
+
+
+def add_recorded_run(session: Any, n: int, *, fused: str, votes: dict[str, str]) -> None:
+    from maq_api.services import decision_snapshot as ds
+
+    snap = {"timestamp": POST.isoformat(), "rates": [{"time": POST.isoformat(), "open": 1.0, "high": 1.1,
+            "low": 0.9, "close": 1.0, "tick_volume": 5}] * 3, "tick": {"bid": 1.0, "ask": 1.1}}  # fmt: skip
+    prov = {
+        **PROVENANCE,
+        "decision_snapshot": ds.record(snap, prompts=dict.fromkeys(votes, "p"), schema={}),
+    }
+    run = AnalysisRun(id=f"rec-{n}", source_key=f"rec-{n}", source="operator", data_origin="market",
+                      instrument="XAUUSD", timeframe="M15", started_at=POST, status="completed",
+                      simulated=False, provenance=prov, mode="research")  # fmt: skip
+    session.add(run)
+    for agent, action in votes.items():
+        session.add(AgentOutput(
+            run_id=run.id, agent_id=agent, model=f"{agent}-m", status="ok", action=action, confidence=0.7,
+            tokens_in=8000, tokens_out=900, cost_usd=0.02,
+            payload={"model": agent, "action": action, "confidence": 0.7, "context": {"regime": "trending_up"},
+                     "provider_meta": {"reasoning_tokens": 300, "cached_tokens": 1000}},
+        ))  # fmt: skip
+    session.add(FusionDecision(run_id=run.id, instrument="XAUUSD", action=fused, details={}))
+
+
+def test_costs_snapshots_replay_and_savings(client: TestClient) -> None:
+    db = client.app.state.context.database  # type: ignore[attr-defined]
+    with db.session() as s:
+        add_recorded_run(
+            s,
+            1,
+            fused="BUY",
+            votes={"claude": "BUY", "gpt": "BUY", "gemini": "BUY", "deepseek": "BUY"},
+        )
+        add_recorded_run(
+            s,
+            2,
+            fused="HOLD",
+            votes={"claude": "HOLD", "gpt": "HOLD", "gemini": "BUY", "deepseek": "HOLD"},
+        )
+    body = client.get(URL).json()
+    costs = body["costs"]
+    assert costs["analyses"] == 2 and costs["actionable_signals"] == 1
+    assert costs["cost_per_analysis"] == 0.08 and costs["cost_per_actionable_signal"] == 0.16
+    claude = next(p for p in costs["providers"] if p["agent_id"] == "claude")
+    assert claude["avg_reasoning_tokens"] == 300 and claude["avg_cached_tokens"] == 1000
+    assert body["snapshots"] == {"runs": 2, "with_snapshot": 2, "coverage": 1.0, "protected_window": 2,
+                                 "learning_eligible": 0, "prompt_versions": body["snapshots"]["prompt_versions"]}  # fmt: skip
+    replay = client.get(f"{URL}/replay").json()
+    assert replay["ai_calls"] == 0 and replay["runs_with_snapshot"] == 2
+    assert replay["integrity"]["v1_live_reproduces_recorded"] == 1.0  # the record is consistent
+    assert "incompatible" in replay["compatibility"]["V2 role fusion / V3"]
+    savings = client.get(f"{URL}/cost-optimization").json()
+    assert savings["runs"] == 2 and savings["live_requests_changed"] is False
+    assert 0 < savings["input_reduction"] < 1

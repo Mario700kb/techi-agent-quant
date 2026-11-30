@@ -552,6 +552,12 @@ code reads, add it to the schema too.
   forming bar) is never a veto. Shadow arm C = V2 answers + V3. Reports are stored by `maq-api a7 record-experiment`
   (`config_versions` kind `a7_experiment`, metrics only) and shown by `GET /ai-diagnostics/experiments`. EXP2 is
   preregistered in `docs/evidence/a7-exp2/preregistration.json`; its data window needs its own operator manifest.
+- Recorded-response tools (dev): `intelligence/replay.py` re-fuses recorded V1 answers with the V1 variants
+  (`GET /ai-diagnostics/replay`, zero calls, no outcomes: protected window; `V1-live` must reproduce the record);
+  `intelligence/cost_opt.py` (compact columnar context, cacheable system prefix, savings estimate from recorded usage;
+  `GET /ai-diagnostics/cost-optimization`; `live_user_message` is pinned to the live builder by a test). Diagnostics add
+  `costs` (input/output/reasoning/cached tokens as reported; cost per analysis / actionable signal / PAPER trade) and
+  `snapshots` (coverage, eligibility); evidence records link `snapshot.sha256` (no body). Live requests never change here.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

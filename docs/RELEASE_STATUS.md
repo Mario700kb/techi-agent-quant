@@ -385,6 +385,27 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
   - api: `techi.env.pre-ops1-rc1` (`594e5c23…`);
   - tooling: `*.pre-ops2` and `/etc/techi/*.pre-ops2` / `*.pre-stage3|4`.
 
+## 6e. A7 releases (2026-11-30)
+
+- **A7 Diagnostics RC1** (`sha256:0b17a78b256542131bd09ae65100c5694a0d9f7c99ad993196c9c8d407b09056`), deployed at
+  15:37 UTC under a G4 exception scoped to this image. It adds the read-only `/ai-diagnostics` routes and the
+  dashboard page. Backup `20261130T153700Z` was verified before the switch; the 5-minute observation was clean.
+- **A7 RC2** (`sha256:01941095f71ef59fc7c98f3f4527eee9a9bdafef42d527052e7deda518fd97db`, tag `rc/v03.5.0-ui1-a7-rc2`),
+  deployed at 16:21 UTC under a G4 exception scoped to this image. It is RC1 plus live decision-snapshot recording
+  (`provenance.decision_snapshot`). There is no migration and agent requests stay byte-identical.
+  - Backup `20261130T162023Z` was verified before the switch.
+  - Schema `0017`; the API runs as `techi_app` (`check-api` ok); locks True / False / False.
+  - Sanitization was checked in the container: a login is masked and a secret-like value is redacted.
+  - The scheduled real run at 16:23 recorded its snapshot: 4 prompt hashes, `protected_window=true`,
+    `learning_eligible=false`, 6.2 KB provenance.
+  - Retention: snapshots live and are kept with their run (about 21 runs a day, at most 0.2 MB a day); nothing is
+    pruned.
+  - Observation: the healthcheck run at 16:21:19 fell inside the API restart (`readiness` crit, transient) and was
+    ok again at 16:26:23.
+  - Rollback: `techi.env.pre-a7-rc2` (`0b17a78b…`).
+- **Dev only (not deployed):** cached-token recording (OpenAI, DeepSeek, Gemini) and the A7 cost, snapshot, replay and
+  cost-optimization views. PILOT1 and EXP2 are deferred.
+
 ## 7. CI status
 
 - **Blocked:**

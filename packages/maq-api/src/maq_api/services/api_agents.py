@@ -91,10 +91,16 @@ def _openai_meta(choice: Any, usage: Any) -> dict[str, Any]:
     """The finish reason and token counts of a Chat Completions answer (reasoning tokens when
     the provider reports them in ``completion_tokens_details``)."""
     details = getattr(usage, "completion_tokens_details", None) if usage is not None else None
+    prompt_details = getattr(usage, "prompt_tokens_details", None) if usage is not None else None
     return {
         "finish_reason": getattr(choice, "finish_reason", None) if choice is not None else None,
         "completion_tokens": _int_or_none(getattr(usage, "completion_tokens", None)),
         "reasoning_tokens": _int_or_none(getattr(details, "reasoning_tokens", None)),
+        # A7: cached input as reported (OpenAI prompt_tokens_details, DeepSeek prompt_cache_hit);
+        # recorded only, nothing in the request changes; None when the provider does not say
+        "cached_tokens": _int_or_none(getattr(prompt_details, "cached_tokens", None))
+        if prompt_details is not None
+        else _int_or_none(getattr(usage, "prompt_cache_hit_tokens", None)),
     }
 
 
@@ -313,6 +319,7 @@ def gemini_completion(key: str, model: str, timeout: float) -> Complete:
         version = body.get("modelVersion")
         info = {"finish_reason": first.get("finishReason"),
                 "reasoning_tokens": _int_or_none(meta.get("thoughtsTokenCount")),
+                "cached_tokens": _int_or_none(meta.get("cachedContentTokenCount")),
                 "requested_model": model,
                 "response_model_version": str(version) if version else None}  # fmt: skip
         return ApiCall(text, str(version or model), usage, info)

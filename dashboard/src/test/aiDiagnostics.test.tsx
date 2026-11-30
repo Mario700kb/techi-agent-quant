@@ -96,3 +96,32 @@ it("shows recorded shadow experiments with arms, horizons and agents (A7 V3)", a
   expect(within(section).getByText("95%")).toBeInTheDocument();
   expect(within(section).getAllByText("−0.35 R").length).toBeGreaterThan(0);
 });
+
+it("shows AI cost per provider, snapshot coverage, zero-call replay and the estimated saving (A7)", async () => {
+  mockApi(scenarios.loaded, {
+    "ai-diagnostics": {
+      ...view,
+      costs: {
+        providers: [{ agent_id: "gemini", model: "gemini-4-hydrogen", calls: 10, avg_input_tokens: 8959, avg_output_tokens: 3032, avg_reasoning_tokens: 2400,
+          reasoning_reported: 10, avg_cached_tokens: null, cached_reported: 0, cost_usd: 0.36, cost_per_call: 0.036 }],
+        analyses: 10, total_cost_usd: 0.66, cost_per_analysis: 0.066, actionable_signals: 2, cost_per_actionable_signal: 0.33, paper_trades: 1, cost_per_paper_trade: 0.66,
+      },
+      snapshots: { runs: 3, with_snapshot: 1, coverage: 1 / 3, protected_window: 1, learning_eligible: 0, prompt_versions: {} },
+    },
+    "ai-diagnostics/replay": {
+      schema: "techi-a7-recorded-replay/1", ai_calls: 0, runs_with_snapshot: 1, integrity: { v1_live_reproduces_recorded: 1, compared: 1 },
+      variants: { "V1-live": { decisions: { HOLD: 1 }, same_as_recorded: 1, changed_vs_recorded: 0, outside_live_bounds: false },
+        "V1-quorum1": { decisions: { BUY: 1 }, same_as_recorded: 0, changed_vs_recorded: 1, outside_live_bounds: true } },
+      compatibility: {}, outcomes: "not computed",
+    },
+    "ai-diagnostics/cost-optimization": { runs: 1, input_reduction: 0.44, analysis_cost_now: 0.065, analysis_cost_compact_cached: 0.044, saving_per_analysis: 0.021, saving_share: 0.32, live_requests_changed: false },
+  });
+  renderApp("/diagnostics");
+  const cost = await screen.findByRole("region", { name: "AI cost" });
+  expect(await within(cost).findByText("gemini-4-hydrogen")).toBeInTheDocument();
+  expect(within(cost).getByText("not reported")).toBeInTheDocument();
+  const replay = screen.getByRole("region", { name: "Decision snapshots and replay" });
+  expect(await within(replay).findByText("diagnostic only")).toBeInTheDocument();
+  expect(within(replay).getByText("100%")).toBeInTheDocument();
+  expect(await within(replay).findByText("44%")).toBeInTheDocument();
+});

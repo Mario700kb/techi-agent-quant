@@ -105,6 +105,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("GET", f"{API}/ai-diagnostics"): _R,
     ("GET", f"{API}/ai-diagnostics/evidence"): _R,
     ("GET", f"{API}/ai-diagnostics/experiments"): _R,
+    ("GET", f"{API}/ai-diagnostics/replay"): _R,
+    ("GET", f"{API}/ai-diagnostics/cost-optimization"): _R,
     # Strategy Factory SF-1 (research only: no backtest, no PAPER, no order)
     ("GET", f"{API}/factory/strategies"): _R,
     ("GET", f"{API}/factory/research"): _R,
