@@ -346,21 +346,44 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
   Correcting it first needs `techi-backup-run` to accept several env files (a code change). The drop-in still lists 3
   overlays; today's backups recreated no service.
 
-## 6d. Prepared, awaiting deployment approval (AQ #13 / #14 follow-up)
+## 6d. Ops-2 deployment (AQ #13 / #14 follow-up), deployed 2026-11-30
 
-- **Backup runner:** `TECHI_EXTRA_ENV_FILES` adds Compose env files; without it the runner behaves as before. Host
-  dry run with the 6 running files and both env files passed. Production line: tag `rc/ops-backup-runner-1`.
-- **Host health on the dashboard:** API RC `rc/v03.5.0-ui1-ops1-rc1` (`4d90d0e`, image
-  `sha256:0770c662992d00a96ea13eee09e930f29bbeee8e2c059c1bb93f049344fc3d71`). It adds the read-only `GET /host-health`
-  route (authenticated) and the Health card. The data come from the healthcheck's `--report` file, mounted read-only
-  (`compose.onprem.host-health.yaml`); there is no Docker socket. Rollback: UI-1 Perf RC1
-  `sha256:594e5c23…`.
-- **AQ #13 database role:** `techi-dbroles` and `compose.onprem.db-app-role.yaml` (README §6a). Independent QA PASS
-  after fixes (dev `ef98330`). Offline PG 18.7 checks passed: verify 14/14, API as `techi_app`, row lock, revert,
-  `check-api`, and `log_lock_waits` on/off back to default.
-- **Ops tooling on the production line:** tag `rc/ops-2` (`2fc3228`, on `rc/ops-backup-runner-1`).
-- **Not done without approval:** install, the API switch, role creation, `log_lock_waits`. NPM, OD-02 and the email
-  sender stay deferred.
+- **Approval:** operator approval with a narrowly scoped G4 exception for these changes only. A2 P0 stays open. NPM,
+  OD-02 and the email sender stay deferred.
+- **Baseline (14:31 UTC):** api `sha256:594e5c23…`, schema `0017`, locks True / False / False, one role `techi`
+  (superuser), `log_lock_waits` off. A fresh verified backup was taken: `20261130T143219Z`.
+- **Stage 2, tooling (`rc/ops-2`, `2fc3228`):**
+  - `techi-backup-run` (several env files), `monitor.py --report`, `techi-dbroles`, both overlays and the tmpfiles line
+    (`/var/lib/techi-host-health`).
+  - `/etc/techi/compose-stack.env` is the single source of the running overlay set and extra env files. Both drop-ins
+    read it (`deploy/config/compose-stack.env.example`, `deploy/systemd/*.onprem.conf`).
+  - The backup now runs with all 8 Compose files: backup `20261130T143400Z` verified, no service recreated.
+- **Stage 3, host health:** api `sha256:0770c662992d00a96ea13eee09e930f29bbeee8e2c059c1bb93f049344fc3d71`
+  (`rc/v03.5.0-ui1-ops1-rc1`).
+  - `/host-health` returns 401 without a session; the real report has 9 checks and is fresh; the mount is read-only.
+  - `techi.env` was persisted; its previous version is `techi.env.pre-ops1-rc1`.
+- **Stage 4, role separation:**
+  - `techi_app` applied, verify 14/14; the password does not appear in any log.
+  - The api runs as `techi_app` (`check-api` ok) and the owner secret is no longer mounted. `migrate` and `backup` keep
+    the owner.
+  - Backup `20261130T144610Z` verified.
+  - The healthcheck runs `techi-dbroles check-api` after every run, so a return to the owner fails the unit within
+    5 minutes.
+  - After a restore (`--no-privileges`) or a migration, run `apply` again (README §6a).
+- **Stage 5:** `log_lock_waits = on` through ALTER SYSTEM (`postgresql.auto.conf` in the bind-mounted PGDATA, so it
+  survives a restart); no restart. The reload log names `max_connections` / `shared_buffers`: the command-line values
+  (30 / 256MB) override `postgresql.conf`, and they did so before this change.
+- **Observation:** 5 minutes after stages 2–5 (stage 2: 4 minutes, at the operator's request to continue). Errors 0,
+  restarts 0, edge 200, healthcheck success, no lock waits.
+- **Preserved:**
+  - schema `0017`; locks True / False / False; backups (445 → 457 files).
+  - Scheduler: the operator disabled it at 14:57 UTC through the UI (audit `config.analysis_schedule_disabled`); this
+    deployment did not change it.
+- **Rollback, by stage:**
+  - lock waits: `techi-dbroles lock-waits off --execute`;
+  - role: deploy without `compose.onprem.db-app-role.yaml`, then `revert --execute`;
+  - api: `techi.env.pre-ops1-rc1` (`594e5c23…`);
+  - tooling: `*.pre-ops2` and `/etc/techi/*.pre-ops2` / `*.pre-stage3|4`.
 
 ## 7. CI status
 
