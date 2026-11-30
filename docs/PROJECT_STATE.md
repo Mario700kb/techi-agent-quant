@@ -14,8 +14,8 @@ Updated 2026-11-30. The A0 snapshot and the subsequent scoped production changes
 
 | Item | State | Evidence |
 |---|---|---|
-| A0 Full System Audit | **CONDITIONAL PASS**. PASS needs an operator waiver of incidents I-01, I-03 and I-04, and **no waiver has been granted**. | `work/a0-full-system-audit/21_A0_FINAL_ACCEPTANCE_REPORT.md` §1, §6 |
-| Operator decisions OD-01..OD-35 | OD-25 A approved for local code and synthetic tests | [Decision register](phase-3/DECISIONS.md#od-25) |
+| A0 Full System Audit | **PASS** (2026-11-30): incident-specific waivers of I-01, I-03 and I-04 granted subject to the documented residual-risk checks ([SECURITY_AND_RISK §4](SECURITY_AND_RISK.md#4-process-incidents-and-the-hold-out-statement)). The hold-out is not untouched. | `work/a0-full-system-audit/21_A0_FINAL_ACCEPTANCE_REPORT.md` §1, §6 |
+| Operator decisions OD-01..OD-35 | OD-25 A (local code and tests); OD-03 closed; OD-04/OD-05 dispositions; OD-20 decided; OD-06 A and OD-23 A approved; OD-26 approved for the UI-1 rc2 deployment (2026-11-30) | [Decision register](phase-3/DECISIONS.md#od-25) |
 | Protected hold-out | Never evaluated and never used for selection or tuning, but **not untouched** (I-01, I-08). The boundary is contested (C-02 → OD-06). | doc 21 §3; `findings.json` C-02 |
 | A2a.1 Stage 1 (inventory) | PASS | A2a.1 Stage 4 brief §2 |
 | A2a.1 Stage 2 (external backup) | CONDITIONAL PASS: unencrypted by operator choice; secret-bearing items excluded | same |

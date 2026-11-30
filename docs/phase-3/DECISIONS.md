@@ -1116,7 +1116,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-03 | P0 | Host remote access on the production VM (M-04) | — | CLOSED; verified removal |
 | OD-04 | P0 | Host remote management on the production VM (M-05) | — | TECHI Agent retention approved; risk acceptance pending |
 | OD-05 | P0 | AI-agent privileges on production | — | Existing access retained; privilege acceptance pending |
-| OD-06 | P0 | Canonical hold-out boundary | — | OPEN |
+| OD-06 | P0 | Canonical hold-out boundary | — | **APPROVED A 2026-11-30** (implementation pending) |
 | OD-07 | P0 | Hold-out custody and budget | OD-06 | OPEN |
 | OD-08 | P1 | Role of the hold-out | OD-06 | OPEN |
 | OD-09 | P1 | Host of the research engine and hold-out evaluator | OD-07 | OPEN |
@@ -1133,10 +1133,10 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-20 | P1 | Architecture for automated MT5 research | — | **DECIDED 2026-11-30** (Docker-first; no permanent Windows research VM). EA location for B6 still open |
 | OD-21 | P1 | Windows research VM placement, edition, identity | OD-20 | **SUPERSEDED** by the OD-20 decision (no VM) |
 | OD-22 | P1 | Separate DEMO account for Windows EA tests | — | OPEN |
-| OD-23 | P1 | AI-signal PAPER evaluation policy | OD-06, OD-07 | OPEN |
+| OD-23 | P1 | AI-signal PAPER evaluation policy | OD-06, OD-07 | **APPROVED A 2026-11-30** (no live change) |
 | OD-24 | P2 | Crypto AI PAPER | — | OPEN |
 | OD-25 | P1 | Gateway time-offset defect D3 (deadline 2027-03-14) | — | APPROVED (A, local code and synthetic tests) |
-| OD-26 | P2 | Control Center delivery | — | **APPROVED 2026-11-30** for offline UI-1 development and release preparation only |
+| OD-26 | P2 | Control Center delivery | — | **APPROVED 2026-11-30**: UI-1 development, release preparation and the controlled deployment of the exact rc2 image |
 | OD-27 | P1 | Monitoring alert channel | — | OPEN |
 | OD-28 | P2 | Confirm no REAL credentials on any TECHI terminal | — | OPEN |
 | OD-29 | P2 | GitHub Actions billing | — | OPEN |
@@ -1260,7 +1260,11 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A2-D1, OD-A6-7).
 - **Context (2026-11-28):** Contradiction C-02, the only one A0 left to the operator. Until decided, agents treat XAUUSD data on or after 2026-08-10T00:00Z as protected (see [GOVERNANCE](../GOVERNANCE.md#3-research-governance)).
-- **Status: OPEN.** No written operator decision recorded.
+- **Operator decision (2026-11-30, written):** "Approve OD-06 option A."
+- **Status: APPROVED A.** 2026-08-10T00:00Z is the canonical boundary for every read; 2026-08-11T01:30Z stays seal
+  metadata only; the 2026-08-10/11 overlap is excluded from any hold-out verdict. Implementation is pending: one constant
+  in AQ and in the EA with a test (code change under its own task); until then the code constants are unchanged and
+  agents keep treating data on or after 2026-08-10T00:00Z as protected.
 
 <a id="od-07"></a>
 ### OD-07 · [P0] Custody and budget of the hold-out
@@ -1470,7 +1474,10 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Impact:** The counterfactual replays quotes inside the hold-out window: allowed only under an explicit PAPER-forward-data policy (OD-07).
 - **Depends on:** OD-06, OD-07.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A3-D01, A3-D02, A3-D03, A1-D07, A3-D06).
-- **Status: OPEN.** No written operator decision recorded.
+- **Operator decision (2026-11-30, written):** "Approve OD-23 option A."
+- **Status: APPROVED A.** Freeze an evaluation epoch, then a read-only counterfactual and a shadow A/B; no live PAPER
+  change. The counterfactual replays quotes inside the protected window and still needs the PAPER forward-data policy
+  (OD-07, OPEN) before it runs.
 
 <a id="od-24"></a>
 ### OD-24 · [P2] Crypto AI PAPER
@@ -1512,6 +1519,12 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Status: APPROVED for offline UI-1 development and release preparation only.** It does not approve deployment of
   any image, later increments (UI-2..UI-4), the engage-only kill switch or the viewer role. Deploying the UI-1 release
   candidate needs a separate written deployment approval for its exact image digest (see RELEASE_STATUS §6a).
+- **Deployment approval (2026-11-30, written):** controlled production deployment of UI-1, release
+  `v03.5.0-ui1-rc2`, commit `77bec76`, exact candidate
+  `sha256:e685717c13101f8e7a1126cdf6f13ce6d3e398086cabb3e278b2d4b40cfacb07`, exact rollback
+  `sha256:d615606bb10d65242076e2fd57ea7482dd709a8342d4339dd07a9cbdcb9aa8b2`. API container only; schema and all other
+  containers preserved; fresh verified backup first; 30-minute observation; rollback on failed acceptance. Later
+  increments (UI-2..UI-4), the engage-only kill switch and the viewer role are not approved.
 
 <a id="od-27"></a>
 ### OD-27 · [P1] Alert channel for monitoring

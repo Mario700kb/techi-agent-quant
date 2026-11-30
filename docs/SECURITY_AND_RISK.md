@@ -89,8 +89,17 @@ restricted evidence named in the row (`18_…` = `work/a0-full-system-audit/18_R
 
 ## 4. Process incidents and the hold-out statement
 
-Source: `findings.json` → `process_incidents`; A0 doc 21 §4. **No waiver has been granted.** A0 stays CONDITIONAL PASS
-until the operator waives I-01, I-03 and I-04 in writing (A0 doc 21 §6).
+Source: `findings.json` → `process_incidents`; A0 doc 21 §4. **Incident-specific waivers of I-01, I-03 and I-04 were
+granted in writing on 2026-11-30, subject to documented residual-risk checks.** The exposed hold-out is **not**
+classified as untouched.
+
+Residual-risk checks (read-only, 2026-11-30):
+
+| Incident | Check | Result |
+|---|---|---|
+| I-01 | `strategy_holdout_evaluations` rows (no hold-out evaluation or selection happened) | 0 rows; status line below kept |
+| I-03 | RustDesk package, unit, process and listener on the production VM | none present (removed under OD-03); transcript persistence remains NOT VERIFIED and the material is void |
+| I-04 | active broker account ending `685` | none active; identifier, not a credential |
 
 | Id | Severity | Summary | Open action |
 |---|---|---|---|

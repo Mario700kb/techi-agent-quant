@@ -156,7 +156,7 @@ A gate opens only when the listed decisions are **recorded in writing**. Today e
 
 | Gate | Opens | Needs and approval scope | Notes |
 |---|---|---|---|
-| G0 A0 acceptance | everything after A0 | Waiver of I-01, I-03, I-04 (not granted); host remote access remediated (OD-03, M-04; operator); OD-06; OD-23 | Doc 21 §6 |
+| G0 A0 acceptance | everything after A0 | **OPEN since 2026-11-30**: waivers of I-01, I-03, I-04 granted with residual-risk checks; OD-03 closed; OD-06 A; OD-23 A | Doc 21 §6 |
 | G1 P0 track | A2-P0 remaining items | OD-01, OD-02, OD-03, OD-04, OD-05, OD-06, OD-07, OD-28 | OD-01's substance was executed by A2a.1 Stage 3, but the decision is still OPEN |
 | G2 EA fix | B1 | OD-14 | Implementation approval. Installing the package is a separate approval |
 | G3 Releases | A1 | OD-10, OD-12, OD-13, OD-25, OD-31; OD-30 for the 17 recommended closures (not accepted until decided) | Deploy approval per release |
