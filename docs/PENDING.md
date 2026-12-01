@@ -204,15 +204,33 @@ A1 required implementation, in order:
 >   after 2026-08-10 are refused.
 > - **QA.** Package checker PASS and collector lint PASS (synthetic tests). Windows acceptance is manual (operator).
 >
-> **IRE-3 BLOCKED:** it needs the EA lab image `techi-mt5:89107cf6f57f` on the build host:
+> IRE-4 was accepted by the operator at `f181397` (development).
 >
-> - image id `33b6eb90b628…`, the v03.4.8 mt5-gateway image and the production gateway rollback;
-> - MetaEditor build 6328 under Wine 11.21; the compile of record of 2026-11-26;
-> - it is not in the local Docker store; a copy from the production VM needs operator approval;
-> - IRE-6 needs the same image.
+> **IRE-3 implemented on development (2026-12-01)** (`research_engine/ea_build.py`, allow-list
+> `config/research/ex5_allowlist.json`, [evidence](evidence/ire3/IRE3_LAB_REBUILD.json)):
 >
-> **Next executable phase: IRE-7**, one manual native run by the operator with an IRE-4 package, which records the
-> first and last bar times (ToDate semantics, A1-F21). The A4 importer is the next code phase after A3 acceptance.
+> - **Lab copies (operator approval, read-only, SHA-256 verified):**
+>   - image `techi-mt5:89107cf6f57f` (`33b6eb90`), no embedded credentials;
+>   - the EA lab prefix (MetaEditor 5.0.0.6328, never logged in); the production MT5 volume was not touched.
+> - **Development Mac:** it is arm64, and MetaEditor crashes under x86-64 emulation, so the compile of record needs
+>   an x86-64 host.
+> - **One approved lab compile on techi-bot** (throwaway container, network none, scratch removed):
+>   - 0 errors / 0 warnings;
+>   - EX5 `0629955b`, while the recorded EX5 from the same source is `11ad7e4d`.
+> - **Result:** the byte-identical rebuild FAILS (MetaEditor is not byte-deterministic). An EX5 of record is
+>   identified by its build, not by reproducibility. The IRE-3 acceptance wording needs an operator decision. IRE-6
+>   uses the same lab.
+>
+> **IRE-7 prepared:** package `ire7-s01-todate-001` (sha `9d19c858`):
+>
+> - EX5 `0193e58c`, S01 LIVE_PARITY, XAUUSD M1 with real ticks;
+> - tester window 2026.05.11–2026.07.31, everything before 2026-08-10;
+> - [operator runbook](evidence/ire7/IRE7_OPERATOR_RUNBOOK.md).
+>
+> It is not run; it is accepted only after the native evidence has been collected and sealed.
+>
+> **Next executable phase: IRE-7**, the operator's manual native run. The A4 importer is the next code phase after A3
+> acceptance.
 
 
 Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture decision (OD-20). Design:

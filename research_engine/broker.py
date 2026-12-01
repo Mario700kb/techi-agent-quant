@@ -126,7 +126,7 @@ def write_evidence(job_raw: dict[str, Any], document: dict[str, Any], store: Pat
 
 def run_next(database: Database, store: Path, worker: str, *, image: str | None, execute_now: bool,
              out: Callable[[str], None] = print, run: Runner = _run, evidence_dir: Path | None = None,
-             authorization: str = "synthetic") -> int:  # fmt: skip
+             authorization: str = "synthetic", lab_template: Path | None = None) -> int:  # fmt: skip
     if not execute_now:
         with database.session() as session:
             from sqlalchemy import select
@@ -141,6 +141,8 @@ def run_next(database: Database, store: Path, worker: str, *, image: str | None,
                 else "DRY RUN no queued job"
             )
         return 0
+    if lab_template is not None:
+        return _run_ea_build(database, store, worker, lab_template, out=out, run=run)
     with database.session() as session:
         leased = jobs.lease(session, worker, kinds=("backtest",))
         if leased is None:
@@ -175,6 +177,34 @@ def run_next(database: Database, store: Path, worker: str, *, image: str | None,
         return runner.EXIT_REFUSED
 
 
+def _run_ea_build(database: Database, store: Path, worker: str, lab_template: Path, *,
+                  out: Callable[[str], None], run: Runner) -> int:  # fmt: skip
+    """IRE-3: lease one ea_build job and compile it in the isolated EA lab."""
+    from research_engine import ea_build
+
+    with database.session() as session:
+        leased = jobs.lease(session, worker, kinds=("ea_build",))
+        if leased is None:
+            out("no ea_build job to lease")
+            return 0
+        job_id, spec = leased.id, jobs.parse_spec(leased.spec)
+    assert isinstance(spec, jobs.EaBuildJob)
+    try:
+        document = ea_build.build(spec, store, lab_template, run=run)
+    except ea_build.BuildError as error:
+        document = {"error": error.code, "detail": str(error)}
+    with database.session() as session:
+        if document.get("result", {}).get("status") == "built":
+            jobs.complete(session, job_id, worker, result_sha256=document["result_sha256"],
+                          result=document["result"])  # fmt: skip
+            out(f"job {job_id} built {document['result']['ex5']['sha256'][:12]}")
+            return 0
+        reason = document.get("error") or "compile_failed"
+        jobs.fail(session, job_id, worker, reason=f"{reason}: {document.get('detail', '')}"[:500])
+        out(f"job {job_id} failed: {reason}")
+        return runner.EXIT_REFUSED
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="research-broker", description=__doc__.split("\n\n")[0])
     parser.add_argument("--database-url", required=True)
@@ -183,6 +213,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--image")
     mode.add_argument("--in-process", action="store_true")
+    mode.add_argument("--lab-template", type=Path, help="IRE-3: lease ea_build jobs for the EA lab")
     parser.add_argument("--execute", action="store_true")
     parser.add_argument(
         "--evidence-dir",
@@ -197,7 +228,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return run_next(database, args.store, args.worker, image=None if args.in_process else args.image,
                         execute_now=args.execute, evidence_dir=args.evidence_dir,
-                        authorization=args.authorization)  # fmt: skip
+                        authorization=args.authorization, lab_template=args.lab_template)  # fmt: skip
     finally:
         database.dispose()
 

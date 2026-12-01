@@ -609,6 +609,10 @@ code reads, add it to the schema too.
   local agents only, `ToDate <= 2026-08-08`. The PowerShell 5.1 collector stays ASCII, read-only, no network or
   process start (`TestCollectorLint`); missing evidence is listed, never filled in; `seal_collection` is the only
   path from a collection to a native evidence bundle.
+- IRE-3 `research_engine/ea_build.py`: the lab is image `techi-mt5:89107cf6f57f` (33b6eb90) + the EA lab prefix
+  (MetaEditor 6328 `2fafc20e`, never logged in), never the production MT5 volume; needs an x86-64 Docker host
+  (MetaEditor crashes under arm64 emulation). MetaEditor is not byte-deterministic: an EX5 of record is the sha256 of
+  its build; `config/research/ex5_allowlist.json` changes only by review, research packages take role `research` only.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

@@ -13,7 +13,8 @@ the Windows acceptance by hand.
 ## Flow
 
 1. **Build (AQ, host):** `python -m maq_api.research.windows_package build --spec spec.json --ex5 X.ex5
-   --allow-ex5 <sha256> [--data-file news.json] --out package.zip`. AQ records the package sha256 and its nonce as
+   --allowlist config/research/ex5_allowlist.json [--data-file news.json] --out package.zip`. `--allowlist` accepts
+   role `research` only; `--allow-ex5 <sha256>` adds a single hash, for tests. AQ records the package sha256 and its nonce as
    issued.
 2. **Check (AQ or anyone):** `... check package.zip --allow-ex5 <sha256>` prints `PASS` or a refusal code.
 3. **Run (operator, Windows, manual):** the steps below.
@@ -48,7 +49,8 @@ All three host commands exit 3 on a refusal and print the code. They use no netw
 
 **The spec (`PackageSpec`)** is closed: unknown fields are refused, and no field holds a command or a free path.
 - **Instrument and timing:** the expert path, symbol, period and model (0, 1, 2 or 4).
-- **Account settings:** dates, deposit, currency and leverage.
+- **Account settings:** dates, deposit (may be fractional), currency, leverage and the tester delay
+  (`execution_delay_ms` → `ExecutionMode`, 0 = no delay).
 - **Inputs:** names and values are checked, and names that look like credentials are refused.
 - **Data files:** each one is bound by its sha256.
 - **References:** the strategy version, cost model and optional job spec sha256.

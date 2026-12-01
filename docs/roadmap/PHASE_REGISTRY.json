@@ -471,13 +471,14 @@
         },
         {
           "name": "IRE-3 ea-build job on the EA lab image + EX5 allow-list",
-          "status": "BLOCKED",
-          "blocker": "needs the EA lab image techi-mt5:89107cf6f57f (image id 33b6eb90b628…, the v03.4.8 mt5-gateway image, production gateway rollback; MetaEditor build 6328 under Wine 11.21) on the build host; not in the local Docker store; a copy from the production VM needs operator approval"
+          "status": "DONE_DEV",
+          "evidence": "2026-12-01: research_engine/ea_build.py (ea_build job via broker --lab-template; scratch copy, TECHI folders reset, compile.sh d5260bfc in the lab container --network none) + config/research/ex5_allowlist.json (roles research / execution_reference). Lab: image techi-mt5:89107cf6f57f (33b6eb90, export sha 992c742c) and EA lab prefix (MetaEditor 5.0.0.6328 2fafc20e, never logged in, export sha 80bf2dd7), both copied read-only with operator approval. Lab rebuild on techi-bot (x86-64; arm64 emulation crashes MetaEditor): 0 errors / 0 warnings, EX5 0629955b vs recorded 11ad7e4d from the same source tree 4a6c2457: byte-identical rebuild FAIL (MetaEditor not byte-deterministic); docs/evidence/ire3/IRE3_LAB_REBUILD.json",
+          "acceptance": "compile PASS; byte-identical rebuild FAIL as found; acceptance wording needs an operator decision"
         },
         {
           "name": "IRE-4 manual Windows test package builder, checker, PowerShell 5.1 collector",
           "status": "DONE_DEV",
-          "evidence": "2026-12-01: maq_api.research.windows_package (techi-windows-test-package/1 builder and checker: tester.ini/.set generated from a closed spec, local agents only, no [Common]/login, EX5 allow-list, one-time nonce, SHA-256 manifest + SHA256SUMS; ToDate <= 2026-08-08) and Collect-TechiEvidence.ps1 (PowerShell 5.1, read-only, no network or process start, missing evidence listed, forward-slash ZIP); seal into techi-research-evidence/1 mt5_native_tester (warm-up, tick range, deals and trades refused on or after 2026-08-10). Package checker PASS and collector lint PASS (synthetic tests); Windows acceptance is manual (operator)"
+          "evidence": "2026-12-01: maq_api.research.windows_package (techi-windows-test-package/1 builder and checker: tester.ini/.set generated from a closed spec, local agents only, no [Common]/login, EX5 allow-list, one-time nonce, SHA-256 manifest + SHA256SUMS; ToDate <= 2026-08-08) and Collect-TechiEvidence.ps1 (PowerShell 5.1, read-only, no network or process start, missing evidence listed, forward-slash ZIP); seal into techi-research-evidence/1 mt5_native_tester (warm-up, tick range, deals and trades refused on or after 2026-08-10). Package checker PASS and collector lint PASS (synthetic tests); accepted by the operator at f181397 (development)"
         },
         {
           "name": "IRE-5 techi-research-evidence/1 spec for the A4 importer",
@@ -489,6 +490,8 @@
         },
         {
           "name": "IRE-7 EA-LAB ToDate re-test (one manual native run)",
+          "status": "PREPARED",
+          "evidence": "2026-12-01: package ire7-s01-todate-001 (sha 9d19c858, EX5 0193e58c research, S01 LIVE_PARITY, XAUUSD M1 real ticks 2026.05.11-2026.07.31, all before 2026-08-10) issued; runbook docs/evidence/ire7/IRE7_OPERATOR_RUNBOOK.md. Not run: acceptance only after the native evidence is collected and sealed",
           "next": true
         }
       ],

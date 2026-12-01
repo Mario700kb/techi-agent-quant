@@ -178,7 +178,11 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   and native MT5 evidence, never equivalent, with tamper and duplicate detection and the hold-out checks.
 - **IRE-4** (manual Windows package builder and checker, PowerShell 5.1 collector, seal into
   `techi-research-evidence/1`) is implemented on development with synthetic tests; Windows acceptance is manual.
-- IRE-3 is blocked on the EA lab image `techi-mt5:89107cf6f57f` (`33b6eb90`).
+- **IRE-3** (`ea_build` job and EX5 allow-list) is implemented on development:
+  - lab image and lab prefix copied read-only with approval;
+  - one lab compile on techi-bot gave 0 errors / 0 warnings, but the byte-identical rebuild FAILS (MetaEditor is not
+    byte-deterministic; acceptance wording open).
+- **IRE-7** is prepared: package `ire7-s01-todate-001`, not run.
 - The next executable phase is IRE-7, one manual native run by the operator
   ([PENDING §A3](PENDING.md#a3-integrated-research-engine)). A2 P0, OD-07 and the execution gates are unchanged.
 

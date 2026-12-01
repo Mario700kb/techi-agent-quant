@@ -1,0 +1,54 @@
+{
+  "format": "techi-ire3-acceptance/1",
+  "date": "2026-12-01",
+  "approvals": [
+    "operator 2026-12-01: read-only export of techi-mt5:89107cf6f57f to the development build machine",
+    "operator 2026-12-01: read-only copy of the EA lab prefix /srv/techi/ea-lab (home/prefix + ro/compile.sh)",
+    "operator 2026-12-01: one isolated lab compile on techi-bot (x86-64), scratch copy deleted afterwards"
+  ],
+  "image": {
+    "tag": "techi-mt5:89107cf6f57f",
+    "id": "sha256:33b6eb90b62897a00b030be56838ab20c701951f8b2e1dd8237bd3044e745996",
+    "revision": "89107cf6f57fb615e0c6409eac245762167c9c58",
+    "created": "2026-11-25T20:52:10Z",
+    "env_keys": ["PATH", "WINEPREFIX", "WINEARCH", "WINEDEBUG", "DISPLAY", "WINEDLLOVERRIDES", "XDG_RUNTIME_DIR", "PYTHONDONTWRITEBYTECODE", "HOME"],
+    "credential_scan": "13 120 layer files scanned: no key, auth, account or env file; marker hits are library code (keyword arguments) and the public WineHQ apt key",
+    "in_use_by_production": false,
+    "export_sha256": "992c742c1c7b8c79d47d76a8f1803c1450e7ed7ed31226b204cac83bb1f82168",
+    "export_note": "docker save streamed over SSH (nothing written on the production disk); sha256 computed on both ends, equal; loaded locally with the same image id"
+  },
+  "lab_prefix": {
+    "source": "/srv/techi/ea-lab (home/prefix, ro/compile.sh); not the production MT5 volume /srv/techi/mt5",
+    "export_sha256": "80bf2dd7ea8266cffc1afac1cb326b3b4e8013f4bf31e40ab8a69290a0c833b7",
+    "metaeditor": {"file_version": "5.0.0.6328", "sha256": "2fafc20ed04ccf537fb4fde6952d055c82e08dae72d7fcf32822650a7ca8861c"},
+    "terminal64_sha256": "ad4bb889a848105bf03399f6a7a1022d9324b44bc797ac0459cf647738266318",
+    "metatester64_sha256": "78a9d84eeb23e4302c0057fc16e694ad7e6bc000fcb5c18bf6386bcb44054fc9",
+    "compile_script_sha256": "d5260bfc3717defd529cf6ca78e49197ea23af092f846b75ded89fa4c5dfbeae",
+    "account_state": "none: no accounts.dat, no common.ini, no login keys in terminal.ini/settings.ini, no bases/ (never logged in)",
+    "stock_include_digest": "d5974907a2e6d7f1db6fa1167691c92d3608d1a25f7c52c9d4912b7294b9713a",
+    "local_template": "~/TECHI-Dev/lab/ea-lab-6328 (development machine, not in Git)"
+  },
+  "arm64_dev_machine": "MetaEditor64 crashes under Docker's x86-64 emulation (Rosetta): 'segv_handler Got unexpected trap 0', rc 139; Wine itself runs. The compile of record needs an x86-64 Docker host.",
+  "rebuild": {
+    "host": "techi-bot (x86-64), throwaway container, --network none --read-only --cap-drop ALL --security-opt no-new-privileges, user 10003, cpus 2, memory 3g, pids 256",
+    "scratch": "/srv/techi/ire3-scratch-20261201T115128Z (removed after the run)",
+    "entry": "Experts/TechiStrategyEA.mq5",
+    "source_tree": "4a6c2457111b2e05450be38bc00a48fe77fcaa1576e4c26df0da9cd744d56a83",
+    "source_tree_files": 22,
+    "source_note": "the lab's own source state of 2026-11-26 03:20, unchanged since the recorded compile (same mtime as the recorded EX5)",
+    "metaeditor_rc": 1,
+    "errors": 0,
+    "warnings": 0,
+    "ex5_sha256": "0629955b542ed0c1509a109b956e09fda2698f089d18995a97a22ce8c4114e84",
+    "ex5_bytes": 172112,
+    "log_sha256": "ebe925fdde7aa5ce5ab1d220f67520648f466a63005456365efd2a8a1454e555",
+    "recorded_ex5_sha256": "11ad7e4da7ed468d2c13ff4be4c4d9ec02007594cf96b494b2ca576a5600bcaa",
+    "recorded_ex5_bytes": 171914
+  },
+  "verdict": {
+    "compile_on_pinned_toolchain": "PASS (0 errors, 0 warnings, network none)",
+    "byte_identical_rebuild": "FAIL: the same source and toolchain produced a different EX5 (172112 vs 171914 bytes)",
+    "interpretation": "consistent with the recorded Gold Bot note that MetaEditor output is not byte-deterministic; a second consecutive build (not run, one compile was approved) would confirm run-to-run variation",
+    "consequence": "an EX5 of record is identified by the sha256 of the build that produced it (allow-list entry with the build result), not by reproducibility; acceptance wording of IRE-3 needs an operator decision"
+  }
+}

@@ -97,7 +97,10 @@ class PackageSpec(_Closed):
     model: Literal[0, 1, 2, 4]
     from_date: date
     to_date: date
-    deposit: int = Field(ge=100, le=10_000_000)
+    deposit: float = Field(ge=100, le=10_000_000)
+    execution_delay_ms: int = Field(
+        default=0, ge=0, le=10_000
+    )  # tester ExecutionMode: 0 = no delay
     currency: Literal["USD", "EUR"]
     leverage: int = Field(ge=1, le=500)
     inputs: dict[str, bool | int | float | str] = Field(max_length=64)
@@ -168,12 +171,12 @@ def tester_ini(spec: PackageSpec) -> bytes:
         "Symbol=" + spec.symbol,
         "Period=" + spec.period,
         f"Model={spec.model}",
-        "ExecutionMode=0",
+        f"ExecutionMode={spec.execution_delay_ms}",
         "Optimization=0",
         "FromDate=" + spec.from_date.strftime("%Y.%m.%d"),
         "ToDate=" + spec.to_date.strftime("%Y.%m.%d"),
         "ForwardMode=0",
-        f"Deposit={spec.deposit}",
+        "Deposit=" + (f"{spec.deposit:.2f}".rstrip("0").rstrip(".")),
         "Currency=" + spec.currency,
         f"Leverage=1:{spec.leverage}",
         "UseLocal=1",
@@ -629,18 +632,25 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--spec", required=True, type=Path)
     build.add_argument("--ex5", required=True, type=Path)
     build.add_argument("--allow-ex5", action="append", default=[])
+    build.add_argument("--allowlist", type=Path, help="techi-ex5-allowlist/1 file (role research)")
     build.add_argument("--data-file", action="append", default=[], type=Path)
     build.add_argument("--out", required=True, type=Path)
     check = sub.add_parser("check")
     check.add_argument("package", type=Path)
     check.add_argument("--allow-ex5", action="append", default=[])
+    check.add_argument("--allowlist", type=Path, help="techi-ex5-allowlist/1 file (role research)")
     seal = sub.add_parser("seal")
     seal.add_argument("collection", type=Path)
     seal.add_argument("--package", required=True, type=Path)
     seal.add_argument("--allow-ex5", action="append", default=[])
+    seal.add_argument("--allowlist", type=Path, help="techi-ex5-allowlist/1 file (role research)")
     seal.add_argument("--out-dir", required=True, type=Path)
     args = parser.parse_args(argv)
     allow = frozenset(args.allow_ex5)
+    if args.allowlist is not None:
+        from maq_api.research import ex5_allowlist
+
+        allow |= ex5_allowlist.hashes(args.allowlist, role="research")
     try:
         if args.command == "build":
             spec = PackageSpec.model_validate(evidence._strict_json(args.spec.read_bytes(), "spec"))

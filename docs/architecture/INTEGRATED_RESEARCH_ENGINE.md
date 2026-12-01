@@ -122,7 +122,7 @@ DEMO key or `auth.json` inside the bundle, and backslash entry names.
 |---|---|---|
 | IRE-1 | `research-engine` image with the engine, backtest and protocol modules | Reproduces the recorded result digests of selected campaign trials on seen data, byte for byte |
 | IRE-2 | `research_jobs` queue and job spec schema with hold-out refusal | Schema and negative unit tests (hold-out job, unknown job type, free-form command field) |
-| IRE-3 | `ea-build` job on the EA lab image and the EX5 allow-list | Rebuilds a recorded EX5 with the same hash; network none |
+| IRE-3 | `ea-build` job on the EA lab image and the EX5 allow-list | Rebuilds a recorded EX5 with the same hash; network none. 2026-12-01: compile 0 / 0 PASS, byte-identical rebuild FAIL (MetaEditor not byte-deterministic; [evidence](../evidence/ire3/IRE3_LAB_REBUILD.json)); the wording needs an operator decision |
 | IRE-4 | Manual Windows package builder, checker and PowerShell 5.1 collector | Package checker PASS; collector lint PASS |
 | IRE-5 | `techi-research-evidence/1` specification, consumed by the A4 importer | Fixture bundles pass; every negative test in §5.3 is refused |
 | IRE-6 | Optional Wine Strategy Tester spike, non-production | PASS only on byte-identical S01 July output; otherwise recorded FAIL, and W-1 stays manual |

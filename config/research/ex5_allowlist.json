@@ -1,0 +1,39 @@
+{
+  "format": "techi-ex5-allowlist/1",
+  "note": "Reviewed list of EX5 binaries from the isolated EA lab (MetaEditor 6328, --network none). Research packages accept role research only; an execution EX5 never enters a research package. New entries only by a reviewed change (research_engine.ea_build prints the entry).",
+  "entries": [
+    {
+      "ex5_sha256": "0193e58c64d47d39f76db03dd8a868168a70887ced799e99e8809a28938d8a9e",
+      "name": "TechiScalpResearchEA.ex5",
+      "role": "research",
+      "source_rev": "techi-gold-bot 883cfa0",
+      "source_tree": null,
+      "compiler": {"metaeditor_build": 6328, "metaeditor_sha256": null, "image": null},
+      "recorded": "2026-11-27",
+      "evidence": "R6.3 research package PROVENANCE.json (built 2026-11-27T16:59:42Z, lab compile, 0 errors / 0 warnings per the Lead's compile log); used for the S01/S02 July native runs (W8). Toolchain hashes were not recorded with this compile; not rebuilt by IRE-3 yet",
+      "rebuild_verified": false
+    },
+    {
+      "ex5_sha256": "a24b3213fd7a60407bbfad6fe49456e9e5376924160e2b6c6fccdd95f6061428",
+      "name": "TechiResearchHistoryProbe.ex5",
+      "role": "research",
+      "source_rev": "techi-gold-bot 883cfa0",
+      "source_tree": null,
+      "compiler": {"metaeditor_build": 6328, "metaeditor_sha256": null, "image": null},
+      "recorded": "2026-11-27",
+      "evidence": "R6.3 research package PROVENANCE.json (history probe script, read-only)",
+      "rebuild_verified": false
+    },
+    {
+      "ex5_sha256": "11ad7e4da7ed468d2c13ff4be4c4d9ec02007594cf96b494b2ca576a5600bcaa",
+      "name": "TechiStrategyEA.ex5",
+      "role": "execution_reference",
+      "source_rev": "techi-gold-bot (lab source of 2026-11-26, Layer C)",
+      "source_tree": null,
+      "compiler": {"metaeditor_build": 6328, "metaeditor_sha256": "2fafc20ed04ccf537fb4fde6952d055c82e08dae72d7fcf32822650a7ca8861c", "image": "sha256:33b6eb90b62897a00b030be56838ab20c701951f8b2e1dd8237bd3044e745996"},
+      "recorded": "2026-11-26",
+      "evidence": "STRATEGY_EA_ACCEPTANCE.md section 4 (Layer C PASS); /srv/techi/ea-lab/out/ex5.sha256. IRE-3 rebuild target; never in a research package",
+      "rebuild_verified": false
+    }
+  ]
+}
