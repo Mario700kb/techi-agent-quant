@@ -308,10 +308,14 @@ A1 required implementation, in order:
 > implemented (MT-1 schema, MT-2 writers, MT-3 API and dashboard `/terminals`); PostgreSQL 18.7 verified, `dbroles`
 > 31/31. Not deployed. MT-4 prepared, not installed ([MT4_SECOND_TERMINAL.md](architecture/MT4_SECOND_TERMINAL.md)).
 >
+> **MT-5 (2026-12-01, development only):** per-terminal gateway configuration, independent monitors with heartbeat,
+> fail-closed identity, permissions (global AND terminal), reconciliation and attribution, opt-in recording, dashboard
+> status; verified on two isolated gateway apps. 0021 runbook: [migration-0021.md](../deploy/runbooks/migration-0021.md).
+>
 > **Open (multi-terminal):**
-> - MT-5 code: a per-terminal gateway client and monitor, the reviewed `ea-scalping` seed, EA assignment binding,
->   per-terminal kill switch;
-> - production release of 0021 (D-5), after review, with an empty first rollback window.
+> - MT-6 code: a gateway deals route with genuine deal tickets, the reviewed `ea-scalping` row, EA assignment binding,
+>   the terminal entry in a reviewed overlay;
+> - production release of 0021 (D-5): a new RC image, approval of its digest, then the runbook.
 >
 > **Operator decisions:** D-1 separate DEMO account (M-09, OD-22), D-2 host capacity, D-3 per-terminal lock
 > semantics, D-4 account risk values, D-5 production 0021, D-6 ADR, D-7 install approval, D-8 account allocation

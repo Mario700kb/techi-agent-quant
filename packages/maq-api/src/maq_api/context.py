@@ -54,6 +54,9 @@ class AppContext:
     gateway_admin: Any = field(init=False)  # services.mt5_accounts.GatewayAdmin (ADR-0018 §5)
     mt5_reconciler: Any = field(init=False)
     ea_gateway: Any = field(init=False)  # ea.gateway.EaGateway (v03.5.0 TECHI EA bridge)
+    terminals: Any = field(
+        init=False
+    )  # services.terminal_monitor.TerminalMonitors (MT-5, one per terminal)
     ea_importer: Any = field(init=False)  # ea.importer.EaImporter
     # ea.context_sender.EaContextSender: the scheduler's ContextSender for techi-ai-context/1
     ea_context_sender: Any = field(init=False)
@@ -89,6 +92,8 @@ class AppContext:
         behind_proxy: bool = False,
         binance_transport: httpx.AsyncBaseTransport | None = None,
         db_timeouts: bool = True,
+        terminal_transports: dict[str, httpx.AsyncBaseTransport] | None = None,
+        terminal_broker_factories: dict[str, Any] | None = None,
     ) -> AppContext:
         # AQ #16: server timeouts for the serving API only; host CLI commands pass db_timeouts=False.
         database = Database(
@@ -115,6 +120,16 @@ class AppContext:
             ),
         )  # fmt: skip
         context.monitor._on_change = context.bump_market
+        # MT-5: one monitor per further terminal; primary stays observed by the market monitor (no second poll)
+        from maq_api import terminal_gateways
+        from maq_api.services.terminal_monitor import TerminalMonitors
+
+        context.terminals = TerminalMonitors.build(
+            terminal_gateways.load(settings), lambda: context.monitor.snapshot,
+            poll_seconds=max(5, settings.market_poll_seconds), transports=terminal_transports,
+            broker_factories=terminal_broker_factories,
+            primary_heartbeat_max_age=max(60, 3 * settings.market_poll_seconds) if context.monitor.configured else None,
+        )  # fmt: skip
         context.binance = BinanceFeed(settings, database, recorder, transport=binance_transport,
                                       on_change=context.bump_market)  # fmt: skip
         # The commit this process runs, captured once (a later `git pull` shows up as drift).

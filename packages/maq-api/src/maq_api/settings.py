@@ -31,6 +31,8 @@
                                    Behind the proxy loopback never counts and the
                                    cloud keeps this empty (R5-D P1-3).
 ``MAQ_GATEWAY_URL``                MT5 gateway base URL (Windows). Unset: not configured.
+``MAQ_TERMINAL_GATEWAYS_FILE``    MT-5: JSON list of further terminal gateways (``terminal_gateways``); unset: primary only.
+``MAQ_TERMINAL_LEDGER_RECORDING``  ``1`` records verified terminal snapshots in the 0021 ledger. Default: off.
 ``MAQ_GATEWAY_TOKEN``              Gateway bearer token (read, never exposed). Prefer
                                    ``MAQ_GATEWAY_TOKEN_FILE`` (D-32).
 ``MAQ_GATEWAY_CA_BUNDLE``          CA/certificate file for an ``https://`` gateway.
@@ -298,6 +300,10 @@ class ApiSettings:
     # v03.5.0 TECHI EA bridge: telemetry import every N s (0 = off) and the manifest environment
     ea_import_seconds: int = 10
     ea_environment: str = "lab"
+    # MT-5 (development): extra terminal gateways (JSON file, file secrets only; unset = primary only) and the
+    # opt-in recording of verified terminal snapshots into the 0021 ledger (off: nothing is written).
+    terminal_gateways_file: str | None = None
+    terminal_ledger_recording: bool = False
     auto_migrate: bool = True
     event_retention: int = 20_000
     snapshot_retention: int = 50_000
@@ -501,6 +507,8 @@ class ApiSettings:
             background_tasks=env.get("MAQ_API_BACKGROUND", "1") != "0",
             ea_import_seconds=_int(env, "MAQ_EA_IMPORT_SECONDS", 10, 0, 3600),
             ea_environment=_choice(env, "MAQ_EA_ENVIRONMENT", "lab", ("production", "lab", "test")),
+            terminal_gateways_file=env.get("MAQ_TERMINAL_GATEWAYS_FILE") or None,
+            terminal_ledger_recording=env.get("MAQ_TERMINAL_LEDGER_RECORDING") == "1",
             auto_migrate=env.get("MAQ_API_AUTO_MIGRATE", "1") != "0",
             event_retention=_int(env, "MAQ_API_EVENT_RETENTION", 20_000, 100, 10_000_000),
             snapshot_retention=_int(env, "MAQ_API_SNAPSHOT_RETENTION", 50_000, 100, 10_000_000),

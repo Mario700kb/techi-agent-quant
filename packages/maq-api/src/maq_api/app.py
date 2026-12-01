@@ -274,6 +274,15 @@ def create_app(
                     _repeat(context.ea_importer.run_once, app_settings.ea_import_seconds)))  # fmt: skip
             if context.gateway_admin.configured:  # keep the gateway on the active DEMO account
                 tasks.append(asyncio.create_task(_repeat(context.mt5_reconciler.tick, 30)))
+            if (
+                context.terminals.monitors
+            ):  # MT-5: one independent read-only monitor per further terminal
+                tasks.append(asyncio.create_task(context.terminals.run_forever()))
+            if app_settings.terminal_ledger_recording:  # MT-5: opt-in; off = nothing is written
+                from maq_api.services.terminal_reconcile import record_all
+
+                tasks.append(asyncio.create_task(
+                    _repeat(lambda: record_all(context.database, context.terminals), 30)))  # fmt: skip
         try:
             yield
         finally:
@@ -283,6 +292,7 @@ def create_app(
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await context.monitor.close()
+            await context.terminals.close()
             await context.binance.close()
             context.analysis.shutdown()
             context.auth.close()

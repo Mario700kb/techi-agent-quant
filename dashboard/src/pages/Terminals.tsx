@@ -79,6 +79,11 @@ function TerminalPanel({ id }: { id: string }) {
             )}
           </Card>
         </Grid>
+        <Grid className="xl:grid-cols-2">
+          <MonitorCard d={d} />
+          <PermissionsCard d={d} />
+        </Grid>
+        <ReconciliationCard d={d} />
         <Card title="Positions">
           {d.positions.available ? (
             <>
@@ -120,5 +125,80 @@ function TerminalPanel({ id }: { id: string }) {
         </Card>
       </div>
     )}</QueryView>
+  );
+}
+
+function MonitorCard({ d }: { d: TerminalDetail }) {
+  const t = useT();
+  const m = d.monitor;
+  if (!m || !m.configured) {
+    return <Card title="Heartbeat and gateway"><Unavailable reason="no gateway is configured for this terminal" /></Card>;
+  }
+  const tone = m.state === "connected" ? "ok" : m.state === "stale" ? "warn" : "bad";
+  return (
+    <Card title="Heartbeat and gateway" subtitle={t("Each terminal has its own gateway client and monitor.")}>
+      <KeyValue items={[
+        [t("State"), <Badge key="s" tone={tone} title={m.detail ?? undefined}>{t(m.state)}</Badge>],
+        [t("Heartbeat"), m.heartbeat_age_seconds === null ? t("no heartbeat yet") : t("{age} s ago (limit {max} s)", { age: formatNumber(m.heartbeat_age_seconds, 0), max: m.heartbeat_max_age_seconds })],
+        [t("Gateway"), m.gateway_reachable === null ? DASH : m.gateway_reachable ? t("reachable") : t("unreachable")],
+        [t("Gateway execution"), m.gateway_execution ?? DASH],
+        [t("Observed account"), m.identity ? `${m.identity.server ?? DASH} ${m.identity.login_masked ?? ""} (${m.identity.account_kind ?? DASH})` : t("not observed")],
+        [t("Account changes seen"), m.identity_changes],
+        [t("Failures in a row"), m.consecutive_failures],
+        [t("Balance / equity"), m.account ? `${formatNumber(m.account.balance, 2)} / ${formatNumber(m.account.equity, 2)} ${m.account.currency}` : t("not available")],
+      ]} />
+      {m.detail && <p className="mt-2 text-xs text-ink-3">{m.detail}</p>}
+    </Card>
+  );
+}
+
+function PermissionsCard({ d }: { d: TerminalDetail }) {
+  const t = useT();
+  const p = d.permissions;
+  if (!p) return <Card title="Permissions"><Unavailable reason="not reported" /></Card>;
+  const flag = (v: boolean) => <Badge tone={v ? "warn" : "neutral"}>{v ? t("allowed") : t("refused")}</Badge>;
+  return (
+    <Card title="Permissions" subtitle={t("Global locks decide first; a terminal can only tighten them.")}>
+      <KeyValue items={[
+        [t("Broker writes locked (global)"), p.global.broker_writes_locked ? t("yes") : t("no")],
+        [t("Terminal kill switch"), t(p.terminal.kill_switch)],
+        [t("Terminal restrictions"), p.terminal.restrictions.length ? p.terminal.restrictions.join(", ") : t("none")],
+        [t("New orders"), flag(p.effective.new_orders === true)],
+        [t("Risk-reducing actions"), flag(p.effective.risk_reducing === true)],
+        [t("REAL"), flag(false)],
+      ]} />
+    </Card>
+  );
+}
+
+function ReconciliationCard({ d }: { d: TerminalDetail }) {
+  const t = useT();
+  const r = d.reconciliation;
+  if (!r) return null;
+  return (
+    <Card title="Reconciliation and attribution" subtitle={t("Live state against the recorded ledger. A read never records.")}>
+      <div className="grid gap-3 md:grid-cols-3 text-xs">
+        <div>
+          <p className="font-medium">{t("Open positions")}</p>
+          {r.positions.available ? <p>{t("{count} open · {attributed} attributed · {unattributed} unattributed", { count: r.positions.count, attributed: r.positions.attributed, unattributed: r.positions.unattributed })}</p> : <Unavailable reason={r.positions.reason} />}
+        </div>
+        <div>
+          <p className="font-medium">{t("Closed positions (7 days)")}</p>
+          {r.closed.available ? <p>{t("{closed} at the gateway · {in} in the ledger · {missing} not in the ledger", { closed: r.closed.gateway_closed, in: r.closed.in_ledger, missing: r.closed.not_in_ledger })}</p> : <Unavailable reason={r.closed.reason} />}
+        </div>
+        <div>
+          <p className="font-medium">{t("Deals")}</p>
+          <Unavailable reason={r.deals.reason} />
+        </div>
+      </div>
+      {r.positions.available && r.positions.items.length > 0 && (
+        <DataTable rows={r.positions.items} rowKey={(i) => i.position_id} dense columns={[
+          { key: "id", header: "Position", cell: (i) => i.position_id },
+          { key: "symbol", header: "Symbol", cell: (i) => i.symbol },
+          { key: "magic", header: "Magic", align: "right", cell: (i) => i.magic },
+          { key: "attr", header: "Attribution", wrap: true, cell: (i) => (i.attribution ? `${i.attribution.portfolio_id} · ${i.attribution.strategy_version_id.slice(0, 12)}` : t(i.unattributed_reason ?? "unattributed")) },
+        ]} />
+      )}
+    </Card>
   );
 }

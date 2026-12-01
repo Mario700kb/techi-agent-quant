@@ -1,6 +1,6 @@
 # MT-4: second MT5 terminal (`ea-scalping`), architecture and operator decisions
 
-Status: 2026-12-01, **prepared, not installed**. Nothing in this document is deployed, and no file in it is wired into
+Status: 2026-12-01, **prepared, not installed**; MT-5 monitoring implemented on development (§3). Nothing in this document is deployed, and no file in it is wired into
 `/etc/techi/compose-stack.env`. Installing the terminal is a separate operator approval (decision D-7 below).
 It depends on migration 0021 (`0021_trading_terminals`). 0021 is implemented and tested on development only, and is
 **not in production** (production stays at 0020).
@@ -86,29 +86,59 @@ networks:
   mt5eaegress: { ipam: { config: [{ subnet: "${TECHI_MT5EAEGRESS_SUBNET:?}" }] } }
 ```
 
-## 3. Code still needed before installation (MT-5; development)
+## 3. MT-5 (development, 2026-12-01): implemented with isolated development gateways
 
-1. **A gateway client per terminal in the api.** Today it reads one `MAQ_GATEWAY_URL`. Add a per-terminal client map
-   keyed by `terminal_id`, each with its own token files and CA. Nothing falls back to `primary`.
-2. **A monitor per terminal.** It writes `account_position_snapshots` and `execution_deals` through
-   `execution_ledger` (identity verified, live binding, no cross-account writes).
-3. **Seed `ea-scalping`.** A reviewed data step inserts the `trading_terminals` row with `installed = false`. It
-   becomes `installed = true` only after the install has been verified, and the binding comes after that.
-4. **Bind EA assignments to the terminal.** `ea_assignments.terminal_id`, `account_id` and `magic` are set from
-   the assignment flow. The unique live magic index already exists.
-5. **Per-terminal kill-switch file and lock view** (D-3).
-6. **Tests:** two simulated gateways, cross-terminal refusal and identity mismatch.
+**Done:**
+
+| # | Item | Where |
+|---|---|---|
+| 1 | Per-terminal gateway configuration: primary unchanged (`MAQ_GATEWAY_*`); further terminals from `MAQ_TERMINAL_GATEWAYS_FILE` (strict; token files only; no shared URL or token; restrictions only tighten) | `maq_api.terminal_gateways` |
+| 2 | One independent read-only monitor per further terminal (own client, lock, backoff); heartbeat = the last `/status` with a connected account; a missing or old heartbeat makes the terminal stale; the identity is re-confirmed after the reads; a non-DEMO account keeps nothing; primary is derived from the market monitor (no second poll) | `services.terminal_monitor` |
+| 3 | Terminal-specific position and account snapshots, recorded only with a verified identity on the live binding, and only with `MAQ_TERMINAL_LEDGER_RECORDING=1` (default off) | `services.terminal_reconcile.record_all` → `execution_ledger` |
+| 4 | Reconciliation and attribution: positions by magic against the terminal's own active EA assignments (unattributed = reason, never guessed); closed positions against the ledger; deal import reported unavailable (the gateway serves no deal tickets) | `services.terminal_reconcile` |
+| 5 | Permissions: global locks AND terminal (kill-switch file, fail closed; restrictions). Exhaustively tested: never more than the global locks | `terminal_gateways.permissions` |
+| 6 | Dashboard `/terminals`: heartbeat and gateway, permissions (global vs terminal vs effective), reconciliation and attribution | `dashboard/src/pages/Terminals.tsx` |
+| 7 | Tests on two real gateway apps backed by separate simulated terminals: independent failure, account change, REAL rejection, stale heartbeat, mismatch, cross-account refusal, explicit selection | `tests/test_terminal_monitors.py` |
+
+**Still needed before installation (MT-6):**
+1. **A gateway deals route** with genuine deal tickets (and magic), so `execution_deals` can be filled. Today
+   `/trades/closed` is position-level.
+2. **The reviewed `ea-scalping` row** (`installed = false`), added by a data step, then set to installed after a
+   verified install.
+3. **EA assignment binding:** `ea_assignments.terminal_id`, `account_id` and `magic` set from the assignment flow.
+4. **The terminal entry in a reviewed overlay.** Example below; it is not deployed.
+
+```json
+{"terminals": [{"terminal_id": "ea-scalping", "url": "https://mt5-ea:8765",
+  "token_file": "/run/secrets/techi_gateway_token_mt5ea_api", "ca_bundle": "/run/secrets/techi_mt5_ca",
+  "heartbeat_max_age_seconds": 60, "kill_switch_file": "/var/lib/techi/state/kill-ea-scalping",
+  "restrictions": ["halt_new"]}]}
+```
+
+**Measured capacity, techi-bot, 2026-12-01** (read only, one sample):
+
+| Measure | Value |
+|---|---|
+| CPU | 8 vCPU; load average 0.5 |
+| RAM | 15.6 GB total, 13.4 GB available; swap 4 GB, unused |
+| Disk | root 30 GB free of 61 GB; VG 25 GB unallocated |
+| Container memory limits today | api 1.5 GB, mt5 3 GB, postgres 1 GB, proxy 128 MB = 5.6 GB |
+| Usage in the sample | api 358 MB, mt5 471 MB (100 pids), postgres 293 MB |
+
+With `ea-scalping` at 2.5 GB, the limits total 8.1 GB of 15.6 GB, and its 1.5 CPU fit. The proposed budget is
+**1.5 CPU / 2.5 GB RAM / 384 pids / 6 GB volume**. It is to be confirmed by a 24-hour measurement after the install
+(D-2).
 
 ## 4. Remaining operator decisions
 
 | # | Decision | Options / recommendation | Blocks |
 |---|---|---|---|
 | D-1 | **A separate DEMO account for `ea-scalping`** (A0 M-09, OD-22) | A new IC Markets DEMO account on an allowlisted server (recommended), or a second broker's DEMO | binding, install |
-| D-2 | **Host capacity** | Measure the techi-bot headroom (CPU, RAM, disk for `lv_mt5_ea` of about 6 GiB). Accept the draft limits, or move the terminal to a second VM. | install |
+| D-2 | **Host capacity** | Measured 2026-12-01 (§3): 8 vCPU, 13.4 GB RAM available, VG 25 GB free. The proposed 1.5 CPU / 2.5 GB fits (limits total 8.1 of 15.6 GB). Accept it, subject to a 24-hour measurement after the install. | install |
 | D-3 | **Per-terminal lock semantics** | Recommended: the global locks stay master, plus a per-terminal kill-switch file that can only tighten. A per-terminal unlock is never possible. | MT-5 |
 | D-4 | **Account risk values** (`account_risk_limits`; the table exists, `enforced = false` by construction) | Values for per-trade risk, aggregate open risk, account drawdown and portfolio exposure (lots, positions) per account. Enforcement is a separate later decision. The AI Quant settings stay unchanged: PAPER 1 %; the EA default is 0.25 % with a 1 % maximum. | risk view values |
-| D-5 | **Production migration 0021** | Deploy 0021 on its own release after review. Keep the empty rollback window first: no bindings, deals or snapshots until it has been observed. | MT-2 writers in prod |
+| D-5 | **Production migration 0021** | Runbook: [deploy/runbooks/migration-0021.md](../../deploy/runbooks/migration-0021.md) (preflight, backup, activation, post-checks, rollback). Needs a new RC image and approval of its digest. Keep the first rollback window empty. | MT-2 writers in prod |
 | D-6 | **ADR for multi-terminal execution** | Record one gateway per terminal, explicit routing, fail closed, no implicit fallback, REAL prohibited | release |
-| D-7 | **Approval to install the second terminal** | After D-1, D-2, D-5 and MT-5: create the volume and secrets, run `mt5-ea-install`, verify, then flip `installed` | install |
+| D-7 | **Approval to install the second terminal** | After D-1, D-2, D-5 and MT-6: create the volume and secrets, run `mt5-ea-install`, verify, then flip `installed` | install |
 | D-8 | **Broker / account choice for later strategies** | Per-strategy account allocation; one active account per terminal | MT-6+ |
 | — | REAL | Remains **prohibited**. Not a pending decision: structurally representable, activation and execution refused. | — |

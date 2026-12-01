@@ -31,7 +31,7 @@ from maq_api.attribution import TERMINALS, Attribution, Environment, ExecutionSo
 from maq_api.db.models import BrokerAccount, TerminalAccountBinding, TradingTerminal
 
 IdentityStatus = Literal[
-    "verified", "mismatch", "unobserved", "unbound", "not_installed", "rejected"
+    "verified", "mismatch", "unobserved", "unbound", "not_installed", "rejected", "stale"
 ]
 PRIMARY: Final = "primary"
 
@@ -198,8 +198,41 @@ def _exposure(positions: list[Any] | None) -> dict[str, Any] | None:
             "by_symbol": {k: {n: round(v, 2) for n, v in d.items()} for k, d in sorted(by_symbol.items())}}  # fmt: skip
 
 
-def view(session: Session, snapshot: Any) -> dict[str, Any]:
-    """Every terminal: identity, binding, verification, health and exposure; the central exposure; routing rules."""
+def _health(terminal_id: str, snapshot: Any, monitors: Any) -> Any:
+    from maq_api.services.terminal_monitor import not_configured, primary_health
+
+    if monitors is not None:
+        return monitors.health(terminal_id)
+    if terminal_id == PRIMARY and snapshot is not None:
+        return primary_health(snapshot, 120)
+    return not_configured(terminal_id)
+
+
+def assess(bound: Binding | None, *, installed: bool, health: Any, now: datetime) -> IdentityCheck:
+    """MT-5 identity check over a terminal's own health. Fail closed on mismatch, stale heartbeat or no gateway."""
+    ident = health.identity or {}
+    check = verify_identity(bound, installed=installed, connected=health.state == "connected",
+                            observed_server=ident.get("server"), observed_login_masked=ident.get("login_masked"),
+                            observed_kind=ident.get("account_kind"))  # fmt: skip
+    if check.status == "verified" and not health.live(now):
+        return IdentityCheck("stale", "the terminal's heartbeat is missing or older than its limit")
+    if check.status == "unobserved" and health.state == "rejected":
+        return IdentityCheck("rejected", health.detail or "only DEMO accounts are allowed")
+    if check.status == "unobserved" and not health.configured:
+        return IdentityCheck("unobserved", "no gateway is configured for this terminal")
+    return check
+
+
+def view(
+    session: Session, snapshot: Any = None, *, monitors: Any = None, now: datetime | None = None
+) -> dict[str, Any]:
+    """Every terminal: identity, binding, verification, heartbeat, permissions and exposure; the central exposure.
+
+    ``monitors`` (``services.terminal_monitor.TerminalMonitors``) gives each terminal its own health. Without it,
+    only ``primary`` is observed, from the market monitor ``snapshot``."""
+    from maq_api import terminal_gateways
+
+    at = (now or datetime.now(UTC)).astimezone(UTC)
     terminals: list[dict[str, Any]] = []
     bindings: dict[str, Binding | None] = {}
     identities: dict[str, IdentityCheck] = {}
@@ -207,52 +240,50 @@ def view(session: Session, snapshot: Any) -> dict[str, Any]:
         lambda: {"long": 0.0, "short": 0.0, "floating": 0.0}
     )
     complete = True
+    configs = getattr(monitors, "configs", {}) if monitors is not None else {}
     for terminal in registry(session):
         terminal_id = str(terminal["terminal_id"])
-        bound = binding(session, terminal_id) if terminal["installed"] else None
-        live = terminal_id == PRIMARY and snapshot is not None
-        state = getattr(getattr(snapshot, "state", None), "value", None) if live else None
-        identity = getattr(snapshot, "identity", None) if live else None
-        check = verify_identity(bound, installed=bool(terminal["installed"]), connected=state == "connected",
-                                observed_server=getattr(identity, "server", None),
-                                observed_login_masked=getattr(identity, "login_masked", None),
-                                observed_kind=getattr(identity, "account_kind", None))  # fmt: skip
-        exposure = (
-            _exposure(getattr(snapshot, "positions", None))
-            if live and check.status == "verified"
-            else None
-        )
-        if terminal["installed"] and exposure is None:
+        installed = bool(terminal["installed"])
+        bound = binding(session, terminal_id) if installed else None
+        health = _health(terminal_id, snapshot, monitors)
+        check = assess(bound, installed=installed, health=health, now=at)
+        exposure = _exposure(health.positions) if check.status == "verified" else None
+        if installed and exposure is None:
             complete = False
         for symbol, values in ((exposure or {}).get("by_symbol") or {}).items():
             for name, value in values.items():
                 central[symbol][name] += value
         bindings[terminal_id], identities[terminal_id] = bound, check
+        monitor = health.view(at)
+        config = configs.get(terminal_id)
         terminals.append({
             **terminal,
             "binding": asdict(bound) if bound else None,
             "identity": asdict(check),
-            "health": {"connection": state, "checked_at": getattr(snapshot, "checked_at", None) if live else None,
-                       "last_ok_at": getattr(snapshot, "last_ok_at", None) if live else None,
-                       "latency_ms": getattr(snapshot, "latency_ms", None) if live else None},
+            "health": {"connection": monitor["state"] if health.configured else None, "checked_at": health.checked_at,
+                       "last_ok_at": health.last_heartbeat_at, "latency_ms": health.latency_ms},
+            "monitor": monitor,
+            "gateway": config.view() if config is not None else None,
+            "permissions": terminal_gateways.permissions(config),
             "exposure": exposure,
         })  # fmt: skip
+    installed_ids = [t["terminal_id"] for t in terminals if t["installed"]]
     try:
         implicit = resolve_route(RouteRequest(execution_source="strategy_router", strategy_version="0" * 64),
-                                 bindings=bindings, identities=identities,
-                                 installed=[t["terminal_id"] for t in terminals if t["installed"]]).terminal_id  # fmt: skip
+                                 bindings=bindings, identities=identities, installed=installed_ids).terminal_id  # fmt: skip
         implicit_refusal = None
     except RoutingRefused as error:
         implicit, implicit_refusal = None, error.code
     return {
         "terminals": terminals,
         "legacy_active_account": legacy_active_account(session),
+        "configured_gateways": sorted(configs) if monitors is not None else ([PRIMARY] if snapshot is not None else []),
         "central_exposure": {"complete": complete,
                              "by_symbol": {k: {n: round(v, 2) for n, v in d.items()} for k, d in sorted(central.items())}},
-        "routing": {"installed": [t["terminal_id"] for t in terminals if t["installed"]], "implicit_route": implicit,
-                    "implicit_refusal": implicit_refusal,
+        "routing": {"installed": installed_ids, "implicit_route": implicit, "implicit_refusal": implicit_refusal,
                     "rules": ["explicit terminal once more than one is installed", "no cross-account routes",
-                              "verified DEMO identity required", "REAL prohibited", "EA routes carry a magic number"]},
+                              "verified DEMO identity with a fresh heartbeat required", "REAL prohibited",
+                              "EA routes carry a magic number", "global locks override every terminal permission"]},
         "execution": "read only: no route here can place, change or close an order",
     }  # fmt: skip
 
@@ -275,7 +306,12 @@ CURRENT_RISK_SETTINGS: Final = {
 
 
 def detail(
-    session: Session, snapshot: Any, terminal_id: str, *, now: datetime | None = None
+    session: Session,
+    snapshot: Any,
+    terminal_id: str,
+    *,
+    now: datetime | None = None,
+    monitors: Any = None,
 ) -> dict[str, Any] | None:
     """One terminal: binding history, assignments, positions (fresh or stale), deals, performance and risk.
 
@@ -288,13 +324,24 @@ def detail(
         StrategyAssignment,
     )
     from maq_api.execution_ledger import SNAPSHOT_MAX_AGE
+    from maq_api.services.terminal_reconcile import reconcile
 
+    at = (now or datetime.now(UTC)).astimezone(UTC)
     entry = next(
-        (t for t in view(session, snapshot)["terminals"] if t["terminal_id"] == terminal_id), None
+        (
+            t
+            for t in view(session, snapshot, monitors=monitors, now=at)["terminals"]
+            if t["terminal_id"] == terminal_id
+        ),
+        None,
     )
     if entry is None:
         return None
-    at = (now or datetime.now(UTC)).astimezone(UTC)
+    health = _health(terminal_id, snapshot, monitors)
+    bound = binding(session, terminal_id) if entry["installed"] else None
+    reconciliation = reconcile(
+        session, terminal_id, health, bound, IdentityCheck(**entry["identity"]), now=at
+    )
     history = [{"account_id": b.account_id, "bound_at": b.bound_at, "unbound_at": b.unbound_at, "reason": b.reason,
                 "recorded_by": b.recorded_by}
                for b in session.scalars(select(TerminalAccountBinding).where(TerminalAccountBinding.terminal_id == terminal_id)
@@ -353,7 +400,7 @@ def detail(
                              "max_exposure_lots": limit.max_exposure_lots, "max_positions": limit.max_positions,
                              "enforced": limit.enforced, "effective_from": limit.effective_from})  # fmt: skip
     return {**entry, "binding_history": history, "assignments": {"strategy_router": router, "ea": ea},
-            "positions": positions, "deals": deals, "performance": performance,
+            "positions": positions, "deals": deals, "performance": performance, "reconciliation": reconciliation,
             "risk": {"declared_limits": risk, "declared_note": "declared only: no account limit is enforced (0021)",
                      "current_settings": CURRENT_RISK_SETTINGS},
             "execution": "read only: nothing here can place, change or close an order"}  # fmt: skip

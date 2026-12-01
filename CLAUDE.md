@@ -631,6 +631,19 @@ code reads, add it to the schema too.
     (fail closed, no fallback to `primary`). Nothing here reaches a broker.
 - Read side: `terminals.binding()` reads the live binding row only (`legacy_active_account()` is a hint, never a
   binding). `GET /terminals/{id}` and the page `/terminals` show missing data as unavailable, never as zero.
+- MT-5 (per-terminal monitoring):
+  - `terminal_gateways`: primary keeps `MAQ_GATEWAY_*`. Further terminals come only from
+    `MAQ_TERMINAL_GATEWAYS_FILE`: strict, token files only, never a URL or token shared with another terminal.
+    Restrictions only tighten.
+  - `terminal_gateways.permissions`: the global locks AND the terminal; a missing or unreadable kill-switch file means
+    halted. Never add a key that grants.
+  - `services.terminal_monitor`: one read-only monitor per further terminal. Primary is derived from the market
+    monitor; never poll its gateway twice. A heartbeat older than its limit makes the terminal `stale`, and
+    `terminals.assess` never verifies a stale, unobserved, mismatched or rejected terminal. With more than one
+    terminal configured, `TerminalMonitors.select(None)` refuses (`explicit_terminal_required`).
+  - `services.terminal_reconcile`: reads never record. Recording runs only with `MAQ_TERMINAL_LEDGER_RECORDING=1` and
+    a verified identity.
+  - The gateway serves closed positions, not deal tickets. Never derive a deal ticket from a position id.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

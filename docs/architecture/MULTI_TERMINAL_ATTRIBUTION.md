@@ -31,6 +31,15 @@ stays at schema 0020. No second MT5 terminal is installed; its architecture and 
 - **Risk:** four separate measures: per-trade risk, aggregate open risk, account drawdown and portfolio exposure
   (lots and positions), scoped per account. `enforced` is false by construction (CHECK constraint). No 0.25 % check
   is applied anywhere, so AI Quant behavior is unchanged. EA limits stay in the EA risk block.
+- **MT-5 (per-terminal monitoring):** `terminal_gateways`, `services.terminal_monitor` and
+  `services.terminal_reconcile`.
+  - One gateway configuration and one independent read-only monitor per terminal.
+  - The heartbeat limit makes a silent terminal `stale`.
+  - Identity fails closed (stale, mismatch, unavailable, REAL).
+  - Permissions = global locks AND terminal.
+  - Positions are attributed by magic; nothing is guessed.
+  - Recording is opt-in and off by default.
+  - Details: [MT4_SECOND_TERMINAL.md §3](MT4_SECOND_TERMINAL.md#3-mt-5-development-2026-12-01-implemented-with-isolated-development-gateways).
 - **Verified:** SQLite and disposable PostgreSQL 18.7 (`--pull never`): upgrade, downgrade, protected rollback,
   concurrent bindings and deals, techi_app append-only, and SQLite trigger preservation.
 

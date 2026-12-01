@@ -831,15 +831,21 @@ and immutable.
 - **Multi-terminal MT-1..MT-3** (2026-12-01): migration `0021_trading_terminals` (revision 2), `execution_ledger`,
   `GET /terminals/{id}`, and the dashboard page `/terminals`.
   - Verified on SQLite and PostgreSQL 18.7: upgrade, protected downgrade, concurrency and `dbroles` 31/31.
+- **MT-5:**
+  - per-terminal gateway configuration and independent monitors, with heartbeat and fail-closed identity;
+  - permissions = global locks AND terminal;
+  - reconciliation and attribution;
+  - dashboard status;
+  - the two MT-5 variables stay unset in production (no extra monitor, no recording).
+- **Runbook:** [deploy/runbooks/migration-0021.md](../deploy/runbooks/migration-0021.md) covers the preflight (gateway
+  check, baseline counts, 25/25 grants, rollback artifacts), the backup, a one-command activation, post-checks (31/31,
+  seed only, 0 rows elsewhere, 5-minute observation) and the rollback.
+  - The rollback runs the downgrade with the new image, then `c7c80ace`.
+  - With an empty window no override is needed; otherwise export first and pass `MAQ_ALLOW_DROP_TERMINALS=<N>`.
 - **Release preconditions:**
-  - operator decision D-5 ([MT4_SECOND_TERMINAL.md](architecture/MT4_SECOND_TERMINAL.md));
-  - a new RC image;
-  - a fresh verified backup;
-  - `dbroles apply` with 31 probes.
-- **Rollback:** v03.6.x images refuse schema 0021. A rollback runs
-  `db downgrade --to 0020_research_evidence` first; the downgrade refuses with data unless
-  `MAQ_ALLOW_DROP_TERMINALS=<count>`. Keep the first window empty: no bindings, deals or snapshots until 0021 has
-  been observed.
+  - operator decision D-5;
+  - a new RC image built once and pinned by digest;
+  - approval of that digest.
 
 ## 7. CI status
 

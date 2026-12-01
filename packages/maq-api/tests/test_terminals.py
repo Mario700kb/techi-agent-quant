@@ -113,7 +113,8 @@ def test_the_view_shows_identity_health_and_exposure(monkeypatch: pytest.MonkeyP
          "environment": "demo", "broker_name": None, "broker_server": None, "registered": True},
         {"terminal_id": "ea-scalping", "role": "ea_scalping", "label": "EA", "installed": False,
          "environment": "demo", "broker_name": None, "broker_server": None, "registered": False}])  # fmt: skip
-    data = terminals.view(None, snapshot())  # type: ignore[arg-type]
+    live = datetime(2026, 12, 1, 0, 0, 30, tzinfo=UTC)
+    data = terminals.view(None, snapshot(), now=live)  # type: ignore[arg-type]
     primary, ea = data["terminals"]
     assert primary["identity"]["status"] == "verified" and primary["exposure"]["magics"] == [
         75000101
@@ -134,12 +135,21 @@ def test_the_view_shows_identity_health_and_exposure(monkeypatch: pytest.MonkeyP
         snapshot(
             identity=SimpleNamespace(server="Other", login_masked="*****361", account_kind="demo")
         ),
+        now=live,
     )  # type: ignore[arg-type]
     assert (
         mismatch["terminals"][0]["exposure"] is None
         and mismatch["central_exposure"]["complete"] is False
     )
     assert mismatch["routing"]["implicit_refusal"] == "identity_unverified"
+    # MT-5: the same live account with a heartbeat older than its limit is stale, never verified
+    stale = terminals.view(None, snapshot(), now=datetime(2026, 12, 1, 0, 5, tzinfo=UTC))  # type: ignore[arg-type]
+    assert stale["terminals"][0]["identity"]["status"] == "stale"
+    assert (
+        stale["terminals"][0]["monitor"]["state"] == "stale"
+        and stale["terminals"][0]["exposure"] is None
+    )
+    assert stale["routing"]["implicit_refusal"] == "identity_unverified"
 
 
 def test_the_endpoint_is_read_only_and_fails_closed_without_a_live_terminal(client: Any) -> None:

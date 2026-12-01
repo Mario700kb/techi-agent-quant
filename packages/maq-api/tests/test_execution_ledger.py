@@ -242,7 +242,7 @@ def snapshot(server: str = "ICMarketsSC-Demo") -> Any:
 
 def test_the_view_is_unbound_until_a_binding_is_recorded(db: Database) -> None:
     with db.session() as s:
-        data = terminals.view(s, snapshot())
+        data = terminals.view(s, snapshot(), now=NOW)
         primary = data["terminals"][0]
         assert (
             primary["identity"]["status"] == "unbound"
@@ -251,13 +251,14 @@ def test_the_view_is_unbound_until_a_binding_is_recorded(db: Database) -> None:
         assert data["legacy_active_account"]["account_id"] == "acc-1"  # a hint, never a binding
     bind(db)
     with db.session() as s:
-        data = terminals.view(s, snapshot())
+        data = terminals.view(s, snapshot(), now=NOW)
         assert (
             data["terminals"][0]["identity"]["status"] == "verified"
             and data["routing"]["implicit_route"] == "primary"
         )
         assert (
-            terminals.view(s, snapshot("Other"))["terminals"][0]["identity"]["status"] == "mismatch"
+            terminals.view(s, snapshot("Other"), now=NOW)["terminals"][0]["identity"]["status"]
+            == "mismatch"
         )
 
 

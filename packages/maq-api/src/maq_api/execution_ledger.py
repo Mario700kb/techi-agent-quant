@@ -105,6 +105,12 @@ def bind_account(session: Session, terminal_id: str, account_id: str, *, actor: 
     if current is not None and current.account_id == account_id:
         return current
     if current is not None:
+        if (
+            _aware(current.bound_at) >= at
+        ):  # the window must be positive (ck_binding_window): refuse, never crash
+            raise LedgerRefused(
+                "binding_too_soon", "a new binding must start after the current one"
+            )
         current.unbound_at = at
         session.flush()
     event = audit.append(session, action="terminal.bind_account", target_type="terminal", target_id=terminal_id,

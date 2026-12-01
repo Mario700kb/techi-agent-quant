@@ -22,7 +22,11 @@ router = APIRouter(tags=["terminals"])
 @router.get("/terminals")
 def list_terminals(db: Db, ctx: Ctx, response: Response) -> Any:
     response.headers["Cache-Control"] = "no-store"
-    return jsonable_encoder(terminals.view(db, getattr(ctx.monitor, "snapshot", None)))
+    return jsonable_encoder(
+        terminals.view(
+            db, getattr(ctx.monitor, "snapshot", None), monitors=getattr(ctx, "terminals", None)
+        )
+    )
 
 
 TERMINAL_ID = Annotated[str, PathParam(pattern=r"^[a-z0-9][a-z0-9-]{1,31}$")]
@@ -32,7 +36,12 @@ TERMINAL_ID = Annotated[str, PathParam(pattern=r"^[a-z0-9][a-z0-9-]{1,31}$")]
 def get_terminal(db: Db, ctx: Ctx, response: Response, terminal_id: TERMINAL_ID) -> Any:
     """One terminal: binding history, assignments, positions, deals, performance and risk (genuine data only)."""
     response.headers["Cache-Control"] = "no-store"
-    data = terminals.detail(db, getattr(ctx.monitor, "snapshot", None), terminal_id)
+    data = terminals.detail(
+        db,
+        getattr(ctx.monitor, "snapshot", None),
+        terminal_id,
+        monitors=getattr(ctx, "terminals", None),
+    )
     if data is None:
         raise HTTPException(404, detail="terminal not found")
     return jsonable_encoder(data)

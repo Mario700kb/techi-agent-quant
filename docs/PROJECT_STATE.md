@@ -221,6 +221,11 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   - `GET /terminals/{id}` and the dashboard page `/terminals`; missing data is shown as unavailable;
   - account risk limits are declared only (`enforced = false`); the current risk settings are unchanged.
 - **MT-4** prepared, not installed: [MT4_SECOND_TERMINAL.md](architecture/MT4_SECOND_TERMINAL.md) (operator decisions D-1..D-8).
+- **MT-5 on development** (2026-12-01; not deployed): one gateway configuration and one independent read-only monitor per
+  terminal (primary still from the market monitor), heartbeat and disconnection tracking, fail-closed identity (stale,
+  mismatch, unavailable, REAL), permissions = global locks AND terminal, reconciliation and attribution by magic,
+  opt-in snapshot recording (off), dashboard status. Verified against two isolated gateway apps. Production migration
+  0021 runbook prepared: [deploy/runbooks/migration-0021.md](../deploy/runbooks/migration-0021.md) (not executed).
 ([PENDING §A3](PENDING.md#a3-integrated-research-engine)). A2 P0, OD-07 and the execution gates are unchanged.
 
 ### Current operator direction

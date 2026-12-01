@@ -2652,6 +2652,9 @@ export interface TerminalView {
   registered?: boolean;
   broker_name?: string | null;
   broker_server?: string | null;
+  monitor?: TerminalMonitor;
+  gateway?: { terminal_id: string; source: string; url_transport: string; heartbeat_max_age_seconds: number; kill_switch_configured: boolean; restrictions: string[] } | null;
+  permissions?: TerminalPermissions;
   binding: { terminal_id: string; account_id: string; server: string; login_masked: string | null; account_kind: string | null } | null;
   identity: { status: "verified" | "mismatch" | "unobserved" | "unbound" | "not_installed" | "rejected"; detail: string };
   health: { connection: string | null; checked_at: string | null; last_ok_at: string | null; latency_ms: number | null };
@@ -2660,6 +2663,7 @@ export interface TerminalView {
 
 export interface TerminalsView {
   terminals: TerminalView[];
+  configured_gateways?: string[];
   legacy_active_account?: { account_id: string; server: string; login_masked: string | null; account_kind: string | null } | null;
   central_exposure: { complete: boolean; by_symbol: Record<string, { long: number; short: number; floating: number }> };
   routing: { installed: string[]; implicit_route: string | null; implicit_refusal: string | null; rules: string[] };
@@ -2680,5 +2684,47 @@ export interface TerminalDetail extends TerminalView {
     declared_note: string;
     current_settings: Record<string, { source: string; default_risk_per_trade: number; max_risk_per_trade?: number; note: string }>;
   };
+  reconciliation?: TerminalReconciliation;
   execution: string;
+}
+
+export interface TerminalMonitor {
+  configured: boolean;
+  source: string;
+  state: string;
+  detail: string | null;
+  checked_at: string | null;
+  last_heartbeat_at: string | null;
+  heartbeat_age_seconds: number | null;
+  heartbeat_max_age_seconds: number;
+  gateway_reachable: boolean | null;
+  gateway_version: string | null;
+  gateway_execution: string | null;
+  latency_ms: number | null;
+  consecutive_failures: number;
+  next_retry_at: string | null;
+  identity: { server: string | null; login_masked: string | null; company: string | null; account_kind: string | null } | null;
+  identity_observed_at: string | null;
+  identity_changes: number;
+  account: { currency: string; balance: number; equity: number; margin: number } | null;
+  positions_count: number | null;
+  positions_error: string | null;
+  closed_count: number | null;
+  closed_error: string | null;
+}
+
+export interface TerminalPermissions {
+  global: Record<string, boolean>;
+  terminal: { kill_switch_halted: boolean; kill_switch: string; restrictions: string[] };
+  effective: Record<string, boolean>;
+  rule: string;
+}
+
+type Unavail = { available: false; reason: string };
+export interface TerminalReconciliation {
+  identity: string;
+  deals: Unavail;
+  positions: Unavail | { available: true; count: number; attributed: number; unattributed: number; items: Array<{ position_id: string; symbol: string; side: string; volume: number; magic: number; attribution: { execution_source: string; portfolio_id: string; strategy_version_id: string } | null; unattributed_reason: string | null }> };
+  closed: Unavail | { available: true; window_days: number; gateway_closed: number; in_ledger: number; not_in_ledger: number };
+  snapshot: { recorded: boolean; reason: string | null };
 }
