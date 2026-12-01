@@ -49,7 +49,7 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | A1 | STARTED (D3 development integrated) | D3 gateway fix (deadline 2027-03-14), then Part A | G3 (after the A2 P0 track) |
 | A2 | STARTED (partial) | P0 track: host remote access, remote management and agent privileges (M-04..M-06), off-VM backup + restore drill, hold-out boundary | G0, G1 |
 | A3 | COMPLETE (CONDITIONAL PASS) 2026-12-01, development only | Condition: IRE-1 campaign-digest reproduction waits for OD-07. Release of the IRE phases needs a deployment approval | G6 |
-| A4 | STARTED (A4-1 DONE on development 2026-12-01) | Deployment needs the OD-10 release-base decision ([RELEASE_STATUS §6g](RELEASE_STATUS.md)). The dashboard card waits for the A8 UI-4 scope (OD-26). DEMO / Live PAPER imports wait for a contract-bound source (B1/B2) | OD-10 |
+| A4 | STARTED (A4-1 DONE; UI-4 cards DONE on development) | In RC `v03.6.0-rc1` (not deployed). DEMO / Live PAPER imports wait for a contract-bound source (B1/B2) | deploy approval |
 | A5 | NOT STARTED | Methodology decisions OD-16..OD-19 | G7 |
 | A6 | NOT STARTED | Operator 2018–2023 export (after OD-06, OD-34) | G1 (OD-06), OD-34 |
 | A7 | NOT STARTED | Epoch freeze + read-only counterfactual | G8 |
@@ -284,8 +284,16 @@ A1 required implementation, in order:
 > - W8 S01/S02 are recorded as `LEGACY_UNVERIFIED`;
 > - the read-only API is in place.
 >
-> **Next executable task: the operator decides the release base (OD-10)**, then the consolidated release can be built
-> ([RELEASE_STATUS §6g](RELEASE_STATUS.md)). The dashboard card waits for the A8 UI-4 scope (OD-26).
+> **2026-12-01, OD-10 and OD-26 decided:**
+> - **UI-4 Research Dashboard:** implemented on development.
+> - **Promotion:** switched off (`promotion_disabled`).
+> - **Attribution foundation:** implemented. Migration 0021 is only a proposal
+>   ([MULTI_TERMINAL_ATTRIBUTION.md](architecture/MULTI_TERMINAL_ATTRIBUTION.md)).
+> - **Consolidated RC `v03.6.0-rc1`:** built (image `00af9808`, 0 Critical) and verified at runtime
+>   ([RELEASE_STATUS §6g](RELEASE_STATUS.md)).
+>
+> **Next executable task:** the operator's written deployment approval for `v03.6.0-rc1`, or approval of migration
+> 0021.
 
 
 Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture decision (OD-20). Design:

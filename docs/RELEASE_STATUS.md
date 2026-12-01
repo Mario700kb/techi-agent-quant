@@ -85,7 +85,7 @@ M-30 and M-08; A2b closes M-07, M-20 and M-24).
 - **Disagreement inside A0:** Agents 1 and 8 leaned towards shipping approvals and sealing earlier. Doc 09 §8.3 lists
   option (a) "approvals + sealing only" or (b) fold into v03.5.2. The A0 Lead followed Agent 2's evidence (OD-10
   `impact`).
-- **Status:** this recommendation is **not approved**.
+- **Status:** the A0 recommendation was not approved. **Operator decision 2026-12-01 (OD-10):** the consolidated release uses the deployed RC8 functionality as the compatibility baseline and integrates the accepted development changes. The migration chain 0017a → 0018 → 0019 → 0020 is kept. The Part B schema may ship, but promotion, broker writes and autonomous execution stay disabled (`MAQ_API_ENABLE_PROMOTION` unset → approvals and promotion transitions answer 403). Not deployed (§6g).
 - **Related decision:** OD-12 (OPEN) asks whether the 0.25 % default should also apply to AI-signal PAPER, which sizes
   at up to 1 % today. Part A as built covers only EA experimental PAPER assignments (C-04).
 
@@ -645,50 +645,75 @@ and locks are unchanged; hard spending limits stay OFF.
   bounded, sanitized record of the first characters around a parse failure so that a future failure can be
   diagnosed without a paid test. Both in development, for the next planned release.
 
-## 6g. Next consolidated release (prepared 2026-12-01; not built, not deployed)
+## 6g. Consolidated release candidate v03.6.0-rc1 (built 2026-12-01; NOT deployed)
 
-**Candidate content (all on `techi/development`):**
-- **A7 corrections:** the per-provider compact context `TECHI_AI_COMPACT_PROVIDERS` (`ed4c4d6`), the sanitized
-  malformed-answer diagnostics, and the Claude cache-cost correction (`41a5614`).
-- **A3 research:** the `research_jobs` queue (0019), the research job specs and the Windows package seal. The
-  research-engine and EA-lab images stay outside the API image and run only on approval.
-- **A4-1:**
-  - migration `0020_research_evidence` (append-only; `promotion_eligible` false by constraint);
-  - the importer `maq_api.research.importer` (host CLI, run as `techi_app`);
-  - the read-only routes `GET /research/evidence[/{id}[/trades]]`, `/research/legacy`, `/research/results`;
-  - the dashboard client types (no UI yet).
-- **Unchanged:** the trading locks, scheduler, prompts, fusion, models and risk parameters.
+**Decisions:**
+- **OD-10:** the deployed RC8 functionality is the compatibility baseline. The migration chain 0017a → 0018 → 0019 →
+  0020 is kept. The Part B schema ships inert, and promotion, broker writes and autonomous execution stay off.
+- **OD-26:** extended to UI-4.
 
-**Blocking decision: the base of the build (operator, OD-10).** Production runs the release line (`52ebfc2` plus
-ports, RC8 `e0df1e4`), which stops at 0017a. 0020 needs 0018 (v03.5.1 Part B) and 0019 below it.
-- **Option A, recommended: build from `techi/development`.**
-  - Development already holds the originals of the ten RC-line ports (UI-1, AQ #16, host health, A7 V3 / RC3,
-    passkeys). A parity check of those ten against development comes before the build.
-  - Development also carries v03.5.1 Part A and Part B. That is a decision on OD-10. The 0018 tables are
-    created empty and nothing activates them (`test_0018_to_0020_insert_no_row_and_activate_nothing`). Any promotion
-    still needs an explicit operator request, an approval and OD-P1.
-- **Option B: port to the release line.** Port 0018 (schema only), 0019, 0020 and the A4 and A7 commits onto the
-  release line. More porting, and the Part B code stays out.
+**Base and parity:** built from `techi/development`.
+- The ten RC-line ports (UI-1, AQ #16, host health, A7 V3 / RC3, passkeys, the RC8 tap fix) have their originals on
+  development.
+- Key symbols were checked: PG timeouts and the 60 s session-touch throttle, `MAX_PARALLEL_READS` / `database_busy`,
+  decision snapshots, host health, A7 diagnostics, passkeys. The RC8 dashboard fix reverse-applies 4/4.
 
-**Deploy runbook (when approved):**
+**Content:**
+- **A7:** the per-provider compact context `TECHI_AI_COMPACT_PROVIDERS`, the malformed-answer diagnostics and the
+  Claude cache-cost correction.
+- **A3:** the `research_jobs` queue, job specs and Windows packages (revision 2).
+- **A4-1:** migration 0020, the importer and the read-only evidence API.
+- **UI-4:** the Research page and the `/research/*` routes, including job submission, evidence import and the native
+  package workflow. Writes need OPERATE or CONFIGURE plus reauth.
+- **Attribution foundation:** `maq_api.attribution`. Migration 0021 is only a proposal.
+
+**Disabled in this release:**
+- v03.5.1 promotion (`MAQ_API_ENABLE_PROMOTION` unset: approvals and promotion transitions answer 403
+  `promotion_disabled`);
+- broker writes and autonomous DEMO (locks unchanged); REAL is prohibited;
+- research imports until `MAQ_RESEARCH_EVIDENCE_DIR` / `MAQ_RESEARCH_EX5_ALLOWLIST` are set;
+- the second MT5 terminal (declared only, not installed).
+
+**Build (clean clone, `release.py build --release v03.6.0-rc1`):**
+
+| Item | Value |
+|---|---|
+| Commit | `79889b8db40cebfb76ef0aea711e109627bb18d6` (`dirty: false`), tag `rc/v03.6.0-rc1` |
+| Image | `sha256:00af9808b3722dd973761805a1c8c491187d6d260941fdf68163de71d23fbbc6`, linux/amd64, user 10001 |
+| Archive | `techi-api-79889b8db40c-linux-amd64.tar`, 105 576 448 bytes, sha256 `fcf2f89234c925403afaf448ff41fa645b8008b3a71a17a9ebe13957ba30204c`; manifest `6529b3a6…` |
+| Location | TECHI dev build machine `~/TECHI-Dev/lab/release/v03.6.0-rc1/` (not in Git) |
+| Grype 0.121.2 | 0 Critical, 82 High (gate: Critical only; the same High count as production) |
+
+**Runtime verification of the image** (disposable PostgreSQL 18.7 and container, removed afterwards):
+- **Image contents:** modules present, including psycopg, the importer, the research routes, the attribution module
+  and the revision 2 collector.
+- **Database:** `maq-api db upgrade` reaches head 0020. `techi-dbroles apply` + `verify` as `techi_app`: 25/25.
+- **Importer inside the image, as `techi_app`:** package `ire7-s01-todate-002` registered, `a55f0b79` imported
+  (PASS / negative / native_reference), and the re-import `unchanged`.
+- **`serve` (production fail-closed settings):**
+  - PostgreSQL from `*_FILE`, KEK `kek_v1`, session key, allowed host and proxy;
+  - read-only root; started;
+  - `livez` 200; `/` and `/research` serve the dashboard, and the bundle holds the Research page;
+  - `/research/*` without a session: 401.
+  - The only error came from the missing `/app/logs` volume in the test (production mounts it).
+
+**Targeted QA:**
+- API 637 passed (research, attribution, promotion, auth, contract, migrations, `dbroles`);
+- A7 compact / cache-cost / fusion 41 passed;
+- dashboard 331 passed, tsc clean, i18n coverage clean;
+- PostgreSQL tests of 0020 and the importer (A4-1, earlier the same day).
+
+**Deploy runbook (only after a written approval for the exact digest):**
 1. Take a verified backup.
-2. Run `migrate` as the owner: 0017a → 0018 → 0019 → 0020.
-3. Run `techi-dbroles apply`, then `verify` (25 probes, research included), then `check-api`.
-4. Mount the evidence store as a dedicated owner-only volume (content-addressed; the read-only root stays).
-5. Run the 5-minute observation.
-6. Import the evidence as `techi_app`:
-   - package `ire7-s01-todate-002`, then bundle `a55f0b79`;
-   - the W8 S01/S02 archives as `LEGACY_UNVERIFIED`.
-7. Activate compact per provider by configuration (§6f).
+2. Run `migrate` as the owner: 0017a → 0020.
+3. Run `techi-dbroles apply`, `verify` and `check-api`.
+4. Mount the research store as an owner-only volume and set `MAQ_RESEARCH_EVIDENCE_DIR` / `MAQ_RESEARCH_EX5_ALLOWLIST`.
+5. Recreate the API. Keep `MAQ_API_ENABLE_PROMOTION` unset.
+6. Run the 5-minute observation.
+7. Import `a55f0b79` and the W8 legacy archives as `techi_app`.
 
-**Rollback:**
-- Fall back to the previous image (RC8). The schema stays forward-only: the RC8 start check refuses an unknown head,
-  so rollback needs a downgrade, which refuses while the evidence tables hold rows
-  (`MAQ_ALLOW_DROP_RESEARCH_EVIDENCE`). Hence the recommendation: import the evidence only after the observation
-  window.
-
-**Already verified on development:** PostgreSQL 18.7 in a disposable container, recorded in
-[A4_1_DEV_VERIFICATION.json](evidence/a4/A4_1_DEV_VERIFICATION.json).
+**Rollback:** to RC8 `6c563fe7`. It needs a schema downgrade to 0017a, which refuses while the research tables hold
+rows (`MAQ_ALLOW_DROP_RESEARCH_EVIDENCE`). Hence the order: observation first, imports afterwards.
 
 ## 7. CI status
 

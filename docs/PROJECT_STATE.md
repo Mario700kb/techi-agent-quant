@@ -199,8 +199,12 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   - migration 0020 adds append-only tables;
   - `a55f0b79` is imported, and W8 S01/S02 are recorded as `LEGACY_UNVERIFIED`;
   - the read-only API is in place.
-- A consolidated release (A7 compact corrections + research + A4-1) is prepared ([RELEASE_STATUS §6g](RELEASE_STATUS.md)).
-  Building it needs the OD-10 base decision
+- **OD-10 and OD-26 (UI-4)** decided 2026-12-01:
+  - the UI-4 Research Dashboard is on development;
+  - promotion is off by switch;
+  - attribution foundation in code; migration 0021 is only a proposal.
+- The consolidated RC **`v03.6.0-rc1`** is built (image `00af9808`, Grype 0 Critical) and verified at runtime, not
+  deployed ([RELEASE_STATUS §6g](RELEASE_STATUS.md)). The next step is the operator's deployment approval
 ([PENDING §A3](PENDING.md#a3-integrated-research-engine)). A2 P0, OD-07 and the execution gates are unchanged.
 
 ### Current operator direction

@@ -165,7 +165,7 @@ A gate opens only when the listed decisions are **recorded in writing**. Today e
 | G6 Research engine | A3 | OD-20 (**decided 2026-11-30**: Docker-first, no permanent Windows VM), OD-09, OD-22; OD-21 superseded | Capacity for research containers confirmed before volume runs. OD-20 grants no implementation approval |
 | G7 Methodology | A5, B3, B4 | OD-16, OD-17, OD-18, OD-19, OD-09 (A5); OD-15, OD-34 (B3) | No new campaign before LL-3 (OD-19 recommendation) |
 | G8 PAPER policy | A7 | OD-06, OD-07, OD-12, OD-23, OD-24 | No live PAPER change without pre-declared criteria |
-| G9 Control Center | A8 | OD-26 (**approved 2026-11-30** for offline UI-1 development and release preparation only) | Deployment of the UI-1 image needs G0 and a separate written deployment approval for the exact digest; no NPM or OD-02 dependency |
+| G9 Control Center | A8 | OD-26 (**approved 2026-11-30** for offline UI-1 development and release preparation; **extended 2026-12-01 to UI-4, the integrated Research Dashboard**, development only) | Deployment of the UI-1 image needs G0 and a separate written deployment approval for the exact digest; no NPM or OD-02 dependency |
 | G10 Campaign | each B4 campaign | Campaign approval + AI budget approval; hold-out approval (once) | Doc 16 B4 |
 | G11 DEMO execution | B5 | B2 PASS, A4, OD-22, **explicit written operator approval** | B5 is BLOCKED; autonomous DEMO is locked |
 | G12 Final | A9 close | Operator acceptance | |

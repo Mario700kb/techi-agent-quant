@@ -17,7 +17,7 @@
   "notes": [
     "A0 doc 16 proposed splitting A2 into 'A2a' and 'A2b'. This registry keeps the official id A2 and represents the split as two workstreams: 'A2 P0 continuity & security track' (= A2a, runs first) and 'A2 stabilization track' (= A2b).",
     "Dependency strings of the form 'A2:<track>' refer to one workstream of A2, not to all of A2.",
-    "OD-25 A is approved for local code and tests. OD-02 temporary local policy is approved and its production activation is deferred until centralized NPM migration completes. Other decision statuses are in DECISIONS.md.",
+    "OD-25 A is approved for local code and tests. OD-02 temporary local policy is approved and its production activation is deferred until centralized NPM migration completes. 2026-12-01: OD-10 decided (release baseline = deployed RC8 functionality as compatibility baseline, accepted development changes integrated, migration chain 0017a -> 0018 -> 0019 -> 0020 kept, Part B schema allowed with promotion, broker writes and autonomous execution disabled; not deployed). OD-26 extended to UI-4 (integrated Research Dashboard) for development. Other decision statuses are in DECISIONS.md.",
     "historical_phases preserve the original A0 id, title, classification, priority, recommended action and still_relevant value from pending_phases.json; program_phase and current_status_2026_11_28 are added by Stage 4. Exception (operator decision S4-D2, 2026-11-28): the SEC-ROT title and a0_acceptance_gate are reduced to categories; the original wording is in pending_phases.json (restricted).",
     "CLOSE_AS_SUPERSEDED is an A0 recommendation, not a closure: no program work; the closure is recorded with a pointer only after the operator decides OD-30 (and OD-31 / OD-13 / OD-14 where listed in 'decisions'). Each of these 17 entries carries closure_status = 'recommended, not accepted'. The A0 classification is unchanged.",
     "Security detail (S4-D2): security items name only the finding id, category, status and owner; detail stays in work/a0-full-system-audit/07_*, 09_*, 18_* and findings.json (restricted, local)."
@@ -556,7 +556,8 @@
         },
         {
           "name": "Read-only dashboard cards",
-          "status": "PREPARED",
+          "status": "DONE_DEV",
+          "evidence_ui4": "2026-12-01 79889b8: delivered as the A8 UI-4 Research page (see A8)",
           "evidence": "2026-12-01: read-only API and dashboard client types (dashboard/src/api: researchEvidence, researchEvidenceDetail, researchTrades, researchLegacy, researchResults); the card itself belongs to A8 UI-4 and needs its UI scope (OD-26)"
         }
       ],
@@ -814,7 +815,9 @@
           "name": "UI-4 workers/EA/learning/data/health",
           "depends_on": [
             "A4"
-          ]
+          ],
+          "status": "STARTED_PARTIAL",
+          "evidence": "2026-12-01 79889b8 (OD-26 UI-4 approval): Research page (/research) inside the dashboard: overview, backtest job queue for the Docker research engine, sealed evidence inventory and reauth import, equity / drawdown, PF / expectancy / win rate / net, trades, comparison, provenance and integrity, LEGACY_UNVERIFIED apart, native Windows package workflow (register, seal + import); engineering / financial / qualification / learning as separate statuses; Albanian texts. Backend /research/* (overview, inputs, jobs, equity, compare, packages; POST jobs, import, packages, seal). Tests: 7 API + 4 page + i18n; dashboard 331 passed. Workers / EA / data / health views of UI-4 not started"
         },
         {
           "name": "L10N message codes"
