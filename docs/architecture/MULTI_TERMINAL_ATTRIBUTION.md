@@ -1,6 +1,6 @@
 # Multi-terminal, multi-account, multi-strategy attribution
 
-Status: review done 2026-12-01; the foundation is deployed in v03.6.0-rc1 (2026-12-01). A code-level foundation is implemented (`maq_api.attribution`, no migration). The
+Status: review done 2026-12-01. The attribution foundation is deployed in v03.6.0-rc1. The terminal bindings, identity check, explicit routing and `GET /terminals` are on development (`ecdbf16`). **The migration 0021 proposal (revision 2) awaits operator approval.** A code-level foundation is implemented (`maq_api.attribution`, no migration). The
 persistent part is the **migration 0021 proposal** below: **not implemented, awaiting operator approval.** No second
 MT5 terminal is installed or activated.
 
@@ -54,56 +54,193 @@ source, the magic number where applicable, the environment and the portfolio ide
 `GET /research/evidence/{id}` returns `attribution`. For sealed evidence the terminal and account stay unknown, and
 nothing is inferred. Tests: `test_attribution.py`.
 
-## Proposal: migration 0021 (exact; NOT implemented)
+## Proposal: migration 0021 (exact; NOT implemented; revision 2, 2026-12-01)
+
+`0021_trading_terminals`, on 0020. It is **additive**, every new column is **nullable**, and no historical row is
+rewritten. The only row it writes is the seed of the existing `primary` terminal.
+
+### New tables
 
 ```sql
--- 1. terminal registry (gateway_id values become foreign keys later; 'primary' is seeded as the existing gateway)
+-- T1 terminal registry. Mutable only in label/installed/broker fields (guard); never deleted.
 CREATE TABLE trading_terminals (
-  id            varchar(32) PRIMARY KEY,                     -- 'primary', 'ea-scalping', ...
-  role          varchar(16) NOT NULL CHECK (role IN ('ai_quant', 'ea_scalping')),
-  label         varchar(64) NOT NULL,
-  broker_server varchar(128),
-  environment   varchar(8)  NOT NULL CHECK (environment IN ('demo', 'lab')),   -- 'real' only by a later ADR
-  installed     boolean     NOT NULL DEFAULT false,
-  created_at    timestamptz NOT NULL
+  id             varchar(32)  PRIMARY KEY CHECK (id ~ '^[a-z0-9][a-z0-9-]{1,31}$'),
+  role           varchar(16)  NOT NULL CHECK (role IN ('ai_quant', 'ea_scalping')),
+  label          varchar(64)  NOT NULL,
+  broker_name    varchar(64),
+  broker_server  varchar(128),
+  environment    varchar(8)   NOT NULL CHECK (environment IN ('demo', 'lab')),   -- 'real' only by a later ADR
+  service        varchar(64),                                                    -- compose service name, never a secret
+  installed      boolean      NOT NULL DEFAULT false,
+  created_at     timestamptz  NOT NULL
 );
-INSERT INTO trading_terminals VALUES ('primary', 'ai_quant', 'AI Quant MT5 gateway', NULL, 'demo', true, now());
+INSERT INTO trading_terminals (id, role, label, environment, service, installed, created_at)
+VALUES ('primary', 'ai_quant', 'AI Quant MT5 gateway', 'demo', 'mt5', true, now());
 
--- 2. which account a terminal is logged in to, over time (append-only; no credential, only the account row)
+-- T2 which account a terminal is bound to, over time. Append-only except one unbinding.
 CREATE TABLE terminal_account_bindings (
-  id          serial PRIMARY KEY,
-  terminal_id varchar(32) NOT NULL REFERENCES trading_terminals(id),
-  account_id  varchar(64) NOT NULL REFERENCES broker_accounts(id),
-  bound_at    timestamptz NOT NULL,
-  unbound_at  timestamptz,
-  recorded_by varchar(64)
-);  -- trigger terminal_account_bindings_append_only (unbound_at set once, by a guard as in 0017a)
+  id             bigserial    PRIMARY KEY,
+  terminal_id    varchar(32)  NOT NULL REFERENCES trading_terminals(id),
+  account_id     varchar(64)  NOT NULL REFERENCES broker_accounts(id),
+  bound_at       timestamptz  NOT NULL,
+  unbound_at     timestamptz,
+  reason         text         NOT NULL,
+  recorded_by    varchar(64),
+  audit_event_id integer,
+  CHECK (unbound_at IS NULL OR unbound_at > bound_at)
+);
+CREATE UNIQUE INDEX uq_binding_live_terminal ON terminal_account_bindings (terminal_id) WHERE unbound_at IS NULL;
+CREATE UNIQUE INDEX uq_binding_live_account  ON terminal_account_bindings (account_id)  WHERE unbound_at IS NULL;
+-- one live account per terminal and one live terminal per account: no cross-account routing by construction
 
--- 3. nullable attribution columns on the execution ledgers (historical rows stay NULL = unknown; never back-filled)
-ALTER TABLE ea_trades           ADD COLUMN terminal_id varchar(32) REFERENCES trading_terminals(id),
-                                ADD COLUMN account_id  varchar(64) REFERENCES broker_accounts(id),
-                                ADD COLUMN magic       bigint,
-                                ADD COLUMN environment varchar(8);
-ALTER TABLE ea_assignments      ADD COLUMN terminal_id varchar(32) REFERENCES trading_terminals(id),
-                                ADD COLUMN account_id  varchar(64) REFERENCES broker_accounts(id),
-                                ADD COLUMN magic       bigint;
-ALTER TABLE signal_paper_trades ADD COLUMN execution_source varchar(24) NOT NULL DEFAULT 'ai_signal_paper',
-                                ADD COLUMN strategy_version_id varchar(64);
-ALTER TABLE strategy_assignments ADD CONSTRAINT fk_strategy_assignments_terminal
-                                FOREIGN KEY (gateway_id) REFERENCES trading_terminals(id);
-CREATE UNIQUE INDEX uq_ea_assignments_terminal_magic ON ea_assignments (terminal_id, magic)
-  WHERE magic IS NOT NULL AND status = 'active';             -- one live magic per terminal
+-- T3 account-level risk limits (append-only; the newest row with effective_from <= now applies)
+CREATE TABLE account_risk_limits (
+  id               bigserial     PRIMARY KEY,
+  account_id       varchar(64)   NOT NULL REFERENCES broker_accounts(id),
+  max_risk_per_trade numeric(7,6) NOT NULL CHECK (max_risk_per_trade > 0 AND max_risk_per_trade <= 0.0025),
+  max_daily_loss   numeric(7,6)  NOT NULL CHECK (max_daily_loss > 0 AND max_daily_loss <= 0.05),
+  max_open_lots    numeric(12,2) NOT NULL CHECK (max_open_lots > 0),
+  max_positions    integer       NOT NULL CHECK (max_positions BETWEEN 1 AND 50),
+  effective_from   timestamptz   NOT NULL,
+  recorded_by      varchar(64),
+  created_at       timestamptz   NOT NULL
+);
+CREATE INDEX ix_account_risk_limits_account ON account_risk_limits (account_id, effective_from DESC);
+
+-- T4 account-specific orders and deals (append-only event ledgers; filled by MT-2 readers, never by AI code)
+CREATE TABLE execution_orders (
+  id                  bigserial    PRIMARY KEY,
+  terminal_id         varchar(32)  NOT NULL REFERENCES trading_terminals(id),
+  account_id          varchar(64)  NOT NULL REFERENCES broker_accounts(id),
+  client_order_id     varchar(64)  NOT NULL,
+  ticket              bigint,
+  state               varchar(16)  NOT NULL CHECK (state IN ('requested','placed','filled','cancelled','rejected','expired')),
+  symbol              varchar(32)  NOT NULL,
+  side                varchar(4)   NOT NULL CHECK (side IN ('buy','sell')),
+  volume              numeric(18,4) NOT NULL CHECK (volume > 0),
+  price               numeric(18,6),
+  magic               bigint,
+  strategy_version_id varchar(64),
+  execution_source    varchar(24)  NOT NULL CHECK (execution_source IN ('strategy_router','ea')),
+  environment         varchar(8)   NOT NULL CHECK (environment IN ('demo','lab')),
+  portfolio_id        varchar(64)  REFERENCES ea_portfolios(id),
+  event_at            timestamptz  NOT NULL,
+  raw                 jsonb        NOT NULL DEFAULT '{}',
+  UNIQUE (terminal_id, account_id, client_order_id, state)
+);
+CREATE TABLE execution_deals (
+  id                  bigserial    PRIMARY KEY,
+  terminal_id         varchar(32)  NOT NULL REFERENCES trading_terminals(id),
+  account_id          varchar(64)  NOT NULL REFERENCES broker_accounts(id),
+  ticket              bigint       NOT NULL,
+  order_ticket        bigint,
+  position_id         varchar(64),
+  symbol              varchar(32)  NOT NULL,
+  side                varchar(4)   NOT NULL CHECK (side IN ('buy','sell')),
+  entry               varchar(5)   NOT NULL CHECK (entry IN ('in','out','inout')),
+  volume              numeric(18,4) NOT NULL CHECK (volume > 0),
+  price               numeric(18,6) NOT NULL,
+  profit              numeric(18,2) NOT NULL,
+  commission          numeric(18,2) NOT NULL DEFAULT 0,
+  swap                numeric(18,2) NOT NULL DEFAULT 0,
+  magic               bigint,
+  strategy_version_id varchar(64),
+  execution_source    varchar(24)  CHECK (execution_source IN ('strategy_router','ea','manual')),
+  environment         varchar(8)   NOT NULL CHECK (environment IN ('demo','lab')),
+  portfolio_id        varchar(64)  REFERENCES ea_portfolios(id),
+  time_utc            timestamptz  NOT NULL,
+  recorded_at         timestamptz  NOT NULL,
+  raw                 jsonb        NOT NULL DEFAULT '{}',
+  UNIQUE (terminal_id, account_id, ticket)
+);
+CREATE INDEX ix_execution_deals_account_time  ON execution_deals (account_id, time_utc);
+CREATE INDEX ix_execution_deals_strategy_time ON execution_deals (strategy_version_id, time_utc);
+CREATE INDEX ix_execution_deals_magic         ON execution_deals (terminal_id, magic) WHERE magic IS NOT NULL;
+
+-- T5 positions per account over time (append-only snapshots; exposure history)
+CREATE TABLE account_position_snapshots (
+  id           bigserial     PRIMARY KEY,
+  terminal_id  varchar(32)   NOT NULL REFERENCES trading_terminals(id),
+  account_id   varchar(64)   NOT NULL REFERENCES broker_accounts(id),
+  observed_at  timestamptz   NOT NULL,
+  balance      numeric(18,2),
+  equity       numeric(18,2),
+  margin       numeric(18,2),
+  positions    jsonb         NOT NULL,          -- [{position_id, symbol, side, volume, magic, profit, swap, commission}]
+  UNIQUE (terminal_id, account_id, observed_at)
+);
+CREATE INDEX ix_account_position_snapshots ON account_position_snapshots (account_id, observed_at DESC);
 ```
 
-**Rules:**
-- **Additive and nullable.** No historical row is rewritten. The importer fills the new columns only from what a
-  source records; a value that is not recorded stays NULL.
-- **`techi-dbroles`:** `terminal_account_bindings` gets `<table>_append_only`, so the role gets SELECT/INSERT only.
-  The other new columns follow the existing grants. No new privilege.
-- **REAL:** the CHECK keeps a terminal's environment to `demo` / `lab`. REAL needs its own ADR and operator
-  decision.
-- **Sealed evidence stays unchanged.** A future native package may declare the terminal role it was built for (spec
-  field, package revision 3). The account is never part of a package.
+Append-only enforcement:
+- **Triggers:** T3, T4 and T5 carry `<table>_append_only` / `<table>_no_truncate` (`techi_factory_append_only()`).
+- **T2:** a guard refuses DELETE and any change except setting `unbound_at` once, from NULL.
+- **T1:** a guard refuses DELETE and any change of `id`, `role`, `environment` and `created_at`.
+
+### Columns on existing tables (all nullable, never back-filled)
+
+```sql
+ALTER TABLE broker_accounts      ADD COLUMN broker_company varchar(128);
+ALTER TABLE ea_trades            ADD COLUMN terminal_id varchar(32) REFERENCES trading_terminals(id),
+                                 ADD COLUMN account_id  varchar(64) REFERENCES broker_accounts(id),
+                                 ADD COLUMN magic bigint,
+                                 ADD COLUMN environment varchar(8) CHECK (environment IN ('demo','lab'));
+ALTER TABLE ea_assignments       ADD COLUMN terminal_id varchar(32) REFERENCES trading_terminals(id),
+                                 ADD COLUMN account_id  varchar(64) REFERENCES broker_accounts(id),
+                                 ADD COLUMN magic bigint;
+CREATE UNIQUE INDEX uq_ea_assignment_live_magic ON ea_assignments (terminal_id, magic)
+  WHERE magic IS NOT NULL AND status = 'active';
+ALTER TABLE signal_paper_trades  ADD COLUMN execution_source varchar(24),          -- NULL on history; new rows 'ai_signal_paper'
+                                 ADD COLUMN strategy_version_id varchar(64);
+ALTER TABLE strategy_assignments ADD CONSTRAINT fk_strategy_assignments_terminal
+                                 FOREIGN KEY (gateway_id) REFERENCES trading_terminals(id);
+```
+
+### Existing-data compatibility
+
+- **Validation first:** before the FK is added, the migration counts `strategy_assignments.gateway_id NOT IN
+  ('primary')` and refuses if any exists (production: only `primary`).
+- **Attribution stays unknown on history:** `ea_trades` (0 rows in production), `ea_assignments`, `signal_paper_trades`
+  and history in general keep NULL attribution. Readers show it as unknown (`maq_api.attribution`), never inferred.
+- **No account is bound by the migration:** binding the active DEMO account to `primary` is an MT-2 recorded act
+  (audited), not a migration default.
+- **No change to existing behavior:** no trigger on an existing table changes behavior, and the `ea_trades`
+  append-only trigger stays.
+
+### Permissions (`techi-dbroles`; no new privilege class)
+
+- **Append-only tables:** T3, T4 and T5 are detected automatically, so `techi_app` gets SELECT and INSERT only.
+- **`NO_DELETE_TABLES`** add T1 and T2. **`COLUMN_UPDATE_ONLY`** add
+  `trading_terminals(label, installed, broker_name, broker_server, service)` and
+  `terminal_account_bindings(unbound_at)`. **`OPTIONAL_TABLES`** add all five.
+- **New optional verify probes:**
+  - `execution_deals` INSERT ok, UPDATE / DELETE refused;
+  - `terminal_account_bindings` DELETE refused, `account_id` change refused;
+  - `trading_terminals` DELETE and `role` change refused.
+
+  Expected total: 25 → 31.
+
+### Rollback implications
+
+- **Image:** v03.6.x images refuse schema 0021, so a rollback first runs `db downgrade --to 0020_research_evidence`.
+- **Data guard:** the downgrade drops the five tables and the new columns. It refuses while any of them holds data
+  beyond the `primary` seed, or any new column is non-NULL, unless
+  `MAQ_ALLOW_DROP_TERMINALS=<counts>` is given (after an export).
+- **Order:** deploy and observe 0021 first; start writing bindings, deals and snapshots (MT-2) only afterwards, so the
+  first rollback window is empty.
+
+### MT-1..MT-4 scope
+
+| Step | Content | Needs |
+|---|---|---|
+| MT-1 | Migration 0021 as above; ORM models; `dbroles` lists and probes; downgrade guard; PostgreSQL 18.7 tests (seed only, refusals, unique live binding, FK validation) | 0021 approval |
+| MT-2 | Writers: audited binding of the active DEMO account to `primary` from the MT5-account activation flow; gateway reader → `account_position_snapshots` and `execution_deals` (from the monitor's positions and deals, with magic); EA importer fills `terminal_id` / `account_id` / `magic` / `environment` only from techi-ea/1; `signal_paper_trades.execution_source` on new rows; `terminals.binding()` reads T2 | MT-1 |
+| MT-3 | `GET /terminals` from T1/T2; account risk view (T3) and account deals/positions pages; central exposure from T5; the router uses `resolve_route` (explicit terminal, verified identity) when recording assignments; UI | MT-2 |
+| MT-4 | Operator decisions and infrastructure, no code: a separate DEMO account for the EA terminal (M-09, OD-22); host capacity; the `ea-scalping` container and volume; per-terminal lock semantics; account risk values; an ADR. Installing the second terminal is a separate approval | operator |
+
+The foundations already in development, without a migration: the `maq_api.attribution` vocabulary, the
+`maq_api.terminals` binding, the fail-closed identity check, `resolve_route`, and `GET /terminals` with the dashboard
+card. Their behavior stays the same when T1/T2 replace the code registry.
 
 ## Execution architecture (proposal; no change made)
 
@@ -119,42 +256,4 @@ CREATE UNIQUE INDEX uq_ea_assignments_terminal_magic ON ea_assignments (terminal
   - a separate DEMO account (A0 M-09, OD-22);
   - migration 0021.
 
-## Next implementation scope (prepared 2026-12-01; starts only after the 0021 approval)
-
-**MT-1: schema and models** (development):
-- migration `0021_trading_terminals` exactly as above: `trading_terminals` seeded with `primary`,
-  `terminal_account_bindings` (append-only guard), and nullable attribution columns on `ea_trades`, `ea_assignments`
-  and `signal_paper_trades`;
-- the FK from `strategy_assignments.gateway_id`, and the partial unique index of the live magic number per terminal;
-- the ORM models;
-- `techi-dbroles`: append-only detection, plus an optional probe for the bindings table;
-- downgrade guarded while rows exist.
-
-**MT-2: attribution writers:**
-- the EA importer fills `terminal_id`, `account_id`, `magic` and `environment` only from what the EA reports
-  (techi-ea/1), plus the terminal binding valid at the trade time;
-- `signal_paper_trades` records its execution source;
-- `maq_api.attribution` resolvers read the new columns;
-- unknown values stay NULL.
-
-**MT-3: read API and UI:**
-- `GET /terminals` (registry and bindings, masked login);
-- attribution columns in the trade, EA and evidence views;
-- the Research and Control pages show the terminal and account where they are known.
-
-**MT-4, not code: operator decisions before a second terminal:**
-- a separate DEMO account (M-09, OD-22);
-- host capacity;
-- the EA terminal's container and volume;
-- per-terminal lock semantics;
-- an ADR. Installing the `ea-scalping` terminal is a separate approval.
-
-**Acceptance (MT-1 to MT-3):**
-- 0021 inserts only the `primary` row and changes no existing row, verified on PostgreSQL 18.7;
-- RC rollback guarded;
-- `dbroles` verify passes, including the new probe;
-- historical rows stay NULL;
-- REAL is refused by CHECK;
-- no lock or execution path changes.
-
-**Effort:** about 2–3 days of development plus a consolidated release.
+The earlier MT-1..MT-4 scope is superseded by the table in the 0021 proposal (revision 2) above.
