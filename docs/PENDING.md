@@ -257,7 +257,7 @@ A1 required implementation, in order:
 >   re-collection would present a cache export as the run's report; the quality contradicts the original; and an
 >   unsealed ledger decides nothing.
 >
-> **Retry prepared, NOT authorized:** package `ire7-s01-todate-002` (revision 2, sha `1518756b`, fresh unused nonce),
+> **Retry authorized once (operator, 2026-12-01), not yet run:** package `ire7-s01-todate-002` (revision 2, sha `1518756b`, fresh unused nonce),
 > same EX5, inputs and window.
 >
 > **Fixes on development:**

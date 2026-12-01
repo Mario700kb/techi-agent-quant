@@ -191,7 +191,7 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   - the report recovered from the `.tst` cache is supplementary only. Its History Quality discrepancy (100 % vs 0 %
     real ticks) is preserved, cause not established;
   - the assessment is insufficient without a rerun;
-  - retry `ire7-s01-todate-002` (revision 2, fresh nonce) is prepared and NOT authorized.
+  - retry `ire7-s01-todate-002` (revision 2, fresh nonce) is authorized for one controlled run, not yet run; attempt 1 is an unsuccessful evidence acceptance.
 - The next executable phase is IRE-7, the operator-authorized retry
   ([PENDING §A3](PENDING.md#a3-integrated-research-engine)). A2 P0, OD-07 and the execution gates are unchanged.
 

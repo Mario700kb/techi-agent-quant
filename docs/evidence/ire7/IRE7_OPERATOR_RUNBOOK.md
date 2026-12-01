@@ -1,7 +1,8 @@
 # IRE-7: native ToDate re-test, operator runbook (manual Windows run)
 
-Status: **attempt 2 prepared 2026-12-01, NOT authorized to run.** Do not start it until the operator authorizes the
-retry. IRE-7 is accepted only after the collected native evidence has been sealed and validated by AQ.
+Status: **attempt 2 authorized by the operator (2026-12-01) for one controlled run; not yet run.** Attempt 1 is
+preserved as an unsuccessful evidence acceptance. IRE-7 is accepted only after the collected native evidence has been
+sealed and validated by AQ.
 
 - **Retry package record:** [ISSUED_002.json](ISSUED_002.json). **Spec:** [package_spec_002.json](package_spec_002.json).
 - **Attempt 1:** [ATTEMPT_001.json](ATTEMPT_001.json), package [ISSUED.json](ISSUED.json). It ran, but its evidence is
@@ -66,95 +67,181 @@ The HTML is not modified. It and the `.tst` file are supplementary attempt 1 mat
 | Changed from attempt 1 | `tester.ini` `ShutdownTerminal=1`: MT5 closes by itself after the test and the report. The collector has a `-Preflight` check, refuses while MT5 runs, and reads files with shared access. The README has the new steps |
 | Report path | `Report=reports\techi_ire7-s01-todate-002` is relative to the terminal data folder. With `/portable` that is the terminal folder, so the report is **`C:\MT5-Research\reports\techi_ire7-s01-todate-002.htm`**. The folder must exist before the test |
 
-## Exact Windows steps (PowerShell 5.1, Windows 10/11)
+## Exact operator steps, attempt 002 (authorized once by the operator, 2026-12-01)
 
-The commands assume the portable terminal is in `C:\MT5-Research`. If it is elsewhere, change `$D`. Keep everything
-from attempt 1 where it is: do not delete its evidence ZIP, report folder or run folders.
+Run every Windows command in **one** Windows PowerShell 5.1 window, in order. **STOP** and report when a step's
+expected output does not appear, when Preflight refuses, or when a required artifact is missing.
 
-1. **Unpack and verify the package** in a new folder, not inside attempt 1's folder:
-   ```powershell
-   New-Item -ItemType Directory -Force C:\TECHI\ire7-002 | Out-Null
-   cd C:\TECHI\ire7-002
-   # copy techi-package-ire7-s01-todate-002.zip here first
-   (Get-FileHash .\techi-package-ire7-s01-todate-002.zip -Algorithm SHA256).Hash
-   # must be 1518756B0A739410DC73E0CED917B338A889231322B99C7683C71A8145CE88EA
-   Unblock-File .\techi-package-ire7-s01-todate-002.zip
-   Expand-Archive .\techi-package-ire7-s01-todate-002.zip -DestinationPath .\package
-   cd .\package
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-TechiEvidence.ps1 -PackageDir . -VerifyOnly
-   ```
-   Expected: `Package ire7-s01-todate-002: 6 files verified (SHA-256).` Any `REFUSED` line: stop and report it.
-2. **Close MT5 completely.** The terminal stays logged in to the ICMarketsSC-Demo account with the **investor
-   (read-only) password**; nothing in the package logs in. The research account is not approved yet (OD-22 /
-   D-A5-04 OPEN). Do not run a DEMO execution test on this laptop at the same time (M-17).
-3. **Create the report folder and install the files:**
-   ```powershell
-   $D = 'C:\MT5-Research'
-   New-Item -ItemType Directory -Force "$D\reports", "$D\MQL5\Experts\TechiScalpResearch", "$D\MQL5\Files\techi_research" | Out-Null
-   Copy-Item .\expert\TechiScalpResearchEA.ex5 "$D\MQL5\Experts\TechiScalpResearch\TechiScalpResearchEA.ex5" -Force
-   Copy-Item .\techi_ire7-s01-todate-002.set "$D\MQL5\Profiles\Tester\techi_ire7-s01-todate-002.set"
-   Copy-Item .\files\news.json "$D\MQL5\Files\techi_research\news.json" -Force
-   ```
-   The EX5 and `news.json` are byte-identical to attempt 1, so overwriting them changes nothing.
-4. **Run the preflight**, with MT5 still closed:
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-TechiEvidence.ps1 -PackageDir . -DataDir $D -Preflight
-   ```
-   Expected: `Preflight PASS: ...` and `The report will be written to C:\MT5-Research\reports\techi_ire7-s01-todate-002.htm`.
+### 0. Dev build machine (macOS): put the package on the transfer medium
 
-   It refuses, and lists every problem, when:
-   - MT5 or a tester agent is running;
-   - the `reports` folder is missing;
-   - a report of this package already exists;
-   - the EX5, preset or `news.json` is missing or differs from the package.
+```sh
+shasum -a 256 ~/TECHI-Dev/lab/ire7/techi-package-ire7-s01-todate-002.zip
+cp ~/TECHI-Dev/lab/ire7/techi-package-ire7-s01-todate-002.zip /Volumes/<USB>/
+```
+Expected: `1518756b0a739410dc73e0ced917b338a889231322b99c7683c71a8145ce88ea`.
 
-   Do not start the test until it passes.
-5. **Start the test** only with the package configuration:
-   ```powershell
-   & "$D\terminal64.exe" /portable /config:"C:\TECHI\ire7-002\package\tester.ini"
-   ```
-   - The tester starts by itself.
-   - Change no setting: no optimization, no MQL5 Cloud, no remote agents, no input edits.
-   - Real ticks can take a long time. When the test ends, MT5 writes the report and **closes by itself**.
-   - If the journal says the result was taken from the cache and the test was not run, stop and report it.
-6. **Check the report**, after MT5 has closed:
-   ```powershell
-   Get-Process terminal64, metatester64 -ErrorAction SilentlyContinue   # must print nothing
-   Get-Item "$D\reports\techi_ire7-s01-todate-002.htm"                  # must exist
-   ```
-7. **Run the collector:**
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-TechiEvidence.ps1 -PackageDir . -DataDir $D -OutDir 'C:\TECHI\ire7-002'
-   ```
-   - It refuses while MT5 or a tester agent is still running. Wait, then run it again.
-   - If the tester agents are not under `%APPDATA%\MetaQuotes\Tester` or `C:\MT5-Research\Tester`, add
-     `-TesterRoot '<folder>'`.
-   - It takes the newest research run folder. Attempt 1's run folder stays where it is. If the collector picks the
-     wrong one, add `-RunId '<run folder name>'`.
-   - Expected: `Evidence written: C:\TECHI\ire7-002\techi-evidence-ire7-s01-todate-002.zip` and no `MISSING:` line.
-     If a `MISSING:` line appears, do not add or edit files: report it.
+### 1. Windows: variables, and MT5 must be closed
 
-## Returning the evidence to TECHI Quant
+```powershell
+$D  = 'C:\MT5-Research'                  # portable MT5 (data folder = terminal folder)
+$W  = 'C:\TECHI\ire7-002'                # attempt 002 working directory
+$A1 = 'C:\TECHI\ire7'                    # attempt 001 folder holding techi-evidence-ire7-s01-todate-001.zip
+$P  = 'C:\TECHI\ire7-001-preserved'      # attempt 001 preservation folder
+$Recovered = 'C:\<folder>\<recovered attempt 001 report>.htm'   # SET to the recovered HTML
+$U  = 'E:\'                              # transfer medium
+New-Item -ItemType Directory -Force $W | Out-Null
+Get-Process terminal64, metatester64 -ErrorAction SilentlyContinue
+```
+Expected: no output. If a process is listed, close MT5 and repeat the last line.
 
-1. **Copy two files unchanged** to the TECHI dev build machine, into `~/TECHI-Dev/lab/ire7/`. Use a USB stick or the
-   operator's usual private transfer; never a public share.
-   - `techi-evidence-ire7-s01-todate-002.zip` (attempt 2);
-   - `techi-evidence-ire7-s01-todate-001.zip` (attempt 1, as preserved);
-   - attempt 1's recovered HTML report and its `.tst` cache file, unchanged (supplementary: AQ records their SHA-256
-     and the History Quality discrepancy, never seals them as `report.htm`).
+### 2. Preserve attempt 001 (evidence ZIP, recovered HTML, original .tst cache, run folders, logs)
 
-   Send the console output of steps 1, 4, 6 and 7 with them.
-2. **AQ records attempt 1** (expected: refused, `missing_evidence`), then seals attempt 2:
-   ```sh
-   uv run python -m maq_api.research.windows_package seal ~/TECHI-Dev/lab/ire7/techi-evidence-ire7-s01-todate-001.zip \
-     --package ~/TECHI-Dev/lab/ire7/techi-package-ire7-s01-todate-001.zip \
-     --allowlist config/research/ex5_allowlist.json --out-dir ~/TECHI-Dev/lab/ire7/sealed
-   uv run python -m maq_api.research.windows_package seal ~/TECHI-Dev/lab/ire7/techi-evidence-ire7-s01-todate-002.zip \
-     --package ~/TECHI-Dev/lab/ire7/techi-package-ire7-s01-todate-002.zip \
-     --allowlist config/research/ex5_allowlist.json --out-dir ~/TECHI-Dev/lab/ire7/sealed
-   ```
-   - Each collection is bound to its own package and nonce. The seal refuses a collection under the other package.
-   - Revision 1 packages stay verifiable: the checker accepts the released revision 1 collector by its pinned SHA-256.
+```powershell
+New-Item -ItemType Directory -Force "$P\evidence", "$P\recovered", "$P\tst", "$P\agent-runs", "$P\logs" | Out-Null
+Copy-Item "$A1\techi-evidence-ire7-s01-todate-001.zip" "$P\evidence\"
+Get-ChildItem -LiteralPath (Split-Path $Recovered) -File -Filter ([IO.Path]::GetFileNameWithoutExtension($Recovered) + '*') | Copy-Item -Destination "$P\recovered\"
+$Roots = @("$D\Tester", "$env:APPDATA\MetaQuotes\Tester") | Where-Object { Test-Path $_ }
+$Tst = @(foreach ($r in $Roots) { Get-ChildItem $r -Recurse -File -Filter *.tst })
+$Tst | Select-Object FullName, Length, LastWriteTime | Export-Csv "$P\tst\ORIGINAL_PATHS.csv" -NoTypeInformation
+$i = 0; foreach ($f in $Tst) { $i++; Copy-Item $f.FullName ("$P\tst\{0:D2}_{1}" -f $i, $f.Name) }
+$Res = @(foreach ($r in $Roots) { Get-ChildItem $r -Recurse -Directory -Filter techi_research | Where-Object { $_.FullName -match '\\Agent-[^\\]+\\MQL5\\Files\\techi_research$' } })
+foreach ($t in $Res) { $a = $t.Parent.Parent.Parent; Copy-Item $t.FullName "$P\agent-runs\$($a.Name)" -Recurse; if (Test-Path "$($a.FullName)\logs") { Copy-Item "$($a.FullName)\logs" "$P\logs\$($a.Name)" -Recurse } }
+if (Test-Path "$D\Tester\logs") { Copy-Item "$D\Tester\logs" "$P\logs\tester" -Recurse }
+if (Test-Path "$D\logs") { Copy-Item "$D\logs" "$P\logs\terminal" -Recurse }
+Get-ChildItem $P -Recurse -File | Where-Object { $_.Name -ne 'SHA256-MANIFEST.txt' } | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.FullName.Substring($P.Length + 1).Replace('\', '/') } | Set-Content "$P\SHA256-MANIFEST.txt" -Encoding ASCII
+"evidence zip: $(Test-Path "$P\evidence\techi-evidence-ire7-s01-todate-001.zip")  recovered files: $((Get-ChildItem "$P\recovered").Count)  tst: $($Tst.Count)  agent research folders: $($Res.Count)"
+(Get-FileHash "$P\evidence\techi-evidence-ire7-s01-todate-001.zip").Hash
+```
+Expected: `evidence zip: True  recovered files: >=1  tst: >=1  agent research folders: >=1`, then the attempt 001 ZIP
+hash (note it). Any `False` or `0`: STOP. Nothing in attempt 001 is edited or deleted.
+
+### 3. Cache isolation (only after step 2): fresh native execution
+
+```powershell
+foreach ($f in $Tst) { Rename-Item -LiteralPath $f.FullName -NewName ($f.Name + '.ire7-001') }
+foreach ($t in $Res) { Get-ChildItem $t.FullName -Directory | ForEach-Object { Rename-Item -LiteralPath $_.FullName -NewName ($_.Name + '.ire7-001') } }
+@(foreach ($r in $Roots) { Get-ChildItem $r -Recurse -File -Filter *.tst }).Count
+```
+Expected: `0`. The originals stay in place under the `.ire7-001` suffix, and copies are in `$P`. Without a cached
+result the tester must run the test again. The terminal and agent logs are appended to by MT5, never edited.
+
+### 4. Package integrity and configuration
+
+```powershell
+Copy-Item "$U\techi-package-ire7-s01-todate-002.zip" $W
+cd $W
+(Get-FileHash .\techi-package-ire7-s01-todate-002.zip -Algorithm SHA256).Hash
+Unblock-File .\techi-package-ire7-s01-todate-002.zip
+Expand-Archive .\techi-package-ire7-s01-todate-002.zip -DestinationPath .\package
+cd .\package
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-TechiEvidence.ps1 -PackageDir . -VerifyOnly 2>&1 | Tee-Object -Append "$W\console-002.txt"
+Select-String .\tester.ini -Pattern '^(Expert|ExpertParameters|Symbol|Period|Model|ExecutionMode|Optimization|FromDate|ToDate|Deposit|Leverage|UseRemote|UseCloud|Report|ShutdownTerminal)=' | ForEach-Object { $_.Line }
+```
+Expected:
+- `1518756B0A739410DC73E0CED917B338A889231322B99C7683C71A8145CE88EA`
+- `Package ire7-s01-todate-002: 6 files verified (SHA-256).`
+- `Expert=TechiScalpResearch\TechiScalpResearchEA.ex5`, `ExpertParameters=techi_ire7-s01-todate-002.set`,
+  `Symbol=XAUUSD`, `Period=M1`, `Model=4`, `ExecutionMode=400`, `Optimization=0`, `FromDate=2026.05.11`,
+  `ToDate=2026.07.31`, `Deposit=20494.5`, `Leverage=1:500`, `UseRemote=0`, `UseCloud=0`,
+  `Report=reports\techi_ire7-s01-todate-002`, `ShutdownTerminal=1`.
+
+### 5. Install, then verify the installed EX5 and configuration
+
+```powershell
+New-Item -ItemType Directory -Force "$D\reports", "$D\MQL5\Experts\TechiScalpResearch", "$D\MQL5\Files\techi_research", "$D\MQL5\Profiles\Tester" | Out-Null
+Copy-Item .\expert\TechiScalpResearchEA.ex5 "$D\MQL5\Experts\TechiScalpResearch\TechiScalpResearchEA.ex5" -Force
+Copy-Item .\techi_ire7-s01-todate-002.set "$D\MQL5\Profiles\Tester\techi_ire7-s01-todate-002.set"
+Copy-Item .\files\news.json "$D\MQL5\Files\techi_research\news.json" -Force
+Get-FileHash "$D\MQL5\Experts\TechiScalpResearch\TechiScalpResearchEA.ex5", "$D\MQL5\Profiles\Tester\techi_ire7-s01-todate-002.set", "$D\MQL5\Files\techi_research\news.json" | ForEach-Object { $_.Hash }
+Test-Path "$D\reports\techi_ire7-s01-todate-002.htm"
+```
+Expected:
+- `0193E58C64D47D39F76DB03DD8A868168A70887CED799E99E8809A28938D8A9E` (EX5)
+- `087AFC0EC440A43DCC8B426D066EF980744FF90741B5AAA3C1D5B87F2A55463E` (preset)
+- `5682020FCA8B41350EE76B62C8B2264F331DEF651A361ED7D340353E1BE34C6F` (news.json)
+- `False` (no report of this package yet)
+
+### 6. Preflight (mandatory, MT5 closed)
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-TechiEvidence.ps1 -PackageDir . -DataDir $D -Preflight 2>&1 | Tee-Object -Append "$W\console-002.txt"
+$LASTEXITCODE
+```
+Expected: `Preflight PASS: MT5 closed; report folder C:\MT5-Research\reports exists; ...`,
+`The report will be written to C:\MT5-Research\reports\techi_ire7-s01-todate-002.htm`, then `0`.
+Any `REFUSED` or a non-zero code: STOP; do not start MT5.
+
+### 7. Native Strategy Tester run (automatic report and shutdown)
+
+```powershell
+$T0 = Get-Date
+Start-Process -FilePath "$D\terminal64.exe" -ArgumentList '/portable', '/config:C:\TECHI\ire7-002\package\tester.ini' -Wait
+"started $T0  ended $(Get-Date)"
+```
+Expected: MT5 opens, and the Strategy Tester starts by itself with real ticks. Change nothing. When the test ends, MT5
+writes the report and closes by itself, and the command returns.
+
+### 8. Verify the fresh execution and the report
+
+```powershell
+Get-Process terminal64, metatester64 -ErrorAction SilentlyContinue
+$R = Get-Item "$D\reports\techi_ire7-s01-todate-002.htm"; "report newer than start: $($R.LastWriteTime -gt $T0)"
+$New = @(foreach ($r in $Roots) { Get-ChildItem $r -Recurse -Directory -Filter techi_research | Where-Object { $_.FullName -match '\\Agent-[^\\]+\\MQL5\\Files\\techi_research$' } | ForEach-Object { Get-ChildItem $_.FullName -Directory | Where-Object { $_.CreationTime -gt $T0 } } })
+$New | ForEach-Object { $_.FullName }
+$Run = $New[0].Name; "run id: $Run"
+Select-String -Path $R.FullName -Pattern 'History Quality', 'real ticks' | Select-Object -First 4 | ForEach-Object { $_.Line.Trim() } | Tee-Object -Append "$W\console-002.txt"
+```
+Expected:
+- no process listed (if one is, wait and repeat the first line);
+- `report newer than start: True`;
+- exactly **one** new run folder, then `run id: <name>`;
+- the report's History Quality / real-ticks line(s), recorded as found. A value below 100 % is reported, not a stop.
+
+A missing report, no new run folder or more than one: STOP. With no new run folder, the EA did not run, which
+means a cached result.
+
+### 9. Evidence collection
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-TechiEvidence.ps1 -PackageDir . -DataDir $D -RunId $Run -OutDir $W 2>&1 | Tee-Object -Append "$W\console-002.txt"
+$LASTEXITCODE
+(Get-FileHash "$W\techi-evidence-ire7-s01-todate-002.zip").Hash
+```
+Expected: `Package ire7-s01-todate-002: 6 files verified (SHA-256).`,
+`Evidence written: C:\TECHI\ire7-002\techi-evidence-ire7-s01-todate-002.zip`, **no** `MISSING:` line, `0`, then the
+ZIP hash (note it). A `MISSING:` or `REFUSED` line: STOP, keep the ZIP unchanged and report it.
+
+### 10. Transfer
+
+Windows:
+```powershell
+Copy-Item "$W\techi-evidence-ire7-s01-todate-002.zip", "$W\console-002.txt" $U
+Copy-Item $P "$U\ire7-001-preserved" -Recurse
+```
+Dev build machine (macOS):
+```sh
+mkdir -p ~/TECHI-Dev/lab/ire7/attempt-002
+cp /Volumes/<USB>/techi-evidence-ire7-s01-todate-002.zip /Volumes/<USB>/console-002.txt ~/TECHI-Dev/lab/ire7/attempt-002/
+cp -R /Volumes/<USB>/ire7-001-preserved ~/TECHI-Dev/lab/ire7/attempt-001
+shasum -a 256 ~/TECHI-Dev/lab/ire7/attempt-002/techi-evidence-ire7-s01-todate-002.zip
+(cd ~/TECHI-Dev/lab/ire7/attempt-001 && shasum -a 256 -c SHA256-MANIFEST.txt)
+```
+Expected: the same ZIP hash as in step 9; every manifest line `OK`. AQ then records the attempt 001 seal result,
+seals attempt 002, and hashes the recovered HTML and the `.tst` files.
+
+### 11. AQ seal (dev build machine)
+
+```sh
+uv run python -m maq_api.research.windows_package seal ~/TECHI-Dev/lab/ire7/attempt-001/evidence/techi-evidence-ire7-s01-todate-001.zip \
+  --package ~/TECHI-Dev/lab/ire7/techi-package-ire7-s01-todate-001.zip \
+  --allowlist config/research/ex5_allowlist.json --out-dir ~/TECHI-Dev/lab/ire7/sealed
+uv run python -m maq_api.research.windows_package seal ~/TECHI-Dev/lab/ire7/attempt-002/techi-evidence-ire7-s01-todate-002.zip \
+  --package ~/TECHI-Dev/lab/ire7/techi-package-ire7-s01-todate-002.zip \
+  --allowlist config/research/ex5_allowlist.json --out-dir ~/TECHI-Dev/lab/ire7/sealed
+```
+- **Attempt 001:** expected refused, `missing_evidence: report.htm`. The result is recorded.
+- **Attempt 002:** expected sealed.
+- Each collection is bound to its own package and nonce.
 
 ## Expected results and acceptance criteria (attempt 2)
 

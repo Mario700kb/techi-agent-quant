@@ -491,7 +491,7 @@
         {
           "name": "IRE-7 EA-LAB ToDate re-test (one manual native run)",
           "status": "PREPARED",
-          "evidence": "2026-12-01: attempt 1 (package ire7-s01-todate-001, sha 9d19c858, EX5 0193e58c) run by the operator on build 6328; evidence ZIP incomplete (report.htm missing: reports folder absent), preserved; report later recovered from the .tst cache, supplementary only; History Quality discrepancy preserved (original display 100% vs recovered report 0% real ticks, cause not established); assessment: insufficient for IRE-7 without a rerun (docs/evidence/ire7/ATTEMPT_001.json). Retry ire7-s01-todate-002 (revision 2, sha 1518756b, fresh unused nonce) prepared, NOT authorized to run. Collector and runbook fixed (preflight, reports folder, MT5-running refusal, shared reads, ShutdownTerminal=1)",
+          "evidence": "2026-12-01: attempt 1 (package ire7-s01-todate-001, sha 9d19c858, EX5 0193e58c) run by the operator on build 6328; evidence ZIP incomplete (report.htm missing: reports folder absent), preserved; report later recovered from the .tst cache, supplementary only; History Quality discrepancy preserved (original display 100% vs recovered report 0% real ticks, cause not established); assessment: insufficient for IRE-7 without a rerun (docs/evidence/ire7/ATTEMPT_001.json). Retry ire7-s01-todate-002 (revision 2, sha 1518756b, fresh unused nonce) authorized by the operator for one controlled native run (not yet run); attempt 1 recorded as unsuccessful evidence acceptance. Collector and runbook fixed (preflight, reports folder, MT5-running refusal, shared reads, ShutdownTerminal=1)",
           "next": true
         }
       ],

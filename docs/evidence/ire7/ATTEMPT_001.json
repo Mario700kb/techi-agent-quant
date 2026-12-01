@@ -42,7 +42,7 @@
     "sha256": null,
     "expected_seal_result": "refused: missing_evidence (report.htm). It is kept and recorded as attempt 1; it is never completed, edited or merged with the retry evidence"
   },
-  "outcome": "incomplete; IRE-7 not accepted; recovered report recorded as supplementary; retry ire7-s01-todate-002 prepared, not authorized",
+  "outcome": "unsuccessful evidence acceptance (operator decision 2026-12-01, accepting 7b91c97); preserved; recovered report supplementary only; retry ire7-s01-todate-002 authorized once",
   "recovered_report": {
     "origin": "operator export from the native Strategy Tester .tst cache of attempt 1, after the run; not written by the run through tester.ini Report=",
     "operator_statement": "all financial metrics, trade counts, bars, ticks and OnTester results match the original run",
