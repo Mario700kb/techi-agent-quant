@@ -17,7 +17,7 @@ from collections.abc import Iterable
 from typing import Any
 from urllib.parse import urlsplit
 
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -114,3 +114,56 @@ def with_proxy_trust(app: Any, trusted_proxies: Iterable[str]) -> Any:
     if not trusted:
         return app
     return ProxyHeadersMiddleware(app, trusted_hosts=trusted)
+
+
+class UploadSizeLimit:
+    """Refuse an oversized request body on the listed path prefixes BEFORE the application parses it (413).
+
+    Checks ``Content-Length`` and also counts the streamed bytes (a chunked body cannot pass the limit). Other paths
+    are untouched (no behaviour change for the rest of the API)."""
+
+    def __init__(self, app: ASGIApp, *, limits: Iterable[tuple[str, int]]) -> None:
+        self.app = app
+        self.limits = tuple(limits)
+
+    def _limit(self, path: str) -> int | None:
+        for prefix, limit in self.limits:
+            if path.startswith(prefix):
+                return limit
+        return None
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        limit = self._limit(str(scope.get("path", ""))) if scope["type"] == "http" else None
+        if limit is None:
+            await self.app(scope, receive, send)
+            return
+        declared = _headers(scope).get("content-length")
+        if declared is not None and (not declared.isdigit() or int(declared) > limit):
+            await _reject(send, 413, "upload_too_large")
+            return
+        seen = 0
+        started = False
+
+        async def counted() -> Message:
+            nonlocal seen
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > limit:
+                    raise _TooLarge
+            return message
+
+        async def tracked(message: Message) -> None:
+            nonlocal started
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+
+        try:
+            await self.app(scope, counted, tracked)
+        except _TooLarge:
+            if not started:
+                await _reject(send, 413, "upload_too_large")
+
+
+class _TooLarge(Exception):
+    pass

@@ -15,7 +15,7 @@ Writes:
 * ``POST /research/packages`` (CONFIGURE + reauth)              register an issued package (re-checked, stored)
 * ``POST /research/packages/{id}/seal`` (CONFIGURE + reauth)    seal the operator's collection, then import
 
-Uploads are base64 in JSON (at most 64 MiB decoded). Every import goes through ``maq_api.research.importer``: the
+Uploads are base64 in JSON (at most 32 MiB decoded; the body limit applies before parsing). Every import goes through ``maq_api.research.importer``: the
 evidence contract, the hold-out and the allow-list are never relaxed here. Nothing here touches a broker, a lock or
 the promotion chain; evidence is a record, never a permission.
 """
@@ -53,7 +53,17 @@ from maq_api.status import EventCategory, Severity
 router = APIRouter(tags=["research"])
 
 NOTICE: Final = "record only: evidence is never a promotion, PAPER or DEMO permission; financial verdicts are not qualifications"
-MAX_UPLOAD: Final = 64 * 1024 * 1024
+MAX_UPLOAD: Final = (
+    32 * 1024 * 1024
+)  # decoded bytes (a native collection holds logs of up to 32 MiB in total)
+MAX_BODY: Final = (
+    MAX_UPLOAD * 4 // 3 + 64 * 1024
+)  # base64 + JSON envelope, enforced before parsing (web_security)
+#: The upload routes and their request-body limit (UploadSizeLimit). Every other route keeps its behaviour.
+UPLOAD_ROUTE_LIMITS: Final = (
+    ("/api/v1/research/evidence/import", MAX_BODY),
+    ("/api/v1/research/packages", MAX_BODY),
+)
 SHA = Annotated[str, PathParam(pattern=r"^[0-9a-f]{64}$")]
 JOB_ID = Annotated[str, PathParam(pattern=r"^[A-Za-z0-9-]{1,64}$")]
 PACKAGE_ID = Annotated[str, PathParam(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
@@ -84,7 +94,7 @@ def _allowlist(ctx: Ctx) -> frozenset[str]:
 
 def _decode(content: str) -> bytes:
     if len(content) > MAX_UPLOAD * 4 // 3 + 8:
-        raise HTTPException(413, detail="the file exceeds 64 MiB")
+        raise HTTPException(413, detail="the file exceeds 32 MiB")
     try:
         return base64.b64decode(content, validate=True)
     except (binascii.Error, ValueError) as error:

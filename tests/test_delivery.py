@@ -145,3 +145,49 @@ def test_api_stack_keys_recreate_only_the_api_and_render_as_the_api_variable() -
     after = before.replace('"0"', '"1"')
     assert deploy.unexpected_changes(before, after, None, {"TECHI_AI_PROMPT_CACHE": "1"}) == []
     assert deploy.unexpected_changes(before, after, None, {"TECHI_AI_COMPACT_CONTEXT": "1"}) != []
+
+
+def test_a_reviewed_overlay_may_add_only_its_own_keys(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys = deploy.REVIEWED_OVERLAYS["compose.onprem.research.yaml"]
+    before = "services:\n  api:\n    environment:\n      MAQ_API_X: a\n"
+    after = before + "      MAQ_RESEARCH_EVIDENCE_DIR: /var/lib/techi/state/research-evidence\n"
+    assert deploy.unexpected_changes(before, after, None, {}, keys) == []
+    assert (
+        deploy.unexpected_changes(before, after + "    volumes:\n      - /:/host\n", None, {}, keys)
+        != []
+    )
+    assert (
+        deploy.unexpected_changes(before, after, None, {}) != []
+    )  # without the overlay it is a surprise
+    (tmp_path / "stack.env").write_text(
+        'TECHI_COMPOSE_OVERLAYS="compose.onprem.yaml"\nTECHI_EXTRA_ENV_FILES=""\n'
+    )
+    (tmp_path / "techi.env").write_text(f"TECHI_API_IMAGE={OLD}\n")
+    monkeypatch.setattr(deploy, "STACK_ENV", tmp_path / "stack.env")
+    monkeypatch.setattr(deploy, "ENV", tmp_path / "techi.env")
+    monkeypatch.setattr(deploy, "TECHI", tmp_path)
+    ns = {"label": "a4-store", "api_image": None, "set": [], "migrate": False, "execute": False}
+    with pytest.raises(deploy.Refused, match="not a reviewed overlay"):
+        deploy.apply(argparse.Namespace(**ns, add_overlay="compose.onprem.evil.yaml"))
+    with pytest.raises(deploy.Refused, match="not installed"):
+        deploy.apply(argparse.Namespace(**ns, add_overlay="compose.onprem.research.yaml"))
+    (tmp_path / "compose.onprem.research.yaml").write_text("services: {}\n")
+    lines: list[str] = []
+    assert (
+        deploy.apply(
+            argparse.Namespace(**ns, add_overlay="compose.onprem.research.yaml"), out=lines.append
+        )
+        == 0
+    )
+    text = "\n".join(lines)
+    assert "overlay: add compose.onprem.research.yaml" in text and "recreate: api (" in text
+    assert (
+        "compose.onprem.research.yaml" not in (tmp_path / "stack.env").read_text()
+    )  # a dry run changes nothing
+    (tmp_path / "stack.env").write_text(
+        'TECHI_COMPOSE_OVERLAYS="compose.onprem.yaml compose.onprem.research.yaml"\nTECHI_EXTRA_ENV_FILES=""\n'
+    )
+    with pytest.raises(deploy.Refused, match="already part of the stack"):
+        deploy.apply(argparse.Namespace(**ns, add_overlay="compose.onprem.research.yaml"))

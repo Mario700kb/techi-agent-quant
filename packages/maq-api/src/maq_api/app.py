@@ -52,12 +52,13 @@ from maq_api.routes import (
     system,
     trading,
 )
+from maq_api.routes import research as research_routes
 from maq_api.routes.deps import authorize
 from maq_api.security.auth import AuthError
 from maq_api.services.analysis import AgentFactory
 from maq_api.services.market import BrokerFactory
 from maq_api.settings import ApiSettings
-from maq_api.web_security import HostOriginGuard
+from maq_api.web_security import HostOriginGuard, UploadSizeLimit
 from maq_core.safety import add_refusal_listener
 
 log = logging.getLogger(__name__)
@@ -313,6 +314,8 @@ def create_app(
         allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key"],
         allow_credentials=False,
     )
+    # A4 / UI-4: research uploads (base64 in JSON) are bounded before parsing; no other route is limited here.
+    app.add_middleware(UploadSizeLimit, limits=research_routes.UPLOAD_ROUTE_LIMITS)
     # B3: Host allowlist and Origin check on every non-GET (ADR-0015 §4).
     app.add_middleware(
         HostOriginGuard,

@@ -1,0 +1,13 @@
+# A4 / UI-4 research evidence storage (reviewed overlay, 2026-12-01).
+#
+# Enables the dashboard's evidence and package uploads. Adds two environment variables to the api, nothing else:
+# - the store lives INSIDE the existing api_state volume (persistent across api recreation, owned by 10001,
+#   archived by every backup through the state-snapshot service): no new volume, no host path, no Docker socket,
+#   no access to the MT5 volume or to any credential;
+# - the EX5 allow-list is the reviewed file shipped in the image (immutable with the release).
+# Add it with: techi-deploy apply --label <label> --add-overlay compose.onprem.research.yaml [--api-image ...]
+services:
+  api:
+    environment:
+      MAQ_RESEARCH_EVIDENCE_DIR: /var/lib/techi/state/research-evidence
+      MAQ_RESEARCH_EX5_ALLOWLIST: /app/config/research/ex5_allowlist.json

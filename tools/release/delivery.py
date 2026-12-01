@@ -104,7 +104,8 @@ AREA_SUITES: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
       API_TESTS + "test_research_windows_package.py",
       API_TESTS + "test_research_engine_ea_build.py", API_TESTS + "test_research_importer.py",
       API_TESTS + "test_research_importer_postgres.py",
-      API_TESTS + "test_research_dashboard_api.py", API_TESTS + "test_attribution.py")),
+      API_TESTS + "test_research_dashboard_api.py", API_TESTS + "test_attribution.py",
+      API_TESTS + "test_research_store.py", API_TESTS + "test_research_upload_real.py")),
 ]  # fmt: skip
 
 

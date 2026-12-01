@@ -31,6 +31,7 @@ import json
 import os
 import re
 import secrets
+import stat
 import sys
 import zipfile
 from collections.abc import Mapping
@@ -75,34 +76,89 @@ class Outcome:
 
 
 # ---------------------------------------------------------------------------- content-addressed store
+MAX_STORED_BYTES: Final = 64 * 1024 * 1024
+_NOFOLLOW: Final = getattr(os, "O_NOFOLLOW", 0)
+
+
 class EvidenceStore:
-    """Raw files under ``<root>/<kind>/<aa>/<sha256>.zip``: written once (no overwrite), verified on read."""
+    """Raw files under ``<root>/<kind>/<aa>/<sha256>.zip``: written once, never replaced, verified on every read.
+
+    Safety: the reference is a fixed pattern (no caller path reaches the filesystem); the root, the kind and fan-out
+    directories and the files must be real directories / regular files (a symlink anywhere is refused); files are
+    opened with ``O_NOFOLLOW``; a write goes to a private temporary file (``O_EXCL``) and is published with
+    ``link`` (atomic, refuses to replace); stored files are 0440, directories 0750. Nothing is ever extracted."""
 
     def __init__(self, root: Path) -> None:
+        if not root.is_absolute():
+            raise ImportRefused("invalid_store_root", "the evidence store must be an absolute path")
         self.root = root
 
+    def _real_dir(self, path: Path, *, create: bool) -> None:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            if not create:
+                raise
+            path.mkdir(mode=0o750)
+            info = path.lstat()
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            raise ImportRefused("store_unsafe", f"{path.name} is not a real directory")
+
+    def _dirs(self, ref: str, *, create: bool) -> Path:
+        kind, fan, _ = ref.split("/")
+        self._real_dir(self.root, create=create)
+        self._real_dir(self.root / kind, create=create)
+        self._real_dir(self.root / kind / fan, create=create)
+        return self.root / ref
+
+    def _read(self, target: Path, ref: str) -> bytes:
+        try:
+            fd = os.open(target, os.O_RDONLY | _NOFOLLOW)
+        except FileNotFoundError:
+            raise
+        except OSError as error:  # ELOOP: a symlink in place of the file
+            raise ImportRefused("store_unsafe", ref) from error
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_STORED_BYTES:
+                raise ImportRefused("store_unsafe", ref)
+            with os.fdopen(fd, "rb", closefd=False) as handle:
+                data = handle.read(MAX_STORED_BYTES + 1)
+        except OSError as error:  # ELOOP: a symlink in place of the file
+            raise ImportRefused("store_unsafe", ref) from error
+        finally:
+            os.close(fd)
+        if sha256(data) != ref.rsplit("/", 1)[1].removesuffix(".zip"):
+            raise ImportRefused("store_corrupt", ref)
+        return data
+
     def put(self, kind: str, data: bytes) -> str:
+        if len(data) > MAX_STORED_BYTES:
+            raise ImportRefused("too_large")
         digest = sha256(data)
         ref = f"{kind}/{digest[:2]}/{digest}.zip"
         if not _REF.fullmatch(ref):
             raise ImportRefused("invalid_store_kind", kind)
-        target = self.root / ref
-        if target.exists():
-            if sha256(target.read_bytes()) != digest:
-                raise ImportRefused("store_corrupt", ref)
+        target = self._dirs(ref, create=True)
+        if os.path.lexists(target):
+            self._read(target, ref)  # an existing file must be the same bytes (and a real file)
             return ref
-        target.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
         temporary = target.with_name(f".{digest}.{os.getpid()}.{secrets.token_hex(8)}.tmp")
-        with open(temporary, "xb") as handle:
-            handle.write(data)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(temporary, 0o440)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o600)
         try:
-            os.link(temporary, target)  # never replaces an existing file
+            with os.fdopen(fd, "wb", closefd=False) as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.fchmod(fd, 0o440)
+        finally:
+            os.close(fd)
+        try:
+            os.link(
+                temporary, target, follow_symlinks=False
+            )  # atomic publish; never replaces an existing file
         except FileExistsError:
-            if sha256(target.read_bytes()) != digest:
-                raise ImportRefused("store_corrupt", ref) from None
+            self._read(target, ref)
         finally:
             temporary.unlink()
         return ref
@@ -110,10 +166,35 @@ class EvidenceStore:
     def get(self, ref: str) -> bytes:
         if not _REF.fullmatch(ref):
             raise ImportRefused("invalid_store_ref", ref)
-        data = (self.root / ref).read_bytes()
-        if sha256(data) != ref.rsplit("/", 1)[1].removesuffix(".zip"):
-            raise ImportRefused("store_corrupt", ref)
-        return data
+        try:
+            target = self._dirs(ref, create=False)
+        except FileNotFoundError as error:
+            raise ImportRefused("store_missing", ref) from error
+        try:
+            return self._read(target, ref)
+        except FileNotFoundError as error:
+            raise ImportRefused("store_missing", ref) from error
+
+
+def verify_store(session: Session, store: EvidenceStore) -> dict[str, Any]:
+    """Every stored reference the database names is present, a real file and the bytes of its sha256 (read only).
+
+    Run after a restore (database + state snapshot) or on demand; never repairs anything."""
+    refs: list[tuple[str, str]] = [
+        (r.evidence_id, r.storage_ref) for r in session.scalars(select(ResearchEvidence))
+    ]
+    refs += [(r.id, r.storage_ref) for r in session.scalars(select(ResearchLegacyEvidence))]
+    refs += [
+        (r.package_id, package_ref(r.package_sha256))
+        for r in session.scalars(select(ResearchPackageIssue))
+    ]
+    problems: list[dict[str, str]] = []
+    for key, ref in refs:
+        try:
+            store.get(ref)
+        except ImportRefused as error:
+            problems.append({"key": key, "ref": ref, "code": error.code})
+    return {"checked": len(refs), "ok": len(refs) - len(problems), "problems": problems}
 
 
 # ---------------------------------------------------------------------------- verdicts
@@ -450,6 +531,10 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("package").add_argument("path", type=Path)
     sub.add_parser("import").add_argument("path", type=Path)
+    sub.add_parser(
+        "verify-store",
+        help="every stored reference present and intact (read only; after a restore)",
+    )
     legacy = sub.add_parser("legacy")
     legacy.add_argument("path", type=Path)
     legacy.add_argument("--label", required=True)
@@ -463,7 +548,11 @@ def main(argv: list[str] | None = None) -> int:
     database = Database(args.database_url)
     try:
         with database.session() as session:
-            data = args.path.read_bytes()
+            data = args.path.read_bytes() if args.command != "verify-store" else b""
+            if args.command == "verify-store":
+                report = verify_store(session, store)
+                print(json.dumps(report, indent=1))
+                return 0 if not report["problems"] else 3
             if args.command == "package":
                 outcome = register_package(session, data, ex5_allowlist=allow, actor=args.actor)
             elif args.command == "import":

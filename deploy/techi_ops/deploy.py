@@ -2,6 +2,7 @@
 
     techi-deploy apply --label a7-rc8 --api-image sha256:<digest> [--migrate] [--execute]
     techi-deploy apply --label cfg-1 --set MAQ_API_PASSKEYS=0 [--execute]        # configuration only, no image
+    techi-deploy apply --label a4-store --add-overlay compose.onprem.research.yaml [--execute]   # reviewed overlay
     techi-deploy observe [--minutes 5]
 
 Host tool, standard library only. Steps (each refuses on failure; nothing after a refusal runs):
@@ -45,6 +46,10 @@ API_STACK_KEYS = {
 }
 APP_PASSWORD_FILE = "/etc/techi/secrets/techi_db_app_password"  # noqa: S105 - a path, not a secret
 SECRET_WORDS = ("PASSWORD", "SECRET", "TOKEN", "KEY_FILE", "SESSION_KEY")
+# Reviewed overlays techi-deploy may add, with the only rendered lines each may introduce (api environment keys).
+REVIEWED_OVERLAYS = {
+    "compose.onprem.research.yaml": ("MAQ_RESEARCH_EVIDENCE_DIR", "MAQ_RESEARCH_EX5_ALLOWLIST"),
+}
 Runner = Callable[[Sequence[str]], Result]
 
 
@@ -105,7 +110,11 @@ def new_env(current: str, image: str | None, sets: dict[str, str]) -> str:
 
 
 def unexpected_changes(
-    before: str, after: str, image: str | None, sets: dict[str, str]
+    before: str,
+    after: str,
+    image: str | None,
+    sets: dict[str, str],
+    overlay_keys: Sequence[str] = (),
 ) -> list[str]:
     """Rendered-config lines that changed for any other reason than the requested image / keys."""
     diff = difflib.unified_diff(before.splitlines(), after.splitlines(), n=0, lineterm="")
@@ -116,7 +125,7 @@ def unexpected_changes(
     def expected(line: str) -> bool:
         if image and line == f"image: {image}":
             return True
-        names = [API_STACK_KEYS.get(k, k) for k in sets]
+        names = [API_STACK_KEYS.get(k, k) for k in sets] + list(overlay_keys)
         return any(line.startswith((f"{k}:", f"{k}=")) for k in names)
 
     return [line for line in changed if not expected(line)]
@@ -148,16 +157,31 @@ def apply(
             raise Refused(
                 f"--set {key}: only non-secret MAQ_API_* / TECHI_* keys (secrets stay file secrets)"
             )
-    if not image and not sets:
-        raise Refused("nothing to deploy: give --api-image and/or --set")
-    services = services_for(image, sets)
+    overlay = getattr(args, "add_overlay", None)
+    if overlay is not None and overlay not in REVIEWED_OVERLAYS:
+        raise Refused(
+            f"--add-overlay {overlay}: not a reviewed overlay ({sorted(REVIEWED_OVERLAYS)})"
+        )
+    if not image and not sets and overlay is None:
+        raise Refused("nothing to deploy: give --api-image, --set and/or --add-overlay")
+    services = services_for(image, sets) if (image or sets) else ["api"]
     stack = Stack.load(STACK_ENV.read_text())
+    new_stack = stack
+    if overlay is not None:
+        if overlay in stack.overlays:
+            raise Refused(f"{overlay} is already part of the stack")
+        if not (TECHI / overlay).is_file():
+            raise Refused(f"{TECHI / overlay} is not installed")
+        new_stack = Stack([*stack.overlays, overlay], stack.extra_env)
     target = Path("/etc/techi") / args.label / "techi.env"
     current = ENV.read_text()
     rendered_env = new_env(current, image, sets)
     plan = [f"preflight: image {image} loaded" if image else "preflight: configuration only (no image change)",
             "backup: systemctl start techi-backup.service; techi-backupctl verify <newest manifest>",
             f"env: write {target} (image/keys changed only); rendered Compose diff must show nothing else"]  # fmt: skip
+    if overlay is not None:
+        plan.append(f"overlay: add {overlay} (rendered diff limited to {', '.join(REVIEWED_OVERLAYS[overlay])}); "
+                    f"{STACK_ENV} updated after success (previous kept as compose-stack.env.pre-{args.label})")  # fmt: skip
     if args.migrate:
         plan += [
             "migrate: compose run --rm --no-deps migrate (owner role)",
@@ -195,14 +219,16 @@ def apply(
     target.write_text(rendered_env)
     target.chmod(ENV.stat().st_mode & 0o777)
     before = must([*stack.compose(ENV), "config"], "render current").stdout
-    after = must([*stack.compose(target), "config"], "render new").stdout
-    surprises = unexpected_changes(before, after, image, sets)
+    after = must([*new_stack.compose(target), "config"], "render new").stdout
+    surprises = unexpected_changes(
+        before, after, image, sets, REVIEWED_OVERLAYS.get(overlay or "", ())
+    )
     if surprises:
         raise Refused(f"the rendered configuration changes more than requested: {surprises[:3]}")
     if args.migrate:
         out(
             must(
-                [*stack.compose(target), "run", "--rm", "--no-deps", "migrate"], "migrate"
+                [*new_stack.compose(target), "run", "--rm", "--no-deps", "migrate"], "migrate"
             ).stdout.strip()[-200:]
         )
         password = APP_PASSWORD_FILE
@@ -221,12 +247,26 @@ def apply(
             "grant verify",
         )
         out("migration applied; grants verified")
-    must([*stack.compose(target), "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait",
+    must([*new_stack.compose(target), "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--wait",
           "--wait-timeout", "180", *services], "recreate")  # fmt: skip
     out(must([str(TECHI / "deploy/bin/techi-dbroles"), "check-api"], "check-api").stdout.strip())
     backup_env = ENV.with_name(f"techi.env.pre-{args.label}")
     must(["cp", "-p", str(ENV), str(backup_env)], "keep previous env")
     must(["cp", "-p", str(target), str(ENV)], "persist env")
+    if overlay is not None:
+        must(
+            [
+                "cp",
+                "-p",
+                str(STACK_ENV),
+                str(STACK_ENV.with_name(f"compose-stack.env.pre-{args.label}")),
+            ],
+            "keep stack env",
+        )
+        STACK_ENV.write_text(re.sub(r'^TECHI_COMPOSE_OVERLAYS="[^"]*"$',
+                                    f'TECHI_COMPOSE_OVERLAYS="{" ".join(new_stack.overlays)}"',
+                                    STACK_ENV.read_text(), count=1, flags=re.M))  # fmt: skip
+        out(f"overlay {overlay} added to {STACK_ENV}")
     out(f"deployed {' '.join(services)}; previous env kept as {backup_env.name}")
     return 0
 
@@ -265,6 +305,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     a.add_argument("--api-image")
     a.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     a.add_argument("--migrate", action="store_true")
+    a.add_argument("--add-overlay", help="a reviewed compose overlay (REVIEWED_OVERLAYS)")
     a.add_argument("--execute", action="store_true")
     o = sub.add_parser("observe")
     o.add_argument("--minutes", type=float, default=5.0)
