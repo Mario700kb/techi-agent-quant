@@ -37,6 +37,11 @@ STACK_ENV = Path("/etc/techi/compose-stack.env")
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 LABEL = re.compile(r"^[a-z0-9][a-z0-9.-]{1,40}$")
 KEY = re.compile(r"^(MAQ_API_[A-Z0-9_]+|TECHI_[A-Z0-9_]+)$")
+# Stack keys that only feed the API container (compose.onprem.yaml), with the variable the API sees.
+API_STACK_KEYS = {
+    "TECHI_AI_PROMPT_CACHE": "MAQ_API_AI_PROMPT_CACHE",
+    "TECHI_AI_COMPACT_CONTEXT": "MAQ_API_AI_COMPACT_CONTEXT",
+}
 APP_PASSWORD_FILE = "/etc/techi/secrets/techi_db_app_password"  # noqa: S105 - a path, not a secret
 SECRET_WORDS = ("PASSWORD", "SECRET", "TOKEN", "KEY_FILE", "SESSION_KEY")
 Runner = Callable[[Sequence[str]], Result]
@@ -110,18 +115,18 @@ def unexpected_changes(
     def expected(line: str) -> bool:
         if image and line == f"image: {image}":
             return True
-        return any(line.startswith((f"{k}:", f"{k}=")) for k in sets)
+        names = [API_STACK_KEYS.get(k, k) for k in sets]
+        return any(line.startswith((f"{k}:", f"{k}=")) for k in names)
 
     return [line for line in changed if not expected(line)]
 
 
 def services_for(image: str | None, sets: dict[str, str]) -> list[str]:
+    api_keys = {"TECHI_API_IMAGE", *API_STACK_KEYS}
     services = (
-        {"api"}
-        if image or any(k.startswith("MAQ_API_") or k == "TECHI_API_IMAGE" for k in sets)
-        else set()
+        {"api"} if image or any(k.startswith("MAQ_API_") or k in api_keys for k in sets) else set()
     )
-    if any(k.startswith("TECHI_") and k != "TECHI_API_IMAGE" for k in sets):
+    if any(k.startswith("TECHI_") and k not in api_keys for k in sets):
         raise Refused(
             "TECHI_* stack keys can affect several services: change them with a reviewed compose plan"
         )

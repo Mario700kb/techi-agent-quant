@@ -44,6 +44,10 @@ services:
       # Off unless the host env sets TECHI_ENABLE_PAID_ANALYSIS=1; any other value stays off.
       # Every run still needs an enabled account, a request and a one-time confirmation.
       MAQ_API_ENABLE_PAID_ANALYSIS: ${TECHI_ENABLE_PAID_ANALYSIS:-0}
+      # A7 request-format options (OFF unless the host env sets them to 1; operator approval 2026-12-01).
+      # Configuration only (no image): techi-deploy apply --set TECHI_AI_PROMPT_CACHE=1 recreates the api only.
+      MAQ_API_AI_PROMPT_CACHE: ${TECHI_AI_PROMPT_CACHE:-0}
+      MAQ_API_AI_COMPACT_CONTEXT: ${TECHI_AI_COMPACT_CONTEXT:-0}
       # Recorded broker quotes kept (rows, all instruments; ~4 000 rows/h). Operator decision
       # 2026-11-23 (SF-2A): 3 000 000 (about 30 days) for the Strategy Factory spread profile.
       MAQ_API_SNAPSHOT_RETENTION: ${TECHI_SNAPSHOT_RETENTION:-50000}

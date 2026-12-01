@@ -137,3 +137,11 @@ def test_dry_run_plans_api_only_and_runs_nothing(
         and "postgres, proxy, mt5 untouched" in text
         and "migrate" not in text
     )
+
+
+def test_api_stack_keys_recreate_only_the_api_and_render_as_the_api_variable() -> None:
+    assert deploy.services_for(None, {"TECHI_AI_PROMPT_CACHE": "1"}) == ["api"]
+    before = 'services:\n  api:\n    environment:\n      MAQ_API_AI_PROMPT_CACHE: "0"\n'
+    after = before.replace('"0"', '"1"')
+    assert deploy.unexpected_changes(before, after, None, {"TECHI_AI_PROMPT_CACHE": "1"}) == []
+    assert deploy.unexpected_changes(before, after, None, {"TECHI_AI_COMPACT_CONTEXT": "1"}) != []
