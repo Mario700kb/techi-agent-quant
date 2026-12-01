@@ -30,7 +30,8 @@ def _rows(db: Database) -> dict[str, int]:
     names = inspect(db.engine).get_table_names()
     with db.engine.connect() as connection:
         return {
-            n: connection.execute(text(f'SELECT count(*) FROM "{n}"')).scalar_one() for n in names
+            n: connection.execute(text(f'SELECT count(*) FROM "{n}"')).scalar_one()  # noqa: S608
+            for n in names  # names come from the database inspector
         }
 
 
