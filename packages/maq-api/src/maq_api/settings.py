@@ -41,6 +41,15 @@
                                    ICMarketsSC-Demo). Empty or malformed: refused (v03.4.8 F-04).
 ``MAQ_API_ENABLE_PAID_ANALYSIS``   ``1`` lets the operator start AI analysis runs
                                    (each run still needs its own confirmation).
+``MAQ_API_ENABLE_PROMOTION``       ``1`` enables v03.5.1 strategy promotion approvals and the
+                                   promotion transitions (OD-10: off; the routes answer 403
+                                   ``promotion_disabled``).
+``MAQ_RESEARCH_EVIDENCE_DIR``      A4: the content-addressed research evidence store (bundles,
+                                   packages, legacy archives). Unset: imports answer 503.
+``MAQ_RESEARCH_STORE_DIR``         The research broker's input store (strategies / datasets /
+                                   costs), read only, to list the registered job inputs.
+``MAQ_RESEARCH_EX5_ALLOWLIST``     ``techi-ex5-allowlist/1`` file (role research) for native
+                                   packages and evidence. Unset: native imports answer 503.
 ``MAQ_API_INSTRUMENTS``            Default instrument list (comma-separated).
 ``MAQ_API_SYMBOL_MAP``             Broker names when the automatic match is ambiguous,
                                    e.g. ``XAUUSD=XAUUSD.a,EURUSD=EURUSD.pro``.
@@ -294,6 +303,12 @@ class ApiSettings:
     snapshot_retention: int = 50_000
     static_dir: Path | None = None
     backup_status_file: Path | None = None
+    promotion_enabled: bool = (
+        False  # OD-10: v03.5.1 promotion stays off in the consolidated release
+    )
+    research_evidence_dir: Path | None = None
+    research_store_dir: Path | None = None
+    research_ex5_allowlist: Path | None = None
     host_health_file: Path | None = None
     # A7 experimental request formats (off: requests byte-identical to the shipped builder)
     ai_compact_context: bool = False
@@ -493,6 +508,12 @@ class ApiSettings:
             backup_status_file=(
                 Path(status_file) if (status_file := env.get("MAQ_BACKUP_STATUS_FILE")) else None
             ),
+            promotion_enabled=env.get("MAQ_API_ENABLE_PROMOTION") == "1",
+            research_evidence_dir=Path(v) if (v := env.get("MAQ_RESEARCH_EVIDENCE_DIR")) else None,
+            research_store_dir=Path(v) if (v := env.get("MAQ_RESEARCH_STORE_DIR")) else None,
+            research_ex5_allowlist=Path(v)
+            if (v := env.get("MAQ_RESEARCH_EX5_ALLOWLIST"))
+            else None,
             host_health_file=(
                 Path(health_file) if (health_file := env.get("MAQ_HOST_HEALTH_FILE")) else None
             ),

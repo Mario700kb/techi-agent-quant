@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import hashlib
 import json
 from collections.abc import Callable, Iterator
@@ -50,6 +51,7 @@ from maq_api.factory import (
     promotion_decisions,
     registry,
 )
+from maq_api.settings import ApiSettings
 from maq_core import safety
 
 from .test_ea_bridge import Env, _trade, make_env  # noqa: F401 - the EA environment fixture
@@ -100,6 +102,12 @@ def holdout_source(
     if ENGINE and dataset_id is not None and path is not None:
         return sealed_source(database, dataset_id, vid, path)
     return holdout.SyntheticHoldout(data=(1.0, 2.0, 3.0))
+
+
+@pytest.fixture
+def settings(settings: ApiSettings) -> ApiSettings:
+    """These tests exercise the promotion chain itself: enabled explicitly (OD-10 keeps it off by default)."""
+    return dataclasses.replace(settings, promotion_enabled=True)
 
 
 @pytest.fixture

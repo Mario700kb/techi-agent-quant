@@ -447,9 +447,22 @@ def _audit_refusal(db: Db, request: Request, operator: str, target: str, action:
                  actor=operator, ip=client_ip(request), severity="warning")  # fmt: skip
 
 
+PROMOTION_DISABLED = {
+    "error": "promotion_disabled",
+    "detail": "strategy promotion is disabled in this release (OD-10; MAQ_API_ENABLE_PROMOTION)",
+}
+
+
+def _promotion_off(ctx: Ctx) -> JSONResponse | None:
+    """OD-10: approvals and promotion transitions are refused unless promotion is explicitly enabled."""
+    return None if ctx.settings.promotion_enabled else JSONResponse(PROMOTION_DISABLED, 403)
+
+
 @router.post("/lifecycle/{version_id}")
 def lifecycle_transition(version_id: VERSION_ID, body: TransitionBody, request: Request,
                          ctx: Ctx) -> JSONResponse:  # fmt: skip
+    if body.action in lifecycle.PROMOTION_ACTIONS and (off := _promotion_off(ctx)) is not None:
+        return off
     refused: AuthError | None = None
     with ctx.database.session() as db:
         try:
@@ -628,6 +641,8 @@ def holdout_datasets(db: Db) -> dict[str, Any]:
 @router.post("/approvals")
 def approval_request(body: ApprovalRequestBody, request: Request, ctx: Ctx) -> JSONResponse:
     """Step 1: request the approval of a promotion transition (refused unless every guard passes now)."""
+    if (off := _promotion_off(ctx)) is not None:
+        return off
     refused: AuthError | None = None
     with ctx.database.session() as db:
         try:
@@ -657,6 +672,8 @@ def approval_request(body: ApprovalRequestBody, request: Request, ctx: Ctx) -> J
 def approval_decision(request_id: REQUEST_ID, body: ApprovalDecisionBody, request: Request,
                       ctx: Ctx) -> JSONResponse:  # fmt: skip
     """Step 2: approve or reject; needs a FRESH password + TOTP (never the reauth window)."""
+    if (off := _promotion_off(ctx)) is not None:
+        return off
     refused: AuthError | None = None
     with ctx.database.session() as db:
         try:

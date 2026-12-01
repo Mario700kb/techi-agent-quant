@@ -11,6 +11,7 @@ import { AiProvidersPage } from "./pages/AiProviders";
 import { ControlPage } from "./pages/Control";
 import { ConfigHistoryPage } from "./pages/ConfigHistory";
 import { FactoryPage } from "./pages/Factory";
+import { ResearchPage } from "./pages/Research";
 import { HealthPage } from "./pages/Health";
 import { Mt5Page } from "./pages/Mt5";
 import { Mt5AccountsPage } from "./pages/Mt5Accounts";
@@ -36,6 +37,7 @@ export function App() {
           <Route path="/diagnostics" element={<DiagnosticsPage />} />
           <Route path="/runs/:runId" element={<RunPage />} />
           <Route path="/factory" element={<FactoryPage />} />
+          <Route path="/research" element={<ResearchPage />} />
           <Route path="/mt5" element={<Mt5Page />} />
           <Route path="/router" element={<RouterPage />} />
           <Route path="/scheduler" element={<SchedulerPage />} />

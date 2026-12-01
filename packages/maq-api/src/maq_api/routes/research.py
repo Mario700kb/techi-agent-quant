@@ -1,0 +1,376 @@
+"""UI-4 Research dashboard API (A3 + A4): overview, job queue, equity, comparison, imports and the native workflow.
+
+Reads (permission READ):
+* ``GET /research/overview``                      counts: jobs by state, evidence by source / verdict, legacy, packages
+* ``GET /research/inputs``                        the research broker's registered inputs (``MAQ_RESEARCH_STORE_DIR``)
+* ``GET /research/jobs`` / ``/research/jobs/{id}`` the ``research_jobs`` queue (IRE-2) and the evidence of a job
+* ``GET /research/evidence/{id}/equity``          cumulative net and drawdown from the stored trades
+* ``GET /research/compare?ids=a,b``               metrics and verdicts side by side (2..6 records)
+* ``GET /research/packages``                      issued native packages and their evidence
+
+Writes:
+* ``POST /research/jobs`` (OPERATE)               queue a typed job (``jobs.submit``: closed spec, hold-out refusal);
+                                                  the Docker research engine's broker runs it, the API never does
+* ``POST /research/evidence/import`` (CONFIGURE + reauth)       a sealed ``techi-research-evidence/1`` bundle
+* ``POST /research/packages`` (CONFIGURE + reauth)              register an issued package (re-checked, stored)
+* ``POST /research/packages/{id}/seal`` (CONFIGURE + reauth)    seal the operator's collection, then import
+
+Uploads are base64 in JSON (at most 64 MiB decoded). Every import goes through ``maq_api.research.importer``: the
+evidence contract, the hold-out and the allow-list are never relaxed here. Nothing here touches a broker, a lock or
+the promotion chain; evidence is a record, never a permission.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+from pathlib import Path
+from typing import Annotated, Any, Final, Literal
+
+from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import Path as PathParam
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select
+
+from maq_api.db.models import (
+    ResearchEvidence,
+    ResearchEvidenceTrade,
+    ResearchJob,
+    ResearchLegacyEvidence,
+    ResearchPackageIssue,
+)
+from maq_api.research import importer, jobs
+from maq_api.research.importer import EvidenceStore, ImportRefused
+from maq_api.routes.auth import error_response
+from maq_api.routes.config_center import Reauth, _reauth, _reauth_expires
+from maq_api.routes.deps import Ctx, Db
+from maq_api.security.auth import AuthError
+from maq_api.status import EventCategory, Severity
+
+router = APIRouter(tags=["research"])
+
+NOTICE: Final = "record only: evidence is never a promotion, PAPER or DEMO permission; financial verdicts are not qualifications"
+MAX_UPLOAD: Final = 64 * 1024 * 1024
+SHA = Annotated[str, PathParam(pattern=r"^[0-9a-f]{64}$")]
+JOB_ID = Annotated[str, PathParam(pattern=r"^[A-Za-z0-9-]{1,64}$")]
+PACKAGE_ID = Annotated[str, PathParam(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
+QUALIFICATION: Final = (
+    "not_qualified"  # evidence never qualifies a strategy (campaign gates do, A5)
+)
+
+
+# ---------------------------------------------------------------------------- helpers
+def _store(ctx: Ctx) -> EvidenceStore:
+    if ctx.settings.research_evidence_dir is None:
+        raise HTTPException(
+            503, detail="research evidence store not configured (MAQ_RESEARCH_EVIDENCE_DIR)"
+        )
+    return EvidenceStore(ctx.settings.research_evidence_dir)
+
+
+def _allowlist(ctx: Ctx) -> frozenset[str]:
+    from maq_api.research import ex5_allowlist
+
+    path = ctx.settings.research_ex5_allowlist
+    if path is None or not path.is_file():
+        raise HTTPException(
+            503, detail="research EX5 allow-list not configured (MAQ_RESEARCH_EX5_ALLOWLIST)"
+        )
+    return ex5_allowlist.hashes(path, role="research")
+
+
+def _decode(content: str) -> bytes:
+    if len(content) > MAX_UPLOAD * 4 // 3 + 8:
+        raise HTTPException(413, detail="the file exceeds 64 MiB")
+    try:
+        return base64.b64decode(content, validate=True)
+    except (binascii.Error, ValueError) as error:
+        raise HTTPException(422, detail="content is not valid base64") from error
+
+
+def _refused(error: ImportRefused) -> JSONResponse:
+    return JSONResponse({"error": "refused", "code": error.code, "detail": str(error)[:500]}, 422)
+
+
+def _statuses(row: ResearchEvidence) -> dict[str, Any]:
+    """Engineering acceptance, financial result, qualification and learning eligibility: separate, never merged."""
+    return {"engineering": row.engineering_verdict, "financial": row.financial_verdict, "qualification": QUALIFICATION,
+            "eligibility": row.eligibility_status, "learning_eligible": row.learning_eligible,
+            "promotion_eligible": row.promotion_eligible}  # fmt: skip
+
+
+def _job(row: ResearchJob, evidence_ids: list[str]) -> dict[str, Any]:
+    return {"id": row.id, "kind": row.kind, "state": row.state, "spec": row.spec, "spec_sha256": row.spec_sha256,
+            "attempts": row.attempts, "lease_owner": row.lease_owner, "result_sha256": row.result_sha256,
+            "error": row.error, "created_at": row.created_at, "finished_at": row.finished_at,
+            "evidence": evidence_ids}  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- reads
+@router.get("/research/overview")
+def overview(db: Db, ctx: Ctx, request: Request, response: Response) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    job_states = dict(
+        db.execute(select(ResearchJob.state, func.count()).group_by(ResearchJob.state)).all()
+    )
+    by_source = dict(
+        db.execute(
+            select(ResearchEvidence.source, func.count()).group_by(ResearchEvidence.source)
+        ).all()
+    )
+    financial = dict(db.execute(select(ResearchEvidence.financial_verdict, func.count())
+                                .group_by(ResearchEvidence.financial_verdict)).all())  # fmt: skip
+    latest = db.scalars(
+        select(ResearchEvidence).order_by(ResearchEvidence.imported_at.desc()).limit(5)
+    ).all()
+    return {
+        "notice": NOTICE,
+        "jobs": {state: int(job_states.get(state, 0)) for state in jobs.STATES},
+        "evidence": {"total": sum(by_source.values()), "by_source": by_source, "financial": financial,
+                     "learning_eligible": db.scalar(select(func.count()).select_from(ResearchEvidence)
+                                                    .where(ResearchEvidence.learning_eligible.is_(True))) or 0},
+        "legacy": db.scalar(select(func.count()).select_from(ResearchLegacyEvidence)) or 0,
+        "packages": db.scalar(select(func.count()).select_from(ResearchPackageIssue)) or 0,
+        "latest": [{"evidence_id": r.evidence_id, "source": r.source, "trades": r.trades, "net": r.net,
+                    "statuses": _statuses(r), "imported_at": r.imported_at} for r in latest],
+        "capabilities": {"evidence_store": ctx.settings.research_evidence_dir is not None,
+                         "input_store": ctx.settings.research_store_dir is not None,
+                         "native_allowlist": ctx.settings.research_ex5_allowlist is not None,
+                         "promotion_enabled": ctx.settings.promotion_enabled},
+        "reauth_expires_at": _reauth_expires(request, db),
+    }  # fmt: skip
+
+
+def _json_file(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_bytes()[: 1024 * 1024])
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+@router.get("/research/inputs")
+def inputs(ctx: Ctx, response: Response) -> dict[str, Any]:
+    """The broker store's registered inputs: names only (and the strategy's own id / label); never the data."""
+    response.headers["Cache-Control"] = "no-store"
+    root = ctx.settings.research_store_dir
+    if root is None or not root.is_dir():
+        return {"configured": False, "strategies": [], "datasets": [], "cost_models": []}
+
+    def names(folder: str, suffix: str = "") -> list[str]:
+        base = root / folder
+        if not base.is_dir():
+            return []
+        return sorted(p.name.removesuffix(suffix) for p in base.iterdir()
+                      if p.is_file() and not p.is_symlink() and len(p.name.removesuffix(suffix)) == 64)[:500]  # fmt: skip
+
+    strategies = []
+    for sha in names("strategies", ".json"):
+        body = _json_file(root / "strategies" / f"{sha}.json")
+        strategies.append({"sha256": sha, "strategy_id": body.get("strategy_id") or body.get("id"),
+                           "label": body.get("version_label") or body.get("name")})  # fmt: skip
+    return {
+        "configured": True,
+        "strategies": strategies,
+        "datasets": names("datasets"),
+        "cost_models": names("costs"),
+    }
+
+
+def _job_evidence(db: Db, sha: str) -> list[str]:
+    return list(
+        db.scalars(
+            select(ResearchEvidence.evidence_id).where(ResearchEvidence.job_spec_sha256 == sha)
+        )
+    )
+
+
+@router.get("/research/jobs")
+def list_jobs(db: Db, response: Response,
+              state: Literal["queued", "leased", "succeeded", "failed"] | None = None,
+              limit: int = Query(default=50, ge=1, le=200)) -> dict[str, Any]:  # fmt: skip
+    response.headers["Cache-Control"] = "no-store"
+    query = select(ResearchJob).order_by(ResearchJob.created_at.desc()).limit(limit)
+    if state is not None:
+        query = query.where(ResearchJob.state == state)
+    return {"jobs": [_job(row, _job_evidence(db, row.spec_sha256)) for row in db.scalars(query)]}
+
+
+@router.get("/research/jobs/{job_id}")
+def get_job(db: Db, response: Response, job_id: JOB_ID) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    row = db.get(ResearchJob, job_id)
+    if row is None:
+        raise HTTPException(404, detail="job not found")
+    return {**_job(row, _job_evidence(db, row.spec_sha256)), "result": row.result}
+
+
+@router.get("/research/evidence/{evidence_id}/equity")
+def equity(db: Db, response: Response, evidence_id: SHA) -> dict[str, Any]:
+    """Cumulative net (account currency) after each closed trade, and the drawdown from its running peak."""
+    response.headers["Cache-Control"] = "no-store"
+    row = db.get(ResearchEvidence, evidence_id)
+    if row is None:
+        raise HTTPException(404, detail="evidence not found")
+    trades = db.scalars(select(ResearchEvidenceTrade).where(ResearchEvidenceTrade.evidence_id == evidence_id)
+                        .order_by(ResearchEvidenceTrade.seq)).all()  # fmt: skip
+    ordered = sorted(trades, key=lambda t: (t.exit_at is None, t.exit_at or t.entry_at, t.seq))
+    points, cumulative, peak, worst = [], 0.0, 0.0, 0.0
+    for trade in ordered:
+        cumulative += trade.net_value or 0.0
+        peak = max(peak, cumulative)
+        worst = min(worst, cumulative - peak)
+        points.append({"seq": trade.seq, "t": trade.exit_at or trade.entry_at, "equity": round(cumulative, 2),
+                       "drawdown": round(cumulative - peak, 2)})  # fmt: skip
+    return {"evidence_id": evidence_id, "basis": "cumulative trade net from trades.csv (not a broker balance)",
+            "points": points, "net": round(cumulative, 2), "max_drawdown": round(-worst, 2),
+            "metrics_max_drawdown": row.metrics.get("max_drawdown")}  # fmt: skip
+
+
+COMPARED: Final = ("trades", "wins", "losses", "net", "gross_profit", "gross_loss", "profit_factor", "expectancy",
+                   "win_rate", "max_drawdown", "commission", "swap")  # fmt: skip
+
+
+@router.get("/research/compare")
+def compare(
+    db: Db, response: Response, ids: str = Query(pattern=r"^[0-9a-f]{64}(,[0-9a-f]{64}){1,5}$")
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    wanted = list(dict.fromkeys(ids.split(",")))
+    rows = {
+        r.evidence_id: r
+        for r in db.scalars(
+            select(ResearchEvidence).where(ResearchEvidence.evidence_id.in_(wanted))
+        )
+    }
+    missing = [i for i in wanted if i not in rows]
+    if missing:
+        raise HTTPException(404, detail=f"evidence not found: {', '.join(m[:12] for m in missing)}")
+    return {"notice": NOTICE + "; native and Docker sources are never equivalent", "metrics": list(COMPARED),
+            "items": [{"evidence_id": r.evidence_id, "source": r.source, "strategy_version": r.strategy_version,
+                       "instrument": r.instrument, "timeframe": r.timeframe, "window_start": r.window_start,
+                       "window_end": r.window_end, "statuses": _statuses(r),
+                       "values": {k: r.metrics.get(k) for k in COMPARED}} for r in (rows[i] for i in wanted)]}  # fmt: skip
+
+
+@router.get("/research/packages")
+def packages(db: Db, request: Request, response: Response) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "no-store"
+    evidence = {r.package_id: r.evidence_id for r in db.scalars(select(ResearchEvidence)
+                                                                .where(ResearchEvidence.package_id.is_not(None)))}  # fmt: skip
+    rows = db.scalars(
+        select(ResearchPackageIssue).order_by(ResearchPackageIssue.registered_at.desc())
+    ).all()
+    return {
+        "packages": [{"package_id": r.package_id, "revision": r.revision, "package_sha256": r.package_sha256,
+                      "ex5_sha256": r.ex5_sha256, "created_at": r.created_at, "registered_at": r.registered_at,
+                      "spec": r.manifest.get("spec", {}), "files": sorted(r.manifest.get("files", {})),
+                      "evidence_id": evidence.get(r.package_id),
+                      "state": "evidence_imported" if r.package_id in evidence else "awaiting_collection"} for r in rows],
+        "steps": ["AQ builds the package (host command windows_package build) and registers it here",
+                  "the operator runs it by hand on Windows (runbook) and collects the evidence ZIP",
+                  "the collection is uploaded here: AQ seals it against the stored package and imports the bundle"],
+        "reauth_expires_at": _reauth_expires(request, db),
+    }  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- writes
+class JobBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    spec: dict[str, Any]
+
+
+@router.post("/research/jobs")
+def submit_job(body: JobBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """Queue a typed research job; the same specification returns the existing job (it is never run twice)."""
+    with ctx.database.session() as db:
+        try:
+            row = jobs.submit(
+                db, body.spec, operator_id=getattr(request.state, "operator_id", None)
+            )
+        except jobs.JobError as error:
+            return JSONResponse(
+                {"error": "refused", "code": error.code, "detail": str(error)[:500]}, 422
+            )
+        view = _job(row, _job_evidence(db, row.spec_sha256))
+        ctx.recorder.record(db, EventCategory.CONFIG, Severity.INFO, "research_job_queued",
+                            f"research job {row.id} ({row.kind}) queued", details={"job": row.id, "spec_sha256": row.spec_sha256})  # fmt: skip
+    return JSONResponse(jsonable_encoder(view), 201)
+
+
+class UploadBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    filename: str = Field(min_length=1, max_length=255)
+    content_b64: str = Field(min_length=4)
+
+
+def _write(ctx: Ctx, request: Request, body: UploadBody, action: str, work: Any) -> JSONResponse:
+    data = _decode(body.content_b64)
+    refused: AuthError | None = None
+    result: dict[str, Any] = {}
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+        except AuthError as error:
+            refused = error
+        else:
+            try:
+                with db.begin_nested():
+                    result = work(db, data, operator.id)
+            except ImportRefused as error:
+                ctx.recorder.record(db, EventCategory.CONFIG, Severity.WARNING, f"research_{action}_refused",
+                                    f"research {action} refused: {error.code}",
+                                    details={"code": error.code, "file": body.filename[:120]})  # fmt: skip
+                return _refused(error)
+            ctx.recorder.record(db, EventCategory.CONFIG, Severity.INFO, f"research_{action}",
+                                f"research {action}: {result.get('status')}",
+                                details={k: v for k, v in result.items() if isinstance(v, str | int | float | bool)})  # fmt: skip
+    if refused is not None:
+        return error_response(refused)
+    return JSONResponse(
+        json.loads(json.dumps(result, default=str)),
+        201 if result.get("status") != "unchanged" else 200,
+    )
+
+
+@router.post("/research/evidence/import")
+def import_evidence(body: UploadBody, request: Request, ctx: Ctx) -> JSONResponse:
+    store = _store(ctx)
+    allow = _allowlist(ctx) if ctx.settings.research_ex5_allowlist is not None else frozenset()
+
+    def work(db: Any, data: bytes, actor: str) -> dict[str, Any]:
+        outcome = importer.import_bundle(db, data, store=store, ex5_allowlist=allow, actor=actor)
+        return {"status": outcome.status, "evidence_id": outcome.key, **outcome.details}
+
+    return _write(ctx, request, body, "evidence_import", work)
+
+
+@router.post("/research/packages")
+def register_package(body: UploadBody, request: Request, ctx: Ctx) -> JSONResponse:
+    store, allow = _store(ctx), _allowlist(ctx)
+
+    def work(db: Any, data: bytes, actor: str) -> dict[str, Any]:
+        outcome = importer.register_package(db, data, ex5_allowlist=allow, actor=actor, store=store)
+        return {"status": outcome.status, "package_id": outcome.key, **outcome.details}
+
+    return _write(ctx, request, body, "package_registration", work)
+
+
+@router.post("/research/packages/{package_id}/seal")
+def seal_collection(
+    package_id: PACKAGE_ID, body: UploadBody, request: Request, ctx: Ctx
+) -> JSONResponse:
+    store, allow = _store(ctx), _allowlist(ctx)
+
+    def work(db: Any, data: bytes, actor: str) -> dict[str, Any]:
+        outcome, report = importer.seal_and_import(
+            db, package_id, data, store=store, ex5_allowlist=allow, actor=actor
+        )
+        return {"status": outcome.status, "evidence_id": outcome.key, **outcome.details,
+                "seal": {k: report.get(k) for k in ("terminal_build", "terminal_build_source", "history_files",
+                                                    "missing_optional", "preset_installed", "limitations")}}  # fmt: skip
+
+    return _write(ctx, request, body, "collection_seal", work)

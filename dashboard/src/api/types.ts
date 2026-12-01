@@ -2536,3 +2536,108 @@ export interface ResearchResults {
   legacy_by_strategy: Record<string, number>;
   sources_never_equivalent: true;
 }
+
+// UI-4 research dashboard (GET/POST /research/*)
+export interface ResearchStatuses {
+  engineering: "PASS";
+  financial: FinancialVerdict;
+  qualification: "not_qualified";
+  eligibility: EvidenceEligibility;
+  learning_eligible: boolean;
+  promotion_eligible: false;
+}
+
+export interface ResearchDashboardOverview {
+  notice: string;
+  jobs: Record<"queued" | "leased" | "succeeded" | "failed", number>;
+  evidence: { total: number; by_source: Partial<Record<ResearchSource, number>>; financial: Partial<Record<FinancialVerdict, number>>; learning_eligible: number };
+  legacy: number;
+  packages: number;
+  latest: Array<{ evidence_id: string; source: ResearchSource; trades: number; net: number; statuses: ResearchStatuses; imported_at: string }>;
+  capabilities: { evidence_store: boolean; input_store: boolean; native_allowlist: boolean; promotion_enabled: boolean };
+  reauth_expires_at: string | null;
+}
+
+export interface ResearchInputs {
+  configured: boolean;
+  strategies: Array<{ sha256: string; strategy_id: string | null; label: string | null }>;
+  datasets: string[];
+  cost_models: string[];
+}
+
+export interface ResearchJob {
+  id: string;
+  kind: "backtest" | "ea_build";
+  state: "queued" | "leased" | "succeeded" | "failed";
+  spec: Record<string, unknown>;
+  spec_sha256: string;
+  attempts: number;
+  lease_owner: string | null;
+  result_sha256: string | null;
+  error: string | null;
+  created_at: string;
+  finished_at: string | null;
+  evidence: string[];
+  result?: Record<string, unknown> | null;
+}
+
+export interface ResearchBacktestSpec {
+  format: "techi-research-job/1";
+  kind: "backtest";
+  strategy_version: string;
+  dataset: string;
+  cost_model: string;
+  window: { start: string; end: string };
+  seed: number;
+}
+
+export interface ResearchEquity {
+  evidence_id: string;
+  basis: string;
+  points: Array<{ seq: number; t: string | null; equity: number; drawdown: number }>;
+  net: number;
+  max_drawdown: number;
+  metrics_max_drawdown: number | null;
+}
+
+export interface ResearchComparison {
+  notice: string;
+  metrics: string[];
+  items: Array<{
+    evidence_id: string;
+    source: ResearchSource;
+    strategy_version: string;
+    instrument: string;
+    timeframe: string;
+    window_start: string;
+    window_end: string;
+    statuses: ResearchStatuses;
+    values: Record<string, number | null>;
+  }>;
+}
+
+export interface ResearchPackage {
+  package_id: string;
+  revision: number;
+  package_sha256: string;
+  ex5_sha256: string;
+  created_at: string;
+  registered_at: string;
+  spec: Record<string, unknown>;
+  files: string[];
+  evidence_id: string | null;
+  state: "awaiting_collection" | "evidence_imported";
+}
+
+export interface ResearchPackages {
+  packages: ResearchPackage[];
+  steps: string[];
+  reauth_expires_at: string | null;
+}
+
+export interface ResearchWriteResult {
+  status: "imported" | "unchanged" | "registered";
+  evidence_id?: string;
+  package_id?: string;
+  [key: string]: unknown;
+}

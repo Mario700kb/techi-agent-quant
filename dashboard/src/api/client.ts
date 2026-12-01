@@ -8,7 +8,7 @@
 import type { AiCostSummary, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
-  BackupView, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
+  BackupView, ResearchDashboardOverview, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
   AiAccountSettings,
   AiAccountsView,
   AiAccountView,
@@ -237,6 +237,12 @@ export const api = {
   researchTrades: (id: string) => get<ResearchTrades>(`/research/evidence/${encodeURIComponent(id)}/trades`),
   researchLegacy: () => get<ResearchLegacyList>("/research/legacy"),
   researchResults: () => get<ResearchResults>("/research/results"),
+  researchOverview: () => get<ResearchDashboardOverview>("/research/overview"),
+  researchInputs: () => get<ResearchInputs>("/research/inputs"),
+  researchJobs: () => get<{ jobs: ResearchJob[] }>("/research/jobs"),
+  researchEquity: (id: string) => get<ResearchEquity>(`/research/evidence/${encodeURIComponent(id)}/equity`),
+  researchCompare: (ids: string[]) => get<ResearchComparison>("/research/compare", { ids: ids.join(",") }),
+  researchPackages: () => get<ResearchPackages>("/research/packages"),
   hostHealth: () => get<HostHealthView>("/host-health"),
   controlState: () => get<ControlState>("/control-state"),
   agents: () => get<AgentView[]>("/agents"),
@@ -479,4 +485,15 @@ export const aiRegistry = {
     request<ConfigVersionView>("POST", `/config/versions/${seg(kind)}/${seg(key)}/${seg(version)}/discard`, undefined, { ...reauth }),
   rollback: (kind: string, key: string, toVersion: number, reauth: Reauth) =>
     request<ConfigVersionView>("POST", `/config/versions/${seg(kind)}/${seg(key)}/rollback`, undefined, { to_version: toVersion, confirm: true, ...reauth }),
+};
+
+/** UI-4 research writes: a job only queues work for the Docker research engine; imports are records (reauth). */
+export const researchApi = {
+  submitJob: (spec: ResearchBacktestSpec) => request<ResearchJob>("POST", "/research/jobs", undefined, { spec }),
+  importEvidence: (reauth: Reauth, filename: string, content_b64: string) =>
+    request<ResearchWriteResult>("POST", "/research/evidence/import", undefined, { filename, content_b64, ...reauth }),
+  registerPackage: (reauth: Reauth, filename: string, content_b64: string) =>
+    request<ResearchWriteResult>("POST", "/research/packages", undefined, { filename, content_b64, ...reauth }),
+  sealCollection: (reauth: Reauth, packageId: string, filename: string, content_b64: string) =>
+    request<ResearchWriteResult>("POST", `/research/packages/${encodeURIComponent(packageId)}/seal`, undefined, { filename, content_b64, ...reauth }),
 };

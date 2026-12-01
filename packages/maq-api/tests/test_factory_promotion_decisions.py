@@ -4,6 +4,7 @@ sealed fixture only (never broker data, never the protected hold-out)."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 from collections.abc import Iterator
@@ -28,6 +29,7 @@ from maq_api.factory import (
     promotion_decisions,
 )
 from maq_api.factory import timezone as tz
+from maq_api.settings import ApiSettings
 
 from .test_factory_evidence import export_bytes
 from .test_factory_lifecycle import _validated, config_dir, ctx, make_version, op, reauth
@@ -50,6 +52,12 @@ from .test_factory_promotion import (
 )
 
 D = promotion_decisions.Decisions
+
+
+@pytest.fixture
+def settings(settings: ApiSettings) -> ApiSettings:
+    """These tests exercise the promotion chain itself: enabled explicitly (OD-10 keeps it off by default)."""
+    return dataclasses.replace(settings, promotion_enabled=True)
 
 
 @pytest.fixture

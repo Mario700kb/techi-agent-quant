@@ -7,6 +7,7 @@ engine-only imports raise ImportError); on the release line it is real. SYNTHETI
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Iterator
 from pathlib import Path
@@ -18,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from maq_api import cli, messages
 from maq_api.factory import holdout, holdout_dataset, lifecycle, promotion
+from maq_api.settings import ApiSettings
 
 from .test_factory_lifecycle import _validated, config_dir, ctx, op, reauth
 from .test_factory_promotion import (
@@ -44,6 +46,12 @@ def no_engine(monkeypatch: pytest.MonkeyPatch) -> None:
         raise ImportError(f"maq_api.factory.{name}: engine-only file absent")
 
     monkeypatch.setattr(holdout_dataset, "engine_module", absent)
+
+
+@pytest.fixture
+def settings(settings: ApiSettings) -> ApiSettings:
+    """These tests exercise the promotion chain itself: enabled explicitly (OD-10 keeps it off by default)."""
+    return dataclasses.replace(settings, promotion_enabled=True)
 
 
 @pytest.fixture

@@ -1,0 +1,89 @@
+import { screen, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { mockApi, renderApp, scenarios } from "./render";
+
+afterEach(() => vi.unstubAllGlobals());
+
+const ID = "a55f0b794d89a3c915966738207af46d6a4dd2773d1169166367e91fb7ef1aab";
+const BUNDLE = "26e13b9e6717376177da29f2ce14bed138a14b81dacdc78d808acedb54d201cd";
+const statuses = { engineering: "PASS", financial: "negative", qualification: "not_qualified", eligibility: "native_reference", learning_eligible: true, promotion_eligible: false };
+const summary = {
+  evidence_id: ID, source: "mt5_native_tester", strategy_version: "5".repeat(64), package_id: "ire7-s01-todate-002", instrument: "XAUUSD",
+  timeframe: "M1", window_start: "2026-05-11T00:00:00Z", window_end: "2026-08-01T00:00:00Z", data_authorization: "authorized_dev", trades: 36,
+  net: -564.79, engineering_verdict: "PASS", financial_verdict: "negative", eligibility_status: "native_reference", learning_eligible: true,
+  promotion_eligible: false, imported_at: "2026-12-01T14:00:00Z",
+};
+const research = {
+  "research/overview": {
+    notice: "record only", jobs: { queued: 1, leased: 0, succeeded: 2, failed: 0 },
+    evidence: { total: 1, by_source: { mt5_native_tester: 1 }, financial: { negative: 1 }, learning_eligible: 1 }, legacy: 2, packages: 1,
+    latest: [{ evidence_id: ID, source: "mt5_native_tester", trades: 36, net: -564.79, statuses, imported_at: "2026-12-01T14:00:00Z" }],
+    capabilities: { evidence_store: true, input_store: false, native_allowlist: true, promotion_enabled: false }, reauth_expires_at: null,
+  },
+  "research/evidence": { notice: "record only", evidence: [summary] },
+  [`research/evidence/${ID}`]: {
+    ...summary, notice: "record only", format: "techi-research-evidence/1", duplicate_key: "f".repeat(64), nonce: "n".repeat(32),
+    job_spec_sha256: null, cost_model_sha256: null, config_sha256: "1".repeat(64),
+    engine: { kind: "mt5_strategy_tester", ex5_sha256: "0193e58c".padEnd(64, "0"), terminal_build: 6230, tester_model: "every_tick_real", image: null, engine_sha256: null },
+    dataset_sha256: "d".repeat(64), holdout_boundary: "2026-08-10T00:00:00Z",
+    metrics: { net: -564.79, profit_factor: 0.47, expectancy: -15.69, win_rate: 0.33, max_drawdown: 615.28 },
+    eligibility: { status: "native_reference", reasons: [], limitations: ["native_tester: not equivalent to the Docker engine; a reference run"] },
+    files: { "trades.csv": { sha256: "e".repeat(64), bytes: 7888 } },
+    raw: { bundle_sha256: BUNDLE, bundle_bytes: 90000, storage_ref: `bundles/26/${BUNDLE}.zip` }, generated_at: "2026-12-01T14:00:00Z", imported_by: "op",
+  },
+  [`research/evidence/${ID}/equity`]: {
+    evidence_id: ID, basis: "cumulative", net: -21.2, max_drawdown: 59.3, metrics_max_drawdown: 615.28,
+    points: [{ seq: 1, t: "2026-07-01T10:00:00Z", equity: 38.1, drawdown: 0 }, { seq: 2, t: "2026-07-02T10:00:00Z", equity: -21.2, drawdown: -59.3 }],
+  },
+  [`research/evidence/${ID}/trades`]: { notice: "record only", evidence_id: ID, columns: [], trades: [{ seq: 1, side: "BUY", entry_time: "2026-07-01T09:00:00Z", exit_time: "2026-07-01T10:00:00Z", volume: "0.10", exit_reason: "TP", net: "38.10" }] },
+  "research/legacy": {
+    notice: "LEGACY_UNVERIFIED", legacy: [{
+      id: "59388508".padEnd(64, "0"), label: "W8-S01-LIVE-PARITY", strategy_id: "TX-XAU-M1-S01-MOM", original_name: "TECHI-S01.zip", classification: "LEGACY_UNVERIFIED",
+      learning_eligible: false, promotion_eligible: false, archive_bytes: 1, storage_ref: "legacy/59/x.zip", entries: [], summary: { trades_rows: 36 },
+      note: "W8 S01 July 2026", registered_at: "2026-12-01T14:00:00Z",
+    }],
+  },
+  "research/packages": {
+    steps: ["AQ builds the package"], reauth_expires_at: null,
+    packages: [{ package_id: "ire7-s01-todate-003", revision: 2, package_sha256: "p".repeat(64), ex5_sha256: "0193e58c".padEnd(64, "0"), created_at: "2026-12-01T13:00:00Z",
+      registered_at: "2026-12-01T13:00:00Z", spec: { from_date: "2026-05-11", to_date: "2026-07-31" }, files: [], evidence_id: null, state: "awaiting_collection" }],
+  },
+  "research/jobs": { jobs: [] },
+  "research/inputs": { configured: false, strategies: [], datasets: [], cost_models: [] },
+};
+
+it("shows the research overview with promotion disabled and evidence as a record", async () => {
+  mockApi(scenarios.loaded, research);
+  renderApp("/research");
+  expect(await screen.findByText("Strategy promotion is disabled in this release")).toBeInTheDocument();
+  expect(screen.getByText("Evidence is a record, never a permission")).toBeInTheDocument();
+  expect(screen.getByText("Sealed evidence")).toBeInTheDocument();
+});
+
+it("keeps engineering, financial, qualification and learning statuses apart, with provenance", async () => {
+  mockApi(scenarios.loaded, research);
+  renderApp(`/research?tab=evidence&evidence=${ID}`);
+  const card = (await screen.findByText("Provenance and integrity")).closest("section")!;
+  expect(within(card).getByText(BUNDLE)).toBeInTheDocument();
+  expect((await screen.findAllByText("Engineering PASS")).length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Net negative").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Not qualified").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Learning-eligible").length).toBeGreaterThan(0);
+  expect(screen.getByText("Equity and drawdown")).toBeInTheDocument();
+});
+
+it("marks legacy archives LEGACY_UNVERIFIED, apart from sealed evidence", async () => {
+  mockApi(scenarios.loaded, research);
+  renderApp("/research?tab=legacy");
+  expect(await screen.findByText("LEGACY_UNVERIFIED: historical reference only")).toBeInTheDocument();
+  expect(await screen.findByText("W8-S01-LIVE-PARITY")).toBeInTheDocument();
+  expect(screen.getAllByText("LEGACY_UNVERIFIED").length).toBeGreaterThan(0);
+});
+
+it("shows the native Windows workflow and a package awaiting its collection", async () => {
+  mockApi(scenarios.loaded, research);
+  renderApp("/research?tab=windows");
+  expect(await screen.findByText("ire7-s01-todate-003")).toBeInTheDocument();
+  expect(screen.getByText("Awaiting collection")).toBeInTheDocument();
+  expect(screen.getByText("Native Windows tests are manual")).toBeInTheDocument();
+});

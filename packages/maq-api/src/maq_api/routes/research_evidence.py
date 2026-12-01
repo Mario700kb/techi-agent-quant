@@ -18,6 +18,7 @@ from typing import Any, Final, Literal
 from fastapi import APIRouter, HTTPException, Query, Response
 from sqlalchemy import select
 
+from maq_api import attribution
 from maq_api.db.models import ResearchEvidence, ResearchEvidenceTrade, ResearchLegacyEvidence
 from maq_api.research import evidence
 from maq_api.routes.deps import Db
@@ -80,6 +81,7 @@ def get_evidence(db: Db, response: Response, evidence_id: str) -> dict[str, Any]
         "dataset_sha256": row.dataset_sha256, "holdout_boundary": row.holdout_boundary,
         "metrics": row.metrics, "eligibility": row.eligibility, "files": row.manifest.get("files", {}),
         "raw": {"bundle_sha256": row.bundle_sha256, "bundle_bytes": row.bundle_bytes, "storage_ref": row.storage_ref},
+        "attribution": attribution.of_research_evidence(row).view(),
         "generated_at": row.generated_at, "imported_by": row.imported_by,
     }  # fmt: skip
 

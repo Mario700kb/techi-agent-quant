@@ -58,7 +58,7 @@ MAX_LEGACY_BYTES: Final = 64 * 1024 * 1024
 MAX_LEGACY_ENTRIES: Final = 64
 _LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _STRATEGY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-_REF = re.compile(r"(bundles|legacy)/[0-9a-f]{2}/[0-9a-f]{64}\.zip")
+_REF = re.compile(r"(bundles|legacy|packages)/[0-9a-f]{2}/[0-9a-f]{64}\.zip")
 
 
 class ImportRefused(ValueError):
@@ -134,9 +134,15 @@ def learning_eligible(manifest: evidence.Manifest) -> bool:
 
 
 # ---------------------------------------------------------------------------- packages
+def package_ref(package_sha256: str) -> str:
+    return f"packages/{package_sha256[:2]}/{package_sha256}.zip"
+
+
 def register_package(session: Session, package_zip: bytes, *, ex5_allowlist: frozenset[str],
-                     actor: str | None = None) -> Outcome:  # fmt: skip
-    """Record an issued native package (re-checked first). The same package again: ``unchanged``."""
+                     actor: str | None = None, store: EvidenceStore | None = None) -> Outcome:  # fmt: skip
+    """Record an issued native package (re-checked first). The same package again: ``unchanged``.
+
+    With a ``store`` the package itself is kept (content-addressed) so its collection can be sealed later."""
     try:
         manifest = windows_package.check_package(package_zip, ex5_allowlist=ex5_allowlist)
     except windows_package.PackageError as error:
@@ -148,6 +154,8 @@ def register_package(session: Session, package_zip: bytes, *, ex5_allowlist: fro
             raise ImportRefused("package_conflict", "another package was registered under this id")
         return Outcome("unchanged", existing.package_id)
     files = evidence._read_zip(package_zip)
+    if store is not None:
+        store.put("packages", package_zip)
     issue = ResearchPackageIssue(
         package_id=manifest["package_id"], nonce=manifest["nonce"], package_sha256=package_sha,
         manifest_sha256=sha256(files[windows_package.PACKAGE_MANIFEST]),
@@ -158,6 +166,43 @@ def register_package(session: Session, package_zip: bytes, *, ex5_allowlist: fro
     session.add(issue)
     _flush(session, "package_conflict")
     return Outcome("registered", issue.package_id, {"nonce": issue.nonce})
+
+
+def seal_and_import(session: Session, package_id: str, collection_zip: bytes, *, store: EvidenceStore,
+                    ex5_allowlist: frozenset[str], actor: str | None = None) -> tuple[Outcome, dict[str, Any]]:  # fmt: skip
+    """The native workflow's last step: seal the operator's collection against its stored package, then import."""
+    issue = session.get(ResearchPackageIssue, package_id)
+    if issue is None:
+        raise ImportRefused("unknown_package", package_id)
+    try:
+        package_zip = store.get(package_ref(issue.package_sha256))
+    except FileNotFoundError as error:
+        raise ImportRefused(
+            "package_not_stored", "register the package with a store first"
+        ) from error
+    try:
+        bundle, report = windows_package.seal_collection(
+            collection_zip, package_zip, ex5_allowlist=ex5_allowlist
+        )
+    except (EvidenceError, windows_package.PackageError) as error:
+        raise ImportRefused(error.code, str(error)) from error
+    try:
+        outcome = import_bundle(
+            session, bundle, store=store, ex5_allowlist=ex5_allowlist, actor=actor
+        )
+    except ImportRefused as error:
+        # the seal stamps its time, so a re-sealed collection differs in bytes: the same trades under the same
+        # package and nonce (same duplicate key) are the evidence already imported; anything else stays refused
+        if error.code not in _RACE_CODES:
+            raise
+        sealed_key = json.loads(evidence._read_zip(bundle)[evidence.MANIFEST])["duplicate_key"]
+        existing = session.scalar(
+            select(ResearchEvidence).where(ResearchEvidence.nonce == issue.nonce)
+        )
+        if existing is None or existing.duplicate_key != sealed_key:
+            raise
+        outcome = Outcome("unchanged", existing.evidence_id, _verdicts(existing))
+    return outcome, report
 
 
 # ---------------------------------------------------------------------------- evidence bundles
