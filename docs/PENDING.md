@@ -301,11 +301,10 @@ A1 required implementation, in order:
 > - **Evidence storage integration:** the store is in `api_state` (backed up), with the reviewed overlay, the hardened
 >   store, upload limits, `verify-store`, and a real-evidence upload workflow that passes.
 > - **Multi-terminal foundations:** bindings, the fail-closed identity check, explicit routing and `/terminals`.
-> - **RC `v03.6.1-rc1`:** built (`c7c80ace`) and verified at container level, not deployed
->   ([RELEASE_STATUS §6i](RELEASE_STATUS.md)).
+> - **`v03.6.1-rc1`:** DEPLOYED 2026-12-01 17:23 UTC (`c7c80ace`). Evidence uploads are enabled, the store lives
+>   in `api_state` with its backup and restore verified, and `a55f0b79` is intact ([RELEASE_STATUS §6i](RELEASE_STATUS.md)).
 >
 > **Operator decisions:**
-> - deployment approval for `v03.6.1-rc1`;
 > - approval of migration 0021 revision 2 ([proposal](architecture/MULTI_TERMINAL_ATTRIBUTION.md)).
 
 

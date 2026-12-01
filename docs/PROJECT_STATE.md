@@ -210,7 +210,7 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   - promotion off, locks unchanged;
   - observation clean ([RELEASE_STATUS §6h](RELEASE_STATUS.md)).
 - The rollback to RC8 needs a guarded schema downgrade first.
-- **RC `v03.6.1-rc1`** (`c7c80ace`) is built, not deployed:
+- **`v03.6.1-rc1` is DEPLOYED** (2026-12-01 17:23 UTC, `c7c80ace`, schema 0020; backup and restore of the store verified):
   - evidence storage in `api_state` with the reviewed overlay (API uploads);
   - multi-terminal foundations (`/terminals`, fail-closed routing, not wired to execution).
 - **Migration 0021 revision 2** awaits approval

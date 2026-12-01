@@ -1,0 +1,28 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.6.1-rc1",
+  "commit": "abdd10727f3b1976ebe63bd5aa514e3a4573a7ec",
+  "tag": "rc/v03.6.1-rc1",
+  "image": "sha256:c7c80ace31c24320ffec5e0119c03157c59e5130e604c062487014890ce19fff",
+  "digest_verification": "manifest image_id == loaded image id; archive sha256 4dba4a16... verified on the host; labels rev abdd107 / v03.6.1-rc1",
+  "window_utc": {
+    "activation": "2026-12-01T17:22:50Z..17:23:48Z",
+    "observation": "17:25:12..17:30:13"
+  },
+  "preflight": "4 containers healthy; api 00af9808; schema 0020; 30 G free; release files deploy.py (c2b8972a) and compose.onprem.research.yaml (84b63fe9) installed from abdd107, previous deploy.py kept",
+  "backups": {
+    "pre_activation": "techi-backup-20261201T172302Z (verified)",
+    "post_store_move": "techi-backup-20261201T172425Z (verified; state payload 10240 -> 245760 bytes: the store is inside)",
+    "supplement": "/var/backups/techi/predeploy-v0361-rc1: config.tar (techi.env, compose.onprem.yaml, compose-stack.env, deploy.py, the previous host store), ROLLBACK.json, manifest, SHA256SUMS"
+  },
+  "activation": "techi-deploy apply --label v0361-rc1 --api-image <digest> --add-overlay compose.onprem.research.yaml --execute: rendered diff = image + the two overlay keys; api only; check-api ok (3/3 techi_app); compose-stack.env updated (previous kept)",
+  "schema": "0020_research_evidence (unchanged; no migration)",
+  "store_move": "one-off container (10001, no network) re-put the 2 files content-addressed into techi_api_state:/var/lib/techi/state/research-evidence; verify-store as techi_app 2/2; host directory /srv/techi/research-evidence archived in the pre-deploy set and removed",
+  "backup_restore_coverage": "state snapshot step lists both store files; restore drill (extract research-evidence from the snapshot, verify-store as techi_app) 2/2",
+  "post_checks": "livez 200; auth/status configured, passkey origin unchanged; /api/v1/terminals, /research/*, /auth/passkeys 401 without session; /, /research served; POST /research/evidence/import 401 without session (no 503), 413 when oversized; store + allow-list configured; primary binding ICMarketsSC-Demo *****361 demo; a55f0b79 intact (1 row, 36 trades, stored bundle verified); promotion off; locks True/False/False; compact claude, gemini, deepseek",
+  "observation": "5/5 healthy, 0 restarts, 0 errors, 0 HTTP 5xx; scheduler scans continued",
+  "rollback": "techi-deploy apply --label v0361-rc1-rollback --api-image sha256:00af9808...; restore compose-stack.env.pre-v0361-rc1; no downgrade (same schema)",
+  "not_done": [
+    "authenticated upload by the operator in the dashboard (needs the operator's sign-in)"
+  ]
+}

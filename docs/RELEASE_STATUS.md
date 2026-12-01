@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-12-01 (v03.6.0-rc1 DEPLOYED 16:03 UTC, schema 0020; per-provider compact claude,gemini,deepseek since 16:06 UTC).
+Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence uploads enabled; per-provider compact since 16:06 UTC).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -13,7 +13,7 @@ Last updated 2026-12-01 (v03.6.0-rc1 DEPLOYED 16:03 UTC, schema 0020; per-provid
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.6.0-rc1** (2026-12-01 16:03 UTC): commit 79889b8 / image `00af9808`, schema `0020_research_evidence`; rollback RC8 / image `6c563fe7` only after a guarded `db downgrade --to 0017a_operator_passkeys` (RC8 refuses schema 0020; §6h). Earlier: API **v03.5.0-ui1-a7-rc8** (2026-11-30 23:39 UTC): commit e0df1e4 / image `6c563fe7`, schema `0017a_operator_passkeys`; rollback A7 RC7 / image `307cb857` (no downgrade). Earlier: API **v03.5.0-ui1-a7-rc7** (2026-11-30 21:55 UTC): commit 649d73f / image `307cb857`, schema `0017a_operator_passkeys`; rollback A7 RC6 / image `2f8f7f87` after a schema downgrade (§6e). Earlier: API **v03.5.0-ui1-a7-rc6** (2026-11-30 18:51 UTC): commit 2f06e16 / image `2f8f7f87`; rollback A7 RC2 / image `01941095` (§6e). Earlier: API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
+| Production | API **v03.6.1-rc1** (2026-12-01 17:23 UTC): commit abdd107 / image `c7c80ace`, schema 0020, overlay `compose.onprem.research.yaml` (evidence store in `api_state`); rollback v03.6.0-rc1 / image `00af9808` without a downgrade. Earlier: API **v03.6.0-rc1** (2026-12-01 16:03 UTC): commit 79889b8 / image `00af9808`, schema `0020_research_evidence`; rollback RC8 / image `6c563fe7` only after a guarded `db downgrade --to 0017a_operator_passkeys` (RC8 refuses schema 0020; §6h). Earlier: API **v03.5.0-ui1-a7-rc8** (2026-11-30 23:39 UTC): commit e0df1e4 / image `6c563fe7`, schema `0017a_operator_passkeys`; rollback A7 RC7 / image `307cb857` (no downgrade). Earlier: API **v03.5.0-ui1-a7-rc7** (2026-11-30 21:55 UTC): commit 649d73f / image `307cb857`, schema `0017a_operator_passkeys`; rollback A7 RC6 / image `2f8f7f87` after a schema downgrade (§6e). Earlier: API **v03.5.0-ui1-a7-rc6** (2026-11-30 18:51 UTC): commit 2f06e16 / image `2f8f7f87`; rollback A7 RC2 / image `01941095` (§6e). Earlier: API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
 | Next release | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -764,7 +764,7 @@ continued unchanged.
 **Incident (no impact):** the isolated test pulled the bare tag `postgres:18.7-alpine` from Docker Hub. Production
 pins its digest (`b6972e11…`, unchanged). The pulled image was removed.
 
-## 6i. Next release candidate v03.6.1-rc1 (built 2026-12-01; NOT deployed)
+## 6i. Release v03.6.1-rc1 (built 2026-12-01; DEPLOYED 2026-12-01 17:23 UTC: [record](evidence/deploy/V0361_RC1_DEPLOYMENT.json))
 
 **Scope.** Compatible with production v03.6.0-rc1: same schema 0020, no migration.
 - **Evidence storage integration (A4 / UI-4)** (`ab8f45d`):
