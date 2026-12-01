@@ -1,0 +1,58 @@
+{
+  "format": "techi-a4-dev-verification/1",
+  "task": "A4-1 research evidence importer",
+  "date": "2026-12-01",
+  "environment": "disposable local PostgreSQL 18.7 container (postgres:18.7, database techi_test, owner techi; removed after the run); no production database, migration or deployment",
+  "migrations": {
+    "chain": "0017a_operator_passkeys (production head) -> 0018_strategy_promotion -> 0019_research_jobs -> 0020_research_evidence",
+    "0018": "additive: strategy_holdout_datasets, strategy_approval_requests, strategy_approval_decisions (append-only); no row, no change to an existing table or setting; promotion stays inert without the v03.5.1 Part B code path and approvals",
+    "0019": "additive: research_jobs (guarded: no DELETE, identity and spec immutable); no row",
+    "0020": "additive: research_package_issues, research_evidence, research_evidence_trades, research_legacy_evidence; triggers <table>_append_only and <table>_no_truncate (techi_factory_append_only); CHECK promotion_eligible = false; legacy CHECK learning_eligible = false AND promotion_eligible = false",
+    "no_activation_test": "test_0018_to_0020_insert_no_row_and_activate_nothing (SQLite and PostgreSQL): from 0017a to head only the 7 new tables appear, all empty; every existing table keeps its row count",
+    "round_trip": "test_migrations_roundtrip on PostgreSQL 18.7 and SQLite: every revision up / down / up, 0020 included: PASS"
+  },
+  "roles": {
+    "tool": "deploy/techi_ops/dbroles.py (AQ #13, unchanged grants); verify gained 8 optional research probes (run only when the table exists)",
+    "apply": "techi_app applied: 24 append-only tables detected (the 4 new ones included); no new privilege",
+    "verify": {
+      "probes": 25,
+      "failed": [],
+      "research_probes": {
+        "research_jobs_delete_refused": "refused",
+        "research_evidence_insert_ok": "allowed",
+        "research_evidence_update_refused": "refused",
+        "research_evidence_delete_refused": "refused",
+        "research_evidence_truncate_refused": "refused",
+        "research_trades_update_refused": "refused",
+        "research_issues_delete_refused": "refused",
+        "research_legacy_update_refused": "refused"
+      }
+    },
+    "real_round_trip": "tests/test_dbroles.py::test_round_trip_against_a_real_postgres (apply, verify, revert of techi_app_it): PASS",
+    "direct_as_techi_app": "UPDATE research_evidence (promotion_eligible, net), DELETE research_evidence_trades, DELETE research_legacy_evidence, TRUNCATE research_package_issues, UPDATE research_legacy_evidence SET learning_eligible: all 'permission denied'; techi_app is not a superuser and has no BYPASSRLS"
+  },
+  "real_imports_as_techi_app": {
+    "package": "ire7-s01-todate-002 (sha 1518756b, nonce 6qlxNEH5...) registered after windows_package.check_package",
+    "a55f0b79": {
+      "status": "imported",
+      "source": "mt5_native_tester",
+      "engineering_verdict": "PASS",
+      "financial_verdict": "negative",
+      "eligibility_status": "native_reference",
+      "learning_eligible": true,
+      "promotion_eligible": false,
+      "trades": 36,
+      "net": -564.79,
+      "stored_bundle_sha256": "26e13b9e6717376177da29f2ce14bed138a14b81dacdc78d808acedb54d201cd (equals the sealed bundle)"
+    },
+    "re_import": "unchanged (no row added)",
+    "legacy": {
+      "W8-S01-LIVE-PARITY": "59388508e7fa41a1... LEGACY_UNVERIFIED, learning false, promotion false; diagnostic summary 36 trade rows, native_net_sum -564.79 (unverified); hold-out scan clean",
+      "W8-S02-LIVE-PARITY": "543b608828700a9f... LEGACY_UNVERIFIED, learning false, promotion false; diagnostic summary 91 trade rows, native_net_sum -366.84 (unverified); hold-out scan clean"
+    },
+    "refused": "the IRE-7 attempt 1 collection offered as an evidence bundle: no_manifest (it is not a sealed bundle)",
+    "probe_note": "the attempt 1 collection was also accepted as a LEGACY_UNVERIFIED archive in this disposable database (probe only; not registered anywhere else)"
+  },
+  "concurrency": "test_concurrent_imports_of_one_bundle_record_it_once (4 threads, PostgreSQL): exactly one 'imported', the others 'unchanged'; found and fixed on real PostgreSQL: a concurrent import of the same bytes answered evidence_conflict before the fix",
+  "tests": "test_research_importer.py 19 passed (SQLite); test_research_importer_postgres.py 4 passed x5 (PostgreSQL 18.7); migrations / api_database / db_copy / market_data_schema PG and SQLite passed; dbroles 26 passed incl. the real round trip"
+}

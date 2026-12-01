@@ -507,7 +507,9 @@ class ResearchJob(Base):
     __tablename__ = "research_jobs"
     __table_args__ = (
         Index("ix_research_jobs_state_created", "state", "created_at"),
-        CheckConstraint("state IN ('queued', 'leased', 'succeeded', 'failed')", name="ck_research_jobs_state"),
+        CheckConstraint(
+            "state IN ('queued', 'leased', 'succeeded', 'failed')", name="ck_research_jobs_state"
+        ),
         CheckConstraint("kind IN ('backtest', 'ea_build')", name="ck_research_jobs_kind"),
     )
 
@@ -522,9 +524,138 @@ class ResearchJob(Base):
     result_sha256: Mapped[str | None] = mapped_column(String(64))
     result: Mapped[dict[str, Any] | None]
     error: Mapped[str | None] = mapped_column(String(500))
-    created_by: Mapped[str | None] = mapped_column(String(64), ForeignKey("operators.id", ondelete="SET NULL"))
+    created_by: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("operators.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     finished_at: Mapped[datetime | None]
+
+
+class ResearchPackageIssue(Base):
+    """A4-1: a ``techi-windows-test-package/1`` native evidence is accepted for (migration 0020). Append-only."""
+
+    __tablename__ = "research_package_issues"
+
+    package_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    nonce: Mapped[str] = mapped_column(String(128), unique=True)
+    package_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    manifest_sha256: Mapped[str] = mapped_column(String(64))
+    revision: Mapped[int] = mapped_column(Integer)
+    ex5_sha256: Mapped[str] = mapped_column(String(64))
+    holdout_boundary: Mapped[datetime]
+    manifest: Mapped[dict[str, Any]]
+    created_at: Mapped[datetime]
+    registered_by: Mapped[str | None] = mapped_column(String(64))
+    registered_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ResearchEvidence(Base):
+    """A4-1: one validated ``techi-research-evidence/1`` bundle (migration 0020). Append-only; never a permission."""
+
+    __tablename__ = "research_evidence"
+    __table_args__ = (
+        Index("ix_research_evidence_strategy", "strategy_version", "imported_at"),
+        CheckConstraint(
+            "source IN ('docker_engine', 'mt5_native_tester')", name="ck_research_evidence_source"
+        ),
+        CheckConstraint("promotion_eligible = false", name="ck_research_evidence_no_promotion"),
+    )
+
+    evidence_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    format: Mapped[str] = mapped_column(String(40))
+    source: Mapped[str] = mapped_column(String(24))
+    duplicate_key: Mapped[str] = mapped_column(String(64), unique=True)
+    package_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("research_package_issues.package_id")
+    )
+    nonce: Mapped[str | None] = mapped_column(String(128), unique=True)
+    job_spec_sha256: Mapped[str | None] = mapped_column(String(64))
+    strategy_version: Mapped[str] = mapped_column(String(64))
+    cost_model_sha256: Mapped[str | None] = mapped_column(String(64))
+    config_sha256: Mapped[str] = mapped_column(String(64))
+    engine_kind: Mapped[str] = mapped_column(String(32))
+    ex5_sha256: Mapped[str | None] = mapped_column(String(64))
+    terminal_build: Mapped[int | None] = mapped_column(Integer)
+    tester_model: Mapped[str | None] = mapped_column(String(64))
+    engine_image: Mapped[str | None] = mapped_column(String(80))
+    engine_sha256: Mapped[str | None] = mapped_column(String(64))
+    instrument: Mapped[str] = mapped_column(String(16))
+    timeframe: Mapped[str] = mapped_column(String(8))
+    dataset_sha256: Mapped[str] = mapped_column(String(64))
+    window_start: Mapped[datetime]
+    window_end: Mapped[datetime]
+    data_authorization: Mapped[str] = mapped_column(String(16))
+    holdout_boundary: Mapped[datetime]
+    trades: Mapped[int] = mapped_column(Integer)
+    net: Mapped[float] = mapped_column(Float)
+    metrics: Mapped[dict[str, Any]]
+    eligibility: Mapped[dict[str, Any]]
+    eligibility_status: Mapped[str] = mapped_column(String(24))
+    engineering_verdict: Mapped[str] = mapped_column(String(16))
+    financial_verdict: Mapped[str] = mapped_column(String(16))
+    learning_eligible: Mapped[bool] = mapped_column(Boolean)
+    promotion_eligible: Mapped[bool] = mapped_column(Boolean, default=False)
+    manifest: Mapped[dict[str, Any]]
+    bundle_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    bundle_bytes: Mapped[int] = mapped_column(BigInteger)
+    storage_ref: Mapped[str] = mapped_column(String(160))
+    generated_at: Mapped[datetime]
+    imported_by: Mapped[str | None] = mapped_column(String(64))
+    imported_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ResearchEvidenceTrade(Base):
+    """A4-1: one ``trades.csv`` row of a research evidence bundle, values as the exact strings (migration 0020)."""
+
+    __tablename__ = "research_evidence_trades"
+
+    evidence_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("research_evidence.evidence_id"), primary_key=True
+    )
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True)
+    trade_id: Mapped[str] = mapped_column(Text)
+    side: Mapped[str] = mapped_column(Text)
+    entry_time: Mapped[str] = mapped_column(Text)
+    entry_price: Mapped[str] = mapped_column(Text)
+    exit_time: Mapped[str] = mapped_column(Text)
+    exit_price: Mapped[str] = mapped_column(Text)
+    volume: Mapped[str] = mapped_column(Text)
+    stop: Mapped[str] = mapped_column(Text)
+    target: Mapped[str] = mapped_column(Text)
+    entry_reason: Mapped[str] = mapped_column(Text)
+    exit_reason: Mapped[str] = mapped_column(Text)
+    gross: Mapped[str] = mapped_column(Text)
+    commission: Mapped[str] = mapped_column(Text)
+    swap: Mapped[str] = mapped_column(Text)
+    spread_cost: Mapped[str] = mapped_column(Text)
+    slippage_cost: Mapped[str] = mapped_column(Text)
+    net: Mapped[str] = mapped_column(Text)
+    mfe: Mapped[str] = mapped_column(Text)
+    mae: Mapped[str] = mapped_column(Text)
+    entry_at: Mapped[datetime | None]
+    exit_at: Mapped[datetime | None]
+    net_value: Mapped[float | None] = mapped_column(Float)
+
+
+class ResearchLegacyEvidence(Base):
+    """A4-1: an archive that predates the evidence contract (W8): LEGACY_UNVERIFIED, never eligible (migration 0020)."""
+
+    __tablename__ = "research_legacy_evidence"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)  # the archive sha256
+    label: Mapped[str] = mapped_column(String(64), unique=True)
+    strategy_id: Mapped[str | None] = mapped_column(String(64))
+    original_name: Mapped[str] = mapped_column(String(255))
+    archive_bytes: Mapped[int] = mapped_column(BigInteger)
+    storage_ref: Mapped[str] = mapped_column(String(160))
+    entries: Mapped[Any] = mapped_column(JsonType)
+    summary: Mapped[dict[str, Any]]
+    classification: Mapped[str] = mapped_column(String(24), default="LEGACY_UNVERIFIED")
+    learning_eligible: Mapped[bool] = mapped_column(Boolean, default=False)
+    promotion_eligible: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(Text)
+    registered_by: Mapped[str | None] = mapped_column(String(64))
+    registered_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
 class OperatorPasskey(Base):

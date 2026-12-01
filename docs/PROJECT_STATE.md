@@ -194,8 +194,13 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   fallback.
 - **A3** is COMPLETE (CONDITIONAL PASS), development only. The condition: IRE-1 campaign-digest reproduction waits for
   OD-07.
-- The next executable phase is A4-1, the research evidence importer. The role split is already deployed (AQ #13);
-  deploying A4 needs 0018/0019 in production
+- **A4-1** (research evidence importer) is DONE on development (2026-12-01), verified on PostgreSQL 18.7, not
+  deployed:
+  - migration 0020 adds append-only tables;
+  - `a55f0b79` is imported, and W8 S01/S02 are recorded as `LEGACY_UNVERIFIED`;
+  - the read-only API is in place.
+- A consolidated release (A7 compact corrections + research + A4-1) is prepared ([RELEASE_STATUS §6g](RELEASE_STATUS.md)).
+  Building it needs the OD-10 base decision
 ([PENDING §A3](PENDING.md#a3-integrated-research-engine)). A2 P0, OD-07 and the execution gates are unchanged.
 
 ### Current operator direction

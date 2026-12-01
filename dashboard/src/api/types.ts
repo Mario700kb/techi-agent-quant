@@ -2437,3 +2437,102 @@ export interface LearningGate {
   excluded: Record<string, number>;
   rules: string[];
 }
+
+// A4 research evidence (read-only; GET /research/*). A record, never a promotion, PAPER or DEMO permission.
+export type ResearchSource = "docker_engine" | "mt5_native_tester";
+export type FinancialVerdict = "positive" | "negative" | "flat" | "no_trades";
+export type EvidenceEligibility = "research_trial" | "native_reference" | "not_eligible";
+
+export interface ResearchEvidenceSummary {
+  evidence_id: string;
+  source: ResearchSource;
+  strategy_version: string;
+  package_id: string | null;
+  instrument: string;
+  timeframe: string;
+  window_start: string;
+  window_end: string;
+  data_authorization: "synthetic" | "authorized_dev";
+  trades: number;
+  net: number;
+  engineering_verdict: "PASS";
+  financial_verdict: FinancialVerdict;
+  eligibility_status: EvidenceEligibility;
+  learning_eligible: boolean;
+  promotion_eligible: false;
+  imported_at: string;
+}
+
+export interface ResearchEvidenceList {
+  notice: string;
+  evidence: ResearchEvidenceSummary[];
+}
+
+export interface ResearchEvidenceDetail extends ResearchEvidenceSummary {
+  notice: string;
+  format: string;
+  duplicate_key: string;
+  nonce: string | null;
+  job_spec_sha256: string | null;
+  cost_model_sha256: string | null;
+  config_sha256: string;
+  engine: {
+    kind: string;
+    ex5_sha256: string | null;
+    terminal_build: number | null;
+    tester_model: string | null;
+    image: string | null;
+    engine_sha256: string | null;
+  };
+  dataset_sha256: string;
+  holdout_boundary: string;
+  metrics: Record<string, unknown>;
+  eligibility: { status: EvidenceEligibility; reasons: string[]; limitations: string[] };
+  files: Record<string, { sha256: string; bytes: number }>;
+  raw: { bundle_sha256: string; bundle_bytes: number; storage_ref: string };
+  generated_at: string;
+  imported_by: string | null;
+}
+
+export interface ResearchTrades {
+  notice: string;
+  evidence_id: string;
+  columns: string[];
+  trades: Array<Record<string, string | number>>;
+}
+
+export interface ResearchLegacyArchive {
+  id: string;
+  label: string;
+  strategy_id: string | null;
+  original_name: string;
+  classification: "LEGACY_UNVERIFIED";
+  learning_eligible: false;
+  promotion_eligible: false;
+  archive_bytes: number;
+  storage_ref: string;
+  entries: Array<{ name: string; sha256: string; bytes: number }>;
+  summary: Record<string, unknown>;
+  note: string;
+  registered_at: string;
+}
+
+export interface ResearchLegacyList {
+  notice: string;
+  legacy: ResearchLegacyArchive[];
+}
+
+export interface ResearchResults {
+  notice: string;
+  strategies: Array<{
+    strategy_version: string;
+    evidence: number;
+    by_source: Partial<Record<ResearchSource, number>>;
+    financial: Partial<Record<FinancialVerdict, number>>;
+    learning_eligible: number;
+    native_references: Array<{ evidence_id: string; package_id: string | null; trades: number; net: number }>;
+    latest_imported_at: string | null;
+  }>;
+  legacy_by_strategy: Record<string, number>;
+  sources_never_equivalent: true;
+}

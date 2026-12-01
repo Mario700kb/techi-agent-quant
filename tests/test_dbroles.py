@@ -170,7 +170,32 @@ def test_verify_maps_allowed_and_refused_probes() -> None:
 
     report = dbroles.verify(dbroles.Db("pg", run=run), "techi_app", PASSWORD)
     assert all(r["ok"] for r in report), report
-    assert len(report) == len(dbroles.PROBES) + 1
+    assert len(report) == len(dbroles.PROBES) + len(dbroles.OPTIONAL_PROBES) + 1
+    assert all(
+        r.get("skipped") for r in report[len(dbroles.PROBES) + 1 :]
+    )  # tables absent in the fake
+
+
+def test_verify_runs_the_research_probes_when_the_tables_exist() -> None:
+    fake = Fake()
+    tables = {t for t, *_ in dbroles.OPTIONAL_PROBES}
+
+    def run(args: Sequence[str], stdin: str) -> Result:
+        if "psql-as" in args:
+            statement = stdin.splitlines()[2]
+            refused = statement.startswith(
+                (*REFUSED_PREFIXES, "DELETE FROM research", "UPDATE research", "TRUNCATE research")
+            )
+            return Result(3, "", "ERROR: permission denied") if refused else Result(0, "", "")
+        if "relname IN" in stdin:
+            return Result(0, "\n".join(sorted(tables)) + "\n", "")
+        return fake(args, stdin)
+
+    report = dbroles.verify(dbroles.Db("pg", run=run), "techi_app", PASSWORD)
+    research = [r for r in report if str(r["probe"]).startswith("research")]
+    assert len(research) == len(dbroles.OPTIONAL_PROBES) and all(
+        r["ok"] and not r.get("skipped") for r in research
+    )
 
     def lax(args: Sequence[str], stdin: str) -> Result:
         # a superuser-like role passes everything: refusals must fail

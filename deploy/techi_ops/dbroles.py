@@ -86,7 +86,9 @@ COLUMN_UPDATE_ONLY = {
     "operator_passkeys": ("label", "sign_count", "backed_up", "last_used_at", "revoked_at"),
 }
 # Tables newer than some supported schemas: their statements run only when the table exists.
-OPTIONAL_TABLES = frozenset({"operator_passkeys", "research_jobs"})
+OPTIONAL_TABLES = frozenset(
+    {"operator_passkeys", "research_jobs"}
+)  # research_* (0020): append-only, detected
 # Append-only tables the API row-locks (SELECT ... FOR UPDATE needs an UPDATE privilege): only the
 # id column is granted, so the lock works and the append-only trigger still refuses every update.
 ROW_LOCKED = {"factory_campaigns": "id"}  # factory/generator.py reserve()
@@ -274,6 +276,34 @@ PROBES: list[tuple[str, str, bool]] = [
     ("passkey_key_update_refused", "UPDATE operator_passkeys SET public_key = public_key WHERE false;", False),
     ("passkey_delete_refused", "DELETE FROM operator_passkeys WHERE false;", False),
 ]  # fmt: skip
+# Probes on tables newer than some supported schemas: run only when the table exists (else recorded as skipped).
+# research_jobs: IRE-2, 0019; research_*: A4-1, 0020 (append-only: SELECT / INSERT only, no new privilege).
+OPTIONAL_PROBES: list[tuple[str, str, str, bool]] = [
+    ("research_jobs", "research_jobs_delete_refused", "DELETE FROM research_jobs WHERE false;", False),
+    ("research_evidence", "research_evidence_insert_ok",
+     "INSERT INTO research_evidence SELECT * FROM research_evidence WHERE false;", True),
+    ("research_evidence", "research_evidence_update_refused", "UPDATE research_evidence SET net = net WHERE false;",
+     False),
+    ("research_evidence", "research_evidence_delete_refused", "DELETE FROM research_evidence WHERE false;", False),
+    ("research_evidence", "research_evidence_truncate_refused", "TRUNCATE research_evidence_trades, research_evidence;",
+     False),
+    ("research_evidence_trades", "research_trades_update_refused",
+     "UPDATE research_evidence_trades SET net = net WHERE false;", False),
+    ("research_package_issues", "research_issues_delete_refused", "DELETE FROM research_package_issues WHERE false;",
+     False),
+    ("research_legacy_evidence", "research_legacy_update_refused",
+     "UPDATE research_legacy_evidence SET learning_eligible = learning_eligible WHERE false;", False),
+]  # fmt: skip
+
+
+def existing_tables(db: Db, names: Sequence[str]) -> set[str]:
+    listed = ", ".join(f"'{check_ident(n)}'" for n in sorted(set(names)))
+    # every name passed check_ident
+    result = db.owner(f"SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "  # noqa: S608
+                      f"WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND relname IN ({listed});")  # fmt: skip
+    if result.returncode != 0:
+        return set()
+    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
 
 
 def catalog_sql(role: str) -> str:
@@ -365,6 +395,19 @@ def verify(db: Db, role: str, password: str) -> list[dict[str, object]]:
         results.append(
             {"probe": name, "ok": ok, "expected": "allowed" if should_pass else "refused"}
         )
+    present = existing_tables(db, [table for table, *_ in OPTIONAL_PROBES])
+    for table, name, statement, should_pass in OPTIONAL_PROBES:
+        expected = "allowed" if should_pass else "refused"
+        if table not in present:
+            results.append(
+                {"probe": name, "ok": True, "expected": expected, "skipped": f"{table} absent"}
+            )
+            continue
+        outcome = db.as_role(role, password, f"BEGIN;\n{statement}\nROLLBACK;\n")
+        passed = outcome.returncode == 0
+        denied = "permission denied" in outcome.stderr or "must be owner" in outcome.stderr
+        results.append({"probe": name, "ok": passed if should_pass else (not passed and denied),
+                        "expected": expected})  # fmt: skip
     return results
 
 

@@ -1,6 +1,17 @@
-# A4-1: research evidence importer (next executable A4 task)
+# A4-1: research evidence importer
 
-Status: prepared 2026-12-01, not started. Development only; a deployment needs its own approval. Inputs: the IRE-5
+Status: **implemented on development 2026-12-01 and verified on PostgreSQL 18.7**
+([A4_1_DEV_VERIFICATION.json](../evidence/a4/A4_1_DEV_VERIFICATION.json)). Not deployed: a deployment needs its own
+approval ([RELEASE_STATUS §6g](../RELEASE_STATUS.md)).
+
+**Implemented:**
+- `0020_research_evidence`;
+- `maq_api.research.importer` (CLI `package | import | legacy`);
+- `maq_api.routes.research_evidence` (read-only);
+- the dashboard client types;
+- `dbroles` verify: 8 optional research probes.
+
+The design as prepared follows. Inputs: the IRE-5
 contract [RESEARCH_EVIDENCE_FORMAT.md](RESEARCH_EVIDENCE_FORMAT.md) (`techi-research-evidence/1`), the IRE-4 seal,
 the first sealed native bundle `a55f0b79…` (IRE-7) and the role tooling `deploy/techi_ops/dbroles.py` (AQ #13).
 
@@ -65,7 +76,16 @@ bundle with that nonce (UNIQUE).
 - **Untouched:** `ea_*`.
 - **Tests:** unit tests, a PostgreSQL 18.7 test as `techi_app`, and the `dbroles` verify additions.
 
-## Open point for the operator (not decided here)
+## Legacy W8 evidence: operator decision 2026-12-01
+
+Option B, refined. The W8 S01/S02 ZIPs are kept unchanged as `LEGACY_UNVERIFIED` in `research_legacy_evidence`:
+- historical reference and diagnostics only;
+- `learning_eligible` and `promotion_eligible` are false, by database constraint;
+- separate from accepted evidence; no provenance is inferred.
+
+S01 accepted evidence is `a55f0b79` (IRE-7). S02 has no accepted evidence.
+
+### Original open point
 
 The A4 acceptance names "S01/S02 July runs imported". The W8 S01/S02 ZIPs predate the bundle format and carry no
 EX5 or terminal binding (M-18), so they cannot become `techi-research-evidence/1` bundles without inventing

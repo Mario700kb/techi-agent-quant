@@ -44,6 +44,7 @@ from maq_api.routes import (
     host_health,
     mt5_accounts,
     operator,
+    research_evidence,
     scheduler,
     settings,
     strategy_router,
@@ -398,6 +399,7 @@ def create_app(
         strategy_router.router,
         ea.router,
         scheduler.router,
+        research_evidence.router,
     ):
         _release_connection_before_serialization(router)
         app.include_router(router, prefix=API_PREFIX)

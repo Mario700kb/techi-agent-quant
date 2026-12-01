@@ -535,7 +535,7 @@
       "id": "A4",
       "program": "A",
       "title": "Evidence Integration",
-      "status": "NOT_STARTED",
+      "status": "STARTED_PARTIAL",
       "dependencies": [
         "A3 (bundle format): met, A3 COMPLETE_CONDITIONAL_PASS 2026-12-01",
         "A2:stabilization track (DB role split): met, deployed 2026-11-30 (AQ #13); A4 needs no new privilege, only migration 0020 with <table>_append_only triggers, dbroles apply/verify after it, and the 0018/0019 deployment decision (docs/architecture/A4_EVIDENCE_IMPORTER_TASK.md)"
@@ -544,7 +544,9 @@
       "decisions": [],
       "workstreams": [
         {
-          "name": "research_* tables + importer (not ea_*)"
+          "name": "research_* tables + importer (not ea_*)",
+          "status": "DONE_DEV",
+          "evidence": "2026-12-01: migration 0020_research_evidence (append-only, promotion_eligible false by constraint), maq_api.research.importer (register_package / import_bundle / register_legacy; transactional, idempotent also under concurrency), read-only GET /research/evidence[/{id}[/trades]], /research/legacy, /research/results; dbroles verify +8 research probes. PostgreSQL 18.7 (disposable): migration chain 0017a->0020 inserts no row and activates nothing; techi_app verify 25/25; as techi_app package ire7-s01-todate-002 registered, a55f0b79 imported (PASS / negative / native_reference, 36 trades byte-faithful, bundle 26e13b9e), re-import unchanged, W8 S01/S02 LEGACY_UNVERIFIED; UPDATE/DELETE/TRUNCATE refused. docs/evidence/a4/A4_1_DEV_VERIFICATION.json"
         },
         {
           "name": "DEMO ledger import"
@@ -553,13 +555,16 @@
           "name": "Live PAPER evidence import"
         },
         {
-          "name": "Read-only dashboard cards"
+          "name": "Read-only dashboard cards",
+          "status": "PREPARED",
+          "evidence": "2026-12-01: read-only API and dashboard client types (dashboard/src/api: researchEvidence, researchEvidenceDetail, researchTrades, researchLegacy, researchResults); the card itself belongs to A8 UI-4 and needs its UI scope (OD-26)"
         }
       ],
       "closes_findings": [
         "M-19"
       ],
       "acceptance": "S01/S02 July runs imported byte-faithfully; re-import is a no-op; tampered bundle rejected; existing ea_* untouched.",
+      "acceptance_progress": "2026-12-01 A4-1 targeted acceptance PASS on development: S01 imported byte-faithfully as sealed native evidence a55f0b79; S02 has no verifiable evidence and is kept LEGACY_UNVERIFIED by operator decision (W8 ZIPs preserved, never eligible); re-import no-op; tampered, malformed, unknown-nonce and unauthorized-EX5 bundles refused; ea_* untouched (0020 additive). Remaining: DEMO ledger import and Live PAPER evidence import (no contract-bound evidence source yet: B1/B2), dashboard card (A8 UI-4), deployment (OD-10 release base).",
       "minimum_tests": [
         "Bundle verification + idempotency unit tests",
         "Import of the W8 ZIPs and one PoC bundle",

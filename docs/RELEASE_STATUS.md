@@ -645,6 +645,51 @@ and locks are unchanged; hard spending limits stay OFF.
   bounded, sanitized record of the first characters around a parse failure so that a future failure can be
   diagnosed without a paid test. Both in development, for the next planned release.
 
+## 6g. Next consolidated release (prepared 2026-12-01; not built, not deployed)
+
+**Candidate content (all on `techi/development`):**
+- **A7 corrections:** the per-provider compact context `TECHI_AI_COMPACT_PROVIDERS` (`ed4c4d6`), the sanitized
+  malformed-answer diagnostics, and the Claude cache-cost correction (`41a5614`).
+- **A3 research:** the `research_jobs` queue (0019), the research job specs and the Windows package seal. The
+  research-engine and EA-lab images stay outside the API image and run only on approval.
+- **A4-1:**
+  - migration `0020_research_evidence` (append-only; `promotion_eligible` false by constraint);
+  - the importer `maq_api.research.importer` (host CLI, run as `techi_app`);
+  - the read-only routes `GET /research/evidence[/{id}[/trades]]`, `/research/legacy`, `/research/results`;
+  - the dashboard client types (no UI yet).
+- **Unchanged:** the trading locks, scheduler, prompts, fusion, models and risk parameters.
+
+**Blocking decision: the base of the build (operator, OD-10).** Production runs the release line (`52ebfc2` plus
+ports, RC8 `e0df1e4`), which stops at 0017a. 0020 needs 0018 (v03.5.1 Part B) and 0019 below it.
+- **Option A, recommended: build from `techi/development`.**
+  - Development already holds the originals of the ten RC-line ports (UI-1, AQ #16, host health, A7 V3 / RC3,
+    passkeys). A parity check of those ten against development comes before the build.
+  - Development also carries v03.5.1 Part A and Part B. That is a decision on OD-10. The 0018 tables are
+    created empty and nothing activates them (`test_0018_to_0020_insert_no_row_and_activate_nothing`). Any promotion
+    still needs an explicit operator request, an approval and OD-P1.
+- **Option B: port to the release line.** Port 0018 (schema only), 0019, 0020 and the A4 and A7 commits onto the
+  release line. More porting, and the Part B code stays out.
+
+**Deploy runbook (when approved):**
+1. Take a verified backup.
+2. Run `migrate` as the owner: 0017a → 0018 → 0019 → 0020.
+3. Run `techi-dbroles apply`, then `verify` (25 probes, research included), then `check-api`.
+4. Mount the evidence store as a dedicated owner-only volume (content-addressed; the read-only root stays).
+5. Run the 5-minute observation.
+6. Import the evidence as `techi_app`:
+   - package `ire7-s01-todate-002`, then bundle `a55f0b79`;
+   - the W8 S01/S02 archives as `LEGACY_UNVERIFIED`.
+7. Activate compact per provider by configuration (§6f).
+
+**Rollback:**
+- Fall back to the previous image (RC8). The schema stays forward-only: the RC8 start check refuses an unknown head,
+  so rollback needs a downgrade, which refuses while the evidence tables hold rows
+  (`MAQ_ALLOW_DROP_RESEARCH_EVIDENCE`). Hence the recommendation: import the evidence only after the observation
+  window.
+
+**Already verified on development:** PostgreSQL 18.7 in a disposable container, recorded in
+[A4_1_DEV_VERIFICATION.json](evidence/a4/A4_1_DEV_VERIFICATION.json).
+
 ## 7. CI status
 
 - **Blocked:**

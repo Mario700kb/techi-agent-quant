@@ -8,7 +8,7 @@
 import type { AiCostSummary, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
-  BackupView, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
+  BackupView, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
   AiAccountSettings,
   AiAccountsView,
   AiAccountView,
@@ -230,6 +230,13 @@ export const api = {
   overview: () => get<Overview>("/overview"),
   health: () => get<Health>("/health"),
   backupStatus: () => get<BackupView>("/backup-status"),
+  // A4 research evidence (read-only)
+  researchEvidence: (params: { source?: string; strategy_version?: string; limit?: number } = {}) =>
+    get<ResearchEvidenceList>("/research/evidence", params),
+  researchEvidenceDetail: (id: string) => get<ResearchEvidenceDetail>(`/research/evidence/${encodeURIComponent(id)}`),
+  researchTrades: (id: string) => get<ResearchTrades>(`/research/evidence/${encodeURIComponent(id)}/trades`),
+  researchLegacy: () => get<ResearchLegacyList>("/research/legacy"),
+  researchResults: () => get<ResearchResults>("/research/results"),
   hostHealth: () => get<HostHealthView>("/host-health"),
   controlState: () => get<ControlState>("/control-state"),
   agents: () => get<AgentView[]>("/agents"),

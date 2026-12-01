@@ -49,7 +49,7 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | A1 | STARTED (D3 development integrated) | D3 gateway fix (deadline 2027-03-14), then Part A | G3 (after the A2 P0 track) |
 | A2 | STARTED (partial) | P0 track: host remote access, remote management and agent privileges (M-04..M-06), off-VM backup + restore drill, hold-out boundary | G0, G1 |
 | A3 | COMPLETE (CONDITIONAL PASS) 2026-12-01, development only | Condition: IRE-1 campaign-digest reproduction waits for OD-07. Release of the IRE phases needs a deployment approval | G6 |
-| A4 | NOT STARTED, ready | A4-1 importer ([task](architecture/A4_EVIDENCE_IMPORTER_TASK.md)). Dependencies met: bundle format (A3), role split deployed (AQ #13). Deploying it needs 0018/0019 in production | — |
+| A4 | STARTED (A4-1 DONE on development 2026-12-01) | Deployment needs the OD-10 release-base decision ([RELEASE_STATUS §6g](RELEASE_STATUS.md)). The dashboard card waits for the A8 UI-4 scope (OD-26). DEMO / Live PAPER imports wait for a contract-bound source (B1/B2) | OD-10 |
 | A5 | NOT STARTED | Methodology decisions OD-16..OD-19 | G7 |
 | A6 | NOT STARTED | Operator 2018–2023 export (after OD-06, OD-34) | G1 (OD-06), OD-34 |
 | A7 | NOT STARTED | Epoch freeze + read-only counterfactual | G8 |
@@ -276,10 +276,16 @@ A1 required implementation, in order:
 >
 > **A3 COMPLETE (CONDITIONAL PASS).** The condition: IRE-1 campaign-digest reproduction waits for OD-07.
 >
-> **Next executable phase: A4-1** research evidence importer ([task](architecture/A4_EVIDENCE_IMPORTER_TASK.md)).
-> - **Already met:** the role split is deployed (AQ #13).
-> - **Missing:** migration 0020 with append-only triggers, then `dbroles apply` / `verify`.
-> - **Decision needed:** deploying A4 needs 0018 (v03.5.1 Part B) and 0019 in production.
+> **A4-1 DONE on development (2026-12-01)**, in [A4_1_DEV_VERIFICATION.json](evidence/a4/A4_1_DEV_VERIFICATION.json):
+>
+> - migration 0020 adds append-only tables, and nothing is activated;
+> - as `techi_app`, `dbroles verify` passes 25/25;
+> - `a55f0b79` is imported byte-faithfully, and the re-import is a no-op;
+> - W8 S01/S02 are recorded as `LEGACY_UNVERIFIED`;
+> - the read-only API is in place.
+>
+> **Next executable task: the operator decides the release base (OD-10)**, then the consolidated release can be built
+> ([RELEASE_STATUS §6g](RELEASE_STATUS.md)). The dashboard card waits for the A8 UI-4 scope (OD-26).
 
 
 Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture decision (OD-20). Design:
@@ -303,7 +309,7 @@ Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture d
 | Field | Content |
 |---|---|
 | Objective | Windows and DEMO evidence becomes AQ data (M-19) |
-| Status | NOT STARTED. `ea_*` tables exist in production but are empty (doc 02 `EAB` row) |
+| Status | STARTED. **A4-1 DONE on development (2026-12-01)**, verified on PostgreSQL 18.7: migration 0020 (append-only), the importer, the read-only API (`/research/evidence`, `/research/legacy`, `/research/results`), the dashboard client types. `a55f0b79` imported, and W8 S01/S02 recorded as `LEGACY_UNVERIFIED`. Not deployed. `ea_*` tables are untouched ([verification](evidence/a4/A4_1_DEV_VERIFICATION.json)) |
 | Historical ids | `TQIP-P1-P2` (P1-1/P1-2 importer and DEMO ledger), `LIVE-PAPER` (evidence import) |
 | Dependencies | A3 (bundle format): met. A2 stabilization track (role split): met, deployed 2026-11-30 (AQ #13). Next task: [A4-1](architecture/A4_EVIDENCE_IMPORTER_TASK.md) |
 | Required implementation | (1) `research_*` append-only tables + importer, separate from `ea_*`. (2) Import of the W8 S01/S02 ZIPs. (3) DEMO ledger import. (4) Live PAPER evidence import, plus the shipped `Stop-LivePaper.ps1` OBS-04 fix. (5) Read-only cards, built inside the A8 dashboard track. Migration numbering must follow Part B's 0018 |
