@@ -14,7 +14,8 @@ Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence u
 | Item | State | Evidence |
 |---|---|---|
 | Production | API **v03.6.1-rc1** (2026-12-01 17:23 UTC): commit abdd107 / image `c7c80ace`, schema 0020, overlay `compose.onprem.research.yaml` (evidence store in `api_state`); rollback v03.6.0-rc1 / image `00af9808` without a downgrade. Earlier: API **v03.6.0-rc1** (2026-12-01 16:03 UTC): commit 79889b8 / image `00af9808`, schema `0020_research_evidence`; rollback RC8 / image `6c563fe7` only after a guarded `db downgrade --to 0017a_operator_passkeys` (RC8 refuses schema 0020; §6h). Earlier: API **v03.5.0-ui1-a7-rc8** (2026-11-30 23:39 UTC): commit e0df1e4 / image `6c563fe7`, schema `0017a_operator_passkeys`; rollback A7 RC7 / image `307cb857` (no downgrade). Earlier: API **v03.5.0-ui1-a7-rc7** (2026-11-30 21:55 UTC): commit 649d73f / image `307cb857`, schema `0017a_operator_passkeys`; rollback A7 RC6 / image `2f8f7f87` after a schema downgrade (§6e). Earlier: API **v03.5.0-ui1-a7-rc6** (2026-11-30 18:51 UTC): commit 2f06e16 / image `2f8f7f87`; rollback A7 RC2 / image `01941095` (§6e). Earlier: API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
-| Next release | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
+| Candidate | **v03.7.0-rc1** (2026-12-02, commit c64440d, tag `rc/v03.7.0-rc1`): api `89686e32` (schema 0021), gateway `38c2ee96` (D3 + read-only `/deals`). Built and container-verified, **not deployed**; production needs approval of the exact digests | [§6j](#6j-release-candidate-v0370-rc1-built-and-container-verified-2026-12-02-not-deployed) |
+| Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
 | Hard deadline | Gateway D3 offset defect must be fixed before **2027-03-14**. OD-25 option A is approved for local implementation and synthetic tests | M-23, [OD-25](phase-3/DECISIONS.md#od-25) |
@@ -826,26 +827,64 @@ pins its digest (`b6972e11…`, unchanged). The pulled image was removed.
 sha256:00af9808…`, and restore `compose-stack.env.pre-v0361-rc1`. The stored evidence stays in the volume, harmless
 and immutable.
 
-## 6j. Next release scope (development; NOT built, NOT deployed)
+## 6j. Release candidate v03.7.0-rc1 (built and container-verified 2026-12-02; NOT deployed)
 
-- **Multi-terminal MT-1..MT-3** (2026-12-01): migration `0021_trading_terminals` (revision 2), `execution_ledger`,
-  `GET /terminals/{id}`, and the dashboard page `/terminals`.
-  - Verified on SQLite and PostgreSQL 18.7: upgrade, protected downgrade, concurrency and `dbroles` 31/31.
-- **MT-5:**
-  - per-terminal gateway configuration and independent monitors, with heartbeat and fail-closed identity;
-  - permissions = global locks AND terminal;
-  - reconciliation and attribution;
-  - dashboard status;
-  - the two MT-5 variables stay unset in production (no extra monitor, no recording).
-- **Runbook:** [deploy/runbooks/migration-0021.md](../deploy/runbooks/migration-0021.md) covers the preflight (gateway
-  check, baseline counts, 25/25 grants, rollback artifacts), the backup, a one-command activation, post-checks (31/31,
-  seed only, 0 rows elsewhere, 5-minute observation) and the rollback.
-  - The rollback runs the downgrade with the new image, then `c7c80ace`.
-  - With an empty window no override is needed; otherwise export first and pass `MAQ_ALLOW_DROP_TERMINALS=<N>`.
-- **Release preconditions:**
-  - operator decision D-5;
-  - a new RC image built once and pinned by digest;
-  - approval of that digest.
+Record: [V0370_RC1_MANIFEST.json](evidence/release/V0370_RC1_MANIFEST.json). Commit `c64440d`, git tag
+`rc/v03.7.0-rc1`. Built and validated under D-5. A production deployment needs a separate approval of the exact digests.
+
+**Scope:**
+- Migration `0021_trading_terminals` (revision 2) and `execution_ledger`.
+- MT-5 per-terminal gateway configuration and monitors; permissions = global locks AND terminal.
+- Read-only deal history: incremental, idempotent, identity-checked, reconciled.
+- `GET /terminals/{id}` and the dashboard page `/terminals`.
+- The second-terminal package, prepared and not installed.
+
+**Inactive by default:**
+- `MAQ_TERMINAL_GATEWAYS_FILE` and `MAQ_TERMINAL_LEDGER_RECORDING` are unset;
+- no execution route;
+- locks True/False/False.
+
+| Image | Digest | Scan | Rollback |
+|---|---|---|---|
+| api | `sha256:89686e321c5729da07a441e080c2e8bbc75ea7698390b2d33ab316046e0dcd77` (archive sha256 `20f2367d…`, 105 682 432 bytes) | 0 Critical, 82 High (unchanged) | `c7c80ace` after `db downgrade --to 0020_research_evidence` with the new image |
+| gateway | `sha256:38c2ee9629f2213e18db72914a3ae2ca24da5073821e41b722c196c4f4a2dfb2` (archive sha256 `15e1495a…`, 765 336 064 bytes) | 0 Critical, 12 High (the D3 base findings) | `b455c49a` (running), independent of the api |
+
+**The gateway image:**
+- It is the D3 candidate `7008f559` plus one layer of 66 added lines (`Deal`, `Mt5Broker.deals`, `GET /deals`).
+- It was built offline (`--network none`, `--pull=false`), and the base files were checked equal to `3423d23`.
+- The Wine CPython probe passed.
+- Deploying it to primary also ships the pending D3 calibration changes (#10). For `ea-scalping` it is the only image.
+- The v03.7.0 api treats an older gateway as "deals unsupported", so either order of the api and gateway updates is
+  safe.
+
+**Container verification** (disposable PostgreSQL 18.7, `--pull never`):
+- **Production rehearsal:** with the production image `c7c80ace`: 0020, dbroles 25/25, `a55f0b79` imported as
+  `techi_app`.
+- **Upgrade:** 0020 → 0021 with the RC image; dbroles **31/31**; only the `primary` seed; the other 0021 tables are
+  empty and the new columns NULL.
+- **Evidence:** the trades md5 is unchanged across the upgrade, the rollback and the confirmed downgrade. The
+  re-import is `unchanged`.
+- **Append-only:** five writes as `techi_app` refused (evidence update, deal delete, terminal environment change,
+  terminal delete, REAL terminal insert).
+- **Serve** with production settings: livez 200; `/terminals` and research routes 401; oversized upload 413;
+  recording off; locks unchanged. The only traceback is `/app/logs` missing in the test, and the production image
+  shows the same.
+- **Rollback, empty window:** the downgrade needs no override; the old image serves; re-upgrade passes.
+- **Records exist (synthetic):** the downgrade is refused with `MAQ_ALLOW_DROP_TERMINALS=2`. Two non-destructive
+  recoveries were proven:
+  - (A) restore the pre-change dump into a new database (head 0021, rows intact, original untouched);
+  - (B) export to CSV, then a confirmed downgrade.
+
+**Targeted QA:**
+- API 811, gateway/brokers/core 525, compose/firewall 38, deals and monitors 24;
+- PostgreSQL ledger 4/4;
+- vitest 331.
+
+**Deploy:** [migration-0021.md](../deploy/runbooks/migration-0021.md). The gateway image is a separate, independent
+step.
+
+**Known, pre-existing:** the importer CLI `package` path does not store the package archive (`verify-store`
+`store_missing` in the rehearsal; the same with `c7c80ace`). Production registered it through the API (2/2).
 
 ## 7. CI status
 

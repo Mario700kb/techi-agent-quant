@@ -1,6 +1,6 @@
 # MT-4: second MT5 terminal (`ea-scalping`), architecture and operator decisions
 
-Status: 2026-12-01, **prepared, not installed**; MT-5 monitoring implemented on development (§3). Nothing in this document is deployed, and no file in it is wired into
+Status: 2026-12-02, **prepared, not installed**; MT-5 monitoring and read-only deal history implemented (§3); decisions D-1..D-8 recorded (OD-37, ADR-0022); overlay `compose.onprem.mt5-ea-terminal.yaml` and install runbook prepared. Nothing in this document is deployed, and no file in it is wired into
 `/etc/techi/compose-stack.env`. Installing the terminal is a separate operator approval (decision D-7 below).
 It depends on migration 0021 (`0021_trading_terminals`). 0021 is implemented and tested on development only, and is
 **not in production** (production stays at 0020).
@@ -101,8 +101,7 @@ networks:
 | 7 | Tests on two real gateway apps backed by separate simulated terminals: independent failure, account change, REAL rejection, stale heartbeat, mismatch, cross-account refusal, explicit selection | `tests/test_terminal_monitors.py` |
 
 **Still needed before installation (MT-6):**
-1. **A gateway deals route** with genuine deal tickets (and magic), so `execution_deals` can be filled. Today
-   `/trades/closed` is position-level.
+1. ~~A gateway deals route~~ **done in v03.7.0** (`GET /deals`, gateway image `38c2ee96`).
 2. **The reviewed `ea-scalping` row** (`installed = false`), added by a data step, then set to installed after a
    verified install.
 3. **EA assignment binding:** `ea_assignments.terminal_id`, `account_id` and `magic` set from the assignment flow.
@@ -133,7 +132,7 @@ With `ea-scalping` at 2.5 GB, the limits total 8.1 GB of 15.6 GB, and its 1.5 CP
 
 | # | Decision | Options / recommendation | Blocks |
 |---|---|---|---|
-| D-1 | **A separate DEMO account for `ea-scalping`** (A0 M-09, OD-22) | A new IC Markets DEMO account on an allowlisted server (recommended), or a second broker's DEMO | binding, install |
+| D-1 | **A separate DEMO account for `ea-scalping`** (A0 M-09, OD-22) | **COMPLETED 2026-12-02**: dedicated IC Markets MT5 DEMO, Raw Spread, USD, 1:500, 10 000 USD. Not connected. Credentials only as host file secrets; the investor (read-only) password is used first ([install runbook](../../deploy/runbooks/ea-scalping-terminal-install.md)). | — |
 | D-2 | **Host capacity** | Measured 2026-12-01 (§3): 8 vCPU, 13.4 GB RAM available, VG 25 GB free. The proposed 1.5 CPU / 2.5 GB fits (limits total 8.1 of 15.6 GB). Accept it, subject to a 24-hour measurement after the install. | install |
 | D-3 | **Per-terminal lock semantics** | Recommended: the global locks stay master, plus a per-terminal kill-switch file that can only tighten. A per-terminal unlock is never possible. | MT-5 |
 | D-4 | **Account risk values** (`account_risk_limits`; the table exists, `enforced = false` by construction) | Values for per-trade risk, aggregate open risk, account drawdown and portfolio exposure (lots, positions) per account. Enforcement is a separate later decision. The AI Quant settings stay unchanged: PAPER 1 %; the EA default is 0.25 % with a 1 % maximum. | risk view values |

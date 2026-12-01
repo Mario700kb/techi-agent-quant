@@ -1,6 +1,6 @@
 # Runbook: production migration 0021 (`0021_trading_terminals`)
 
-Status: 2026-12-01, **prepared, not authorized**. It needs operator decision D-5
+Status: 2026-12-02, **prepared, not authorized**. Candidate: v03.7.0-rc1, api `sha256:89686e321c5729da07a441e080c2e8bbc75ea7698390b2d33ab316046e0dcd77` (record: `docs/evidence/release/V0370_RC1_MANIFEST.json`; validated in containers, including both rollback paths). It needs operator decision D-5
 ([MT4_SECOND_TERMINAL.md](../../docs/architecture/MT4_SECOND_TERMINAL.md#4-remaining-operator-decisions)) and a
 written approval for the exact image digest.
 

@@ -317,9 +317,19 @@ A1 required implementation, in order:
 >   the terminal entry in a reviewed overlay;
 > - production release of 0021 (D-5): a new RC image, approval of its digest, then the runbook.
 >
-> **Operator decisions:** D-1 separate DEMO account (M-09, OD-22), D-2 host capacity, D-3 per-terminal lock
-> semantics, D-4 account risk values, D-5 production 0021, D-6 ADR, D-7 install approval, D-8 account allocation
-> ([MT4_SECOND_TERMINAL.md §4](architecture/MT4_SECOND_TERMINAL.md#4-remaining-operator-decisions)). REAL stays prohibited.
+> **2026-12-02:**
+> - **Decisions:** D-1..D-8 recorded (OD-37); D-1 completed: a dedicated IC Markets Raw Spread DEMO account.
+> - **RC `v03.7.0-rc1`:** built and container-verified. Api `89686e32`, gateway `38c2ee96`
+>   ([§6j](RELEASE_STATUS.md)).
+>
+> **Remaining operator actions:**
+> - approve the exact api digest for production 0021 (runbook `deploy/runbooks/migration-0021.md`);
+> - approve the gateway image separately (it also ships D3, #10);
+> - accept ADR-0022;
+> - D-7: authorize the `ea-scalping` install and provision its secrets on the host (investor password first);
+> - later: binding, risk declaration, Gold Bot assignment and any trading authorization.
+>
+> REAL stays prohibited.
 
 
 Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture decision (OD-20). Design:

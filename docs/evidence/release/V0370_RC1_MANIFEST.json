@@ -1,0 +1,109 @@
+{
+  "format": "techi-release-candidate/1",
+  "release": "v03.7.0-rc1",
+  "built_at": "2026-12-02",
+  "commit": "c64440da0ee593a6700dda9b03256b50d213a9ab",
+  "git_tag": "rc/v03.7.0-rc1",
+  "authorization": "D-5 (2026-12-02): build and validate; production deployment needs separate approval of the exact digests",
+  "production_at_build": {
+    "api_image": "sha256:c7c80ace31c24320ffec5e0119c03157c59e5130e604c062487014890ce19fff",
+    "schema": "0020_research_evidence",
+    "gateway_image": "sha256:b455c49a59e93a269dcbad1772644276ea129ffa14aa03c1864287ebf95fc39c"
+  },
+  "images": {
+    "api": {
+      "image_id": "sha256:89686e321c5729da07a441e080c2e8bbc75ea7698390b2d33ab316046e0dcd77",
+      "tag": "techi-api:c64440da0ee5",
+      "platform": "linux/amd64",
+      "user": "10001:10001",
+      "archive": "techi-api-c64440da0ee5-linux-amd64.tar",
+      "archive_bytes": 105682432,
+      "archive_sha256": "20f2367d6b505533ad806585dd95c2f1a912f9d6255c1f639ae90f2e0b3b619c",
+      "build": "tools/release/release.py build from a clean clone (dirty: false), base images pinned by digest, build cache reused",
+      "scan": {
+        "tool": "grype 0.121.2",
+        "critical": 0,
+        "high": 82
+      },
+      "schema_head": "0021_trading_terminals",
+      "scope": [
+        "migration 0021_trading_terminals (revision 2)",
+        "execution_ledger (writers reachable from code only)",
+        "MT-5 per-terminal gateway configuration and monitors",
+        "read-only deal history sync and reconciliation",
+        "GET /terminals/{id}, dashboard /terminals",
+        "terminal permissions: global locks AND terminal"
+      ],
+      "inactive_by_default": {
+        "MAQ_TERMINAL_GATEWAYS_FILE": "unset (primary only)",
+        "MAQ_TERMINAL_LEDGER_RECORDING": "unset (nothing recorded; no primary deal reader)",
+        "execution routes": "none added",
+        "locks": "True/False/False"
+      },
+      "rollback": {
+        "image": "sha256:c7c80ace31c24320ffec5e0119c03157c59e5130e604c062487014890ce19fff",
+        "procedure": "deploy/runbooks/migration-0021.md section 5: db downgrade --to 0020_research_evidence with THIS image, then the image"
+      }
+    },
+    "gateway": {
+      "image_id": "sha256:38c2ee9629f2213e18db72914a3ae2ca24da5073821e41b722c196c4f4a2dfb2",
+      "tag": "techi-mt5:gw-v0370-c64440d",
+      "platform": "linux/amd64",
+      "user": "10003:10003",
+      "archive": "gateway/gateway-v0370-rc1.tar",
+      "archive_bytes": 765336064,
+      "archive_sha256": "15e1495ad66642b3ff31033ef42ebcbb132da0ed55107e27ca2d99fd1da13602",
+      "base": {
+        "image_id": "sha256:7008f5593033a9eb0d20f483034f74a25b126a59f15a76554f408ed2596c8455",
+        "is": "the D3 gateway candidate (b455c49a + D3 modules app.py/cli.py/clock.py from 3423d23), conditionally approved 2026-11-30, not deployed",
+        "base_files_equal_3423d23": true
+      },
+      "layer": {
+        "files": {
+          "maq_core/domain.py": "daabdf2030f0c5406a096ab27039d4efce4410f8e92bd8e4a353a59f56373857",
+          "maq_brokers/mt5.py": "caeb29bed48426a0c6934dc4cb0a5e050c07111236458bf5f1afbde23c7d946f",
+          "maq_mt5_gateway/app.py": "b68d92a7ba226bd1d566e1bb9e5d50e3b8a043866df471a1e491341a147c2fb9"
+        },
+        "diff_vs_base": "66 lines added, 0 removed: Deal/DealEntry model, Mt5Broker.deals, GET /deals (read token, DEMO-guarded data dependency)"
+      },
+      "build": "docker build --network none --pull=false FROM the base; no Wine or package layer rebuilt",
+      "scope_note": "deploying this image to primary ALSO ships the D3 calibration changes (pending gateway release, issue #10); for ea-scalping it is the only image (TECHI_MT5EA_IMAGE)",
+      "scan": {
+        "tool": "grype 0.121.2 (db 2026-12-01)",
+        "critical": 0,
+        "high": 12,
+        "note": "the same High findings as D3, all in shared base layers"
+      },
+      "wine_probe": "PASS: Windows CPython 3.14 under Wine (network none, read-only, cap_drop ALL): imports, Deal model, Mt5Broker.deals, /deals route, locks True/False/False; the emulation warning seen on D3 also appears",
+      "rollback": {
+        "independent": true,
+        "primary": "sha256:b455c49a59e93a269dcbad1772644276ea129ffa14aa03c1864287ebf95fc39c (running today)",
+        "api_compatibility": "the v03.7.0 api treats a gateway without /deals as deals unsupported; primary keeps working"
+      }
+    }
+  },
+  "validation": {
+    "disposable_postgres": "postgres:18.7 (local, --pull never)",
+    "production_state_rehearsed": "OLD image c7c80ace migrated a fresh DB to 0020, dbroles 25/25 (6 optional skipped), package ire7-s01-todate-002 registered and a55f0b79 imported as techi_app",
+    "upgrade_0020_to_0021": "pass (owner role, NEW image)",
+    "dbroles": "31/31 ok, 0 skipped (28 append-only tables)",
+    "seed_only": "trading_terminals = primary|ai_quant|demo|true; bindings, risk limits, orders, deals, snapshots = 0; ea_trades new columns all NULL",
+    "evidence_integrity": "research_evidence_trades 36 rows md5 46f83776ae26728e7d0d3a526e12c5a3, research_evidence 1, research_package_issues md5 unchanged across upgrade, rollback and confirmed downgrade; re-import unchanged",
+    "append_only_as_techi_app": "UPDATE research_evidence, DELETE execution_deals, UPDATE trading_terminals environment, DELETE trading_terminals, INSERT a REAL terminal: all refused",
+    "serve_new_image": "production fail-closed settings as techi_app: livez 200; /terminals, /terminals/primary, /research/overview 401; /terminals and /research pages 200; oversized upload 413; recording off, no terminal file, promotion off, locks True/False/False",
+    "log_note": "one PermissionError /app/logs/cycles traceback per ingest cycle, identical with the OLD image: the test has no logs volume (production mounts it)",
+    "rollback_empty_window": "NEW image db downgrade --to 0020 without override: pass; OLD image serves (livez 200); dbroles 25/25; evidence unchanged; re-upgrade + 31/31",
+    "records_exist": "SYNTHETIC binding + deal recorded as techi_app; downgrade refused naming MAQ_ALLOW_DROP_TERMINALS=2",
+    "non_destructive_recovery": {
+      "A_restore_backup_into_new_database": "pg_dump -Fc before any change; restored into techi_restore: head 0021, 1 binding, 1 deal, 36 evidence trades; original untouched",
+      "B_export_then_confirmed_downgrade": "CSV export (header + 1 row), downgrade with MAQ_ALLOW_DROP_TERMINALS=2: pass, evidence unchanged, re-upgrade + 31/31"
+    },
+    "known_preexisting": "importer CLI 'package' registers without storing the package archive, so verify-store reports store_missing for it in this rehearsal (same with the OLD image); production registered it through the API (verify-store 2/2)",
+    "source_tests": "API targeted 811, gateway/brokers/core 525, compose/firewall 38, deals/monitors 24, PostgreSQL ledger 4/4, vitest 331"
+  },
+  "not_done": [
+    "no production deployment or migration",
+    "no second terminal installed or connected",
+    "no broker write, lock change, REAL, paid call or hold-out access"
+  ]
+}

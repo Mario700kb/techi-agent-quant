@@ -1,6 +1,6 @@
 # Project state
 
-Updated 2026-12-01. The A0 snapshot and the subsequent scoped production changes are recorded below.
+Updated 2026-12-02. The A0 snapshot and the subsequent scoped production changes are recorded below.
 
 - **Status words.** Components use exists_in_source / built / tested / deployed / configured / operational /
   accepted / superseded / NOT VERIFIED. Phases use the A0 classes. Decisions are OPEN unless a written approval is
@@ -221,6 +221,13 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   - `GET /terminals/{id}` and the dashboard page `/terminals`; missing data is shown as unavailable;
   - account risk limits are declared only (`enforced = false`); the current risk settings are unchanged.
 - **MT-4** prepared, not installed: [MT4_SECOND_TERMINAL.md](architecture/MT4_SECOND_TERMINAL.md) (operator decisions D-1..D-8).
+- **v03.7.0-rc1 built and container-verified** (2026-12-02; NOT deployed):
+  - api `89686e32` (schema 0021) and gateway `38c2ee96` (D3 plus `/deals`);
+  - read-only deal history;
+  - the second-terminal package (prepared, not installed);
+  - ADR-0022 (Proposed); decisions D-1..D-8 (OD-37; D-1 completed: a dedicated IC Markets Raw Spread DEMO account,
+    not connected);
+  - [RELEASE_STATUS §6j](RELEASE_STATUS.md).
 - **MT-5 on development** (2026-12-01; not deployed): one gateway configuration and one independent read-only monitor per
   terminal (primary still from the market monitor), heartbeat and disconnection tracking, fail-closed identity (stale,
   mismatch, unavailable, REAL), permissions = global locks AND terminal, reconciliation and attribution by magic,
