@@ -74,11 +74,11 @@ entry.
 
 `research_engine.broker --image sha256:… --evidence-dir DIR --execute` runs the leased job in the container and
 writes `DIR/<evidence_id>.zip`. Evidence is produced only from container runs, never from in-process runs. Native
-bundles are sealed with `evidence.build_bundle("mt5_native_tester", …)` by the IRE-4 collector side.
+bundles are sealed by `windows_package.seal_collection` (IRE-4, [WINDOWS_TEST_PACKAGE.md](WINDOWS_TEST_PACKAGE.md))
+from the PowerShell collector's ZIP and the issued package.
 
 ## Not in IRE-5
 
 - the A4 importer: content-addressed storage, the `research_evidence` / `research_runs` tables, trial counting in N
   (trial ledger v2), and the dashboard upload;
-- the IRE-4 package builder and collector;
 - any use of recorded campaign results (they overlap the protected window; OD-07).

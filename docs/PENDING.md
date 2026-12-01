@@ -188,9 +188,31 @@ A1 required implementation, in order:
 > - Every §5.3 negative test is refused.
 > - The broker writes a validated bundle for container runs.
 >
-> **Next executable phase: IRE-4**, the manual Windows package builder and checker and the PowerShell 5.1 collector
-> that seals native bundles in this format. It is code only, with no Windows run. IRE-3 needs the EA lab image
-> (MetaEditor 6328) on the build host; IRE-7 is one manual native run by the operator.
+> **IRE-4 implemented on development (2026-12-01)** ([package](architecture/WINDOWS_TEST_PACKAGE.md),
+> `maq_api.research.windows_package`, collector `Collect-TechiEvidence.ps1`):
+>
+> - **Package builder and checker.** `techi-windows-test-package/1` comes from a closed spec:
+>   - the tester `.ini` / `.set` are generated (local agents only, no `[Common]` or login, no optimization, cloud,
+>     forward, live or DLL);
+>   - EX5 allow-list, one-time nonce, SHA-256 manifest and `SHA256SUMS`;
+>   - `ToDate` <= 2026-08-08 (server offset and `ToDate` semantics margin).
+> - **Collector (PowerShell 5.1).** Read-only, no network or process start. It captures the native report, deals,
+>   trades, logs, configuration, terminal build, installed EX5 hash and history fingerprints, and lists missing
+>   evidence.
+> - **Seal.** The collection becomes a `techi-research-evidence/1` bundle of source `mt5_native_tester`. Missing
+>   required evidence, tampering, another nonce, credential markers and any warm-up, tick, deal or trade time on or
+>   after 2026-08-10 are refused.
+> - **QA.** Package checker PASS and collector lint PASS (synthetic tests). Windows acceptance is manual (operator).
+>
+> **IRE-3 BLOCKED:** it needs the EA lab image `techi-mt5:89107cf6f57f` on the build host:
+>
+> - image id `33b6eb90b628…`, the v03.4.8 mt5-gateway image and the production gateway rollback;
+> - MetaEditor build 6328 under Wine 11.21; the compile of record of 2026-11-26;
+> - it is not in the local Docker store; a copy from the production VM needs operator approval;
+> - IRE-6 needs the same image.
+>
+> **Next executable phase: IRE-7**, one manual native run by the operator with an IRE-4 package, which records the
+> first and last bar times (ToDate semantics, A1-F21). The A4 importer is the next code phase after A3 acceptance.
 
 
 Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture decision (OD-20). Design:

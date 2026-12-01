@@ -604,6 +604,11 @@ code reads, add it to the schema too.
   API image): the runner enforces the boundary at job, dataset (whole dataset refused if any bar >= boundary),
   warm-up, execution and result. IRE-5 `maq_api.research.evidence` (`techi-research-evidence/1`): docker and native
   sources are never equivalent; validate before storing; never invent unsupported metrics (empty = not reported).
+- IRE-4 `maq_api.research.windows_package` (`techi-windows-test-package/1`): the tester .ini/.set are GENERATED from
+  the closed `PackageSpec` and re-derived by `check_package` (never accept a hand-edited one); no `[Common]`/login,
+  local agents only, `ToDate <= 2026-08-08`. The PowerShell 5.1 collector stays ASCII, read-only, no network or
+  process start (`TestCollectorLint`); missing evidence is listed, never filled in; `seal_collection` is the only
+  path from a collection to a native evidence bundle.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

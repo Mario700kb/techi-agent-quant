@@ -470,11 +470,14 @@
           "evidence": "2026-12-01 062432f: closed job specs, hold-out refusal, research_jobs queue (migration 0019, dev line)"
         },
         {
-          "name": "IRE-3 ea-build job on the EA lab image + EX5 allow-list"
+          "name": "IRE-3 ea-build job on the EA lab image + EX5 allow-list",
+          "status": "BLOCKED",
+          "blocker": "needs the EA lab image techi-mt5:89107cf6f57f (image id 33b6eb90b628…, the v03.4.8 mt5-gateway image, production gateway rollback; MetaEditor build 6328 under Wine 11.21) on the build host; not in the local Docker store; a copy from the production VM needs operator approval"
         },
         {
           "name": "IRE-4 manual Windows test package builder, checker, PowerShell 5.1 collector",
-          "next": true
+          "status": "DONE_DEV",
+          "evidence": "2026-12-01: maq_api.research.windows_package (techi-windows-test-package/1 builder and checker: tester.ini/.set generated from a closed spec, local agents only, no [Common]/login, EX5 allow-list, one-time nonce, SHA-256 manifest + SHA256SUMS; ToDate <= 2026-08-08) and Collect-TechiEvidence.ps1 (PowerShell 5.1, read-only, no network or process start, missing evidence listed, forward-slash ZIP); seal into techi-research-evidence/1 mt5_native_tester (warm-up, tick range, deals and trades refused on or after 2026-08-10). Package checker PASS and collector lint PASS (synthetic tests); Windows acceptance is manual (operator)"
         },
         {
           "name": "IRE-5 techi-research-evidence/1 spec for the A4 importer",
@@ -485,7 +488,8 @@
           "name": "IRE-6 optional Wine Strategy Tester spike (non-production)"
         },
         {
-          "name": "IRE-7 EA-LAB ToDate re-test (one manual native run)"
+          "name": "IRE-7 EA-LAB ToDate re-test (one manual native run)",
+          "next": true
         }
       ],
       "closes_findings": [

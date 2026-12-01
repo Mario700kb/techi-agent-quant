@@ -176,8 +176,11 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
 - Recorded campaign trials overlap the protected window (M-10): their reproduction waits for OD-07.
 - **IRE-5** (`techi-research-evidence/1` contract, generator and validator) is implemented on development: Docker
   and native MT5 evidence, never equivalent, with tamper and duplicate detection and the hold-out checks.
-- The next executable phase is IRE-4 ([PENDING §A3](PENDING.md#a3-integrated-research-engine)). A2 P0, OD-07 and
-  the execution gates are unchanged.
+- **IRE-4** (manual Windows package builder and checker, PowerShell 5.1 collector, seal into
+  `techi-research-evidence/1`) is implemented on development with synthetic tests; Windows acceptance is manual.
+- IRE-3 is blocked on the EA lab image `techi-mt5:89107cf6f57f` (`33b6eb90`).
+- The next executable phase is IRE-7, one manual native run by the operator
+  ([PENDING §A3](PENDING.md#a3-integrated-research-engine)). A2 P0, OD-07 and the execution gates are unchanged.
 
 ### Current operator direction
 

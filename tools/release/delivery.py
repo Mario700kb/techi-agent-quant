@@ -100,7 +100,8 @@ AREA_SUITES: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
     (("research_engine/*", "packages/maq-api/src/maq_api/research/*", "docker/research-engine/*"),
      (API_TESTS + "test_research_jobs.py", API_TESTS + "test_research_engine_runner.py",
       API_TESTS + "test_research_engine_engine.py", API_TESTS + "test_research_engine_engine_sf2c.py",
-      API_TESTS + "test_research_engine_backtest.py")),
+      API_TESTS + "test_research_engine_backtest.py", API_TESTS + "test_research_evidence.py",
+      API_TESTS + "test_research_windows_package.py")),
 ]  # fmt: skip
 
 

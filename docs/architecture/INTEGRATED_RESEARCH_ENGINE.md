@@ -97,6 +97,12 @@ approvals. Its evidence is never counted as a research trial.
    the native tester report, the Journal and tester logs, Settings, the terminal build, the EX5 hash, the `.ini`,
    the package manifest and `SHA256SUMS`. Entry names use forward slashes.
 
+   Implementation (IRE-4, 2026-12-01; [WINDOWS_TEST_PACKAGE.md](WINDOWS_TEST_PACKAGE.md)):
+   - the collector writes `techi-windows-evidence-collection/1`, which holds the native files byte for byte and lists
+     the missing evidence;
+   - AQ seals it into the `techi-research-evidence/1` bundle (`windows_package seal`), so the operator never computes
+     a manifest.
+
 ### 5.3 Import into AQ (implemented in A4)
 
 1. Upload through the dashboard (admin reauth) or the host CLI. Size, ratio and entry-count limits apply (A6-20).
