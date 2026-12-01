@@ -616,7 +616,8 @@ and locks are unchanged; hard spending limits stay OFF.
 |---|---|---|---|
 | E0 standard | until 2026-12-01 00:22:58 | cache 0, compact 0 | Baseline over 24 h (ok calls): Claude 8 353 in / 7.5 s / $0.0257; Gemini 8 978 / 13.9 s / $0.0353; DeepSeek 6 875 / 4.7 s / $0.0027 (640 cached automatically); GPT 6 676 / 8.2 s / $0.0011 |
 | E1 prompt cache | 00:22:58 (`a7-cache`, backup `20261201T002259Z`) | cache 1 | One operator-run analysis (00:47): 4/4 valid; Claude wrote 992 tokens to the cache, read 0. The 5-minute cache never meets the next run (median gap 30 min). Gemini reported no implicit cache. |
-| E2 compact context | 00:51:28 (`a7-compact`, backup `20261201T005129Z`) | cache 0, compact 1 (all four agents, operator choice) | First run (01:05:54, operator-started): 4/4 valid (all HOLD), epoch recorded. Input tokens −37 % to −38 % for every agent (Claude 5 236, Gemini 5 588, DeepSeek 4 287 with 512 cached automatically, GPT 4 164). Cost per analysis $0.049 vs $0.065 (about −25 %); latency unchanged (Claude 6.0 s, Gemini 13.9 s, DeepSeek 4.4 s, GPT 8.2 s). One sample: measurement continues |
+| E2 compact context | 00:51:28 → 09:13:20 (`a7-compact`, backup `20261201T005129Z`) | cache 0, compact 1 (all four agents, operator choice) | 16 runs. Claude, Gemini and DeepSeek valid 16/16; input tokens −37 % to −38 % for every agent; DeepSeek automatic cache kept. Average cost per run: Claude $0.0196 (−24 %), Gemini $0.0319 (−10 %), DeepSeek $0.0019 (−30 %); total about $0.054 vs $0.065 (−16 %); latency unchanged. **GPT regression:** 5/16 answers unparseable ("Failed to parse JSON output" / "No complete JSON object"), 5 of the last 6 from 05:48, against 0/41 before. There was no length cut-off; the full text is not stored, so the cause is not confirmed |
+| E3 standard (rollback) | 09:13:20 (`a7-compact-rollback`, backup `20261201T091321Z`) | cache 0, compact 0 | Rolled back per the operator's rule (a compatibility regression) |
 
 - **Epoch record:** every run stores `provenance.decision_snapshot.request_format` (`context`, `prompt_cache`).
 - **Rollback per flag:** `techi-deploy apply --label a7-compact-rollback --set TECHI_AI_COMPACT_CONTEXT=0 --execute`.
@@ -632,6 +633,9 @@ and locks are unchanged; hard spending limits stay OFF.
   - Positive but small. A code option for the next release, not a priority.
 - **Remaining options (not done):** a per-provider compact switch and the 1-hour Claude TTL, both for the next
   release.
+- **Next step (proposal):** a per-provider compact switch (Claude, Gemini, DeepSeek; GPT stays standard), plus a
+  bounded, sanitized record of the first characters around a parse failure so that a future failure can be
+  diagnosed without a paid test. Both in development, for the next planned release.
 
 ## 7. CI status
 
