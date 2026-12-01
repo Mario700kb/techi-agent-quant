@@ -1,0 +1,4 @@
+{"terminals": [{"terminal_id": "ea-scalping", "url": "https://mt5-ea:8765",
+  "token_file": "/run/secrets/techi_gateway_token_mt5ea_api", "ca_bundle": "/run/secrets/techi_mt5_ca",
+  "heartbeat_max_age_seconds": 60, "timeout_seconds": 10,
+  "kill_switch_file": "/var/lib/techi/state/terminals/ea-scalping.halt", "restrictions": ["halt_new"]}]}

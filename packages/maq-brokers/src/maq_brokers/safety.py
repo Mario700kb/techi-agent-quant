@@ -20,6 +20,7 @@ from maq_core.domain import (
     AccountState,
     Bar,
     ClosedTrade,
+    Deal,
     OrderResult,
     Position,
     SymbolSpec,
@@ -111,6 +112,16 @@ class ReadOnlyBroker:
 
     async def closed_trades(self, since: datetime | None = None) -> list[ClosedTrade]:
         return await self.inner.closed_trades(since)
+
+    async def deals(self, since: datetime | None = None) -> list[Deal]:
+        """Read only: the broker's trade deals, if the inner broker offers them (else ``DealsUnsupported``)."""
+        reader = getattr(self.inner, "deals", None)
+        if reader is None:
+            from maq_brokers.gateway import DealsUnsupported
+
+            raise DealsUnsupported("this broker offers no deal history")
+        result: list[Deal] = await reader(since)
+        return result
 
     async def find_order(self, client_order_id: str) -> OrderResult | None:
         return await self.inner.find_order(client_order_id)

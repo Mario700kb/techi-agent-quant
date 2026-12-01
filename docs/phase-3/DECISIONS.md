@@ -1147,6 +1147,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-34 | P1 | 2018–2023 XAUUSD M1/tick export | OD-06 | OPEN |
 | OD-35 | P2 | Home dashboard access path | — | OPEN |
 | OD-36 | P2 | Passkey (WebAuthn) sign-in on quant.techi.com.al | — | **APPROVED A 2026-11-30**; implemented on development; deployment needs separate approval |
+| OD-37 | P1 | Multi-terminal decisions D-1..D-8 | OD-22, M-09 | **DECIDED 2026-12-02** (development scope); D-1 completed; production 0021 and the second terminal install need separate approvals |
 
 Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
 granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS.
@@ -1667,6 +1668,26 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
     showed a client-sent `X-Real-IP` as the client address (not effective). The operator then **accepted the residual
     risk for the A7 RC7 release** (deferred, not resolved; non-blocking for RC7; AQ #17 open). Next step: the
     location-based correction above.
+
+### OD-37 · [P1] Multi-terminal decisions D-1..D-8 (2026-12-02)
+
+<a id="od-37"></a>
+
+Decided by the operator for the development scope and the release candidate. They are recorded in
+[ADR-0022](../adr/0022-multi-terminal-execution.md) (Proposed).
+
+| Decision | Content | State |
+|---|---|---|
+| **D-1** | A dedicated IC Markets MT5 DEMO account for `ea-scalping` (Raw Spread, USD, leverage 1:500, initial deposit 10,000 USD) | **COMPLETED 2026-12-02** by the operator. The account is created but not connected. Credentials only as host file secrets, never in Git or chat. The investor (read-only) password is used first. |
+| **D-2** | 1.5 CPU / 2.5 GB RAM for the second MT5 container, subject to runtime capacity monitoring | ACCEPTED. Measured 2026-12-01: 8 vCPU, 13.4 GB RAM available. |
+| **D-3** | Global locks always take precedence; terminal locks may only tighten them | ACCEPTED. Implemented in `terminal_gateways.permissions` and exhaustively tested. |
+| **D-4** | AI Quant risk settings unchanged; EA Scalping profile 0.25 % per trade; risk profiles declarative only | ACCEPTED (`account_risk_limits.enforced = false`) |
+| **D-5** | Build and validate the RC with migration 0021 | APPROVED for build and validation. A production deploy needs separate approval of the exact digest. |
+| **D-6** | Complete the multi-terminal execution ADR | DONE: ADR-0022 (Proposed) |
+| **D-7** | Prepare the second MT5 Docker terminal installation package; do not install | PREPARED: `compose.onprem.mt5-ea-terminal.yaml`, install runbook |
+| **D-8** | AI Quant stays on `primary`; the TECHI Gold Bot is assigned to the future `ea-scalping`; no strategy activation | ACCEPTED (no assignment row is written until the terminal exists) |
+
+REAL stays prohibited. No lock constant changes.
 
 ### OD-36 · [P2] Passkey (WebAuthn) sign-in on quant.techi.com.al
 

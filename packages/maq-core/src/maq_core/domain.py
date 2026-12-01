@@ -568,3 +568,33 @@ class ClosedTrade(DomainModel):
     @property
     def net_profit(self) -> float:
         return self.profit + self.swap + self.commission
+
+
+class DealEntry(StrEnum):
+    IN = "in"
+    OUT = "out"
+    INOUT = "inout"
+    OUT_BY = "out_by"
+
+
+class Deal(DomainModel):
+    """One broker deal (an execution) as the broker reports it: read only, never built from a position.
+
+    ``ticket`` is the broker's deal ticket, ``order_ticket`` the order that produced it, ``position_id`` the position it
+    belongs to. Only BUY / SELL trade deals exist here; balance, credit and other non-trade deals are not deals."""
+
+    ticket: Annotated[int, Field(ge=1)]
+    order_ticket: Annotated[int, Field(ge=0)] | None = None
+    position_id: Annotated[str, Field(min_length=1)] | None = None
+    symbol: Symbol
+    side: Side
+    entry: DealEntry
+    time: UtcDatetime
+    volume: Lots
+    price: Price
+    profit: Money = 0.0
+    commission: Money = 0.0
+    swap: Money = 0.0
+    fee: Money = 0.0
+    magic: Annotated[int, Field(ge=0)] = 0
+    reason_code: int | None = None  # MT5 DEAL_REASON_* as reported

@@ -2723,7 +2723,7 @@ export interface TerminalPermissions {
 type Unavail = { available: false; reason: string };
 export interface TerminalReconciliation {
   identity: string;
-  deals: Unavail;
+  deals: Unavail | { available: true; window_since: string | null; read_at: string | null; broker_deals: number; matched: number; missing: number; conflict: number; imported: number; ledger_only: number; refused: Array<{ ticket: number; code: string }>; recorded: boolean };
   positions: Unavail | { available: true; count: number; attributed: number; unattributed: number; items: Array<{ position_id: string; symbol: string; side: string; volume: number; magic: number; attribution: { execution_source: string; portfolio_id: string; strategy_version_id: string } | null; unattributed_reason: string | null }> };
   closed: Unavail | { available: true; window_days: number; gateway_closed: number; in_ledger: number; not_in_ledger: number };
   snapshot: { recorded: boolean; reason: string | null };

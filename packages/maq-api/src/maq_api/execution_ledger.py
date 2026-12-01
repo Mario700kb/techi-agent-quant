@@ -183,6 +183,28 @@ def _dec(value: float | None) -> Decimal | None:
 DEAL_FIELDS: Final = ("ticket", "symbol", "side", "entry", "volume", "price", "profit", "time_utc")
 
 
+def deal_values(deal: Mapping[str, Any]) -> dict[str, Any]:
+    """The compared columns of one deal, normalized exactly as stored (Decimal, aware UTC time)."""
+    return {"symbol": str(deal["symbol"]), "side": str(deal["side"]).lower(), "entry": str(deal["entry"]).lower(),
+            "volume": Decimal(str(deal["volume"])), "price": Decimal(str(deal["price"])),
+            "profit": Decimal(str(deal["profit"])), "commission": Decimal(str(deal.get("commission") or 0)),
+            "swap": Decimal(str(deal.get("swap") or 0)),
+            "magic": int(deal["magic"]) if deal.get("magic") is not None else None,
+            "time_utc": _aware(deal["time_utc"]) if isinstance(deal["time_utc"], datetime)
+            else datetime.fromisoformat(str(deal["time_utc"]).replace("Z", "+00:00"))}  # fmt: skip
+
+
+def deal_state(session: Session, terminal_id: str, account_id: str, deal: Mapping[str, Any]) -> str:
+    """Read only: ``missing`` / ``matched`` / ``conflict`` for one broker deal against the ledger."""
+    existing = session.scalars(select(ExecutionDeal).where(
+        ExecutionDeal.terminal_id == terminal_id, ExecutionDeal.account_id == account_id,
+        ExecutionDeal.ticket == int(deal["ticket"]))).first()  # fmt: skip
+    if existing is None:
+        return "missing"
+    values = deal_values(deal)
+    return "matched" if all(_eq(getattr(existing, k), v) for k, v in values.items()) else "conflict"
+
+
 def record_deal(session: Session, terminal_id: str, account_id: str, deal: Mapping[str, Any], *, environment: str,
                 execution_source: str | None = None, strategy_version_id: str | None = None,
                 portfolio_id: str | None = None, now: datetime | None = None) -> tuple[str, ExecutionDeal]:  # fmt: skip
@@ -196,13 +218,7 @@ def record_deal(session: Session, terminal_id: str, account_id: str, deal: Mappi
         raise LedgerRefused("incomplete_deal", ", ".join(missing))
     _bound_account(session, terminal_id, account_id)
     ticket = int(deal["ticket"])
-    values = {"symbol": str(deal["symbol"]), "side": str(deal["side"]).lower(), "entry": str(deal["entry"]).lower(),
-              "volume": Decimal(str(deal["volume"])), "price": Decimal(str(deal["price"])),
-              "profit": Decimal(str(deal["profit"])), "commission": Decimal(str(deal.get("commission") or 0)),
-              "swap": Decimal(str(deal.get("swap") or 0)),
-              "magic": int(deal["magic"]) if deal.get("magic") is not None else None,
-              "time_utc": _aware(deal["time_utc"]) if isinstance(deal["time_utc"], datetime)
-              else datetime.fromisoformat(str(deal["time_utc"]).replace("Z", "+00:00"))}  # fmt: skip
+    values = deal_values(deal)
     existing = session.scalars(select(ExecutionDeal).where(
         ExecutionDeal.terminal_id == terminal_id, ExecutionDeal.account_id == account_id,
         ExecutionDeal.ticket == ticket)).first()  # fmt: skip

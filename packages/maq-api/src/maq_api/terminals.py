@@ -324,7 +324,7 @@ def detail(
         StrategyAssignment,
     )
     from maq_api.execution_ledger import SNAPSHOT_MAX_AGE
-    from maq_api.services.terminal_reconcile import reconcile
+    from maq_api.services.terminal_reconcile import deal_inputs, reconcile
 
     at = (now or datetime.now(UTC)).astimezone(UTC)
     entry = next(
@@ -339,9 +339,11 @@ def detail(
         return None
     health = _health(terminal_id, snapshot, monitors)
     bound = binding(session, terminal_id) if entry["installed"] else None
-    reconciliation = reconcile(
-        session, terminal_id, health, bound, IdentityCheck(**entry["identity"]), now=at
+    deal_health, deal_check = deal_inputs(
+        monitors, terminal_id, bound, bool(entry["installed"]), at
     )
+    reconciliation = reconcile(session, terminal_id, health, bound, IdentityCheck(**entry["identity"]), now=at,
+                               deal_health=deal_health, deal_check=deal_check)  # fmt: skip
     history = [{"account_id": b.account_id, "bound_at": b.bound_at, "unbound_at": b.unbound_at, "reason": b.reason,
                 "recorded_by": b.recorded_by}
                for b in session.scalars(select(TerminalAccountBinding).where(TerminalAccountBinding.terminal_id == terminal_id)
@@ -378,7 +380,9 @@ def detail(
             .order_by(ExecutionDeal.time_utc.desc()).limit(200)).all()  # fmt: skip
         deals = [{"ticket": d.ticket, "symbol": d.symbol, "side": d.side, "entry": d.entry, "volume": d.volume,
                   "price": d.price, "profit": d.profit, "commission": d.commission, "swap": d.swap, "magic": d.magic,
-                  "strategy_version_id": d.strategy_version_id, "time_utc": d.time_utc} for d in rows[:50]]  # fmt: skip
+                  "strategy_version_id": d.strategy_version_id, "time_utc": d.time_utc,
+                  "ticket_order": d.order_ticket, "position_id": d.position_id, "execution_source": d.execution_source,
+                  "fee": (d.raw or {}).get("fee")} for d in rows[:50]]  # fmt: skip
         if rows:
             by: dict[str, dict[str, Any]] = {}
             for d in rows:

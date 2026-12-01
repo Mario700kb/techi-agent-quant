@@ -129,6 +129,7 @@ class AppContext:
             poll_seconds=max(5, settings.market_poll_seconds), transports=terminal_transports,
             broker_factories=terminal_broker_factories,
             primary_heartbeat_max_age=max(60, 3 * settings.market_poll_seconds) if context.monitor.configured else None,
+            primary_deals=settings.terminal_ledger_recording,
         )  # fmt: skip
         context.binance = BinanceFeed(settings, database, recorder, transport=binance_transport,
                                       on_change=context.bump_market)  # fmt: skip

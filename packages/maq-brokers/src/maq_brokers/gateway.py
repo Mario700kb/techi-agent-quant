@@ -35,6 +35,7 @@ from maq_core.domain import (
     AccountState,
     Bar,
     ClosedTrade,
+    Deal,
     OrderRequest,
     OrderResult,
     Position,
@@ -65,6 +66,11 @@ _BARS = TypeAdapter(list[Bar])
 _POSITIONS = TypeAdapter(list[Position])
 _WORKING = TypeAdapter(list[WorkingOrder])
 _TRADES = TypeAdapter(list[ClosedTrade])
+_DEALS = TypeAdapter(list[Deal])
+
+
+class DealsUnsupported(BrokerError):
+    """The gateway has no deal history route (an image before v03.7.0): unknown, never empty."""
 
 
 class Mt5GatewayBroker:
@@ -174,6 +180,17 @@ class Mt5GatewayBroker:
     async def closed_trades(self, since: datetime | None = None) -> list[ClosedTrade]:
         params = {"since": since.isoformat()} if since else None
         return _TRADES.validate_python(await self._get("/trades/closed", params=params))
+
+    async def deals(self, since: datetime | None = None) -> list[Deal]:
+        """The gateway's read-only ``/deals`` (v03.7.0 gateway). An older gateway answers 404: ``DealsUnsupported``."""
+        params = {"since": since.isoformat()} if since else None
+        try:
+            data = await self._get("/deals", params=params)
+        except BrokerError as error:
+            if str(error).startswith(("GET /deals: 404", "GET /deals: 501")):
+                raise DealsUnsupported(str(error)) from error
+            raise
+        return _DEALS.validate_python(data)
 
     def _authorize(
         self,

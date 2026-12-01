@@ -25,6 +25,7 @@
 | [0019](0019-market-only-strategy-research.md) | Market-only Strategy Research: an in-sample research snapshot as a separate source; live analyses are not research when the hold-out covers them | ✅ Accepted (2026-11-25) |
 | [0020](0020-single-mt5-strategy-router.md) | Single-MT5 Strategy Router: an append-only assignment record with qualification and broker-compatibility validation; only `disabled` while the execution locks hold | ✅ Accepted (2026-11-25; record only, no other mode) |
 | [0021](0021-automated-demo-execution.md) | Automated execution of approved ensemble signals on the MT5 DEMO account (renumbered from draft 0019) | 📝 Proposed (2026-11-18) |
+| [0022](0022-multi-terminal-execution.md) | Multi-terminal, multi-account execution architecture: one gateway per terminal, explicit routing, fail closed, global locks first (D-1..D-8) | 📝 Proposed (2026-12-02) |
 
 ## 怎么写一篇新的 ADR
 

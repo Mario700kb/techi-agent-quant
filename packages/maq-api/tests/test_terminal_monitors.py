@@ -307,7 +307,7 @@ def test_identity_reconciliation_and_opt_in_recording(loop: asyncio.AbstractEven
         assert out["positions"]["count"] == 2 and out["positions"]["attributed"] == 0
         reasons = {i["magic"]: i["unattributed_reason"] for i in out["positions"]["items"]}
         assert "magic 0" in reasons[0] and "no active assignment" in reasons[4242]
-        assert out["deals"] == {"available": False, "reason": rec.DEALS_UNAVAILABLE}
+        assert out["deals"] == {"available": False, "reason": "no deal reader for this terminal"}
         assert out["closed"]["available"] is True and out["closed"]["not_in_ledger"] == 0
     first_run = rec.record_all(db, monitors, now=now)
     assert first_run[EA]["snapshot"] == {"recorded": True, "reason": None}

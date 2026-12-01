@@ -113,6 +113,7 @@ from maq_core.domain import (
     AccountState,
     Bar,
     ClosedTrade,
+    Deal,
     Lots,
     OrderRequest,
     OrderResult,
@@ -791,6 +792,15 @@ def create_app(
     @app.get("/trades/closed", dependencies=data)
     async def closed_trades(since: datetime | None = None) -> list[ClosedTrade]:
         return await broker.closed_trades(since)
+
+    @app.get("/deals", dependencies=data)
+    async def deals(since: datetime | None = None) -> list[Deal]:
+        """Read only (v03.7.0): the account's BUY / SELL trade deals with the broker's own tickets and magic."""
+        reader = getattr(broker, "deals", None)
+        if reader is None:
+            raise HTTPException(501, detail="deal history is not offered by this broker")
+        result: list[Deal] = await reader(since)
+        return result
 
     @app.post("/orders", dependencies=auth)
     async def submit(order: OrderRequest) -> OrderResult:

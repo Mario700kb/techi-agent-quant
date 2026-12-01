@@ -3596,4 +3596,10 @@ export const SQ: Record<string, string> = {
   "magic 0: opened by hand or by a tool without a magic number": "magic 0: hapur me dorë ose nga një mjet pa numër magic",
   "no active assignment with this magic on this terminal": "asnjë caktim aktiv me këtë magic në këtë terminal",
   "the gateway reports closed positions, not deal tickets: deal import needs a gateway deals route": "gateway raporton pozicione të mbyllura, jo tiketa marrëveshjesh: importi i marrëveshjeve kërkon një rrugë deals në gateway",
+  "Broker deals": "Marrëveshjet te brokeri",
+  "{deals} at the broker · {matched} matched · {missing} not yet in the ledger · {conflict} conflicting": "{deals} te brokeri · {matched} përputhen · {missing} ende jo në regjistër · {conflict} në konflikt",
+  "the terminal's gateway has no deal history route (an image before v03.7.0)": "gateway i terminalit nuk ka rrugë për historikun e marrëveshjeve (imazh para v03.7.0)",
+  "primary's deal history is read only while ledger recording is enabled (primary gateway reads unchanged)": "historiku i marrëveshjeve të primary lexohet vetëm kur regjistrimi në regjistër është aktiv (leximet e gateway-t primary të pandryshuara)",
+  "no deal reader for this terminal": "asnjë lexues marrëveshjesh për këtë terminal",
+  "deals not read yet": "marrëveshjet ende të palexuara",
 };

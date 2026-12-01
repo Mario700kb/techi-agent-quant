@@ -78,6 +78,13 @@ class TerminalHealth:
     closed: list[Any] | None = None
     closed_error: str | None = None
     identity_changes: int = 0
+    deals: list[Any] | None = None  # maq_core.domain.Deal, read only; None = not read / unknown
+    deals_error: str | None = None
+    deals_supported: bool | None = (
+        None  # False: the gateway has no /deals route (an image before v03.7.0)
+    )
+    deals_since: datetime | None = None
+    deals_read_at: datetime | None = None
 
     def heartbeat_age(self, now: datetime) -> float | None:
         return (
@@ -115,7 +122,10 @@ class TerminalHealth:
                 "positions_count": len(self.positions) if self.positions is not None and self.live(now) else None,
                 "positions_error": self.positions_error,
                 "closed_count": len(self.closed) if self.closed is not None and self.live(now) else None,
-                "closed_error": self.closed_error}  # fmt: skip
+                "closed_error": self.closed_error,
+                "deals_count": len(self.deals) if self.deals is not None and self.live(now) else None,
+                "deals_supported": self.deals_supported, "deals_error": self.deals_error,
+                "deals_since": self.deals_since, "deals_read_at": self.deals_read_at}  # fmt: skip
 
 
 def not_configured(terminal_id: str) -> TerminalHealth:
@@ -159,7 +169,7 @@ class TerminalMonitor:
     def __init__(self, config: TerminalGatewayConfig, *, poll_seconds: int = 5, closed_poll_seconds: int = 60,
                  transport: httpx.AsyncBaseTransport | None = None,
                  broker_factory: Callable[[], Broker] | None = None,
-                 clock: Callable[[], datetime] | None = None) -> None:  # fmt: skip
+                 clock: Callable[[], datetime] | None = None, deals_only: bool = False) -> None:  # fmt: skip
         self.config = config
         self.poll_seconds = poll_seconds
         self.closed_poll_seconds = closed_poll_seconds
@@ -169,6 +179,8 @@ class TerminalMonitor:
         self._broker: ReadOnlyBroker | None = None
         self._lock = asyncio.Lock()
         self._closed_read_at: datetime | None = None
+        self.deals_only = deals_only  # the primary deal reader: status, account and deals only
+        self.deal_since: datetime | None = None  # incremental cursor, set by the recording tick
         self.health = TerminalHealth(config.terminal_id, True, "terminal_monitor", "disconnected", "not polled yet",
                                      config.heartbeat_max_age_seconds)  # fmt: skip
 
@@ -224,7 +236,7 @@ class TerminalMonitor:
 
     def _clear(self) -> None:
         h = self.health
-        h.account, h.positions, h.closed = None, None, None
+        h.account, h.positions, h.closed, h.deals = None, None, None, None
         self._closed_read_at = None
 
     async def _poll(self, *, force: bool) -> None:
@@ -256,23 +268,28 @@ class TerminalMonitor:
             h.identity, h.identity_observed_at = identity, now
             h.account = {"currency": account.currency, "balance": account.balance, "equity": account.equity,
                          "margin": account.margin}  # fmt: skip
-            try:
-                h.positions, h.positions_error = await self._broker.positions(), None
-            except BrokerError as error:
-                h.positions, h.positions_error = None, str(error)[:300]
-            if (
-                force
-                or self._closed_read_at is None
-                or (now - self._closed_read_at).total_seconds() >= self.closed_poll_seconds
-            ):
+            if not self.deals_only:
                 try:
-                    h.closed, h.closed_error = (
-                        await self._broker.closed_trades(now - CLOSED_WINDOW),
-                        None,
-                    )
-                    self._closed_read_at = now
+                    h.positions, h.positions_error = await self._broker.positions(), None
                 except BrokerError as error:
-                    h.closed, h.closed_error = None, str(error)[:300]
+                    h.positions, h.positions_error = None, str(error)[:300]
+                if (
+                    force
+                    or self._closed_read_at is None
+                    or (now - self._closed_read_at).total_seconds() >= self.closed_poll_seconds
+                ):
+                    try:
+                        h.closed, h.closed_error = (
+                            await self._broker.closed_trades(now - CLOSED_WINDOW),
+                            None,
+                        )
+                        self._closed_read_at = now
+                    except BrokerError as error:
+                        h.closed, h.closed_error = None, str(error)[:300]
+            due = (force or h.deals_read_at is None
+                   or (now - h.deals_read_at).total_seconds() >= self.closed_poll_seconds)  # fmt: skip
+            if due:
+                await self._read_deals(now)
             confirmed = self._identity(await self._broker.link_status(), None) or identity
             if not self._same(confirmed, identity):
                 h.identity_changes += 1
@@ -299,6 +316,22 @@ class TerminalMonitor:
         h.state, h.detail = "connected", None
         h.last_heartbeat_at, h.consecutive_failures, h.next_retry_at = now, 0, None
 
+    async def _read_deals(self, now: datetime) -> None:
+        """Read only: the broker's deals since the cursor (or the last 7 days). Unsupported or failed = unknown."""
+        from maq_brokers.gateway import DealsUnsupported
+
+        h, broker = self.health, self._broker
+        assert broker is not None
+        since = self.deal_since or now - CLOSED_WINDOW
+        try:
+            h.deals, h.deals_error, h.deals_supported = await broker.deals(since), None, True
+            h.deals_since, h.deals_read_at = since, now
+        except DealsUnsupported as error:
+            h.deals, h.deals_error, h.deals_supported = None, str(error)[:300], False
+            h.deals_read_at = now
+        except BrokerError as error:
+            h.deals, h.deals_error = None, str(error)[:300]
+
     async def _gateway_health(self) -> None:
         h = self.health
         if self._factory is not None:
@@ -324,8 +357,8 @@ class TerminalMonitor:
     async def _fail(self, state: str, detail: str, now: datetime) -> None:
         h = self.health
         h.state, h.detail = state, detail[:500]
-        h.account, h.positions, h.closed = None, None, None
-        h.positions_error = h.closed_error = "terminal not connected"
+        h.account, h.positions, h.closed, h.deals = None, None, None, None
+        h.positions_error = h.closed_error = h.deals_error = "terminal not connected"
         h.consecutive_failures += 1
         delay = min(self.poll_seconds * 2 ** (h.consecutive_failures - 1), MAX_BACKOFF_SECONDS)
         h.next_retry_at = now + timedelta(seconds=delay)
@@ -341,12 +374,15 @@ class TerminalMonitors:
     monitors: dict[str, TerminalMonitor] = field(default_factory=dict)
     #: Set when primary is observed through the market monitor (its gateway, or a test/dev broker factory).
     primary_heartbeat_max_age: int | None = None
+    #: Only with ledger recording on: a deals-only reader of the primary gateway (status, account, deals). Off, the
+    #: primary gateway sees exactly the reads it sees today.
+    primary_deal_reader: TerminalMonitor | None = None
 
     @classmethod
     def build(cls, configs: dict[str, TerminalGatewayConfig], primary_snapshot: Callable[[], Any], *,
               poll_seconds: int = 5, transports: dict[str, httpx.AsyncBaseTransport] | None = None,
               broker_factories: dict[str, Callable[[], Broker]] | None = None,
-              primary_heartbeat_max_age: int | None = None) -> TerminalMonitors:  # fmt: skip
+              primary_heartbeat_max_age: int | None = None, primary_deals: bool = False) -> TerminalMonitors:  # fmt: skip
         monitors = {tid: TerminalMonitor(c, poll_seconds=poll_seconds, transport=(transports or {}).get(tid),
                                          broker_factory=(broker_factories or {}).get(tid))
                     for tid, c in configs.items() if tid != PRIMARY}  # fmt: skip
@@ -354,7 +390,11 @@ class TerminalMonitors:
         max_age = (
             primary.heartbeat_max_age_seconds if primary is not None else primary_heartbeat_max_age
         )
-        return cls(configs, primary_snapshot, monitors, max_age)
+        reader = None
+        if primary_deals and primary is not None:
+            reader = TerminalMonitor(primary, poll_seconds=60, closed_poll_seconds=60,
+                                     transport=(transports or {}).get(PRIMARY), deals_only=True)  # fmt: skip
+        return cls(configs, primary_snapshot, monitors, max_age, reader)
 
     def configured(self) -> list[str]:
         primary = {PRIMARY} if self.primary_heartbeat_max_age is not None else set()
@@ -365,6 +405,12 @@ class TerminalMonitors:
             return primary_health(self.primary_snapshot(), self.primary_heartbeat_max_age)
         monitor = self.monitors.get(terminal_id)
         return monitor.health if monitor is not None else not_configured(terminal_id)
+
+    def deal_reader(self, terminal_id: str) -> TerminalMonitor | None:
+        """The monitor that reads this terminal's deals: its own monitor, or primary's deals-only reader."""
+        if terminal_id == PRIMARY:
+            return self.primary_deal_reader
+        return self.monitors.get(terminal_id)
 
     def select(self, terminal_id: str | None) -> str:
         """The one terminal a reader or a future router may use. No implicit default with more than one."""
@@ -378,11 +424,17 @@ class TerminalMonitors:
             raise TerminalRefused("terminal_not_configured", terminal_id)
         return terminal_id
 
+    def _all(self) -> list[TerminalMonitor]:
+        return [
+            *self.monitors.values(),
+            *([self.primary_deal_reader] if self.primary_deal_reader else []),
+        ]
+
     async def run_forever(self) -> None:
-        if not self.monitors:
+        if not self._all():
             return
-        await asyncio.gather(*(m.run_forever() for m in self.monitors.values()))
+        await asyncio.gather(*(m.run_forever() for m in self._all()))
 
     async def close(self) -> None:
-        for monitor in self.monitors.values():
+        for monitor in self._all():
             await monitor.close()

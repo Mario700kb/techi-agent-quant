@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # TECHI MT5 egress filter (ADR-0016 Decision 5: the operator filters mt5egress). Traffic FROM the
-# mt5 container's egress network (TECHI_MT5EGRESS_SUBNET, fixed in compose.onprem.mt5.yaml) goes
+# mt5 containers' egress networks (TECHI_MT5EGRESS_SUBNET, and TECHI_MT5EAEGRESS_SUBNET once ea-scalping exists) go
 # FORWARD -> DOCKER-USER, so it is filtered HERE. Allowed: established flows, DNS (Docker's
 # embedded resolver forwards from the container's namespace) and HTTPS (tcp/443: the broker's
 # access servers and the terminal's LiveUpdate). Private networks (the office LAN, link-local,
@@ -28,8 +28,13 @@ remove() {
 
 case "$action" in
   apply)
-    subnet="$(value TECHI_MT5EGRESS_SUBNET)"
-    python3 - "$subnet" <<'PY'
+    # TECHI_MT5EGRESS_SUBNET (primary, required) and, once the ea-scalping terminal is installed,
+    # TECHI_MT5EAEGRESS_SUBNET (optional; unset = exactly the rules applied before it existed).
+    subnets=("$(value TECHI_MT5EGRESS_SUBNET)")
+    ea_subnet="$(value TECHI_MT5EAEGRESS_SUBNET)"
+    [ -z "$ea_subnet" ] || subnets+=("$ea_subnet")
+    for subnet in "${subnets[@]}"; do
+      python3 - "$subnet" <<'PY'
 import ipaddress, sys
 rfc1918 = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
 try:
@@ -39,18 +44,21 @@ except ValueError:
 if net.version != 4 or not any(net.subnet_of(p) for p in rfc1918) or not 16 <= net.prefixlen <= 28:
     sys.exit("techi-mt5-egress-firewall: TECHI_MT5EGRESS_SUBNET must be an RFC 1918 IPv4 /16../28")
 PY
+    done
     iptables -N DOCKER-USER 2>/dev/null || true
     remove
     tag=(-m comment --comment "$TAG")
-    # Inserted at the top in reverse, so the final order is the order of this list:
-    #   established -> DNS -> no private networks -> HTTPS -> log -> drop
-    iptables -I DOCKER-USER 1 -s "$subnet" "${tag[@]}" -j DROP
-    iptables -I DOCKER-USER 1 -s "$subnet" -m limit --limit 6/min "${tag[@]}" -j LOG --log-prefix techi-mt5-egress-drop:
-    iptables -I DOCKER-USER 1 -s "$subnet" -p tcp --dport 443 "${tag[@]}" -j RETURN
-    iptables -I DOCKER-USER 1 -s "$subnet" -d "$PRIVATE" "${tag[@]}" -j DROP
-    iptables -I DOCKER-USER 1 -s "$subnet" -p tcp --dport 53 "${tag[@]}" -j RETURN
-    iptables -I DOCKER-USER 1 -s "$subnet" -p udp --dport 53 "${tag[@]}" -j RETURN
-    iptables -I DOCKER-USER 1 -s "$subnet" -m conntrack --ctstate ESTABLISHED,RELATED "${tag[@]}" -j RETURN
+    for subnet in "${subnets[@]}"; do
+      # Inserted at the top in reverse, so the final order is the order of this list:
+      #   established -> DNS -> no private networks -> HTTPS -> log -> drop
+      iptables -I DOCKER-USER 1 -s "$subnet" "${tag[@]}" -j DROP
+      iptables -I DOCKER-USER 1 -s "$subnet" -m limit --limit 6/min "${tag[@]}" -j LOG --log-prefix techi-mt5-egress-drop:
+      iptables -I DOCKER-USER 1 -s "$subnet" -p tcp --dport 443 "${tag[@]}" -j RETURN
+      iptables -I DOCKER-USER 1 -s "$subnet" -d "$PRIVATE" "${tag[@]}" -j DROP
+      iptables -I DOCKER-USER 1 -s "$subnet" -p tcp --dport 53 "${tag[@]}" -j RETURN
+      iptables -I DOCKER-USER 1 -s "$subnet" -p udp --dport 53 "${tag[@]}" -j RETURN
+      iptables -I DOCKER-USER 1 -s "$subnet" -m conntrack --ctstate ESTABLISHED,RELATED "${tag[@]}" -j RETURN
+    done
     iptables -S DOCKER-USER | grep -- "--comment $TAG"
     ;;
   remove) remove ;;

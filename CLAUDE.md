@@ -643,7 +643,18 @@ code reads, add it to the schema too.
     terminal configured, `TerminalMonitors.select(None)` refuses (`explicit_terminal_required`).
   - `services.terminal_reconcile`: reads never record. Recording runs only with `MAQ_TERMINAL_LEDGER_RECORDING=1` and
     a verified identity.
-  - The gateway serves closed positions, not deal tickets. Never derive a deal ticket from a position id.
+  - Deal history (v03.7.0 gateway):
+    - `GET /deals` (read token, DEMO-guarded) serves `maq_core.domain.Deal` with the broker's own deal and order
+      tickets, position id, magic and fee. `Mt5Broker.deals` leaves out non-trade deals.
+    - An older gateway gives `DealsUnsupported` (unknown, never empty).
+    - The sync is `terminal_reconcile.reconcile_deals`: incremental (cursor minus a 1-hour overlap), idempotent
+      through `execution_ledger.record_deal`. A conflicting ticket is refused, never overwritten.
+    - Primary's deals are read only by a deals-only reader, and only while recording is on.
+    - Never derive a deal ticket from a position id. Never attribute a strategy except through an active assignment's
+      magic number on the same terminal.
+  - Second terminal: `compose.onprem.mt5-ea-terminal.yaml` is prepared, not in the stack. Install runbook:
+    `deploy/runbooks/ea-scalping-terminal-install.md` (investor password first; credentials as host file secrets only).
+    ADR-0022 (Proposed) and OD-37 record the decisions D-1..D-8.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

@@ -187,8 +187,8 @@ function ReconciliationCard({ d }: { d: TerminalDetail }) {
           {r.closed.available ? <p>{t("{closed} at the gateway · {in} in the ledger · {missing} not in the ledger", { closed: r.closed.gateway_closed, in: r.closed.in_ledger, missing: r.closed.not_in_ledger })}</p> : <Unavailable reason={r.closed.reason} />}
         </div>
         <div>
-          <p className="font-medium">{t("Deals")}</p>
-          <Unavailable reason={r.deals.reason} />
+          <p className="font-medium">{t("Broker deals")}</p>
+          {r.deals.available ? <p>{t("{deals} at the broker · {matched} matched · {missing} not yet in the ledger · {conflict} conflicting", { deals: r.deals.broker_deals, matched: r.deals.matched, missing: r.deals.missing, conflict: r.deals.conflict })}</p> : <Unavailable reason={r.deals.reason} />}
         </div>
       </div>
       {r.positions.available && r.positions.items.length > 0 && (

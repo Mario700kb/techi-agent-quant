@@ -91,3 +91,25 @@ def test_the_unit_runs_before_docker_and_again_with_it() -> None:
     text = UNIT.read_text()
     assert "Before=docker.service" in text and "PartOf=docker.service" in text
     assert "techi-mt5-egress-firewall apply" in text and "techi-mt5-egress-firewall remove" in text
+
+
+@posix_shell
+def test_the_ea_scalping_subnet_gets_the_same_rules_and_nothing_else_changes(
+    fake: dict[str, Path],
+) -> None:
+    ea = "172.31.253.0/24"
+    assert run(fake, "apply", TECHI_MT5EGRESS_SUBNET=SUB).returncode == 0
+    primary_only = [r for r in rules(fake) if "techi-mt5-egress" in r]
+    result = run(fake, "apply", TECHI_MT5EGRESS_SUBNET=SUB, TECHI_MT5EAEGRESS_SUBNET=ea)
+    assert result.returncode == 0, result.stderr
+    both = [r for r in rules(fake) if "techi-mt5-egress" in r]
+    assert len(both) == 14 and set(primary_only) <= set(both)
+    assert [
+        r.replace(ea, SUB) for r in both if f"-s {ea} " in r
+    ] == primary_only  # identical rules per subnet
+    assert (
+        run(
+            fake, "apply", TECHI_MT5EGRESS_SUBNET=SUB, TECHI_MT5EAEGRESS_SUBNET="8.8.8.0/24"
+        ).returncode
+        != 0
+    )

@@ -66,6 +66,8 @@ from maq_core.domain import (
     Bar,
     ClosedTrade,
     CloseReason,
+    Deal,
+    DealEntry,
     OrderRequest,
     OrderResult,
     OrderStatus,
@@ -125,6 +127,7 @@ RETCODE_REASONS: dict[int, RejectReason] = {
 _POSITION_BUY = 0
 _DEAL_BUY, _DEAL_SELL = 0, 1
 _ENTRY_IN, _ENTRY_OUT, _ENTRY_OUT_BY = 0, 1, 3
+_DEAL_ENTRIES = {0: DealEntry.IN, 1: DealEntry.OUT, 2: DealEntry.INOUT, 3: DealEntry.OUT_BY}
 _REASON_EXPERT = 3
 _DEAL_REASONS = {3: CloseReason.CLIENT, 4: CloseReason.STOP_LOSS, 5: CloseReason.TAKE_PROFIT,
                  6: CloseReason.STOP_OUT}  # fmt: skip
@@ -457,6 +460,29 @@ class Mt5Broker:
             if _is_exit(deal) and (since is None or self._time(deal) >= since):
                 trades.append(await self._closed_trade(deal, deals))
         return trades
+
+    async def deals(self, since: datetime | None = None) -> list[Deal]:
+        """Read only: the broker's BUY / SELL trade deals since ``since`` (default: the history window).
+
+        Every field is the broker's own (deal ticket, order ticket, position id, magic, fee); non-trade deals
+        (balance, credit, charges) are left out, never converted."""
+        out = []
+        for deal in await self._history_deals(since):
+            if not _is_trade(deal):
+                continue
+            when = self._time(deal)
+            if since is not None and when < since:
+                continue
+            out.append(Deal(
+                ticket=int(deal.ticket), order_ticket=int(getattr(deal, "order", 0) or 0) or None,
+                position_id=str(int(deal.position_id)) if int(getattr(deal, "position_id", 0) or 0) else None,
+                symbol=deal.symbol, side=Side.BUY if int(deal.type) == _DEAL_BUY else Side.SELL,
+                entry=_DEAL_ENTRIES.get(int(deal.entry), DealEntry.INOUT), time=when, volume=float(deal.volume),
+                price=float(deal.price), profit=float(deal.profit), commission=float(deal.commission),
+                swap=float(deal.swap), fee=float(getattr(deal, "fee", 0.0) or 0.0),
+                magic=int(getattr(deal, "magic", 0) or 0), reason_code=int(getattr(deal, "reason", 0) or 0),
+            ))  # fmt: skip
+        return out
 
     # ------------------------------------------------------------------ orders
     def _authorize(
