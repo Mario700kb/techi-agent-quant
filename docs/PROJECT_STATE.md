@@ -166,6 +166,17 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
 - **Unchanged:** OD-07 open; protected evidence monitoring only. PILOT1, EXP2, M-28, OD-02 and the e-mail sender
   are deferred. The delivery workflow (dev environment, `delivery.py`, `techi-deploy`) is accepted by the operator.
 
+### A3 Integrated Research Engine (development, 2026-12-01)
+
+- **IRE-2** (job specification and `research_jobs` queue) and **IRE-1** (`research-engine` image with runner and
+  broker) are implemented on `techi/development` only. Nothing runs in production; the release line has no
+  research code.
+- The hold-out is enforced at the job window, the dataset, warm-up, execution and the result. A synthetic golden job
+  is reproduced byte for byte in the container (network none).
+- Recorded campaign trials overlap the protected window (M-10): their reproduction waits for OD-07.
+- The next executable phase is IRE-5 ([PENDING §A3](PENDING.md#a3-integrated-research-engine)). A2 P0, OD-07 and
+  the execution gates are unchanged.
+
 ### Current operator direction
 
 On 2026-11-29 the operator deferred OD-02 production activation until centralized

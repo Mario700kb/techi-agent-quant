@@ -158,12 +158,28 @@ A1 required implementation, in order:
 
 ### A3 Integrated Research Engine
 
-> **IRE-2 implemented on development (2026-12-01, 062432f):** closed job specs (`techi-research-job/1`: backtest,
-> ea_build), hold-out refusal (window end ≤ 2026-08-10T00:00Z), no free-form command field, the `research_jobs`
-> queue with idempotent submit, atomic lease and owner-only completion (migration 0019, development line only).
-> The acceptance tests pass on SQLite and PostgreSQL 18.7. **Next executable task: IRE-1**, the `research-engine`
-> image (engine, backtest, protocol; network none) that reproduces the recorded campaign trial digests on seen data
-> byte for byte. It is development only and needs no production change.
+> **IRE-1 and IRE-2 implemented on development (2026-12-01).**
+>
+> - **IRE-2 (062432f):** closed job specs, hold-out refusal, and the `research_jobs` queue (migration 0019,
+>   development line only).
+> - **IRE-1:**
+>   - `research_engine/` holds the engine, backtest and protocol, reused unchanged from
+>     `archive/techi/v03410-gen5`, plus a runner and a broker.
+>   - The image is `docker/research-engine`: network none, read-only, non-root, CPU / memory / pids limits, no
+>     broker credential. It is never in the API image (tested).
+>   - The runner enforces the hold-out at five steps: the job window, the dataset (a dataset holding any bar at or
+>     after 2026-08-10T00:00Z is refused as a whole), warm-up (only bars before the window), execution (only bars
+>     closing by the window end) and the result (times inside the window).
+>   - The broker leases from `research_jobs`, checks every staged input against its sha256 and records the result
+>     sha256.
+>   - A synthetic golden job (181 trades, pinned digest) is reproduced byte for byte in the container.
+>   - **Limitation:** the recorded campaign trials all end at the 2026-08-11T01:15Z bar (A0 M-10), inside the
+>     protected window. Reproducing them needs an operator decision under OD-07; IRE-1 acceptance therefore rests on
+>     the pinned synthetic digest.
+>
+> **Next executable phase: IRE-5**, the `techi-research-evidence/1` specification for the A4 importer: a
+> specification, fixtures and the negative tests of §5.3. Code only, with no data, no Windows and no lab image.
+> IRE-3 needs the EA lab image (MetaEditor 6328) available on the build host.
 
 
 Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture decision (OD-20). Design:

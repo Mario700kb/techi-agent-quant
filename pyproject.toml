@@ -185,6 +185,8 @@ files = [
     "services/mt5-gateway/src",
     "packages/maq-api/src",
     "packages/maq-markets/src",
+    # IRE-1 research engine (not in the API image)
+    "research_engine",
     # R5-B4..B7 host tools (standard library only)
     "deploy/techi_ops",
     "tools/release",

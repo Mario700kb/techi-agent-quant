@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # TECHI local development environment (DEV ONLY). See dev/compose.yaml.
 #   dev/techi-dev up | down | restart [svc] | logs [svc] | ps | shell | admin [name] | seed
-#                 | test <pytest args> | web-test [vitest args] | urls
+#                 | test <pytest args> | web-test [vitest args] | research-build | urls
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 C=(docker compose -f "$ROOT/dev/compose.yaml" --project-directory "$ROOT/dev")
@@ -21,6 +21,8 @@ case "${1:-help}" in
   seed)      "${C[@]}" exec api maq-api fixtures seed ;;
   test)      "${C[@]}" exec api pytest -q -p no:cacheprovider "${@:2}" ;;
   web-test)  "${C[@]}" exec web npx vitest run "${@:2}" ;;
+  research-build) docker buildx build --load -f "$ROOT/docker/research-engine/Dockerfile" -t techi-research-engine:dev "$ROOT"
+             echo "image $(docker image inspect techi-research-engine:dev --format '{{.Id}}') (run jobs: python -m research_engine.broker)" ;;
   urls)      urls ;;
   *)         sed -n '2,4p' "$0" ;;
 esac

@@ -39,12 +39,22 @@ def test_python_entry_points_and_modules_need_only_the_stdlib() -> None:
         assert third_party <= {"deploy", "__future__"}, (module.name, third_party)
 
 
+# The one narrow exception (2026-12-01, delivery workflow): techi-deploy runs the EXISTING one-shot backup unit
+# before an approved deployment (`systemctl start techi-backup.service`). It installs, enables and reloads nothing.
+ALLOWED_STARTS = {"deploy.py": "systemctl start techi-backup.service"}
+
+
 def test_nothing_in_the_kit_installs_or_enables_anything() -> None:
     for path in list((DEPLOY / "bin").iterdir()) + list((DEPLOY / "techi_ops").glob("*.py")):
         text = path.read_text()
+        allowed = ALLOWED_STARTS.get(path.name)
+        if allowed is not None:
+            text = text.replace(allowed, "")
         for forbidden in ("systemctl enable", "systemctl start", "daemon-reload", "apt-get",
                           "curl ", "wget ", "docker network connect", "ssh "):  # fmt: skip
             assert forbidden not in text, (path.name, forbidden)
+    deploy = (DEPLOY / "techi_ops" / "deploy.py").read_text()
+    assert '["systemctl", "start", "techi-backup.service"]' in deploy  # the only unit it ever starts
 
 
 def test_systemd_units_never_pull_or_build_and_run_the_preflight() -> None:

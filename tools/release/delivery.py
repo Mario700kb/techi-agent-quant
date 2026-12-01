@@ -42,6 +42,7 @@ COMPONENTS: list[tuple[str, tuple[str, ...]]] = [
     ("tests", ("tests/*", "packages/*/tests/*", "services/*/tests/*", "dashboard/src/test/*")),
     ("migration", ("packages/maq-api/src/maq_api/db/migrations/versions/*",)),
     ("frontend", ("dashboard/*",)),
+    ("research_engine", ("research_engine/*", "docker/research-engine/*")),
     ("gateway", ("services/mt5-gateway/*", "docker/mt5/*")),
     ("backup_image", ("docker/backup/*",)),
     ("host_tooling", ("deploy/*",)),
@@ -66,8 +67,16 @@ CRITICAL: tuple[str, ...] = (
     "uv.lock", "pyproject.toml", "packages/*/pyproject.toml", "dashboard/package-lock.json",
     "dashboard/src/lib/auth.tsx", "dashboard/src/lib/webauthn.ts", "dashboard/src/api/client.ts",
     "dashboard/src/pages/Security.tsx", "docker/api/Dockerfile",
+    "research_engine/runner.py", "research_engine/broker.py", "packages/maq-api/src/maq_api/research/*",
 )  # fmt: skip
-STANDARD_COMPONENTS = {"backend", "compose", "host_tooling", "gateway", "backup_image"}
+STANDARD_COMPONENTS = {
+    "backend",
+    "compose",
+    "host_tooling",
+    "gateway",
+    "backup_image",
+    "research_engine",
+}
 LEVELS = ("NONE", "FAST", "STANDARD", "CRITICAL")
 
 # Focused suites a CRITICAL area always adds (on top of the tests that match the changed files).
@@ -88,6 +97,10 @@ AREA_SUITES: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
     (("packages/maq-api/src/maq_api/services/analysis*", "packages/maq-api/src/maq_api/services/ai_*"),
      (API_TESTS + "test_phase25_analysis.py",)),
     (("packages/maq-api/src/maq_api/app.py",), (API_TESTS + "test_db_pool.py", API_TESTS + "test_api_contract.py")),
+    (("research_engine/*", "packages/maq-api/src/maq_api/research/*", "docker/research-engine/*"),
+     (API_TESTS + "test_research_jobs.py", API_TESTS + "test_research_engine_runner.py",
+      API_TESTS + "test_research_engine_engine.py", API_TESTS + "test_research_engine_engine_sf2c.py",
+      API_TESTS + "test_research_engine_backtest.py")),
 ]  # fmt: skip
 
 
@@ -97,9 +110,9 @@ def match(path: str, patterns: tuple[str, ...]) -> bool:
 
 def git(*args: str) -> str:
     # argv list, shell=False: git with arguments built here
-    return subprocess.run(
-        ["git", *args], cwd=ROOT, capture_output=True, text=True, check=True
-    ).stdout  # noqa: S603, S607
+    command = ["git", *args]
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True)  # noqa: S603
+    return result.stdout
 
 
 def changed_files(base: str, head: str) -> list[str]:
@@ -150,6 +163,10 @@ class Plan:
             steps.append("build: MT5 gateway image (its own inputs changed)")
         if "backup_image" in c:
             steps.append("build: backup image")
+        if "research_engine" in c:
+            steps.append(
+                "build: research-engine image (development only; never deployed with the API)"
+            )
         steps.append("deploy: fresh verified backup")
         if "host_tooling" in c:
             steps.append("deploy: install changed host tooling (deploy/)")

@@ -448,7 +448,7 @@
       "id": "A3",
       "program": "A",
       "title": "Integrated Research Engine",
-      "status": "NOT_STARTED",
+      "status": "STARTED",
       "dependencies": [
         "A2:P0 continuity & security track",
         "B1"
@@ -460,10 +460,14 @@
       ],
       "workstreams": [
         {
-          "name": "IRE-1 research-engine image (engine, backtest, protocol; network none)"
+          "name": "IRE-1 research-engine image (engine, backtest, protocol; network none)",
+          "status": "DONE_DEV",
+          "evidence": "2026-12-01: research_engine/ (engine, backtest, protocol from archive/techi/v03410-gen5; runner with hold-out at job, dataset, warm-up, execution and result; broker on research_jobs), docker/research-engine (network none, read-only, non-root, limits). Synthetic golden job (181 trades) reproduced byte for byte in the container. Recorded campaign trials end at the 2026-08-11T01:15Z bar (A0 M-10), inside the protected window: reproducing them needs an operator decision (OD-07), so IRE-1 acceptance is on the pinned synthetic digest"
         },
         {
-          "name": "IRE-2 research_jobs queue + job spec with hold-out refusal"
+          "name": "IRE-2 research_jobs queue + job spec with hold-out refusal",
+          "status": "DONE_DEV",
+          "evidence": "2026-12-01 062432f: closed job specs, hold-out refusal, research_jobs queue (migration 0019, dev line)"
         },
         {
           "name": "IRE-3 ea-build job on the EA lab image + EX5 allow-list"
@@ -472,7 +476,8 @@
           "name": "IRE-4 manual Windows test package builder, checker, PowerShell 5.1 collector"
         },
         {
-          "name": "IRE-5 techi-research-evidence/1 spec for the A4 importer"
+          "name": "IRE-5 techi-research-evidence/1 spec for the A4 importer",
+          "next": true
         },
         {
           "name": "IRE-6 optional Wine Strategy Tester spike (non-production)"
