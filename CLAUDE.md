@@ -592,6 +592,15 @@ code reads, add it to the schema too.
 - The dashboard is built into the API image: a UI change ships a new API image (web stage + final copy only) and
   recreates only the API container. The Dockerfile installs third-party dependencies in their own cached layer.
 
+### A7 request formats and research jobs (2026-12-01)
+- `RequestFormat.compact_providers` / `MAQ_API_AI_COMPACT_PROVIDERS` set compact context per agent (unset = the global
+  `MAQ_API_AI_COMPACT_CONTEXT`); keep GPT standard (its answers broke under compact). Decision snapshots record
+  `request_format_by_agent`. An unparseable answer raises `MalformedResponseError` (never retried); only the
+  sanitized `services.response_diagnostics` entry is kept (digits masked, bounded ring), never the answer text.
+- IRE-2 `maq_api.research.jobs`: job specs are closed typed DATA (no command / shell / path field), every
+  reference a sha256, and any window ending after 2026-08-10T00:00Z is refused. `research_jobs` (0019, dev line) is
+  never deleted; only the leasing worker finishes a job. Nothing executes jobs yet (IRE-1).
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

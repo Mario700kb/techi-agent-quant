@@ -158,10 +158,12 @@ A1 required implementation, in order:
 
 ### A3 Integrated Research Engine
 
-> **Next executable task (2026-12-01): IRE-2.** The `research_jobs` queue and the job-spec schema with hold-out refusal:
-> code and negative unit tests only (hold-out job, unknown job type, free-form command field). No market data, no
-> new host and no OD-09 placement needed; DEV workflow, CRITICAL QA (hold-out boundary). It needs the operator's A3
-> implementation approval. IRE-1 (`research-engine` image reproducing recorded trial digests) follows.
+> **IRE-2 implemented on development (2026-12-01, 062432f):** closed job specs (`techi-research-job/1`: backtest,
+> ea_build), hold-out refusal (window end ≤ 2026-08-10T00:00Z), no free-form command field, the `research_jobs`
+> queue with idempotent submit, atomic lease and owner-only completion (migration 0019, development line only).
+> The acceptance tests pass on SQLite and PostgreSQL 18.7. **Next executable task: IRE-1**, the `research-engine`
+> image (engine, backtest, protocol; network none) that reproduces the recorded campaign trial digests on seen data
+> byte for byte. It is development only and needs no production change.
 
 
 Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture decision (OD-20). Design:

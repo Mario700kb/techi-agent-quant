@@ -633,7 +633,15 @@ and locks are unchanged; hard spending limits stay OFF.
   - Positive but small. A code option for the next release, not a priority.
 - **Remaining options (not done):** a per-provider compact switch and the 1-hour Claude TTL, both for the next
   release.
-- **Next step (proposal):** a per-provider compact switch (Claude, Gemini, DeepSeek; GPT stays standard), plus a
+- **Next planned release, ready on development (approved 2026-12-01):** a per-provider compact switch
+  (`TECHI_AI_COMPACT_PROVIDERS`; target `claude,gemini,deepseek`, GPT standard and byte-identical), with the
+  effective format per agent recorded in decision snapshots (ed4c4d6). Sanitized diagnostics for malformed answers:
+  provider, model, parser error, length, finish reason, output tokens, answer shape; digits masked and secrets
+  redacted; a bounded ring of 200 entries / 30 days, read only by the operator (`GET /ai-diagnostics/malformed`).
+  Also the Claude cache-cost correction (41a5614). After that release, activation is configuration only:
+  `techi-deploy apply --set TECHI_AI_COMPACT_PROVIDERS=claude,gemini,deepseek --set TECHI_AI_COMPACT_CONTEXT=0`.
+  The release line has no 0019.
+- **Earlier proposal (now implemented):** a per-provider compact switch (Claude, Gemini, DeepSeek; GPT stays standard), plus a
   bounded, sanitized record of the first characters around a parse failure so that a future failure can be
   diagnosed without a paid test. Both in development, for the next planned release.
 
