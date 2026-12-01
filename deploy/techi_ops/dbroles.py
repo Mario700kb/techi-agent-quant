@@ -75,14 +75,18 @@ APPEND_ONLY_SQL = (
 )
 # Tables whose rows are never deleted but whose status may change (config_versions, 0016;
 # operator_passkeys, 0017a: a removal sets revoked_at).
-NO_DELETE_TABLES = ("config_versions", "operator_passkeys")
+NO_DELETE_TABLES = (
+    "config_versions",
+    "operator_passkeys",
+    "research_jobs",
+)  # research_jobs: IRE-2, 0019
 # Tables the application role may UPDATE only in these columns (OD-36 A: a passkey's identity and
 # public key never change; the 0017a trigger refuses it for every writer as well).
 COLUMN_UPDATE_ONLY = {
     "operator_passkeys": ("label", "sign_count", "backed_up", "last_used_at", "revoked_at"),
 }
 # Tables newer than some supported schemas: their statements run only when the table exists.
-OPTIONAL_TABLES = frozenset({"operator_passkeys"})
+OPTIONAL_TABLES = frozenset({"operator_passkeys", "research_jobs"})
 # Append-only tables the API row-locks (SELECT ... FOR UPDATE needs an UPDATE privilege): only the
 # id column is granted, so the lock works and the append-only trigger still refuses every update.
 ROW_LOCKED = {"factory_campaigns": "id"}  # factory/generator.py reserve()

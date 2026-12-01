@@ -815,3 +815,50 @@ def test_0018_adds_append_only_promotion_tables_and_changes_nothing_else(
             )
     finally:
         db.engine.dispose()
+
+
+def test_0019_adds_the_research_job_queue_and_changes_nothing_else(
+    db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """0019_research_jobs (IRE-2): one new table on 0018; DELETE and spec changes refused; the downgrade refuses
+    while jobs exist unless the count is confirmed."""
+    config = alembic_config(db_url)
+    command.upgrade(config, "0018_strategy_promotion")
+    db = Database(db_url)
+    try:
+        before, triggers_before = _schema(db, skip_prefix="~"), _triggers(db)
+    finally:
+        db.engine.dispose()
+    command.upgrade(config, "0019_research_jobs")
+    db = Database(db_url)
+    try:
+        after = _schema(db, skip_prefix="~")
+        assert set(after) - set(before) == {"research_jobs"}
+        assert {k: v for k, v in after.items() if k != "research_jobs"} == before
+        assert set(triggers_before) <= set(_triggers(db))
+        with db.engine.begin() as connection:
+            connection.execute(text(
+                "INSERT INTO research_jobs (id, kind, spec, spec_sha256, state, attempts, created_at) VALUES"
+                " ('j1', 'backtest', '{}', :sha, 'queued', 0, CURRENT_TIMESTAMP)"), {"sha": "a" * 64})  # fmt: skip
+            connection.execute(
+                text("UPDATE research_jobs SET state = 'leased', attempts = 1 WHERE id = 'j1'")
+            )
+        for statement in (
+            "DELETE FROM research_jobs",
+            "UPDATE research_jobs SET kind = 'ea_build'",
+        ):
+            with pytest.raises(Exception), db.engine.begin() as connection:  # noqa: B017 - guard
+                connection.execute(text(statement))
+        with pytest.raises(Exception), db.engine.begin() as connection:  # noqa: B017 - unknown state
+            connection.execute(text("UPDATE research_jobs SET state = 'running' WHERE id = 'j1'"))
+    finally:
+        db.engine.dispose()
+    with pytest.raises(ValueError, match="MAQ_ALLOW_DROP_RESEARCH_JOBS=1"):
+        command.downgrade(config, "0018_strategy_promotion")
+    monkeypatch.setenv("MAQ_ALLOW_DROP_RESEARCH_JOBS", "1")
+    command.downgrade(config, "0018_strategy_promotion")
+    db = Database(db_url)
+    try:
+        assert _schema(db, skip_prefix="~") == before
+    finally:
+        db.engine.dispose()

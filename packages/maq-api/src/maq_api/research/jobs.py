@@ -1,0 +1,228 @@
+"""IRE-2: the research job specification and the ``research_jobs`` queue (A3 Integrated Research Engine).
+
+A job is DATA, never a command: a closed, typed specification per job kind (``backtest``, ``ea_build``). There is
+no free-form field anywhere (no command, shell, args, script or path the worker would run); unknown kinds and
+unknown fields are refused. Every reference is a content hash (sha256) of something already registered.
+
+Hold-out refusal: no job may touch market data on or after ``PROTECTED_FROM`` (2026-08-10T00:00Z, OD-06 A). A
+window that ends after it is refused, whatever else the job says; there is no token or override while OD-07 is
+open (the protected hold-out is read only by the sealed one-time evaluator, never by a research job).
+
+The queue: ``submit`` validates and stores a job once per specification hash (idempotent); ``lease`` hands the
+oldest queued job (or one whose lease expired) to one worker with an atomic conditional update; only the leasing
+worker can ``complete`` or ``fail`` it, and only while its lease holds. Jobs are never deleted. Nothing here runs a
+job: the research-engine container (IRE-1) leases and executes them on the internal network only.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any, Final, Literal
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+from sqlalchemy import or_, select, update
+from sqlalchemy.orm import Session
+
+from maq_api.db.models import ResearchJob
+
+PROTECTED_FROM: Final = datetime(
+    2026, 8, 10, tzinfo=UTC
+)  # OD-06 A: the reader cut-off for research
+SHA256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+NAME = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")]
+FORMAT: Final = "techi-research-job/1"
+LEASE: Final = timedelta(minutes=30)
+STATES: Final = ("queued", "leased", "succeeded", "failed")
+_WORKER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+class JobError(ValueError):
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+
+
+class Window(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    start: datetime
+    end: datetime
+
+    @field_validator("start", "end")
+    @classmethod
+    def _aware(cls, value: datetime) -> datetime:
+        if value.tzinfo is None:
+            raise ValueError("timestamps must carry a time zone (UTC)")
+        return value.astimezone(UTC)
+
+    @model_validator(mode="after")
+    def _ordered_and_before_the_holdout(self) -> Window:
+        if self.end <= self.start:
+            raise ValueError("window end must be after its start")
+        if self.end > PROTECTED_FROM:
+            raise ValueError(
+                f"holdout_refused: the window ends after {PROTECTED_FROM.isoformat()} (OD-06 A)"
+            )
+        return self
+
+
+class _Spec(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    format: Literal["techi-research-job/1"]
+
+
+class BacktestJob(_Spec):
+    """One deterministic engine run of a registered strategy version on a registered dataset (seen data only)."""
+
+    kind: Literal["backtest"]
+    strategy_version: SHA256
+    dataset: SHA256
+    cost_model: SHA256
+    window: Window
+    seed: int = Field(ge=0, le=2**31 - 1)
+
+
+class EaBuildJob(_Spec):
+    """Compile of record: a registered EA source tree with the pinned MetaEditor build; no market data at all."""
+
+    kind: Literal["ea_build"]
+    source_tree: SHA256
+    entry: NAME  # the .mq5 file name inside the registered tree (a name, never a path)
+    metaeditor_build: Literal[6328]
+
+
+JobSpec = Annotated[BacktestJob | EaBuildJob, Field(discriminator="kind")]
+_ADAPTER: TypeAdapter[BacktestJob | EaBuildJob] = TypeAdapter(JobSpec)
+
+
+def parse_spec(raw: Any) -> BacktestJob | EaBuildJob:
+    """A validated specification, or ``JobError`` with a stable code."""
+    if not isinstance(raw, dict):
+        raise JobError("invalid_spec", "a job specification is a JSON object")
+    try:
+        return _ADAPTER.validate_python(raw)
+    except ValidationError as error:
+        messages = " ".join(str(e.get("msg", "")) for e in error.errors())
+        if "holdout_refused" in messages:
+            raise JobError("holdout_refused", messages) from error
+        kinds = [e for e in error.errors() if e.get("type") == "union_tag_invalid"]
+        if kinds or ("kind" not in raw):
+            raise JobError("unknown_job_kind", str(raw.get("kind"))) from error
+        extras = [
+            ".".join(map(str, e["loc"]))
+            for e in error.errors()
+            if e.get("type") == "extra_forbidden"
+        ]
+        if extras:
+            raise JobError("unknown_field", ", ".join(extras)) from error
+        raise JobError("invalid_spec", messages[:300]) from error
+
+
+def canonical(spec: BacktestJob | EaBuildJob) -> str:
+    return json.dumps(
+        spec.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+
+
+def spec_sha256(spec: BacktestJob | EaBuildJob) -> str:
+    return hashlib.sha256(canonical(spec).encode()).hexdigest()
+
+
+# ---------------------------------------------------------------------------- queue
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def submit(
+    session: Session, raw: Any, *, operator_id: str | None, now: datetime | None = None
+) -> ResearchJob:
+    """Validate and queue a job once per specification hash (the same spec returns the existing job)."""
+    spec = parse_spec(raw)
+    digest = spec_sha256(spec)
+    existing = session.scalars(select(ResearchJob).where(ResearchJob.spec_sha256 == digest)).first()
+    if existing is not None:
+        return existing
+    job = ResearchJob(kind=spec.kind, spec=json.loads(canonical(spec)), spec_sha256=digest, state="queued",
+                      attempts=0, created_by=operator_id, created_at=now or _now())  # fmt: skip
+    session.add(job)
+    session.flush()
+    return job
+
+
+def lease(session: Session, worker: str, *, kinds: tuple[str, ...] = ("backtest", "ea_build"),
+          now: datetime | None = None, ttl: timedelta = LEASE) -> ResearchJob | None:  # fmt: skip
+    """The oldest queued job (or one with an expired lease) for ``worker``, or None. Atomic: a concurrent worker
+    that read the same row matches nothing in the conditional update and gets the next one or None."""
+    if not _WORKER.fullmatch(worker or ""):
+        raise JobError("invalid_worker", worker)
+    now = now or _now()
+    candidates = session.scalars(
+        select(ResearchJob)
+        .where(ResearchJob.kind.in_(kinds),
+               or_(ResearchJob.state == "queued",
+                   (ResearchJob.state == "leased") & (ResearchJob.lease_expires_at <= now)))
+        .order_by(ResearchJob.created_at, ResearchJob.id)
+        .limit(5)
+    ).all()  # fmt: skip
+    for job in candidates:
+        claimed = session.execute(
+            update(ResearchJob)
+            .where(ResearchJob.id == job.id,
+                   or_(ResearchJob.state == "queued",
+                       (ResearchJob.state == "leased") & (ResearchJob.lease_expires_at <= now)))
+            .values(state="leased", lease_owner=worker, lease_expires_at=now + ttl,
+                    attempts=ResearchJob.attempts + 1)
+            .execution_options(synchronize_session=False)
+        )  # fmt: skip
+        if int(getattr(claimed, "rowcount", 0) or 0) == 1:
+            session.refresh(job)
+            return job
+    return None
+
+
+def _finish(session: Session, job_id: str, worker: str, state: str, values: dict[str, Any],
+            now: datetime | None) -> ResearchJob:  # fmt: skip
+    now = now or _now()
+    done = session.execute(
+        update(ResearchJob)
+        .where(ResearchJob.id == job_id, ResearchJob.state == "leased", ResearchJob.lease_owner == worker,
+               ResearchJob.lease_expires_at > now)
+        .values(state=state, finished_at=now, **values)
+        .execution_options(synchronize_session=False)
+    )  # fmt: skip
+    if int(getattr(done, "rowcount", 0) or 0) != 1:
+        raise JobError("not_leased", "the job is not leased by this worker, or the lease expired")
+    job = session.get(ResearchJob, job_id)
+    assert job is not None
+    session.refresh(job)
+    return job
+
+
+def complete(session: Session, job_id: str, worker: str, *, result_sha256: str,
+             result: dict[str, Any], now: datetime | None = None) -> ResearchJob:  # fmt: skip
+    if (
+        not isinstance(result_sha256, str)
+        or len(result_sha256) != 64
+        or not all(c in "0123456789abcdef" for c in result_sha256)
+    ):
+        raise JobError("invalid_result", "result_sha256 must be a sha256 hex digest")
+    return _finish(session, job_id, worker, "succeeded",
+                   {"result_sha256": result_sha256, "result": result}, now)  # fmt: skip
+
+
+def fail(
+    session: Session, job_id: str, worker: str, *, reason: str, now: datetime | None = None
+) -> ResearchJob:
+    return _finish(session, job_id, worker, "failed", {"error": reason[:500]}, now)

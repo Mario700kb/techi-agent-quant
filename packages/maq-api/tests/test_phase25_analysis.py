@@ -406,7 +406,7 @@ class TestRecovery:
         detail = second.get(f"/api/v1/analysis-runs/{done['run_id']}")
         assert detail.status_code == 200 and detail.json()["run"]["simulated"] is True
         health = second.get("/api/v1/health").json()
-        assert health["schema_revision"] == health["schema_head"] == "0018_strategy_promotion"
+        assert health["schema_revision"] == health["schema_head"] == "0019_research_jobs"
 
     def test_an_interrupted_run_is_closed_at_restart_and_never_resumed(
         self, make_client: Callable[..., TestClient]

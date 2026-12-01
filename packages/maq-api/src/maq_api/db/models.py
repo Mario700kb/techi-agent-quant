@@ -501,6 +501,32 @@ class OperatorRecoveryCode(Base):
     used_at: Mapped[datetime | None]
 
 
+class ResearchJob(Base):
+    """IRE-2: one typed research job (``maq_api.research.jobs``; migration 0019). Never deleted."""
+
+    __tablename__ = "research_jobs"
+    __table_args__ = (
+        Index("ix_research_jobs_state_created", "state", "created_at"),
+        CheckConstraint("state IN ('queued', 'leased', 'succeeded', 'failed')", name="ck_research_jobs_state"),
+        CheckConstraint("kind IN ('backtest', 'ea_build')", name="ck_research_jobs_kind"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(16))
+    spec: Mapped[dict[str, Any]]
+    spec_sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    state: Mapped[str] = mapped_column(String(16))
+    lease_owner: Mapped[str | None] = mapped_column(String(64))
+    lease_expires_at: Mapped[datetime | None]
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    result_sha256: Mapped[str | None] = mapped_column(String(64))
+    result: Mapped[dict[str, Any] | None]
+    error: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[str | None] = mapped_column(String(64), ForeignKey("operators.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    finished_at: Mapped[datetime | None]
+
+
 class OperatorPasskey(Base):
     """A WebAuthn credential (passkey) of an operator (OD-36 A; migration 0017a).
 
