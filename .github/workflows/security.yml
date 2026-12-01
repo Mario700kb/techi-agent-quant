@@ -2,13 +2,11 @@
 # `continue-on-error`, binaries pinned by SHA-256, images by digest, actions by commit SHA.
 name: Security
 
+# Operator direction 2026-12-01: no automatic GitHub Actions runs (no push, pull_request or schedule trigger).
+# Checks run locally (tools/release/delivery.py qa, release.py with the Grype gate); start this workflow by hand
+# (Actions -> Run workflow / `gh workflow run`) only when the operator asks for it.
 on:
-  push:
-    branches: [main, techi/development]
-  pull_request:
   workflow_dispatch:
-  schedule:
-    - cron: "17 4 * * 1"   # weekly: new advisories appear without a code change
 
 permissions:
   contents: read

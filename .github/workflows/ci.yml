@@ -1,9 +1,9 @@
 name: CI
 
+# Operator direction 2026-12-01: no automatic GitHub Actions runs (no push, pull_request or schedule trigger).
+# Checks run locally (tools/release/delivery.py qa, release.py with the Grype gate); start this workflow by hand
+# (Actions -> Run workflow / `gh workflow run`) only when the operator asks for it.
 on:
-  push:
-    branches: [master, main, techi/development]
-  pull_request:
   workflow_dispatch:
 
 permissions:
