@@ -363,7 +363,7 @@
           "items": [
             {
               "item": "PostgreSQL owner/app role split (M-07, OD-32)",
-              "status": "NOT STARTED"
+              "status": "DONE (deployed 2026-11-30, AQ #13 ops-2: API runs as techi_app, verify 14/14; techi-dbroles apply is idempotent and re-run after every migration)"
             },
             {
               "item": "DB timeouts, lock logging, session-touch throttle (M-25)",
@@ -448,7 +448,7 @@
       "id": "A3",
       "program": "A",
       "title": "Integrated Research Engine",
-      "status": "STARTED",
+      "status": "COMPLETE_CONDITIONAL_PASS",
       "dependencies": [
         "A2:P0 continuity & security track",
         "B1"
@@ -487,9 +487,8 @@
         },
         {
           "name": "IRE-6 optional Wine Strategy Tester spike (non-production)",
-          "status": "NOT_STARTED",
-          "next": true,
-          "dependencies": "x86-64 lab host (MetaEditor crashes under arm64 emulation; techi-bot use needs operator approval); W8 S01 July reference trades.csv/deals.csv; PASS only on byte-identical output, else recorded FAIL"
+          "status": "DONE (FAIL recorded)",
+          "evidence": "2026-12-01, operator-authorized single run on techi-bot (approved EA lab image 33b6eb90, disposable copy of the never-logged-in lab, network none, read-only, 2 CPU / 3 GB / 256 pids, 600 s limit): MT5 build 6328 starts headless under Wine 11.21 from the package tester.ini, then 'tester not started because the account is not specified' (8 s, rc 191). Blocker is structural: the tester needs an account login and broker data, both excluded (no credentials, no broker connectivity); a connected terminal also downloads every month up to the present, so the hold-out cannot be enforced inside it. No authorized XAUUSD data on the host. No retry. Comparison with a55f0b79 not possible. Native Windows (W-1) stays the fallback of record. docs/evidence/ire6/IRE6_RESULT.json; research_engine/ea_lab/tester.sh"
         },
         {
           "name": "IRE-7 EA-LAB ToDate re-test (one manual native run)",
@@ -503,6 +502,7 @@
         "M-32 (capacity part via OD-09)"
       ],
       "acceptance": "IRE-1..IRE-5 PASS, IRE-7 recorded, IRE-6 recorded PASS or FAIL; no Windows VM; no DEMO key in any research container or package. M-17 is no longer closed by A3.",
+      "acceptance_result": "2026-12-01 COMPLETE (CONDITIONAL PASS), development only, not released: IRE-1..IRE-5 accepted by the operator (IRE-3 under the revised criterion), IRE-7 DONE (PASS, ToDate exclusive, a55f0b79), IRE-6 recorded FAIL (account + broker data required), no Windows VM, no DEMO key in any research container or package. Condition: the minimum test 'IRE-1 reproduces recorded campaign trial digests on seen data' is open, because the recorded trials overlap the protected window (M-10) and wait for OD-07. Release of the IRE phases needs its own deployment approval.",
       "minimum_tests": [
         "IRE-1 reproduces recorded campaign trial digests on seen data",
         "Job-schema negative tests (hold-out job, unknown job type, free-form command)",
@@ -529,7 +529,7 @@
       "historical_phase_ids": [
         "EA-LAB"
       ],
-      "status_detail": "Architecture decided by the operator 2026-11-30 (OD-20): Docker-first, integrated in TECHI Quant; no permanent Windows research VM; native Windows only for manual tests (W-1..W-4). Title was \"Windows Research Lab\". Not started; no implementation approved."
+      "status_detail": "Architecture decided by the operator 2026-11-30 (OD-20): Docker-first, integrated in TECHI Quant; no permanent Windows research VM; native Windows only for manual tests (W-1..W-4). Title was \"Windows Research Lab\". 2026-12-01: COMPLETE (CONDITIONAL PASS), development only; see acceptance_result."
     },
     {
       "id": "A4",
@@ -537,9 +537,10 @@
       "title": "Evidence Integration",
       "status": "NOT_STARTED",
       "dependencies": [
-        "A3 (bundle format)",
-        "A2:stabilization track (DB role split)"
+        "A3 (bundle format): met, A3 COMPLETE_CONDITIONAL_PASS 2026-12-01",
+        "A2:stabilization track (DB role split): met, deployed 2026-11-30 (AQ #13); A4 needs no new privilege, only migration 0020 with <table>_append_only triggers, dbroles apply/verify after it, and the 0018/0019 deployment decision (docs/architecture/A4_EVIDENCE_IMPORTER_TASK.md)"
       ],
+      "next_task": "A4-1 research evidence importer (development): migration 0020_research_evidence (append-only), maq_api.research.importer, CLI as techi_app, import a55f0b79; docs/architecture/A4_EVIDENCE_IMPORTER_TASK.md",
       "decisions": [],
       "workstreams": [
         {

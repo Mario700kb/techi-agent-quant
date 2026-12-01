@@ -1,0 +1,44 @@
+{
+  "format": "techi-ire6-result/1",
+  "phase": "IRE-6 Dockerized MT5 Wine Strategy Tester spike (non-production)",
+  "date": "2026-12-01",
+  "authorization": "operator 2026-12-01: one controlled execution campaign on techi-bot (x86-64), isolated disposable Docker research environment",
+  "verdict": "FAIL (recorded): the Wine Strategy Tester cannot run the reference test under the IRE-6 constraints; native Windows (W-1) stays the fallback of record",
+  "preflight": {
+    "host": "techi-bot x86-64, 8 vCPU Intel Xeon Gold 6138, 15 GiB RAM (13 available), root fs 61 G (31 G free), load 0.5, CPU and memory pressure 0",
+    "production": "techi-api-1, techi-mt5-1, techi-proxy-1, techi-postgres-1 healthy before and after; none touched or restarted",
+    "image": "techi-mt5:89107cf6f57f (33b6eb90, approved EA lab image; Wine 11.21)",
+    "lab": "/srv/techi/ea-lab (never logged in): terminal64 ad4bb889 (build 6328), metatester64 78a9d84e; no bases/ (no symbol, history or tick data), no account. Used only through a disposable copy",
+    "not_accessed": "production MT5 prefix /srv/techi/mt5, mt5b-evidence-20261125, mt5c-backup-20261125T214813Z, pgdata, any credential, any protected-window data",
+    "authorized_data_available": "none on the host: no XAUUSD .hcc/.tkc/symbols in the lab"
+  },
+  "run": {
+    "id": "run-001 (the only run)",
+    "scratch": "/srv/techi/ire6-scratch: copy of the lab home; EX5 0193e58c, preset 087afc0e, news.json 5682020f and tester.ini 1c970497 from package ire7-s01-todate-002 (sha 1518756b), all verified by sha256",
+    "container": "docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --cpus 2 --memory 3g --memory-swap 3g --pids-limit 256 --user 10003:10003 --tmpfs /tmp, research_engine/ea_lab/tester.sh 600 (outer timeout 720 s)",
+    "window": "2026-12-01T14:42:13Z .. 14:42:21Z (8 s)",
+    "result": "terminal rc 191; MetaTrader 5 x64 build 6328 started headless under Wine from the package tester.ini (Xvfb, no network); Tester: 'Cloud servers switched off'; then 'tester not started because the account is not specified'; shutdown -1000012353",
+    "native_html_report": "none (the test never started)",
+    "evidence_files": {
+      "run.rc": "e9669452162060aded3408348ac13a9cd979fd0d391df8e94eaed5539cd5c441",
+      "terminal.log": "98262f821473db8252e6c47dc4efabcbed45bb71b176761108065e2eb9c9ea96",
+      "tester.ini": "1c9704972d916b2fc3ec2bf0c91f332065bab727f2c79da4b3e533c024864c83",
+      "tester.log": "c5ddef17a5e867304af0dee918c1d6fd04558fe7d834c3b7ccbdb74445b3816d",
+      "wine.out": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "evidence_location": "docs/evidence/ire6/run-001/ (terminal.log and tester.log are the native UTF-16LE logs, unedited)",
+    "cleanup": "scratch and temporary files removed after preservation; ea-lab unchanged (2.2 G); no IRE-6 container left"
+  },
+  "blocker": {
+    "exact": "MT5 build 6328 refuses to start the Strategy Tester without a trade account ('tester not started because the account is not specified')",
+    "why_not_retried": "structural, not instability: a run needs (1) an account login and (2) broker connectivity for the symbol specification and tick history; both are excluded (no credentials, no broker connectivity, network none). Retrying cannot change the result",
+    "what_a_pass_would_need": [
+      "a dedicated research DEMO account with an investor login (OD-22 / D-A5-04 open) and broker network access from the research container (breaks the network-none boundary)",
+      "authorized tick and bar history for XAUUSD 2026-05..07 plus the warm-up history: the terminal's preliminary tick download fetches every month up to the present (IRE-7 attempt 1 tester log: 2026-08..12 .tkc downloaded), so the hold-out (OD-06) cannot be enforced inside a connected tester",
+      "then byte-identical S01 trades.csv/deals.csv against a55f0b79"
+    ]
+  },
+  "comparison_with_a55f0b79": "not possible: no Wine run produced trades, deals, ledger or report",
+  "todate_semantics": "exclusive in server time ([FromDate 00:00, ToDate 00:00)), established by IRE-7 (a55f0b79); IRE-6 did not reach the test",
+  "reusable": "research_engine/ea_lab/tester.sh: headless tester launch under Wine (Xvfb, network none, time limit); MT5 starts and reads the package configuration"
+}

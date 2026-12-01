@@ -125,10 +125,10 @@ DEMO key or `auth.json` inside the bundle, and backslash entry names.
 | IRE-3 | `ea-build` job on the EA lab image and the EX5 allow-list | **Revised 2026-12-01 (operator):** a successful MetaEditor 6328 compile with network none; artifact-specific integrity (exact SHA-256 for distribution, installation and evidence); immutable build provenance (source, dependency, compiler, image, Wine prefix and EX5 hashes); functional validation before any rebuilt EX5 is promoted. Byte-for-byte rebuild equality is no longer required, but it is recorded: NOT MET (`0629955b` vs `11ad7e4d`), functional equivalence NOT VERIFIED, cause not established ([evidence](../evidence/ire3/IRE3_LAB_REBUILD.json)) |
 | IRE-4 | Manual Windows package builder, checker and PowerShell 5.1 collector | Package checker PASS; collector lint PASS |
 | IRE-5 | `techi-research-evidence/1` specification, consumed by the A4 importer | Fixture bundles pass; every negative test in §5.3 is refused |
-| IRE-6 | Optional Wine Strategy Tester spike, non-production | PASS only on byte-identical S01 July output; otherwise recorded FAIL, and W-1 stays manual |
+| IRE-6 | Optional Wine Strategy Tester spike, non-production | PASS only on byte-identical S01 July output; otherwise recorded FAIL, and W-1 stays manual. **Done 2026-12-01: FAIL recorded**, because the tester refuses to start without an account |
 | IRE-7 | `EA-LAB` ToDate re-test: one manual native run printing the first and last bar times | Recorded verdict. **Done 2026-12-01:** ToDate is exclusive (`[FromDate 00:00, ToDate 00:00)` server time); sealed evidence `a55f0b79…`, [IRE7_ACCEPTANCE.json](../evidence/ire7/IRE7_ACCEPTANCE.json) |
 
-Phase acceptance: IRE-1 to IRE-5 PASS and IRE-7 recorded. IRE-6 is recorded either way. No Windows VM exists, and no
+Phase acceptance: IRE-1 to IRE-5 PASS and IRE-7 recorded. IRE-6 is recorded either way. **2026-12-01:** IRE-6 recorded FAIL (the tester needs an account and broker data; [IRE6_RESULT.json](../evidence/ire6/IRE6_RESULT.json)), and A3 is COMPLETE (CONDITIONAL PASS, development only). The condition: IRE-1 campaign-digest reproduction waits for OD-07. No Windows VM exists, and no
 research container or package holds a DEMO key.
 
 ## 7. Technical limitations

@@ -190,8 +190,12 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   - **ToDate is exclusive** (`[FromDate 00:00, ToDate 00:00)` server time);
   - evidence integrity PASS, engineering PASS, profitability not a qualification;
   - attempt 1 is preserved supplementary evidence only.
-- The next executable phase is IRE-6 (Wine tester spike; x86-64 lab host needs operator approval), then A3
-  acceptance. A4 also needs the A2 role split
+- **IRE-6** is recorded FAIL: the Wine tester needs an account and broker data, both excluded. Native Windows stays the
+  fallback.
+- **A3** is COMPLETE (CONDITIONAL PASS), development only. The condition: IRE-1 campaign-digest reproduction waits for
+  OD-07.
+- The next executable phase is A4-1, the research evidence importer. The role split is already deployed (AQ #13);
+  deploying A4 needs 0018/0019 in production
 ([PENDING §A3](PENDING.md#a3-integrated-research-engine)). A2 P0, OD-07 and the execution gates are unchanged.
 
 ### Current operator direction
