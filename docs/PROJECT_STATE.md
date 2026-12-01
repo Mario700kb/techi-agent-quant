@@ -185,15 +185,14 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   - binary reproducibility NOT MET (`0629955b` vs `11ad7e4d`), functional equivalence NOT VERIFIED, cause not
     established;
   - rebuilt binaries are not authorized.
-- **IRE-7** is not accepted:
-  - attempt 1 (`ire7-s01-todate-001`) ran on build 6328, but its evidence is incomplete (`report.htm` missing); it is
-    preserved;
-  - the report recovered from the `.tst` cache is supplementary only. Its History Quality discrepancy (100 % vs 0 %
-    real ticks) is preserved, cause not established;
-  - the assessment is insufficient without a rerun;
-  - retry `ire7-s01-todate-002` (revision 2, fresh nonce) is authorized for one controlled run, not yet run; attempt 1 is an unsuccessful evidence acceptance.
-- The next executable phase is IRE-7, the operator-authorized retry
-  ([PENDING §A3](PENDING.md#a3-integrated-research-engine)). A2 P0, OD-07 and the execution gates are unchanged.
+- **IRE-7** is DONE (PASS), 2026-12-01:
+  - fresh native run `ire7-s01-todate-002`, sealed as evidence `a55f0b79`;
+  - **ToDate is exclusive** (`[FromDate 00:00, ToDate 00:00)` server time);
+  - evidence integrity PASS, engineering PASS, profitability not a qualification;
+  - attempt 1 is preserved supplementary evidence only.
+- The next executable phase is IRE-6 (Wine tester spike; x86-64 lab host needs operator approval), then A3
+  acceptance. A4 also needs the A2 role split
+([PENDING §A3](PENDING.md#a3-integrated-research-engine)). A2 P0, OD-07 and the execution gates are unchanged.
 
 ### Current operator direction
 

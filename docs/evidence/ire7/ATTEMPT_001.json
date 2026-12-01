@@ -42,7 +42,7 @@
     "sha256": null,
     "expected_seal_result": "refused: missing_evidence (report.htm). It is kept and recorded as attempt 1; it is never completed, edited or merged with the retry evidence"
   },
-  "outcome": "unsuccessful evidence acceptance (operator decision 2026-12-01, accepting 7b91c97); preserved; recovered report supplementary only; retry ire7-s01-todate-002 authorized once",
+  "outcome": "unsuccessful evidence acceptance; preserved supplementary evidence only; IRE-7 accepted on attempt 2 (IRE7_ACCEPTANCE.json)",
   "recovered_report": {
     "origin": "operator export from the native Strategy Tester .tst cache of attempt 1, after the run; not written by the run through tester.ini Report=",
     "operator_statement": "all financial metrics, trade counts, bars, ticks and OnTester results match the original run",
@@ -68,5 +68,26 @@
       "the native ledger (run.json) answers the ToDate question only inside a sealed bundle; an unsealed ledger does not decide the IRE-7 verdict"
     ],
     "consequence": "attempt 1 stays incomplete and preserved; the controlled retry (ire7-s01-todate-002, fresh unused nonce) stays prepared and is NOT authorized to run until the operator decides"
+  },
+  "preserved_supplementary_evidence": {
+    "registered": "2026-12-01",
+    "role": "supplementary only; not part of the IRE-7 acceptance; never sealed as attempt 1 evidence",
+    "location": "dev build machine ~/Downloads/TECHI-Dev/lab/ire7/attempt-001/ (original, unchanged; not in Git)",
+    "manifest": {
+      "file": "SHA256-MANIFEST.txt (CRLF, written on Windows; unchanged)",
+      "sha256": "209d2c8333bc4447c9a017a4ec677be939f95c767da79694f0889e1b964866cb",
+      "verification": "21/21 OK (operator and AQ, read-only CRLF normalisation: tr -d '\\r' < SHA256-MANIFEST.txt | shasum -a 256 -c -)"
+    },
+    "files": {
+      "evidence/techi-evidence-ire7-s01-todate-001.zip": "a42b1a7207b8a48234edcef7d789da0c3994f60aa68be88ae14c3cac173b7bd3 (the original attempt 1 collection)",
+      "evidence/techi-evidence-incomplete-backup.zip": "a42b1a7207b8a48234edcef7d789da0c3994f60aa68be88ae14c3cac173b7bd3 (byte-identical operator backup)",
+      "evidence/techi-evidence-recovered-001.zip": "87f9b04fe425a71744d622ac8d139451ab3754fe530dfbb5ffda89a1f65ae9fb: a second collection under package 001 and its nonce (collected 2026-12-01T13:43:08Z, collector revision 1) whose report.htm is the recovered cache export (bd31806e). Not sealed: a cache export is not the run's report",
+      "recovered/ReportTester-53162361.html": "bd31806ebca1d0a62c4c1771a65a4edb3d243f9b3105875f9ef31f57a4af25ad (+ 4 PNG charts)",
+      "tst/01_TechiScalpResearchEA.XAUUSD.M1.20260511_20260731.4.C3D3AAADE220D1688240152D9F045FA0.tst": "2852bcab60ecd84296dcad85ab32c6d06163e6a9d30c8f7293b5c3a2ad322a0e (original native cache, copied before isolation)",
+      "agent-runs/.../S01_20260701_20260801_LIVE_PARITY_c70/": "attempt 1 EA ledger (run.json, deals, trades, decisions, equity, equity_samples) + news.json",
+      "logs/": "agent, tester and terminal logs of 2026-12-01 and metaeditor.log"
+    },
+    "seal_result": "refused: missing_evidence (report.htm), 2026-12-01, as expected; recorded, nothing sealed",
+    "history_quality_discrepancy_status": "preserved and unresolved for the recovered export: original display 100%, recovered HTML 0% real ticks. The attempt 2 native report, written by the tester itself, shows 100% real ticks for the identical run"
   }
 }

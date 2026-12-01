@@ -489,6 +489,28 @@ class TestSeal:
                 seal(rezip({**files, name: b"x"}), pkg)
             refused(code, error)
 
+    def test_sha256sums_in_the_collector_order_is_accepted_and_every_line_is_bound(self) -> None:
+        # Collect-TechiEvidence.ps1 writes SHA256SUMS in its own entry order, not sorted (IRE-7 attempt 002)
+        files = unzip(collection(package()))
+        lines = files[wp.SUMS].decode().splitlines(keepends=True)
+        files[wp.SUMS] = "".join(reversed(lines)).encode()
+        _bundle, report = seal(rezip(files, sums=False))
+        assert report["evidence_id"]
+        name = lines[0].split("  ", 1)[1].strip()
+        bad = {
+            "missing": "".join(lines[1:]),
+            "duplicate": "".join(lines + lines[:1]),
+            "extra": "".join(lines) + "0" * 64 + "  extra.txt\n",
+            "wrong": "".join(lines).replace(lines[0][:64], "0" * 64, 1),
+            "crlf": "".join(lines).replace("\n", "\r\n"),
+            "no_newline": "".join(lines).rstrip("\n"),
+            "one_space": "".join(lines).replace("  ", " ", 1),
+        }
+        for case, text in bad.items():
+            with pytest.raises(evidence.EvidenceError) as error:
+                seal(rezip({**files, wp.SUMS: text.encode()}, sums=False))
+            assert error.value.code == "tampered", (case, name)
+
     def test_the_seal_needs_the_issued_package(self) -> None:
         other = package(package_id="ire4-synthetic-002")
         with pytest.raises(evidence.EvidenceError) as error:

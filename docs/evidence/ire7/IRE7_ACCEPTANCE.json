@@ -1,0 +1,101 @@
+{
+  "format": "techi-ire7-acceptance/1",
+  "phase": "IRE-7 EA-LAB ToDate re-test (A1-F21)",
+  "date": "2026-12-01",
+  "attempt": 2,
+  "package": {
+    "package_id": "ire7-s01-todate-002",
+    "revision": 2,
+    "sha256": "1518756b0a739410dc73e0ced917b338a889231322b99c7683c71a8145ce88ea",
+    "nonce": "6qlxNEH5KrU-lkG4rO_MW87Q0mNFnma7"
+  },
+  "evidence_received": {
+    "collection_zip": "techi-evidence-ire7-s01-todate-002.zip",
+    "bytes": 90176,
+    "sha256": "6e0fdfd1040c380a58ae544d561e372390eb123d7ba38e18b73c8909bfc85caf",
+    "sha256_note": "identical on the Windows machine (operator) and on the dev build machine (AQ)",
+    "console_log": {
+      "file": "console-002.txt",
+      "sha256": "7987a4691a43754c6f5bf4e72e2d08e0b2a463e175f1e98212fb288f0f56bd9c"
+    },
+    "location": "dev build machine ~/Downloads/TECHI-Dev/lab/ire7/attempt-002/ (original, unchanged; not in Git)",
+    "collected_at": "2026-12-01T14:16:27Z",
+    "powershell": "5.1.19041.7844",
+    "collector_sha256": "4070c51cda2367c786e2222a7cbb9c040e6f40818f6444ee485027a578670c6b (package revision 2)"
+  },
+  "seal": {
+    "command": "windows_package seal (existing native acceptance contract techi-research-evidence/1, mt5_native_tester)",
+    "result": "SEALED",
+    "evidence_id": "a55f0b794d89a3c915966738207af46d6a4dd2773d1169166367e91fb7ef1aab",
+    "duplicate_key": "f6e3d61f907d7ecd05d3b260b378d58ae0035135a71b13b1a675a9a40ab80656",
+    "bundle_sha256": "26e13b9e6717376177da29f2ce14bed138a14b81dacdc78d808acedb54d201cd",
+    "bundle_location": "dev build machine ~/TECHI-Dev/lab/ire7/sealed/<evidence_id>.zip (not in Git)",
+    "eligibility": "native_reference (never equivalent to Docker evidence)",
+    "missing_optional": [],
+    "preset_installed": "match",
+    "history_files": 5,
+    "seal_defect_fixed_first": "the first seal refused 'tampered: SHA256SUMS does not match the collection': the seal compared SHA256SUMS byte for byte with a sorted rendering, while the PowerShell collector writes its lines in entry order. Every line hash matched and the file covered exactly every entry. Fixed by verifying SHA256SUMS line by line (strict format, LF, each entry exactly once, exact hashes; missing, extra, duplicate or malformed lines still refused). No acceptance criterion was changed"
+  },
+  "verdicts": {
+    "evidence_integrity": {
+      "verdict": "PASS",
+      "basis": [
+        "ZIP sha256 identical on both machines",
+        "SHA256SUMS and collection.json bind every item",
+        "the package's own collector (revision 2) made the collection, same package and nonce",
+        "tester.ini, package_manifest.json and preset identical to the issued package",
+        "installed EX5 0193e58c match",
+        "every required item captured, report.htm included",
+        "no credential marker",
+        "holdout_boundary_reached false; every tick, deal and trade before 2026-08-10"
+      ]
+    },
+    "engineering_acceptance": {
+      "verdict": "PASS: IRE-7 closed",
+      "fresh_native_execution": "agent journal 15:12:52-15:13:43 local: testing started, EA ran (TECHI RESEARCH lines), 37617950 ticks, 80554 bars generated, Test passed in 0:00:50.231; new run folder after the start (operator check); attempt 1 cache preserved then isolated",
+      "terminal": {
+        "client_terminal_build": 6328,
+        "tester_agent_build": 6230,
+        "sealed_engine_terminal_build": 6230,
+        "note": "the collector takes the first 'build NNNN' of the agent journal, which is the MetaTester agent (build 6230, 25 Sep 2026); the client terminal logs 'login (build 6328)'. Both recorded as found"
+      },
+      "history_quality": "report.htm: 100% real ticks; journal: real ticks absent for 4 minutes of 80554 minute bars (generated ticks used for those minutes)",
+      "cross_check_attempt_1": "identical: the attempt 1 run in the same agent journal shows 37617950 ticks, 80554 bars, final balance 19929.21 USD, research_net -611.48, 36 entries / 36 closes"
+    },
+    "strategy_profitability": {
+      "verdict": "NOT A QUALIFICATION; negative in this window",
+      "native_report": {
+        "total_net_profit_usd": -564.79,
+        "profit_factor": 0.47,
+        "equity_drawdown_max": "615.28 (2.99%)",
+        "balance_drawdown_max": "568.70 (2.77%)",
+        "trades": 36,
+        "final_balance_usd": 19929.21
+      },
+      "research_net_usd": -611.48,
+      "note": "S01 LIVE_PARITY, seen OOS segment (M-13). No promotion, PAPER or DEMO permission follows from IRE-7"
+    }
+  },
+  "todate_semantics": {
+    "verdict": "ToDate is EXCLUSIVE",
+    "time_basis": "FromDate and ToDate are server-time dates; the tester runs [FromDate 00:00 server, ToDate 00:00 server)",
+    "evidence": [
+      "run.json last_tick_utc 2026-07-30T20:58:59Z (runbook rule: on 2026-07-30 means exclusive)",
+      "EA clock: server offset 10800 s (GMT+3) at the first and the last processed bar, so 20:58:59Z = 2026.07.30 23:58:59 server, the last EA journal timestamp",
+      "tester journal: 'testing ... from 2026.05.11 00:00 to 2026.07.31 00:00'; 'history ticks synchronized from 2026.05.11 to 2026.07.30'",
+      "first_tick_utc 2026-05-10T22:00:02Z = 2026.05.11 01:00:02 server (FromDate inclusive); first_m1_bar_utc 2026-05-08T12:24:00Z (EA warm-up history before FromDate)"
+    ],
+    "scope": "MT5 client build 6328 with tester agent build 6230, every tick based on real ticks; another build is re-checked by the same rule",
+    "consequences": [
+      "W8-type runs with ToDate=2026.07.31 did not test Friday 2026-07-31; the EA evaluation end (2026-07-31T21:00Z) was not reached by the data",
+      "the package rule ToDate + 1 day + 12 h <= boundary (latest ToDate 2026-08-08) stays unchanged: no relaxation without an operator decision"
+    ]
+  },
+  "findings_recorded_as_found": [
+    "deposit: tester.ini Deposit=20494.5 ran as 20 494.00 (report Initial Deposit); the tester does not keep a fractional deposit",
+    "the agent journal is a day file: it holds the attempt 1 run (13:39) and the attempt 2 run (15:12) of 2026-12-01; both are native, unedited",
+    "the EA counted 37617580 ticks, the tester 37617950 (difference 370), recorded, not explained",
+    "the tester log of attempt 1 shows the terminal's preliminary tick download of month files 2026-08 to 2026-12 (bases\\ICMarketsSC-Demo\\ticks\\XAUUSD\\2026{08..12}.tkc) onto the operator's Windows machine. The test did not use them (ticks synchronized to 2026.07.30), they are not in the evidence and AQ did not read them. They are protected-window data on that machine: not to be used or copied (OD-06)"
+  ],
+  "attempt_1": "ATTEMPT_001.json: preserved supplementary evidence only"
+}

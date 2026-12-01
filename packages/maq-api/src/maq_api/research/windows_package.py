@@ -14,8 +14,8 @@ Three steps, the first and last in AQ, the middle one by hand on Windows:
 3. ``seal_collection`` checks the collection against the issued package and seals a ``techi-research-evidence/1``
    bundle of source ``mt5_native_tester`` (IRE-5, unchanged): required evidence missing -> refused with the list.
 
-Hold-out (2026-08-10T00:00Z, OD-06 A): the tester ``ToDate`` is a server-time date whose inclusiveness is unverified
-(A1-F21, IRE-7) and server offsets lie between -12 h and +14 h, so the package needs ``ToDate + 1 day + 12 h <=
+Hold-out (2026-08-10T00:00Z, OD-06 A): the tester ``ToDate`` is a server-time date, exclusive (IRE-7, 2026-12-01;
+the margin is kept) and server offsets lie between -12 h and +14 h, so the package needs ``ToDate + 1 day + 12 h <=
 boundary`` (``ToDate <= 2026-08-08``). The seal refuses any run time (EA warm-up and first / last tick), deal or trade
 on or after the boundary. Native evidence is never equivalent to Docker evidence (IRE-5 ``eligibility``).
 
@@ -549,6 +549,33 @@ def _holdout(files: Mapping[str, bytes], run: Any, trades: list[dict[str, Any]])
                 )
 
 
+_SUM_LINE = re.compile(r"([0-9a-f]{64})  ([A-Za-z0-9._-]{1,128})")
+
+
+def _check_collection_sums(files: Mapping[str, bytes]) -> None:
+    """The collector's SHA256SUMS: one ``<sha256>  <name>\\n`` line per other entry, each exactly once, in the order
+    the collector wrote them (PowerShell keeps its own order; the seal never assumed a sorted file before IRE-7
+    attempt 002 showed it). Every hash must match; a missing, extra, duplicate or malformed line is tampering."""
+    try:
+        text = files[SUMS].decode("ascii")
+    except UnicodeDecodeError as error:
+        raise EvidenceError("tampered", "SHA256SUMS is not ASCII") from error
+    if not text.endswith("\n") or "\r" in text:
+        raise EvidenceError("tampered", "SHA256SUMS lines must end in LF")
+    listed: dict[str, str] = {}
+    for line in text[:-1].split("\n"):
+        match = _SUM_LINE.fullmatch(line)
+        if match is None or match[2] in listed:
+            raise EvidenceError("tampered", f"SHA256SUMS line {line[:80]!r}")
+        listed[match[2]] = match[1]
+    entries = {name: data for name, data in files.items() if name != SUMS}
+    if set(listed) != set(entries):
+        raise EvidenceError("tampered", "SHA256SUMS does not list exactly the collection entries")
+    for name, digest in listed.items():
+        if sha256(entries[name]) != digest:
+            raise EvidenceError("tampered", f"SHA256SUMS does not match {name}")
+
+
 def seal_collection(collection_zip: bytes, package_zip: bytes, *, ex5_allowlist: frozenset[str],
                     generated_at: datetime | None = None) -> tuple[bytes, dict[str, Any]]:  # fmt: skip
     """Check the collector's ZIP against the issued package and seal the ``mt5_native_tester`` evidence bundle.
@@ -562,8 +589,7 @@ def seal_collection(collection_zip: bytes, package_zip: bytes, *, ex5_allowlist:
     files = _read(collection_zip, EvidenceError)
     if "collection.json" not in files or SUMS not in files:
         raise EvidenceError("invalid_collection", "collection.json or SHA256SUMS is missing")
-    if files[SUMS] != _sums({k: v for k, v in files.items() if k != SUMS}):
-        raise EvidenceError("tampered", "SHA256SUMS does not match the collection")
+    _check_collection_sums(files)
     collection = evidence._strict_json(files["collection.json"], "collection.json")
     if not isinstance(collection, dict) or collection.get("format") != COLLECTION_FORMAT:
         raise EvidenceError("invalid_collection", "not a techi-windows-evidence-collection/1")

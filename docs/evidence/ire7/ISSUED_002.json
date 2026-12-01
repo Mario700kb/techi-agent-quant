@@ -20,5 +20,5 @@
   "holdout_boundary": "2026-08-10T00:00:00+00:00",
   "report_path": "<data folder>\\reports\\techi_ire7-s01-todate-002.htm (portable: C:\\MT5-Research\\reports\\techi_ire7-s01-todate-002.htm)",
   "location": "TECHI dev build machine: ~/TECHI-Dev/lab/ire7/ (binary package, not in Git)",
-  "status": "authorized by the operator 2026-12-01 for ONE controlled native run (fresh execution; attempt 1 cache preserved, then isolated); not yet run. IRE-7 acceptance needs this package's evidence sealed by windows_package seal"
+  "status": "run once 2026-12-01 (fresh native execution); evidence sealed: evidence_id a55f0b79...; IRE-7 accepted (IRE7_ACCEPTANCE.json)"
 }

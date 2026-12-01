@@ -1,8 +1,8 @@
 # IRE-7: native ToDate re-test, operator runbook (manual Windows run)
 
-Status: **attempt 2 authorized by the operator (2026-12-01) for one controlled run; not yet run.** Attempt 1 is
-preserved as an unsuccessful evidence acceptance. IRE-7 is accepted only after the collected native evidence has been
-sealed and validated by AQ.
+Status: **IRE-7 accepted 2026-12-01 on attempt 2.** The evidence is sealed (`a55f0b79…`), and the verdict is that
+**ToDate is exclusive**: [IRE7_ACCEPTANCE.json](IRE7_ACCEPTANCE.json). Attempt 1 is preserved as supplementary
+evidence only. The steps below are the record of what was run.
 
 - **Retry package record:** [ISSUED_002.json](ISSUED_002.json). **Spec:** [package_spec_002.json](package_spec_002.json).
 - **Attempt 1:** [ATTEMPT_001.json](ATTEMPT_001.json), package [ISSUED.json](ISSUED.json). It ran, but its evidence is

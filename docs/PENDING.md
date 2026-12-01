@@ -48,8 +48,8 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | A0 | COMPLETE (CONDITIONAL PASS) | Operator records the waiver decision for I-01/I-03/I-04 | G0 |
 | A1 | STARTED (D3 development integrated) | D3 gateway fix (deadline 2027-03-14), then Part A | G3 (after the A2 P0 track) |
 | A2 | STARTED (partial) | P0 track: host remote access, remote management and agent privileges (M-04..M-06), off-VM backup + restore drill, hold-out boundary | G0, G1 |
-| A3 | NOT STARTED | Architecture decided 2026-11-30 (OD-20, Docker-first). Next: OD-09 placement, then IRE-1 engine image | G6 |
-| A4 | NOT STARTED | Waits for A3 bundle format and the A2 role split | — |
+| A3 | STARTED (IRE-1..IRE-5 DONE_DEV, IRE-7 DONE PASS) | IRE-6 Wine Strategy Tester spike (recorded PASS or FAIL), then A3 acceptance | G6 |
+| A4 | NOT STARTED | Waits for A3 acceptance (IRE-6 recorded) and the A2 role split (M-07 / OD-32, not started); bundle format ready (IRE-5) | — |
 | A5 | NOT STARTED | Methodology decisions OD-16..OD-19 | G7 |
 | A6 | NOT STARTED | Operator 2018–2023 export (after OD-06, OD-34) | G1 (OD-06), OD-34 |
 | A7 | NOT STARTED | Epoch freeze + read-only counterfactual | G8 |
@@ -245,29 +245,30 @@ A1 required implementation, in order:
 > - tester window 2026.05.11–2026.07.31, everything before 2026-08-10;
 > - [operator runbook](evidence/ire7/IRE7_OPERATOR_RUNBOOK.md).
 >
-> **Attempt 1** (2026-12-01, operator, build 6328), recorded in [ATTEMPT_001.json](evidence/ire7/ATTEMPT_001.json):
+> **IRE-7 DONE (PASS), 2026-12-01**, recorded in [IRE7_ACCEPTANCE.json](evidence/ire7/IRE7_ACCEPTANCE.json):
 >
-> - the run completed: 36 trades, net −564.79 USD, PF 0.47, DD 2.99 %, EX5 verified (operator figures, unsealed);
-> - the evidence ZIP is incomplete: `report.htm` is missing because the `reports` folder did not exist, and the
->   Tester log was locked while MT5 ran. The ZIP is preserved and its nonce is consumed;
-> - the report recovered later from the native `.tst` cache is supplementary only, and its HTML is unmodified;
-> - **History Quality discrepancy, preserved:** the original display showed 100 %, the recovered report 0 % real
->   ticks. The cause is not established;
-> - **assessment:** attempt 1 is insufficient for IRE-7 without a rerun. The closed ZIP cannot take a report; a
->   re-collection would present a cache export as the run's report; the quality contradicts the original; and an
->   unsealed ledger decides nothing.
+> - **Attempt 2:** package `ire7-s01-todate-002`, a fresh native run. Client build 6328, tester agent 6230; 100 % real
+>   ticks, 37,617,950 ticks, 80,554 bars.
+> - **Sealed:** collection `6e0fdfd1`, sealed as evidence `a55f0b79` (`native_reference`).
+> - **Verdict: ToDate is EXCLUSIVE.** The tester runs `[FromDate 00:00, ToDate 00:00)` server time. `last_tick_utc` is
+>   2026-07-30T20:58:59Z, which is 23:58:59 server time (GMT+3). W8-type runs with ToDate 2026.07.31 did not test
+>   July 31. The package margin rule is unchanged.
+> - **Separate verdicts:**
+>   - evidence integrity: PASS;
+>   - engineering: PASS;
+>   - profitability: not a qualification (net −564.79 USD, PF 0.47, research net −611.48).
+> - **Attempt 1:** preserved supplementary evidence only. 21/21 files verified. The seal refused
+>   `missing_evidence: report.htm`. The recovered-report collection is not sealed, and the History Quality
+>   discrepancy is preserved.
+> - **Seal defect fixed before sealing:** SHA256SUMS is now verified line by line, in the collector's order.
+> - **Recorded as found:**
+>   - `Deposit=20494.5` ran as 20 494.00;
+>   - the terminal pre-downloaded the 2026-08..12 tick files onto the operator's machine. They were not used, not
+>     collected and not read by AQ, and are protected under OD-06.
 >
-> **Retry authorized once (operator, 2026-12-01), not yet run:** package `ire7-s01-todate-002` (revision 2, sha `1518756b`, fresh unused nonce),
-> same EX5, inputs and window.
->
-> **Fixes on development:**
-> - package revision 2 sets `ShutdownTerminal=1`;
-> - the collector has a `-Preflight` that refuses a missing `reports` folder, an old report or a wrong install;
-> - the collector refuses while MT5 runs and reads files with shared access;
-> - revision 1 packages stay verifiable through a pinned collector hash.
->
-> **Next executable phase: IRE-7**, the retry once the operator authorizes it. The A4 importer is the next code phase after A3
-> acceptance.
+> **Next executable phase: IRE-6** (Wine Strategy Tester spike, PASS only on byte-identical S01 July output, else
+> recorded FAIL). It needs an x86-64 lab host (operator approval for techi-bot lab use) and closes A3. **A4** (importer)
+> follows A3 acceptance and also needs the A2 role split (M-07 / OD-32, not started).
 
 
 Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture decision (OD-20). Design:
@@ -276,7 +277,7 @@ Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture d
 | Field | Content |
 |---|---|
 | Objective | A Docker-first research engine inside TECHI Quant (engine, jobs, compile of record, evidence) plus a manual native Windows test package for the capabilities that need Windows (W-1..W-4) |
-| Status | NOT STARTED. No Windows VM is planned. Today tester research and DEMO execution share one operator laptop (M-17) |
+| Status | STARTED: IRE-1..IRE-5 DONE_DEV (IRE-3 under the revised criterion, IRE-4 accepted), IRE-7 DONE (PASS) 2026-12-01, IRE-6 not started. No Windows VM is planned. Today tester research and DEMO execution share one operator laptop (M-17) |
 | Historical ids | `EA-LAB` (ToDate discrepancy re-test) |
 | Dependencies | A2 P0 track, B1 (doc 17) |
 | Required implementation | IRE-1 `research-engine` image (engine, backtest, protocol; network none). IRE-2 `research_jobs` queue and job spec with hold-out refusal. IRE-3 `ea-build` job on the EA lab image + EX5 allow-list. IRE-4 manual Windows package builder, checker and PowerShell 5.1 collector. IRE-5 `techi-research-evidence/1` spec for the A4 importer. IRE-6 optional Wine Strategy Tester spike (non-production). IRE-7 `EA-LAB` ToDate re-test (one manual native run) |

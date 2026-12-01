@@ -126,7 +126,7 @@ DEMO key or `auth.json` inside the bundle, and backslash entry names.
 | IRE-4 | Manual Windows package builder, checker and PowerShell 5.1 collector | Package checker PASS; collector lint PASS |
 | IRE-5 | `techi-research-evidence/1` specification, consumed by the A4 importer | Fixture bundles pass; every negative test in §5.3 is refused |
 | IRE-6 | Optional Wine Strategy Tester spike, non-production | PASS only on byte-identical S01 July output; otherwise recorded FAIL, and W-1 stays manual |
-| IRE-7 | `EA-LAB` ToDate re-test: one manual native run printing the first and last bar times | Recorded verdict |
+| IRE-7 | `EA-LAB` ToDate re-test: one manual native run printing the first and last bar times | Recorded verdict. **Done 2026-12-01:** ToDate is exclusive (`[FromDate 00:00, ToDate 00:00)` server time); sealed evidence `a55f0b79…`, [IRE7_ACCEPTANCE.json](../evidence/ire7/IRE7_ACCEPTANCE.json) |
 
 Phase acceptance: IRE-1 to IRE-5 PASS and IRE-7 recorded. IRE-6 is recorded either way. No Windows VM exists, and no
 research container or package holds a DEMO key.

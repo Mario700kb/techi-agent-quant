@@ -53,7 +53,8 @@ All three host commands exit 3 on a refusal and print the code. They use no netw
 
 **The spec (`PackageSpec`)** is closed: unknown fields are refused, and no field holds a command or a free path.
 - **Instrument and timing:** the expert path, symbol, period and model (0, 1, 2 or 4).
-- **Account settings:** dates, deposit (may be fractional), currency, leverage and the tester delay
+- **Account settings:** dates, deposit (the tester ran `Deposit=20494.5` as 20 494.00, IRE-7), currency, leverage
+  and the tester delay
   (`execution_delay_ms` → `ExecutionMode`, 0 = no delay).
 - **Inputs:** names and values are checked, and names that look like credentials are refused.
 - **Data files:** each one is bound by its sha256.
@@ -81,8 +82,9 @@ collector is pinned by SHA-256 per revision. A collector change needs a new revi
 
 ## Hold-out (2026-08-10T00:00Z)
 
-- **`ToDate` limit:** `ToDate` is a server-time date. It is not verified whether the tester includes that day
-  (A1-F21; IRE-7 records it), and server offsets lie between −12 h and +14 h. The package therefore needs
+- **`ToDate` limit:** `ToDate` is a server-time date. IRE-7 (2026-12-01; client build 6328, agent 6230) established
+  that it is **exclusive**: the tester runs `[FromDate 00:00, ToDate 00:00)` server time. Server offsets lie between
+  −12 h and +14 h. The margin rule below is kept unchanged. The package therefore needs
   `ToDate + 1 day + 12 h ≤ boundary`, so the latest allowed `ToDate` is **2026-08-08**.
 - **Warm-up and result windows:** the seal refuses the evidence if any of these is on or after the boundary:
   - `run.json` `first_m1_bar_utc` (warm-up start), `first_tick_utc` or `last_tick_utc`;
@@ -155,7 +157,8 @@ collector is pinned by SHA-256 per revision. A collector change needs a new revi
 
 **The seal refuses:**
 - **Integrity:**
-  - `tampered`: SHA256SUMS, an item hash, another package or nonce, a collector other than the package's, a
+  - `tampered`: SHA256SUMS (checked line by line, in the collector's order: each entry exactly once, exact hash), an
+    item hash, another package or nonce, a collector other than the package's, a
     `tester.ini` / manifest / preset that differs from the issued package, or a terminal build that differs from the
     journal;
   - `unexpected_files`: an item outside the evidence list.
