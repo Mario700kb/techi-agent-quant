@@ -49,7 +49,7 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | A1 | STARTED (D3 development integrated) | D3 gateway fix (deadline 2027-03-14), then Part A | G3 (after the A2 P0 track) |
 | A2 | STARTED (partial) | P0 track: host remote access, remote management and agent privileges (M-04..M-06), off-VM backup + restore drill, hold-out boundary | G0, G1 |
 | A3 | COMPLETE (CONDITIONAL PASS) 2026-12-01, development only | Condition: IRE-1 campaign-digest reproduction waits for OD-07. Release of the IRE phases needs a deployment approval | G6 |
-| A4 | STARTED (A4-1 and UI-4 cards DEPLOYED 2026-12-01 in v03.6.0-rc1) | Compose overlay for API uploads; DEMO / Live PAPER imports wait for a contract-bound source (B1/B2) | — |
+| A4 | STARTED (A4-1 and UI-4 cards DEPLOYED in v03.6.0-rc1; storage integration in RC v03.6.1-rc1) | Deploy v03.6.1-rc1 (API uploads); DEMO / Live PAPER imports wait for a contract-bound source (B1/B2) | deploy approval |
 | A5 | NOT STARTED | Methodology decisions OD-16..OD-19 | G7 |
 | A6 | NOT STARTED | Operator 2018–2023 export (after OD-06, OD-34) | G1 (OD-06), OD-34 |
 | A7 | NOT STARTED | Epoch freeze + read-only counterfactual | G8 |
@@ -297,10 +297,16 @@ A1 required implementation, in order:
 > - `a55f0b79` imported in production;
 > - per-provider compact active.
 >
-> **Next executable tasks:**
-> - **Approval needed:** migration 0021 (multi-terminal attribution,
->   [proposal](architecture/MULTI_TERMINAL_ATTRIBUTION.md)).
-> - **A reviewed compose overlay:** it mounts the research store for API uploads.
+> **Development after the deploy (2026-12-01):**
+> - **Evidence storage integration:** the store is in `api_state` (backed up), with the reviewed overlay, the hardened
+>   store, upload limits, `verify-store`, and a real-evidence upload workflow that passes.
+> - **Multi-terminal foundations:** bindings, the fail-closed identity check, explicit routing and `/terminals`.
+> - **RC `v03.6.1-rc1`:** built (`c7c80ace`) and verified at container level, not deployed
+>   ([RELEASE_STATUS §6i](RELEASE_STATUS.md)).
+>
+> **Operator decisions:**
+> - deployment approval for `v03.6.1-rc1`;
+> - approval of migration 0021 revision 2 ([proposal](architecture/MULTI_TERMINAL_ATTRIBUTION.md)).
 
 
 Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture decision (OD-20). Design:

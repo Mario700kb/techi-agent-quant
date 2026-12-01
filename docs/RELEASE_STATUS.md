@@ -764,6 +764,68 @@ continued unchanged.
 **Incident (no impact):** the isolated test pulled the bare tag `postgres:18.7-alpine` from Docker Hub. Production
 pins its digest (`b6972e11…`, unchanged). The pulled image was removed.
 
+## 6i. Next release candidate v03.6.1-rc1 (built 2026-12-01; NOT deployed)
+
+**Scope.** Compatible with production v03.6.0-rc1: same schema 0020, no migration.
+- **Evidence storage integration (A4 / UI-4)** (`ab8f45d`):
+  - **The overlay:** the reviewed `compose.onprem.research.yaml` only sets `MAQ_RESEARCH_EVIDENCE_DIR` and
+    `MAQ_RESEARCH_EX5_ALLOWLIST`.
+  - **The store:** it lives inside the existing `api_state` volume. That gives persistence and backup through
+    `state-snapshot`, with no new mount, socket or MT5 access.
+  - **Hardening:** the hardened store (symlinks refused, `O_NOFOLLOW` / `O_EXCL`, atomic link, 0440 / 0750, size
+    cap), the upload body limit before parsing (413), and `verify-store`.
+  - **Deploy tooling:** `techi-deploy --add-overlay` accepts reviewed overlays only, and their keys only.
+- **Multi-terminal foundations, no migration** (`ecdbf16`):
+  - `maq_api.terminals`: bindings, a fail-closed identity check, explicit routing that is not wired to execution;
+  - `GET /terminals`;
+  - the dashboard Terminals card.
+- **Not included:** migration 0021 (proposal revision 2, awaiting approval), and any change to locks, scheduler,
+  prompts or execution.
+
+**Build (clean clone, `abdd107`, `dirty: false`, base images pinned by digest, build cache reused):**
+
+| Item | Value |
+|---|---|
+| Image | `sha256:c7c80ace31c24320ffec5e0119c03157c59e5130e604c062487014890ce19fff`, tag `rc/v03.6.1-rc1` |
+| Archive | `techi-api-abdd10727f3b-linux-amd64.tar`, 105 592 320 bytes, sha256 `4dba4a16a80ace3b35596361baac57df7c5d1ac97d3858eeded914861634150d` (`~/TECHI-Dev/lab/release/v03.6.1-rc1/`) |
+| Grype | 0 Critical, 82 High (unchanged) |
+
+**Verification:**
+- **Tests:**
+  - API 566 targeted passed;
+  - the real-evidence upload workflow through the API (lab-gated): package registered, `a55f0b79` imported, the
+    re-import unchanged, the original collection re-sealed maps to `a55f0b79`, a tampered copy refused,
+    `verify-store` ok;
+  - dashboard 331 passed, tsc clean.
+- **Container level:**
+  - in a named volume as user 10001 with a read-only root: directories 0750, files 0440, a stored file not writable
+    by the API;
+  - the copy of the existing store has been rehearsed;
+  - `state snapshot` contains `research-evidence/…`;
+  - `serve` with the overlay env: livez 200, `/terminals` and `/research/*` 401, an oversized upload 413, the
+    allow-list present, promotion off.
+
+**Deploy runbook (only after a written approval for the exact digest):**
+1. Install the release files on the host: `deploy/techi_ops/deploy.py` (with `--add-overlay`) and
+   `compose.onprem.research.yaml`, checking the sha256 against `abdd107`. Keep the previous files.
+2. Copy the archive and verify its sha256. `docker load`; the image ID must equal `c7c80ace…`.
+3. Run `techi-deploy apply --label v0361-rc1 --api-image sha256:c7c80ace… --add-overlay compose.onprem.research.yaml
+   --execute`:
+   - the backup is verified;
+   - the diff may show only the image and the two keys;
+   - only the api is recreated;
+   - `check-api` runs;
+   - `compose-stack.env` is updated, and the previous one kept.
+4. Move the existing store from `/srv/techi/research-evidence` into the volume. Use a one-off container as 10001 that
+   re-puts each file content-addressed, as rehearsed. Then run `importer verify-store` as `techi_app`; it must show
+   `problems: []`. Archive the host directory into the pre-deploy backup and remove it.
+5. The operator signs in and re-uploads `a55f0b79` in the dashboard (expected `unchanged`). Run the 5-minute
+   observation.
+
+**Rollback:** the same schema 0020, so no downgrade. `techi-deploy apply --label v0361-rc1-rollback --api-image
+sha256:00af9808…`, and restore `compose-stack.env.pre-v0361-rc1`. The stored evidence stays in the volume, harmless
+and immutable.
+
 ## 7. CI status
 
 - **Blocked:**
