@@ -245,9 +245,28 @@ A1 required implementation, in order:
 > - tester window 2026.05.11–2026.07.31, everything before 2026-08-10;
 > - [operator runbook](evidence/ire7/IRE7_OPERATOR_RUNBOOK.md).
 >
-> It is not run; it is accepted only after the native evidence has been collected and sealed.
+> **Attempt 1** (2026-12-01, operator, build 6328), recorded in [ATTEMPT_001.json](evidence/ire7/ATTEMPT_001.json):
 >
-> **Next executable phase: IRE-7**, the operator's manual native run. The A4 importer is the next code phase after A3
+> - the run completed: 36 trades, net −564.79 USD, PF 0.47, DD 2.99 %, EX5 verified (operator figures, unsealed);
+> - the evidence ZIP is incomplete: `report.htm` is missing because the `reports` folder did not exist, and the
+>   Tester log was locked while MT5 ran. The ZIP is preserved and its nonce is consumed;
+> - the report recovered later from the native `.tst` cache is supplementary only, and its HTML is unmodified;
+> - **History Quality discrepancy, preserved:** the original display showed 100 %, the recovered report 0 % real
+>   ticks. The cause is not established;
+> - **assessment:** attempt 1 is insufficient for IRE-7 without a rerun. The closed ZIP cannot take a report; a
+>   re-collection would present a cache export as the run's report; the quality contradicts the original; and an
+>   unsealed ledger decides nothing.
+>
+> **Retry prepared, NOT authorized:** package `ire7-s01-todate-002` (revision 2, sha `1518756b`, fresh unused nonce),
+> same EX5, inputs and window.
+>
+> **Fixes on development:**
+> - package revision 2 sets `ShutdownTerminal=1`;
+> - the collector has a `-Preflight` that refuses a missing `reports` folder, an old report or a wrong install;
+> - the collector refuses while MT5 runs and reads files with shared access;
+> - revision 1 packages stay verifiable through a pinned collector hash.
+>
+> **Next executable phase: IRE-7**, the retry once the operator authorizes it. The A4 importer is the next code phase after A3
 > acceptance.
 
 

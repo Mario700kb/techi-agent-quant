@@ -4,7 +4,8 @@
     TECHI native MT5 Strategy Tester evidence collector (techi-windows-evidence-collection/1, IRE-4).
 
 .DESCRIPTION
-    Run it by hand on the Windows machine AFTER the Strategy Tester run of a TECHI research package.
+    Run it by hand on the Windows machine: with -Preflight BEFORE the Strategy Tester run, without it AFTER the run,
+    once MT5 has closed (package revision 2 closes the terminal by itself: tester.ini ShutdownTerminal=1).
 
     1. Verifies every file of the package against package_manifest.json (SHA-256). Any difference: REFUSED.
     2. Finds the evidence of the run and copies it, byte for byte, into ONE ZIP file in -OutDir:
@@ -14,6 +15,10 @@
        plus collection.json (what was found, what is MISSING and why, SHA-256 of everything, the terminal build,
        the installed EX5 and preset hashes, the price history files of the symbol) and SHA256SUMS.
     3. Anything it cannot find is listed as missing. Nothing is invented, repaired or converted.
+
+    It refuses to collect while terminal64.exe of -DataDir or a metatester64.exe agent is still running: the
+    tester writes its logs and the report until it closes. Every file is read with shared access, so a log another
+    program still holds open is read, never skipped.
 
     It only READS the terminal folders and writes only the new ZIP in -OutDir. It makes no network call, starts
     no program, reads no account or login file, and never changes the terminal configuration. A file that holds
@@ -39,8 +44,13 @@
 .PARAMETER VerifyOnly
     Only verify the package checksums (step 1) and stop.
 
+.PARAMETER Preflight
+    Before the test: verify the package, then check -DataDir read-only and stop. Refused when MT5 is running, when
+    <DataDir>\reports does not exist (the Strategy Tester does not create it and then writes no report), when a
+    report of this package already exists, or when the installed EX5, preset or data files differ from the package.
+
 .EXAMPLE
-    powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-TechiEvidence.ps1 -PackageDir . -DataDir "C:\MT5-Research" -VerifyOnly
+    powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-TechiEvidence.ps1 -PackageDir . -DataDir "C:\MT5-Research" -Preflight
 #>
 [CmdletBinding()]
 param(
@@ -49,7 +59,8 @@ param(
     [string]$TesterRoot = '',
     [string]$RunId = '',
     [string]$OutDir = '',
-    [switch]$VerifyOnly
+    [switch]$VerifyOnly,
+    [switch]$Preflight
 )
 
 Set-StrictMode -Version 2.0
@@ -73,8 +84,27 @@ function Join-Parts([string[]]$Parts) {
     return $path
 }
 
+function Open-Shared([string]$Path) {
+    # read-only, sharing read, write and delete: MT5 keeps its logs open while it runs
+    $share = [System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete
+    return New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, $share)
+}
+
+function Read-Bytes([string]$Path) {
+    $stream = Open-Shared $Path
+    try {
+        $buffer = New-Object System.IO.MemoryStream
+        $stream.CopyTo($buffer)
+        return ,$buffer.ToArray()
+    } finally { $stream.Dispose() }
+}
+
 function Get-Sha256([string]$Path) {
-    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    $stream = Open-Shared $Path
+    try {
+        $hasher = [System.Security.Cryptography.SHA256]::Create()
+        return [System.BitConverter]::ToString($hasher.ComputeHash($stream)).Replace('-', '').ToLowerInvariant()
+    } finally { $stream.Dispose() }
 }
 
 function Test-SafeName([string]$Name) {
@@ -90,8 +120,26 @@ function Get-Prop($Object, [string]$Name) {
 }
 
 function Read-Text([string]$Path) {
-    # MT5 logs are UTF-16LE with a BOM; ReadAllText detects the BOM
-    return [System.IO.File]::ReadAllText($Path)
+    # MT5 logs are UTF-16LE with a BOM; the reader detects the BOM
+    $stream = Open-Shared $Path
+    try {
+        $reader = New-Object System.IO.StreamReader($stream, $Utf8, $true)
+        return $reader.ReadToEnd()
+    } finally { $stream.Dispose() }
+}
+
+function Get-RunningMt5([string]$Folder) {
+    # names only, read from the process list; nothing is started or stopped
+    $found = @()
+    foreach ($process in @(Get-Process -Name 'terminal64', 'metatester64' -ErrorAction SilentlyContinue)) {
+        $path = $null
+        try { $path = $process.Path } catch { $path = $null }
+        if ($process.ProcessName -eq 'metatester64') { $found += ('metatester64.exe (pid ' + $process.Id + ')') }
+        elseif ($null -eq $path -or $path.StartsWith($Folder, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $found += ('terminal64.exe (pid ' + $process.Id + ')')
+        }
+    }
+    return ,$found
 }
 
 function Find-Marker([string]$Path) {
@@ -131,9 +179,41 @@ foreach ($entry in (Get-Prop $manifest 'files').PSObject.Properties) {
 Write-Host ('Package ' + $packageId + ': ' + $expected.Count + ' files verified (SHA-256).') -ForegroundColor Green
 if ($VerifyOnly) { exit 0 }
 
-# ------------------------------------------------------------------ 2. locate the evidence
-if ($DataDir -eq '') { Stop-Refused '-DataDir is required to collect (MT5: File > Open Data Folder)' }
+if ($DataDir -eq '') { Stop-Refused '-DataDir is required (MT5: File > Open Data Folder)' }
 $DataDir = (Resolve-Path -LiteralPath $DataDir).Path
+$running = Get-RunningMt5 $DataDir
+if ($running.Count -gt 0) {
+    Stop-Refused ('MT5 is still running: ' + ($running -join ', ') + '. Wait until the test has finished and the terminal has closed, then run this again.')
+}
+
+# ------------------------------------------------------------------ preflight (before the test, read-only)
+if ($Preflight) {
+    $problems = @()
+    $reportsDir = Join-Path $DataDir 'reports'
+    if (-not (Test-Path -LiteralPath $reportsDir -PathType Container)) {
+        $problems += ('the report folder does not exist: ' + $reportsDir + '. Create the folder before the test: the tester does not create it and then writes no report')
+    }
+    foreach ($extension in @('.htm', '.html')) {
+        $old = Join-Path $reportsDir ('techi_' + $packageId + $extension)
+        if (Test-Path -LiteralPath $old) { $problems += ('a report of this package already exists: ' + $old) }
+    }
+    foreach ($entry in (Get-Prop $manifest 'files').PSObject.Properties) {
+        $installAs = Get-Prop $entry.Value 'install_as'
+        if ($null -eq $installAs) { continue }
+        $target = Join-Parts (@($DataDir) + ([string]$installAs).Split('\'))
+        if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { $problems += ('not installed: ' + $target) }
+        elseif ((Get-Sha256 $target) -ne [string](Get-Prop $entry.Value 'sha256')) { $problems += ('differs from the package: ' + $target) }
+    }
+    if ($problems.Count -gt 0) {
+        foreach ($problem in $problems) { Write-Host ('  - ' + $problem) -ForegroundColor Red }
+        Stop-Refused ('preflight: ' + $problems.Count + ' problem(s); fix them before starting the test')
+    }
+    Write-Host ('Preflight PASS: MT5 closed; report folder ' + $reportsDir + ' exists; EX5, preset and data files installed as packaged.') -ForegroundColor Green
+    Write-Host ('The report will be written to ' + (Join-Path $reportsDir ('techi_' + $packageId + '.htm')))
+    exit 0
+}
+
+# ------------------------------------------------------------------ 2. locate the evidence
 if ($OutDir -eq '') { $OutDir = (Get-Location).Path }
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
 if ($RunId -ne '' -and $RunId -notmatch '^[A-Za-z0-9._-]{1,64}$') { Stop-Refused 'invalid -RunId' }
@@ -209,6 +289,9 @@ foreach ($extension in @('.htm', '.html')) {
     if ($report -eq '' -and (Test-Path -LiteralPath $candidate -PathType Leaf)) { $report = $candidate }
 }
 Add-Evidence 'report.htm' $report ('data/reports/techi_' + $packageId + '.htm') $true
+if ($report -eq '' -and -not (Test-Path -LiteralPath (Join-Path $DataDir 'reports') -PathType Container)) {
+    $items['report.htm'].note = 'not found: the folder data/reports does not exist, so the tester wrote no report'
+}
 
 # logs that mention the expert: the agent log (journal.log) and the tester log (tester.log)
 function Find-Log([string]$Folder) {
@@ -314,7 +397,7 @@ $stream = [System.IO.File]::Open($zipPath, [System.IO.FileMode]::CreateNew)
 $zip = New-Object System.IO.Compression.ZipArchive($stream, [System.IO.Compression.ZipArchiveMode]::Create)
 try {
     $payload = [ordered]@{}
-    foreach ($name in $sources.Keys) { $payload[$name] = [System.IO.File]::ReadAllBytes($sources[$name]) }
+    foreach ($name in $sources.Keys) { $payload[$name] = Read-Bytes $sources[$name] }
     $payload['collection.json'] = $collectionBytes
     foreach ($name in $payload.Keys) {
         $bytes = $payload[$name]

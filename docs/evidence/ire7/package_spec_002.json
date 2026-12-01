@@ -1,0 +1,33 @@
+{
+  "package_id": "ire7-s01-todate-002",
+  "expert_path": "TechiScalpResearch\\TechiScalpResearchEA.ex5",
+  "symbol": "XAUUSD",
+  "period": "M1",
+  "model": 4,
+  "from_date": "2026-05-11",
+  "to_date": "2026-07-31",
+  "deposit": 20494.5,
+  "execution_delay_ms": 400,
+  "currency": "USD",
+  "leverage": 500,
+  "inputs": {
+    "InpStrategy": "TX-XAU-M1-S01-MOM",
+    "InpTimezoneRule": "gmt2_gmt3_us_dst",
+    "InpEvaluationStart": 1782864000,
+    "InpEvaluationEnd": 1785542400,
+    "InpRiskPerTrade": 0.0025,
+    "InpCostScenario": "LIVE_PARITY",
+    "InpCommissionPerLotRT": 7.0,
+    "InpLedgerAllBars": false
+  },
+  "data_files": {
+    "news.json": {
+      "install_as": "techi_research\\news.json",
+      "sha256": "5682020fca8b41350ee76b62c8b2264f331def651a361ed7d340353e1be34c6f"
+    }
+  },
+  "strategy_version": "5461484492bba4f004d46b4cc0b548992d2e8e8c5f0bd5dae1a9cda95a9ab989",
+  "data_authorization": "authorized_dev",
+  "data_reference": "ICMarketsSC-Demo broker history W8 window 2026-05-11..2026-07-31 seen-OOS M-13",
+  "revision": 2
+}

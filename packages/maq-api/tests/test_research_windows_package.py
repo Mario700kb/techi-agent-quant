@@ -39,6 +39,7 @@ SPEC: dict[str, Any] = {
     "cost_model_sha256": "b" * 64,
     "data_authorization": "synthetic",
     "data_reference": "synthetic fixture IRE-4",
+    "revision": 2,
 }  # fmt: skip
 EA_TRADES = (
     b"trade,dir,signal_bar_server,entry_time_server,entry_utc,requested_price,entry_price,volume,sl,tp,"
@@ -164,6 +165,49 @@ class TestPackage:
             assert line + "\r\n" in ini
         assert "[Common]" not in ini and not re.search(r"(?i)login|password|server=", ini)
 
+    def test_revision_2_closes_the_terminal_and_tells_the_operator_to_create_reports(self) -> None:
+        files = unzip(package())
+        assert "ShutdownTerminal=1\r\n" in files["tester.ini"].decode("ascii")
+        assert "Report=reports\\techi_ire4-synthetic-001\r\n" in files["tester.ini"].decode("ascii")
+        text = files["README.txt"].decode("ascii")
+        assert "create the folder 'reports'" in text and "-Preflight" in text
+        assert "reports\\techi_ire4-synthetic-001.htm" in text and "revision 2" in text
+
+    def test_the_collector_is_pinned_to_its_released_revision(self) -> None:
+        assert evidence.sha256(wp.collector()) == wp.RELEASED_COLLECTORS[wp.CURRENT_REVISION]
+        assert len(set(wp.RELEASED_COLLECTORS.values())) == len(wp.RELEASED_COLLECTORS)
+
+    def test_revision_1_is_checked_but_never_built(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        with pytest.raises(wp.PackageError) as error:
+            package(revision=1)
+        refused("old_revision", error)
+        # a revision 1 package (as issued for ire7-s01-todate-001) keeps passing the checker
+        monkeypatch.setattr(wp, "CURRENT_REVISION", 1)
+        monkeypatch.setattr(
+            wp, "RELEASED_COLLECTORS", {1: evidence.sha256(wp.collector()), 2: "f" * 64}
+        )
+        old = package(revision=1)
+        files = unzip(old)
+        assert "ShutdownTerminal=0\r\n" in files["tester.ini"].decode("ascii")
+        assert "-Preflight" not in files["README.txt"].decode("ascii")
+        monkeypatch.setattr(wp, "CURRENT_REVISION", 2)
+        assert wp.check_package(old, ex5_allowlist=ALLOW)["package_id"] == "ire4-synthetic-001"
+        # the revision 2 collector inside a revision 1 package is refused
+        monkeypatch.setattr(
+            wp, "RELEASED_COLLECTORS", {1: "f" * 64, 2: evidence.sha256(wp.collector())}
+        )
+        with pytest.raises(wp.PackageError) as error:
+            wp.check_package(old, ex5_allowlist=ALLOW)
+        refused("tampered", error)
+
+    def test_a_changed_collector_cannot_be_built_without_a_new_revision(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(wp, "collector", lambda: b"# edited collector\r\n")
+        with pytest.raises(wp.PackageError) as error:
+            package()
+        refused("collector_changed", error)
+
     def test_the_preset_is_utf16_with_plain_values(self) -> None:
         data = unzip(package())["techi_ire4-synthetic-001.set"]
         text = data[2:].decode("utf-16-le")
@@ -196,6 +240,7 @@ class TestPackage:
             {"command": "cmd /c calc"},
             {"model": 3},
             {"from_date": "2025-08-01"},
+            {"revision": 3},
         ],
     )
     def test_the_spec_is_closed(self, change: dict[str, Any]) -> None:
@@ -493,6 +538,22 @@ class TestCollectorLint:
         )
         assert names == set(wp.REQUIRED_ITEMS) | set(wp.OPTIONAL_ITEMS)
         assert f"'{wp.COLLECTION_FORMAT}'" in CODE and f"'{wp.PACKAGE_FORMAT}'" in CODE
+
+    def test_files_are_read_shared_and_read_only(self) -> None:
+        # MT5 holds its logs open while it runs: Get-FileHash / ReadAll* would fail on them (IRE-7 attempt 1)
+        assert "Get-FileHash" not in CODE and "ReadAll" not in CODE
+        assert (
+            "[System.IO.FileAccess]::Read," in CODE and "[System.IO.FileShare]::ReadWrite" in CODE
+        )
+        assert CODE.count("New-Object System.IO.FileStream(") == 1
+
+    def test_it_refuses_while_mt5_runs_and_has_a_read_only_preflight(self) -> None:
+        assert "Get-Process -Name 'terminal64', 'metatester64'" in CODE
+        assert "Stop-Process" not in CODE and ".Kill(" not in CODE
+        assert "[switch]$Preflight" in CODE
+        block = CODE.split("if ($Preflight) {", 1)[1].split("# ----", 1)[0]
+        assert "Join-Path $DataDir 'reports'" in block and "exit 0" in block
+        assert CODE.index("Get-RunningMt5 $DataDir") < CODE.index("if ($Preflight) {")
 
     def test_braces_and_parentheses_balance(self) -> None:
         stripped = re.sub(r"'[^'\n]*'|\"[^\"\n]*\"", "''", CODE)

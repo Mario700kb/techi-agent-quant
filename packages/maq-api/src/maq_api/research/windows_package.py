@@ -19,6 +19,13 @@ Hold-out (2026-08-10T00:00Z, OD-06 A): the tester ``ToDate`` is a server-time da
 boundary`` (``ToDate <= 2026-08-08``). The seal refuses any run time (EA warm-up and first / last tick), deal or trade
 on or after the boundary. Native evidence is never equivalent to Docker evidence (IRE-5 ``eligibility``).
 
+Package revisions (``PackageSpec.revision``): an issued package stays verifiable, so every generated file is frozen
+per revision and the collector is pinned by its sha256 (``RELEASED_COLLECTORS``). Revision 1 is the IRE-4 layout
+(package ``ire7-s01-todate-001``); it is still checked and sealed, never built again. Revision 2 (after the first
+native IRE-7 run, where the report folder did not exist and a log was locked while MT5 ran) adds
+``ShutdownTerminal=1``, a collector ``-Preflight`` that refuses a missing ``<data>\reports`` folder before the test,
+a collector that refuses to collect while MT5 runs and reads every file with shared access, and README steps for both.
+
 Nothing here runs Windows, MT5 or a command; the package holds no credential, no account and no remote agent.
 """
 
@@ -45,6 +52,11 @@ PACKAGE_FORMAT: Final = "techi-windows-test-package/1"
 COLLECTION_FORMAT: Final = "techi-windows-evidence-collection/1"
 COLLECTOR: Final = "Collect-TechiEvidence.ps1"
 COLLECTOR_PATH: Final = Path(__file__).with_name("windows") / COLLECTOR
+CURRENT_REVISION: Final = 2
+RELEASED_COLLECTORS: Final = {  # package revision -> collector sha256; a collector change needs a new revision
+    1: "abca50dd11ce7498e0ef04de548e94a57759222db87312403c6288a193e5f0ac",  # IRE-4, f181397
+    2: "4070c51cda2367c786e2222a7cbb9c040e6f40818f6444ee485027a578670c6b",
+}
 PACKAGE_MANIFEST: Final = "package_manifest.json"
 SUMS: Final = "SHA256SUMS"
 SERVER_OFFSET_MARGIN: Final = timedelta(hours=12)
@@ -110,6 +122,9 @@ class PackageSpec(_Closed):
     job_spec_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     data_authorization: Literal["synthetic", "authorized_dev"]
     data_reference: str = Field(pattern=r"^[A-Za-z0-9 ._:/#-]{3,128}$")
+    revision: Literal[1, 2] = (
+        1  # absent in revision 1 manifests; build_package makes CURRENT_REVISION only
+    )
 
     @field_validator("inputs")
     @classmethod
@@ -185,7 +200,7 @@ def tester_ini(spec: PackageSpec) -> bytes:
         "Visual=0",
         "Report=reports\\techi_" + spec.package_id,
         "ReplaceReport=1",
-        "ShutdownTerminal=0",
+        "ShutdownTerminal=" + ("1" if spec.revision >= 2 else "0"),
         "[Experts]",
         "AllowLiveTrading=0",
         "AllowDllImport=0",
@@ -212,6 +227,8 @@ def collector() -> bytes:
 
 
 def readme(spec: PackageSpec, ex5_sha256: str) -> bytes:
+    if spec.revision >= 2:
+        return _readme_r2(spec, ex5_sha256)
     lines = [
         f"TECHI research package {spec.package_id} ({PACKAGE_FORMAT})",
         "",
@@ -244,16 +261,54 @@ def readme(spec: PackageSpec, ex5_sha256: str) -> bytes:
     return ("\r\n".join(lines) + "\r\n").encode("ascii")
 
 
+def _readme_r2(spec: PackageSpec, ex5_sha256: str) -> bytes:
+    run = "powershell -NoProfile -ExecutionPolicy Bypass -File .\\Collect-TechiEvidence.ps1 -PackageDir ."
+    lines = [
+        f"TECHI research package {spec.package_id} ({PACKAGE_FORMAT}, revision {spec.revision})",
+        "",
+        "Manual native MT5 Strategy Tester run. Research only: no order reaches any account.",
+        "Full instructions: docs/architecture/WINDOWS_TEST_PACKAGE.md in the TECHI Agent Quant repository.",
+        "",
+        "1. Verify the package (refuses on any changed file):",
+        f"   {run} -VerifyOnly",
+        "2. Use a separate portable MT5 copy, logged in to a DEMO account with the INVESTOR (read-only) password.",
+        "   Never run it next to a DEMO execution run on the same machine (M-17). Then close MT5.",
+        "3. In the terminal data folder (File > Open Data Folder; with /portable the terminal folder):",
+        "   create the folder 'reports' (the tester does not create it and then writes no report), and copy:",
+        f"   expert/{spec.ex5_name}  ->  MQL5\\Experts\\{spec.expert_path}   (SHA-256 {ex5_sha256})",
+        f"   {spec.set_name}  ->  MQL5\\Profiles\\Tester\\{spec.set_name}",
+    ]
+    lines += [
+        f"   files/{name}  ->  MQL5\\Files\\{item.install_as}"
+        for name, item in sorted(spec.data_files.items())
+    ]
+    lines += [
+        "4. Preflight, with MT5 closed (refuses a missing report folder, an old report, a wrong install):",
+        f'   {run} -DataDir "<data folder>" -Preflight',
+        "5. Start the test from this folder; MT5 closes by itself when the test ends (ShutdownTerminal=1):",
+        '   terminal64.exe /portable /config:"<package folder>\\tester.ini"',
+        "   Do not change any tester setting. Do not enable optimization, cloud or remote agents.",
+        f"   The report is written to <data folder>\\reports\\techi_{spec.package_id}.htm",
+        "6. When MT5 has closed, run the collector (it refuses while MT5 or a tester agent runs):",
+        f'   {run} -DataDir "<data folder>" -OutDir "<output folder>"',
+        f"7. Upload techi-evidence-{spec.package_id}.zip to AQ. Missing items are listed in it; never add files by hand.",
+        "",
+        f"Tester window: {spec.from_date} .. {spec.to_date} (protected data from {PROTECTED_FROM:%Y-%m-%d} is refused).",
+    ]
+    return ("\r\n".join(lines) + "\r\n").encode("ascii")
+
+
 def _sums(files: Mapping[str, bytes]) -> bytes:
     return "".join(f"{sha256(files[name])}  {name}\n" for name in sorted(files)).encode()
 
 
-def _generated(spec: PackageSpec, ex5: bytes, data_files: Mapping[str, bytes]) -> dict[str, bytes]:
+def _generated(spec: PackageSpec, ex5: bytes, data_files: Mapping[str, bytes],
+               collector_bytes: bytes | None = None) -> dict[str, bytes]:  # fmt: skip
     files = {
         "tester.ini": tester_ini(spec),
         spec.set_name: preset(spec),
         f"expert/{spec.ex5_name}": ex5,
-        COLLECTOR: collector(),
+        COLLECTOR: collector() if collector_bytes is None else collector_bytes,
         "README.txt": readme(spec, sha256(ex5)),
     }
     files.update({f"files/{name}": data_files[name] for name in spec.data_files})
@@ -286,6 +341,15 @@ def build_package(spec: PackageSpec, ex5: bytes, *, ex5_allowlist: frozenset[str
                   created_at: datetime | None = None) -> bytes:  # fmt: skip
     """A deterministic package ZIP for the spec (given the nonce and time). The EX5 must be allow-listed."""
     data_files = dict(data_files or {})
+    if spec.revision != CURRENT_REVISION:
+        raise PackageError(
+            "old_revision",
+            f"revision {spec.revision} is checked only; new packages are revision {CURRENT_REVISION}",
+        )
+    if sha256(collector()) != RELEASED_COLLECTORS[CURRENT_REVISION]:
+        raise PackageError(
+            "collector_changed", "the collector differs from the released one; add a revision"
+        )
     if sha256(ex5) not in ex5_allowlist:
         raise PackageError(
             "unknown_ex5", "the EX5 is not in the allow-list (compile of record, IRE-3)"
@@ -374,7 +438,12 @@ def check_package(data: bytes, *, ex5_allowlist: frozenset[str]) -> dict[str, An
     for name, content in data_files.items():
         if sha256(content) != spec.data_files[name].sha256:
             raise PackageError("tampered", f"files/{name} differs from the sha256 in the spec")
-    expected = _generated(spec, files[ex5_name], data_files)
+    packaged_collector = files.get(COLLECTOR, b"")
+    if sha256(packaged_collector) != RELEASED_COLLECTORS[spec.revision]:
+        raise PackageError(
+            "tampered", f"{COLLECTOR} is not the released revision {spec.revision} collector"
+        )
+    expected = _generated(spec, files[ex5_name], data_files, packaged_collector)
     listed = manifest.get("files") or {}
     if set(files) != set(expected) | {PACKAGE_MANIFEST, SUMS} or set(listed) != set(expected):
         raise PackageError("unexpected_files", "the entries differ from what the spec generates")

@@ -1,0 +1,72 @@
+{
+  "format": "techi-windows-package-attempt/1",
+  "attempt": 1,
+  "package_id": "ire7-s01-todate-001",
+  "package_sha256": "9d19c858ed130577becdec85af16308701c67e10de0c36fec2a02b3ed5151272",
+  "package_revision": 1,
+  "nonce": "BmWS31-p9bIZFT-TqelpHME46PJ7-qN4",
+  "nonce_status": "consumed: bound to the attempt 1 evidence ZIP; never reissued, never used for the retry",
+  "recorded_at": "2026-12-01",
+  "operator_report": {
+    "status": "operator-reported, unsealed; NOT evidence, NOT used for the IRE-7 verdict",
+    "executed": "native Windows Strategy Tester run completed",
+    "terminal_build": 6328,
+    "history_quality_pct": 100,
+    "real_ticks": 37617950,
+    "trades": 36,
+    "net_profit_usd": -564.79,
+    "profit_factor": 0.47,
+    "equity_drawdown_pct": 2.99,
+    "installed_ex5_sha256_verified": true
+  },
+  "issues": [
+    {
+      "id": "A1-I1",
+      "what": "the collector could not read the Tester log while MT5 was running (file locked); closing MT5 resolved it",
+      "fix": "package revision 2: tester.ini ShutdownTerminal=1; the collector refuses to collect while terminal64 / metatester64 runs and reads every file with shared read access"
+    },
+    {
+      "id": "A1-I2",
+      "what": "report.htm missing: <data>\\reports did not exist before the run, so the tester wrote no report (Report=reports\\techi_<id>); the operator has created the folder since",
+      "fix": "package revision 2: README and runbook create the folder before the run; collector -Preflight refuses a missing reports folder, an existing report of the package and a wrong install; a missing report is noted with its cause"
+    },
+    {
+      "id": "A1-I3",
+      "what": "the previous backtest could not be recovered through the Strategy Tester optimization cache dialog; later, BEFORE any retry, the operator recovered it from the native .tst cache and exported an HTML report",
+      "fix": "none: the recovered report is recorded as supplementary attempt 1 material; it does not replace the run's report.htm"
+    }
+  ],
+  "evidence_zip": {
+    "file": "techi-evidence-ire7-s01-todate-001.zip",
+    "location": "preserved unchanged by the operator on the Windows machine; not yet returned to AQ",
+    "sha256": null,
+    "expected_seal_result": "refused: missing_evidence (report.htm). It is kept and recorded as attempt 1; it is never completed, edited or merged with the retry evidence"
+  },
+  "outcome": "incomplete; IRE-7 not accepted; recovered report recorded as supplementary; retry ire7-s01-todate-002 prepared, not authorized",
+  "recovered_report": {
+    "origin": "operator export from the native Strategy Tester .tst cache of attempt 1, after the run; not written by the run through tester.ini Report=",
+    "operator_statement": "all financial metrics, trade counts, bars, ticks and OnTester results match the original run",
+    "history_quality_discrepancy": {
+      "original_backtest_display": "History Quality 100%",
+      "recovered_html_report": "0% real ticks",
+      "cause": "not established",
+      "status": "preserved as found; unresolved"
+    },
+    "html_modified": false,
+    "files": "the recovered HTML and the .tst cache file stay unchanged on the Windows machine; sha256 recorded when returned",
+    "sha256": null,
+    "use": "supplementary attempt 1 material only; never added to a collection ZIP, never presented as report.htm"
+  },
+  "ire7_acceptance_assessment": {
+    "date": "2026-12-01",
+    "question": "can the recovered report, the original logs, the native ledger and the cache satisfy IRE-7 without a rerun?",
+    "answer": "no: the evidence is insufficient under the unchanged techi-research-evidence/1 and techi-windows-evidence-collection/1 contracts",
+    "reasons": [
+      "the attempt 1 collection ZIP has no report.htm; SHA256SUMS and collection.json bind its contents, so adding the recovered report is tampering and the seal refuses it",
+      "a second collection under the same package and nonce would carry a cache export as the run's report.htm; the collection format has no provenance status for a recovered report, and adding one would relax the evidence contract",
+      "the recovered report contradicts the original display on the run's data quality (History Quality 100% vs 0% real ticks) for a Model 4 (every tick based on real ticks) run; the cause is not established, so the report cannot stand as the record of that run",
+      "the native ledger (run.json) answers the ToDate question only inside a sealed bundle; an unsealed ledger does not decide the IRE-7 verdict"
+    ],
+    "consequence": "attempt 1 stays incomplete and preserved; the controlled retry (ire7-s01-todate-002, fresh unused nonce) stays prepared and is NOT authorized to run until the operator decides"
+  }
+}

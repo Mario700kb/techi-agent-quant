@@ -13,5 +13,5 @@
   ],
   "holdout_boundary": "2026-08-10T00:00:00+00:00",
   "location": "TECHI dev build machine: ~/TECHI-Dev/lab/ire7/ (binary package, not in Git)",
-  "status": "issued; not run; IRE-7 acceptance needs the collected native evidence sealed by windows_package seal"
+  "status": "run once (attempt 1, operator, MT5 build 6328); evidence incomplete (report.htm missing); nonce consumed, never reissued; see ATTEMPT_001.json. The report was later recovered from the .tst cache (supplementary only). Retry ire7-s01-todate-002 prepared, not authorized (ISSUED_002.json)"
 }

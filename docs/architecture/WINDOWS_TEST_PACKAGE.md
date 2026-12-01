@@ -1,7 +1,8 @@
 # Manual Windows research package `techi-windows-test-package/1` (IRE-4)
 
-Status: implemented on `techi/development` (2026-12-01). It has not been run on Windows yet: the operator performs
-the Windows acceptance by hand.
+Status: implemented on `techi/development` (2026-12-01). The operator performs the Windows acceptance by hand.
+The first native run (IRE-7 attempt 1) ran, but its evidence was incomplete. Package revision 2 fixes the two causes
+(see [Package revisions](#package-revisions)).
 
 - **Code:** `maq_api.research.windows_package` and the collector `maq_api/research/windows/Collect-TechiEvidence.ps1`
   (PowerShell 5.1).
@@ -36,7 +37,7 @@ All three host commands exit 3 on a refusal and print the code. They use no netw
 | `techi_<id>.set` | The EA inputs, as MT5 saves a preset (UTF-16LE with a BOM, CRLF). Plain values only, never optimization ranges |
 | `expert/<name>.ex5` | The allow-listed EX5. The compile of record comes from IRE-3 |
 | `files/<name>` | Optional EA data files (`.json`, `.csv`, `.txt`), each bound by sha256 in the spec, installed under `MQL5\Files\techi_research\` |
-| `Collect-TechiEvidence.ps1` | The collector, byte-identical to the repository file |
+| `Collect-TechiEvidence.ps1` | The collector of the package revision, pinned by SHA-256 (`RELEASED_COLLECTORS`) |
 | `README.txt` | The short version of the operator steps |
 | `package_manifest.json` | Package id, one-time nonce, creation time, hold-out boundary, the full spec, the EX5 sha256, sha256 / size / install path of every file, the expected evidence and the operator checklist |
 | `SHA256SUMS` | sha256 of every other entry |
@@ -45,7 +46,10 @@ All three host commands exit 3 on a refusal and print the code. They use no netw
 - sections `[Tester]` and `[Experts]` only; never `[Common]`, so no login, password or server reaches the terminal;
 - `UseLocal=1`, `UseRemote=0`, `UseCloud=0`, `Optimization=0`, `ForwardMode=0`, `AllowLiveTrading=0`,
   `AllowDllImport=0`, `Visual=0`;
-- `Report=reports\techi_<id>`.
+- `Report=reports\techi_<id>`, relative to the terminal data folder (with `/portable`, the terminal folder). The
+  tester does not create the `reports` folder: when it is missing, no report is written;
+- `ReplaceReport=1`; `ShutdownTerminal=1` from revision 2 (MT5 closes after the test and the report; revision 1:
+  `0`).
 
 **The spec (`PackageSpec`)** is closed: unknown fields are refused, and no field holds a command or a free path.
 - **Instrument and timing:** the expert path, symbol, period and model (0, 1, 2 or 4).
@@ -58,11 +62,22 @@ All three host commands exit 3 on a refusal and print the code. They use no netw
 
 **`check_package` refuses:**
 - **Generated files that differ:** it re-generates every file from the spec and refuses any difference, even when
-  the manifest hashes were recomputed;
+  the manifest hashes were recomputed. The collector must be the released one of the package revision;
 - **EX5 problems:** an EX5 outside the allow-list or one that differs from the manifest;
 - **Data problems:** a data file that differs from its spec sha256, or a `ToDate` reaching the hold-out;
 - **ZIP problems:** extra, missing, unsafe or backslash entries, forbidden file names, credential markers, and size or
   compression limits.
+
+## Package revisions
+
+Every generated file is frozen per revision, so an issued package stays verifiable after the code changes. The
+collector is pinned by SHA-256 per revision. A collector change needs a new revision: `build` refuses otherwise
+(`collector_changed`).
+
+| Revision | Built | Differences |
+|---|---|---|
+| 1 | no longer (`old_revision`); still checked and sealed | IRE-4 layout, collector `abca50dd…`, `ShutdownTerminal=0`. Package `ire7-s01-todate-001` |
+| 2 | current | **IRE-7 attempt 1 fixes:** `ShutdownTerminal=1`; the README creates `<data>\reports` and runs `-Preflight`. The collector `4070c51c…` refuses to collect or preflight while `terminal64.exe` of the data folder or a `metatester64.exe` runs. It reads every file read-only with shared access (a log MT5 still holds is read), and it notes why a report is missing |
 
 ## Hold-out (2026-08-10T00:00Z)
 
@@ -85,23 +100,29 @@ All three host commands exit 3 on a refusal and print the code. They use no netw
    `powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-TechiEvidence.ps1 -PackageDir . -VerifyOnly`
 3. Use a **separate portable MT5 copy** (`terminal64.exe /portable`), logged in to a DEMO account with the **investor
    (read-only) password**. The research account is not approved yet (OD-22 / D-A5-04 OPEN). Do not run it at the
-   same time as a DEMO execution run on the same laptop (M-17).
-4. Install exactly the files in `README.txt` / `package_manifest.json`, under the data folder (File → Open Data
-   Folder):
+   same time as a DEMO execution run on the same laptop (M-17). Close it.
+4. Under the data folder (File → Open Data Folder), **create the folder `reports`** and install exactly the files in
+   `README.txt` / `package_manifest.json`:
    - the EX5 to `MQL5\Experts\<expert_path>`;
    - the preset to `MQL5\Profiles\Tester\techi_<id>.set`;
    - the data files to `MQL5\Files\techi_research\`.
-5. Close the terminal, then start the test only with the package configuration:
+5. Run the preflight with MT5 closed. It is read-only and refuses when MT5 runs, `reports` is missing, a report of
+   the package already exists, or an installed file differs:
+   `powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-TechiEvidence.ps1 -PackageDir . -DataDir "<data
+   folder>" -Preflight`.
+6. Start the test only with the package configuration:
    `terminal64.exe /portable /config:"<package folder>\tester.ini"`.
    - Change no tester setting.
    - Do not enable optimization, MQL5 Cloud or remote agents, and do not edit inputs.
-   - Wait until the tester has finished and the report `reports\techi_<id>.htm` exists.
-6. Run the collector. It reads the terminal folders and writes only the new ZIP:
+   - Revision 2 closes MT5 when the test has finished and `reports\techi_<id>.htm` is written. On revision 1, close
+     it by hand.
+7. Run the collector after MT5 has closed (it refuses while MT5 or a tester agent runs). It reads the terminal
+   folders and writes only the new ZIP:
    `powershell -NoProfile -ExecutionPolicy Bypass -File .\Collect-TechiEvidence.ps1 -PackageDir . -DataDir "<data
    folder>" -OutDir "<output folder>"`.
    - Optional parameters: `-RunId <research run folder>`, and `-TesterRoot` (default `%APPDATA%\MetaQuotes\Tester`;
      `<data folder>\Tester` is searched too).
-7. Read the printed `MISSING` line. Do not add, rename or edit files in the ZIP. Upload
+8. Read the printed `MISSING` line. Do not add, rename or edit files in the ZIP. Upload
    `techi-evidence-<id>.zip` unchanged.
 
 ## The collection (`techi-windows-evidence-collection/1`)
@@ -128,7 +149,7 @@ All three host commands exit 3 on a refusal and print the code. They use no netw
   `Compress-Archive` writes backslashes, which are refused.
 - **What it never does:**
   - no network call;
-  - no starting programs;
+  - no starting or stopping programs (it only reads the process list to refuse while MT5 runs);
   - no reading of `common.ini`, `accounts.dat` or logins;
   - no change to the terminal, writing only the new ZIP (`CreateNew`).
 
@@ -159,6 +180,6 @@ All three host commands exit 3 on a refusal and print the code. They use no netw
 
 - the A4 importer (storage, nonce ledger, trial counting) and the dashboard download / upload;
 - any Windows or MT5 run;
-- the EX5 compile of record (IRE-3, blocked);
+- the EX5 compile (IRE-3, accepted under the revised criterion: identity and provenance, not binary reproducibility);
 - `techi-demo-acceptance-package/1` (B1 / B2);
 - a bundle signing key (design §7).

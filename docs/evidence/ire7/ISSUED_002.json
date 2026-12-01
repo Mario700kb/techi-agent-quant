@@ -1,0 +1,24 @@
+{
+  "format": "techi-windows-package-issue/1",
+  "package_id": "ire7-s01-todate-002",
+  "attempt": 2,
+  "retry_of": "ire7-s01-todate-001 (ATTEMPT_001.json)",
+  "package_revision": 2,
+  "package_file": "techi-package-ire7-s01-todate-002.zip",
+  "package_sha256": "1518756b0a739410dc73e0ced917b338a889231322b99c7683c71a8145ce88ea",
+  "nonce": "6qlxNEH5KrU-lkG4rO_MW87Q0mNFnma7",
+  "created_at": "2026-12-01T13:40:43.998201+00:00",
+  "collector_sha256": "4070c51cda2367c786e2222a7cbb9c040e6f40818f6444ee485027a578670c6b",
+  "tester_ini_sha256": "1c9704972d916b2fc3ec2bf0c91f332065bab727f2c79da4b3e533c024864c83",
+  "ex5_sha256": "0193e58c64d47d39f76db03dd8a868168a70887ced799e99e8809a28938d8a9e",
+  "ex5_allowlist_role": "research",
+  "spec": "package_spec_002.json (identical to package_spec.json except package_id and revision)",
+  "tester_window": [
+    "2026-05-11",
+    "2026-07-31"
+  ],
+  "holdout_boundary": "2026-08-10T00:00:00+00:00",
+  "report_path": "<data folder>\\reports\\techi_ire7-s01-todate-002.htm (portable: C:\\MT5-Research\\reports\\techi_ire7-s01-todate-002.htm)",
+  "location": "TECHI dev build machine: ~/TECHI-Dev/lab/ire7/ (binary package, not in Git)",
+  "status": "prepared (built, checked, fresh unused nonce); NOT authorized to run: awaiting the operator's decision. IRE-7 acceptance needs this package's evidence sealed by windows_package seal"
+}
