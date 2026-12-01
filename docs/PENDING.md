@@ -322,6 +322,8 @@ A1 required implementation, in order:
 > - **RC `v03.7.0-rc1`:** built and container-verified. Api `89686e32`, gateway `38c2ee96`
 >   ([§6j](RELEASE_STATUS.md)).
 >
+> **Tracking:** GitHub issue #25 (split from #21).
+>
 > **Remaining operator actions:**
 > - approve the exact api digest for production 0021 (runbook `deploy/runbooks/migration-0021.md`);
 > - approve the gateway image separately (it also ships D3, #10);
