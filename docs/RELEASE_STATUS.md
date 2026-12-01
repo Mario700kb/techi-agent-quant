@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-12-01 (A7 RC8 running; compact context epoch E2 active since 00:51 UTC, configuration only).
+Last updated 2026-12-01 (v03.6.0-rc1 DEPLOYED 16:03 UTC, schema 0020; per-provider compact claude,gemini,deepseek since 16:06 UTC).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -13,7 +13,7 @@ Last updated 2026-12-01 (A7 RC8 running; compact context epoch E2 active since 0
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.5.0-ui1-a7-rc8** (2026-11-30 23:39 UTC): commit e0df1e4 / image `6c563fe7`, schema `0017a_operator_passkeys`; rollback A7 RC7 / image `307cb857` (no downgrade). Earlier: API **v03.5.0-ui1-a7-rc7** (2026-11-30 21:55 UTC): commit 649d73f / image `307cb857`, schema `0017a_operator_passkeys`; rollback A7 RC6 / image `2f8f7f87` after a schema downgrade (§6e). Earlier: API **v03.5.0-ui1-a7-rc6** (2026-11-30 18:51 UTC): commit 2f06e16 / image `2f8f7f87`; rollback A7 RC2 / image `01941095` (§6e). Earlier: API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
+| Production | API **v03.6.0-rc1** (2026-12-01 16:03 UTC): commit 79889b8 / image `00af9808`, schema `0020_research_evidence`; rollback RC8 / image `6c563fe7` only after a guarded `db downgrade --to 0017a_operator_passkeys` (RC8 refuses schema 0020; §6h). Earlier: API **v03.5.0-ui1-a7-rc8** (2026-11-30 23:39 UTC): commit e0df1e4 / image `6c563fe7`, schema `0017a_operator_passkeys`; rollback A7 RC7 / image `307cb857` (no downgrade). Earlier: API **v03.5.0-ui1-a7-rc7** (2026-11-30 21:55 UTC): commit 649d73f / image `307cb857`, schema `0017a_operator_passkeys`; rollback A7 RC6 / image `2f8f7f87` after a schema downgrade (§6e). Earlier: API **v03.5.0-ui1-a7-rc6** (2026-11-30 18:51 UTC): commit 2f06e16 / image `2f8f7f87`; rollback A7 RC2 / image `01941095` (§6e). Earlier: API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
 | Next release | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -645,7 +645,7 @@ and locks are unchanged; hard spending limits stay OFF.
   bounded, sanitized record of the first characters around a parse failure so that a future failure can be
   diagnosed without a paid test. Both in development, for the next planned release.
 
-## 6g. Consolidated release candidate v03.6.0-rc1 (built 2026-12-01; NOT deployed)
+## 6g. Consolidated release candidate v03.6.0-rc1 (built 2026-12-01; DEPLOYED 2026-12-01 16:03 UTC, §6h)
 
 **Decisions:**
 - **OD-10:** the deployed RC8 functionality is the compatibility baseline. The migration chain 0017a → 0018 → 0019 →
@@ -714,6 +714,55 @@ and locks are unchanged; hard spending limits stay OFF.
 
 **Rollback:** to RC8 `6c563fe7`. It needs a schema downgrade to 0017a, which refuses while the research tables hold
 rows (`MAQ_ALLOW_DROP_RESEARCH_EVIDENCE`). Hence the order: observation first, imports afterwards.
+
+## 6h. v03.6.0-rc1 production deployment (2026-12-01)
+
+Recorded in [V0360_RC1_DEPLOYMENT.json](evidence/deploy/V0360_RC1_DEPLOYMENT.json). Authorized by the operator for the
+exact artifact.
+
+**Artifact:** `sha256:00af9808b3722dd973761805a1c8c491187d6d260941fdf68163de71d23fbbc6`. It equals the release
+manifest and the runtime-tested image; the archive sha256 was verified on the host.
+
+**Before activation:**
+- The host tooling (`dbroles.py`, `deploy.py`) and `compose.onprem.yaml` were updated to the release files. The
+  diffs were exactly the release deltas; the previous files are kept as `.pre-v0360-rc1`.
+- Supplementary backup in `/var/backups/techi/predeploy-v0360-rc1`: roles without passwords, configuration and
+  rollback metadata.
+- **Rollback compatibility, verified in isolation:** RC8 **refuses** to start on schema 0020. The rollback is a
+  guarded downgrade to 0017a, which refuses while research rows exist and is never automatic, then the RC8 image.
+
+**Activation, 16:02:43–16:03:38** (`techi-deploy apply --label v0360-rc1 --api-image … --migrate --execute`):
+1. backup `20261201T160245Z` verified;
+2. the rendered diff shows the image only;
+3. migration 0017a → 0020;
+4. `dbroles` apply + verify: **25/25**;
+5. only `api` recreated;
+6. `check-api` ok.
+
+**Post-checks:**
+- locks True / False / False; promotion off;
+- `auth/status` configured, with the passkey origin unchanged;
+- protected and research routes answer 401 without a session; the dashboard and `/research` are served.
+
+**Evidence:** `a55f0b79` imported as `techi_app` (custody checks passed; PASS / negative / native_reference). The
+re-import is `unchanged`. Store: `/srv/techi/research-evidence`.
+
+**AI configuration** (`v0360-compact`, backup `160556Z`):
+- `TECHI_AI_COMPACT_PROVIDERS=claude,gemini,deepseek`. Effective: Claude, Gemini and DeepSeek compact; GPT standard.
+- Explicit prompt cache off. DeepSeek's automatic caching is unchanged.
+- No paid call triggered.
+
+**Observation:** 5 minutes clean: 4/4 containers healthy, 0 restarts, 0 errors, 0 HTTP 5xx. The scheduler scans
+continued unchanged.
+
+**Open:**
+- **API uploads:** `/research/evidence/import`, `/research/packages` and `/seal` answer 503 until a reviewed compose
+  overlay mounts the store and sets `MAQ_RESEARCH_EVIDENCE_DIR` / `MAQ_RESEARCH_EX5_ALLOWLIST`.
+- **Not done:** an authenticated session test (the operator's own sign-in), and the W8 legacy imports (not in the
+  authorized scope).
+
+**Incident (no impact):** the isolated test pulled the bare tag `postgres:18.7-alpine` from Docker Hub. Production
+pins its digest (`b6972e11…`, unchanged). The pulled image was removed.
 
 ## 7. CI status
 

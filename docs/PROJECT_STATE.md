@@ -203,8 +203,13 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   - the UI-4 Research Dashboard is on development;
   - promotion is off by switch;
   - attribution foundation in code; migration 0021 is only a proposal.
-- The consolidated RC **`v03.6.0-rc1`** is built (image `00af9808`, Grype 0 Critical) and verified at runtime, not
-  deployed ([RELEASE_STATUS §6g](RELEASE_STATUS.md)). The next step is the operator's deployment approval
+- **`v03.6.0-rc1` is DEPLOYED** (2026-12-01 16:03 UTC; image `00af9808`, schema `0020_research_evidence`):
+  - `dbroles` 25/25;
+  - `a55f0b79` imported in production;
+  - per-provider compact active (Claude, Gemini, DeepSeek; GPT standard);
+  - promotion off, locks unchanged;
+  - observation clean ([RELEASE_STATUS §6h](RELEASE_STATUS.md)).
+- The rollback to RC8 needs a guarded schema downgrade first
 ([PENDING §A3](PENDING.md#a3-integrated-research-engine)). A2 P0, OD-07 and the execution gates are unchanged.
 
 ### Current operator direction

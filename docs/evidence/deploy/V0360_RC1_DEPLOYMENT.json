@@ -1,0 +1,68 @@
+{
+  "format": "techi-deployment-record/1",
+  "release": "v03.6.0-rc1",
+  "commit": "79889b8db40cebfb76ef0aea711e109627bb18d6",
+  "tag": "rc/v03.6.0-rc1",
+  "authorized_by": "operator 2026-12-01 (exact artifact only)",
+  "image": "sha256:00af9808b3722dd973761805a1c8c491187d6d260941fdf68163de71d23fbbc6",
+  "digest_verification": "release manifest image_id == loaded image id on techi-bot == runtime-tested image; archive sha256 fcf2f892... verified on the host; labels rev 79889b8 / version v03.6.0-rc1",
+  "window_utc": {
+    "activation": "2026-12-01T16:02:43Z..16:03:38Z",
+    "compact_config": "16:05:53..16:06:13",
+    "observation": "16:06:57..16:11:57"
+  },
+  "preflight": "4 containers healthy; api RC8 6c563fe7; schema 0017a; disk 31 G free; rollback image present; host tooling and compose.onprem.yaml updated to the release files (sha256 verified; previous kept as .pre-v0360-rc1)",
+  "backups": {
+    "pre_activation": "techi-backup-20261201T160245Z (verified by techi-backupctl, created by techi-deploy)",
+    "pre_compact": "techi-backup-20261201T160556Z (verified)",
+    "supplement": "/var/backups/techi/predeploy-v0360-rc1 (root 0700): roles.sql (pg_dumpall --roles-only --no-role-passwords: 2 roles), config.tar (techi.env, compose files, stack env, deploy tooling), ROLLBACK.json, release manifest + sha256, SHA256SUMS"
+  },
+  "rollback_compatibility": {
+    "tested": "isolated on techi-bot (internal network, disposable PostgreSQL by pinned digest)",
+    "result": "RC8 refuses to start on schema 0020 ('this build needs 0017a_operator_passkeys'); a guarded downgrade 0020 -> 0017a refuses while research rows exist (MAQ_ALLOW_DROP_RESEARCH_EVIDENCE=<counts>); an empty downgrade succeeds and RC8 then sees its head",
+    "procedure": "export research_* rows; maq-api db downgrade --to 0017a_operator_passkeys with the new image (confirm counts); techi-deploy apply --label v0360-rc1-rollback --api-image sha256:6c563fe7...; restore tooling/compose from config.tar if needed. Never automatic"
+  },
+  "activation": "techi-deploy apply --label v0360-rc1 --api-image <digest> --migrate --execute: backup verified, rendered diff = image only, migrate 0017a -> 0018 -> 0019 -> 0020 (owner), techi-dbroles apply + verify, api recreated (postgres, proxy, mt5 untouched), check-api ok (3/3 sessions techi_app, 0 superuser)",
+  "dbroles_verify": "25/25 probes ok, none skipped",
+  "post_checks": {
+    "locks": "BROKER_WRITES_LOCKED True, MANUAL_DEMO False, AUTO_DEMO False (unchanged)",
+    "promotion_enabled": false,
+    "http_without_session": "livez 200; auth/status configured, passkey_origin https://quant.techi.com.al; auth/passkeys, research/overview, research/evidence, factory/approvals 401; / and /research serve the dashboard",
+    "schema": "0020_research_evidence (head)"
+  },
+  "evidence_import": {
+    "who": "one-off container of the same image on techi_backend as techi_app (current_user verified), read-only root, no capabilities",
+    "custody": "bundle sha256 26e13b9e... and package 1518756b... equal the IRE-7 record; EX5 0193e58c role research in the released allow-list",
+    "result": "package ire7-s01-todate-002 registered; a55f0b79 imported (PASS / negative / native_reference, learning true, promotion false, 36 trades, net -564.79); re-import unchanged",
+    "store": "/srv/techi/research-evidence (10001 0700; files 0440, content-addressed)"
+  },
+  "ai_configuration": {
+    "set": "techi-deploy apply --label v0360-compact --set TECHI_AI_COMPACT_PROVIDERS=claude,gemini,deepseek (TECHI_AI_COMPACT_CONTEXT=0, TECHI_AI_PROMPT_CACHE=0 unchanged)",
+    "effective": {
+      "claude": "compact",
+      "gemini": "compact",
+      "deepseek": "compact",
+      "gpt": "standard",
+      "explicit_prompt_cache": false
+    },
+    "deepseek_automatic_caching": "provider-side, unchanged",
+    "paid_calls_triggered": 0
+  },
+  "observation": "5/5 samples: api, mt5, proxy, postgres healthy, 0 restarts; 0 ERROR lines, 0 HTTP 5xx since the deploy; scheduler ADAPTIVE_HYBRID scans continued (16:10, 16:15, 16:17 duplicate, 16:20)",
+  "not_done": [
+    "API upload of evidence (POST /research/evidence/import, /packages): MAQ_RESEARCH_EVIDENCE_DIR / MAQ_RESEARCH_EX5_ALLOWLIST are not set in the API container (503 until a reviewed compose overlay mounts the store)",
+    "authenticated browser session test (needs the operator's credentials)",
+    "W8 legacy archives (not in the authorized import scope)",
+    "migration 0021, second MT5 terminal"
+  ],
+  "incident": "during the isolated rollback test the tag postgres:18.7-alpine was pulled from Docker Hub (it did not exist locally); production pins PostgreSQL by digest b6972e11... (unchanged, running); the pulled image (0115267a, unused) was removed. No impact",
+  "unchanged": [
+    "trading locks",
+    "AI scheduler behaviour",
+    "MT5 gateway and its volume",
+    "NPM",
+    "PostgreSQL container",
+    "edge proxy",
+    "promotion (disabled)"
+  ]
+}

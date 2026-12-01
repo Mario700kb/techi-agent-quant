@@ -557,7 +557,7 @@
         {
           "name": "Read-only dashboard cards",
           "status": "DONE_DEV",
-          "evidence_ui4": "2026-12-01 79889b8: delivered as the A8 UI-4 Research page (see A8)",
+          "evidence_ui4": "2026-12-01 79889b8: delivered as the A8 UI-4 Research page (see A8); DEPLOYED in v03.6.0-rc1 2026-12-01 16:03 UTC",
           "evidence": "2026-12-01: read-only API and dashboard client types (dashboard/src/api: researchEvidence, researchEvidenceDetail, researchTrades, researchLegacy, researchResults); the card itself belongs to A8 UI-4 and needs its UI scope (OD-26)"
         }
       ],
@@ -565,6 +565,7 @@
         "M-19"
       ],
       "acceptance": "S01/S02 July runs imported byte-faithfully; re-import is a no-op; tampered bundle rejected; existing ea_* untouched.",
+      "deployment": "v03.6.0-rc1 DEPLOYED 2026-12-01 16:03 UTC (image 00af9808, schema 0020, dbroles 25/25); a55f0b79 imported in production as techi_app; API uploads need a reviewed compose overlay (store mount)",
       "acceptance_progress": "2026-12-01 A4-1 targeted acceptance PASS on development: S01 imported byte-faithfully as sealed native evidence a55f0b79; S02 has no verifiable evidence and is kept LEGACY_UNVERIFIED by operator decision (W8 ZIPs preserved, never eligible); re-import no-op; tampered, malformed, unknown-nonce and unauthorized-EX5 bundles refused; ea_* untouched (0020 additive). Remaining: DEMO ledger import and Live PAPER evidence import (no contract-bound evidence source yet: B1/B2), dashboard card (A8 UI-4), deployment (OD-10 release base).",
       "minimum_tests": [
         "Bundle verification + idempotency unit tests",
@@ -817,7 +818,7 @@
             "A4"
           ],
           "status": "STARTED_PARTIAL",
-          "evidence": "2026-12-01 79889b8 (OD-26 UI-4 approval): Research page (/research) inside the dashboard: overview, backtest job queue for the Docker research engine, sealed evidence inventory and reauth import, equity / drawdown, PF / expectancy / win rate / net, trades, comparison, provenance and integrity, LEGACY_UNVERIFIED apart, native Windows package workflow (register, seal + import); engineering / financial / qualification / learning as separate statuses; Albanian texts. Backend /research/* (overview, inputs, jobs, equity, compare, packages; POST jobs, import, packages, seal). Tests: 7 API + 4 page + i18n; dashboard 331 passed. Workers / EA / data / health views of UI-4 not started"
+          "evidence": "2026-12-01 79889b8 (OD-26 UI-4 approval): Research page (/research) inside the dashboard: overview, backtest job queue for the Docker research engine, sealed evidence inventory and reauth import, equity / drawdown, PF / expectancy / win rate / net, trades, comparison, provenance and integrity, LEGACY_UNVERIFIED apart, native Windows package workflow (register, seal + import); engineering / financial / qualification / learning as separate statuses; Albanian texts. Backend /research/* (overview, inputs, jobs, equity, compare, packages; POST jobs, import, packages, seal). Tests: 7 API + 4 page + i18n; dashboard 331 passed. Workers / EA / data / health views of UI-4 not started. DEPLOYED in v03.6.0-rc1 2026-12-01 16:03 UTC (API uploads 503 until the store overlay)"
         },
         {
           "name": "L10N message codes"

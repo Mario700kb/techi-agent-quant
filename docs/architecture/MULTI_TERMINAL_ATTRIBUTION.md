@@ -1,6 +1,6 @@
 # Multi-terminal, multi-account, multi-strategy attribution
 
-Status: review done 2026-12-01. A code-level foundation is implemented (`maq_api.attribution`, no migration). The
+Status: review done 2026-12-01; the foundation is deployed in v03.6.0-rc1 (2026-12-01). A code-level foundation is implemented (`maq_api.attribution`, no migration). The
 persistent part is the **migration 0021 proposal** below: **not implemented, awaiting operator approval.** No second
 MT5 terminal is installed or activated.
 
@@ -118,3 +118,43 @@ CREATE UNIQUE INDEX uq_ea_assignments_terminal_magic ON ea_assignments (terminal
   - capacity on the host;
   - a separate DEMO account (A0 M-09, OD-22);
   - migration 0021.
+
+## Next implementation scope (prepared 2026-12-01; starts only after the 0021 approval)
+
+**MT-1: schema and models** (development):
+- migration `0021_trading_terminals` exactly as above: `trading_terminals` seeded with `primary`,
+  `terminal_account_bindings` (append-only guard), and nullable attribution columns on `ea_trades`, `ea_assignments`
+  and `signal_paper_trades`;
+- the FK from `strategy_assignments.gateway_id`, and the partial unique index of the live magic number per terminal;
+- the ORM models;
+- `techi-dbroles`: append-only detection, plus an optional probe for the bindings table;
+- downgrade guarded while rows exist.
+
+**MT-2: attribution writers:**
+- the EA importer fills `terminal_id`, `account_id`, `magic` and `environment` only from what the EA reports
+  (techi-ea/1), plus the terminal binding valid at the trade time;
+- `signal_paper_trades` records its execution source;
+- `maq_api.attribution` resolvers read the new columns;
+- unknown values stay NULL.
+
+**MT-3: read API and UI:**
+- `GET /terminals` (registry and bindings, masked login);
+- attribution columns in the trade, EA and evidence views;
+- the Research and Control pages show the terminal and account where they are known.
+
+**MT-4, not code: operator decisions before a second terminal:**
+- a separate DEMO account (M-09, OD-22);
+- host capacity;
+- the EA terminal's container and volume;
+- per-terminal lock semantics;
+- an ADR. Installing the `ea-scalping` terminal is a separate approval.
+
+**Acceptance (MT-1 to MT-3):**
+- 0021 inserts only the `primary` row and changes no existing row, verified on PostgreSQL 18.7;
+- RC rollback guarded;
+- `dbroles` verify passes, including the new probe;
+- historical rows stay NULL;
+- REAL is refused by CHECK;
+- no lock or execution path changes.
+
+**Effort:** about 2–3 days of development plus a consolidated release.
