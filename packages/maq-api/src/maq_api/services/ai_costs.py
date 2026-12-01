@@ -61,15 +61,40 @@ DEFAULT_PRICES: dict[str, tuple[float, float]] = {
 }
 
 
+# A7 (2026-12-01): prompt-cache prices, USD per 1M tokens (cache read, 5-minute cache write). Anthropic list
+# prices (platform.claude.com/docs/en/about-claude/pricing, read 2026-12-01): a write costs 1.25x the input
+# price, a read the listed cache-read price. Anthropic reports cached tokens SEPARATELY from input_tokens
+# (cache_read_input_tokens / cache_creation_input_tokens), so they are added on top of tokens_in.
+DEFAULT_CACHE_PRICES: dict[str, tuple[float, float]] = {
+    "claude-sonnet-5-5": (0.10, 2.50),
+    "claude-opus-5-5": (0.20, 5.00),
+    "claude-fable-5-2": (0.20, 10.00),
+}
+# Providers whose cached tokens are reported outside the prompt-token count (added to it). OpenAI, DeepSeek and
+# Gemini count cached tokens INSIDE prompt tokens: without a verified cache-read price they stay priced at the
+# full input price, so their estimate remains an upper bound.
+CACHE_REPORTED_SEPARATELY = frozenset({"claude"})
+CACHE_WRITE_FACTOR = 1.25  # a 5-minute write when no cache price is listed for the model
+
+
 @dataclass(frozen=True)
 class Price:
     input_per_mtok: float
     output_per_mtok: float
     source: str  # "default" | "registry" | "operator"
+    cache_read_per_mtok: float | None = None
+    cache_write_per_mtok: float | None = None
 
-    def cost(self, tokens_in: int | None, tokens_out: int | None) -> float:
-        return ((tokens_in or 0) * self.input_per_mtok
-                + (tokens_out or 0) * self.output_per_mtok) / 1_000_000  # fmt: skip
+    def cost(self, tokens_in: int | None, tokens_out: int | None, *, cache_read: int = 0,
+             cache_write: int = 0) -> float:  # fmt: skip
+        """``cache_read`` / ``cache_write``: tokens reported OUTSIDE ``tokens_in`` (Anthropic)."""
+        read_price = (
+            self.input_per_mtok if self.cache_read_per_mtok is None else self.cache_read_per_mtok
+        )
+        write_price = (self.input_per_mtok * CACHE_WRITE_FACTOR if self.cache_write_per_mtok is None
+                       else self.cache_write_per_mtok)  # fmt: skip
+        return ((tokens_in or 0) * self.input_per_mtok + (tokens_out or 0) * self.output_per_mtok
+                + cache_read * read_price + cache_write * write_price) / 1_000_000  # fmt: skip
 
 
 def overrides(session: Session) -> dict[str, dict[str, float]]:
@@ -93,12 +118,20 @@ def prices(session: Session) -> dict[str, Price]:
     the table, so nothing changes until the operator edits a price)."""
     from maq_api.services import ai_registry
 
-    table = {m: Price(i, o, "default") for m, (i, o) in DEFAULT_PRICES.items()}
+    def make(model: str, pin: float, pout: float, source: str) -> Price:
+        read, write = DEFAULT_CACHE_PRICES.get(model, (None, None))
+        if (pin, pout) != DEFAULT_PRICES.get(
+            model
+        ):  # a changed input price: no listed cache price applies
+            read, write = None, None
+        return Price(pin, pout, source, read, write)
+
+    table = {m: make(m, i, o, "default") for m, (i, o) in DEFAULT_PRICES.items()}
     for model, (pin, pout) in ai_registry.registry_prices(session).items():
         if DEFAULT_PRICES.get(model) != (pin, pout):
-            table[model] = Price(pin, pout, "registry")
+            table[model] = make(model, pin, pout, "registry")
     for model, value in overrides(session).items():
-        table[model] = Price(value["input_per_mtok"], value["output_per_mtok"], "operator")
+        table[model] = make(model, value["input_per_mtok"], value["output_per_mtok"], "operator")
     return table
 
 
@@ -131,8 +164,24 @@ def estimate(
         return None  # never reached the provider
     price = table.get(model) if model else None
     if price is not None and (output.tokens_in is not None or output.tokens_out is not None):
-        return round(price.cost(output.tokens_in, output.tokens_out), 6)
+        read = write = 0
+        if output.agent_id in CACHE_REPORTED_SEPARATELY:
+            meta = (output.payload or {}).get("provider_meta") or {}
+            read, write = (
+                _count(meta.get("cached_tokens")),
+                _count(meta.get("cache_creation_tokens")),
+            )
+        return round(
+            price.cost(output.tokens_in, output.tokens_out, cache_read=read, cache_write=write), 6
+        )
     return flat.get(output.agent_id)
+
+
+def _count(value: Any) -> int:
+    try:
+        return max(int(value), 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def apply(session: Session, run: AnalysisRun) -> None:
