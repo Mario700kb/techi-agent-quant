@@ -244,3 +244,26 @@ def test_the_api_image_never_ships_the_research_engine() -> None:
     ).exists()
     engine_image = (REPO / "docker" / "research-engine" / "Dockerfile").read_text()
     assert "USER 10001:10001" in engine_image and "research_engine.runner" in engine_image
+
+
+@pytest.mark.skipif(not os.environ.get("TECHI_RESEARCH_ENGINE_IMAGE"),
+                    reason="set TECHI_RESEARCH_ENGINE_IMAGE=sha256:<digest> to run the job in the container")  # fmt: skip
+def test_a_container_run_through_the_queue_writes_a_valid_evidence_bundle(tmp_path: Path) -> None:
+    from maq_api.research import evidence
+
+    i = inputs(simple=True)
+    db = Database(f"sqlite:///{tmp_path / 'q.db'}")
+    db.upgrade()
+    with db.session() as s:
+        jobs.submit(s, i["job"], operator_id=None)
+    image = os.environ["TECHI_RESEARCH_ENGINE_IMAGE"]
+    assert broker.run_next(db, store_for(tmp_path, i), "engine-1", image=image, execute_now=True,
+                           out=lambda _: None, evidence_dir=tmp_path / "evidence") == 0  # fmt: skip
+    (bundle,) = (tmp_path / "evidence").glob("*.zip")
+    manifest = evidence.validate(bundle.read_bytes())
+    assert (
+        bundle.stem == manifest.evidence_id
+        and manifest.engine.image == image
+        and manifest.metrics.trades == 181
+    )
+    db.dispose()

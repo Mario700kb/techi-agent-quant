@@ -104,8 +104,29 @@ def execute(
     return dict(document)
 
 
+def write_evidence(job_raw: dict[str, Any], document: dict[str, Any], store: Path, image: str,
+                   evidence_dir: Path, authorization: str) -> Path:  # fmt: skip
+    """IRE-5: seal the container run as a techi-research-evidence/1 bundle named by its evidence id."""
+    from maq_api.factory.spec import load as load_strategy
+    from maq_api.research import evidence
+
+    spec = jobs.parse_spec(job_raw)
+    assert isinstance(spec, jobs.BacktestJob)
+    strategy = load_strategy(
+        json.loads((store / "strategies" / f"{spec.strategy_version}.json").read_bytes())
+    )
+    bundle = evidence.build_docker_bundle(job_raw, document, image=image, instrument=strategy.instrument,
+                                          timeframe=strategy.timeframe, authorization=authorization)  # fmt: skip
+    manifest = evidence.validate(bundle)
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    target = evidence_dir / f"{manifest.evidence_id}.zip"
+    target.write_bytes(bundle)
+    return target
+
+
 def run_next(database: Database, store: Path, worker: str, *, image: str | None, execute_now: bool,
-             out: Callable[[str], None] = print, run: Runner = _run) -> int:  # fmt: skip
+             out: Callable[[str], None] = print, run: Runner = _run, evidence_dir: Path | None = None,
+             authorization: str = "synthetic") -> int:  # fmt: skip
     if not execute_now:
         with database.session() as session:
             from sqlalchemy import select
@@ -125,7 +146,7 @@ def run_next(database: Database, store: Path, worker: str, *, image: str | None,
         if leased is None:
             out("no job to lease")
             return 0
-        job_id, spec = leased.id, jobs.parse_spec(leased.spec)
+        job_id, job_raw, spec = leased.id, dict(leased.spec), jobs.parse_spec(leased.spec)
     assert isinstance(spec, jobs.BacktestJob)
     try:
         document = execute(spec, store, image=image, run=run)
@@ -141,6 +162,11 @@ def run_next(database: Database, store: Path, worker: str, *, image: str | None,
                 result=document["result"],
             )
             out(f"job {job_id} succeeded: {document['result_sha256'][:12]}")
+            if evidence_dir is not None and image is not None:  # evidence only from a container run
+                bundle = write_evidence(
+                    job_raw, document, store, image, evidence_dir, authorization
+                )
+                out(f"evidence {bundle.name}")
             return 0
         jobs.fail(
             session, job_id, worker, reason=f"{document.get('error')}: {document.get('detail', '')}"
@@ -158,11 +184,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument("--image")
     mode.add_argument("--in-process", action="store_true")
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument(
+        "--evidence-dir",
+        type=Path,
+        help="write a techi-research-evidence/1 bundle (container runs)",
+    )
+    parser.add_argument(
+        "--authorization", choices=("synthetic", "authorized_dev"), default="synthetic"
+    )
     args = parser.parse_args(argv)
     database = Database(args.database_url)
     try:
         return run_next(database, args.store, args.worker, image=None if args.in_process else args.image,
-                        execute_now=args.execute)  # fmt: skip
+                        execute_now=args.execute, evidence_dir=args.evidence_dir,
+                        authorization=args.authorization)  # fmt: skip
     finally:
         database.dispose()
 

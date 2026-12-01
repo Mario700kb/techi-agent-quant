@@ -144,6 +144,7 @@ def run_backtest(
     stamps += [when for when, _ in result.equity]
     if any(_when(s) >= job.window.end for s in stamps if s):
         raise RunError("result_outside_window")
+    trades = [_trade_row(i, t) for i, t in enumerate(result.trades)]
     return {
         "format": RESULT_FORMAT,
         "job_sha256": jobs.spec_sha256(job),
@@ -164,7 +165,20 @@ def run_backtest(
         "skipped": dict(sorted(result.skipped.items())),
         "result_digest": result.digest(),
         "engine_sha256": engine_source_sha256(),
+        "trades_sha256": sha256(canonical(trades)),
+        "trade_list": trades,
     }
+
+
+def _trade_row(index: int, trade: engine.Trade) -> dict[str, Any]:
+    """One trade in the evidence trade schema (techi-research-evidence/1 trades.csv columns)."""
+    return {
+        "trade_id": index + 1, "side": trade.side, "entry_time": trade.entry_time,
+        "entry_price": trade.entry_price, "exit_time": trade.exit_time, "exit_price": trade.exit_price,
+        "volume": trade.volume, "stop": trade.stop, "target": trade.target, "entry_reason": f"entry_{trade.side}",
+        "exit_reason": trade.reason, "gross": round(trade.gross, 6), "commission": round(trade.commission, 6),
+        "swap": round(trade.swap, 6), "net": round(trade.net, 6),
+    }  # fmt: skip
 
 
 def result_sha256(result: dict[str, Any]) -> str:

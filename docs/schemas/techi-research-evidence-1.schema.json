@@ -1,0 +1,508 @@
+{
+  "$defs": {
+    "Dataset": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "enum": [
+            "synthetic",
+            "authorized_dev"
+          ],
+          "title": "Authorization",
+          "type": "string"
+        },
+        "instrument": {
+          "pattern": "^[A-Z0-9._]{3,16}$",
+          "title": "Instrument",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "timeframe": {
+          "pattern": "^(M1|M5|M15|M30|H1|H4|D1)$",
+          "title": "Timeframe",
+          "type": "string"
+        },
+        "window_end": {
+          "format": "date-time",
+          "title": "Window End",
+          "type": "string"
+        },
+        "window_start": {
+          "format": "date-time",
+          "title": "Window Start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "instrument",
+        "timeframe",
+        "window_start",
+        "window_end",
+        "authorization"
+      ],
+      "title": "Dataset",
+      "type": "object"
+    },
+    "Eligibility": {
+      "additionalProperties": false,
+      "properties": {
+        "equivalent_to": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 0,
+          "title": "Equivalent To",
+          "type": "array"
+        },
+        "limitations": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Limitations",
+          "type": "array"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "research_trial",
+            "native_reference",
+            "not_eligible"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "reasons",
+        "limitations"
+      ],
+      "title": "Eligibility",
+      "type": "object"
+    },
+    "Engine": {
+      "additionalProperties": false,
+      "properties": {
+        "engine_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Engine Sha256"
+        },
+        "ex5_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ex5 Sha256"
+        },
+        "image": {
+          "anyOf": [
+            {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Image"
+        },
+        "kind": {
+          "enum": [
+            "techi_research_engine",
+            "mt5_strategy_tester"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "terminal_build": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Terminal Build"
+        },
+        "tester_model": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tester Model"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Engine",
+      "type": "object"
+    },
+    "FileEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "minimum": 0,
+          "title": "Bytes",
+          "type": "integer"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "bytes"
+      ],
+      "title": "FileEntry",
+      "type": "object"
+    },
+    "Identity": {
+      "additionalProperties": false,
+      "properties": {
+        "config_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Config Sha256",
+          "type": "string"
+        },
+        "cost_model_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Model Sha256"
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "job_spec_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Spec Sha256"
+        },
+        "nonce": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{16,128}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Nonce"
+        },
+        "package_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Package Id"
+        },
+        "strategy_version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Strategy Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "strategy_version",
+        "config_sha256",
+        "generated_at"
+      ],
+      "title": "Identity",
+      "type": "object"
+    },
+    "Metrics": {
+      "additionalProperties": false,
+      "properties": {
+        "commission": {
+          "title": "Commission",
+          "type": "number"
+        },
+        "entry_reasons": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Entry Reasons",
+          "type": "object"
+        },
+        "exit_reasons": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Exit Reasons",
+          "type": "object"
+        },
+        "expectancy": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expectancy"
+        },
+        "gross": {
+          "title": "Gross",
+          "type": "number"
+        },
+        "gross_loss": {
+          "title": "Gross Loss",
+          "type": "number"
+        },
+        "gross_profit": {
+          "title": "Gross Profit",
+          "type": "number"
+        },
+        "losses": {
+          "minimum": 0,
+          "title": "Losses",
+          "type": "integer"
+        },
+        "mae_mean": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mae Mean"
+        },
+        "max_drawdown": {
+          "title": "Max Drawdown",
+          "type": "number"
+        },
+        "mfe_mean": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Mfe Mean"
+        },
+        "net": {
+          "title": "Net",
+          "type": "number"
+        },
+        "profit_factor": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Profit Factor"
+        },
+        "slippage_cost": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Slippage Cost"
+        },
+        "spread_cost": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Spread Cost"
+        },
+        "swap": {
+          "title": "Swap",
+          "type": "number"
+        },
+        "trades": {
+          "minimum": 0,
+          "title": "Trades",
+          "type": "integer"
+        },
+        "win_rate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Win Rate"
+        },
+        "wins": {
+          "minimum": 0,
+          "title": "Wins",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "trades",
+        "wins",
+        "losses",
+        "gross",
+        "net",
+        "commission",
+        "swap",
+        "spread_cost",
+        "slippage_cost",
+        "gross_profit",
+        "gross_loss",
+        "profit_factor",
+        "expectancy",
+        "win_rate",
+        "max_drawdown",
+        "mfe_mean",
+        "mae_mean",
+        "exit_reasons",
+        "entry_reasons"
+      ],
+      "title": "Metrics",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "dataset": {
+      "$ref": "#/$defs/Dataset"
+    },
+    "duplicate_key": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Duplicate Key",
+      "type": "string"
+    },
+    "eligibility": {
+      "$ref": "#/$defs/Eligibility"
+    },
+    "engine": {
+      "$ref": "#/$defs/Engine"
+    },
+    "evidence_id": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Evidence Id",
+      "type": "string"
+    },
+    "files": {
+      "additionalProperties": {
+        "$ref": "#/$defs/FileEntry"
+      },
+      "title": "Files",
+      "type": "object"
+    },
+    "format": {
+      "const": "techi-research-evidence/1",
+      "title": "Format",
+      "type": "string"
+    },
+    "holdout_boundary": {
+      "format": "date-time",
+      "title": "Holdout Boundary",
+      "type": "string"
+    },
+    "identity": {
+      "$ref": "#/$defs/Identity"
+    },
+    "metrics": {
+      "$ref": "#/$defs/Metrics"
+    },
+    "source": {
+      "enum": [
+        "docker_engine",
+        "mt5_native_tester"
+      ],
+      "title": "Source",
+      "type": "string"
+    }
+  },
+  "required": [
+    "format",
+    "evidence_id",
+    "source",
+    "identity",
+    "engine",
+    "dataset",
+    "holdout_boundary",
+    "metrics",
+    "eligibility",
+    "duplicate_key",
+    "files"
+  ],
+  "title": "Manifest",
+  "type": "object"
+}

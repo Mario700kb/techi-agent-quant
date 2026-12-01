@@ -473,11 +473,13 @@
           "name": "IRE-3 ea-build job on the EA lab image + EX5 allow-list"
         },
         {
-          "name": "IRE-4 manual Windows test package builder, checker, PowerShell 5.1 collector"
+          "name": "IRE-4 manual Windows test package builder, checker, PowerShell 5.1 collector",
+          "next": true
         },
         {
           "name": "IRE-5 techi-research-evidence/1 spec for the A4 importer",
-          "next": true
+          "status": "DONE_DEV",
+          "evidence": "2026-12-01: maq_api.research.evidence (techi-research-evidence/1: docker_engine and mt5_native_tester, never equivalent), JSON schema docs/schemas/techi-research-evidence-1.schema.json, broker --evidence-dir; fixture bundles pass and every section 5.3 negative test is refused (tampered file, reused nonce, unknown EX5, ini reaching the hold-out, DEMO key / auth.json, backslash names); container run through the queue writes a valid bundle"
         },
         {
           "name": "IRE-6 optional Wine Strategy Tester spike (non-production)"

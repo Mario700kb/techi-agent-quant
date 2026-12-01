@@ -599,7 +599,11 @@ code reads, add it to the schema too.
   sanitized `services.response_diagnostics` entry is kept (digits masked, bounded ring), never the answer text.
 - IRE-2 `maq_api.research.jobs`: job specs are closed typed DATA (no command / shell / path field), every
   reference a sha256, and any window ending after 2026-08-10T00:00Z is refused. `research_jobs` (0019, dev line) is
-  never deleted; only the leasing worker finishes a job. Nothing executes jobs yet (IRE-1).
+  never deleted; only the leasing worker finishes a job.
+- IRE-1 `research_engine/` (engine/backtest/protocol + runner + broker; image `docker/research-engine`, never in the
+  API image): the runner enforces the boundary at job, dataset (whole dataset refused if any bar >= boundary),
+  warm-up, execution and result. IRE-5 `maq_api.research.evidence` (`techi-research-evidence/1`): docker and native
+  sources are never equivalent; validate before storing; never invent unsupported metrics (empty = not reported).
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

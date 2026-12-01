@@ -177,9 +177,20 @@ A1 required implementation, in order:
 >     protected window. Reproducing them needs an operator decision under OD-07; IRE-1 acceptance therefore rests on
 >     the pinned synthetic digest.
 >
-> **Next executable phase: IRE-5**, the `techi-research-evidence/1` specification for the A4 importer: a
-> specification, fixtures and the negative tests of §5.3. Code only, with no data, no Windows and no lab image.
-> IRE-3 needs the EA lab image (MetaEditor 6328) available on the build host.
+> **IRE-5 implemented on development (2026-12-01):**
+>
+> - `techi-research-evidence/1` ([format](architecture/RESEARCH_EVIDENCE_FORMAT.md),
+>   `maq_api.research.evidence`, JSON schema in `docs/schemas/`) has two sources that are never equivalent:
+>   Docker engine and native MT5 tester.
+> - The bundle carries identity and provenance, engine and configuration hashes, the dataset and its window, the
+>   trade-level schema and metrics, eligibility and limitations.
+> - Integrity: evidence id, per-file sha256 and a duplicate key.
+> - Every §5.3 negative test is refused.
+> - The broker writes a validated bundle for container runs.
+>
+> **Next executable phase: IRE-4**, the manual Windows package builder and checker and the PowerShell 5.1 collector
+> that seals native bundles in this format. It is code only, with no Windows run. IRE-3 needs the EA lab image
+> (MetaEditor 6328) on the build host; IRE-7 is one manual native run by the operator.
 
 
 Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture decision (OD-20). Design:
