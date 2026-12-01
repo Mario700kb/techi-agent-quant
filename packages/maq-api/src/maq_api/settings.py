@@ -180,6 +180,22 @@ def normalize_host(value: str) -> str:
     return host
 
 
+AI_AGENTS: frozenset[str] = frozenset({"gpt", "claude", "gemini", "deepseek"})
+
+
+def parse_compact_providers(value: str | None) -> frozenset[str] | None:
+    """``claude,gemini,deepseek`` -> that set; unset or blank -> None (the global switch applies)."""
+    if value is None or not value.strip():
+        return None
+    names = frozenset(part.strip().lower() for part in value.split(",") if part.strip())
+    unknown = sorted(names - AI_AGENTS)
+    if unknown:
+        raise SettingsError(
+            f"MAQ_API_AI_COMPACT_PROVIDERS: unknown agent(s) {unknown}; use {sorted(AI_AGENTS)}"
+        )
+    return names
+
+
 def normalize_origin(value: str, key: str) -> str:
     """``scheme://host[:port]`` with no path, query or credentials."""
     parts = urlsplit(value.strip())
@@ -282,6 +298,9 @@ class ApiSettings:
     # A7 experimental request formats (off: requests byte-identical to the shipped builder)
     ai_compact_context: bool = False
     ai_prompt_cache: bool = False
+    # MAQ_API_AI_COMPACT_PROVIDERS="claude,gemini,deepseek": compact context per agent (overrides the global switch);
+    # unset or empty keeps the global MAQ_API_AI_COMPACT_CONTEXT behaviour.
+    ai_compact_providers: frozenset[str] | None = None
     # MAQ_API_DATABASE_URL or its _FILE was set (False: the SQLite default is in use).
     database_url_configured: bool = False
     db_connect_timeout: int = 5
@@ -310,7 +329,9 @@ class ApiSettings:
         host = (parts.hostname or "").lower()
         # https everywhere; plain http only on "localhost" (a secure context for WebAuthn), which is what the local
         # development environment uses. Production origins are https by construction (behind the proxy).
-        if not host or (parts.scheme != "https" and not (parts.scheme == "http" and host == "localhost")):
+        if not host or (
+            parts.scheme != "https" and not (parts.scheme == "http" and host == "localhost")
+        ):
             return None
         try:
             ipaddress.ip_address(host)
@@ -477,6 +498,7 @@ class ApiSettings:
             ),
             ai_compact_context=env.get("MAQ_API_AI_COMPACT_CONTEXT") == "1",
             ai_prompt_cache=env.get("MAQ_API_AI_PROMPT_CACHE") == "1",
+            ai_compact_providers=parse_compact_providers(env.get("MAQ_API_AI_COMPACT_PROVIDERS")),
             database_url_configured=database.value is not None,
             db_connect_timeout=_int(env, "MAQ_API_DB_CONNECT_TIMEOUT", 5, 1, 60),
             db_pool_timeout=_int(env, "MAQ_API_DB_POOL_TIMEOUT", 10, 1, 60),

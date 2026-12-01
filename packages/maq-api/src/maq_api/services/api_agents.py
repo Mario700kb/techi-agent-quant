@@ -76,6 +76,16 @@ class ProviderOutputError(RuntimeError):
         self.usage = usage
 
 
+class MalformedResponseError(ProviderOutputError):
+    """The provider answered, but the text is not a parseable signal. ``diagnostics``: the bounded, sanitized
+    description of the answer (``services.response_diagnostics``); the message never carries the answer itself."""
+
+    def __init__(self, message: str, *, usage: dict[str, int] | None = None,
+                 diagnostics: dict[str, Any] | None = None) -> None:  # fmt: skip
+        super().__init__(message, usage=usage)
+        self.diagnostics = diagnostics
+
+
 def _usage(prompt: Any, completion: Any) -> dict[str, int]:
     return {"prompt_tokens": int(prompt or 0), "completion_tokens": int(completion or 0)}
 
@@ -396,9 +406,11 @@ class ApiSignalAgent:
                  parse: Callable[[str], dict[str, Any]]) -> None:  # fmt: skip
         self.name = name
         self.model = account.model
+        self.provider = account.provider
         self.ai_account_id = account.id
         self.provider_label = provider_label
         self.last_usage: dict[str, int] | None = None
+        self.last_diagnostics: dict[str, Any] | None = None
         self._complete, self._system = complete, system_prompt
         self._prompt_for, self._parse = prompt_for, parse
 
@@ -409,7 +421,21 @@ class ApiSignalAgent:
             self.last_usage = error.usage
             raise
         self.model, self.last_usage = call.model, call.usage
-        signal = self._parse(call.text)
+        try:
+            signal = self._parse(call.text)
+        except (
+            ValueError
+        ) as error:  # billed, unusable: describe it without keeping the answer; never retried
+            from maq_api.services import response_diagnostics
+
+            meta = call.meta or {}
+            self.last_diagnostics = response_diagnostics.describe(
+                text=call.text, error=error, provider=self.provider, model=call.model,
+                finish_reason=meta.get("finish_reason"), tokens_out=(call.usage or {}).get("completion_tokens"),
+            )  # fmt: skip
+            reason = self.last_diagnostics["parser_error"]
+            raise MalformedResponseError(f"malformed answer ({type(error).__name__}): {reason}",
+                                         usage=call.usage, diagnostics=self.last_diagnostics) from error  # fmt: skip
         signal["model"] = self.name
         if call.meta:  # kept in AgentOutput.payload (no schema change, after validation)
             signal["provider_meta"] = dict(call.meta)

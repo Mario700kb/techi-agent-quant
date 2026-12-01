@@ -134,3 +134,11 @@ def get_learning_evidence(db: Db, response: Response, engine: Engine = "mt5") ->
 
     response.headers["Cache-Control"] = "no-store"
     return learning.ingest(ai_diagnostics.evidence(db, engine=engine))
+
+
+@router.get("/ai-diagnostics/malformed")
+def malformed_responses(db: Db) -> dict[str, Any]:
+    """Sanitized diagnostics of unparseable AI answers (bounded ring; no answer text, digits masked)."""
+    from maq_api.services import response_diagnostics
+
+    return response_diagnostics.recent(db)

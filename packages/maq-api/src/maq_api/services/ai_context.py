@@ -26,13 +26,28 @@ SCHEMA_INTRO: Final = "\n\nReturn a JSON object that matches this schema exactly
 
 @dataclass(frozen=True)
 class RequestFormat:
+    """``compact_providers`` (2026-12-01): when set, compact context applies to exactly these agents and
+    ``compact_context`` is ignored; when None (the default, and the earlier behaviour) ``compact_context`` applies
+    to every agent. GPT stays standard in the operator's target configuration (its answers broke under compact)."""
+
     compact_context: bool = False
     prompt_cache: bool = False
+    compact_providers: frozenset[str] | None = None
+
+    def for_agent(self, agent: str) -> RequestFormat:
+        """The effective format of one agent's requests."""
+        if self.compact_providers is None:
+            return RequestFormat(self.compact_context, self.prompt_cache)
+        return RequestFormat(agent in self.compact_providers, self.prompt_cache)
 
     @property
     def label(self) -> dict[str, Any]:
-        return {"context": "compact" if self.compact_context else "standard",
-                "prompt_cache": self.prompt_cache}  # fmt: skip
+        out: dict[str, Any] = {"context": "compact" if self.compact_context else "standard",
+                               "prompt_cache": self.prompt_cache}  # fmt: skip
+        if self.compact_providers is not None:
+            out["context"] = "per_provider"
+            out["compact_providers"] = sorted(self.compact_providers)
+        return out
 
 
 STANDARD: Final = RequestFormat()

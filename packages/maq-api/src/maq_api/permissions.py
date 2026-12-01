@@ -174,6 +174,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", f"{API}/auth/recovery-codes"): _M,
     # OD-36 A: passkeys of the signed-in operator (register / revoke need a fresh password + TOTP)
     ("GET", f"{API}/auth/passkeys"): _R,
+    ("GET", f"{API}/ai-diagnostics/malformed"): _R,
     ("POST", f"{API}/auth/passkeys/register/options"): _M,
     ("POST", f"{API}/auth/passkeys/register"): _M,
     ("PUT", f"{API}/auth/passkeys/{{passkey_id}}"): _M,

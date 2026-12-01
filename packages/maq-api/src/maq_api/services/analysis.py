@@ -1088,6 +1088,7 @@ class AnalysisService:
         runs: list[dict[str, Any]] = []
         calls: list[dict[str, Any]] = []
         usage: dict[str, dict[str, int]] = {}
+        malformed: list[dict[str, Any]] = []  # sanitized diagnostics of unparseable answers (A7)
         progress = dict.fromkeys(agent_ids, "pending")
         called: set[str] = set()
         for agent in agents:
@@ -1125,6 +1126,8 @@ class AnalysisService:
             })  # fmt: skip
             if getattr(agent, "last_usage", None):
                 usage[agent.name] = dict(agent.last_usage)  # type: ignore[attr-defined]
+            if paid and getattr(agent, "last_diagnostics", None):
+                malformed.append(dict(agent.last_diagnostics))  # type: ignore[attr-defined]
             progress[agent.name] = (
                 "done" if status == "ok" else ("timeout" if status == "timeout" else "failed")
             )
@@ -1156,6 +1159,11 @@ class AnalysisService:
                     output.tokens_out = tokens.get("completion_tokens")
             if paid:  # tokens x the model's list price (ai_costs); simulated runs cost nothing
                 ai_costs.apply(session, run)
+            # sanitized diagnostics of unparseable answers: bounded ring, operator-only read
+            for entry in malformed:
+                from maq_api.services import response_diagnostics
+
+                response_diagnostics.remember(session, {**entry, "request_id": request_id})
             session.add(run)
             session.flush()
             request.run_id = run.id
@@ -1319,7 +1327,8 @@ class AnalysisService:
             shipped, schema = loader.load_system_prompt(), loader.load_output_schema()
             live = self.live_profile().system_prompts() or {}
             agents = [str(c.get("agent")) for c in calls if isinstance(c, dict) and c.get("agent")]
-            prompts = {a: ai_context.build(live.get(a, shipped), schema, self.request_format)[0]
+            prompts = {a: ai_context.build(live.get(a, shipped), schema,
+                                           self.request_format.for_agent(a))[0]
                        for a in agents}  # fmt: skip
         except Exception:  # the record is best effort; it never blocks or changes a run
             log.exception("could not hash the prompts of the decision snapshot")
@@ -1327,6 +1336,10 @@ class AnalysisService:
         record = decision_snapshot.record(market.snapshot, prompts=prompts, schema=schema)
         if record is not None:
             record["request_format"] = self.request_format.label
+            # the effective format of every agent of this run (per-provider compact context, 2026-12-01)
+            record["request_format_by_agent"] = {
+                a: self.request_format.for_agent(a).label for a in prompts
+            }
         return record
 
     def _progress(self, request_id: str, progress: dict[str, str]) -> None:
@@ -1572,14 +1585,15 @@ def build_provider_agents(
         system_prompt = prompts.get(name, shipped_prompt)
         if name in accounts:
             account = accounts[name]
-            prompt_for: Callable[[dict[str, Any]], str] = lambda snapshot: build_prompt(snapshot, schema)  # noqa: E731
-            if request_format.compact_context:  # A7 experimental, off by default
-                system_prompt, prompt_for = ai_context.build(system_prompt, schema, request_format)
+            prompt_for: Callable[[dict[str, Any]], str] = lambda snapshot: build_prompt(snapshot, schema)  # noqa: E731  # fmt: skip
+            effective = request_format.for_agent(name)  # per-provider compact context (2026-12-01)
+            if effective.compact_context:  # A7 experimental, off by default
+                system_prompt, prompt_for = ai_context.build(system_prompt, schema, effective)
             agents.append(api_agents.ApiSignalAgent(
                 name=name, account=account,
                 provider_label=f"{ai_providers.PROVIDERS[name].label} API",
                 complete=api_agents.completion_for(account, deepseek,
-                                                   prompt_cache=request_format.prompt_cache),
+                                                   prompt_cache=effective.prompt_cache),
                 system_prompt=system_prompt, prompt_for=prompt_for, parse=parse,
             ))  # fmt: skip
         elif name in ("gpt", "claude", "gemini"):

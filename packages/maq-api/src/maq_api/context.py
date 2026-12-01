@@ -171,7 +171,8 @@ class AppContext:
             agent_factory=agent_factory, on_change=context.bump,
             provider_timeouts=settings.provider_timeouts, build_info=context.build.as_dict,
             secret_store=lambda: context.auth.store(), binance=context.binance,
-            request_format=RequestFormat(settings.ai_compact_context, settings.ai_prompt_cache),
+            request_format=RequestFormat(settings.ai_compact_context, settings.ai_prompt_cache,
+                                         settings.ai_compact_providers),
         )  # fmt: skip
         return context
 
