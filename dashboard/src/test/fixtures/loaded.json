@@ -9734,6 +9734,65 @@
     "trading_decision": null,
     "warnings": null
   },
+  "terminals": {
+    "central_exposure": {
+      "by_symbol": {},
+      "complete": false
+    },
+    "execution": "read only: no route here can place, change or close an order",
+    "routing": {
+      "implicit_refusal": "terminal_unbound",
+      "implicit_route": null,
+      "installed": [
+        "primary"
+      ],
+      "rules": [
+        "explicit terminal once more than one is installed",
+        "no cross-account routes",
+        "verified DEMO identity required",
+        "REAL prohibited",
+        "EA routes carry a magic number"
+      ]
+    },
+    "terminals": [
+      {
+        "binding": null,
+        "exposure": null,
+        "health": {
+          "checked_at": "2026-12-01T16:40:07.364947+00:00",
+          "connection": "connected",
+          "last_ok_at": "2026-12-01T16:40:07.364947+00:00",
+          "latency_ms": 1.8085830379277468
+        },
+        "identity": {
+          "detail": "no active account is bound to the terminal",
+          "status": "unbound"
+        },
+        "installed": true,
+        "label": "AI Quant MT5 gateway",
+        "role": "ai_quant",
+        "terminal_id": "primary"
+      },
+      {
+        "binding": null,
+        "exposure": null,
+        "health": {
+          "checked_at": null,
+          "connection": null,
+          "last_ok_at": null,
+          "latency_ms": null
+        },
+        "identity": {
+          "detail": "the terminal is declared, not installed",
+          "status": "not_installed"
+        },
+        "installed": false,
+        "label": "EA scalping MT5 terminal (planned)",
+        "role": "ea_scalping",
+        "terminal_id": "ea-scalping"
+      }
+    ]
+  },
   "timeframes/analysed": [
     "M15",
     "M5"

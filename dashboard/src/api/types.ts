@@ -2641,3 +2641,22 @@ export interface ResearchWriteResult {
   package_id?: string;
   [key: string]: unknown;
 }
+
+// Multi-terminal view (GET /terminals; read only)
+export interface TerminalView {
+  terminal_id: string;
+  role: "ai_quant" | "ea_scalping";
+  label: string;
+  installed: boolean;
+  binding: { terminal_id: string; account_id: string; server: string; login_masked: string | null; account_kind: string | null } | null;
+  identity: { status: "verified" | "mismatch" | "unobserved" | "unbound" | "not_installed" | "rejected"; detail: string };
+  health: { connection: string | null; checked_at: string | null; last_ok_at: string | null; latency_ms: number | null };
+  exposure: { positions: number; magics: number[]; by_symbol: Record<string, { long: number; short: number; floating: number }> } | null;
+}
+
+export interface TerminalsView {
+  terminals: TerminalView[];
+  central_exposure: { complete: boolean; by_symbol: Record<string, { long: number; short: number; floating: number }> };
+  routing: { installed: string[]; implicit_route: string | null; implicit_refusal: string | null; rules: string[] };
+  execution: string;
+}

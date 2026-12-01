@@ -53,6 +53,9 @@ from maq_api.routes import (
     trading,
 )
 from maq_api.routes import research as research_routes
+from maq_api.routes import (
+    terminals as terminals_routes,
+)
 from maq_api.routes.deps import authorize
 from maq_api.security.auth import AuthError
 from maq_api.services.analysis import AgentFactory
@@ -405,6 +408,7 @@ def create_app(
         scheduler.router,
         research_evidence.router,
         research.router,
+        terminals_routes.router,
     ):
         _release_connection_before_serialization(router)
         app.include_router(router, prefix=API_PREFIX)

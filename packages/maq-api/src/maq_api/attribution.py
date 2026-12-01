@@ -85,10 +85,10 @@ class Attribution:
 
 
 def mask_login(login: str | int | None) -> str | None:
-    if login is None or str(login) == "":
-        return None
-    text = str(login)
-    return "*" * max(len(text) - 3, 0) + text[-3:]
+    """The one masking of the platform (``redaction.mask_login``): identities compare exactly."""
+    from maq_api.redaction import mask_login as canonical
+
+    return canonical(login)
 
 
 # ---------------------------------------------------------------------------- resolvers over existing rows

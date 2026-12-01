@@ -9,6 +9,7 @@ import { Badge, Card, DataTable, EmptyState, Grid, KeyValue, Money, Notice, Page
 import { DASH, formatDuration, formatLatency, formatNumber, formatPercent, linkSecurityLabel, titleCase } from "../lib/format";
 import { GatewayDiagnosticsCard } from "./Health";
 import { DealsCard, PositionsCard, SpecsCard } from "./Trading";
+import { TerminalsCard } from "../components/Terminals";
 
 /** MT5: the DEMO account behind the TECHI gateway (MT5 under Wine on the server) — read-only. */
 export function Mt5Page() {
@@ -45,6 +46,7 @@ export function Mt5Page() {
               <AccountTiles b={b} />
               <Grid className="lg:grid-cols-2">
                 <TerminalCard b={b} />
+                <TerminalsCard />
                 <GatewayDiagnosticsCard />
               </Grid>
             </>
