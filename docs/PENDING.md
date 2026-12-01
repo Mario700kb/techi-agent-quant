@@ -154,9 +154,15 @@ A1 required implementation, in order:
 | Maintenance | Backup prune; log retention; next base-image bump (`BASE`, ≥ 2026-12-01, 7-day rule); release signing stays deferred while LAN-only (`B-2`); map the H2 findings H2-F01..F16 (`H2`) | Records exist | Grype gate on the base bump |
 | Home access path (M-28) | Per OD-35; owner: operator (router change) | The edge allowlist identifies individual clients (M-28 acceptance) | Access test from one client |
 | NPM client address (M-28, found 2026-11-30) | Stop NPM honouring a client-sent `X-Real-IP` on the `quant.techi.com.al` proxy host (OD-35 record); owner: operator (NPM change) | A probe with `X-Real-IP: 198.51.100.8` is logged with the real client or router address | One header probe |
-| Passkey sign-in (OD-36 A) | **Implemented on development** (PASSKEY_DESIGN §8–9); release candidate A7 RC7 prepared | Manual device acceptance (RELEASE_STATUS §6e) passes after an approved deployment | Done: 80 passkey tests (SQLite + PostgreSQL 18.7), dashboard tests |
+| Passkey sign-in (OD-36 A) | **Done**: RC8 in production, accepted on a real device 2026-12-01 (AQ #23 closed) | Met | Met |
 
 ### A3 Integrated Research Engine
+
+> **Next executable task (2026-12-01): IRE-2.** The `research_jobs` queue and the job-spec schema with hold-out refusal:
+> code and negative unit tests only (hold-out job, unknown job type, free-form command field). No market data, no
+> new host and no OD-09 placement needed; DEV workflow, CRITICAL QA (hold-out boundary). It needs the operator's A3
+> implementation approval. IRE-1 (`research-engine` image reproducing recorded trial digests) follows.
+
 
 Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture decision (OD-20). Design:
 [architecture/INTEGRATED_RESEARCH_ENGINE.md](architecture/INTEGRATED_RESEARCH_ENGINE.md).

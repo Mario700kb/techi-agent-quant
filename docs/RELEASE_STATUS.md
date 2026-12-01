@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-11-30 (A7 RC8 passkey tap fix deployed 23:39 UTC with techi-deploy).
+Last updated 2026-12-01 (A7 RC8 running; compact context epoch E2 active since 00:51 UTC, configuration only).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -601,6 +601,37 @@ OD-26 approved UI-1 development, release preparation and the controlled deployme
     PostgreSQL, MT5 and the proxy are untouched.
   - **Deployment after approval:** load the archive and check its checksum, then
     `techi-deploy apply --label a7-rc8 --api-image sha256:6c563fe7… --execute`, then `techi-deploy observe`.
+
+## 6f. A7 AI cost optimization: configuration epochs (2026-12-01)
+
+Operator approvals 2026-12-01. Configuration only, through `techi-deploy`: no image rebuild, only the API container
+recreated. PostgreSQL and MT5 were never restarted. Models, analysis frequency, fusion, scheduler, risk parameters
+and locks are unchanged; hard spending limits stay OFF.
+
+- **Prerequisite (host compose):** `compose.onprem.yaml` maps `MAQ_API_AI_PROMPT_CACHE` / `MAQ_API_AI_COMPACT_CONTEXT`
+  from `TECHI_AI_PROMPT_CACHE` / `TECHI_AI_COMPACT_CONTEXT`, both default 0. Installed with a rendered diff of two
+  `"0"` lines; previous file kept as `compose.onprem.yaml.pre-a7-cache`.
+
+| Epoch | From (UTC) | Flags | Evidence |
+|---|---|---|---|
+| E0 standard | until 2026-12-01 00:22:58 | cache 0, compact 0 | Baseline over 24 h (ok calls): Claude 8 353 in / 7.5 s / $0.0257; Gemini 8 978 / 13.9 s / $0.0353; DeepSeek 6 875 / 4.7 s / $0.0027 (640 cached automatically); GPT 6 676 / 8.2 s / $0.0011 |
+| E1 prompt cache | 00:22:58 (`a7-cache`, backup `20261201T002259Z`) | cache 1 | One operator-run analysis (00:47): 4/4 valid; Claude wrote 992 tokens to the cache, read 0. The 5-minute cache never meets the next run (median gap 30 min). Gemini reported no implicit cache. |
+| E2 compact context | 00:51:28 (`a7-compact`, backup `20261201T005129Z`) | cache 0, compact 1 (all four agents, operator choice) | Measured on normal scheduled analyses; telemetry is collected without blocking other work |
+
+- **Epoch record:** every run stores `provenance.decision_snapshot.request_format` (`context`, `prompt_cache`).
+- **Rollback per flag:** `techi-deploy apply --label a7-compact-rollback --set TECHI_AI_COMPACT_CONTEXT=0 --execute`.
+  The previous env files are kept as `techi.env.pre-a7-cache` and `techi.env.pre-a7-compact`.
+- **Cost accounting fix (development, 41a5614; ships with the next planned release):** Anthropic reports cache
+  tokens outside `input_tokens`. The E1 call was therefore estimated without its 992-token write (understated by
+  $0.0025). Estimates now add cache writes (1.25× input, $2.50 / MTok for Sonnet 5.5) and reads (listed cache price).
+  OpenAI, DeepSeek and Gemini count cached tokens inside prompt tokens and stay an upper bound. Five targeted tests.
+- **Offline cache-TTL economics** (175 real runs, 7 days, median gap 30 min):
+  - 5-minute TTL: 3 % of runs would read the cache, so it costs about +21 % on the cached prefix.
+  - 1-hour TTL (write 2× input, read $0.10): 91 % would read, saving about 77 % of the prefix cost. That is about
+    $0.0015–0.0027 per run, $1–2 a month for Claude.
+  - Positive but small. A code option for the next release, not a priority.
+- **Remaining options (not done):** a per-provider compact switch and the 1-hour Claude TTL, both for the next
+  release.
 
 ## 7. CI status
 

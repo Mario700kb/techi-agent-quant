@@ -155,6 +155,17 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   `X-Real-IP` sets the client address the API sees (rate-limit evasion, client-chosen session/audit address; no
   privilege). Recommended NPM change recorded in [OD-35](phase-3/DECISIONS.md#od-35); not made.
 
+### A7 milestone and AI cost optimization (2026-12-01)
+
+- **A7 implementation milestone finalized.** In production (RC8): read-only AI diagnostics, decision snapshots,
+  AI cost & usage with budget warnings, replay and cost views, passkeys. The intelligence package (counterfactual,
+  V2 prompts, Fusion V3, shadow, learning gate) stays offline.
+- **Cost optimization:** configuration epochs E0 → E1 (prompt cache) → E2 (compact context, all four agents) since
+  2026-12-01 00:51 UTC ([RELEASE_STATUS §6f](RELEASE_STATUS.md#6f-a7-ai-cost-optimization-configuration-epochs-2026-12-01)).
+  The Claude cache is OFF again: the 5-minute TTL never meets the next run.
+- **Unchanged:** OD-07 open; protected evidence monitoring only. PILOT1, EXP2, M-28, OD-02 and the e-mail sender
+  are deferred. The delivery workflow (dev environment, `delivery.py`, `techi-deploy`) is accepted by the operator.
+
 ### Current operator direction
 
 On 2026-11-29 the operator deferred OD-02 production activation until centralized
