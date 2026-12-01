@@ -26,9 +26,11 @@ The lab is the existing one, never a new download:
 5. **Allow-list.** An EX5 enters ``config/research/ex5_allowlist.json`` only by a reviewed change (``--print-entry``
    shows the entry); nothing here writes the allow-list.
 
-**Identity, not reproducibility.** MetaEditor output is not byte-identical between builds: the 2026-12-01 lab rebuild
-of the recorded 2026-11-26 source gave another EX5 (docs/evidence/ire3/IRE3_LAB_REBUILD.json). An EX5 of record is
-therefore the sha256 of the build that produced it, bound to its source tree and toolchain in the result.
+**Identity, not reproducibility** (revised IRE-3 criterion, operator 2026-12-01). The 2026-12-01 lab rebuild of the
+recorded 2026-11-26 source gave another EX5 (docs/evidence/ire3/IRE3_LAB_REBUILD.json): binary reproducibility is NOT
+MET, and the cause is not established. An EX5 of record is the sha256 of the build that produced it, bound to its
+source tree and toolchain. A build result never authorizes its EX5 (``authorization: none``): it needs its own
+functional acceptance and a reviewed allow-list entry, and it never replaces an approved binary.
 
 No market data, account, key or network is involved. MetaEditor runs only on an x86-64 host: under arm64 emulation
 (Rosetta) MetaEditor64 crashes ("unexpected trap"), which is reported as ``lab_failed``, never as a build result.
@@ -266,7 +268,7 @@ def build(job: jobs.EaBuildJob, store: Path, template: Path, *, run: Runner = _r
         "source_tree": job.source_tree, "entry": entry, "metaeditor_build": METAEDITOR_BUILD,
         "metaeditor_rc": int(rc[1]) if rc else None, "errors": errors, "warnings": warnings,
         "toolchain": {**toolchain, "image": LAB_IMAGE, "compile_script_sha256": COMPILE_SCRIPT_SHA256},
-        "network": "none", "log_sha256": sha256(log),
+        "network": "none", "log_sha256": sha256(log), "authorization": "none",
         "ex5": {"name": ex5_path.name, "sha256": sha256(ex5), "bytes": len(ex5)} if ex5 is not None else None,
     }  # fmt: skip
     return {

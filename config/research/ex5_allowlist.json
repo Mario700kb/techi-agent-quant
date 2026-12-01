@@ -8,9 +8,13 @@
       "role": "research",
       "source_rev": "techi-gold-bot 883cfa0",
       "source_tree": null,
-      "compiler": {"metaeditor_build": 6328, "metaeditor_sha256": null, "image": null},
+      "compiler": {
+        "metaeditor_build": 6328,
+        "metaeditor_sha256": null,
+        "image": null
+      },
       "recorded": "2026-11-27",
-      "evidence": "R6.3 research package PROVENANCE.json (built 2026-11-27T16:59:42Z, lab compile, 0 errors / 0 warnings per the Lead's compile log); used for the S01/S02 July native runs (W8). Toolchain hashes were not recorded with this compile; not rebuilt by IRE-3 yet",
+      "evidence": "R6.3 lab compile 2026-11-27 of techi-gold-bot 883cfa0 (clean): rc 1, 0 errors / 0 warnings, compile log sha256 c10ea3bd6423beb732ee24e532864764eea65b40ee8f6d01cca3345516ab6d71; expected.json and R6.3 PROVENANCE.json / INVENTORY.sha256 list this hash. Toolchain hashes were not recorded with this compile; W8 runs did not bind the EX5 (M-18)",
       "rebuild_verified": false
     },
     {
@@ -19,7 +23,11 @@
       "role": "research",
       "source_rev": "techi-gold-bot 883cfa0",
       "source_tree": null,
-      "compiler": {"metaeditor_build": 6328, "metaeditor_sha256": null, "image": null},
+      "compiler": {
+        "metaeditor_build": 6328,
+        "metaeditor_sha256": null,
+        "image": null
+      },
       "recorded": "2026-11-27",
       "evidence": "R6.3 research package PROVENANCE.json (history probe script, read-only)",
       "rebuild_verified": false
@@ -30,7 +38,11 @@
       "role": "execution_reference",
       "source_rev": "techi-gold-bot (lab source of 2026-11-26, Layer C)",
       "source_tree": null,
-      "compiler": {"metaeditor_build": 6328, "metaeditor_sha256": "2fafc20ed04ccf537fb4fde6952d055c82e08dae72d7fcf32822650a7ca8861c", "image": "sha256:33b6eb90b62897a00b030be56838ab20c701951f8b2e1dd8237bd3044e745996"},
+      "compiler": {
+        "metaeditor_build": 6328,
+        "metaeditor_sha256": "2fafc20ed04ccf537fb4fde6952d055c82e08dae72d7fcf32822650a7ca8861c",
+        "image": "sha256:33b6eb90b62897a00b030be56838ab20c701951f8b2e1dd8237bd3044e745996"
+      },
       "recorded": "2026-11-26",
       "evidence": "STRATEGY_EA_ACCEPTANCE.md section 4 (Layer C PASS); /srv/techi/ea-lab/out/ex5.sha256. IRE-3 rebuild target; never in a research package",
       "rebuild_verified": false

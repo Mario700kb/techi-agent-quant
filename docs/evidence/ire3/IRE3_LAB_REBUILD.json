@@ -1,5 +1,5 @@
 {
-  "format": "techi-ire3-acceptance/1",
+  "format": "techi-ire3-acceptance/2",
   "date": "2026-12-01",
   "approvals": [
     "operator 2026-12-01: read-only export of techi-mt5:89107cf6f57f to the development build machine",
@@ -11,7 +11,17 @@
     "id": "sha256:33b6eb90b62897a00b030be56838ab20c701951f8b2e1dd8237bd3044e745996",
     "revision": "89107cf6f57fb615e0c6409eac245762167c9c58",
     "created": "2026-11-25T20:52:10Z",
-    "env_keys": ["PATH", "WINEPREFIX", "WINEARCH", "WINEDEBUG", "DISPLAY", "WINEDLLOVERRIDES", "XDG_RUNTIME_DIR", "PYTHONDONTWRITEBYTECODE", "HOME"],
+    "env_keys": [
+      "PATH",
+      "WINEPREFIX",
+      "WINEARCH",
+      "WINEDEBUG",
+      "DISPLAY",
+      "WINEDLLOVERRIDES",
+      "XDG_RUNTIME_DIR",
+      "PYTHONDONTWRITEBYTECODE",
+      "HOME"
+    ],
     "credential_scan": "13 120 layer files scanned: no key, auth, account or env file; marker hits are library code (keyword arguments) and the public WineHQ apt key",
     "in_use_by_production": false,
     "export_sha256": "992c742c1c7b8c79d47d76a8f1803c1450e7ed7ed31226b204cac83bb1f82168",
@@ -20,13 +30,21 @@
   "lab_prefix": {
     "source": "/srv/techi/ea-lab (home/prefix, ro/compile.sh); not the production MT5 volume /srv/techi/mt5",
     "export_sha256": "80bf2dd7ea8266cffc1afac1cb326b3b4e8013f4bf31e40ab8a69290a0c833b7",
-    "metaeditor": {"file_version": "5.0.0.6328", "sha256": "2fafc20ed04ccf537fb4fde6952d055c82e08dae72d7fcf32822650a7ca8861c"},
+    "metaeditor": {
+      "file_version": "5.0.0.6328",
+      "sha256": "2fafc20ed04ccf537fb4fde6952d055c82e08dae72d7fcf32822650a7ca8861c"
+    },
     "terminal64_sha256": "ad4bb889a848105bf03399f6a7a1022d9324b44bc797ac0459cf647738266318",
     "metatester64_sha256": "78a9d84eeb23e4302c0057fc16e694ad7e6bc000fcb5c18bf6386bcb44054fc9",
     "compile_script_sha256": "d5260bfc3717defd529cf6ca78e49197ea23af092f846b75ded89fa4c5dfbeae",
     "account_state": "none: no accounts.dat, no common.ini, no login keys in terminal.ini/settings.ini, no bases/ (never logged in)",
     "stock_include_digest": "d5974907a2e6d7f1db6fa1167691c92d3608d1a25f7c52c9d4912b7294b9713a",
-    "local_template": "~/TECHI-Dev/lab/ea-lab-6328 (development machine, not in Git)"
+    "local_template": "~/TECHI-Dev/lab/ea-lab-6328 (development machine, not in Git)",
+    "content_digest": {
+      "value": "3a88a22c77649931de8db01f3abaddcd183316e6c5536879231b704f499a799d",
+      "files": 4150,
+      "rule": "sha256 of the canonical {relative path: sha256} map of every file under the copied ea-lab home/ (prefix), taken from the development copy of the same day"
+    }
   },
   "arm64_dev_machine": "MetaEditor64 crashes under Docker's x86-64 emulation (Rosetta): 'segv_handler Got unexpected trap 0', rc 139; Wine itself runs. The compile of record needs an x86-64 Docker host.",
   "rebuild": {
@@ -43,12 +61,58 @@
     "ex5_bytes": 172112,
     "log_sha256": "ebe925fdde7aa5ce5ab1d220f67520648f466a63005456365efd2a8a1454e555",
     "recorded_ex5_sha256": "11ad7e4da7ed468d2c13ff4be4c4d9ec02007594cf96b494b2ca576a5600bcaa",
-    "recorded_ex5_bytes": 171914
+    "recorded_ex5_bytes": 171914,
+    "source_files": {
+      "Experts/TechiStrategyEA.mq5": "0170e82b1482d97c44903dcbf019c1cc117a7214c17832bccbc67f965ed2c0a7",
+      "Include/TechiGold/Crypto.mqh": "b984d518930efb5abe987e765f63129ab4e7950de0b472fe25eafcd668daf407",
+      "Include/TechiGold/EATypes.mqh": "8539a250b8f00af5fdb03aace4281c8f6248644bd112d13ef37fc6d494b2372f",
+      "Include/TechiGold/Execution.mqh": "71fc31ff6da01ce6d42ffad79197379b410072f8b992eb82439236eb23edfe83",
+      "Include/TechiGold/ExecutionLock.mqh": "d14f17daf55eda4b67f0d20aef733c06fe57f9e98a94ec209bb52da028101c2c",
+      "Include/TechiGold/Indicators.mqh": "152568d3ca3fd777f8f7aa4d397b9b8df35811a82b691d89759ee01c117c03f5",
+      "Include/TechiGold/Json.mqh": "d0f41d96c2e99d9b886697cc1a6e3aa22d5be209a5f888f6db3e021a9aac62e3",
+      "Include/TechiGold/Manifest.mqh": "f7d8cffbb1ba318ff3c40f2f742ab73075cbe2748ae0a888989fc0d5097b33e4",
+      "Include/TechiGold/MarketData.mqh": "716f082948ee4a105223a720b261108adfe7bdd20567c33b65b8c3b4c4c81316",
+      "Include/TechiGold/Platform.mqh": "a394dbf317bb5d1eac4ec42aa5fd3f5348cee3bc1422d62da6535eb495123e11",
+      "Include/TechiGold/QuoteState.mqh": "695eb05163ae66531027818bb6187c4b372ae7879686278d5779fc2957866eae",
+      "Include/TechiGold/Research.mqh": "38a228c736158f732e3231a97d7a41a72d3bc438c8b2b1f58a3abe00cafeb433",
+      "Include/TechiGold/Risk.mqh": "953e1b2912a9fed88df7703d1406a5ae3255b43f32a69b80bdfc30edb61fed39",
+      "Include/TechiGold/RiskGate.mqh": "0e9c4087e4c8bdddc2580df3c37ba0b60105b7ff5ed518cd0707e88c2304df41",
+      "Include/TechiGold/SimLedger.mqh": "ef8475e7e3dca3fe574e45c63e10a7d1884312f0202f527c3244992cec455a57",
+      "Include/TechiGold/Strategies.mqh": "818270a2572366e087c87a5dc47f36a2f968bdc96d1df3b867c118b33164bf94",
+      "Include/TechiGold/Strategy.mqh": "f16e6f6458fc39ba339bb1fcf82a1287793e1c5316f29947dc072bc2745143fc",
+      "Include/TechiGold/StrategyEA.mqh": "9e2fcbbcbda5749b8d0e0fa1c0ea0ad8d15b8f44b33a77273e987501c5511686",
+      "Include/TechiGold/StrategySpec.mqh": "7bccb344bdc883a15f6b12b17793c7a61ee9fecaec1fa742cc545d83ddde48f0",
+      "Include/TechiGold/TimeRules.mqh": "a159cdfc6c1d280a765f947d5cbd8172ad0466ccbee79397554af7c37b9c60c4",
+      "Include/TechiGold/Types.mqh": "0671566ce2f78bb0956dcc976ca6e79fdac7a5d1df5c303cf9e8a9838b850816",
+      "Include/TechiGold/Valuation.mqh": "0217d1fb4a83d970797315ed8ec1db99ec787d93bf8e3c42d895d775060a5f47"
+    },
+    "dependency_digest": {
+      "stock_include": "d5974907a2e6d7f1db6fa1167691c92d3608d1a25f7c52c9d4912b7294b9713a",
+      "note": "MetaQuotes standard library under MQL5/Include, TECHI folders excluded"
+    }
   },
   "verdict": {
+    "criterion": "revised by operator decision 2026-12-01: successful MetaEditor 6328 compile + artifact-specific integrity + immutable build provenance + functional validation; byte-for-byte rebuild equality is no longer mandatory",
     "compile_on_pinned_toolchain": "PASS (0 errors, 0 warnings, network none)",
-    "byte_identical_rebuild": "FAIL: the same source and toolchain produced a different EX5 (172112 vs 171914 bytes)",
-    "interpretation": "consistent with the recorded Gold Bot note that MetaEditor output is not byte-deterministic; a second consecutive build (not run, one compile was approved) would confirm run-to-run variation",
-    "consequence": "an EX5 of record is identified by the sha256 of the build that produced it (allow-list entry with the build result), not by reproducibility; acceptance wording of IRE-3 needs an operator decision"
+    "binary_reproducibility": "NOT MET (same source tree and toolchain gave a different EX5: 172112 vs 171914 bytes)",
+    "functional_equivalence": "NOT VERIFIED (no functional test of 0629955b against 11ad7e4d was run)",
+    "cause": "not established: run-to-run MetaEditor variation is one possible explanation (the Gold Bot notes say its output is not byte-deterministic), but no second consecutive build was run, so non-determinism is NOT conclusively established",
+    "ire3_engineering": "ACCEPTED under the revised criterion (implementation and compilation)",
+    "integrity_rule": "exact SHA-256 verification stays mandatory for distribution (package check), installation (collector expert_match) and evidence collection (seal); a rebuilt binary is never substituted for an approved one"
+  },
+  "artifacts": {
+    "original": {
+      "ex5_sha256": "11ad7e4da7ed468d2c13ff4be4c4d9ec02007594cf96b494b2ca576a5600bcaa",
+      "bytes": 171914,
+      "built": "2026-11-26 lab compile",
+      "status": "unchanged; allow-list entry kept as recorded (role execution_reference)"
+    },
+    "rebuilt": {
+      "ex5_sha256": "0629955b542ed0c1509a109b956e09fda2698f089d18995a97a22ce8c4114e84",
+      "bytes": 172112,
+      "built": "2026-12-01 lab compile on techi-bot",
+      "status": "recorded identity only; NOT authorized, NOT in the allow-list; needs its own functional acceptance before any promotion",
+      "file_retained": false
+    }
   }
 }

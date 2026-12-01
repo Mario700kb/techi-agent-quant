@@ -257,7 +257,7 @@ def test_the_lab_rebuilds_the_recorded_strategy_ea(
     result = ea_build.build(
         job(tree=ea_build.tree_digest(tree), entry="TechiStrategyEA.mq5"), tmp_path, template
     )["result"]
-    # 0 errors / 0 warnings on the pinned toolchain; MetaEditor output is not byte-identical run to run
+    # 0 errors / 0 warnings on the pinned toolchain; byte equality is not required (reproducibility NOT MET)
     # (docs/evidence/ire3/IRE3_LAB_REBUILD.json: 0629955b vs the recorded 11ad7e4d from the same source)
     assert result["status"] == "built" and result["errors"] == 0 and result["warnings"] == 0
     assert (

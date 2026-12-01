@@ -217,13 +217,31 @@ A1 required implementation, in order:
 > - **One approved lab compile on techi-bot** (throwaway container, network none, scratch removed):
 >   - 0 errors / 0 warnings;
 >   - EX5 `0629955b`, while the recorded EX5 from the same source is `11ad7e4d`.
-> - **Result:** the byte-identical rebuild FAILS (MetaEditor is not byte-deterministic). An EX5 of record is
->   identified by its build, not by reproducibility. The IRE-3 acceptance wording needs an operator decision. IRE-6
->   uses the same lab.
+> - **Revised criterion (operator decision 2026-12-01).** IRE-3 engineering and compilation are **ACCEPTED** under
+>   it:
+>   - a successful MetaEditor 6328 compile;
+>   - artifact-specific integrity;
+>   - immutable build provenance: hashes of the source, dependency, compiler, image, Wine prefix and EX5;
+>   - functional validation.
+> - **Recorded as found:**
+>   - binary reproducibility is **NOT MET**;
+>   - functional equivalence is **NOT VERIFIED**;
+>   - the cause is not established (non-determinism is not proven: no second build was run).
+> - **Artifacts:**
+>   - `11ad7e4d` is kept unchanged;
+>   - `0629955b` is recorded but **not authorized**; a rebuilt EX5 needs its own functional acceptance before
+>     promotion.
+> - **SHA-256:** exact verification stays mandatory for distribution, installation and evidence collection.
+> - IRE-6 uses the same lab.
 >
 > **IRE-7 prepared:** package `ire7-s01-todate-001` (sha `9d19c858`):
 >
-> - EX5 `0193e58c`, S01 LIVE_PARITY, XAUUSD M1 with real ticks;
+> - EX5 `0193e58c`, S01 LIVE_PARITY, XAUUSD M1 with real ticks. The EX5 has its own provenance and allow-list role
+>   `research`, independent of the IRE-3 rebuild:
+>   - lab compile 2026-11-27 of `883cfa0` (clean), rc 1, 0 errors / 0 warnings, compile log `c10ea3bd`;
+>   - `expected.json`, R6.3 `PROVENANCE.json` and `INVENTORY.sha256`;
+>   - its toolchain hashes were not recorded at the time, and W8 did not bind the EX5 in `run.json` (M-18). The IRE-7
+>     collector binds it (`expert_match`).
 > - tester window 2026.05.11–2026.07.31, everything before 2026-08-10;
 > - [operator runbook](evidence/ire7/IRE7_OPERATOR_RUNBOOK.md).
 >
