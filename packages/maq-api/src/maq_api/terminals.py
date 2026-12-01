@@ -21,13 +21,14 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from typing import Any, Final, Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from maq_api.attribution import TERMINALS, Attribution, Environment, ExecutionSource, mask_login
-from maq_api.db.models import BrokerAccount
+from maq_api.db.models import BrokerAccount, TerminalAccountBinding, TradingTerminal
 
 IdentityStatus = Literal[
     "verified", "mismatch", "unobserved", "unbound", "not_installed", "rejected"
@@ -61,15 +62,46 @@ def installed_terminals() -> list[str]:
 
 
 def binding(session: Session, terminal_id: str) -> Binding | None:
-    """The account a terminal is expected to be logged in to (None: not installed or no active account)."""
-    terminal = TERMINALS.get(terminal_id)
-    if terminal is None or not terminal.installed or terminal_id != PRIMARY:
-        return None  # until 0021 (terminal_account_bindings) only the primary gateway has a binding
+    """The terminal's LIVE recorded binding (0021 ``terminal_account_bindings``); None: unbound. No fallback."""
+    row = session.execute(
+        select(TerminalAccountBinding, BrokerAccount)
+        .join(BrokerAccount, BrokerAccount.id == TerminalAccountBinding.account_id)
+        .where(
+            TerminalAccountBinding.terminal_id == terminal_id,
+            TerminalAccountBinding.unbound_at.is_(None),
+        )
+    ).first()
+    if row is None:
+        return None
+    account = row[1]
+    return Binding(
+        terminal_id, account.id, account.server, mask_login(account.login), account.account_kind
+    )
+
+
+def legacy_active_account(session: Session) -> dict[str, Any] | None:
+    """The active DEMO account row (the gateway's configured login): a hint only, never a binding."""
     row = session.scalars(select(BrokerAccount).where(
         BrokerAccount.is_active.is_(True), BrokerAccount.deleted_at.is_(None))).first()  # fmt: skip
     if row is None:
         return None
-    return Binding(terminal_id, row.id, row.server, mask_login(row.login), row.account_kind)
+    return {"account_id": row.id, "server": row.server, "login_masked": mask_login(row.login),
+            "account_kind": row.account_kind}  # fmt: skip
+
+
+def registry(session: Session) -> list[dict[str, Any]]:
+    """Registered terminals (0021 ``trading_terminals``) plus terminals only declared in code (not registered)."""
+    rows = {
+        t.id: t
+        for t in session.scalars(select(TradingTerminal).order_by(TradingTerminal.created_at))
+    }
+    out = [{"terminal_id": t.id, "role": t.role, "label": t.label, "installed": t.installed,
+            "environment": t.environment, "broker_name": t.broker_name, "broker_server": t.broker_server,
+            "registered": True} for t in rows.values()]  # fmt: skip
+    out += [{"terminal_id": t.terminal_id, "role": t.role, "label": t.label, "installed": False,
+             "environment": "demo", "broker_name": None, "broker_server": None, "registered": False}
+            for t in TERMINALS.values() if t.terminal_id not in rows]  # fmt: skip
+    return out
 
 
 def verify_identity(expected: Binding | None, *, installed: bool, connected: bool, observed_server: str | None,
@@ -106,12 +138,12 @@ class RouteRequest:
     portfolio_id: str | None = None
 
 
-def resolve_route(request: RouteRequest, *, bindings: dict[str, Binding | None],
-                  identities: dict[str, IdentityCheck]) -> Attribution:  # fmt: skip
+def resolve_route(request: RouteRequest, *, bindings: dict[str, Binding | None], identities: dict[str, IdentityCheck],
+                  installed: list[str] | None = None) -> Attribution:  # fmt: skip  # fmt: skip
     """The one terminal and account a request may use, with its full attribution; ``RoutingRefused`` otherwise."""
     if request.environment == "real":
         raise RoutingRefused("real_prohibited", "REAL trading is prohibited")
-    installed = installed_terminals()
+    installed = installed_terminals() if installed is None else installed
     terminal_id = request.terminal_id
     if terminal_id is None:
         if len(installed) != 1:
@@ -119,10 +151,9 @@ def resolve_route(request: RouteRequest, *, bindings: dict[str, Binding | None],
                 "explicit_terminal_required", "more than one terminal: name the terminal"
             )
         terminal_id = installed[0]
-    terminal = TERMINALS.get(terminal_id)
-    if terminal is None:
+    if terminal_id not in TERMINALS and terminal_id not in installed:
         raise RoutingRefused("unknown_terminal", terminal_id)
-    if not terminal.installed:
+    if terminal_id not in installed:
         raise RoutingRefused("terminal_not_installed", terminal_id)
     bound = bindings.get(terminal_id)
     if bound is None:
@@ -176,12 +207,13 @@ def view(session: Session, snapshot: Any) -> dict[str, Any]:
         lambda: {"long": 0.0, "short": 0.0, "floating": 0.0}
     )
     complete = True
-    for terminal in TERMINALS.values():
-        bound = binding(session, terminal.terminal_id)
-        live = terminal.terminal_id == PRIMARY and snapshot is not None
+    for terminal in registry(session):
+        terminal_id = str(terminal["terminal_id"])
+        bound = binding(session, terminal_id) if terminal["installed"] else None
+        live = terminal_id == PRIMARY and snapshot is not None
         state = getattr(getattr(snapshot, "state", None), "value", None) if live else None
         identity = getattr(snapshot, "identity", None) if live else None
-        check = verify_identity(bound, installed=terminal.installed, connected=state == "connected",
+        check = verify_identity(bound, installed=bool(terminal["installed"]), connected=state == "connected",
                                 observed_server=getattr(identity, "server", None),
                                 observed_login_masked=getattr(identity, "login_masked", None),
                                 observed_kind=getattr(identity, "account_kind", None))  # fmt: skip
@@ -190,14 +222,14 @@ def view(session: Session, snapshot: Any) -> dict[str, Any]:
             if live and check.status == "verified"
             else None
         )
-        if terminal.installed and exposure is None:
+        if terminal["installed"] and exposure is None:
             complete = False
         for symbol, values in ((exposure or {}).get("by_symbol") or {}).items():
             for name, value in values.items():
                 central[symbol][name] += value
-        bindings[terminal.terminal_id], identities[terminal.terminal_id] = bound, check
+        bindings[terminal_id], identities[terminal_id] = bound, check
         terminals.append({
-            **asdict(terminal),
+            **terminal,
             "binding": asdict(bound) if bound else None,
             "identity": asdict(check),
             "health": {"connection": state, "checked_at": getattr(snapshot, "checked_at", None) if live else None,
@@ -207,17 +239,121 @@ def view(session: Session, snapshot: Any) -> dict[str, Any]:
         })  # fmt: skip
     try:
         implicit = resolve_route(RouteRequest(execution_source="strategy_router", strategy_version="0" * 64),
-                                 bindings=bindings, identities=identities).terminal_id  # fmt: skip
+                                 bindings=bindings, identities=identities,
+                                 installed=[t["terminal_id"] for t in terminals if t["installed"]]).terminal_id  # fmt: skip
         implicit_refusal = None
     except RoutingRefused as error:
         implicit, implicit_refusal = None, error.code
     return {
         "terminals": terminals,
+        "legacy_active_account": legacy_active_account(session),
         "central_exposure": {"complete": complete,
                              "by_symbol": {k: {n: round(v, 2) for n, v in d.items()} for k, d in sorted(central.items())}},
-        "routing": {"installed": installed_terminals(), "implicit_route": implicit,
+        "routing": {"installed": [t["terminal_id"] for t in terminals if t["installed"]], "implicit_route": implicit,
                     "implicit_refusal": implicit_refusal,
                     "rules": ["explicit terminal once more than one is installed", "no cross-account routes",
                               "verified DEMO identity required", "REAL prohibited", "EA routes carry a magic number"]},
         "execution": "read only: no route here can place, change or close an order",
     }  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- MT-3 detail
+#: The current production risk settings, shown read only and never changed by 0021 (account limits are declarations).
+CURRENT_RISK_SETTINGS: Final = {
+    "ai_quant": {
+        "source": "services.signal_paper (AI signal PAPER)",
+        "default_risk_per_trade": 0.01,
+        "note": "unchanged by 0021",
+    },
+    "ea": {
+        "source": "ea.compile (EA experimental PAPER, OD-12 scope)",
+        "default_risk_per_trade": 0.0025,
+        "max_risk_per_trade": 0.01,
+        "note": "unchanged by 0021; EA limits stay separate",
+    },
+}
+
+
+def detail(
+    session: Session, snapshot: Any, terminal_id: str, *, now: datetime | None = None
+) -> dict[str, Any] | None:
+    """One terminal: binding history, assignments, positions (fresh or stale), deals, performance and risk.
+
+    Only recorded data is shown; a section without data says so (``None`` / ``available: false``), never zero."""
+    from maq_api.db.models import (
+        AccountPositionSnapshot,
+        AccountRiskLimit,
+        EaAssignment,
+        ExecutionDeal,
+        StrategyAssignment,
+    )
+    from maq_api.execution_ledger import SNAPSHOT_MAX_AGE
+
+    entry = next(
+        (t for t in view(session, snapshot)["terminals"] if t["terminal_id"] == terminal_id), None
+    )
+    if entry is None:
+        return None
+    at = (now or datetime.now(UTC)).astimezone(UTC)
+    history = [{"account_id": b.account_id, "bound_at": b.bound_at, "unbound_at": b.unbound_at, "reason": b.reason,
+                "recorded_by": b.recorded_by}
+               for b in session.scalars(select(TerminalAccountBinding).where(TerminalAccountBinding.terminal_id == terminal_id)
+                                        .order_by(TerminalAccountBinding.bound_at.desc()).limit(20))]  # fmt: skip
+    router = [{"strategy_version_id": a.strategy_version_id, "mode": a.mode, "created_at": a.created_at}
+              for a in session.scalars(select(StrategyAssignment).where(StrategyAssignment.gateway_id == terminal_id)
+                                       .order_by(StrategyAssignment.id.desc()).limit(10))]  # fmt: skip
+    ea = [{"portfolio_id": a.portfolio_id, "strategy_version_id": a.strategy_version_id, "magic": a.magic,
+           "status": a.status, "created_at": a.created_at}
+          for a in session.scalars(select(EaAssignment).where(EaAssignment.terminal_id == terminal_id)
+                                   .order_by(EaAssignment.id.desc()).limit(10))]  # fmt: skip
+    account_id = (entry.get("binding") or {}).get("account_id")
+    positions: dict[str, Any] = {
+        "available": False,
+        "reason": "no bound account" if not account_id else "no snapshot recorded",
+    }
+    deals: list[dict[str, Any]] = []
+    performance: dict[str, Any] = {"available": False, "reason": "no deals recorded"}
+    risk: list[dict[str, Any]] = []
+    if account_id:
+        snap = session.scalars(select(AccountPositionSnapshot).where(
+            AccountPositionSnapshot.terminal_id == terminal_id, AccountPositionSnapshot.account_id == account_id)
+            .order_by(AccountPositionSnapshot.observed_at.desc()).limit(1)).first()  # fmt: skip
+        if snap is not None:
+            observed = (
+                snap.observed_at
+                if snap.observed_at.tzinfo
+                else snap.observed_at.replace(tzinfo=UTC)
+            )
+            positions = {"available": True, "observed_at": observed, "stale": at - observed > SNAPSHOT_MAX_AGE,
+                         "positions": snap.positions, "balance": snap.balance, "equity": snap.equity}  # fmt: skip
+        rows = session.scalars(select(ExecutionDeal).where(
+            ExecutionDeal.terminal_id == terminal_id, ExecutionDeal.account_id == account_id)
+            .order_by(ExecutionDeal.time_utc.desc()).limit(200)).all()  # fmt: skip
+        deals = [{"ticket": d.ticket, "symbol": d.symbol, "side": d.side, "entry": d.entry, "volume": d.volume,
+                  "price": d.price, "profit": d.profit, "commission": d.commission, "swap": d.swap, "magic": d.magic,
+                  "strategy_version_id": d.strategy_version_id, "time_utc": d.time_utc} for d in rows[:50]]  # fmt: skip
+        if rows:
+            by: dict[str, dict[str, Any]] = {}
+            for d in rows:
+                key = d.strategy_version_id or (
+                    f"magic {d.magic}" if d.magic is not None else "unattributed"
+                )
+                g = by.setdefault(key, {"deals": 0, "net": 0.0})
+                g["deals"] += 1
+                g["net"] += float(d.profit) + float(d.commission) + float(d.swap)
+            performance = {"available": True, "basis": "recorded deals of this account (latest 200)",
+                           "by_strategy": {k: {"deals": v["deals"], "net": round(v["net"], 2)} for k, v in by.items()}}  # fmt: skip
+        for scope in ("ai_quant", "ea"):
+            limit = session.scalars(select(AccountRiskLimit).where(
+                AccountRiskLimit.account_id == account_id, AccountRiskLimit.scope == scope)
+                .order_by(AccountRiskLimit.effective_from.desc()).limit(1)).first()  # fmt: skip
+            if limit is not None:
+                risk.append({"scope": scope, "max_risk_per_trade": limit.max_risk_per_trade,
+                             "max_open_risk": limit.max_open_risk, "max_account_drawdown": limit.max_account_drawdown,
+                             "max_exposure_lots": limit.max_exposure_lots, "max_positions": limit.max_positions,
+                             "enforced": limit.enforced, "effective_from": limit.effective_from})  # fmt: skip
+    return {**entry, "binding_history": history, "assignments": {"strategy_router": router, "ea": ea},
+            "positions": positions, "deals": deals, "performance": performance,
+            "risk": {"declared_limits": risk, "declared_note": "declared only: no account limit is enforced (0021)",
+                     "current_settings": CURRENT_RISK_SETTINGS},
+            "execution": "read only: nothing here can place, change or close an order"}  # fmt: skip

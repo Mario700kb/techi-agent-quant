@@ -304,8 +304,18 @@ A1 required implementation, in order:
 > - **`v03.6.1-rc1`:** DEPLOYED 2026-12-01 17:23 UTC (`c7c80ace`). Evidence uploads are enabled, the store lives
 >   in `api_state` with its backup and restore verified, and `a55f0b79` is intact ([RELEASE_STATUS §6i](RELEASE_STATUS.md)).
 >
-> **Operator decisions:**
-> - approval of migration 0021 revision 2 ([proposal](architecture/MULTI_TERMINAL_ATTRIBUTION.md)).
+> **Multi-terminal (2026-12-01, development only):** migration 0021 revision 2 accepted as the baseline and
+> implemented (MT-1 schema, MT-2 writers, MT-3 API and dashboard `/terminals`); PostgreSQL 18.7 verified, `dbroles`
+> 31/31. Not deployed. MT-4 prepared, not installed ([MT4_SECOND_TERMINAL.md](architecture/MT4_SECOND_TERMINAL.md)).
+>
+> **Open (multi-terminal):**
+> - MT-5 code: a per-terminal gateway client and monitor, the reviewed `ea-scalping` seed, EA assignment binding,
+>   per-terminal kill switch;
+> - production release of 0021 (D-5), after review, with an empty first rollback window.
+>
+> **Operator decisions:** D-1 separate DEMO account (M-09, OD-22), D-2 host capacity, D-3 per-terminal lock
+> semantics, D-4 account risk values, D-5 production 0021, D-6 ADR, D-7 install approval, D-8 account allocation
+> ([MT4_SECOND_TERMINAL.md §4](architecture/MT4_SECOND_TERMINAL.md#4-remaining-operator-decisions)). REAL stays prohibited.
 
 
 Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture decision (OD-20). Design:

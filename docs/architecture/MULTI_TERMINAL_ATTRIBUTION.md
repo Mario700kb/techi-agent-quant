@@ -1,8 +1,38 @@
 # Multi-terminal, multi-account, multi-strategy attribution
 
-Status: review done 2026-12-01. The attribution foundation is deployed in v03.6.0-rc1. The terminal bindings, identity check, explicit routing and `GET /terminals` are on development (`ecdbf16`). **The migration 0021 proposal (revision 2) awaits operator approval.** A code-level foundation is implemented (`maq_api.attribution`, no migration). The
-persistent part is the **migration 0021 proposal** below: **not implemented, awaiting operator approval.** No second
-MT5 terminal is installed or activated.
+Status: 2026-12-01. The attribution foundation is deployed (v03.6.0-rc1 / v03.6.1-rc1). **Migration 0021 (revision 2,
+operator-accepted baseline) is implemented on development only** (MT-1, MT-2 writers, MT-3 API + dashboard); production
+stays at schema 0020. No second MT5 terminal is installed; its architecture and the remaining operator decisions are in
+[MT4_SECOND_TERMINAL.md](MT4_SECOND_TERMINAL.md).
+
+## Implementation status (development, 2026-12-01)
+
+- **MT-1 schema** (`0021_trading_terminals`): five tables plus nullable columns; seed `primary` only.
+  - Guards: `trading_terminals_guard` and `terminal_account_bindings_guard` (PostgreSQL functions, SQLite RAISE
+    triggers). A REAL terminal is never insertable; `role` and `environment` are immutable; `unbound_at` is set once.
+  - Append-only: risk limits, orders, deals and snapshots.
+  - FKs: `strategy_assignments.gateway_id`, plus `ea_trades` and `ea_assignments` terminal/account. The FK on
+    `gateway_id` is checked first: the upgrade refuses on any gateway other than `primary`.
+  - Downgrade refuses with data unless `MAQ_ALLOW_DROP_TERMINALS=<count>`.
+  - dbroles: 31 probes.
+- **MT-2 writers** (`maq_api.execution_ledger`):
+  - `bind_account`: audited; DEMO only; one live account per terminal and one live terminal per account.
+  - `record_position_snapshot`: needs a verified identity equal to the live binding (60 s freshness; unchanged
+    snapshots throttled to one per 5 min).
+  - `record_deal`: idempotent per ticket; a conflicting duplicate is refused.
+  - `record_order_event`: idempotent `client_order_id` per state.
+  - EA importer: fills `magic` only when the EA recorded an integer.
+  - Nothing is wired to a broker or an execution path.
+- **MT-3 read side:**
+  - `GET /terminals` (DB registry plus code-declared terminals);
+  - `GET /terminals/{terminal_id}`: binding history, assignments, positions with staleness, deals, performance by
+    strategy from recorded deals, declared risk limits next to the current unchanged settings;
+  - dashboard page `/terminals`. Missing data is shown as "not available: <reason>", never as zero.
+- **Risk:** four separate measures: per-trade risk, aggregate open risk, account drawdown and portfolio exposure
+  (lots and positions), scoped per account. `enforced` is false by construction (CHECK constraint). No 0.25 % check
+  is applied anywhere, so AI Quant behavior is unchanged. EA limits stay in the EA risk block.
+- **Verified:** SQLite and disposable PostgreSQL 18.7 (`--pull never`): upgrade, downgrade, protected rollback,
+  concurrent bindings and deals, techi_app append-only, and SQLite trigger preservation.
 
 ## Requirement
 
@@ -54,7 +84,7 @@ source, the magic number where applicable, the environment and the portfolio ide
 `GET /research/evidence/{id}` returns `attribution`. For sealed evidence the terminal and account stay unknown, and
 nothing is inferred. Tests: `test_attribution.py`.
 
-## Proposal: migration 0021 (exact; NOT implemented; revision 2, 2026-12-01)
+## Migration 0021 specification (revision 2; implemented on development 2026-12-01, not in production)
 
 `0021_trading_terminals`, on 0020. It is **additive**, every new column is **nullable**, and no historical row is
 rewritten. The only row it writes is the seed of the existing `primary` terminal.

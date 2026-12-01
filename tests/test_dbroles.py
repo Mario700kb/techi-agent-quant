@@ -184,7 +184,17 @@ def test_verify_runs_the_research_probes_when_the_tables_exist() -> None:
         if "psql-as" in args:
             statement = stdin.splitlines()[2]
             refused = statement.startswith(
-                (*REFUSED_PREFIXES, "DELETE FROM research", "UPDATE research", "TRUNCATE research")
+                (
+                    *REFUSED_PREFIXES,
+                    "DELETE FROM research",
+                    "UPDATE research",
+                    "TRUNCATE research",
+                    "UPDATE execution",
+                    "DELETE FROM execution",
+                    "DELETE FROM terminal",
+                    "UPDATE terminal",
+                    "DELETE FROM trading",
+                )
             )
             return Result(3, "", "ERROR: permission denied") if refused else Result(0, "", "")
         if "relname IN" in stdin:
@@ -192,7 +202,7 @@ def test_verify_runs_the_research_probes_when_the_tables_exist() -> None:
         return fake(args, stdin)
 
     report = dbroles.verify(dbroles.Db("pg", run=run), "techi_app", PASSWORD)
-    research = [r for r in report if str(r["probe"]).startswith("research")]
+    research = [r for r in report if r["probe"] in {p[1] for p in dbroles.OPTIONAL_PROBES}]
     assert len(research) == len(dbroles.OPTIONAL_PROBES) and all(
         r["ok"] and not r.get("skipped") for r in research
     )

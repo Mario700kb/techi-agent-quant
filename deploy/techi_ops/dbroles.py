@@ -79,16 +79,22 @@ NO_DELETE_TABLES = (
     "config_versions",
     "operator_passkeys",
     "research_jobs",
-)  # research_jobs: IRE-2, 0019
+    "trading_terminals",
+    "terminal_account_bindings",
+)  # research_jobs: IRE-2, 0019; terminals and bindings: 0021 (guarded, never deleted)
 # Tables the application role may UPDATE only in these columns (OD-36 A: a passkey's identity and
 # public key never change; the 0017a trigger refuses it for every writer as well).
 COLUMN_UPDATE_ONLY = {
     "operator_passkeys": ("label", "sign_count", "backed_up", "last_used_at", "revoked_at"),
+    # 0021: a terminal's descriptive fields and its installed flag; a binding is only ever closed (unbound_at)
+    "trading_terminals": ("label", "installed", "broker_name", "broker_server", "service"),
+    "terminal_account_bindings": ("unbound_at",),
 }
 # Tables newer than some supported schemas: their statements run only when the table exists.
-OPTIONAL_TABLES = frozenset(
-    {"operator_passkeys", "research_jobs"}
-)  # research_* (0020): append-only, detected
+OPTIONAL_TABLES = frozenset({
+    "operator_passkeys", "research_jobs", "trading_terminals", "terminal_account_bindings",
+    "account_risk_limits", "execution_orders", "execution_deals", "account_position_snapshots",
+})  # fmt: skip  # research_* (0020): append-only, detected; 0021 tables listed for the guarded statements
 # Append-only tables the API row-locks (SELECT ... FOR UPDATE needs an UPDATE privilege): only the
 # id column is granted, so the lock works and the append-only trigger still refuses every update.
 ROW_LOCKED = {"factory_campaigns": "id"}  # factory/generator.py reserve()
@@ -293,6 +299,17 @@ OPTIONAL_PROBES: list[tuple[str, str, str, bool]] = [
      False),
     ("research_legacy_evidence", "research_legacy_update_refused",
      "UPDATE research_legacy_evidence SET learning_eligible = learning_eligible WHERE false;", False),
+    # 0021 multi-terminal (append-only ledgers; guarded registry and bindings)
+    ("execution_deals", "execution_deals_insert_ok",
+     "INSERT INTO execution_deals SELECT * FROM execution_deals WHERE false;", True),
+    ("execution_deals", "execution_deals_update_refused", "UPDATE execution_deals SET profit = profit WHERE false;",
+     False),
+    ("execution_deals", "execution_deals_delete_refused", "DELETE FROM execution_deals WHERE false;", False),
+    ("terminal_account_bindings", "bindings_delete_refused", "DELETE FROM terminal_account_bindings WHERE false;",
+     False),
+    ("terminal_account_bindings", "bindings_account_update_refused",
+     "UPDATE terminal_account_bindings SET account_id = account_id WHERE false;", False),
+    ("trading_terminals", "terminals_delete_refused", "DELETE FROM trading_terminals WHERE false;", False),
 ]  # fmt: skip
 
 

@@ -107,6 +107,12 @@ def snapshot(**kw: Any) -> Any:
 
 def test_the_view_shows_identity_health_and_exposure(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(terminals, "binding", lambda s, t: BOUND if t == "primary" else None)
+    monkeypatch.setattr(terminals, "legacy_active_account", lambda s: None)
+    monkeypatch.setattr(terminals, "registry", lambda s: [
+        {"terminal_id": "primary", "role": "ai_quant", "label": "AI Quant MT5 gateway", "installed": True,
+         "environment": "demo", "broker_name": None, "broker_server": None, "registered": True},
+        {"terminal_id": "ea-scalping", "role": "ea_scalping", "label": "EA", "installed": False,
+         "environment": "demo", "broker_name": None, "broker_server": None, "registered": False}])  # fmt: skip
     data = terminals.view(None, snapshot())  # type: ignore[arg-type]
     primary, ea = data["terminals"]
     assert primary["identity"]["status"] == "verified" and primary["exposure"]["magics"] == [

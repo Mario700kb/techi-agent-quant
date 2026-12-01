@@ -2648,6 +2648,10 @@ export interface TerminalView {
   role: "ai_quant" | "ea_scalping";
   label: string;
   installed: boolean;
+  environment?: string;
+  registered?: boolean;
+  broker_name?: string | null;
+  broker_server?: string | null;
   binding: { terminal_id: string; account_id: string; server: string; login_masked: string | null; account_kind: string | null } | null;
   identity: { status: "verified" | "mismatch" | "unobserved" | "unbound" | "not_installed" | "rejected"; detail: string };
   health: { connection: string | null; checked_at: string | null; last_ok_at: string | null; latency_ms: number | null };
@@ -2656,7 +2660,25 @@ export interface TerminalView {
 
 export interface TerminalsView {
   terminals: TerminalView[];
+  legacy_active_account?: { account_id: string; server: string; login_masked: string | null; account_kind: string | null } | null;
   central_exposure: { complete: boolean; by_symbol: Record<string, { long: number; short: number; floating: number }> };
   routing: { installed: string[]; implicit_route: string | null; implicit_refusal: string | null; rules: string[] };
+  execution: string;
+}
+
+export interface TerminalDetail extends TerminalView {
+  binding_history: Array<{ account_id: string; bound_at: string; unbound_at: string | null; reason: string; recorded_by: string | null }>;
+  assignments: {
+    strategy_router: Array<{ strategy_version_id: string; mode: string; created_at: string }>;
+    ea: Array<{ portfolio_id: string; strategy_version_id: string; magic: number | null; status: string; created_at: string }>;
+  };
+  positions: { available: false; reason: string } | { available: true; observed_at: string; stale: boolean; positions: Array<{ position_id: string; symbol: string; side: string; volume: number; magic: number; profit: number }>; balance: number | null; equity: number | null };
+  deals: Array<{ ticket: number; symbol: string; side: string; entry: string; volume: number; price: number; profit: number; magic: number | null; strategy_version_id: string | null; time_utc: string }>;
+  performance: { available: false; reason: string } | { available: true; basis: string; by_strategy: Record<string, { deals: number; net: number }> };
+  risk: {
+    declared_limits: Array<{ scope: string; max_risk_per_trade: number; max_open_risk: number; max_account_drawdown: number; max_exposure_lots: number; max_positions: number; enforced: boolean; effective_from: string }>;
+    declared_note: string;
+    current_settings: Record<string, { source: string; default_risk_per_trade: number; max_risk_per_trade?: number; note: string }>;
+  };
   execution: string;
 }

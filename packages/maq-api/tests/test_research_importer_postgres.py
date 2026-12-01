@@ -44,7 +44,7 @@ def test_0018_to_0020_insert_no_row_and_activate_nothing(db_url: str) -> None:  
         before = _rows(db)
     finally:
         db.dispose()
-    command.upgrade(config, "head")
+    command.upgrade(config, "0020_research_evidence")
     db = Database(db_url)
     try:
         after = _rows(db)

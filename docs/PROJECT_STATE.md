@@ -1,6 +1,6 @@
 # Project state
 
-Updated 2026-11-30. The A0 snapshot and the subsequent scoped production changes are recorded below.
+Updated 2026-12-01. The A0 snapshot and the subsequent scoped production changes are recorded below.
 
 - **Status words.** Components use exists_in_source / built / tested / deployed / configured / operational /
   accepted / superseded / NOT VERIFIED. Phases use the A0 classes. Decisions are OPEN unless a written approval is
@@ -213,7 +213,14 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
 - **`v03.6.1-rc1` is DEPLOYED** (2026-12-01 17:23 UTC, `c7c80ace`, schema 0020; backup and restore of the store verified):
   - evidence storage in `api_state` with the reviewed overlay (API uploads);
   - multi-terminal foundations (`/terminals`, fail-closed routing, not wired to execution).
-- **Migration 0021 revision 2** awaits approval
+- **Multi-terminal MT-1..MT-3 on development** (2026-12-01; not deployed; production stays at schema 0020):
+  - migration `0021_trading_terminals` (revision 2, the accepted baseline): five tables, guards, append-only, FKs
+    after the gateway_id check, protected downgrade; `dbroles` 31/31 on PostgreSQL 18.7;
+  - `maq_api.execution_ledger`: audited DEMO bindings, idempotent deals and orders, fresh identity-checked snapshots;
+    nothing is wired to execution;
+  - `GET /terminals/{id}` and the dashboard page `/terminals`; missing data is shown as unavailable;
+  - account risk limits are declared only (`enforced = false`); the current risk settings are unchanged.
+- **MT-4** prepared, not installed: [MT4_SECOND_TERMINAL.md](architecture/MT4_SECOND_TERMINAL.md) (operator decisions D-1..D-8).
 ([PENDING §A3](PENDING.md#a3-integrated-research-engine)). A2 P0, OD-07 and the execution gates are unchanged.
 
 ### Current operator direction

@@ -1,4 +1,4 @@
-import { type LucideIcon, Activity, Bot, CalendarClock, ChartNoAxesCombined, CandlestickChart, ChevronsLeft, Cpu, FileClock, FlaskConical, Microscope, Gauge, KeyRound, LayoutDashboard, Menu, Monitor, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, SlidersHorizontal, Waypoints, X } from "lucide-react";
+import { type LucideIcon, Activity, Bot, CalendarClock, ChartNoAxesCombined, CandlestickChart, ChevronsLeft, Cpu, FileClock, FlaskConical, Microscope, Gauge, KeyRound, LayoutDashboard, Menu, Monitor, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, SlidersHorizontal, Waypoints, Server, X } from "lucide-react";
 import { CredentialStoreBanner, SessionControls } from "../lib/auth";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
@@ -38,6 +38,7 @@ export const NAV_GROUPS: Array<{ group: string; items: NavItem[] }> = [
   { group: "Infrastructure", items: [
     { to: "/mt5", label: "MT5", icon: Monitor },
     { to: "/router", label: "Strategy Router", icon: Waypoints },
+    { to: "/terminals", label: "Terminals and accounts", icon: Server },
     { to: "/health", label: "System Health", icon: Activity },
   ] },
   { group: "Configuration", items: [

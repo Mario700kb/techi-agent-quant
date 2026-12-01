@@ -258,6 +258,22 @@ def copy_database(source_url: str, target_url: str, *, dry_run: bool = False,
         work.close()
 
 
+#: Tables a migration seeds (0021: the ``primary`` terminal). The copy keeps the target's seed when it is exactly the
+#: source's row (nothing is deleted or overwritten) and refuses when they differ.
+SEEDED_TABLES = frozenset({"trading_terminals"})
+
+
+def _seeded_rows(
+    connection: Connection, table: Table, cols: list[str]
+) -> dict[tuple[Any, ...], dict[str, Any]]:
+    # a plain read: ``_rows`` switches the connection to streaming, which would break the batched inserts after it
+    result = connection.execute(select(*[table.c[name] for name in cols]))
+    return {
+        tuple(row[c.name] for c in table.primary_key.columns): dict(row)
+        for row in result.mappings()
+    }
+
+
 def _copy_into(source: Database, target_url: str, revision: str, tables: Iterable[str],
                columns: dict[str, list[str]], report: CopyReport) -> None:  # fmt: skip
     target = Database(target_url)
@@ -275,8 +291,19 @@ def _copy_into(source: Database, target_url: str, revision: str, tables: Iterabl
                 table = Base.metadata.tables[name]
                 cols = columns[name]
                 writer = insert_table(table, cols)
+                seeded = _seeded_rows(dst, table, cols) if name in SEEDED_TABLES else {}
                 batch: list[dict[str, Any]] = []
                 for row in _rows(src, table, cols):
+                    if seeded:
+                        key = tuple(row[c.name] for c in table.primary_key.columns)
+                        if key in seeded:
+                            if (
+                                seeded[key] != row
+                            ):  # the migration's seed must be the source's row, exactly
+                                raise CopyError(
+                                    f"{name}: the migration seed {key} differs from the source row"
+                                )
+                            continue
                     batch.append(row)
                     if len(batch) >= BATCH:
                         dst.execute(writer.insert(), batch)

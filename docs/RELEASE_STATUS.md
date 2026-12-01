@@ -826,6 +826,21 @@ pins its digest (`b6972e11…`, unchanged). The pulled image was removed.
 sha256:00af9808…`, and restore `compose-stack.env.pre-v0361-rc1`. The stored evidence stays in the volume, harmless
 and immutable.
 
+## 6j. Next release scope (development; NOT built, NOT deployed)
+
+- **Multi-terminal MT-1..MT-3** (2026-12-01): migration `0021_trading_terminals` (revision 2), `execution_ledger`,
+  `GET /terminals/{id}`, and the dashboard page `/terminals`.
+  - Verified on SQLite and PostgreSQL 18.7: upgrade, protected downgrade, concurrency and `dbroles` 31/31.
+- **Release preconditions:**
+  - operator decision D-5 ([MT4_SECOND_TERMINAL.md](architecture/MT4_SECOND_TERMINAL.md));
+  - a new RC image;
+  - a fresh verified backup;
+  - `dbroles apply` with 31 probes.
+- **Rollback:** v03.6.x images refuse schema 0021. A rollback runs
+  `db downgrade --to 0020_research_evidence` first; the downgrade refuses with data unless
+  `MAQ_ALLOW_DROP_TERMINALS=<count>`. Keep the first window empty: no bindings, deals or snapshots until 0021 has
+  been observed.
+
 ## 7. CI status
 
 - **Blocked:**

@@ -658,6 +658,148 @@ class ResearchLegacyEvidence(Base):
     registered_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
+class TradingTerminal(Base):
+    """0021: a terminal (``primary`` = the AI Quant gateway). REAL is representable, never installable. Never deleted."""
+
+    __tablename__ = "trading_terminals"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    role: Mapped[str] = mapped_column(String(16))
+    label: Mapped[str] = mapped_column(String(64))
+    broker_name: Mapped[str | None] = mapped_column(String(64))
+    broker_server: Mapped[str | None] = mapped_column(String(128))
+    environment: Mapped[str] = mapped_column(String(8))
+    service: Mapped[str | None] = mapped_column(String(64))
+    installed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class TerminalAccountBinding(Base):
+    """0021: which account a terminal is bound to, over time (one live per terminal and per account)."""
+
+    __tablename__ = "terminal_account_bindings"
+    __table_args__ = (
+        Index("uq_binding_live_terminal", "terminal_id", unique=True,
+              postgresql_where=text("unbound_at IS NULL"), sqlite_where=text("unbound_at IS NULL")),
+        Index("uq_binding_live_account", "account_id", unique=True,
+              postgresql_where=text("unbound_at IS NULL"), sqlite_where=text("unbound_at IS NULL")),
+    )  # fmt: skip
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    terminal_id: Mapped[str] = mapped_column(String(32), ForeignKey("trading_terminals.id"))
+    account_id: Mapped[str] = mapped_column(String(64), ForeignKey("broker_accounts.id"))
+    bound_at: Mapped[datetime] = mapped_column(default=utcnow)
+    unbound_at: Mapped[datetime | None]
+    reason: Mapped[str] = mapped_column(Text)
+    recorded_by: Mapped[str | None] = mapped_column(String(64))
+    audit_event_id: Mapped[int | None] = mapped_column(Integer)
+
+
+class AccountRiskLimit(Base):
+    """0021: declared limits per account and scope (``ai_quant`` | ``ea``); never enforced by 0021. Append-only."""
+
+    __tablename__ = "account_risk_limits"
+    __table_args__ = (
+        Index("ix_account_risk_limits_account", "account_id", "scope", "effective_from"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    account_id: Mapped[str] = mapped_column(String(64), ForeignKey("broker_accounts.id"))
+    scope: Mapped[str] = mapped_column(String(16))
+    max_risk_per_trade: Mapped[Decimal] = mapped_column(Numeric(7, 6))
+    max_open_risk: Mapped[Decimal] = mapped_column(Numeric(7, 6))
+    max_account_drawdown: Mapped[Decimal] = mapped_column(Numeric(7, 6))
+    max_exposure_lots: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    max_positions: Mapped[int] = mapped_column(Integer)
+    enforced: Mapped[bool] = mapped_column(Boolean, default=False)
+    effective_from: Mapped[datetime] = mapped_column(default=utcnow)
+    recorded_by: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class ExecutionOrder(Base):
+    """0021: an order event (idempotent per terminal, account, client order id and state). Append-only."""
+
+    __tablename__ = "execution_orders"
+    __table_args__ = (UniqueConstraint("terminal_id", "account_id", "client_order_id", "state",
+                                       name="uq_execution_orders_event"),)  # fmt: skip
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    terminal_id: Mapped[str] = mapped_column(String(32), ForeignKey("trading_terminals.id"))
+    account_id: Mapped[str] = mapped_column(String(64), ForeignKey("broker_accounts.id"))
+    client_order_id: Mapped[str] = mapped_column(String(64))
+    ticket: Mapped[int | None] = mapped_column(BigInteger)
+    state: Mapped[str] = mapped_column(String(16))
+    symbol: Mapped[str] = mapped_column(String(32))
+    side: Mapped[str] = mapped_column(String(4))
+    volume: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    price: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    magic: Mapped[int | None] = mapped_column(BigInteger)
+    strategy_version_id: Mapped[str | None] = mapped_column(String(64))
+    execution_source: Mapped[str] = mapped_column(String(24))
+    environment: Mapped[str] = mapped_column(String(8))
+    portfolio_id: Mapped[str | None] = mapped_column(String(64), ForeignKey("ea_portfolios.id"))
+    event_at: Mapped[datetime] = mapped_column(default=utcnow)
+    raw: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class ExecutionDeal(Base):
+    """0021: one deal of one account (duplicate-proof per terminal, account and ticket). Append-only."""
+
+    __tablename__ = "execution_deals"
+    __table_args__ = (
+        UniqueConstraint("terminal_id", "account_id", "ticket", name="uq_execution_deals_ticket"),
+        Index("ix_execution_deals_account_time", "account_id", "time_utc"),
+        Index("ix_execution_deals_strategy_time", "strategy_version_id", "time_utc"),
+        Index("ix_execution_deals_magic", "terminal_id", "magic"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    terminal_id: Mapped[str] = mapped_column(String(32), ForeignKey("trading_terminals.id"))
+    account_id: Mapped[str] = mapped_column(String(64), ForeignKey("broker_accounts.id"))
+    ticket: Mapped[int] = mapped_column(BigInteger)
+    order_ticket: Mapped[int | None] = mapped_column(BigInteger)
+    position_id: Mapped[str | None] = mapped_column(String(64))
+    symbol: Mapped[str] = mapped_column(String(32))
+    side: Mapped[str] = mapped_column(String(4))
+    entry: Mapped[str] = mapped_column(String(5))
+    volume: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    price: Mapped[Decimal] = mapped_column(Numeric(18, 6))
+    profit: Mapped[Decimal] = mapped_column(Numeric(18, 2))
+    commission: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0)
+    swap: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=0)
+    magic: Mapped[int | None] = mapped_column(BigInteger)
+    strategy_version_id: Mapped[str | None] = mapped_column(String(64))
+    execution_source: Mapped[str | None] = mapped_column(String(24))
+    environment: Mapped[str] = mapped_column(String(8))
+    portfolio_id: Mapped[str | None] = mapped_column(String(64), ForeignKey("ea_portfolios.id"))
+    time_utc: Mapped[datetime]
+    recorded_at: Mapped[datetime] = mapped_column(default=utcnow)
+    raw: Mapped[dict[str, Any]] = mapped_column(default=dict)
+
+
+class AccountPositionSnapshot(Base):
+    """0021: the positions of one account at one observation (exposure history). Append-only."""
+
+    __tablename__ = "account_position_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "terminal_id", "account_id", "observed_at", name="uq_account_position_snapshot"
+        ),
+        Index("ix_account_position_snapshots", "account_id", "observed_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    terminal_id: Mapped[str] = mapped_column(String(32), ForeignKey("trading_terminals.id"))
+    account_id: Mapped[str] = mapped_column(String(64), ForeignKey("broker_accounts.id"))
+    observed_at: Mapped[datetime]
+    balance: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    equity: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    margin: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    positions: Mapped[Any] = mapped_column(JsonType)
+    positions_sha256: Mapped[str] = mapped_column(String(64))
+
+
 class OperatorPasskey(Base):
     """A WebAuthn credential (passkey) of an operator (OD-36 A; migration 0017a).
 
@@ -856,6 +998,8 @@ class BrokerAccount(Base):
     def __repr__(self) -> str:  # never the login
         return f"BrokerAccount(id={self.id!r}, server={self.server!r}, active={self.is_active})"
 
+    broker_company: Mapped[str | None] = mapped_column(String(128))  # 0021
+
 
 # =========================================================================== 0006 signal paper
 class SignalPaperTrade(Base):
@@ -901,6 +1045,9 @@ class SignalPaperTrade(Base):
     data_origin: Mapped[str] = mapped_column(String(16), default="paper")
     # 0008 (Phase 3.5): which PAPER ledger: "mt5" or "binance_spot" (crypto, long only)
     engine: Mapped[str] = mapped_column(String(16), default="mt5", server_default="mt5")
+    # 0021 attribution (NULL on history)
+    execution_source: Mapped[str | None] = mapped_column(String(24))
+    strategy_version_id: Mapped[str | None] = mapped_column(String(64))
 
 
 # =========================================================================== 0007 market data
@@ -1188,7 +1335,12 @@ class StrategyAssignment(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     strategy_version_id: Mapped[str] = mapped_column(ForeignKey("factory_strategy_versions.id"))
-    gateway_id: Mapped[str] = mapped_column(String(32), default="primary", server_default="primary")
+    gateway_id: Mapped[str] = mapped_column(
+        String(32),
+        ForeignKey("trading_terminals.id", name="fk_strategy_assignments_terminal"),
+        default="primary",
+        server_default="primary",
+    )  # 0021: the terminal registry
     mode: Mapped[str] = mapped_column(String(16), default="disabled")
     requested_by: Mapped[str | None] = mapped_column(String(64))
     reason: Mapped[str] = mapped_column(Text)
@@ -1431,6 +1583,14 @@ class EaAssignment(Base):
         ),
         CheckConstraint("status IN ('active', 'withdrawn')", name="ck_ea_assignments_status"),
         Index("ix_ea_assignments_portfolio", "portfolio_id", "id"),
+        Index(
+            "uq_ea_assignment_live_magic",
+            "terminal_id",
+            "magic",
+            unique=True,
+            postgresql_where=text("magic IS NOT NULL AND status = 'active'"),
+            sqlite_where=text("magic IS NOT NULL AND status = 'active'"),
+        ),  # 0021
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -1450,6 +1610,14 @@ class EaAssignment(Base):
     reason: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
     details: Mapped[dict[str, Any]] = mapped_column(default=dict)
+    # 0021 attribution (nullable; one live magic per terminal)
+    terminal_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("trading_terminals.id", name="fk_ea_assignments_terminal")
+    )
+    account_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("broker_accounts.id", name="fk_ea_assignments_account")
+    )
+    magic: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class EaEvent(Base):
@@ -1519,6 +1687,15 @@ class EaTrade(Base):
     bar_open_time: Mapped[datetime]
     imported_at: Mapped[datetime] = mapped_column(default=utcnow)
     raw: Mapped[dict[str, Any]]
+    # 0021 attribution (nullable, never back-filled)
+    terminal_id: Mapped[str | None] = mapped_column(
+        String(32), ForeignKey("trading_terminals.id", name="fk_ea_trades_terminal")
+    )
+    account_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("broker_accounts.id", name="fk_ea_trades_account")
+    )
+    magic: Mapped[int | None] = mapped_column(BigInteger)
+    environment: Mapped[str | None] = mapped_column(String(8))
 
 
 def _ea_append_only(mapper: Any, *_: Any) -> None:

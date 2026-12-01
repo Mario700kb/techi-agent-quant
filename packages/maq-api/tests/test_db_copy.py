@@ -112,7 +112,7 @@ class TestCopy:
         assert not source.with_name("source.db-wal").exists()  # never opened in place
         target = Database(target_url)
         try:
-            assert target.current_revision() == "0020_research_evidence"
+            assert target.current_revision() == "0021_trading_terminals"
             with target.session() as session:  # sequences continue after the copied ids
                 session.add(SystemEvent(category="system", severity="info", code="after_copy",
                                         message="new row", source="test", details={}))  # fmt: skip
@@ -136,7 +136,7 @@ class TestCopy:
         report = copy_database(url, target_url, upgrade_target=True)
         assert report.ok and report.source_revision == "0003"
         assert report.checks["target_revision"] == "0003"
-        assert report.checks["target_revision_after_upgrade"] == "0020_research_evidence"
+        assert report.checks["target_revision_after_upgrade"] == "0021_trading_terminals"
         assert "operators" not in report.tables  # created empty by the upgrade, not copied
         target = Database(target_url)
         assert {"operators", "credentials"} <= set(inspect(target.engine).get_table_names())
@@ -293,7 +293,11 @@ class TestRehearsalFailureModes:
                         for t in tables}  # fmt: skip
         finally:
             target.dispose()
+        from maq_api.db.copy import SEEDED_TABLES
+
+        seeded = {name: rows.pop(name) for name in SEEDED_TABLES if name in rows}
         assert tables and set(rows.values()) == {0}, rows  # schema created, no row committed
+        assert seeded == {"trading_terminals": 1}  # only the migration's own seed (0021 'primary')
         assert sha256_file(path) == before
         monkeypatch.setattr(module, "insert_table", real)
         # fail closed on retry: the half-prepared target is refused, never merged into

@@ -374,7 +374,7 @@ code reads, add it to the schema too.
   file in `config/strategies/` (never code, never posted as free text); its version id is the
   SHA-256 of the canonical JSON. Open points are `conventions` (`unresolved` = backtest blocked);
   never fill them silently: a decision is a new version file.
-- Migration head: production and development are at 0020_research_evidence since v03.6.0-rc1 (2026-12-01 16:03 UTC): 0018 v03.5.1 Part B schema (promotion disabled: MAQ_API_ENABLE_PROMOTION unset), 0019 research_jobs, 0020 A4-1 research evidence (append-only, never a permission). RC8 refuses schema 0020: a rollback needs a guarded `db downgrade --to 0017a_operator_passkeys` first. The A4-1 importer (`maq_api.research.importer`) runs as `techi_app`; W8 S01/S02 archives are LEGACY_UNVERIFIED only. Before 0017 (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
+- Migration head: development is at `0021_trading_terminals` (2026-12-01, multi-terminal MT-1; see "Multi-terminal" below); production is at 0020_research_evidence since v03.6.0-rc1 (2026-12-01 16:03 UTC): 0018 v03.5.1 Part B schema (promotion disabled: MAQ_API_ENABLE_PROMOTION unset), 0019 research_jobs, 0020 A4-1 research evidence (append-only, never a permission). RC8 refuses schema 0020: a rollback needs a guarded `db downgrade --to 0017a_operator_passkeys` first. The A4-1 importer (`maq_api.research.importer`) runs as `techi_app`; W8 S01/S02 archives are LEGACY_UNVERIFIED only. Before 0017 (v03.5.0 linear chain 0013 -> 0014_ea_portfolios -> 0015_strategy_lifecycle -> 0016_ai_model_registry -> 0017_scheduler_context; each written on its own branch after 0013 and re-chained at integration, `down_revision` only), before it 0013 (v03.4.8: NULLable provenance columns on `market_snapshots`, see below); 0012 (v03.4.5/v03.4.6: append-only `strategy_assignments`, the single-MT5 Strategy Router, ADR-0020 Accepted 2026-11-25 for the record-only router; the 0012 downgrade refuses while the table holds rows unless `MAQ_ALLOW_DROP_STRATEGY_ASSIGNMENTS=<count>`); the nine `factory_*` tables are append-only (ORM listeners + triggers);
   0011 adds the Phase B campaign tables (docs/phase-3/SF_B_AI_GENERATOR.md).
 - Phase B (AI generator): the AI returns DATA only (closed pydantic models in `factory/candidates.py`);
   it fills indicators (campaign parity allow-list), entries, exits (campaign bounds) and stricter
@@ -615,6 +615,22 @@ code reads, add it to the schema too.
   cause not established): an EX5 of record is the sha256 of its build, never replaced by a rebuild; a rebuilt EX5 needs
   its own functional acceptance; exact SHA-256 checks stay mandatory. `config/research/ex5_allowlist.json` changes only
   by review, research packages take role `research` only.
+
+### Multi-terminal (2026-12-01, techi/development; not deployed; docs/architecture/MULTI_TERMINAL_ATTRIBUTION.md)
+- Migration 0021: `trading_terminals` (seed `primary` only; a REAL row is refused by `trading_terminals_guard`; `role`
+  and `environment` are immutable), `terminal_account_bindings` (one live account per terminal and one live terminal
+  per account; `unbound_at` is set once; never deleted), and the append-only `account_risk_limits` (`enforced = false`
+  by CHECK), `execution_orders`, `execution_deals` and `account_position_snapshots`. New attribution columns are
+  nullable and never back-filled. The downgrade refuses with data unless `MAQ_ALLOW_DROP_TERMINALS=<count>`.
+  `db copy` skips a source seed row only when it is identical (`SEEDED_TABLES`).
+- Writes go only through `maq_api.execution_ledger`:
+  - bindings are audited and DEMO only;
+  - snapshots need a verified live identity equal to the binding;
+  - deals are idempotent per ticket, and a conflicting duplicate raises `deal_conflict`.
+  - Never write these tables directly, never infer an account, and never route without `terminals.resolve_route`
+    (fail closed, no fallback to `primary`). Nothing here reaches a broker.
+- Read side: `terminals.binding()` reads the live binding row only (`legacy_active_account()` is a hint, never a
+  binding). `GET /terminals/{id}` and the page `/terminals` show missing data as unavailable, never as zero.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

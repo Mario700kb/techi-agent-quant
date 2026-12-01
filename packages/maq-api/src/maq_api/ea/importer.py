@@ -184,4 +184,6 @@ def _trade_row(pid: str, t: dict[str, Any]) -> EaTrade:
                    commission=float(t["commission"]), swap=float(t["swap"]),
                    slippage_cost=float(t["slippage_cost"]), net=float(t["net"]),
                    balance_after=float(t["balance_after"]), manifest_id=t["manifest_id"],
-                   version_id=t["version_id"], bar_open_time=stamp(t["bar_open_time"]), raw=dict(t))  # fmt: skip
+                   version_id=t["version_id"], bar_open_time=stamp(t["bar_open_time"]), raw=dict(t),
+                   magic=t["magic"] if isinstance(t.get("magic"), int) and not isinstance(t.get("magic"), bool)
+                   else None)  # fmt: skip  # 0021: only what the EA reports; terminal / account stay NULL
