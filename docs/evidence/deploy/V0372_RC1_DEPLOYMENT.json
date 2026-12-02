@@ -25,5 +25,12 @@
     "cause": "a second mid-line lint comment cut '--cap-drop ALL --security-opt' from the docker run argv, so 'no-new-privileges' was read as the image name",
     "fix": "commit 5c4cc67: the first login runs as 'docker compose run --rm --no-deps --entrypoint sh mt5-ea <script>' (the service's own networks, limits, user, volume); docker stderr (account numbers masked) in the result; a test refuses any argument hidden in a comment; host script installed (sha 4c486f23)",
     "verified": "inside the service sandbox, without any login: compose stop / compose run (entrypoint true) / compose up of mt5-ea all rc 0; primary untouched"
+  },
+  "first_login_2026_12_02": {
+    "11:20:25": "first login AUTHORIZED on ICMarketsSC-Demo (terminal journal 11:20:43); credentials correct",
+    "after_restart": "MT5 does not save a start-config login: after the restart the terminal was not logged in and the gateway's IPC timed out (IPC needs a logged-in terminal)",
+    "11:23:31": "a second click was rate limited and overwrote the result (UI looked failed)",
+    "fix": "commit 9cd9b37: once authorized, one MetaTrader5.initialize(login, password, server) inside the same first-login container saves the login (as on primary); rate refusals keep the last result; host script installed (sha e9c31295)",
+    "next": "the operator clicks Reconnect to ea-scalping once more"
   }
 }
