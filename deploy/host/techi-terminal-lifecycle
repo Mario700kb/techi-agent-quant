@@ -258,6 +258,48 @@ def env_value(name: str) -> str:
     return values.get(name, "").strip()
 
 
+def remember_account(common_ini: Path, uid: int, login: str, server: str) -> None:
+    """Write Login/Server into [Common] of the terminal's common.ini (UTF-16LE, as MT5 writes it).
+
+    Root cause 2026-12-02: MT5 connects at start to the account named there, and writes it only on a graceful exit;
+    every exit of a containerized terminal is abrupt, so a fresh terminal never learned its account and started
+    logged out (no IPC, no gateway). The password stays in MT5's own accounts.dat; nothing secret is written here."""
+    try:
+        text = common_ini.read_bytes().decode("utf-16")
+    except FileNotFoundError:
+        text = ""
+    lines = text.replace("\r\n", "\n").split("\n")
+    out: list[str] = []
+    in_common = seen_common = False
+    for line in lines:
+        if line.startswith("["):
+            if in_common:
+                out += [f"Login={login}", f"Server={server}"]
+            in_common = line.strip() == "[Common]"
+            seen_common = seen_common or in_common
+            out.append(line)
+            continue
+        if in_common and line.split("=", 1)[0] in ("Login", "Server"):
+            continue
+        out.append(line)
+    if in_common:
+        out += [f"Login={login}", f"Server={server}"]
+    if not seen_common:
+        out = ["[Common]", f"Login={login}", f"Server={server}", *out]
+    data = "\r\n".join(out).strip("\r\n") + "\r\n"
+    tmp = common_ini.with_name(".common.ini.tmp")
+    if os.path.lexists(tmp):
+        os.unlink(tmp)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    try:
+        os.write(fd, b"\xff\xfe" + data.encode("utf-16-le"))
+        if os.geteuid() == 0:
+            os.fchown(fd, uid, uid)
+    finally:
+        os.close(fd)
+    os.replace(tmp, common_ini)
+
+
 def bootstrap(config: dict[str, Any], terminal: str, service: str, request: dict[str, Any], runner: Runner,
               decryptor: Callable[[bytes, Path], bytes]) -> tuple[str, str]:  # fmt: skip
     """The one-time first login; returns (status, detail). Never logs or returns the credential."""
@@ -310,6 +352,22 @@ def bootstrap(config: dict[str, Any], terminal: str, service: str, request: dict
             if lines
             else f"failed: the first-login container ended with rc {result.returncode}: {error}"
         )
+        # Before the terminal starts again: MT5 reads [Common] Login/Server only at start.
+        if outcome.startswith("authorized; SAVE ok"):
+            common = (
+                volume
+                / "prefix"
+                / "drive_c"
+                / "Program Files"
+                / "MetaTrader 5"
+                / "Config"
+                / "common.ini"
+            )
+            try:
+                remember_account(common, uid, login, server)
+                outcome += "; account remembered"
+            except OSError as exc:
+                outcome += f"; account NOT remembered ({type(exc).__name__})"
     finally:
         for path in (ini, script, saver):
             if os.path.lexists(path):

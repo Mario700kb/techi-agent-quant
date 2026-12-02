@@ -455,3 +455,52 @@ def test_an_authorized_first_login_saves_through_the_python_api_and_rate_refusal
         json.loads((config["request_dir"] / "ea-scalping.result").read_text())["status"]
         == "authorized"
     )
+
+
+def test_remember_account_writes_login_and_server_like_primary(tmp_path: Path) -> None:
+    """Root cause 2026-12-02: a containerized terminal never writes [Common] Login/Server (abrupt exits)."""
+    module = host_module()
+    common = tmp_path / "common.ini"
+    common.write_bytes(
+        b"\xff\xfe"
+        + "[Common]\r\nEnvironment=x\r\nLogin=1\r\n[Charts]\r\nMaxBars=5\r\n".encode("utf-16-le")
+    )
+    module.remember_account(common, os.getuid(), "12345678", "ICMarketsSC-Demo")
+    text = common.read_bytes().decode("utf-16")
+    assert text.startswith(
+        "[Common]\r\nEnvironment=x\r\nLogin=12345678\r\nServer=ICMarketsSC-Demo\r\n[Charts]"
+    )
+    assert text.count("Login=") == 1 and "MaxBars=5" in text and "Password" not in text
+    fresh = tmp_path / "fresh.ini"
+    module.remember_account(fresh, os.getuid(), "12345678", "ICMarketsSC-Demo")
+    assert (
+        fresh.read_bytes()
+        .decode("utf-16")
+        .startswith("[Common]\r\nLogin=12345678\r\nServer=ICMarketsSC-Demo")
+    )
+
+
+def test_the_account_is_remembered_before_the_terminal_starts(
+    boot_host: Any, tmp_path: Path
+) -> None:
+    module, config, _calls, _runner, key, public, volume, _seen = boot_host
+    common = (
+        volume / "prefix" / "drive_c" / "Program Files" / "MetaTrader 5" / "Config" / "common.ini"
+    )
+    common.parent.mkdir(parents=True)
+    order: list[str] = []
+
+    def runner(command: Any) -> subprocess.CompletedProcess[str]:
+        command = list(command)
+        if command[-1] == "/var/lib/techi-mt5/first-login.sh":
+            return subprocess.CompletedProcess(command, 0, "RESULT authorized; SAVE ok demo\n", "")
+        if command[-1] == "mt5-ea" and "--force-recreate" in command:
+            order.append("start:" + ("remembered" if common.exists() else "not yet"))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    bootstrap_request(config["request_dir"], key, public)
+    [ok] = module.process(config, runner=runner, state_path=tmp_path / "s.json", now=NOW,
+                          decryptor=lambda sealed, _key: unseal(key, sealed))  # fmt: skip
+    assert ok["status"] == "authorized" and order == ["start:remembered"]
+    assert "account remembered" in ok["detail"]
+    assert "Login=12345678" in common.read_bytes().decode("utf-16")
