@@ -53,6 +53,8 @@ services:
       TECHI_MT5_LOGIN: ${TECHI_MT5EA_LOGIN:?set TECHI_MT5EA_LOGIN (the dedicated ea-scalping DEMO account, host env only)}
       TECHI_MT5_SERVER: ${TECHI_MT5EA_SERVER:?set TECHI_MT5EA_SERVER (an allowlisted DEMO trade server)}
       TECHI_MT5_SERVER_OFFSET: auto
+      # A fresh terminal needs ~4 min before its first IPC answer (primary 2026-11-17 too); 120 s restarted it in a loop
+      TECHI_MT5_TIMEOUT_MS: "600000"
       MAQ_GATEWAY_TOKEN_FILE: /run/secrets/techi_gateway_token_mt5ea
       MAQ_MT5_PASSWORD_FILE: /run/secrets/techi_mt5ea_password
       TECHI_MT5_TLS_CERT: /run/secrets/techi_mt5ea_tls_cert
