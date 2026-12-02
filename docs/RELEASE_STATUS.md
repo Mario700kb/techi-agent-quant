@@ -13,8 +13,8 @@ Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence u
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.7.2-rc1** (2026-12-02 10:57 UTC): `9eb307a` / image `6bdce115`, schema 0021; one place to connect MT5 accounts (terminal tabs); gateway primary `b455c49a`; host lifecycle active (host script dd8ea75 since 12:10); ea-scalping connected (2a5a2c2 + TLS d22513f, restart persistence verified); open: its stored credential is a trading password, not investor; rollback api `61d747b1` ([record](evidence/deploy/V0372_RC1_DEPLOYMENT.json)) | §6l |
-| Candidate | **v03.7.3-rc1** `769e324` / image `2d907c57`: account status reconciliation, connection phases, in-progress guard; api only, schema 0021; awaiting deployment approval | [manifest](evidence/release/V0373_RC1_MANIFEST.json) |
+| Production | API **v03.7.3-rc1** (2026-12-02 14:16 UTC): `769e324` / image `2d907c57`, schema 0021; account status reconciliation and connection phases; gateway primary `b455c49a`; ea-scalping connected (verified; stored credential still a trading password); rollback api `6bdce115` ([record](evidence/deploy/V0373_RC1_DEPLOYMENT.json)) | §6l |
+| Candidate | **v03.7.3-rc2** `1e23cf9`: primary's connection phase from its activation (rc1 showed primary as not connected); building | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |

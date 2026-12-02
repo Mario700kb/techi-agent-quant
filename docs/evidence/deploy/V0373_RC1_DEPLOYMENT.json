@@ -1,0 +1,22 @@
+{
+  "format": "techi-deployment/1",
+  "release": "v03.7.3-rc1",
+  "commit": "769e324",
+  "authorization": "operator, 2026-12-02 ('vendose')",
+  "window_utc": [
+    "2026-12-02T14:15:20Z",
+    "2026-12-02T14:16:16Z"
+  ],
+  "image": "sha256:2d907c574eb8c0781a08329bad607014ac60f5a823c1ce97bc4f2f6513838e53",
+  "digest_verification": "archive sha256 8db6430e\u2026 OK on the host; loaded image id equal",
+  "backup": "techi-backup-20261202T141529Z.manifest.json (verified)",
+  "activation": "techi-deploy apply --label v0373-rc1 (api only, no --migrate); dbroles check-api ok",
+  "unchanged": "schema 0021; gateway b455c49a; primary mt5 (started 2026-11-26T09:24:03Z); ea mt5 (started 13:20:42); postgres, proxy",
+  "post_checks": {
+    "ea_account": "14:16:43 status connected, demo, last login recorded, detail 'logged in on ICMarketsSC-Demo (terminal ea-scalping)'; audit broker_account.observed_connected",
+    "primary_account": "*****361 active, connected"
+  },
+  "observation": "14:17-14:21: api healthy, 0 restarts, 0 errors; ea and primary healthy",
+  "defect": "Settings > MT5 accounts showed primary as 'Not connected / no account is bound' (the new phase read the 0021 binding; primary uses activation); fixed in 1e23cf9 (v03.7.3-rc2)",
+  "rollback": "techi-deploy apply --label v0373-rc1-rollback --api-image sha256:6bdce11573131f298e041882d9431e45228af480491e4bdbdc3a3f44b21c9668 --execute"
+}
