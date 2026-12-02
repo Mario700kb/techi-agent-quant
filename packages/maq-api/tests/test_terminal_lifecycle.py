@@ -327,6 +327,7 @@ def test_bootstrap_runs_stop_first_login_start_and_shreds(boot_host: Any, tmp_pa
         seen["mode"] == "600"
         and "Password=investor-pw-xyz\r\n" in seen["ini"]
         and "Server=ICMarketsSC-Demo" in seen["ini"]
+        and "KeepPrivate=1\r\n" in seen["ini"]  # the password must survive a normal start
     )
     assert not (volume / "prefix" / "drive_c" / "techi" / "first-login.ini").exists()
     assert (

@@ -328,10 +328,12 @@ def bootstrap(config: dict[str, Any], terminal: str, service: str, request: dict
     volume, uid = Path(spec["volume_dir"]), int(spec["uid"])
     techi_dir = volume / "prefix" / "drive_c" / "techi"
     ini, script = techi_dir / "first-login.ini", volume / "first-login.sh"
+    # KeepPrivate=1 (MT5 start config: "saving the password between connections"): without it the authorized login
+    # was not saved, and a normal start opened the Login dialog (production 2026-12-02 12:10).
     saver = techi_dir / "first-login-save.py"
     runner(compose_command(service, "stop"))
     try:
-        for path, content, mode in ((ini, f"[Common]\r\nLogin={login}\r\nPassword={password}\r\nServer={server}\r\nNewsEnable=0\r\n", 0o600),
+        for path, content, mode in ((ini, f"[Common]\r\nLogin={login}\r\nPassword={password}\r\nServer={server}\r\nKeepPrivate=1\r\nNewsEnable=0\r\n", 0o600),
                                     (script, FIRST_LOGIN_SCRIPT, 0o700), (saver, SAVE_SCRIPT, 0o600)):  # fmt: skip
             if os.path.lexists(path):
                 os.unlink(path)
