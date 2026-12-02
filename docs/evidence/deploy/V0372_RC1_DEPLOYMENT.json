@@ -13,5 +13,11 @@
   "unchanged": "schema 0021, gateway b455c49a, overlay, host lifecycle units; postgres, proxy, mt5 not restarted; mt5-ea still stopped (first login pending)",
   "post_checks": "livez 200; auth configured, passkey origin unchanged; accounts/terminal routes 401 and the new connect 403 without a session; pages served; locks True/False/False; recording off; lifecycle path active; primary on its own account (ICMarketsSC-Demo *****361), snapshots current; evidence unchanged",
   "observation": "5/5 healthy, 0 restarts, api 0 errors, 0 5xx",
-  "rollback": "techi-deploy apply --label v0372-rc1-rollback --api-image sha256:61d747b1... --execute (no schema change)"
+  "rollback": "techi-deploy apply --label v0372-rc1-rollback --api-image sha256:61d747b1... --execute (no schema change)",
+  "defect_2026_12_02_lifecycle_decrypt": {
+    "symptom": "the operator's first-login request (11:04:54) was refused: 'the sealed credential cannot be opened with this host key'",
+    "cause": "a lint comment placed mid-line in the host script cut '-decrypt -inkey <key>' out of the openssl argv (introduced during the v03.7.1 lint cleanup; the tests used a fake decryptor)",
+    "fix": "commit 77ac75e: argv restored; regression tests run the real openssl with a real RSA key and check the argv; host script installed (sha 6c6c8da7); decrypt verified inside the service sandbox",
+    "credential_handling": "the refused request was wiped by the host service; no credential was decrypted, logged or retried; the api image is unchanged"
+  }
 }
