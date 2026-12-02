@@ -1,0 +1,16 @@
+{
+ "format": "techi-release-candidate/1",
+ "release": "v03.7.3-rc1",
+ "commit": "769e324",
+ "git_tag": "rc/v03.7.3-rc1",
+ "image": {
+  "api": "sha256:2d907c574eb8c0781a08329bad607014ac60f5a823c1ce97bc4f2f6513838e53",
+  "archive_sha256": "8db6430e91a0ed07132de4f012b2952e713e8acb75c63fb07b800bfda6481abd",
+  "scan": "grype 0 Critical, 82 High (unchanged from v03.7.2-rc1)"
+ },
+ "unchanged": "schema 0021 (no migration); gateway b455c49a; overlay; host lifecycle units and keys",
+ "scope": "account status reconciliation for verified further terminals (status, last login, DEMO, company; every 30 s, verified identity only); distinct connection phases in GET /terminals/{id} and Settings > MT5 accounts; connect/first login/restart refused while an attempt is in progress (connection_in_progress); accounts used by another terminal show the reason instead of a Connect button",
+ "affected": "api image only (techi-deploy apply, no --migrate)",
+ "validation": "API targeted: terminal accounts/lifecycle/terminals/monitors/mt5 accounts 79, contract/pool/messages 123; vitest 331; clean-clone build, archive sha256 verified, image imports and serves the new dashboard bundle",
+ "rollback": "techi-deploy apply --label v0373-rc1-rollback --api-image sha256:6bdce11573131f298e041882d9431e45228af480491e4bdbdc3a3f44b21c9668 --execute"
+}
