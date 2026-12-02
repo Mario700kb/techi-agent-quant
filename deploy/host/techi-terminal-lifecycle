@@ -167,6 +167,19 @@ def compose_command(service: str, action: str = "recreate") -> list[str]:
         command += ["-f", str(TECHI / overlay)]
     if action == "stop":
         return [*command, "stop", service]
+    if (
+        action == "first-login"
+    ):  # the service's own definition: networks, limits, user, volume exactly as configured
+        return [
+            *command,
+            "run",
+            "--rm",
+            "--no-deps",
+            "--entrypoint",
+            "sh",
+            service,
+            "/var/lib/techi-mt5/first-login.sh",
+        ]
     return [
         *command,
         "up",
@@ -264,15 +277,14 @@ def bootstrap(config: dict[str, Any], terminal: str, service: str, request: dict
             finally:
                 os.close(fd)
         del password, content
-        result = runner(["docker", "run", "--rm", "--pull", "never", "--network", spec["network"], "--user", f"{uid}:{uid}",
-                         "--read-only", "--tmpfs", "/tmp:rw,size=512m",  # noqa: S108 (a tmpfs inside the container) "--cap-drop", "ALL", "--security-opt",
-                         "no-new-privileges", "--cpus", "1.5", "--memory", "2560m", "-v", f"{volume}:/var/lib/techi-mt5",
-                         "--entrypoint", "sh", image, "/var/lib/techi-mt5/first-login.sh"])  # fmt: skip
+        result = runner(compose_command(service, "first-login"))
         lines = [line for line in (result.stdout or "").splitlines() if line.startswith("RESULT ")]
+        stderr = (result.stderr or "").strip().splitlines()
+        error = re.sub(r"[0-9]{5,}", "<account>", stderr[-1] if stderr else "")[:160]
         outcome = (
             lines[-1][7:]
             if lines
-            else f"failed: the first-login container ended with rc {result.returncode}"
+            else f"failed: the first-login container ended with rc {result.returncode}: {error}"
         )
     finally:
         for path in (ini, script):

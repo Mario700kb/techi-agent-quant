@@ -292,7 +292,7 @@ def boot_host(
     def runner(command: Any) -> subprocess.CompletedProcess[str]:
         command = list(command)
         calls.append(command)
-        if command[:2] == ["docker", "run"]:
+        if command[-3:] == ["sh", "mt5-ea", "/var/lib/techi-mt5/first-login.sh"]:
             ini = volume / "prefix" / "drive_c" / "techi" / "first-login.ini"
             seen["ini"] = ini.read_bytes().decode()
             seen["mode"] = oct(ini.stat().st_mode)[-3:]
@@ -314,16 +314,14 @@ def test_bootstrap_runs_stop_first_login_start_and_shreds(boot_host: Any, tmp_pa
         and "Invalid account" in result["detail"]
     ), result["detail"]
     assert "12345678" not in json.dumps(result) and "investor-pw-xyz" not in json.dumps(result)
-    assert [c[-2:] for c in calls if c[:2] == ["docker", "compose"]] == [
+    assert [c[-2:] for c in calls] == [
         ["stop", "mt5-ea"],
+        ["mt5-ea", "/var/lib/techi-mt5/first-login.sh"],
         ["--force-recreate", "mt5-ea"],
-    ]
-    run = next(c for c in calls if c[:2] == ["docker", "run"])
-    assert (
-        "--network" in run
-        and run[run.index("--network") + 1] == "techi_mt5eaegress"
-        and "sha256:" + "b" * 64 in run
-    )
+    ]  # stop, first login, start
+    run = calls[1]
+    assert run[:2] == ["docker", "compose"] and run[-7:] == ["run", "--rm", "--no-deps", "--entrypoint", "sh", "mt5-ea",
+                                                             "/var/lib/techi-mt5/first-login.sh"]  # fmt: skip
     assert "investor-pw-xyz" not in " ".join(run)  # never on a command line
     assert (
         seen["mode"] == "600"
@@ -412,3 +410,15 @@ def test_the_openssl_argv_is_complete() -> None:
 
     source = inspect.getsource(host_module().openssl_decrypt)
     assert '"-decrypt", "-inkey", str(key)' in source and source.count("# noqa") <= 1
+
+
+def test_no_comment_hides_part_of_an_argv() -> None:
+    """Regression 2026-12-02: two mid-line '# noqa' comments silently cut arguments out of argv lists."""
+    import re
+
+    text = (ROOT / "deploy" / "host" / "techi-terminal-lifecycle").read_text()
+    for line in text.splitlines():
+        comment = line.partition("#")[2]
+        assert not re.search(r'"[^"]*"\s*,', comment), (
+            f"an argument is hidden in a comment: {line.strip()}"
+        )
