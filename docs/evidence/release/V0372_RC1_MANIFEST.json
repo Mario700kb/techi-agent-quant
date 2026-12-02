@@ -1,0 +1,16 @@
+{
+  "format": "techi-release-candidate/1",
+  "release": "v03.7.2-rc1",
+  "commit": "9eb307a",
+  "git_tag": "rc/v03.7.2-rc1",
+  "image": {
+    "api": "sha256:6bdce11573131f298e041882d9431e45228af480491e4bdbdc3a3f44b21c9668",
+    "archive_sha256": "1ab5769033be69c05b92c130b73244194f1d6e419cf932f4fa03181464217843",
+    "scan": "grype 0 Critical, 82 High"
+  },
+  "unchanged": "schema 0021; gateway b455c49a; overlay, host lifecycle units and keys (v03.7.1)",
+  "scope": "one place to connect: Settings > MT5 accounts with a tab per terminal and POST /config/mt5-accounts/{id}/connect {terminal_id} (primary = activation; further terminal = bind + host first login when not answering, else its own gateway); Terminals page read only",
+  "affected": "api image only (techi-deploy apply, no --migrate)",
+  "validation": "API targeted 79 + unified-connect test; vitest 331; container rehearsal from 61d747b1: dbroles 31/31, evidence unchanged, routes 401 without a session, image rollback serves",
+  "rollback": "techi-deploy apply --label v0372-rc1-rollback --api-image sha256:61d747b1b9f7b9c389e0b7a6abfc60e481ac9b81f55c4cea487145bc114e0d7f --execute"
+}

@@ -328,6 +328,7 @@ A1 required implementation, in order:
 > first login was refused as `Invalid account`.
 >
 > **Open:**
+> - **v03.7.2-rc1 built** (api `6bdce115`, not deployed): Settings > MT5 accounts gets a tab per terminal and one "Connect to <terminal>"; the Terminals page becomes read only.
 > - **Operator (v03.7.1-rc1 deployed):** configure, bind and first-login the ea-scalping DEMO account from the dashboard. The earlier host credential is wiped. Multi-terminal acceptance follows only after a successful real DEMO connection.
 > - **RC v03.7.1-rc1 built:** api `61d747b1`; deploy runbook `deploy/runbooks/terminal-lifecycle.md`; needs approval of the exact digest.
 > - **Deferred until this phase ends:** A2 P0, OD-01, OD-02, OD-07, OD-28 and D3.
