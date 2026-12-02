@@ -76,6 +76,11 @@ echo "$R"
 NONCE = re.compile(r"^[0-9a-f]{32}$")
 SERVICE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 MAX_FILE = 4096
+MAX_AGE = timedelta(minutes=10)  # a request older than this (or dated in the future) is expired
+MAX_SKEW = timedelta(seconds=60)
+REMEMBERED_NONCES = (
+    200  # per terminal: a processed nonce is never accepted again (replay protection)
+)
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
 
@@ -283,7 +288,9 @@ def bootstrap(config: dict[str, Any], terminal: str, service: str, request: dict
 def process(config: dict[str, Any], *, runner: Runner = run, state_path: Path = STATE,
             now: datetime | None = None, decryptor: Callable[[bytes, Path], bytes] = openssl_decrypt) -> list[dict[str, Any]]:  # fmt: skip
     at = now or datetime.now(UTC)
-    state: dict[str, list[str]] = json.loads(state_path.read_text()) if state_path.exists() else {}
+    state: dict[str, list[str]] = (
+        json.loads(state_path.read_text()) if state_path.exists() else {}
+    )  # times, nonces
     results = []
     for terminal, service in config["terminals"].items():
         restart = config["request_dir"] / f"{terminal}.request"
@@ -296,6 +303,14 @@ def process(config: dict[str, Any], *, runner: Runner = run, state_path: Path = 
             request = read_request(path, config["api_uid"], terminal,
                                    BOOTSTRAP_KEYS if action == "bootstrap" else REQUEST_KEYS, action)  # fmt: skip
             body["nonce"] = request["nonce"]
+            requested = datetime.fromisoformat(str(request["requested_at"]))
+            if requested.tzinfo is None or not (at - MAX_AGE <= requested <= at + MAX_SKEW):
+                raise ValueError("request expired or dated in the future")
+            seen = state.setdefault(f"nonces:{terminal}", [])
+            if request["nonce"] in seen:
+                raise ValueError("replayed nonce")
+            seen.append(request["nonce"])
+            del seen[:-REMEMBERED_NONCES]
             history = [
                 datetime.fromisoformat(t)
                 for t in state.get(terminal, [])

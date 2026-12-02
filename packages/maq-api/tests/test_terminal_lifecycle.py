@@ -174,7 +174,7 @@ def test_symlinks_and_rate_limits_are_refused(host: Any, tmp_path: Path) -> None
         ]
         == "done"
     )
-    write_request(config["request_dir"])
+    write_request(config["request_dir"], nonce="e" * 32)
     limited = module.process(
         config, runner=runner, state_path=tmp_path / "state.json", now=NOW + timedelta(seconds=10)
     )
@@ -342,8 +342,29 @@ def test_bootstrap_runs_stop_first_login_start_and_shreds(boot_host: Any, tmp_pa
 def test_bootstrap_refuses_tampered_or_unsafe_credentials(
     boot_host: Any, tmp_path: Path, tamper: dict[str, Any]
 ) -> None:
-    module, config, calls, runner, key, public, volume, seen = boot_host
+    module, config, calls, runner, key, public, _volume, seen = boot_host
     bootstrap_request(config["request_dir"], key, public, **tamper)
     [result] = module.process(config, runner=runner, state_path=tmp_path / "s.json", now=NOW,
                               decryptor=lambda sealed, _key: unseal(key, sealed))  # fmt: skip
     assert result["status"] == "refused" and calls == [] and "ini" not in seen
+
+
+def test_expired_future_and_replayed_requests_are_refused(host: Any, tmp_path: Path) -> None:
+    module, config, calls, runner = host
+    state = tmp_path / "state.json"
+    write_request(config["request_dir"], requested_at=(NOW - timedelta(minutes=11)).isoformat())
+    assert (
+        "expired" in module.process(config, runner=runner, state_path=state, now=NOW)[0]["detail"]
+    )
+    write_request(config["request_dir"], requested_at=(NOW + timedelta(minutes=5)).isoformat())
+    assert (
+        "expired" in module.process(config, runner=runner, state_path=state, now=NOW)[0]["detail"]
+    )
+    assert calls == []
+    write_request(config["request_dir"], nonce="d" * 32)
+    assert module.process(config, runner=runner, state_path=state, now=NOW)[0]["status"] == "done"
+    write_request(
+        config["request_dir"], nonce="d" * 32
+    )  # the same nonce again, after the rate window
+    replay = module.process(config, runner=runner, state_path=state, now=NOW + timedelta(minutes=6))
+    assert "replayed nonce" in replay[0]["detail"] and len(calls) == 1
