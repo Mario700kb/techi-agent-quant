@@ -23,7 +23,7 @@ describe("Settings → MT5 accounts", () => {
     const card = await screen.findByRole("region", { name: "MT5 account Demo main" });
     expect(within(card).getByText("*****678")).toBeInTheDocument();
     expect(within(card).queryByText("12345678")).not.toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: "Activate" })).toBeDisabled(); // no gateway admin route
+    expect(within(card).getByRole("button", { name: "Connect to primary" })).toBeDisabled(); // no gateway admin route
     expect(screen.getByText("Account switching is not available on this server")).toBeInTheDocument();
   });
 
@@ -67,16 +67,16 @@ describe("Settings → MT5 accounts", () => {
     const account = listed().accounts[0]!;
     const { calls } = mockApi(scenarios.loaded, {
       "config/mt5-accounts": { ...listed(), gateway_admin: true },
-      [`config/mt5-accounts/${account.id}/activate`]: json({ ...account, error: "login_rejected",
+      [`config/mt5-accounts/${account.id}/connect`]: json({ ...account, error: "login_rejected",
         message: "REAL account refused: DEMO only; the previous DEMO account was restored" }, 409),
     });
     renderApp("/settings/mt5-accounts");
     const card = await screen.findByRole("region", { name: "MT5 account Demo main" });
-    await userEvent.click(within(card).getByRole("button", { name: "Activate" }));
+    await userEvent.click(within(card).getByRole("button", { name: "Connect to primary" }));
     const dialog = await reauthWith();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Log in and activate" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Connect" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("DEMO only");
-    expect(calls.some((c) => c.url.endsWith("/activate"))).toBe(true);
+    expect(calls.some((c) => c.url.endsWith("/connect"))).toBe(true);
   });
 });
 
@@ -133,10 +133,10 @@ describe("account switch safety (v03.4.8)", () => {
     expect(await screen.findByText("Account switch in progress: IC demo")).toBeInTheDocument();
     expect(screen.getByText("Allowed DEMO servers: ICMarketsSC-Demo, MetaQuotes-Demo")).toBeInTheDocument();
     const demo = screen.getByRole("region", { name: "MT5 account Demo two" });
-    expect(within(demo).getByRole("button", { name: "Activate" })).toBeDisabled(); // one switch at a time
+    expect(within(demo).getByRole("button", { name: "Connect to primary" })).toBeDisabled(); // one switch at a time
     const real = screen.getByRole("region", { name: "MT5 account ICMarkets real" });
     expect(within(real).getByText("SERVER NOT ALLOWED")).toBeInTheDocument();
-    expect(within(real).getByRole("button", { name: "Activate" })).toBeDisabled();
+    expect(within(real).getByRole("button", { name: "Connect to primary" })).toBeDisabled();
     expect(within(real).getByRole("button", { name: "Delete" })).toBeEnabled(); // the removal path
   });
 });

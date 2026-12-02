@@ -181,6 +181,7 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/config/mt5-accounts/{{account_id}}/activate"),
         ("POST", f"{API_PREFIX}/config/mt5-accounts/{{account_id}}/deactivate"),
         ("POST", f"{API_PREFIX}/config/mt5-accounts/{{account_id}}/delete"),
+        ("POST", f"{API_PREFIX}/config/mt5-accounts/{{account_id}}/connect"),
         # Multi-terminal account management: bind / login / unbind per terminal; never an order
         ("POST", f"{API_PREFIX}/terminals/{{terminal_id}}/account"),
         ("POST", f"{API_PREFIX}/terminals/{{terminal_id}}/connect"),

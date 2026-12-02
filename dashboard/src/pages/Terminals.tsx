@@ -1,13 +1,11 @@
 // MT-3: terminals and accounts in one place. Read only: identity, health, binding history, assignments, positions,
 // risk and performance where genuine data exists; anything missing is said to be missing, never shown as zero.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { FIELD, useReauth } from "../components/reauth";
-import { api, mt5Config, terminalAccounts } from "../api/client";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../api/client";
 import type { TerminalDetail } from "../api/types";
 import { TerminalsCard } from "../components/Terminals";
 import { useSearchParam } from "../components/factory/Tabs";
-import { Badge, Button, Card, DataTable, EmptyState, Grid, KeyValue, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
+import { Badge, Card, DataTable, EmptyState, Grid, KeyValue, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
 import { DASH, formatNumber, formatPercent } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 
@@ -208,64 +206,10 @@ function ReconciliationCard({ d }: { d: TerminalDetail }) {
 
 function AccountCard({ d }: { d: TerminalDetail }) {
   const t = useT();
-  const client = useQueryClient();
-  const reauth = useReauth(false, [["terminal", d.terminal_id], ["terminals"], ["mt5-accounts"]]);
-  const accounts = useQuery({ queryKey: ["mt5-accounts"], queryFn: mt5Config.accounts });
-  const [accountId, setAccountId] = useState("");
-  const [reason, setReason] = useState("");
-  const [message, setMessage] = useState<string | null>(null);
-  const m = d.account_management;
-  const choices = (accounts.data?.accounts ?? []).filter((a) => !a.is_active && (!a.terminal || a.terminal === d.terminal_id) && a.server_allowed !== false);
-  const bound = d.binding;
   return (
-    <Card title="Terminal account" subtitle={t("The same MT5 accounts and stored passwords as Settings > MT5 accounts, bound to this terminal. Connecting never authorizes trading.")}>
-      {m?.note && <p className="mb-2 text-xs text-ink-3">{t(m.note)}</p>}
-      <p className="mb-2 text-xs">{bound ? t("Bound account: {server} {login}", { server: bound.server, login: bound.login_masked ?? "" }) : t("no account bound")}</p>
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="text-xs text-ink-3"><T>Account</T>
-          <select className={FIELD} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-            <option value="">{t("choose…")}</option>
-            {choices.map((a) => <option key={a.id} value={a.id}>{a.label} · {a.server} {a.login_masked}{a.password?.mode === "investor" ? ` · ${t("investor (read-only)")}` : ""}</option>)}
-          </select>
-        </label>
-        <label className="min-w-0 flex-1 text-xs text-ink-3"><T>Reason</T>
-          <input className={FIELD} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
-        </label>
-        <Button disabled={!accountId || reason.trim().length < 3} onClick={() => reauth.ask({
-          title: t("Bind the account to {terminal}", { terminal: d.terminal_id }), confirmLabel: "Bind account",
-          run: (r) => terminalAccounts.assign(d.terminal_id, r, accountId, reason.trim()),
-        })}><T>Bind account</T></Button>
-        <Button tone="primary" disabled={!bound || !m?.admin_route} title={!m?.admin_route ? t("this terminal's gateway has no admin route") : undefined}
-          onClick={() => reauth.ask({
-            title: t("Connect {terminal}", { terminal: d.terminal_id }), confirmLabel: "Log in", danger: true,
-            detail: t("The terminal logs into its bound DEMO account through its own gateway. Trading permissions do not change."),
-            run: async (r) => { const out = await terminalAccounts.connect(d.terminal_id, r); setMessage(`${out.state}: ${out.detail}`); },
-          })}>{m?.last_login?.state === "connected" ? <T>Reconnect</T> : <T>Connect</T>}</Button>
-        <Button tone="danger" disabled={!bound || reason.trim().length < 3} onClick={async () => {
-          await terminalAccounts.disconnect(d.terminal_id, reason.trim());
-          for (const key of [["terminal", d.terminal_id], ["terminals"], ["mt5-accounts"]]) void client.invalidateQueries({ queryKey: key });
-        }}><T>Disconnect</T></Button>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-        <Button disabled={!bound || !d.lifecycle?.available || Boolean(d.lifecycle?.pending) || Boolean(m?.retry_after)}
-          title={!d.lifecycle?.available ? t("no host lifecycle service is configured for this terminal") : undefined}
-          onClick={() => reauth.ask({
-            title: t("First login of {terminal}", { terminal: d.terminal_id }), confirmLabel: "Request first login", danger: true,
-            detail: t("Needed once for a fresh terminal: the host logs it into the bound account through its start configuration. The password is sealed for the host and never shown."),
-            run: (r) => terminalAccounts.bootstrap(d.terminal_id, r),
-          })}><T>First login (host)</T></Button>
-        <Button disabled={!d.lifecycle?.available || Boolean(d.lifecycle?.pending)} onClick={() => reauth.ask({
-          title: t("Restart {terminal}", { terminal: d.terminal_id }), confirmLabel: "Request restart",
-          detail: t("The host recreates only this terminal's container. Accounts, credentials, locks and permissions do not change."),
-          run: (r) => terminalAccounts.restart(d.terminal_id, r),
-        })}><T>Restart terminal</T></Button>
-        {d.lifecycle?.pending && <Badge tone="warn">{t("host request pending")}</Badge>}
-        {d.lifecycle?.last_result?.status && <span className="text-ink-3">{t("Last host action: {action} {status} {detail}", { action: d.lifecycle.last_result.action ?? "", status: d.lifecycle.last_result.status, detail: d.lifecycle.last_result.detail ?? "" })}</span>}
-      </div>
-      {m?.last_login && <p className="mt-2 text-xs text-ink-3">{t("Last login: {state} {detail}", { state: m.last_login.state, detail: m.last_login.detail })}</p>}
-      {m?.retry_after && <p className="mt-1 text-xs text-amber-500">{t("Next login allowed after {at}", { at: m.retry_after })}</p>}
-      {message && <p className="mt-2 text-xs text-ink-3">{message}</p>}
-      {reauth.dialog}
+    <Card title="Terminal account" subtitle={t("Accounts are configured and connected in one place: Settings > MT5 accounts, on this terminal's tab.")}>
+      <p className="text-xs">{d.binding ? t("Bound account: {server} {login}", { server: d.binding.server, login: d.binding.login_masked ?? "" }) : t("no account bound")}</p>
+      <a className="mt-2 inline-block text-xs text-sky-500 underline" href={`/settings/mt5-accounts?terminal=${encodeURIComponent(d.terminal_id)}`}>{t("Manage the account of {terminal}", { terminal: d.terminal_id })}</a>
     </Card>
   );
 }

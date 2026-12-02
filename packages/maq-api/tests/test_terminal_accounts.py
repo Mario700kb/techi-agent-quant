@@ -232,3 +232,62 @@ def test_recovery_from_an_invalid_account_by_rotating_the_password(
     # disconnecting ea never touches primary
     assert terminal(multi, "disconnect", {"reason": "maintenance"}).status_code == 200
     assert primary_sim.account["login"] == 10000001
+
+
+def test_one_connect_routes_each_terminal_to_its_own_gateway(
+    multi: TestClient,
+    gateway: tuple[SimulatedTerminal, TestClient],  # noqa: F811
+    ea_gateway: tuple[SimulatedTerminal, TestClient],
+    tmp_path: Any,
+) -> None:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from maq_api.services.terminal_lifecycle import TerminalLifecycle
+
+    primary_sim, _ = gateway
+    ea_sim, _ = ea_gateway
+    context = multi.app.state.context  # type: ignore[attr-defined]
+    primary_account = add(multi).json()
+    ea_account = multi.post(API, json={"label": "EA demo", "server": "Mq-Demo", "login": "30000003",
+                                       "account_password": INVESTOR_PASS, "investor": True, **reauth(multi)}).json()  # fmt: skip
+    # primary: the existing activation, through the single connect
+    p = multi.post(
+        f"{API}/{primary_account['id']}/connect", json={"terminal_id": "primary", **reauth(multi)}
+    )
+    assert (
+        p.status_code == 200
+        and primary_sim.account["login"] == 20000002
+        and ea_sim.account["login"] == 60000006
+    )
+    # ea-scalping: bound automatically and logged in through ITS gateway (no lifecycle configured here)
+    e = multi.post(f"{API}/{ea_account['id']}/connect", json={"terminal_id": EA, **reauth(multi)})
+    assert (
+        e.status_code == 200
+        and e.json()["step"] == "gateway_login"
+        and e.json()["state"] == "connected"
+    )
+    assert ea_sim.account["login"] == 30000003 and primary_sim.account["login"] == 20000002
+    assert (
+        next(a for a in multi.get(API).json()["accounts"] if a["id"] == ea_account["id"])[
+            "terminal"
+        ]
+        == EA
+    )
+    # primary's active account can never be connected to ea-scalping
+    shared = multi.post(
+        f"{API}/{primary_account['id']}/connect", json={"terminal_id": EA, **reauth(multi)}
+    )
+    assert shared.status_code == 409 and shared.json()["error"] == "account_active_on_primary"
+    # a stopped terminal: the same connect asks the host for the first login, sealed for the host
+    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    pub = tmp_path / "host.pub"
+    pub.write_bytes(key.public_key().public_bytes(serialization.Encoding.PEM,
+                                                 serialization.PublicFormat.SubjectPublicKeyInfo))  # fmt: skip
+    context.terminal_lifecycle = TerminalLifecycle(str(tmp_path / "lc"), (EA,), public_key=str(pub))
+    boot = multi.post(
+        f"{API}/{ea_account['id']}/connect", json={"terminal_id": EA, **reauth(multi)}
+    )
+    assert boot.status_code == 202 and boot.json()["step"] == "first_login_requested", boot.text
+    raw = (tmp_path / "lc" / f"{EA}.bootstrap").read_bytes()
+    assert INVESTOR_PASS.encode() not in raw and b"30000003" not in raw

@@ -218,6 +218,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", f"{API}/config/mt5-accounts/{{account_id}}/activate"): _K,
     ("POST", f"{API}/config/mt5-accounts/{{account_id}}/deactivate"): _K,
     ("POST", f"{API}/config/mt5-accounts/{{account_id}}/delete"): _K,
+    ("POST", f"{API}/config/mt5-accounts/{{account_id}}/connect"): _K,
     ("GET", f"{API}/config/ai-accounts"): _R,
     ("GET", f"{API}/config/ai-accounts/{{account_id}}"): _R,
     ("POST", f"{API}/config/ai-accounts"): _K,

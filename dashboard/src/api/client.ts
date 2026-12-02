@@ -384,6 +384,9 @@ export const mt5Config = {
   setPassword: (id: string, reauth: Reauth, accountPassword: string, investor = false) =>
     request<Mt5AccountView>("PUT", `${mt5Account(id)}/password`, undefined, { account_password: accountPassword, investor, ...reauth }),
   activate: (id: string, reauth: Reauth) => request<Mt5AccountView>("POST", `${mt5Account(id)}/activate`, undefined, reauth),
+  /** v03.7.2: ONE connect; the chosen terminal decides the gateway (primary = activation). Never trading. */
+  connect: (id: string, terminalId: string, reauth: Reauth) =>
+    request<{ step?: string; state?: string; detail?: string }>("POST", `${mt5Account(id)}/connect`, undefined, { terminal_id: terminalId, ...reauth }),
   deactivate: (id: string, reauth: Reauth) => request<Mt5AccountView>("POST", `${mt5Account(id)}/deactivate`, undefined, reauth),
   remove: (id: string, reauth: Reauth) => request<{ deleted: string }>("POST", `${mt5Account(id)}/delete`, undefined, reauth),
 };

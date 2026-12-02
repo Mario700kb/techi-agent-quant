@@ -226,3 +226,63 @@ def delete_account(account_id: str, body: Reauth, request: Request, ctx: Ctx) ->
     if refused is not None:
         return _refused(refused)
     return JSONResponse({"deleted": account_id})
+
+
+class ConnectBody(Reauth):
+    terminal_id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{1,31}$")
+
+
+@router.post("/{account_id}/connect")
+def connect(account_id: str, body: ConnectBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """ONE connect for every terminal (v03.7.2): the operator picks the terminal, the request goes to ITS gateway.
+
+    * primary: the existing activation (unchanged: transition lock, verify or roll back).
+    * a further terminal:
+      - bind the account to it (audited; refused for primary's active account, REAL, off-allowlist, bound elsewhere);
+      - if its gateway does not answer yet (a fresh or stopped terminal), ask the host for the one-time first login;
+      - otherwise log it in through its own gateway admin route.
+    Never a trading permission; the global and terminal locks are untouched."""
+    if body.terminal_id == "primary":
+        return activate(account_id, Reauth(password=body.password, code=body.code), request, ctx)
+    from datetime import UTC, datetime
+
+    from maq_api import execution_ledger as ledger
+    from maq_api.services.terminal_accounts import request_bootstrap
+
+    terminal_id = body.terminal_id
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            live = ledger.live_binding(db, terminal_id)
+            if live is None or live.account_id != account_id:
+                ctx.terminal_accounts.assign(db, operator.id, terminal_id, account_id, "connect from Settings > MT5 accounts",
+                                             _allowed(ctx))  # fmt: skip
+        except (AuthError, ConfigError) as error:
+            db.rollback()
+            return _refused(error)
+    store = _store(ctx)
+    health = (
+        ctx.terminals.health(terminal_id) if getattr(ctx, "terminals", None) is not None else None
+    )
+    live_gateway = health is not None and health.live(datetime.now(UTC))
+    try:
+        if not live_gateway and ctx.terminal_lifecycle.available(terminal_id):
+            out = request_bootstrap(ctx.terminal_accounts, ctx.terminal_lifecycle, ctx.database, store, operator.id,
+                                    terminal_id, _allowed(ctx))  # fmt: skip
+            return JSONResponse({"terminal_id": terminal_id, "account_id": account_id, "step": "first_login_requested",
+                                 "state": "pending", "nonce": out["nonce"],
+                                 "detail": "the terminal is not answering yet: the host performs its first login "
+                                 "(about 2-10 minutes); the result appears on this page",
+                                 "trading": "unchanged: connection never authorizes trading"}, 202)  # fmt: skip
+        _, outcome = ctx.terminal_accounts.connect(
+            ctx.database, store, operator.id, terminal_id, _allowed(ctx)
+        )
+    except (ConfigError, CredentialError) as error:
+        return _refused(error)
+    finally:
+        ctx.bump()
+    status = {"connected": 200, "rejected": 409, "failed": 502, "unavailable": 503,
+              "refused": 409, "busy": 409}[outcome.state]  # fmt: skip
+    return JSONResponse({"terminal_id": terminal_id, "account_id": account_id, "step": "gateway_login",
+                         "state": outcome.state, "detail": outcome.detail,
+                         "trading": "unchanged: connection never authorizes trading"}, status)  # fmt: skip

@@ -10,7 +10,9 @@ import { SettingsTabs } from "../components/kit";
 import { useQueryClient } from "@tanstack/react-query";
 import { MonitorCog, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { mt5Config } from "../api/client";
+import { api, mt5Config, terminalAccounts } from "../api/client";
+import { useQuery } from "@tanstack/react-query";
+import { useSearchParam } from "../components/factory/Tabs";
 import { useBroker, useMt5Accounts } from "../api/hooks";
 import type { AccountTransitionView, BrokerView, Mt5AccountView, Mt5AccountsView } from "../api/types";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
@@ -107,8 +109,21 @@ function TerminalNotice({ broker }: { broker: BrokerView | undefined }) {
 function Body({ data, ask, windowOpen }: { data: Mt5AccountsView; ask: Ask; windowOpen: boolean }) {
   const st = useServerText();
   const t = useT();
+  const terminals = useQuery({ queryKey: ["terminals"], queryFn: api.terminals });
+  const [chosen, setChosen] = useSearchParam("terminal");
+  const ids = (terminals.data?.terminals ?? []).filter((x) => x.installed || x.terminal_id === "primary").map((x) => x.terminal_id);
+  const terminal = chosen && ids.includes(chosen) ? chosen : "primary";
   return (
     <div className="space-y-4">
+      <div role="tablist" aria-label={t("Terminal")} className="flex flex-wrap gap-2">
+        {(ids.length ? ids : ["primary"]).map((id) => (
+          <button key={id} type="button" role="tab" aria-selected={terminal === id} onClick={() => setChosen(id)}
+            className={terminal === id ? "rounded-md border border-sky-500 px-3 py-1 text-xs font-medium" : "rounded-md border border-line px-3 py-1 text-xs"}>
+            {id}
+          </button>
+        ))}
+      </div>
+      <TerminalStatus terminal={terminal} ask={ask} />
       {!data.gateway_admin && (
         <Notice tone="warn" title="Account switching is not available on this server">
           <T>Accounts can be stored, but activating needs the gateway admin route (MAQ_GATEWAY_ADMIN_TOKEN_FILE on the api and the gateway). Until then the terminal keeps the account set up on the server.</T>
@@ -125,7 +140,7 @@ function Body({ data, ask, windowOpen }: { data: Mt5AccountsView; ask: Ask; wind
         <p className="text-xs text-ink-3">{t("Allowed DEMO servers: {servers}", { servers: data.demo_servers.join(", ") })}</p>
       )}
       {data.accounts.map((account) => (
-        <AccountCard key={account.id} account={account} ask={ask} gatewayAdmin={data.gateway_admin}
+        <AccountCard key={account.id} account={account} ask={ask} gatewayAdmin={data.gateway_admin} terminal={terminal}
           busy={!!data.transition && data.transition.state !== "idle" && data.transition.state !== "degraded"} />
       ))}
       <AddAccountForm ask={ask} first={data.accounts.length === 0} />
@@ -183,7 +198,7 @@ function AddAccountForm({ ask, first }: { ask: Ask; first: boolean }) {
   );
 }
 
-function AccountCard({ account, ask, gatewayAdmin, busy }: { account: Mt5AccountView; ask: Ask; gatewayAdmin: boolean; busy: boolean }) {
+function AccountCard({ account, ask, gatewayAdmin, busy, terminal }: { account: Mt5AccountView; ask: Ask; gatewayAdmin: boolean; busy: boolean; terminal: string }) {
   const st = useServerText();
   const t = useT();
   const client = useQueryClient();
@@ -254,22 +269,31 @@ function AccountCard({ account, ask, gatewayAdmin, busy }: { account: Mt5Account
         </form>
       )}
       <div className="flex flex-wrap gap-2">
-        {account.is_active ? (
+        {terminal === "primary" && account.is_active ? (
           <Button onClick={() => ask({
             title: t("Stop managing {label}", { label: account.label }), confirmLabel: "Stop managing",
             detail: t("The terminal stays logged in as it is; the api stops restoring this account after restarts."),
             run: (r) => mt5Config.deactivate(account.id, r),
           })}><T>Stop managing</T></Button>
-        ) : (
-          <Button tone="primary" disabled={!gatewayAdmin || !account.password || account.server_allowed === false || busy || Boolean(account.terminal && account.terminal !== "primary")}
-            title={account.terminal && account.terminal !== "primary" ? t("This account is bound to the terminal {terminal}", { terminal: account.terminal }) : !gatewayAdmin ? t("The gateway admin route is not configured") : account.server_allowed === false ? t("This server is not on the DEMO server allowlist") : !account.password ? t("Store a password first") : busy ? t("Account switch in progress") : undefined}
-            onClick={() => ask({
-              title: t("Activate {label}", { label: account.label }), confirmLabel: "Log in and activate", danger: true,
-              detail: t("The MT5 terminal logs into this account (this can take up to a minute). Only a DEMO account on an allowed server is accepted. If the login fails, the previous DEMO account is restored and checked; if that fails too, market data is held until a DEMO account is verified."),
-              run: (r) => mt5Config.activate(account.id, r),
-              done: () => void client.invalidateQueries({ queryKey: ["market"] }),
-            })}><T>Activate</T></Button>
-        )}
+        ) : (() => {
+          const elsewhere = (account.terminal && account.terminal !== terminal) || (terminal !== "primary" && account.is_active);
+          const here = account.terminal === terminal;
+          const reason = elsewhere ? t("This account is used by the terminal {terminal}", { terminal: account.terminal ?? "primary" })
+            : terminal === "primary" && !gatewayAdmin ? t("The gateway admin route is not configured")
+            : account.server_allowed === false ? t("This server is not on the DEMO server allowlist")
+            : !account.password ? t("Store a password first") : busy ? t("Account switch in progress") : undefined;
+          return (
+            <Button tone="primary" disabled={Boolean(reason)} title={reason}
+              onClick={() => ask({
+                title: t("Connect {label} to {terminal}", { label: account.label, terminal }), confirmLabel: "Connect", danger: true,
+                detail: terminal === "primary"
+                  ? t("The MT5 terminal logs into this account (this can take up to a minute). Only a DEMO account on an allowed server is accepted. If the login fails, the previous DEMO account is restored and checked; if that fails too, market data is held until a DEMO account is verified.")
+                  : t("The account is bound to {terminal} and logged in through that terminal's own gateway. A terminal that does not answer yet gets its one-time first login from the host (about 2-10 minutes). Trading permissions do not change.", { terminal }),
+                run: (r) => mt5Config.connect(account.id, terminal, r),
+                done: () => { for (const key of [["market"], ["terminals"], ["terminal", terminal]]) void client.invalidateQueries({ queryKey: key }); },
+              })}>{here ? t("Reconnect to {terminal}", { terminal }) : t("Connect to {terminal}", { terminal })}</Button>
+          );
+        })()}
         <Button onClick={() => setNewPassword("")}><T>Replace password</T></Button>
         <Button tone="danger" onClick={() => ask({
           title: t("Delete {label}", { label: account.label }), confirmLabel: "Delete account", danger: true,
@@ -278,5 +302,43 @@ function AccountCard({ account, ask, gatewayAdmin, busy }: { account: Mt5Account
         })}><T>Delete</T></Button>
       </div>
     </section>
+  );
+}
+
+/** v03.7.2: the chosen terminal's live state, in the same place as its accounts. */
+function TerminalStatus({ terminal, ask }: { terminal: string; ask: Ask }) {
+  const t = useT();
+  const client = useQueryClient();
+  const detail = useQuery({ queryKey: ["terminal", terminal], queryFn: () => api.terminal(terminal), refetchInterval: 10_000 });
+  const d = detail.data;
+  const m = d?.monitor;
+  const mgmt = d?.account_management;
+  const life = d?.lifecycle;
+  return (
+    <Card title={t("Terminal {terminal}", { terminal })} subtitle={t("Connecting an account never authorizes trading; the global and terminal locks stay in force.")}>
+      <KeyValue items={[
+        ["Account", d?.binding ? `${d.binding.server} ${d.binding.login_masked ?? ""}` : t(terminal === "primary" ? "the active account below" : "no account bound")],
+        ["Connection", m ? <Badge key="c" tone={m.state === "connected" ? "ok" : "warn"}>{m.state}</Badge> : "—"],
+        ["Heartbeat", m?.heartbeat_age_seconds == null ? t("no heartbeat yet") : t("{age} s ago (limit {max} s)", { age: Math.round(m.heartbeat_age_seconds), max: m.heartbeat_max_age_seconds })],
+        ["Identity", d ? <Badge key="i" tone={d.identity.status === "verified" ? "ok" : "warn"}>{d.identity.status}</Badge> : "—"],
+        ...(mgmt?.last_login ? [["Last login", `${mgmt.last_login.state}: ${mgmt.last_login.detail}`] as [string, string]] : []),
+        ...(mgmt?.retry_after ? [["Next login allowed", mgmt.retry_after] as [string, string]] : []),
+        ...(life?.last_result?.status ? [["Last host action", `${life.last_result.action ?? ""} ${life.last_result.status} ${life.last_result.detail ?? ""}`] as [string, string]] : []),
+        ...(life?.pending ? [["Host request", t("host request pending")] as [string, string]] : []),
+      ]} />
+      {terminal !== "primary" && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button disabled={!life?.available || Boolean(life?.pending)} onClick={() => ask({
+            title: t("Restart {terminal}", { terminal }), confirmLabel: "Request restart",
+            detail: t("The host recreates only this terminal's container. Accounts, credentials, locks and permissions do not change."),
+            run: (r) => terminalAccounts.restart(terminal, r),
+          })}><T>Restart terminal</T></Button>
+          <Button tone="danger" disabled={!d?.binding} onClick={async () => {
+            await terminalAccounts.disconnect(terminal, "disconnect from Settings > MT5 accounts");
+            for (const key of [["terminal", terminal], ["terminals"], ["mt5-accounts"]]) void client.invalidateQueries({ queryKey: key });
+          }}><T>Disconnect</T></Button>
+        </div>
+      )}
+    </Card>
   );
 }
