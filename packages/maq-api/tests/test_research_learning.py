@@ -232,3 +232,56 @@ def test_native_tester_evidence_with_mt5_direction_codes_is_diagnosed() -> None:
     d = diagnostics.build(record(), rows(native))
     assert d["summary"]["trades"] == 2 and set(d["sides"]) == {"buy", "sell"}
     assert d["excursions"] is None and "excursions" in d["unavailable"]
+
+
+@pytest.mark.parametrize(("value", "expected"), [
+    ("1", "buy"), ("+1", "buy"), ("-1", "sell"),  # research EA `dir`: +1 buy, -1 sell (ScalpTypes.mqh direction)
+    ("buy", "buy"), ("sell", "sell"), ("BUY", "buy"), ("SELL", "sell"), ("long", "buy"), ("short", "sell"), (" -1 ", "sell"),
+])  # fmt: skip
+def test_every_supported_direction_maps_to_the_evidence_contract(value: str, expected: str) -> None:
+    d = diagnostics.build(record(), rows([{**trade(1), "side": value}]))
+    assert set(d["sides"]) == {expected}
+
+
+@pytest.mark.parametrize("value", ["0", "2", "", "up", "-", "1.0", "buy/sell"])
+def test_an_unknown_direction_is_refused_never_guessed(value: str) -> None:
+    with pytest.raises(DiagnosticsError) as refused:
+        diagnostics.build(record(), rows([{**trade(1), "side": value}]))
+    assert refused.value.code == "invalid_trade"
+
+
+def test_diagnostics_never_modify_the_evidence() -> None:
+    import copy
+
+    items = rows([trade(i, day=1 + i) for i in range(5)])
+    before = copy.deepcopy(items)
+    rec = record()
+    rec_before = copy.deepcopy(rec)
+    diagnostics.build(rec, items)
+    assert items == before and rec == rec_before
+
+
+def test_the_diagnostics_route_leaves_the_stored_trades_untouched(lab: TestClient) -> None:
+    from sqlalchemy import select
+
+    from maq_api.db.models import ResearchEvidence, ResearchEvidenceTrade
+
+    ev = imported(lab, "synthetic")
+    ctx = lab.app.state.context  # type: ignore[attr-defined]
+
+    def snapshot() -> list[tuple[Any, ...]]:
+        with ctx.database.session() as db:
+            row = db.get(ResearchEvidence, ev["evidence_id"])
+            trades = db.scalars(
+                select(ResearchEvidenceTrade).where(
+                    ResearchEvidenceTrade.evidence_id == ev["evidence_id"]
+                )
+            )
+            return [(row.metrics, row.manifest)] + [
+                tuple(getattr(t, c) for c in evidence.TRADE_COLUMNS) for t in trades
+            ]  # type: ignore[union-attr]
+
+    before = snapshot()
+    assert lab.get(f"{API}/evidence/{ev['evidence_id']}/diagnostics").status_code == 200
+    assert lab.get(f"{API}/learning").status_code == 200
+    assert snapshot() == before
