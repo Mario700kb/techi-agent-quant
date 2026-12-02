@@ -1,0 +1,16 @@
+{
+ "format": "techi-release-candidate/1",
+ "release": "v03.7.3-rc3",
+ "commit": "e546a35",
+ "git_tag": "rc/v03.7.3-rc3",
+ "image": {
+  "api": "sha256:9f2703404cad030d234d44e243948c7a7bfdd7418c9c118246f47c189a7f7ab7",
+  "archive_sha256": "ed0df0d00084982b0234457e08c995151e93688e554e20541dee9122d82a5721",
+  "scan": "grype 0 Critical, 82 High (unchanged)"
+ },
+ "unchanged": "schema 0021 (no migration); gateway b455c49a; overlay; host lifecycle",
+ "scope": "rc2 + primary's 0021 binding follows its activation once its monitor observes the active DEMO account live; its account status reconciled like ea-scalping",
+ "affected": "api image only",
+ "validation": "API targeted 93; vitest 331; clean-clone build, archive verified, image imports",
+ "rollback": "techi-deploy apply --label v0373-rc3-rollback --api-image sha256:bd5df3aa91d02f6f26f1882df089144466464f8e2ff1447df8c7f83f3a0bb9e2 --execute"
+}

@@ -1,0 +1,20 @@
+{
+  "format": "techi-deployment/1",
+  "release": "v03.7.3-rc3",
+  "commit": "e546a35",
+  "authorization": "operator, 2026-12-02 ('vendose rc3')",
+  "window_utc": [
+    "2026-12-02T14:43:35Z",
+    "2026-12-02T14:44:37Z"
+  ],
+  "image": "sha256:9f2703404cad030d234d44e243948c7a7bfdd7418c9c118246f47c189a7f7ab7",
+  "digest_verification": "archive sha256 ed0df0d0\u2026 OK on the host; loaded image id equal",
+  "backup": "techi-backup-20261202T144347Z.manifest.json (verified)",
+  "activation": "techi-deploy apply --label v0373-rc3; dbroles ok",
+  "post_checks": {
+    "primary_binding": "14:45:04 primary bound to the active account *****361 (observed live); ea-scalping binding unchanged",
+    "accounts": "*****361 connected 'logged in on ICMarketsSC-Demo (terminal primary)'; *****870 connected (terminal ea-scalping)"
+  },
+  "observation": "14:45-14:49: api healthy, 0 restarts, 0 errors, 0 5xx; primary and ea mt5 not restarted, healthy",
+  "rollback": "techi-deploy apply --label v0373-rc3-rollback --api-image sha256:bd5df3aa91d02f6f26f1882df089144466464f8e2ff1447df8c7f83f3a0bb9e2 --execute"
+}

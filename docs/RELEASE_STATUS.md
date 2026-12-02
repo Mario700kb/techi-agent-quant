@@ -13,7 +13,7 @@ Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence u
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.7.3-rc2** (2026-12-02 14:27 UTC): `1e23cf9` / image `bd5df3aa`, schema 0021; account status reconciliation, connection phases (primary from activation); gateway primary `b455c49a`; ea-scalping connected (verified; stored credential still a trading password); rollback api `2d907c57` ([record](evidence/deploy/V0373_RC2_DEPLOYMENT.json)) | §6l |
+| Production | API **v03.7.3-rc3** (2026-12-02 14:44 UTC): `e546a35` / image `9f270340`, schema 0021; account status reconciliation, connection phases, primary's binding follows activation; gateway primary `b455c49a`; both terminals verified; ea stored credential still a trading password; rollback api `bd5df3aa` ([record](evidence/deploy/V0373_RC3_DEPLOYMENT.json)) | §6l |
 | Candidate | none (v03.7.3-rc2 deployed) | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
