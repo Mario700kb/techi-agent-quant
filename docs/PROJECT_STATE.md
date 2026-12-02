@@ -221,6 +221,14 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   - `GET /terminals/{id}` and the dashboard page `/terminals`; missing data is shown as unavailable;
   - account risk limits are declared only (`enforced = false`); the current risk settings are unchanged.
 - **MT-4** prepared, not installed: [MT4_SECOND_TERMINAL.md](architecture/MT4_SECOND_TERMINAL.md) (operator decisions D-1..D-8).
+- **v03.7.0-rc1 DEPLOYED** (2026-12-02, [RELEASE_STATUS §6k](RELEASE_STATUS.md)):
+  - api `89686e32`, schema 0021, dbroles 31/31;
+  - primary gateway kept on `b455c49a` (D3 gate);
+  - `ea-scalping` installed read-only; its first broker login is blocked (invalid account; operator to verify the
+    credentials);
+  - egress firewall defect fixed (incident without lasting impact).
+- **Development `5fd2f70`:** per-terminal account management through the existing MT5 account workflow (investor
+  passwords, per-terminal bind / connect / disconnect). Not deployed.
 - **v03.7.0-rc1 built and container-verified** (2026-12-02; NOT deployed):
   - api `89686e32` (schema 0021) and gateway `38c2ee96` (D3 plus `/deals`);
   - read-only deal history;

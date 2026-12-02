@@ -26,7 +26,7 @@
   "incident_2026_12_02_egress_firewall": {
     "what": "restarting techi-mt5-egress-firewall (to add the ea-scalping subnet) failed in remove(): iptables -S prints --log-prefix quoted, the quoted literal did not match, the delete stopped after 9 of 11 rules and left LOG + DROP for the primary mt5egress subnet",
     "window_utc": "2026-12-02T00:08:14 .. 00:08:38 (about 24 s)",
-    "impact": "none observed: primary market snapshots continued every ~10 s, mt5 and api healthy, no error or 5xx",
+    "impact": "primary MT5 terminal lost its broker connection at 00:08:34 and was re-authorized at 00:08:39 (about 5 s; terminal log); market snapshots continued every ~10 s, mt5 and api stayed healthy, no error or 5xx, no order path involved",
     "recovery": "the two remaining rules deleted by exact specification, the original rule set re-applied (11 rules), at 00:08:38",
     "fix": "remove() strips the quotes (commit 'Egress firewall: remove survives the quoted LOG prefix'), regression test with a kernel-like fake iptables; installed; two consecutive restarts give 11 primary + 11 ea-scalping rules, service active",
     "pre_existing": true
@@ -43,6 +43,25 @@
       "api terminal kill switch engaged: /var/lib/techi/state/terminals/ea-scalping.halt",
       "trading_terminals row ea-scalping (ea_scalping, demo, installed=false), audited"
     ],
-    "waiting_for": "operator host-side entry of the account number, trade server and investor password"
+    "waiting_for": "operator host-side entry of the account number, trade server and investor password",
+    "status": "BLOCKED at the first broker login: ICMarketsSC-Demo answered 'authorization failed (Invalid account)' (one attempt reached the server; no retry, to avoid an account lock). Operator action: verify the account number, the trade server and the investor password, then re-provision on the host.",
+    "done": [
+      "credentials provisioned by the operator on the host (account number + server in techi.env, investor password 10004 0400); never seen by the agent",
+      "server allowlisted (ICMarketsSC-Demo); account differs from primary",
+      "MT5 installed into the independent prefix (installer sha256 a879492d...; downloaded build 6367 replaced by the primary's verified build 6331 binaries: the image's MetaTrader5 5.0.6231 package; executables only, no account state)",
+      "overlay added to compose-stack.env (previous kept); mt5-ea started; api recreated with the ea terminal client",
+      "causes found and fixed without changing the image: first IPC answer needs minutes (TECHI_MT5_TIMEOUT_MS 600000 for mt5-ea); first-run 'open an account' / 'Login' dialogs block IPC (a one-time /config first login reads the host files directly, file shredded); a fresh terminal lacks the IC Markets server directory (servers.dat copied from primary: server addresses only, no credentials)",
+      "Algo Trading off (screenshot); investor-only credential; no admin token; terminal kill switch engaged; no EA attached",
+      "limits enforced: 1.5 CPU, 2560 MiB, 384 pids, read-only root, user 10004; networks mt5ealink (internal) + mt5eaegress (filtered, 11 rules)",
+      "failure isolation shown in practice: ea restarted and failed repeatedly while primary stayed healthy and its market snapshots continued every ~10 s",
+      "dashboard: both terminals listed (ea-scalping registered, not installed, kill switch engaged, no effective permission)"
+    ],
+    "state_now": "techi-mt5-ea-1 stopped (restart policy no) until the credentials are corrected; api monitor shows ea-scalping unavailable (fail closed)",
+    "not_done": [
+      "verified ea identity/currency/balance/leverage (needs a successful login)",
+      "installed=true, binding, quotes, snapshots",
+      "account risk row: needs values for open risk, drawdown, exposure and positions besides the 0.25 % per trade (not invented)",
+      "Gold Bot association beyond the terminal label (no EA installed, no assignment)"
+    ]
   }
 }

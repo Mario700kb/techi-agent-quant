@@ -324,6 +324,16 @@ A1 required implementation, in order:
 >
 > **Tracking:** GitHub issue #25 (split from #21).
 >
+> **2026-12-02 production:** v03.7.0-rc1 Stage 1 deployed; Stage 2 held by the D3 gate. On ea-scalping, the
+> first login was refused as `Invalid account`.
+>
+> **Open:**
+> - **Operator:** verify the ea-scalping account number, server and investor password.
+> - **Next RC:** dashboard account management per terminal (`5fd2f70`).
+> - **Deferred until this phase ends:** A2 P0, OD-01, OD-02, OD-07, OD-28 and D3.
+> - **Maintenance:** the importer CLI `package` path does not store the package archive (`verify-store`
+>   `store_missing` after a CLI registration). Production is not affected; it registered through the API.
+>
 > **Remaining operator actions:**
 > - approve the exact api digest for production 0021 (runbook `deploy/runbooks/migration-0021.md`);
 > - approve the gateway image separately (it also ships D3, #10);

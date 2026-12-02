@@ -13,8 +13,8 @@ Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence u
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.6.1-rc1** (2026-12-01 17:23 UTC): commit abdd107 / image `c7c80ace`, schema 0020, overlay `compose.onprem.research.yaml` (evidence store in `api_state`); rollback v03.6.0-rc1 / image `00af9808` without a downgrade. Earlier: API **v03.6.0-rc1** (2026-12-01 16:03 UTC): commit 79889b8 / image `00af9808`, schema `0020_research_evidence`; rollback RC8 / image `6c563fe7` only after a guarded `db downgrade --to 0017a_operator_passkeys` (RC8 refuses schema 0020; §6h). Earlier: API **v03.5.0-ui1-a7-rc8** (2026-11-30 23:39 UTC): commit e0df1e4 / image `6c563fe7`, schema `0017a_operator_passkeys`; rollback A7 RC7 / image `307cb857` (no downgrade). Earlier: API **v03.5.0-ui1-a7-rc7** (2026-11-30 21:55 UTC): commit 649d73f / image `307cb857`, schema `0017a_operator_passkeys`; rollback A7 RC6 / image `2f8f7f87` after a schema downgrade (§6e). Earlier: API **v03.5.0-ui1-a7-rc6** (2026-11-30 18:51 UTC): commit 2f06e16 / image `2f8f7f87`; rollback A7 RC2 / image `01941095` (§6e). Earlier: API **v03.5.0-ui1-perf1-rc1** (2026-11-30 13:25 UTC): commit 7199e38 / image `594e5c23`; rollback API v03.5.0-ui1-rc2 77bec76 / image `e685717c`; before that API v03.5.0-ui1-rc2 (2026-11-30): commit 77bec76 (on 52ebfc2) / image `e685717c`, previous API v03.5.0 52ebfc2 / image `d615606b`; before that v03.5.0: deployed api commit 52ebfc2 / image `d615606b`; deployed gateway commit f397d0b (the parent of 52ebfc2) / image `b455c49a`; schema `0017_scheduler_context`. The branch tip `techi/v0350-release` 8cb2d5d is docs-only and not deployed. Rollback reference: v03.4.11, commit c1c201a, image `5d909d71`, schema 0013 | A0 doc 10 §1; `git log --oneline -3 52ebfc2`; `git log -1 c1c201a` |
-| Candidate | **v03.7.0-rc1** (2026-12-02, commit c64440d, tag `rc/v03.7.0-rc1`): api `89686e32` (schema 0021), gateway `38c2ee96` (D3 + read-only `/deals`). Built and container-verified, **not deployed**; production needs approval of the exact digests | [§6j](#6j-release-candidate-v0370-rc1-built-and-container-verified-2026-12-02-not-deployed) |
+| Production | API **v03.7.0-rc1** (2026-12-02 00:00 UTC): commit c64440d / image `89686e32`, schema **0021**, dbroles 31/31; gateway primary **b455c49a** (unchanged: D3 gate); `ea-scalping` container installed, first broker login BLOCKED (invalid account; operator action); rollback api `c7c80ace` after a guarded downgrade ([record](evidence/deploy/V0370_RC1_DEPLOYMENT.json)) | §6k |
+| Candidate | **next RC**: per-terminal account management through the existing MT5 account workflow (development `5fd2f70`), not built | §6k |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -885,6 +885,40 @@ step.
 
 **Known, pre-existing:** the importer CLI `package` path does not store the package archive (`verify-store`
 `store_missing` in the rehearsal; the same with `c7c80ace`). Production registered it through the API (2/2).
+
+## 6k. v03.7.0-rc1 production deployment (2026-12-02)
+
+Record: [V0370_RC1_DEPLOYMENT.json](evidence/deploy/V0370_RC1_DEPLOYMENT.json).
+
+**Stage 1 (api + migration 0021): DEPLOYED** at 23:57–23:58 UTC.
+- **Before activation:**
+  - the digest matched the authorization and the manifest;
+  - verified backup `20261201T235756Z`;
+  - supplementary set (roles without passwords, configuration, ROLLBACK.json);
+  - `dbroles.py` installed from the release.
+- **Result:** schema 0021 with the `primary` seed only; dbroles **31/31**; evidence intact (`verify-store` 2/2);
+  auth and passkey origin unchanged; recording off; locks True/False/False; 5-minute observation clean.
+
+**Stage 2 (primary gateway): NOT ACTIVATED.** D3 needs A2 P0 closure or an explicit D3 exception, and neither exists.
+Primary stays on `b455c49a`. The candidate `38c2ee96` was not loaded. The operator deferred the D3 resolution.
+
+**Incident (no lasting impact):** adding the ea egress subnet exposed a pre-existing defect in the egress firewall
+script.
+- `remove()` failed on the quoted LOG prefix, so the primary mt5egress subnet was left with only LOG + DROP for about
+  24 s (00:08:14–00:08:38).
+- Primary lost the broker connection 00:08:34 and was re-authorized 00:08:39.
+- Restored by hand. The fix and a regression test are committed and installed; two restarts give 11 + 11 rules.
+
+**Stage 3 (ea-scalping):** installed, read-only, **first login BLOCKED.**
+- **Infrastructure:** own volume, user, secrets, CA and networks; limits 1.5 CPU / 2.5 GB.
+- **Credentials:** the operator provisioned them on the host, with the investor password.
+- **Fixed without an image change:**
+  - the first IPC answer takes minutes (timeout raised for this container);
+  - first-run dialogs blocked IPC (one-time `/config` first login, file shredded);
+  - a fresh terminal lacked the IC Markets server directory (`servers.dat` copied from primary: addresses only).
+- **Result:** IC Markets answered `Invalid account` once. There was no retry. The container is stopped and the
+  dashboard shows the terminal as unavailable.
+- **Operator action:** verify the account number, the server and the investor password.
 
 ## 7. CI status
 
