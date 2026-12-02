@@ -2689,9 +2689,22 @@ export interface TerminalDetail extends TerminalView {
   reconciliation?: TerminalReconciliation;
   account_management?: { mode: "activation" | "binding"; admin_route: boolean | null; gateway_configured?: boolean; note: string | null;
     last_login?: { state: string; detail: string; at: string; account_id: string } | null; retry_after?: string | null } | null;
-  lifecycle?: { available: boolean; reason?: string; pending?: boolean; pending_since?: string | null;
+  lifecycle?: { available: boolean; reason?: string; pending?: boolean; pending_action?: "restart" | "bootstrap" | null;
+    pending_since?: string | null;
     last_result?: { nonce?: string; status?: string; detail?: string; at?: string; action?: string } | null } | null;
+  /** v03.7.3: one distinct connection phase, from the api's own observations; "connected" only when verified. */
+  connection?: TerminalConnection;
   execution: string;
+}
+
+export type TerminalConnectionPhase = "starting_terminal" | "authenticating" | "broker_authorized" | "ipc_initializing"
+  | "gateway_connecting" | "waiting_for_heartbeat" | "connected" | "failed" | "not_connected";
+
+export interface TerminalConnection {
+  phase: TerminalConnectionPhase;
+  detail: string | null;
+  in_progress: boolean;
+  since: string | null;
 }
 
 export interface TerminalMonitor {

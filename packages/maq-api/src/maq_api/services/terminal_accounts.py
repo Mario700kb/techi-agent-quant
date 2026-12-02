@@ -207,3 +207,99 @@ def request_bootstrap(accounts: TerminalAccounts, lifecycle: Any, database: Any,
                      actor=actor, severity="warning", summary=f"first login of {terminal_id} requested from the host",
                      details={"account_id": request.account_id, "nonce": out["nonce"]})  # fmt: skip
     return out
+
+
+# --------------------------------------------------------------------------- v03.7.3 status reconciliation
+#: A verified terminal refreshes its account's "last login" at most this often (no write on every poll).
+OBSERVED_REFRESH = timedelta(minutes=5)
+
+
+def sync_observed_logins(
+    database: Any, monitors: Any, *, now: datetime | None = None
+) -> dict[str, str]:
+    """Reconcile the bound account's status with what each further terminal VERIFIES (background, every 30 s).
+
+    The account row is otherwise only written by a gateway-admin login, so a terminal logged in by the host (first
+    login, restart) left its account at "not logged in yet / never" while the terminal was verified. Only a verified
+    identity (the live binding, a DEMO account, a fresh heartbeat; ``terminals.assess``) counts; anything else changes
+    nothing (fail closed, never a guess). Primary keeps its activation path. Never a lock, permission or order."""
+    from maq_api.db.models import BrokerAccount
+    from maq_api.security import audit
+    from maq_api.terminals import assess, binding
+
+    at = now or datetime.now(UTC)
+    out: dict[str, str] = {}
+    for terminal_id in monitors.configured():
+        if terminal_id == PRIMARY:
+            continue
+        with database.session() as db:
+            bound = binding(db, terminal_id)
+            health = monitors.health(terminal_id)
+            check = assess(bound, installed=bound is not None, health=health, now=at)
+            if bound is None or check.status != "verified":
+                out[terminal_id] = check.status
+                continue
+            account = db.get(BrokerAccount, bound.account_id)
+            if account is None or account.deleted_at is not None:
+                out[terminal_id] = "account_missing"
+                continue
+            fresh = (
+                account.last_success_at is not None
+                and at - _aware(account.last_success_at) < OBSERVED_REFRESH
+            )
+            if account.status == "connected" and fresh:
+                out[terminal_id] = "unchanged"
+                continue
+            changed = account.status != "connected"
+            company = (health.identity or {}).get("company")
+            account.status, account.account_kind = "connected", "demo"
+            account.last_checked_at = account.last_success_at = at
+            account.status_detail = f"logged in on {account.server} (terminal {terminal_id})"[:255]
+            if company:
+                account.broker_company = str(company)[:128]
+            if changed:
+                audit.append(db, action="broker_account.observed_connected", target_type="broker_account",
+                             target_id=account.id, actor=None, severity="info",
+                             summary=f"MT5 DEMO account {account.label} verified on terminal {terminal_id}",
+                             details={"terminal_id": terminal_id, "server": account.server})  # fmt: skip
+            out[terminal_id] = "recorded" if changed else "refreshed"
+    return out
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def current_phase(database: Any, monitors: Any, lifecycle: Any, terminal_id: str,
+                  now: datetime | None = None) -> dict[str, Any]:  # fmt: skip
+    """The terminal's connection phase (``terminal_lifecycle.connection_phase``) from the api's own observations."""
+    from maq_api.services.terminal_lifecycle import connection_phase
+    from maq_api.terminals import assess, binding
+
+    at = now or datetime.now(UTC)
+    with database.session() as db:
+        bound = binding(db, terminal_id)
+    health = monitors.health(terminal_id) if monitors is not None else None
+    if health is None:
+        identity, monitor = None, None
+    else:
+        check = assess(bound, installed=bound is not None, health=health, now=at)
+        identity, monitor = {"status": check.status, "detail": check.detail}, health.view(at)
+    status = (
+        lifecycle.status(terminal_id)
+        if lifecycle is not None and lifecycle.available(terminal_id)
+        else None
+    )
+    return connection_phase(
+        bound=bound is not None, identity=identity, monitor=monitor, lifecycle=status, now=at
+    )
+
+
+def refuse_in_progress(database: Any, monitors: Any, lifecycle: Any, terminal_id: str) -> None:
+    """A connect, first login or restart while an attempt is still running would conflict with it: refused."""
+    if terminal_id == PRIMARY:
+        return
+    phase = current_phase(database, monitors, lifecycle, terminal_id)
+    if phase["in_progress"]:
+        raise ConfigError(409, "connection_in_progress", f"a connection attempt of {terminal_id} is in progress "
+                          f"({phase['phase']}); wait for it to finish", "terminal")  # fmt: skip

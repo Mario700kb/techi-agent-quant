@@ -505,3 +505,60 @@ def test_the_account_is_remembered_before_the_terminal_starts(
     assert ok["status"] == "authorized" and order == ["start:remembered"]
     assert "account remembered" in ok["detail"]
     assert "Login=12345678" in common.read_bytes().decode("utf-16")
+
+
+def test_connection_phases_are_distinct_and_connected_only_when_verified() -> None:
+    from maq_api.services.terminal_lifecycle import connection_phase
+
+    now = datetime(2026, 12, 2, 13, 0, tzinfo=UTC)
+    recent = {"status": "authorized", "at": (now - timedelta(minutes=2)).isoformat(), "action": "bootstrap",
+              "detail": "first login authorized"}  # fmt: skip
+    old = {**recent, "at": (now - timedelta(hours=2)).isoformat()}
+
+    def p(
+        *,
+        bound: bool = True,
+        identity: str | None = "unobserved",
+        state: str = "unavailable",
+        reachable: bool | None = False,
+        pending: str | None = None,
+        result: dict | None = None,
+    ) -> dict:  # type: ignore[type-arg]
+        life = {
+            "available": True,
+            "pending": pending is not None,
+            "pending_action": pending,
+            "last_result": result,
+        }
+        return connection_phase(bound=bound, identity={"status": identity, "detail": "d"},
+                                monitor={"state": state, "gateway_reachable": reachable, "detail": None},
+                                lifecycle=life, now=now)  # fmt: skip
+
+    assert p(pending="restart")["phase"] == "starting_terminal"
+    assert p(pending="bootstrap")["phase"] == "authenticating"
+    assert p(result=recent)["phase"] == "broker_authorized"
+    assert p(result=recent, reachable=True, state="disconnected")["phase"] == "ipc_initializing"
+    assert p(result={**recent, "status": "done"})["phase"] == "gateway_connecting"
+    assert p(result=old, state="connected", reachable=True)["phase"] == "waiting_for_heartbeat"
+    assert p(identity="verified", state="connected", reachable=True)["phase"] == "connected"
+    assert (
+        p(identity="verified", pending="restart")["phase"] == "connected"
+    )  # verified wins, it is observed
+    failed = p(
+        result={**recent, "status": "failed", "detail": "failed: 'Invalid account' for 12345678"}
+    )
+    assert (
+        failed["phase"] == "failed"
+        and "12345678" not in failed["detail"]
+        and not failed["in_progress"]
+    )
+    assert p(identity="mismatch", state="connected", reachable=True)["phase"] == "failed"
+    assert p(bound=False)["phase"] == "not_connected"
+    assert p(result=old)["phase"] == "not_connected" and not p(result=old)["in_progress"]
+    for name in ("starting_terminal", "authenticating", "broker_authorized", "ipc_initializing",
+                 "waiting_for_heartbeat"):  # fmt: skip
+        assert name in {p(pending="restart")["phase"], p(pending="bootstrap")["phase"], p(result=recent)["phase"],
+                        p(result=recent, reachable=True, state="disconnected")["phase"],
+                        p(result=old, state="connected", reachable=True)["phase"]}  # fmt: skip
+    assert all(p(**kw)["in_progress"] for kw in ({"pending": "restart"}, {"result": recent}))
+    assert not p(identity="verified", state="connected", reachable=True)["in_progress"]

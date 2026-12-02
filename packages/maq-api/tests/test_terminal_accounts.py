@@ -291,3 +291,83 @@ def test_one_connect_routes_each_terminal_to_its_own_gateway(
     assert boot.status_code == 202 and boot.json()["step"] == "first_login_requested", boot.text
     raw = (tmp_path / "lc" / f"{EA}.bootstrap").read_bytes()
     assert INVESTOR_PASS.encode() not in raw and b"30000003" not in raw
+    # v03.7.3: a second click while the first login runs is refused (it would spend another broker authentication)
+    again = multi.post(
+        f"{API}/{ea_account['id']}/connect", json={"terminal_id": EA, **reauth(multi)}
+    )
+    assert again.status_code == 409 and again.json()["error"] == "connection_in_progress", (
+        again.text
+    )
+    detail = multi.get(f"/api/v1/terminals/{EA}").json()
+    assert (
+        detail["connection"]["phase"] == "authenticating"
+        and detail["connection"]["in_progress"] is True
+    )
+    assert detail["lifecycle"]["pending_action"] == "bootstrap"
+    restart = terminal(multi, "restart", reauth(multi))
+    assert restart.status_code == 409 and restart.json()["error"] == "connection_in_progress"
+
+
+def test_a_verified_terminal_reconciles_its_accounts_last_login(
+    multi: TestClient, ea_gateway: tuple[SimulatedTerminal, TestClient]
+) -> None:
+    """v03.7.3: a terminal logged in by the host showed "not logged in yet / never" while it was verified."""
+    from datetime import timedelta
+
+    from maq_api import terminals
+    from maq_api.services.terminal_accounts import sync_observed_logins
+    from maq_api.services.terminal_monitor import TerminalHealth
+
+    context = multi.app.state.context  # type: ignore[attr-defined]
+    account = multi.post(API, json={"label": "EA demo", "server": "Mq-Demo", "login": "30000003",
+                                    "account_password": INVESTOR_PASS, "investor": True, **reauth(multi)}).json()  # fmt: skip
+    assert (
+        terminal(
+            multi, "account", {"account_id": account["id"], "reason": "test bind", **reauth(multi)}
+        ).status_code
+        == 200
+    )
+    with context.database.session() as db:
+        bound = terminals.binding(db, EA)
+        assert bound is not None and db.get(BrokerAccount, account["id"]).status == "untested"
+    now = T0 + timedelta(hours=1)
+    health = TerminalHealth(EA, True, "terminal_monitor", state="connected", last_heartbeat_at=now,
+                            identity={"server": "Mq-Demo", "login_masked": bound.login_masked,
+                                      "company": "Synthetic Broker Ltd", "account_kind": "demo"})  # fmt: skip
+
+    class Monitors:
+        def __init__(self, h: TerminalHealth) -> None:
+            self.h = h
+
+        def configured(self) -> list[str]:
+            return ["primary", EA]
+
+        def health(self, terminal_id: str) -> TerminalHealth:
+            assert terminal_id == EA  # primary keeps its activation path: never read here
+            return self.h
+
+    stale = TerminalHealth(EA, True, "terminal_monitor", state="connected", last_heartbeat_at=now - timedelta(hours=1),
+                           identity=health.identity)  # fmt: skip
+    assert sync_observed_logins(context.database, Monitors(stale), now=now) == {EA: "stale"}
+    other = TerminalHealth(EA, True, "terminal_monitor", state="connected", last_heartbeat_at=now,
+                           identity={**(health.identity or {}), "login_masked": "*****999"})  # fmt: skip
+    assert sync_observed_logins(context.database, Monitors(other), now=now)[EA] != "recorded"
+    with context.database.session() as db:
+        assert (
+            db.get(BrokerAccount, account["id"]).status == "untested"
+        )  # fail closed: nothing written
+    assert sync_observed_logins(context.database, Monitors(health), now=now) == {EA: "recorded"}
+    assert sync_observed_logins(
+        context.database, Monitors(health), now=now + timedelta(minutes=1)
+    ) == {EA: "unchanged"}
+    health.last_heartbeat_at = now + timedelta(minutes=6)  # a fresh heartbeat 6 minutes later
+    assert sync_observed_logins(
+        context.database, Monitors(health), now=now + timedelta(minutes=6)
+    ) == {EA: "refreshed"}
+    view = next(a for a in multi.get(API).json()["accounts"] if a["id"] == account["id"])
+    assert (
+        view["status"] == "connected" and view["account_kind"] == "demo" and view["last_success_at"]
+    )
+    assert view["status_detail"] == f"logged in on Mq-Demo (terminal {EA})"
+    with context.database.session() as db:
+        assert db.get(BrokerAccount, account["id"]).broker_company == "Synthetic Broker Ltd"

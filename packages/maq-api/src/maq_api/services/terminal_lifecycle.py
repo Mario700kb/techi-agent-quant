@@ -76,13 +76,16 @@ class TerminalLifecycle:
                 "reason": "no host lifecycle service is configured for this terminal",
             }
         assert self.directory is not None
-        request = self._read(self.directory / f"{terminal_id}.request") or self._read(
-            self.directory / f"{terminal_id}.bootstrap"
+        restart = self._read(self.directory / f"{terminal_id}.request")
+        first_login = (
+            None if restart is not None else self._read(self.directory / f"{terminal_id}.bootstrap")
         )
+        request = restart or first_login
         result = self._read(self.directory / f"{terminal_id}.result")
         allowed = {"nonce", "status", "detail", "at", "action"}
         clean = {k: str(v)[:300] for k, v in (result or {}).items() if k in allowed}
         return {"available": True, "pending": request is not None,
+                "pending_action": None if request is None else (ACTION if restart is not None else BOOTSTRAP),
                 "pending_since": (request or {}).get("requested_at"), "last_result": clean or None}  # fmt: skip
 
     def request(self, terminal_id: str, actor: str | None) -> dict[str, Any]:
@@ -185,3 +188,74 @@ class TerminalLifecycle:
             "nonce": nonce,
             "status": "requested",
         }
+
+
+# --------------------------------------------------------------------------- v03.7.3 connection phases
+#: A host action newer than this still counts as an attempt in progress (a fresh terminal needs minutes to answer).
+SETTLE: Final = timedelta(minutes=12)
+#: Phases during which another connect, first login or restart would conflict with the running attempt.
+IN_PROGRESS: Final = frozenset({"starting_terminal", "authenticating", "broker_authorized", "ipc_initializing",
+                                "gateway_connecting", "waiting_for_heartbeat"})  # fmt: skip
+
+
+def _parse(value: Any) -> datetime | None:
+    try:
+        at = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    return at if at.tzinfo is not None else at.replace(tzinfo=UTC)
+
+
+def connection_phase(*, bound: bool, identity: dict[str, Any] | None, monitor: dict[str, Any] | None,
+                     lifecycle: dict[str, Any] | None, now: datetime) -> dict[str, Any]:  # fmt: skip
+    """One distinct phase of a terminal's connection, from what the api observes itself (never a guess):
+
+    starting_terminal, authenticating (host request pending), broker_authorized (the host's first login was authorized,
+    the gateway does not answer yet), ipc_initializing (the gateway answers, the terminal is not logged in yet),
+    gateway_connecting, waiting_for_heartbeat (an account is read but not yet verified), connected (identity verified
+    AND a fresh heartbeat; the only phase shown as connected), failed (sanitized reason), not_connected."""
+    from maq_api.redaction import mask_account_numbers
+
+    ident, mon, life = identity or {}, monitor or {}, lifecycle or {}
+    status, state = ident.get("status"), mon.get("state")
+    result = life.get("last_result") or {}
+    at = _parse(result.get("at"))
+    recent = at is not None and timedelta(0) <= now - at < SETTLE
+
+    def phase(name: str, detail: Any = None) -> dict[str, Any]:
+        text = None if detail in (None, "") else mask_account_numbers(str(detail))[:200]
+        return {"phase": name, "detail": text, "in_progress": name in IN_PROGRESS,
+                "since": result.get("at") if name in ("broker_authorized", "failed") else None}  # fmt: skip
+
+    if status == "verified":
+        return phase("connected")
+    if life.get("pending"):
+        if life.get("pending_action") == BOOTSTRAP:
+            return phase("authenticating", "the host is performing the first login")
+        return phase("starting_terminal", "the host is recreating the terminal")
+    if not bound:
+        return phase("not_connected", "no account is bound to this terminal")
+    if status in ("mismatch", "rejected"):
+        return phase("failed", ident.get("detail") or "the terminal reports another account")
+    if recent and result.get("status") not in (None, "authorized", "done"):
+        return phase("failed", result.get("detail") or result.get("status"))
+    if state in ("connected", "stale"):
+        return phase(
+            "waiting_for_heartbeat",
+            "the gateway reads an account; its identity is not verified yet",
+        )
+    if mon.get("gateway_reachable"):
+        if recent or state == "disconnected":
+            return phase(
+                "ipc_initializing", "the gateway answers; the terminal is not logged in yet"
+            )
+    elif recent:
+        if result.get("status") == "authorized":
+            return phase(
+                "broker_authorized",
+                "the broker authorized the login; the terminal and its gateway start",
+            )
+        return phase(
+            "gateway_connecting", mon.get("detail") or "waiting for the terminal's gateway"
+        )
+    return phase("not_connected", mon.get("detail") or ident.get("detail"))

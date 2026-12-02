@@ -14,7 +14,7 @@ import { api, mt5Config, terminalAccounts } from "../api/client";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParam } from "../components/factory/Tabs";
 import { useBroker, useMt5Accounts } from "../api/hooks";
-import type { AccountTransitionView, BrokerView, Mt5AccountView, Mt5AccountsView } from "../api/types";
+import type { AccountTransitionView, BrokerView, Mt5AccountView, Mt5AccountsView, TerminalConnectionPhase } from "../api/types";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { Badge, Button, Card, KeyValue, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
 import type { Tone } from "../lib/status";
@@ -33,6 +33,21 @@ const STATUS: Record<Mt5AccountView["status"], { tone: Tone; label: string }> = 
   failed: { tone: "bad", label: "LOGIN FAILED" },
   rejected: { tone: "bad", label: "REFUSED: NOT DEMO" },
 };
+
+/** v03.7.3: each connection phase is shown on its own; only a verified terminal is "Connected". */
+const PHASE: Record<TerminalConnectionPhase, { tone: Tone; label: string }> = {
+  starting_terminal: { tone: "warn", label: "Starting terminal" },
+  authenticating: { tone: "warn", label: "Authenticating" },
+  broker_authorized: { tone: "warn", label: "Broker authorized" },
+  ipc_initializing: { tone: "warn", label: "IPC initializing" },
+  gateway_connecting: { tone: "warn", label: "Gateway connecting" },
+  waiting_for_heartbeat: { tone: "warn", label: "Waiting for heartbeat" },
+  connected: { tone: "ok", label: "Connected" },
+  failed: { tone: "bad", label: "Failed" },
+  not_connected: { tone: "neutral", label: "Not connected" },
+};
+
+const terminalQuery = (terminal: string) => ({ queryKey: ["terminal", terminal], queryFn: () => api.terminal(terminal), refetchInterval: 10_000 });
 
 export function Mt5AccountsPage() {
   const accounts = useMt5Accounts();
@@ -206,11 +221,21 @@ function AccountCard({ account, ask, gatewayAdmin, busy, terminal }: { account: 
   const [newPassword, setNewPassword] = useState<string | null>(null);
   const [newInvestor, setNewInvestor] = useState(account.password?.mode === "investor");
   useEffect(() => setLabel(account.label), [account.version, account.label]);
-  // "Connected" describes the terminal only for the active account; for the others it is the
-  // result of their last login.
-  const status = account.status === "connected" && !account.is_active
-    ? { tone: "neutral" as Tone, label: "INACTIVE · LAST LOGIN OK" }
-    : STATUS[account.status];
+  // v03.7.3: an account bound to a further terminal shows that terminal's live phase (the same query as its card)
+  const further = account.terminal && account.terminal !== "primary" ? account.terminal : null;
+  const bound = useQuery({ ...terminalQuery(further ?? "primary"), enabled: Boolean(further) });
+  const phase = further ? bound.data?.connection : undefined;
+  const target = useQuery({ ...terminalQuery(terminal), enabled: terminal !== "primary" });
+  const attempt = terminal !== "primary" && target.data?.connection?.in_progress;
+  // "Connected" describes the terminal only for the active account or a verified terminal; for the others it is
+  // the result of their last login.
+  const status = phase
+    ? phase.phase === "connected"
+      ? { tone: "ok" as Tone, label: t("CONNECTED ON {terminal}", { terminal: further ?? "" }) }
+      : { tone: PHASE[phase.phase].tone, label: t(PHASE[phase.phase].label).toUpperCase() }
+    : account.status === "connected" && !account.is_active
+      ? { tone: "neutral" as Tone, label: "INACTIVE · LAST LOGIN OK" }
+      : STATUS[account.status];
   return (
     <section aria-label={t("MT5 account {label}", { label: account.label })} className="space-y-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -281,7 +306,9 @@ function AccountCard({ account, ask, gatewayAdmin, busy, terminal }: { account: 
           const reason = elsewhere ? t("This account is used by the terminal {terminal}", { terminal: account.terminal ?? "primary" })
             : terminal === "primary" && !gatewayAdmin ? t("The gateway admin route is not configured")
             : account.server_allowed === false ? t("This server is not on the DEMO server allowlist")
-            : !account.password ? t("Store a password first") : busy ? t("Account switch in progress") : undefined;
+            : !account.password ? t("Store a password first") : busy ? t("Account switch in progress")
+            : attempt ? t("A connection attempt is in progress; wait for it to finish") : undefined;
+          if (elsewhere) return <span className="self-center text-xs text-ink-3">{reason}</span>;
           return (
             <Button tone="primary" disabled={Boolean(reason)} title={reason}
               onClick={() => ask({
@@ -309,16 +336,20 @@ function AccountCard({ account, ask, gatewayAdmin, busy, terminal }: { account: 
 function TerminalStatus({ terminal, ask }: { terminal: string; ask: Ask }) {
   const t = useT();
   const client = useQueryClient();
-  const detail = useQuery({ queryKey: ["terminal", terminal], queryFn: () => api.terminal(terminal), refetchInterval: 10_000 });
+  const detail = useQuery(terminalQuery(terminal));
   const d = detail.data;
   const m = d?.monitor;
   const mgmt = d?.account_management;
   const life = d?.lifecycle;
+  const conn = d?.connection;
+  const attempt = Boolean(conn?.in_progress || life?.pending);
   return (
     <Card title={t("Terminal {terminal}", { terminal })} subtitle={t("Connecting an account never authorizes trading; the global and terminal locks stay in force.")}>
       <KeyValue items={[
         ["Account", d?.binding ? `${d.binding.server} ${d.binding.login_masked ?? ""}` : t(terminal === "primary" ? "the active account below" : "no account bound")],
-        ["Connection", m ? <Badge key="c" tone={m.state === "connected" ? "ok" : "warn"}>{m.state}</Badge> : "—"],
+        ["Connection", conn
+          ? <span key="c" className="flex flex-wrap items-center justify-end gap-2"><Badge tone={PHASE[conn.phase].tone}><T>{PHASE[conn.phase].label}</T></Badge>{conn.detail && conn.phase !== "connected" ? <span className="text-xs text-ink-3">{conn.detail}</span> : null}</span>
+          : m ? <Badge key="c" tone={m.state === "connected" ? "ok" : "warn"}>{m.state}</Badge> : "—"],
         ["Heartbeat", m?.heartbeat_age_seconds == null ? t("no heartbeat yet") : t("{age} s ago (limit {max} s)", { age: Math.round(m.heartbeat_age_seconds), max: m.heartbeat_max_age_seconds })],
         ["Identity", d ? <Badge key="i" tone={d.identity.status === "verified" ? "ok" : "warn"}>{d.identity.status}</Badge> : "—"],
         ...(mgmt?.last_login ? [["Last login", `${mgmt.last_login.state}: ${mgmt.last_login.detail}`] as [string, string]] : []),
@@ -328,12 +359,12 @@ function TerminalStatus({ terminal, ask }: { terminal: string; ask: Ask }) {
       ]} />
       {terminal !== "primary" && (
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button disabled={!life?.available || Boolean(life?.pending)} onClick={() => ask({
+          <Button disabled={!life?.available || attempt} title={attempt ? t("A connection attempt is in progress; wait for it to finish") : undefined} onClick={() => ask({
             title: t("Restart {terminal}", { terminal }), confirmLabel: "Request restart",
             detail: t("The host recreates only this terminal's container. Accounts, credentials, locks and permissions do not change."),
             run: (r) => terminalAccounts.restart(terminal, r),
           })}><T>Restart terminal</T></Button>
-          <Button tone="danger" disabled={!d?.binding} onClick={async () => {
+          <Button tone="danger" disabled={!d?.binding || attempt} title={attempt ? t("A connection attempt is in progress; wait for it to finish") : undefined} onClick={async () => {
             await terminalAccounts.disconnect(terminal, "disconnect from Settings > MT5 accounts");
             for (const key of [["terminal", terminal], ["terminals"], ["mt5-accounts"]]) void client.invalidateQueries({ queryKey: key });
           }}><T>Disconnect</T></Button>

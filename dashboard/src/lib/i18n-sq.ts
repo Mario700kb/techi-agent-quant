@@ -3643,4 +3643,12 @@ export const SQ: Record<string, string> = {
   "the active account below": "llogaria aktive më poshtë",
   "Accounts are configured and connected in one place: Settings > MT5 accounts, on this terminal's tab.": "Llogaritë konfigurohen dhe lidhen në një vend: Cilësimet > Llogaritë MT5, në skedën e këtij terminali.",
   "Manage the account of {terminal}": "Menaxho llogarinë e {terminal}",
+  "Starting terminal": "Terminali po niset",
+  "Authenticating": "Po autentikohet",
+  "Broker authorized": "Brokeri e autorizoi",
+  "IPC initializing": "IPC po inicializohet",
+  "Gateway connecting": "Gateway po lidhet",
+  "Waiting for heartbeat": "Në pritje të heartbeat",
+  "CONNECTED ON {terminal}": "I LIDHUR NË {terminal}",
+  "A connection attempt is in progress; wait for it to finish": "Një tentativë lidhjeje është në vijim; prit sa të përfundojë",
 };

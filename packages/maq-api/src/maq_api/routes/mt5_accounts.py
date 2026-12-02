@@ -247,9 +247,14 @@ def connect(account_id: str, body: ConnectBody, request: Request, ctx: Ctx) -> J
     from datetime import UTC, datetime
 
     from maq_api import execution_ledger as ledger
-    from maq_api.services.terminal_accounts import request_bootstrap
+    from maq_api.services.terminal_accounts import refuse_in_progress, request_bootstrap
 
     terminal_id = body.terminal_id
+    try:  # v03.7.3: a second click while the first attempt runs would spend another broker authentication
+        refuse_in_progress(ctx.database, getattr(ctx, "terminals", None), getattr(ctx, "terminal_lifecycle", None),
+                           terminal_id)  # fmt: skip
+    except ConfigError as error:
+        return _refused(error)
     with ctx.database.session() as db:
         try:
             operator = _reauth(ctx, request, db, body)
