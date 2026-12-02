@@ -2777,6 +2777,10 @@ export interface StrategyDiagnostics {
   costs: { commission: number | null; swap: number | null; spread_cost: number | null; slippage_cost: number | null; in_fill_prices: boolean;
     cost_share_of_gross_profit: number | null };
   failure_reasons: FailureReason[];
+  profile?: string;
+  span?: { span_class: string; label: string; spans: string[] };
+  profiles?: Record<"RESEARCH" | "DEPLOYMENT_PARITY", { trades_taken: number; trades_not_taken: number; net_taken: number; max_drawdown_fraction: number;
+    latch: { fired: boolean; at?: string }; breaches: Array<{ code: string; limit: number; value: number; at: string }> }>;
   unavailable: Record<string, string>;
   limitations: string[];
   notice: string;
@@ -2793,7 +2797,40 @@ export interface HypothesisContent {
   source: string; status: HypothesisStatus; status_reason?: string; evidence_refs: string[]; qualification: string;
 }
 export interface HypothesisView { key: string; version: number; versions?: number; created_at: string | null; created_by: string | null; note: string | null; content: HypothesisContent }
+export interface Lesson {
+  lesson_id: string; evidence_refs: string[]; strategy_version: string; source: string; profile: string; span_class: string;
+  tier: "G" | "X"; generator_visible: boolean; not_generator_visible_because: string[]; reproduction: string;
+  pattern: { kind: "failure" | "success"; code: string; description: string };
+  metrics: Record<string, unknown>;
+  uncertainty: { sample_size: number; mean: number | null; standard_error: number | null; ci95: [number, number] | null; sufficient: boolean };
+  limitations: string[];
+  proposed_hypothesis: { title: string; mechanism: string; prediction: { metric: string; direction: string; size: number }; falsification: string };
+  validation_requirements: string[];
+}
+export interface ExperimentView {
+  key: string; version: number; versions?: number; created_at: string | null;
+  content: { title: string; purpose: string; profile: string; hypotheses: string[]; trials: Array<{ evidence_id: string; kind: string; parent?: string }>; note?: string };
+}
+export interface TrialAccounting {
+  binding: "N_raw"; n_raw: number;
+  components: { factory_runs: number; research_trials: number; technical_reruns_not_counted: number; holdout_looks: number | null };
+  reported: { factory_by_family: Record<string, number>; research_by_strategy: Record<string, number>;
+    research_n_eff: { n: number; mean_correlation: number | null; n_eff: number | null; unavailable?: string } };
+  g4_min_dsr: number; limitations: string[];
+}
+export interface ValidationSummary { verdict: string; purpose: string; validation_id: string; finished_at: string; image: string; versions: number }
+export interface SpanRegister { format: string; sha256: string; validation_spans: string[];
+  spans: Array<{ id: string; span_class: string; label: string; start: string; end: string | null; status: string; source: string }> }
+export interface AgentGates { released: boolean; server_ceiling: boolean; panel_switch: boolean; max_run_usd: number; default_run_usd: number }
 export interface ResearchLearning {
+  lessons: Lesson[];
+  experiments: ExperimentView[];
+  validations: Record<string, ValidationSummary>;
+  trial_accounting: TrialAccounting;
+  spans: SpanRegister;
+  profiles: { limits: Record<string, number>; notice: string };
+  agents: { roles: string[]; gates: AgentGates };
+  trial_kinds: string[];
   comparison: { columns: string[]; strategies: Array<{ strategy_version: string; by_source: Record<string, ComparisonRow[]> }>;
     sources_never_pooled: true; ranking: null; notice: string };
   refused: Array<{ evidence_id: string; code: string }>;
@@ -2807,4 +2844,18 @@ export interface ResearchLearning {
 export interface HypothesisInput {
   title: string; family?: string; mechanism: string; prediction: { metric: string; direction: string; size: number };
   falsification: string; applies_to: string[]; source: string; evidence_refs?: string[];
+}
+
+export interface AgentEstimate {
+  role: string; model: string; request_sha256: string; called: false; generator_visible_output: boolean;
+  firewall: Record<string, unknown>;
+  estimate: { tokens_in: number; tokens_out_max: number; usd_max: number | null; budget_usd: number; within_budget: boolean; basis: string };
+  gates: { checks: Record<string, boolean>; paid_run_allowed: boolean; refused_by: string[] };
+}
+export interface StrategyDossier {
+  strategy_version: string; lifecycle_state: string | null; promotion: string;
+  lessons: Lesson[]; experiments: ExperimentView[]; hypotheses: HypothesisView[]; validations: Record<string, ValidationSummary>;
+  dsr: Record<string, { available: boolean; reason?: string; dsr_n_raw?: number; n_raw?: number; dsr_n_eff?: number | null; g4_status?: string }>;
+  generator_context: { preview: Record<string, unknown>; firewall: Record<string, unknown>; sent: false };
+  comparison: ResearchLearning["comparison"];
 }

@@ -345,6 +345,11 @@ def _import(session: Session, data: bytes, bundle_sha: str, store: EvidenceStore
         raise ImportRefused(
             "evidence_conflict", "this evidence id was imported from different bytes"
         )
+    from maq_api.research import spans
+
+    span = spans.classify(manifest.dataset.window_start, manifest.dataset.window_end)
+    if span["span_class"] in ("H", "V"):  # OD-18: validation results are validator records, never learning evidence
+        raise ImportRefused(f"{span['span_class'].lower()}_span_refused", f"the window touches {span['label']} data")
     files = evidence._read_zip(data)
     rows = evidence.read_trades(files[evidence.TRADES])
     if manifest.source == "mt5_native_tester":

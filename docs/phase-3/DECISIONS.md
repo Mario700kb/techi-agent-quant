@@ -1119,17 +1119,17 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-06 | P0 | Canonical hold-out boundary | — | **APPROVED A 2026-11-30** (implementation pending) |
 | OD-07 | P0 | Hold-out custody and budget | OD-06 | OPEN |
 | OD-08 | P1 | Role of the hold-out | OD-06 | OPEN |
-| OD-09 | P1 | Host of the research engine and hold-out evaluator | OD-07 | OPEN |
+| OD-09 | P1 | Host of the research engine and hold-out evaluator | OD-07 | **DECIDED 2026-12-02** (direction: Docker validator on techi-bot; dev only; production install needs a capacity check + authorization; hold-out evaluator NOT covered) |
 | OD-10 | P1 | How v03.5.1 ships (split Part A / Part B) | — | OPEN |
 | OD-11 | P1 | Single-operator approval policy (OD-P1 / OD-P4) | — | OPEN |
 | OD-12 | P1 | 0.25 % default for AI-signal PAPER | OD-10 | OPEN |
 | OD-13 | P1 | Rollback baseline replacing "F17 final safe point" | — | OPEN |
 | OD-14 | P0 | R6.4.1 and W9–W13 | — | OPEN |
 | OD-15 | P0 | W8 native artefacts | — | OPEN |
-| OD-16 | P1 | QA-01: G3 and drawdown latch semantics | — | OPEN |
-| OD-17 | P1 | QA-03: trial count binding G4 | — | OPEN |
-| OD-18 | P1 | Reclassify the factory OOS window as seen data | — | OPEN |
-| OD-19 | P1 | Next factory direction | OD-16, OD-17 | OPEN |
+| OD-16 | P1 | QA-01: G3 and drawdown latch semantics | — | **DECIDED 2026-12-02** (B: RESEARCH record-only latch, uncapped by declaration; DEPLOYMENT_PARITY keeps the live latch, every limit and G3 unchanged) |
+| OD-17 | P1 | QA-03: trial count binding G4 | — | **DECIDED 2026-12-02** (A: combined program N_raw binding, never reset; family N and N_eff reported) |
+| OD-18 | P1 | Reclassify the factory OOS window as seen data | — | **DECIDED 2026-12-02** (A: span register D/V/H/C; the factory OOS window is C, veto only; generator sees D only) |
+| OD-19 | P1 | Next factory direction | OD-16, OD-17 | **DECIDED 2026-12-02** (retain and improve the factory with lessons, hypotheses, experiments, lineage and validation; no auto-promotion or activation) |
 | OD-20 | P1 | Architecture for automated MT5 research | — | **DECIDED 2026-11-30** (Docker-first; no permanent Windows research VM). EA location for B6 still open |
 | OD-21 | P1 | Windows research VM placement, edition, identity | OD-20 | **SUPERSEDED** by the OD-20 decision (no VM) |
 | OD-22 | P1 | Separate DEMO account for Windows EA tests | — | OPEN |
@@ -1308,7 +1308,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Impact:** Needs a Linux research VM and an image build.
 - **Depends on:** OD-07.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A2-D2, A1-D02, D-A4-08, D-A8-01).
-- **Status: OPEN.** No written operator decision recorded.
+- **Decision (operator, 2026-12-02):** a Docker-based validator on techi-bot (`research_engine/validator.py`, `compose.research-validator.yaml`): independent container and limits, no broker credential, no Docker socket, no production service, no hold-out, read-only inputs, results written once. Prepared and tested in development only; production installation needs a separate capacity check and authorization. Native Windows MT5 testing stays a manual fallback. The one-shot hold-out evaluator is NOT part of this decision.
+- **Status: DECIDED 2026-12-02** (operator direction for A5; see the decision line above).
 
 <a id="od-10"></a>
 ### OD-10 · [P1] How does v03.5.1 ship?
@@ -1391,7 +1392,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D05, D-A4-04, OD-A6-8).
 - **Context (2026-11-28):** Same as W8 QA-01 (High). See the W8 block below.
-- **Status: OPEN.** No written operator decision recorded.
+- **Decision (operator, 2026-12-02): B, with G3 unchanged.** Two profiles (`maq_api.research.profiles`): RESEARCH (isolated simulation, record-only latch, every breach recorded, uncapped only by explicit declaration, never promotion-eligible) and DEPLOYMENT_PARITY (live latch replayed; every existing limit, the drawdown latch and G3 preserved). Every A5 artifact names its profile.
+- **Status: DECIDED 2026-12-02** (operator direction for A5; see the decision line above).
 
 <a id="od-17"></a>
 ### OD-17 · [P1] QA-03: which trial count binds G4?
@@ -1403,7 +1405,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D05, D-A4-02, D-A4-03).
 - **Context (2026-11-28):** Same as W8 QA-03 / D-R65-1. Program N is 270 and is never reset (W8 QA-03; CLAUDE.md "SF-MTF").
-- **Status: OPEN.** No written operator decision recorded.
+- **Decision (operator, 2026-12-02): A.** Binding N_raw = every factory backtest run + every accepted non-synthetic research evidence record (a registered technical rerun once) + hold-out looks, never reset (`maq_api.research.trial_ledger`). Family N and N_eff are reported only; a pass only at N_eff is CONDITIONAL. Immutable experiment registry with trial kinds (`services/research_experiments.py`). Methodology: docs/phase-3/A5_RESEARCH_LEARNING_ENGINE.md.
+- **Status: DECIDED 2026-12-02** (operator direction for A5; see the decision line above).
 
 <a id="od-18"></a>
 ### OD-18 · [P1] Reclassify the factory OOS window 2025-09-25..2026-08-11 as seen confirmation data?
@@ -1414,7 +1417,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Impact:** New validation spans must come from 2018–2023 or forward data.
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A4-05).
-- **Status: OPEN.** No written operator decision recorded.
+- **Decision (operator, 2026-12-02): A.** `maq_api.research.spans` (one reviewed constant): D = factory IS 2024-01-01..2025-09-25T09:40; C = factory OOS 2025-09-25T09:45..2026-08-10 (burned, veto only); H from 2026-08-10T00:00Z; no V span until A6 data are authorized. Enforced at the worker (`jobs.submit`), storage (`importer`), validator and AI-context (`research.firewall`) boundaries.
+- **Status: DECIDED 2026-12-02** (operator direction for A5; see the decision line above).
 
 <a id="od-19"></a>
 ### OD-19 · [P1] Next factory direction
@@ -1425,7 +1429,8 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Impact:** No AI research spend until LL-3.
 - **Depends on:** OD-16, OD-17.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A4-11).
-- **Status: OPEN.** No written operator decision recorded.
+- **Decision (operator, 2026-12-02): retain and improve the existing factory** (no second engine): lessons, hypotheses, experiments, lineage (the research dossier), diagnostics, version comparison, validation and the existing promotion gates. Nothing modifies an active strategy, promotes or activates automatically.
+- **Status: DECIDED 2026-12-02** (operator direction for A5; see the decision line above).
 
 <a id="od-20"></a>
 ### OD-20 · [P1] Which architecture hosts automated MT5 research?

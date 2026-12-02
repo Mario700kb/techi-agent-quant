@@ -213,6 +213,11 @@ ALLOWED_WRITE_ROUTES = frozenset(
         # A5: hypotheses (reauth; new immutable versions only, never a qualification)
         ("POST", f"{API_PREFIX}/research/hypotheses"),
         ("POST", f"{API_PREFIX}/research/hypotheses/{{key}}/status"),
+        ("POST", f"{API_PREFIX}/research/experiments"),
+        ("POST", f"{API_PREFIX}/research/experiments/{{key}}/trials"),
+        ("POST", f"{API_PREFIX}/research/validations"),
+        ("POST", f"{API_PREFIX}/research/agents/estimate"),
+        ("POST", f"{API_PREFIX}/research/agents/run"),
     }
 )
 

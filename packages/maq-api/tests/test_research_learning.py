@@ -173,7 +173,7 @@ def test_diagnostics_and_learning_routes_read_the_stored_evidence(lab: TestClien
     assert lab.get(f"{API}/evidence/{'f' * 64}/diagnostics").status_code == 404
     learning = lab.get(f"{API}/learning").json()
     assert learning["comparison"]["sources_never_pooled"] is True and learning["refused"] == []
-    assert "OD-18" in learning["blocked"]["span_classes"]
+    assert "A6" in learning["blocked"]["validation_data"]  # OD-18 decided: no V span until A6
 
 
 def test_hypotheses_need_eligible_evidence_and_follow_their_edges(lab: TestClient) -> None:

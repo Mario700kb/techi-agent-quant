@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { AiCostSummary, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
+import type { AiCostSummary, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
   BackupView, TerminalsView, TerminalDetail, ResearchDashboardOverview, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
@@ -246,6 +246,7 @@ export const api = {
   // A5 research learning (diagnostics on read; hypotheses)
   researchDiagnostics: (id: string) => get<StrategyDiagnostics>(`/research/evidence/${encodeURIComponent(id)}/diagnostics`),
   researchLearning: () => get<ResearchLearning>("/research/learning"),
+  researchDossier: (version: string) => get<StrategyDossier>(`/research/strategies/${encodeURIComponent(version)}`),
   terminals: () => get<TerminalsView>("/terminals"),
   terminal: (id: string) => get<TerminalDetail>(`/terminals/${encodeURIComponent(id)}`),
   hostHealth: () => get<HostHealthView>("/host-health"),
@@ -507,6 +508,11 @@ export const researchApi = {
   /** A5: hypotheses are new immutable versions; supported / rejected need learning-eligible evidence. */
   proposeHypothesis: (reauth: Reauth, body: HypothesisInput) =>
     request<HypothesisView>("POST", "/research/hypotheses", undefined, { ...body, ...reauth }),
+  registerExperiment: (reauth: Reauth, body: { title: string; purpose: string; profile: string; hypotheses: string[]; trials: Array<{ evidence_id: string; kind: string; parent?: string | null }> }) =>
+    request<ExperimentView>("POST", "/research/experiments", undefined, { ...body, ...reauth }),
+  /** A cost estimate only: the API makes no AI call (paid research agents are not released). */
+  estimateAgent: (body: { role: string; evidence_ids: string[]; model: string; budget_usd: number }) =>
+    request<AgentEstimate>("POST", "/research/agents/estimate", undefined, body),
   hypothesisStatus: (reauth: Reauth, key: string, body: { status: string; reason: string; evidence_refs: string[]; base_version: number }) =>
     request<HypothesisView>("POST", `/research/hypotheses/${encodeURIComponent(key)}/status`, undefined, { ...body, ...reauth }),
 };

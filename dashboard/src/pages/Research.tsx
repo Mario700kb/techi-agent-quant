@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { DiagnosticsGroup, HypothesisStatus, HypothesisView, ResearchBacktestSpec, ResearchEvidenceSummary, ResearchPackage, ResearchStatuses } from "../api/types";
+import type { AgentEstimate, DiagnosticsGroup, HypothesisStatus, HypothesisView, Lesson, ResearchLearning, ResearchBacktestSpec, ResearchEvidenceSummary, ResearchPackage, ResearchStatuses } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LineChart } from "../components/LineChart";
 import { FIELD, errorText, useReauth, useWindowOpen, type Ask } from "../components/reauth";
@@ -495,6 +495,20 @@ function DiagnosticsCard({ id }: { id: string }) {
             [t("R basis"), `${x.r.basis} (${x.r.trades_with_r}/${x.r.trades_with_r + x.r.trades_without_r})`],
             [t("Drawdown"), `${formatNumber(x.summary.max_drawdown, 2)} · ${x.summary.drawdown_basis}`],
           ]} />
+          {x.profiles && (
+            <div>
+              <p className="mb-1 text-xs font-medium text-ink-2"><T>Research versus deployment profile</T></p>
+              <DataTable rows={(["RESEARCH", "DEPLOYMENT_PARITY"] as const).map((k) => ({ k, ...x.profiles![k] }))} rowKey={(r) => r.k} dense columns={[
+                { key: "k", header: "Profile", cell: (r) => r.k },
+                { key: "taken", header: "Trades taken", align: "right", cell: (r) => `${r.trades_taken} / ${r.trades_taken + r.trades_not_taken}` },
+                { key: "net", header: "Net", align: "right", cell: (r) => money(r.net_taken) },
+                { key: "dd", header: "Max drawdown", align: "right", cell: (r) => pct(r.max_drawdown_fraction) },
+                { key: "latch", header: "Latch", cell: (r) => (r.latch.fired ? t("fired") : t("not fired")) },
+                { key: "breaches", header: "Breaches recorded", align: "right", cell: (r) => r.breaches.length },
+              ]} />
+              <p className="mt-1 text-xs text-ink-3">{t("Span: {label}. RESEARCH results are never promotion-eligible.", { label: x.span?.label ?? DASH })}</p>
+            </div>
+          )}
           {Object.keys(x.unavailable).length > 0 && (
             <Notice tone="info" title="Not in this evidence">
               <ul className="text-xs">{Object.entries(x.unavailable).map(([k, v]) => <li key={k}><code>{k}</code>: {v}</li>)}</ul>
@@ -542,6 +556,21 @@ function LearningPanel({ ask }: { ask: Ask }) {
             <div className="space-y-3">{l.hypotheses.map((h) => <HypothesisRow key={h.key} h={h} edges={l.hypothesis_edges[h.content.status] ?? []} ask={ask} />)}</div>
           )}
           <ProposeHypothesis ask={ask} strategies={l.comparison.strategies.map((s) => s.strategy_version)} />
+        </Card>
+        <LessonsCard lessons={l.lessons} />
+        <ExperimentsCard l={l} ask={ask} />
+        <AccountingCard l={l} />
+        <DossierCard strategies={l.comparison.strategies.map((s) => s.strategy_version)} />
+        <AgentsCard l={l} />
+        <Card title="Dataset visibility (OD-18)" subtitle={`${l.spans.format} · ${short(l.spans.sha256)}`}>
+          <DataTable rows={l.spans.spans} rowKey={(r) => r.id} dense columns={[
+            { key: "id", header: "Span", cell: (r) => r.id },
+            { key: "class", header: "Class", cell: (r) => <Badge tone={r.span_class === "D" ? "ok" : r.span_class === "H" ? "bad" : "warn"}>{r.span_class}</Badge> },
+            { key: "label", header: "Meaning", cell: (r) => t(r.label) },
+            { key: "from", header: "From", cell: (r) => r.start.slice(0, 16) },
+            { key: "to", header: "To", cell: (r) => r.end ? r.end.slice(0, 16) : t("open") },
+          ]} />
+          {l.spans.validation_spans.length === 0 && <p className="mt-2 text-xs text-ink-3"><T>No validation span is registered: validation stays blocked until A6 data are authorized.</T></p>}
         </Card>
         <Card title="Failure taxonomy" subtitle={l.taxonomy.format}>
           <KeyValue items={Object.entries(l.taxonomy.thresholds).map(([k, v]) => [k, String(v)] as [string, string])} />
@@ -624,5 +653,162 @@ function ProposeHypothesis({ ask, strategies }: { ask: Ask; strategies: string[]
         <Button type="submit" tone="primary" disabled={!f.title.trim() || !f.mechanism.trim() || !f.falsification.trim() || !/^[0-9a-f]{64}$/.test(f.strategy)}><T>Propose hypothesis</T></Button>
       </div>
     </form>
+  );
+}
+
+function LessonsCard({ lessons }: { lessons: Lesson[] }) {
+  const t = useT();
+  return (
+    <Card title="Lesson registry" subtitle={t("Deterministic observations from eligible evidence: correlations, never proven improvements. Only Tier-G lessons may ever reach a generator.")}>
+      {lessons.length === 0 ? <p className="text-xs text-ink-3"><T>No lesson yet.</T></p> : (
+        <DataTable rows={lessons} rowKey={(r) => r.lesson_id} dense columns={[
+          { key: "pattern", header: "Pattern", cell: (r) => <span><Badge tone={r.pattern.kind === "failure" ? "warn" : "ok"}>{r.pattern.code}</Badge></span> },
+          { key: "evidence", header: "Evidence", hideBelow: "md", cell: (r) => r.evidence_refs.map(short).join(", ") },
+          { key: "n", header: "Sample", align: "right", cell: (r) => r.uncertainty.sample_size },
+          { key: "ci", header: "95% interval (net/trade)", hideBelow: "lg", cell: (r) => r.uncertainty.ci95 ? `${formatNumber(r.uncertainty.ci95[0], 2)} … ${formatNumber(r.uncertainty.ci95[1], 2)}` : DASH },
+          { key: "tier", header: "Tier", cell: (r) => <Badge tone={r.tier === "G" ? "ok" : "neutral"} title={r.not_generator_visible_because.join("; ")}>{r.tier}</Badge> },
+          { key: "span", header: "Span", cell: (r) => r.span_class },
+          { key: "hyp", header: "Proposed hypothesis", hideBelow: "lg", cell: (r) => r.proposed_hypothesis.title },
+        ]} />
+      )}
+    </Card>
+  );
+}
+
+function ExperimentsCard({ l, ask }: { l: ResearchLearning; ask: Ask }) {
+  const t = useT();
+  const [title, setTitle] = useState("");
+  const [profile, setProfile] = useState("DEPLOYMENT_PARITY");
+  const [trials, setTrials] = useState("");
+  const [kind, setKind] = useState("independent_hypothesis");
+  return (
+    <Card title="Experiment history (OD-17)" subtitle={t("Immutable: a new version only appends trials. Every selection-relevant trial counts in N_raw; a technical rerun is counted once.")}>
+      {l.experiments.length === 0 ? <p className="text-xs text-ink-3"><T>No experiment registered yet.</T></p> : (
+        <DataTable rows={l.experiments} rowKey={(r) => r.key} dense columns={[
+          { key: "key", header: "Experiment", cell: (r) => <code>{r.key}</code> },
+          { key: "title", header: "Title", cell: (r) => r.content.title },
+          { key: "profile", header: "Profile", cell: (r) => r.content.profile },
+          { key: "trials", header: "Trials", align: "right", cell: (r) => r.content.trials.length },
+          { key: "kinds", header: "Kinds", hideBelow: "lg", cell: (r) => [...new Set(r.content.trials.map((x) => x.kind))].join(", ") || DASH },
+          { key: "v", header: "Version", align: "right", cell: (r) => r.version },
+        ]} />
+      )}
+      <form className="mt-3 flex flex-wrap items-end gap-2" aria-label={t("Register experiment")} onSubmit={(e) => {
+        e.preventDefault();
+        const ids = trials.split(/[\s,]+/).filter(Boolean);
+        ask({ title: "Register experiment", confirmLabel: "Register",
+          run: (r) => researchApi.registerExperiment(r, { title, purpose: "development", profile, hypotheses: [], trials: ids.map((id) => ({ evidence_id: id, kind })) }),
+          done: () => { setTitle(""); setTrials(""); } });
+      }}>
+        <input className={FIELD} placeholder={t("Title")} value={title} onChange={(e) => setTitle(e.target.value)} />
+        <select className={FIELD} value={profile} onChange={(e) => setProfile(e.target.value)} aria-label={t("Profile")}>
+          <option value="DEPLOYMENT_PARITY">{t("DEPLOYMENT_PARITY")}</option><option value="RESEARCH">{t("RESEARCH")}</option>
+        </select>
+        <select className={FIELD} value={kind} onChange={(e) => setKind(e.target.value)} aria-label={t("Trial kind")}>
+          {l.trial_kinds.filter((k) => k !== "technical_rerun").map((k) => <option key={k} value={k}>{t(k)}</option>)}
+        </select>
+        <input className={`${FIELD} font-mono`} placeholder={t("Evidence ids (sha256)")} value={trials} onChange={(e) => setTrials(e.target.value)} />
+        <Button type="submit" disabled={!title.trim()}><T>Register experiment</T></Button>
+      </form>
+    </Card>
+  );
+}
+
+function AccountingCard({ l }: { l: ResearchLearning }) {
+  const t = useT();
+  const a = l.trial_accounting;
+  return (
+    <Card title="Trial accounting for G4" subtitle={t("N_raw binds (never reset, never reduced); N per family and N_eff are reported only. A pass only at N_eff is conditional.")}>
+      <KpiRow>
+        <KpiTile label="N_raw (binding)" value={a.n_raw} />
+        <KpiTile label="Factory runs" value={a.components.factory_runs} />
+        <KpiTile label="Research trials" value={a.components.research_trials} />
+        <KpiTile label="Hold-out looks" value={a.components.holdout_looks ?? DASH} />
+        <KpiTile label="N_eff (reported)" value={a.reported.research_n_eff.n_eff ?? DASH} />
+        <KpiTile label="G4 minimum DSR" value={formatNumber(a.g4_min_dsr, 2)} />
+      </KpiRow>
+      <TechDetails summary={t("Methodology limitations")}><ul className="space-y-1 text-xs">{a.limitations.map((x) => <li key={x}>{x}</li>)}</ul></TechDetails>
+    </Card>
+  );
+}
+
+function DossierCard({ strategies }: { strategies: string[] }) {
+  const t = useT();
+  const [version, setVersion] = useState("");
+  const chosen = version || strategies[0] || "";
+  const dossier = useQuery({ queryKey: ["research-dossier", chosen], queryFn: () => api.researchDossier(chosen), enabled: /^[0-9a-f]{64}$/.test(chosen) });
+  return (
+    <Card title="Strategy dossier (OD-19)" subtitle={t("Lineage, evidence, lessons, experiments, hypotheses, validation and the trial accounting of one version. Promotion stays with factory/promotion; nothing is activated here.")}>
+      <select className={FIELD} value={chosen} onChange={(e) => setVersion(e.target.value)} aria-label={t("Strategy version")}>
+        {strategies.map((s) => <option key={s} value={s}>{short(s)}</option>)}
+      </select>
+      {chosen && (
+        <QueryView query={dossier}>{(d) => (
+          <div className="mt-3 space-y-2 text-xs">
+            <KeyValue items={[
+              [t("Lifecycle state"), d.lifecycle_state ?? t("not a registered factory version")],
+              [t("Promotion"), t(d.promotion)],
+              [t("Lessons"), `${d.lessons.length} (${d.lessons.filter((x) => x.tier === "G").length} Tier-G)`],
+              [t("Experiments"), d.experiments.map((x) => x.key).join(", ") || DASH],
+              [t("Hypotheses"), d.hypotheses.map((x) => x.key).join(", ") || DASH],
+              [t("Validated (reproduced)"), Object.values(d.validations).filter((v) => v.verdict === "reproduced").length],
+              [t("Generator context"), d.generator_context.sent ? t("sent") : t("preview only, never sent")],
+            ]} />
+            <DataTable rows={Object.entries(d.dsr).map(([id, x]) => ({ id, ...x }))} rowKey={(r) => r.id} dense columns={[
+              { key: "id", header: "Evidence", cell: (r) => <code>{short(r.id)}</code> },
+              { key: "dsr", header: "DSR at N_raw", align: "right", cell: (r) => (r.available ? formatNumber(r.dsr_n_raw ?? null, 3) : t(r.reason ?? "unavailable")) },
+              { key: "eff", header: "DSR at N_eff", align: "right", cell: (r) => formatNumber(r.dsr_n_eff ?? null, 3) },
+              { key: "g4", header: "G4 (report)", cell: (r) => r.g4_status ? t(r.g4_status) : DASH },
+            ]} />
+          </div>
+        )}</QueryView>
+      )}
+    </Card>
+  );
+}
+
+function AgentsCard({ l }: { l: ResearchLearning }) {
+  const t = useT();
+  const g = l.agents.gates;
+  const [role, setRole] = useState(l.agents.roles[0] ?? "strategy_diagnostics");
+  const [ids, setIds] = useState("");
+  const [model, setModel] = useState("claude-sonnet-5-5");
+  const [budget, setBudget] = useState(String(g.default_run_usd));
+  const [result, setResult] = useState<AgentEstimate | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Card title="AI diagnostic agents" subtitle={t("Estimates only: paid research calls are not released in this build. Generator-facing roles see Tier-G lessons only; post-mortem outputs are quarantined.")}>
+      <div className="mb-2 flex flex-wrap gap-2 text-xs">
+        <Badge tone={g.released ? "ok" : "bad"}>{t(g.released ? "paid runs released" : "paid runs not released")}</Badge>
+        <Badge tone={g.server_ceiling ? "ok" : "neutral"}>{t("server ceiling")}: {g.server_ceiling ? t("on") : t("off")}</Badge>
+        <Badge tone={g.panel_switch ? "ok" : "neutral"}>{t("panel switch")}: {g.panel_switch ? t("on") : t("off")}</Badge>
+        <span className="text-ink-3">{t("Per-run budget at most {usd} USD", { usd: String(g.max_run_usd) })}</span>
+      </div>
+      <form className="flex flex-wrap items-end gap-2" aria-label={t("Estimate an agent run")} onSubmit={async (e) => {
+        e.preventDefault();
+        setError(null);
+        try {
+          setResult(await researchApi.estimateAgent({ role, evidence_ids: ids.split(/[\s,]+/).filter(Boolean), model, budget_usd: Number(budget) }));
+        } catch (err) { setResult(null); setError(errorText(err)); }
+      }}>
+        <select className={FIELD} value={role} onChange={(e) => setRole(e.target.value)} aria-label={t("Role")}>
+          {l.agents.roles.map((r) => <option key={r} value={r}>{t(r)}</option>)}
+        </select>
+        <input className={`${FIELD} font-mono`} placeholder={t("Evidence ids (sha256)")} value={ids} onChange={(e) => setIds(e.target.value)} />
+        <input className={FIELD} value={model} onChange={(e) => setModel(e.target.value)} aria-label={t("Model")} />
+        <input className={FIELD} inputMode="decimal" value={budget} onChange={(e) => setBudget(e.target.value)} aria-label={t("Budget (USD)")} />
+        <Button type="submit" disabled={!ids.trim()}><T>Estimate</T></Button>
+      </form>
+      {error && <p className="mt-2 text-xs text-rose-400">{error}</p>}
+      {result && (
+        <KeyValue items={[
+          [t("Tokens"), `${result.estimate.tokens_in} in · ≤ ${result.estimate.tokens_out_max} out`],
+          [t("Cost (upper bound)"), result.estimate.usd_max == null ? t("unpriced model: refused") : `${result.estimate.usd_max} USD`],
+          [t("Within budget"), result.estimate.within_budget ? t("yes") : t("no")],
+          [t("Refused by"), result.gates.refused_by.map((x) => t(x)).join(", ") || DASH],
+          [t("Call made"), t("no")],
+        ]} />
+      )}
+    </Card>
   );
 }

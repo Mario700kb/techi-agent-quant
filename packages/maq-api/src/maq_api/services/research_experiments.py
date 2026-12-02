@@ -1,0 +1,192 @@
+"""OD-17 + OD-16: the immutable experiment and trial registry ``techi-experiment/1`` (``config_versions`` kind
+``research_experiment``, library mode; no migration).
+
+An experiment groups trials (accepted research evidence records) under a declared purpose, profile and hypotheses.
+Every change is a new published version, and a new version may only APPEND trials: an existing trial entry is never
+changed or removed (history is immutable; a wrong entry is corrected by a note in a later version, never by deletion).
+
+Trial kinds (every selection-relevant trial counts in N_raw, ``research.trial_ledger``):
+* ``independent_hypothesis``: the first test of a hypothesis;
+* ``variant``: another rule set of the same hypothesis;
+* ``optimization``: a parameter trial (each one counts: selection over parameters is selection);
+* ``correlated``: an experiment re-using data or rules of another trial (counted; its correlation is reported);
+* ``technical_rerun``: the SAME strategy version, configuration and dataset as its parent in this experiment (a
+  reproduction): the only kind not counted again.
+A record belongs to at most one experiment. RESEARCH-profile experiments are uncapped by declaration and never
+promotion-eligible; DEPLOYMENT_PARITY experiments are judged with the live latch replay.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Final
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from maq_api.db.models import ResearchEvidence
+from maq_api.permissions import Permission
+from maq_api.research import profiles
+from maq_api.services import config_versions as cv
+
+KIND: Final = "research_experiment"
+FORMAT: Final = "techi-experiment/1"
+TRIAL_KINDS: Final = (
+    "independent_hypothesis",
+    "variant",
+    "optimization",
+    "correlated",
+    "technical_rerun",
+)
+PURPOSES: Final = ("development", "validation")
+SHA = re.compile(r"^[0-9a-f]{64}$")
+HYP = re.compile(r"^h-[0-9]{4,6}$")
+
+
+def _bad(message: str, field: str) -> cv.VersionError:
+    return cv.VersionError(422, "invalid_experiment", message, field)
+
+
+def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
+    allowed = {
+        "format",
+        "title",
+        "purpose",
+        "profile",
+        "hypotheses",
+        "trials",
+        "selection_informed_by",
+        "note",
+    }
+    extra = set(content) - allowed
+    if extra:
+        raise _bad(f"unknown field {sorted(extra)[0]}", sorted(extra)[0])
+    if content.get("format") != FORMAT:
+        raise _bad("not a techi-experiment/1 document", "format")
+    title = content.get("title")
+    if not isinstance(title, str) or not 1 <= len(title.strip()) <= 120:
+        raise _bad("title: 1..120 characters", "title")
+    if content.get("purpose") not in PURPOSES:
+        raise _bad(f"purpose: one of {', '.join(PURPOSES)}", "purpose")
+    if content.get("purpose") == "validation":
+        raise _bad(
+            "validation experiments need a registered validation span (A6): none exists", "purpose"
+        )
+    if content.get("profile") not in profiles.PROFILES:
+        raise _bad("profile: RESEARCH or DEPLOYMENT_PARITY (declared explicitly)", "profile")
+    hyps = content.get("hypotheses") or []
+    if not isinstance(hyps, list) or not all(isinstance(h, str) and HYP.match(h) for h in hyps):
+        raise _bad("hypotheses: hypothesis keys (h-0001)", "hypotheses")
+    informed = content.get("selection_informed_by") or []
+    if not isinstance(informed, list) or not all(
+        isinstance(s, str) and len(s) <= 64 for s in informed
+    ):
+        raise _bad("selection_informed_by: span ids", "selection_informed_by")
+    trials = content.get("trials")
+    if not isinstance(trials, list):
+        raise _bad("trials: a list", "trials")
+    ids = [t.get("evidence_id") for t in trials if isinstance(t, dict)]
+    if len(ids) != len(trials) or len(set(ids)) != len(ids):
+        raise _bad("each trial appears once", "trials")
+    rows = {
+        r.evidence_id: r
+        for r in session.scalars(
+            select(ResearchEvidence).where(ResearchEvidence.evidence_id.in_(ids))
+        )
+    }
+    for t in trials:
+        if set(t) - {"evidence_id", "kind", "parent", "note"}:
+            raise _bad("trial: {evidence_id, kind, parent, note}", "trials")
+        ev, kind, parent = t.get("evidence_id"), t.get("kind"), t.get("parent")
+        if not isinstance(ev, str) or not SHA.match(ev) or ev not in rows:
+            raise _bad(f"trial {str(ev)[:12]} is not accepted evidence", "trials")
+        if kind not in TRIAL_KINDS:
+            raise _bad(f"trial kind: one of {', '.join(TRIAL_KINDS)}", "trials")
+        if kind == "technical_rerun":
+            if parent not in ids or parent == ev:
+                raise _bad("a technical rerun names its parent trial in this experiment", "trials")
+            a, b = rows[ev], rows[parent]
+            if (a.strategy_version, a.config_sha256, a.dataset_sha256) != (
+                b.strategy_version,
+                b.config_sha256,
+                b.dataset_sha256,
+            ):
+                raise _bad(
+                    "a technical rerun has the strategy, configuration and dataset of its parent",
+                    "trials",
+                )
+        elif parent is not None and (not isinstance(parent, str) or parent not in ids):
+            raise _bad("parent: a trial of this experiment", "trials")
+    return content
+
+
+SPEC = cv.register(cv.KindSpec(KIND, mode="library", validate=_validate, label="Research experiments",
+                               permission=Permission.CONFIGURE))  # fmt: skip
+
+
+def _registered_elsewhere(session: Session, key: str | None) -> dict[str, str]:
+    taken: dict[str, str] = {}
+    for d in cv.documents(session, KIND):
+        if d["key"] == key:
+            continue
+        content = cv.get_version(session, KIND, d["key"], d["latest_version"]).content
+        for t in content.get("trials") or []:
+            taken[t["evidence_id"]] = d["key"]
+    return taken
+
+
+def _no_double(session: Session, key: str | None, trials: list[dict[str, Any]]) -> None:
+    taken = _registered_elsewhere(session, key)
+    for t in trials:
+        if t["evidence_id"] in taken:
+            raise _bad(
+                f"trial {t['evidence_id'][:12]} already belongs to {taken[t['evidence_id']]}",
+                "trials",
+            )
+
+
+def create(session: Session, actor: str, body: dict[str, Any]) -> dict[str, Any]:
+    trials = [{k: v for k, v in t.items() if v is not None} for t in body.get("trials") or []]
+    _no_double(session, None, trials)
+    n = len(cv.documents(session, KIND)) + 1
+    key = f"x-{n:04d}"
+    content = {"format": FORMAT, "title": body["title"], "purpose": body["purpose"], "profile": body["profile"],
+               "hypotheses": body.get("hypotheses") or [], "trials": trials,
+               "selection_informed_by": body.get("selection_informed_by") or [], "note": body.get("note") or ""}  # fmt: skip
+    return cv.view(cv.propose(session, actor, KIND, key, content, note="experiment registered"))
+
+
+def append_trials(session: Session, actor: str, key: str, trials: list[dict[str, Any]], *, base_version: int,
+                  note: str) -> dict[str, Any]:  # fmt: skip
+    latest = cv.latest_version(session, KIND, key)
+    if latest == 0:
+        raise cv.VersionError(404, "unknown_experiment", f"no experiment {key}")
+    current = dict(cv.get_version(session, KIND, key, latest).content)
+    clean = [{k: v for k, v in t.items() if v is not None} for t in trials]
+    _no_double(session, key, clean)
+    content = {**current, "trials": [*current.get("trials", []), *clean], "note": note[:500]}
+    return cv.view(
+        cv.propose(
+            session, actor, KIND, key, content, base_version=base_version, note="trials appended"
+        )
+    )
+
+
+def listing(session: Session) -> list[dict[str, Any]]:
+    out = []
+    for d in cv.documents(session, KIND):
+        row = cv.get_version(session, KIND, d["key"], d["latest_version"])
+        out.append({**cv.view(row), "versions": d["latest_version"]})
+    return sorted(out, key=lambda r: str(r["key"]))
+
+
+def reruns(session: Session) -> set[str]:
+    """Evidence registered as technical reruns (counted once, through their parent)."""
+    out: set[str] = set()
+    for d in cv.documents(session, KIND):
+        for t in (
+            cv.get_version(session, KIND, d["key"], d["latest_version"]).content.get("trials") or []
+        ):
+            if t.get("kind") == "technical_rerun":
+                out.add(t["evidence_id"])
+    return out

@@ -1,0 +1,41 @@
+# OD-09 (2026-12-02): the independent research validator, a Docker job on techi-bot.
+# PREPARED AND TESTED IN DEVELOPMENT ONLY. Production installation needs a separate capacity check and authorization.
+#
+#   docker compose -f compose.research-validator.yaml --profile validator run --rm research-validator \
+#       --inputs /in --out /out [--purpose reproduction]
+#
+# Isolation: no network, read-only root, no secrets, no Docker socket, no production service, no hold-out store,
+# non-root, every capability dropped, CPU / memory / pids limits and a wall-clock timeout. Inputs are mounted read-only;
+# results are written once (O_EXCL) and never overwritten.
+name: techi-validator
+
+services:
+  research-validator:
+    profiles: ["validator"]
+    image: ${TECHI_RESEARCH_ENGINE_IMAGE:?set TECHI_RESEARCH_ENGINE_IMAGE (a pinned research-engine image)}
+    entrypoint: ["python", "-m", "research_engine.validator"]
+    network_mode: "none"
+    read_only: true
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 2g
+    memswap_limit: 2g
+    cpus: 1.0
+    restart: "no"
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
+    environment:
+      TECHI_VALIDATOR_IMAGE: ${TECHI_RESEARCH_ENGINE_IMAGE:?set TECHI_RESEARCH_ENGINE_IMAGE}
+      TECHI_VALIDATOR_WALL_SECONDS: "900"
+      TECHI_VALIDATOR_CPU_SECONDS: "900"
+      TECHI_VALIDATOR_MEMORY_BYTES: "2147483648"
+    volumes:
+      - type: bind
+        source: ${TECHI_VALIDATOR_INPUTS:?set TECHI_VALIDATOR_INPUTS}
+        target: /in
+        read_only: true
+      - type: bind
+        source: ${TECHI_VALIDATOR_RESULTS:?set TECHI_VALIDATOR_RESULTS}
+        target: /out

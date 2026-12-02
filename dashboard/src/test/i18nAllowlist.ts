@@ -20,6 +20,8 @@ export const MISSING_KEY_ALLOWED = new Set([
 
 /** Dictionary entries whose Albanian value is deliberately identical to the English key (technical/trading terms). */
 export const SAME_IN_BOTH_ALLOWED = new Set([
+  // A5: profile codes and technical terms kept as written
+  "DEPLOYMENT_PARITY", "RESEARCH", "Latch", "Span",
   "Ask", "Bid", "Buy", "Dashboard", "Drawdown", "Equity", "FIXTURE", "Fixtures", "Fusion", "Gateway", "Hash", "Info",
   "PostgreSQL", "Kill switch", "MT5", "N/A", "OK", "SL / TP pips", "Spread", "Stop loss", "Take profit", "Timeframe", "Vol", "ok",
   "risk_config.yaml · enforcement.enabled", "take profit", "stop loss", "kill switch", "Backtest", "Trailing stop",

@@ -99,6 +99,26 @@ const learning = {
         failure_reasons: ["no_pre_cost_edge", "side_imbalance"], learning_eligible: true }] } }],
     },
     refused: [],
+    lessons: [{
+      lesson_id: "l".repeat(64), evidence_refs: [ID], strategy_version: "5".repeat(64), source: "mt5_native_tester", profile: "RESEARCH",
+      span_class: "C", tier: "X", generator_visible: false, not_generator_visible_because: ["span class C"], reproduction: "not_validated",
+      pattern: { kind: "failure", code: "no_pre_cost_edge", description: "negative before costs" }, metrics: { trades: 36 },
+      uncertainty: { sample_size: 36, mean: -15.69, standard_error: 4.1, ci95: [-23.7, -7.6], sufficient: true },
+      limitations: ["observational"], proposed_hypothesis: { title: "The entry rule has no edge before costs", mechanism: "m",
+        prediction: { metric: "summary.gross", direction: "at_most", size: 0 }, falsification: "f" }, validation_requirements: ["V span"],
+    }],
+    experiments: [{ key: "x-0001", version: 1, versions: 1, created_at: "2026-12-02T16:00:00Z",
+      content: { title: "S01 momentum", purpose: "development", profile: "DEPLOYMENT_PARITY", hypotheses: [], trials: [{ evidence_id: ID, kind: "independent_hypothesis" }] } }],
+    validations: {},
+    trial_accounting: { binding: "N_raw", n_raw: 271, components: { factory_runs: 270, research_trials: 1, technical_reruns_not_counted: 0, holdout_looks: 0 },
+      reported: { factory_by_family: { m5: 270 }, research_by_strategy: {}, research_n_eff: { n: 1, mean_correlation: null, n_eff: null, unavailable: "x" } },
+      g4_min_dsr: 0.95, limitations: ["hold-out looks are counted"] },
+    spans: { format: "techi-span/1", sha256: "s".repeat(64), validation_spans: [], spans: [
+      { id: "xauusd-factory-is", span_class: "D", label: "authorized development", start: "2024-01-01T00:00:00+00:00", end: "2025-09-25T09:40:00+00:00", status: "in_use", source: "OD-18" },
+      { id: "xauusd-holdout", span_class: "H", label: "protected hold-out", start: "2026-08-10T00:00:00+00:00", end: null, status: "protected", source: "OD-06" }] },
+    profiles: { limits: { latch_drawdown_fraction: 0.03 }, notice: "n" },
+    agents: { roles: ["strategy_diagnostics", "risk_review"], gates: { released: false, server_ceiling: false, panel_switch: false, max_run_usd: 2, default_run_usd: 0.5 } },
+    trial_kinds: ["independent_hypothesis", "variant", "optimization", "correlated", "technical_rerun"],
     hypotheses: [{ key: "h-0001", version: 2, versions: 2, created_at: "2026-12-02T15:00:00Z", created_by: "op", note: null, content: {
       format: "techi-hypothesis/1", title: "Asia breakouts fail", mechanism: "thin liquidity reverses early breakouts",
       prediction: { metric: "sessions.asia.expectancy", direction: "at_most", size: 0 }, falsification: "a positive Asia expectancy",
@@ -119,4 +139,9 @@ it("shows the A5 learning view: comparison by source, failure reasons, hypothese
   expect(screen.getByText("Asia breakouts fail")).toBeInTheDocument();
   expect(screen.getByText(/OD-18 open/)).toBeInTheDocument();
   expect(screen.getByRole("form", { name: "Propose hypothesis" })).toBeInTheDocument();
+  expect(screen.getByText("Lesson registry")).toBeInTheDocument();
+  expect(screen.getByText("S01 momentum")).toBeInTheDocument();
+  expect(screen.getByText("N_raw (binding)")).toBeInTheDocument();
+  expect(screen.getByText("paid runs not released")).toBeInTheDocument();
+  expect(screen.getByText(/validation stays blocked until A6/)).toBeInTheDocument();
 });

@@ -148,8 +148,18 @@ def _now() -> datetime:
 def submit(
     session: Session, raw: Any, *, operator_id: str | None, now: datetime | None = None
 ) -> ResearchJob:
-    """Validate and queue a job once per specification hash (the same spec returns the existing job)."""
+    """Validate and queue a job once per specification hash (the same spec returns the existing job).
+
+    OD-18: a queued (development) job never touches validation or hold-out data (``spans.assert_job_window``)."""
     spec = parse_spec(raw)
+    window = getattr(spec, "window", None)
+    if window is not None:
+        from maq_api.research import spans
+
+        try:
+            spans.assert_job_window(window.start, window.end, purpose="development")
+        except spans.SpanRefused as error:
+            raise JobError(error.code, str(error)) from error
     digest = spec_sha256(spec)
     existing = session.scalars(select(ResearchJob).where(ResearchJob.spec_sha256 == digest)).first()
     if existing is not None:

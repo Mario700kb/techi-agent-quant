@@ -27,13 +27,25 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from maq_api.db.models import ResearchEvidence, ResearchEvidenceTrade
-from maq_api.research import diagnostics, evidence
+from maq_api.research import (
+    agents,
+    diagnostics,
+    evidence,
+    firewall,
+    lessons,
+    profiles,
+    spans,
+    trial_ledger,
+)
 from maq_api.routes.auth import error_response
 from maq_api.routes.config_center import Reauth, _reauth
 from maq_api.routes.deps import Ctx, Db
 from maq_api.security.auth import AuthError
+from maq_api.services import ai_costs
 from maq_api.services import config_versions as cv
+from maq_api.services import research_experiments as exps
 from maq_api.services import research_hypotheses as hyp
+from maq_api.services import research_validations as vals
 
 router = APIRouter(tags=["research"])
 
@@ -72,27 +84,127 @@ def evidence_diagnostics(db: Db, response: Response, evidence_id: SHA) -> Any:
         return JSONResponse({"error": error.code, "detail": str(error)[:300]}, 422)
 
 
-@router.get("/research/learning")
-def learning(db: Db, response: Response) -> Any:
-    response.headers["Cache-Control"] = "no-store"
-    rows = db.scalars(
+def _rows(db: Any, evidence_id: str) -> list[dict[str, Any]]:
+    trades = db.scalars(select(ResearchEvidenceTrade).where(ResearchEvidenceTrade.evidence_id == evidence_id)
+                        .order_by(ResearchEvidenceTrade.seq))  # fmt: skip
+    return [{c: getattr(t, c) for c in evidence.TRADE_COLUMNS} for t in trades]
+
+
+def _corpus(db: Any, strategy_version: str | None = None) -> dict[str, Any]:
+    """Diagnostics, lessons and daily returns of the newest accepted records (refusals listed, never hidden)."""
+    query = (
         select(ResearchEvidence).order_by(ResearchEvidence.imported_at.desc()).limit(MAX_COMPARED)
     )
-    built, refused = [], []
-    for row in rows:
+    if strategy_version:
+        query = query.where(ResearchEvidence.strategy_version == strategy_version)
+    validations = vals.latest(db)
+    built, lesson_list, refused, returns = [], [], [], {}
+    for row in db.scalars(query):
+        rows = _rows(db, row.evidence_id)
         try:
-            built.append(_diagnose(db, row))
+            d = diagnostics.build(_record(row), rows)
+            lesson_list += lessons.build(_record(row), rows, validations.get(row.evidence_id))
         except diagnostics.DiagnosticsError as error:
             refused.append({"evidence_id": row.evidence_id, "code": error.code})
+            continue
+        built.append(d)
+        if row.data_authorization != "synthetic":
+            returns[row.evidence_id] = trial_ledger.daily_returns(diagnostics._prepare(rows))
+    return {"diagnostics": built, "lessons": lesson_list, "refused": refused, "returns": returns,
+            "validations": validations}  # fmt: skip
+
+
+def _agent_gates(db: Any, ctx: Any) -> dict[str, Any]:
+    analysis = getattr(ctx, "analysis", None)
+    ceiling = bool(getattr(analysis, "paid_allowed", False))
+    switch = bool(analysis.paid_switch(db)["enabled"]) if analysis is not None else False
+    return {"released": agents.PAID_RESEARCH_AGENTS_RELEASED, "server_ceiling": ceiling, "panel_switch": switch,
+            "max_run_usd": agents.MAX_RUN_USD, "default_run_usd": agents.DEFAULT_RUN_USD}  # fmt: skip
+
+
+@router.get("/research/learning")
+def learning(db: Db, ctx: Ctx, response: Response) -> Any:
+    response.headers["Cache-Control"] = "no-store"
+    corpus = _corpus(db)
+    ledger = trial_ledger.accounting(db, corpus["returns"], exps.reruns(db))
     return jsonable_encoder({
-        "comparison": diagnostics.compare(built), "refused": refused, "hypotheses": hyp.listing(db),
+        "comparison": diagnostics.compare(corpus["diagnostics"]), "refused": corpus["refused"],
+        "lessons": corpus["lessons"], "hypotheses": hyp.listing(db), "experiments": exps.listing(db),
+        "validations": corpus["validations"], "trial_accounting": trial_ledger.public(ledger),
+        "spans": spans.register(), "profiles": {"limits": profiles.PARITY_LIMITS, "notice": profiles.NOTICE},
+        "agents": {"roles": list(agents.ROLES), "gates": _agent_gates(db, ctx)},
         "taxonomy": {"format": diagnostics.TAXONOMY, "thresholds": diagnostics.THRESHOLDS},
         "hypothesis_statuses": list(hyp.STATUSES), "hypothesis_edges": {k: sorted(v) for k, v in hyp.EDGES.items()},
-        "blocked": {"span_classes": "OD-18 open: no D/V/C/H classification, nothing is generator-visible",
-                    "trial_count_binding": "OD-17 open: N bases are not reported here",
-                    "ai_diagnosis": "needs an AI budget approval (LL-4); not built"},
+        "trial_kinds": list(exps.TRIAL_KINDS),
+        "blocked": {
+            "validation_data": "no independent validation span is registered: the 2018-2023 data (A6) are not authorized",
+            "validator_production": "the Docker validator is prepared and tested in development; production needs a "
+                                    "capacity check and authorization (OD-09)",
+            "paid_ai_agents": "PAID_RESEARCH_AGENTS_RELEASED is False: estimates only, no paid call",
+            "external_r6_import": "only through the verified evidence contract; nothing else is imported",
+            "holdout": "the protected hold-out is never read",
+        },
         "notice": diagnostics.QUALIFICATION,
     })  # fmt: skip
+
+
+@router.get("/research/strategies/{strategy_version}")
+def dossier(db: Db, ctx: Ctx, response: Response, strategy_version: SHA) -> Any:
+    """OD-19: one strategy version's research dossier: lineage, evidence, lessons, experiments, hypotheses, validation,
+    trial accounting and the firewall-checked generator context preview (never sent anywhere)."""
+    response.headers["Cache-Control"] = "no-store"
+    from maq_api.factory import lifecycle
+
+    corpus = _corpus(db, strategy_version)
+    if not corpus["diagnostics"] and not corpus["refused"]:
+        raise HTTPException(404, "no accepted evidence for this strategy version")
+    try:
+        state: str | None = lifecycle.lifecycle_state(strategy_version, db)
+    except Exception:  # not a registered factory version (fail closed: unknown, never "eligible")
+        state = None
+    ledger = trial_ledger.accounting(db, _all_returns(db), exps.reruns(db))
+    dsr = {eid: trial_ledger.dsr_at_bases(r, ledger) for eid, r in corpus["returns"].items()}
+    tier_g = lessons.tier_g(corpus["lessons"])
+    hyps = [h for h in hyp.listing(db) if strategy_version in h["content"].get("applies_to", [])]
+    generator_context: dict[str, Any] = {"lessons": tier_g,
+                                         "hypotheses": [{"key": h["key"], "title": h["content"]["title"],
+                                                         "status": h["content"]["status"],
+                                                         "prediction": h["content"]["prediction"]} for h in hyps]}  # fmt: skip
+    try:
+        check: dict[str, Any] = firewall.check(generator_context, "generator")
+    except firewall.FirewallRefused as error:
+        check, generator_context = {"refused": error.code, "detail": str(error)[:300]}, {}
+    ids = {d["evidence_id"] for d in corpus["diagnostics"]}
+    return jsonable_encoder({
+        "strategy_version": strategy_version, "lifecycle_state": state,
+        "promotion": "only through factory/promotion (approval, every gate, the sealed hold-out); never automatic",
+        "comparison": diagnostics.compare(corpus["diagnostics"]), "lessons": corpus["lessons"],
+        "experiments": [x for x in exps.listing(db) if any(t["evidence_id"] in ids for t in x["content"]["trials"])],
+        "hypotheses": hyps, "validations": {k: v for k, v in corpus["validations"].items() if k in ids},
+        "dsr": dsr, "trial_accounting": trial_ledger.public(ledger),
+        "generator_context": {"preview": generator_context, "firewall": check, "sent": False},
+        "refused": corpus["refused"],
+    })  # fmt: skip
+
+
+def _all_returns(db: Any) -> dict[str, Any]:
+    out = {}
+    for row in db.scalars(
+        select(ResearchEvidence).where(ResearchEvidence.data_authorization != "synthetic")
+    ):
+        try:
+            out[row.evidence_id] = trial_ledger.daily_returns(
+                diagnostics._prepare(_rows(db, row.evidence_id))
+            )
+        except diagnostics.DiagnosticsError:
+            continue
+    return out
+
+
+@router.get("/research/spans")
+def span_register(response: Response) -> Any:
+    response.headers["Cache-Control"] = "no-store"
+    return {**spans.register(), "visibility": firewall.__doc__}
 
 
 @router.get("/research/hypotheses/{key}")
@@ -161,3 +273,121 @@ def hypothesis_status(key: KEY, body: StatusBody, request: Request, ctx: Ctx) ->
     return _write(ctx, request, body, lambda db, actor: hyp.change_status(
         db, actor, key, status=body.status, reason=body.reason, evidence_refs=body.evidence_refs,
         base_version=body.base_version))  # fmt: skip
+
+
+class TrialBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    evidence_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    kind: str
+    parent: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    note: str | None = Field(default=None, max_length=300)
+
+
+class ExperimentBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(min_length=1, max_length=120)
+    purpose: str
+    profile: str
+    hypotheses: list[str] = Field(default_factory=list, max_length=20)
+    trials: list[TrialBody] = Field(default_factory=list, max_length=200)
+    selection_informed_by: list[str] = Field(default_factory=list, max_length=20)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class AppendBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    trials: list[TrialBody] = Field(min_length=1, max_length=200)
+    base_version: int = Field(ge=1)
+    note: str = Field(min_length=3, max_length=500)
+
+
+XKEY = Annotated[str, PathParam(pattern=r"^x-[0-9]{4,6}$")]
+
+
+@router.post("/research/experiments")
+def register_experiment(body: ExperimentBody, request: Request, ctx: Ctx) -> JSONResponse:
+    fields = body.model_dump(exclude={"password", "code"})
+    return _write(ctx, request, body, lambda db, actor: exps.create(db, actor, fields))
+
+
+@router.post("/research/experiments/{key}/trials")
+def append_trials(key: XKEY, body: AppendBody, request: Request, ctx: Ctx) -> JSONResponse:
+    trials = [t.model_dump() for t in body.trials]
+    return _write(ctx, request, body, lambda db, actor: exps.append_trials(
+        db, actor, key, trials, base_version=body.base_version, note=body.note))  # fmt: skip
+
+
+class ValidationBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    evidence_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    result: dict[str, Any]
+
+
+@router.post("/research/validations")
+def record_validation(body: ValidationBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """Record a validator result (OD-09) bound to its evidence; immutable, a re-validation is a new version."""
+    return _write(
+        ctx, request, body, lambda db, actor: vals.record(db, actor, body.evidence_id, body.result)
+    )
+
+
+class EstimateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: str
+    evidence_ids: list[str] = Field(min_length=1, max_length=10)
+    model: str = Field(min_length=1, max_length=64)
+    budget_usd: float = Field(default=agents.DEFAULT_RUN_USD, gt=0, le=agents.MAX_RUN_USD)
+
+
+def _request_for(db: Any, body: EstimateBody) -> dict[str, Any]:
+    if not all(re.fullmatch(r"[0-9a-f]{64}", e) for e in body.evidence_ids):
+        raise agents.AgentRefused("invalid_evidence", "evidence ids (sha256)")
+    validations = vals.latest(db)
+    built, diag = [], []
+    for eid in body.evidence_ids:
+        row = db.get(ResearchEvidence, eid)
+        if row is None:
+            raise agents.AgentRefused("unknown_evidence", eid[:12])
+        rows = _rows(db, eid)
+        built += lessons.build(_record(row), rows, validations.get(eid))
+        diag.append(diagnostics.build(_record(row), rows))
+    return agents.build_request(body.role, built, diag)
+
+
+@router.get("/research/agents")
+def agent_overview(db: Db, ctx: Ctx, response: Response) -> Any:
+    response.headers["Cache-Control"] = "no-store"
+    priced = sorted(ai_costs.prices(db))
+    return {"roles": agents.ROLES, "gates": _agent_gates(db, ctx), "priced_models": priced,
+            "notice": "estimates only in this release: no paid research call can run"}  # fmt: skip
+
+
+@router.post("/research/agents/estimate")
+def agent_estimate(body: EstimateBody, ctx: Ctx) -> JSONResponse:
+    """The exact payload's size, its firewall result and a cost estimate. NO call is made."""
+    with ctx.database.session() as db:
+        try:
+            req = _request_for(db, body)
+        except (
+            agents.AgentRefused,
+            firewall.FirewallRefused,
+            diagnostics.DiagnosticsError,
+        ) as error:
+            return JSONResponse(
+                {"error": getattr(error, "code", "refused"), "detail": str(error)[:300]}, 422
+            )
+        price = ai_costs.prices(db).get(body.model)
+        est = agents.estimate(req, price, budget_usd=body.budget_usd)
+        g = _agent_gates(db, ctx)
+        gate = agents.gates(server_ceiling=g["server_ceiling"], panel_switch=g["panel_switch"], priced=price is not None,
+                            within_budget=est["within_budget"], authorized=False)  # fmt: skip
+    return JSONResponse(jsonable_encoder({"role": body.role, "model": body.model, "request_sha256": req["request_sha256"],
+                                          "firewall": req["firewall"], "generator_visible_output": req["generator_visible_output"],
+                                          "estimate": est, "gates": gate, "called": False}))  # fmt: skip
+
+
+@router.post("/research/agents/run")
+def agent_run(body: EstimateBody) -> JSONResponse:
+    """A paid research call: refused in this release (``PAID_RESEARCH_AGENTS_RELEASED`` is False)."""
+    return JSONResponse({"error": "paid_research_disabled", "field": None,
+                         "message": "paid AI research agents are not released; estimates only"}, 403)  # fmt: skip

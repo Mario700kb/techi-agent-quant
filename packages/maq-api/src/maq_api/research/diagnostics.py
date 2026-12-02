@@ -32,6 +32,7 @@ from datetime import UTC, datetime
 from typing import Any, Final
 
 from maq_api.factory.market_research import session_bucket
+from maq_api.research import profiles, spans
 from maq_api.research.jobs import PROTECTED_FROM
 
 FORMAT: Final = "techi-strategy-diagnostics/1"
@@ -329,8 +330,11 @@ def build(record: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]) -> dict[
         unavailable["cost_share_of_gross_profit"] = (
             "spread and slippage are inside the fills, not itemized"
         )
+    window = (record.get("window_start"), record.get("window_end"))
+    span = spans.classify(window[0], window[1]) if window[0] and window[1] else {"span_class": "U"}
     body = {
         "format": FORMAT, "builder": BUILDER, "taxonomy": TAXONOMY, "thresholds": THRESHOLDS,
+        "profile": profiles.evidence_profile(source), "span": span, "profiles": profiles.both(trades),
         "evidence_id": record.get("evidence_id"), "source": source,
         "strategy_version": record.get("strategy_version"), "instrument": record.get("instrument"),
         "timeframe": record.get("timeframe"), "dataset_sha256": record.get("dataset_sha256"),
