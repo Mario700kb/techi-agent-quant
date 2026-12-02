@@ -68,10 +68,33 @@ for i in $(seq 1 120); do
   L=$(printf '%s' "$NEW" | grep "authorization on" | tail -1)
   if [ -n "$L" ]; then R="RESULT failed: $(printf '%s' "$L" | sed -E 's/[0-9]{5,}/<account>/g' | cut -f5 | cut -c1-160)"; break; fi
 done
-sleep 10
+if [ "$R" = "RESULT authorized" ]; then
+  # a start-config login is not saved by MT5; one Python-API login while the terminal is logged in saves it,
+  # so the gateway (which needs a logged-in terminal for IPC) finds it logged in after every restart
+  rm -rf "$WINEPREFIX/drive_c/techi/python"; cp -r /opt/winpython "$WINEPREFIX/drive_c/techi/python"
+  S=$(timeout 240 wine 'C:\techi\python\python.exe' 'C:\techi\first-login-save.py' 2>/dev/null | tr -d '\r' | grep '^SAVE ' | tail -1)
+  R="RESULT authorized; ${S:-SAVE no answer}"
+fi
+sleep 5
 shred -u "$WINEPREFIX/drive_c/techi/first-login.ini" 2>/dev/null || rm -f "$WINEPREFIX/drive_c/techi/first-login.ini"
+rm -f "$WINEPREFIX/drive_c/techi/first-login-save.py"
 wineserver -k
 echo "$R"
+"""
+SAVE_SCRIPT = r"""import MetaTrader5 as mt5
+values = {}
+for line in open(r"C:\techi\first-login.ini", encoding="ascii").read().splitlines():
+    if "=" in line:
+        key, value = line.split("=", 1)
+        values[key.strip()] = value
+ok = mt5.initialize(path=r"C:\Program Files\MetaTrader 5\terminal64.exe", portable=True, timeout=180000,
+                    login=int(values["Login"]), password=values["Password"], server=values["Server"])
+if ok:
+    info = mt5.account_info()
+    print("SAVE ok" + (" demo" if info is not None and info.trade_mode == 0 else ""))
+    mt5.shutdown()
+else:
+    print("SAVE failed " + str(mt5.last_error()[0]))
 """
 NONCE = re.compile(r"^[0-9a-f]{32}$")
 SERVICE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
@@ -263,10 +286,11 @@ def bootstrap(config: dict[str, Any], terminal: str, service: str, request: dict
     volume, uid = Path(spec["volume_dir"]), int(spec["uid"])
     techi_dir = volume / "prefix" / "drive_c" / "techi"
     ini, script = techi_dir / "first-login.ini", volume / "first-login.sh"
+    saver = techi_dir / "first-login-save.py"
     runner(compose_command(service, "stop"))
     try:
         for path, content, mode in ((ini, f"[Common]\r\nLogin={login}\r\nPassword={password}\r\nServer={server}\r\nNewsEnable=0\r\n", 0o600),
-                                    (script, FIRST_LOGIN_SCRIPT, 0o700)):  # fmt: skip
+                                    (script, FIRST_LOGIN_SCRIPT, 0o700), (saver, SAVE_SCRIPT, 0o600)):  # fmt: skip
             if os.path.lexists(path):
                 os.unlink(path)
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
@@ -287,15 +311,14 @@ def bootstrap(config: dict[str, Any], terminal: str, service: str, request: dict
             else f"failed: the first-login container ended with rc {result.returncode}: {error}"
         )
     finally:
-        for path in (ini, script):
+        for path in (ini, script, saver):
             if os.path.lexists(path):
                 wipe(path)
         runner(compose_command(service))
-    return (
-        ("authorized", "first login authorized")
-        if outcome == "authorized"
-        else ("failed", outcome[:200])
-    )
+    if outcome.startswith("authorized"):
+        saved = outcome.partition(";")[2].strip() or "SAVE not attempted"
+        return "authorized", f"first login authorized ({saved})"[:200]
+    return "failed", outcome[:200]
 
 
 def process(config: dict[str, Any], *, runner: Runner = run, state_path: Path = STATE,
@@ -353,7 +376,10 @@ def process(config: dict[str, Any], *, runner: Runner = run, state_path: Path = 
                 wipe(path) if action == "bootstrap" else os.unlink(path)
         except OSError:
             pass
-        write_result(config["request_dir"], terminal, config["api_uid"], body)
+        if not str(body.get("detail", "")).startswith(
+            "rate limited"
+        ):  # a rate refusal never hides the last result
+            write_result(config["request_dir"], terminal, config["api_uid"], body)
         results.append({"terminal": terminal, **body})
     state_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     state_path.write_text(json.dumps(state))

@@ -422,3 +422,36 @@ def test_no_comment_hides_part_of_an_argv() -> None:
         assert not re.search(r'"[^"]*"\s*,', comment), (
             f"an argument is hidden in a comment: {line.strip()}"
         )
+
+
+def test_an_authorized_first_login_saves_through_the_python_api_and_rate_refusals_keep_it(
+    boot_host: Any, tmp_path: Path
+) -> None:
+    module, config, calls, _runner, key, public, volume, seen = boot_host
+    techi = volume / "prefix" / "drive_c" / "techi"
+
+    def authorized(command: Any) -> subprocess.CompletedProcess[str]:
+        command = list(command)
+        calls.append(command)
+        if command[-1] == "/var/lib/techi-mt5/first-login.sh":
+            seen["saver"] = (techi / "first-login-save.py").read_text()
+            return subprocess.CompletedProcess(command, 0, "RESULT authorized; SAVE ok demo\n", "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    bootstrap_request(config["request_dir"], key, public)
+    state = tmp_path / "s.json"
+    [ok] = module.process(config, runner=authorized, state_path=state, now=NOW,
+                          decryptor=lambda sealed, _key: unseal(key, sealed))  # fmt: skip
+    assert ok["status"] == "authorized" and "SAVE ok demo" in ok["detail"]
+    assert (
+        "mt5.initialize(" in seen["saver"] and "print(values" not in seen["saver"]
+    )  # never prints the password
+    assert not (techi / "first-login-save.py").exists() and not (techi / "first-login.ini").exists()
+    bootstrap_request(config["request_dir"], key, public)  # a second click inside the interval
+    [late] = module.process(config, runner=authorized, state_path=state, now=NOW + timedelta(seconds=30),
+                            decryptor=lambda sealed, _key: unseal(key, sealed))  # fmt: skip
+    assert "rate limited" in late["detail"]
+    assert (
+        json.loads((config["request_dir"] / "ea-scalping.result").read_text())["status"]
+        == "authorized"
+    )
