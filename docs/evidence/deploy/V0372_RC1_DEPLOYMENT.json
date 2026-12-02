@@ -1,0 +1,17 @@
+{
+  "format": "techi-deployment/1",
+  "release": "v03.7.2-rc1",
+  "commit": "9eb307a",
+  "authorization": "operator 2026-12-02 ('vendose rc2'): api sha256:6bdce11573131f298e041882d9431e45228af480491e4bdbdc3a3f44b21c9668",
+  "window_utc": "2026-12-02T10:56:40Z .. 11:03Z",
+  "digest_verification": "archive sha256 OK; loaded id == manifest == authorized; rev 9eb307a",
+  "backups": {
+    "pre_activation": "techi-backup-20261202T105647Z (verified)",
+    "supplement": "/var/backups/techi/predeploy-v0372-rc1"
+  },
+  "activation": "techi-deploy apply --label v0372-rc1 --api-image sha256:6bdce115... --execute: image-only diff, api recreated, check-api 3/3 techi_app",
+  "unchanged": "schema 0021, gateway b455c49a, overlay, host lifecycle units; postgres, proxy, mt5 not restarted; mt5-ea still stopped (first login pending)",
+  "post_checks": "livez 200; auth configured, passkey origin unchanged; accounts/terminal routes 401 and the new connect 403 without a session; pages served; locks True/False/False; recording off; lifecycle path active; primary on its own account (ICMarketsSC-Demo *****361), snapshots current; evidence unchanged",
+  "observation": "5/5 healthy, 0 restarts, api 0 errors, 0 5xx",
+  "rollback": "techi-deploy apply --label v0372-rc1-rollback --api-image sha256:61d747b1... --execute (no schema change)"
+}
