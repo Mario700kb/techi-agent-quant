@@ -19,5 +19,11 @@
     "cause": "a lint comment placed mid-line in the host script cut '-decrypt -inkey <key>' out of the openssl argv (introduced during the v03.7.1 lint cleanup; the tests used a fake decryptor)",
     "fix": "commit 77ac75e: argv restored; regression tests run the real openssl with a real RSA key and check the argv; host script installed (sha 6c6c8da7); decrypt verified inside the service sandbox",
     "credential_handling": "the refused request was wiped by the host service; no credential was decrypted, logged or retried; the api image is unchanged"
+  },
+  "defect_2026_12_02_first_login_argv": {
+    "symptom": "the first-login request at 11:10:10 decrypted correctly but the container failed with rc 125 (no broker login happened); the retry at 11:13:58 was rate limited",
+    "cause": "a second mid-line lint comment cut '--cap-drop ALL --security-opt' from the docker run argv, so 'no-new-privileges' was read as the image name",
+    "fix": "commit 5c4cc67: the first login runs as 'docker compose run --rm --no-deps --entrypoint sh mt5-ea <script>' (the service's own networks, limits, user, volume); docker stderr (account numbers masked) in the result; a test refuses any argument hidden in a comment; host script installed (sha 4c486f23)",
+    "verified": "inside the service sandbox, without any login: compose stop / compose run (entrypoint true) / compose up of mt5-ea all rc 0; primary untouched"
   }
 }
