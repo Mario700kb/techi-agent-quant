@@ -368,3 +368,47 @@ def test_expired_future_and_replayed_requests_are_refused(host: Any, tmp_path: P
     )  # the same nonce again, after the rate window
     replay = module.process(config, runner=runner, state_path=state, now=NOW + timedelta(minutes=6))
     assert "replayed nonce" in replay[0]["detail"] and len(calls) == 1
+
+
+def test_the_host_decrypts_with_the_real_openssl(tmp_path: Path, rsa_key: tuple[Any, Path]) -> None:
+    """Regression 2026-12-02: a misplaced noqa comment cut '-decrypt -inkey' out of the openssl argv in production."""
+    import base64
+    import shutil
+
+    from cryptography.hazmat.primitives import serialization
+
+    if shutil.which("openssl") is None:
+        pytest.skip("openssl not installed")
+    version = subprocess.run(
+        ["openssl", "version"], capture_output=True, text=True, check=False
+    ).stdout
+    if not version.startswith(("OpenSSL 3", "OpenSSL 4")):
+        pytest.skip(f"needs OpenSSL 3+ (have: {version.strip()})")
+    key, public = rsa_key
+    private = tmp_path / "host.key"
+    private.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                          serialization.NoEncryption()))  # fmt: skip
+    private.chmod(0o600)
+    life = TerminalLifecycle(
+        str(tmp_path / "lc"), ("ea-scalping",), clock=lambda: NOW, public_key=str(public)
+    )
+    out = life.bootstrap(
+        "ea-scalping", "op", login=12345678, server="ICMarketsSC-Demo", password=b"investor-pw-xyz"
+    )
+    sealed = base64.b64decode(
+        json.loads((tmp_path / "lc" / "ea-scalping.bootstrap").read_text())["sealed"]
+    )
+    plain = json.loads(host_module().openssl_decrypt(sealed, private))
+    assert plain == {
+        "nonce": out["nonce"],
+        "login": 12345678,
+        "server": "ICMarketsSC-Demo",
+        "password": "investor-pw-xyz",
+    }
+
+
+def test_the_openssl_argv_is_complete() -> None:
+    import inspect
+
+    source = inspect.getsource(host_module().openssl_decrypt)
+    assert '"-decrypt", "-inkey", str(key)' in source and source.count("# noqa") <= 1

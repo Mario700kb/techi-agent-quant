@@ -106,9 +106,10 @@ def wipe(path: Path) -> None:
 
 
 def openssl_decrypt(sealed: bytes, key: Path) -> bytes:
-    result = subprocess.run(["openssl", "pkeyutl",  # noqa: S607 (fixed argv, the host's openssl) "-decrypt", "-inkey", str(key), "-pkeyopt", "rsa_padding_mode:oaep",
-                             "-pkeyopt", "rsa_oaep_md:sha256", "-pkeyopt", "rsa_mgf1_md:sha256"],
-                            input=sealed, capture_output=True, check=False, timeout=30)  # fmt: skip
+    command = ["openssl", "pkeyutl", "-decrypt", "-inkey", str(key), "-pkeyopt", "rsa_padding_mode:oaep",
+               "-pkeyopt", "rsa_oaep_md:sha256", "-pkeyopt", "rsa_mgf1_md:sha256"]  # fmt: skip
+    # fixed argv; the host's openssl (S607); the sealed credential travels on stdin, never on the command line
+    result = subprocess.run(command, input=sealed, capture_output=True, check=False, timeout=30)  # noqa: S603
     if result.returncode != 0:
         raise ValueError("the sealed credential cannot be opened with this host key")
     return result.stdout
