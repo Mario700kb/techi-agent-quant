@@ -229,6 +229,7 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   - egress firewall defect fixed (incident without lasting impact).
 - **v03.7.2-rc1 DEPLOYED** (2026-12-02 10:57 UTC, api `6bdce115`): Settings > MT5 accounts is the one place to connect, with a tab per terminal; ea-scalping first DEMO login pending.
   - 2026-12-02 12:10 root-cause fix dd8ea75 applied on the host ([Common] Login/Server written; MT5 now picks the account at start). Startup 1 stopped at the Login dialog: the first login never saved the password (KeepPrivate missing). No authentication attempt; restart not performed. Fix 2a5a2c2 (KeepPrivate=1) prepared; it needs operator authorization and one new first login (#25).
+  - 12:34 2a5a2c2 applied: the first login and the normal start authenticated automatically (password persistence fixed; IPC, balance and quotes pass). Two checks failed: the stored "investor" credential is the trading password (`trade_allowed` True), and the api cannot reach the ea gateway over TLS (its CA lacks keyUsage; fix d22513f). mt5-ea stopped at 12:36. Next: the operator replaces the credential, the ea TLS is reissued, then a new first login (#25).
 - **v03.7.1-rc1 DEPLOYED** (2026-12-02 10:08 UTC, api `61d747b1`; host lifecycle service active; ea-scalping first DEMO login pending from the dashboard): dashboard account management
   per terminal, retry control, account-number redaction, narrow host lifecycle (restart, sealed one-time first login).
   Gateway `b455c49a` and schema 0021 unchanged. [RELEASE_STATUS §6l](RELEASE_STATUS.md).

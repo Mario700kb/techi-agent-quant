@@ -67,5 +67,35 @@
       "status": "prepared, needs operator authorization and one new first login"
     },
     "primary": "unchanged (container 598871e9e676 started 2026-11-26T09:24:03Z, b455c49a; common.ini 90b7b8dd526e1348)"
+  },
+  "keepprivate_fix_2026_12_02": {
+    "authorization": "operator, 2026-12-02: install 2a5a2c2, one Connect, up to three broker authentications, stop on any failure",
+    "host_script": {
+      "commit": "2a5a2c2",
+      "sha256": "05897de360bb888add652613d25fb240b3cad4b9715934c0f141612e0b296d34",
+      "verified": "full sha256 before and after install",
+      "backup": "/var/backups/techi/host-lifecycle-20261202T123232Z (46e34a33fc7caeb2)"
+    },
+    "prechecks": "KeepPrivate is in [Common] of the start config, 'saving the password between connections' (metatrader5.com start help); first-login.ini 0600 uid 10004, removed after use; same portable prefix /srv/techi/mt5-ea for the first login and normal start; Login/Server still present",
+    "authentication_1": "12:34:31 first login (start config) authorized on ICMarketsSC-Demo; result 'SAVE ok demo; account remembered'",
+    "authentication_2": "12:34:54 normal start logged in by itself (no dialog); container healthy 12:35",
+    "acceptance": {
+      "ipc": "PASS (attach only): login *****870, ICMarketsSC-Demo, demo, Raw Trading Ltd, USD, 1:500, balance 10000.00, equity 10000.00, algo trading off",
+      "quotes": "PASS: XAUUSD and EURUSD ticks",
+      "investor_only": "FAIL: account_info().trade_allowed = True and the journal says 'trading has been enabled'; the credential stored as investor is the master (trading) password",
+      "gateway_tls": "FAIL: api -> mt5-ea TLS refused by Python 3.13 strict verification ('CA cert does not include key usage extension'); the monitor cannot observe the terminal",
+      "locks": "PASS: BROKER_WRITES_LOCKED True, manual/auto DEMO writes False, gateway execution locked, ea-scalping.halt present"
+    },
+    "stopped": "12:36:11 mt5-ea stopped (documented rollback step) because of the investor-only rule; no restart performed",
+    "authentications_used": 2,
+    "host_quota_today": "4 of 6",
+    "state_after": "accounts.dat keeps the trading password (KeepPrivate); a start would log in with it: mt5-ea stays stopped until the credential is replaced",
+    "tls_fix": {
+      "commit": "d22513f",
+      "script": "deploy/host/techi-terminal-tls",
+      "sha256": "771c76a4c35de8e8b38947e7a1337977689ff340013d4c555a228b3fb69ccc1b",
+      "test": "strict TLS 1.3 handshake passes; a CA without keyUsage reproduces the production error"
+    },
+    "primary": "unchanged (started 2026-11-26T09:24:03Z, healthy, b455c49a; common.ini 90b7b8dd526e1348)"
   }
 }
