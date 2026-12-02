@@ -1,0 +1,60 @@
+{
+  "format": "techi-release-candidate/1",
+  "release": "v03.7.1-rc1",
+  "built_at": "2026-12-02",
+  "commit": "fa3d95f",
+  "git_tag": "rc/v03.7.1-rc1",
+  "production_at_build": {
+    "api": "sha256:89686e321c5729da07a441e080c2e8bbc75ea7698390b2d33ab316046e0dcd77",
+    "schema": "0021_trading_terminals",
+    "gateway": "sha256:b455c49a59e93a269dcbad1772644276ea129ffa14aa03c1864287ebf95fc39c"
+  },
+  "images": {
+    "api": {
+      "image_id": "sha256:61d747b1b9f7b9c389e0b7a6abfc60e481ac9b81f55c4cea487145bc114e0d7f",
+      "tag": "techi-api:fa3d95f",
+      "archive_sha256": "d6de08a1236aff3ca72cc927c28ac1669154f2eb1069d239e53be6483542a926",
+      "archive_bytes": 105717248,
+      "scan": {
+        "tool": "grype 0.121.2",
+        "critical": 0,
+        "high": 82
+      },
+      "schema_head": "0021_trading_terminals (unchanged)"
+    },
+    "gateway": {
+      "image_id": "sha256:b455c49a59e93a269dcbad1772644276ea129ffa14aa03c1864287ebf95fc39c",
+      "change": "none (kept; D3 gate)"
+    }
+  },
+  "affected": {
+    "api": "image only (techi-deploy apply, no --migrate)",
+    "mt5-ea": "recreated with the updated overlay (dashboard-managed: no host login, own admin token)",
+    "host": "techi-terminal-lifecycle script + .service/.path, /etc/techi/terminal-lifecycle.json, RSA-3072 key pair, two admin token secrets",
+    "primary (mt5)": "unchanged"
+  },
+  "scope": [
+    "per-terminal account management in the existing MT5 account workflow (investor passwords, bind/connect/reconnect/disconnect, rotation)",
+    "retry control (60 s / 1 h after 5 failures)",
+    "account-number redaction in login details",
+    "narrow lifecycle requests: restart and one-time bootstrap first login (sealed for the host)",
+    "dashboard terminal account card"
+  ],
+  "validation": {
+    "source_tests": "targeted 312 + terminal accounts 5 + lifecycle 19; vitest 331 (the earlier 566 API / 331 dashboard reused)",
+    "container": "PostgreSQL 18.7 rehearsal from the production image at 0021 with a55f0b79: dbroles 31/31, evidence md5 unchanged, append-only refusals, serve (livez 200, terminal/research routes 401, new POST routes 401 without a session, oversized upload 413, lifecycle configured, no request written), image rollback to 89686e32 on the same schema serves, evidence unchanged",
+    "real_broker_login": "not attempted (per instruction)"
+  },
+  "rollback": {
+    "api": "techi-deploy apply --label v0371-rc1-rollback --api-image sha256:89686e321c5729da07a441e080c2e8bbc75ea7698390b2d33ab316046e0dcd77 --execute (no schema change)",
+    "host": "systemctl disable --now techi-terminal-lifecycle.path",
+    "mt5-ea": "restore the previous overlay and recreate or stop mt5-ea",
+    "primary": "none"
+  },
+  "runbook": "deploy/runbooks/terminal-lifecycle.md",
+  "not_done": [
+    "no deployment",
+    "no broker login",
+    "no lock change"
+  ]
+}

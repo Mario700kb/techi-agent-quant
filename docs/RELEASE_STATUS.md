@@ -14,7 +14,7 @@ Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence u
 | Item | State | Evidence |
 |---|---|---|
 | Production | API **v03.7.0-rc1** (2026-12-02 00:00 UTC): commit c64440d / image `89686e32`, schema **0021**, dbroles 31/31; gateway primary **b455c49a** (unchanged: D3 gate); `ea-scalping` container installed, first broker login BLOCKED (invalid account; operator action); rollback api `c7c80ace` after a guarded downgrade ([record](evidence/deploy/V0370_RC1_DEPLOYMENT.json)) | §6k |
-| Candidate | **next RC**: per-terminal account management through the existing MT5 account workflow (development `5fd2f70`), not built | §6k |
+| Candidate | **v03.7.1-rc1** (2026-12-02, `fa3d95f`, tag `rc/v03.7.1-rc1`): api `61d747b1` (schema 0021 unchanged, gateway `b455c49a` kept). Built and container-verified, **not deployed** | §6l |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -919,6 +919,41 @@ script.
 - **Result:** IC Markets answered `Invalid account` once. There was no retry. The container is stopped and the
   dashboard shows the terminal as unavailable.
 - **Operator action:** verify the account number, the server and the investor password.
+
+## 6l. Release candidate v03.7.1-rc1 (built and container-verified 2026-12-02; NOT deployed)
+
+Record: [V0371_RC1_MANIFEST.json](evidence/release/V0371_RC1_MANIFEST.json). Runbook:
+[terminal-lifecycle.md](../deploy/runbooks/terminal-lifecycle.md).
+
+**Image:** api `sha256:61d747b1b9f7b9c389e0b7a6abfc60e481ac9b81f55c4cea487145bc114e0d7f` (archive sha256
+`d6de08a1…`, 0 Critical, 82 High as before). Schema 0021 unchanged; gateway `b455c49a` kept.
+
+**Scope:**
+- **Account management per terminal:** done from the dashboard through the existing MT5 account workflow (investor
+  passwords; bind, connect, reconnect, disconnect; rotation).
+- **Retry control:** 60 s after a failed login; one hour after 5 failures.
+- **Redaction:** account numbers are masked in every login detail (regression for the reported disclosure).
+- **Lifecycle:** a narrow restart or one-time first login of allowlisted further terminals by a root host service
+  with a fixed command. The credential is sealed for the host with RSA-OAEP. The api has no Docker socket.
+
+**Affected services:**
+- the api (image only);
+- `mt5-ea` (overlay: dashboard-managed, its own admin token);
+- the host lifecycle units and keys.
+
+Primary is unchanged.
+
+**Validation:**
+- targeted tests 336, vitest 331;
+- PostgreSQL 18.7 container rehearsal from the production image: dbroles 31/31, evidence unchanged, append-only,
+  new routes 401 without a session, image rollback serves.
+- No real broker login was attempted.
+
+**Rollback:** `techi-deploy apply --label v0371-rc1-rollback --api-image sha256:89686e32… --execute`. There is no
+schema change. Also disable the lifecycle path unit and restore the previous `mt5-ea` overlay.
+
+**Finding behind the bootstrap:** a fresh MT5 terminal answers no Python IPC until it has logged in once. It was
+verified offline in every state. The first login therefore runs through MT5's start config on the host.
 
 ## 7. CI status
 

@@ -328,8 +328,8 @@ A1 required implementation, in order:
 > first login was refused as `Invalid account`.
 >
 > **Open:**
-> - **Operator:** verify the ea-scalping account number, server and investor password.
-> - **Next RC:** dashboard account management per terminal (`5fd2f70`).
+> - **Operator:** after approval of v03.7.1-rc1 (`61d747b1`), configure, bind and connect the ea-scalping DEMO account from the dashboard (Terminals > ea-scalping). No SSH credential entry; earlier host credentials are wiped at deploy.
+> - **RC v03.7.1-rc1 built:** api `61d747b1`; deploy runbook `deploy/runbooks/terminal-lifecycle.md`; needs approval of the exact digest.
 > - **Deferred until this phase ends:** A2 P0, OD-01, OD-02, OD-07, OD-28 and D3.
 > - **Maintenance:** the importer CLI `package` path does not store the package archive (`verify-store`
 >   `store_missing` after a CLI registration). Production is not affected; it registered through the API.
