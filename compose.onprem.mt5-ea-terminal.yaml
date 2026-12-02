@@ -21,11 +21,12 @@
 #   techi_gateway_token_mt5ea      10004 0400  the gateway's bearer token (random, >= 32 bytes)
 #   techi_gateway_token_mt5ea_api  10001 0400  the api's copy (the same bytes)
 #   techi_mt5ea_password           10004 0400  the DEMO account's INVESTOR password (read only) for the validation
-#   techi_mt5ea_tls_cert / _key    10004 0400  gateway certificate (SAN DNS:mt5-ea) signed by the existing techi CA
-# The api trusts the existing CA secret `techi_mt5_ca` (compose.onprem.mt5.yaml).
+#   techi_mt5ea_tls_cert / _key    10004 0400  gateway certificate (SAN DNS:mt5-ea + its link IP)
+#   techi_mt5ea_ca                 10001 0400  the api's trust anchor: a CA of its OWN for this terminal (its key is
+#                                              destroyed right after the certificate is issued; never the primary CA)
 
 x-mt5-ea-hardening: &mt5-ea-hardening
-  image: ${TECHI_MT5EA_IMAGE:?set TECHI_MT5EA_IMAGE to the verified techi-mt5 gateway image id (v03.7.0 gateway)}
+  image: ${TECHI_MT5EA_IMAGE:?set TECHI_MT5EA_IMAGE to a verified techi-mt5 gateway image id}
   user: "10004:10004"
   read_only: true
   tmpfs:
@@ -85,7 +86,7 @@ services:
     environment:
       # MT-5: the api's own client and monitor for this terminal; recording stays off (MAQ_TERMINAL_LEDGER_RECORDING unset)
       MAQ_TERMINAL_GATEWAYS_FILE: /app/config/terminals/ea-scalping.json
-    secrets: [techi_gateway_token_mt5ea_api]
+    secrets: [techi_gateway_token_mt5ea_api, techi_mt5ea_ca]
     volumes:
       - ./deploy/config/terminal-gateways.ea-scalping.json:/app/config/terminals/ea-scalping.json:ro
     networks:
@@ -113,3 +114,5 @@ secrets:
     file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_mt5ea_tls_cert
   techi_mt5ea_tls_key:
     file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_mt5ea_tls_key
+  techi_mt5ea_ca:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_mt5ea_ca
