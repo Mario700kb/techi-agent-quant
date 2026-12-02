@@ -1,0 +1,30 @@
+{
+  "format": "techi-deployment/1",
+  "release": "v03.8.0-rc2",
+  "commit": "7a4b82c",
+  "authorization": "operator, 2026-12-02 (digest sha256:9134dac0\u2026)",
+  "pre_checks": {
+    "digest_manifest_rollback": "archive 6a557286\u2026 OK; image id 9134dac0\u2026 equal; rollback 9f270340 present",
+    "regression_tests": "9bdec45 (test-only): 1/+1/-1, buy/sell any case, long/short; 0/2/empty/other refused; diagnostics never modify inputs or stored evidence",
+    "direction_contract": "research EA dir +1 buy / -1 sell (ScalpTypes.mqh:223, research_report.py:608), passed unchanged by windows_package._ea_trades"
+  },
+  "window_utc": [
+    "2026-12-02T16:34:56Z",
+    "2026-12-02T16:35:24Z"
+  ],
+  "backup": "techi-backup-20261202T163504Z.manifest.json (verified)",
+  "unchanged": "schema 0021; env file: only TECHI_API_IMAGE changed (scheduler and provider settings preserved); postgres, proxy, gateways, both MT5 terminals not restarted; TLS and host untouched",
+  "acceptance": {
+    "rc1_failure_repeated": "PASS: native evidence diagnosed (36 trades, span C, R 36/36, no_pre_cost_edge, 1 Tier-X lesson)",
+    "docker_evidence": "none in production (0 records); covered by tests",
+    "routes": "livez/dashboard 200; protected routes 401 without a session; passkey options 200",
+    "passkeys": "3 registered (1 revoked), unchanged",
+    "terminals": "both accounts connected, verified after deploy (361 16:36/16:41, 870 16:36)",
+    "research": "N_raw 271 (270 factory + 1 research); hypotheses 0, experiments 0, jobs 0",
+    "visibility": "hold-out date refused by the firewall",
+    "paid_agents": "not released",
+    "locks": "BROKER_WRITES_LOCKED True, manual/auto DEMO False, promotion env unset"
+  },
+  "observation": "16:37-16:41: api healthy, 0 restarts, 0 errors, 0 5xx; both terminals healthy",
+  "rollback": "techi-deploy apply --label v0380-rc2-rollback --api-image sha256:9f2703404cad030d234d44e243948c7a7bfdd7418c9c118246f47c189a7f7ab7 --execute"
+}
