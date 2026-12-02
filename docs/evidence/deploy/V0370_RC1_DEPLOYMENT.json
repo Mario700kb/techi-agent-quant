@@ -1,0 +1,48 @@
+{
+  "format": "techi-deployment/1",
+  "release": "v03.7.0-rc1",
+  "commit": "c64440da0ee593a6700dda9b03256b50d213a9ab",
+  "authorization": "operator 2026-12-02: api sha256:89686e32..., gateway sha256:38c2ee96...; ADR-0022 principles accepted",
+  "adr_0022_check": "no additional unapproved operational decision: every decision maps to the accepted principles, the 0021 baseline, MT-5 or D-1..D-8",
+  "stage1_api_migration_0021": {
+    "window_utc": "2026-12-01T23:55:43Z .. 2026-12-02T00:05Z",
+    "digest_verification": "archive sha256 20f2367d... OK on the host; loaded image id == manifest == authorized sha256:89686e321c5729da07a441e080c2e8bbc75ea7698390b2d33ab316046e0dcd77; labels rev c64440d; 0 Critical",
+    "preflight": "api c7c80ace healthy, schema 0020, locks True/False/False, strategy_assignments gateway_ids none, 1 active DEMO account, evidence 36 trades, dbroles 25/25, check-api ok, 30 GB free, VG 25 GB",
+    "backups": {
+      "pre_activation": "techi-backup-20261201T235756Z (verified by techi-deploy)",
+      "supplement": "/var/backups/techi/predeploy-v0370-rc1: roles.sql (no passwords), config.tar (8 files), ROLLBACK.json, manifests, SHA256SUMS verified"
+    },
+    "rollback_artifacts": "image c7c80ace present; dbroles.py.pre-v0370-rc1; techi.env.pre-v0370-rc1; runbook migration-0021.md section 5 (downgrade never automatic)",
+    "host_tooling": "dbroles.py installed from c64440d (sha 525ca5ea; verify 25/25 + 6 skipped before the migration); deploy.py unchanged (c2b8972a = release)",
+    "activation": "techi-deploy apply --label v0370-rc1 --api-image sha256:89686e32... --migrate --execute: backup verified, migrate 0020 -> 0021 (owner), grants verified, api only recreated, check-api 3/3 techi_app, 0 superuser",
+    "post_checks": "schema 0021; trading_terminals = primary only (before the ea-scalping registration); bindings/risk/orders/deals/snapshots 0; new columns NULL; baseline unchanged (evidence 36 trades md5 7d386b5a..., package issues 1, a55f0b79 1); dbroles 31/31; verify-store 2/2; auth_configured, passkey origin https://quant.techi.com.al unchanged; /terminals, /terminals/primary, /research/overview, /auth/passkeys 401 without a session; /, /research, /terminals served; recording off; no terminal file; promotion off; locks True/False/False; terminal view: primary unbound (no binding recorded), ea-scalping not installed, no effective permission",
+    "observation": "techi-deploy observe 5 min: clean (5/5 healthy, 0 restarts); api log 0 errors, 0 5xx; scheduled analysis ran 00:00:45"
+  },
+  "stage2_primary_gateway": {
+    "result": "NOT ACTIVATED: primary stays on b455c49a",
+    "blocker": "D3 production prerequisite unmet: deployment of D3 needs A2 P0 closure OR an explicit D3 exception (RELEASE_STATUS gate result 2026-11-30, CRITICAL_PATH section 2, OD-25). A2 P0 is incomplete (OD-01, OD-07, OD-28 open; OD-02 deferred) and no D3 exception is recorded; the 2026-12-02 authorization states it is not a waiver of other gates",
+    "candidate": "sha256:38c2ee9629f2213e18db72914a3ae2ca24da5073821e41b722c196c4f4a2dfb2 (not transferred, not loaded)"
+  },
+  "incident_2026_12_02_egress_firewall": {
+    "what": "restarting techi-mt5-egress-firewall (to add the ea-scalping subnet) failed in remove(): iptables -S prints --log-prefix quoted, the quoted literal did not match, the delete stopped after 9 of 11 rules and left LOG + DROP for the primary mt5egress subnet",
+    "window_utc": "2026-12-02T00:08:14 .. 00:08:38 (about 24 s)",
+    "impact": "none observed: primary market snapshots continued every ~10 s, mt5 and api healthy, no error or 5xx",
+    "recovery": "the two remaining rules deleted by exact specification, the original rule set re-applied (11 rules), at 00:08:38",
+    "fix": "remove() strips the quotes (commit 'Egress firewall: remove survives the quoted LOG prefix'), regression test with a kernel-like fake iptables; installed; two consecutive restarts give 11 primary + 11 ea-scalping rules, service active",
+    "pre_existing": true
+  },
+  "stage3_ea_scalping": {
+    "image": "TECHI_MT5EA_IMAGE = b455c49a (the production-accepted gateway; the D3-carrying candidate is held by the stage 2 blocker); deal history therefore reported 'unsupported' for ea-scalping",
+    "prepared": [
+      "lv_mt5_ea 6 GB mounted at /srv/techi/mt5-ea (10004:10004 0700, fstab)",
+      "tokens techi_gateway_token_mt5ea (10004) / _api (10001), 0400, random",
+      "own internal CA (key generated in /dev/shm and shredded), gateway certificate SAN DNS:mt5-ea, IP 172.31.253.10; api trust anchor techi_mt5ea_ca",
+      "techi.env: TECHI_MT5EA_IMAGE, TECHI_MT5_EA_DIR, link 172.31.253.0/24, gateway 172.31.253.10, egress 172.31.254.0/24 (previous kept as techi.env.pre-ea-scalping)",
+      "egress firewall: ea subnet filtered (11 rules)",
+      "overlay compose.onprem.mt5-ea-terminal.yaml and deploy/config/terminal-gateways.ea-scalping.json installed (not yet in compose-stack.env)",
+      "api terminal kill switch engaged: /var/lib/techi/state/terminals/ea-scalping.halt",
+      "trading_terminals row ea-scalping (ea_scalping, demo, installed=false), audited"
+    ],
+    "waiting_for": "operator host-side entry of the account number, trade server and investor password"
+  }
+}
