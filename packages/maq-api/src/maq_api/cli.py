@@ -96,6 +96,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     a7.add_argument("--per-call", type=Path,
                     help="experiment-plan: recorded cost per call {agent: {avg, p90, model}}")  # fmt: skip
+    rdata = sub.add_parser(
+        "research-data",
+        help="A6 historical datasets: inspect (no DB) or register (dry run unless --execute); the hold-out is refused "
+             "from the header before any row is read",
+    )  # fmt: skip
+    rdata.add_argument("action", choices=["inspect", "register"])
+    rdata.add_argument("--file", type=Path, required=True, help="a techi-mt5-export/1 or /2 file")
+    rdata.add_argument("--source", default="operator export", help="where the file comes from")
+    rdata.add_argument(
+        "--provenance", default="", help="free text: terminal, account, how it was exported"
+    )
+    rdata.add_argument(
+        "--timezone-rule", help="a VERIFIED D-SF-9 rule (otherwise TIMEZONE_UNVERIFIED)"
+    )
+    rdata.add_argument("--operator", help="register: the operator recording it (audited)")
+    rdata.add_argument(
+        "--execute", action="store_true", help="register: write the version (default: dry run)"
+    )
     a7.add_argument("--key", help="record-experiment: the experiment's document key (e.g. exp1)")
     a7.add_argument("--operator", help="record-experiment: the operator recording it (audited)")
     a7.add_argument("--out", type=Path, help="write the report here instead of stdout")
@@ -236,6 +254,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "a7" and args.action != "record-experiment":  # offline: no settings, no DB
         return _a7(args)
+    if args.command == "research-data" and args.action == "inspect":  # offline: no settings, no DB
+        return _research_data(args, None)
 
     from maq_api import logging_setup
 
@@ -305,6 +325,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _factory(args, settings)
     if args.command == "a7":
         return _a7_record(args, settings)
+    if args.command == "research-data":
+        return _research_data(args, settings)
 
     from maq_api.context import AppContext
 
@@ -1183,6 +1205,63 @@ def _a7(args: argparse.Namespace) -> int:
         args.out.write_text(text + "\n", encoding="utf-8")
     else:
         print(text)
+    return 0
+
+
+def _research_data(args: argparse.Namespace, settings: ApiSettings | None) -> int:
+    """A6 host command: a dataset manifest (inspect) or its immutable registration (register --execute)."""
+    from maq_api.research import datasets
+
+    try:
+        datasets.guard_filename(args.file.name)
+        data = args.file.read_bytes()
+        exposure: list[dict[str, Any]] = []
+        database = None
+        if settings is not None:
+            from maq_api.db.session import Database
+            from maq_api.services import research_datasets
+
+            database = Database(settings.database_url)
+            with database.session() as session:
+                exposure = research_datasets.exposure(session)
+        manifest = datasets.build(data, source=args.source, provenance=args.provenance,
+                                  timezone_rule=args.timezone_rule, exposure=exposure)  # fmt: skip
+    except datasets.DatasetRefused as error:
+        print(f"maq-api research-data: REFUSED {error.code}: {error}", file=sys.stderr)
+        return 3
+    summary = {
+        k: manifest[k]
+        for k in ("sha256", "symbol", "timeframe", "rows", "interval_server", "quality")
+    }
+    summary["years"] = manifest["coverage"]["years"]
+    summary["time"] = manifest["time"]["status"]
+    summary["classification"] = manifest["classification"]["proposed_class"]
+    if args.action == "inspect" or not args.execute:
+        print(json.dumps({"dry_run": args.action == "register", **summary}, indent=2, default=str))
+        return 0
+    if not args.operator or database is None:
+        print("maq-api research-data register --execute: --operator is required", file=sys.stderr)
+        return 2
+    from sqlalchemy import select
+
+    from maq_api.db.models import Operator
+    from maq_api.services import research_datasets
+    from maq_api.services.config_versions import VersionError
+
+    try:
+        with database.session() as session:
+            actor = session.scalar(select(Operator.id).where(Operator.username == args.operator))
+            row = research_datasets.register(session, str(actor), manifest)
+            if settings is not None and settings.research_evidence_dir:
+                from maq_api.research.importer import EvidenceStore
+
+                row["stored"] = EvidenceStore(Path(settings.research_evidence_dir)).put(
+                    "datasets", data
+                )
+    except VersionError as error:
+        print(f"maq-api research-data: REFUSED: {error.message}", file=sys.stderr)
+        return 2
+    print(json.dumps(row, indent=2, default=str))
     return 0
 
 

@@ -665,7 +665,7 @@
       "id": "A6",
       "program": "A",
       "title": "Research Infrastructure & Historical Data",
-      "status": "NOT_STARTED",
+      "status": "STARTED_PARTIAL",
       "dependencies": [
         "A2:P0 continuity & security track (hold-out boundary OD-06)"
       ],
@@ -724,7 +724,8 @@
       "historical_phase_ids": [
         "SF-2B",
         "TQIP-P3"
-      ]
+      ],
+      "progress": "2026-12-02 A6 infrastructure implemented (not deployed; docs/phase-3/A6_HISTORICAL_DATA.md): techi-dataset/1 manifests (header-first hold-out refusal, coverage, gaps, duplicates, timezone only with a verified rule, symbol spec, bid/ask availability, exposure-based classification proposal), immutable dataset register + host command research-data, techi-cost-profile/3 register (observed/modeled/unavailable, stress scenarios), techi-prereg/2 first v2 protocol draft (blocked), Research > Data, techi-bot capacity assessment. Blocked: no 2018-2023 export exists (OD-34), timezone verdicts per year, commission statement (OD-33), V classification decision, validator production approval."
     },
     {
       "id": "A7",

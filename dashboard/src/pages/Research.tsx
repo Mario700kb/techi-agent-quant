@@ -25,6 +25,7 @@ const TABS = [
   { id: "evidence", label: "Evidence" },
   { id: "compare", label: "Compare" },
   { id: "learning", label: "Learning" },
+  { id: "data", label: "Data" },
   { id: "legacy", label: "Legacy evidence" },
   { id: "windows", label: "Native Windows tests" },
 ] as const satisfies ReadonlyArray<TabDef<string>>;
@@ -66,6 +67,7 @@ export function ResearchPage() {
           case "evidence": return <EvidencePanel ask={reauth.ask} compare={compare} toggle={toggle} storeReady={Boolean(overview.data?.capabilities.evidence_store)} />;
           case "compare": return <ComparePanel ids={compare} clear={() => setCompare([])} />;
           case "learning": return <LearningPanel ask={reauth.ask} />;
+          case "data": return <DataPanel />;
           case "legacy": return <LegacyPanel />;
           case "windows": return <WindowsPanel ask={reauth.ask} ready={Boolean(overview.data?.capabilities.evidence_store && overview.data?.capabilities.native_allowlist)} />;
         }
@@ -810,5 +812,62 @@ function AgentsCard({ l }: { l: ResearchLearning }) {
         ]} />
       )}
     </Card>
+  );
+}
+
+// ------------------------------------------------------------------------------------------ A6 data
+const BASIS_TONE: Record<string, Tone> = { observed: "ok", modeled: "warn", unavailable: "neutral" };
+
+/** A6: historical datasets, cost profiles and v2 protocol drafts. Acquisition only: nothing here validates or runs. */
+function DataPanel() {
+  const t = useT();
+  const ds = useQuery({ queryKey: ["research-datasets"], queryFn: api.researchDatasets });
+  const cp = useQuery({ queryKey: ["research-cost-profiles"], queryFn: api.researchCostProfiles });
+  const pr = useQuery({ queryKey: ["research-protocols"], queryFn: api.researchProtocols });
+  return (
+    <div className="space-y-4">
+      <Card title="Historical datasets" subtitle={t("Registered by the host command research-data; the hold-out is refused from the file header before any row is read.")}>
+        <QueryView query={ds}>{(d) => (
+          <div className="space-y-2">
+            {Object.entries(d.blocked).filter(([, v]) => v).map(([k, v]) => <Notice key={k} tone="warn" title={t(k)}>{t(v ?? "")}</Notice>)}
+            {d.datasets.length === 0 ? <p className="text-xs text-ink-3"><T>No dataset is registered yet.</T></p> : (
+              <DataTable rows={d.datasets} rowKey={(r) => r.key} dense columns={[
+                { key: "key", header: "Dataset", cell: (r) => <code>{short(r.sha256)}</code> },
+                { key: "sym", header: "Symbol", cell: (r) => `${r.symbol ?? DASH} ${r.timeframe ?? ""}` },
+                { key: "years", header: "Years", cell: (r) => (r.years ?? []).join(", ") || DASH },
+                { key: "rows", header: "Rows", align: "right", cell: (r) => r.rows ?? DASH },
+                { key: "q", header: "Quality", cell: (r) => <Badge tone={r.quality?.ok ? "ok" : "bad"}>{r.quality?.ok ? t("ok") : t("issues")}</Badge> },
+                { key: "tz", header: "Time zone", hideBelow: "md", cell: (r) => t(r.time?.status ?? "unknown") },
+                { key: "cls", header: "Proposed class", cell: (r) => <Badge tone="warn" title={r.classification?.reason}>{r.classification?.proposed_class ?? "U"}</Badge> },
+              ]} />
+            )}
+          </div>
+        )}</QueryView>
+      </Card>
+      <Card title="Trading cost profiles" subtitle={t("Observed values name their source; modeled values state their assumption; unavailable values are never estimated.")}>
+        <QueryView query={cp}>{(c) => (
+          c.profiles.length === 0 ? <p className="text-xs text-ink-3"><T>No cost profile is registered yet.</T></p> : (
+            <DataTable rows={c.profiles} rowKey={(r) => r.key} dense columns={[
+              { key: "name", header: "Profile", cell: (r) => r.content.name },
+              { key: "acct", header: "Account", cell: (r) => `${r.content.account.server} · ${r.content.account.type}` },
+              { key: "comp", header: "Components", cell: (r) => (
+                <span className="flex flex-wrap gap-1">{Object.entries(r.content.components).map(([k, v]) => <Badge key={k} tone={BASIS_TONE[v.basis]} title={v.assumption ?? v.source}>{k}: {t(v.basis)}</Badge>)}</span>
+              ) },
+              { key: "spread", header: "Spread sessions", hideBelow: "lg", cell: (r) => Object.entries(r.content.spread_by_session).map(([k, v]) => `${k}: ${v.basis}`).join(", ") },
+            ]} />
+          )
+        )}</QueryView>
+      </Card>
+      <Card title="First v2 campaign protocol" subtitle={t("A draft record: never executed from here. Gates G1-G5 are frozen; the profile is DEPLOYMENT_PARITY.")}>
+        <QueryView query={pr}>{(p) => (
+          <div className="space-y-2 text-xs">
+            <p className="font-medium text-ink-2"><T>Before it can run</T></p>
+            <ul className="list-disc space-y-1 pl-5">{p.skeleton_blockers.map((b) => <li key={b}>{t(b)}</li>)}</ul>
+            <KeyValue items={Object.entries(p.gates).map(([k, v]) => [k, v] as [string, string])} />
+            <p className="text-ink-3">{t("Drafts stored: {n}", { n: String(p.drafts.length) })}</p>
+          </div>
+        )}</QueryView>
+      </Card>
+    </div>
   );
 }

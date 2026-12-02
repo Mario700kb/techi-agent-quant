@@ -1,0 +1,164 @@
+"""A6: the versioned trading-cost register ``techi-cost-profile/3`` (``config_versions`` kind ``research_cost_profile``).
+
+Every cost component states its basis, and the basis decides what it may hold:
+
+* ``observed``: measured from recorded data; it names its source (the sha256 of the dataset or evidence it was
+  measured on) and the period;
+* ``modeled``: an assumption; it states the assumption in words (e.g. "public price, not verified on an account
+  statement");
+* ``unavailable``: no value (``null``); never estimated, never borrowed from another period or broker.
+
+Components: spread by session, commission per lot round turn, slippage, execution latency, swap long/short (financing),
+plus the account specification and stress scenarios. Stress scenarios are MODELED multipliers or additions applied on
+top of a profile; they never replace an observed value. The recorded factory profiles (``factory/cost_models.py``,
+``techi-cost-profile/1`` Standard and ``/2`` Raw) stay as they are; this register adds historical profiles beside them.
+Observed spreads come only from tick data (bid/ask); bar spreads are bar minimums and never an execution cost.
+"""
+
+from __future__ import annotations
+
+import re
+import statistics
+from collections import defaultdict
+from collections.abc import Iterable
+from datetime import datetime
+from typing import Any, Final
+
+from sqlalchemy.orm import Session
+
+from maq_api.factory.market_research import BUCKETS, session_bucket
+from maq_api.permissions import Permission
+from maq_api.services import config_versions as cv
+
+KIND: Final = "research_cost_profile"
+FORMAT: Final = "techi-cost-profile/3"
+BASES: Final = ("observed", "modeled", "unavailable")
+COMPONENTS: Final = ("commission_per_lot_round_turn", "slippage_points", "latency_ms", "swap_long_points",
+                     "swap_short_points")  # fmt: skip
+ACCOUNT_TYPES: Final = ("standard", "raw")
+SHA = re.compile(r"^[0-9a-f]{64}$")
+STANDARD_SCENARIOS: Final = {
+    "spread_x1_5": {"spread_multiplier": 1.5}, "spread_x2": {"spread_multiplier": 2.0},
+    "slippage_plus_1pt": {"slippage_add_points": 1.0}, "commission_plus_20pct": {"commission_multiplier": 1.2},
+    "combined_stress": {"spread_multiplier": 2.0, "slippage_add_points": 1.0, "commission_multiplier": 1.2},
+}  # fmt: skip
+
+
+def _bad(message: str, field: str) -> cv.VersionError:
+    return cv.VersionError(422, "invalid_cost_profile", message, field)
+
+
+def _component(name: str, c: Any) -> None:
+    if not isinstance(c, dict) or c.get("basis") not in BASES:
+        raise _bad(
+            f"{name}: {{value, unit, basis, source|assumption}} with basis observed/modeled/unavailable",
+            name,
+        )
+    basis, value = c["basis"], c.get("value")
+    if basis == "unavailable":
+        if value is not None:
+            raise _bad(f"{name}: an unavailable value is null (never estimated)", name)
+        return
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        raise _bad(f"{name}: a number", name)
+    if not isinstance(c.get("unit"), str) or not c["unit"]:
+        raise _bad(f"{name}: a unit", name)
+    if basis == "observed":
+        if not (isinstance(c.get("source"), str) and SHA.match(c["source"])):
+            raise _bad(
+                f"{name}: an observed value names its source dataset or evidence (sha256)", name
+            )
+        if not isinstance(c.get("period"), str) or not c["period"]:
+            raise _bad(f"{name}: an observed value names its period", name)
+    if basis == "modeled" and not (
+        isinstance(c.get("assumption"), str) and len(c["assumption"]) >= 10
+    ):
+        raise _bad(f"{name}: a modeled value states its assumption", name)
+
+
+def _validate(content: dict[str, Any], _session: Session) -> dict[str, Any]:
+    allowed = {"format", "name", "account", "spread_by_session", "components", "scenarios", "note"}
+    extra = set(content) - allowed
+    if extra:
+        raise _bad(f"unknown field {sorted(extra)[0]}", sorted(extra)[0])
+    if content.get("format") != FORMAT:
+        raise _bad("not a techi-cost-profile/3 document", "format")
+    if not isinstance(content.get("name"), str) or not 1 <= len(content["name"]) <= 80:
+        raise _bad("name: 1..80 characters", "name")
+    account = content.get("account")
+    if (
+        not isinstance(account, dict)
+        or account.get("type") not in ACCOUNT_TYPES
+        or not account.get("server")
+    ):
+        raise _bad("account: {broker, server, type standard|raw, currency, leverage}", "account")
+    spreads = content.get("spread_by_session")
+    if not isinstance(spreads, dict) or set(spreads) - set(BUCKETS):
+        raise _bad(f"spread_by_session: keys among {', '.join(BUCKETS)}", "spread_by_session")
+    for name, c in spreads.items():
+        _component(f"spread_by_session.{name}", c)
+    components = content.get("components")
+    if not isinstance(components, dict) or set(components) != set(COMPONENTS):
+        raise _bad(f"components: exactly {', '.join(COMPONENTS)}", "components")
+    for name, c in components.items():
+        _component(name, c)
+    scenarios = content.get("scenarios")
+    if not isinstance(scenarios, dict):
+        raise _bad("scenarios: modeled stress scenarios", "scenarios")
+    for name, s in scenarios.items():
+        if not isinstance(s, dict) or set(s) - {
+            "spread_multiplier",
+            "slippage_add_points",
+            "commission_multiplier",
+        }:
+            raise _bad(
+                f"scenario {name}: spread_multiplier / slippage_add_points / commission_multiplier",
+                "scenarios",
+            )
+        if any(
+            not isinstance(v, int | float) or v < (1 if k.endswith("multiplier") else 0)
+            for k, v in s.items()
+        ):
+            raise _bad(f"scenario {name}: a stress never lowers a cost", "scenarios")
+    return content
+
+
+SPEC = cv.register(cv.KindSpec(KIND, mode="library", validate=_validate, label="Trading cost profiles",
+                               permission=Permission.CONFIGURE))  # fmt: skip
+
+
+def session_spreads(
+    ticks: Iterable[tuple[datetime, float, float]], *, point: float, source: str, period: str
+) -> dict[str, Any]:
+    """OBSERVED spread per session from tick data (UTC time, bid, ask): median and p90 in points; a session without ticks
+    is ``unavailable``. Bar spreads are never accepted here."""
+    by: dict[str, list[float]] = defaultdict(list)
+    for when, bid, ask in ticks:
+        if ask > bid > 0:
+            by[session_bucket(when)].append((ask - bid) / point)
+    out: dict[str, Any] = {}
+    for bucket in BUCKETS:
+        values = sorted(by.get(bucket, []))
+        if not values:
+            out[bucket] = {"value": None, "basis": "unavailable"}
+            continue
+        p90 = values[min(len(values) - 1, int(0.9 * (len(values) - 1)))]
+        out[bucket] = {"value": round(statistics.median(values), 3), "p90": round(p90, 3), "ticks": len(values),
+                       "unit": "points", "basis": "observed", "source": source, "period": period}  # fmt: skip
+    return out
+
+
+def create(session: Session, actor: str, body: dict[str, Any]) -> dict[str, Any]:
+    n = len(cv.documents(session, KIND)) + 1
+    content = {**body, "format": FORMAT}
+    return cv.view(
+        cv.propose(session, actor, KIND, f"cp-{n:04d}", content, note="cost profile registered")
+    )
+
+
+def listing(session: Session) -> list[dict[str, Any]]:
+    out = []
+    for d in cv.documents(session, KIND):
+        row = cv.get_version(session, KIND, d["key"], d["latest_version"])
+        out.append({**cv.view(row), "versions": d["latest_version"]})
+    return out

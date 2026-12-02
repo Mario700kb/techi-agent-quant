@@ -145,3 +145,22 @@ it("shows the A5 learning view: comparison by source, failure reasons, hypothese
   expect(screen.getByText("paid runs not released")).toBeInTheDocument();
   expect(screen.getByText(/validation stays blocked until A6/)).toBeInTheDocument();
 });
+
+it("shows the A6 data view: datasets, cost profiles and the blocked v2 protocol", async () => {
+  mockApi(scenarios.loaded, {
+    ...research,
+    "research/datasets": { datasets: [], years_covered: [], historical_2018_2023: [], validation_spans: [],
+      blocked: { historical_data: "no 2018-2023 export is registered: the operator exports XAUUSD history (OD-34)", classification: "x" }, notice: "n" },
+    "research/cost-profiles": { profiles: [{ key: "cp-0001", version: 1, content: { name: "IC Raw 2019", account: { server: "ICMarketsSC-Demo", type: "raw" },
+      spread_by_session: { london: { value: null, basis: "unavailable" } },
+      components: { commission_per_lot_round_turn: { value: 7, unit: "USD", basis: "modeled", assumption: "public price" } }, scenarios: {} } }],
+      scenarios: {}, components: [], notice: "n" },
+    "research/protocols": { drafts: [], skeleton: {}, skeleton_blockers: ["no validation span is registered"], gates: { G4_dsr: "DSR >= 0.95 at N_raw (binding)" },
+      power_floor: 0.8, notice: "n" },
+  });
+  renderApp("/research?tab=data");
+  expect(await screen.findByText("Historical datasets")).toBeInTheDocument();
+  expect(await screen.findByText(/OD-34/)).toBeInTheDocument();
+  expect(screen.getByText("IC Raw 2019")).toBeInTheDocument();
+  expect(screen.getByText("no validation span is registered")).toBeInTheDocument();
+});

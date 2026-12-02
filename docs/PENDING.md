@@ -396,7 +396,7 @@ Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture d
 | Field | Content |
 |---|---|
 | Objective | A data foundation that can test regime robustness (M-27, M-32) |
-| Status | NOT STARTED. Research data cover one regime (2024–2026) |
+| Status | STARTED 2026-12-02: infrastructure implemented (dataset manifests + register + host command, cost register, v2 protocol draft, Research > Data, capacity assessment; docs/phase-3/A6_HISTORICAL_DATA.md). Blocked on operator data: no 2018-2023 export (OD-34), timezone verdicts, commission statement (OD-33), V classification, validator production approval |
 | Historical ids | `TQIP-P3`, `SF-2B` (engine and evaluator host) |
 | Dependencies | A2 P0 track (hold-out boundary OD-06) |
 | Required implementation | (1) Operator export of XAUUSD M1/ticks 2018–2023 (OD-34; runs on the shared laptop, so serialize with B2). (2) Timezone verdict per year. (3) Historical news calendars with SHA-256. (4) Cost-model register: IC Standard vs Raw (OD-33). (5) Linux research VM / validator, plus an isolated hold-out evaluator image with network none (OD-09) |

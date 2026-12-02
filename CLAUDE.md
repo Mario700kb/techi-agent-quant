@@ -702,6 +702,20 @@ code reads, add it to the schema too.
 - Hypotheses (`services.research_hypotheses`) and the dossier (`GET /research/strategies/{version}`) never promote:
   promotion stays with `factory/promotion`.
 
+### A6 Historical Data Infrastructure (2026-12-02, techi/development; not deployed; docs/phase-3/A6_HISTORICAL_DATA.md)
+- `maq_api.research.datasets` (`techi-dataset/1`): the hold-out is refused from the export HEADER (`last_bar`,
+  `requested_to`, 3 h margin; a missing `last_bar` refuses) BEFORE any row is parsed; `guard_filename` refuses files
+  named in H without opening them. UTC windows only with a VERIFIED D-SF-9 rule (else TIMEZONE_UNVERIFIED); bar spreads
+  are bar minimums, never execution costs; the classification is a PROPOSAL (U / registered class / C if previously
+  used / V_candidate); V or D is an operator decision + span-register commit, never automatic.
+- Datasets are registered only by the host command `maq-api research-data inspect|register` (dry run unless
+  `--execute`); `services.research_datasets` (kind `research_dataset`) is immutable; bytes go to the evidence store
+  (`datasets/`).
+- `services.research_costs` (`techi-cost-profile/3`): observed = named source sha + period; modeled = stated assumption;
+  unavailable = null, never estimated; stress scenarios never lower a cost; observed spreads from ticks only.
+- `research.prereg` (`techi-prereg/2`): drafts only (`executable: false`, blockers listed); frozen G1-G5, profile
+  DEPLOYMENT_PARITY, power floor 0.8, H refused.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

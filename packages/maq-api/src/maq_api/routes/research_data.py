@@ -1,0 +1,122 @@
+"""A6 historical data infrastructure: datasets, cost profiles and v2 campaign protocols.
+
+Reads (READ):
+* ``GET /research/datasets``             the dataset register (provenance, coverage, quality, classification proposal)
+* ``GET /research/datasets/{key}``       one ``techi-dataset/1`` manifest
+* ``GET /research/cost-profiles``        the ``techi-cost-profile/3`` register and the standard stress scenarios
+* ``GET /research/protocols``            v2 campaign protocol drafts and the first-draft skeleton (never executed)
+Writes (CONFIGURE + reauth; immutable versions):
+* ``POST /research/cost-profiles``       register a cost profile (observed / modeled / unavailable, enforced)
+* ``POST /research/protocols``           store a ``techi-prereg/2`` draft (blockers listed; never executable here)
+
+Datasets are registered by the HOST command ``maq-api research-data register`` only (no web upload of market data).
+Acquisition is separate from validation: nothing here runs a backtest, a validator or a campaign.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import Path as PathParam
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+from pydantic import ConfigDict, Field
+
+from maq_api.research import prereg, spans
+from maq_api.routes.config_center import Reauth
+from maq_api.routes.deps import Ctx, Db
+from maq_api.routes.research_learning import _write
+from maq_api.services import config_versions as cv
+from maq_api.services import research_costs as costs
+from maq_api.services import research_datasets as dsets
+
+router = APIRouter(tags=["research"])
+DSKEY = Annotated[str, PathParam(pattern=r"^ds-[0-9a-f]{16}$")]
+
+
+@router.get("/research/datasets")
+def datasets(db: Db, response: Response) -> Any:
+    response.headers["Cache-Control"] = "no-store"
+    items = dsets.listing(db)
+    years = sorted({y for d in items for y in (d.get("years") or [])})
+    return jsonable_encoder({
+        "datasets": items, "years_covered": years,
+        "historical_2018_2023": [y for y in years if "2018" <= y <= "2023"],
+        "validation_spans": spans.register()["validation_spans"],
+        "blocked": {"historical_data": "no 2018-2023 export is registered: the operator exports XAUUSD history (OD-34)"
+                    if not any("2018" <= y <= "2023" for y in years) else None,
+                    "classification": "a V class needs an operator decision and a span-register commit"},
+        "notice": "acquisition only: registration never validates, backtests or classifies on its own",
+    })  # fmt: skip
+
+
+@router.get("/research/datasets/{key}")
+def dataset(db: Db, response: Response, key: DSKEY) -> Any:
+    response.headers["Cache-Control"] = "no-store"
+    found = dsets.manifest(db, key)
+    if found is None:
+        raise HTTPException(404, "dataset not found")
+    return jsonable_encoder(found)
+
+
+@router.get("/research/cost-profiles")
+def cost_profiles(db: Db, response: Response) -> Any:
+    response.headers["Cache-Control"] = "no-store"
+    return jsonable_encoder({"profiles": costs.listing(db), "scenarios": costs.STANDARD_SCENARIOS,
+                             "components": list(costs.COMPONENTS), "bases": list(costs.BASES),
+                             "notice": "observed values name their source; modeled values state their assumption; "
+                                       "unavailable values are null and never estimated"})  # fmt: skip
+
+
+class CostBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=80)
+    account: dict[str, Any]
+    spread_by_session: dict[str, Any]
+    components: dict[str, Any]
+    scenarios: dict[str, Any] = Field(default_factory=lambda: dict(costs.STANDARD_SCENARIOS))
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/research/cost-profiles")
+def create_cost_profile(body: CostBody, request: Request, ctx: Ctx) -> JSONResponse:
+    fields = body.model_dump(exclude={"password", "code"}, exclude_none=True)
+    return _write(ctx, request, body, lambda db, actor: costs.create(db, actor, fields))
+
+
+@router.get("/research/protocols")
+def protocols(db: Db, response: Response) -> Any:
+    response.headers["Cache-Control"] = "no-store"
+    from maq_api.research import trial_ledger
+    from maq_api.routes.research_learning import _all_returns
+    from maq_api.services import research_experiments as exps
+
+    ledger = trial_ledger.accounting(db, _all_returns(db), exps.reruns(db))
+    drafts = []
+    for d in cv.documents(db, prereg.KIND):
+        row = cv.get_version(db, prereg.KIND, d["key"], d["latest_version"])
+        drafts.append({**cv.view(row), "versions": d["latest_version"]})
+    skeleton = prereg.first_v2_draft(strategy_version="0" * 64, n_raw=int(ledger["n_raw"]), cost_profile=None,
+                                     hypotheses=[])  # fmt: skip
+    return jsonable_encoder({"drafts": drafts, "skeleton": skeleton, "skeleton_blockers": prereg.blockers(skeleton),
+                             "gates": prereg.GATES, "power_floor": prereg.POWER_FLOOR,
+                             "notice": "a protocol is a draft record: no campaign runs from here"})  # fmt: skip
+
+
+class ProtocolBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    protocol: dict[str, Any]
+
+
+@router.post("/research/protocols")
+def store_protocol(body: ProtocolBody, request: Request, ctx: Ctx) -> JSONResponse:
+    def work(db: Any, actor: str) -> dict[str, Any]:
+        n = len(cv.documents(db, prereg.KIND)) + 1
+        return cv.view(
+            cv.propose(
+                db, actor, prereg.KIND, f"pr-{n:04d}", dict(body.protocol), note="protocol draft"
+            )
+        )
+
+    return _write(ctx, request, body, work)

@@ -2859,3 +2859,22 @@ export interface StrategyDossier {
   generator_context: { preview: Record<string, unknown>; firewall: Record<string, unknown>; sent: false };
   comparison: ResearchLearning["comparison"];
 }
+
+// ------------------------------------------------------------------------------------------ A6 historical data
+export interface DatasetSummary {
+  key: string; version: number; sha256: string; symbol: string | null; timeframe: string | null; source: string | null;
+  broker: { company?: string | null; server?: string | null } | null; rows: number | null;
+  interval_server: { first_bar_server?: string; last_bar_server?: string } | null;
+  time: { status: string; first_utc: string | null; last_utc: string | null } | null;
+  quality: { ok: boolean; duplicates: number; non_increasing: number; bad_ohlc: number; gaps_under_24h: number } | null;
+  years: string[] | null;
+  classification: { proposed_class: string; reason: string; operator_decision_required: boolean } | null;
+}
+export interface ResearchDatasets { datasets: DatasetSummary[]; years_covered: string[]; historical_2018_2023: string[];
+  validation_spans: string[]; blocked: Record<string, string | null>; notice: string }
+export interface CostComponent { value: number | null; unit?: string; basis: "observed" | "modeled" | "unavailable"; source?: string; assumption?: string; period?: string }
+export interface CostProfileView { key: string; version: number; content: { name: string; account: { broker?: string; server: string; type: string };
+  spread_by_session: Record<string, CostComponent>; components: Record<string, CostComponent>; scenarios: Record<string, Record<string, number>> } }
+export interface ResearchCostProfiles { profiles: CostProfileView[]; scenarios: Record<string, Record<string, number>>; components: string[]; notice: string }
+export interface ResearchProtocols { drafts: Array<{ key: string; version: number; content: { title: string; status: string; blockers: string[] } }>;
+  skeleton: Record<string, unknown>; skeleton_blockers: string[]; gates: Record<string, string>; power_floor: number; notice: string }

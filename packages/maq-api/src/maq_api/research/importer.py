@@ -59,7 +59,7 @@ MAX_LEGACY_BYTES: Final = 64 * 1024 * 1024
 MAX_LEGACY_ENTRIES: Final = 64
 _LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 _STRATEGY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
-_REF = re.compile(r"(bundles|legacy|packages)/[0-9a-f]{2}/[0-9a-f]{64}\.zip")
+_REF = re.compile(r"(bundles|legacy|packages|datasets)/[0-9a-f]{2}/[0-9a-f]{64}\.zip")
 
 
 class ImportRefused(ValueError):

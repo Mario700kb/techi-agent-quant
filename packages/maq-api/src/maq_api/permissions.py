@@ -76,6 +76,13 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", f"{API}/research/validations"): _C,
     ("POST", f"{API}/research/agents/estimate"): _C,
     ("POST", f"{API}/research/agents/run"): _C,
+    # A6 historical data infrastructure
+    ("GET", f"{API}/research/datasets"): _R,
+    ("GET", f"{API}/research/datasets/{{key}}"): _R,
+    ("GET", f"{API}/research/cost-profiles"): _R,
+    ("GET", f"{API}/research/protocols"): _R,
+    ("POST", f"{API}/research/cost-profiles"): _C,
+    ("POST", f"{API}/research/protocols"): _C,
     # UI-4 research dashboard (A3 + A4)
     ("GET", f"{API}/terminals"): _R,  # multi-terminal view (read only)
     ("GET", f"{API}/terminals/{{terminal_id}}"): _R,

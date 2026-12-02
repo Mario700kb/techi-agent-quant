@@ -45,6 +45,7 @@ from maq_api.routes import (
     mt5_accounts,
     operator,
     research,
+    research_data,
     research_evidence,
     research_learning,
     scheduler,
@@ -218,6 +219,9 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/research/validations"),
         ("POST", f"{API_PREFIX}/research/agents/estimate"),
         ("POST", f"{API_PREFIX}/research/agents/run"),
+        # A6: cost profiles and v2 protocol drafts (reauth; immutable versions; never executed)
+        ("POST", f"{API_PREFIX}/research/cost-profiles"),
+        ("POST", f"{API_PREFIX}/research/protocols"),
     }
 )
 
@@ -445,6 +449,7 @@ def create_app(
         research_evidence.router,
         research.router,
         research_learning.router,
+        research_data.router,
         terminals_routes.router,
     ):
         _release_connection_before_serialization(router)
