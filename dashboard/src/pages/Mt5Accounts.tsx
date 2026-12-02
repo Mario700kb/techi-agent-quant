@@ -351,7 +351,9 @@ function TerminalStatus({ terminal, ask }: { terminal: string; ask: Ask }) {
           ? <span key="c" className="flex flex-wrap items-center justify-end gap-2"><Badge tone={PHASE[conn.phase].tone}><T>{PHASE[conn.phase].label}</T></Badge>{conn.detail && conn.phase !== "connected" ? <span className="text-xs text-ink-3">{conn.detail}</span> : null}</span>
           : m ? <Badge key="c" tone={m.state === "connected" ? "ok" : "warn"}>{m.state}</Badge> : "—"],
         ["Heartbeat", m?.heartbeat_age_seconds == null ? t("no heartbeat yet") : t("{age} s ago (limit {max} s)", { age: Math.round(m.heartbeat_age_seconds), max: m.heartbeat_max_age_seconds })],
-        ["Identity", d ? <Badge key="i" tone={d.identity.status === "verified" ? "ok" : "warn"}>{d.identity.status}</Badge> : "—"],
+        ["Identity", d?.activation
+          ? <Badge key="i" tone={d.activation.status === "verified" ? "ok" : "warn"}>{d.activation.status === "verified" ? t("active account verified") : d.activation.status}</Badge>
+          : d ? <Badge key="i" tone={d.identity.status === "verified" ? "ok" : "warn"}>{d.identity.status}</Badge> : "—"],
         ...(mgmt?.last_login ? [["Last login", `${mgmt.last_login.state}: ${mgmt.last_login.detail}`] as [string, string]] : []),
         ...(mgmt?.retry_after ? [["Next login allowed", mgmt.retry_after] as [string, string]] : []),
         ...(life?.last_result?.status ? [["Last host action", `${life.last_result.action ?? ""} ${life.last_result.status} ${life.last_result.detail ?? ""}`] as [string, string]] : []),

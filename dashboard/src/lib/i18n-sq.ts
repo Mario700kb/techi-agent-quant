@@ -3651,4 +3651,5 @@ export const SQ: Record<string, string> = {
   "Waiting for heartbeat": "Në pritje të heartbeat",
   "CONNECTED ON {terminal}": "I LIDHUR NË {terminal}",
   "A connection attempt is in progress; wait for it to finish": "Një tentativë lidhjeje është në vijim; prit sa të përfundojë",
+  "active account verified": "llogaria aktive e verifikuar",
 };

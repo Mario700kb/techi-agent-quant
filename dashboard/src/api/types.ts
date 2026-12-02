@@ -2694,6 +2694,8 @@ export interface TerminalDetail extends TerminalView {
     last_result?: { nonce?: string; status?: string; detail?: string; at?: string; action?: string } | null } | null;
   /** v03.7.3: one distinct connection phase, from the api's own observations; "connected" only when verified. */
   connection?: TerminalConnection;
+  /** v03.7.3, primary only: the active account (activation) compared with the identity its monitor observes. */
+  activation?: { status: "verified" | "mismatch" | "stale" | "unobserved"; detail: string };
   execution: string;
 }
 

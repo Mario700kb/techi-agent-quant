@@ -56,11 +56,24 @@ def get_terminal(db: Db, ctx: Ctx, response: Response, terminal_id: TERMINAL_ID)
     data["lifecycle"] = lifecycle.status(terminal_id) if lifecycle is not None else None
     from datetime import UTC, datetime
 
-    from maq_api.services.terminal_lifecycle import connection_phase
+    from maq_api.services.terminal_lifecycle import connection_phase, primary_phase
 
-    data["connection"] = connection_phase(bound=data.get("binding") is not None, identity=data.get("identity"),
-                                          monitor=data.get("monitor"), lifecycle=data["lifecycle"],
-                                          now=datetime.now(UTC))  # fmt: skip
+    if terminal_id == "primary":  # v03.7.3: primary is managed by activation, not by a 0021 binding
+        from maq_api.redaction import mask_login
+        from maq_api.services import mt5_accounts
+
+        row = mt5_accounts.active(db)
+        active = (
+            None if row is None else {"server": row.server, "login_masked": mask_login(row.login)}
+        )
+        transitions = getattr(ctx, "mt5_transitions", None)
+        state = transitions.view().get("state") if transitions is not None else None
+        data["connection"], data["activation"] = primary_phase(active=active, monitor=data.get("monitor"),
+                                                               transition=state, now=datetime.now(UTC))  # fmt: skip
+    else:
+        data["connection"] = connection_phase(bound=data.get("binding") is not None, identity=data.get("identity"),
+                                              monitor=data.get("monitor"), lifecycle=data["lifecycle"],
+                                              now=datetime.now(UTC))  # fmt: skip
     return jsonable_encoder(data)
 
 

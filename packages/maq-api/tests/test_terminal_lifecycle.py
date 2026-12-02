@@ -562,3 +562,35 @@ def test_connection_phases_are_distinct_and_connected_only_when_verified() -> No
                         p(result=old, state="connected", reachable=True)["phase"]}  # fmt: skip
     assert all(p(**kw)["in_progress"] for kw in ({"pending": "restart"}, {"result": recent}))
     assert not p(identity="verified", state="connected", reachable=True)["in_progress"]
+
+
+def test_primary_phase_comes_from_its_activation_not_a_binding() -> None:
+    """Production 2026-12-02: primary showed "Not connected / no account bound" while its active account was live."""
+    from maq_api.services.terminal_lifecycle import primary_phase
+
+    now = datetime(2026, 12, 2, 14, 30, tzinfo=UTC)
+    active = {"server": "ICMarketsSC-Demo", "login_masked": "*****361"}
+    live = {"state": "connected", "heartbeat_age_seconds": 2, "heartbeat_max_age_seconds": 60,
+            "identity": {"server": "ICMarketsSC-Demo", "login_masked": "*****361", "account_kind": "demo"}}  # fmt: skip
+    phase, check = primary_phase(active=active, monitor=live, transition="idle", now=now)
+    assert phase["phase"] == "connected" and check["status"] == "verified"
+    other = {**live, "identity": {**live["identity"], "login_masked": "*****999"}}
+    assert (
+        primary_phase(active=active, monitor=other, transition="idle", now=now)[0]["phase"]
+        == "failed"
+    )
+    stale = {**live, "heartbeat_age_seconds": 300}
+    assert (
+        primary_phase(active=active, monitor=stale, transition="idle", now=now)[0]["phase"]
+        == "waiting_for_heartbeat"
+    )
+    assert (
+        primary_phase(active=None, monitor=live, transition="idle", now=now)[0]["phase"]
+        == "not_connected"
+    )
+    switching = primary_phase(active=active, monitor=live, transition="activating", now=now)[0]
+    assert switching["phase"] == "authenticating" and switching["in_progress"]
+    assert (
+        primary_phase(active=active, monitor=live, transition="degraded", now=now)[0]["phase"]
+        == "failed"
+    )

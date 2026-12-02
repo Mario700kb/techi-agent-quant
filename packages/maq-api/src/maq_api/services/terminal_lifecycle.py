@@ -259,3 +259,51 @@ def connection_phase(*, bound: bool, identity: dict[str, Any] | None, monitor: d
             "gateway_connecting", mon.get("detail") or "waiting for the terminal's gateway"
         )
     return phase("not_connected", mon.get("detail") or ident.get("detail"))
+
+
+def primary_phase(*, active: dict[str, Any] | None, monitor: dict[str, Any] | None, transition: str | None,
+                  now: datetime) -> tuple[dict[str, Any], dict[str, str]]:  # fmt: skip
+    """Primary is managed by ACTIVATION (the active DEMO account), not by a 0021 binding: its phase and the
+    activation check compare the active account with the identity its monitor observes (never inferred)."""
+    mon = monitor or {}
+    ident = mon.get("identity") or {}
+
+    def phase(name: str, detail: str | None = None) -> dict[str, Any]:
+        return {"phase": name, "detail": detail, "in_progress": name in IN_PROGRESS, "since": None}
+
+    if transition in ("activating", "reconciling", "verifying", "rolling_back"):
+        return phase("authenticating", "the account switch is running"), {
+            "status": "unobserved",
+            "detail": "account switch in progress",
+        }
+    if active is None:
+        return phase("not_connected", "no account is active on primary"), {
+            "status": "unobserved",
+            "detail": "no active account",
+        }
+    if transition == "degraded":
+        return phase("failed", "the account state is degraded: no DEMO account verified"), {
+            "status": "mismatch",
+            "detail": "degraded",
+        }
+    if mon.get("state") != "connected" or not ident:
+        return phase(
+            "gateway_connecting" if mon.get("state") == "unavailable" else "not_connected",
+            mon.get("detail") or "the gateway reports no account",
+        ), {"status": "unobserved", "detail": "no live identity"}
+    same = ident.get("server") == active.get("server") and ident.get("login_masked") == active.get(
+        "login_masked"
+    )
+    if not same:
+        return phase("failed", "the terminal reports another account than the active one"), {
+            "status": "mismatch",
+            "detail": "the terminal reports another account",
+        }
+    age = mon.get("heartbeat_age_seconds")
+    limit = mon.get("heartbeat_max_age_seconds") or 60
+    if age is None or age > limit:
+        return phase("waiting_for_heartbeat", "the heartbeat is missing or too old"), {
+            "status": "stale",
+            "detail": "stale heartbeat",
+        }
+    return phase("connected"), {"status": "verified", "detail": "the active account, observed live"}
