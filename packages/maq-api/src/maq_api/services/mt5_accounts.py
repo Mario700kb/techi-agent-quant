@@ -60,6 +60,9 @@ from maq_core.demo_servers import DEFAULT_DEMO_SERVERS, is_allowed
 log = logging.getLogger(__name__)
 
 KIND = "mt5_password"
+#: Multi-terminal (v03.7.x): an investor (read-only) password. MT5 never lets an investor login trade.
+KIND_INVESTOR = "mt5_investor_password"
+KINDS = (KIND, KIND_INVESTOR)
 OWNER = "broker_account"
 LOGIN_PATTERN = re.compile(r"^[1-9][0-9]{3,11}$")
 SERVER_PATTERN = re.compile(r"^[A-Za-z0-9 ._()\-]{1,128}$")
@@ -160,8 +163,9 @@ def view(db: Session, account: BrokerAccount,
         "server_allowed": is_allowed(account.server, allowed),
         "login_masked": mask_login(account.login), "is_active": account.is_active,
         "password": None if cred is None else {
-            "fingerprint": cred.fingerprint,
+            "fingerprint": cred.fingerprint, "mode": "investor" if cred.kind == KIND_INVESTOR else "master",
             "created_at": cred.created_at.isoformat() if cred.created_at else None},
+        "terminal": bound_terminal(db, account.id),
         "status": account.status, "status_detail": account.status_detail,
         "account_kind": account.account_kind,
         "last_checked_at": account.last_checked_at.isoformat() if account.last_checked_at else None,
@@ -220,10 +224,12 @@ def management(db: Session, login_masked: str | None, server: str | None) -> dic
 
 
 # --------------------------------------------------------------------------- commands
-def _seal(store: SecretStore, password: str, account_id: str) -> SealedSecret:
+def _seal(store: SecretStore, password: str, account_id: str, kind: str = KIND) -> SealedSecret:
+    if kind not in KINDS:
+        raise ConfigError(422, "invalid_password_kind", "master or investor", "password")
     secret = bytearray(password.encode())
     try:
-        return store.seal(secret, kind=KIND, owner_type=OWNER, owner_id=account_id)
+        return store.seal(secret, kind=kind, owner_type=OWNER, owner_id=account_id)
     finally:
         for i in range(len(secret)):
             secret[i] = 0
@@ -231,7 +237,7 @@ def _seal(store: SecretStore, password: str, account_id: str) -> SealedSecret:
 
 def create(db: Session, actor: str, store: SecretStore, *, label: str, server: str,
            login: str | int, password: str,
-           allowed: frozenset[str] = DEFAULT_DEMO_SERVERS) -> BrokerAccount:  # fmt: skip
+           allowed: frozenset[str] = DEFAULT_DEMO_SERVERS, investor: bool = False) -> BrokerAccount:  # fmt: skip
     clean_label, clean_server = _check_label(db, label), _check_server(server, allowed)
     clean_login, clean_password = _check_login(login), _check_password(password)
     _check_unique(db, clean_server, clean_login)
@@ -241,7 +247,7 @@ def create(db: Session, actor: str, store: SecretStore, *, label: str, server: s
                             updated_by=actor, version=1)  # fmt: skip
     db.add(account)
     db.flush()
-    sealed = _seal(store, clean_password, account.id)
+    sealed = _seal(store, clean_password, account.id, KIND_INVESTOR if investor else KIND)
     row = Credential(**sealed.__dict__, created_by=actor, created_at=now, display_hint=None)
     db.add(row)
     db.flush()
@@ -252,7 +258,7 @@ def create(db: Session, actor: str, store: SecretStore, *, label: str, server: s
                           "fingerprint": row.fingerprint})  # fmt: skip
     audit.append(db, action="credential.created", target_type=OWNER, target_id=account.id,
                  actor=actor, severity="warning", summary="MT5 password stored",
-                 details={"kind": KIND, "fingerprint": row.fingerprint})  # fmt: skip
+                 details={"kind": row.kind, "fingerprint": row.fingerprint})  # fmt: skip
     return account
 
 
@@ -289,10 +295,13 @@ def update(db: Session, actor: str, account_id: str, *, version: int, changes: d
 
 
 def set_password(db: Session, actor: str, store: SecretStore, account_id: str,
-                 password: str) -> BrokerAccount:  # fmt: skip
+                 password: str, *, investor: bool = False) -> BrokerAccount:  # fmt: skip
+    """Store or rotate the account's password; ``investor`` marks a read-only (investor) password."""
     account = get(db, account_id)
     clean = _check_password(password)
-    sealed = _seal(store, clean, account.id)  # before any change
+    sealed = _seal(
+        store, clean, account.id, KIND_INVESTOR if investor else KIND
+    )  # before any change
     now = _now()
     old = _credential(db, account)
     if old is not None:
@@ -307,7 +316,7 @@ def set_password(db: Session, actor: str, store: SecretStore, account_id: str,
     audit.append(db, action="credential.replaced" if old else "credential.created",
                  target_type=OWNER, target_id=account.id, actor=actor, severity="warning",
                  summary=f"MT5 password {'replaced' if old else 'stored'}",
-                 details={"kind": KIND, "fingerprint": row.fingerprint,
+                 details={"kind": row.kind, "fingerprint": row.fingerprint,
                           "previous_fingerprint": old.fingerprint if old else None})  # fmt: skip
     return account
 
@@ -352,8 +361,16 @@ class LoginRequest:
         return f"LoginRequest(account={self.account_id!r}, server={self.server!r})"
 
 
+def bound_terminal(db: Session, account_id: str) -> str | None:
+    """The terminal this account is live-bound to (0021 ``terminal_account_bindings``), or None."""
+    from maq_api.db.models import TerminalAccountBinding
+
+    return db.scalar(select(TerminalAccountBinding.terminal_id).where(
+        TerminalAccountBinding.account_id == account_id, TerminalAccountBinding.unbound_at.is_(None)))  # fmt: skip
+
+
 def login_request(db: Session, account_id: str, allowed: frozenset[str] = DEFAULT_DEMO_SERVERS,
-                  *, actor: str | None = None) -> LoginRequest:  # fmt: skip
+                  *, actor: str | None = None, terminal_id: str = "primary") -> LoginRequest:  # fmt: skip
     """The sealed credential of a row that passed :func:`check_target` (F-04: checked first,
     the credential row is not even looked up for a refused target). A refusal is audited."""
     account = get(db, account_id)
@@ -366,6 +383,16 @@ def login_request(db: Session, account_id: str, allowed: frozenset[str] = DEFAUL
                      f"read ({refused.code})",
                      details={"server": account.server, "reason": refused.code})  # fmt: skip
         raise refused
+    bound = bound_terminal(db, account.id)
+    if (
+        bound is not None and bound != terminal_id
+    ):  # never send one terminal's credential to another
+        raise ConfigError(409, "account_bound_elsewhere", f"this account is bound to the terminal {bound}; "
+                          "it cannot be used by another terminal", "account")  # fmt: skip
+    if terminal_id != "primary" and bound != terminal_id:
+        raise ConfigError(
+            409, "account_not_bound", f"bind the account to {terminal_id} first", "account"
+        )
     cred = _credential(db, account)
     if cred is None:
         raise ConfigError(409, "password_missing", "store the account password first", "password")

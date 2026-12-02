@@ -57,6 +57,7 @@ class AppContext:
     terminals: Any = field(
         init=False
     )  # services.terminal_monitor.TerminalMonitors (MT-5, one per terminal)
+    terminal_accounts: Any = field(init=False)  # services.terminal_accounts.TerminalAccounts (per-terminal logins)
     ea_importer: Any = field(init=False)  # ea.importer.EaImporter
     # ea.context_sender.EaContextSender: the scheduler's ContextSender for techi-ai-context/1
     ea_context_sender: Any = field(init=False)
@@ -122,10 +123,13 @@ class AppContext:
         context.monitor._on_change = context.bump_market
         # MT-5: one monitor per further terminal; primary stays observed by the market monitor (no second poll)
         from maq_api import terminal_gateways
+        from maq_api.services.terminal_accounts import TerminalAccounts
         from maq_api.services.terminal_monitor import TerminalMonitors
 
+        gateway_configs = terminal_gateways.load(settings)
+        context.terminal_accounts = TerminalAccounts.build(gateway_configs)
         context.terminals = TerminalMonitors.build(
-            terminal_gateways.load(settings), lambda: context.monitor.snapshot,
+            gateway_configs, lambda: context.monitor.snapshot,
             poll_seconds=max(5, settings.market_poll_seconds), transports=terminal_transports,
             broker_factories=terminal_broker_factories,
             primary_heartbeat_max_age=max(60, 3 * settings.market_poll_seconds) if context.monitor.configured else None,

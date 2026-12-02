@@ -377,12 +377,12 @@ const mt5Account = (id: string) => `/config/mt5-accounts/${encodeURIComponent(id
  */
 export const mt5Config = {
   accounts: () => get<Mt5AccountsView>("/config/mt5-accounts"),
-  create: (reauth: Reauth, body: { label: string; server: string; login: string; account_password: string }) =>
+  create: (reauth: Reauth, body: { label: string; server: string; login: string; account_password: string; investor?: boolean }) =>
     request<Mt5AccountView>("POST", "/config/mt5-accounts", undefined, { ...body, ...reauth }),
   update: (id: string, version: number, reauth: Reauth, changes: { label?: string; server?: string; login?: string }) =>
     request<Mt5AccountView>("PUT", mt5Account(id), undefined, { ...changes, version, ...reauth }),
-  setPassword: (id: string, reauth: Reauth, accountPassword: string) =>
-    request<Mt5AccountView>("PUT", `${mt5Account(id)}/password`, undefined, { account_password: accountPassword, ...reauth }),
+  setPassword: (id: string, reauth: Reauth, accountPassword: string, investor = false) =>
+    request<Mt5AccountView>("PUT", `${mt5Account(id)}/password`, undefined, { account_password: accountPassword, investor, ...reauth }),
   activate: (id: string, reauth: Reauth) => request<Mt5AccountView>("POST", `${mt5Account(id)}/activate`, undefined, reauth),
   deactivate: (id: string, reauth: Reauth) => request<Mt5AccountView>("POST", `${mt5Account(id)}/deactivate`, undefined, reauth),
   remove: (id: string, reauth: Reauth) => request<{ deleted: string }>("POST", `${mt5Account(id)}/delete`, undefined, reauth),
@@ -498,4 +498,16 @@ export const researchApi = {
     request<ResearchWriteResult>("POST", "/research/packages", undefined, { filename, content_b64, ...reauth }),
   sealCollection: (reauth: Reauth, packageId: string, filename: string, content_b64: string) =>
     request<ResearchWriteResult>("POST", `/research/packages/${encodeURIComponent(packageId)}/seal`, undefined, { filename, content_b64, ...reauth }),
+};
+
+const terminalPath = (id: string) => `/terminals/${encodeURIComponent(id)}`;
+
+/** Multi-terminal account management: the same accounts and credentials, bound per terminal. Never trading. */
+export const terminalAccounts = {
+  assign: (terminalId: string, reauth: Reauth, accountId: string, reason: string) =>
+    request<{ terminal_id: string; account_id: string }>("POST", `${terminalPath(terminalId)}/account`, undefined, { account_id: accountId, reason, ...reauth }),
+  connect: (terminalId: string, reauth: Reauth) =>
+    request<{ state: string; detail: string; account_kind: string | null }>("POST", `${terminalPath(terminalId)}/connect`, undefined, reauth),
+  disconnect: (terminalId: string, reason: string) =>
+    request<{ terminal_id: string; unbound: string | null }>("POST", `${terminalPath(terminalId)}/disconnect`, undefined, { reason }),
 };

@@ -9,12 +9,18 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi import Path as PathParam
 from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from maq_api import terminals
+from maq_api.routes.config_center import Reauth, _reauth
 from maq_api.routes.deps import Ctx, Db
+from maq_api.security.auth import AuthError
+from maq_api.security.envelope import CredentialError
+from maq_api.services.ai_accounts import ConfigError
 
 router = APIRouter(tags=["terminals"])
 
@@ -44,4 +50,87 @@ def get_terminal(db: Db, ctx: Ctx, response: Response, terminal_id: TERMINAL_ID)
     )
     if data is None:
         raise HTTPException(404, detail="terminal not found")
+    accounts = getattr(ctx, "terminal_accounts", None)
+    data["account_management"] = accounts.management(terminal_id) if accounts is not None else None
     return jsonable_encoder(data)
+
+
+# ---------------------------------------------------------------------------- per-terminal account management
+class AssignBody(Reauth):
+    account_id: str = Field(min_length=1, max_length=64)
+    reason: str = Field(min_length=3, max_length=200)
+
+
+class ReasonBody(BaseModel):
+    reason: str = Field(min_length=3, max_length=200)
+
+
+def _refused(error: AuthError | ConfigError | CredentialError) -> JSONResponse:
+    from maq_api.routes.mt5_accounts import _refused as refused
+
+    return refused(error)
+
+
+def _allowed(ctx: Ctx) -> frozenset[str]:
+    return frozenset(ctx.settings.mt5_demo_servers)
+
+
+@router.post("/terminals/{terminal_id}/account")
+def assign_account(
+    terminal_id: TERMINAL_ID, body: AssignBody, request: Request, ctx: Ctx
+) -> JSONResponse:
+    """Bind a stored DEMO account to a further terminal (reauth; audited). Primary uses activation."""
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            result = ctx.terminal_accounts.assign(db, operator.id, terminal_id, body.account_id, body.reason,
+                                                  _allowed(ctx))  # fmt: skip
+        except (AuthError, ConfigError) as error:
+            db.rollback()
+            return _refused(error)
+    ctx.bump()
+    return JSONResponse(jsonable_encoder(result))
+
+
+@router.post("/terminals/{terminal_id}/connect")
+def connect_terminal(
+    terminal_id: TERMINAL_ID, body: Reauth, request: Request, ctx: Ctx
+) -> JSONResponse:
+    """Log this terminal into its bound account through ITS OWN gateway (reauth). Never a trading permission."""
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+        except AuthError as error:
+            return _refused(error)
+    store = ctx.auth.store()
+    if store is None:
+        return JSONResponse({"error": "credential_store_unavailable", "field": None,
+                             "message": "the credential store is not available"}, 503)  # fmt: skip
+    try:
+        account_id, outcome = ctx.terminal_accounts.connect(ctx.database, store, operator.id, terminal_id,
+                                                            _allowed(ctx))  # fmt: skip
+    except (ConfigError, CredentialError) as error:
+        return _refused(error)
+    finally:
+        ctx.bump()
+    status = {"connected": 200, "rejected": 409, "failed": 502, "unavailable": 503,
+              "refused": 409, "busy": 409}[outcome.state]  # fmt: skip
+    return JSONResponse({"terminal_id": terminal_id, "account_id": account_id, "state": outcome.state,
+                         "detail": outcome.detail, "account_kind": outcome.account_kind,
+                         "trading": "unchanged: connection never authorizes trading"}, status)  # fmt: skip
+
+
+@router.post("/terminals/{terminal_id}/disconnect")
+def disconnect_terminal(
+    terminal_id: TERMINAL_ID, body: ReasonBody, request: Request, ctx: Ctx
+) -> JSONResponse:
+    """End the terminal's account binding (risk-reducing: session + CSRF, no reauth). Its data becomes unverified."""
+    actor = getattr(request.state, "operator_id", None)
+    with ctx.database.session() as db:
+        try:
+            result = ctx.terminal_accounts.disconnect(db, actor, terminal_id, body.reason)
+        except ConfigError as error:
+            db.rollback()
+            return _refused(error)
+    ctx.bump()
+    return JSONResponse(result)

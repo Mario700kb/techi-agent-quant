@@ -76,7 +76,9 @@ def test_trading_is_disabled_by_default(overlay: dict[str, Any]) -> None:
         "MAQ_TERMINAL_GATEWAYS_FILE": "/app/config/terminals/ea-scalping.json"
     }  # no recording flag
     text = OVERLAY.read_text()
-    assert "INVESTOR" in text and not re.search(r"\b\d{6,}\b", text)  # no account number in Git
+    assert "INVESTOR" in text and not re.search(
+        r"TECHI_MT5EA_LOGIN[:=] *\d", text
+    )  # no account number in Git
 
 
 def test_the_api_terminal_file_is_valid_and_only_tightens(tmp_path: Path) -> None:

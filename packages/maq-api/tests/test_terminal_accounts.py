@@ -1,0 +1,192 @@
+"""Multi-terminal account management through the existing MT5 account workflow (SYNTHETIC accounts only).
+
+Two real gateway apps run in process: primary and ea-scalping, each with its own simulated terminal and admin token.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+from collections.abc import Iterator
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from maq_api.db.models import BrokerAccount, Credential, TerminalAccountBinding, TradingTerminal
+from maq_api.services.mt5_accounts import GatewayAdmin
+from maq_api.services.terminal_accounts import TerminalAccounts
+from maq_api.terminal_gateways import TerminalGatewayConfig
+from maq_brokers.mt5 import Mt5Broker
+from maq_core.clock import ManualClock
+from maq_mt5_gateway.app import create_app as create_gateway
+from tests.fakes import mt5 as c
+from tests.fakes.mt5_server import SimulatedTerminal
+
+from .test_mt5_accounts import API, DEMO_PASS, OTHER_PASS, SERVERS, T0, add, api, gateway, reauth  # noqa: F401
+
+EA = "ea-scalping"
+EA_TOKEN, EA_ADMIN = "e" * 32, "f" * 32
+INVESTOR_PASS = "synthetic-investor-pass"
+
+
+def forwarder(gw: TestClient) -> httpx.MockTransport:
+    def forward(request: httpx.Request) -> httpx.Response:
+        answer = gw.request(
+            request.method, request.url.path, headers=dict(request.headers), content=request.content
+        )
+        return httpx.Response(answer.status_code, content=answer.content,
+                              headers={"content-type": answer.headers.get("content-type", "")})  # fmt: skip
+
+    return httpx.MockTransport(forward)
+
+
+@pytest.fixture
+def ea_gateway() -> Iterator[tuple[SimulatedTerminal, TestClient]]:
+    sim = SimulatedTerminal(now=T0)
+    sim.add_symbol("XAUUSD", bid=2650.1, ask=2650.4)
+    sim.account = {
+        **sim.account,
+        "trade_mode": c.ACCOUNT_TRADE_MODE_DEMO,
+        "login": 60000006,
+        "server": "Mq-Demo",
+    }
+    sim.add_account(60000006, "ea-boot-pass", "Mq-Demo")
+    sim.add_account(30000003, INVESTOR_PASS, "Mq-Demo")
+    broker = Mt5Broker(sim, clock=ManualClock(T0))
+    asyncio.run(broker.connect())
+    app = create_gateway(broker, token=EA_TOKEN, admin_token=EA_ADMIN, demo_servers=SERVERS,
+                         bootstrap_account=(60000006, "ea-boot-pass", "Mq-Demo"))  # fmt: skip
+    with TestClient(app, base_url="http://gw-ea") as client:
+        yield sim, client
+
+
+@pytest.fixture
+def multi(api: TestClient, ea_gateway: tuple[SimulatedTerminal, TestClient]) -> TestClient:  # noqa: F811
+    _, gw = ea_gateway
+    context = api.app.state.context  # type: ignore[attr-defined]
+    with context.database.session() as db:
+        db.add(
+            TradingTerminal(
+                id=EA, role="ea_scalping", label="EA (test)", environment="demo", installed=True
+            )
+        )
+    config = TerminalGatewayConfig(EA, "http://gw-ea", EA_TOKEN, admin_token=EA_ADMIN)
+    admin = GatewayAdmin(
+        url="http://gw-ea", admin_token=EA_ADMIN, read_token=EA_TOKEN, transport=forwarder(gw)
+    )
+    context.terminal_accounts = TerminalAccounts({EA: config}, {EA: admin}, {EA: threading.Lock()})
+    return api
+
+
+def terminal(client: TestClient, action: str, body: dict[str, Any]) -> httpx.Response:
+    return client.post(f"/api/v1/terminals/{EA}/{action}", json=body)
+
+
+def test_investor_password_is_marked_rotatable_and_never_returned(multi: TestClient) -> None:
+    created = multi.post(API, json={"label": "EA demo", "server": "Mq-Demo", "login": "30000003",
+                                    "account_password": INVESTOR_PASS, "investor": True, **reauth(multi)})  # fmt: skip
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["password"]["mode"] == "investor" and body["terminal"] is None
+    rotated = multi.put(f"{API}/{body['id']}/password", json={"account_password": OTHER_PASS, "investor": False,
+                                                              **reauth(multi)})  # fmt: skip
+    assert rotated.status_code == 200 and rotated.json()["password"]["mode"] == "master"
+    for text in (created.text, rotated.text, multi.get(API).text):
+        assert INVESTOR_PASS not in text and OTHER_PASS not in text
+    with multi.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        kinds = sorted(
+            r.kind
+            for r in db.scalars(select(Credential).where(Credential.owner_type == "broker_account"))
+        )
+        assert kinds == [
+            "mt5_investor_password",
+            "mt5_password",
+        ]  # the old one kept (deleted_at), never edited
+
+
+def test_a_terminal_account_is_bound_and_logged_in_only_through_its_own_gateway(
+    multi: TestClient,
+    gateway: tuple[SimulatedTerminal, TestClient],  # noqa: F811
+    ea_gateway: tuple[SimulatedTerminal, TestClient],
+) -> None:
+    primary_sim, _ = gateway
+    ea_sim, _ = ea_gateway
+    account = multi.post(API, json={"label": "EA demo", "server": "Mq-Demo", "login": "30000003",
+                                    "account_password": INVESTOR_PASS, "investor": True, **reauth(multi)}).json()  # fmt: skip
+    assert terminal(multi, "connect", reauth(multi)).json()["error"] == "account_not_bound"
+    bound = terminal(
+        multi, "account", {"account_id": account["id"], "reason": "D-1 ea account", **reauth(multi)}
+    )
+    assert bound.status_code == 200, bound.text
+    assert (
+        next(a for a in multi.get(API).json()["accounts"] if a["id"] == account["id"])["terminal"]
+        == EA
+    )
+    # primary's activation refuses an account bound to another terminal: its password never reaches primary
+    refused = multi.post(f"{API}/{account['id']}/activate", json=reauth(multi))
+    assert refused.status_code == 409 and refused.json()["error"] == "account_bound_elsewhere"
+    connected = terminal(multi, "connect", reauth(multi))
+    assert connected.status_code == 200, connected.text
+    assert (
+        connected.json()["state"] == "connected"
+        and "never authorizes trading" in connected.json()["trading"]
+    )
+    assert ea_sim.account["login"] == 30000003  # the ea terminal switched
+    assert primary_sim.account["login"] == 10000001  # primary untouched
+    with multi.app.state.context.database.session() as db:  # type: ignore[attr-defined]
+        row = db.get(BrokerAccount, account["id"])
+        assert (
+            row.is_active is False and row.status == "connected"
+        )  # never primary's active account
+    detail = multi.get(f"/api/v1/terminals/{EA}").json()
+    assert (
+        detail["account_management"]["mode"] == "binding"
+        and detail["account_management"]["admin_route"] is True
+    )
+    assert not any(
+        detail["permissions"]["effective"].values()
+    )  # connection is not a trading permission
+    gone = terminal(multi, "disconnect", {"reason": "rotate the account"})
+    assert gone.status_code == 200 and gone.json()["unbound"] == account["id"]
+    assert terminal(multi, "connect", reauth(multi)).json()["error"] == "account_not_bound"
+
+
+def test_cross_terminal_real_and_primary_refusals(multi: TestClient) -> None:
+    primary = add(multi).json()  # 20000002, activated on primary below
+    assert multi.post(f"{API}/{primary['id']}/activate", json=reauth(multi)).status_code == 200
+    shared = terminal(
+        multi, "account", {"account_id": primary["id"], "reason": "share it", **reauth(multi)}
+    )
+    assert shared.status_code == 409 and shared.json()["error"] == "account_active_on_primary"
+    real = multi.post(API, json={"label": "Real", "server": "Real-Srv", "login": "40000004",
+                                 "account_password": DEMO_PASS, **reauth(multi)})  # fmt: skip
+    assert real.status_code in (409, 422)  # the server is not on the DEMO allowlist: never stored
+    to_primary = multi.post("/api/v1/terminals/primary/account",
+                            json={"account_id": primary["id"], "reason": "x" * 5, **reauth(multi)})  # fmt: skip
+    assert to_primary.status_code == 409 and to_primary.json()["error"] == "primary_uses_activation"
+
+
+def test_without_an_admin_route_or_reauth_nothing_logs_in(multi: TestClient) -> None:
+    context = multi.app.state.context  # type: ignore[attr-defined]
+    account = multi.post(API, json={"label": "EA demo", "server": "Mq-Demo", "login": "30000003",
+                                    "account_password": INVESTOR_PASS, "investor": True, **reauth(multi)}).json()  # fmt: skip
+    assert (
+        terminal(
+            multi, "account", {"account_id": account["id"], "reason": "bind", **reauth(multi)}
+        ).status_code
+        == 200
+    )
+    context.terminal_accounts.admins[EA] = GatewayAdmin(
+        url="http://gw-ea", admin_token=None, read_token=EA_TOKEN
+    )
+    no_admin = terminal(multi, "connect", reauth(multi))
+    assert no_admin.status_code == 409 and no_admin.json()["error"] == "gateway_admin_unavailable"
+    with context.database.session() as db:
+        assert db.scalars(
+            select(TerminalAccountBinding).where(TerminalAccountBinding.unbound_at.is_(None))
+        ).one()
+    wrong = terminal(multi, "connect", {"password": "wrong-password-xx", "code": "000000"})
+    assert wrong.status_code in (401, 403)

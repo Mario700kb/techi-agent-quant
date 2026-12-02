@@ -1039,7 +1039,9 @@ export interface Mt5AccountView {
   server: string;
   login_masked: string | null;
   is_active: boolean;
-  password: { fingerprint: string; created_at: string | null } | null;
+  password: { fingerprint: string; created_at: string | null; mode?: "master" | "investor" } | null;
+  /** Multi-terminal: the terminal this account is bound to (null: none). */
+  terminal?: string | null;
   status: "untested" | "connected" | "failed" | "rejected";
   status_detail: string | null;
   account_kind: string | null;
@@ -2685,6 +2687,7 @@ export interface TerminalDetail extends TerminalView {
     current_settings: Record<string, { source: string; default_risk_per_trade: number; max_risk_per_trade?: number; note: string }>;
   };
   reconciliation?: TerminalReconciliation;
+  account_management?: { mode: "activation" | "binding"; admin_route: boolean | null; gateway_configured?: boolean; note: string | null } | null;
   execution: string;
 }
 

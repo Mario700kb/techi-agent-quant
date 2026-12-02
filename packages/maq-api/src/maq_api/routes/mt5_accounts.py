@@ -36,6 +36,7 @@ class AccountCreate(Reauth):
     server: str = Field(min_length=1, max_length=128)
     login: str = Field(min_length=1, max_length=20)
     account_password: SecretStr = Field(min_length=1, max_length=128)
+    investor: bool = False  # True: the investor (read-only) password
 
 
 class AccountUpdate(Reauth):
@@ -47,6 +48,7 @@ class AccountUpdate(Reauth):
 
 class PasswordBody(Reauth):
     account_password: SecretStr = Field(min_length=1, max_length=128)
+    investor: bool = False  # True: the investor (read-only) password
 
 
 Refusal = AuthError | ConfigError | CredentialError
@@ -104,7 +106,7 @@ def create_account(body: AccountCreate, request: Request, ctx: Ctx) -> JSONRespo
             account = mt5_accounts.create(
                 db, operator.id, _store(ctx), label=body.label, server=body.server,
                 login=body.login, password=body.account_password.get_secret_value(),
-                allowed=_allowed(ctx),
+                allowed=_allowed(ctx), investor=body.investor,
             )  # fmt: skip
             account_id = account.id
         except (AuthError, ConfigError) as error:
@@ -141,7 +143,7 @@ def set_password(account_id: str, body: PasswordBody, request: Request, ctx: Ctx
         try:
             operator = _reauth(ctx, request, db, body)
             mt5_accounts.set_password(db, operator.id, _store(ctx), account_id,
-                                      body.account_password.get_secret_value())  # fmt: skip
+                                      body.account_password.get_secret_value(), investor=body.investor)  # fmt: skip
         except (AuthError, ConfigError, CredentialError) as error:
             refused = error  # set_password seals before it changes anything
     if refused is not None:

@@ -90,7 +90,10 @@ def bind_account(session: Session, terminal_id: str, account_id: str, *, actor: 
     account = session.get(BrokerAccount, account_id)
     if account is None or account.deleted_at is not None:
         raise LedgerRefused("unknown_account", account_id)
-    if account.account_kind != "demo":
+    if account.account_kind not in (
+        None,
+        "demo",
+    ):  # unknown until the first login; identity needs a live DEMO
         raise LedgerRefused("real_prohibited", "only DEMO accounts are bound")
     if len(reason.strip()) < 3:
         raise LedgerRefused("reason_required")
@@ -127,6 +130,32 @@ def bind_account(session: Session, terminal_id: str, account_id: str, *, actor: 
             "binding_conflict", "a concurrent binding holds the terminal or the account"
         ) from error
     return row
+
+
+def unbind_account(
+    session: Session,
+    terminal_id: str,
+    *,
+    actor: str | None,
+    reason: str,
+    now: datetime | None = None,
+) -> TerminalAccountBinding | None:
+    """Close the terminal's live binding (audited); None when nothing was bound. The terminal's data is then
+    unverified (fail closed) until a new binding exists. The terminal itself is not logged out."""
+    at = _now(now)
+    if len(reason.strip()) < 3:
+        raise LedgerRefused("reason_required")
+    current = live_binding(session, terminal_id)
+    if current is None:
+        return None
+    if _aware(current.bound_at) >= at:
+        raise LedgerRefused("binding_too_soon", "the binding cannot end before it starts")
+    current.unbound_at = at
+    session.flush()
+    audit.append(session, action="terminal.unbind_account", target_type="terminal", target_id=terminal_id,
+                 summary=f"terminal {terminal_id} unbound from account {current.account_id}", actor=actor,
+                 details={"account_id": current.account_id, "reason": reason})  # fmt: skip
+    return current
 
 
 def _position_rows(positions: Sequence[Any]) -> list[dict[str, Any]]:

@@ -34,7 +34,8 @@ TERMINAL_ID: Final = re.compile(r"^[a-z0-9][a-z0-9-]{1,31}$")
 #: Restrictions only ever TIGHTEN; there is no key that loosens.
 RESTRICTIONS: Final = frozenset({"halt_new", "read_only", "no_ea", "no_strategy_router"})
 ENTRY_KEYS: Final = frozenset({"terminal_id", "url", "token_file", "ca_bundle", "timeout_seconds",
-                               "heartbeat_max_age_seconds", "kill_switch_file", "restrictions"})  # fmt: skip
+                               "heartbeat_max_age_seconds", "kill_switch_file", "restrictions",
+                               "admin_token_file"})  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,8 @@ class TerminalGatewayConfig:
     kill_switch_file: str | None = None
     restrictions: frozenset[str] = frozenset()
     source: str = "file"  # "settings" for primary
+    #: The gateway ADMIN token (account login from the dashboard). None: no account management for this terminal.
+    admin_token: str | None = field(default=None, repr=False)
 
     @property
     def verify(self) -> bool | str:
@@ -58,6 +61,7 @@ class TerminalGatewayConfig:
         return {"terminal_id": self.terminal_id, "source": self.source, "url_transport": check_gateway_url(self.url).transport,
                 "heartbeat_max_age_seconds": self.heartbeat_max_age_seconds,
                 "kill_switch_configured": self.kill_switch_file is not None,
+                "account_management": self.admin_token is not None,
                 "restrictions": sorted(self.restrictions)}  # fmt: skip
 
 
@@ -71,7 +75,8 @@ def load(settings: ApiSettings) -> dict[str, TerminalGatewayConfig]:
     if settings.gateway_url and settings.gateway_token:
         out[PRIMARY] = TerminalGatewayConfig(PRIMARY, settings.gateway_url, settings.gateway_token,
                                              settings.gateway_ca_bundle, float(settings.gateway_timeout_seconds),
-                                             _heartbeat_default(settings), None, frozenset(), "settings")  # fmt: skip
+                                             _heartbeat_default(settings), None, frozenset(), "settings",
+                                             settings.gateway_admin_token)  # fmt: skip
     if not settings.terminal_gateways_file:
         return out
     name = "MAQ_TERMINAL_GATEWAYS_FILE"
@@ -97,12 +102,14 @@ def load(settings: ApiSettings) -> dict[str, TerminalGatewayConfig]:
             raise SettingsError(
                 f"{name}: {config.terminal_id}: its URL is used by another terminal"
             )
-        if config.token in forbidden:
+        if config.token in forbidden or (
+            config.admin_token is not None and config.admin_token in forbidden
+        ):
             raise SettingsError(
                 f"{name}: {config.terminal_id}: its token is used by another terminal or route"
             )
         urls.add(config.url.rstrip("/"))
-        forbidden.add(config.token)
+        forbidden.update(t for t in (config.token, config.admin_token) if t)
         out[config.terminal_id] = config
     return out
 
@@ -146,8 +153,17 @@ def _entry(entry: Any, settings: ApiSettings, name: str) -> TerminalGatewayConfi
     for key in ("ca_bundle", "kill_switch_file"):
         if entry.get(key) is not None and not isinstance(entry[key], str):
             raise SettingsError(f"{name}: {terminal_id}: {key} must be a path")
+    admin_token = None
+    if entry.get("admin_token_file") is not None:
+        if not isinstance(entry["admin_token_file"], str):
+            raise SettingsError(f"{name}: {terminal_id}: admin_token_file must be a path")
+        admin_token = read_secret_file(entry["admin_token_file"], f"{name}:{terminal_id}:admin")
+        if len(admin_token) < 16 or admin_token == token:
+            raise SettingsError(
+                f"{name}: {terminal_id}: the admin token needs >= 16 characters, not the read token"
+            )
     return TerminalGatewayConfig(terminal_id, str(url), token, entry.get("ca_bundle"), float(timeout), heartbeat,
-                                 entry.get("kill_switch_file"), frozenset(restrictions), "file")  # fmt: skip
+                                 entry.get("kill_switch_file"), frozenset(restrictions), "file", admin_token)  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- permissions

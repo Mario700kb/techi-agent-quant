@@ -139,9 +139,10 @@ function AddAccountForm({ ask, first }: { ask: Ask; first: boolean }) {
   const [server, setServer] = useState("MetaQuotes-Demo");
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
+  const [investor, setInvestor] = useState(false);
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const body = { label: label.trim(), server: server.trim(), login: login.trim(), account_password: password };
+    const body = { label: label.trim(), server: server.trim(), login: login.trim(), account_password: password, investor };
     ask({
       title: "Store MT5 DEMO account",
       detail: t("The password is encrypted on the server. The account is stored inactive; activate it to log the terminal in."),
@@ -170,6 +171,10 @@ function AddAccountForm({ ask, first }: { ask: Ask; first: boolean }) {
           <input type="password" className={FIELD} required autoComplete="new-password" maxLength={128} value={password}
             onChange={(e) => setPassword(e.target.value)} />
         </label>
+        <label className="flex items-center gap-2 text-xs text-ink-3 sm:col-span-2">
+          <input type="checkbox" checked={investor} onChange={(e) => setInvestor(e.target.checked)} />
+          <T>This is the investor (read-only) password: the terminal can read the account but never trade</T>
+        </label>
         <div className="sm:col-span-2">
           <Button type="submit" tone="primary" disabled={!label.trim() || !server.trim() || !login.trim() || !password}><T>Store account</T></Button>
         </div>
@@ -184,6 +189,7 @@ function AccountCard({ account, ask, gatewayAdmin, busy }: { account: Mt5Account
   const client = useQueryClient();
   const [label, setLabel] = useState(account.label);
   const [newPassword, setNewPassword] = useState<string | null>(null);
+  const [newInvestor, setNewInvestor] = useState(account.password?.mode === "investor");
   useEffect(() => setLabel(account.label), [account.version, account.label]);
   // "Connected" describes the terminal only for the active account; for the others it is the
   // result of their last login.
@@ -209,8 +215,9 @@ function AccountCard({ account, ask, gatewayAdmin, busy }: { account: Mt5Account
           ["Trade server", <span key="s" className="font-mono text-xs">{account.server}</span>],
           ["Login", <span key="l" className="font-mono text-xs">{account.login_masked}</span>],
           ["Password", account.password
-            ? <span key="p" className="font-mono text-xs text-ink-3">{t("stored ({fingerprint})", { fingerprint: account.password.fingerprint })}</span>
+            ? <span key="p" className="font-mono text-xs text-ink-3">{t("stored ({fingerprint})", { fingerprint: account.password.fingerprint })}{account.password.mode === "investor" ? ` · ${t("investor (read-only)")}` : ""}</span>
             : <Badge key="p" tone="warn"><T>MISSING</T></Badge>],
+          ["Terminal", account.terminal ? <span key="tm" className="font-mono text-xs">{account.terminal}</span> : (account.is_active ? "primary" : t("none"))],
           ["Last login", account.last_checked_at
             ? <span key="c" className="text-xs">{account.status_detail ? st(account.status_detail) : account.status} · <Timestamp iso={account.last_checked_at} /></span>
             : t("never")],
@@ -232,12 +239,15 @@ function AccountCard({ account, ask, gatewayAdmin, busy }: { account: Mt5Account
           ask({
             title: t("Replace the password of {label}", { label: account.label }), confirmLabel: "Replace password",
             detail: t("Use this after you changed the password at the broker. Activate again to log in with it."),
-            run: (r) => mt5Config.setPassword(account.id, r, value), done: () => setNewPassword(null),
+            run: (r) => mt5Config.setPassword(account.id, r, value, newInvestor), done: () => setNewPassword(null),
           });
         }}>
           <label className="min-w-0 flex-1 text-xs text-ink-3"><T>New password</T>
             <input type="password" className={FIELD} autoComplete="new-password" maxLength={128} value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)} />
+          </label>
+          <label className="flex items-center gap-1 text-xs text-ink-3">
+            <input type="checkbox" checked={newInvestor} onChange={(e) => setNewInvestor(e.target.checked)} /><T>investor (read-only)</T>
           </label>
           <Button type="submit" tone="primary" disabled={!newPassword}><T>Replace</T></Button>
           <Button onClick={() => setNewPassword(null)}><T>Cancel</T></Button>
@@ -251,8 +261,8 @@ function AccountCard({ account, ask, gatewayAdmin, busy }: { account: Mt5Account
             run: (r) => mt5Config.deactivate(account.id, r),
           })}><T>Stop managing</T></Button>
         ) : (
-          <Button tone="primary" disabled={!gatewayAdmin || !account.password || account.server_allowed === false || busy}
-            title={!gatewayAdmin ? t("The gateway admin route is not configured") : account.server_allowed === false ? t("This server is not on the DEMO server allowlist") : !account.password ? t("Store a password first") : busy ? t("Account switch in progress") : undefined}
+          <Button tone="primary" disabled={!gatewayAdmin || !account.password || account.server_allowed === false || busy || Boolean(account.terminal && account.terminal !== "primary")}
+            title={account.terminal && account.terminal !== "primary" ? t("This account is bound to the terminal {terminal}", { terminal: account.terminal }) : !gatewayAdmin ? t("The gateway admin route is not configured") : account.server_allowed === false ? t("This server is not on the DEMO server allowlist") : !account.password ? t("Store a password first") : busy ? t("Account switch in progress") : undefined}
             onClick={() => ask({
               title: t("Activate {label}", { label: account.label }), confirmLabel: "Log in and activate", danger: true,
               detail: t("The MT5 terminal logs into this account (this can take up to a minute). Only a DEMO account on an allowed server is accepted. If the login fails, the previous DEMO account is restored and checked; if that fails too, market data is held until a DEMO account is verified."),

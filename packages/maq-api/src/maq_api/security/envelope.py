@@ -30,7 +30,16 @@ from maq_api.security.kek import KeyRing, derive
 
 NONCE_BYTES = 12
 KINDS = frozenset(
-    {"totp_secret", "api_key", "api_secret", "token", "password", "ai_api_key", "mt5_password"}
+    {
+        "totp_secret",
+        "api_key",
+        "api_secret",
+        "token",
+        "password",
+        "ai_api_key",
+        "mt5_password",
+        "mt5_investor_password",
+    }  # v03.7.x: an MT5 investor (read-only) password
 )
 OWNER_TYPES = frozenset({"operator", "trading_connection", "ai_account", "broker_account"})
 

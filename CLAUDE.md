@@ -652,6 +652,15 @@ code reads, add it to the schema too.
     - Primary's deals are read only by a deals-only reader, and only while recording is on.
     - Never derive a deal ticket from a position id. Never attribute a strategy except through an active assignment's
       magic number on the same terminal.
+  - Account management per terminal (v03.7.x, development): ONE account system.
+    - `broker_accounts` and the credential store are unchanged. `services.terminal_accounts` adds binding,
+      connect and disconnect per terminal.
+    - Primary keeps its activation and refuses an account bound elsewhere (`account_bound_elsewhere`).
+    - A password is `mt5_password` (master) or `mt5_investor_password` (investor). It is write-only and never
+      returned.
+    - Connect decrypts only the bound account's credential and sends it only to that terminal's own gateway admin
+      route (`admin_token_file` in the terminal gateway file).
+    - Connection never changes a lock or a permission.
   - Second terminal: `compose.onprem.mt5-ea-terminal.yaml` is prepared, not in the stack. Install runbook:
     `deploy/runbooks/ea-scalping-terminal-install.md` (investor password first; credentials as host file secrets only).
     ADR-0022 (Proposed) and OD-37 record the decisions D-1..D-8.
