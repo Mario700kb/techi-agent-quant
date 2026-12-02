@@ -1,0 +1,17 @@
+{
+ "format": "techi-release-candidate/1",
+ "release": "v03.8.0-rc1",
+ "commit": "d0a9fbf",
+ "git_tag": "rc/v03.8.0-rc1",
+ "image": {
+  "api": "sha256:66d7709c4ee7a37006dacbdd1cd5f8d5a54f9ab0cb7801f01995de152e4d1124",
+  "archive_sha256": "e67adba79e4dddb0cab9eeda0536f2744b576cf8b042926e33801acf380ff2ec",
+  "scan": "grype 0 Critical, 82 High (unchanged)"
+ },
+ "unchanged": "schema 0021 (no migration); gateway b455c49a; overlays; host lifecycle; every trading lock; G1-G5 and factory/promotion",
+ "scope": "A5 Research Learning Engine: OD-18 spans + firewall, OD-16 profiles, OD-17 N_raw accounting + experiments, OD-09 validator (dev; compose.research-validator.yaml not installed), lessons, AI agent interfaces (paid off), strategy dossier, Research > Learning; includes v03.7.3-rc3",
+ "affected": "api image only (techi-deploy apply, no --migrate); the validator image is a separate future install (capacity check + authorization)",
+ "validation": "full maq-api suite exit 0; A5 targeted 21 + research/security/pool/contract 254; factory generator/lab/models 126 (recorded campaigns byte-identical); vitest 332; validator container run in dev: reproduced, write-once, network unreachable, read-only, CapEff 0",
+ "rollback": "techi-deploy apply --label v0380-rc1-rollback --api-image sha256:9f2703404cad030d234d44e243948c7a7bfdd7418c9c118246f47c189a7f7ab7 --execute",
+ "deployment": "NOT authorized (separate approval required)"
+}
