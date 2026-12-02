@@ -52,7 +52,8 @@ QUALIFICATION: Final = (
     "diagnostics only: never a qualification, promotion, PAPER or DEMO permission; promotion is decided only by "
     "factory/promotion (approval, gates and the sealed hold-out)"
 )
-_SIDES: Final = {"buy": 1, "long": 1, "sell": -1, "short": -1}
+#: buy/sell (Docker engine), long/short, and the MT5 direction codes 1 / -1 of native tester evidence (IRE-4)
+_SIDES: Final = {"buy": 1, "long": 1, "1": 1, "+1": 1, "sell": -1, "short": -1, "-1": -1}
 _WEEKDAYS: Final = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 
@@ -126,7 +127,7 @@ def _prepare(rows: Iterable[Mapping[str, Any]]) -> list[dict[str, Any]]:
             raise DiagnosticsError(
                 "protected_window", "a trade touches the protected hold-out window"
             )
-        side = _SIDES.get(str(raw.get("side") or "").lower())
+        side = _SIDES.get(str(raw.get("side") or "").strip().lower())
         net, gross = _num(raw.get("net")), _num(raw.get("gross"))
         if side is None or net is None or gross is None:
             raise DiagnosticsError(

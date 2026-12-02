@@ -220,3 +220,15 @@ def test_a_hypothesis_holds_no_secret_and_no_unknown_field(lab: TestClient) -> N
     bad_source.pop("api_key")
     response = lab.post(f"{API}/hypotheses", json={**bad_source, **reauth(lab)})
     assert response.status_code == 422 and response.json()["field"] == "source"
+
+
+def test_native_tester_evidence_with_mt5_direction_codes_is_diagnosed() -> None:
+    """Production 2026-12-02 (v03.8.0-rc1 acceptance): native evidence stores the side as 1 / -1 and was refused."""
+    native = [
+        {**trade(1), "side": "1", "entry_time": "2025-07-02T08:22:00Z", "exit_time": "2025-07-02T08:24:08Z", "mfe": "", "mae": ""},
+        {**trade(2, side="sell"), "side": "-1", "entry_time": "2025-07-08T11:37:00Z", "exit_time": "2025-07-08T11:40:14Z",
+         "mfe": "", "mae": ""},
+    ]  # fmt: skip
+    d = diagnostics.build(record(), rows(native))
+    assert d["summary"]["trades"] == 2 and set(d["sides"]) == {"buy", "sell"}
+    assert d["excursions"] is None and "excursions" in d["unavailable"]
