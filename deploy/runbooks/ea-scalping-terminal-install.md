@@ -60,16 +60,22 @@ sudo chmod 0400 $S/techi_gateway_token_mt5ea $S/techi_gateway_token_mt5ea_api $S
 sudo stat -c '%n %U %a %s' $S/techi_*mt5ea*                                            # sizes only; never cat
 ```
 
-**TLS certificate:** create a key and CSR with SAN `DNS:mt5-ea` and sign it with the existing techi gateway CA, by
-the same procedure as `techi_mt5_tls_cert`. The CA key stays where the operator keeps it.
+**TLS certificate:** the terminal has a CA of its OWN (never the primary CA). Issue it with
+`deploy/host/techi-terminal-tls`, which uses the primary's profile: the CA has a critical `keyUsage` (Certificate Sign,
+CRL Sign) and `pathlen:0`; the server certificate has a critical `basicConstraints` and `keyUsage`. Python 3.13 refuses
+a CA without `keyUsage` ("CA cert does not include key usage extension"; production 2026-12-02). The CA key is shredded
+right after signing.
 
 ```bash
-sudo openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=mt5-ea \
-  -addext subjectAltName=DNS:mt5-ea -keyout $S/techi_mt5ea_tls_key -out /tmp/mt5-ea.csr
-# sign /tmp/mt5-ea.csr with the techi CA -> $S/techi_mt5ea_tls_cert (825 days at most), then:
-sudo chown 10004:10004 $S/techi_mt5ea_tls_key $S/techi_mt5ea_tls_cert && sudo chmod 0400 $S/techi_mt5ea_tls_key $S/techi_mt5ea_tls_cert
-sudo shred -u /tmp/mt5-ea.csr
+W=$(sudo mktemp -d); sudo sh deploy/host/techi-terminal-tls mt5-ea 172.31.253.10 $W
+sudo install -o 10004 -g 10004 -m 0400 $W/tls.key $S/techi_mt5ea_tls_key
+sudo install -o 10004 -g 10004 -m 0400 $W/tls.pem $S/techi_mt5ea_tls_cert
+sudo install -o 10001 -g 10001 -m 0400 $W/ca.pem  $S/techi_mt5ea_ca
+sudo shred -u $W/tls.key && sudo rm -rf $W
 ```
+
+To replace the files of a running stack, write them IN PLACE (`sudo sh -c "cat new > $S/<file>"`). Compose file secrets
+are bind mounts, and a new inode would stay invisible to a running container.
 
 ## 3. Host configuration (host-only lines; previous file kept)
 

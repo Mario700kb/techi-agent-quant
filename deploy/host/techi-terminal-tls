@@ -1,0 +1,41 @@
+#!/bin/sh
+# Issue a further MT5 terminal's gateway CA + server certificate with the primary's profile.
+# Python 3.13 verifies strictly (VERIFY_X509_STRICT): a CA without a critical keyUsage is refused
+# ("CA cert does not include key usage extension"; ea-scalping, production 2026-12-02).
+# Usage: techi-terminal-tls <dns-name> <ip> <out-dir>  ->  <out-dir>/ca.pem, tls.pem, tls.key
+# The CA key never leaves a temporary directory and is shredded after signing: a renewal issues a new CA.
+set -eu
+[ $# -eq 3 ] || { echo "usage: $0 <dns-name> <ip> <out-dir>" >&2; exit 2; }
+NAME="$1"; IP="$2"; O="$3"
+printf %s "$NAME" | grep -qx '[a-z0-9][a-z0-9-]\{0,62\}' || { echo "bad dns name" >&2; exit 2; }
+printf %s "$IP" | grep -qx '[0-9]\{1,3\}\(\.[0-9]\{1,3\}\)\{3\}' || { echo "bad ip" >&2; exit 2; }
+umask 077; W=$(mktemp -d); trap 'for f in "$W"/*; do [ -e "$f" ] && { shred -u "$f" 2>/dev/null || rm -f "$f"; }; done; rmdir "$W"' EXIT
+cat > "$W/ca.cnf" <<X
+[req]
+distinguished_name = dn
+prompt = no
+x509_extensions = v3_ca
+[dn]
+CN = TECHI MT5 $NAME internal CA
+[v3_ca]
+basicConstraints = critical, CA:TRUE, pathlen:0
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always
+X
+cat > "$W/leaf.cnf" <<X
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:$NAME, IP:$IP
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+X
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$W/ca.key" 2>/dev/null
+openssl req -new -x509 -key "$W/ca.key" -days 1095 -sha256 -config "$W/ca.cnf" -out "$O/ca.pem"
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$O/tls.key" 2>/dev/null
+openssl req -new -key "$O/tls.key" -subj "/CN=$NAME" -out "$W/leaf.csr"
+openssl x509 -req -in "$W/leaf.csr" -CA "$O/ca.pem" -CAkey "$W/ca.key" -CAserial "$W/ca.srl" -CAcreateserial \
+  -days 730 -sha256 -extfile "$W/leaf.cnf" -out "$O/tls.pem" 2>/dev/null
+openssl verify -x509_strict -CAfile "$O/ca.pem" "$O/tls.pem" >/dev/null
+echo "issued: $O/ca.pem $O/tls.pem $O/tls.key (strict chain verified)"
