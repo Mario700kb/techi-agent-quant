@@ -32,5 +32,40 @@
     "11:23:31": "a second click was rate limited and overwrote the result (UI looked failed)",
     "fix": "commit 9cd9b37: once authorized, one MetaTrader5.initialize(login, password, server) inside the same first-login container saves the login (as on primary); rate refusals keep the last result; host script installed (sha e9c31295)",
     "next": "the operator clicks Reconnect to ea-scalping once more"
+  },
+  "root_cause_fix_2026_12_02": {
+    "authorization": "operator, 2026-12-02: install dd8ea75 host script, write [Common] Login/Server, one startup + one restart (max 2 automatic investor authentications)",
+    "root_cause": "MT5 auto-connects at start only to [Common] Login/Server of common.ini, written on a graceful exit; containerized exits are abrupt, so ea-scalping started logged out (no IPC, gateway down, dashboard 'never logged in')",
+    "applied_utc": "2026-12-02T12:10:09Z",
+    "backup": "/var/backups/techi/ea-common-20261202T121009Z (common.ini a3fc09b028155a6b, host script e9c312954843fd61)",
+    "host_script": {
+      "commit": "dd8ea75",
+      "sha256": "46e34a33fc7caeb21295e47fde86d1ab1a7f23b8b3fdd7a674821451afbc839b",
+      "verified": "full sha256 before and after install"
+    },
+    "common_ini": {
+      "before": "a3fc09b028155a6b",
+      "after": "a4f2355dfca67c1d",
+      "owner_mode": "10004:10004 644 (kept)",
+      "encoding": "UTF-16LE BOM + CRLF kept",
+      "unrelated_lines": "12 unchanged",
+      "written_while_stopped": true
+    },
+    "startup_1": {
+      "at": "2026-12-02T12:10:10Z",
+      "result": "FAILED (no authentication attempt)",
+      "evidence": "main window titled with the bound account on ICMarketsSC-Demo (Login/Server read), but a modal 'Login' dialog asks for the password; journal has no Network line after 12:10; health unhealthy",
+      "failing_boundary": "password persistence: the first login (start config) never asked MT5 to keep the password (KeepPrivate missing)"
+    },
+    "restart": "NOT performed (startup 1 failed)",
+    "authentications_used": 0,
+    "rollback": "not applied: the state is harmless (no network attempt) and Login/Server is part of the permanent fix; documented rollback = restore the backup and stop mt5-ea",
+    "follow_up": {
+      "commit": "2a5a2c2",
+      "sha256": "05897de360bb888add652613d25fb240b3cad4b9715934c0f141612e0b296d34",
+      "change": "KeepPrivate=1 in the temporary first-login.ini",
+      "status": "prepared, needs operator authorization and one new first login"
+    },
+    "primary": "unchanged (container 598871e9e676 started 2026-11-26T09:24:03Z, b455c49a; common.ini 90b7b8dd526e1348)"
   }
 }
