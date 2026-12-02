@@ -343,12 +343,16 @@ def test_a_verified_terminal_reconciles_its_accounts_last_login(
             return ["primary", EA]
 
         def health(self, terminal_id: str) -> TerminalHealth:
-            assert terminal_id == EA  # primary keeps its activation path: never read here
+            if terminal_id == "primary":  # no active account here: primary's binding is left alone
+                return TerminalHealth("primary", True, "market_monitor", state="disconnected")
             return self.h
 
     stale = TerminalHealth(EA, True, "terminal_monitor", state="connected", last_heartbeat_at=now - timedelta(hours=1),
                            identity=health.identity)  # fmt: skip
-    assert sync_observed_logins(context.database, Monitors(stale), now=now) == {EA: "stale"}
+    assert sync_observed_logins(context.database, Monitors(stale), now=now) == {
+        "primary": "no_active_account",
+        EA: "stale",
+    }
     other = TerminalHealth(EA, True, "terminal_monitor", state="connected", last_heartbeat_at=now,
                            identity={**(health.identity or {}), "login_masked": "*****999"})  # fmt: skip
     assert sync_observed_logins(context.database, Monitors(other), now=now)[EA] != "recorded"
@@ -356,14 +360,17 @@ def test_a_verified_terminal_reconciles_its_accounts_last_login(
         assert (
             db.get(BrokerAccount, account["id"]).status == "untested"
         )  # fail closed: nothing written
-    assert sync_observed_logins(context.database, Monitors(health), now=now) == {EA: "recorded"}
+    assert sync_observed_logins(context.database, Monitors(health), now=now) == {
+        "primary": "no_active_account",
+        EA: "recorded",
+    }
     assert sync_observed_logins(
         context.database, Monitors(health), now=now + timedelta(minutes=1)
-    ) == {EA: "unchanged"}
+    ) == {"primary": "no_active_account", EA: "unchanged"}
     health.last_heartbeat_at = now + timedelta(minutes=6)  # a fresh heartbeat 6 minutes later
     assert sync_observed_logins(
         context.database, Monitors(health), now=now + timedelta(minutes=6)
-    ) == {EA: "refreshed"}
+    ) == {"primary": "no_active_account", EA: "refreshed"}
     view = next(a for a in multi.get(API).json()["accounts"] if a["id"] == account["id"])
     assert (
         view["status"] == "connected" and view["account_kind"] == "demo" and view["last_success_at"]
@@ -371,3 +378,73 @@ def test_a_verified_terminal_reconciles_its_accounts_last_login(
     assert view["status_detail"] == f"logged in on Mq-Demo (terminal {EA})"
     with context.database.session() as db:
         assert db.get(BrokerAccount, account["id"]).broker_company == "Synthetic Broker Ltd"
+
+
+def test_primarys_binding_follows_its_activation_once_observed(
+    multi: TestClient,
+    gateway: tuple[SimulatedTerminal, TestClient],  # noqa: F811
+) -> None:
+    """v03.7.3: primary showed "no account bound" while its active DEMO account was live (operator request)."""
+    from datetime import UTC, datetime, timedelta
+
+    from maq_api import execution_ledger as ledger
+    from maq_api.redaction import mask_login
+    from maq_api.services.terminal_accounts import sync_observed_logins
+    from maq_api.services.terminal_monitor import TerminalHealth
+
+    context = multi.app.state.context  # type: ignore[attr-defined]
+    account = add(multi).json()
+    assert (
+        multi.post(
+            f"{API}/{account['id']}/connect", json={"terminal_id": "primary", **reauth(multi)}
+        ).status_code
+        == 200
+    )
+    now = datetime.now(UTC) + timedelta(minutes=1)
+    seen = {"server": "Mq-Demo", "login_masked": mask_login("20000002"), "account_kind": "demo"}
+
+    class Monitors:
+        def __init__(self, identity: dict[str, str] | None, heartbeat: datetime) -> None:
+            self.h = TerminalHealth("primary", True, "market_monitor", state="connected",
+                                    last_heartbeat_at=heartbeat, identity=identity)  # fmt: skip
+
+        def configured(self) -> list[str]:
+            return ["primary"]
+
+        def health(self, terminal_id: str) -> TerminalHealth:
+            return self.h
+
+    def live() -> str | None:
+        with context.database.session() as db:
+            row = ledger.live_binding(db, "primary")
+            return None if row is None else row.account_id
+
+    # not observed (another account, or a stale heartbeat): nothing is recorded
+    assert sync_observed_logins(
+        context.database, Monitors({**seen, "login_masked": "*****999"}, now), now=now
+    ) == {"primary": "unverified"}
+    assert sync_observed_logins(
+        context.database, Monitors(seen, now - timedelta(hours=1)), now=now
+    ) == {"primary": "unverified"}
+    assert live() is None
+    # observed live: the active account becomes primary's binding, and its status is reconciled like ea's
+    assert sync_observed_logins(context.database, Monitors(seen, now), now=now)["primary"] in (
+        "recorded",
+        "refreshed",
+        "unchanged",  # the activation itself has just recorded a successful login
+    )
+    assert live() == account["id"]
+    view = next(a for a in multi.get(API).json()["accounts"] if a["id"] == account["id"])
+    assert view["terminal"] == "primary" and view["status"] == "connected"
+    detail = multi.get("/api/v1/terminals/primary").json()
+    assert detail["binding"]["account_id"] == account["id"]
+    # the same account on ea-scalping stays refused (one live terminal per account)
+    shared = multi.post(f"{API}/{account['id']}/connect", json={"terminal_id": EA, **reauth(multi)})
+    assert shared.status_code == 409
+    # activation ended: the binding is closed (the terminal itself stays logged in)
+    assert multi.post(f"{API}/{account['id']}/deactivate", json=reauth(multi)).status_code == 200
+    later = now + timedelta(minutes=2)
+    assert sync_observed_logins(context.database, Monitors(seen, later), now=later) == {
+        "primary": "unbound"
+    }
+    assert live() is None

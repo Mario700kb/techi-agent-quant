@@ -222,7 +222,7 @@ function AccountCard({ account, ask, gatewayAdmin, busy, terminal }: { account: 
   const [newInvestor, setNewInvestor] = useState(account.password?.mode === "investor");
   useEffect(() => setLabel(account.label), [account.version, account.label]);
   // v03.7.3: an account bound to a further terminal shows that terminal's live phase (the same query as its card)
-  const further = account.terminal && account.terminal !== "primary" ? account.terminal : null;
+  const further = account.terminal ?? null;  // primary too, once its activation is recorded as its binding
   const bound = useQuery({ ...terminalQuery(further ?? "primary"), enabled: Boolean(further) });
   const phase = further ? bound.data?.connection : undefined;
   const target = useQuery({ ...terminalQuery(terminal), enabled: terminal !== "primary" });
@@ -351,7 +351,7 @@ function TerminalStatus({ terminal, ask }: { terminal: string; ask: Ask }) {
           ? <span key="c" className="flex flex-wrap items-center justify-end gap-2"><Badge tone={PHASE[conn.phase].tone}><T>{PHASE[conn.phase].label}</T></Badge>{conn.detail && conn.phase !== "connected" ? <span className="text-xs text-ink-3">{conn.detail}</span> : null}</span>
           : m ? <Badge key="c" tone={m.state === "connected" ? "ok" : "warn"}>{m.state}</Badge> : "—"],
         ["Heartbeat", m?.heartbeat_age_seconds == null ? t("no heartbeat yet") : t("{age} s ago (limit {max} s)", { age: Math.round(m.heartbeat_age_seconds), max: m.heartbeat_max_age_seconds })],
-        ["Identity", d?.activation
+        ["Identity", d?.activation && !d.binding
           ? <Badge key="i" tone={d.activation.status === "verified" ? "ok" : "warn"}>{d.activation.status === "verified" ? t("active account verified") : d.activation.status}</Badge>
           : d ? <Badge key="i" tone={d.identity.status === "verified" ? "ok" : "warn"}>{d.identity.status}</Badge> : "—"],
         ...(mgmt?.last_login ? [["Last login", `${mgmt.last_login.state}: ${mgmt.last_login.detail}`] as [string, string]] : []),

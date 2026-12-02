@@ -630,7 +630,11 @@ code reads, add it to the schema too.
   - Never write these tables directly, never infer an account, and never route without `terminals.resolve_route`
     (fail closed, no fallback to `primary`). Nothing here reaches a broker.
 - Read side: `terminals.binding()` reads the live binding row only (`legacy_active_account()` is a hint, never a
-  binding). `GET /terminals/{id}` and the page `/terminals` show missing data as unavailable, never as zero.
+  binding).
+  v03.7.3: primary's binding follows its ACTIVATION, recorded by `terminal_accounts.sync_observed_logins` only when
+  its monitor observes exactly the active DEMO account live (closed when no account is active). A verified terminal's
+  bound account gets its status and last login from that sync. A connect, first login or restart while an attempt
+  is in progress is refused (`connection_in_progress`). `GET /terminals/{id}` and the page `/terminals` show missing data as unavailable, never as zero.
 - MT-5 (per-terminal monitoring):
   - `terminal_gateways`: primary keeps `MAQ_GATEWAY_*`. Further terminals come only from
     `MAQ_TERMINAL_GATEWAYS_FILE`: strict, token files only, never a URL or token shared with another terminal.

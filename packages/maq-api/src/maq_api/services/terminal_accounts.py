@@ -222,7 +222,8 @@ def sync_observed_logins(
     The account row is otherwise only written by a gateway-admin login, so a terminal logged in by the host (first
     login, restart) left its account at "not logged in yet / never" while the terminal was verified. Only a verified
     identity (the live binding, a DEMO account, a fresh heartbeat; ``terminals.assess``) counts; anything else changes
-    nothing (fail closed, never a guess). Primary keeps its activation path. Never a lock, permission or order."""
+    nothing (fail closed, never a guess). Primary's binding follows its activation (``_sync_primary_binding``).
+    Never a lock, permission or order."""
     from maq_api.db.models import BrokerAccount
     from maq_api.security import audit
     from maq_api.terminals import assess, binding
@@ -230,9 +231,12 @@ def sync_observed_logins(
     at = now or datetime.now(UTC)
     out: dict[str, str] = {}
     for terminal_id in monitors.configured():
-        if terminal_id == PRIMARY:
-            continue
         with database.session() as db:
+            if terminal_id == PRIMARY:
+                step = _sync_primary_binding(db, monitors.health(PRIMARY), at)
+                if step != "bound_verified":
+                    out[terminal_id] = step
+                    continue
             bound = binding(db, terminal_id)
             health = monitors.health(terminal_id)
             check = assess(bound, installed=bound is not None, health=health, now=at)
@@ -264,6 +268,39 @@ def sync_observed_logins(
                              details={"terminal_id": terminal_id, "server": account.server})  # fmt: skip
             out[terminal_id] = "recorded" if changed else "refreshed"
     return out
+
+
+def _sync_primary_binding(db: Session, health: Any, at: datetime) -> str:
+    """Primary is managed by ACTIVATION: its 0021 binding follows the active DEMO account, recorded only once its
+    monitor OBSERVES exactly that account live (server, masked login, DEMO, fresh heartbeat). Never inferred from a
+    hint: no active account closes the binding; an unobserved or different account changes nothing."""
+    from maq_api.redaction import mask_login
+
+    active = mt5_accounts.active(db)
+    current = ledger.live_binding(db, PRIMARY)
+    if active is None:
+        if current is not None:
+            ledger.unbind_account(
+                db,
+                PRIMARY,
+                actor=None,
+                reason="primary has no active account (activation ended)",
+                now=at,
+            )
+            return "unbound"
+        return "no_active_account"
+    ident = health.identity or {}
+    observed = (health.live(at) and ident.get("account_kind") == "demo" and ident.get("server") == active.server
+                and ident.get("login_masked") == mask_login(active.login))  # fmt: skip
+    if not observed:
+        return "unverified"
+    if current is None or current.account_id != active.id:
+        try:
+            ledger.bind_account(db, PRIMARY, active.id, actor=None, now=at,
+                                reason="primary activation: the active DEMO account, observed live")  # fmt: skip
+        except ledger.LedgerRefused as error:
+            return f"refused:{error.code}"
+    return "bound_verified"
 
 
 def _aware(value: datetime) -> datetime:
