@@ -1,0 +1,17 @@
+{
+  "format": "techi-deployment/1",
+  "release": "v03.7.3-rc2",
+  "commit": "1e23cf9",
+  "authorization": "operator, 2026-12-02 ('vendose rc2')",
+  "window_utc": [
+    "2026-12-02T14:26:49Z",
+    "2026-12-02T14:27:53Z"
+  ],
+  "image": "sha256:bd5df3aa91d02f6f26f1882df089144466464f8e2ff1447df8c7f83f3a0bb9e2",
+  "digest_verification": "archive sha256 0f663903\u2026 OK on the host; loaded image id equal",
+  "backup": "techi-backup-20261202T142706Z.manifest.json (verified)",
+  "activation": "techi-deploy apply --label v0373-rc2 (api only, no --migrate); dbroles check-api ok",
+  "unchanged": "schema 0021; gateway b455c49a; primary and ea mt5 containers not restarted; postgres, proxy",
+  "observation": "14:29-14:33: api healthy, 0 restarts, 0 errors, 0 5xx; ea account connected (refreshed 14:31); primary healthy",
+  "rollback": "techi-deploy apply --label v0373-rc2-rollback --api-image sha256:2d907c574eb8c0781a08329bad607014ac60f5a823c1ce97bc4f2f6513838e53 --execute"
+}

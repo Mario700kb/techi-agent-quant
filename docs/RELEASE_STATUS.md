@@ -13,8 +13,8 @@ Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence u
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.7.3-rc1** (2026-12-02 14:16 UTC): `769e324` / image `2d907c57`, schema 0021; account status reconciliation and connection phases; gateway primary `b455c49a`; ea-scalping connected (verified; stored credential still a trading password); rollback api `6bdce115` ([record](evidence/deploy/V0373_RC1_DEPLOYMENT.json)) | §6l |
-| Candidate | **v03.7.3-rc2** `1e23cf9` / image `bd5df3aa`: primary's connection phase from its activation (rc1 showed primary as not connected); api only; awaiting deployment approval | [manifest](evidence/release/V0373_RC2_MANIFEST.json) |
+| Production | API **v03.7.3-rc2** (2026-12-02 14:27 UTC): `1e23cf9` / image `bd5df3aa`, schema 0021; account status reconciliation, connection phases (primary from activation); gateway primary `b455c49a`; ea-scalping connected (verified; stored credential still a trading password); rollback api `2d907c57` ([record](evidence/deploy/V0373_RC2_DEPLOYMENT.json)) | §6l |
+| Candidate | none (v03.7.3-rc2 deployed) | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
