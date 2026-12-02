@@ -1,0 +1,16 @@
+{
+ "format": "techi-release-candidate/1",
+ "release": "v03.7.3-rc2",
+ "commit": "1e23cf9",
+ "git_tag": "rc/v03.7.3-rc2",
+ "image": {
+  "api": "sha256:bd5df3aa91d02f6f26f1882df089144466464f8e2ff1447df8c7f83f3a0bb9e2",
+  "archive_sha256": "0f66390319581d708812604d9f3c5c649ef52ec1dee9bf1f584f05a7eb04e1bd",
+  "scan": "grype 0 Critical, 82 High (unchanged)"
+ },
+ "unchanged": "schema 0021 (no migration); gateway b455c49a; overlay; host lifecycle",
+ "scope": "v03.7.3-rc1 + primary's connection phase and activation check from the active account vs its observed identity (rc1 showed primary as not connected)",
+ "affected": "api image only (techi-deploy apply, no --migrate)",
+ "validation": "API targeted 55 (lifecycle, accounts, terminals, db pool, contract); vitest 331; clean-clone build, archive sha256 verified, image imports",
+ "rollback": "techi-deploy apply --label v0373-rc2-rollback --api-image sha256:2d907c574eb8c0781a08329bad607014ac60f5a823c1ce97bc4f2f6513838e53 --execute"
+}
