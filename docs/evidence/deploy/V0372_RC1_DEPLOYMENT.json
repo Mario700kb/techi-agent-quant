@@ -97,5 +97,26 @@
       "test": "strict TLS 1.3 handshake passes; a CA without keyUsage reproduces the production error"
     },
     "primary": "unchanged (started 2026-11-26T09:24:03Z, healthy, b455c49a; common.ini 90b7b8dd526e1348)"
+  },
+  "tls_reissue_and_restart_2026_12_02": {
+    "authorization": "operator, 2026-12-02 (dashboard question): reissue the ea TLS files in place + one controlled restart (1 authentication)",
+    "operator_actions_meanwhile": "Connect at 12:39 (old credential) and at 13:19 (new credential stored 12:40:40, kind mt5_password); host bootstraps today 6 of 6",
+    "tls": {
+      "issuer": "deploy/host/techi-terminal-tls d22513f (sha256 771c76a4\u2026, verified)",
+      "backup": "/var/backups/techi/ea-tls-20261202T132029Z",
+      "in_place": "owner, mode and inode kept (ca 10001 0400; cert/key 10004 0400)",
+      "strict_chain": "OK",
+      "primary_tls_files": "unchanged"
+    },
+    "restart": "13:20:40 recreate; automatic login 13:20:54 without any dialog; healthy 13:21:23 (restart persistence PASS)",
+    "acceptance": {
+      "gateway_tls_and_auth_reads": "PASS: /status account_connected, demo, ICMarketsSC-Demo, *****870, Raw Trading Ltd, execution locked; /account 200; unauthenticated /status 401",
+      "ipc": "PASS: balance 10000.00, equity 10000.00, USD, 1:500, algo trading off",
+      "quotes": "PASS: XAUUSD, EURUSD (IPC)",
+      "api_monitor": "no poll or certificate error since the restart",
+      "investor_only": "FAIL: trade_allowed True also with the credential stored at 12:40:40 (kind mt5_password): it is a trading password",
+      "locks": "PASS",
+      "observation": "13:22-13:27 healthy, 0 restarts, 0 errors; primary healthy, started 2026-11-26T09:24:03Z (unchanged)"
+    }
   }
 }
