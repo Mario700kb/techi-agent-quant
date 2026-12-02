@@ -13,8 +13,8 @@ Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence u
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.7.0-rc1** (2026-12-02 00:00 UTC): commit c64440d / image `89686e32`, schema **0021**, dbroles 31/31; gateway primary **b455c49a** (unchanged: D3 gate); `ea-scalping` container installed, first broker login BLOCKED (invalid account; operator action); rollback api `c7c80ace` after a guarded downgrade ([record](evidence/deploy/V0370_RC1_DEPLOYMENT.json)) | §6k |
-| Candidate | **v03.7.1-rc1** (2026-12-02, `fa3d95f`, tag `rc/v03.7.1-rc1`): api `61d747b1` (schema 0021 unchanged, gateway `b455c49a` kept). Built and container-verified, **not deployed** | §6l |
+| Production | API **v03.7.1-rc1** (2026-12-02 10:08 UTC): `fa3d95f` / image `61d747b1`, schema 0021, dbroles 31/31; gateway primary `b455c49a` (D3 gate); ea-scalping dashboard-managed, host lifecycle service active; first DEMO login pending (operator, from the dashboard); rollback api `89686e32` without a downgrade ([record](evidence/deploy/V0371_RC1_DEPLOYMENT.json)) | §6l |
+| Candidate | none (v03.7.1-rc1 deployed) | §6l |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -920,7 +920,7 @@ script.
   dashboard shows the terminal as unavailable.
 - **Operator action:** verify the account number, the server and the investor password.
 
-## 6l. Release candidate v03.7.1-rc1 (built and container-verified 2026-12-02; NOT deployed)
+## 6l. Release v03.7.1-rc1 (built 2026-12-02; DEPLOYED 2026-12-02 10:08 UTC: [record](evidence/deploy/V0371_RC1_DEPLOYMENT.json))
 
 Record: [V0371_RC1_MANIFEST.json](evidence/release/V0371_RC1_MANIFEST.json). Runbook:
 [terminal-lifecycle.md](../deploy/runbooks/terminal-lifecycle.md).

@@ -1,0 +1,34 @@
+{
+  "format": "techi-deployment/1",
+  "release": "v03.7.1-rc1",
+  "commit": "fa3d95f (api image); host lifecycle script from d6c1868",
+  "authorization": "operator 2026-12-02: api sha256:61d747b1b9f7b9c389e0b7a6abfc60e481ac9b81f55c4cea487145bc114e0d7f",
+  "window_utc": "2026-12-02T10:07Z .. 10:16Z",
+  "digest_verification": "archive sha256 d6de08a1... OK on the host; loaded id == manifest == authorized; rev fa3d95f",
+  "backups": {
+    "pre_activation": "techi-backup-20261202T100806Z (verified by techi-deploy)",
+    "supplement": "/var/backups/techi/predeploy-v0371-rc1 (config.tar: techi.env, compose-stack.env, previous ea overlay and terminal file, egress firewall; ROLLBACK.json; manifests; SHA256SUMS verified)"
+  },
+  "rollback_artifacts": "api 89686e32 present; techi.env.pre-v0371-rc1 and techi.env.pre-v0371-ea; previous overlay in config.tar",
+  "activation": [
+    "techi-deploy apply --label v0371-rc1 --api-image sha256:61d747b1... --execute: image-only diff, api recreated, check-api 3/3 techi_app",
+    "host: ea admin tokens (10004 / 10001), RSA-3072 lifecycle key (root 0600) and public key (10001 0400), /etc/techi/terminal-lifecycle.json (root 0644), script + .service/.path installed, path unit enabled",
+    "the failed host credential of the manual provisioning wiped (shred); TECHI_MT5EA_LOGIN/SERVER removed from techi.env",
+    "overlay + terminal file installed; api recreated with them (--no-deps --pull never --wait); mt5-ea left stopped until the operator's first login",
+    "trading_terminals ea-scalping installed=true (audited; identity still needs a live DEMO)"
+  ],
+  "unchanged": "schema 0021; primary gateway b455c49a; postgres, proxy and mt5 not restarted",
+  "lifecycle_security_checks": {
+    "fixed_command": "show prints one compose up --force-recreate mt5-ea",
+    "primary": "a primary request was ignored (never read, no result)",
+    "illegal_action": "refused, nothing run",
+    "expired": "refused (request expired)",
+    "replay": "unit-tested (nonce remembered)",
+    "permissions": "request dir 10001:10001 0750, result 0640, key root 0600, config root 0644",
+    "api_isolation": "no /etc/techi, no private key, no Docker socket; only the public key mounted",
+    "retry_limits": "unchanged (60 s / 1 h after 5 failures)"
+  },
+  "post_checks": "livez 200; auth configured, passkey origin unchanged; terminal, account and research routes 401 without a session; pages served; locks True/False/False; recording off; both terminals in the view (no effective permission); ea admin route configured; lifecycle available for ea-scalping only",
+  "observation": "5/5 healthy, 0 restarts, api 0 errors, 0 5xx; primary snapshots current; evidence baseline unchanged",
+  "waiting_for": "operator: configure, bind and first-login ea-scalping from the dashboard"
+}

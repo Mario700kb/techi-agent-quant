@@ -227,7 +227,7 @@ sender (OD-27) is not configured yet ([RELEASE_STATUS §6c](RELEASE_STATUS.md#6c
   - `ea-scalping` installed read-only; its first broker login is blocked (invalid account; operator to verify the
     credentials);
   - egress firewall defect fixed (incident without lasting impact).
-- **v03.7.1-rc1 built and container-verified** (2026-12-02, api `61d747b1`, not deployed): dashboard account management
+- **v03.7.1-rc1 DEPLOYED** (2026-12-02 10:08 UTC, api `61d747b1`; host lifecycle service active; ea-scalping first DEMO login pending from the dashboard): dashboard account management
   per terminal, retry control, account-number redaction, narrow host lifecycle (restart, sealed one-time first login).
   Gateway `b455c49a` and schema 0021 unchanged. [RELEASE_STATUS §6l](RELEASE_STATUS.md).
 - **Development `5fd2f70`:** per-terminal account management through the existing MT5 account workflow (investor
