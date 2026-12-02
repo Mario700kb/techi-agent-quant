@@ -1,0 +1,16 @@
+{
+ "format": "techi-release-candidate/1",
+ "release": "v03.8.0-rc2",
+ "commit": "7a4b82c",
+ "git_tag": "rc/v03.8.0-rc2",
+ "image": {
+  "api": "sha256:9134dac01b27a5832e5fbdc866d327d45fe2a0d2d496a3c3c27837265f14b4a6",
+  "archive_sha256": "6a557286c0138de7dce6da1fc39bda5f3dc6411b0b5926e4ae4fe568db91c72f",
+  "scan": "grype 0 Critical, 82 High (unchanged)"
+ },
+ "scope": "v03.8.0-rc1 (A5) + 7a4b82c: native evidence with MT5 direction codes is diagnosed (the rc1 acceptance failure)",
+ "unchanged": "schema 0021; gateway b455c49a; overlays; host; locks; G1-G5; factory/promotion",
+ "validation": "A5 + learning 22; full suite exit 0 at d0a9fbf; the fix verified read-only against the production trades",
+ "rollback": "techi-deploy apply --label v0380-rc2-rollback --api-image sha256:9f2703404cad030d234d44e243948c7a7bfdd7418c9c118246f47c189a7f7ab7 --execute",
+ "deployment": "NOT authorized (needs its own approval)"
+}
