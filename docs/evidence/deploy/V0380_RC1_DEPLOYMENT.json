@@ -1,0 +1,38 @@
+{
+  "format": "techi-deployment/1",
+  "release": "v03.8.0-rc1",
+  "commit": "d0a9fbf",
+  "authorization": "operator, 2026-12-02 (A5 release approval: digest sha256:66d7709c\u2026, rollback 9f270340)",
+  "verification": {
+    "archive_sha256": "e67adba7\u2026 OK on the host",
+    "image_id": "66d7709c\u2026 equal",
+    "rollback_image_present": "9f270340",
+    "scan": "0 Critical / 82 High, identical counts to v03.7.3-rc3; no dependency, lock or Dockerfile change since rc3"
+  },
+  "window_utc": [
+    "2026-12-02T16:14:14Z",
+    "2026-12-02T16:15:08Z"
+  ],
+  "backup": "techi-backup-20261202T161420Z.manifest.json (verified)",
+  "unchanged": "schema 0021; postgres, proxy, both MT5 terminals and gateways not restarted; TLS, NPM and host services untouched",
+  "acceptance": {
+    "livez_and_dashboard": "PASS (200)",
+    "protected_routes_without_session": "PASS (401: research/learning, spans, agents, terminals)",
+    "spans_and_firewall": "PASS (register e2ef8e3b; a hold-out date refused)",
+    "paid_ai_agents": "PASS (not released)",
+    "locks": "PASS (BROKER_WRITES_LOCKED True, manual/auto DEMO False; promotion env unset)",
+    "registries": "PASS (hypotheses 0, experiments 0, validations 0; N_raw 270 = factory runs)",
+    "diagnostics_on_existing_evidence": "FAIL: the native evidence (36 trades) stores side as 1 / -1 and was refused (invalid_trade)"
+  },
+  "rollback": {
+    "at_utc": "2026-12-02T16:16:41Z..16:17:01Z",
+    "command": "techi-deploy apply --label v0380-rc1-rollback --api-image sha256:9f2703404cad\u2026",
+    "backup": "techi-backup-20261202T161643Z.manifest.json (verified)",
+    "result": "api 9f270340 healthy; terminals untouched"
+  },
+  "fix": {
+    "commit": "7a4b82c",
+    "verified": "read-only against the production trades: 36 trades, span C, R for all, no_pre_cost_edge, one Tier-X lesson",
+    "next": "v03.8.0-rc2 needs its own deployment authorization"
+  }
+}

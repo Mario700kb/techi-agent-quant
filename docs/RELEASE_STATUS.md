@@ -14,7 +14,7 @@ Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence u
 | Item | State | Evidence |
 |---|---|---|
 | Production | API **v03.7.3-rc3** (2026-12-02 14:44 UTC): `e546a35` / image `9f270340`, schema 0021; account status reconciliation, connection phases, primary's binding follows activation; gateway primary `b455c49a`; both terminals verified; ea stored credential still a trading password; rollback api `bd5df3aa` ([record](evidence/deploy/V0373_RC3_DEPLOYMENT.json)) | §6l |
-| Candidate | **v03.8.0-rc1** `d0a9fbf` / image `66d7709c`: A5 Research Learning Engine (OD-09/16/17/18/19); api only, schema 0021; deployment not authorized | [manifest](evidence/release/V0380_RC1_MANIFEST.json) |
+| Candidate | **v03.8.0-rc2** (A5 + native-side fix 7a4b82c): building; rc1 deployed 16:15 and rolled back 16:17 (diagnostics refused the native evidence) | [rc1 record](evidence/deploy/V0380_RC1_DEPLOYMENT.json) |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
