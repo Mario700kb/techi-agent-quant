@@ -21,6 +21,9 @@ remove() {
   local rule
   while rule="$(iptables -S DOCKER-USER 2>/dev/null | grep -- "--comment $TAG" | head -n 1)" \
         && [ -n "$rule" ]; do
+    # iptables -S prints the LOG prefix quoted (--log-prefix "techi-mt5-egress-drop:"); as a literal argument the
+    # quotes would not match the rule, so the delete failed half way and left LOG + DROP behind (2026-12-02).
+    rule="${rule//\"/}"
     # shellcheck disable=SC2086  # the rule is iptables' own output, split into its arguments
     iptables ${rule/-A DOCKER-USER/-D DOCKER-USER}
   done

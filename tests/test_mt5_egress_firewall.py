@@ -113,3 +113,42 @@ def test_the_ea_scalping_subnet_gets_the_same_rules_and_nothing_else_changes(
         ).returncode
         != 0
     )
+
+
+KERNEL_LIKE = """
+import sys
+from pathlib import Path
+state = Path(sys.argv[1]); args = sys.argv[2:]
+rules = state.read_text().splitlines() if state.exists() else []   # canonical form, unquoted
+def shown(rule):  # what the real iptables -S prints: the LOG prefix quoted
+    head, sep, tail = rule.partition("--log-prefix ")
+    return head + sep + ('"' + tail + '"' if sep else "")
+if args[:1] == ["-N"]:
+    sys.exit(1)
+if args[:1] == ["-S"]:
+    print("-N DOCKER-USER"); print("\\n".join(shown(r) for r in rules)); sys.exit(0)
+if args[:1] == ["-I"]:
+    rules.insert(int(args[2]) - 1, "-A DOCKER-USER " + " ".join(args[3:]))
+elif args[:1] == ["-D"]:
+    rule = "-A DOCKER-USER " + " ".join(args[2:])
+    if rule not in rules:
+        sys.exit("iptables: Bad rule (does a matching rule exist in that chain?).")
+    rules.remove(rule)
+state.write_text("\\n".join(rules) + ("\\n" if rules else ""))
+"""
+
+
+@posix_shell
+def test_remove_and_reapply_survive_the_quoted_log_prefix(fake: dict[str, Path]) -> None:
+    """Regression 2026-12-02: the real iptables quotes --log-prefix in -S; remove stopped half way."""
+    helper = fake["bin"].parent / "fake_iptables.py"
+    helper.write_text(KERNEL_LIKE)
+    assert run(fake, "apply", TECHI_MT5EGRESS_SUBNET=SUB).returncode == 0
+    assert any('--log-prefix "techi-mt5-egress-drop:"' in line for line in
+               subprocess.run([str(fake["bin"] / "iptables"), "-S"], capture_output=True, text=True).stdout.splitlines())
+    again = run(fake, "apply", TECHI_MT5EGRESS_SUBNET=SUB)  # a restart: remove, then apply
+    assert again.returncode == 0, again.stderr
+    assert sum("techi-mt5-egress" in r for r in rules(fake)) == 7
+    assert run(fake, "remove", TECHI_MT5EGRESS_SUBNET=SUB).returncode == 0
+    assert not [r for r in rules(fake) if "techi-mt5-egress" in r]
+    assert rules(fake) == ["-A DOCKER-USER -s 10.20.30.41/32 -m comment --comment techi-edge -j RETURN"]
