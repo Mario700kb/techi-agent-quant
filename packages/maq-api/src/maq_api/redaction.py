@@ -45,6 +45,15 @@ def mask_login(login: object) -> str | None:
     return "*" * max(len(text) - 3, 1) + text[-3:]
 
 
+_ACCOUNT_NUMBER = re.compile(r"(?<![\d.:])\d{5,12}(?![\d.:])")
+
+
+def mask_account_numbers(text: str) -> str:
+    """Mask every account-number-like run of 5-12 digits in free text (MT5 journal lines quote the full login:
+    ``'12345678': authorization on X failed``). Prices, times and short codes are kept."""
+    return _ACCOUNT_NUMBER.sub(lambda m: mask_login(m.group()) or "", text)
+
+
 def redact(value: Any, *, depth: int = 0) -> Any:
     """A JSON-safe copy of ``value`` with secrets, prompts and long blobs removed."""
     if depth > MAX_DEPTH:

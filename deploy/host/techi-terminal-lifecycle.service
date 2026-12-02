@@ -1,0 +1,17 @@
+[Unit]
+Description=TECHI terminal lifecycle: restart an allowlisted MT5 terminal on an api request
+Documentation=file:///opt/techi/deploy/runbooks/terminal-lifecycle.md
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/techi/deploy/host/techi-terminal-lifecycle process --config /etc/techi/terminal-lifecycle.json
+TimeoutStartSec=360
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

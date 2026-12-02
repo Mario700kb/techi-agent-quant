@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+"""TECHI terminal lifecycle (v03.7.1): restart an allowlisted MT5 terminal container on an api request.
+
+Run by techi-terminal-lifecycle.service (root), started by the .path unit when the api writes a request file.
+Standard library only.
+
+    techi-terminal-lifecycle process [--config /etc/techi/terminal-lifecycle.json]
+
+Two actions, each from its own file:
+- `<terminal>.request`, action "restart": recreate the terminal's compose service.
+- `<terminal>.bootstrap`, action "bootstrap": the one-time first login of a fresh terminal through MT5's start
+  config (a fresh terminal answers no IPC until it is logged in once, so the gateway cannot do it).
+  - The credential arrives sealed with this host's RSA-OAEP-SHA256 public key. It is decrypted here with openssl
+    and the root-only private key.
+  - It is validated: login digits, server on the config allowlist, password without CR/LF (no ini injection).
+  - It is written to a 0600 start-config file in the terminal's own volume for a FIXED one-off container, then
+    shredded.
+  - The service is stopped before and recreated after.
+
+Security:
+- The api writes `<terminal>.request` into its own state volume. It has no Docker socket and runs no host command.
+- This script reads only `<terminal>.request` for terminals in the ROOT-owned config. Each terminal maps to exactly
+  one compose service.
+- The request is refused unless it is a regular file owned by the api uid, not a symlink, at most 4 KiB, of strict
+  JSON with exactly the expected keys, with action == "restart", and its terminal_id equal to the file's.
+- Rate limits: a minimum interval and a daily cap per terminal (state file in /var/lib/techi-terminal-lifecycle).
+- The command is FIXED: docker compose (the stack in /etc/techi/compose-stack.env) up -d --no-deps --no-build
+  --pull never --force-recreate <service from the config>. No request value is ever part of it.
+- The result is `<terminal>.result` (0640, api uid). The request file is removed after processing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shlex
+import stat
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+CONFIG = Path("/etc/techi/terminal-lifecycle.json")
+STATE = Path("/var/lib/techi-terminal-lifecycle/state.json")
+STACK_ENV = Path("/etc/techi/compose-stack.env")
+TECHI = Path("/opt/techi")
+REQUEST_KEYS = {"terminal_id", "action", "nonce", "requested_at", "requested_by"}
+BOOTSTRAP_KEYS = REQUEST_KEYS | {"sealed"}
+IMAGE = re.compile(r"^sha256:[0-9a-f]{64}$")
+LOGIN = re.compile(r"^[0-9]{4,12}$")
+FIRST_LOGIN_SCRIPT = r"""#!/bin/sh
+set -u
+export XDG_RUNTIME_DIR=/tmp/xdg; mkdir -p -m 0700 $XDG_RUNTIME_DIR
+Xvfb :99 -nolisten tcp -screen 0 1280x800x24 >/tmp/xvfb.log 2>&1 &
+sleep 1
+LOG="$WINEPREFIX/drive_c/Program Files/MetaTrader 5/logs/$(date -u +%Y%m%d).log"
+BEFORE=$(iconv -f UTF-16 -t UTF-8 "$LOG" 2>/dev/null | wc -l)
+wine 'C:\Program Files\MetaTrader 5\terminal64.exe' /portable '/config:C:\techi\first-login.ini' >/tmp/terminal.log 2>&1 &
+R="RESULT failed: no answer within 10 minutes"
+for i in $(seq 1 120); do
+  sleep 5
+  NEW=$(iconv -f UTF-16 -t UTF-8 "$LOG" 2>/dev/null | tr -d '\r' | tail -n +$((BEFORE + 1)))
+  if printf '%s' "$NEW" | grep -q "authorized on"; then R="RESULT authorized"; break; fi
+  L=$(printf '%s' "$NEW" | grep "authorization on" | tail -1)
+  if [ -n "$L" ]; then R="RESULT failed: $(printf '%s' "$L" | sed -E 's/[0-9]{5,}/<account>/g' | cut -f5 | cut -c1-160)"; break; fi
+done
+sleep 10
+shred -u "$WINEPREFIX/drive_c/techi/first-login.ini" 2>/dev/null || rm -f "$WINEPREFIX/drive_c/techi/first-login.ini"
+wineserver -k
+echo "$R"
+"""
+NONCE = re.compile(r"^[0-9a-f]{32}$")
+SERVICE = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
+MAX_FILE = 4096
+Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
+
+
+def run(command: Sequence[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(list(command), capture_output=True, text=True, check=False, timeout=900)  # noqa: S603 (fixed argv)
+
+
+def wipe(path: Path) -> None:
+    """Overwrite a file with zeros, then unlink it (no external shred needed); never follows a symlink."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_NOFOLLOW)
+    except OSError:
+        if os.path.lexists(path):
+            os.unlink(path)
+        return
+    try:
+        size = os.fstat(fd).st_size
+        os.write(fd, b"\0" * size)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.unlink(path)
+
+
+def openssl_decrypt(sealed: bytes, key: Path) -> bytes:
+    result = subprocess.run(["openssl", "pkeyutl",  # noqa: S607 (fixed argv, the host's openssl) "-decrypt", "-inkey", str(key), "-pkeyopt", "rsa_padding_mode:oaep",
+                             "-pkeyopt", "rsa_oaep_md:sha256", "-pkeyopt", "rsa_mgf1_md:sha256"],
+                            input=sealed, capture_output=True, check=False, timeout=30)  # fmt: skip
+    if result.returncode != 0:
+        raise ValueError("the sealed credential cannot be opened with this host key")
+    return result.stdout
+
+
+def load_config(path: Path) -> dict[str, Any]:
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise SystemExit(
+            f"{path}: must be a root-owned regular file, not writable by group or others"
+        )
+    data = json.loads(path.read_text(encoding="utf-8"))
+    terminals = data.get("terminals")
+    if not isinstance(terminals, dict) or not terminals or "primary" in terminals:
+        raise SystemExit(
+            f"{path}: 'terminals' maps further terminals to compose services (never primary)"
+        )
+    for terminal, service in terminals.items():
+        if not SERVICE.match(str(terminal)) or not SERVICE.match(str(service)):
+            raise SystemExit(f"{path}: invalid terminal or service name")
+    bootstrap = data.get("bootstrap", {})
+    for terminal, spec in bootstrap.items():
+        if terminal not in terminals or set(spec) != {
+            "volume_dir",
+            "uid",
+            "network",
+            "image_env",
+            "servers",
+        }:
+            raise SystemExit(
+                f"{path}: bootstrap.{terminal} needs volume_dir, uid, network, image_env, servers"
+            )
+    return {"request_dir": Path(data["request_dir"]), "api_uid": int(data.get("api_uid", 10001)),
+            "bootstrap": bootstrap, "private_key": Path(data.get("private_key", "/etc/techi/terminal-lifecycle.key")),
+            "terminals": dict(terminals), "min_interval": timedelta(seconds=int(data.get("min_interval_seconds", 300))),
+            "max_per_day": int(data.get("max_per_day", 6))}  # fmt: skip
+
+
+def compose_command(service: str, action: str = "recreate") -> list[str]:
+    values = dict(re.findall(r'^(TECHI_[A-Z_]+)="?([^"\n]*)"?$', STACK_ENV.read_text(), re.M))
+    command = [
+        "docker",
+        "compose",
+        "--project-directory",
+        str(TECHI),
+        "-p",
+        "techi",
+        "--env-file",
+        str(TECHI / "techi.env"),
+    ]
+    for extra in values.get("TECHI_EXTRA_ENV_FILES", "").split():
+        command += ["--env-file", extra]
+    command += ["-f", str(TECHI / "compose.yaml")]
+    for overlay in values.get("TECHI_COMPOSE_OVERLAYS", "").split():
+        command += ["-f", str(TECHI / overlay)]
+    if action == "stop":
+        return [*command, "stop", service]
+    return [
+        *command,
+        "up",
+        "-d",
+        "--no-deps",
+        "--no-build",
+        "--pull",
+        "never",
+        "--force-recreate",
+        service,
+    ]
+
+
+def read_request(path: Path, api_uid: int, terminal: str, keys: set[str] = REQUEST_KEYS,
+                 action: str = "restart") -> dict[str, Any]:  # fmt: skip
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != api_uid
+            or info.st_size > MAX_FILE
+            or (action == "bootstrap" and info.st_mode & 0o077)
+        ):
+            raise ValueError("not a small regular file of the api user")
+        data = json.loads(os.read(fd, MAX_FILE + 1))
+    finally:
+        os.close(fd)
+    if not isinstance(data, dict) or set(data) != keys:
+        raise ValueError("unexpected request keys")
+    if (
+        data["terminal_id"] != terminal
+        or data["action"] != action
+        or not NONCE.match(str(data["nonce"]))
+    ):
+        raise ValueError("terminal, action or nonce refused")
+    return data
+
+
+def write_result(directory: Path, terminal: str, api_uid: int, body: dict[str, Any]) -> None:
+    tmp = directory / f".{terminal}.result.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o640)
+    try:
+        os.write(fd, json.dumps(body).encode())
+        os.fchown(fd, api_uid, api_uid) if os.geteuid() == 0 else None
+    finally:
+        os.close(fd)
+    os.replace(tmp, directory / f"{terminal}.result")
+
+
+def env_value(name: str) -> str:
+    values = dict(re.findall(r"^([A-Z0-9_]+)=(.*)$", (TECHI / "techi.env").read_text(), re.M))
+    return values.get(name, "").strip()
+
+
+def bootstrap(config: dict[str, Any], terminal: str, service: str, request: dict[str, Any], runner: Runner,
+              decryptor: Callable[[bytes, Path], bytes]) -> tuple[str, str]:  # fmt: skip
+    """The one-time first login; returns (status, detail). Never logs or returns the credential."""
+    import base64
+
+    spec = config["bootstrap"].get(terminal)
+    if spec is None:
+        return "refused", "bootstrap is not enabled for this terminal"
+    plain = json.loads(
+        decryptor(base64.b64decode(request["sealed"], validate=True), config["private_key"])
+    )
+    if set(plain) != {"nonce", "login", "server", "password"} or plain["nonce"] != request["nonce"]:
+        raise ValueError("the sealed credential does not match the request")
+    login, server, password = str(plain["login"]), str(plain["server"]), str(plain["password"])
+    if not LOGIN.match(login) or server not in spec["servers"]:
+        raise ValueError("login or server refused")
+    if (
+        not 1 <= len(password) <= 128
+        or any(ch in password for ch in "\r\n\x00")
+        or not password.isprintable()
+    ):
+        raise ValueError("password refused")
+    image = env_value(spec["image_env"])
+    if not IMAGE.match(image):
+        raise ValueError("the terminal image is not a pinned sha256 id")
+    volume, uid = Path(spec["volume_dir"]), int(spec["uid"])
+    techi_dir = volume / "prefix" / "drive_c" / "techi"
+    ini, script = techi_dir / "first-login.ini", volume / "first-login.sh"
+    runner(compose_command(service, "stop"))
+    try:
+        for path, content, mode in ((ini, f"[Common]\r\nLogin={login}\r\nPassword={password}\r\nServer={server}\r\nNewsEnable=0\r\n", 0o600),
+                                    (script, FIRST_LOGIN_SCRIPT, 0o700)):  # fmt: skip
+            if os.path.lexists(path):
+                os.unlink(path)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+            try:
+                os.write(fd, content.encode())
+                if os.geteuid() == 0:
+                    os.fchown(fd, uid, uid)
+            finally:
+                os.close(fd)
+        del password, content
+        result = runner(["docker", "run", "--rm", "--pull", "never", "--network", spec["network"], "--user", f"{uid}:{uid}",
+                         "--read-only", "--tmpfs", "/tmp:rw,size=512m",  # noqa: S108 (a tmpfs inside the container) "--cap-drop", "ALL", "--security-opt",
+                         "no-new-privileges", "--cpus", "1.5", "--memory", "2560m", "-v", f"{volume}:/var/lib/techi-mt5",
+                         "--entrypoint", "sh", image, "/var/lib/techi-mt5/first-login.sh"])  # fmt: skip
+        lines = [line for line in (result.stdout or "").splitlines() if line.startswith("RESULT ")]
+        outcome = (
+            lines[-1][7:]
+            if lines
+            else f"failed: the first-login container ended with rc {result.returncode}"
+        )
+    finally:
+        for path in (ini, script):
+            if os.path.lexists(path):
+                wipe(path)
+        runner(compose_command(service))
+    return (
+        ("authorized", "first login authorized")
+        if outcome == "authorized"
+        else ("failed", outcome[:200])
+    )
+
+
+def process(config: dict[str, Any], *, runner: Runner = run, state_path: Path = STATE,
+            now: datetime | None = None, decryptor: Callable[[bytes, Path], bytes] = openssl_decrypt) -> list[dict[str, Any]]:  # fmt: skip
+    at = now or datetime.now(UTC)
+    state: dict[str, list[str]] = json.loads(state_path.read_text()) if state_path.exists() else {}
+    results = []
+    for terminal, service in config["terminals"].items():
+        restart = config["request_dir"] / f"{terminal}.request"
+        boot = config["request_dir"] / f"{terminal}.bootstrap"
+        path, action = (boot, "bootstrap") if os.path.lexists(boot) else (restart, "restart")
+        if not os.path.lexists(path):
+            continue
+        body: dict[str, Any] = {"action": action, "at": at.isoformat()}
+        try:
+            request = read_request(path, config["api_uid"], terminal,
+                                   BOOTSTRAP_KEYS if action == "bootstrap" else REQUEST_KEYS, action)  # fmt: skip
+            body["nonce"] = request["nonce"]
+            history = [
+                datetime.fromisoformat(t)
+                for t in state.get(terminal, [])
+                if at - datetime.fromisoformat(t) < timedelta(days=1)
+            ]
+            if history and at - max(history) < config["min_interval"]:
+                body.update(status="refused", detail="rate limited: minimum interval")
+            elif len(history) >= config["max_per_day"]:
+                body.update(status="refused", detail="rate limited: daily cap")
+            elif action == "bootstrap":
+                history.append(at)
+                status, detail = bootstrap(config, terminal, service, request, runner, decryptor)
+                body.update(status=status, detail=detail)
+            else:
+                result = runner(compose_command(service))
+                history.append(at)
+                body.update(status="done" if result.returncode == 0 else "failed",
+                            detail=f"compose up {service}: rc {result.returncode}")  # fmt: skip
+            state[terminal] = [t.isoformat() for t in history]
+        except (OSError, ValueError) as error:
+            body.update(
+                status="refused",
+                detail=f"request refused: {type(error).__name__}: {str(error)[:120]}",
+            )
+        try:
+            if os.path.lexists(path):
+                wipe(path) if action == "bootstrap" else os.unlink(path)
+        except OSError:
+            pass
+        write_result(config["request_dir"], terminal, config["api_uid"], body)
+        results.append({"terminal": terminal, **body})
+    state_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    state_path.write_text(json.dumps(state))
+    return results
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="techi-terminal-lifecycle")
+    parser.add_argument("command", choices=["process", "show"])
+    parser.add_argument("--config", type=Path, default=CONFIG)
+    args = parser.parse_args(argv)
+    config = load_config(args.config)
+    if args.command == "show":
+        for terminal, service in config["terminals"].items():
+            print(terminal, "->", shlex.join(compose_command(service)))
+        return 0
+    for result in process(config):
+        print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

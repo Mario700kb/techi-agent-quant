@@ -68,6 +68,8 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("POST", f"{API}/terminals/{{terminal_id}}/account"): _K,
     ("POST", f"{API}/terminals/{{terminal_id}}/connect"): _K,
     ("POST", f"{API}/terminals/{{terminal_id}}/disconnect"): _K,
+    ("POST", f"{API}/terminals/{{terminal_id}}/restart"): _K,
+    ("POST", f"{API}/terminals/{{terminal_id}}/bootstrap"): _K,
     ("GET", f"{API}/research/overview"): _R,
     ("GET", f"{API}/research/inputs"): _R,
     ("GET", f"{API}/research/jobs"): _R,

@@ -57,7 +57,12 @@ class AppContext:
     terminals: Any = field(
         init=False
     )  # services.terminal_monitor.TerminalMonitors (MT-5, one per terminal)
-    terminal_accounts: Any = field(init=False)  # services.terminal_accounts.TerminalAccounts (per-terminal logins)
+    terminal_accounts: Any = field(
+        init=False
+    )  # services.terminal_accounts.TerminalAccounts (per-terminal logins)
+    terminal_lifecycle: Any = field(
+        init=False
+    )  # services.terminal_lifecycle.TerminalLifecycle (host restarts)
     ea_importer: Any = field(init=False)  # ea.importer.EaImporter
     # ea.context_sender.EaContextSender: the scheduler's ContextSender for techi-ai-context/1
     ea_context_sender: Any = field(init=False)
@@ -128,6 +133,10 @@ class AppContext:
 
         gateway_configs = terminal_gateways.load(settings)
         context.terminal_accounts = TerminalAccounts.build(gateway_configs)
+        from maq_api.services.terminal_lifecycle import TerminalLifecycle
+
+        context.terminal_lifecycle = TerminalLifecycle(settings.terminal_lifecycle_dir, settings.terminal_lifecycle_terminals,
+                                                       public_key=settings.terminal_lifecycle_public_key)  # fmt: skip
         context.terminals = TerminalMonitors.build(
             gateway_configs, lambda: context.monitor.snapshot,
             poll_seconds=max(5, settings.market_poll_seconds), transports=terminal_transports,

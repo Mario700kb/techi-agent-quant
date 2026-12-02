@@ -1,0 +1,349 @@
+"""v03.7.1: account-number redaction, login retry control and the narrowly scoped terminal lifecycle (SYNTHETIC)."""
+
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import subprocess
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from maq_api.redaction import mask_account_numbers
+from maq_api.services.ai_accounts import ConfigError
+from maq_api.services.terminal_accounts import TerminalAccounts
+from maq_api.services.terminal_lifecycle import TerminalLifecycle
+
+ROOT = Path(__file__).resolve().parents[3]
+NOW = datetime(2026, 12, 2, 3, 0, tzinfo=UTC)
+
+
+# ---------------------------------------------------------------------------- redaction (reported disclosure)
+@pytest.mark.parametrize("line", [
+    "PK\t0\t00:08:39.049\tNetwork\t'53162361': authorized on ICMarketsSC-Demo through Access Server UK - Demo",
+    "MT5 login failed: '87654321': authorization on ICMarketsSC-Demo failed (Invalid account)",
+    "account 1234567 refused",
+])  # fmt: skip
+def test_terminal_journal_lines_never_carry_a_full_account_number(line: str) -> None:
+    masked = mask_account_numbers(line)
+    assert not any(n in masked for n in ("53162361", "87654321", "1234567"))
+    assert "*****361" in masked or "*****321" in masked or "****567" in masked
+
+
+def test_prices_times_and_builds_are_kept() -> None:
+    text = "tick 2650.45 at 00:08:39.049, build 6331, ping 125.01 ms"
+    assert mask_account_numbers(text) == text
+
+
+# ---------------------------------------------------------------------------- retry control
+def test_failed_logins_wait_and_repeated_failures_wait_an_hour() -> None:
+    clock = {"now": NOW}
+    accounts = TerminalAccounts({}, clock=lambda: clock["now"])
+    assert accounts.cooldown_until("ea-scalping") is None
+    accounts.failures["ea-scalping"] = __import__("collections").deque([NOW], maxlen=20)
+    assert accounts.cooldown_until("ea-scalping") == NOW + timedelta(seconds=60)
+    clock["now"] = NOW + timedelta(seconds=61)
+    assert accounts.cooldown_until("ea-scalping") is None
+    accounts.failures["ea-scalping"].extend(NOW + timedelta(minutes=i) for i in range(1, 5))
+    clock["now"] = NOW + timedelta(minutes=10)
+    assert accounts.cooldown_until("ea-scalping") == NOW + timedelta(
+        hours=1
+    )  # 5 failures inside the hour
+
+
+# ---------------------------------------------------------------------------- api side of the lifecycle
+def test_the_api_writes_one_request_and_never_for_primary(tmp_path: Path) -> None:
+    life = TerminalLifecycle(str(tmp_path / "lc"), ("ea-scalping", "primary"), clock=lambda: NOW)
+    assert life.available("ea-scalping") and not life.available("primary")
+    with pytest.raises(ConfigError, match="primary"):
+        life.request("primary", "op")
+    out = life.request("ea-scalping", "op")
+    body = json.loads((tmp_path / "lc" / "ea-scalping.request").read_text())
+    assert (
+        set(body) == {"terminal_id", "action", "nonce", "requested_at", "requested_by"}
+        and body["action"] == "restart"
+    )
+    assert out["nonce"] == body["nonce"]
+    with pytest.raises(ConfigError, match="already waiting"):
+        life.request("ea-scalping", "op")
+    (tmp_path / "lc" / "ea-scalping.request").unlink()
+    (tmp_path / "lc" / "ea-scalping.result").write_text(json.dumps({"nonce": out["nonce"], "status": "done",
+                                                                    "at": NOW.isoformat(), "x": "dropped"}))  # fmt: skip
+    status = life.status("ea-scalping")
+    assert status["last_result"] == {"nonce": out["nonce"], "status": "done", "at": NOW.isoformat()}
+    with pytest.raises(ConfigError, match="one restart per"):
+        life.request("ea-scalping", "op")
+    assert TerminalLifecycle(None, ("ea-scalping",)).status("ea-scalping")["available"] is False
+
+
+# ---------------------------------------------------------------------------- host side of the lifecycle
+def host_module() -> Any:
+    path = ROOT / "deploy" / "host" / "techi-terminal-lifecycle"
+    loader = importlib.machinery.SourceFileLoader("techi_terminal_lifecycle", str(path))
+    spec = importlib.util.spec_from_loader("techi_terminal_lifecycle", loader)
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Any, dict[str, Any], list[list[str]]]:
+    module = host_module()
+    stack = tmp_path / "compose-stack.env"
+    stack.write_text('TECHI_COMPOSE_OVERLAYS="compose.onprem.yaml compose.onprem.mt5-ea-terminal.yaml"\n'
+                     'TECHI_EXTRA_ENV_FILES="/etc/techi/external-npm.env"\n')  # fmt: skip
+    monkeypatch.setattr(module, "STACK_ENV", stack)
+    calls: list[list[str]] = []
+
+    def runner(command: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(list(command))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    requests = tmp_path / "requests"
+    requests.mkdir()
+    config = {"request_dir": requests, "api_uid": os.getuid(), "terminals": {"ea-scalping": "mt5-ea"},
+              "min_interval": timedelta(seconds=300), "max_per_day": 6}  # fmt: skip
+    return module, config, calls, runner  # type: ignore[return-value]
+
+
+def write_request(directory: Path, **overrides: Any) -> str:
+    body = {"terminal_id": "ea-scalping", "action": "restart", "nonce": "a" * 32, "requested_at": NOW.isoformat(),
+            "requested_by": "op", **overrides}  # fmt: skip
+    (directory / "ea-scalping.request").write_text(json.dumps(body))
+    return str(body["nonce"])
+
+
+def test_a_valid_request_runs_only_the_fixed_command(host: Any, tmp_path: Path) -> None:
+    module, config, calls, runner = host
+    write_request(config["request_dir"])
+    [result] = module.process(config, runner=runner, state_path=tmp_path / "state.json", now=NOW)
+    assert result["status"] == "done" and len(calls) == 1
+    command = calls[0]
+    assert command[:2] == ["docker", "compose"]
+    assert command[-8:] == [
+        "up",
+        "-d",
+        "--no-deps",
+        "--no-build",
+        "--pull",
+        "never",
+        "--force-recreate",
+        "mt5-ea",
+    ]
+    assert (
+        command[-1] == "mt5-ea"
+        and "-f" in command
+        and "/opt/techi/compose.onprem.mt5-ea-terminal.yaml" in command
+    )
+    assert not (config["request_dir"] / "ea-scalping.request").exists()
+    assert (
+        json.loads((config["request_dir"] / "ea-scalping.result").read_text())["status"] == "done"
+    )
+
+
+@pytest.mark.parametrize("overrides", [
+    {"action": "exec"}, {"terminal_id": "primary"}, {"nonce": "x; rm -rf /"}, {"service": "mt5"},
+])  # fmt: skip
+def test_anything_unexpected_is_refused_without_running(
+    host: Any, tmp_path: Path, overrides: dict[str, Any]
+) -> None:
+    module, config, calls, runner = host
+    write_request(config["request_dir"], **overrides)
+    [result] = module.process(config, runner=runner, state_path=tmp_path / "state.json", now=NOW)
+    assert result["status"] == "refused" and calls == []
+
+
+def test_symlinks_and_rate_limits_are_refused(host: Any, tmp_path: Path) -> None:
+    module, config, calls, runner = host
+    target = tmp_path / "elsewhere.json"
+    target.write_text("{}")
+    (config["request_dir"] / "ea-scalping.request").symlink_to(target)
+    [refused] = module.process(config, runner=runner, state_path=tmp_path / "state.json", now=NOW)
+    assert refused["status"] == "refused" and calls == [] and target.exists()
+    write_request(config["request_dir"])
+    assert (
+        module.process(config, runner=runner, state_path=tmp_path / "state.json", now=NOW)[0][
+            "status"
+        ]
+        == "done"
+    )
+    write_request(config["request_dir"])
+    limited = module.process(
+        config, runner=runner, state_path=tmp_path / "state.json", now=NOW + timedelta(seconds=10)
+    )
+    assert (
+        limited[0]["status"] == "refused"
+        and "minimum interval" in limited[0]["detail"]
+        and len(calls) == 1
+    )
+
+
+def test_the_host_config_never_lists_primary(tmp_path: Path) -> None:
+    module = host_module()
+    path = tmp_path / "cfg.json"
+    path.write_text(json.dumps({"request_dir": str(tmp_path), "terminals": {"primary": "mt5"}}))
+    path.chmod(0o644)
+    if os.getuid() != 0:
+        with pytest.raises(SystemExit):  # not root-owned (and primary listed)
+            module.load_config(path)
+
+
+# ---------------------------------------------------------------------------- bootstrap (first login via start config)
+@pytest.fixture
+def rsa_key(tmp_path: Path) -> tuple[Any, Path]:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+    public = tmp_path / "host.pub"
+    public.write_bytes(key.public_key().public_bytes(serialization.Encoding.PEM,
+                                                    serialization.PublicFormat.SubjectPublicKeyInfo))  # fmt: skip
+    return key, public
+
+
+def unseal(key: Any, sealed: bytes) -> bytes:
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    return bytes(key.decrypt(sealed, padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(),
+                                                   label=None)))  # fmt: skip
+
+
+def test_the_bootstrap_request_never_holds_a_readable_password(
+    tmp_path: Path, rsa_key: tuple[Any, Path]
+) -> None:
+    import base64
+
+    key, public = rsa_key
+    life = TerminalLifecycle(
+        str(tmp_path / "lc"), ("ea-scalping",), clock=lambda: NOW, public_key=str(public)
+    )
+    out = life.bootstrap(
+        "ea-scalping", "op", login=12345678, server="ICMarketsSC-Demo", password=b"investor-pw-xyz"
+    )
+    path = tmp_path / "lc" / "ea-scalping.bootstrap"
+    raw = path.read_bytes()
+    assert (
+        b"investor-pw-xyz" not in raw
+        and b"12345678" not in raw
+        and oct(path.stat().st_mode)[-3:] == "600"
+    )
+    body = json.loads(raw)
+    plain = json.loads(unseal(key, base64.b64decode(body["sealed"])))
+    assert plain == {
+        "nonce": out["nonce"],
+        "login": 12345678,
+        "server": "ICMarketsSC-Demo",
+        "password": "investor-pw-xyz",
+    }
+    assert life.status("ea-scalping")["pending"] is True
+    with pytest.raises(ConfigError, match="primary"):
+        life.bootstrap("primary", "op", login=1, server="x", password=b"x")
+
+
+def bootstrap_request(directory: Path, key: Any, public: Path, **plain_overrides: Any) -> str:
+    life = TerminalLifecycle(
+        str(directory), ("ea-scalping",), clock=lambda: NOW, public_key=str(public)
+    )
+    out = life.bootstrap(
+        "ea-scalping", "op", login=12345678, server="ICMarketsSC-Demo", password=b"investor-pw-xyz"
+    )
+    if plain_overrides:  # re-seal a tampered credential with the same nonce
+        import base64
+
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import padding
+
+        path = directory / "ea-scalping.bootstrap"
+        body = json.loads(path.read_text())
+        plain = {"nonce": out["nonce"], "login": 12345678, "server": "ICMarketsSC-Demo", "password": "investor-pw-xyz",
+                 **plain_overrides}  # fmt: skip
+        body["sealed"] = base64.b64encode(key.public_key().encrypt(json.dumps(plain).encode(), padding.OAEP(
+            mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None))).decode()  # fmt: skip
+        path.write_text(json.dumps(body))
+        path.chmod(0o600)
+    return str(out["nonce"])
+
+
+@pytest.fixture
+def boot_host(
+    host: Any, tmp_path: Path, rsa_key: tuple[Any, Path], monkeypatch: pytest.MonkeyPatch
+) -> Any:
+    module, config, calls, _ = host
+    key, public = rsa_key
+    volume = tmp_path / "mt5-ea"
+    (volume / "prefix" / "drive_c" / "techi").mkdir(parents=True)
+    techi = tmp_path / "opt-techi"
+    techi.mkdir()
+    (techi / "techi.env").write_text("TECHI_MT5EA_IMAGE=sha256:" + "b" * 64 + "\n")
+    monkeypatch.setattr(module, "TECHI", techi)
+    config.update(bootstrap={"ea-scalping": {"volume_dir": str(volume), "uid": os.getuid(), "network": "techi_mt5eaegress",
+                                             "image_env": "TECHI_MT5EA_IMAGE", "servers": ["ICMarketsSC-Demo"]}},
+                  private_key=tmp_path / "unused.key")  # fmt: skip
+    seen: dict[str, Any] = {}
+
+    def runner(command: Any) -> subprocess.CompletedProcess[str]:
+        command = list(command)
+        calls.append(command)
+        if command[:2] == ["docker", "run"]:
+            ini = volume / "prefix" / "drive_c" / "techi" / "first-login.ini"
+            seen["ini"] = ini.read_bytes().decode()
+            seen["mode"] = oct(ini.stat().st_mode)[-3:]
+            return subprocess.CompletedProcess(command, 0, "noise\nRESULT failed: '<account>': authorization on "
+                                               "ICMarketsSC-Demo failed (Invalid account)\n", "")  # fmt: skip
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    return module, config, calls, runner, key, public, volume, seen
+
+
+def test_bootstrap_runs_stop_first_login_start_and_shreds(boot_host: Any, tmp_path: Path) -> None:
+    module, config, calls, runner, key, public, volume, seen = boot_host
+    bootstrap_request(config["request_dir"], key, public)
+    [result] = module.process(config, runner=runner, state_path=tmp_path / "s.json", now=NOW,
+                              decryptor=lambda sealed, _key: unseal(key, sealed))  # fmt: skip
+    assert (
+        result["action"] == "bootstrap"
+        and result["status"] == "failed"
+        and "Invalid account" in result["detail"]
+    ), result["detail"]
+    assert "12345678" not in json.dumps(result) and "investor-pw-xyz" not in json.dumps(result)
+    assert [c[-2:] for c in calls if c[:2] == ["docker", "compose"]] == [
+        ["stop", "mt5-ea"],
+        ["--force-recreate", "mt5-ea"],
+    ]
+    run = next(c for c in calls if c[:2] == ["docker", "run"])
+    assert (
+        "--network" in run
+        and run[run.index("--network") + 1] == "techi_mt5eaegress"
+        and "sha256:" + "b" * 64 in run
+    )
+    assert "investor-pw-xyz" not in " ".join(run)  # never on a command line
+    assert (
+        seen["mode"] == "600"
+        and "Password=investor-pw-xyz\r\n" in seen["ini"]
+        and "Server=ICMarketsSC-Demo" in seen["ini"]
+    )
+    assert not (volume / "prefix" / "drive_c" / "techi" / "first-login.ini").exists()
+    assert (
+        not (volume / "first-login.sh").exists()
+        and not (config["request_dir"] / "ea-scalping.bootstrap").exists()
+    )
+
+
+@pytest.mark.parametrize("tamper", [{"server": "Real-Srv"}, {"password": "x\r\nLogin=1"}, {"login": "12ab"},
+                                    {"nonce": "c" * 32}])  # fmt: skip
+def test_bootstrap_refuses_tampered_or_unsafe_credentials(
+    boot_host: Any, tmp_path: Path, tamper: dict[str, Any]
+) -> None:
+    module, config, calls, runner, key, public, volume, seen = boot_host
+    bootstrap_request(config["request_dir"], key, public, **tamper)
+    [result] = module.process(config, runner=runner, state_path=tmp_path / "s.json", now=NOW,
+                              decryptor=lambda sealed, _key: unseal(key, sealed))  # fmt: skip
+    assert result["status"] == "refused" and calls == [] and "ini" not in seen

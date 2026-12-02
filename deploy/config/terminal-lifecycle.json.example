@@ -1,0 +1,5 @@
+{"request_dir": "/var/lib/docker/volumes/techi_api_state/_data/terminal-lifecycle",
+ "api_uid": 10001,
+ "terminals": {"ea-scalping": "mt5-ea"},
+ "min_interval_seconds": 300,
+ "max_per_day": 6}

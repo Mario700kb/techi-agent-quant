@@ -661,6 +661,15 @@ code reads, add it to the schema too.
     - Connect decrypts only the bound account's credential and sends it only to that terminal's own gateway admin
       route (`admin_token_file` in the terminal gateway file).
     - Connection never changes a lock or a permission.
+    - v03.7.1 retry control and redaction:
+      - after a failed login, the next attempt waits 60 s; 5 failures in an hour wait an hour (`login_cooldown`);
+      - `redaction.mask_account_numbers` masks journal-style account numbers in every login detail.
+    - Lifecycle (`services.terminal_lifecycle` with `deploy/host/techi-terminal-lifecycle`):
+      - the api only writes request files to `MAQ_TERMINAL_LIFECYCLE_DIR`; the root host service validates them and
+        runs a FIXED compose command for allowlisted terminals (never primary);
+      - `bootstrap` (first login through MT5's start config; a fresh terminal answers no IPC before it) seals the
+        credential with the host's RSA-OAEP key;
+      - never give the api a Docker socket or a free command.
   - Second terminal: `compose.onprem.mt5-ea-terminal.yaml` is prepared, not in the stack. Install runbook:
     `deploy/runbooks/ea-scalping-terminal-install.md` (investor password first; credentials as host file secrets only).
     ADR-0022 (Proposed) and OD-37 record the decisions D-1..D-8.

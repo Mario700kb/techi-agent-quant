@@ -1,0 +1,187 @@
+"""v03.7.1: a narrowly scoped, authenticated lifecycle request for further MT5 terminals (recover a stopped terminal).
+
+The api has NO Docker socket and runs no host command. It writes ONE request file per terminal into a dedicated
+directory of its own state volume. The host service ``deploy/host/techi-terminal-lifecycle`` (root, systemd path
+unit) decides alone:
+- the terminal is on the host's own allowlist, which maps it to one compose service;
+- the action is ``restart`` (the only action);
+- the file is a small regular file owned by the api user, not a symlink;
+- the rate limits hold.
+
+It then runs one FIXED command (``docker compose ... up -d --no-deps --no-build --pull never --force-recreate
+<service>``). Nothing from the request is ever interpolated into it. The result is written back as
+``<terminal>.result``.
+
+Primary is never on the allowlist: its lifecycle stays manual. A restart changes no account, credential, lock or
+permission.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any, Final
+
+from maq_api.services.ai_accounts import ConfigError
+
+ACTION: Final = "restart"
+BOOTSTRAP: Final = (
+    "bootstrap"  # one-time first login through MT5's start config (never through IPC)
+)
+API_MIN_INTERVAL: Final = timedelta(minutes=5)  # the host enforces its own limits as well
+NONCE: Final = re.compile(r"^[0-9a-f]{32}$")
+MAX_FILE: Final = 4096
+
+
+class TerminalLifecycle:
+    def __init__(self, directory: str | None, terminals: tuple[str, ...], clock: Any = None,
+                 public_key: str | None = None) -> None:  # fmt: skip
+        self.directory = Path(directory) if directory else None
+        self.public_key = Path(public_key) if public_key else None
+        self.terminals = frozenset(t for t in terminals if t and t != "primary")
+        self._clock = clock
+
+    def _now(self) -> datetime:
+        now: datetime = self._clock() if self._clock is not None else datetime.now(UTC)
+        return now
+
+    def available(self, terminal_id: str) -> bool:
+        return self.directory is not None and terminal_id in self.terminals
+
+    def _read(self, path: Path) -> dict[str, Any] | None:
+        try:
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        except OSError:
+            return None
+        try:
+            data = os.read(fd, MAX_FILE + 1)
+        finally:
+            os.close(fd)
+        if len(data) > MAX_FILE:
+            return None
+        try:
+            value = json.loads(data)
+        except ValueError:
+            return None
+        return value if isinstance(value, dict) else None
+
+    def status(self, terminal_id: str) -> dict[str, Any]:
+        if not self.available(terminal_id):
+            return {
+                "available": False,
+                "reason": "no host lifecycle service is configured for this terminal",
+            }
+        assert self.directory is not None
+        request = self._read(self.directory / f"{terminal_id}.request") or self._read(
+            self.directory / f"{terminal_id}.bootstrap"
+        )
+        result = self._read(self.directory / f"{terminal_id}.result")
+        allowed = {"nonce", "status", "detail", "at", "action"}
+        clean = {k: str(v)[:300] for k, v in (result or {}).items() if k in allowed}
+        return {"available": True, "pending": request is not None,
+                "pending_since": (request or {}).get("requested_at"), "last_result": clean or None}  # fmt: skip
+
+    def request(self, terminal_id: str, actor: str | None) -> dict[str, Any]:
+        if terminal_id == "primary":
+            raise ConfigError(409, "primary_lifecycle_manual", "primary's lifecycle is a host administration task",
+                              "terminal")  # fmt: skip
+        if not self.available(terminal_id):
+            raise ConfigError(409, "lifecycle_unavailable", "no host lifecycle service is configured for this "
+                              "terminal", "terminal")  # fmt: skip
+        assert self.directory is not None
+        now = self._now()
+        state = self.status(terminal_id)
+        if state["pending"]:
+            raise ConfigError(409, "lifecycle_pending", "a restart request is already waiting for the host",
+                              "terminal")  # fmt: skip
+        last = (state.get("last_result") or {}).get("at")
+        try:
+            if last and now - datetime.fromisoformat(last) < API_MIN_INTERVAL:
+                raise ConfigError(429, "lifecycle_rate_limited", f"one restart per {API_MIN_INTERVAL} per terminal",
+                                  "terminal")  # fmt: skip
+        except ValueError:
+            pass
+        nonce = uuid.uuid4().hex
+        body = {"terminal_id": terminal_id, "action": ACTION, "nonce": nonce, "requested_at": now.isoformat(),
+                "requested_by": actor}  # fmt: skip
+        self.directory.mkdir(mode=0o750, parents=True, exist_ok=True)
+        tmp = self.directory / f".{terminal_id}.{nonce}.tmp"
+        fd = os.open(
+            tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o640
+        )
+        try:
+            os.write(fd, json.dumps(body).encode())
+        finally:
+            os.close(fd)
+        os.replace(tmp, self.directory / f"{terminal_id}.request")
+        return {"terminal_id": terminal_id, "action": ACTION, "nonce": nonce, "status": "requested"}
+
+    def bootstrap(
+        self, terminal_id: str, actor: str | None, *, login: int, server: str, password: bytes
+    ) -> dict[str, Any]:
+        """Ask the host for a one-time first login of this terminal (its bound account), encrypted end to end.
+
+        The credential is sealed with the host's RSA-OAEP (SHA-256) public key before it touches the disk; only the
+        host service holds the private key. The request file never contains a readable password."""
+        if terminal_id == "primary":
+            raise ConfigError(409, "primary_lifecycle_manual", "primary's lifecycle is a host administration task",
+                              "terminal")  # fmt: skip
+        if not self.available(terminal_id) or self.public_key is None:
+            raise ConfigError(409, "lifecycle_unavailable", "no host bootstrap service is configured for this "
+                              "terminal", "terminal")  # fmt: skip
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+        key = serialization.load_pem_public_key(self.public_key.read_bytes())
+        if not isinstance(key, rsa.RSAPublicKey) or key.key_size < 3072:
+            raise ConfigError(
+                503, "lifecycle_key_invalid", "the host key must be RSA >= 3072 bits", "terminal"
+            )
+        assert self.directory is not None
+        if (
+            self.status(terminal_id)["pending"]
+            or (self.directory / f"{terminal_id}.bootstrap").exists()
+        ):
+            raise ConfigError(
+                409, "lifecycle_pending", "a request is already waiting for the host", "terminal"
+            )
+        nonce = uuid.uuid4().hex
+        secret = bytearray(json.dumps({"nonce": nonce, "login": int(login), "server": server,
+                                       "password": password.decode()}).encode())  # fmt: skip
+        if len(secret) > 318:  # RSA-3072 OAEP-SHA256 limit
+            raise ConfigError(
+                422,
+                "credential_too_long",
+                "the credential does not fit the host envelope",
+                "password",
+            )
+        try:
+            sealed = key.encrypt(bytes(secret), padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),
+                                                             algorithm=hashes.SHA256(), label=None))  # fmt: skip
+        finally:
+            for i in range(len(secret)):
+                secret[i] = 0
+        import base64
+
+        body = {"terminal_id": terminal_id, "action": BOOTSTRAP, "nonce": nonce, "requested_at": self._now().isoformat(),
+                "requested_by": actor, "sealed": base64.b64encode(sealed).decode()}  # fmt: skip
+        self.directory.mkdir(mode=0o750, parents=True, exist_ok=True)
+        tmp = self.directory / f".{terminal_id}.{nonce}.tmp"
+        fd = os.open(
+            tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600
+        )
+        try:
+            os.write(fd, json.dumps(body).encode())
+        finally:
+            os.close(fd)
+        os.replace(tmp, self.directory / f"{terminal_id}.bootstrap")
+        return {
+            "terminal_id": terminal_id,
+            "action": BOOTSTRAP,
+            "nonce": nonce,
+            "status": "requested",
+        }

@@ -41,7 +41,9 @@ def test_the_terminal_is_isolated_from_primary(overlay: dict[str, Any]) -> None:
                              ":/var/lib/techi-mt5"]  # fmt: skip
     assert "TECHI_MT5_DIR" not in json.dumps(overlay)  # never the primary prefix
     assert not set(ea["secrets"]) & set(primary["secrets"])
-    assert all("mt5ea" in name for name in overlay["secrets"])
+    assert all(
+        "mt5ea" in name or name == "techi_terminal_lifecycle_pub" for name in overlay["secrets"]
+    )
     assert "ports" not in ea and ea["image"].startswith("${TECHI_MT5EA_IMAGE:?")
 
 
@@ -66,15 +68,22 @@ def test_limits_hardening_and_health(overlay: dict[str, Any]) -> None:
 
 def test_trading_is_disabled_by_default(overlay: dict[str, Any]) -> None:
     env = overlay["services"]["mt5-ea"]["environment"]
-    assert "MAQ_GATEWAY_ADMIN_TOKEN_FILE" not in env  # no account switching, no admin route
+    assert env["MAQ_GATEWAY_ADMIN_TOKEN_FILE"].endswith(
+        "techi_gateway_admin_token_mt5ea"
+    )  # login only, own token
+    assert (
+        env["TECHI_MT5_LOGIN"] == "" and "MAQ_MT5_PASSWORD_FILE" not in env
+    )  # dashboard-managed, no host password
     assert "MAQ_EA_HMAC_KEY_FILE" not in env  # EA bridge writes stay refused
     assert not any(
         "KILL" in key.upper() for key in env
     )  # no kill-switch file: the gateway refuses submit/modify
     api = overlay["services"]["api"]["environment"]
-    assert api == {
-        "MAQ_TERMINAL_GATEWAYS_FILE": "/app/config/terminals/ea-scalping.json"
-    }  # no recording flag
+    assert (
+        "MAQ_TERMINAL_LEDGER_RECORDING" not in api
+        and api["MAQ_TERMINAL_LIFECYCLE_TERMINALS"] == "ea-scalping"
+    )
+    assert "docker.sock" not in OVERLAY.read_text()  # the api never gets the Docker socket
     text = OVERLAY.read_text()
     assert "INVESTOR" in text and not re.search(
         r"TECHI_MT5EA_LOGIN[:=] *\d", text
@@ -94,6 +103,10 @@ def test_the_api_terminal_file_is_valid_and_only_tightens(tmp_path: Path) -> Non
     token.write_text("ea-token-0123456789abcdef")
     token.chmod(0o600)
     entry["token_file"] = str(token)
+    admin = tmp_path / "admin"
+    admin.write_text("ea-admin-0123456789abcdef")
+    admin.chmod(0o600)
+    entry["admin_token_file"] = str(admin)
     file = tmp_path / "gw.json"
     file.write_text(json.dumps(data))
     configs = tg.load(

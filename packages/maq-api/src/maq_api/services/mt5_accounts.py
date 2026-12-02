@@ -43,7 +43,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import BrokerAccount, Credential
-from maq_api.redaction import mask_login, redact
+from maq_api.redaction import mask_account_numbers, mask_login, redact
 from maq_api.security import audit
 from maq_api.security.envelope import SealedSecret, SecretStore
 from maq_api.security.rotation import sealed_of
@@ -514,7 +514,9 @@ class GatewayAdmin:
                 "rejected", f"{kind.upper()} account refused: DEMO only; {restored}", kind
             )
         if response.status_code == 502:
-            detail = str(redact(str(body.get("detail") or "login failed")))[:200]
+            detail = mask_account_numbers(str(redact(str(body.get("detail") or "login failed"))))[
+                :200
+            ]
             back = body.get("restored_previous")
             return LoginOutcome("failed", f"MT5 login failed: {detail}",
                                 restored_previous=back if isinstance(back, bool) else None,
@@ -552,7 +554,7 @@ def record_login(db: Session, actor: str | None, account_id: str, outcome: Login
     account = get(db, account_id)
     now = _now()
     account.last_checked_at = now
-    account.status_detail = outcome.detail[:255]
+    account.status_detail = mask_account_numbers(outcome.detail)[:255]
     if outcome.account_kind:
         account.account_kind = outcome.account_kind
     if outcome.state == "connected" and outcome.account_kind == "demo":

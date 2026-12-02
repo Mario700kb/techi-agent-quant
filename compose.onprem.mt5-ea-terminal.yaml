@@ -14,13 +14,17 @@
 # Trading is disabled by default, four times over:
 #   * the code locks (BROKER_WRITES_LOCKED in every image);
 #   * no kill-switch file is configured, so the gateway answers 423 to submit and modify;
-#   * no admin token, so there is no account switching and no admin route;
-#   * the initial login uses the INVESTOR (read-only) password, which MT5 itself never lets trade.
+#   * the admin token only logs the terminal into a dashboard-managed DEMO account (no order route);
+#   * the dashboard stores the INVESTOR (read-only) password, which MT5 itself never lets trade.
 #
 # Secrets (TECHI_SECRETS_DIR; file secrets only; never in Git, never in chat):
 #   techi_gateway_token_mt5ea      10004 0400  the gateway's bearer token (random, >= 32 bytes)
 #   techi_gateway_token_mt5ea_api  10001 0400  the api's copy (the same bytes)
-#   techi_mt5ea_password           10004 0400  the DEMO account's INVESTOR password (read only) for the validation
+#   techi_gateway_admin_token_mt5ea      10004 0400  the gateway ADMIN token (dashboard account login; no orders)
+#   techi_gateway_admin_token_mt5ea_api  10001 0400  the api's copy (the same bytes)
+#   techi_terminal_lifecycle_pub         10001 0400  the host lifecycle RSA-3072 PUBLIC key (first-login envelope)
+# v03.7.1: no account password is a host secret any more; the account and its (investor) password are managed from
+# the dashboard and kept in the credential store
 #   techi_mt5ea_tls_cert / _key    10004 0400  gateway certificate (SAN DNS:mt5-ea + its link IP)
 #   techi_mt5ea_ca                 10001 0400  the api's trust anchor: a CA of its OWN for this terminal (its key is
 #                                              destroyed right after the certificate is issued; never the primary CA)
@@ -50,16 +54,17 @@ services:
     environment:
       TECHI_MT5_GATEWAY_HOST: ${TECHI_MT5EA_GATEWAY_IP:?set TECHI_MT5EA_GATEWAY_IP (inside TECHI_MT5EALINK_SUBNET)}
       TECHI_MT5_GATEWAY_PORT: "8765"
-      TECHI_MT5_LOGIN: ${TECHI_MT5EA_LOGIN:?set TECHI_MT5EA_LOGIN (the dedicated ea-scalping DEMO account, host env only)}
-      TECHI_MT5_SERVER: ${TECHI_MT5EA_SERVER:?set TECHI_MT5EA_SERVER (an allowlisted DEMO trade server)}
+      # v03.7.1: the account is managed from the dashboard (Terminals > ea-scalping): no host bootstrap login
+      TECHI_MT5_LOGIN: ""
+      TECHI_MT5_SERVER: ""
       TECHI_MT5_SERVER_OFFSET: auto
       # A fresh terminal needs ~4 min before its first IPC answer (primary 2026-11-17 too); 120 s restarted it in a loop
       TECHI_MT5_TIMEOUT_MS: "600000"
       MAQ_GATEWAY_TOKEN_FILE: /run/secrets/techi_gateway_token_mt5ea
-      MAQ_MT5_PASSWORD_FILE: /run/secrets/techi_mt5ea_password
+      MAQ_GATEWAY_ADMIN_TOKEN_FILE: /run/secrets/techi_gateway_admin_token_mt5ea   # account login only; no order route
       TECHI_MT5_TLS_CERT: /run/secrets/techi_mt5ea_tls_cert
       TECHI_MT5_TLS_KEY: /run/secrets/techi_mt5ea_tls_key
-    secrets: [techi_gateway_token_mt5ea, techi_mt5ea_password, techi_mt5ea_tls_cert, techi_mt5ea_tls_key]
+    secrets: [techi_gateway_token_mt5ea, techi_gateway_admin_token_mt5ea, techi_mt5ea_tls_cert, techi_mt5ea_tls_key]
     volumes:
       - ${TECHI_MT5_EA_DIR:?set TECHI_MT5_EA_DIR (the lv_mt5_ea mount point, 10004:10004 0700)}:/var/lib/techi-mt5
     networks:
@@ -88,7 +93,11 @@ services:
     environment:
       # MT-5: the api's own client and monitor for this terminal; recording stays off (MAQ_TERMINAL_LEDGER_RECORDING unset)
       MAQ_TERMINAL_GATEWAYS_FILE: /app/config/terminals/ea-scalping.json
-    secrets: [techi_gateway_token_mt5ea_api, techi_mt5ea_ca]
+      # v03.7.1 lifecycle: the api only writes requests here; the host service validates and acts (no Docker socket)
+      MAQ_TERMINAL_LIFECYCLE_DIR: /var/lib/techi/state/terminal-lifecycle
+      MAQ_TERMINAL_LIFECYCLE_TERMINALS: ea-scalping
+      MAQ_TERMINAL_LIFECYCLE_PUBLIC_KEY: /run/secrets/techi_terminal_lifecycle_pub
+    secrets: [techi_gateway_token_mt5ea_api, techi_gateway_admin_token_mt5ea_api, techi_mt5ea_ca, techi_terminal_lifecycle_pub]
     volumes:
       - ./deploy/config/terminal-gateways.ea-scalping.json:/app/config/terminals/ea-scalping.json:ro
     networks:
@@ -110,8 +119,12 @@ secrets:
     file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_gateway_token_mt5ea
   techi_gateway_token_mt5ea_api:
     file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_gateway_token_mt5ea_api
-  techi_mt5ea_password:
-    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_mt5ea_password
+  techi_gateway_admin_token_mt5ea:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_gateway_admin_token_mt5ea
+  techi_gateway_admin_token_mt5ea_api:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_gateway_admin_token_mt5ea_api
+  techi_terminal_lifecycle_pub:
+    file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_terminal_lifecycle_pub
   techi_mt5ea_tls_cert:
     file: ${TECHI_SECRETS_DIR:?set TECHI_SECRETS_DIR}/techi_mt5ea_tls_cert
   techi_mt5ea_tls_key:

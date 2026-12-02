@@ -240,12 +240,30 @@ function AccountCard({ d }: { d: TerminalDetail }) {
             title: t("Connect {terminal}", { terminal: d.terminal_id }), confirmLabel: "Log in", danger: true,
             detail: t("The terminal logs into its bound DEMO account through its own gateway. Trading permissions do not change."),
             run: async (r) => { const out = await terminalAccounts.connect(d.terminal_id, r); setMessage(`${out.state}: ${out.detail}`); },
-          })}><T>Connect</T></Button>
+          })}>{m?.last_login?.state === "connected" ? <T>Reconnect</T> : <T>Connect</T>}</Button>
         <Button tone="danger" disabled={!bound || reason.trim().length < 3} onClick={async () => {
           await terminalAccounts.disconnect(d.terminal_id, reason.trim());
           for (const key of [["terminal", d.terminal_id], ["terminals"], ["mt5-accounts"]]) void client.invalidateQueries({ queryKey: key });
         }}><T>Disconnect</T></Button>
       </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+        <Button disabled={!bound || !d.lifecycle?.available || Boolean(d.lifecycle?.pending) || Boolean(m?.retry_after)}
+          title={!d.lifecycle?.available ? t("no host lifecycle service is configured for this terminal") : undefined}
+          onClick={() => reauth.ask({
+            title: t("First login of {terminal}", { terminal: d.terminal_id }), confirmLabel: "Request first login", danger: true,
+            detail: t("Needed once for a fresh terminal: the host logs it into the bound account through its start configuration. The password is sealed for the host and never shown."),
+            run: (r) => terminalAccounts.bootstrap(d.terminal_id, r),
+          })}><T>First login (host)</T></Button>
+        <Button disabled={!d.lifecycle?.available || Boolean(d.lifecycle?.pending)} onClick={() => reauth.ask({
+          title: t("Restart {terminal}", { terminal: d.terminal_id }), confirmLabel: "Request restart",
+          detail: t("The host recreates only this terminal's container. Accounts, credentials, locks and permissions do not change."),
+          run: (r) => terminalAccounts.restart(d.terminal_id, r),
+        })}><T>Restart terminal</T></Button>
+        {d.lifecycle?.pending && <Badge tone="warn">{t("host request pending")}</Badge>}
+        {d.lifecycle?.last_result?.status && <span className="text-ink-3">{t("Last host action: {action} {status} {detail}", { action: d.lifecycle.last_result.action ?? "", status: d.lifecycle.last_result.status, detail: d.lifecycle.last_result.detail ?? "" })}</span>}
+      </div>
+      {m?.last_login && <p className="mt-2 text-xs text-ink-3">{t("Last login: {state} {detail}", { state: m.last_login.state, detail: m.last_login.detail })}</p>}
+      {m?.retry_after && <p className="mt-1 text-xs text-amber-500">{t("Next login allowed after {at}", { at: m.retry_after })}</p>}
       {message && <p className="mt-2 text-xs text-ink-3">{message}</p>}
       {reauth.dialog}
     </Card>

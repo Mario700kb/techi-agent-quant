@@ -185,6 +185,8 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/terminals/{{terminal_id}}/account"),
         ("POST", f"{API_PREFIX}/terminals/{{terminal_id}}/connect"),
         ("POST", f"{API_PREFIX}/terminals/{{terminal_id}}/disconnect"),
+        ("POST", f"{API_PREFIX}/terminals/{{terminal_id}}/restart"),
+        ("POST", f"{API_PREFIX}/terminals/{{terminal_id}}/bootstrap"),
         ("PUT", f"{API_PREFIX}/config/ai-accounts/{{account_id}}"),
         ("PUT", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/key"),
         ("POST", f"{API_PREFIX}/config/ai-accounts/{{account_id}}/test"),

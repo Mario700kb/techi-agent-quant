@@ -508,6 +508,10 @@ export const terminalAccounts = {
     request<{ terminal_id: string; account_id: string }>("POST", `${terminalPath(terminalId)}/account`, undefined, { account_id: accountId, reason, ...reauth }),
   connect: (terminalId: string, reauth: Reauth) =>
     request<{ state: string; detail: string; account_kind: string | null }>("POST", `${terminalPath(terminalId)}/connect`, undefined, reauth),
+  bootstrap: (terminalId: string, reauth: Reauth) =>
+    request<{ nonce: string; status: string }>("POST", `${terminalPath(terminalId)}/bootstrap`, undefined, reauth),
+  restart: (terminalId: string, reauth: Reauth) =>
+    request<{ nonce: string; status: string }>("POST", `${terminalPath(terminalId)}/restart`, undefined, reauth),
   disconnect: (terminalId: string, reason: string) =>
     request<{ terminal_id: string; unbound: string | null }>("POST", `${terminalPath(terminalId)}/disconnect`, undefined, { reason }),
 };

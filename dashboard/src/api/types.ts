@@ -2687,7 +2687,10 @@ export interface TerminalDetail extends TerminalView {
     current_settings: Record<string, { source: string; default_risk_per_trade: number; max_risk_per_trade?: number; note: string }>;
   };
   reconciliation?: TerminalReconciliation;
-  account_management?: { mode: "activation" | "binding"; admin_route: boolean | null; gateway_configured?: boolean; note: string | null } | null;
+  account_management?: { mode: "activation" | "binding"; admin_route: boolean | null; gateway_configured?: boolean; note: string | null;
+    last_login?: { state: string; detail: string; at: string; account_id: string } | null; retry_after?: string | null } | null;
+  lifecycle?: { available: boolean; reason?: string; pending?: boolean; pending_since?: string | null;
+    last_result?: { nonce?: string; status?: string; detail?: string; at?: string; action?: string } | null } | null;
   execution: string;
 }
 

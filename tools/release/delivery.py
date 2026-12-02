@@ -110,8 +110,9 @@ AREA_SUITES: list[tuple[tuple[str, ...], tuple[str, ...]]] = [
     (("packages/maq-api/src/maq_api/terminals.py", "packages/maq-api/src/maq_api/execution_ledger.py",
       "packages/maq-api/src/maq_api/routes/terminals.py", "packages/maq-api/src/maq_api/attribution.py",
       "packages/maq-api/src/maq_api/db/migrations/versions/0021_*", "dashboard/src/pages/Terminals.tsx",
-      "packages/maq-api/src/maq_api/terminal_gateways.py", "packages/maq-api/src/maq_api/services/terminal_*"),
-     (API_TESTS + "test_terminals.py", API_TESTS + "test_execution_ledger.py", API_TESTS + "test_terminal_monitors.py", API_TESTS + "test_terminal_deals.py",
+      "packages/maq-api/src/maq_api/terminal_gateways.py", "packages/maq-api/src/maq_api/services/terminal_*",
+      "deploy/host/techi-terminal-lifecycle"),
+     (API_TESTS + "test_terminals.py", API_TESTS + "test_execution_ledger.py", API_TESTS + "test_terminal_monitors.py", API_TESTS + "test_terminal_deals.py", API_TESTS + "test_terminal_accounts.py", API_TESTS + "test_terminal_lifecycle.py",
       API_TESTS + "test_execution_ledger_postgres.py", API_TESTS + "test_attribution.py")),
 ]  # fmt: skip
 

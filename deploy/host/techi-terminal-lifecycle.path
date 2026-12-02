@@ -1,0 +1,10 @@
+[Unit]
+Description=TECHI terminal lifecycle: watch the api's request directory
+
+[Path]
+# the api's state volume (api_state) directory written by the api only; the service validates every file
+PathChanged=/var/lib/docker/volumes/techi_api_state/_data/terminal-lifecycle
+Unit=techi-terminal-lifecycle.service
+
+[Install]
+WantedBy=multi-user.target

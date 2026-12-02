@@ -304,6 +304,12 @@ class ApiSettings:
     # opt-in recording of verified terminal snapshots into the 0021 ledger (off: nothing is written).
     terminal_gateways_file: str | None = None
     terminal_ledger_recording: bool = False
+    # v03.7.1: the host lifecycle request directory (api_state) and the terminals the host may restart
+    terminal_lifecycle_dir: str | None = None
+    terminal_lifecycle_terminals: tuple[str, ...] = ()
+    terminal_lifecycle_public_key: str | None = (
+        None  # host RSA public key (PEM) for the first-login envelope
+    )
     auto_migrate: bool = True
     event_retention: int = 20_000
     snapshot_retention: int = 50_000
@@ -509,6 +515,9 @@ class ApiSettings:
             ea_environment=_choice(env, "MAQ_EA_ENVIRONMENT", "lab", ("production", "lab", "test")),
             terminal_gateways_file=env.get("MAQ_TERMINAL_GATEWAYS_FILE") or None,
             terminal_ledger_recording=env.get("MAQ_TERMINAL_LEDGER_RECORDING") == "1",
+            terminal_lifecycle_dir=env.get("MAQ_TERMINAL_LIFECYCLE_DIR") or None,
+            terminal_lifecycle_terminals=_list(env, "MAQ_TERMINAL_LIFECYCLE_TERMINALS", ()),
+            terminal_lifecycle_public_key=env.get("MAQ_TERMINAL_LIFECYCLE_PUBLIC_KEY") or None,
             auto_migrate=env.get("MAQ_API_AUTO_MIGRATE", "1") != "0",
             event_retention=_int(env, "MAQ_API_EVENT_RETENTION", 20_000, 100, 10_000_000),
             snapshot_retention=_int(env, "MAQ_API_SNAPSHOT_RETENTION", 50_000, 100, 10_000_000),

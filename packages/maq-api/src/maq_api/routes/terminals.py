@@ -52,6 +52,8 @@ def get_terminal(db: Db, ctx: Ctx, response: Response, terminal_id: TERMINAL_ID)
         raise HTTPException(404, detail="terminal not found")
     accounts = getattr(ctx, "terminal_accounts", None)
     data["account_management"] = accounts.management(terminal_id) if accounts is not None else None
+    lifecycle = getattr(ctx, "terminal_lifecycle", None)
+    data["lifecycle"] = lifecycle.status(terminal_id) if lifecycle is not None else None
     return jsonable_encoder(data)
 
 
@@ -134,3 +136,51 @@ def disconnect_terminal(
             return _refused(error)
     ctx.bump()
     return JSONResponse(result)
+
+
+@router.post("/terminals/{terminal_id}/restart")
+def restart_terminal(
+    terminal_id: TERMINAL_ID, body: Reauth, request: Request, ctx: Ctx
+) -> JSONResponse:
+    """Ask the host lifecycle service to restart this terminal's container (reauth). No Docker socket here."""
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+            result = ctx.terminal_lifecycle.request(terminal_id, operator.id)
+            from maq_api.security import audit
+
+            audit.append(db, action="terminal.restart_requested", target_type="terminal", target_id=terminal_id,
+                         actor=operator.id, severity="warning", summary=f"restart of {terminal_id} requested",
+                         details={"nonce": result["nonce"]})  # fmt: skip
+        except (AuthError, ConfigError) as error:
+            db.rollback()
+            return _refused(error)
+    ctx.bump()
+    return JSONResponse(result, 202)
+
+
+@router.post("/terminals/{terminal_id}/bootstrap")
+def bootstrap_terminal(
+    terminal_id: TERMINAL_ID, body: Reauth, request: Request, ctx: Ctx
+) -> JSONResponse:
+    """One-time first login of a further terminal by the host (reauth): the bound account's credential is sealed
+    with the host's public key. Needed once per fresh terminal; never a trading permission."""
+    from maq_api.services.terminal_accounts import request_bootstrap
+
+    with ctx.database.session() as db:
+        try:
+            operator = _reauth(ctx, request, db, body)
+        except AuthError as error:
+            return _refused(error)
+    store = ctx.auth.store()
+    if store is None:
+        return JSONResponse({"error": "credential_store_unavailable", "field": None,
+                             "message": "the credential store is not available"}, 503)  # fmt: skip
+    try:
+        result = request_bootstrap(ctx.terminal_accounts, ctx.terminal_lifecycle, ctx.database, store, operator.id,
+                                   terminal_id, _allowed(ctx))  # fmt: skip
+    except (ConfigError, CredentialError) as error:
+        return _refused(error)
+    finally:
+        ctx.bump()
+    return JSONResponse(result, 202)

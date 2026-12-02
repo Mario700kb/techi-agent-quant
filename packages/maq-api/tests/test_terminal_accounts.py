@@ -190,3 +190,45 @@ def test_without_an_admin_route_or_reauth_nothing_logs_in(multi: TestClient) -> 
         ).one()
     wrong = terminal(multi, "connect", {"password": "wrong-password-xx", "code": "000000"})
     assert wrong.status_code in (401, 403)
+
+
+def test_recovery_from_an_invalid_account_by_rotating_the_password(
+    multi: TestClient,
+    gateway: tuple[SimulatedTerminal, TestClient],  # noqa: F811
+    ea_gateway: tuple[SimulatedTerminal, TestClient],
+) -> None:
+    from datetime import timedelta
+
+    primary_sim, _ = gateway
+    ea_sim, _ = ea_gateway
+    clock = {"now": T0}
+    context = multi.app.state.context  # type: ignore[attr-defined]
+    context.terminal_accounts.clock = lambda: clock["now"]
+    account = multi.post(API, json={"label": "EA demo", "server": "Mq-Demo", "login": "30000003",
+                                    "account_password": "wrong-investor-pw", "investor": True, **reauth(multi)}).json()  # fmt: skip
+    assert (
+        terminal(
+            multi, "account", {"account_id": account["id"], "reason": "D-1 ea", **reauth(multi)}
+        ).status_code
+        == 200
+    )
+    failed = terminal(multi, "connect", reauth(multi))
+    assert failed.status_code == 502 and failed.json()["state"] == "failed"
+    assert "30000003" not in failed.text and "wrong-investor-pw" not in failed.text
+    assert (
+        ea_sim.account["login"] == 60000006 and primary_sim.account["login"] == 10000001
+    )  # nothing switched
+    again = terminal(multi, "connect", reauth(multi))  # no uncontrolled retry
+    assert again.status_code == 429 and again.json()["error"] == "login_cooldown"
+    detail = multi.get(f"/api/v1/terminals/{EA}").json()["account_management"]
+    assert detail["last_login"]["state"] == "failed" and detail["retry_after"]
+    rotated = multi.put(f"{API}/{account['id']}/password", json={"account_password": INVESTOR_PASS, "investor": True,
+                                                                 **reauth(multi)})  # fmt: skip
+    assert rotated.status_code == 200 and rotated.json()["password"]["mode"] == "investor"
+    clock["now"] = T0 + timedelta(seconds=61)
+    ok = terminal(multi, "connect", reauth(multi))
+    assert ok.status_code == 200 and ok.json()["state"] == "connected"
+    assert ea_sim.account["login"] == 30000003 and primary_sim.account["login"] == 10000001
+    # disconnecting ea never touches primary
+    assert terminal(multi, "disconnect", {"reason": "maintenance"}).status_code == 200
+    assert primary_sim.account["login"] == 10000001
