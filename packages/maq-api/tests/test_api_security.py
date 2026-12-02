@@ -60,7 +60,9 @@ class TestRouteInventory:
             route.path for route in api_routes(client)
             if ORDERISH.search(route.path.removeprefix(API_PREFIX))
             and route.path not in (f"{API_PREFIX}/trading/positions", f"{API_PREFIX}/trading/deals",
-                                   f"{API_PREFIX}/livez")
+                                   f"{API_PREFIX}/livez",
+                                   # A4: the read-only trades of a research evidence record (GET only)
+                                   f"{API_PREFIX}/research/evidence/{{evidence_id}}/trades")
         ]  # fmt: skip
         assert suspicious == []
 

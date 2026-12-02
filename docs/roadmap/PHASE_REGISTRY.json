@@ -604,7 +604,7 @@
       "id": "A5",
       "program": "A",
       "title": "Strategy Factory & Learning Loop v2",
-      "status": "NOT_STARTED",
+      "status": "STARTED_PARTIAL",
       "dependencies": [
         "A4"
       ],
@@ -657,7 +657,8 @@
       ],
       "historical_phase_ids": [
         "TQIP-P1-P2"
-      ]
+      ],
+      "progress": "2026-12-02 A5 increment 1 (techi/development, not deployed): structured diagnostics techi-strategy-diagnostics/1 from accepted evidence (R, MFE/MAE where recorded, expectancy, drawdown, costs, sessions, exits, failure taxonomy techi-failure-taxonomy/1), strategy comparison (sources never pooled or ranked), hypothesis registry techi-hypothesis/1 on config_versions (no migration), Research > Learning tab. Blocked: span classes (OD-18), N binding (OD-17), AI diagnosis (budget, LL-4), lesson builder re-execution and external trial import (validator host OD-09, data A6)."
     },
     {
       "id": "A6",

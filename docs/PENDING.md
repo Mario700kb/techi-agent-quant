@@ -50,7 +50,7 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | A2 | STARTED (partial) | P0 track: host remote access, remote management and agent privileges (M-04..M-06), off-VM backup + restore drill, hold-out boundary | G0, G1 |
 | A3 | COMPLETE (CONDITIONAL PASS) 2026-12-01, development only | Condition: IRE-1 campaign-digest reproduction waits for OD-07. Release of the IRE phases needs a deployment approval | G6 |
 | A4 | STARTED (A4-1 and UI-4 cards DEPLOYED in v03.6.0-rc1; storage integration in RC v03.6.1-rc1) | Deploy v03.6.1-rc1 (API uploads); DEMO / Live PAPER imports wait for a contract-bound source (B1/B2) | deploy approval |
-| A5 | NOT STARTED | Methodology decisions OD-16..OD-19 | G7 |
+| A5 | STARTED (increment 1: diagnostics, comparison, hypotheses; not deployed) | OD-16..OD-19, OD-09, AI budget (LL-4) | G7 |
 | A6 | NOT STARTED | Operator 2018–2023 export (after OD-06, OD-34) | G1 (OD-06), OD-34 |
 | A7 | NOT STARTED | Epoch freeze + read-only counterfactual | G8 |
 | A8 | STARTED (UI-1 deployed and accepted 2026-11-30) | UI-2 (needs its own OD-26 scope) | G9 |
@@ -381,7 +381,7 @@ Renamed 2026-11-30 from "Windows Research Lab" after the operator architecture d
 | Field | Content |
 |---|---|
 | Objective | Learn why strategies fail without leaking validation or hold-out data (M-12, M-13, M-14, M-26) |
-| Status | NOT STARTED. 23 versions, 0 PASS (doc 05) |
+| Status | STARTED 2026-12-02 (increment 1, techi/development, not deployed): `research/diagnostics.py` (`techi-strategy-diagnostics/1`, failure taxonomy `techi-failure-taxonomy/1`), strategy comparison, hypothesis registry `techi-hypothesis/1` (`config_versions`, no migration), Research > Learning. Still blocked: span registry + Tier-G lessons (OD-18), trial ledger v2 / N bases (OD-17), lesson builder re-execution and external trial import (validator host OD-09; data A6), AI diagnosis/QA agents (budget). 23 versions, 0 PASS (doc 05) |
 | Historical ids | `TQIP-P1-P2` (P2 Learning Loop) |
 | Dependencies | A4. Validator host from A6 |
 | Required implementation | LL-0..LL-7 (doc 15): decisions; span registry; lesson builder; external-trial importer; trial ledger v2 with N_raw binding (OD-17); hypothesis registry + diagnosis/QA agents (AI budget approval before LL-4); `techi-prereg/2`; validator host |

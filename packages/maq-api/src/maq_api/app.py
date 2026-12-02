@@ -46,6 +46,7 @@ from maq_api.routes import (
     operator,
     research,
     research_evidence,
+    research_learning,
     scheduler,
     settings,
     strategy_router,
@@ -204,6 +205,14 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/config/versions/{{kind}}/{{key}}/{{version}}/activate"),
         ("POST", f"{API_PREFIX}/config/versions/{{kind}}/{{key}}/{{version}}/discard"),
         ("POST", f"{API_PREFIX}/config/versions/{{kind}}/{{key}}/rollback"),
+        # UI-4 research (A3/A4): a typed job; evidence and native package uploads (reauth)
+        ("POST", f"{API_PREFIX}/research/jobs"),
+        ("POST", f"{API_PREFIX}/research/evidence/import"),
+        ("POST", f"{API_PREFIX}/research/packages"),
+        ("POST", f"{API_PREFIX}/research/packages/{{package_id}}/seal"),
+        # A5: hypotheses (reauth; new immutable versions only, never a qualification)
+        ("POST", f"{API_PREFIX}/research/hypotheses"),
+        ("POST", f"{API_PREFIX}/research/hypotheses/{{key}}/status"),
     }
 )
 
@@ -430,6 +439,7 @@ def create_app(
         scheduler.router,
         research_evidence.router,
         research.router,
+        research_learning.router,
         terminals_routes.router,
     ):
         _release_connection_before_serialization(router)

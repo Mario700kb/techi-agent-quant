@@ -2749,3 +2749,62 @@ export interface TerminalReconciliation {
   closed: Unavail | { available: true; window_days: number; gateway_closed: number; in_ledger: number; not_in_ledger: number };
   snapshot: { recorded: boolean; reason: string | null };
 }
+
+// ------------------------------------------------------------------------------------------ A5 research learning
+export interface DiagnosticsGroup { trades: number; net: number; win_rate: number; expectancy: number; mean_r: number | null }
+export interface FailureReason { code: string; metric: string; value: number | string; threshold: number; detail: string }
+export interface StrategyDiagnostics {
+  format: "techi-strategy-diagnostics/1";
+  diagnostics_id: string;
+  evidence_id: string;
+  source: string;
+  strategy_version: string;
+  data_authorization: string;
+  acceptance: { engineering: string; financial_result: string; learning_eligible: boolean; qualification: "not_qualified"; promotion_eligible: false };
+  summary: { trades: number; net: number; gross: number; expectancy: number | null; win_rate: number | null; payoff_ratio: number | null;
+    profit_factor: number | null; max_drawdown: number; drawdown_basis: string; longest_losing_run: number;
+    holding_hours: { mean: number | null; median: number | null } | null };
+  r: { basis: string; trades_with_r: number; trades_without_r: number; mean: number | null; sd: number | null; sum: number | null;
+    mean_win_r: number | null; mean_loss_r: number | null };
+  excursions: { granularity: string; trades: number; mfe_r: { mean: number | null }; mae_r: { mean: number | null };
+    immediate_reversal_share: number | null; shallow_share: number | null; losers_that_reached_1r: number } | null;
+  exits: Record<string, DiagnosticsGroup>;
+  entries: Record<string, DiagnosticsGroup>;
+  sessions: Record<string, DiagnosticsGroup>;
+  sides: Record<string, DiagnosticsGroup>;
+  weekdays: Record<string, DiagnosticsGroup>;
+  months: Record<string, DiagnosticsGroup>;
+  costs: { commission: number | null; swap: number | null; spread_cost: number | null; slippage_cost: number | null; in_fill_prices: boolean;
+    cost_share_of_gross_profit: number | null };
+  failure_reasons: FailureReason[];
+  unavailable: Record<string, string>;
+  limitations: string[];
+  notice: string;
+}
+export interface ComparisonRow {
+  evidence_id: string; data_authorization: string; window: { start: string; end: string }; trades: number; net: number;
+  expectancy: number | null; win_rate: number | null; payoff_ratio: number | null; profit_factor: number | null; max_drawdown: number;
+  mean_r: number | null; failure_reasons: string[]; learning_eligible: boolean;
+}
+export type HypothesisStatus = "proposed" | "under_test" | "supported" | "rejected" | "retired";
+export interface HypothesisContent {
+  format: "techi-hypothesis/1"; title: string; family?: string; mechanism: string;
+  prediction: { metric: string; direction: string; size: number }; falsification: string; applies_to: string[];
+  source: string; status: HypothesisStatus; status_reason?: string; evidence_refs: string[]; qualification: string;
+}
+export interface HypothesisView { key: string; version: number; versions?: number; created_at: string | null; created_by: string | null; note: string | null; content: HypothesisContent }
+export interface ResearchLearning {
+  comparison: { columns: string[]; strategies: Array<{ strategy_version: string; by_source: Record<string, ComparisonRow[]> }>;
+    sources_never_pooled: true; ranking: null; notice: string };
+  refused: Array<{ evidence_id: string; code: string }>;
+  hypotheses: HypothesisView[];
+  taxonomy: { format: string; thresholds: Record<string, number> };
+  hypothesis_statuses: HypothesisStatus[];
+  hypothesis_edges: Record<HypothesisStatus, HypothesisStatus[]>;
+  blocked: Record<string, string>;
+  notice: string;
+}
+export interface HypothesisInput {
+  title: string; family?: string; mechanism: string; prediction: { metric: string; direction: string; size: number };
+  falsification: string; applies_to: string[]; source: string; evidence_refs?: string[];
+}

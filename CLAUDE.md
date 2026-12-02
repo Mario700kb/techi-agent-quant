@@ -678,6 +678,20 @@ code reads, add it to the schema too.
     `deploy/runbooks/ea-scalping-terminal-install.md` (investor password first; credentials as host file secrets only).
     ADR-0022 (Proposed) and OD-37 record the decisions D-1..D-8.
 
+### A5 Research Learning Engine, increment 1 (2026-12-02, techi/development; not deployed)
+- `maq_api.research.diagnostics` (`techi-strategy-diagnostics/1`) is computed ON READ from one accepted research evidence
+  record (`research_evidence_trades`); nothing is stored, re-run, estimated or fetched. A field the evidence does not carry
+  is `None` with its reason in `unavailable` (Docker engine: no MFE/MAE; costs inside fills). R = net / (|entry - stop| x the
+  trade's own gross per price unit). Trades on or after 2026-08-10 are refused. Failure reasons come only from the closed
+  `techi-failure-taxonomy/1` with pre-declared `THRESHOLDS` (a change is a new taxonomy version, never fitted to a result).
+- `diagnostics.compare` never pools sources (Docker vs native) and never ranks (`ranking: None`). Diagnostics, comparisons
+  and hypotheses are never a qualification or promotion (that stays with `factory/promotion`).
+- `services.research_hypotheses` (`techi-hypothesis/1`, `config_versions` kind `research_hypothesis`, library mode): every
+  change is a new immutable version; `EDGES` only; supported/rejected need accepted, learning-eligible evidence of a
+  strategy version it applies to; no AI source. Routes: `GET /research/evidence/{id}/diagnostics`, `GET /research/learning`,
+  `GET|POST /research/hypotheses...` (CONFIGURE + reauth). Span classes (OD-18), N bases (OD-17), the lesson builder and
+  AI diagnosis stay blocked; nothing here is generator-visible.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

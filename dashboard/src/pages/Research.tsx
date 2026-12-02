@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { ResearchBacktestSpec, ResearchEvidenceSummary, ResearchPackage, ResearchStatuses } from "../api/types";
+import type { DiagnosticsGroup, HypothesisStatus, HypothesisView, ResearchBacktestSpec, ResearchEvidenceSummary, ResearchPackage, ResearchStatuses } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LineChart } from "../components/LineChart";
 import { FIELD, errorText, useReauth, useWindowOpen, type Ask } from "../components/reauth";
@@ -24,6 +24,7 @@ const TABS = [
   { id: "jobs", label: "Backtest jobs" },
   { id: "evidence", label: "Evidence" },
   { id: "compare", label: "Compare" },
+  { id: "learning", label: "Learning" },
   { id: "legacy", label: "Legacy evidence" },
   { id: "windows", label: "Native Windows tests" },
 ] as const satisfies ReadonlyArray<TabDef<string>>;
@@ -38,7 +39,7 @@ const FINANCIAL: Record<ResearchStatuses["financial"], { tone: Tone; label: stri
 const SOURCE: Record<string, string> = { docker_engine: "Docker engine", mt5_native_tester: "Native MT5 tester" };
 const short = (sha: string | null | undefined) => (sha ? `${sha.slice(0, 12)}…` : DASH);
 const money = (v: number | null | undefined) => formatSigned(v ?? null, 2);
-const INVALIDATE = [["research-overview"], ["research-evidence"], ["research-packages"], ["research-jobs"]];
+const INVALIDATE = [["research-overview"], ["research-evidence"], ["research-packages"], ["research-jobs"], ["research-learning"]];
 
 async function fileBase64(file: File): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -64,6 +65,7 @@ export function ResearchPage() {
           case "jobs": return <JobsPanel />;
           case "evidence": return <EvidencePanel ask={reauth.ask} compare={compare} toggle={toggle} storeReady={Boolean(overview.data?.capabilities.evidence_store)} />;
           case "compare": return <ComparePanel ids={compare} clear={() => setCompare([])} />;
+          case "learning": return <LearningPanel ask={reauth.ask} />;
           case "legacy": return <LegacyPanel />;
           case "windows": return <WindowsPanel ask={reauth.ask} ready={Boolean(overview.data?.capabilities.evidence_store && overview.data?.capabilities.native_allowlist)} />;
         }
@@ -286,6 +288,7 @@ function EvidenceDetail({ id }: { id: string }) {
               ]} />
             )}</QueryView>
           </Card>
+          <DiagnosticsCard id={id} />
           <Card title="Trades">
             <QueryView query={trades}>{(tr) => (
               <DataTable rows={tr.trades} rowKey={(r) => String(r.seq)} dense columns={[
@@ -430,5 +433,196 @@ function WindowsPanel({ ask, ready }: { ask: Ask; ready: boolean }) {
         </>
       )}</QueryView>
     </div>
+  );
+}
+
+// ------------------------------------------------------------------------------------------ A5 learning
+const HYPOTHESIS: Record<HypothesisStatus, Tone> = { proposed: "neutral", under_test: "info", supported: "ok", rejected: "bad", retired: "neutral" };
+const pct = (v: number | null | undefined) => formatPercent(v ?? null, 1);
+
+function GroupTable({ title, groups }: { title: string; groups: Record<string, DiagnosticsGroup> }) {
+  const rows = Object.entries(groups).map(([key, g]) => ({ key, ...g }));
+  if (!rows.length) return null;
+  return (
+    <div>
+      <p className="mb-1 text-xs font-medium text-ink-2"><T>{title}</T></p>
+      <DataTable rows={rows} rowKey={(r) => r.key} dense columns={[
+        { key: "key", header: "Group", cell: (r) => r.key },
+        { key: "trades", header: "Trades", align: "right", cell: (r) => r.trades },
+        { key: "net", header: "Net", align: "right", cell: (r) => money(r.net) },
+        { key: "win", header: "Win rate", align: "right", cell: (r) => pct(r.win_rate) },
+        { key: "exp", header: "Expectancy", align: "right", cell: (r) => money(r.expectancy) },
+        { key: "r", header: "Mean R", align: "right", cell: (r) => formatNumber(r.mean_r, 2) },
+      ]} />
+    </div>
+  );
+}
+
+/** A5: structured diagnostics of one evidence record; what the evidence does not carry is shown as unavailable. */
+function DiagnosticsCard({ id }: { id: string }) {
+  const t = useT();
+  const d = useQuery({ queryKey: ["research-diagnostics", id], queryFn: () => api.researchDiagnostics(id) });
+  return (
+    <Card title="Diagnostics" subtitle={t("Computed from this evidence only: never a qualification, promotion, PAPER or DEMO permission.")}>
+      <QueryView query={d}>{(x) => (
+        <div className="space-y-4">
+          <KpiRow>
+            <KpiTile label="Expectancy" value={money(x.summary.expectancy)} />
+            <KpiTile label="Payoff ratio" value={formatNumber(x.summary.payoff_ratio, 2)} />
+            <KpiTile label="Mean R" value={formatNumber(x.r.mean, 2)} />
+            <KpiTile label="Longest losing run" value={x.summary.longest_losing_run} />
+            <KpiTile label="MFE (R, mean)" value={x.excursions ? formatNumber(x.excursions.mfe_r.mean, 2) : DASH} />
+            <KpiTile label="MAE (R, mean)" value={x.excursions ? formatNumber(x.excursions.mae_r.mean, 2) : DASH} />
+          </KpiRow>
+          <div>
+            <p className="mb-1 text-xs font-medium text-ink-2"><T>Failure reasons</T></p>
+            {x.failure_reasons.length === 0 ? <p className="text-xs text-ink-3"><T>None of the taxonomy rules fired.</T></p> : (
+              <ul className="space-y-1 text-xs">
+                {x.failure_reasons.map((f) => (
+                  <li key={f.code}><Badge tone="warn">{f.code}</Badge> <span className="text-ink-3">{t("{metric} = {value} (threshold {threshold}): {detail}", { metric: f.metric, value: String(f.value), threshold: String(f.threshold), detail: f.detail })}</span></li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <Grid className="lg:grid-cols-2">
+            <GroupTable title="Sessions (UTC, DST-aware)" groups={x.sessions} />
+            <GroupTable title="Exit reasons" groups={x.exits} />
+            <GroupTable title="Sides" groups={x.sides} />
+            <GroupTable title="Months" groups={x.months} />
+          </Grid>
+          <KeyValue items={[
+            [t("Costs"), x.costs.in_fill_prices ? t("inside the fill prices (not itemized)") : `${t("commission")} ${money(x.costs.commission)} · ${t("spread")} ${money(x.costs.spread_cost)} · ${t("slippage")} ${money(x.costs.slippage_cost)} · ${t("swap")} ${money(x.costs.swap)}`],
+            [t("R basis"), `${x.r.basis} (${x.r.trades_with_r}/${x.r.trades_with_r + x.r.trades_without_r})`],
+            [t("Drawdown"), `${formatNumber(x.summary.max_drawdown, 2)} · ${x.summary.drawdown_basis}`],
+          ]} />
+          {Object.keys(x.unavailable).length > 0 && (
+            <Notice tone="info" title="Not in this evidence">
+              <ul className="text-xs">{Object.entries(x.unavailable).map(([k, v]) => <li key={k}><code>{k}</code>: {v}</li>)}</ul>
+            </Notice>
+          )}
+        </div>
+      )}</QueryView>
+    </Card>
+  );
+}
+
+/** A5: strategy comparison (sources never pooled, never ranked), the failure taxonomy and hypothesis tracking. */
+function LearningPanel({ ask }: { ask: Ask }) {
+  const t = useT();
+  const learning = useQuery({ queryKey: ["research-learning"], queryFn: api.researchLearning });
+  return (
+    <QueryView query={learning}>{(l) => (
+      <div className="space-y-4">
+        <Notice tone="info" title="Research view, not a qualification">{t(l.notice)}</Notice>
+        <Card title="Strategy comparison" subtitle={t("One row per evidence record; Docker engine and native MT5 tester results are never pooled or ranked.")}>
+          {l.comparison.strategies.length === 0 ? <EmptyState title="No accepted evidence yet" /> : l.comparison.strategies.map((s) => (
+            <div key={s.strategy_version} className="mb-4 space-y-2">
+              <p className="text-xs"><T>Strategy version</T> <code>{short(s.strategy_version)}</code></p>
+              {Object.entries(s.by_source).map(([source, rows]) => (
+                <div key={source}>
+                  <p className="mb-1 text-xs text-ink-3">{t(SOURCE[source] ?? source)}</p>
+                  <DataTable rows={rows} rowKey={(r) => r.evidence_id} dense columns={[
+                    { key: "id", header: "Evidence", cell: (r) => <code>{short(r.evidence_id)}</code> },
+                    { key: "auth", header: "Data", hideBelow: "md", cell: (r) => t(r.data_authorization) },
+                    { key: "trades", header: "Trades", align: "right", cell: (r) => r.trades },
+                    { key: "net", header: "Net", align: "right", cell: (r) => money(r.net) },
+                    { key: "exp", header: "Expectancy", align: "right", cell: (r) => money(r.expectancy) },
+                    { key: "pf", header: "Profit factor", align: "right", hideBelow: "md", cell: (r) => formatNumber(r.profit_factor, 2) },
+                    { key: "dd", header: "Max drawdown", align: "right", hideBelow: "lg", cell: (r) => formatNumber(r.max_drawdown, 2) },
+                    { key: "r", header: "Mean R", align: "right", cell: (r) => formatNumber(r.mean_r, 2) },
+                    { key: "fail", header: "Failure reasons", hideBelow: "lg", cell: (r) => r.failure_reasons.join(", ") || DASH },
+                  ]} />
+                </div>
+              ))}
+            </div>
+          ))}
+        </Card>
+        <Card title="Hypotheses" subtitle={t("Each change is a new immutable version. Supported or rejected needs learning-eligible evidence of the same strategy.")}>
+          {l.hypotheses.length === 0 ? <p className="text-xs text-ink-3"><T>No hypothesis yet.</T></p> : (
+            <div className="space-y-3">{l.hypotheses.map((h) => <HypothesisRow key={h.key} h={h} edges={l.hypothesis_edges[h.content.status] ?? []} ask={ask} />)}</div>
+          )}
+          <ProposeHypothesis ask={ask} strategies={l.comparison.strategies.map((s) => s.strategy_version)} />
+        </Card>
+        <Card title="Failure taxonomy" subtitle={l.taxonomy.format}>
+          <KeyValue items={Object.entries(l.taxonomy.thresholds).map(([k, v]) => [k, String(v)] as [string, string])} />
+        </Card>
+        <Card title="Blocked until decided">
+          <ul className="space-y-1 text-xs text-ink-3">{Object.entries(l.blocked).map(([k, v]) => <li key={k}><code>{k}</code>: {v}</li>)}</ul>
+        </Card>
+      </div>
+    )}</QueryView>
+  );
+}
+
+function HypothesisRow({ h, edges, ask }: { h: HypothesisView; edges: HypothesisStatus[]; ask: Ask }) {
+  const t = useT();
+  const [next, setNext] = useState<HypothesisStatus | "">("");
+  const [reason, setReason] = useState("");
+  const [refs, setRefs] = useState("");
+  const c = h.content;
+  return (
+    <div className="rounded-lg border border-line p-3 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <code>{h.key}</code><span className="font-medium text-ink">{c.title}</span>
+        <Badge tone={HYPOTHESIS[c.status]}>{t(c.status)}</Badge>
+        <span className="text-ink-3">v{h.version}</span>
+      </div>
+      <p className="mt-1 text-ink-3">{c.mechanism}</p>
+      <p className="mt-1"><T>Prediction</T>: <code>{c.prediction.metric}</code> {c.prediction.direction} {c.prediction.size} · <T>Falsified by</T>: {c.falsification}</p>
+      {c.evidence_refs.length > 0 && <p className="mt-1 text-ink-3"><T>Evidence</T>: {c.evidence_refs.map(short).join(", ")}</p>}
+      {edges.length > 0 && (
+        <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(e) => {
+          e.preventDefault();
+          if (!next) return;
+          const evidence_refs = refs.split(/[\s,]+/).filter(Boolean);
+          ask({ title: t("Move {key} to {status}", { key: h.key, status: t(next) }), confirmLabel: "Save",
+            run: (r) => researchApi.hypothesisStatus(r, h.key, { status: next, reason, evidence_refs, base_version: h.version }),
+            done: () => { setNext(""); setReason(""); setRefs(""); } });
+        }}>
+          <select className={FIELD} value={next} onChange={(e) => setNext(e.target.value as HypothesisStatus)} aria-label={t("New status")}>
+            <option value="">{t("New status")}</option>
+            {edges.map((s) => <option key={s} value={s}>{t(s)}</option>)}
+          </select>
+          <input className={FIELD} placeholder={t("Reason")} value={reason} onChange={(e) => setReason(e.target.value)} />
+          <input className={`${FIELD} font-mono`} placeholder={t("Evidence ids (sha256)")} value={refs} onChange={(e) => setRefs(e.target.value)} />
+          <Button type="submit" disabled={!next || reason.trim().length < 3}><T>Save</T></Button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function ProposeHypothesis({ ask, strategies }: { ask: Ask; strategies: string[] }) {
+  const t = useT();
+  const empty = { title: "", mechanism: "", metric: "summary.expectancy", direction: "increase", size: "0", falsification: "", strategy: strategies[0] ?? "", source: "operator" };
+  const [f, setF] = useState(empty);
+  const set = (k: keyof typeof empty) => (e: ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    ask({ title: "Propose hypothesis", confirmLabel: "Propose",
+      run: (r) => researchApi.proposeHypothesis(r, { title: f.title, mechanism: f.mechanism, falsification: f.falsification, source: f.source,
+        prediction: { metric: f.metric, direction: f.direction, size: Number(f.size) }, applies_to: [f.strategy] }),
+      done: () => setF(empty) });
+  };
+  return (
+    <form onSubmit={submit} aria-label={t("Propose hypothesis")} className="mt-4 grid gap-2 sm:grid-cols-2">
+      <input className={FIELD} placeholder={t("Title")} maxLength={120} value={f.title} onChange={set("title")} />
+      <input className={`${FIELD} font-mono`} placeholder={t("Strategy version (sha256)")} value={f.strategy} onChange={set("strategy")} />
+      <textarea className={`${FIELD} sm:col-span-2`} placeholder={t("Mechanism: why it should hold")} maxLength={2000} value={f.mechanism} onChange={set("mechanism")} />
+      <input className={`${FIELD} font-mono`} placeholder={t("Metric, e.g. sessions.asia.expectancy")} value={f.metric} onChange={set("metric")} />
+      <div className="flex gap-2">
+        <select className={FIELD} value={f.direction} onChange={set("direction")} aria-label={t("Direction")}>
+          {["increase", "decrease", "at_least", "at_most"].map((d) => <option key={d} value={d}>{t(d)}</option>)}
+        </select>
+        <input className={FIELD} inputMode="decimal" value={f.size} onChange={set("size")} aria-label={t("Size")} />
+        <select className={FIELD} value={f.source} onChange={set("source")} aria-label={t("Source")}>
+          {["operator", "external_research", "mt5_research"].map((d) => <option key={d} value={d}>{t(d)}</option>)}
+        </select>
+      </div>
+      <textarea className={`${FIELD} sm:col-span-2`} placeholder={t("Falsification: the observation that rejects it")} maxLength={1000} value={f.falsification} onChange={set("falsification")} />
+      <div className="sm:col-span-2">
+        <Button type="submit" tone="primary" disabled={!f.title.trim() || !f.mechanism.trim() || !f.falsification.trim() || !/^[0-9a-f]{64}$/.test(f.strategy)}><T>Propose hypothesis</T></Button>
+      </div>
+    </form>
   );
 }

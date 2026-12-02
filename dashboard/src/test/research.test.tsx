@@ -87,3 +87,36 @@ it("shows the native Windows workflow and a package awaiting its collection", as
   expect(screen.getByText("Awaiting collection")).toBeInTheDocument();
   expect(screen.getByText("Native Windows tests are manual")).toBeInTheDocument();
 });
+
+const learning = {
+  ...research,
+  "research/learning": {
+    comparison: {
+      columns: ["trades", "net"], sources_never_pooled: true, ranking: null, notice: "diagnostics only: never a qualification",
+      strategies: [{ strategy_version: "5".repeat(64), by_source: { mt5_native_tester: [{
+        evidence_id: ID, data_authorization: "authorized_dev", window: { start: "2026-05-11", end: "2026-08-01" }, trades: 36, net: -564.79,
+        expectancy: -15.69, win_rate: 0.33, payoff_ratio: 0.9, profit_factor: 0.47, max_drawdown: 615.28, mean_r: -0.42,
+        failure_reasons: ["no_pre_cost_edge", "side_imbalance"], learning_eligible: true }] } }],
+    },
+    refused: [],
+    hypotheses: [{ key: "h-0001", version: 2, versions: 2, created_at: "2026-12-02T15:00:00Z", created_by: "op", note: null, content: {
+      format: "techi-hypothesis/1", title: "Asia breakouts fail", mechanism: "thin liquidity reverses early breakouts",
+      prediction: { metric: "sessions.asia.expectancy", direction: "at_most", size: 0 }, falsification: "a positive Asia expectancy",
+      applies_to: ["5".repeat(64)], source: "operator", status: "under_test", evidence_refs: [], qualification: "never a qualification" } }],
+    taxonomy: { format: "techi-failure-taxonomy/1", thresholds: { too_few_trades: 30 } },
+    hypothesis_statuses: ["proposed", "under_test", "supported", "rejected", "retired"],
+    hypothesis_edges: { proposed: ["under_test"], under_test: ["supported", "rejected", "retired"], supported: [], rejected: [], retired: [] },
+    blocked: { span_classes: "OD-18 open: nothing is generator-visible" },
+    notice: "diagnostics only: never a qualification",
+  },
+};
+
+it("shows the A5 learning view: comparison by source, failure reasons, hypotheses and what is blocked", async () => {
+  mockApi(scenarios.loaded, learning);
+  renderApp("/research?tab=learning");
+  expect(await screen.findByText("Strategy comparison")).toBeInTheDocument();
+  expect(screen.getByText("no_pre_cost_edge, side_imbalance")).toBeInTheDocument();
+  expect(screen.getByText("Asia breakouts fail")).toBeInTheDocument();
+  expect(screen.getByText(/OD-18 open/)).toBeInTheDocument();
+  expect(screen.getByRole("form", { name: "Propose hypothesis" })).toBeInTheDocument();
+});
