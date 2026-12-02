@@ -105,6 +105,14 @@ A pass only at N_eff is **CONDITIONAL**, never a pass. The G4 threshold (DSR ≥
 - **Recording:** `POST /research/validations` binds a result to its evidence. The `validation_id` must recompute, and `expected.json` and `job.json` must hash to that evidence's manifest entries. A re-validation is a new version.
 - **Scope:** prepared and tested in development. Production installation needs a capacity check and operator authorization. Native Windows MT5 testing stays a manual fallback.
 
+### Development test (2026-12-02)
+
+`techi-research-engine:a5-dev` (local arm64 build, `ef2103c6`) was run through `compose.research-validator.yaml` on the
+synthetic fixture inputs:
+- **Verdict:** `reproduced` (span C, wall 0.05 s, max RSS 78 MB).
+- **Rerun:** a second run was refused (exit 3, never overwritten).
+- **Isolation probes inside the container:** network unreachable (errno 101), `/in` read-only, root read-only, uid 10001, effective capabilities 0, no Docker socket.
+
 ## 7. AI diagnostic agents
 
 - **Roles:** strategy diagnostics, failure analysis, hypothesis generation, independent critique and risk review.

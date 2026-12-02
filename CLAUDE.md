@@ -678,19 +678,29 @@ code reads, add it to the schema too.
     `deploy/runbooks/ea-scalping-terminal-install.md` (investor password first; credentials as host file secrets only).
     ADR-0022 (Proposed) and OD-37 record the decisions D-1..D-8.
 
-### A5 Research Learning Engine, increment 1 (2026-12-02, techi/development; not deployed)
-- `maq_api.research.diagnostics` (`techi-strategy-diagnostics/1`) is computed ON READ from one accepted research evidence
-  record (`research_evidence_trades`); nothing is stored, re-run, estimated or fetched. A field the evidence does not carry
-  is `None` with its reason in `unavailable` (Docker engine: no MFE/MAE; costs inside fills). R = net / (|entry - stop| x the
-  trade's own gross per price unit). Trades on or after 2026-08-10 are refused. Failure reasons come only from the closed
-  `techi-failure-taxonomy/1` with pre-declared `THRESHOLDS` (a change is a new taxonomy version, never fitted to a result).
-- `diagnostics.compare` never pools sources (Docker vs native) and never ranks (`ranking: None`). Diagnostics, comparisons
-  and hypotheses are never a qualification or promotion (that stays with `factory/promotion`).
-- `services.research_hypotheses` (`techi-hypothesis/1`, `config_versions` kind `research_hypothesis`, library mode): every
-  change is a new immutable version; `EDGES` only; supported/rejected need accepted, learning-eligible evidence of a
-  strategy version it applies to; no AI source. Routes: `GET /research/evidence/{id}/diagnostics`, `GET /research/learning`,
-  `GET|POST /research/hypotheses...` (CONFIGURE + reauth). Span classes (OD-18), N bases (OD-17), the lesson builder and
-  AI diagnosis stay blocked; nothing here is generator-visible.
+### A5 Research Learning Engine (2026-12-02, techi/development; not deployed; docs/phase-3/A5_RESEARCH_LEARNING_ENGINE.md)
+- OD-18 A: `maq_api.research.spans` is ONE reviewed constant (`techi-span/1`): D factory IS, C reused factory OOS
+  (veto only), H from 2026-08-10, no V span until A6. Never add a second switch. Enforced by `jobs.submit`
+  (no V/H for development jobs), the importer (no V/H evidence), the validator (validation needs V) and
+  `research.firewall.check` (generator-facing payloads: D only, no gate/DSR/verdict/validation key, no non-D date).
+  The existing factory generator stays byte-identical; it sees IS (= D) values only by construction (D-1).
+- OD-16 B: `research.profiles` RESEARCH (record-only latch, every breach recorded, uncapped only by declaration, never
+  promotion-eligible) vs DEPLOYMENT_PARITY (live 3 % latch replayed, G3 10 % and every limit unchanged). Every A5
+  artifact names its profile; both evidence sources are RESEARCH artifacts.
+- OD-17 A: `research.trial_ledger` N_raw binds (factory runs + accepted non-synthetic research trials, a registered
+  technical rerun once, + hold-out looks), never reset or reduced; family N and N_eff are reported; a pass only at
+  N_eff is CONDITIONAL; DSR uses the factory formula, threshold 0.95 unchanged. Experiments
+  (`services.research_experiments`, `techi-experiment/1`) are append-only; trial kinds independent_hypothesis /
+  variant / optimization / correlated / technical_rerun.
+- Diagnostics (`research.diagnostics`) and lessons (`research.lessons`, `techi-trial-lesson/2`) are computed on read;
+  missing data are `unavailable`, never estimated; lessons are observations; Tier-G needs D + eligible + reproduced.
+- OD-09: `research_engine/validator.py` + `compose.research-validator.yaml` (network none, read-only, no secrets, no
+  Docker socket, limits, write-once results); `services.research_validations` binds a result to its evidence's
+  manifest. Production install needs a capacity check and authorization.
+- `research.agents`: `PAID_RESEARCH_AGENTS_RELEASED: Final = False` (never flip without approval); estimates only;
+  answers must cite payload paths; post-mortem outputs quarantined. Tests use fakes; `/research/agents/run` is 403.
+- Hypotheses (`services.research_hypotheses`) and the dossier (`GET /research/strategies/{version}`) never promote:
+  promotion stays with `factory/promotion`.
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
