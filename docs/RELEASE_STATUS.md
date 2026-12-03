@@ -14,7 +14,7 @@ Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence u
 | Item | State | Evidence |
 |---|---|---|
 | Production | API **v03.8.0-rc2** (2026-12-02 16:35 UTC): `7a4b82c` / image `9134dac0`, schema 0021; A5 Research Learning Engine (OD-09/16/17/18/19) on v03.7.3; both terminals verified; rollback api `9f270340` ([record](evidence/deploy/V0380_RC2_DEPLOYMENT.json)) | §6l |
-| Candidate | **v03.9.0-rc1** (A6 historical data, built and scanned 2026-12-03, `7a064c7` / image `6096f6b9`). **NOT deployed**: no production approval; loaded on techi-bot only as the image of the one-shot acquisition job | §6m |
+| Candidate | **v03.9.0-rc2** (A6 clock rule, built and scanned 2026-12-03, `4248c12` / image `e60f6284`). **NOT deployed, NOT signed** (operator: do not deploy or sign rc1). Loaded on techi-bot only for the offline acquisition jobs | §6n |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -975,6 +975,33 @@ bridge network, read-only, no secrets, no database, no production volume). The p
 `9134dac0` (v03.8.0-rc2). Store: `/srv/techi/research-acquisition` (10001:10001, 0700).
 
 **Deployment:** needs a separate operator approval per digest.
+
+## 6n. Release candidate v03.9.0-rc2 (built 2026-12-03; NOT deployed, NOT signed)
+
+Record: [V0390_RC2_MANIFEST.json](evidence/release/V0390_RC2_MANIFEST.json). Bundle (not in Git):
+`~/TECHI-Dev/lab/release/v03.9.0-rc2/`. Supersedes rc1 (§6m); per the operator, rc1 is neither deployed nor signed.
+
+| Item | Value |
+|---|---|
+| Commit | `4248c12527886a75808424603e66b487668e438e` (`techi/development`) |
+| Image | api `sha256:e60f62841ef2bc466512fae65ba01ec4bc13df3605898e5e64315d9154d434b0` (`techi-api:4248c1252788`), linux/amd64, user 10001 |
+| Archive | `techi-api-4248c1252788-linux-amd64.tar`, sha256 `d1054246952e022f1b9bb55a0299c8513d68a98d65928d8dffc5e7c758a9d785` |
+| Security scan | Grype 0.121.2 on that image id: 0 Critical, 82 High (unchanged; fail-on-critical PASS; per-CVE record still M-24) |
+| Schema | 0021 unchanged (no migration since `rc/v03.8.0-rc2`) |
+| Scope | rc1 scope plus the A6 clock rule `techi-histdata-clock/1`, duplicate-block marking, quarantine, coverage check, offline reverify, `utc_rule_normalized` bars; OD-14 recorded |
+| Regression | acquisition 24/24; research, factory, export, dataset and compose suites 812 passed, 36 skipped (PostgreSQL / lab-gated); dashboard unchanged (vitest not re-run) |
+| Dataset status | 72/72 HistData partitions verified under the rule; 6 incomplete (2023-02 → 07); nothing registered (A6 §10) |
+| Timezone limitations | rule inferred from market references, operator confirmation pending; March EU-switch hour without data; 2020-11-30 outage |
+| Storage | techi-bot store 1.8 GiB, 24 GB free; bundle 101 MiB |
+
+**Signing (operator only):** on the operator's machine, run `python3 tools/release/release.py sign --manifest
+techi-api-4248c1252788-linux-amd64.manifest.json --key <operator release key>`. On the VM, `release.py verify ...
+--allowed-signers /etc/techi/release_signers --identity <operator> --load` requires that signature and the recorded
+passing scan of the same image id. The private key is never requested, copied or logged.
+
+**Rollback (if it is ever deployed under a separate approval):** `techi-deploy apply --label v0390-rc2-rollback
+--api-image sha256:9134dac01b27a5832e5fbdc866d327d45fe2a0d2d496a3c3c27837265f14b4a6 --execute` (v03.8.0-rc2). There is
+no schema change. The acquisition store is outside every production volume.
 
 ## 7. CI status
 

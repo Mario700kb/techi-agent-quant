@@ -1,6 +1,6 @@
 # A6 Historical Data Infrastructure
 
-Status: 2026-12-03, development line `techi/development`, **not deployed** (RC v03.9.0-rc1 built; §9 alternative tick acquisition; 2018–2023 HistData store on techi-bot). A6 prepares trustworthy historical datasets
+Status: 2026-12-03, development line `techi/development`, **not deployed** (RC v03.9.0-rc2 built; §9 acquisition; §10 clock rule `techi-histdata-clock/1`; 2018–2023 HistData store on techi-bot). A6 prepares trustworthy historical datasets
 and realistic cost models for independent validation (A5, OD-18). Acquisition is separate from validation: nothing here
 backtests, validates, classifies on its own or runs a campaign. The protected hold-out is never opened.
 
@@ -126,8 +126,8 @@ Recommendation, for a separate production approval:
    - MT5 exports returned no 2018–2023 ticks (2026-12-03). The alternative is the HistData acquisition (§9).
    - DONE 2026-12-03: bulk download 2018-01 → 2023-12 on techi-bot (operator: storage on techi-bot), §9 "Bulk
      acquisition".
-   - The HistData clock is NOT fixed EST (§9): decide the clock rule (or an independent reference) before any
-     registration; `fixed_utc` UTC-5 must not be supplied.
+   - The HistData clock is NOT fixed EST: rule `techi-histdata-clock/1` (§10) is evidence-derived. Confirm it (the
+     register's `fixed_utc` confirms the bars' rule-normalized UTC) or name a further independent reference.
 2. **Timezone rule per year (D-SF-9).**
    - Provide or confirm the broker's verified rule for each year, so that UTC windows and exposure checks exist.
 3. **Commission evidence (OD-33).**
@@ -243,3 +243,64 @@ licence (the XAUUSD divisor must be verified first).
   `fixed_utc` rule and no V proposal may be based on the source declaration.
 - **Not done:** no registration, no classification, no campaign; the hold-out was refused in the plan before any
   request.
+
+## 10. HistData clock resolution and dataset readiness (2026-12-03)
+
+Evidence: [A6_HISTDATA_CLOCK_EVIDENCE_2026-12-03.json](../evidence/a6/A6_HISTDATA_CLOCK_EVIDENCE_2026-12-03.json)
+(probe scripts beside it). All 72 originals were read in original row order in an offline container
+(`--network none`, store read-only): timestamps and tick counts only, for integrity.
+
+### Findings
+
+- **The declared "EST without daylight saving" is contradicted.** Independent references: the CME metals daily break
+  (17:00–18:00 New York), the Sunday open (18:00 New York) and the NFP release (08:30 New York).
+  - **2018-01 → 2018-11:** break at source 17:00 in every season, including the US-only summer weeks; the
+    2018-11-02 NFP peaks at source 08:30 → **America/New_York** (EST/EDT).
+  - **2019 → 2023:** break at 16:59 in winter and in the common summer, but at 15:59 in the US-only summer weeks; the
+    NFP of the US-only weeks peaks at source 07:30 → **UTC-5, UTC-4 while EU summer time is in force**.
+  - Both conventions give UTC-5 from 2018-11-04 to 2019-03-10; the boundary is set at 2018-12-01 (the source's feed
+    change, when its ask-bid difference stops being constant). Any boundary in that interval converts identically.
+- **Transitions** (EU Sunday 01:00 UTC, US Sunday 02:00 New York) fall while the market is closed: no tick lies in a
+  repeated or missing local hour (0 ambiguous, 0 nonexistent).
+- **October 2019–2023 "rollback":** the second 19:00 hour is an **exact copy** of the first (time, bid, ask, order:
+  2,736 / 4,073 / 4,758 / 3,671 / 4,136 rows). The Sunday opens at source 17:00 = 22:00 UTC = 18:00 New York, so
+  there is no clock rollback.
+- **March 2019–2023:** the EU-switch Sunday opens at 22:00 UTC (UTC-4) and then has **one hour without data**
+  (23:00–00:00 UTC). 2018 has neither pattern.
+- **Timestamp behaviour changed between years** only at the 2018-12 segment boundary. Partition boundaries are the
+  source's local months converted by the rule.
+
+### Normalization (`techi-histdata-clock/1`, code `maq_api.research.acquisition.clock`)
+
+- Every tick keeps its original row, raw source timestamp, normalized UTC time, segment and status. Rows are never
+  sorted, shifted or dropped from the original.
+- `duplicate_block`: excluded from bars only when every row repeats earlier rows field for field and in order. It is
+  recorded with the row ranges it copies.
+- `out_of_order`, `ambiguous`, `nonexistent`: the partition is **quarantined** (no bars, validation blocked). This
+  occurred 0 times.
+- Derived bars: `time_basis=utc_rule_normalized`, `clock_rule=…`, `excluded_duplicate_rows=…`. The register shows
+  `RULE_NORMALIZED_UNCONFIRMED` until the operator confirms the rule (`fixed_utc`).
+- A superseded manifest or derived file is archived under the partition's `history/`; originals are untouched.
+
+### Revalidation of all 72 partitions (offline, image v03.9.0-rc2 `e60f6284`)
+
+| Months | State | Notes |
+|---|---|---|
+| 2018-01 → 2023-12 (72) | verified (bars derived) | 0 quarantined; 0 out-of-order after duplicate marking |
+| 2019-10, 2020-10, 2021-10, 2022-10, 2023-10 | verified | exact duplicate hour marked and excluded |
+| 2023-02 → 2023-07 (6) | verified, **INCOMPLETE** | 51.5 / 150.2 / 124.1 / 158.6 / 148.1 / 139.1 h of intraday outages |
+| 2020-11 | verified | 19 h outage on 2020-11-30 (month 24.0 h, at the threshold) |
+
+Store on techi-bot: 1.8 GiB (originals 1.58 GiB unchanged); 24 GB free.
+
+### Dataset readiness
+
+- **Proposed split preserved:** 2018–2021 Development candidate D; 2022–2023 Independent Validation candidate V. Both
+  are proposals only. V is **not** final and stays inaccessible to generators and strategy optimization.
+- **Still required before V is finalized:**
+  - operator confirmation of the clock rule;
+  - registration with provenance;
+  - the exposure history check;
+  - a decision on the 6 incomplete 2023 months (2023-02 → 2023-07 cover roughly 67–89 % of trading hours);
+  - the span-register commit.
+- Nothing is registered or classified; no campaign was run.
