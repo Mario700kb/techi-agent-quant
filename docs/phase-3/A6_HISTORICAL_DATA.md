@@ -1,6 +1,6 @@
 # A6 Historical Data Infrastructure
 
-Status: 2026-12-03, development line `techi/development`, **not deployed** (§9 alternative tick acquisition added). A6 prepares trustworthy historical datasets
+Status: 2026-12-03, development line `techi/development`, **not deployed** (RC v03.9.0-rc1 built; §9 alternative tick acquisition; 2018–2023 HistData store on techi-bot). A6 prepares trustworthy historical datasets
 and realistic cost models for independent validation (A5, OD-18). Acquisition is separate from validation: nothing here
 backtests, validates, classifies on its own or runs a campaign. The protected hold-out is never opened.
 
@@ -124,10 +124,10 @@ Recommendation, for a separate production approval:
 
 1. **Historical data (OD-34).**
    - MT5 exports returned no 2018–2023 ticks (2026-12-03). The alternative is the HistData acquisition (§9).
-   - Approve the bulk HistData download (2018-02 → 2023-12, 71 months, ≈ 1–3 GiB of originals) and its location
-     (the development Mac has ≈ 6 GB free; techi-bot 27 GB free).
-   - Optionally, verify the HistData clock (fixed EST) against one independent source, so that `fixed_utc` can be
-     supplied as a verified rule at registration.
+   - DONE 2026-12-03: bulk download 2018-01 → 2023-12 on techi-bot (operator: storage on techi-bot), §9 "Bulk
+     acquisition".
+   - The HistData clock is NOT fixed EST (§9): decide the clock rule (or an independent reference) before any
+     registration; `fixed_utc` UTC-5 must not be supplied.
 2. **Timezone rule per year (D-SF-9).**
    - Provide or confirm the broker's verified rule for each year, so that UTC windows and exposure checks exist.
 3. **Commission evidence (OD-33).**
@@ -225,3 +225,21 @@ licence (the XAUUSD divisor must be verified first).
 | Originals (zipped, kept) | 0.96 GiB | 2.88 GiB |
 | Derived M1 bars | 0.13 GiB | 0.14 GiB |
 | Uncompressed ticks (never stored) | 10.0 GiB | 30.1 GiB |
+
+### Bulk acquisition on techi-bot (2026-12-03)
+
+- **Where:** `/srv/techi/research-acquisition` on techi-bot (10001:10001, 0700), outside every production volume.
+  Run as the one-shot `compose.research-acquire.yaml` job (project `techi-acquire`) with the RC image
+  `techi-api:7a064c7a0550` (`6096f6b9`, v03.9.0-rc1, RELEASE_STATUS §6m). Production services untouched. The
+  2018-01 partition was moved from the development store (hashes equal) and not downloaded again.
+- **Result:** 72/72 months 2018-01 → 2023-12 downloaded with SHA256 provenance; **67 verified**, **5 quality_failed**;
+  250,296,203 ticks; originals 1,577 MiB (store 1.7 GiB); no 429, no retry, no duplicate. techi-bot 25 GB free after.
+- **Spread:** 2018-01 → 2018-11 a CONSTANT 0.35 USD markup; from 2018-12 the ask-bid difference varies (61 months).
+  Either way it is the source's quote, never an IC Markets or other broker execution cost.
+- **Clock finding (the 5 failures):** every October 2019–2023 holds exactly one backward timestamp, on the last Sunday
+  of October (the EU summer-time end), from about 19:59:59 back to 19:00:00 source time (2019-10-27, 2020-10-25,
+  2021-10-31, 2022-10-30, 2023-10-29). The source therefore does NOT keep the declared fixed EST (UTC-5) all year. The
+  originals are kept; no bars were derived for those months. Every partition stays SOURCE_DECLARED_UNVERIFIED; no
+  `fixed_utc` rule and no V proposal may be based on the source declaration.
+- **Not done:** no registration, no classification, no campaign; the hold-out was refused in the plan before any
+  request.

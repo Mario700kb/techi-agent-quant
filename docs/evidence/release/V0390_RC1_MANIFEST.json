@@ -1,0 +1,34 @@
+{
+  "archive": "techi-api-7a064c7a0550-linux-amd64.tar",
+  "archive_bytes": 105916928,
+  "archive_sha256": "a8e289be996a06873f8974ee682b6eab6738e23e6746985f02faf2d4217e2a4c",
+  "base_images": {
+    "NODE_IMAGE": "node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9",
+    "PYTHON_IMAGE": "python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50",
+    "UV_IMAGE": "ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490"
+  },
+  "branch": "techi/development",
+  "built_at": "2026-12-03T13:57:17Z",
+  "commit": "7a064c7a05506f9af41bac228df1da3e7d74ccf9",
+  "dirty": false,
+  "format": "techi-release/1",
+  "image": "api",
+  "image_id": "sha256:6096f6b9369d99c9c5d736f0f6f1d4c3ba2c813307728fafc314ec569accd4e9",
+  "platform": "linux/amd64",
+  "release": "v03.9.0-rc1",
+  "repository": "techi-api",
+  "scan": {
+    "critical": 0,
+    "high": 82,
+    "image_id": "sha256:6096f6b9369d99c9c5d736f0f6f1d4c3ba2c813307728fafc314ec569accd4e9",
+    "passed": true,
+    "tool": "grype",
+    "version": "Version:             0.121.2"
+  },
+  "tag": "techi-api:7a064c7a0550",
+  "tools": {
+    "buildx": "github.com/docker/buildx v0.35.0-desktop.2 b554ce1decd8b509893b1e7c6227eabfb923d094",
+    "docker": "29.6.2"
+  },
+  "user": "10001:10001"
+}

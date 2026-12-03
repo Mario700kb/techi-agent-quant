@@ -14,7 +14,7 @@ Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence u
 | Item | State | Evidence |
 |---|---|---|
 | Production | API **v03.8.0-rc2** (2026-12-02 16:35 UTC): `7a4b82c` / image `9134dac0`, schema 0021; A5 Research Learning Engine (OD-09/16/17/18/19) on v03.7.3; both terminals verified; rollback api `9f270340` ([record](evidence/deploy/V0380_RC2_DEPLOYMENT.json)) | §6l |
-| Candidate | none (v03.8.0-rc2 deployed; rc1 was rolled back) | — |
+| Candidate | **v03.9.0-rc1** (A6 historical data, built and scanned 2026-12-03, `7a064c7` / image `6096f6b9`). **NOT deployed**: no production approval; loaded on techi-bot only as the image of the one-shot acquisition job | §6m |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -954,6 +954,27 @@ schema change. Also disable the lifecycle path unit and restore the previous `mt
 
 **Finding behind the bootstrap:** a fresh MT5 terminal answers no Python IPC until it has logged in once. It was
 verified offline in every state. The first login therefore runs through MT5's start config on the host.
+
+## 6m. Release candidate v03.9.0-rc1 (built 2026-12-03; NOT deployed)
+
+Record: [V0390_RC1_MANIFEST.json](evidence/release/V0390_RC1_MANIFEST.json). Bundle (not in Git):
+`~/TECHI-Dev/lab/release/v03.9.0-rc1/`.
+
+**Image:** api `sha256:6096f6b9369d99c9c5d736f0f6f1d4c3ba2c813307728fafc314ec569accd4e9` (`techi-api:7a064c7a0550`,
+archive verified by sha256, 0 Critical, 82 High as before). Built from a clean clone of `7a064c7` with
+`tools/release/release.py build --image api --platform linux/amd64 --release v03.9.0-rc1 --scan-with <grype>`. Not
+signed (needs the operator's release key).
+
+**Scope:** A6 historical data infrastructure (`2ec6c34`) and third-party tick acquisition (`7a064c7`): dataset
+register, cost register guards, v2 research protocol, capacity report, HistData downloader, Research → Data
+acquisition card, OD-33 operational-only evidence. Schema 0021 unchanged (no migration between `rc/v03.8.0-rc2` and `7a064c7`).
+
+**Use on techi-bot without a deploy:** the image is loaded on techi-bot (`docker load`, image id checked) ONLY to run
+the one-shot acquisition job `compose.research-acquire.yaml` (separate Compose project `techi-acquire`, its own
+bridge network, read-only, no secrets, no database, no production volume). The production services keep
+`9134dac0` (v03.8.0-rc2). Store: `/srv/techi/research-acquisition` (10001:10001, 0700).
+
+**Deployment:** needs a separate operator approval per digest.
 
 ## 7. CI status
 
