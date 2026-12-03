@@ -19,6 +19,38 @@ Every input is bound to the job by its content hash, and the hold-out (``jobs.PR
 The result (``techi-research-result/1``) records the job hash, the strategy version, dataset and cost-model hashes,
 the window, the bars used, the engine's result digest and the sha256 of the engine source: the same inputs and the
 same engine give the same bytes, in or out of the container.
+
+**Span eligibility (OD-18, fail closed, every job):** before a bar reaches the engine the WHOLE dataset (first ..
+last bar) and the range actually read (first warm-up bar .. window end) pass ``spans.assert_job_window`` for the job's
+purpose (``development``; the validator passes ``validation``): any bar in U (unclassified), H, or V for development
+refuses the whole dataset.
+
+**External historical data (A6 / B4):**
+
+* ``techi-thirdparty-bars/1`` is accepted only with ``time_basis=utc_rule_normalized``, a ``clock_rule`` in
+  ``acquisition.clock.APPROVED_RULES`` (else ``clock_unapproved``), a ``timezone_derivation`` that names that rule
+  and an ``excluded_duplicate_rows`` count (else ``provenance_incomplete``). ``utc_source_declared`` bars are never
+  executable (``clock_unverified``). The header is checked BEFORE any row is parsed. The bars are UTC as normalized;
+  their spread column (a source quote minimum) is never read: the engine bars carry 0.0, the fill spread comes only
+  from the cost model, and a strategy whose filters read bar spreads is refused (``bar_spread_unsupported``).
+* ``techi-research-costs/2`` (``load_costs_v2``) is a CLOSED, canonical document: its file sha256 (the job's
+  ``cost_model``) covers the session spread model, the execution assumptions (slippage, commission per lot round turn
+  marked modeled/provisional, latency recorded but not simulated), swap, the scenario id and multipliers, the source
+  ``techi-cost-profile/3`` key/version/sha256, the contract and the server ``timezone_rule``. Third-party bars need
+  it (``modeled_spread_required``). Decision: an MT5 export under costs/2 ALWAYS pays the modeled session spread,
+  never its bar column (the column stays a point-in-time filter input only); costs/1 keeps the legacy bar spread
+  and its results byte for byte.
+* Every costs/2 run applies the engine's data-gap policy (``engine.UNSUPPORTED_GAP_MINUTES``): no entry across an
+  unsupported gap, and a position open across one rejects the simulation (``gap_open_position``). The dataset
+  timeframe must equal the strategy timeframe (``timeframe_mismatch``), except third-party M1 bars for an M5 / M15 /
+  H1 strategy: they are aggregated into COMPLETE buckets only (``backtest.aggregate_m1``, ``techi-aggregate-m1/1``,
+  after the clock and span checks, before warm-up and window slicing); an incomplete bucket is dropped and becomes
+  missing time for the gap rule. The aggregation is recorded in ``dataset_provenance.aggregation``.
+* A strategy that ``requires_session_clock()`` (techi-strategy/2) needs a verified clock (``clock_unverified``
+  otherwise): third-party bars by an approved rule, an MT5 export by a recorded D-SF-9 rule.
+
+A costs/2 run writes ``techi-research-result/2``: the /1 fields plus ``costs``, ``dataset_provenance``, ``span`` and
+``data_gaps``.
 """
 
 from __future__ import annotations
@@ -26,20 +58,36 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
 from maq_api.factory import mt5_export
 from maq_api.factory.evidence import TIMEZONE_RULES
+from maq_api.factory.spec import SessionRolloverFilter, StrategySpec
 from maq_api.factory.spec import load as load_strategy
-from maq_api.research import jobs
+from maq_api.research import jobs, spans
+from maq_api.research.acquisition import clock as acquisition_clock
 from research_engine import backtest, engine
 
 RESULT_FORMAT: Final = "techi-research-result/1"
+RESULT_FORMAT_V2: Final = "techi-research-result/2"
 COSTS_FORMAT: Final = "techi-research-costs/1"
+COSTS_FORMAT_V2: Final = "techi-research-costs/2"
+COST_PROFILE_FORMAT: Final = "techi-cost-profile/3"
+SESSION_BUCKETS: Final = (
+    "asia",
+    "asia_london",
+    "london",
+    "london_new_york",
+    "new_york",
+    "off_hours",
+)
+PURPOSES: Final = ("development", "validation")
 EXIT_REFUSED: Final = 3
 ENGINE_FILES: Final = ("engine.py", "backtest.py", "protocol.py", "runner.py")
 
@@ -92,6 +140,316 @@ def load_costs(raw: bytes) -> tuple[engine.Costs, str]:
     ), str(doc["timezone_rule"])
 
 
+# --------------------------------------------------------------------------- techi-research-costs/2
+_SHA = re.compile(r"^[0-9a-f]{64}$")
+_KEY = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
+_SCENARIO = re.compile(r"^[a-z][a-z0-9_.]{0,31}$")
+V2_KEYS: Final = frozenset({"format", "timezone_rule", "cost_profile", "spread_model", "execution", "swap",
+                            "scenario", "contract"})  # fmt: skip
+CONTRACT_KEYS: Final = (
+    "point",
+    "tick_size",
+    "tick_value",
+    "volume_min",
+    "volume_step",
+    "contract_size",
+)
+
+
+@dataclass(frozen=True)
+class CostsV2:
+    """A loaded ``techi-research-costs/2`` document (``doc``) and its canonical sha256."""
+
+    doc: dict[str, Any]
+    sha256: str
+
+    @property
+    def timezone_rule(self) -> str:
+        return str(self.doc["timezone_rule"])
+
+    @property
+    def point(self) -> float:
+        return float(self.doc["contract"]["point"])
+
+    def contract(self) -> engine.Contract:
+        c = self.doc["contract"]
+        return engine.Contract(tick_size=float(c["tick_size"]), tick_value=float(c["tick_value"]),
+                               volume_min=float(c["volume_min"]), volume_step=float(c["volume_step"]),
+                               point=float(c["point"]), contract_size=float(c["contract_size"]))  # fmt: skip
+
+    def engine_costs(self) -> engine.Costs:
+        """The engine's costs: the modeled session spread (never a bar column), the scenario applied."""
+        d, point = self.doc, self.point
+        sc, ex, swap = d["scenario"], d["execution"], d["swap"]
+        model = engine.SpreadModel.from_session_buckets(
+            {b: float(v["value"]) for b, v in d["spread_model"]["buckets"].items()}, point=point,
+            multiplier=float(sc["spread_multiplier"]), scenario=str(sc["id"]), rule=self.timezone_rule,
+            profile_sha256=str(d["cost_profile"]["sha256"]))  # fmt: skip
+        slippage = (
+            float(ex["slippage_points"]["value"]) + float(sc["slippage_add_points"])
+        ) * point
+        commission = float(ex["commission_per_lot_round_turn"]["value"]) * float(
+            sc["commission_multiplier"]
+        )
+        modelled = swap["basis"] != "unavailable"
+        return engine.Costs(slippage=slippage, commission_per_lot=commission, spread_model=model,
+                            swap_long_points=float(swap["long_points"]) if modelled else 0.0,
+                            swap_short_points=float(swap["short_points"]) if modelled else 0.0,
+                            timezone_rule=self.timezone_rule if modelled else None)  # fmt: skip
+
+    def summary(self) -> dict[str, Any]:
+        d = self.doc
+        return {"format": COSTS_FORMAT_V2, "sha256": self.sha256, "scenario": d["scenario"],
+                "cost_profile": d["cost_profile"], "spread_label": engine.EXECUTION_LABEL,
+                "spread_source": "cost_model_session_buckets (never a bar column)",
+                "commission_status": d["execution"]["commission_per_lot_round_turn"]["status"],
+                "latency_ms": d["execution"]["latency_ms"]["value"], "latency_simulated": False,
+                "swap_modelled": d["swap"]["basis"] != "unavailable", "timezone_rule": self.timezone_rule}  # fmt: skip
+
+
+def _num(value: Any, lo: float, hi: float) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and lo <= value <= hi
+
+
+def _closed(obj: Any, keys: set[str], where: str) -> dict[str, Any]:
+    if not isinstance(obj, dict) or set(obj) != keys:
+        raise RunError("invalid_costs", f"{where}: exactly {sorted(keys)}")
+    return obj
+
+
+def validate_costs_v2(doc: Any) -> dict[str, Any]:
+    """The closed ``techi-research-costs/2`` schema; refuses anything unknown, missing or out of range."""
+    d = _closed(doc, set(V2_KEYS), "techi-research-costs/2")
+    if d["format"] != COSTS_FORMAT_V2:
+        raise RunError("invalid_costs", f"format must be {COSTS_FORMAT_V2}")
+    if d["timezone_rule"] not in TIMEZONE_RULES:
+        raise RunError("invalid_costs", "unknown timezone_rule")
+    prof = _closed(d["cost_profile"], {"format", "key", "version", "sha256"}, "cost_profile")
+    if (prof["format"] != COST_PROFILE_FORMAT or not (isinstance(prof["key"], str) and _KEY.match(prof["key"]))
+            or not (isinstance(prof["version"], int) and not isinstance(prof["version"], bool)
+                    and prof["version"] >= 1)
+            or not (isinstance(prof["sha256"], str) and _SHA.match(prof["sha256"]))):  # fmt: skip
+        raise RunError(
+            "invalid_costs",
+            f"cost_profile: a registered {COST_PROFILE_FORMAT} key, version, sha256",
+        )
+    sm = _closed(d["spread_model"], {"kind", "unit", "buckets"}, "spread_model")
+    if sm["kind"] != "session_buckets" or sm["unit"] != "points":
+        raise RunError("invalid_costs", "spread_model: kind session_buckets, unit points")
+    buckets = _closed(sm["buckets"], set(SESSION_BUCKETS), "spread_model.buckets")
+    for name, b in buckets.items():
+        _closed(b, {"value", "basis"}, f"spread_model.buckets.{name}")
+        if b["basis"] not in ("modeled", "observed"):
+            raise RunError(
+                "spread_bucket_unavailable", f"{name}: an unavailable spread is never estimated"
+            )
+        if not _num(b["value"], 1e-9, 10_000):
+            raise RunError(
+                "invalid_costs", f"spread_model.buckets.{name}: a positive number of points"
+            )
+    ex = _closed(
+        d["execution"],
+        {"slippage_points", "commission_per_lot_round_turn", "latency_ms"},
+        "execution",
+    )
+    slip = _closed(ex["slippage_points"], {"value", "basis"}, "execution.slippage_points")
+    if slip["basis"] not in ("modeled", "observed") or not _num(slip["value"], 0, 1000):
+        raise RunError(
+            "invalid_costs", "execution.slippage_points: modeled/observed, 0..1000 points"
+        )
+    com = _closed(ex["commission_per_lot_round_turn"], {"value", "unit", "basis", "status"},
+                  "execution.commission_per_lot_round_turn")  # fmt: skip
+    if (com["basis"] not in ("modeled", "observed") or com["status"] not in ("provisional", "verified")
+            or com["unit"] != "USD" or not _num(com["value"], 0, 1000)):  # fmt: skip
+        raise RunError("invalid_costs", "commission_per_lot_round_turn: USD 0..1000, modeled/observed, "
+                                        "provisional/verified")  # fmt: skip
+    if com["basis"] == "modeled" and (com["status"] != "provisional" or com["value"] == 0):
+        raise RunError(
+            "invalid_costs", "a modeled commission is provisional and never zero (OD-33)"
+        )
+    lat = _closed(ex["latency_ms"], {"value", "basis", "simulated"}, "execution.latency_ms")
+    if (
+        lat["basis"] not in ("modeled", "observed", "unavailable")
+        or lat["simulated"] is not False
+        or not (
+            (lat["basis"] == "unavailable" and lat["value"] is None)
+            or _num(lat["value"], 0, 60_000)
+        )
+    ):
+        raise RunError("invalid_costs", "execution.latency_ms: recorded only (simulated false), 0..60000 or "
+                                        "unavailable null")  # fmt: skip
+    swap = _closed(d["swap"], {"long_points", "short_points", "basis"}, "swap")
+    if swap["basis"] == "unavailable":
+        if swap["long_points"] is not None or swap["short_points"] is not None:
+            raise RunError("invalid_costs", "swap: unavailable values are null (never estimated)")
+    elif swap["basis"] not in ("modeled", "observed") or not all(
+        _num(swap[k], -10_000, 10_000) for k in ("long_points", "short_points")
+    ):
+        raise RunError("invalid_costs", "swap: modeled/observed points or unavailable nulls")
+    sc = _closed(d["scenario"], {"id", "spread_multiplier", "slippage_add_points", "commission_multiplier"},
+                 "scenario")  # fmt: skip
+    if not (isinstance(sc["id"], str) and _SCENARIO.match(sc["id"])):
+        raise RunError("invalid_costs", "scenario.id: a scenario name")
+    if not (_num(sc["spread_multiplier"], 1, 100) and _num(sc["commission_multiplier"], 1, 100)
+            and _num(sc["slippage_add_points"], 0, 1000)):  # fmt: skip
+        raise RunError(
+            "invalid_costs", "scenario: a stress never lowers a cost (multipliers >= 1, add >= 0)"
+        )
+    if sc["id"] == "base" and (sc["spread_multiplier"], sc["slippage_add_points"],
+                               sc["commission_multiplier"]) != (1, 0, 1):  # fmt: skip
+        raise RunError("invalid_costs", "scenario base is the unstressed profile (1, 0, 1)")
+    contract = _closed(d["contract"], set(CONTRACT_KEYS), "contract")
+    if not all(_num(contract[k], 1e-12, 1e9) for k in CONTRACT_KEYS):
+        raise RunError("invalid_costs", "contract: positive numbers")
+    return d
+
+
+def load_costs_v2(raw: bytes) -> CostsV2:
+    """``techi-research-costs/2``: the file must BE the canonical JSON of the document, so the job's ``cost_model``
+    (the file sha256) is the canonical sha256 and covers every field."""
+    try:
+        doc = json.loads(raw)
+    except ValueError as error:
+        raise RunError("invalid_costs", "not JSON") from error
+    validate_costs_v2(doc)
+    if canonical(doc) != raw:
+        raise RunError(
+            "invalid_costs", "a techi-research-costs/2 file is its canonical JSON (sorted, compact)"
+        )
+    return CostsV2(doc=doc, sha256=sha256(raw))
+
+
+def build_costs_v2(profile: dict[str, Any], *, key: str, version: int, profile_sha256: str, scenario: str,
+                   timezone_rule: str, contract: dict[str, float]) -> bytes:  # fmt: skip
+    """The canonical costs/2 bytes for one scenario of a registered ``techi-cost-profile/3`` (host side, no DB):
+    the profile's content must hash to ``profile_sha256`` (``config_versions`` canonical sha256); every spread
+    bucket must be given (an unavailable bucket is never estimated); ``base`` = the unstressed profile."""
+    if sha256(canonical(profile)) != profile_sha256:
+        raise RunError(
+            "cost_profile_mismatch", "the profile content does not hash to the recorded sha256"
+        )
+    if profile.get("format") != COST_PROFILE_FORMAT:
+        raise RunError("invalid_costs", f"not a {COST_PROFILE_FORMAT} document")
+    spreads, comps = profile.get("spread_by_session") or {}, profile.get("components") or {}
+    missing = [b for b in SESSION_BUCKETS if (spreads.get(b) or {}).get("value") is None]
+    if missing:
+        raise RunError("spread_bucket_unavailable", f"no spread for {', '.join(missing)}")
+    if scenario == "base":
+        stress: dict[str, Any] = {}
+    elif scenario in (profile.get("scenarios") or {}):
+        stress = profile["scenarios"][scenario]
+    else:
+        raise RunError("invalid_costs", f"unknown scenario {scenario!r}")
+    com, slip, lat = (comps.get(k) or {} for k in ("commission_per_lot_round_turn", "slippage_points",
+                                                   "latency_ms"))  # fmt: skip
+    longs, shorts = comps.get("swap_long_points") or {}, comps.get("swap_short_points") or {}
+    if com.get("value") is None or slip.get("value") is None:
+        raise RunError("invalid_costs", "the profile has no commission or slippage value")
+    swap_ok = longs.get("value") is not None and shorts.get("value") is not None
+    doc = {
+        "format": COSTS_FORMAT_V2, "timezone_rule": timezone_rule,
+        "cost_profile": {"format": COST_PROFILE_FORMAT, "key": key, "version": version, "sha256": profile_sha256},
+        "spread_model": {"kind": "session_buckets", "unit": "points",
+                         "buckets": {b: {"value": spreads[b]["value"], "basis": spreads[b]["basis"]}
+                                     for b in SESSION_BUCKETS}},
+        "execution": {
+            "slippage_points": {"value": slip["value"], "basis": slip["basis"]},
+            "commission_per_lot_round_turn": {
+                "value": com["value"], "unit": "USD", "basis": com["basis"],
+                "status": "provisional" if com["basis"] == "modeled" else "verified"},
+            "latency_ms": {"value": lat.get("value"), "basis": lat.get("basis", "unavailable"), "simulated": False},
+        },
+        "swap": {"long_points": longs.get("value") if swap_ok else None,
+                 "short_points": shorts.get("value") if swap_ok else None,
+                 "basis": (longs.get("basis") if swap_ok else "unavailable")},
+        "scenario": {"id": scenario, "spread_multiplier": stress.get("spread_multiplier", 1),
+                     "slippage_add_points": stress.get("slippage_add_points", 0),
+                     "commission_multiplier": stress.get("commission_multiplier", 1)},
+        "contract": {k: contract[k] for k in CONTRACT_KEYS},
+    }  # fmt: skip
+    validate_costs_v2(doc)
+    return canonical(doc)
+
+
+def _cost_format(raw: bytes) -> str:
+    try:
+        doc = json.loads(raw)
+    except ValueError as error:
+        raise RunError("invalid_costs", "not JSON") from error
+    return str(doc.get("format")) if isinstance(doc, dict) else ""
+
+
+# --------------------------------------------------------------------------- datasets
+def header(raw: bytes) -> dict[str, str]:
+    """The ``#`` header of a bar file, read BEFORE any row is parsed (provenance first)."""
+    out: dict[str, str] = {}
+    text = raw[3:] if raw[:3] == b"\xef\xbb\xbf" else raw
+    for line in text.split(b"\n"):
+        if not line.startswith(b"#"):
+            if line.strip():
+                break
+            continue
+        key, _, value = line[1:].decode("latin-1").strip().partition("=")
+        out.setdefault(key.strip(), value.strip())
+    return out
+
+
+def check_third_party_clock(meta: dict[str, str]) -> dict[str, Any]:
+    """UTC-normalization provenance of ``techi-thirdparty-bars/1``: an approved clock rule, or nothing runs."""
+    basis = meta.get("time_basis")
+    if basis == "utc_source_declared":
+        raise RunError(
+            "clock_unverified",
+            "utc_source_declared bars (the source's declared clock) are not executable",
+        )
+    if basis != "utc_rule_normalized":
+        raise RunError("clock_unverified", f"unknown time_basis {basis!r}")
+    rule = meta.get("clock_rule", "")
+    if rule not in acquisition_clock.APPROVED_RULES:
+        raise RunError("clock_unapproved", f"clock_rule {rule!r} is not an approved rule")
+    excluded = meta.get("excluded_duplicate_rows", "")
+    if not excluded.isdigit():
+        raise RunError("provenance_incomplete", "excluded_duplicate_rows must be a recorded count")
+    if rule not in meta.get("timezone_derivation", ""):
+        raise RunError("provenance_incomplete", "timezone_derivation does not name the clock rule")
+    return {"format": mt5_export.FORMAT_THIRD_PARTY, "time_basis": basis, "clock_rule": rule,
+            "excluded_duplicate_rows": int(excluded), "source_sha256": meta.get("source_sha256"),
+            "clock_verified": True}  # fmt: skip
+
+
+def third_party_bars(export: mt5_export.Export) -> list[engine.Bar]:
+    """UTC bars as normalized by the approved clock rule. The spread column is NEVER read (0.0 in every bar)."""
+    out: list[engine.Bar] = []
+    for i, t in enumerate(export.time):
+        utc = t.replace(tzinfo=jobs.PROTECTED_FROM.tzinfo)
+        if out and utc <= out[-1].time:
+            raise RunError("invalid_dataset", f"bar {i} ({t}) is not after the previous bar")
+        out.append(
+            engine.Bar(utc, export.open[i], export.high[i], export.low[i], export.close[i], 0.0)
+        )
+    return out
+
+
+def reads_bar_spread(spec: StrategySpec) -> bool:
+    """Does the strategy read the bar spread column (spread gate, hourly rollover statistics, spread stress)?"""
+    f = spec.filters
+    uses = spec.costs.spread_stress is not None
+    if f is not None:
+        uses = (
+            uses
+            or f.spread_gate is not None
+            or (f.rollover is not None and not isinstance(f.rollover, SessionRolloverFilter))
+        )
+    return uses
+
+
+def _span(start: datetime, end: datetime, purpose: str, what: str) -> dict[str, Any]:
+    try:
+        return spans.assert_job_window(start, end, purpose=purpose)
+    except spans.SpanRefused as error:
+        raise RunError(error.code, f"{what}: {error}") from error
+
+
 def _when(value: str) -> datetime:
     parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=jobs.PROTECTED_FROM.tzinfo)
@@ -101,9 +459,10 @@ def _iso(value: datetime) -> str:
     return value.isoformat().replace("+00:00", "Z")
 
 
-def run_backtest(
-    job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_raw: bytes
-) -> dict[str, Any]:
+def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_raw: bytes, *,
+                 purpose: str = "development") -> dict[str, Any]:  # fmt: skip
+    if purpose not in PURPOSES:
+        raise RunError("invalid_purpose", purpose)
     job = jobs.parse_spec(job_raw)  # 1. the window ends at or before the boundary
     if not isinstance(job, jobs.BacktestJob):
         raise RunError("wrong_kind", job.kind)
@@ -117,9 +476,44 @@ def run_backtest(
         raise RunError("invalid_strategy", str(error)[:200]) from error
     if strategy.version_id() != job.strategy_version:
         raise RunError("strategy_mismatch", "the strategy is not the job's strategy version")
-    costs, rule = load_costs(costs_raw)
-    export = mt5_export.parse(dataset_raw)
-    bars = backtest.load_bars(export, rule)
+    try:
+        engine.check_supported(
+            strategy
+        )  # a techi-strategy/2 element the engine lacks: refused before any read
+    except engine.UnsupportedFeature as error:
+        raise RunError("unsupported_strategy_feature", str(error)) from error
+    v2 = load_costs_v2(costs_raw) if _cost_format(costs_raw) == COSTS_FORMAT_V2 else None
+    if v2 is None:
+        costs, rule = load_costs(costs_raw)
+    else:
+        costs, rule = v2.engine_costs(), v2.timezone_rule
+    meta = header(dataset_raw)  # provenance before any row is parsed
+    third_party = meta.get("format") == mt5_export.FORMAT_THIRD_PARTY
+    if third_party:
+        provenance = check_third_party_clock(meta)
+        if v2 is None:
+            raise RunError("modeled_spread_required",
+                           f"third-party bars need {COSTS_FORMAT_V2}: their spread column is never a cost")  # fmt: skip
+        if reads_bar_spread(strategy):
+            raise RunError(
+                "bar_spread_unsupported",
+                "a third-party spread column is never read (filters included)",
+            )
+    else:
+        provenance = {"format": mt5_export.FORMAT, "time_basis": "broker_server_time", "timezone_rule": rule,
+                      "clock_verified": rule in TIMEZONE_RULES}  # fmt: skip
+    if (
+        getattr(strategy, "requires_session_clock", lambda: False)()
+        and not provenance["clock_verified"]
+    ):
+        raise RunError(
+            "clock_unverified",
+            "the strategy reads the session clock; the dataset clock is unverified",
+        )
+    export = mt5_export.parse(
+        dataset_raw, formats=(mt5_export.FORMAT, mt5_export.FORMAT_THIRD_PARTY)
+    )
+    bars = third_party_bars(export) if third_party else backtest.load_bars(export, rule)
     # 2. dataset selection: a research dataset ends before the protected boundary, or nothing runs
     if not bars:
         raise RunError("empty_dataset")
@@ -128,6 +522,33 @@ def run_backtest(
             "holdout_refused", f"the dataset holds bars at or after {_iso(jobs.PROTECTED_FROM)}"
         )
     step = timedelta(minutes=engine.bar_step_minutes(strategy))
+    data_step = timedelta(minutes=export.timeframe_minutes)
+    if v2 is not None:
+        if abs(float(export.meta["point"]) - v2.point) > 1e-12:
+            raise RunError("contract_mismatch", "the cost model's point differs from the dataset's")
+        if not third_party:
+            header_contract = backtest.contract_from(export)
+            if header_contract != v2.contract():
+                raise RunError(
+                    "contract_mismatch", "the cost model's contract differs from the export header"
+                )
+    # OD-18 fail closed: the WHOLE dataset (any bar in U, H, or V for development refuses it as a whole) ...
+    dataset_span = _span(bars[0].time, bars[-1].time + data_step, purpose, "dataset")
+    # third-party M1 -> the strategy timeframe: after the clock and span checks, before warm-up and window slicing
+    aggregation: dict[str, Any] | None = None
+    if v2 is not None and data_step != step:
+        if not (
+            third_party
+            and data_step == timedelta(minutes=1)
+            and strategy.timeframe in backtest.M1_TARGETS
+        ):
+            raise RunError(
+                "timeframe_mismatch",
+                f"{export.meta['timeframe']} bars for a {strategy.timeframe} strategy",
+            )
+        bars, aggregation = backtest.aggregate_m1(bars, strategy.timeframe)
+        if not bars:
+            raise RunError("empty_dataset", "no complete bucket after the M1 aggregation")
     start = next((i for i, bar in enumerate(bars) if bar.time >= job.window.start), None)
     end = next((i for i, bar in enumerate(bars) if bar.time + step > job.window.end), len(bars))
     if start is None or end <= start:
@@ -135,7 +556,16 @@ def run_backtest(
     used = bars[
         :end
     ]  # 3. warm-up = bars[:start] (before the window); 4. nothing after the window end
-    result = engine.run(strategy, used, backtest.contract_from(export), costs, start=start)
+    # ... and the range actually read: the first warm-up bar .. the window end
+    read_span = _span(used[0].time, job.window.end, purpose, "read range")
+    contract = backtest.contract_from(export) if v2 is None else v2.contract()
+    try:
+        result = engine.run(strategy, used, contract, costs, start=start,
+                            reject_unsupported_gaps=v2 is not None, clock_rule=rule)  # fmt: skip
+    except engine.GapRejected as error:
+        raise RunError("gap_open_position", str(error)) from error
+    except engine.UnsupportedFeature as error:
+        raise RunError("unsupported_strategy_feature", str(error)) from error
     # 5. result generation: every recorded time lies inside the window
     window_end = _iso(job.window.end)
     stamps = [t.entry_time for t in result.trades] + [
@@ -145,8 +575,8 @@ def run_backtest(
     if any(_when(s) >= job.window.end for s in stamps if s):
         raise RunError("result_outside_window")
     trades = [_trade_row(i, t) for i, t in enumerate(result.trades)]
-    return {
-        "format": RESULT_FORMAT,
+    out: dict[str, Any] = {
+        "format": RESULT_FORMAT if v2 is None else RESULT_FORMAT_V2,
         "job_sha256": jobs.spec_sha256(job),
         "kind": job.kind,
         "strategy_version": job.strategy_version,
@@ -168,6 +598,26 @@ def run_backtest(
         "trades_sha256": sha256(canonical(trades)),
         "trade_list": trades,
     }
+    if v2 is None:
+        return out  # techi-research-result/1: the costs/1 document, byte for byte as before
+    gaps = engine.unsupported_gaps(used, step)
+    in_window = sorted(i for i in gaps if i >= start)
+    out.update({
+        "costs": v2.summary(),
+        "dataset_provenance": {**provenance, "aggregation": aggregation},
+        "span": {"purpose": purpose, "dataset": _span_view(dataset_span), "read": _span_view(read_span)},
+        "data_gaps": {"policy": "no_entry_across_gap; open_position_across_gap_rejects_simulation",
+                      "unsupported_gap_minutes": engine.UNSUPPORTED_GAP_MINUTES,
+                      "closed_market": "CME daily break 17:00-18:00 and Fri 17:00 -> Sun 18:00 America/New_York",
+                      "unsupported_gaps_read": len(gaps), "unsupported_gaps_in_window": len(in_window),
+                      "entries_blocked": int(result.skipped.get("gap_blocked_entries", 0)),
+                      "first_in_window": [_iso(used[i].time) for i in in_window[:10]]},
+    })  # fmt: skip
+    return out
+
+
+def _span_view(found: dict[str, Any]) -> dict[str, Any]:
+    return {k: found[k] for k in ("span_class", "spans", "register_sha256")}
 
 
 def _trade_row(index: int, trade: engine.Trade) -> dict[str, Any]:
@@ -193,7 +643,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         result = run_backtest(json.loads(args.job.read_bytes()), args.strategy.read_bytes(),
                               args.dataset.read_bytes(), args.costs.read_bytes())  # fmt: skip
-    except (RunError, jobs.JobError, mt5_export.ExportError) as error:
+    except (RunError, jobs.JobError, mt5_export.ExportError, backtest.BacktestError) as error:
         code = getattr(error, "code", "invalid_dataset")
         args.out.write_bytes(canonical({"error": code, "detail": str(error)[:300]}))
         print(f"research-engine: refused: {code}", file=sys.stderr)

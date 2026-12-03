@@ -26,6 +26,29 @@ hour missing from the profile pays the larger p95 of its nearest neighbours (cou
 ``skipped["missing_bucket_fills"]``). Swap is charged at server midnight by the same rule; the
 margin check uses a conservative leverage. Results carry ``modeled_execution_spread``.
 
+External historical data (A6 / B4, ``techi-research-costs/2``): a ``SpreadModel`` of kind
+``session_bucket`` is built from a registered ``techi-cost-profile/3`` (``from_session_buckets``: the
+modeled spread of the exclusive session bucket of the fill instant, times the scenario multiplier).
+With ``reject_unsupported_gaps`` the run never fabricates a price across missing data: a stretch of
+missing bars of at least ``UNSUPPORTED_GAP_MINUTES`` of open market time (the CME daily break
+17:00-18:00 America/New_York and the weekend closure Friday 17:00 -> Sunday 18:00 New York are
+closed time) is an UNSUPPORTED gap. A pending entry whose fill bar lies after such a gap is dropped
+(``skipped["gap_blocked_entries"]``); a position still open when such a gap starts rejects the whole
+simulation (``GapRejected``): no exit is ever filled at a price that does not exist, and no trade is
+silently voided. Without the flag (every ``techi-research-costs/1`` job) nothing changes.
+
+``techi-strategy/2`` hooks (agent B's ``maq_api.factory.primitives``, imported lazily and only when a
+specification uses them, so v1 results and digests are unchanged): indicator kinds outside
+``V1_KINDS`` (or on a higher timeframe) delegate to ``primitives.compute_indicator``;
+``filters.time_window`` blocks entries while closed (``primitives.time_window_open`` at the fill
+instant); ``exits.at_time`` exits at the open of the first bar at which ``primitives.at_time_exit_due``
+holds; ``exits.stop_level`` / ``take_profit_r`` / ``min_stop_distance`` / ``max_stop_distance`` take the
+stop and target from ``primitives.bracket`` at the fill (signal-bar values): a trade outside the floor
+or cap, or with its stop on the wrong side, is SKIPPED (counted in ``skipped`` under the reason) and
+never resized; ``entries[].once_per`` allows one entry per side and leg anchor
+(``primitives.leg_anchors`` at the signal bar; the anchor is used only when a trade is opened; a
+signal without an anchor is skipped as ``once_per_no_anchor``).
+
 This module never reads a database, a broker or a file: SF-2B runs on synthetic data only.
 """
 
@@ -39,8 +62,9 @@ import statistics
 from collections import Counter, deque
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, time, timedelta
-from typing import Any
+from datetime import UTC, datetime, time, timedelta
+from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 from maq_api.factory import indicators as ind
 from maq_api.factory import timezone as tz
@@ -55,6 +79,9 @@ from maq_api.factory.spec import (
 LABEL = "modeled_spread"
 EXECUTION_LABEL = "modeled_execution_spread"
 PRICE_FIELDS = ("open", "high", "low", "close")
+#: the indicator kinds of techi-strategy/1 handled here; any other kind is delegated (techi-strategy/2)
+V1_KINDS: Final = frozenset({"atr", "ema", "rsi", "sma", "highest", "lowest"})
+SESSION_BUCKET: Final = "session_bucket"
 
 
 @dataclass(frozen=True)
@@ -93,9 +120,11 @@ class SpreadModel:
     hours: dict[int, tuple[float, float]]  # server hour -> (p50, p95)
     pre_break: tuple[int, int, float]  # [from, to) minute of the server day, the window p95
     post_open: tuple[int, int, float]
-    close_minute: int  # the daily break (server clock)
+    close_minute: int  # the daily break (server clock; New York clock for session buckets)
     open_minute: int
     profile_sha256: str
+    # session_bucket kind only: the exclusive session bucket (market_research.session_bucket) -> price units
+    sessions: dict[str, float] = field(default_factory=dict)
 
     @classmethod
     def from_profile(cls, profile: dict[str, Any], profile_sha256: str, scenario: SpreadScenario,
@@ -110,6 +139,30 @@ class SpreadModel:
                    post_open=(open_, open_ + int(post["window_minutes"]), float(post["p95"])),
                    close_minute=close, open_minute=open_, profile_sha256=profile_sha256)  # fmt: skip
 
+    @classmethod
+    def from_session_buckets(cls, buckets_points: dict[str, float], *, point: float, multiplier: float,
+                             scenario: str, rule: str, profile_sha256: str) -> SpreadModel:  # fmt: skip
+        """From the ``spread_by_session`` of a registered ``techi-cost-profile/3`` (points, every bucket given):
+        the fill pays the bucket of its UTC instant x the scenario's ``spread_multiplier``. Never a bar column."""
+        from maq_api.factory.market_research import BUCKETS
+
+        if set(buckets_points) != set(BUCKETS):
+            raise ValueError(
+                f"a session spread model needs exactly the buckets {', '.join(BUCKETS)}"
+            )
+        if not (point > 0 and multiplier >= 1):
+            raise ValueError(
+                "point > 0 and a spread multiplier >= 1 (a stress never lowers a cost)"
+            )
+        sessions = {
+            b: float(buckets_points[b]) * point * multiplier for b in sorted(buckets_points)
+        }
+        if any(not (v > 0) or math.isinf(v) for v in sessions.values()):
+            raise ValueError("every session spread is a positive number")
+        return cls(rule=rule, scenario=scenario, kind=SESSION_BUCKET, value=None, hours={},
+                   pre_break=(0, 0, 0.0), post_open=(0, 0, 0.0), close_minute=17 * 60, open_minute=18 * 60,
+                   profile_sha256=profile_sha256, sessions=sessions)  # fmt: skip
+
     def _hour(self, hour: int) -> tuple[tuple[float, float], bool]:
         if hour in self.hours:
             return self.hours[hour], False
@@ -122,6 +175,10 @@ class SpreadModel:
 
     def at(self, utc: datetime) -> tuple[float, bool]:
         """(spread in price units, True when the hour was missing from the profile)."""
+        if self.kind == SESSION_BUCKET:
+            from maq_api.factory.market_research import session_bucket
+
+            return self.sessions[session_bucket(utc)], False
         server = tz.to_server(self.rule, utc)
         minute = server.hour * 60 + server.minute
         (p50, p95), flagged = self._hour(server.hour)
@@ -138,6 +195,10 @@ class SpreadModel:
         return value, flagged
 
     def in_session_block(self, utc: datetime, before_break: int, after_open: int) -> bool:
+        if self.kind == SESSION_BUCKET:  # the CME daily break on the New York clock (17:00-18:00)
+            ny = utc.astimezone(NEW_YORK)
+            minute = ny.hour * 60 + ny.minute
+            return self.close_minute - before_break <= minute < self.open_minute + after_open
         server = tz.to_server(self.rule, utc)
         minute = server.hour * 60 + server.minute
         return self.close_minute - before_break <= minute or minute < self.open_minute + after_open
@@ -156,6 +217,90 @@ class Costs:
     spread_model: SpreadModel | None = None  # the fill spread (v0.3); None = the legacy bar spread
     timezone_rule: str | None = None  # swap at server midnight by this rule (replaces rollover_utc)
     margin_leverage: float | None = None  # conservative margin check (e.g. the HMR 1:200)
+
+
+# --------------------------------------------------------------------------- data gaps
+NEW_YORK: Final = ZoneInfo("America/New_York")
+#: a stretch of missing bars with at least this much OPEN market time is an unsupported gap
+UNSUPPORTED_GAP_MINUTES: Final = 30
+#: closed market time (America/New_York clock): the CME metals daily break Monday-Thursday ...
+DAILY_BREAK_NY: Final = (time(17, 0), time(18, 0))
+#: ... and the weekend closure Friday 17:00 -> Sunday 18:00
+WEEKEND_CLOSE_NY: Final = (4, time(17, 0))
+WEEKEND_OPEN_NY: Final = (6, time(18, 0))
+
+
+#: the techi-strategy/2 elements this engine implements (``StrategySpec.v2_features`` names); a version that uses
+#: any other (future) element is refused, never ignored
+SUPPORTED_V2_PREFIXES: Final = ("indicators.", "filters.time_window", "exits.at_time", "exits.stop_level",
+                                 "exits.take_profit_r", "exits.min_stop_distance", "exits.max_stop_distance",
+                                 "entries.")  # fmt: skip
+#: the exit elements that make the engine take the stop and target from ``primitives.bracket``
+BRACKET_FIELDS: Final = ("stop_level", "take_profit_r", "min_stop_distance", "max_stop_distance")
+
+
+class UnsupportedFeature(ValueError):
+    """A techi-strategy/2 element this engine does not implement: refused, never ignored."""
+
+
+def check_supported(spec: Any) -> None:
+    features = getattr(spec, "v2_features", None)
+    used = list(features()) if callable(features) else []
+    missing = [f for f in used if not f.startswith(SUPPORTED_V2_PREFIXES)]
+    if missing:
+        raise UnsupportedFeature(f"not implemented by this engine: {', '.join(missing)}")
+
+
+class GapRejected(ValueError):
+    """A position was open when an unsupported gap started: the simulation is rejected (no price exists to exit)."""
+
+    def __init__(self, before: datetime, after: datetime, open_minutes: float) -> None:
+        super().__init__(f"a position is open across an unsupported data gap {before.isoformat()} -> "
+                         f"{after.isoformat()} ({open_minutes:.0f} open-market minutes missing)")  # fmt: skip
+        self.before, self.after, self.open_minutes = before, after, open_minutes
+
+
+def _closed_intervals(lo: datetime, hi: datetime) -> list[tuple[datetime, datetime]]:
+    """The closed-market intervals (UTC) of every New York day that touches ``[lo, hi)``."""
+    out: list[tuple[datetime, datetime]] = []
+    day, last = lo.astimezone(NEW_YORK).date() - timedelta(days=1), hi.astimezone(NEW_YORK).date()
+    midnight = time(0, 0)
+    while day <= last:
+        wd, nxt = day.weekday(), day + timedelta(days=1)
+        if wd < WEEKEND_CLOSE_NY[0]:
+            spans = [(day, DAILY_BREAK_NY[0], day, DAILY_BREAK_NY[1])]
+        elif wd == WEEKEND_CLOSE_NY[0]:
+            spans = [(day, WEEKEND_CLOSE_NY[1], nxt, midnight)]
+        elif wd < WEEKEND_OPEN_NY[0]:
+            spans = [(day, midnight, nxt, midnight)]
+        else:
+            spans = [(day, midnight, day, WEEKEND_OPEN_NY[1])]
+        for d0, t0, d1, t1 in spans:
+            out.append((datetime.combine(d0, t0, tzinfo=NEW_YORK).astimezone(UTC),
+                        datetime.combine(d1, t1, tzinfo=NEW_YORK).astimezone(UTC)))  # fmt: skip
+        day = nxt
+    return out
+
+
+def missing_open_minutes(previous_open: datetime, current_open: datetime, step: timedelta) -> float:
+    """Open-market minutes without a bar between two consecutive bars (closed market time excluded)."""
+    lo, hi = previous_open + step, current_open
+    if hi <= lo:
+        return 0.0
+    closed = sum(((min(hi, b) - max(lo, a)) for a, b in _closed_intervals(lo, hi) if a < hi and lo < b),
+                 timedelta())  # fmt: skip
+    return (hi - lo - closed).total_seconds() / 60
+
+
+def unsupported_gaps(bars: Sequence[Bar], step: timedelta) -> dict[int, float]:
+    """``{i: open minutes}`` for every bar i that follows an unsupported gap (bars[i - 1] -> bars[i])."""
+    out: dict[int, float] = {}
+    for i in range(1, len(bars)):
+        if bars[i].time - bars[i - 1].time > step:
+            minutes = missing_open_minutes(bars[i - 1].time, bars[i].time, step)
+            if minutes >= UNSUPPORTED_GAP_MINUTES:
+                out[i] = minutes
+    return out
 
 
 def fill_spread(bars: Sequence[Bar], i: int, costs: Costs) -> float:
@@ -200,8 +345,19 @@ class Result:
 
 
 # --------------------------------------------------------------------------- indicators
+def _references(spec_ind: Any, names: Any) -> list[str]:
+    """Indicator names a delegated (techi-strategy/2) indicator refers to, built before it."""
+    found: list[str] = []
+    for attr in ("source", "sources", "left", "right", "of", "minuend", "subtrahend", "series"):
+        value = getattr(spec_ind, attr, None)
+        for item in value if isinstance(value, list | tuple) else [value]:
+            if isinstance(item, str) and item in names and item not in found:
+                found.append(item)
+    return found
+
+
 def compute_indicators(
-    spec: StrategySpec, bars: Sequence[Bar]
+    spec: StrategySpec, bars: Sequence[Bar], timezone_rule: str | None = None
 ) -> tuple[dict[str, list[float | None]], int]:
     """Every indicator of the specification over ``bars``, and the first index a signal may use."""
     prices = {f: [getattr(b, f) for b in bars] for f in PRICE_FIELDS}
@@ -212,7 +368,22 @@ def compute_indicators(
         if name in values:
             return
         spec_ind = spec.indicators[name]
-        kind, n, src = spec_ind.kind, spec_ind.period, spec_ind.source
+        kind = spec_ind.kind
+        # techi-strategy/2 (agent B): pure primitives, imported only when a specification uses them
+        # (a new kind, or a v1 kind on a higher timeframe)
+        if kind not in V1_KINDS or getattr(spec_ind, "timeframe", None) is not None:
+            from maq_api.factory import primitives  # type: ignore[attr-defined,unused-ignore]
+
+            for ref in _references(spec_ind, spec.indicators):
+                if ref != name:
+                    build(ref)
+            delegated, first = primitives.compute_indicator(
+                spec_ind, [b.time for b in bars], prices, values, timezone_rule or "",
+                bar_minutes=TIMEFRAME_MINUTES[spec.timeframe], ready=ready,
+            )  # fmt: skip
+            values[name], ready[name] = list(delegated), int(first)
+            return
+        n, src = spec_ind.period, spec_ind.source
         if kind == "atr":
             values[name] = ind.atr(prices["high"], prices["low"], prices["close"], n)
             ready[name] = ind.ready_from("atr", n)
@@ -320,11 +491,21 @@ def _floor(volume: float, step: float) -> float:
 
 
 def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Costs, *,
-        balance: float = 10_000.0, start: int = 0, end: int | None = None) -> Result:  # fmt: skip
+        balance: float = 10_000.0, start: int = 0, end: int | None = None,
+        reject_unsupported_gaps: bool = False, clock_rule: str | None = None) -> Result:  # fmt: skip
     """Trade ``bars[start:end]`` (indicators read from bar 0); a position open at ``end`` is
-    closed at the last bar's close at the exit-side price (reason ``boundary``)."""
+    closed at the last bar's close at the exit-side price (reason ``boundary``).
+
+    ``reject_unsupported_gaps``: the data-gap policy (module docstring); ``clock_rule``: the clock the
+    techi-strategy/2 primitives read (defaults to ``costs.timezone_rule``, then the spread model's rule)."""
     end = len(bars) if end is None else end
-    values, ready = compute_indicators(spec, bars)
+    check_supported(spec)
+    clock = (
+        clock_rule
+        or costs.timezone_rule
+        or (costs.spread_model.rule if costs.spread_model else None)
+    )
+    values, ready = compute_indicators(spec, bars, clock)
     entries: dict[str, Any] = {e.side: e for e in spec.entries}
     risk, exits, filters = spec.risk, spec.exits, spec.filters
     stats_days = spec.costs.spread_statistics.trailing_days if spec.costs.spread_statistics else 28
@@ -339,6 +520,23 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
     day, day_start_balance, day_realised, day_entries = None, balance, 0.0, 0
     last_friday_close: time | None = None
     step = timedelta(minutes=bar_step_minutes(spec))
+    gaps = unsupported_gaps(bars[:end], step) if reject_unsupported_gaps else {}
+    at_time = getattr(exits, "at_time", None)
+    uses_bracket = any(getattr(exits, f, None) is not None for f in BRACKET_FIELDS)
+    once_per: dict[str, str] = {
+        e.side: str(e.once_per) for e in spec.entries if getattr(e, "once_per", None) is not None
+    }
+    primitives: Any = None
+    if (at_time is not None or uses_bracket or once_per
+            or getattr(filters, "time_window", None) is not None):  # fmt: skip
+        from maq_api.factory import primitives  # type: ignore[attr-defined,no-redef,unused-ignore]
+    # techi-strategy/2 once_per: the leg anchor (HH / LL bar) of every bar; one entry per side and anchor
+    anchors: dict[str, list[int | None]] = {}
+    if once_per:
+        prices = {f: [getattr(b, f) for b in bars] for f in PRICE_FIELDS}
+        anchors = {side: list(primitives.leg_anchors(spec.indicators[name], prices))
+                   for side, name in once_per.items()}  # fmt: skip
+    used_anchors: dict[str, set[int]] = {side: set() for side in once_per}
 
     def history(j: int) -> None:
         """Bar j becomes known history (after its close): trailing spreads, the weekend close."""
@@ -416,6 +614,12 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
             last_friday_close = (bars[i - 1].time + step).time()
         if day != bar.time.date():
             day, day_start_balance, day_realised, day_entries = bar.time.date(), balance, 0.0, 0
+        if i in gaps and i > start:  # an unsupported gap lies between bars i-1 and i
+            if position is not None:
+                raise GapRejected(bars[i - 1].time, bar.time, gaps[i])
+            if pending is not None:  # the fill bar is not the bar after the signal: no entry
+                skipped["gap_blocked_entries"] += 1
+                pending = None
         # 1. entry at the open of i (signal at the close of i-1)
         if pending is not None and position is None:
             side, signal_index = pending
@@ -425,32 +629,38 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
             )
             a = values[exits.atr][signal_index]
             assert a is not None
-            stop_dist = exits.stop_loss_atr * a
-            stop = fill - stop_dist if side == "buy" else fill + stop_dist
-            target = None
-            if exits.take_profit_atr is not None:
-                tp = exits.take_profit_atr * a
-                target = fill + tp if side == "buy" else fill - tp
-            per_lot = stop_dist * vpp + costs.commission_per_lot
-            volume = (
-                _floor(risk.risk_per_trade * balance / per_lot, contract.volume_step)
-                if per_lot > 0
-                else 0.0
-            )
-            margin = (
-                volume * contract.contract_size * fill / costs.margin_leverage
-                if costs.margin_leverage and contract.contract_size
-                else 0.0
-            )
-            if volume + 1e-12 < contract.volume_min:
-                skipped["below_min_volume"] += 1
-            elif margin > balance:
-                skipped["insufficient_margin"] += 1
+            levels = _bracket(exits, side, fill, a, signal_index, bars, values, primitives) if uses_bracket else (
+                _atr_levels(exits, side, fill, a))  # fmt: skip
+            if isinstance(
+                levels, str
+            ):  # techi-strategy/2: skipped (stop floor / cap / wrong side), never resized
+                skipped[levels] += 1
             else:
-                position = Trade(side=side, signal_index=signal_index, entry_index=i, entry_time=bar.time.isoformat(),
-                                 entry_price=fill, volume=round(volume, 8), stop=stop, target=target)  # fmt: skip
-                trades.append(position)
-                day_entries += 1
+                stop_dist, stop, target = levels
+                per_lot = stop_dist * vpp + costs.commission_per_lot
+                volume = (
+                    _floor(risk.risk_per_trade * balance / per_lot, contract.volume_step)
+                    if per_lot > 0
+                    else 0.0
+                )
+                margin = (
+                    volume * contract.contract_size * fill / costs.margin_leverage
+                    if costs.margin_leverage and contract.contract_size
+                    else 0.0
+                )
+                if volume + 1e-12 < contract.volume_min:
+                    skipped["below_min_volume"] += 1
+                elif margin > balance:
+                    skipped["insufficient_margin"] += 1
+                else:
+                    position = Trade(side=side, signal_index=signal_index, entry_index=i,
+                                     entry_time=bar.time.isoformat(), entry_price=fill, volume=round(volume, 8),
+                                     stop=stop, target=target)  # fmt: skip
+                    trades.append(position)
+                    day_entries += 1
+                    anchor = anchors[side][signal_index] if side in anchors else None
+                    if anchor is not None:
+                        used_anchors[side].add(anchor)
         pending = None
         # 2. exits during bar i
         if position is not None:
@@ -465,6 +675,11 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
                     else bar.open + spread + costs.slippage,
                     "time",
                 )
+            elif at_time is not None and primitives.at_time_exit_due(
+                at_time, bars[p.entry_index].time, bar.time, clock or ""
+            ):  # techi-strategy/2: at the open of the first bar at which the exit is due
+                close(p, i, bar.open - costs.slippage if p.side == "buy"
+                      else bar.open + spread + costs.slippage, "at_time")  # fmt: skip
             elif p.side == "buy":
                 if bar.open <= p.stop:
                     close(p, i, bar.open - costs.slippage, "stop_gap")
@@ -509,7 +724,12 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
         if i + 1 < end and position is None:
             pending = _decide(i, bar, bars, values, ready, entries, filters, trailing, last_friday_close,
                               cooldown_until, day_entries, risk, day_realised + unrealised, day_start_balance,
-                              skipped, costs.spread_model)  # fmt: skip
+                              skipped, costs.spread_model, clock, primitives)  # fmt: skip
+            if pending is not None and pending[0] in anchors:  # techi-strategy/2 once_per
+                anchor = anchors[pending[0]][i]
+                if anchor is None or anchor in used_anchors[pending[0]]:
+                    skipped["once_per" if anchor is not None else "once_per_no_anchor"] += 1
+                    pending = None
         trailing.add(bar)  # bar i is history from now on (its close is known)
     label = EXECUTION_LABEL if costs.spread_model is not None else LABEL
     model = costs.spread_model
@@ -518,6 +738,9 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
                             "spread_model": None if model is None else {
                                 "scenario": model.scenario, "rule": model.rule,
                                 "profile_sha256": model.profile_sha256},
+                            "gap_policy": None if not reject_unsupported_gaps else {
+                                "unsupported_gap_minutes": UNSUPPORTED_GAP_MINUTES, "gaps": len(gaps),
+                                "open_position_across_gap": "simulation_rejected"},
                             # without a verified rollover time the swap is not modelled (never invented)
                             "swap_modelled": costs.rollover_utc is not None or costs.timezone_rule is not None})  # fmt: skip
 
@@ -536,10 +759,35 @@ def bar_step_minutes(spec: StrategySpec) -> int:
     return TIMEFRAME_MINUTES[spec.timeframe]
 
 
+def _atr_levels(exits: Any, side: str, fill: float, a: float) -> tuple[float, float, float | None]:
+    """The v1 stop and target (``stop_loss_atr`` / ``take_profit_atr`` x the signal bar's ATR)."""
+    stop_dist = exits.stop_loss_atr * a
+    stop = fill - stop_dist if side == "buy" else fill + stop_dist
+    target = None
+    if exits.take_profit_atr is not None:
+        tp = exits.take_profit_atr * a
+        target = fill + tp if side == "buy" else fill - tp
+    return stop_dist, stop, target
+
+
+def _bracket(exits: Any, side: str, fill: float, a: float, signal_index: int, bars: Sequence[Bar],
+             values: dict[str, list[float | None]], primitives: Any) -> tuple[float, float, float | None] | str:  # fmt: skip
+    """techi-strategy/2 (``primitives.bracket``, signal-bar values): (distance, stop, target) or the skip reason."""
+    level_name = None if exits.stop_level is None else getattr(exits.stop_level, side)
+    level = None if level_name is None else values[level_name][signal_index]
+    cap = exits.max_stop_distance
+    cap_reference = None if cap is None else _operand(cap.of, signal_index, bars, values)
+    br, why = primitives.bracket(exits, side, fill, atr=a, level=level, cap_reference=cap_reference)
+    if br is None:
+        return str(why)
+    return float(br.distance), float(br.stop), None if br.target is None else float(br.target)
+
+
 def _decide(i: int, bar: Bar, bars: Sequence[Bar], values: dict[str, list[float | None]], ready: int,
             entries: dict[str, Any], filters: Any, trailing: TrailingSpreads, last_friday_close: time | None,
             cooldown_until: int, day_entries: int, risk: Any, day_pnl: float, day_start: float,
-            skipped: Counter[str], model: SpreadModel | None = None) -> tuple[str, int] | None:  # fmt: skip
+            skipped: Counter[str], model: SpreadModel | None = None, clock: str | None = None,
+            primitives: Any = None) -> tuple[str, int] | None:  # fmt: skip
     if i < ready:
         return None
     side = next(
@@ -563,6 +811,10 @@ def _decide(i: int, bar: Bar, bars: Sequence[Bar], values: dict[str, list[float 
         skipped["daily_loss"] += 1
         return None
     if filters is not None:
+        window = getattr(filters, "time_window", None)
+        if window is not None and not primitives.time_window_open(window, nxt.time, clock or ""):
+            skipped["time_window"] += 1  # techi-strategy/2: no entry while the window is closed
+            return None
         if isinstance(filters.rollover, SessionRolloverFilter):
             if model is None:
                 skipped["no_session"] += 1  # the broker session comes with the profile

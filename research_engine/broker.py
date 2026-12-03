@@ -9,7 +9,11 @@ database; the engine container gets no network, no credentials and no database:
 * inputs come from a content-addressed store: ``DIR/strategies/<version id>.json``, ``DIR/datasets/<sha256>``,
   ``DIR/costs/<sha256>``. Each file is checked against the job's hash before it is staged;
 * the container runs with ``--network none --read-only --cap-drop ALL --security-opt no-new-privileges``, a pids,
-  CPU and memory limit, a non-root user, the staged inputs read-only and one empty output directory;
+  CPU, memory (no swap) and CPU-time limit, a non-root user, the staged inputs read-only and one empty output
+  directory. The limits come from the run manifest (``--limits FILE``, ``techi-research-limits/1``); without one a
+  development job gets ``DEFAULT_LIMITS`` (1 CPU, 2 GiB, 64 pids, 900 s wall / 900 s CPU, B4 INFRASTRUCTURE 2.3), and
+  no manifest can exceed ``HARD_LIMITS``. The subprocess timeout equals the wall limit; on expiry the named container
+  is killed and the job fails (``timeout``). In-process runs (``--in-process``, tests and development) are unbounded;
 * the result is accepted only if its sha256 recomputes; then the job completes (or fails with the refusal code).
 
 No broker credential, DEMO key or MT5 password is ever staged: the store holds strategies, datasets and cost
@@ -19,13 +23,16 @@ documents only.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Final
 
@@ -34,16 +41,71 @@ from maq_api.research import jobs
 from research_engine import runner
 
 DIGEST: Final = re.compile(r"^sha256:[0-9a-f]{64}$")
-LIMITS: Final = ("--cpus", "2", "--memory", "2g", "--pids-limit", "128")
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
+LIMITS_FORMAT: Final = "techi-research-limits/1"
+EA_BUILD_TIMEOUT: Final = 3600  # the IRE-3 lab path keeps its earlier bound
 
 
 class BrokerError(RuntimeError):
     pass
 
 
-def _run(args: Sequence[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(list(args), capture_output=True, text=True, check=False, timeout=3600)  # noqa: S603
+@dataclass(frozen=True)
+class Limits:
+    """The resources of one engine container."""
+
+    cpus: float = 1.0
+    memory_mb: int = 2048
+    pids: int = 64
+    wall_seconds: int = 900
+    cpu_seconds: int = 900
+
+    def docker_args(self) -> list[str]:
+        memory = f"{self.memory_mb}m"
+        return ["--cpus", f"{self.cpus:g}", "--memory", memory, "--memory-swap", memory,  # no swap
+                "--pids-limit", str(self.pids), "--ulimit", f"cpu={self.cpu_seconds}:{self.cpu_seconds}"]  # fmt: skip
+
+
+#: a development job without a manifest (B4 INFRASTRUCTURE section 2.3)
+DEFAULT_LIMITS: Final = Limits()
+#: no manifest may exceed these (the validator's A6 values: 2 CPUs, 3 GiB, 128 pids; one hour)
+HARD_LIMITS: Final = Limits(cpus=2.0, memory_mb=3072, pids=128, wall_seconds=3600, cpu_seconds=3600)
+LIMITS: Final = tuple(DEFAULT_LIMITS.docker_args())
+
+
+def limits_from_manifest(manifest: Mapping[str, Any] | None) -> Limits:
+    """``techi-research-limits/1``: ``format`` plus any of the ``Limits`` fields; the rest keep the defaults.
+    Unknown keys, non-positive values and anything above ``HARD_LIMITS`` are refused (never clamped)."""
+    if manifest is None:
+        return DEFAULT_LIMITS
+    if not isinstance(manifest, Mapping) or manifest.get("format") != LIMITS_FORMAT:
+        raise BrokerError(f"invalid_limits: a {LIMITS_FORMAT} document")
+    fields = set(asdict(DEFAULT_LIMITS))
+    extra = set(manifest) - fields - {"format"}
+    if extra:
+        raise BrokerError(f"invalid_limits: unknown key {sorted(extra)[0]}")
+    values: dict[str, Any] = {}
+    for key in sorted(fields & set(manifest)):
+        value, bound = manifest[key], getattr(HARD_LIMITS, key)
+        integral = key != "cpus"
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int if integral else int | float)
+            or value <= 0
+        ):
+            raise BrokerError(
+                f"invalid_limits: {key} must be a positive {'integer' if integral else 'number'}"
+            )
+        if value > bound:
+            raise BrokerError(f"limit_above_bound: {key} {value} > {bound}")
+        values[key] = float(value) if key == "cpus" else int(value)
+    return Limits(**{**asdict(DEFAULT_LIMITS), **values})
+
+
+def _run(
+    args: Sequence[str], timeout: float = DEFAULT_LIMITS.wall_seconds
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(list(args), capture_output=True, text=True, check=False, timeout=timeout)  # noqa: S603
 
 
 def stage(job: jobs.BacktestJob, store: Path, into: Path) -> None:
@@ -66,21 +128,25 @@ def stage(job: jobs.BacktestJob, store: Path, into: Path) -> None:
     (into / "job.json").write_bytes(runner.canonical(job.model_dump(mode="json")))
 
 
-def container_command(image: str, inputs: Path, output: Path) -> list[str]:
+def container_command(image: str, inputs: Path, output: Path, *, limits: Limits = DEFAULT_LIMITS,
+                      name: str | None = None) -> list[str]:  # fmt: skip
     if not DIGEST.fullmatch(image):
         raise BrokerError("the engine image must be named by its sha256 digest")
-    return ["docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL",
-            "--security-opt", "no-new-privileges", *LIMITS, "--user", "10001:10001",
+    named = ["--name", name] if name else []
+    return ["docker", "run", "--rm", *named, "--network", "none", "--read-only", "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges", *limits.docker_args(), "--user", "10001:10001",
             "--tmpfs", "/tmp:size=64m",  # noqa: S108 - a tmpfs inside the container
             "-v", f"{inputs}:/in:ro", "-v", f"{output}:/out:rw", image,
             "--job", "/in/job.json", "--strategy", "/in/strategy.json", "--dataset", "/in/dataset.csv",
             "--costs", "/in/costs.json", "--out", "/out/result.json"]  # fmt: skip
 
 
-def execute(
-    job: jobs.BacktestJob, store: Path, *, image: str | None, run: Runner = _run
-) -> dict[str, Any]:
-    """Stage, run (container or in process) and return the runner's output document."""
+def execute(job: jobs.BacktestJob, store: Path, *, image: str | None, run: Runner | None = None,
+            limits: Limits = DEFAULT_LIMITS) -> dict[str, Any]:  # fmt: skip
+    """Stage, run (container or in process) and return the runner's output document. A container run is bounded by
+    ``limits``: docker resource flags, a CPU-time ulimit and a wall-clock timeout equal to ``limits.wall_seconds``."""
+    if run is None:
+        run = functools.partial(_run, timeout=limits.wall_seconds)
     with tempfile.TemporaryDirectory(prefix="techi-research-") as tmp:
         inputs, output = Path(tmp) / "in", Path(tmp) / "out"
         stage(job, store, inputs)
@@ -91,7 +157,13 @@ def execute(
                          "--dataset", str(inputs / "dataset.csv"), "--costs", str(inputs / "costs.json"),
                          "--out", str(output / "result.json")])  # fmt: skip
         else:
-            completed = run(container_command(image, inputs, output))
+            name = f"techi-research-{jobs.spec_sha256(job)[:12]}-{secrets.token_hex(4)}"
+            try:
+                completed = run(container_command(image, inputs, output, limits=limits, name=name))
+            except subprocess.TimeoutExpired as error:
+                subprocess.run(["docker", "kill", name], capture_output=True, text=True, check=False,  # noqa: S603,S607
+                               timeout=60)  # fmt: skip
+                raise BrokerError(f"timeout: wall-clock limit {limits.wall_seconds} s") from error
             if completed.returncode not in (0, runner.EXIT_REFUSED):
                 raise BrokerError(
                     f"engine container failed ({completed.returncode}): {completed.stderr[-300:]}"
@@ -125,8 +197,9 @@ def write_evidence(job_raw: dict[str, Any], document: dict[str, Any], store: Pat
 
 
 def run_next(database: Database, store: Path, worker: str, *, image: str | None, execute_now: bool,
-             out: Callable[[str], None] = print, run: Runner = _run, evidence_dir: Path | None = None,
-             authorization: str = "synthetic", lab_template: Path | None = None) -> int:  # fmt: skip
+             out: Callable[[str], None] = print, run: Runner | None = None, evidence_dir: Path | None = None,
+             authorization: str = "synthetic", lab_template: Path | None = None,
+             limits: Limits = DEFAULT_LIMITS) -> int:  # fmt: skip
     if not execute_now:
         with database.session() as session:
             from sqlalchemy import select
@@ -142,7 +215,14 @@ def run_next(database: Database, store: Path, worker: str, *, image: str | None,
             )
         return 0
     if lab_template is not None:
-        return _run_ea_build(database, store, worker, lab_template, out=out, run=run)
+        return _run_ea_build(
+            database,
+            store,
+            worker,
+            lab_template,
+            out=out,
+            run=run or functools.partial(_run, timeout=EA_BUILD_TIMEOUT),
+        )
     with database.session() as session:
         leased = jobs.lease(session, worker, kinds=("backtest",))
         if leased is None:
@@ -151,7 +231,7 @@ def run_next(database: Database, store: Path, worker: str, *, image: str | None,
         job_id, job_raw, spec = leased.id, dict(leased.spec), jobs.parse_spec(leased.spec)
     assert isinstance(spec, jobs.BacktestJob)
     try:
-        document = execute(spec, store, image=image, run=run)
+        document = execute(spec, store, image=image, run=run, limits=limits)
     except BrokerError as error:
         document = {"error": "broker_error", "detail": str(error)}
     with database.session() as session:
@@ -215,6 +295,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument("--in-process", action="store_true")
     mode.add_argument("--lab-template", type=Path, help="IRE-3: lease ea_build jobs for the EA lab")
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--limits", type=Path,
+                        help=f"run manifest ({LIMITS_FORMAT}); default: the development limits")  # fmt: skip
     parser.add_argument(
         "--evidence-dir",
         type=Path,
@@ -224,11 +306,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--authorization", choices=("synthetic", "authorized_dev"), default="synthetic"
     )
     args = parser.parse_args(argv)
+    try:
+        limits = limits_from_manifest(json.loads(args.limits.read_bytes()) if args.limits else None)
+    except (OSError, ValueError, BrokerError) as error:
+        print(f"research-broker: refused limits: {error}", file=sys.stderr)
+        return runner.EXIT_REFUSED
     database = Database(args.database_url)
     try:
         return run_next(database, args.store, args.worker, image=None if args.in_process else args.image,
                         execute_now=args.execute, evidence_dir=args.evidence_dir,
-                        authorization=args.authorization, lab_template=args.lab_template)  # fmt: skip
+                        authorization=args.authorization, lab_template=args.lab_template,
+                        limits=limits)  # fmt: skip
     finally:
         database.dispose()
 

@@ -33,7 +33,8 @@ FORMAT_NATIVE = (
 FORMATS = (FORMAT, FORMAT_NATIVE)
 #: A6 acquisition: M1 bid bars DERIVED from a third-party tick feed (``research/acquisition``). Never a broker or
 #: DEMO-account export: no account kind, no indicator columns, times in UTC as the SOURCE declares them. Accepted
-#: only where a caller names it (the A6 dataset register); the research engine runner stays format 1 only.
+#: only where a caller names it (the A6 dataset register; the research engine runner with techi-research-costs/2,
+#: an approved clock rule and the modeled spread, never the spread column).
 FORMAT_THIRD_PARTY = "techi-thirdparty-bars/1"
 #: utc_source_declared: converted from the source's declared clock (A6 sample, superseded); utc_rule_normalized:
 #: converted by a versioned, evidence-derived clock rule (``clock_rule`` header)

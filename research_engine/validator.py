@@ -11,7 +11,10 @@ secrets, no Docker socket, CPU / memory / pids limits, non-root)::
 
 1. checks the window against the span register (OD-18): never the hold-out; ``validation`` needs a registered V span
    (none exists until A6), ``reproduction`` re-runs development evidence;
-2. re-runs the job with the runner under explicit limits (CPU seconds, address space, wall-clock alarm);
+2. re-runs the job with the runner under explicit limits (CPU seconds, address space, wall-clock alarm; every limit
+   bounded by ``HARD_LIMITS``, above it the run is refused) and the same purpose: the runner checks the WHOLE dataset
+   and the range it reads (warm-up included) against the span register again, so a development reproduction never
+   reads U, V or H data, not even as warm-up;
 3. compares the result sha256, the engine result digest and the trades digest with the expected ones;
 4. writes ``validation-<inputs sha>.json`` (``techi-validation-result/1``) ONCE (O_EXCL): a result is never overwritten.
 
@@ -22,6 +25,7 @@ qualification. Native Windows MT5 testing stays a manual operator fallback (IRE-
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -41,6 +45,8 @@ from research_engine import runner
 FORMAT: Final = "techi-validation-result/1"
 INPUTS: Final = ("job.json", "strategy.json", "dataset.csv", "costs.json", "expected.json")
 DEFAULT_LIMITS: Final = {"wall_seconds": 900, "cpu_seconds": 900, "memory_bytes": 2 * 1024**3}
+#: hard upper bounds (A6 section 6 / B4 INFRASTRUCTURE section 2.3: the V run gets at most 3g); never exceeded
+HARD_LIMITS: Final = {"wall_seconds": 3600, "cpu_seconds": 3600, "memory_bytes": 3 * 1024**3}
 EXIT_REFUSED: Final = 3
 EXIT_MISMATCH: Final = 4
 
@@ -73,9 +79,24 @@ def _limits(limits: dict[str, int]) -> None:
             continue
 
 
+def check_limits(limits: dict[str, int]) -> None:
+    """Closed keys, positive integers, never above ``HARD_LIMITS``."""
+    if set(limits) != set(DEFAULT_LIMITS):
+        raise ValidatorError("invalid_limits", f"exactly {sorted(DEFAULT_LIMITS)}")
+    for key, value in limits.items():
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            raise ValidatorError("invalid_limits", f"{key} must be a positive integer")
+        if value > HARD_LIMITS[key]:
+            raise ValidatorError("limit_above_bound", f"{key} {value} > {HARD_LIMITS[key]}")
+
+
 def validate(inputs: dict[str, bytes], *, purpose: str = "reproduction", limits: dict[str, int] | None = None,
-             run: Callable[..., dict[str, Any]] = runner.run_backtest, apply_limits: bool = True) -> dict[str, Any]:  # fmt: skip
+             run: Callable[..., dict[str, Any]] | None = None, apply_limits: bool = True) -> dict[str, Any]:  # fmt: skip
     limits = {**DEFAULT_LIMITS, **(limits or {})}
+    runner_purpose = "validation" if purpose == "validation" else "development"
+    # the runner re-checks the whole dataset and the read range for the same purpose
+    if run is None:
+        run = functools.partial(runner.run_backtest, purpose=runner_purpose)
     missing = [n for n in INPUTS if n not in inputs]
     if missing:
         raise ValidatorError("missing_input", ", ".join(missing))
@@ -89,8 +110,9 @@ def validate(inputs: dict[str, bytes], *, purpose: str = "reproduction", limits:
             "engine_sha256": runner.engine_source_sha256(), "started_at": started.isoformat()}  # fmt: skip
     verdict, detail, observed = "refused", "", {}
     try:
+        check_limits(limits)
         span = spans.assert_job_window(window.get("start", ""), window.get("end", ""),
-                                       purpose="validation" if purpose == "validation" else "development")  # fmt: skip
+                                       purpose=runner_purpose)  # fmt: skip
         base["span"] = span
         if apply_limits:
             _limits(limits)
@@ -110,7 +132,7 @@ def validate(inputs: dict[str, bytes], *, purpose: str = "reproduction", limits:
         verdict = "reproduced" if same else "mismatch"
         detail = "" if same else ", ".join(k for k, v in want.items() if observed[k] != v)
         base["expected"] = want
-    except spans.SpanRefused as error:
+    except (spans.SpanRefused, ValidatorError) as error:
         verdict, detail = "refused", error.code
     except _Timeout:
         verdict, detail = "timeout", f"wall-clock limit {limits['wall_seconds']} s"

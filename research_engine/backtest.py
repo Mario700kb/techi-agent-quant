@@ -6,6 +6,7 @@ Pure functions; nothing here reads a database, writes a record or runs on its ow
   D-SF-9 rule, per bar (never the offset measured at the export); the bar spread column is kept as
   the observed bar MINIMUM (filters only).
 * ``contract_from``: the symbol specification of the export header.
+* ``aggregate_m1``: complete M5 / M15 / H1 buckets of third-party M1 bars (``techi-aggregate-m1/1``).
 * ``spread_model``: a recorded ``evidence_spread_profile`` result + one scenario of the version.
 * ``plan``: every (scenario, slippage) run the protocol needs, the gate runs marked.
 * ``require_ready``: refuses unless the version's evidence status for the server is ready (every
@@ -23,11 +24,13 @@ import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from datetime import UTC, timedelta
+from typing import Any, Final
 
 from maq_api.factory import mt5_export
 from maq_api.factory import timezone as tz
 from maq_api.factory.spec import StrategySpec
+from maq_api.factory.timeframes import bucket_start
 from research_engine import engine, protocol
 
 
@@ -46,6 +49,78 @@ def load_bars(export: mt5_export.Export, rule: str) -> list[engine.Bar]:
         out.append(engine.Bar(utc, export.open[i], export.high[i], export.low[i], export.close[i],
                               export.spread_points[i] * point))  # fmt: skip
     return out
+
+
+#: A6 / B4: third-party M1 bars -> the strategy timeframe. ``timeframes.aggregate`` (techi-aggregate/1) is pinned to an
+#: M5 source (its grid check, bucket width and provenance say M5), so the same rules are applied here to M1:
+#: UTC buckets from 00:00 UTC (``timeframes.bucket_start``), first open / max high / min low / last close, and a
+#: bucket is emitted ONLY when every one of its M1 minutes is present. An incomplete bucket is DROPPED, never
+#: filled or shortened: it becomes missing time, and the engine's gap rule (``UNSUPPORTED_GAP_MINUTES`` of open
+#: market time) then decides whether that stretch is an unsupported gap. The CME daily break (17:00 New York) and
+#: the weekend open (18:00) are whole UTC hours, so no M5 / M15 / H1 bucket straddles open and closed time.
+M1_METHOD: Final = "techi-aggregate-m1/1"
+M1_TARGETS: Final = {"M5": 5, "M15": 15, "H1": 60}
+M1_GAP_EXAMPLES: Final = 20
+
+
+def aggregate_m1(
+    bars: Sequence[engine.Bar], target: str
+) -> tuple[list[engine.Bar], dict[str, Any]]:
+    """Complete ``target`` buckets of UTC M1 ``bars`` and the provenance of the aggregation. Point in time: a
+    bucket reads only its own minutes (it is a closed bar at its end), so appending later M1 bars never changes
+    an earlier bucket, and a trailing bucket that is not complete yet is dropped, never emitted partially."""
+    if target not in M1_TARGETS:
+        raise BacktestError(f"no M1 aggregation to {target} (M5, M15 or H1)")
+    minutes = M1_TARGETS[target]
+    one = timedelta(minutes=1)
+    for i, b in enumerate(bars):
+        if (
+            b.time.tzinfo is None
+            or b.time.utcoffset() != timedelta(0)
+            or b.time.second
+            or b.time.microsecond
+        ):
+            raise BacktestError(f"M1 bar {i} ({b.time.isoformat()}) is not a whole UTC minute")
+        if i and b.time - bars[i - 1].time < one:
+            raise BacktestError(f"M1 bar {i} is not at least one minute after the previous")
+    out: list[engine.Bar] = []
+    dropped_by_hour: dict[str, int] = {}
+    first_dropped: list[dict[str, Any]] = []
+    i = 0
+    while i < len(bars):
+        start = bucket_start(bars[i].time, minutes)
+        j = i
+        while j < len(bars) and bucket_start(bars[j].time, minutes) == start:
+            j += 1
+        group = bars[i:j]
+        if (
+            len(group) == minutes
+        ):  # on the minute grid and strictly increasing: every minute is present
+            out.append(engine.Bar(start, group[0].open, max(b.high for b in group),
+                                  min(b.low for b in group), group[-1].close, min(b.spread for b in group)))  # fmt: skip
+        else:
+            hour = f"{start.astimezone(UTC).hour:02d}"
+            dropped_by_hour[hour] = dropped_by_hour.get(hour, 0) + 1
+            if len(first_dropped) < M1_GAP_EXAMPLES:
+                first_dropped.append(
+                    {"bucket_utc": start.isoformat(), "m1_bars": len(group), "needed": minutes}
+                )
+        i = j
+    rows = [[b.time.isoformat(), b.open, b.high, b.low, b.close] for b in out]
+    provenance: dict[str, Any] = {
+        "method": M1_METHOD, "source_timeframe": "M1", "target": target, "minutes": minutes,
+        "m1_bars_per_bucket": minutes,
+        "alignment": f"UTC buckets of {minutes} minutes from 00:00 UTC (timeframes.bucket_start, as techi-aggregate/1)",
+        "rules": {"open": "first M1 open", "high": "max M1 high", "low": "min M1 low", "close": "last M1 close"},
+        "completeness": "a bucket is emitted only with every M1 minute present; an incomplete bucket is dropped "
+                        "(missing time for the engine's gap rule), never filled or shortened",
+        "source_bars_read": len(bars), "complete_buckets": len(out), "dropped_incomplete": sum(dropped_by_hour.values()),
+        "dropped_by_utc_hour": dict(sorted(dropped_by_hour.items())), "first_dropped": first_dropped,
+        "first_bucket_utc": out[0].time.isoformat() if out else None,
+        "last_bucket_utc": out[-1].time.isoformat() if out else None,
+        "bars_sha256": hashlib.sha256(json.dumps(rows, separators=(",", ":")).encode()).hexdigest(),
+    }  # fmt: skip
+    return out, provenance
 
 
 DERIVED_TIMEFRAMES = (
