@@ -101,8 +101,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="A6 historical datasets: inspect (no DB) or register (dry run unless --execute); the hold-out is refused "
              "from the header before any row is read",
     )  # fmt: skip
-    rdata.add_argument("action", choices=["inspect", "register"])
-    rdata.add_argument("--file", type=Path, required=True, help="a techi-mt5-export/1 or /2 file")
+    rdata.add_argument("action", choices=["inspect", "register", "acquire", "acquisition-status"])
+    rdata.add_argument("--file", type=Path,
+                       help="inspect/register: a techi-mt5-export/1 or /2 file or techi-thirdparty-bars/1 bars")  # fmt: skip
+    rdata.add_argument(
+        "--feed", default="histdata", help="acquire: the third-party source (histdata)"
+    )
+    rdata.add_argument("--symbol", default="XAUUSD", help="acquire: the symbol")
+    rdata.add_argument("--from", dest="month_from", help="acquire: first month YYYY-MM")
+    rdata.add_argument("--to", dest="month_to", help="acquire: last month YYYY-MM")
+    rdata.add_argument("--store", type=Path,
+                       help="acquire/acquisition-status: the acquisition store (default MAQ_RESEARCH_ACQUISITION_DIR)")  # fmt: skip
+    rdata.add_argument(
+        "--limit", type=int, default=1, help="acquire --execute: partitions fetched in this run"
+    )
+    rdata.add_argument("--max-store-gb", type=float, default=5.0, help="acquire: store size limit")
+    rdata.add_argument("--min-free-gb", type=float, default=15.0, help="acquire: free disk kept")
     rdata.add_argument("--source", default="operator export", help="where the file comes from")
     rdata.add_argument(
         "--provenance", default="", help="free text: terminal, account, how it was exported"
@@ -254,6 +268,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "a7" and args.action != "record-experiment":  # offline: no settings, no DB
         return _a7(args)
+    if args.command == "research-data" and args.action in (
+        "acquire",
+        "acquisition-status",
+    ):  # no DB
+        return _research_acquire(args)
     if args.command == "research-data" and args.action == "inspect":  # offline: no settings, no DB
         return _research_data(args, None)
 
@@ -1208,10 +1227,52 @@ def _a7(args: argparse.Namespace) -> int:
     return 0
 
 
+def _research_acquire(args: argparse.Namespace) -> int:
+    """A6 acquisition (no DB, no secrets): plan + storage estimate (dry run) or a resumable, limited download."""
+    from maq_api.research.acquisition import downloader as dl
+    from maq_api.research.acquisition import sources as src
+
+    store_dir = args.store or (
+        Path(v) if (v := os.environ.get("MAQ_RESEARCH_ACQUISITION_DIR")) else None
+    )
+    if store_dir is None:
+        print(
+            "maq-api research-data: --store or MAQ_RESEARCH_ACQUISITION_DIR is required",
+            file=sys.stderr,
+        )
+        return 2
+    if args.action == "acquisition-status":
+        print(json.dumps(dl.status(store_dir.resolve()), indent=2, default=str))
+        return 0
+    if not args.month_from or not args.month_to:
+        print("maq-api research-data acquire: --from and --to are required", file=sys.stderr)
+        return 2
+    try:
+        plan = dl.plan(args.feed, args.symbol, args.month_from, args.month_to)
+        store = dl.Store(store_dir.resolve())
+        if not args.execute:
+            print(json.dumps({"dry_run": True, "source": plan.source, "symbol": plan.symbol,
+                              "partitions": plan.partitions, "limit_per_run": args.limit,
+                              "estimate": dl.estimate(store.partitions(), len(plan.partitions)),
+                              "source_evaluation": src.SOURCES[plan.source]}, indent=2, default=str))  # fmt: skip
+            return 0
+        limits = dl.Limits(limit=max(1, args.limit), max_store_bytes=int(args.max_store_gb * 1024**3),
+                           min_free_bytes=int(args.min_free_gb * 1024**3))  # fmt: skip
+        result = dl.run(plan, store, src.urllib_transport(), limits)
+    except (dl.AcquisitionRefused, src.SourceError) as error:
+        print(f"maq-api research-data: REFUSED {error.code}: {error}", file=sys.stderr)
+        return 3
+    print(json.dumps(result, indent=2, default=str))
+    return 0 if not result["stopped"] else 4
+
+
 def _research_data(args: argparse.Namespace, settings: ApiSettings | None) -> int:
     """A6 host command: a dataset manifest (inspect) or its immutable registration (register --execute)."""
     from maq_api.research import datasets
 
+    if args.file is None:
+        print("maq-api research-data: --file is required", file=sys.stderr)
+        return 2
     try:
         datasets.guard_filename(args.file.name)
         data = args.file.read_bytes()

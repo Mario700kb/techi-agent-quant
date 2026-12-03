@@ -146,7 +146,7 @@ it("shows the A5 learning view: comparison by source, failure reasons, hypothese
   expect(screen.getByText(/validation stays blocked until A6/)).toBeInTheDocument();
 });
 
-it("shows the A6 data view: datasets, cost profiles and the blocked v2 protocol", async () => {
+it("shows the A6 data view: acquisition, datasets, cost profiles and the blocked v2 protocol", async () => {
   mockApi(scenarios.loaded, {
     ...research,
     "research/datasets": { datasets: [], years_covered: [], historical_2018_2023: [], validation_spans: [],
@@ -157,8 +157,27 @@ it("shows the A6 data view: datasets, cost profiles and the blocked v2 protocol"
       scenarios: {}, components: [], notice: "n" },
     "research/protocols": { drafts: [], skeleton: {}, skeleton_blockers: ["no validation span is registered"], gates: { G4_dsr: "DSR >= 0.95 at N_raw (binding)" },
       power_floor: 0.8, notice: "n" },
+    "research/acquisition": { configured: true, used_bytes: 16265000, notice: "n",
+      sources: { dukascopy: { name: "Dukascopy historical datafeed", status: "blocked", evaluated_at: "2026-12-03", coverage: "unverified",
+        bid_ask: "b", timestamps: "UTC", price_scale: "p", licence: "l", access: "a", blocked_reason: "paid access route" },
+        histdata: { name: "HistData.com free forex data", status: "available", evaluated_at: "2026-12-03", coverage: "c", bid_ask: "b",
+          timestamps: "EST", price_scale: "p", licence: "l", access: "a", blocked_reason: null } },
+      partitions: [{ source: "histdata", symbol: "XAUUSD", partition: "2018-01", state: "verified", attempts: 1, last_error: null, duplicate_of: null,
+        original: { filename: "f.zip", sha256: "efb764aae6f06ddb", bytes: 14315562, fetched_at: "2026-12-03" },
+        derived: { filename: "d.csv", sha256: "beef33df", bytes: 1949425, rows: 30468, format: "techi-thirdparty-bars/1" },
+        quality: { ticks: 3326569, ticks_in_partition: 3326569, first_utc: null, last_utc: null, exact_duplicates: 0, same_timestamp: 0,
+          non_increasing: 0, ask_below_bid: 0, outside_partition: 0, weekday_gaps_over_5min: 18, m1_bars: 30468, ok: true,
+          spread: { median: 35, p10: 35, p90: 35, varies: false, meaning: "CONSTANT" } },
+        import: { status: "not_registered", dataset: null } }],
+      estimate_2018_2023: { months: 72, basis: "measured", basis_kind: "modeled", assumption: "up to 3x density (assumption)",
+        originals_gib: { low: 0.96, high: 2.88 }, derived_m1_gib: { low: 0.13, high: 0.14 },
+        uncompressed_ticks_gib_never_stored: { low: 10, high: 30.1 }, note: "n" } },
   });
   renderApp("/research?tab=data");
+  expect(await screen.findByText("Historical data acquisition")).toBeInTheDocument();
+  expect(await screen.findByText("histdata · XAUUSD · 2018-01")).toBeInTheDocument();
+  expect(screen.getByText("constant markup")).toBeInTheDocument();
+  expect(screen.getByText("0.96-2.88 GiB")).toBeInTheDocument();
   expect(await screen.findByText("Historical datasets")).toBeInTheDocument();
   expect(await screen.findByText(/OD-34/)).toBeInTheDocument();
   expect(screen.getByText("IC Raw 2019")).toBeInTheDocument();

@@ -51,7 +51,7 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | A3 | COMPLETE (CONDITIONAL PASS) 2026-12-01, development only | Condition: IRE-1 campaign-digest reproduction waits for OD-07. Release of the IRE phases needs a deployment approval | G6 |
 | A4 | STARTED (A4-1 and UI-4 cards DEPLOYED in v03.6.0-rc1; storage integration in RC v03.6.1-rc1) | Deploy v03.6.1-rc1 (API uploads); DEMO / Live PAPER imports wait for a contract-bound source (B1/B2) | deploy approval |
 | A5 | IMPLEMENTED (unblocked parts, 467ff26, not deployed; RC prepared) | A6 data (V spans); validator production install; paid-agent approval | G7 |
-| A6 | NOT STARTED | Operator 2018–2023 export (after OD-06, OD-34) | G1 (OD-06), OD-34 |
+| A6 | STARTED (infrastructure + HistData acquisition in dev; 2018-01 sample verified; Dukascopy blocked) | Bulk 2018-02→2023-12 HistData download approval + storage location; clock verification; V classification decision | OD-34, operator approval |
 | A7 | NOT STARTED | Epoch freeze + read-only counterfactual | G8 |
 | A8 | STARTED (UI-1 deployed and accepted 2026-11-30) | UI-2 (needs its own OD-26 scope) | G9 |
 | A9 | NOT STARTED | — | G12 |

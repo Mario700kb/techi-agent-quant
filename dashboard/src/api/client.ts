@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { AiCostSummary, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
+import type { AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
   BackupView, TerminalsView, TerminalDetail, ResearchDashboardOverview, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
@@ -247,6 +247,7 @@ export const api = {
   researchDiagnostics: (id: string) => get<StrategyDiagnostics>(`/research/evidence/${encodeURIComponent(id)}/diagnostics`),
   researchLearning: () => get<ResearchLearning>("/research/learning"),
   researchDatasets: () => get<ResearchDatasets>("/research/datasets"),
+  researchAcquisition: () => get<ResearchAcquisition>("/research/acquisition"),
   researchCostProfiles: () => get<ResearchCostProfiles>("/research/cost-profiles"),
   researchProtocols: () => get<ResearchProtocols>("/research/protocols"),
   researchDossier: (version: string) => get<StrategyDossier>(`/research/strategies/${encodeURIComponent(version)}`),

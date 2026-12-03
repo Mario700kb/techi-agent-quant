@@ -3,6 +3,8 @@
 Reads (READ):
 * ``GET /research/datasets``             the dataset register (provenance, coverage, quality, classification proposal)
 * ``GET /research/datasets/{key}``       one ``techi-dataset/1`` manifest
+* ``GET /research/acquisition``          third-party tick acquisition: source evaluation, partitions, import status,
+                                          storage estimate (reads the acquisition store only; the API never downloads)
 * ``GET /research/cost-profiles``        the ``techi-cost-profile/3`` register and the standard stress scenarios
 * ``GET /research/protocols``            v2 campaign protocol drafts and the first-draft skeleton (never executed)
 Writes (CONFIGURE + reauth; immutable versions):
@@ -49,6 +51,25 @@ def datasets(db: Db, response: Response) -> Any:
                     "classification": "a V class needs an operator decision and a span-register commit"},
         "notice": "acquisition only: registration never validates, backtests or classifies on its own",
     })  # fmt: skip
+
+
+@router.get("/research/acquisition")
+def acquisition(db: Db, ctx: Ctx, response: Response) -> Any:
+    from maq_api.research.acquisition import downloader
+
+    response.headers["Cache-Control"] = "no-store"
+    root = ctx.settings.research_acquisition_dir
+    view = downloader.status(root)
+    registered = {d["sha256"]: d["key"] for d in dsets.listing(db)}
+    for p in view["partitions"]:
+        sha = (p.get("derived") or {}).get("sha256")
+        p["import"] = ({"status": "registered", "dataset": registered[sha]} if sha in registered else
+                       {"status": "not_registered" if sha else "no_derived_file", "dataset": None})  # fmt: skip
+    view["notice"] = (
+        "acquisition only: downloads run as the host/container command research-data acquire; "
+        "third-party data are never a broker account's execution cost and never V automatically"
+    )
+    return jsonable_encoder(view)
 
 
 @router.get("/research/datasets/{key}")

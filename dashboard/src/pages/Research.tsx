@@ -819,6 +819,49 @@ function AgentsCard({ l }: { l: ResearchLearning }) {
 const BASIS_TONE: Record<string, Tone> = { observed: "ok", modeled: "warn", unavailable: "neutral" };
 
 /** A6: historical datasets, cost profiles and v2 protocol drafts. Acquisition only: nothing here validates or runs. */
+const GIB = 1024 ** 3;
+
+function AcquisitionCard() {
+  const t = useT();
+  const aq = useQuery({ queryKey: ["research-acquisition"], queryFn: api.researchAcquisition });
+  return (
+    <Card title="Historical data acquisition" subtitle={t("Third-party tick feeds, downloaded by the host command research-data acquire. Never a broker account's execution cost; never V automatically.")}>
+      <QueryView query={aq}>{(a) => (
+        <div className="space-y-3">
+          {!a.configured && <Notice tone="warn" title={t("Acquisition store not configured")}>{t("Set MAQ_RESEARCH_ACQUISITION_DIR to show the downloaded partitions.")}</Notice>}
+          <DataTable rows={Object.entries(a.sources)} rowKey={([k]) => k} dense columns={[
+            { key: "src", header: "Source", cell: ([, s]) => s.name },
+            { key: "st", header: "Status", cell: ([, s]) => <Badge tone={s.status === "available" ? "ok" : "bad"} title={s.blocked_reason ?? undefined}>{t(s.status)}</Badge> },
+            { key: "cov", header: "Coverage", hideBelow: "md", cell: ([, s]) => s.coverage },
+            { key: "ba", header: "Bid / ask", hideBelow: "lg", cell: ([, s]) => s.bid_ask },
+            { key: "ts", header: "Timestamps", hideBelow: "lg", cell: ([, s]) => s.timestamps },
+            { key: "lic", header: "Licence", hideBelow: "lg", cell: ([, s]) => s.licence },
+          ]} />
+          {a.partitions.length === 0 ? <p className="text-xs text-ink-3"><T>No partition has been downloaded yet.</T></p> : (
+            <DataTable rows={a.partitions} rowKey={(r) => `${r.source}/${r.symbol}/${r.partition}`} dense columns={[
+              { key: "p", header: "Partition", cell: (r) => `${r.source} · ${r.symbol} · ${r.partition}` },
+              { key: "state", header: "State", cell: (r) => <Badge tone={r.state === "verified" ? "ok" : r.state === "downloading" ? "warn" : "bad"} title={r.last_error ?? undefined}>{t(r.state)}</Badge> },
+              { key: "ticks", header: "Ticks", align: "right", cell: (r) => r.quality.ticks?.toLocaleString() ?? DASH },
+              { key: "q", header: "Quality", cell: (r) => <Badge tone={r.quality.ok ? "ok" : "bad"}>{r.quality.ok ? t("ok") : t("issues")}</Badge> },
+              { key: "spr", header: "Source spread", hideBelow: "md", cell: (r) => <Badge tone={r.quality.spread?.varies ? "ok" : "warn"} title={r.quality.spread?.meaning}>{r.quality.spread?.varies ? t("varies") : t("constant markup")}</Badge> },
+              { key: "orig", header: "Original", hideBelow: "lg", cell: (r) => r.original ? <code title={r.original.sha256}>{`${short(r.original.sha256)} · ${(r.original.bytes / 1e6).toFixed(1)} MB`}</code> : DASH },
+              { key: "bars", header: "M1 bars", align: "right", hideBelow: "md", cell: (r) => r.derived?.rows ?? DASH },
+              { key: "imp", header: "Import", cell: (r) => <Badge tone={r.import.status === "registered" ? "ok" : "warn"}>{t(r.import.status)}</Badge> },
+            ]} />
+          )}
+          <KeyValue items={[
+            ["2018-2023 originals (zipped)", `${a.estimate_2018_2023.originals_gib.low}-${a.estimate_2018_2023.originals_gib.high} GiB`],
+            ["2018-2023 derived M1 bars", `${a.estimate_2018_2023.derived_m1_gib.low}-${a.estimate_2018_2023.derived_m1_gib.high} GiB`],
+            ["Uncompressed ticks (never stored)", `${a.estimate_2018_2023.uncompressed_ticks_gib_never_stored.low}-${a.estimate_2018_2023.uncompressed_ticks_gib_never_stored.high} GiB`],
+            ["Store used", `${(a.used_bytes / GIB).toFixed(3)} GiB`],
+          ]} />
+          <p className="text-xs text-ink-3">{a.estimate_2018_2023.assumption}</p>
+        </div>
+      )}</QueryView>
+    </Card>
+  );
+}
+
 function DataPanel() {
   const t = useT();
   const ds = useQuery({ queryKey: ["research-datasets"], queryFn: api.researchDatasets });
@@ -826,6 +869,7 @@ function DataPanel() {
   const pr = useQuery({ queryKey: ["research-protocols"], queryFn: api.researchProtocols });
   return (
     <div className="space-y-4">
+      <AcquisitionCard />
       <Card title="Historical datasets" subtitle={t("Registered by the host command research-data; the hold-out is refused from the file header before any row is read.")}>
         <QueryView query={ds}>{(d) => (
           <div className="space-y-2">

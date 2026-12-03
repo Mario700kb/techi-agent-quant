@@ -1626,6 +1626,13 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A4-07).
 - **Status: OPEN.** No written operator decision recorded.
+- **Evidence 2026-12-03 (operational only):** the ea-scalping DEMO account statement of 2026-12-02 (IC Markets / Raw
+  Trading Ltd., USD, balance = equity = 10,000, no trades, positions or orders, recorded commission and swap 0) is
+  registered as ACCOUNT BASELINE evidence: `docs/evidence/operations/OD33_EA_SCALPING_ACCOUNT_BASELINE_2026-12-02.json`.
+  It proves no commission rate (no trade was executed): commission stays UNVERIFIED and is never assumed zero in
+  backtesting (the cost register refuses a modeled zero commission and refuses this evidence as a cost source,
+  `research_costs.OPERATIONAL_ONLY_SHA256`). Restricted to operational accounting; excluded from research and AI
+  learning datasets. No trade is opened to verify commission (operator direction).
 
 <a id="od-34"></a>
 ### OD-34 · [P1] When can the 2018–2023 XAUUSD M1/tick export be done on Windows?
@@ -1637,6 +1644,11 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** OD-06.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D06).
 - **Status: OPEN.** No written operator decision recorded.
+- **Finding 2026-12-03:** the operator's MT5 tick exports (MetaQuotes-Demo, IC Markets) returned no 2018–2023 history.
+  Alternative acquisition (A6 §9): Dukascopy BLOCKED (free endpoint HTTP 429, documented bulk route is paid AWS S3
+  Requester Pays, website terms forbid automated downloads without written consent); HistData AVAILABLE (free, bid/ask
+  ticks, fixed-EST clock). The January 2018 HistData sample is downloaded and verified (third-party data: never an IC
+  Markets cost, never V automatically).
 
 <a id="od-35"></a>
 ### OD-35 · [P2] Dashboard access path from home (M-28)

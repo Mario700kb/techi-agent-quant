@@ -44,11 +44,38 @@ STANDARD_SCENARIOS: Final = {
 }  # fmt: skip
 
 
+#: OD-33 operational account baseline evidence (statement of 2026-12-02, no trades): operational accounting ONLY. It is
+#: never a cost source, a research dataset or AI learning input; it proves no commission (no trade was executed).
+OPERATIONAL_ONLY_EVIDENCE: Final = (
+    "docs/evidence/operations/OD33_EA_SCALPING_ACCOUNT_BASELINE_2026-12-02.json"
+)
+OPERATIONAL_ONLY_SHA256: Final = frozenset(
+    {"fda302bf17dc52ebcb06c52d8bd37398246a6aa5e413b2cf23c3a276583b8f26"}
+)
+
+
 def _bad(message: str, field: str) -> cv.VersionError:
     return cv.VersionError(422, "invalid_cost_profile", message, field)
 
 
-def _component(name: str, c: Any) -> None:
+def restricted_sources(session: Session) -> dict[str, str]:
+    """Sources an OBSERVED cost may never name: third-party feeds (never a broker account's execution cost) and the
+    operational-only account evidence (OD-33)."""
+    out = dict.fromkeys(
+        OPERATIONAL_ONLY_SHA256,
+        "operational account evidence (OD-33): restricted to operational accounting",
+    )
+    for d in cv.documents(session, "research_dataset"):
+        c = cv.get_version(session, "research_dataset", d["key"], d["latest_version"]).content
+        if c.get("source_kind") == "third_party":
+            why = f"a third-party feed ({c.get('source')}): never an execution cost of a broker account"
+            out[str(c.get("sha256"))] = why
+            if (c.get("derived_from") or {}).get("source_sha256"):
+                out[str(c["derived_from"]["source_sha256"])] = why
+    return out
+
+
+def _component(name: str, c: Any, restricted: dict[str, str] | None = None) -> None:
     if not isinstance(c, dict) or c.get("basis") not in BASES:
         raise _bad(
             f"{name}: {{value, unit, basis, source|assumption}} with basis observed/modeled/unavailable",
@@ -70,13 +97,18 @@ def _component(name: str, c: Any) -> None:
             )
         if not isinstance(c.get("period"), str) or not c["period"]:
             raise _bad(f"{name}: an observed value names its period", name)
+        if restricted and c["source"] in restricted:
+            raise _bad(f"{name}: source refused: {restricted[c['source']]}", name)
+    if name == "commission_per_lot_round_turn" and basis == "modeled" and value == 0:
+        raise _bad(f"{name}: zero commission is never assumed (OD-33): unavailable or a stated non-zero model",
+                   name)  # fmt: skip
     if basis == "modeled" and not (
         isinstance(c.get("assumption"), str) and len(c["assumption"]) >= 10
     ):
         raise _bad(f"{name}: a modeled value states its assumption", name)
 
 
-def _validate(content: dict[str, Any], _session: Session) -> dict[str, Any]:
+def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
     allowed = {"format", "name", "account", "spread_by_session", "components", "scenarios", "note"}
     extra = set(content) - allowed
     if extra:
@@ -95,13 +127,14 @@ def _validate(content: dict[str, Any], _session: Session) -> dict[str, Any]:
     spreads = content.get("spread_by_session")
     if not isinstance(spreads, dict) or set(spreads) - set(BUCKETS):
         raise _bad(f"spread_by_session: keys among {', '.join(BUCKETS)}", "spread_by_session")
+    restricted = restricted_sources(session)
     for name, c in spreads.items():
-        _component(f"spread_by_session.{name}", c)
+        _component(f"spread_by_session.{name}", c, restricted)
     components = content.get("components")
     if not isinstance(components, dict) or set(components) != set(COMPONENTS):
         raise _bad(f"components: exactly {', '.join(COMPONENTS)}", "components")
     for name, c in components.items():
-        _component(name, c)
+        _component(name, c, restricted)
     scenarios = content.get("scenarios")
     if not isinstance(scenarios, dict):
         raise _bad("scenarios: modeled stress scenarios", "scenarios")

@@ -2872,6 +2872,25 @@ export interface DatasetSummary {
 }
 export interface ResearchDatasets { datasets: DatasetSummary[]; years_covered: string[]; historical_2018_2023: string[];
   validation_spans: string[]; blocked: Record<string, string | null>; notice: string }
+export interface AcquisitionSource { name: string; status: "available" | "blocked"; evaluated_at: string; coverage: string;
+  bid_ask: string; timestamps: string; price_scale: string; licence: string; access: string; blocked_reason: string | null }
+export interface AcquisitionPartition {
+  source: string; symbol: string; partition: string; state: string; attempts: number; last_error: string | null;
+  duplicate_of: string | null;
+  original: { filename: string; sha256: string; bytes: number; fetched_at: string } | null;
+  derived: { filename: string; sha256: string; bytes: number; rows: number; format: string } | null;
+  quality: { ticks: number | null; ticks_in_partition: number | null; first_utc: string | null; last_utc: string | null;
+    exact_duplicates: number | null; same_timestamp: number | null; non_increasing: number | null;
+    ask_below_bid: number | null; outside_partition: number | null; weekday_gaps_over_5min: number | null;
+    m1_bars: number | null; ok: boolean | null;
+    spread: { median: number | null; p10: number | null; p90: number | null; varies: boolean; meaning: string } | null };
+  import: { status: "registered" | "not_registered" | "no_derived_file"; dataset: string | null };
+}
+export interface AcquisitionEstimate { months: number; basis: string; basis_kind: string; assumption: string;
+  originals_gib: { low: number; high: number }; derived_m1_gib: { low: number; high: number };
+  uncompressed_ticks_gib_never_stored: { low: number; high: number }; note: string }
+export interface ResearchAcquisition { configured: boolean; partitions: AcquisitionPartition[];
+  sources: Record<string, AcquisitionSource>; estimate_2018_2023: AcquisitionEstimate; used_bytes: number; notice: string }
 export interface CostComponent { value: number | null; unit?: string; basis: "observed" | "modeled" | "unavailable"; source?: string; assumption?: string; period?: string }
 export interface CostProfileView { key: string; version: number; content: { name: string; account: { broker?: string; server: string; type: string };
   spread_by_session: Record<string, CostComponent>; components: Record<string, CostComponent>; scenarios: Record<string, Record<string, number>> } }

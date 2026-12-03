@@ -1,6 +1,7 @@
 """A6: historical dataset manifests ``techi-dataset/1`` (inventory, provenance, quality, classification proposal).
 
-A dataset is one MT5 export file (``techi-mt5-export/1`` or ``/2``), identified by the sha256 of its bytes. Its manifest
+A dataset is one MT5 export file (``techi-mt5-export/1`` or ``/2``) or one month of M1 bars derived from a third-party
+tick feed (``techi-thirdparty-bars/1``, ``research/acquisition``), identified by the sha256 of its bytes. Its manifest
 records, without filling, dropping or guessing anything:
 
 * provenance: source, broker company and server, account kind, terminal build, exporter, export time;
@@ -182,19 +183,47 @@ def build(data: bytes, *, source: str, provenance: str, timezone_rule: str | Non
     if timezone_rule is not None and timezone_rule not in _rules():
         raise DatasetRefused("unknown_timezone_rule", timezone_rule)
     try:
-        export = mt5_export.parse(data, formats=mt5_export.FORMATS)
+        export = mt5_export.parse(
+            data, formats=(*mt5_export.FORMATS, mt5_export.FORMAT_THIRD_PARTY)
+        )
     except mt5_export.ExportError as error:
         raise DatasetRefused("invalid_export", str(error)[:200]) from error
+    if (
+        export.format == mt5_export.FORMAT_THIRD_PARTY
+        and timezone_rule is not None
+        and timezone_rule != "fixed_utc"
+    ):
+        raise DatasetRefused(
+            "unknown_timezone_rule",
+            "third-party bars are already UTC: only fixed_utc confirms the source declaration",
+        )
     q = mt5_export.quality(export)
     utc = _utc_window(export, timezone_rule)
+    if export.format == mt5_export.FORMAT_THIRD_PARTY and timezone_rule is None:
+        utc["status"] = "SOURCE_DECLARED_UNVERIFIED"
     first = spans._aware(utc["first_utc"]) if utc["first_utc"] else None
     last = spans._aware(utc["last_utc"]) if utc["last_utc"] else None
     if last is not None and last >= PROTECTED_FROM:
         raise DatasetRefused(
             "holdout_refused", "the verified UTC window reaches the protected boundary"
         )
+    third_party = export.format == mt5_export.FORMAT_THIRD_PARTY
+    m = export.meta
+    prices: dict[str, Any] = {
+        "ohlc_basis": "bid (MT5 bars)", "ask": "unavailable (bars carry no ask)",
+        "bar_spread_points": {**q["spread_points"], "meaning": "bar MINIMUM spread: never an execution cost"},
+        "execution_spread": "unavailable without a tick dataset of the same period"}  # fmt: skip
+    if third_party:
+        prices = {"ohlc_basis": m.get("price_basis"), "ask": m.get("ask_basis", "unavailable"),
+                  "bar_spread_points": {**q["spread_points"], "meaning": m.get("spread_meaning",
+                                        "bar MINIMUM source spread: never an execution cost")},
+                  "execution_spread": "unavailable: a third-party feed is never a broker account's execution cost",
+                  "execution_costs": "not representative of IC Markets or any broker account"}  # fmt: skip
     body = {
         "format": FORMAT, "builder": BUILDER, "sha256": export.sha256, "bytes": len(data), "source": source,
+        "source_kind": "third_party" if third_party else "mt5_export",
+        "derived_from": {"source": m.get("source"), "source_sha256": m.get("source_sha256"),
+                         "partition": m.get("partition"), "exporter": m.get("exporter")} if third_party else None,
         "provenance": provenance, "export_format": export.format,
         "broker": q["broker"], "symbol": export.meta.get("symbol"), "timeframe": export.meta.get("timeframe"),
         "symbol_spec_at_export": {**q["symbol_spec"], "as_of_server": export.meta.get("exported_server_time")},
@@ -202,9 +231,7 @@ def build(data: bytes, *, source: str, provenance: str, timezone_rule: str | Non
         "quality": {k: q[k] for k in ("duplicates", "non_increasing", "bad_ohlc", "gaps_over_24h", "gaps_under_24h",
                                       "largest_intraday_gap_minutes", "ok")},
         "missing_intervals": _gaps(export), "coverage": _coverage(export.time), "time": {**q["timezone"], **utc},
-        "prices": {"ohlc_basis": "bid (MT5 bars)", "ask": "unavailable (bars carry no ask)",
-                   "bar_spread_points": {**q["spread_points"], "meaning": "bar MINIMUM spread: never an execution cost"},
-                   "execution_spread": "unavailable without a tick dataset of the same period"},
+        "prices": prices,
         "classification": classify_proposal(first, last, exposure),
     }  # fmt: skip
     body["manifest_sha256"] = hashlib.sha256(

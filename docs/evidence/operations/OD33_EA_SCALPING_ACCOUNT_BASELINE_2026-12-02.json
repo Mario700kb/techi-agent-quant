@@ -1,0 +1,32 @@
+{
+  "format": "techi-operational-evidence/1",
+  "kind": "account_baseline",
+  "decision": "OD-33",
+  "recorded": "2026-12-03",
+  "source": "operator-supplied account statement (summary transcribed by the operator; statement file not stored in Git)",
+  "broker_company": "Raw Trading Ltd. (IC Markets)",
+  "account": {"role": "ea-scalping (dedicated terminal)", "kind": "DEMO", "login_masked": "…870", "currency": "USD"},
+  "statement_date": "2026-12-02",
+  "values": {
+    "initial_deposit_usd": 10000,
+    "balance_usd": 10000,
+    "equity_usd": 10000,
+    "free_margin_usd": 10000,
+    "executed_trades": 0,
+    "open_positions": 0,
+    "working_orders": 0,
+    "recorded_commission_usd": 0,
+    "recorded_swap_usd": 0
+  },
+  "interpretation": {
+    "commission": "UNVERIFIED: no trade was executed, so the zero recorded commission is not a commission rate",
+    "backtesting": "never assume zero commission; the cost register refuses a modeled zero commission",
+    "trades_to_verify_commission": "not opened (operator direction 2026-12-03)"
+  },
+  "restrictions": {
+    "scope": "operational accounting only (account baseline)",
+    "research_datasets": "excluded",
+    "ai_learning": "excluded",
+    "cost_register_source": "refused (research_costs.OPERATIONAL_ONLY_SHA256)"
+  }
+}

@@ -31,6 +31,13 @@ FORMAT_NATIVE = (
     "techi-mt5-export/2"  # TechiNativeExport.mq5 (native parity; never a registered dataset)
 )
 FORMATS = (FORMAT, FORMAT_NATIVE)
+#: A6 acquisition: M1 bid bars DERIVED from a third-party tick feed (``research/acquisition``). Never a broker or
+#: DEMO-account export: no account kind, no indicator columns, times in UTC as the SOURCE declares them. Accepted
+#: only where a caller names it (the A6 dataset register); the research engine runner stays format 1 only.
+FORMAT_THIRD_PARTY = "techi-thirdparty-bars/1"
+THIRD_PARTY_REQUIRED = ("source", "source_kind", "source_sha256", "symbol", "timeframe", "digits", "point",
+                        "time_basis", "timezone_derivation", "price_basis", "first_bar", "last_bar", "rows",
+                        "requested_from", "requested_to", "exporter")  # fmt: skip
 NATIVE_TIMEFRAMES = ("PERIOD_M5", "PERIOD_M15", "PERIOD_H1")
 # format 2: every key below must be present (format 1 keeps its own, older list)
 NATIVE_REQUIRED = ("company", "server", "account_kind", "symbol", "timeframe", "digits", "point",
@@ -93,7 +100,7 @@ def _int_or_none(text: str) -> int | None:
 def parse(data: bytes, *, formats: tuple[str, ...] = (FORMAT,)) -> Export:
     """Read an export. ``formats``: the accepted formats (default: format 1 only, the registered
     evidence path); the native parity tooling passes ``FORMATS``."""
-    if not set(formats) <= set(FORMATS):
+    if not set(formats) <= {*FORMATS, FORMAT_THIRD_PARTY}:
         raise ExportError(f"unknown export formats {formats!r}")
     if len(data) > MAX_BYTES:
         raise ExportError("file larger than 200 MB")
@@ -121,13 +128,26 @@ def parse(data: bytes, *, formats: tuple[str, ...] = (FORMAT,)) -> Export:
                               "use maq-api factory native-parity")  # fmt: skip
         raise ExportError(f"not a {' or '.join(formats)} file")
     native = fmt == FORMAT_NATIVE
-    if meta.get("account_kind") != "demo":
+    third_party = fmt == FORMAT_THIRD_PARTY
+    if third_party:
+        if "account_kind" in meta:
+            raise ExportError("third-party bars never claim an account kind")
+        if (
+            meta.get("source_kind") != "third_party"
+            or meta.get("time_basis") != "utc_source_declared"
+        ):
+            raise ExportError(
+                "third-party bars: source_kind=third_party and time_basis=utc_source_declared"
+            )
+    elif meta.get("account_kind") != "demo":
         raise ExportError("the export must come from a DEMO account")
     if meta.get("timeframe") not in TIMEFRAME_MINUTES:
         raise ExportError(f"unknown timeframe {meta.get('timeframe')!r}")
     for key in (
         NATIVE_REQUIRED
         if native
+        else THIRD_PARTY_REQUIRED
+        if third_party
         else ("symbol", "digits", "point", "server_minus_gmt_seconds_at_export")
     ):
         if key not in meta:
@@ -147,7 +167,7 @@ def parse(data: bytes, *, formats: tuple[str, ...] = (FORMAT,)) -> Export:
             for i, name in enumerate(("open", "high", "low", "close"), start=1):
                 cols[name].append(float(row[i]))
             cols["spread_points"].append(int(row[6]))
-            if native:  # format 2: the volumes are integers (format 1 never checked them)
+            if native or third_party:  # the volumes are integers (format 1 never checked them)
                 cols["tick_volume"].append(int(row[5]))
                 cols["real_volume"].append(int(row[7]))
             else:
@@ -159,16 +179,18 @@ def parse(data: bytes, *, formats: tuple[str, ...] = (FORMAT,)) -> Export:
             raise ExportError(f"row {number}: {error}") from None
     if not cols["time"]:
         raise ExportError("no bars")
-    if native:
-        _check_native_header(meta, cols["time"])
+    if native or third_party:
+        _check_native_header(meta, cols["time"], third_party=third_party)
     return Export(sha256=digest, meta=meta, time=cols["time"], open=cols["open"], high=cols["high"],
                   low=cols["low"], close=cols["close"], spread_points=cols["spread_points"],
                   mt5={k[4:]: cols[k] for k in ("mt5_ema20", "mt5_ema50", "mt5_rsi14", "mt5_atr14")},
                   tick_volume=cols["tick_volume"], real_volume=cols["real_volume"])  # fmt: skip
 
 
-def _check_native_header(meta: dict[str, str], times: list[datetime]) -> None:
-    """Format 2: the header must describe the bars below it (row count, first/last bar)."""
+def _check_native_header(
+    meta: dict[str, str], times: list[datetime], *, third_party: bool = False
+) -> None:
+    """Format 2 and third-party bars: the header must describe the bars below it (row count, first/last bar)."""
     try:
         rows = int(meta["rows"])
     except ValueError:
@@ -184,6 +206,8 @@ def _check_native_header(meta: dict[str, str], times: list[datetime]) -> None:
             raise ExportError(f"header {key}={meta[key]!r} is not a server time") from None
         if stated != when:
             raise ExportError(f"header {key}={meta[key]} is not the bar {when:%Y.%m.%d %H:%M:%S}")
+    if third_party:
+        return
     if meta["forming_bar_excluded"] != "true":
         raise ExportError("the export must exclude the forming bar (forming_bar_excluded=true)")
     if meta["time_basis"] != "broker_server_time":
@@ -236,8 +260,17 @@ def timezone_meta(export: Export) -> dict[str, Any]:
     """What the export tells about time: only the offset at the export. The historical rule is
     never assumed (no GMT+2/GMT+3 guess): it stays TIMEZONE_UNVERIFIED until D-SF-9 evidence."""
     m = export.meta
+    if m.get("time_basis") == "utc_source_declared":
+        return {"status": "SOURCE_DECLARED_UNVERIFIED", "time_basis": m.get("time_basis"),
+                "timezone_derivation": m.get("timezone_derivation"),
+                "note": "bar times are UTC as converted from the SOURCE's declared clock; until the operator verifies "
+                        "the declaration (rule fixed_utc) no UTC window is claimed"}  # fmt: skip
     return {"status": "TIMEZONE_UNVERIFIED", "time_basis": m.get("time_basis"),
-            "server_minus_gmt_seconds_at_export": int(m["server_minus_gmt_seconds_at_export"]),
+            "server_minus_gmt_seconds_at_export": (
+                int(m["server_minus_gmt_seconds_at_export"])
+                if "server_minus_gmt_seconds_at_export" in m
+                else None
+            ),
             "exported_server_time": m.get("exported_server_time"), "exported_gmt": m.get("exported_gmt"),
             "note": "bar times are broker server time; a UTC conversion for the whole history needs the "
                     "broker's verified time-zone rule (D-SF-9)"}  # fmt: skip

@@ -715,6 +715,14 @@ code reads, add it to the schema too.
   unavailable = null, never estimated; stress scenarios never lower a cost; observed spreads from ticks only.
 - `research.prereg` (`techi-prereg/2`): drafts only (`executable: false`, blockers listed); frozen G1-G5, profile
   DEPLOYMENT_PARITY, power floor 0.8, H refused.
+- Third-party tick acquisition (2026-12-03, A6 §9): `maq_api.research.acquisition` (`sources`: Dukascopy BLOCKED, never
+  downloaded automatically; HistData available, fixed-EST clock; `downloader`: plan refuses H before any request,
+  originals written once, 429 stops the run, `--limit` per run, store/free-disk limits; `ticks`: streaming quality +
+  M1 bars). Derived bars are `techi-thirdparty-bars/1` (no account kind, UTC as the SOURCE declares, accepted only by
+  the A6 register; the research engine runner stays format 1). A third-party feed is NEVER an execution cost: the cost
+  register refuses it (and the OD-33 operational evidence, and a modeled zero commission). The API only reads the
+  store (`GET /research/acquisition`); downloads run as the host/container command (`compose.research-acquire.yaml`,
+  egress only, separate from the network-isolated validator).
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

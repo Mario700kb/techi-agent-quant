@@ -1,0 +1,38 @@
+# A6 (2026-12-03): third-party historical tick ACQUISITION, a one-shot Docker job. Development line only; not part of
+# the production stack. Separate from the network-isolated validator (compose.research-validator.yaml): this job needs
+# outbound HTTPS to the source and nothing else.
+#
+#   TECHI_API_IMAGE=<pinned api image> TECHI_ACQUISITION_STORE=/abs/path \
+#   docker compose -f compose.research-acquire.yaml --profile acquire run --rm research-acquire \
+#       --from 2018-01 --to 2018-01 [--execute --limit 1]
+#
+# Dry run unless --execute; the hold-out is refused in the plan before any request; one partition per run by default;
+# HTTP 429 stops the run; storage limits (--max-store-gb, --min-free-gb) are checked before every download.
+# No database, no secrets, no Docker socket, no production volume, no hold-out store, no validator inputs.
+name: techi-acquire
+
+services:
+  research-acquire:
+    profiles: ["acquire"]
+    image: ${TECHI_API_IMAGE:?set TECHI_API_IMAGE (a pinned api image)}
+    entrypoint: ["maq-api", "research-data", "acquire", "--store", "/store"]
+    networks: [acquire-egress]
+    read_only: true
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 2g
+    memswap_limit: 2g
+    cpus: 1.0
+    restart: "no"
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
+    volumes:
+      - type: bind
+        source: ${TECHI_ACQUISITION_STORE:?set TECHI_ACQUISITION_STORE (absolute path)}
+        target: /store
+
+networks:
+  acquire-egress:
+    driver: bridge

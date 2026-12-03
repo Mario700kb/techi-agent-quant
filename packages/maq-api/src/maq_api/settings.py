@@ -320,6 +320,7 @@ class ApiSettings:
     )
     research_evidence_dir: Path | None = None
     research_store_dir: Path | None = None
+    research_acquisition_dir: Path | None = None  # A6 acquisition store (read only by the API)
     research_ex5_allowlist: Path | None = None
     host_health_file: Path | None = None
     # A7 experimental request formats (off: requests byte-identical to the shipped builder)
@@ -528,6 +529,9 @@ class ApiSettings:
             promotion_enabled=env.get("MAQ_API_ENABLE_PROMOTION") == "1",
             research_evidence_dir=Path(v) if (v := env.get("MAQ_RESEARCH_EVIDENCE_DIR")) else None,
             research_store_dir=Path(v) if (v := env.get("MAQ_RESEARCH_STORE_DIR")) else None,
+            research_acquisition_dir=Path(v)
+            if (v := env.get("MAQ_RESEARCH_ACQUISITION_DIR"))
+            else None,
             research_ex5_allowlist=Path(v)
             if (v := env.get("MAQ_RESEARCH_EX5_ALLOWLIST"))
             else None,
