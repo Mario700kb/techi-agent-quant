@@ -6,15 +6,19 @@ change is a new register version in a reviewed commit. Every research datum belo
 * ``D`` authorized development data: the only class the AI strategy generator may see (and only learning-eligible,
   reproduced evidence of it);
 * ``V`` independent validation data: evaluated once by the validator; its results never reach generation,
-  optimization or selection. NONE is registered: the 2018-2023 data (A6) are not available yet, so validation is
-  blocked, never substituted;
+  optimization or selection. The 2022-2023 HistData window is registered as a RESERVED candidate (operator decision
+  2026-12-03): protected from every development read now, but NOT validation-eligible until its exposure, integrity
+  and statistical-power checks pass (a reviewed register version then sets its status to ``eligible``);
 * ``H`` the protected hold-out (from 2026-08-10T00:00Z, the most conservative of the three recorded boundaries,
   audit X-1): never read here, never in any payload;
 * ``C`` previously exposed (contaminated) data: the factory out-of-sample window was reused by four campaigns and the
   R6.3 July runs, so it is veto-only confirmation data, never validation and never generator-visible.
 
-Data outside every registered span are ``U`` (unclassified) and treated as not visible (fail closed). A window takes
-the MOST restrictive class it touches.
+Data outside every registered span are ``U`` (unclassified): not visible and NOT EXECUTABLE (fail closed; this
+includes the 2021-12-31 -> 2022-01-03 embargo between the HistData D and V windows). A window takes the MOST
+restrictive class it touches. A ``reserved`` D span is executable for development jobs but not generator-visible
+until a reviewed register version releases it (the two D sources, factory 2024-2025 and HistData 2018-2021, are
+separate spans and never pooled).
 """
 
 from __future__ import annotations
@@ -22,7 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal
 
 SpanClass = Literal["D", "V", "H", "C", "U"]
@@ -40,7 +44,7 @@ class Span:
     instrument: str
     start: datetime
     end: datetime | None  # None: open-ended
-    status: Literal["in_use", "burned", "unseen", "protected"]
+    status: Literal["in_use", "burned", "unseen", "protected", "reserved", "eligible"]
     source: str
     llm_exposure: Literal["pretraining_possible", "post_cutoff"]
 
@@ -56,8 +60,19 @@ def _t(text: str) -> datetime:
     return datetime.fromisoformat(text).replace(tzinfo=UTC)
 
 
-#: OD-18 A. Factory IS = D; factory OOS = C (burned); hold-out = H; no V span until A6 data are authorized.
+#: OD-18 A. Factory IS = D; factory OOS = C (burned); hold-out = H. A6 (operator decision 2026-12-03): HistData
+#: 2018-2021 = D (reserved, development robustness), embargo 2021-12-31 -> 2022-01-03 = U (not executable),
+#: 2022-2023 = candidate V (reserved: protected, not validation-eligible). Boundaries in UTC after the
+#: ``techi-histdata-clock/1`` normalization.
 SPANS: Final[tuple[Span, ...]] = (
+    Span("xauusd-histdata-d", "D", "XAUUSD", _t("2018-01-01T00:00:00"), _t("2021-12-31T00:00:00"), "reserved",
+         "A6 operator decision 2026-12-03: HistData development robustness (clock techi-histdata-clock/1); "
+         "separate source from xauusd-factory-is, never pooled; not generator-visible while reserved",
+         "pretraining_possible"),
+    Span("xauusd-histdata-v-candidate", "V", "XAUUSD", _t("2022-01-03T00:00:00"), _t("2024-01-01T00:00:00"),
+         "reserved", "A6 operator decision 2026-12-03: candidate independent validation, protected now; final "
+         "eligibility needs the exposure, integrity and power checks; 2023-02..07 excluded by techi-coverage/1",
+         "pretraining_possible"),
     Span("xauusd-factory-is", "D", "XAUUSD", _t("2024-01-01T00:00:00"), _t("2025-09-25T09:40:00"), "in_use",
          "OD-18 A 2026-12-02: factory in-sample, generator-visible since campaign 2", "pretraining_possible"),
     Span("xauusd-factory-oos", "C", "XAUUSD", _t("2025-09-25T09:45:00"), _t("2026-08-10T00:00:00"), "burned",
@@ -67,13 +82,33 @@ SPANS: Final[tuple[Span, ...]] = (
 )  # fmt: skip
 
 
+#: Pre-registered objective coverage rule (operator decision 2026-12-03), applied identically to every HistData
+#: partition: a source month whose intraday outages (gaps >= 30 min, the CME daily break excluded) total MORE than
+#: 24.0 h is excluded from every eligible validation window. 2023-02..07 (51.5-158.6 h) fail it; 2020-11 (24.0 h,
+#: one 19 h outage on 2020-11-30) is at the threshold and passes, recorded as borderline. Measured by
+#: ``acquisition.ticks.assess`` (A6 section 10).
+COVERAGE_RULE: Final = {"id": "techi-coverage/1", "outage_min_minutes": 30, "daily_break_excluded": True,
+                        "max_monthly_outage_hours": 24.0, "excluded_when": "outage_hours > max_monthly_outage_hours",
+                        "borderline": ["2020-11"]}  # fmt: skip
+#: Windows that no validation job may touch (coverage rule failures). Whole UTC days, widened outward from the
+#: source-local month boundaries (2023-02-01 05:00Z .. 2023-08-01 04:00Z).
+VALIDATION_EXCLUSIONS: Final = (
+    (_t("2023-02-01T00:00:00"), _t("2023-08-02T00:00:00"), "techi-coverage/1: 2023-02..07 incomplete"),
+)
+
+
 def register() -> dict[str, Any]:
     body = {"format": FORMAT, "spans": [s.view() for s in SPANS],
-            "validation_spans": [s.id for s in SPANS if s.span_class == "V"]}  # fmt: skip
+            "validation_spans": [s.id for s in SPANS if s.span_class == "V" and s.status != "reserved"],
+            "reserved_spans": [s.id for s in SPANS if s.status == "reserved"],
+            "coverage_rule": COVERAGE_RULE,
+            "validation_exclusions": [{"start": a.isoformat(), "end": b.isoformat(), "reason": r}
+                                      for a, b, r in VALIDATION_EXCLUSIONS]}  # fmt: skip
     return {**body, "sha256": hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()}
 
 
 REGISTER_SHA256: Final = register()["sha256"]
+ADJACENT_GRACE: Final = timedelta(minutes=5)
 
 
 def _aware(value: datetime | str) -> datetime:
@@ -102,14 +137,17 @@ def classify(
     covered.sort()
     gap, cursor = False, lo
     for a, b in covered:
-        if a > cursor:
+        # two registered spans closer than one M5 bar are adjacent: a span's end bar belongs to the span it closes
+        # (the factory IS ends 09:40, the OOS starts 09:45); any other uncovered stretch is unclassified
+        if a > cursor and (cursor == lo or a - cursor > ADJACENT_GRACE):
             gap = True
         cursor = max(cursor, b)
     gap = gap or cursor < hi or not covered
     classes = [s.span_class for s in touched] + (["U"] if gap else [])
     worst: SpanClass = max(classes, key=lambda c: RANK[c])
+    visible = worst == "D" and not any(s.status == "reserved" for s in touched)
     return {"span_class": worst, "label": LABELS[worst], "spans": [s.id for s in touched], "unclassified_part": gap,
-            "generator_visible_window": worst == "D", "register_sha256": REGISTER_SHA256}  # fmt: skip
+            "generator_visible_window": visible, "register_sha256": REGISTER_SHA256}  # fmt: skip
 
 
 class SpanRefused(ValueError):
@@ -121,22 +159,39 @@ class SpanRefused(ValueError):
 def assert_job_window(
     start: datetime | str, end: datetime | str, *, purpose: str = "development"
 ) -> dict[str, Any]:
-    """Worker boundary: a development job never touches V or H; a validation job needs a window inside V only."""
+    """Worker boundary, fail closed: nothing runs on unclassified data; a development job never touches V or H; a
+    validation job needs a window inside an ELIGIBLE V span that touches no coverage exclusion. Callers pass the
+    whole range they read, warm-up included."""
     found = classify(start, end)
     cls = found["span_class"]
     if cls == "H":
         raise SpanRefused("holdout_refused", "the window touches the protected hold-out")
+    if found["unclassified_part"] and cls != "V":
+        raise SpanRefused("unclassified_refused", "the window touches unclassified (U) data: not executable")
     if purpose == "validation":
-        if cls != "V":
+        if cls != "V" or found["unclassified_part"]:
             raise SpanRefused(
                 "validation_data_unavailable",
                 "no registered validation span covers this window (A6)",
             )
+        lo, hi = _aware(start), _aware(end)
+        touched = [s for s in SPANS if s.id in found["spans"]]
+        if any(s.status == "reserved" for s in touched):
+            raise SpanRefused("validation_not_eligible", "the validation span is reserved, not yet eligible")
+        if any(a < hi and lo < b for a, b, _ in VALIDATION_EXCLUSIONS):
+            raise SpanRefused("validation_window_excluded", "the window touches a coverage-rule exclusion")
     elif cls == "V":
         raise SpanRefused(
             "validation_span_refused", "development work never touches validation data"
         )
     return found
+
+
+def generator_visible_at(at: datetime | str, instrument: str = "XAUUSD") -> bool:
+    """True only inside a released (not reserved) D span."""
+    when = _aware(at)
+    hits = [s for s in SPANS if s.instrument == instrument and s.start <= when and (s.end is None or when <= s.end)]
+    return bool(hits) and all(s.span_class == "D" and s.status != "reserved" for s in hits)
 
 
 def class_at(at: datetime | str, instrument: str = "XAUUSD") -> SpanClass:

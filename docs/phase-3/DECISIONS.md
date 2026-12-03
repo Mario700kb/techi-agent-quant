@@ -1118,21 +1118,21 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-05 | P0 | AI-agent privileges on production | — | Existing access retained; privilege acceptance pending |
 | OD-06 | P0 | Canonical hold-out boundary | — | **APPROVED A 2026-11-30** (implementation pending) |
 | OD-07 | P0 | Hold-out custody and budget | OD-06 | OPEN |
-| OD-08 | P1 | Role of the hold-out | OD-06 | OPEN |
+| OD-08 | P1 | Role of the hold-out | OD-06 | **DECIDED 2026-12-03** (B: pre-registered confirmation + forward PAPER; qualification gates G1–G5 are not bypassed) |
 | OD-09 | P1 | Host of the research engine and hold-out evaluator | OD-07 | **DECIDED 2026-12-02** (direction: Docker validator on techi-bot; dev only; production install needs a capacity check + authorization; hold-out evaluator NOT covered) |
 | OD-10 | P1 | How v03.5.1 ships (split Part A / Part B) | — | OPEN |
 | OD-11 | P1 | Single-operator approval policy (OD-P1 / OD-P4) | — | OPEN |
 | OD-12 | P1 | 0.25 % default for AI-signal PAPER | OD-10 | OPEN |
 | OD-13 | P1 | Rollback baseline replacing "F17 final safe point" | — | OPEN |
 | OD-14 | P0 | R6.4.1 and W9–W13 | A (F-3 Fix A + F-4 + F-2, OFF by default) | DECIDED 2026-12-03 |
-| OD-15 | P0 | W8 native artefacts | — | OPEN |
+| OD-15 | P0 | W8 native artefacts | — | **DECIDED 2026-12-03** (A: secure the W8 native evidence and verify trial accounting; no financial qualification granted) |
 | OD-16 | P1 | QA-01: G3 and drawdown latch semantics | — | **DECIDED 2026-12-02** (B: RESEARCH record-only latch, uncapped by declaration; DEPLOYMENT_PARITY keeps the live latch, every limit and G3 unchanged) |
 | OD-17 | P1 | QA-03: trial count binding G4 | — | **DECIDED 2026-12-02** (A: combined program N_raw binding, never reset; family N and N_eff reported) |
 | OD-18 | P1 | Reclassify the factory OOS window as seen data | — | **DECIDED 2026-12-02** (A: span register D/V/H/C; the factory OOS window is C, veto only; generator sees D only) |
 | OD-19 | P1 | Next factory direction | OD-16, OD-17 | **DECIDED 2026-12-02** (retain and improve the factory with lessons, hypotheses, experiments, lineage and validation; no auto-promotion or activation) |
 | OD-20 | P1 | Architecture for automated MT5 research | — | **DECIDED 2026-11-30** (Docker-first; no permanent Windows research VM). EA location for B6 still open |
 | OD-21 | P1 | Windows research VM placement, edition, identity | OD-20 | **SUPERSEDED** by the OD-20 decision (no VM) |
-| OD-22 | P1 | Separate DEMO account for Windows EA tests | — | OPEN |
+| OD-22 | P1 | Separate DEMO account for Windows EA tests | — | **DECIDED 2026-12-03** (A: separate DEMO account, subject to verified identity and isolation) |
 | OD-23 | P1 | AI-signal PAPER evaluation policy | OD-06, OD-07 | **APPROVED A 2026-11-30** (no live change) |
 | OD-24 | P2 | Crypto AI PAPER | — | OPEN |
 | OD-25 | P1 | Gateway time-offset defect D3 (deadline 2027-03-14) | — | APPROVED (A, local code and synthetic tests) |
@@ -1143,8 +1143,8 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-30 | P2 | Formally close superseded phases | — | OPEN |
 | OD-31 | P2 | ADR governance sync and uncommitted doc edits | — | OPEN |
 | OD-32 | P1 | PostgreSQL owner / application role split | — | OPEN |
-| OD-33 | P1 | Cost model the gates represent | — | OPEN |
-| OD-34 | P1 | 2018–2023 XAUUSD M1/tick export | OD-06 | OPEN |
+| OD-33 | P1 | Cost model the gates represent | — | **DECIDED 2026-12-03** (C: both modeled cost profiles in the register; Raw DEMO is the intended execution account; 7 USD/lot RT provisional) |
+| OD-34 | P1 | 2018–2023 XAUUSD M1/tick export | OD-06 | **SUPERSEDED 2026-12-03** by the HistData acquisition where equivalent requirements are satisfied (A6 §9–§10) |
 | OD-35 | P2 | Home dashboard access path | — | OPEN |
 | OD-36 | P2 | Passkey (WebAuthn) sign-in on quant.techi.com.al | — | **APPROVED A 2026-11-30**; implemented on development; deployment needs separate approval |
 | OD-37 | P1 | Multi-terminal decisions D-1..D-8 | OD-22, M-09 | **DECIDED 2026-12-02** (development scope); D-1 completed; production 0021 and the second terminal install need separate approvals |
@@ -1297,7 +1297,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Impact:** Changes the v03.5.1 Part B design.
 - **Depends on:** OD-06.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A4-01).
-- **Status: OPEN.** No written operator decision recorded.
+- **Status: DECIDED 2026-12-03, option B** (operator, A6/B Wave 2 brief): pre-registered confirmation plus forward PAPER, without bypassing the qualification gates. Context: production trial accounting read 2026-12-03 (read-only) gives N_raw 271 (270 factory runs + 1 research trial) and a trial daily-Sharpe SD of 0.0966; G4 at N_raw then needs an observed annual Sharpe of about 5.6–5.8 on 390–520 V days.
 
 <a id="od-09"></a>
 ### OD-09 · [P1] Where does the official research engine and the hold-out evaluator run?
@@ -1393,7 +1393,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D08).
 - **Context (2026-11-28):** W8 data acceptance stays CONDITIONAL until the native report, Journal and Settings are supplied (W8 §7; A0 not_verified).
-- **Status: OPEN.** No written operator decision recorded.
+- **Status: DECIDED 2026-12-03, option A**: secure the W8 native evidence and verify trial accounting; this grants no financial qualification.
 
 <a id="od-16"></a>
 ### OD-16 · [P1] QA-01: G3 definition and drawdown latch semantics
@@ -1491,7 +1491,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D16).
 - **Context (2026-11-28):** Two possible DEMO-login-like fixtures ending in 361 exist in test files ([SECURITY_AND_RISK](../SECURITY_AND_RISK.md#7-possible-demo-account-identifiers-in-test-fixtures)).
-- **Status: OPEN.** No written operator decision recorded.
+- **Status: DECIDED 2026-12-03, option A**: a separate DEMO account (the OD-37 D-1 account), subject to verified identity and isolation before any B2 Phase A run. W13-B: host evidence accepted for preparation; native RUNNING evidence stays pending until an explicitly authorized W15.
 
 <a id="od-23"></a>
 ### OD-23 · [P1] AI-signal PAPER evaluation policy
@@ -1638,7 +1638,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Impact:** Re-pricing old trials for comparison only.
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (D-A4-07).
-- **Status: OPEN.** No written operator decision recorded.
+- **Status: DECIDED 2026-12-03, option C**: both modeled cost profiles in the cost register; Raw DEMO is the intended execution account. USD 7/lot round trip stays provisional until the applicable XAUUSD tariff is verified. HistData spread is never an execution cost.
 - **Evidence 2026-12-03 (operational only):** the ea-scalping DEMO account statement of 2026-12-02 (IC Markets / Raw
   Trading Ltd., USD, balance = equity = 10,000, no trades, positions or orders, recorded commission and swap 0) is
   registered as ACCOUNT BASELINE evidence: `docs/evidence/operations/OD33_EA_SCALPING_ACCOUNT_BASELINE_2026-12-02.json`.
@@ -1656,7 +1656,7 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Impact:** Operator 1–2 h.
 - **Depends on:** OD-06.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D06).
-- **Status: OPEN.** No written operator decision recorded.
+- **Status: SUPERSEDED 2026-12-03** by the HistData acquisition (A6 §9–§10) where equivalent requirements are satisfied; a Windows export is no longer required for 2018–2023.
 - **Finding 2026-12-03:** the operator's MT5 tick exports (MetaQuotes-Demo, IC Markets) returned no 2018–2023 history.
   Alternative acquisition (A6 §9): Dukascopy BLOCKED (free endpoint HTTP 429, documented bulk route is paid AWS S3
   Requester Pays, website terms forbid automated downloads without written consent); HistData AVAILABLE (free, bid/ask
@@ -1860,3 +1860,15 @@ operator approval (OD-31). A0 sources: `M-30`, `A1-F09`, `A1-D13`, doc `02_…` 
 | 0021 | Automated DEMO execution of ensemble signals | **Proposed**; file preserved on branch `techi/docs-recovery` (A2a.1 Stage 5) | Overtaken by the EA single-execution-authority architecture (D013-EA, Proposed) | Candidate **SUPERSEDED**; commit as superseded for traceability |
 
 ADR README (release line): lists 0017 as Proxmox, omits 0018 and 0021, and mixes Chinese and English rows (A0 A1-F09).
+
+## A6 data decisions (operator, 2026-12-03, Wave 2 brief)
+
+| Item | Decision |
+|---|---|
+| Clock rule | `techi-histdata-clock/1` accepted as the evidence-supported normalization rule (`acquisition.clock.APPROVED_RULES`). Original timestamps and the versioned rule are preserved with every tick and bar |
+| Spans | `xauusd-histdata-d` 2018-01-01→2021-12-31T00:00Z = D (reserved: executable for development, not generator-visible); 2021-12-31→2022-01-03 = embargo (U, not executable); `xauusd-histdata-v-candidate` 2022-01-03→2024-01-01 = V (reserved: protected now, not validation-eligible). Recorded in `research/spans.py` |
+| Coverage rule | `techi-coverage/1`: a source month with more than 24.0 h of intraday outages (gaps ≥ 30 min, daily break excluded) is excluded from every eligible validation window. 2023-02…07 excluded; 2020-11 (24.0 h) passes at the threshold, recorded as borderline |
+| V eligibility | not granted before the exposure, integrity and statistical-power checks |
+| Development sources | initial screens on `xauusd-factory-is` (2024–2025); HistData D 2018–2021 for later robustness; sources kept separate, never pooled |
+| Still pending | OD-07, OD-28, A2 P0 and D3 (deferred) |
+

@@ -84,7 +84,7 @@ def test_a_manifest_reports_provenance_coverage_quality_and_time_without_guessin
     assert ruled["time"]["status"] == "VERIFIED_RULE_SUPPLIED" and ruled["time"][
         "first_utc"
     ].startswith("2019-06")
-    assert ruled["classification"]["proposed_class"] == "V_candidate"  # never used by this program
+    assert ruled["classification"]["proposed_class"] == "D"  # inside the reserved HistData D span (2026-12-03)
     assert ruled["classification"]["llm_exposure"] == "pretraining_possible"
     with pytest.raises(datasets.DatasetRefused):
         datasets.build(export_2019(), source="s", provenance="p", timezone_rule="gmt+7_guess")
@@ -160,12 +160,23 @@ def test_the_cost_register_separates_observed_modeled_and_unavailable(client: Te
         ),
         _profile(scenarios={"cheap": {"spread_multiplier": 0.5}}),  # a stress never lowers a cost
         _profile(account={"server": "x", "type": "vip"}),
+        _profile(components={**_profile()["components"],  # a modeled zero commission on a Raw account (OD-33)
+                             "commission_per_lot_round_turn": {"value": 0, "unit": "USD", "basis": "modeled",
+                                                               "assumption": "assume no commission at all here"}}),
     ]
     for body in bad_cases:
         response = client.post(f"{API}/cost-profiles", json={**body, **reauth(client)})
         assert response.status_code == 422, (body, response.text)
+    # OD-33 C: a Standard account has no per-lot commission, so a stated modeled zero is accepted for it only
+    standard = _profile(name="IC Standard (modeled)",
+                        account={"broker": "IC Markets", "server": "ICMarketsSC-Demo", "type": "standard",
+                                 "currency": "USD", "leverage": 500},
+                        components={**_profile()["components"],
+                                    "commission_per_lot_round_turn": {"value": 0, "unit": "USD", "basis": "modeled",
+                                    "assumption": "Standard accounts charge no per-lot commission (spread markup)"}})
+    assert client.post(f"{API}/cost-profiles", json={**standard, **reauth(client)}).status_code == 201
     listed = client.get(f"{API}/cost-profiles").json()
-    assert len(listed["profiles"]) == 1 and "combined_stress" in listed["scenarios"]
+    assert len(listed["profiles"]) == 2 and "combined_stress" in listed["scenarios"]
 
 
 def test_observed_session_spreads_come_from_ticks_only() -> None:

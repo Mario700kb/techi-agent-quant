@@ -75,7 +75,7 @@ def restricted_sources(session: Session) -> dict[str, str]:
     return out
 
 
-def _component(name: str, c: Any, restricted: dict[str, str] | None = None) -> None:
+def _component(name: str, c: Any, restricted: dict[str, str] | None = None, account_type: str = "") -> None:
     if not isinstance(c, dict) or c.get("basis") not in BASES:
         raise _bad(
             f"{name}: {{value, unit, basis, source|assumption}} with basis observed/modeled/unavailable",
@@ -99,7 +99,7 @@ def _component(name: str, c: Any, restricted: dict[str, str] | None = None) -> N
             raise _bad(f"{name}: an observed value names its period", name)
         if restricted and c["source"] in restricted:
             raise _bad(f"{name}: source refused: {restricted[c['source']]}", name)
-    if name == "commission_per_lot_round_turn" and basis == "modeled" and value == 0:
+    if name == "commission_per_lot_round_turn" and basis == "modeled" and value == 0 and account_type != "standard":
         raise _bad(f"{name}: zero commission is never assumed (OD-33): unavailable or a stated non-zero model",
                    name)  # fmt: skip
     if basis == "modeled" and not (
@@ -134,7 +134,9 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
     if not isinstance(components, dict) or set(components) != set(COMPONENTS):
         raise _bad(f"components: exactly {', '.join(COMPONENTS)}", "components")
     for name, c in components.items():
-        _component(name, c, restricted)
+        # OD-33 C (2026-12-03): a Standard account carries no per-lot commission (its cost is in the wider spread), so a
+        # MODELED zero commission with a stated assumption is accepted for account type standard only
+        _component(name, c, restricted, str(account["type"]))
     scenarios = content.get("scenarios")
     if not isinstance(scenarios, dict):
         raise _bad("scenarios: modeled stress scenarios", "scenarios")

@@ -155,15 +155,17 @@ def classify_proposal(
     hits = [
         e for e in exposure if spans._aware(e["start"]) < last and first < spans._aware(e["end"])
     ]
-    if registered["span_class"] != "U":
-        proposed, reason = (
-            registered["span_class"],
-            f"overlaps registered spans {registered['spans']}",
-        )
-    elif hits:
+    if registered["span_class"] == "H":
+        proposed, reason = "H", f"overlaps registered spans {registered['spans']}"
+    elif hits:  # recorded use wins over any D/V registration: exposed data are never independent
         proposed, reason = (
             "C",
             "previously used by recorded trials or evidence: contaminated, never validation",
+        )
+    elif registered["span_class"] != "U":
+        proposed, reason = (
+            registered["span_class"],
+            f"overlaps registered spans {registered['spans']}",
         )
     else:
         proposed, reason = (

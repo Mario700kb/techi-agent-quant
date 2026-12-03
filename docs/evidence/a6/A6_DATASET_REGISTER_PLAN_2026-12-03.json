@@ -1,0 +1,1044 @@
+{
+ "format": "techi-a6-register-plan/1",
+ "date": "2026-12-03",
+ "status": "PREPARED, NOT REGISTERED (registration needs the replacement RC in production, CONFIGURE + reauth)",
+ "source": "HistData.com Generic ASCII tick XAUUSD 2018-01..2023-12, derived M1 bars (techi-thirdparty-bars/1, time_basis utc_rule_normalized)",
+ "clock_rule": "techi-histdata-clock/1 (operator-accepted 2026-12-03; register with --timezone-rule fixed_utc)",
+ "span_register_sha256": "bc61da428a3c4643e924f6235301c62b6cfb30bb54b2c67109023f15ed4c1159",
+ "coverage_rule": {
+  "id": "techi-coverage/1",
+  "outage_min_minutes": 30,
+  "daily_break_excluded": true,
+  "max_monthly_outage_hours": 24.0,
+  "excluded_when": "outage_hours > max_monthly_outage_hours",
+  "borderline": [
+   "2020-11"
+  ]
+ },
+ "exposure_check": {
+  "date": "2026-12-03",
+  "method": "read-only SELECT on production factory_datasets and research_evidence (\u00b13 h margins)",
+  "factory_datasets": 2,
+  "research_evidence": 1,
+  "earliest_use": "2024-01-01T20:00:00Z",
+  "overlapping_2018_2023": [],
+  "other_reads": "A6 integrity probes read timestamps and tick counts of every partition (no prices, no performance); LLM pretraining exposure possible for all pre-2026 data"
+ },
+ "usage": {
+  "D": "xauusd-histdata-d: development robustness only, after initial screens on xauusd-factory-is; never pooled with it; not generator-visible while reserved",
+  "V": "xauusd-histdata-v-candidate: protected; no development read, no generator, no optimization; validation not eligible until exposure, integrity and power checks",
+  "boundary_partitions": "2021-12, 2022-01 and 2023-12 cross span edges in UTC: job datasets must be built trimmed to one span (the runner refuses a dataset touching U, V or H)"
+ },
+ "inspect_tool": "maq-api research-data inspect (image v03.9.0-rc2 e60f6284, --network none, store read-only); manifests on techi-bot ~/a6-register/",
+ "partitions": [
+  {
+   "partition": "2018-01",
+   "sha256": "6348404a311b2858c89dac04897bcef694d3685d43cc00a4d0bbe6c513d8483b",
+   "rows": 30468,
+   "utc_from": "2018-01-01T05:00:00Z",
+   "utc_to": "2018-02-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2018-02",
+   "sha256": "d4095c70ef03c90579c45ec919696f4e36538e7c76779ca4033fe5b798b7fc06",
+   "rows": 27351,
+   "utc_from": "2018-02-01T05:00:00Z",
+   "utc_to": "2018-03-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2018-03",
+   "sha256": "9428448890bfab2f972757eb7ec2eabc6a6bbb30bdeeecbd3c86c2aa7173dd64",
+   "rows": 28609,
+   "utc_from": "2018-03-01T05:00:00Z",
+   "utc_to": "2018-04-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2018-04",
+   "sha256": "b24d9cc3f3fa9a0147576dbf5c3e7eca4e8b2b7dd26b08bc587f33adfc7b4860",
+   "rows": 29266,
+   "utc_from": "2018-04-01T04:00:00Z",
+   "utc_to": "2018-05-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2018-05",
+   "sha256": "610119a9d403048b23c2234937ac17ba5c100b305bbc113ee2071a629c95a796",
+   "rows": 31469,
+   "utc_from": "2018-05-01T04:00:00Z",
+   "utc_to": "2018-06-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2018-06",
+   "sha256": "aae43c557653d98572aa2cea4e9b5d332ce2997810fc1754983095f1d07b113b",
+   "rows": 28584,
+   "utc_from": "2018-06-01T04:00:00Z",
+   "utc_to": "2018-07-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2018-07",
+   "sha256": "5cacabacdacc7c5b48b1068029c949e94d7c6dc1bb461a5ff2db2d956b6ac3e9",
+   "rows": 30447,
+   "utc_from": "2018-07-01T04:00:00Z",
+   "utc_to": "2018-08-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2018-08",
+   "sha256": "1f724339e7ed8c23505bca13ee0614fecd4340b9e7f0d9575486dfb204312860",
+   "rows": 31353,
+   "utc_from": "2018-08-01T04:00:00Z",
+   "utc_to": "2018-09-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2018-09",
+   "sha256": "8115cc2b9137ea57b668ab084764a03f93b2bb91295de84c6d71c1c25aaced6d",
+   "rows": 27664,
+   "utc_from": "2018-09-01T04:00:00Z",
+   "utc_to": "2018-10-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2018-10",
+   "sha256": "d186b8319074726dca559d2a8c807333849800b419a94ba1ca6eb846a2511bdc",
+   "rows": 31686,
+   "utc_from": "2018-10-01T04:00:00Z",
+   "utc_to": "2018-11-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2018-11",
+   "sha256": "80410e70ee6f8452903146f7c515b11d9c49e1623098bb65792d788e02530390",
+   "rows": 29531,
+   "utc_from": "2018-11-01T04:00:00Z",
+   "utc_to": "2018-12-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2018-12",
+   "sha256": "e4bfdc17ab685d774c3172cfffa9ff52455cd91872d0bc777a1c110fdd05b988",
+   "rows": 27351,
+   "utc_from": "2018-12-01T05:00:00Z",
+   "utc_to": "2019-01-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2019-01",
+   "sha256": "b9f11d803452b1852cfff137f07ce6bcddf8b81e9a3b286924515e941d26eb34",
+   "rows": 30379,
+   "utc_from": "2019-01-01T05:00:00Z",
+   "utc_to": "2019-02-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2019-02",
+   "sha256": "7e05c6c72e74ce9332af2e81ccaced3c2b3f3495deb31553159212835de55f18",
+   "rows": 27236,
+   "utc_from": "2019-02-01T05:00:00Z",
+   "utc_to": "2019-03-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2019-03",
+   "sha256": "8ec3f22c2879050187916978770129b02f60c2157b8f9958dd190ae1a86a7973",
+   "rows": 28781,
+   "utc_from": "2019-03-01T05:00:00Z",
+   "utc_to": "2019-04-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2019-04",
+   "sha256": "92a9ce452655e66d7d420a81bff6246c4706e52d062439be8fad47341d1b44e4",
+   "rows": 28852,
+   "utc_from": "2019-04-01T04:00:00Z",
+   "utc_to": "2019-05-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2019-05",
+   "sha256": "81a0db2e0c741132cd4cb165c0f562356a0ea3fb699be2b7f7a198fcb693799d",
+   "rows": 30354,
+   "utc_from": "2019-05-01T04:00:00Z",
+   "utc_to": "2019-06-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2019-06",
+   "sha256": "effd2c412dbddb7d97c546596e57ac51dee447b64376dfce20c05fd136393a0b",
+   "rows": 27908,
+   "utc_from": "2019-06-01T04:00:00Z",
+   "utc_to": "2019-07-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2019-07",
+   "sha256": "3ec23dd709022462eb6d5b0ec9b039c77843de8effbbbbb8eeafe9cfe2805d87",
+   "rows": 31489,
+   "utc_from": "2019-07-01T04:00:00Z",
+   "utc_to": "2019-08-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2019-08",
+   "sha256": "69c3bc50493cb3b718c881285890e04d865a623153626992f2d479b810641030",
+   "rows": 29978,
+   "utc_from": "2019-08-01T04:00:00Z",
+   "utc_to": "2019-09-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2019-09",
+   "sha256": "581d22aff6eccbbf832e3b456860aa7ca1a0300f49acc8f4499edaa843406d69",
+   "rows": 29100,
+   "utc_from": "2019-09-01T04:00:00Z",
+   "utc_to": "2019-10-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2019-10",
+   "sha256": "56062d0e49c0a9be83103a97c1bcfab17506c3f5a79c1c3a73847762ca0bf95f",
+   "rows": 31754,
+   "utc_from": "2019-10-01T04:00:00Z",
+   "utc_to": "2019-11-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2019-11",
+   "sha256": "454015812768663718a58cf1df1b71abfc32d3f8605484b11e9f0a386ee0c590",
+   "rows": 28096,
+   "utc_from": "2019-11-01T05:00:00Z",
+   "utc_to": "2019-12-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2019-12",
+   "sha256": "c0fcdbe110278c09a58d8b242e2537864aa554af5c03f7ff294ae30ed15febea",
+   "rows": 28702,
+   "utc_from": "2019-12-01T05:00:00Z",
+   "utc_to": "2020-01-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2020-01",
+   "sha256": "0221203b286bf4b006b3c0e6f5c30b35071fa5acb5c0372b9923cb2667f05b37",
+   "rows": 30104,
+   "utc_from": "2020-01-01T05:00:00Z",
+   "utc_to": "2020-02-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2020-02",
+   "sha256": "5bd9335378d2bf6128ffcbf2e839e70b3e735dd68306dbee3b7aacb19563fcbe",
+   "rows": 27350,
+   "utc_from": "2020-02-01T05:00:00Z",
+   "utc_to": "2020-03-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2020-03",
+   "sha256": "c5016a01815ef920e5a37f804123ca720e6a15550b979949fb42a267203b40fb",
+   "rows": 30624,
+   "utc_from": "2020-03-01T05:00:00Z",
+   "utc_to": "2020-04-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2020-04",
+   "sha256": "04b518c31849c2de87b5fe991cb42bef6a5bce2af599541977624a15e1a69e13",
+   "rows": 28976,
+   "utc_from": "2020-04-01T04:00:00Z",
+   "utc_to": "2020-05-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2020-05",
+   "sha256": "369bba1fea21025b0644a1375f48ef8dda40e969318cc5abaf3edb498ef1b834",
+   "rows": 28738,
+   "utc_from": "2020-05-01T04:00:00Z",
+   "utc_to": "2020-06-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2020-06",
+   "sha256": "9f1abebea3a3d7701d159313f43b10c698319c9e42a3a8f24b1c58fa911a52a4",
+   "rows": 30357,
+   "utc_from": "2020-06-01T04:00:00Z",
+   "utc_to": "2020-07-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2020-07",
+   "sha256": "d3d217b2a6d88d826e9b46a664949577550ea075eb5cdcc08913e752d729ab3b",
+   "rows": 31132,
+   "utc_from": "2020-07-01T04:00:00Z",
+   "utc_to": "2020-08-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2020-08",
+   "sha256": "866732734c9c77ae2f665e5e38f15456752eba62cceff4484c3a520319283c2e",
+   "rows": 29278,
+   "utc_from": "2020-08-01T04:00:00Z",
+   "utc_to": "2020-09-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2020-09",
+   "sha256": "eaadbd61515d62afcfc0ebde053d0766fdeeaaeda96b06b75cffe9ea36848a39",
+   "rows": 30116,
+   "utc_from": "2020-09-01T04:00:00Z",
+   "utc_to": "2020-10-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2020-10",
+   "sha256": "e90062929ef9da01f76aa08c0bdcb722e8c1d97930c869a19f58a8c2231d8fd2",
+   "rows": 29999,
+   "utc_from": "2020-10-01T04:00:00Z",
+   "utc_to": "2020-11-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2020-11",
+   "sha256": "a96602343a36650e393310c47257b0b1e645b74aeb7fb7d9a0ab90cfe3b5673f",
+   "rows": 27823,
+   "utc_from": "2020-11-01T05:00:00Z",
+   "utc_to": "2020-12-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass_borderline",
+   "intraday_outage_hours": 24.0
+  },
+  {
+   "partition": "2020-12",
+   "sha256": "6c175991997e3e6db36000df0b06909d9d61ca6a346b4adff8c15040b193bf05",
+   "rows": 29795,
+   "utc_from": "2020-12-01T05:00:00Z",
+   "utc_to": "2021-01-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2021-01",
+   "sha256": "c763390e6a3740c33bcfc87e2ca00d65e8ae4f0a52f0b2efa358d4ffeffe4752",
+   "rows": 27719,
+   "utc_from": "2021-01-01T05:00:00Z",
+   "utc_to": "2021-02-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2021-02",
+   "sha256": "ab14162d87f92c0037d847503b03bad01391d06bfe465ed1ff7aadb20f13c67d",
+   "rows": 27359,
+   "utc_from": "2021-02-01T05:00:00Z",
+   "utc_to": "2021-03-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2021-03",
+   "sha256": "7d052d8e099a35ed4e82f206f4562fce453076108d4906d110c75df016eacdf8",
+   "rows": 31677,
+   "utc_from": "2021-03-01T05:00:00Z",
+   "utc_to": "2021-04-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2021-04",
+   "sha256": "7061f32351ce4dce0ea622c803cc0248f819b5e28e2240691cd6edd271e6f4c6",
+   "rows": 28616,
+   "utc_from": "2021-04-01T04:00:00Z",
+   "utc_to": "2021-05-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2021-05",
+   "sha256": "0aef0b143db59aa33bd9029b1ec38ac6f55ae3b9f496294973fc01a887013dfb",
+   "rows": 28197,
+   "utc_from": "2021-05-01T04:00:00Z",
+   "utc_to": "2021-06-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2021-06",
+   "sha256": "306b106db75cd706acc65f72da4701de3fddd93012cbc34c5bced5bb8f750c73",
+   "rows": 30358,
+   "utc_from": "2021-06-01T04:00:00Z",
+   "utc_to": "2021-07-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2021-07",
+   "sha256": "8a949e0d7dd577a958a79139180f11ffa2b5c6d2825d5ea3936d3b5e32ccd703",
+   "rows": 29760,
+   "utc_from": "2021-07-01T04:00:00Z",
+   "utc_to": "2021-08-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2021-08",
+   "sha256": "3901024d3fc9b052a1405f24746ee00f22734eea91a7e0d9e5176792f41dbc83",
+   "rows": 30709,
+   "utc_from": "2021-08-01T04:00:00Z",
+   "utc_to": "2021-09-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2021-09",
+   "sha256": "e42ae595bc168eee7a34be0114abeace3c7290b5f966d787ef1dcc1cbac1acf2",
+   "rows": 30119,
+   "utc_from": "2021-09-01T04:00:00Z",
+   "utc_to": "2021-10-01T04:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2021-10",
+   "sha256": "73c5def3021625e7e62544248063786c2bee15792e656aa493efc1a493af7b9d",
+   "rows": 29034,
+   "utc_from": "2021-10-01T04:00:00Z",
+   "utc_to": "2021-11-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2021-11",
+   "sha256": "dfe9acb8b6188eb9fc0397d5526354849f02bc91d25a230757cf97f45108ea12",
+   "rows": 29845,
+   "utc_from": "2021-11-01T05:00:00Z",
+   "utc_to": "2021-12-01T05:00:00Z",
+   "span_class": "D",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2021-12",
+   "sha256": "5f48453b43045771a070c2299648e102deeb886326b912deee09d58d9d9590c4",
+   "rows": 29994,
+   "utc_from": "2021-12-01T05:00:00Z",
+   "utc_to": "2022-01-01T05:00:00Z",
+   "span_class": "U",
+   "spans": [
+    "xauusd-histdata-d"
+   ],
+   "crosses_unclassified": true,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2022-01",
+   "sha256": "d31f34d0648e306bbee0afaf529455b2269bba6780f0cf7bded58846190625ae",
+   "rows": 29099,
+   "utc_from": "2022-01-01T05:00:00Z",
+   "utc_to": "2022-02-01T05:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": true,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2022-02",
+   "sha256": "0f9f63db3914369236040724f8778eadfd77f6824993a6f3cebdd68150fa7961",
+   "rows": 27448,
+   "utc_from": "2022-02-01T05:00:00Z",
+   "utc_to": "2022-03-01T05:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2022-03",
+   "sha256": "a535f420c1d0b1a08a3dc5ea0a0a9a8f7db7f6c07ec8bd697611b0832f4ea62e",
+   "rows": 31679,
+   "utc_from": "2022-03-01T05:00:00Z",
+   "utc_to": "2022-04-01T04:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2022-04",
+   "sha256": "ca407aee22646894929556a04b2e21232a393749384fba71f300c4d40eb7d852",
+   "rows": 27237,
+   "utc_from": "2022-04-01T04:00:00Z",
+   "utc_to": "2022-05-01T04:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2022-05",
+   "sha256": "0bf3a6eb3b2c426f50ae4d0965ff9a90a5d905cd3b4f44eff0c83b0af031e769",
+   "rows": 30567,
+   "utc_from": "2022-05-01T04:00:00Z",
+   "utc_to": "2022-06-01T04:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2022-06",
+   "sha256": "9d542746f1704744d46a7de9097214310d772827cf5f3db7a631c88cd3830230",
+   "rows": 30209,
+   "utc_from": "2022-06-01T04:00:00Z",
+   "utc_to": "2022-07-01T04:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2022-07",
+   "sha256": "ea3ddf8413334a30329831571ca14b5d87e5cca108eba8f5677d90093c14a047",
+   "rows": 28827,
+   "utc_from": "2022-07-01T04:00:00Z",
+   "utc_to": "2022-08-01T04:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2022-08",
+   "sha256": "da2d27664522caf5d7821f38b0f3b2ec6c6c120e212b2ff7015010e2422253b8",
+   "rows": 31734,
+   "utc_from": "2022-08-01T04:00:00Z",
+   "utc_to": "2022-09-01T04:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2022-09",
+   "sha256": "26d579116b9c411b3daf03ff80c3ed8c7b3c7a381d43627d346e82a7c2793308",
+   "rows": 29849,
+   "utc_from": "2022-09-01T04:00:00Z",
+   "utc_to": "2022-10-01T04:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2022-10",
+   "sha256": "85d4a473b3d373e0aec5825a414928b8ad791d527e02a129d5d82af051ce2a92",
+   "rows": 29384,
+   "utc_from": "2022-10-01T04:00:00Z",
+   "utc_to": "2022-11-01T05:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2022-11",
+   "sha256": "59f66bf55c2792f4ea8a5a1224104b09cf4a041e72af86bf55086be5bb1e8b76",
+   "rows": 29929,
+   "utc_from": "2022-11-01T05:00:00Z",
+   "utc_to": "2022-12-01T05:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2022-12",
+   "sha256": "97436df98d15440100245e1d49bcdf0c6eb3dccfd5cb3fcca5e116268034a62f",
+   "rows": 28607,
+   "utc_from": "2022-12-01T05:00:00Z",
+   "utc_to": "2023-01-01T05:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2023-01",
+   "sha256": "47a35ca6876e65ef8b18f827d4de9f4ac5dbd85f837484e812f75b613c946691",
+   "rows": 28914,
+   "utc_from": "2023-01-01T05:00:00Z",
+   "utc_to": "2023-02-01T05:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2023-02",
+   "sha256": "9e38c0ffe5bf0a660165c3c2ae659f546273dba9045454289bc4fa77b90aa14d",
+   "rows": 24746,
+   "utc_from": "2023-02-01T05:00:00Z",
+   "utc_to": "2023-03-01T05:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "fail",
+   "intraday_outage_hours": 51.5
+  },
+  {
+   "partition": "2023-03",
+   "sha256": "0f2b0d045485f19e862f062621d3baf0899caf6820691d60bbfd55da57fe2aa1",
+   "rows": 22608,
+   "utc_from": "2023-03-01T05:00:00Z",
+   "utc_to": "2023-04-01T04:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "fail",
+   "intraday_outage_hours": 150.2
+  },
+  {
+   "partition": "2023-04",
+   "sha256": "77532c260e8515c82f574b0f2fcf1ee0d433a0e2f8f75fc3e1b7321e9061e96e",
+   "rows": 19311,
+   "utc_from": "2023-04-01T04:00:00Z",
+   "utc_to": "2023-05-01T04:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "fail",
+   "intraday_outage_hours": 124.1
+  },
+  {
+   "partition": "2023-05",
+   "sha256": "1f6788e66779829a41afacd101bfba50dc0f3a4f47a2e0e4bfde4fd089fe12e8",
+   "rows": 22586,
+   "utc_from": "2023-05-01T04:00:00Z",
+   "utc_to": "2023-06-01T04:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "fail",
+   "intraday_outage_hours": 158.6
+  },
+  {
+   "partition": "2023-06",
+   "sha256": "cf1c04de5c3da08ee849352fe59ced94a011d307286243d96f2f2923ffb78b49",
+   "rows": 21412,
+   "utc_from": "2023-06-01T04:00:00Z",
+   "utc_to": "2023-07-01T04:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "fail",
+   "intraday_outage_hours": 148.1
+  },
+  {
+   "partition": "2023-07",
+   "sha256": "189da72ff7948443babfc15befbaffd40f5be8c58c01e3eccf2801525c51bd47",
+   "rows": 21350,
+   "utc_from": "2023-07-01T04:00:00Z",
+   "utc_to": "2023-08-01T04:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "fail",
+   "intraday_outage_hours": 139.1
+  },
+  {
+   "partition": "2023-08",
+   "sha256": "6f8deea410a782122533b44067bd379592a70028068aa69bcc7c229ec4fcea0b",
+   "rows": 31674,
+   "utc_from": "2023-08-01T04:00:00Z",
+   "utc_to": "2023-09-01T04:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2023-09",
+   "sha256": "9e13a066269b163a27f4a592872f1c61427f6cd7434c7e34c66dd8b66a7ddcc1",
+   "rows": 28330,
+   "utc_from": "2023-09-01T04:00:00Z",
+   "utc_to": "2023-10-01T04:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2023-10",
+   "sha256": "99dc7c2c5bb251dbe1112260ee17dd227b80b4caf560278409a0620ed6999371",
+   "rows": 30764,
+   "utc_from": "2023-10-01T04:00:00Z",
+   "utc_to": "2023-11-01T05:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2023-11",
+   "sha256": "eb763555711d7c2f51eba0d849fb11a26c07eb526175360b03ab112ee628589e",
+   "rows": 29824,
+   "utc_from": "2023-11-01T05:00:00Z",
+   "utc_to": "2023-12-01T05:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  },
+  {
+   "partition": "2023-12",
+   "sha256": "95f77d238fc397a5b368c0a2f5dc426731d1b2827dd24168e5462d6b7e076419",
+   "rows": 27234,
+   "utc_from": "2023-12-01T05:00:00Z",
+   "utc_to": "2024-01-01T05:00:00Z",
+   "span_class": "V",
+   "spans": [
+    "xauusd-histdata-v-candidate",
+    "xauusd-factory-is"
+   ],
+   "crosses_unclassified": false,
+   "coverage_rule": "pass",
+   "intraday_outage_hours": null
+  }
+ ]
+}

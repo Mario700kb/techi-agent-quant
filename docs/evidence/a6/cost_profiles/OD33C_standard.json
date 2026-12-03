@@ -1,0 +1,115 @@
+{
+ "account": {
+  "broker": "IC Markets",
+  "currency": "USD",
+  "leverage": null,
+  "server": "ICMarketsSC-Demo",
+  "type": "standard"
+ },
+ "components": {
+  "commission_per_lot_round_turn": {
+   "assumption": "IC Markets Standard accounts charge no per-lot commission; the cost is in the wider spread (public account terms, not verified on a statement)",
+   "basis": "modeled",
+   "unit": "USD per lot round turn",
+   "value": 0
+  },
+  "latency_ms": {
+   "assumption": "terminal to trade server round trip; recorded only: the Docker engine fills at the next bar open, the native tester can apply it as its delay",
+   "basis": "modeled",
+   "unit": "ms",
+   "value": 250
+  },
+  "slippage_points": {
+   "assumption": "adverse 0.05 USD/oz per market fill (entry and every non-target exit), conservative B4 assumption, not observed",
+   "basis": "modeled",
+   "unit": "points",
+   "value": 5
+  },
+  "swap_long_points": {
+   "basis": "unavailable",
+   "value": null
+  },
+  "swap_short_points": {
+   "basis": "unavailable",
+   "value": null
+  }
+ },
+ "format": "techi-cost-profile/3",
+ "name": "OD-33 C modeled IC Standard (comparison; provisional)",
+ "note": "OD-33 C decided 2026-12-03: comparison profile only; Raw DEMO is the intended execution account. All values MODELED; HistData spread is never an execution cost.",
+ "scenarios": {
+  "combined_stress": {
+   "commission_multiplier": 1.2,
+   "slippage_add_points": 1.0,
+   "spread_multiplier": 2.0
+  },
+  "commission_plus_20pct": {
+   "commission_multiplier": 1.2
+  },
+  "costs_x1_5": {
+   "commission_multiplier": 1.5,
+   "slippage_add_points": 2.5,
+   "spread_multiplier": 1.5
+  },
+  "costs_x2": {
+   "commission_multiplier": 2.0,
+   "slippage_add_points": 5.0,
+   "spread_multiplier": 2.0
+  },
+  "costs_x3": {
+   "commission_multiplier": 3.0,
+   "slippage_add_points": 10.0,
+   "spread_multiplier": 3.0
+  },
+  "latency_500ms_proxy": {
+   "slippage_add_points": 5.0
+  },
+  "slippage_plus_1pt": {
+   "slippage_add_points": 1.0
+  },
+  "spread_x1_5": {
+   "spread_multiplier": 1.5
+  },
+  "spread_x2": {
+   "spread_multiplier": 2.0
+  }
+ },
+ "spread_by_session": {
+  "asia": {
+   "assumption": "Standard markup assumed +10 points over the modeled raw spread for this session (GB config/scalp/cost_profiles.json Standard p50 18 / p95 22 vs Raw 8 / 12, unverified); not HistData, not observed",
+   "basis": "modeled",
+   "unit": "points",
+   "value": 45
+  },
+  "asia_london": {
+   "assumption": "Standard markup assumed +10 points over the modeled raw spread for this session (GB config/scalp/cost_profiles.json Standard p50 18 / p95 22 vs Raw 8 / 12, unverified); not HistData, not observed",
+   "basis": "modeled",
+   "unit": "points",
+   "value": 35
+  },
+  "london": {
+   "assumption": "Standard markup assumed +10 points over the modeled raw spread for this session (GB config/scalp/cost_profiles.json Standard p50 18 / p95 22 vs Raw 8 / 12, unverified); not HistData, not observed",
+   "basis": "modeled",
+   "unit": "points",
+   "value": 32
+  },
+  "london_new_york": {
+   "assumption": "Standard markup assumed +10 points over the modeled raw spread for this session (GB config/scalp/cost_profiles.json Standard p50 18 / p95 22 vs Raw 8 / 12, unverified); not HistData, not observed",
+   "basis": "modeled",
+   "unit": "points",
+   "value": 30
+  },
+  "new_york": {
+   "assumption": "Standard markup assumed +10 points over the modeled raw spread for this session (GB config/scalp/cost_profiles.json Standard p50 18 / p95 22 vs Raw 8 / 12, unverified); not HistData, not observed",
+   "basis": "modeled",
+   "unit": "points",
+   "value": 35
+  },
+  "off_hours": {
+   "assumption": "Standard markup assumed +10 points over the modeled raw spread for this session (GB config/scalp/cost_profiles.json Standard p50 18 / p95 22 vs Raw 8 / 12, unverified); not HistData, not observed",
+   "basis": "modeled",
+   "unit": "points",
+   "value": 70
+  }
+ }
+}

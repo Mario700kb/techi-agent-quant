@@ -1,0 +1,115 @@
+{
+ "account": {
+  "broker": "IC Markets",
+  "currency": "USD",
+  "leverage": null,
+  "server": "ICMarketsSC-Demo",
+  "type": "raw"
+ },
+ "components": {
+  "commission_per_lot_round_turn": {
+   "assumption": "provisional: public raw-account price 3.50 USD per side, not verified on an account statement (OD-33 open)",
+   "basis": "modeled",
+   "unit": "USD",
+   "value": 7.0
+  },
+  "latency_ms": {
+   "assumption": "terminal to trade server round trip; recorded only: the Docker engine fills at the next bar open, the native tester can apply it as its delay",
+   "basis": "modeled",
+   "unit": "ms",
+   "value": 250
+  },
+  "slippage_points": {
+   "assumption": "adverse 0.05 USD/oz per market fill (entry and every non-target exit), conservative B4 assumption, not observed",
+   "basis": "modeled",
+   "unit": "points",
+   "value": 5
+  },
+  "swap_long_points": {
+   "basis": "unavailable",
+   "value": null
+  },
+  "swap_short_points": {
+   "basis": "unavailable",
+   "value": null
+  }
+ },
+ "format": "techi-cost-profile/3",
+ "name": "OD-33 C modeled IC Raw DEMO (intended execution account; provisional)",
+ "note": "OD-33 C decided 2026-12-03: Raw DEMO is the intended execution account. All values MODELED (B4 assumptions); USD 7/lot round trip provisional until the applicable XAUUSD tariff is verified; HistData spread is never an execution cost.",
+ "scenarios": {
+  "combined_stress": {
+   "commission_multiplier": 1.2,
+   "slippage_add_points": 1.0,
+   "spread_multiplier": 2.0
+  },
+  "commission_plus_20pct": {
+   "commission_multiplier": 1.2
+  },
+  "costs_x1_5": {
+   "commission_multiplier": 1.5,
+   "slippage_add_points": 2.5,
+   "spread_multiplier": 1.5
+  },
+  "costs_x2": {
+   "commission_multiplier": 2.0,
+   "slippage_add_points": 5.0,
+   "spread_multiplier": 2.0
+  },
+  "costs_x3": {
+   "commission_multiplier": 3.0,
+   "slippage_add_points": 10.0,
+   "spread_multiplier": 3.0
+  },
+  "latency_500ms_proxy": {
+   "slippage_add_points": 5.0
+  },
+  "slippage_plus_1pt": {
+   "slippage_add_points": 1.0
+  },
+  "spread_x1_5": {
+   "spread_multiplier": 1.5
+  },
+  "spread_x2": {
+   "spread_multiplier": 2.0
+  }
+ },
+ "spread_by_session": {
+  "asia": {
+   "assumption": "conservative B4 assumption for Tokyo-only hours (thin liquidity); not HistData, not observed",
+   "basis": "modeled",
+   "unit": "points",
+   "value": 35
+  },
+  "asia_london": {
+   "assumption": "conservative B4 assumption for the Tokyo/London overlap; not HistData, not observed, not period-specific",
+   "basis": "modeled",
+   "unit": "points",
+   "value": 25
+  },
+  "london": {
+   "assumption": "conservative B4 assumption for London-only hours; not HistData, not observed, not period-specific",
+   "basis": "modeled",
+   "unit": "points",
+   "value": 22
+  },
+  "london_new_york": {
+   "assumption": "conservative B4 assumption for the London/New York overlap, chosen above typical raw-account quotes; not HistData, not observed, not period-specific",
+   "basis": "modeled",
+   "unit": "points",
+   "value": 20
+  },
+  "new_york": {
+   "assumption": "conservative B4 assumption for New York-only hours; not HistData, not observed, not period-specific",
+   "basis": "modeled",
+   "unit": "points",
+   "value": 25
+  },
+  "off_hours": {
+   "assumption": "conservative B4 assumption for off hours incl. the daily break neighbourhood; strategies should not enter here; not HistData, not observed",
+   "basis": "modeled",
+   "unit": "points",
+   "value": 60
+  }
+ }
+}

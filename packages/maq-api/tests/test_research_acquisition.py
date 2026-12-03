@@ -220,7 +220,7 @@ def test_derived_bars_go_through_the_register_but_never_the_runner(tmp_path: Pat
     confirmed = datasets.build(
         data, source="histdata", provenance="test", timezone_rule="fixed_utc"
     )
-    assert confirmed["classification"]["proposed_class"] == "V_candidate"  # a proposal, never V
+    assert confirmed["classification"]["proposed_class"] in ("D", "V")  # the registered (reserved) span class
     assert confirmed["classification"]["operator_decision_required"] is True
     with pytest.raises(datasets.DatasetRefused):
         datasets.build(data, source="histdata", provenance="test", timezone_rule="fixed_+02")

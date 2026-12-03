@@ -14,7 +14,7 @@ Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence u
 | Item | State | Evidence |
 |---|---|---|
 | Production | API **v03.8.0-rc2** (2026-12-02 16:35 UTC): `7a4b82c` / image `9134dac0`, schema 0021; A5 Research Learning Engine (OD-09/16/17/18/19) on v03.7.3; both terminals verified; rollback api `9f270340` ([record](evidence/deploy/V0380_RC2_DEPLOYMENT.json)) | §6l |
-| Candidate | **v03.9.0-rc2** (A6 clock rule, built and scanned 2026-12-03, `4248c12` / image `e60f6284`). **NOT deployed, NOT signed** (operator: do not deploy or sign rc1). Loaded on techi-bot only for the offline acquisition jobs | §6n |
+| Candidate | **v03.9.0-rc2 HELD** (2026-12-03): artifact verified (archive `d1054246…`, image `e60f6284`, schema 0021, rollback `9134dac0` present), but its job gate still accepts unclassified (U) windows, so it cannot guarantee that candidate V 2022–2023 is unreachable. Replaced by a new RC carrying the span-register firewall (A6 spans, U refusal) and the runner changes; NOT signed, NOT deployed | §6n |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1002,6 +1002,13 @@ passing scan of the same image id. The private key is never requested, copied or
 **Rollback (if it is ever deployed under a separate approval):** `techi-deploy apply --label v0390-rc2-rollback
 --api-image sha256:9134dac01b27a5832e5fbdc866d327d45fe2a0d2d496a3c3c27837265f14b4a6 --execute` (v03.8.0-rc2). There is
 no schema change. The acquisition store is outside every production volume.
+
+**Hold (2026-12-03, integration lead):** the operator required that RC2 cannot expose unclassified or candidate V
+datasets through production research jobs. In `4248c12`, `jobs.submit` and the validator development path accept
+class U, and 2022–2023 is U in its span register: that cannot be guaranteed, so RC2 is held. The replacement RC
+includes the A6 span register (`xauusd-histdata-d` reserved D, embargo U, `xauusd-histdata-v-candidate` reserved V),
+the fail-closed U refusal and the runner's eligibility checks. Verified before the hold: archive sha256, loaded image
+id, rollback image on the VM, schema 0021, last scheduled backup 2026-12-03 18:15 UTC.
 
 ## 7. CI status
 

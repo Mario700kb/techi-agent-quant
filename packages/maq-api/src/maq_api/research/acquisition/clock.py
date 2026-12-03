@@ -31,6 +31,10 @@ from typing import Final, NamedTuple
 from zoneinfo import ZoneInfo
 
 RULE: Final = "techi-histdata-clock/1"
+#: Clock rules the operator has accepted for execution (operator decision 2026-12-03: "Accept techi-histdata-clock/1
+#: as the evidence-supported normalization rule"). A dataset normalized by any other rule is not executable. A new
+#: rule version needs its own recorded acceptance and a reviewed change here.
+APPROVED_RULES: Final = frozenset({RULE})
 NEW_YORK: Final = ZoneInfo("America/New_York")
 #: (first source-local instant of the segment, segment id, description)
 SEGMENTS: Final = (

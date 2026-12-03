@@ -43,7 +43,7 @@ def _bad(message: str, field: str) -> cv.VersionError:
 
 def blockers(content: dict[str, Any]) -> list[str]:
     out = []
-    v_spans = {s.id for s in spans.SPANS if s.span_class == "V"}
+    v_spans = {s.id for s in spans.SPANS if s.span_class == "V" and s.status != "reserved"}  # reserved: not eligible
     validation = (content.get("datasets") or {}).get("validation") or []
     if not v_spans:
         out.append(

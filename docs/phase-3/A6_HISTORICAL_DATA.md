@@ -304,3 +304,22 @@ Store on techi-bot: 1.8 GiB (originals 1.58 GiB unchanged); 24 GB free.
   - a decision on the 6 incomplete 2023 months (2023-02 → 2023-07 cover roughly 67–89 % of trading hours);
   - the span-register commit.
 - Nothing is registered or classified; no campaign was run.
+
+### Operator decisions and registration preparation (2026-12-03, Wave 2)
+
+- `techi-histdata-clock/1` accepted (`acquisition.clock.APPROVED_RULES`); spans registered in `research/spans.py`:
+  `xauusd-histdata-d` 2018-01-01→2021-12-31T00:00Z (D, reserved, not generator-visible), embargo to 2022-01-03 (U,
+  not executable), `xauusd-histdata-v-candidate` 2022-01-03→2024-01-01 (V, reserved, not validation-eligible).
+  Unclassified data are refused by `spans.assert_job_window` for every purpose (fail closed).
+- Coverage rule `techi-coverage/1` (> 24.0 h of intraday outages in a source month → excluded from validation):
+  2023-02…07 excluded (`spans.VALIDATION_EXCLUSIONS`); 2020-11 passes at the threshold (borderline).
+- Exposure check (read-only, production): 2 factory datasets and 1 research evidence record, earliest use
+  2024-01-01T20:00Z; no recorded use overlaps 2018–2023.
+- Trial accounting (read-only, production): N_raw 271 (270 factory runs + 1 research trial), trial daily-Sharpe
+  SD 0.0966 (variance 0.00934). G4 at N_raw needs an observed annual Sharpe of about 5.6–5.8 on 390–520 V days.
+- Registration plan: [A6_DATASET_REGISTER_PLAN_2026-12-03.json](../evidence/a6/A6_DATASET_REGISTER_PLAN_2026-12-03.json)
+  (72 partitions: 47 D, 23 V, 2 crossing the embargo; job datasets must be built trimmed to one span). Cost
+  profiles (OD-33 C, modeled): [Raw](../evidence/a6/cost_profiles/OD33C_raw.json) (intended execution account,
+  7 USD/lot RT provisional) and [Standard](../evidence/a6/cost_profiles/OD33C_standard.json) (comparison). Both pass
+  the register validator; registering them needs the replacement RC in production (CONFIGURE + reauth).
+

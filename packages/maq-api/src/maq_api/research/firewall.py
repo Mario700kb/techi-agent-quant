@@ -59,6 +59,8 @@ def _date_class(text: str) -> str | None:
         except ValueError:
             continue
         cls = str(spans.class_at(at))
+        if cls == "D" and not spans.generator_visible_at(at):
+            cls = "U"  # a reserved D span is not generator-visible
         if worst is None or spans.RANK[cls] > spans.RANK[worst]:
             worst = cls
     return worst
@@ -98,6 +100,8 @@ def first_leak(text: str) -> tuple[str, str] | None:
         day, clock = match.group(1), match.group(2) or "00:00"
         try:
             cls = str(spans.class_at(f"{day}T{clock}"))
+            if cls == "D" and not spans.generator_visible_at(f"{day}T{clock}"):
+                cls = "U"  # a reserved D span is not generator-visible
         except ValueError:
             continue
         if cls != "D":
