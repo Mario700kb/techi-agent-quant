@@ -14,7 +14,7 @@ Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence u
 | Item | State | Evidence |
 |---|---|---|
 | Production | API **v03.8.0-rc2** (2026-12-02 16:35 UTC): `7a4b82c` / image `9134dac0`, schema 0021; A5 Research Learning Engine (OD-09/16/17/18/19) on v03.7.3; both terminals verified; rollback api `9f270340` ([record](evidence/deploy/V0380_RC2_DEPLOYMENT.json)) | §6l |
-| Candidate | **v03.9.0-rc2 HELD** (2026-12-03): artifact verified (archive `d1054246…`, image `e60f6284`, schema 0021, rollback `9134dac0` present), but its job gate still accepts unclassified (U) windows, so it cannot guarantee that candidate V 2022–2023 is unreachable. Replaced by a new RC carrying the span-register firewall (A6 spans, U refusal) and the runner changes; NOT signed, NOT deployed | §6n |
+| Candidate | **v03.9.0-rc3** (2026-12-04, `56849cf` / image `8336b1fb`): A6 span firewall (U refused, candidate V reserved), approved clock rule, third-party bars with modeled costs in the research engine, techi-strategy/2. Built, scanned and loaded on techi-bot only; **NOT signed, NOT deployed**. rc2 held and superseded | §6o |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1009,6 +1009,32 @@ class U, and 2022–2023 is U in its span register: that cannot be guaranteed, s
 includes the A6 span register (`xauusd-histdata-d` reserved D, embargo U, `xauusd-histdata-v-candidate` reserved V),
 the fail-closed U refusal and the runner's eligibility checks. Verified before the hold: archive sha256, loaded image
 id, rollback image on the VM, schema 0021, last scheduled backup 2026-12-03 18:15 UTC.
+
+## 6o. Release candidate v03.9.0-rc3 (built 2026-12-04; NOT deployed, NOT signed)
+
+Record: [V0390_RC3_MANIFEST.json](evidence/release/V0390_RC3_MANIFEST.json). Bundle (not in Git):
+`~/TECHI-Dev/lab/release/v03.9.0-rc3/`. Supersedes rc2 (§6n, held: its job gate accepted unclassified windows).
+
+| Item | Value |
+|---|---|
+| Commit | `56849cf2dc77b85223390ab9e5b42c44e53f29a3` (`techi/development`, clean clone, `dirty: false`) |
+| Image | api `sha256:8336b1fbd4bbe31fe7ed7098a99b11952f54f2d02017ef697f68da907a2994b2` (`techi-api:56849cf2dc77`), linux/amd64, user 10001 |
+| Archive | `techi-api-56849cf2dc77-linux-amd64.tar`, sha256 `6d941caab502c917850ddda9105505c7daaf141d7c475ed1523f2ba8b48c33c5` (equal on techi-bot after transfer) |
+| Security scan | Grype 0.121.2 on that image id: 0 Critical, 82 High (unchanged; per-CVE record still M-24) |
+| Schema | 0021 unchanged (no migration since `rc/v03.8.0-rc2`) |
+| Scope | rc2 scope + A6 span register (`8ae7caf`), techi-strategy/2 + B3 specs (`a34d2e0`), research engine third-party bars / costs/2 / gap rule / limits (`56849cf`) |
+| Firewall check in the image | offline (`--network none`, read-only, user 10001): V for development refused (`validation_span_refused`), reserved V for validation refused (`validation_not_eligible`), embargo and pre-2018 refused (`unclassified_refused`), warm-up into V refused, hold-out refused; both D spans allowed; span register `bc61da42…`; zoneinfo available |
+| Regression | targeted: research and factory suites 561 + 336 + 307 passed (A6, A5, jobs, acquisition, engine, external data, strategy/2), 0 failed |
+
+**Signing (operator only):** on the operator's machine, in the bundle directory:
+`python3 tools/release/release.py sign --manifest techi-api-56849cf2dc77-linux-amd64.manifest.json --key <operator release key>`.
+On the VM: `python3 tools/release/release.py verify --manifest ~/release/v03.9.0-rc3/techi-api-56849cf2dc77-linux-amd64.manifest.json
+--allowed-signers /etc/techi/release_signers --identity <operator> --load`. The private key is never requested, copied or logged.
+
+**Deployment (after a valid signature and explicit final approval):** API only, fresh verified backup first; PostgreSQL,
+MT5 terminals and NPM are not restarted; trading locks unchanged. **Rollback:** `techi-deploy apply --label
+v0390-rc3-rollback --api-image sha256:9134dac01b27a5832e5fbdc866d327d45fe2a0d2d496a3c3c27837265f14b4a6 --execute`
+(v03.8.0-rc2), no schema change.
 
 ## 7. CI status
 
