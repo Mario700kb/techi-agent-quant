@@ -55,7 +55,7 @@ Secret rotation, credentials, Windows execution and broker-account actions are *
 | A7 | NOT STARTED | Epoch freeze + read-only counterfactual | G8 |
 | A8 | STARTED (UI-1 deployed and accepted 2026-11-30) | UI-2 (needs its own OD-26 scope) | G9 |
 | A9 | NOT STARTED | — | G12 |
-| B1 | NOT STARTED | R6.4.1 F-3/F-4 fixes | G2 |
+| B1 | IN PROGRESS (OD-14 = A; R6.4.1 F-3 Fix A + F-4 + F-2 default off committed `techi-gold-bot` `76216a5` on 2026-12-03; verify.py rc 0, host only) | Mutation-suite record; lab MetaEditor compile; package; independent QA | lab compile approval; install approval |
 | B2 | NOT STARTED | Record the terminal state; then W9–W13 after B1 | G2 + B1 QA |
 | B3 | NOT STARTED | Close W8 (operator artefacts, OD-15) | G7 |
 | B4 | NOT STARTED | — | G10 |
