@@ -1,0 +1,215 @@
+{
+  "format": "b3-wave1-index (task-local index, not an AQ contract)",
+  "date": "2026-12-03",
+  "status": "PROPOSED: no strategy version, hypothesis or experiment is registered; nothing was executed; every version is research-only and unqualified",
+  "grammar": {
+    "techi-strategy/1": "B3-H5 (unchanged grammar)",
+    "techi-strategy/2": "B3-H1, B3-H3 (maq_api.factory.spec + maq_api.factory.primitives)"
+  },
+  "registration_order": [
+    "register each strategy version (operator, CONFIGURE + reauth)",
+    "create each hypothesis with applies_to = its two version ids (manifests/hypothesis.*.json)",
+    "create each experiment, then add the hypothesis keys (manifests/experiment.*.json)",
+    "append trials only from accepted evidence"
+  ],
+  "spans": {
+    "development": "xauusd-factory-is (D, 2024-01-01T00:00Z..2025-09-25T09:40Z)",
+    "later_robustness_only": "xauusd-histdata-d (D, 2018-2021, reserved, separate source, never pooled)",
+    "veto_only": "xauusd-factory-oos (C)",
+    "never": "xauusd-holdout (H)"
+  },
+  "research_assumptions": {
+    "risk_per_trade": 0.0025,
+    "max_positions": 1,
+    "max_daily_loss": 0.01,
+    "min_stop_usd_per_oz": 3.0,
+    "min_stop_rule": "skip, never resize",
+    "break_even": "none",
+    "trailing": "none"
+  },
+  "strategies": [
+    {
+      "role": "primary",
+      "file": "docs/phase-3/b3/strategies/SF-XAU-B3-H5-VEX.v0.1.yaml",
+      "strategy_id": "SF-XAU-B3-H5-VEX",
+      "version": "0.1",
+      "format": "techi-strategy/1",
+      "timeframe": "M15",
+      "version_id": "e51f3c25df3d1cce298841a297aa2049076b346847a61452821ad48146dc2960",
+      "hypothesis": "B3-H5",
+      "parameter": {
+        "c": 0.6
+      },
+      "trial_kind": "independent_hypothesis",
+      "requires_session_clock": false,
+      "v2_features": [],
+      "experiment": "wave1a"
+    },
+    {
+      "role": "variant",
+      "file": "docs/phase-3/b3/strategies/SF-XAU-B3-H5-VEX-V1.v0.1.yaml",
+      "strategy_id": "SF-XAU-B3-H5-VEX-V1",
+      "version": "0.1",
+      "format": "techi-strategy/1",
+      "timeframe": "M15",
+      "version_id": "619133a2a7bf66279bae2becd45d7915f621949972ba261838f5790568646b76",
+      "hypothesis": "B3-H5",
+      "parameter": {
+        "c": 0.8
+      },
+      "trial_kind": "variant",
+      "requires_session_clock": false,
+      "v2_features": [],
+      "experiment": "wave1a"
+    },
+    {
+      "role": "primary",
+      "file": "docs/phase-3/b3/strategies/SF-XAU-B3-H1-TSM.v0.1.yaml",
+      "strategy_id": "SF-XAU-B3-H1-TSM",
+      "version": "0.1",
+      "format": "techi-strategy/2",
+      "timeframe": "M5",
+      "version_id": "c167db659dc4700be9f2cdd5b19fcd78a2a51a4d05629fd64e60cde9845807a2",
+      "hypothesis": "B3-H1",
+      "parameter": {
+        "k": 1.0
+      },
+      "trial_kind": "independent_hypothesis",
+      "requires_session_clock": true,
+      "v2_features": [
+        "exits.at_time",
+        "filters.time_window",
+        "indicators.anchor: at",
+        "indicators.anchor: clock",
+        "indicators.anchor: kind session_open",
+        "indicators.atr_h1: timeframe",
+        "indicators.rl: kind diff",
+        "indicators.rl: subtrahend"
+      ],
+      "experiment": "wave1b"
+    },
+    {
+      "role": "variant",
+      "file": "docs/phase-3/b3/strategies/SF-XAU-B3-H1-TSM-V1.v0.1.yaml",
+      "strategy_id": "SF-XAU-B3-H1-TSM-V1",
+      "version": "0.1",
+      "format": "techi-strategy/2",
+      "timeframe": "M5",
+      "version_id": "58b184e50f8c758de52e8e8a037c01eff307f2f9735c1057c1da9f181f517666",
+      "hypothesis": "B3-H1",
+      "parameter": {
+        "k": 2.0
+      },
+      "trial_kind": "variant",
+      "requires_session_clock": true,
+      "v2_features": [
+        "exits.at_time",
+        "filters.time_window",
+        "indicators.anchor: at",
+        "indicators.anchor: clock",
+        "indicators.anchor: kind session_open",
+        "indicators.atr_h1: timeframe",
+        "indicators.rl: kind diff",
+        "indicators.rl: subtrahend"
+      ],
+      "experiment": "wave1b"
+    },
+    {
+      "role": "primary",
+      "file": "docs/phase-3/b3/strategies/SF-XAU-B3-H3-SPB.v0.1.yaml",
+      "strategy_id": "SF-XAU-B3-H3-SPB",
+      "version": "0.1",
+      "format": "techi-strategy/2",
+      "timeframe": "M5",
+      "version_id": "33d745c2bcb4eb1c42ee5a58324d5dc5ae21c3a32cdd1eeafeda8db954ff1b9a",
+      "hypothesis": "B3-H3",
+      "parameter": {
+        "d": 1.5
+      },
+      "trial_kind": "independent_hypothesis",
+      "requires_session_clock": true,
+      "v2_features": [
+        "entries.buy.once_per",
+        "entries.sell.once_per",
+        "exits.at_time",
+        "exits.max_stop_distance",
+        "exits.min_stop_distance",
+        "exits.stop_level",
+        "exits.take_profit_r",
+        "filters.time_window",
+        "indicators.atr_h1: timeframe",
+        "indicators.depth_long: kind diff",
+        "indicators.depth_long: subtrahend",
+        "indicators.depth_short: kind diff",
+        "indicators.depth_short: subtrahend",
+        "indicators.h1_close: timeframe",
+        "indicators.h1_ema50: timeframe",
+        "indicators.ph: kind highest_since_lowest",
+        "indicators.pl: kind lowest_since_highest"
+      ],
+      "experiment": "wave1b"
+    },
+    {
+      "role": "variant",
+      "file": "docs/phase-3/b3/strategies/SF-XAU-B3-H3-SPB-V1.v0.1.yaml",
+      "strategy_id": "SF-XAU-B3-H3-SPB-V1",
+      "version": "0.1",
+      "format": "techi-strategy/2",
+      "timeframe": "M5",
+      "version_id": "ca9e298e2cac7f62986c152d7ceb9e29eac54c169ef242089db85038b979dc29",
+      "hypothesis": "B3-H3",
+      "parameter": {
+        "d": 2.5
+      },
+      "trial_kind": "variant",
+      "requires_session_clock": true,
+      "v2_features": [
+        "entries.buy.once_per",
+        "entries.sell.once_per",
+        "exits.at_time",
+        "exits.max_stop_distance",
+        "exits.min_stop_distance",
+        "exits.stop_level",
+        "exits.take_profit_r",
+        "filters.time_window",
+        "indicators.atr_h1: timeframe",
+        "indicators.depth_long: kind diff",
+        "indicators.depth_long: subtrahend",
+        "indicators.depth_short: kind diff",
+        "indicators.depth_short: subtrahend",
+        "indicators.h1_close: timeframe",
+        "indicators.h1_ema50: timeframe",
+        "indicators.ph: kind highest_since_lowest",
+        "indicators.pl: kind lowest_since_highest"
+      ],
+      "experiment": "wave1b"
+    }
+  ],
+  "hypotheses": {
+    "B3-H5": "docs/phase-3/b3/manifests/hypothesis.B3-H5.json",
+    "B3-H1": "docs/phase-3/b3/manifests/hypothesis.B3-H1.json",
+    "B3-H3": "docs/phase-3/b3/manifests/hypothesis.B3-H3.json"
+  },
+  "experiments": {
+    "wave1a": {
+      "file": "docs/phase-3/b3/manifests/experiment.B3-wave1a.json",
+      "hypotheses": [
+        "B3-H5"
+      ],
+      "selection_informed_by": [
+        "xauusd-factory-is"
+      ]
+    },
+    "wave1b": {
+      "file": "docs/phase-3/b3/manifests/experiment.B3-wave1b.json",
+      "hypotheses": [
+        "B3-H1",
+        "B3-H3"
+      ],
+      "selection_informed_by": [
+        "xauusd-factory-is",
+        "xauusd-factory-oos"
+      ]
+    }
+  }
+}

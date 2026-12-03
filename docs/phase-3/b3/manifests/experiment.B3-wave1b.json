@@ -1,0 +1,13 @@
+{
+  "format": "techi-experiment/1",
+  "title": "B3 wave 1b: D screen H1 session momentum and H3 structural pullback",
+  "purpose": "development",
+  "profile": "RESEARCH",
+  "hypotheses": [],
+  "trials": [],
+  "selection_informed_by": [
+    "xauusd-factory-is",
+    "xauusd-factory-oos"
+  ],
+  "note": "PROPOSED, not registered, not executed (B3 wave 1, research-only, every variant unqualified).\nHypothesis keys (h-NNNN) are added at registration: the registry assigns them after the strategy versions are registered and the hypotheses created (INTEGRATION section 2).\nPlanned trials, appended only once accepted evidence exists (no trial exists yet):\n- SF-XAU-B3-H1-TSM v0.1 c167db659dc4700be9f2cdd5b19fcd78a2a51a4d05629fd64e60cde9845807a2: independent_hypothesis\n- SF-XAU-B3-H1-TSM-V1 v0.1 58b184e50f8c758de52e8e8a037c01eff307f2f9735c1057c1da9f181f517666: variant (parent: the primary's trial)\n- SF-XAU-B3-H3-SPB v0.1 33d745c2bcb4eb1c42ee5a58324d5dc5ae21c3a32cdd1eeafeda8db954ff1b9a: independent_hypothesis\n- SF-XAU-B3-H3-SPB-V1 v0.1 ca9e298e2cac7f62986c152d7ceb9e29eac54c169ef242089db85038b979dc29: variant (parent: the primary's trial)\n- validator reproductions: technical_rerun (same strategy, config and dataset; not counted).\nSpan: D xauusd-factory-is (2024-01-01 to 2025-09-25T09:40 UTC) only; xauusd-histdata-d (2018-2021, reserved) only for a later robustness run, never pooled; C only as a veto; H never.\nGates: HYPOTHESES section 5 A-D1..A-D7 at C2*/C3*; a D pass is a research statement, never support for qualification. Counted D trials: 4 (portfolio budget 12, or the B4 cap)."
+}

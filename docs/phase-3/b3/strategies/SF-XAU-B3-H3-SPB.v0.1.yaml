@@ -1,0 +1,220 @@
+# B3 wave 1, SF-XAU-B3-H3-SPB v0.1: B3-H3 structural pullback continuation, S02 successor (primary).
+# NOT registered, NOT executed. Research-only and unqualified. techi-strategy/2 (diff, since-extreme levels,
+# H1 context, structural stop, R target, session window and exit, one entry per leg). Frozen.
+format: techi-strategy/2
+strategy_id: SF-XAU-B3-H3-SPB
+version: '0.1'
+status: RESEARCH
+engine: gold_bot
+instrument: XAUUSD
+timeframe: M5
+type: pullback_continuation_structural
+description: 'B3-H3 structural pullback continuation, primary (research-only, unqualified; HYPOTHESES section 4 H3). Context: the last closed H1 close above (below) the H1 EMA50 for longs (shorts). HH = the highest high of the previous 24 M5 bars, PL = the lowest low after the HH bar; depth HH - PL >= 1.5 x ATR_M5(14); structure PL > the lowest low of the previous 48 M5 bars; trigger an M5 close above the previous M5 high and below HH (mirrored for shorts). Stop PL - 0.1 x ATR_M5, skipped if the stop is below 3.0 USD/oz or above 3 x ATR_H1(14); target 2 R; time exit after 48 M5 bars or at the session end (16:55 New York); at most 2 trades a day, one entry per leg; entries in the S02 London / New York sessions; no break-even, no trailing. Lineage: successor of TX-XAU-M1-S02-TPB a0496b5d814f2cca26b2be3ad1692632f84db6754c7509cf87c1dbc358aeb174 (pullback geometry, swing stop, no BE, no M1 trailing). Prior-evidence exposure: C-span informed (experiment selection_informed_by xauusd-factory-oos; the S02 failure analysis is exposed C data, hypothesis-generating only). Pre-declared variant: SF-XAU-B3-H3-SPB-V1 (d = 2.5).'
+indicators:
+  atr_m5:
+    kind: atr
+    period: 14
+  atr_h1:
+    kind: atr
+    period: 14
+    timeframe: H1
+  h1_close:
+    kind: highest
+    period: 1
+    source: close
+    timeframe: H1
+  h1_ema50:
+    kind: ema
+    period: 50
+    source: close
+    timeframe: H1
+  hh24:
+    kind: highest
+    period: 24
+    source: high
+    exclude_current: true
+  ll24:
+    kind: lowest
+    period: 24
+    source: low
+    exclude_current: true
+  pl:
+    kind: lowest_since_highest
+    period: 24
+    exclude_current: true
+  ph:
+    kind: highest_since_lowest
+    period: 24
+    exclude_current: true
+  depth_long:
+    kind: diff
+    period: 1
+    source: hh24
+    subtrahend: pl
+  depth_short:
+    kind: diff
+    period: 1
+    source: ph
+    subtrahend: ll24
+  ll48:
+    kind: lowest
+    period: 48
+    source: low
+    exclude_current: true
+  hh48:
+    kind: highest
+    period: 48
+    source: high
+    exclude_current: true
+  prev_high:
+    kind: highest
+    period: 1
+    source: high
+    exclude_current: true
+  prev_low:
+    kind: lowest
+    period: 1
+    source: low
+    exclude_current: true
+entries:
+- side: buy
+  once_per: pl
+  all:
+  - op: gt
+    left: h1_close
+    right: h1_ema50
+  - op: ge
+    left: depth_long
+    right:
+      factor: 1.5
+      of: atr_m5
+  - op: gt
+    left: pl
+    right: ll48
+  - op: gt
+    left: close
+    right: prev_high
+  - op: lt
+    left: close
+    right: hh24
+- side: sell
+  once_per: ph
+  all:
+  - op: lt
+    left: h1_close
+    right: h1_ema50
+  - op: ge
+    left: depth_short
+    right:
+      factor: 1.5
+      of: atr_m5
+  - op: lt
+    left: ph
+    right: hh48
+  - op: lt
+    left: close
+    right: prev_low
+  - op: gt
+    left: close
+    right: ll24
+exits:
+  atr: atr_m5
+  stop_loss_atr: 0.1
+  max_bars: 48
+  trailing: none
+  stop_level:
+    buy: pl
+    sell: ph
+  take_profit_r: 2.0
+  at_time:
+    clock: new_york
+    time: '16:55'
+  min_stop_distance: 3.0
+  max_stop_distance:
+    factor: 3.0
+    of: atr_h1
+risk:
+  risk_per_trade: 0.0025
+  max_positions: 1
+  max_trades_per_day: 2
+  max_daily_loss: 0.01
+  cooldown_bars: 0
+  daily_loss_basis: realized_and_unrealized
+  on_daily_loss: block_new_entries
+execution:
+  closed_bars_only: true
+  entry: next_executable_price
+  buy:
+    entry: ask
+    exit: bid
+  sell:
+    entry: bid
+    exit: ask
+  intrabar_conflict: sl_first
+  gap_fill: first_executable_price
+costs:
+  spread: required
+  commission: required
+  slippage: required
+  swap: required
+  spread_model: at_time
+filters:
+  weekend_close_buffer_minutes: 30
+  time_window:
+  - clock: london
+    start: '08:00'
+    end: '16:30'
+  - clock: new_york
+    start: '08:00'
+    end: '16:55'
+optimisation: none
+conventions:
+- id: C-01
+  topic: 'Execution costs of the D screen'
+  question: 'Which costs does a development screen of this version pay?'
+  affects:
+  - costs
+  status: resolved
+  decision: 'The techi-cost-profile/3 scenarios of HYPOTHESES section 2: C2* (0.42 USD/oz round trip, gating base) and C3* (0.66, combined_stress, gating), C0/C1/C4 reported; the worse of Raw and Standard until OD-33. The bar spread column and any third-party spread are never a cost or a signal; volume is not used.'
+- id: C-02
+  topic: 'Data spans'
+  question: 'On which data may this version be screened?'
+  affects:
+  - entries
+  - exits
+  status: resolved
+  decision: 'Initial screen on the D span xauusd-factory-is only (2024-01-01 to 2025-09-25T09:40 UTC, MT5 broker export, server rule gmt2_gmt3_us_dst). The reserved HistData D span xauusd-histdata-d (2018-2021) only for a later robustness run after its own authorization, never pooled with xauusd-factory-is. C only as a veto; V does not exist; H never. Research-only and unqualified: no result of this version is a qualification, PAPER or DEMO permission, and its risk values are research assumptions that change no production setting.'
+- id: C-03
+  topic: 'Minimum stop 3.0 USD/oz'
+  question: 'How is the minimum stop of HYPOTHESES section 1 applied?'
+  affects:
+  - exits
+  - entries
+  status: resolved
+  decision: 'A trade whose stop distance is below 3.0 USD/oz (300 points) is SKIPPED, never resized. Here the stop is the level PL (PH) of the signal bar moved 0.1 x ATR_M5(14) beyond it; the distance is measured from the entry fill (exits.min_stop_distance 3.0). A distance above 3 x ATR_H1(14) of the signal bar is skipped too (exits.max_stop_distance; hypotheses.json B3-H3 rules.stop). A fill at or beyond the stop is skipped (stop_wrong_side).'
+- id: C-04
+  topic: 'Risk controls outside the strategy grammar'
+  question: 'Which HYPOTHESES section 1 controls are not part of this version?'
+  affects:
+  - risk
+  - filters
+  status: resolved
+  decision: 'The high-impact USD news blackout, the 2-loss / 60-minute cooldown, the 10-minute minimum entry interval and the 3 % latch are EA or profile controls: the D screen runs under the RESEARCH profile (latch and G3 recorded, never enforced) without them. No break-even, no trailing, no martingale, grid, averaging, add-on or partial close. The S02 session (C-06) ends at 17:00 New York = the server midnight rollover under gmt2_gmt3_us_dst, after the 16:55 exit, so no rollover filter is needed.'
+- id: C-05
+  topic: 'Leg definition'
+  question: 'How are HH, PL and the leg defined?'
+  affects:
+  - indicators.pl
+  - indicators.ph
+  - entries
+  status: resolved
+  decision: 'HH = the highest high of the 24 M5 bars t-24..t-1; its bar is the latest bar of that window holding the high (ties: the latest). PL = the lowest low of the bars strictly after the HH bar up to t-1; no value while the HH bar is t-1 (no pullback yet). Shorts mirror it (LL, PH). One entry per leg = at most one entry of a side per HH (LL) bar (entries.once_per). Structure PL > the lowest low of t-48..t-1 (a higher low). H1 context = the close of the last complete H1 bucket closed at or before the signal bar (highest of 1 H1 close: exactly that close; techi-aggregate/1 rules, not broker-verified), EMA50 with the factory C-01 warm-up of 500 H1 bars.'
+- id: C-06
+  topic: 'Session window and session end'
+  question: 'Which session do the entries and the session-end exit use?'
+  affects:
+  - filters.time_window
+  - exits.at_time
+  - exits.max_bars
+  status: resolved
+  decision: 'The S02 sessions (GB TX-XAU-M1-S02-TPB time.session_hours): London 08:00-16:30 London local and New York 08:00-17:00 New York local, DST-aware (zoneinfo), with S02 flat_before_end_min 5: entries while the entry instant is in London [08:00, 16:30) or New York [08:00, 16:55); exit at the open of the first bar at or after 16:55 New York, or after 48 M5 bars, whichever comes first. This makes the version clock-dependent (the BACKLOG note clock-insensitive predates this); the D server rule is verified. The run refuses without the dataset''''s time-zone rule.'

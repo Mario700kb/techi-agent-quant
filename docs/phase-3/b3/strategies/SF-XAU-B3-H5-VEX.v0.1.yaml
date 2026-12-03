@@ -1,0 +1,132 @@
+# B3 wave 1, SF-XAU-B3-H5-VEX v0.1: B3-H5 volatility expansion (primary). NOT registered, NOT executed.
+# Research-only and unqualified. Expressed in the techi-strategy/1 grammar (no techi-strategy/2 element).
+# Frozen: any change is a new version (docs/phase-3/b3/B3_WAVE1_INDEX.json pins the version id).
+format: techi-strategy/1
+strategy_id: SF-XAU-B3-H5-VEX
+version: '0.1'
+status: RESEARCH
+engine: gold_bot
+instrument: XAUUSD
+timeframe: M15
+type: volatility_expansion
+description: 'B3-H5 volatility expansion, primary (research-only, unqualified; HYPOTHESES section 4 H5). Compression ATR(8) <= 0.6 x ATR(96) on M15; entry at the next executable price after an M15 close beyond the highest high / lowest low of the previous 16 bars (signal bar excluded); stop 1.5 x ATR(14) from the fill, entry only if ATR(14) >= 2.0 (stop >= 3.0 USD/oz); target 2 x stop; time exit after 32 M15 bars; at most 2 trades a day; no break-even, no trailing. Lineage: re-specification of TX-XAU-M1-S03-BRK 893443cedd87e444bc1b98224f92bed1210a56ad042af222f305606508c36a5e (untested concept). Prior-evidence exposure: no C-span diagnostics shaped it (selection informed by xauusd-factory-is only). Pre-declared variant: SF-XAU-B3-H5-VEX-V1 (c = 0.8).'
+indicators:
+  atr8:
+    kind: atr
+    period: 8
+  atr96:
+    kind: atr
+    period: 96
+  atr14:
+    kind: atr
+    period: 14
+  hh16:
+    kind: highest
+    period: 16
+    source: high
+    exclude_current: true
+  ll16:
+    kind: lowest
+    period: 16
+    source: low
+    exclude_current: true
+entries:
+- side: buy
+  all:
+  - op: le
+    left: atr8
+    right:
+      factor: 0.6
+      of: atr96
+  - op: gt
+    left: close
+    right: hh16
+  - op: ge
+    left: atr14
+    right: 2.0
+- side: sell
+  all:
+  - op: le
+    left: atr8
+    right:
+      factor: 0.6
+      of: atr96
+  - op: lt
+    left: close
+    right: ll16
+  - op: ge
+    left: atr14
+    right: 2.0
+exits:
+  atr: atr14
+  stop_loss_atr: 1.5
+  take_profit_atr: 3.0
+  max_bars: 32
+  trailing: none
+risk:
+  risk_per_trade: 0.0025
+  max_positions: 1
+  max_trades_per_day: 2
+  max_daily_loss: 0.01
+  cooldown_bars: 0
+  daily_loss_basis: realized_and_unrealized
+  on_daily_loss: block_new_entries
+execution:
+  closed_bars_only: true
+  entry: next_executable_price
+  buy:
+    entry: ask
+    exit: bid
+  sell:
+    entry: bid
+    exit: ask
+  intrabar_conflict: sl_first
+  gap_fill: first_executable_price
+costs:
+  spread: required
+  commission: required
+  slippage: required
+  swap: required
+  spread_model: at_time
+filters:
+  weekend_close_buffer_minutes: 30
+optimisation: none
+conventions:
+- id: C-01
+  topic: 'Execution costs of the D screen'
+  question: 'Which costs does a development screen of this version pay?'
+  affects:
+  - costs
+  status: resolved
+  decision: 'The techi-cost-profile/3 scenarios of HYPOTHESES section 2: C2* (0.42 USD/oz round trip, gating base) and C3* (0.66, combined_stress, gating), C0/C1/C4 reported; the worse of Raw and Standard until OD-33. The bar spread column and any third-party spread are never a cost or a signal; volume is not used.'
+- id: C-02
+  topic: 'Data spans'
+  question: 'On which data may this version be screened?'
+  affects:
+  - entries
+  - exits
+  status: resolved
+  decision: 'Initial screen on the D span xauusd-factory-is only (2024-01-01 to 2025-09-25T09:40 UTC, MT5 broker export, server rule gmt2_gmt3_us_dst). The reserved HistData D span xauusd-histdata-d (2018-2021) only for a later robustness run after its own authorization, never pooled with xauusd-factory-is. C only as a veto; V does not exist; H never. Research-only and unqualified: no result of this version is a qualification, PAPER or DEMO permission, and its risk values are research assumptions that change no production setting.'
+- id: C-03
+  topic: 'Minimum stop 3.0 USD/oz'
+  question: 'How is the minimum stop of HYPOTHESES section 1 applied?'
+  affects:
+  - exits
+  - entries
+  status: resolved
+  decision: 'A trade whose stop distance is below 3.0 USD/oz (300 points) is SKIPPED, never resized. Here the stop is 1.5 x ATR(14) of the signal bar, so the floor is the entry condition ATR(14) >= 2.0 (= 3.0 / 1.5), written in the grammar; 1.5 x 2.0 = 3.0 passes, 1.99 does not.'
+- id: C-04
+  topic: 'Risk controls outside the strategy grammar'
+  question: 'Which HYPOTHESES section 1 controls are not part of this version?'
+  affects:
+  - risk
+  - filters
+  status: resolved
+  decision: 'The high-impact USD news blackout, the 2-loss / 60-minute cooldown, the 10-minute minimum entry interval and the 3 % latch are EA or profile controls: the D screen runs under the RESEARCH profile (latch and G3 recorded, never enforced) without them. No break-even, no trailing, no martingale, grid, averaging, add-on or partial close. The rollover window (server 23:30-00:30 in the EA) is not applied here: the techi-strategy/1 server_session_window filter needs the broker spread profile, which the research runner does not load (its costs are techi-research-costs/1 or /2); entries in the rollover hour are therefore possible in the D screen (a known limitation, reported with the result).'
+- id: C-05
+  topic: 'M15 bars'
+  question: 'Which M15 bars does the D screen use?'
+  affects:
+  - indicators
+  status: resolved
+  decision: 'M15 bid bars derived from the D M5 export by techi-aggregate/1 (UTC-aligned, complete buckets only, broker_verified false), or the native D M15 export if registered; never both pooled. ATR as C-03 of the factory templates (simple mean of 14 true ranges).'

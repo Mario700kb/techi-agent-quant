@@ -1,0 +1,137 @@
+# B3 wave 1, SF-XAU-B3-H1-TSM v0.1: B3-H1 trend continuation, London-to-New-York session momentum (primary).
+# NOT registered, NOT executed. Research-only and unqualified. techi-strategy/2 (session anchor, higher
+# timeframe ATR, decision time window, time-of-day exit). Frozen (B3_WAVE1_INDEX.json pins the version id).
+format: techi-strategy/2
+strategy_id: SF-XAU-B3-H1-TSM
+version: '0.1'
+status: RESEARCH
+engine: gold_bot
+instrument: XAUUSD
+timeframe: M5
+type: trend_continuation_session_momentum
+description: 'B3-H1 London-to-New-York session momentum, primary (research-only, unqualified; HYPOTHESES section 4 H1). Anchor A = the open of the M5 bar opening 08:00 London; at the close of the M5 bar ending 11:00 New York, R_L = close - A; if |R_L| >= 1.0 x ATR_H1(14) enter in the sign of R_L at the next executable price; stop 1.0 x ATR_H1(14) from the fill, entry only if ATR_H1(14) >= 3.0 (stop >= 3.0 USD/oz); target 3 R (3.0 x ATR_H1); time exit at 15:55 New York; one trade a day; no break-even, no trailing. Lineage: none (a new family, no S01/S02 analogue). Prior-evidence exposure: C-span informed (experiment selection_informed_by xauusd-factory-oos). Pre-declared variant: SF-XAU-B3-H1-TSM-V1 (k = 2.0).'
+indicators:
+  anchor:
+    kind: session_open
+    period: 1
+    source: open
+    clock: london
+    at: '08:00'
+  rl:
+    kind: diff
+    period: 1
+    source: close
+    subtrahend: anchor
+  atr_h1:
+    kind: atr
+    period: 14
+    timeframe: H1
+entries:
+- side: buy
+  all:
+  - op: ge
+    left: rl
+    right:
+      factor: 1.0
+      of: atr_h1
+  - op: ge
+    left: atr_h1
+    right: 3.0
+- side: sell
+  all:
+  - op: le
+    left: rl
+    right:
+      factor: -1.0
+      of: atr_h1
+  - op: ge
+    left: atr_h1
+    right: 3.0
+exits:
+  atr: atr_h1
+  stop_loss_atr: 1.0
+  take_profit_atr: 3.0
+  trailing: none
+  at_time:
+    clock: new_york
+    time: '15:55'
+risk:
+  risk_per_trade: 0.0025
+  max_positions: 1
+  max_trades_per_day: 1
+  max_daily_loss: 0.01
+  cooldown_bars: 0
+  daily_loss_basis: realized_and_unrealized
+  on_daily_loss: block_new_entries
+execution:
+  closed_bars_only: true
+  entry: next_executable_price
+  buy:
+    entry: ask
+    exit: bid
+  sell:
+    entry: bid
+    exit: ask
+  intrabar_conflict: sl_first
+  gap_fill: first_executable_price
+costs:
+  spread: required
+  commission: required
+  slippage: required
+  swap: required
+  spread_model: at_time
+filters:
+  weekend_close_buffer_minutes: 30
+  time_window:
+  - clock: new_york
+    start: '11:00'
+    end: '11:05'
+optimisation: none
+conventions:
+- id: C-01
+  topic: 'Execution costs of the D screen'
+  question: 'Which costs does a development screen of this version pay?'
+  affects:
+  - costs
+  status: resolved
+  decision: 'The techi-cost-profile/3 scenarios of HYPOTHESES section 2: C2* (0.42 USD/oz round trip, gating base) and C3* (0.66, combined_stress, gating), C0/C1/C4 reported; the worse of Raw and Standard until OD-33. The bar spread column and any third-party spread are never a cost or a signal; volume is not used.'
+- id: C-02
+  topic: 'Data spans'
+  question: 'On which data may this version be screened?'
+  affects:
+  - entries
+  - exits
+  status: resolved
+  decision: 'Initial screen on the D span xauusd-factory-is only (2024-01-01 to 2025-09-25T09:40 UTC, MT5 broker export, server rule gmt2_gmt3_us_dst). The reserved HistData D span xauusd-histdata-d (2018-2021) only for a later robustness run after its own authorization, never pooled with xauusd-factory-is. C only as a veto; V does not exist; H never. Research-only and unqualified: no result of this version is a qualification, PAPER or DEMO permission, and its risk values are research assumptions that change no production setting.'
+- id: C-03
+  topic: 'Minimum stop 3.0 USD/oz'
+  question: 'How is the minimum stop of HYPOTHESES section 1 applied?'
+  affects:
+  - exits
+  - entries
+  status: resolved
+  decision: 'A trade whose stop distance is below 3.0 USD/oz (300 points) is SKIPPED, never resized. Here the stop is 1.0 x ATR_H1(14) of the signal bar, so the floor is the entry condition ATR_H1(14) >= 3.0 (= 3.0 / 1.0); the target 3.0 x ATR_H1 is exactly 3 R.'
+- id: C-04
+  topic: 'Risk controls outside the strategy grammar'
+  question: 'Which HYPOTHESES section 1 controls are not part of this version?'
+  affects:
+  - risk
+  - filters
+  status: resolved
+  decision: 'The high-impact USD news blackout, the 2-loss / 60-minute cooldown, the 10-minute minimum entry interval and the 3 % latch are EA or profile controls: the D screen runs under the RESEARCH profile (latch and G3 recorded, never enforced) without them. No break-even, no trailing, no martingale, grid, averaging, add-on or partial close. US market holidays are not excluded by a calendar: a day whose 08:00 London anchor bar or 11:00 New York entry bar is missing gives no trade (session_open is missing, the window is closed). The rollover (server midnight = 17:00 New York under gmt2_gmt3_us_dst) lies after the 15:55 exit, so no rollover filter is needed.'
+- id: C-05
+  topic: 'Session clocks and decision instant'
+  question: 'Which clocks and instants define the anchor, the decision and the exit?'
+  affects:
+  - indicators.anchor
+  - filters.time_window
+  - exits.at_time
+  status: resolved
+  decision: 'London and New York local time from UTC by zoneinfo (DST-aware: EU last Sunday of March/October 01:00 UTC; US second Sunday of March/first Sunday of November 02:00 local). The anchor is the open of the M5 bar whose open is 08:00 London on the London date of the decision bar; missing anchor bar = no value that day (never a later bar). The entry window [11:00, 11:05) New York is evaluated at the entry instant (the open of the bar after the decision bar), so only the decision bar closing at 11:00 New York can enter. The exit is at the open of the first bar at or after 15:55 New York. The run refuses without the dataset''''s verified time-zone rule (requires_session_clock).'
+- id: C-06
+  topic: 'Higher-timeframe ATR'
+  question: 'How is ATR_H1(14) computed on M5 decision bars?'
+  affects:
+  - indicators.atr_h1
+  status: resolved
+  decision: 'From H1 buckets aggregated from the M5 bars by the techi-aggregate/1 rules (UTC-aligned, complete buckets only; a bucket with a missing M5 bar is dropped, never filled), ATR as the factory C-03 (simple mean of 14 true ranges); at an M5 bar the value of the last complete H1 bucket closed at or before it. Derived H1 bars are not broker-verified.'

@@ -15,6 +15,15 @@ The formulas are the ones decided in C-01..C-05 of v0.2; equality with MT5 iMA /
   simple mean of TR over t-n+1..t (first at bar n). Not assumed equal to MT5 iATR.
 * SMA_n of a series (C-04): the mean of its last n values, all defined, the current one included.
 * highest / lowest of n (C-05): over t-n+1..t, or t-n..t-1 with ``exclude_current``.
+
+``techi-strategy/2`` additions (B3; the v1 functions above are unchanged):
+
+* diff(a, b): a_t - b_t where both are defined (the depth HH - PL of B3-H3, R_L of B3-H1).
+* lowest_since_highest(n): HH = the highest high of the window (t-n+1..t, or t-n..t-1 with
+  ``exclude_current``); its bar is the LATEST bar of the window holding that high; PL = the lowest low
+  of the bars strictly AFTER the HH bar, up to the window end. Undefined (None) while no bar follows
+  the HH bar (no pullback yet). ``highest_since_lowest`` is the mirror (LL, then the highest high
+  after it). The anchor (the HH / LL bar index) identifies the leg (B3-H3 "one entry per leg").
 """
 
 from __future__ import annotations
@@ -119,12 +128,65 @@ def _extreme(values: Sequence[float], n: int, exclude_current: bool,
     return out
 
 
+def diff(a: Sequence[float | None], b: Sequence[float | None]) -> Series:
+    """a_t - b_t, None where either side is undefined."""
+    if len(a) != len(b):
+        raise ValueError("series of different lengths")
+    return [None if x is None or y is None else x - y for x, y in zip(a, b, strict=True)]
+
+
+def lowest_since_highest(high: Sequence[float], low: Sequence[float], n: int,
+                         exclude_current: bool = False) -> tuple[Series, list[int | None]]:  # fmt: skip
+    """(PL per bar, the HH bar index per bar); see the module notes."""
+    return _since_extreme(high, low, n, exclude_current, peak=True)
+
+
+def highest_since_lowest(high: Sequence[float], low: Sequence[float], n: int,
+                         exclude_current: bool = False) -> tuple[Series, list[int | None]]:  # fmt: skip
+    """(PH per bar, the LL bar index per bar): the mirror of ``lowest_since_highest``."""
+    return _since_extreme(high, low, n, exclude_current, peak=False)
+
+
+def _since_extreme(high: Sequence[float], low: Sequence[float], n: int, exclude_current: bool,
+                   peak: bool) -> tuple[Series, list[int | None]]:  # fmt: skip
+    if n < 1:
+        raise ValueError("n >= 1")
+    _same_length(high, low)
+    first, second = (high, low) if peak else (low, high)
+
+    def better(x: float, y: float) -> bool:  # ties: the LATEST bar of the window wins
+        return x >= y if peak else x <= y
+
+    values: Series = [None] * len(high)
+    anchors: list[int | None] = [None] * len(high)
+    shift = 1 if exclude_current else 0
+    for t in range(len(high)):
+        end = t - shift  # inclusive
+        start = end - n + 1
+        if start < 0:
+            continue
+        anchor = start
+        for k in range(start + 1, end + 1):
+            if better(first[k], first[anchor]):
+                anchor = k
+        if anchor == end:
+            continue  # no bar after the extreme yet: no pullback, no value
+        after = second[anchor + 1 : end + 1]
+        values[t] = min(after) if peak else max(after)
+        anchors[t] = anchor
+    return values, anchors
+
+
 def ready_from(kind: str, n: int) -> int:
-    """The first bar index at which a signal may use the indicator (warm-up of C-01 / C-02)."""
+    """The first bar index at which a signal may use the indicator (warm-up of C-01 / C-02).
+    techi-strategy/2: ``diff`` and ``session_open`` have no warm-up of their own (their value is None
+    until it exists; a diff is ready with its operands)."""
     if kind in ("ema", "rsi"):
         return WARMUP_FACTOR * n - 1 if kind == "ema" else WARMUP_FACTOR * n
     if kind == "atr":
         return n
+    if kind in ("diff", "session_open"):
+        return 0
     return n - 1
 
 

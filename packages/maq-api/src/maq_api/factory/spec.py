@@ -9,6 +9,15 @@ Open points are explicit: every ``Convention`` names the fields it affects (``af
 options and the value written in the specification (the *proposal*). While a convention is
 ``unresolved`` the version is not ready for a backtest (``blockers``); nothing fills such a
 point silently. SF-1 registers versions only: no backtest, no PAPER, no order.
+
+``techi-strategy/2`` (B3, 2026-12-03) is a strict superset for research specifications: indicator kinds
+``diff``, ``session_open``, ``lowest_since_highest`` / ``highest_since_lowest``; an indicator ``timeframe``
+(a closed higher-timeframe bar, complete buckets only); ``filters.time_window``; ``exits.at_time``,
+``exits.stop_level``, ``exits.take_profit_r``, ``exits.min_stop_distance`` / ``max_stop_distance`` and
+``entries[].once_per``. Every addition is optional and absent (None) by default, so it never appears in
+the canonical JSON of a version that does not use it: every ``techi-strategy/1`` version keeps its id.
+A ``techi-strategy/1`` document that uses any addition is refused (the format names the grammar). The
+computations live in ``factory/primitives.py`` (pure, point in time).
 """
 
 from __future__ import annotations
@@ -16,30 +25,107 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Any, ClassVar, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from maq_core.config.limits import HARD_LIMITS
 
 FORMAT: Final = "techi-strategy/1"
+FORMAT_V2: Final = "techi-strategy/2"
+FORMATS: Final = (FORMAT, FORMAT_V2)
 PRICE_FIELDS = ("open", "high", "low", "close")
 IDENT = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
+V1_KINDS: Final = ("ema", "sma", "rsi", "atr", "highest", "lowest")
+SINCE_KINDS: Final = ("lowest_since_highest", "highest_since_lowest")
+V2_KINDS: Final = ("diff", "session_open", *SINCE_KINDS)
+NO_PERIOD_KINDS: Final = ("diff", "session_open")  # period is unused: it must stay 1
+# kinds that read the bar prices themselves (``source`` is unused)
+PRICE_ONLY_KINDS: Final = ("atr", *SINCE_KINDS)
+CLOCK_KINDS: Final = ("session_open",)
+#: the decision-bar timeframes a higher-timeframe indicator may sit on, and the higher timeframes
+HTF_MINUTES: Final = {"M15": 15, "H1": 60}
+DECISION_MINUTES: Final = {"M5": 5, "M15": 15}
+HHMM = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
+#: DST-aware local clocks (zoneinfo, from UTC), the broker server clock (the recorded D-SF-9 rule) or UTC
+Clock = Literal["london", "new_york", "server", "utc"]
 
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-class Indicator(_Model):
+class _V2Model(_Model):
+    """A v1 model that gained optional techi-strategy/2 fields: an absent (None) v2 field is left out of
+    EVERY dump (not only ``exclude_none`` ones), so any dump of a v1 version is byte-identical to the
+    dump before the extension (parity checks, hashes and stored copies compare whole dumps)."""
+
+    V2_FIELDS: ClassVar[tuple[str, ...]] = ()
+
+    @model_serializer(mode="wrap")
+    def _drop_absent_v2(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict):
+            for name in self.V2_FIELDS:
+                if data.get(name, 0) is None:
+                    del data[name]
+        return data
+
+
+class Indicator(_V2Model):
     """One value per closed bar ``t``, computed from closed bars only."""
 
-    kind: Literal["ema", "sma", "rsi", "atr", "highest", "lowest"]
+    V2_FIELDS: ClassVar[tuple[str, ...]] = ("subtrahend", "clock", "at", "timeframe")
+
+    kind: Literal["ema", "sma", "rsi", "atr", "highest", "lowest",
+                  "diff", "session_open", "lowest_since_highest", "highest_since_lowest"]  # fmt: skip
     period: Annotated[int, Field(ge=1, le=1000)]
     # a price field or the id of another indicator (e.g. the SMA of an ATR); unused by "atr"
     source: str = "close"
     # True: the window ends at t-1 (a breakout level that excludes the signal bar)
     exclude_current: bool = False
+    # ---- techi-strategy/2 only (absent = unused; never in the canonical JSON of a v1 version)
+    # diff: source - subtrahend (a price field or an indicator id)
+    subtrahend: str | None = None
+    # session_open: the ``source`` price of the bar that opens at ``at`` on the clock's local day
+    clock: Clock | None = None
+    at: Annotated[str, Field(pattern=HHMM)] | None = None
+    # a higher timeframe: the value of the last COMPLETE, CLOSED bucket of that timeframe
+    timeframe: Literal["M15", "H1"] | None = None
+
+    @model_validator(mode="after")
+    def _shape(self) -> Indicator:
+        kind = self.kind
+        if kind in NO_PERIOD_KINDS and self.period != 1:
+            raise ValueError(f"{kind}: period is unused and must be 1")
+        if (kind == "diff") != (self.subtrahend is not None):
+            raise ValueError("subtrahend is required by diff and allowed only there")
+        has_clock = self.clock is not None, self.at is not None
+        if has_clock != ((kind in CLOCK_KINDS),) * 2:
+            raise ValueError("clock and at are required by session_open and allowed only there")
+        if kind == "session_open" and self.source not in PRICE_FIELDS:
+            raise ValueError("session_open reads a price field of the anchor bar")
+        if kind in NO_PERIOD_KINDS and self.exclude_current:
+            raise ValueError(f"{kind}: exclude_current is not used")
+        if self.timeframe is not None and kind not in V1_KINDS:
+            raise ValueError(
+                f"{kind}: a higher timeframe is allowed for {', '.join(V1_KINDS)} only"
+            )
+        if self.timeframe is not None and kind != "atr" and self.source not in PRICE_FIELDS:
+            raise ValueError("a higher-timeframe indicator reads a price field of that timeframe")
+        return self
+
+    def v2_fields(self) -> list[str]:
+        out = [f"kind {self.kind}"] if self.kind in V2_KINDS else []
+        return out + [f for f in self.V2_FIELDS if getattr(self, f) is not None]
 
 
 class Scaled(_Model):
@@ -75,17 +161,72 @@ class Condition(_Model):
         return self
 
 
-class Entry(_Model):
+class Entry(_V2Model):
+    V2_FIELDS: ClassVar[tuple[str, ...]] = ("once_per",)
+
     side: Literal["buy", "sell"]
     all: Annotated[list[Condition], Field(min_length=1, max_length=20)]
+    # techi-strategy/2: at most one entry of this side per leg = per anchor bar of the named
+    # lowest_since_highest / highest_since_lowest indicator (the HH / LL bar), at the signal bar
+    once_per: str | None = None
 
 
-class Exits(_Model):
+class LocalTime(_Model):
+    """A time of day on a clock (``exits.at_time``)."""
+
+    clock: Clock
+    time: Annotated[str, Field(pattern=HHMM)]
+
+
+class TimeWindow(_Model):
+    """[start, end) of the local time of day on ``clock``; no wrap past midnight (use two windows)."""
+
+    clock: Clock
+    start: Annotated[str, Field(pattern=HHMM)]
+    end: Annotated[str, Field(pattern=HHMM)]
+
+    @model_validator(mode="after")
+    def _order(self) -> TimeWindow:
+        if self.start >= self.end:
+            raise ValueError("time window: start < end (two windows for a span past midnight)")
+        return self
+
+
+class StopLevel(_Model):
+    """A structural stop: the level of the named indicator at the signal bar, moved
+    ``exits.stop_loss_atr`` x ``exits.atr`` beyond it (below for a buy, above for a sell)."""
+
+    buy: str | None = None
+    sell: str | None = None
+
+
+class Exits(_V2Model):
+    V2_FIELDS: ClassVar[tuple[str, ...]] = (
+        "stop_level",
+        "take_profit_r",
+        "at_time",
+        "min_stop_distance",
+        "max_stop_distance",
+    )
+
     atr: str  # the indicator the distances are measured in (at the signal bar)
+    # the stop distance from the fill in ATRs; with ``stop_level``: the ATR offset beyond the level
     stop_loss_atr: Annotated[float, Field(gt=0, le=20)]
     take_profit_atr: Annotated[float, Field(gt=0, le=50)] | None = None
     max_bars: Annotated[int, Field(ge=1, le=10_000)] | None = None
     trailing: Literal["none"] = "none"
+    # ---- techi-strategy/2 only
+    stop_level: StopLevel | None = None
+    # target = take_profit_r x the stop distance from the fill
+    take_profit_r: Annotated[float, Field(gt=0, le=20)] | None = None
+    # exit at the open of the first bar at or after the first ``at_time`` instant after the entry
+    at_time: LocalTime | None = None
+    # a trade whose stop distance from the fill is below / above these is SKIPPED, never resized
+    min_stop_distance: Annotated[float, Field(gt=0, le=1000)] | None = None  # price units
+    max_stop_distance: Scaled | None = None  # factor x an indicator at the signal bar
+
+    def v2_fields(self) -> list[str]:
+        return [f"exits.{f}" for f in self.V2_FIELDS if getattr(self, f) is not None]
 
 
 class Risk(_Model):
@@ -275,12 +416,16 @@ class SessionRolloverFilter(_Model):
     source: Literal["broker_session"] = "broker_session"
 
 
-class Filters(_Model):
+class Filters(_V2Model):
+    V2_FIELDS: ClassVar[tuple[str, ...]] = ("time_window",)
+
     rollover: (
         Annotated[RolloverFilter | SessionRolloverFilter, Field(discriminator="rule")] | None
     ) = None
     weekend_close_buffer_minutes: Annotated[int, Field(ge=1, le=600)] | None = None
     spread_gate: Literal["above_hour_p95"] | None = None  # no entry when the spread is above it
+    # techi-strategy/2: entries only while the entry instant is inside one of these windows
+    time_window: Annotated[list[TimeWindow], Field(min_length=1, max_length=4)] | None = None
 
 
 class Convention(_Model):
@@ -305,7 +450,7 @@ class Convention(_Model):
 
 
 class StrategySpec(_Model):
-    format: Literal["techi-strategy/1"] = "techi-strategy/1"
+    format: Literal["techi-strategy/1", "techi-strategy/2"] = "techi-strategy/1"
     strategy_id: Annotated[str, Field(pattern=r"^SF-[A-Z0-9]+(-[A-Z0-9]+)*$", max_length=48)]
     version: Annotated[str, Field(pattern=r"^\d+\.\d+(\.\d+)?$")]
     status: Literal["RESEARCH", "CANDIDATE", "APPROVED_PAPER", "RETIRED", "REJECTED"]
@@ -334,13 +479,20 @@ class StrategySpec(_Model):
 
     @model_validator(mode="after")
     def _references(self) -> StrategySpec:
+        used = self.v2_features()
+        if self.format == FORMAT and used:
+            raise ValueError(f"{FORMAT} does not allow {', '.join(used)} (use {FORMAT_V2})")
         names = set(self.indicators) | set(PRICE_FIELDS)
         for name, ind in self.indicators.items():
-            if ind.kind != "atr" and ind.source not in names:
+            if ind.kind not in PRICE_ONLY_KINDS and ind.source not in names:
                 raise ValueError(f"indicator {name}: unknown source {ind.source!r}")
-            if ind.source == name:
+            if ind.subtrahend is not None and ind.subtrahend not in names:
+                raise ValueError(f"indicator {name}: unknown subtrahend {ind.subtrahend!r}")
+            if name in (ind.source, ind.subtrahend):
                 raise ValueError(f"indicator {name} reads itself")
         self._no_cycles()
+        if self.format == FORMAT_V2:
+            self._v2_rules(names)
         refs: list[str] = [self.exits.atr]
         for entry in self.entries:
             for cond in entry.all:
@@ -401,14 +553,92 @@ class StrategySpec(_Model):
             raise ValueError("convention ids must be unique")
         return self
 
+    def _inputs(self, name: str) -> list[str]:
+        """The indicators ``name`` reads (sources that are indicators, not price fields)."""
+        ind = self.indicators[name]
+        if ind.kind in PRICE_ONLY_KINDS:
+            return []
+        return [r for r in (ind.source, ind.subtrahend) if r is not None and r in self.indicators]
+
     def _no_cycles(self) -> None:
+        # the v1 walk (one source per indicator) generalised to diff's two operands
+        done: set[str] = set()
+
+        def visit(node: str, path: tuple[str, ...]) -> None:
+            if node in path:
+                raise ValueError(f"indicator sources form a cycle at {path[0]}")
+            if node in done:
+                return
+            for nxt in self._inputs(node):
+                visit(nxt, (*path, node))
+            done.add(node)
+
         for start in self.indicators:
-            seen, node = {start}, self.indicators[start].source
-            while node in self.indicators and self.indicators[node].kind != "atr":
-                if node in seen:
-                    raise ValueError(f"indicator sources form a cycle at {start}")
-                seen.add(node)
-                node = self.indicators[node].source
+            visit(start, ())
+
+    def _v2_rules(self, names: set[str]) -> None:
+        decision = DECISION_MINUTES.get(self.timeframe)
+        for name, ind in self.indicators.items():
+            if ind.timeframe is not None and (
+                decision is None or HTF_MINUTES[ind.timeframe] <= decision
+            ):
+                raise ValueError(
+                    f"indicator {name}: timeframe {ind.timeframe} must be higher than the decision "
+                    f"timeframe (M5 or M15), not {self.timeframe}"
+                )
+            for ref in self._inputs(name):
+                if self.indicators[ref].timeframe is not None and ind.kind != "diff":
+                    raise ValueError(
+                        f"indicator {name}: only a diff may read the higher-timeframe indicator {ref}"
+                    )
+        ex = self.exits
+        if ex.take_profit_atr is not None and ex.take_profit_r is not None:
+            raise ValueError("exits: take_profit_atr or take_profit_r, not both")
+        if all(x is None for x in (ex.take_profit_atr, ex.take_profit_r, ex.max_bars, ex.at_time)):
+            raise ValueError(f"{FORMAT_V2} exits need a target, max_bars or at_time")
+        refs: list[str] = []
+        if ex.stop_level is not None:
+            for entry in self.entries:
+                level = getattr(ex.stop_level, entry.side)
+                if level is None:
+                    raise ValueError(f"exits.stop_level names no level for the {entry.side} entry")
+                refs.append(level)
+        if ex.max_stop_distance is not None:
+            if ex.max_stop_distance.factor <= 0:
+                raise ValueError("exits.max_stop_distance: factor > 0")
+            refs.append(ex.max_stop_distance.of)
+        unknown = sorted({r for r in refs if r not in names})
+        if unknown:
+            raise ValueError(f"unknown references: {unknown}")
+        for entry in self.entries:
+            if entry.once_per is not None:
+                target = self.indicators.get(entry.once_per)
+                if target is None or target.kind not in SINCE_KINDS:
+                    raise ValueError(
+                        f"entries.once_per must name a {' or '.join(SINCE_KINDS)} indicator"
+                    )
+
+    # ------------------------------------------------------------------ techi-strategy/2 features
+    def v2_features(self) -> list[str]:
+        """Every ``techi-strategy/2`` element this version uses (sorted, unique; empty = v1 grammar).
+        An engine must refuse a version that uses an element it does not implement."""
+        out: set[str] = set()
+        for name, ind in self.indicators.items():
+            out.update(f"indicators.{name}: {f}" for f in ind.v2_fields())
+        out.update(self.exits.v2_fields())
+        out.update(f"entries.{e.side}.once_per" for e in self.entries if e.once_per is not None)
+        if self.filters is not None and self.filters.time_window is not None:
+            out.add("filters.time_window")
+        return sorted(out)
+
+    def requires_session_clock(self) -> bool:
+        """True iff a session, time-of-day or server-day primitive is used: the run then needs the
+        dataset's verified time-zone rule (D-SF-9); a session-anchored run refuses without one."""
+        return (
+            any(ind.kind in CLOCK_KINDS for ind in self.indicators.values())
+            or self.exits.at_time is not None
+            or (self.filters is not None and self.filters.time_window is not None)
+        )
 
     # ------------------------------------------------------------------ identity and readiness
     def canonical(self) -> str:

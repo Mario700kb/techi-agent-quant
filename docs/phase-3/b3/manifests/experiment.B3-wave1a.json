@@ -1,0 +1,12 @@
+{
+  "format": "techi-experiment/1",
+  "title": "B3 wave 1a: D screen H5 volatility expansion",
+  "purpose": "development",
+  "profile": "RESEARCH",
+  "hypotheses": [],
+  "trials": [],
+  "selection_informed_by": [
+    "xauusd-factory-is"
+  ],
+  "note": "PROPOSED, not registered, not executed (B3 wave 1, research-only, every variant unqualified).\nHypothesis keys (h-NNNN) are added at registration: the registry assigns them after the strategy versions are registered and the hypotheses created (INTEGRATION section 2).\nPlanned trials, appended only once accepted evidence exists (no trial exists yet):\n- SF-XAU-B3-H5-VEX v0.1 e51f3c25df3d1cce298841a297aa2049076b346847a61452821ad48146dc2960: independent_hypothesis\n- SF-XAU-B3-H5-VEX-V1 v0.1 619133a2a7bf66279bae2becd45d7915f621949972ba261838f5790568646b76: variant (parent: the primary's trial)\n- validator reproductions: technical_rerun (same strategy, config and dataset; not counted).\nSpan: D xauusd-factory-is (2024-01-01 to 2025-09-25T09:40 UTC) only; xauusd-histdata-d (2018-2021, reserved) only for a later robustness run, never pooled; C only as a veto; H never.\nGates: HYPOTHESES section 5 A-D1..A-D7 at C2*/C3*; a D pass is a research statement, never support for qualification. Counted D trials: 2 (portfolio budget 12, or the B4 cap)."
+}

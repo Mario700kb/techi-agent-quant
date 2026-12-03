@@ -1,0 +1,20 @@
+{
+  "format": "techi-hypothesis/1",
+  "title": "After volatility compression, an M15 close beyond the 4-hour range starts an expansion that carries (XAUUSD)",
+  "family": "volatility_expansion/compression_breakout",
+  "mechanism": "Volatility clusters and mean-reverts: periods of unusually low realised range relative to the daily norm are followed by expansion. Orders accumulate at the edges of a compressed range; the first decisive close outside it resolves the direction and triggers them. The stylized fact (volatility clustering) is well established externally; the direction-resolution step is the testable claim, not verified on XAUUSD in TECHI data.",
+  "prediction": {
+    "metric": "r.mean",
+    "direction": "at_least",
+    "size": 0.1
+  },
+  "falsification": "Rejected if, on the D span with costs C2*, r.mean < +0.10 R net, or r.mean <= 0 at C3*, or summary.win_rate < 0.36 with the fixed 2 R target, or if any A-D gate fails.",
+  "applies_to": [
+    "619133a2a7bf66279bae2becd45d7915f621949972ba261838f5790568646b76",
+    "e51f3c25df3d1cce298841a297aa2049076b346847a61452821ad48146dc2960"
+  ],
+  "source": "external_research",
+  "evidence_refs": [],
+  "qualification": "a hypothesis is never a qualification, promotion, PAPER or DEMO permission",
+  "status": "proposed"
+}

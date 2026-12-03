@@ -1,0 +1,20 @@
+{
+  "format": "techi-hypothesis/1",
+  "title": "London-to-New-York session momentum persists into the New York afternoon (XAUUSD)",
+  "family": "trend_continuation/session_momentum",
+  "mechanism": "Information priced during the European session (London price discovery, LBMA auctions) is absorbed gradually; US participants who arrive later (COMEX, ETF and macro hedging flows) trade in the direction of the morning move, so a large London-open-to-11:00-NY move tends to continue until the New York afternoon. External idea (intraday time-series momentum literature), not verified on XAUUSD in TECHI data. One decision per day, wide stop, time exit: cost share is low by construction.",
+  "prediction": {
+    "metric": "r.mean",
+    "direction": "at_least",
+    "size": 0.1
+  },
+  "falsification": "Rejected if, on the D span with the pre-declared rule and costs C2*, r.mean < +0.10 R net or summary.win_rate < 0.50 or r.mean <= 0 at C3*, or if the D screen fails any A-D gate; a later V look failing G1-G5 rejects it for qualification.",
+  "applies_to": [
+    "58b184e50f8c758de52e8e8a037c01eff307f2f9735c1057c1da9f181f517666",
+    "c167db659dc4700be9f2cdd5b19fcd78a2a51a4d05629fd64e60cde9845807a2"
+  ],
+  "source": "external_research",
+  "evidence_refs": [],
+  "qualification": "a hypothesis is never a qualification, promotion, PAPER or DEMO permission",
+  "status": "proposed"
+}

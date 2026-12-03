@@ -1,0 +1,20 @@
+{
+  "format": "techi-hypothesis/1",
+  "title": "Structural pullbacks (real depth, higher low) in an H1-aligned trend resume the trend (XAUUSD)",
+  "family": "pullback_continuation/structural",
+  "mechanism": "Inside an established intraday trend, counter-moves driven by profit taking and liquidity provision are temporary. Entering after a retracement of real depth that keeps a higher low buys at a better price than chasing and gives a structural invalidation point. Successor of S02, whose EMA-touch rule had no depth or structure requirement (25 of 91 July trades never reached +0.25 R; exposed C data, hypothesis-generating only).",
+  "prediction": {
+    "metric": "r.mean",
+    "direction": "at_least",
+    "size": 0.1
+  },
+  "falsification": "Rejected if, on the D span with costs C2*, r.mean < +0.10 R net, or r.mean <= 0 at C3*, or summary.win_rate < 0.36 with the fixed 2 R target, or if any A-D gate fails.",
+  "applies_to": [
+    "33d745c2bcb4eb1c42ee5a58324d5dc5ae21c3a32cdd1eeafeda8db954ff1b9a",
+    "ca9e298e2cac7f62986c152d7ceb9e29eac54c169ef242089db85038b979dc29"
+  ],
+  "source": "mt5_research",
+  "evidence_refs": [],
+  "qualification": "a hypothesis is never a qualification, promotion, PAPER or DEMO permission",
+  "status": "proposed"
+}
