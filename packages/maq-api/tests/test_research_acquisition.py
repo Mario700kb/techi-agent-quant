@@ -186,7 +186,10 @@ def test_the_run_limit_storage_limits_and_duplicates(tmp_path: Path) -> None:
 def test_quality_counts_duplicates_and_refuses_out_of_order_ticks() -> None:
     hd = src.HistData()
     start, end = hd.window(2018, 1)
-    assert start == datetime(2018, 1, 1, 5, tzinfo=UTC)  # the source file's own (fixed EST) month
+    assert start == datetime(
+        2018, 1, 1, 5, tzinfo=UTC
+    )  # the source file's own month (New York, winter)
+    assert hd.window(2019, 4)[0] == datetime(2019, 4, 1, 4, tzinfo=UTC)  # UTC-4 in EU summer time
     q, bars = tk.assess(hd.ticks(histdata_zip(2018, 1, dup=True)), start=start, end=end, point=0.01)
     assert q["exact_duplicates"] == 1 and q["ok"] is False and q["derivable"] and bars
     q2, bars2 = tk.assess(
@@ -210,7 +213,7 @@ def test_derived_bars_go_through_the_register_but_never_the_runner(tmp_path: Pat
         and m["derived_from"]["source_sha256"] == st["original"]["sha256"]
     )
     assert (
-        m["time"]["status"] == "SOURCE_DECLARED_UNVERIFIED"
+        m["time"]["status"] == "RULE_NORMALIZED_UNCONFIRMED"
         and m["classification"]["proposed_class"] == "U"
     )
     assert "not representative of IC Markets" in m["prices"]["execution_costs"]
@@ -226,6 +229,150 @@ def test_derived_bars_go_through_the_register_but_never_the_runner(tmp_path: Pat
     with pytest.raises(mt5_export.ExportError):
         mt5_export.parse(data.replace(b"# source_kind=third_party\n", b"# source_kind=third_party\n# account_kind=demo\n"),
                          formats=(mt5_export.FORMAT_THIRD_PARTY,))  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- clock rule (techi-histdata-clock/1)
+def zip_rows(year: int, month: int, rows: list[str]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(f"DAT_ASCII_XAUUSD_T_{year}{month:02d}.csv", "\n".join(rows) + "\n")
+    return buf.getvalue()
+
+
+def row(t: datetime, bid: float, spread: float = 0.3) -> str:
+    return f"{t:%Y%m%d %H%M%S}{t.microsecond // 1000:03d},{bid:.6f},{bid + spread:.6f},0"
+
+
+@pytest.mark.parametrize(("local", "utc", "status", "segment"), [
+    (datetime(2018, 1, 15, 12), datetime(2018, 1, 15, 17), "ok", "new_york"),
+    (datetime(2018, 3, 15, 12), datetime(2018, 3, 15, 16), "ok", "new_york"),  # US-only summer week: EDT
+    (datetime(2018, 7, 10, 12), datetime(2018, 7, 10, 16), "ok", "new_york"),
+    (datetime(2018, 3, 11, 2, 30), None, "nonexistent", "new_york"),
+    (datetime(2018, 11, 4, 1, 30), None, "ambiguous", "new_york"),
+    (datetime(2019, 3, 15, 12), datetime(2019, 3, 15, 17), "ok", "est_eu"),  # US-only week: still UTC-5
+    (datetime(2019, 7, 10, 12), datetime(2019, 7, 10, 16), "ok", "est_eu"),
+    (datetime(2019, 11, 1, 8, 30), datetime(2019, 11, 1, 13, 30), "ok", "est_eu"),  # NFP at 07:30 source = 08:30 NY
+    (datetime(2019, 3, 30, 20, 30), None, "nonexistent", "est_eu"),  # EU switch: market closed
+    (datetime(2019, 10, 26, 20, 30), None, "ambiguous", "est_eu"),
+])  # fmt: skip
+def test_clock_rule_converts_from_evidence_and_flags_impossible_times(
+    local: datetime, utc: datetime | None, status: str, segment: str
+) -> None:
+    from maq_api.research.acquisition import clock
+
+    got, st, seg = clock.to_utc(local)
+    assert (got, st, seg) == ((utc.replace(tzinfo=UTC) if utc else None), status, segment)
+
+
+def test_exact_duplicate_hour_is_marked_and_kept_out_of_bars_only() -> None:
+    """The October pattern: 17:00..19:59:59 source, then the 19:00 hour again, identical, then 20:00 onwards."""
+    hd = src.HistData()
+    base = datetime(2019, 10, 27, 17, 0)
+    first = [
+        row(base + timedelta(seconds=30 * i), 1500 + i / 100) for i in range(360)
+    ]  # 17:00..19:59:30
+    copy = first[240:]  # the 19:00 hour, field for field
+    later = [
+        row(datetime(2019, 10, 27, 20, 0) + timedelta(seconds=30 * i), 1510 + i / 100)
+        for i in range(10)
+    ]
+    data = zip_rows(2019, 10, first + copy + later)
+    ticks = list(hd.ticks(data))
+    dup = [t for t in ticks if t.status == "duplicate_block"]
+    assert (
+        len(dup) == 120
+        and dup[0].row == 361
+        and dup[0].duplicate_of == 241
+        and dup[-1].duplicate_of == 360
+    )
+    assert [t.row for t in ticks] == list(range(1, 491))  # original order, nothing dropped
+    start, end = hd.window(2019, 10)
+    q, bars = tk.assess(iter(ticks), start=start, end=end, point=0.01)
+    assert (
+        q["derivable"]
+        and q["non_increasing"] == 0
+        and q["timestamps"]["duplicate_block_rows"] == 120
+    )
+    ex = q["timestamps"]["exceptions"][0]
+    assert (
+        ex["first_row"],
+        ex["last_row"],
+        ex["duplicate_of_first_row"],
+        ex["duplicate_of_last_row"],
+    ) == (361, 480, 241, 360)
+    assert sum(b.ticks for b in bars) == 370  # the copy is not counted twice
+    assert bars[0].minute == datetime(
+        2019, 10, 27, 22, 0, tzinfo=UTC
+    )  # 17:00 source, UTC-5 after the EU switch
+
+
+def test_inexact_copy_or_impossible_time_quarantines_the_partition() -> None:
+    hd = src.HistData()
+    base = datetime(2019, 10, 27, 17, 0)
+    first = [row(base + timedelta(seconds=30 * i), 1500 + i / 100) for i in range(360)]
+    altered = first[240:]
+    altered[5] = row(
+        base + timedelta(seconds=30 * 245), 1499.0
+    )  # one price differs: not an exact copy
+    start, end = hd.window(2019, 10)
+    q, bars = tk.assess(
+        hd.ticks(zip_rows(2019, 10, first + altered)), start=start, end=end, point=0.01
+    )
+    assert q["timestamps"]["quarantined"] and q["derivable"] is False and bars == []
+    assert q["timestamps"]["status"]["out_of_order"] >= 1
+    impossible = [row(datetime(2019, 10, 26, 20, 30), 1500.0), *first]
+    q2, _ = tk.assess(hd.ticks(zip_rows(2019, 10, impossible)), start=start, end=end, point=0.01)
+    assert q2["timestamps"]["status"]["ambiguous"] == 1 and q2["derivable"] is False
+
+
+def test_intraday_outages_make_a_partition_incomplete_but_not_the_daily_break() -> None:
+    hd = src.HistData()
+    rows_ = []
+    for day in range(
+        2, 6
+    ):  # Tue..Fri 2023-05-02..05: ticks 00:00-16:59 and 18:00-23:59 (break kept)
+        for minute in [m for m in range(0, 24 * 60, 5) if not 17 * 60 <= m < 18 * 60]:
+            rows_.append(row(datetime(2023, 5, day) + timedelta(minutes=minute), 2000.0))
+    start, end = hd.window(2023, 5)
+    complete, _ = tk.assess(hd.ticks(zip_rows(2023, 5, rows_)), start=start, end=end, point=0.01)
+    assert (
+        complete["coverage"]["status"] == "complete" and complete["coverage"]["outage_hours"] == 0
+    )
+    holed = [r for r in rows_ if not ("0600" <= r[9:13] < "1500")]  # 9 h missing each day
+    q, _ = tk.assess(hd.ticks(zip_rows(2023, 5, holed)), start=start, end=end, point=0.01)
+    assert q["coverage"]["status"] == "incomplete" and q["ok"] is False and q["derivable"]
+
+
+def test_reverify_rederives_from_stored_originals_and_archives_the_old_manifest(
+    tmp_path: Path,
+) -> None:
+    run(tmp_path, FakeHistData({"201807": histdata_zip(2018, 7)}), "2018-07", "2018-07")
+    store = dl.Store(tmp_path)
+    st = store.state("histdata", "XAUUSD", "2018-07")
+    st["derived"]["clock_rule"] = "older-rule"  # as if derived under a superseded rule
+    store.save(st)
+    fake = FakeHistData({})
+    out = dl.reverify(dl.plan("histdata", "XAUUSD", "2018-07", "2018-07"), store)
+    assert out["results"][0]["state"] == "verified" and fake.calls == []
+    folder = tmp_path / "histdata" / "XAUUSD" / "2018-07"
+    assert list((folder / "history").glob("partition-*.json"))
+    st = store.state("histdata", "XAUUSD", "2018-07")
+    assert st["derived"]["clock_rule"] == "techi-histdata-clock/1"
+    data = (folder / "derived" / st["derived"]["filename"]).read_bytes()
+    assert (
+        b"# time_basis=utc_rule_normalized" in data
+        and b"# clock_rule=techi-histdata-clock/1" in data
+    )
+    assert (
+        b"2018.07.02 07:00:00" in data
+    )  # 03:00 EDT source = 07:00 UTC (the old fixed-EST rule said 08:00)
+    stale = store.state("histdata", "XAUUSD", "2018-07")
+    stale["derived"]["clock_rule"] = "older-rule"
+    store.save(stale)
+    again = run(
+        tmp_path, fake, "2018-07", "2018-07"
+    )  # a stale rule is re-derived, never downloaded again
+    assert again["results"][0].get("resumed") and fake.calls == []
 
 
 # ---------------------------------------------------------------------------- cost guards (OD-33) and the API

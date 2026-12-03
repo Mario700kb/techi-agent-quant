@@ -35,6 +35,9 @@ FORMATS = (FORMAT, FORMAT_NATIVE)
 #: DEMO-account export: no account kind, no indicator columns, times in UTC as the SOURCE declares them. Accepted
 #: only where a caller names it (the A6 dataset register); the research engine runner stays format 1 only.
 FORMAT_THIRD_PARTY = "techi-thirdparty-bars/1"
+#: utc_source_declared: converted from the source's declared clock (A6 sample, superseded); utc_rule_normalized:
+#: converted by a versioned, evidence-derived clock rule (``clock_rule`` header)
+THIRD_PARTY_TIME_BASES = ("utc_source_declared", "utc_rule_normalized")
 THIRD_PARTY_REQUIRED = ("source", "source_kind", "source_sha256", "symbol", "timeframe", "digits", "point",
                         "time_basis", "timezone_derivation", "price_basis", "first_bar", "last_bar", "rows",
                         "requested_from", "requested_to", "exporter")  # fmt: skip
@@ -134,11 +137,14 @@ def parse(data: bytes, *, formats: tuple[str, ...] = (FORMAT,)) -> Export:
             raise ExportError("third-party bars never claim an account kind")
         if (
             meta.get("source_kind") != "third_party"
-            or meta.get("time_basis") != "utc_source_declared"
+            or meta.get("time_basis") not in THIRD_PARTY_TIME_BASES
         ):
             raise ExportError(
-                "third-party bars: source_kind=third_party and time_basis=utc_source_declared"
+                "third-party bars: source_kind=third_party and time_basis in "
+                + "/".join(THIRD_PARTY_TIME_BASES)
             )
+        if meta["time_basis"] == "utc_rule_normalized" and not meta.get("clock_rule"):
+            raise ExportError("utc_rule_normalized bars must name their clock_rule")
     elif meta.get("account_kind") != "demo":
         raise ExportError("the export must come from a DEMO account")
     if meta.get("timeframe") not in TIMEFRAME_MINUTES:
@@ -260,6 +266,12 @@ def timezone_meta(export: Export) -> dict[str, Any]:
     """What the export tells about time: only the offset at the export. The historical rule is
     never assumed (no GMT+2/GMT+3 guess): it stays TIMEZONE_UNVERIFIED until D-SF-9 evidence."""
     m = export.meta
+    if m.get("time_basis") == "utc_rule_normalized":
+        return {"status": "RULE_NORMALIZED_UNCONFIRMED", "time_basis": m.get("time_basis"),
+                "clock_rule": m.get("clock_rule"), "timezone_derivation": m.get("timezone_derivation"),
+                "excluded_duplicate_rows": m.get("excluded_duplicate_rows"),
+                "note": "bar times are UTC as converted by a versioned, evidence-derived clock rule; until the operator "
+                        "confirms the rule (fixed_utc) no UTC window is claimed"}  # fmt: skip
     if m.get("time_basis") == "utc_source_declared":
         return {"status": "SOURCE_DECLARED_UNVERIFIED", "time_basis": m.get("time_basis"),
                 "timezone_derivation": m.get("timezone_derivation"),

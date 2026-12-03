@@ -1124,7 +1124,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-11 | P1 | Single-operator approval policy (OD-P1 / OD-P4) | — | OPEN |
 | OD-12 | P1 | 0.25 % default for AI-signal PAPER | OD-10 | OPEN |
 | OD-13 | P1 | Rollback baseline replacing "F17 final safe point" | — | OPEN |
-| OD-14 | P0 | R6.4.1 and W9–W13 | — | OPEN |
+| OD-14 | P0 | R6.4.1 and W9–W13 | A (F-3 Fix A + F-4 + F-2, OFF by default) | DECIDED 2026-12-03 |
 | OD-15 | P0 | W8 native artefacts | — | OPEN |
 | OD-16 | P1 | QA-01: G3 and drawdown latch semantics | — | **DECIDED 2026-12-02** (B: RESEARCH record-only latch, uncapped by declaration; DEPLOYMENT_PARITY keeps the live latch, every limit and G3 unchanged) |
 | OD-17 | P1 | QA-03: trial count binding G4 | — | **DECIDED 2026-12-02** (A: combined program N_raw binding, never reset; family N and N_eff reported) |
@@ -1368,7 +1368,20 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Depends on:** none.
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A1-D04, OD-A6-9, OD-A6-10).
 - **Context (2026-11-28):** W8 (`work/v0350-ea-accept/r63/w8/R6_3_W8_FINAL_RESEARCH_ACCEPTANCE.md` §7) lists R6.4.1 as **GO (Lead recommendation)** with the status "STOPPED. Awaiting operator approval". That is not an operator approval. See also the W8 block below.
-- **Status: OPEN.** No written operator decision recorded.
+- **Decision (operator, 2026-12-03, written): OPTION A — F-3 + F-4 + F-2.**
+  - **F-3: Fix A.** Reset `exec_failures` only after a qualifying fill within the existing permitted deviation.
+    The existing absolute-slippage specification is preserved; adverse-only semantics are NOT implemented.
+    Regression coverage: consecutive excessive-slippage fills, valid reset, execution shutdown thresholds.
+  - **F-4.** Correct `trades_today`, `last_entry_utc` and `last_setup_key` accounting on the D-3 lifecycle path.
+    Verify cooldown, duplicate-setup prevention, restart persistence and idempotent accounting; no double count of
+    entries or closes.
+  - **F-2.** Commission-aware research equity, risk limits and position sizing; default OFF; the July regression
+    baseline is preserved; USD 7/lot round trip is a MODELED cost until the applicable broker schedule is verified;
+    production risk settings unchanged.
+  - **Branch:** work directly on `techi/development` of `techi-gold-bot`; no task branch, PR or GitHub Actions.
+  - **Scope limits:** no EA installation or activation, no broker writes, trading locks preserved; W9–W13 are NOT
+    authorised by this decision (N-03 at W12 keeps its own approval).
+- **Status: DECIDED 2026-12-03** (implementation: Program B phase B1).
 
 <a id="od-15"></a>
 ### OD-15 · [P0] Supply the W8 native artefacts (MT5 report, Journal, Settings) for S01/S02?
@@ -1739,7 +1752,7 @@ approval"). The "GO" values in its §7 are **Lead recommendations**, not operato
 |---|---|---|---|---|
 | QA-01 (High) | Research-mode drawdown-latch semantics and the G3 definition. The proposed G3 (DD < 3 %) plus the live 3 % latch is close to unreachable over two years (W8 §6) | Latch "record only" in research; G3 in R or per rolling window; must be decided before any R6.5 pre-registration | OD-16 | OPEN |
 | QA-03 / D-R65-1 (Medium) | Which trial count N binds the DSR (G4)? N must not restart at 2; earlier R6 runs count; "N is never reset" (program N = 270) | Combined program N_raw binding; family N and N_eff reported | OD-17 | OPEN |
-| R6.4.1 approval | Implement R6.4.1 (fix F-3 and F-4; F-2 commission-aware research limits optional), tests, lab compile, package | GO for local implementation (W8 §7, §8 step 1: "Your approval") | OD-14 | OPEN |
+| R6.4.1 approval | Implement R6.4.1 (fix F-3 and F-4; F-2 commission-aware research limits optional), tests, lab compile, package | GO for local implementation (W8 §7, §8 step 1: "Your approval") | OD-14 | DECIDED 2026-12-03: A (F-3 Fix A, F-4, F-2 OFF by default) |
 | W9–W13 | Windows acceptance runs with R6.4.1 (N-03 at W12 needs its own approval) | CONDITIONAL GO after R6.4.1 passes tests and QA | OD-14 | OPEN |
 | W8 native artefacts | Supply the MT5 report, Journal and Settings for S01 and S02 | GO (operator action) | OD-15 | OPEN |
 | W15 | A bounded autonomous DEMO execution campaign (S01 or S02, 3 trades) | **NO-GO** until W9–W13 PASS and an explicit approval; then an execution test only | — | OPEN (NO-GO recommended) |

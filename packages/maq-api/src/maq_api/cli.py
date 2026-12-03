@@ -116,6 +116,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--limit", type=int, default=1, help="acquire --execute: partitions fetched in this run"
     )
     rdata.add_argument("--max-store-gb", type=float, default=5.0, help="acquire: store size limit")
+    rdata.add_argument(
+        "--reverify",
+        action="store_true",
+        help="acquire: re-derive quality and bars from the stored originals (no network)",
+    )
     rdata.add_argument("--min-free-gb", type=float, default=15.0, help="acquire: free disk kept")
     rdata.add_argument("--source", default="operator export", help="where the file comes from")
     rdata.add_argument(
@@ -1250,6 +1255,9 @@ def _research_acquire(args: argparse.Namespace) -> int:
     try:
         plan = dl.plan(args.feed, args.symbol, args.month_from, args.month_to)
         store = dl.Store(store_dir.resolve())
+        if args.reverify:  # offline: the stored originals only
+            print(json.dumps(dl.reverify(plan, store), indent=2, default=str))
+            return 0
         if not args.execute:
             print(json.dumps({"dry_run": True, "source": plan.source, "symbol": plan.symbol,
                               "partitions": plan.partitions, "limit_per_run": args.limit,

@@ -30,6 +30,7 @@ from typing import Any, Final
 
 from maq_api.research.jobs import PROTECTED_FROM
 
+from . import clock
 from . import sources as src
 from . import ticks as tk
 
@@ -187,25 +188,84 @@ def verify(store: Store, st: dict[str, Any], reader: Any) -> dict[str, Any]:
         **reader.csv_info(original),
         "status_report": (reader.status_report(original) or "")[:4000],
     }
-    st["derived"] = None
-    if bars:
-        data = tk.bar_file(bars, source=st["source"], source_sha256=st["original"]["sha256"],
-                           partition=st["partition"], symbol=st["symbol"], clock=reader.clock, point=float(spec["point"]),
-                           digits=int(spec["digits"]), spread_varies=bool(quality["spread_points"]["varies"]),
-                           start=start, end=end)  # fmt: skip
-        name = f"{st['symbol']}_M1_{st['partition']}_{st['source']}.csv"
-        path = folder / "derived" / name
-        if (
-            path.exists()
-        ):  # derived files are reproducible: an identical one is kept, a different one replaced
+    name = f"{st['symbol']}_M1_{st['partition']}_{st['source']}.csv"
+    path = folder / "derived" / name
+    if path.exists():  # a superseded derived file is archived, never silently replaced
+        old = hashlib.sha256(path.read_bytes()).hexdigest()
+        keep = folder / "history" / f"{old[:16]}_{name}"
+        keep.parent.mkdir(parents=True, exist_ok=True)
+        if not keep.exists():
+            os.replace(path, keep)
+        else:
             path.chmod(0o640)
             path.unlink()
+    st["derived"] = None
+    if bars:
+        segs = quality["timestamps"]["segments"]
+        derivation = "; ".join(d for _, key, d in clock.SEGMENTS if key in segs) or "none"
+        data = tk.bar_file(bars, source=st["source"], source_sha256=st["original"]["sha256"],
+                           partition=st["partition"], symbol=st["symbol"], clock_rule=reader.clock,
+                           derivation=derivation, excluded=quality["timestamps"]["duplicate_block_rows"],
+                           point=float(spec["point"]), digits=int(spec["digits"]),
+                           spread_varies=bool(quality["spread_points"]["varies"]), start=start, end=end)  # fmt: skip
         digest = store.write_once(path, data)
         st["derived"] = {"filename": name, "sha256": digest, "bytes": len(data), "rows": len(bars),
-                         "format": "techi-thirdparty-bars/1"}  # fmt: skip
-    st["state"] = "verified" if quality["derivable"] else "quality_failed"
+                         "format": "techi-thirdparty-bars/1", "clock_rule": reader.clock}  # fmt: skip
+    st["state"] = ("quarantined" if quality["timestamps"]["quarantined"]
+                   else "verified" if quality["derivable"] else "quality_failed")  # fmt: skip
     st["verified_at"] = datetime.now(UTC).isoformat()
     return st
+
+
+def reverify(p: Plan, store: Store) -> dict[str, Any]:
+    """Re-run quality, timestamp normalization and bars for every stored original of the plan: NO network, no
+    download. The previous manifest and derived file are archived under ``history/`` (never silently replaced)."""
+    reader = src.reader(p.source)
+    results: list[dict[str, Any]] = []
+    for partition in p.partitions:
+        st = store.state(p.source, p.symbol, partition)
+        folder = store.dir(p.source, p.symbol, partition)
+        if (
+            not st.get("original")
+            or not (folder / "original" / st["original"]["filename"]).is_file()
+        ):
+            results.append(
+                {"partition": partition, "state": st["state"], "skipped": "no stored original"}
+            )
+            continue
+        manifest = folder / "partition.json"
+        if manifest.is_file():
+            raw = manifest.read_bytes()
+            keep = folder / "history" / f"partition-{hashlib.sha256(raw).hexdigest()[:16]}.json"
+            keep.parent.mkdir(parents=True, exist_ok=True)
+            if not keep.exists():
+                keep.write_bytes(raw)
+        before = st["state"]
+        try:
+            verify(store, st, reader)
+            st.pop("error", None)
+        except src.SourceError as error:
+            st["state"], st["error"] = (
+                "quality_failed",
+                {"code": error.code, "detail": str(error)[:300]},
+            )
+        store.save(st)
+        store.event(st, action="reverify", clock_rule=reader.clock, before=before, result=st["state"],
+                    derived=(st.get("derived") or {}).get("sha256"))  # fmt: skip
+        q = st.get("quality") or {}
+        results.append({"partition": partition, "before": before, "state": st["state"], "issues": q.get("issues"),
+                        "duplicate_block_rows": (q.get("timestamps") or {}).get("duplicate_block_rows"),
+                        "outage_hours": (q.get("coverage") or {}).get("outage_hours"),
+                        "derived_sha256": (st.get("derived") or {}).get("sha256")})  # fmt: skip
+    return {
+        "source": p.source,
+        "symbol": p.symbol,
+        "clock_rule": reader.clock,
+        "results": results,
+        "states": {
+            k: sum(1 for r in results if r["state"] == k) for k in {r["state"] for r in results}
+        },
+    }
 
 
 def run(
@@ -226,6 +286,8 @@ def run(
         if (
             st["state"] == "verified"
             and (folder / "original" / st["original"]["filename"]).is_file()
+            and (st.get("derived") or {}).get("clock_rule")
+            == reader.clock  # else: re-derived below
         ):
             done.append({"partition": partition, "state": "verified", "skipped": True})
             continue

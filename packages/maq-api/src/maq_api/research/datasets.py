@@ -195,12 +195,16 @@ def build(data: bytes, *, source: str, provenance: str, timezone_rule: str | Non
     ):
         raise DatasetRefused(
             "unknown_timezone_rule",
-            "third-party bars are already UTC: only fixed_utc confirms the source declaration",
+            "third-party bars are already UTC: only fixed_utc confirms their clock rule or declaration",
         )
     q = mt5_export.quality(export)
     utc = _utc_window(export, timezone_rule)
     if export.format == mt5_export.FORMAT_THIRD_PARTY and timezone_rule is None:
-        utc["status"] = "SOURCE_DECLARED_UNVERIFIED"
+        utc["status"] = (
+            "RULE_NORMALIZED_UNCONFIRMED"
+            if export.meta.get("time_basis") == "utc_rule_normalized"
+            else "SOURCE_DECLARED_UNVERIFIED"
+        )
     first = spans._aware(utc["first_utc"]) if utc["first_utc"] else None
     last = spans._aware(utc["last_utc"]) if utc["last_utc"] else None
     if last is not None and last >= PROTECTED_FROM:
