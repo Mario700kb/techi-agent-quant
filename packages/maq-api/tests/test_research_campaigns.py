@@ -274,8 +274,11 @@ def test_failed_gates_give_no_qualified_candidate_and_ai_never_overrides(client:
 
 
 def test_the_production_generator_is_unavailable_until_released(
-    client: TestClient, lab: dict[str, Any]
+    client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from maq_api.factory import research_lab
+
+    monkeypatch.setattr(research_lab, "PAID_GENERATION_FROM_UI", False)
     ok, why = campaigns.generation_status()
     assert ok is False and "PAID_GENERATION_FROM_UI" in why
     # a generate campaign needs a generator-ready template (none here)
@@ -457,7 +460,11 @@ def test_exploratory_paper_is_unreleased_virtual_and_never_an_order(client: Test
     assert state["state"]["learning_eligible"] is False and state["state"]["closed_trades"]
 
 
-def test_campaign_routes_and_the_b3_preset(client: TestClient, lab: dict[str, Any]) -> None:
+def test_campaign_routes_and_the_b3_preset(client: TestClient, lab: dict[str, Any],
+                                          monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    from maq_api.factory import research_lab
+
+    monkeypatch.setattr(research_lab, "PAID_GENERATION_FROM_UI", False)
     body = client.get("/api/v1/research/campaigns").json()
     assert (
         body["generation"]["available"] is False

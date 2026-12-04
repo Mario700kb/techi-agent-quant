@@ -176,7 +176,7 @@ def test_the_previewed_bytes_are_the_request_generate_sends_after_creation(
         out["request_sha256"] == pv["request_sha256"]
         and out["preregistration_sha256"] == pv["preregistration_sha256"]
     )
-    assert out["paid_generation"] == {"from_ui": False,
+    assert out["paid_generation"] == {"from_ui": research_lab.PAID_GENERATION_FROM_UI,
                                       "host_command": "maq-api factory generate --campaign lab-1 --confirm-paid-call"}  # fmt: skip
     with _db(client).session() as s:
         assert (
@@ -268,10 +268,8 @@ def test_creation_needs_reauth_and_the_exact_budget_approval(
 def test_the_ui_cannot_trigger_a_paid_call(
     make_client: Callable[..., TestClient], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert (
-        research_lab.PAID_GENERATION_FROM_UI is False
-        and research_lab.SCHEDULED_RESEARCH_RELEASED is False
-    )
+    # PAID_GENERATION_FROM_UI is released (research campaigns only); the laboratory itself still never calls a provider
+    assert research_lab.SCHEDULED_RESEARCH_RELEASED is False
     import anthropic
 
     def refuse(*_a: Any, **_k: Any) -> Any:
@@ -321,7 +319,7 @@ def test_scheduled_research_exists_disabled_and_cannot_run(
     lab = client.get("/api/v1/factory/lab").json()
     sched = lab["scheduled_research"]
     assert sched["enabled"] is False and sched["released"] is False and sched["can_run"] is False
-    assert lab["paid_generation"]["from_ui"] is False
+    assert lab["paid_generation"]["from_ui"] is research_lab.PAID_GENERATION_FROM_UI  # reports the constant
     assert [m["id"] for m in lab["models"]] == [
         "claude-opus-5-5",
         "claude-fable-5-2",

@@ -11,9 +11,10 @@ bounded form, preview its exact first request, and create it with reauth + an ex
   host command's ``--approve-budget-usd``; the laboratory asks for it on every creation), then the first request
   is rendered again and must equal the approved ``request_sha256`` and the stored ``preregistration_sha256``
   must equal the previewed one; otherwise the caller rolls the whole transaction back (nothing recorded).
-* PAID GENERATION IS NEVER STARTED HERE. ``PAID_GENERATION_FROM_UI`` is a code constant False: there is no route,
-  function or flag that makes a provider call from the web; paid calls stay the host command
-  ``maq-api factory generate --campaign NAME --confirm-paid-call``.
+* PAID GENERATION IS NEVER STARTED HERE: no laboratory route, function or flag makes a provider call. Paid calls are
+  the host command ``maq-api factory generate --campaign NAME --confirm-paid-call`` and, since the operator released
+  ``PAID_GENERATION_FROM_UI`` (2026-12-04, v03.9.4-rc2), the api AI loop answering a RUNNING research campaign's
+  queued requests (``research.campaigns.ai_step``) behind every paid-call gate and the campaign's reserved budget.
 * Scheduled research exists as a setting only: ``SCHEDULED_RESEARCH_RELEASED`` is False, the setting defaults
   to disabled and nothing in this release can run it.
 """
@@ -37,8 +38,9 @@ from maq_api.factory import research_models as rm
 
 LAB_FORMAT = "techi-research-lab/1"
 LAB_GENERATOR = generator.GENERATOR_VERSION_V5
-# Never True in this release (tests pin both): the web can neither start a paid call nor a scheduled run.
-PAID_GENERATION_FROM_UI: Final = False
+# Released by the operator 2026-12-04 (v03.9.4-rc2): research campaigns started from the dashboard may generate through
+# the factory generator (reservations, parent budget lock, paid-call gates unchanged). Scheduled research stays False.
+PAID_GENERATION_FROM_UI: Final = True
 SCHEDULED_RESEARCH_RELEASED: Final = False
 SCHEDULE_SETTING_KEY = "research_schedule"
 PAID_CALL_COMMAND = "maq-api factory generate --campaign {name} --confirm-paid-call"

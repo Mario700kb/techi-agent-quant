@@ -10,6 +10,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   targeted QA (independent QA only for critical or high-risk changes); five-minute post-deployment observation;
   no GitHub Actions; reports of at most 150 words; `main` holds accepted releases only; history lives in `archive/*` tags
   ([AGENTS.md "Git workflow"](AGENTS.md#git-workflow-permanent-operator-direction-2026-11-30-replaces-the-2026-11-28-task-branch-workflow)).
+- **FEATURE FREEZE and FINALIZATION MODE (2026-12-04, v03.9.4):** no new features, engines, modules, phases, tests or
+  documentation systems; only blocking fixes, operator-approved activations of existing functions and state-record
+  updates. Candle recording and exploratory PAPER stay off until an eligible candidate exists; controlled DEMO,
+  autonomous broker execution and REAL stay disabled ([AGENTS.md](AGENTS.md#feature-freeze-and-finalization-mode-permanent-operator-direction-2026-12-04)).
 - **Governance** (locks, hold-out, research rules, releases, approvals, STOP gates, operator-only actions):
   [docs/GOVERNANCE.md](docs/GOVERNANCE.md). It wins over anything in this file.
 - **Current state:** [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) and [docs/RELEASE_STATUS.md](docs/RELEASE_STATUS.md).
@@ -501,9 +505,9 @@ code reads, add it to the schema too.
 ### Research laboratory v03.5 (local; docs/phase-3/SF_RESEARCH_LAB.md)
 - `factory/research_lab.py` composes a closed `LabForm` into a `techi-campaign/1` (generator 5); preview = create(preview)
   + `generator.preview`, always rolled back; create needs reauth + `approve_budget_usd` = the exact budget + the previewed
-  shas (the request is re-rendered; any difference rolls back). `PAID_GENERATION_FROM_UI` and
-  `SCHEDULED_RESEARCH_RELEASED` are `Final = False`: never add a web route that generates (paid calls: host
-  `--confirm-paid-call` only). Models come from `research_lab.research_models()` (the adapter point; verified entries only).
+  shas (the request is re-rendered; any difference rolls back). `SCHEDULED_RESEARCH_RELEASED` is
+  `Final = False`; `PAID_GENERATION_FROM_UI` is True since 2026-12-04 (operator release, v03.9.4-rc2) for research
+  campaigns only (the api AI loop). Never add a web route that generates (lab paid calls: host `--confirm-paid-call`). Models come from `research_lab.research_models()` (the adapter point; verified entries only).
 - `objective` (v5 only, in the sha, quoted data) is refused when `campaign.objective_problems` finds a date/year, OOS /
   hold-out / forward period, result/statistic, trial/candidate/campaign reference, percentage/money or an instruction.
 - `factory/cost_models.py`: `techi-cost-profile/1` = read-only view of the recorded Standard evidence (never rewritten);
@@ -758,8 +762,8 @@ code reads, add it to the schema too.
 - Child factory campaigns carry `parent_campaign`; `generator.reserve` enforces the parent's campaign-wide budget under
   `campaign.lock_parent`. `improvement` (techi-improvement/1) is optional and firewall-checked; absent = byte-identical
   bodies and prompts (pinned v2-v5 tests must keep passing).
-- `generator.paid_completion` is the single paid-call function (host command and api). `PAID_GENERATION_FROM_UI` stays
-  False unless the operator releases it; tests release it with monkeypatch only.
+- `generator.paid_completion` is the single paid-call function (host command and api). `PAID_GENERATION_FROM_UI` was
+  released by the operator on 2026-12-04 (v03.9.4-rc2); tests that need it closed set it False with monkeypatch.
 - Preregistered absolute predictions (`qualification.predictions`) can only add failures. Research results appear in the
   Strategy Manager (`manager.research_results`) and never move lifecycle states.
 - C2 UI: eight nav areas (`components/Layout.tsx` NAV_GROUPS). Strategy Research `/research` (campaigns only), Strategy

@@ -141,6 +141,23 @@ Rules:
   trading locks (`BROKER_WRITES_LOCKED=True`, DEMO writes False, REAL and autonomous DEMO locked). Operator approval
   still gates releases, deployments and production changes.
 
+## Feature freeze and finalization mode (permanent; operator direction 2026-12-04)
+
+- **FEATURE FREEZE** (from v03.9.4, 2026-12-04): no new feature, engine, module, phase, test suite or documentation
+  system. Allowed changes:
+  - a fix for a defect that blocks a release or production operation, with its targeted test;
+  - an operator-approved activation of an existing, prepared function (one reviewed constant or env change);
+  - updates to the existing state records (PROJECT_STATE, PENDING, RELEASE_STATUS, DECISIONS, phase registry).
+- **FINALIZATION MODE:** work means operating, verifying and recording what exists:
+  - research campaigns from the dashboard;
+  - registrations through the existing routes;
+  - the prepared operator procedures (docs/phase-3/V0394_RC1_OPERATOR_PROCEDURES.md).
+  Close completed and superseded tasks truthfully; do not open new phases.
+- **Stay disabled:**
+  - until an eligible candidate exists: MT5 candle recording and exploratory PAPER;
+  - always: controlled DEMO, autonomous broker execution and REAL.
+- `main` stays unchanged.
+
 ## Delivery workflow (permanent; operator direction 2026-11-30)
 
 1. **Implement in DEV:** `dev/techi-dev up` (isolated PostgreSQL, simulated MT5 DEMO, paid AI ceiling off, dev-only
