@@ -1,6 +1,17 @@
-"""OD-17 (operator decision 2026-12-02, option A): trial accounting for G4. Read only; never resets, never reduces N.
+"""Trial accounting for G4, ``techi-trial-accounting/2`` (OD-39, operator decision 2026-12-04, superseding OD-17 A).
+Read only; never resets, never removes a trial; every methodology version is named in the answer.
 
-Binding basis ``N_raw`` = every selection-relevant evaluation of the program, never reset:
+Binding basis ``N_sel`` = statistical selection trials (OD-39):
+* every factory backtest TRIAL (one strategy version evaluation; its runs are the protocol's conjunctive cost-stress
+  grid, PASS only if all pass): one unit, representative Sharpe = the pre-registered base run (cost profile
+  ``profile_base``, slippage 0.0), never the best scenario;
+* every accepted, non-synthetic research evidence record, except a registered ``technical_rerun`` and a registered
+  ``stress_scenario`` (conjunctive cost stress of a gating record: same strategy, dataset and window, another cost
+  model); an unregistered record is always its own unit (no grouping without a declaration);
+* every hold-out evaluation claim.
+The selection bar uses the variance of the units' representative Sharpe ratios.
+
+Reported, immutable and never reset (the execution history, formerly binding under OD-17 A): ``N_raw`` =
 * every recorded factory backtest RUN (``factory_trials`` kind ``backtest``, all programs, failures included);
 * every accepted research evidence record on market data (synthetic data say nothing about a market and are not
   counted), except a registered ``technical_rerun`` of an already counted record;
@@ -18,7 +29,7 @@ import math
 import statistics
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Final
 
 from sqlalchemy import func, select, text
@@ -26,30 +37,37 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import FactoryStrategyVersion, FactoryTrial, ResearchEvidence
+from maq_markets import sessions
 from maq_markets.backtest.metrics import expected_max_sharpe
 
-FORMAT: Final = "techi-trial-accounting/1"
+FORMAT: Final = "techi-trial-accounting/2"
+SUPERSEDED: Final = "techi-trial-accounting/1 (OD-17 A, 2026-12-02: N_raw binding; superseded by OD-39 on 2026-12-04)"
+#: the pre-registered representative run of a factory trial (base cost profile, no added slippage)
+FACTORY_REPRESENTATIVE: Final = ("profile_base", 0.0)
 G4_MIN_DSR: Final = 0.95  # research_engine.protocol.GATES["min_dsr"], unchanged
 MIN_SHARED_DAYS: Final = 10
 LIMITATIONS: Final = (
-    "hold-out looks are counted in N but their Sharpe ratios are not read (protected): the selection bar uses N_raw "
-    "with the variance of the trial Sharpe ratios that are recorded",
-    "research trials' daily returns come from closed trades over a 10,000 balance basis (no intrabar equity)",
+    "hold-out looks are counted in N_sel and N_raw but their Sharpe ratios are not read (protected): the selection "
+    "bar uses N_sel with the variance of the recorded representative Sharpe ratios",
+    "research trials' daily returns come from closed trades on a 10,000 balance basis (realized equity, no intrabar)",
+    "recorded factory runs keep their UTC-date daily returns (utc-date-marks/1: a Sunday open was its own day, which "
+    "lowers |SR| by about sqrt(5/6)); runs recorded from 2026-12-04 use xau-session-17ny/1; not recomputed (their "
+    "out-of-sample data are C)",
+    "the variance mixes sample lengths (factory OOS 274 sessions, research windows); the candidate's T is its own",
     "N_eff assumes a homogeneous mean correlation; it is reported, never binding",
-    "the factory's own G4 keeps its recorded basis per trial; N_raw binds every new research qualification claim",
+    "the factory's own recorded G4 keeps its basis per trial (history is never rewritten)",
 )
 
 
-def daily_returns(
-    trades: Iterable[Mapping[str, Any]], balance: float = 10_000.0
-) -> dict[date, float]:
-    out: dict[date, float] = defaultdict(float)
-    for t in trades:
-        when = (
-            t["exit"] if isinstance(t["exit"], datetime) else datetime.fromisoformat(str(t["exit"]))
-        )
-        out[when.date()] += float(t["net"]) / balance
-    return dict(sorted(out.items()))
+def daily_returns(trades: Iterable[Mapping[str, Any]], balance: float = 10_000.0,
+                  window: tuple[datetime, datetime] | None = None) -> dict[date, float]:  # fmt: skip
+    """OD-41: per-session compounded equity returns of the realized (closed-trade) equity on the ``xau-session-17ny/1``
+    calendar; every Monday-to-Friday session of ``window`` counts, sessions without an exit as zero returns."""
+    first = last = None
+    if window is not None:
+        first = sessions.session_date(window[0])
+        last = sessions.last_session_before(window[1] - timedelta(seconds=1))
+    return sessions.closed_trade_returns(trades, balance, first=first, last=last)
 
 
 def sharpe_stats(returns: Mapping[date, float]) -> dict[str, float] | None:
@@ -97,7 +115,8 @@ def n_eff(series: Sequence[Mapping[date, float]]) -> dict[str, Any]:
     }
 
 
-def _factory(session: Session) -> tuple[list[float], dict[str, int]]:
+def _factory(session: Session) -> tuple[list[float], dict[str, int], list[dict[str, Any]]]:
+    """(every run's OOS Sharpe, runs per family, one selection unit per trial with its representative Sharpe)."""
     from maq_api.factory.campaign import program_family
 
     programs = dict(
@@ -105,16 +124,29 @@ def _factory(session: Session) -> tuple[list[float], dict[str, int]]:
     )
     sharpes: list[float] = []
     families: dict[str, int] = defaultdict(int)
-    for trial in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == "backtest")):
+    units: list[dict[str, Any]] = []
+    for trial in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == "backtest")
+                                 .order_by(FactoryTrial.id)):  # fmt: skip
         runs = (trial.result or {}).get("runs", [])
         family = program_family(str(programs.get(trial.strategy_version_id, "unknown")))[0]
         families[family] += len(runs)
+        recorded: list[tuple[dict[str, Any], float]] = []
         for run in runs:
             try:
-                sharpes.append(float(run["out_of_sample"]["daily_sharpe"]))
+                value = float(run["out_of_sample"]["daily_sharpe"])
             except (KeyError, TypeError, ValueError):
                 continue
-    return sharpes, dict(families)
+            sharpes.append(value)
+            recorded.append((run, value))
+        if not recorded:
+            continue
+        base = [v for r, v in recorded
+                if (r.get("scenario"), float(r.get("slippage") or 0.0)) == FACTORY_REPRESENTATIVE]  # fmt: skip
+        units.append({"kind": "factory_trial", "ref": str(trial.id), "strategy_version": trial.strategy_version_id,
+                      "runs": len(recorded), "representative": "profile_base/slippage 0.0" if base else
+                      "first recorded run (no profile_base/0.0 run)",
+                      "sharpe": base[0] if base else recorded[0][1], "calendar": sessions.LEGACY_CALENDAR})  # fmt: skip
+    return sharpes, dict(families), units
 
 
 def _holdout_looks(session: Session) -> int | None:
@@ -129,34 +161,55 @@ def _holdout_looks(session: Session) -> int | None:
         return None  # the table is not on this release line
 
 
-def accounting(
-    session: Session, research: Mapping[str, Mapping[date, float]], reruns: set[str]
-) -> dict[str, Any]:
+def accounting(session: Session, research: Mapping[str, Mapping[date, float]], reruns: set[str],
+               stress: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:  # fmt: skip
     """``research``: evidence id -> daily returns of every accepted, non-synthetic record; ``reruns``: registered
-    technical reruns (not counted again)."""
-    factory_sharpes, families = _factory(session)
+    technical reruns (not counted again); ``stress``: registered stress scenarios (N_raw only, never N_sel)."""
+    factory_sharpes, families, factory_units = _factory(session)
     counted = {k: v for k, v in research.items() if k not in reruns}
     looks = _holdout_looks(session)
     research_sharpes = [
         s["daily_sharpe"] for v in counted.values() if (s := sharpe_stats(v)) is not None
     ]
     by_strategy: dict[str, int] = defaultdict(int)
+    version_of: dict[str, str] = {}
     for row in session.execute(
         select(ResearchEvidence.evidence_id, ResearchEvidence.strategy_version)
     ):
+        version_of[row.evidence_id] = row.strategy_version
         if row.evidence_id in counted:
             by_strategy[row.strategy_version] += 1
     n_raw = len(factory_sharpes) + len(counted) + (looks or 0)
+    selected = {k: v for k, v in counted.items() if k not in stress}
+    research_units = [{"kind": "research_evidence", "ref": k, "strategy_version": version_of.get(k),
+                       "sharpe": s["daily_sharpe"] if s else None,
+                       "calendar": sessions.SESSION_CALENDAR}
+                      for k, v in sorted(selected.items()) for s in [sharpe_stats(v)]]  # fmt: skip
+    units = factory_units + research_units
+    n_sel = len(units) + (looks or 0)
+    sel_sharpes = [float(u["sharpe"]) for u in units if u["sharpe"] is not None]
     return {
-        "format": FORMAT, "binding": "N_raw",
+        "format": FORMAT, "binding": "N_sel", "superseded": SUPERSEDED,
         "n_raw": n_raw, "components": {"factory_runs": len(factory_sharpes), "research_trials": len(counted),
                                        "technical_reruns_not_counted": len(reruns & set(research)),
                                        "holdout_looks": looks},
+        "n_sel": n_sel, "selection": {
+            "factory_trials": len(factory_units), "research_units": len(research_units), "holdout_looks": looks,
+            "stress_scenarios_not_counted": len(stress & set(counted)),
+            "technical_reruns_not_counted": len(reruns & set(research)),
+            "representative": {"factory": "the pre-registered base run (profile_base, slippage 0.0), never the best "
+                                          "scenario", "research": "the gating record (its registered stress "
+                                          "scenarios and technical reruns are not selection trials)"},
+            "calendars": {"factory_recorded": sessions.LEGACY_CALENDAR, "research": sessions.SESSION_CALENDAR,
+                          "new_factory_runs": sessions.SESSION_CALENDAR},
+            "annualization": f"sqrt({sessions.ANNUALIZATION_SESSIONS}) sessions per year (reporting only)",
+            "units": units},
         "reported": {"factory_by_family": families, "research_by_strategy": dict(by_strategy),
-                     "research_n_eff": n_eff(list(counted.values()))},
+                     "research_n_eff": n_eff(list(selected.values()))},
         "sharpe_list_size": len(factory_sharpes) + len(research_sharpes),
         "g4_min_dsr": G4_MIN_DSR, "limitations": list(LIMITATIONS),
         "_sharpes": factory_sharpes + research_sharpes,
+        "_sel_sharpes": sel_sharpes,
     }  # fmt: skip
 
 
@@ -176,9 +229,9 @@ def dsr_at_bases(candidate: Mapping[date, float], ledger: Mapping[str, Any]) -> 
     stats = sharpe_stats(candidate)
     if stats is None:
         return {"available": False, "reason": "fewer than three daily returns or no variance"}
-    pool = list(ledger.get("_sharpes") or [])
+    pool = list(ledger.get("_sel_sharpes") or [])
     if len(pool) < 2:
-        return {"available": False, "reason": "fewer than two trial Sharpe ratios recorded"}
+        return {"available": False, "reason": "fewer than two selection units with a Sharpe ratio"}
     variance = statistics.variance(pool)
     sr, days, skew, kurt = (
         stats["daily_sharpe"],
@@ -186,16 +239,23 @@ def dsr_at_bases(candidate: Mapping[date, float], ledger: Mapping[str, Any]) -> 
         stats["skew"],
         stats["kurtosis"],
     )
-    binding = _dsr(sr, max(int(ledger["n_raw"]), 2), variance, days, skew, kurt)
+    binding = _dsr(sr, max(int(ledger["n_sel"]), 2), variance, days, skew, kurt)
+    runs = list(ledger.get("_sharpes") or [])
+    raw = (
+        _dsr(sr, max(int(ledger["n_raw"]), 2), statistics.variance(runs), days, skew, kurt)
+        if len(runs) > 1
+        else None
+    )
     eff = ledger["reported"]["research_n_eff"].get("n_eff")
     reported = (
         None if eff is None or eff < 2 else _dsr(sr, math.ceil(eff), variance, days, skew, kurt)
     )
     status = "pass" if binding >= G4_MIN_DSR else ("conditional" if reported is not None and reported >= G4_MIN_DSR
                                                   else "fail")  # fmt: skip
-    return {"available": True, "daily_sharpe": round(sr, 6), "days": days, "dsr_n_raw": round(binding, 6),
-            "n_raw": ledger["n_raw"], "dsr_n_eff": None if reported is None else round(reported, 6),
-            "n_eff": eff, "g4_status": status, "binding_basis": "N_raw", "sharpe_variance": round(variance, 8),
+    return {"available": True, "daily_sharpe": round(sr, 6), "days": days, "dsr_n_sel": round(binding, 6),
+            "n_sel": ledger["n_sel"], "dsr_n_raw": None if raw is None else round(raw, 6), "n_raw": ledger["n_raw"],
+            "dsr_n_eff": None if reported is None else round(reported, 6), "n_eff": eff, "g4_status": status,
+            "binding_basis": "N_sel", "methodology": FORMAT, "sharpe_variance": round(variance, 8),
             "notice": "a report: qualification still needs every gate, validation and factory/promotion"}  # fmt: skip
 
 

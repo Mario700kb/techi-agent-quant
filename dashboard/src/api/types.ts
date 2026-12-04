@@ -2853,8 +2853,12 @@ export interface ExperimentView {
   key: string; version: number; versions?: number; created_at: string | null;
   content: { title: string; purpose: string; profile: string; hypotheses: string[]; trials: Array<{ evidence_id: string; kind: string; parent?: string }>; note?: string };
 }
+export interface SelectionUnit { kind: string; ref: string; strategy_version?: string | null; sharpe: number | null; representative?: string; runs?: number; calendar: string }
 export interface TrialAccounting {
-  binding: "N_raw"; n_raw: number;
+  binding: "N_sel" | "N_raw"; n_raw: number; format?: string; superseded?: string;
+  n_sel?: number;
+  selection?: { factory_trials: number; research_units: number; holdout_looks: number | null; stress_scenarios_not_counted: number;
+    technical_reruns_not_counted: number; representative: Record<string, string>; calendars: Record<string, string>; annualization: string; units: SelectionUnit[] };
   components: { factory_runs: number; research_trials: number; technical_reruns_not_counted: number; holdout_looks: number | null };
   reported: { factory_by_family: Record<string, number>; research_by_strategy: Record<string, number>;
     research_n_eff: { n: number; mean_correlation: number | null; n_eff: number | null; unavailable?: string } };
@@ -2882,6 +2886,14 @@ export interface ResearchLearning {
   hypothesis_edges: Record<HypothesisStatus, HypothesisStatus[]>;
   blocked: Record<string, string>;
   notice: string;
+  qualification?: { format: string; stages: string[]; policy: Record<string, Record<string, string>>; versions: QualificationView[] };
+}
+export interface QualificationView {
+  strategy_version: string; strategy_id: string | null; version_label: string | null; stage: string | null; reached: string[];
+  next_blocked_by: string | null; lifecycle_state: string | null; executions: number; selection_trials: number; qualification: string;
+  exploratory_paper: { eligible: boolean; label: string; needs: string };
+  g4: { role: string; dsr: Record<string, unknown> | null; threshold: number };
+  screens: Record<string, Record<string, unknown>>; real_eligible: false;
 }
 export interface HypothesisInput {
   title: string; family?: string; mechanism: string; prediction: { metric: string; direction: string; size: number };
@@ -2897,7 +2909,8 @@ export interface AgentEstimate {
 export interface StrategyDossier {
   strategy_version: string; lifecycle_state: string | null; promotion: string;
   lessons: Lesson[]; experiments: ExperimentView[]; hypotheses: HypothesisView[]; validations: Record<string, ValidationSummary>;
-  dsr: Record<string, { available: boolean; reason?: string; dsr_n_raw?: number; n_raw?: number; dsr_n_eff?: number | null; g4_status?: string }>;
+  dsr: Record<string, { available: boolean; reason?: string; dsr_n_sel?: number; n_sel?: number; dsr_n_raw?: number | null; n_raw?: number; dsr_n_eff?: number | null; g4_status?: string }>;
+  qualification?: QualificationView | null;
   generator_context: { preview: Record<string, unknown>; firewall: Record<string, unknown>; sent: false };
   comparison: ResearchLearning["comparison"];
 }

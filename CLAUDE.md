@@ -687,9 +687,11 @@ code reads, add it to the schema too.
 - OD-16 B: `research.profiles` RESEARCH (record-only latch, every breach recorded, uncapped only by declaration, never
   promotion-eligible) vs DEPLOYMENT_PARITY (live 3 % latch replayed, G3 10 % and every limit unchanged). Every A5
   artifact names its profile; both evidence sources are RESEARCH artifacts.
-- OD-17 A: `research.trial_ledger` N_raw binds (factory runs + accepted non-synthetic research trials, a registered
-  technical rerun once, + hold-out looks), never reset or reduced; family N and N_eff are reported; a pass only at
-  N_eff is CONDITIONAL; DSR uses the factory formula, threshold 0.95 unchanged. Experiments
+- OD-39 (supersedes OD-17 A, 2026-12-04): `research.trial_ledger` `techi-trial-accounting/2`: N_sel binds G4 (one
+  unit per factory trial and per accepted non-synthetic research record; registered `stress_scenario` and
+  `technical_rerun` records are executions only; hold-out looks counted; predefined representative Sharpe, never the
+  best scenario); N_raw (every execution) immutable and reported. DSR formula and 0.95 unchanged. OD-40
+  `research.qualification` stages (G4 diagnostic before formal PAPER); OD-41 `maq_markets.sessions` calendar. Experiments
   (`services.research_experiments`, `techi-experiment/1`) are append-only; trial kinds independent_hypothesis /
   variant / optimization / correlated / technical_rerun.
 - Diagnostics (`research.diagnostics`) and lessons (`research.lessons`, `techi-trial-lesson/2`) are computed on read;

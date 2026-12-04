@@ -17,6 +17,8 @@ reported apart; no diagnostic, comparison or hypothesis is ever a qualification.
 from __future__ import annotations
 
 import re
+from collections import Counter, defaultdict
+from collections.abc import Mapping
 from typing import Annotated, Any, Final
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -34,6 +36,7 @@ from maq_api.research import (
     firewall,
     lessons,
     profiles,
+    qualification,
     spans,
     trial_ledger,
 )
@@ -109,7 +112,9 @@ def _corpus(db: Any, strategy_version: str | None = None) -> dict[str, Any]:
             continue
         built.append(d)
         if row.data_authorization != "synthetic":
-            returns[row.evidence_id] = trial_ledger.daily_returns(diagnostics._prepare(rows))
+            returns[row.evidence_id] = trial_ledger.daily_returns(
+                diagnostics._prepare(rows), window=(row.window_start, row.window_end)
+            )
     return {"diagnostics": built, "lessons": lesson_list, "refused": refused, "returns": returns,
             "validations": validations}  # fmt: skip
 
@@ -126,11 +131,15 @@ def _agent_gates(db: Any, ctx: Any) -> dict[str, Any]:
 def learning(db: Db, ctx: Ctx, response: Response) -> Any:
     response.headers["Cache-Control"] = "no-store"
     corpus = _corpus(db)
-    ledger = trial_ledger.accounting(db, corpus["returns"], exps.reruns(db))
+    ledger = trial_ledger.accounting(
+        db, corpus["returns"], exps.reruns(db), exps.stress_scenarios(db)
+    )
     return jsonable_encoder({
         "comparison": diagnostics.compare(corpus["diagnostics"]), "refused": corpus["refused"],
         "lessons": corpus["lessons"], "hypotheses": hyp.listing(db), "experiments": exps.listing(db),
         "validations": corpus["validations"], "trial_accounting": trial_ledger.public(ledger),
+        "qualification": {"policy": qualification.POLICY, "stages": list(qualification.STAGES),
+                          "format": qualification.FORMAT, "versions": _qualification(db, ledger, corpus["returns"])},
         "spans": spans.register(), "profiles": {"limits": profiles.PARITY_LIMITS, "notice": profiles.NOTICE},
         "agents": {"roles": list(agents.ROLES), "gates": _agent_gates(db, ctx)},
         "taxonomy": {"format": diagnostics.TAXONOMY, "thresholds": diagnostics.THRESHOLDS},
@@ -162,7 +171,9 @@ def dossier(db: Db, ctx: Ctx, response: Response, strategy_version: SHA) -> Any:
         state: str | None = lifecycle.lifecycle_state(strategy_version, db)
     except Exception:  # not a registered factory version (fail closed: unknown, never "eligible")
         state = None
-    ledger = trial_ledger.accounting(db, _all_returns(db), exps.reruns(db))
+    ledger = trial_ledger.accounting(
+        db, _all_returns(db), exps.reruns(db), exps.stress_scenarios(db)
+    )
     dsr = {eid: trial_ledger.dsr_at_bases(r, ledger) for eid, r in corpus["returns"].items()}
     tier_g = lessons.tier_g(corpus["lessons"])
     hyps = [h for h in hyp.listing(db) if strategy_version in h["content"].get("applies_to", [])]
@@ -182,9 +193,62 @@ def dossier(db: Db, ctx: Ctx, response: Response, strategy_version: SHA) -> Any:
         "experiments": [x for x in exps.listing(db) if any(t["evidence_id"] in ids for t in x["content"]["trials"])],
         "hypotheses": hyps, "validations": {k: v for k, v in corpus["validations"].items() if k in ids},
         "dsr": dsr, "trial_accounting": trial_ledger.public(ledger),
+        "qualification": next(iter(_qualification(db, ledger, _all_returns(db), only=strategy_version)), None),
         "generator_context": {"preview": generator_context, "firewall": check, "sent": False},
         "refused": corpus["refused"],
     })  # fmt: skip
+
+
+def _qualification(db: Any, ledger: Mapping[str, Any], returns: Mapping[str, Any],
+                   only: str | None = None) -> list[dict[str, Any]]:  # fmt: skip
+    """OD-40: the stage of every strategy version with evidence or a factory trial (computed on read)."""
+    from maq_api.factory import lifecycle
+
+    parents = {t["evidence_id"]: t.get("parent") for x in exps.listing(db) for t in x["content"]["trials"]
+               if t.get("kind") == "stress_scenario"}  # fmt: skip
+    records: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in db.scalars(select(ResearchEvidence)):
+        try:
+            span_ids = list(spans.classify(row.window_start, row.window_end)["spans"])
+        except ValueError:
+            span_ids = []
+        records[row.strategy_version].append({
+            "evidence_id": row.evidence_id, "metrics": row.metrics, "trades": row.trades, "net": row.net,
+            "data_authorization": row.data_authorization, "spans": span_ids, "parent": parents.get(row.evidence_id)})  # fmt: skip
+    units = ledger["selection"]["units"]
+    selection = Counter(str(u.get("strategy_version")) for u in units)
+    factory_runs: Counter[str] = Counter()
+    for u in units:
+        if u["kind"] == "factory_trial":
+            factory_runs[str(u["strategy_version"])] += int(u["runs"])
+    versions = sorted(
+        set(records) | {str(u.get("strategy_version")) for u in units if u.get("strategy_version")}
+    )
+    from maq_api.db.models import FactoryStrategyVersion
+
+    names = {r.id: (r.strategy_id, r.version_label) for r in db.scalars(
+        select(FactoryStrategyVersion).where(FactoryStrategyVersion.id.in_(versions)))}  # fmt: skip
+    out = []
+    for version in versions:
+        if only is not None and version != only:
+            continue
+        try:
+            state: str | None = lifecycle.lifecycle_state(version, db)
+        except Exception:  # an unknown id is never eligible (fail closed)
+            state = None
+        gating = [
+            r["evidence_id"] for r in records.get(version, []) if r["evidence_id"] not in parents
+        ]
+        dsr = next(
+            (trial_ledger.dsr_at_bases(returns[e], ledger) for e in gating if e in returns), None
+        )
+        assessed = qualification.assess(version, records.get(version, []), lifecycle_state=state,
+                                        stress=set(parents), executions=len(records.get(version, []))
+                                        + factory_runs.get(version, 0), selection_trials=selection.get(version, 0),
+                                        dsr=dsr)  # fmt: skip
+        strategy_id, label = names.get(version, (None, None))
+        out.append({**assessed, "strategy_id": strategy_id, "version_label": label})
+    return out
 
 
 def _all_returns(db: Any) -> dict[str, Any]:
@@ -194,7 +258,8 @@ def _all_returns(db: Any) -> dict[str, Any]:
     ):
         try:
             out[row.evidence_id] = trial_ledger.daily_returns(
-                diagnostics._prepare(_rows(db, row.evidence_id))
+                diagnostics._prepare(_rows(db, row.evidence_id)),
+                window=(row.window_start, row.window_end),
             )
         except diagnostics.DiagnosticsError:
             continue

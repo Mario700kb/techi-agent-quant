@@ -632,6 +632,7 @@ function LearningPanel({ ask }: { ask: Ask }) {
         <LessonsCard lessons={l.lessons} />
         <ExperimentsCard l={l} ask={ask} />
         <AccountingCard l={l} />
+        <QualificationCard l={l} />
         <DossierCard strategies={l.comparison.strategies.map((s) => s.strategy_version)} />
         <AgentsCard l={l} />
         <Card title="Dataset visibility (OD-18)" subtitle={`${l.spans.format} · ${short(l.spans.sha256)}`}>
@@ -754,7 +755,7 @@ function ExperimentsCard({ l, ask }: { l: ResearchLearning; ask: Ask }) {
   const [trials, setTrials] = useState("");
   const [kind, setKind] = useState("independent_hypothesis");
   return (
-    <Card title="Experiment history (OD-17)" subtitle={t("Immutable: a new version only appends trials. Every selection-relevant trial counts in N_raw; a technical rerun is counted once.")}>
+    <Card title="Experiment history (OD-17)" subtitle={t("Immutable: a new version only appends trials. Every execution counts in N_raw; N_sel counts selection trials (stress scenarios and technical reruns excluded).")}>
       {l.experiments.length === 0 ? <p className="text-xs text-ink-3"><T>No experiment registered yet.</T></p> : (
         <DataTable rows={l.experiments} rowKey={(r) => r.key} dense columns={[
           { key: "key", header: "Experiment", cell: (r) => <code>{r.key}</code> },
@@ -790,9 +791,10 @@ function AccountingCard({ l }: { l: ResearchLearning }) {
   const t = useT();
   const a = l.trial_accounting;
   return (
-    <Card title="Trial accounting for G4" subtitle={t("N_raw binds (never reset, never reduced); N per family and N_eff are reported only. A pass only at N_eff is conditional.")}>
+    <Card title="Trial accounting for G4" subtitle={t("N_sel (statistical selection trials) binds G4; N_raw counts every backtest execution and is never reset. Mandatory stress scenarios and technical reruns are executions, not selection trials.")}>
       <KpiRow>
-        <KpiTile label="N_raw (binding)" value={a.n_raw} />
+        <KpiTile label="Selection trials (N_sel, binding)" value={a.n_sel ?? DASH} />
+        <KpiTile label="Backtest executions (N_raw)" value={a.n_raw} />
         <KpiTile label="Factory runs" value={a.components.factory_runs} />
         <KpiTile label="Research trials" value={a.components.research_trials} />
         <KpiTile label="Hold-out looks" value={a.components.holdout_looks ?? DASH} />
@@ -800,6 +802,58 @@ function AccountingCard({ l }: { l: ResearchLearning }) {
         <KpiTile label="G4 minimum DSR" value={formatNumber(a.g4_min_dsr, 2)} />
       </KpiRow>
       <TechDetails summary={t("Methodology limitations")}><ul className="space-y-1 text-xs">{a.limitations.map((x) => <li key={x}>{x}</li>)}</ul></TechDetails>
+      {a.selection && (
+        <TechDetails summary={t("Selection units and representative Sharpe ratios")}>
+          <KeyValue items={[
+            [t("Methodology"), a.format ?? DASH], [t("Superseded"), a.superseded ?? DASH],
+            [t("Factory trials"), a.selection.factory_trials], [t("Research units"), a.selection.research_units],
+            [t("Stress scenarios (not counted)"), a.selection.stress_scenarios_not_counted],
+            [t("Annualization"), a.selection.annualization],
+          ]} />
+          <DataTable rows={a.selection.units} rowKey={(u) => `${u.kind}:${u.ref}`} dense columns={[
+            { key: "kind", header: "Unit", cell: (u) => t(u.kind) },
+            { key: "ref", header: "Reference", cell: (u) => <code>{short(u.ref)}</code> },
+            { key: "sharpe", header: "Representative daily SR", align: "right", cell: (u) => formatNumber(u.sharpe, 4) },
+            { key: "calendar", header: "Calendar", hideBelow: "lg", cell: (u) => u.calendar },
+          ]} />
+        </TechDetails>
+      )}
+    </Card>
+  );
+}
+
+const STAGE_LABELS: Record<string, string> = {
+  research_eligible: "Research eligible", development_candidate: "Development candidate", robustness_candidate: "Robustness candidate",
+  exploratory_paper_eligible: "Exploratory PAPER eligible", formally_qualified_paper: "Formally qualified PAPER",
+  controlled_demo_eligible: "Controlled DEMO eligible", real_eligible: "REAL eligible",
+};
+
+function QualificationCard({ l }: { l: ResearchLearning }) {
+  const t = useT();
+  const q = l.qualification;
+  if (!q) return null;
+  return (
+    <Card title="Qualification stage (OD-40)" subtitle={t("Computed from recorded evidence; nothing is promoted or activated here. G4 is diagnostic up to exploratory PAPER and mandatory for formally qualified PAPER and controlled DEMO.")}>
+      <DataTable rows={q.versions} rowKey={(v) => v.strategy_version} dense columns={[
+        { key: "strategy", header: "Strategy", cell: (v) => v.strategy_id ? `${v.strategy_id} v${v.version_label ?? ""}` : <code>{short(v.strategy_version)}</code> },
+        { key: "stage", header: "Stage", cell: (v) => (v.stage ? t(STAGE_LABELS[v.stage] ?? v.stage) : DASH) },
+        { key: "executions", header: "Backtest executions", align: "right", cell: (v) => v.executions },
+        { key: "selection", header: "Selection trials", align: "right", cell: (v) => v.selection_trials },
+        { key: "qualification", header: "Qualification", cell: (v) => t(v.qualification) },
+        { key: "paper", header: "Exploratory PAPER", cell: (v) => (v.exploratory_paper.eligible ? t("eligible (operator approval, non-executing)") : t("not eligible")) },
+      ]} />
+      <TechDetails summary={t("Gates, screens and DSR per version")}>
+        <ul className="space-y-2 text-xs">
+          {q.versions.map((v) => (
+            <li key={v.strategy_version}>
+              <code>{short(v.strategy_version)}</code> · {t("next blocked by")}: {v.next_blocked_by ?? DASH} · G4 {t(v.g4.role)}
+              {v.g4.dsr && typeof v.g4.dsr.dsr_n_sel === "number" ? ` · DSR(N_sel) ${formatNumber(v.g4.dsr.dsr_n_sel as number, 3)}` : ""}
+              <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-[11px] text-ink-3">{JSON.stringify(v.screens, null, 1)}</pre>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 text-xs text-ink-3">{t("Exploratory PAPER is never financially qualified and never submits broker orders. REAL trading is prohibited.")}</p>
+      </TechDetails>
     </Card>
   );
 }
@@ -828,7 +882,8 @@ function DossierCard({ strategies }: { strategies: string[] }) {
             ]} />
             <DataTable rows={Object.entries(d.dsr).map(([id, x]) => ({ id, ...x }))} rowKey={(r) => r.id} dense columns={[
               { key: "id", header: "Evidence", cell: (r) => <code>{short(r.id)}</code> },
-              { key: "dsr", header: "DSR at N_raw", align: "right", cell: (r) => (r.available ? formatNumber(r.dsr_n_raw ?? null, 3) : t(r.reason ?? "unavailable")) },
+              { key: "dsr", header: "DSR at N_sel", align: "right", cell: (r) => (r.available ? formatNumber(r.dsr_n_sel ?? null, 3) : t(r.reason ?? "unavailable")) },
+              { key: "raw", header: "DSR at N_raw", align: "right", hideBelow: "lg", cell: (r) => formatNumber(r.dsr_n_raw ?? null, 3) },
               { key: "eff", header: "DSR at N_eff", align: "right", cell: (r) => formatNumber(r.dsr_n_eff ?? null, 3) },
               { key: "g4", header: "G4 (report)", cell: (r) => r.g4_status ? t(r.g4_status) : DASH },
             ]} />

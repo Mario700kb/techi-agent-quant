@@ -11,7 +11,11 @@ Trial kinds (every selection-relevant trial counts in N_raw, ``research.trial_le
 * ``optimization``: a parameter trial (each one counts: selection over parameters is selection);
 * ``correlated``: an experiment re-using data or rules of another trial (counted; its correlation is reported);
 * ``technical_rerun``: the SAME strategy version, configuration and dataset as its parent in this experiment (a
-  reproduction): the only kind not counted again.
+  reproduction): not counted again;
+* ``stress_scenario`` (OD-39, ``techi-trial-accounting/2``): a pre-registered mandatory cost-stress run of its parent
+  (the SAME strategy version, dataset and window, ANOTHER cost model). The claim must pass at every such scenario
+  (conjunctive), so it adds no selection opportunity: counted in N_raw (an execution), not in N_sel. Its Sharpe is
+  never the representative one (the parent's, the gating scenario, is).
 A record belongs to at most one experiment. RESEARCH-profile experiments are uncapped by declaration and never
 promotion-eligible; DEPLOYMENT_PARITY experiments are judged with the live latch replay.
 """
@@ -37,6 +41,7 @@ TRIAL_KINDS: Final = (
     "optimization",
     "correlated",
     "technical_rerun",
+    "stress_scenario",
 )
 PURPOSES: Final = ("development", "validation")
 SHA = re.compile(r"^[0-9a-f]{64}$")
@@ -115,6 +120,15 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
                     "a technical rerun has the strategy, configuration and dataset of its parent",
                     "trials",
                 )
+        elif kind == "stress_scenario":
+            if parent not in ids or parent == ev:
+                raise _bad("a stress scenario names its gating trial in this experiment", "trials")
+            a, b = rows[ev], rows[parent]
+            same = (a.strategy_version, a.dataset_sha256, a.window_start, a.window_end) == (
+                b.strategy_version, b.dataset_sha256, b.window_start, b.window_end)  # fmt: skip
+            if not same or a.cost_model_sha256 == b.cost_model_sha256:
+                raise _bad("a stress scenario has the strategy, dataset and window of its gating trial and another "
+                           "cost model", "trials")  # fmt: skip
         elif parent is not None and (not isinstance(parent, str) or parent not in ids):
             raise _bad("parent: a trial of this experiment", "trials")
     return content
@@ -180,13 +194,22 @@ def listing(session: Session) -> list[dict[str, Any]]:
     return sorted(out, key=lambda r: str(r["key"]))
 
 
-def reruns(session: Session) -> set[str]:
-    """Evidence registered as technical reruns (counted once, through their parent)."""
+def _of_kind(session: Session, kind: str) -> set[str]:
     out: set[str] = set()
     for d in cv.documents(session, KIND):
         for t in (
             cv.get_version(session, KIND, d["key"], d["latest_version"]).content.get("trials") or []
         ):
-            if t.get("kind") == "technical_rerun":
+            if t.get("kind") == kind:
                 out.add(t["evidence_id"])
     return out
+
+
+def reruns(session: Session) -> set[str]:
+    """Evidence registered as technical reruns (counted once, through their parent)."""
+    return _of_kind(session, "technical_rerun")
+
+
+def stress_scenarios(session: Session) -> set[str]:
+    """Evidence registered as mandatory stress scenarios (N_raw executions, never N_sel selection trials)."""
+    return _of_kind(session, "stress_scenario")

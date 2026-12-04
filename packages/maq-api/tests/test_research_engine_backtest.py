@@ -252,7 +252,7 @@ def test_a_trial_persists_daily_curves_monthly_returns_and_costs() -> None:
             assert set(s) == {"daily", "monthly_net", "costs"}
             assert set(s["costs"]) == {"spread", "slippage", "swap", "commission"}
             if s["daily"]:
-                assert len(s["daily"]) == m["days"]  # one mark per UTC day with a return
+                assert len(s["daily"]) == m["days"]  # one mark per session (OD-41 calendar) with a return
                 # daily marks are a subset of the bar marks: never deeper than the max drawdown
                 assert min(d[2] for d in s["daily"]) >= -m["max_drawdown"] * 100 - 0.01
                 assert all(d[2] <= 0 for d in s["daily"])

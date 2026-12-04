@@ -110,9 +110,18 @@ const learning = {
     experiments: [{ key: "x-0001", version: 1, versions: 1, created_at: "2026-12-02T16:00:00Z",
       content: { title: "S01 momentum", purpose: "development", profile: "DEPLOYMENT_PARITY", hypotheses: [], trials: [{ evidence_id: ID, kind: "independent_hypothesis" }] } }],
     validations: {},
-    trial_accounting: { binding: "N_raw", n_raw: 271, components: { factory_runs: 270, research_trials: 1, technical_reruns_not_counted: 0, holdout_looks: 0 },
+    trial_accounting: { binding: "N_sel", n_raw: 271, n_sel: 19, format: "techi-trial-accounting/2", superseded: "techi-trial-accounting/1 (OD-17 A)",
+      components: { factory_runs: 270, research_trials: 1, technical_reruns_not_counted: 0, holdout_looks: 0 },
+      selection: { factory_trials: 18, research_units: 1, holdout_looks: 0, stress_scenarios_not_counted: 0, technical_reruns_not_counted: 0,
+        representative: { factory: "base run" }, calendars: { research: "xau-session-17ny/1" }, annualization: "sqrt(252) sessions per year (reporting only)",
+        units: [{ kind: "factory_trial", ref: "1", strategy_version: "5".repeat(64), sharpe: -0.0948, representative: "profile_base/slippage 0.0", runs: 15, calendar: "utc-date-marks/1" }] },
       reported: { factory_by_family: { m5: 270 }, research_by_strategy: {}, research_n_eff: { n: 1, mean_correlation: null, n_eff: null, unavailable: "x" } },
       g4_min_dsr: 0.95, limitations: ["hold-out looks are counted"] },
+    qualification: { format: "techi-qualification-policy/1", stages: ["research_eligible"], policy: {}, versions: [{
+      strategy_version: "5".repeat(64), strategy_id: "SF-XAU-M5-MOM-001", version_label: "0.3", stage: "research_eligible", reached: ["research_eligible"],
+      next_blocked_by: "development: no_evidence", lifecycle_state: "qualification_failed", executions: 15, selection_trials: 1,
+      qualification: "not financially qualified", exploratory_paper: { eligible: false, label: "exploratory PAPER: not financially qualified; never submits broker orders", needs: "operator approval" },
+      g4: { role: "-", dsr: null, threshold: 0.95 }, screens: {}, real_eligible: false }] },
     spans: { format: "techi-span/1", sha256: "s".repeat(64), validation_spans: [], spans: [
       { id: "xauusd-factory-is", span_class: "D", label: "authorized development", start: "2024-01-01T00:00:00+00:00", end: "2025-09-25T09:40:00+00:00", status: "in_use", source: "OD-18" },
       { id: "xauusd-holdout", span_class: "H", label: "protected hold-out", start: "2026-08-10T00:00:00+00:00", end: null, status: "protected", source: "OD-06" }] },
@@ -141,7 +150,12 @@ it("shows the A5 learning view: comparison by source, failure reasons, hypothese
   expect(screen.getByRole("form", { name: "Propose hypothesis" })).toBeInTheDocument();
   expect(screen.getByText("Lesson registry")).toBeInTheDocument();
   expect(screen.getByText("S01 momentum")).toBeInTheDocument();
-  expect(screen.getByText("N_raw (binding)")).toBeInTheDocument();
+  expect(screen.getByText("Selection trials (N_sel, binding)")).toBeInTheDocument();
+  expect(screen.getByText("Backtest executions (N_raw)")).toBeInTheDocument();
+  expect(screen.getByText("Qualification stage (OD-40)")).toBeInTheDocument();
+  expect(screen.getByText("SF-XAU-M5-MOM-001 v0.3")).toBeInTheDocument();
+  expect(screen.getByText("Research eligible")).toBeInTheDocument();
+  expect(screen.getByText(/never submits broker orders/)).toBeInTheDocument();
   expect(screen.getByText("paid runs not released")).toBeInTheDocument();
   expect(screen.getByText(/validation stays blocked until A6/)).toBeInTheDocument();
 });

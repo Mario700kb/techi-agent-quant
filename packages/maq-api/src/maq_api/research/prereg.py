@@ -43,7 +43,9 @@ def _bad(message: str, field: str) -> cv.VersionError:
 
 def blockers(content: dict[str, Any]) -> list[str]:
     out = []
-    v_spans = {s.id for s in spans.SPANS if s.span_class == "V" and s.status != "reserved"}  # reserved: not eligible
+    v_spans = {
+        s.id for s in spans.SPANS if s.span_class == "V" and s.status != "reserved"
+    }  # reserved: not eligible
     validation = (content.get("datasets") or {}).get("validation") or []
     if not v_spans:
         out.append(
@@ -96,13 +98,15 @@ def _validate(content: dict[str, Any], _session: Session) -> dict[str, Any]:
     if content["profile"] != "DEPLOYMENT_PARITY":
         raise _bad("profile: DEPLOYMENT_PARITY (a RESEARCH result never qualifies)", "profile")
     n = content["n_accounting"]
-    if (
+    if (  # OD-39 (techi-trial-accounting/2): N_sel binds; N_raw is recorded beside it
         not isinstance(n, dict)
-        or n.get("binding") != "N_raw"
+        or n.get("binding") != "N_sel"
+        or not isinstance(n.get("n_sel_at_creation"), int)
         or not isinstance(n.get("n_raw_at_creation"), int)
     ):
         raise _bad(
-            "n_accounting: {binding N_raw, n_raw_at_creation, planned_additional}", "n_accounting"
+            "n_accounting: {binding N_sel, n_sel_at_creation, n_raw_at_creation, planned_additional}",
+            "n_accounting",
         )
     power = content["power"]
     if (
@@ -130,7 +134,12 @@ SPEC = cv.register(cv.KindSpec(KIND, mode="library", validate=_validate, label="
 
 
 def first_v2_draft(
-    *, strategy_version: str, n_raw: int, cost_profile: str | None, hypotheses: list[dict[str, Any]]
+    *,
+    strategy_version: str,
+    n_raw: int,
+    cost_profile: str | None,
+    hypotheses: list[dict[str, Any]],
+    n_sel: int = 0,
 ) -> dict[str, Any]:
     """The first v2 campaign protocol skeleton: every open choice is marked, nothing is assumed."""
     return {
@@ -140,7 +149,8 @@ def first_v2_draft(
                      "validation": [], "veto": [{"dataset": "factory OOS", "span_id": "xauusd-factory-oos", "class": "C"}]},
         "cost_profile": cost_profile or "operator decision required (techi-cost-profile/3 with the account type, OD-33)",
         "gating_scenarios": ["base", "combined_stress"],
-        "n_accounting": {"binding": "N_raw", "n_raw_at_creation": n_raw, "planned_additional": "at most 6 variants"},
+        "n_accounting": {"binding": "N_sel", "n_sel_at_creation": n_sel, "n_raw_at_creation": n_raw,
+                         "methodology": "techi-trial-accounting/2", "planned_additional": "at most 6 variants"},
         "gates": GATES, "profile": "DEPLOYMENT_PARITY",
         "power": {"k": None, "T": None, "sigma_r": None, "mu_min": None, "power": None, "floor": POWER_FLOOR,
                   "go_no_go": "pending"},

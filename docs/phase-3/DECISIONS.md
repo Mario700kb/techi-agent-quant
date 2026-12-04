@@ -1127,7 +1127,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-14 | P0 | R6.4.1 and W9–W13 | A (F-3 Fix A + F-4 + F-2, OFF by default) | DECIDED 2026-12-03 |
 | OD-15 | P0 | W8 native artefacts | — | **DECIDED 2026-12-03** (A: secure the W8 native evidence and verify trial accounting; no financial qualification granted) |
 | OD-16 | P1 | QA-01: G3 and drawdown latch semantics | — | **DECIDED 2026-12-02** (B: RESEARCH record-only latch, uncapped by declaration; DEPLOYMENT_PARITY keeps the live latch, every limit and G3 unchanged) |
-| OD-17 | P1 | QA-03: trial count binding G4 | — | **DECIDED 2026-12-02** (A: combined program N_raw binding, never reset; family N and N_eff reported) |
+| OD-17 | P1 | QA-03: trial count binding G4 | — | **DECIDED 2026-12-02** (A: combined program N_raw binding, never reset; family N and N_eff reported); **SUPERSEDED 2026-12-04 by OD-39** (N_raw kept, reported) |
 | OD-18 | P1 | Reclassify the factory OOS window as seen data | — | **DECIDED 2026-12-02** (A: span register D/V/H/C; the factory OOS window is C, veto only; generator sees D only) |
 | OD-19 | P1 | Next factory direction | OD-16, OD-17 | **DECIDED 2026-12-02** (retain and improve the factory with lessons, hypotheses, experiments, lineage and validation; no auto-promotion or activation) |
 | OD-20 | P1 | Architecture for automated MT5 research | — | **DECIDED 2026-11-30** (Docker-first; no permanent Windows research VM). EA location for B6 still open |
@@ -1149,6 +1149,10 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-36 | P2 | Passkey (WebAuthn) sign-in on quant.techi.com.al | — | **APPROVED A 2026-11-30**; implemented on development; deployment needs separate approval |
 | OD-37 | P1 | Multi-terminal decisions D-1..D-8 | OD-22, M-09 | **DECIDED 2026-12-02** (development scope); D-1 completed; production 0021 and the second terminal install need separate approvals |
 | OD-38 | P1 | Mandatory cryptographic release signing | B-2 | **DECIDED 2026-12-04 (permanent)**: signing is NOT a deployment gate for TECHI Quant or TECHI Gold Bot; `release.py sign` stays optional |
+| OD-39 | P1 | Trial accounting for G4 | OD-17 | **DECIDED 2026-12-04**: `techi-trial-accounting/2`: N_sel (selection trials) binds G4; N_raw (executions) immutable and reported; stress scenarios and technical reruns not selection trials; predefined representative Sharpe |
+| OD-40 | P1 | Stage-specific qualification | OD-08 | **DECIDED 2026-12-04**: `techi-qualification-policy/1`: G4 diagnostic up to exploratory PAPER (non-executing), mandatory for formally qualified PAPER and controlled DEMO; G1-G3/G5 per stage; REAL prohibited; DSR 0.95 unchanged |
+| OD-41 | P1 | Daily-return units | — | **DECIDED 2026-12-04**: one session calendar `xau-session-17ny/1` (17:00 New York close, Monday-Friday) and compounded equity returns for factory and research; annualization sqrt(252) |
+| OD-42 | P1 | B3 wave 1 counting | OD-39 | **DECIDED 2026-12-04**: 6 selection trials (N_sel 19 -> 25) and 12 backtest executions (C2* gating + C3* stress; N_raw 271 -> 283) |
 
 Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
 granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS.
@@ -1705,6 +1709,21 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
     showed a client-sent `X-Real-IP` as the client address (not effective). The operator then **accepted the residual
     risk for the A7 RC7 release** (deferred, not resolved; non-blocking for RC7; AQ #17 open). Next step: the
     location-based correction above.
+
+### OD-39 … OD-42 · [P1] G4 qualification resolution (2026-12-04)
+
+- **Status: DECIDED 2026-12-04** (operator approval of the proposal `docs/phase-3/G4_QUALIFICATION_RESOLUTION.md`).
+- **OD-39** `techi-trial-accounting/2` supersedes OD-17 A. N_sel counts one selection unit per factory trial and per
+  accepted non-synthetic research record, except registered `stress_scenario` and `technical_rerun` records, plus
+  every hold-out look. The representative Sharpe is predefined (factory: `profile_base`, slippage 0.0; research: the
+  gating record), never the best scenario. N_raw is immutable and reported. Initial values: N_raw 271, N_sel 19.
+- **OD-40** `techi-qualification-policy/1` (`maq_api.research.qualification`): research eligible, development
+  candidate, robustness candidate, exploratory PAPER eligible (non-executing, labelled not financially qualified,
+  never a broker order), formally qualified PAPER and controlled DEMO eligible. G4 is diagnostic before formal PAPER
+  and mandatory from formal PAPER on. REAL is prohibited.
+- **OD-41** One calendar `xau-session-17ny/1` (`maq_markets.sessions`) for factory and research daily returns.
+  Recorded factory runs keep their UTC-date returns (`utc-date-marks/1`, labelled); new runs use the session calendar.
+- **OD-42** B3 wave 1: 6 selection trials and 12 executions.
 
 ### OD-38 · [P1] Mandatory cryptographic release signing (2026-12-04)
 

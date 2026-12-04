@@ -113,12 +113,14 @@ def protocols(db: Db, response: Response) -> Any:
     from maq_api.routes.research_learning import _all_returns
     from maq_api.services import research_experiments as exps
 
-    ledger = trial_ledger.accounting(db, _all_returns(db), exps.reruns(db))
+    ledger = trial_ledger.accounting(
+        db, _all_returns(db), exps.reruns(db), exps.stress_scenarios(db)
+    )
     drafts = []
     for d in cv.documents(db, prereg.KIND):
         row = cv.get_version(db, prereg.KIND, d["key"], d["latest_version"])
         drafts.append({**cv.view(row), "versions": d["latest_version"]})
-    skeleton = prereg.first_v2_draft(strategy_version="0" * 64, n_raw=int(ledger["n_raw"]), cost_profile=None,
+    skeleton = prereg.first_v2_draft(strategy_version="0" * 64, n_raw=int(ledger["n_raw"]), n_sel=int(ledger["n_sel"]), cost_profile=None,
                                      hypotheses=[])  # fmt: skip
     return jsonable_encoder({"drafts": drafts, "skeleton": skeleton, "skeleton_blockers": prereg.blockers(skeleton),
                              "gates": prereg.GATES, "power_floor": prereg.POWER_FLOOR,

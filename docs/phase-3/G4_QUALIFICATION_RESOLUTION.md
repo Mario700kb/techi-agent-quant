@@ -1,7 +1,7 @@
 # G4 qualification resolution (2026-12-04): analysis and proposal for operator decision
 
-- **Status:** analysis and proposal. No code has been changed. Every change below needs an explicit operator decision
-  (proposed OD-39 to OD-42 at the end).
+- **Status:** APPROVED 2026-12-04 (OD-39 to OD-42) and implemented on `techi/development` (`techi-trial-accounting/2`,
+  `techi-qualification-policy/1`, `xau-session-17ny/1`). The analysis below is unchanged.
 - **Data read:** aggregate research metadata only, read-only from production (`factory_trials` run statistics:
   OOS daily Sharpe, days, scenario labels; the trial ledger). No price row; no V, C or H data beyond these recorded
   statistics, which the existing G4 already uses.

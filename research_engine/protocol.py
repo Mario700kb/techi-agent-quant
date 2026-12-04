@@ -19,9 +19,11 @@ import random
 import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from maq_api.factory.spec import StrategySpec
+from maq_markets import sessions
 from maq_markets.backtest.metrics import deflated_sharpe
 from research_engine import engine
 
@@ -55,12 +57,11 @@ def holdout_allowed(approved: bool, previous_holdout_runs: int) -> tuple[bool, s
 
 # --------------------------------------------------------------------------- metrics
 def daily_returns(result: engine.Result, balance: float) -> list[float]:
-    """Close-to-close returns of the last equity mark of each UTC day."""
-    last: dict[str, float] = {}
-    for stamp, value in result.equity:
-        last[stamp[:10]] = value
-    marks = [balance, *last.values()]
-    return [marks[i] / marks[i - 1] - 1 for i in range(1, len(marks)) if marks[i - 1] > 0]
+    """Per-session compounded equity returns (OD-41, ``maq_markets.sessions`` ``xau-session-17ny/1``): the last
+    equity mark of each session (17:00 New York close; the Sunday open counts for Monday), Monday to Friday sessions
+    without a bar carry the equity forward. Runs recorded before 2026-12-04 used UTC-date marks (``utc-date-marks/1``)."""
+    marks = [(datetime.fromisoformat(stamp), value) for stamp, value in result.equity]
+    return list(sessions.session_returns(marks, balance).values())
 
 
 def _moments(xs: Sequence[float]) -> tuple[float, float, float, float]:
@@ -112,8 +113,8 @@ def series(result: engine.Result, bars: Sequence[engine.Bar], contract: engine.C
     ask, SELL at the exit ask; slippage at the entry and at every exit that is not a target;
     swap and commission as charged). Derived from the same run; the digests do not change."""
     last: dict[str, float] = {}
-    for stamp, value in result.equity:
-        last[stamp[:10]] = value
+    for stamp, value in result.equity:  # the last mark of each session (OD-41: same calendar as the metrics)
+        last[sessions.session_date(datetime.fromisoformat(stamp)).isoformat()] = value
     peak, daily = balance, []
     for day, value in last.items():
         peak = max(peak, value)

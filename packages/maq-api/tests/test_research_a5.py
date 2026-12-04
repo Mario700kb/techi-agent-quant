@@ -38,21 +38,31 @@ def test_spans_take_the_most_restrictive_class_and_fail_closed() -> None:
     # A6 (operator decision 2026-12-03): candidate V 2022-2023 reserved (protected, not eligible); HistData D reserved
     assert spans.classify("2023-01-01", "2023-02-01")["span_class"] == "V"
     assert spans.classify("2018-03-01", "2018-04-01")["span_class"] == "D"
-    assert spans.classify("2018-03-01", "2018-04-01")["generator_visible_window"] is False  # reserved D
+    assert (
+        spans.classify("2018-03-01", "2018-04-01")["generator_visible_window"] is False
+    )  # reserved D
     assert spans.classify("2021-12-31T06:00", "2022-01-02")["span_class"] == "U"  # the D/V embargo
-    assert spans.classify("2017-06-01", "2017-07-01")["span_class"] == "U"  # unregistered: not visible
-    assert spans.register()["validation_spans"] == []  # the candidate V is reserved: no eligible V span
-    for window, code in ((("2021-12-30", "2022-01-01"), "unclassified_refused"),
-                         (("2017-12-31", "2018-01-02"), "unclassified_refused"),
-                         (("2022-02-01", "2022-03-01"), "validation_span_refused"),
-                         (("2023-12-30", "2024-01-05"), "validation_span_refused")):  # warm-up into V
+    assert (
+        spans.classify("2017-06-01", "2017-07-01")["span_class"] == "U"
+    )  # unregistered: not visible
+    assert (
+        spans.register()["validation_spans"] == []
+    )  # the candidate V is reserved: no eligible V span
+    for window, code in (
+        (("2021-12-30", "2022-01-01"), "unclassified_refused"),
+        (("2017-12-31", "2018-01-02"), "unclassified_refused"),
+        (("2022-02-01", "2022-03-01"), "validation_span_refused"),
+        (("2023-12-30", "2024-01-05"), "validation_span_refused"),
+    ):  # warm-up into V
         with pytest.raises(spans.SpanRefused) as fail_closed:
             spans.assert_job_window(*window)
         assert fail_closed.value.code == code
     with pytest.raises(spans.SpanRefused) as reserved:
         spans.assert_job_window("2022-02-01", "2022-03-01", purpose="validation")
     assert reserved.value.code == "validation_not_eligible"
-    assert spans.assert_job_window("2025-09-20", "2025-09-30")["span_class"] == "C"  # IS/OOS adjacency is not U
+    assert (
+        spans.assert_job_window("2025-09-20", "2025-09-30")["span_class"] == "C"
+    )  # IS/OOS adjacency is not U
     with pytest.raises(spans.SpanRefused) as held:
         spans.assert_job_window("2026-08-01", "2026-08-12")
     assert held.value.code == "holdout_refused"
@@ -124,14 +134,14 @@ def test_n_raw_counts_every_trial_once_and_n_eff_is_only_reported(client: TestCl
     research = {"a" * 64: _returns(1), "b" * 64: _returns(2), "c" * 64: _returns(1)}
     with client.app.state.context.database.session() as db:  # type: ignore[attr-defined]
         ledger = trial_ledger.accounting(db, research, reruns={"c" * 64})
-    assert ledger["binding"] == "N_raw" and ledger["components"]["research_trials"] == 2
+    assert ledger["binding"] == "N_sel" and ledger["components"]["research_trials"] == 2  # OD-39
     assert ledger["components"]["technical_reruns_not_counted"] == 1
     assert ledger["n_raw"] == ledger["components"]["factory_runs"] + 2 + (
         ledger["components"]["holdout_looks"] or 0
     )
     assert ledger["reported"]["research_n_eff"]["n"] == 2
     dsr = trial_ledger.dsr_at_bases(_returns(3), ledger)
-    assert dsr["binding_basis"] == "N_raw" and dsr["g4_status"] in ("pass", "conditional", "fail")
+    assert dsr["binding_basis"] == "N_sel" and dsr["g4_status"] in ("pass", "conditional", "fail")
     assert trial_ledger.G4_MIN_DSR == 0.95
 
 
@@ -295,7 +305,7 @@ def test_validation_results_are_bound_to_their_evidence(lab: TestClient) -> None
     learning = lab.get(f"{API}/learning").json()
     assert learning["validations"][evidence_id]["verdict"] == "reproduced"
     assert (
-        learning["trial_accounting"]["binding"] == "N_raw"
+        learning["trial_accounting"]["binding"] == "N_sel"
         and learning["spans"]["validation_spans"] == []
     )
     assert (
@@ -381,7 +391,7 @@ def test_the_dossier_and_agent_routes_never_call_or_promote(lab: TestClient) -> 
     assert body["lifecycle_state"] is None and body["generator_context"]["sent"] is False
     dsr = body["dsr"][evidence_id]
     assert "never automatic" in body["promotion"]
-    assert dsr.get("binding_basis") == "N_raw" or dsr["available"] is False
+    assert dsr.get("binding_basis") == "N_sel" or dsr["available"] is False
     assert lab.get(f"{API}/strategies/{'f' * 64}").status_code == 404
     est = lab.post(f"{API}/agents/estimate", json={"role": "risk_review", "evidence_ids": [evidence_id],
                                                   "model": "claude-sonnet-5-5"})  # fmt: skip
