@@ -24,6 +24,8 @@ Closed:
 - FEATURE FREEZE and FINALIZATION MODE recorded.
 
 Remaining operator actions:
+0. **Approve and deploy v03.9.4-rc3** (campaign creation hotfix; api `9aa709e9`, RELEASE_STATUS §6v). Without it, creating
+   a campaign after using the B3 preset fails with 422 roles, and the model can only be changed after ticking a template.
 1. **Register the three B3 hypotheses**: run `docs/phase-3/b3/registration/register_b3_hypotheses.console.js` in the
    signed-in dashboard (procedures §1). It uses the existing route, checks sha256 and expects h-0001..h-0003. Claude
    then verifies read-only.
