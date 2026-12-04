@@ -261,3 +261,62 @@ it("operates automated campaigns from the jobs tab: preset, status actions, no-q
   expect(screen.getAllByText(/base: G1 fail/).length).toBeGreaterThan(0);
   expect(screen.getByRole("button", { name: "Use the prepared B3 wave 1 campaign" })).toBeInTheDocument();
 });
+
+it("v03.9.3-rc2: an inconclusive campaign shows its technical failures apart and offers a recovery (reauth)", async () => {
+  const H5 = "a".repeat(64), H3 = "b".repeat(64);
+  const failure = { scenario: "base", code: "timeframe_mismatch", kind: "technical", strategy_version: H5, stage: "development",
+    reason: "The dataset timeframe could not be resolved to the strategy timeframe (no supported aggregation was applied).",
+    detail: "PERIOD_M5 bars for a M15 strategy" };
+  const campaign = {
+    key: "rc-0002", version: 3, name: "B3 wave 1 (preregistered)", mode: "existing", status: "completed", strategies: [H5, H3], roles: {}, generation: null,
+    development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: true, dataset: "r".repeat(64) },
+    limits: { max_generated: 0, max_iterations: 0, max_backtests: 24, max_duration_hours: 72, max_ai_usd: 0 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null, events: [], generated: [], iterations: [], experiment: "x-0002",
+    names: { [H5]: { strategy_id: "SF-XAU-B3-H5-VEX", version: "0.1" }, [H3]: { strategy_id: "SF-XAU-B3-H3-SPB", version: "0.1" } },
+    progress: { planned: 4, by_state: { succeeded: 2, failed: 2 }, problems: [] },
+    evaluations: {
+      [H5]: { strategy_version: H5, stages: { development: { status: "incomplete", cost_sensitivity: null, reasons: [], technical: [failure],
+        runs: [{ role: "gating", scenario: "base", job_state: "failed", error: "timeframe_mismatch: PERIOD_M5 bars for a M15 strategy", evidence: null }] } } },
+      [H3]: { strategy_version: H3, stages: { development: { status: "fail", cost_sensitivity: 0.3, reasons: ["base: G1 fail"], technical: [],
+        runs: [{ role: "gating", scenario: "base", job_state: "succeeded", error: null, evidence: "e".repeat(64), trades: 832, net: -1651, g2_pass: false }] } } },
+    },
+    outcome: { result: "NO_QUALIFIED_CANDIDATE", candidates: [], rejected: [{ strategy_version: H3, reasons: ["base: G1 fail"] }],
+      incomplete: [{ strategy_version: H5, status: "incomplete", reasons: ["base: job timeframe_mismatch: timeframe_mismatch: PERIOD_M5 bars for a M15 strategy"] }] },
+    outcome_view: { result: "INCONCLUSIVE", recorded_result: "NO_QUALIFIED_CANDIDATE", evaluation: "completed_with_technical_errors", derived_at_read: true,
+      technical_failures: [failure], runs: 2, runs_with_evidence: 1,
+      summary: "Inconclusive: 1 of 2 evaluation runs did not complete for technical reasons; no financial conclusion for 1 strategy version(s). 1 version(s) were fully evaluated and rejected; 1 runs produced evidence." },
+    recoverable: 1, recovery: null,
+  };
+  const { calls } = mockApi(scenarios.loaded, {
+    ...research,
+    "research/campaigns": {
+      campaigns: [{ key: "rc-0002", version: 3, name: "B3 wave 1 (preregistered)", mode: "existing", status: "completed", strategies: 2,
+        outcome: "INCONCLUSIVE", evaluation: "completed_with_technical_errors", recovery_of: null, created_at: "2026-12-04T15:43:00Z" }],
+      preset: null, generation: { available: false, reason: "paid AI generation is not released" },
+      limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 8 },
+      trial_accounting: { n_raw: 275, n_sel: 21, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
+    },
+    "research/campaigns/rc-0002": campaign,
+  });
+  renderApp("/research?tab=jobs");
+  expect(await screen.findByText("completed with technical errors")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "B3 wave 1 (preregistered)" }));
+  expect(await screen.findByText("No financial conclusion")).toBeInTheDocument();
+  expect(screen.getByText(/Recorded as NO_QUALIFIED_CANDIDATE/)).toBeInTheDocument();
+  expect(screen.getByText(/Technical failures \(no evidence, not a strategy result\)/)).toBeInTheDocument();
+  expect(screen.getAllByText(/no supported aggregation was applied/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/base: G1 fail/).length).toBeGreaterThan(0); // the financial reason stays a financial reason
+  fireEvent.click(screen.getByRole("button", { name: "Prepare recovery campaign" }));
+  const dialog = await waitFor(() => {
+    const found = screen.getAllByRole("dialog").find((d) => within(d).queryByLabelText("Password"));
+    if (!found) throw new Error("no reauth dialog yet");
+    return found;
+  });
+  fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "operator-password-1" } });
+  fireEvent.change(within(dialog).getByLabelText("Authenticator code"), { target: { value: "123456" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Prepare" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/research/campaigns/rc-0002/recovery")).toBe(true));
+  const posted = calls.find((c) => c.url === "/api/v1/research/campaigns/rc-0002/recovery")!.body as Record<string, string>;
+  expect(posted).toEqual({ password: "operator-password-1", code: "123456" });
+});

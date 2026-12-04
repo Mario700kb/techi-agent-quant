@@ -1,6 +1,8 @@
 // Automated research campaigns (2026-12-04): functional controls only, inside Research > Backtest jobs.
 // Configure once (reauth), start / pause / resume / cancel, follow progress, review candidates, failures, lessons,
 // lineage and exploratory PAPER eligibility. Hashes are resolved by the server; the operator selects by name.
+// v03.9.3-rc2: the outcome says whether the evaluation was complete; technical failures are listed apart from the
+// financial reasons, and a finished campaign with technically failed jobs offers a linked recovery campaign.
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ChangeEvent } from "react";
 import { api, researchApi } from "../api/client";
@@ -11,9 +13,13 @@ import { FIELD, errorText, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, EmptyState, KeyValue, Notice, QueryView } from "../components/ui";
 import { DASH, formatNumber } from "../lib/format";
 import { T, useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 
 const short = (sha: string) => `${sha.slice(0, 10)}…`;
 const STATUS_TONE: Record<string, "ok" | "bad" | "info" | "warn"> = { running: "info", completed: "ok", cancelled: "warn", stopped_limit: "warn", paused: "warn", draft: "info" };
+const EVALUATION_LABEL: Record<string, string> = {
+  complete: "complete evaluation", completed_with_technical_errors: "completed with technical errors", incomplete: "incomplete evaluation",
+};
 
 function emptyForm(): CampaignInput {
   return {
@@ -59,7 +65,12 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
             { key: "mode", header: "Mode", cell: (c) => t(c.mode === "generate" ? "AI generation" : "existing strategies") },
             { key: "status", header: "Status", cell: (c) => <Badge tone={STATUS_TONE[c.status] ?? "info"}>{t(c.status)}</Badge> },
             { key: "strategies", header: "Strategies", align: "right", cell: (c) => c.strategies },
-            { key: "outcome", header: "Outcome", cell: (c) => (c.outcome ? t(c.outcome) : DASH) },
+            { key: "outcome", header: "Outcome", cell: (c) => (c.outcome ? (
+              <span className="flex flex-wrap items-center gap-1">
+                {t(c.outcome)}
+                {c.evaluation && c.evaluation !== "complete" && <Badge tone="warn">{t(EVALUATION_LABEL[c.evaluation] ?? c.evaluation)}</Badge>}
+              </span>
+            ) : c.recovery_of ? `${t("recovery of")} ${c.recovery_of}` : DASH) },
             { key: "actions", header: "", cell: (c) => (
               <span className="flex gap-1">
                 {c.status === "draft" && <Button onClick={() => act(c.key, "start")}><T>Start</T></Button>}
@@ -70,7 +81,7 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
             ) },
           ]} />
           {message && <p role="status" className="text-xs text-rose-500">{message}</p>}
-          {selected && <CampaignDetail campaignKey={selected} />}
+          {selected && <CampaignDetail campaignKey={selected} ask={ask} />}
           <TechDetails summary={t("New campaign")}>
             <CampaignForm form={form} setForm={setForm} inputs={inputs.data} preset={data.preset} generation={data.generation} limitsMax={data.limits_max} />
             <div className="mt-3 flex items-center gap-3">
@@ -153,21 +164,43 @@ function CampaignForm({ form, setForm, inputs, preset, generation, limitsMax }: 
   );
 }
 
-function CampaignDetail({ campaignKey }: { campaignKey: string }) {
+function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask }) {
   const t = useT();
+  const st = useServerText();
+  const recover = (key: string, count: number) => ask({
+    title: t("Prepare recovery campaign"),
+    detail: `${t("A linked draft campaign is created for the technically failed jobs only")} (${count}). ${t("Successful jobs and their evidence are kept and never re-run; nothing runs until you start the recovery campaign.")}`,
+    confirmLabel: t("Prepare"), run: (reauth) => researchApi.campaignRecovery(key, reauth),
+  });
   const detail = useQuery({ queryKey: ["research-campaign", campaignKey], queryFn: () => api.researchCampaign(campaignKey), refetchInterval: useRefresh() });
   return (
     <QueryView query={detail}>{(c: CampaignSummary) => {
       const name = (v: string) => (c.names[v] ? `${c.names[v].strategy_id} v${c.names[v].version}` : short(v));
       const outcome = c.outcome;
+      const view = c.outcome_view;
+      const technical = view?.technical_failures ?? [];
       return (
         <div className="space-y-3 rounded border border-line p-3">
           <KeyValue items={[
             [t("Campaign"), `${c.key} · ${c.name}`], [t("Status"), t(c.status)],
             [t("Planned backtests"), c.progress.planned],
             [t("Progress"), Object.entries(c.progress.by_state).map(([k, v]) => `${t(k)} ${v}`).join(" · ") || DASH],
-            [t("Outcome"), outcome ? t(outcome.result) : t("not finished")],
+            [t("Outcome"), view ? `${t(view.result)} · ${t(EVALUATION_LABEL[view.evaluation] ?? view.evaluation)}` : t("not finished")],
+            ...(c.recovery ? [[t("Recovery of"), `${c.recovery.of} · ${t("attempt")} ${c.recovery.attempt} · ${c.recovery.failed.length} ${t("failed jobs")}`] as [string, string]] : []),
+            ...(c.recovered_by ? [[t("Recovered by"), c.recovered_by] as [string, string]] : []),
           ]} />
+          {view && view.evaluation !== "complete" && (
+            <Notice tone="warn" title={t("No financial conclusion")}>
+              {st(view.summary)}
+              {view.derived_at_read && ` ${t("Recorded as")} ${t(view.recorded_result)}; ${t("read with the rc2 rule (the record is unchanged).")}`}
+            </Notice>
+          )}
+          {c.recoverable > 0 && (
+            <div className="flex items-center gap-3">
+              <Button tone="primary" onClick={() => recover(c.key, c.recoverable)}><T>Prepare recovery campaign</T></Button>
+              <span className="text-xs text-ink-3">{c.recoverable} {t("technically failed jobs can be retried after the correction.")}</span>
+            </div>
+          )}
           {c.progress.problems.length > 0 && <Notice tone="warn" title={t("Inputs not resolved")}>{c.progress.problems.map((p) => Object.values(p).join(" · ")).join("; ")}</Notice>}
           {outcome?.reason && <Notice tone="warn" title={t("Outcome")}>{outcome.reason}</Notice>}
           <DataTable rows={Object.values(c.evaluations)} rowKey={(e) => e.strategy_version} dense columns={[
@@ -187,11 +220,25 @@ function CampaignDetail({ campaignKey }: { campaignKey: string }) {
                 { key: "r", header: "Worst expectancy R", align: "right", cell: (x) => formatNumber(x.worst_expectancy_r, 3) },
                 { key: "pf", header: "Worst profit factor", align: "right", cell: (x) => formatNumber(x.worst_profit_factor, 2) },
               ]} />
-              <TechDetails summary={t("Failure reasons")}>
+              <TechDetails summary={t("Financial failure reasons")}>
                 <ul className="space-y-1 text-xs">
-                  {[...outcome.rejected, ...outcome.incomplete].map((x) => <li key={x.strategy_version}><b>{name(x.strategy_version)}</b>: {x.reasons.join("; ") || DASH}</li>)}
+                  {[...outcome.rejected, ...outcome.incomplete].filter((x) => x.reasons.some((r) => !r.includes(": job "))).map((x) => (
+                    <li key={x.strategy_version}><b>{name(x.strategy_version)}</b>: {x.reasons.filter((r) => !r.includes(": job ")).join("; ")}</li>
+                  ))}
+                  {![...outcome.rejected, ...outcome.incomplete].some((x) => x.reasons.some((r) => !r.includes(": job "))) && <li>{DASH}</li>}
                 </ul>
               </TechDetails>
+              {technical.length > 0 && (
+                <TechDetails summary={`${t("Technical failures (no evidence, not a strategy result)")} · ${technical.length}`}>
+                  <ul className="space-y-1 text-xs">
+                    {technical.map((x, i) => (
+                      <li key={`${x.strategy_version}-${x.scenario}-${i}`}>
+                        <b>{x.strategy_version ? name(x.strategy_version) : DASH}</b> · {x.scenario}: {st(x.reason)} <span className="text-ink-3">({x.code}{x.detail ? `: ${x.detail}` : ""})</span>
+                      </li>
+                    ))}
+                  </ul>
+                </TechDetails>
+              )}
               <TechDetails summary={t("Exploratory PAPER eligibility")}>
                 <ul className="space-y-1 text-xs">
                   {(outcome.exploratory_paper ?? []).map((p) => <li key={p.strategy_version}>{name(p.strategy_version)}: {p.eligible ? t("eligible (operator approval, non-executing)") : t("not eligible")} · {p.reason}</li>)}

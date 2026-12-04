@@ -1,0 +1,117 @@
+"""Documented holiday closures of IC Markets XAUUSD (``techi-xau-holiday-closures/1``), one reviewed constant.
+
+The research engine's data-gap rule (``engine.UNSUPPORTED_GAP_MINUTES``) knows the CME daily break and the weekend
+closure only. A broker's scheduled holiday closures (an early close on a US holiday, Good Friday, Christmas, New
+Year) were therefore counted as missing open-market data, and a position held across one rejected the whole run
+(``gap_open_position``; B3 campaign rc-0002, 2026-12-04: 2024-05-27 Memorial Day, 150 "missing" minutes).
+
+This module lists the closures that IC Markets published for XAU/USD in its own holiday trading notices, for the
+period of the registered IS development dataset (``XAUUSD_M5_ICMarketsSC-Demo_IS_2024-01-02_2025-09-25``). Rules:
+
+* An entry exists only for a DOCUMENTED closure: the notice (``notice``, ``url``) gives the XAU/USD early close or
+  "Closed" in platform time (GMT+2 winter / GMT+3 US summer time, the recorded ``gmt2_gmt3_us_dst`` rule); the UTC
+  interval is that time converted by the rule. ``reopen_utc`` is the next normal open: 18:00 New York (the daily
+  reopen after the CME break, platform 01:00), or the weekly open on Sunday 18:00 New York after a Friday closure.
+* Every entry was checked against the registered IS dataset: its bars stop at ``closed_from_utc`` and resume at
+  ``reopen_utc`` exactly (docs/evidence/b3/HOLIDAY_CLOSURES_ICMARKETS_2024_2025.json).
+* The calendar applies ONLY to MT5 exports of an IC Markets server (``SERVER_PREFIX``). Third-party data (HistData)
+  and any other broker keep the plain CME rule: a gap the calendar does not document stays an unsupported gap
+  (fail closed). Nothing is interpolated, no candle is created, and no fill becomes more favourable: a position held
+  across a documented closure is priced at the reopening bar exactly as across a weekend (a stop the open gaps
+  through fills at that open, ``stop_gap``).
+* A change is a new calendar version (new ``FORMAT``); the calendar's sha256 is recorded in every result that used it,
+  and this file is part of the engine identity (``runner.ENGINE_FILES``).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from typing import Any, Final
+
+FORMAT: Final = "techi-xau-holiday-closures/1"
+VENUE: Final = "IC Markets (ICMarketsSC) XAUUSD"
+SERVER_PREFIX: Final = "ICMarketsSC"
+SOURCE: Final = "IC Markets holiday trading notices (https://www.ic.com/blog/), precious metals table, row XAU/USD"
+COVERS: Final = ("2024-01-01", "2025-09-30")
+_IC = "https://www.ic.com/blog/"
+
+#: (session date, holiday, kind, published XAU/USD platform time, platform offset, closed_from UTC, reopen UTC, notice)
+ENTRIES: Final[tuple[tuple[str, str, str, str, str, str, str, str], ...]] = (
+    ("2024-01-15", "Martin Luther King Jr. Day", "early_close", "Early Close 21:30", "GMT+2",
+     "2024-01-15T19:30:00Z", "2024-01-15T23:00:00Z", "martin-luther-king-jr-day-trading-schedule-2024"),
+    ("2024-02-19", "Presidents' Day", "early_close", "Early close at 21:30", "GMT+2",
+     "2024-02-19T19:30:00Z", "2024-02-19T23:00:00Z", "presidents-day-trading-schedule-2024"),
+    ("2024-03-29", "Good Friday", "closed", "Closed", "GMT+3",
+     "2024-03-28T21:00:00Z", "2024-03-31T22:00:00Z", "easter-holidays-trading-schedule-2024"),
+    ("2024-05-27", "Memorial Day", "early_close", "Early close@21:30", "GMT+3",
+     "2024-05-27T18:30:00Z", "2024-05-27T22:00:00Z", "memorial-day-holiday-trading-schedule-2024"),
+    ("2024-06-19", "Juneteenth", "early_close", "Early Close 21:30", "GMT+3",
+     "2024-06-19T18:30:00Z", "2024-06-19T22:00:00Z", "juneteenth-day-holiday-trading-schedule-2024"),
+    ("2024-07-04", "Independence Day", "early_close", "Early Close - 21:30", "GMT+3",
+     "2024-07-04T18:30:00Z", "2024-07-04T22:00:00Z", "us-independence-day-holiday-trading-schedule-2024"),
+    ("2024-09-02", "Labor Day", "early_close", "Early close - 21:30", "GMT+3",
+     "2024-09-02T18:30:00Z", "2024-09-02T22:00:00Z", "us-labor-day-trading-schedule-2024"),
+    ("2024-11-28", "Thanksgiving Day", "early_close", "Early close - 21:30", "GMT+2",
+     "2024-11-28T19:30:00Z", "2024-11-28T23:00:00Z", "us-thanksgiving-day-trading-schedule-2024"),
+    ("2024-11-29", "Day after Thanksgiving", "early_close", "Early close - 21:45", "GMT+2",
+     "2024-11-29T19:45:00Z", "2024-12-01T23:00:00Z", "us-thanksgiving-day-trading-schedule-2024"),
+    ("2024-12-24", "Christmas Eve / Christmas Day", "early_close", "Early close - 20:45 (24 Dec); Closed (25 Dec)",
+     "GMT+2", "2024-12-24T18:45:00Z", "2024-12-25T23:00:00Z", "holiday-trading-schedule-dec-2024-jan-2025"),
+    ("2025-01-01", "New Year's Day", "closed", "Closed", "GMT+2",
+     "2024-12-31T22:00:00Z", "2025-01-01T23:00:00Z", "holiday-trading-schedule-dec-2024-jan-2025"),
+    ("2025-01-20", "Martin Luther King Jr. Day", "early_close", "Early close - 21:30", "GMT+2",
+     "2025-01-20T19:30:00Z", "2025-01-20T23:00:00Z", "martin-luther-king-day-trading-schedule-2025"),
+    ("2025-02-17", "Presidents' Day", "early_close", "Early close - 21:30", "GMT+2",
+     "2025-02-17T19:30:00Z", "2025-02-17T23:00:00Z", "usa-presidents-day-holiday-trading-schedule-2025"),
+    ("2025-04-18", "Good Friday", "closed", "CLOSED", "GMT+3",
+     "2025-04-17T21:00:00Z", "2025-04-20T22:00:00Z", "easter-holidays-trading-schedule-2025"),
+    ("2025-05-26", "Memorial Day", "early_close", "Early Closed - 21:29", "GMT+3",
+     "2025-05-26T18:30:00Z", "2025-05-26T22:00:00Z", "memorial-day-holiday-trading-schedule-2025"),
+    ("2025-06-19", "Juneteenth", "early_close", "Early Close 21:30", "GMT+3",
+     "2025-06-19T18:30:00Z", "2025-06-19T22:00:00Z", "juneteenth-day-holiday-trading-schedule-2025"),
+    ("2025-07-04", "Independence Day", "early_close", "Early closed - 19:59", "GMT+3",
+     "2025-07-04T17:00:00Z", "2025-07-06T22:00:00Z", "us-independence-day-holiday-trading-schedule-2025"),
+    ("2025-09-01", "Labor Day", "early_close", "Early Close - 21:30", "GMT+3",
+     "2025-09-01T18:30:00Z", "2025-09-01T22:00:00Z", "us-labor-day-trading-schedule-2025"),
+)  # fmt: skip
+
+
+def _utc(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(UTC)
+
+
+def document() -> dict[str, Any]:
+    """The calendar as a closed, canonical document (its sha256 is the calendar identity)."""
+    return {"format": FORMAT, "venue": VENUE, "server_prefix": SERVER_PREFIX, "source": SOURCE,
+            "covers": list(COVERS), "status": "documented",
+            "entries": [{"session_date": d, "holiday": h, "kind": k, "published": p, "platform_offset": o,
+                         "closed_from_utc": a, "reopen_utc": b, "notice": _IC + n + "/"}
+                        for d, h, k, p, o, a, b, n in ENTRIES]}  # fmt: skip
+
+
+def sha256() -> str:
+    return hashlib.sha256(
+        json.dumps(document(), sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def applies_to(server: str | None) -> bool:
+    return bool(server) and str(server).startswith(SERVER_PREFIX)
+
+
+def closures(server: str | None) -> list[tuple[datetime, datetime]]:
+    """The documented closures (UTC, half-open) for an export of ``server``; none for any other source."""
+    if not applies_to(server):
+        return []
+    return [(_utc(a), _utc(b)) for _, _, _, _, _, a, b, _ in ENTRIES]
+
+
+def summary(server: str | None, used: Sequence[tuple[datetime, datetime]]) -> dict[str, Any] | None:
+    """What a result records: the calendar identity and how many entries lay inside the bars read."""
+    if not applies_to(server):
+        return None
+    return {"format": FORMAT, "sha256": sha256(), "venue": VENUE, "entries": len(ENTRIES),
+            "entries_in_range": len(used), "status": "documented"}  # fmt: skip

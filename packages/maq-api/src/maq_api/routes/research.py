@@ -601,6 +601,22 @@ def campaign_action(key: Annotated[str, PathParam(pattern=r"^rc-[0-9]{4,6}$")], 
                            reauth=body.action in ("start", "resume"))  # fmt: skip
 
 
+class CampaignRecovery(Reauth):
+    model_config = ConfigDict(extra="forbid")
+
+
+@router.post("/research/campaigns/{key}/recovery")
+def campaign_recovery(key: Annotated[str, PathParam(pattern=r"^rc-[0-9]{4,6}$")], body: CampaignRecovery,
+                      request: Request, ctx: Ctx) -> JSONResponse:  # fmt: skip
+    """Prepare (as a draft, reauth) the linked recovery campaign of a finished campaign's technically failed jobs.
+    Nothing runs until the operator starts it; successful jobs are reused, never re-run."""
+    from maq_api.research import campaigns
+
+    index = _ApiStore(ctx.settings.research_store_dir).index()
+    return _campaign_write(ctx, request, body,
+                           lambda db, actor: campaigns.create_recovery(db, actor, key, index), reauth=True)  # fmt: skip
+
+
 @router.get("/research/exploratory-paper")
 def exploratory_paper_list(db: Db, response: Response) -> Any:
     from maq_api.research import exploratory_paper as xp

@@ -510,6 +510,9 @@ export const researchApi = {
   createCampaign: (reauth: Reauth, body: CampaignInput) => request<{ key: string }>("POST", "/research/campaigns", undefined, { ...body, ...reauth }),
   campaignAction: (key: string, action: CampaignActionName, reauth?: Reauth) =>
     request<{ key: string }>("POST", `/research/campaigns/${encodeURIComponent(key)}/actions`, undefined, { action, ...(reauth ?? {}) }),
+  /** v03.9.3-rc2: prepare (draft, reauth) the linked recovery campaign of a finished campaign's technically failed jobs. */
+  campaignRecovery: (key: string, reauth: Reauth) =>
+    request<{ key: string }>("POST", `/research/campaigns/${encodeURIComponent(key)}/recovery`, undefined, { ...reauth }),
   importEvidence: (reauth: Reauth, filename: string, content_b64: string) =>
     request<ResearchWriteResult>("POST", "/research/evidence/import", undefined, { filename, content_b64, ...reauth }),
   registerPackage: (reauth: Reauth, filename: string, content_b64: string) =>

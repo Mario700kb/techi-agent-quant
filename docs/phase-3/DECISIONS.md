@@ -1153,6 +1153,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-40 | P1 | Stage-specific qualification | OD-08 | **DECIDED 2026-12-04**: `techi-qualification-policy/1`: G4 diagnostic up to exploratory PAPER (non-executing), mandatory for formally qualified PAPER and controlled DEMO; G1-G3/G5 per stage; REAL prohibited; DSR 0.95 unchanged |
 | OD-41 | P1 | Daily-return units | — | **DECIDED 2026-12-04**: one session calendar `xau-session-17ny/1` (17:00 New York close, Monday-Friday) and compounded equity returns for factory and research; annualization sqrt(252) |
 | OD-42 | P1 | B3 wave 1 counting | OD-39 | **DECIDED 2026-12-04**: 6 selection trials (N_sel 19 -> 25) and 12 backtest executions (C2* gating + C3* stress; N_raw 271 -> 283) |
+| OD-43 | P1 | rc-0002 corrective rules (timeframe resolution, documented holiday closures, outcome semantics, recovery) | OD-39, OD-41 | **IMPLEMENTED 2026-12-04 in v03.9.3-rc2** under the operator's corrective brief; in force from its approved deployment |
 
 Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
 granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS.
@@ -1724,6 +1725,26 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **OD-41** One calendar `xau-session-17ny/1` (`maq_markets.sessions`) for factory and research daily returns.
   Recorded factory runs keep their UTC-date returns (`utc-date-marks/1`, labelled); new runs use the session calendar.
 - **OD-42** B3 wave 1: 6 selection trials and 12 executions.
+
+### OD-43 · [P1] B3 campaign rc-0002 corrective rules (2026-12-04)
+
+- **Status: IMPLEMENTED in v03.9.3-rc2** under the operator brief "B3 Production Campaign Corrective Release"
+  (2026-12-04); takes effect with the operator-approved deployment of that release. Root cause and evidence:
+  `docs/phase-3/B3_RC0002_ROOT_CAUSE.md`, `docs/evidence/b3/HOLIDAY_CLOSURES_ICMARKETS_2024_2025.json`.
+- **Timeframe resolution** `techi-timeframe-resolution/1` (`maq_api.research.resolution`): native, or MT5 M5 -> M15 /
+  H1 (`techi-aggregate/1`), or third-party M1 -> M5 / M15 / H1 (`techi-aggregate-m1/1`); complete buckets only, never
+  filled; anything else refused before scheduling and by the engine (`timeframe_mismatch`).
+- **Documented holiday closures** `techi-xau-holiday-closures/1` (`research_engine/holidays.py`, sha256
+  `aeb1df90…`): 18 IC Markets XAU/USD closures 2024-01..2025-09 from the broker's own notices, each matching the IS
+  dataset exactly; closed time like the weekend, for IC Markets exports only. Undocumented gaps keep the fail-closed
+  `gap_open_position` rule. No candle is created, no price interpolated, no fill improved.
+- **Outcome semantics:** `NO_QUALIFIED_CANDIDATE` only after a complete evaluation; otherwise `INCONCLUSIVE` with
+  `evaluation` = `completed_with_technical_errors` / `incomplete`. Recorded outcomes are never rewritten (re-read).
+- **Recovery and accounting (OD-39 unchanged):** a linked recovery campaign re-submits only technically failed jobs as
+  `attempt` N of the same evaluation; successful jobs are reused, never re-run. A failed attempt left no evidence and
+  counts nothing; a recovered evaluation counts once (gating = N_sel unit, stress = N_raw only). A changed evaluation
+  is never submitted as a recovery.
+- **Planner 2:** new campaigns count an indicator's own timeframe in the warm-up; recorded campaigns keep planner 1.
 
 ### OD-38 · [P1] Mandatory cryptographic release signing (2026-12-04)
 

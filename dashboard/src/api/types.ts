@@ -2964,7 +2964,9 @@ export interface CampaignInput {
   robustness: { enabled: boolean; dataset: string | null }; limits: CampaignLimits;
   exploratory_paper: { auto_enroll: boolean; max_strategies: number }; seed: number; note: string | null;
 }
-export interface CampaignRow { key: string; version: number; name: string; mode: string; status: string; strategies: number; outcome: string | null; created_at: string }
+export type CampaignEvaluationState = "complete" | "completed_with_technical_errors" | "incomplete";
+export interface CampaignRow { key: string; version: number; name: string; mode: string; status: string; strategies: number; outcome: string | null;
+  evaluation: CampaignEvaluationState | null; recovery_of: string | null; created_at: string }
 export interface CampaignsView {
   campaigns: CampaignRow[]; preset: CampaignInput | null; generation: { available: boolean; reason: string };
   limits_max: CampaignLimits; trial_accounting: { n_raw: number; n_sel: number; binding: string; format: string };
@@ -2973,12 +2975,16 @@ export interface CampaignsView {
 export interface CampaignRun { role: string; scenario: string; job_state: string; error: string | null; evidence: string | null;
   trades?: number; net?: number; profit_factor?: number | null; expectancy_r?: number | null; max_drawdown?: number | null;
   benchmark_p95?: number | null; g2_pass?: boolean | null; gates?: Record<string, string> }
-export interface CampaignStage { status: string; runs: CampaignRun[]; cost_sensitivity: number | null; reasons: string[] }
+/** v03.9.3-rc2: a failed run in readable form (technical: no evidence exists; never a financial reason or a lesson). */
+export interface CampaignTechnicalFailure { scenario: string; code: string; reason: string; detail: string; kind: "technical"; strategy_version?: string; stage?: string }
+export interface CampaignStage { status: string; runs: CampaignRun[]; cost_sensitivity: number | null; reasons: string[]; technical?: CampaignTechnicalFailure[] }
 export interface CampaignEvaluation { strategy_version: string; stages: Record<string, CampaignStage> }
 export interface CampaignOutcome {
   result: string; reason?: string; rule?: string;
   candidates: Array<{ strategy_version: string; robustness: string | null; worst_expectancy_r: number | null; worst_profit_factor: number | null; cost_sensitivity: number | null }>;
-  rejected: Array<{ strategy_version: string; reasons: string[] }>; incomplete: Array<{ strategy_version: string; status: string; reasons: string[] }>;
+  rejected: Array<{ strategy_version: string; reasons: string[] }>;
+  incomplete: Array<{ strategy_version: string; status: string; reasons: string[]; technical?: CampaignTechnicalFailure[] }>;
+  evaluation?: CampaignEvaluationState; technical_failures?: CampaignTechnicalFailure[];
   exploratory_paper?: Array<{ strategy_version: string; eligible: boolean; label: string; auto_enroll: boolean; reason: string }>;
   executions?: number;
 }
@@ -2990,6 +2996,11 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   experiment: string | null; names: Record<string, { strategy_id: string; version: string }>;
   progress: { planned: number; by_state: Record<string, number>; problems: Array<Record<string, string>> };
   evaluations: Record<string, CampaignEvaluation>; outcome: CampaignOutcome | null;
+  /** the outcome as shown: a recorded outcome is never rewritten; one recorded before rc2 is re-read (derived_at_read) */
+  outcome_view: { result: string; recorded_result: string; evaluation: CampaignEvaluationState; derived_at_read: boolean;
+    technical_failures: CampaignTechnicalFailure[]; runs: number; runs_with_evidence: number; summary: string } | null;
+  recoverable: number; recovered_by?: string | null;
+  recovery?: { of: string; attempt: number; failed: string[]; experiment: string | null; note: string } | null;
 }
 export interface ExploratoryPaperView { released: boolean; label: string; broker_orders: string;
   enrollments: Array<{ key: string; strategy_version: string; status: string; reason: string; label: string; state: Record<string, unknown> | null }> }

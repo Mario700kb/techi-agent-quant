@@ -92,6 +92,10 @@ class BacktestJob(_Spec):
     cost_model: SHA256
     window: Window
     seed: int = Field(ge=0, le=2**31 - 1)
+    #: a later attempt of the SAME evaluation (strategy, dataset, costs, window and seed unchanged) after an earlier
+    #: attempt ended with a technical failure and produced no evidence (campaign recovery). Absent = the first attempt:
+    #: existing specifications and their hashes are unchanged (None is never serialized). The engine ignores it.
+    attempt: int | None = Field(default=None, ge=2, le=20)
 
 
 class EaBuildJob(_Spec):
@@ -132,7 +136,10 @@ def parse_spec(raw: Any) -> BacktestJob | EaBuildJob:
 
 def canonical(spec: BacktestJob | EaBuildJob) -> str:
     return json.dumps(
-        spec.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        spec.model_dump(mode="json", exclude_none=True),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
     )
 
 

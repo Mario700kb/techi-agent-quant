@@ -35,7 +35,10 @@ missing bars of at least ``UNSUPPORTED_GAP_MINUTES`` of open market time (the CM
 closed time) is an UNSUPPORTED gap. A pending entry whose fill bar lies after such a gap is dropped
 (``skipped["gap_blocked_entries"]``); a position still open when such a gap starts rejects the whole
 simulation (``GapRejected``): no exit is ever filled at a price that does not exist, and no trade is
-silently voided. Without the flag (every ``techi-research-costs/1`` job) nothing changes.
+silently voided. Without the flag (every ``techi-research-costs/1`` job) nothing changes. ``holiday_closures``
+(``research_engine.holidays``, ``techi-xau-holiday-closures/1``: a broker's DOCUMENTED holiday closures, passed by the
+runner only for that broker's exports) are closed time too, exactly like the weekend: a position held across one is
+priced at the reopening bar (a stop the open gaps through fills at that open). An undocumented gap is unchanged.
 
 ``techi-strategy/2`` hooks (agent B's ``maq_api.factory.primitives``, imported lazily and only when a
 specification uses them, so v1 results and digests are unchanged): indicator kinds outside
@@ -260,8 +263,10 @@ class GapRejected(ValueError):
         self.before, self.after, self.open_minutes = before, after, open_minutes
 
 
-def _closed_intervals(lo: datetime, hi: datetime) -> list[tuple[datetime, datetime]]:
-    """The closed-market intervals (UTC) of every New York day that touches ``[lo, hi)``."""
+def _closed_intervals(lo: datetime, hi: datetime,
+                      holidays: Sequence[tuple[datetime, datetime]] = ()) -> list[tuple[datetime, datetime]]:  # fmt: skip
+    """The closed-market intervals (UTC) of every New York day that touches ``[lo, hi)``, plus the documented
+    ``holidays`` that touch it, merged (an overlap is never counted twice)."""
     out: list[tuple[datetime, datetime]] = []
     day, last = lo.astimezone(NEW_YORK).date() - timedelta(days=1), hi.astimezone(NEW_YORK).date()
     midnight = time(0, 0)
@@ -279,25 +284,35 @@ def _closed_intervals(lo: datetime, hi: datetime) -> list[tuple[datetime, dateti
             out.append((datetime.combine(d0, t0, tzinfo=NEW_YORK).astimezone(UTC),
                         datetime.combine(d1, t1, tzinfo=NEW_YORK).astimezone(UTC)))  # fmt: skip
         day = nxt
-    return out
+    if not holidays:
+        return out
+    merged: list[tuple[datetime, datetime]] = []
+    for a, b in sorted([*out, *((a, b) for a, b in holidays if a < hi and lo < b)]):
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return merged
 
 
-def missing_open_minutes(previous_open: datetime, current_open: datetime, step: timedelta) -> float:
+def missing_open_minutes(previous_open: datetime, current_open: datetime, step: timedelta,
+                         holidays: Sequence[tuple[datetime, datetime]] = ()) -> float:  # fmt: skip
     """Open-market minutes without a bar between two consecutive bars (closed market time excluded)."""
     lo, hi = previous_open + step, current_open
     if hi <= lo:
         return 0.0
-    closed = sum(((min(hi, b) - max(lo, a)) for a, b in _closed_intervals(lo, hi) if a < hi and lo < b),
+    closed = sum(((min(hi, b) - max(lo, a)) for a, b in _closed_intervals(lo, hi, holidays) if a < hi and lo < b),
                  timedelta())  # fmt: skip
     return (hi - lo - closed).total_seconds() / 60
 
 
-def unsupported_gaps(bars: Sequence[Bar], step: timedelta) -> dict[int, float]:
+def unsupported_gaps(bars: Sequence[Bar], step: timedelta,
+                     holidays: Sequence[tuple[datetime, datetime]] = ()) -> dict[int, float]:  # fmt: skip
     """``{i: open minutes}`` for every bar i that follows an unsupported gap (bars[i - 1] -> bars[i])."""
     out: dict[int, float] = {}
     for i in range(1, len(bars)):
         if bars[i].time - bars[i - 1].time > step:
-            minutes = missing_open_minutes(bars[i - 1].time, bars[i].time, step)
+            minutes = missing_open_minutes(bars[i - 1].time, bars[i].time, step, holidays)
             if minutes >= UNSUPPORTED_GAP_MINUTES:
                 out[i] = minutes
     return out
@@ -492,12 +507,14 @@ def _floor(volume: float, step: float) -> float:
 
 def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Costs, *,
         balance: float = 10_000.0, start: int = 0, end: int | None = None,
-        reject_unsupported_gaps: bool = False, clock_rule: str | None = None) -> Result:  # fmt: skip
+        reject_unsupported_gaps: bool = False, clock_rule: str | None = None,
+        holiday_closures: Sequence[tuple[datetime, datetime]] = ()) -> Result:  # fmt: skip
     """Trade ``bars[start:end]`` (indicators read from bar 0); a position open at ``end`` is
     closed at the last bar's close at the exit-side price (reason ``boundary``).
 
     ``reject_unsupported_gaps``: the data-gap policy (module docstring); ``clock_rule``: the clock the
-    techi-strategy/2 primitives read (defaults to ``costs.timezone_rule``, then the spread model's rule)."""
+    techi-strategy/2 primitives read (defaults to ``costs.timezone_rule``, then the spread model's rule);
+    ``holiday_closures``: documented closed time for the gap policy (``research_engine.holidays``)."""
     end = len(bars) if end is None else end
     check_supported(spec)
     clock = (
@@ -520,7 +537,7 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
     day, day_start_balance, day_realised, day_entries = None, balance, 0.0, 0
     last_friday_close: time | None = None
     step = timedelta(minutes=bar_step_minutes(spec))
-    gaps = unsupported_gaps(bars[:end], step) if reject_unsupported_gaps else {}
+    gaps = unsupported_gaps(bars[:end], step, holiday_closures) if reject_unsupported_gaps else {}
     at_time = getattr(exits, "at_time", None)
     uses_bracket = any(getattr(exits, f, None) is not None for f in BRACKET_FIELDS)
     once_per: dict[str, str] = {

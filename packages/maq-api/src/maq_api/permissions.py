@@ -105,6 +105,7 @@ ROUTE_PERMISSIONS: dict[tuple[str, str], Permission] = {
     ("GET", f"{API}/research/exploratory-paper"): _R,
     ("POST", f"{API}/research/campaigns"): _C,
     ("POST", f"{API}/research/campaigns/{{key}}/actions"): _O,
+    ("POST", f"{API}/research/campaigns/{{key}}/recovery"): _C,
     ("POST", f"{API}/research/evidence/import"): _C,
     ("POST", f"{API}/research/packages"): _C,
     ("POST", f"{API}/research/packages/{{package_id}}/seal"): _C,

@@ -727,6 +727,20 @@ code reads, add it to the schema too.
   store (`GET /research/acquisition`); downloads run as the host/container command (`compose.research-acquire.yaml`,
   egress only, separate from the network-isolated validator).
 
+### v03.9.3-rc2 campaign corrective rules (2026-12-04, OD-43; docs/phase-3/B3_RC0002_ROOT_CAUSE.md)
+- Timeframe resolution is ONE rule (`maq_api.research.resolution`, `techi-timeframe-resolution/1`) used by the campaign
+  planner (before scheduling) and the runner: native, MT5 M5 -> M15/H1 (`techi-aggregate/1`), third-party M1 ->
+  M5/M15/H1 (`techi-aggregate-m1/1`); complete buckets only; anything else `timeframe_mismatch`. Never add a second rule.
+- `research_engine/holidays.py` (`techi-xau-holiday-closures/1`, part of the engine identity) lists DOCUMENTED IC Markets
+  XAU/USD closures only (a notice per entry, matching the data); applied to ICMarketsSC exports only. A new period or
+  broker is a new calendar version. Never mark an undocumented gap closed; `gap_open_position` stays fail closed.
+- Campaign outcomes: `NO_QUALIFIED_CANDIDATE` only with `evaluation == complete`, else `INCONCLUSIVE`; technical
+  failures (`campaigns.technical_failure`) are never financial reasons or lessons; recorded outcomes are re-read by
+  `outcome_view`, never rewritten. `planner` absent = 1 (recorded campaigns re-plan to their jobs).
+- Recovery: `campaigns.recovery_body` / `POST /research/campaigns/{key}/recovery` (reauth, draft): only technically
+  failed jobs, as job `attempt` N of the SAME spec (absent `attempt` keeps every existing hash); successful jobs are
+  reused; the parent's experiment; a changed evaluation is refused (`not_a_recovery`).
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

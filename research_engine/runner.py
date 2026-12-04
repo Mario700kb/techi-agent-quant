@@ -41,11 +41,16 @@ refuses the whole dataset.
   never its bar column (the column stays a point-in-time filter input only); costs/1 keeps the legacy bar spread
   and its results byte for byte.
 * Every costs/2 run applies the engine's data-gap policy (``engine.UNSUPPORTED_GAP_MINUTES``): no entry across an
-  unsupported gap, and a position open across one rejects the simulation (``gap_open_position``). The dataset
-  timeframe must equal the strategy timeframe (``timeframe_mismatch``), except third-party M1 bars for an M5 / M15 /
-  H1 strategy: they are aggregated into COMPLETE buckets only (``backtest.aggregate_m1``, ``techi-aggregate-m1/1``,
-  after the clock and span checks, before warm-up and window slicing); an incomplete bucket is dropped and becomes
-  missing time for the gap rule. The aggregation is recorded in ``dataset_provenance.aggregation``.
+  unsupported gap, and a position open across one rejects the simulation (``gap_open_position``). The documented
+  holiday closures of the export's broker (``research_engine.holidays``, ``techi-xau-holiday-closures/1``; IC
+  Markets exports only) are closed time like the weekend; the calendar sha256 is recorded in ``data_gaps``.
+* Timeframe resolution (``maq_api.research.resolution``, ``techi-timeframe-resolution/1``): the dataset timeframe
+  equals the strategy timeframe, or the strategy timeframe is DERIVED from it into COMPLETE buckets only, after the
+  clock and span checks and before warm-up and window slicing: an MT5 M5 export -> M15 / H1 by
+  ``maq_api.factory.timeframes`` (``techi-aggregate/1``), third-party M1 -> M5 / M15 / H1 by
+  ``backtest.aggregate_m1`` (``techi-aggregate-m1/1``). An incomplete bucket is dropped (missing time for the gap
+  rule), never filled. Anything else is refused (``timeframe_mismatch``). The aggregation (source dataset sha256,
+  method, derived ``bars_sha256``, dropped buckets, the resolution) is recorded in ``dataset_provenance.aggregation``.
 * A strategy that ``requires_session_clock()`` (techi-strategy/2) needs a verified clock (``clock_unverified``
   otherwise): third-party bars by an approved rule, an MT5 export by a recorded D-SF-9 rule.
 
@@ -71,9 +76,9 @@ from maq_api.factory import mt5_export
 from maq_api.factory.evidence import TIMEZONE_RULES
 from maq_api.factory.spec import SessionRolloverFilter, StrategySpec
 from maq_api.factory.spec import load as load_strategy
-from maq_api.research import jobs, spans
+from maq_api.research import jobs, resolution, spans
 from maq_api.research.acquisition import clock as acquisition_clock
-from research_engine import backtest, engine
+from research_engine import backtest, engine, holidays
 
 RESULT_FORMAT: Final = "techi-research-result/1"
 RESULT_FORMAT_V2: Final = "techi-research-result/2"
@@ -90,7 +95,7 @@ SESSION_BUCKETS: Final = (
 )
 PURPOSES: Final = ("development", "validation")
 EXIT_REFUSED: Final = 3
-ENGINE_FILES: Final = ("engine.py", "backtest.py", "protocol.py", "runner.py")
+ENGINE_FILES: Final = ("engine.py", "backtest.py", "protocol.py", "runner.py", "holidays.py")
 
 
 class RunError(ValueError):
@@ -558,21 +563,23 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
                 )
     # OD-18 fail closed: the WHOLE dataset (any bar in U, H, or V for development refuses it as a whole) ...
     dataset_span = _span(bars[0].time, bars[-1].time + data_step, purpose, "dataset")
-    # third-party M1 -> the strategy timeframe: after the clock and span checks, before warm-up and window slicing
+    # timeframe resolution: after the clock and span checks, before warm-up and window slicing
     aggregation: dict[str, Any] | None = None
     if v2 is not None and data_step != step:
-        if not (
-            third_party
-            and data_step == timedelta(minutes=1)
-            and strategy.timeframe in backtest.M1_TARGETS
-        ):
-            raise RunError(
-                "timeframe_mismatch",
-                f"{export.meta['timeframe']} bars for a {strategy.timeframe} strategy",
-            )
-        bars, aggregation = backtest.aggregate_m1(bars, strategy.timeframe)
+        try:
+            found = resolution.resolve("third_party" if third_party else "mt5_export",
+                                       export.meta.get("timeframe"), strategy.timeframe)  # fmt: skip
+        except resolution.ResolutionError as error:
+            raise RunError("timeframe_mismatch", str(error)) from error
+        if found["method"] == backtest.M1_METHOD:
+            bars, aggregation = backtest.aggregate_m1(bars, strategy.timeframe)
+        else:
+            bars, aggregation = aggregate_export(export, rule, strategy.timeframe)
+            aggregation["resolution"] = found
         if not bars:
-            raise RunError("empty_dataset", "no complete bucket after the M1 aggregation")
+            raise RunError(
+                "empty_dataset", f"no complete bucket after the {found['method']} aggregation"
+            )
     start = next((i for i, bar in enumerate(bars) if bar.time >= job.window.start), None)
     end = next((i for i, bar in enumerate(bars) if bar.time + step > job.window.end), len(bars))
     if start is None or end <= start:
@@ -583,9 +590,12 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
     # ... and the range actually read: the first warm-up bar .. the window end
     read_span = _span(used[0].time, job.window.end, purpose, "read range")
     contract = backtest.contract_from(export) if v2 is None else v2.contract()
+    server = None if third_party else export.meta.get("server")
+    closures = holidays.closures(server) if v2 is not None else []
     try:
         result = engine.run(strategy, used, contract, costs, start=start,
-                            reject_unsupported_gaps=v2 is not None, clock_rule=rule)  # fmt: skip
+                            reject_unsupported_gaps=v2 is not None, clock_rule=rule,
+                            holiday_closures=closures)  # fmt: skip
     except engine.GapRejected as error:
         raise RunError("gap_open_position", str(error)) from error
     except engine.UnsupportedFeature as error:
@@ -624,8 +634,11 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
     }
     if v2 is None:
         return out  # techi-research-result/1: the costs/1 document, byte for byte as before
-    gaps = engine.unsupported_gaps(used, step)
+    gaps = engine.unsupported_gaps(used, step, closures)
     in_window = sorted(i for i in gaps if i >= start)
+    calendar = holidays.summary(
+        server, [c for c in closures if used[0].time <= c[0] <= used[-1].time]
+    )
     out["benchmark"] = g2_benchmark(used, result, contract, costs, start=start, net=out["net"])
     out.update({
         "costs": v2.summary(),
@@ -638,7 +651,53 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
                       "entries_blocked": int(result.skipped.get("gap_blocked_entries", 0)),
                       "first_in_window": [_iso(used[i].time) for i in in_window[:10]]},
     })  # fmt: skip
+    if (
+        calendar is not None
+    ):  # only for the documented broker (other v2 results keep their keys byte for byte)
+        out["data_gaps"]["holiday_calendar"] = calendar
+        out["data_gaps"]["closed_market"] += (
+            f"; documented holiday closures {holidays.FORMAT} ({holidays.VENUE})"
+        )
     return out
+
+
+def aggregate_export(
+    export: mt5_export.Export, rule: str, target: str
+) -> tuple[list[engine.Bar], dict[str, Any]]:
+    """An MT5 M5 export -> ``target`` (M15 / H1) by ``techi-aggregate/1`` (complete buckets only), as engine bars.
+
+    The spread column stays the bucket's MINIMUM spread (a filter input; costs/2 always pays the modeled spread).
+    Tick volume is the sum of the constituent M5 tick volumes, recorded for provenance only (the engine reads no
+    volume); a bucket with an unreported volume makes the sum unavailable, never estimated."""
+    from maq_api.factory import timeframes
+
+    try:
+        agg = timeframes.aggregate_export(export, rule, target)
+    except timeframes.AggregationError as error:
+        raise RunError("timeframe_mismatch", f"aggregation refused: {error}") from error
+    point = float(export.meta["point"])
+    bars = [
+        engine.Bar(b.time, b.open, b.high, b.low, b.close, b.spread_points * point)
+        for b in agg.bars
+    ]
+    volumes: list[int | None] = []
+    for b in agg.bars:
+        part = (
+            export.tick_volume[b.source_first : b.source_first + b.source_bars]
+            if export.tick_volume
+            else []
+        )
+        known = [v for v in part if v is not None]
+        volumes.append(sum(known) if part and len(known) == len(part) else None)
+    provenance = dict(agg.provenance)
+    provenance["tick_volume_sum"] = {
+        "rule": "sum of the constituent M5 tick volumes (provenance only: the engine reads no volume)",
+        "buckets_unavailable": sum(1 for v in volumes if v is None),
+        "sha256": sha256(
+            canonical([[b.time.isoformat(), v] for b, v in zip(agg.bars, volumes, strict=True)])
+        ),
+    }
+    return bars, provenance
 
 
 G2_METHOD: Final = (
@@ -654,7 +713,10 @@ def g2_benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: en
     after the window): deterministic and reproducible from the recorded seeds. No trade = no edge (fail closed)."""
     from research_engine import protocol
 
-    nets = [round(x, 6) for x in protocol.benchmark(bars, result, contract, costs, start=start, end=len(bars))]
+    nets = [
+        round(x, 6)
+        for x in protocol.benchmark(bars, result, contract, costs, start=start, end=len(bars))
+    ]
     p95 = protocol.percentile(nets, 0.95) if nets else 0.0
     trades = sum(1 for t in result.trades if t.exit_index is not None)
     return {"method": G2_METHOD, "seeds": protocol.BENCHMARK_SEEDS, "seed_first": 0,

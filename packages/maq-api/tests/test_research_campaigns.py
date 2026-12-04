@@ -379,7 +379,13 @@ def test_a_failing_strategy_never_stops_the_campaign_and_retries_are_bounded(cli
         0 < len(retries) <= campaigns.MAX_RETRIES * 2
     )  # two specs of the failing version, at most 2 retries each
     incomplete = {i["strategy_version"]: i for i in state["outcome"]["incomplete"]}
-    assert bad in incomplete and any("job" in r for r in incomplete[bad]["reasons"])
+    # rc2: a technical failure is a readable TECHNICAL reason, never a financial gate reason, and the campaign
+    # outcome is INCONCLUSIVE (never NO_QUALIFIED_CANDIDATE over runs that produced no evidence)
+    assert bad in incomplete and incomplete[bad]["technical"]
+    assert all(t["kind"] == "technical" and t["reason"] for t in incomplete[bad]["technical"])
+    assert not any("job" in r for r in incomplete[bad]["reasons"])
+    assert state["outcome"]["evaluation"] == "completed_with_technical_errors"
+    assert state["outcome"]["result"] in (campaigns.INCONCLUSIVE, "CANDIDATES")
     good = state["outcome"]["evaluations"][lab["versions"][0]]["stages"]["development"]
     assert good["status"] in ("pass", "fail", "incomplete") and all(
         r["evidence"] for r in good["runs"]

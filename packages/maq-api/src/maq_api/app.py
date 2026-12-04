@@ -211,6 +211,7 @@ ALLOWED_WRITE_ROUTES = frozenset(
         # automated research campaigns (2026-12-04): configuration (reauth) and start/pause/resume/cancel
         ("POST", f"{API_PREFIX}/research/campaigns"),
         ("POST", f"{API_PREFIX}/research/campaigns/{{key}}/actions"),
+        ("POST", f"{API_PREFIX}/research/campaigns/{{key}}/recovery"),
         ("POST", f"{API_PREFIX}/research/evidence/import"),
         ("POST", f"{API_PREFIX}/research/packages"),
         ("POST", f"{API_PREFIX}/research/packages/{{package_id}}/seal"),
@@ -311,7 +312,9 @@ def create_app(
 
                 tasks.append(asyncio.create_task(
                     _repeat(lambda: sync_observed_logins(context.database, context.terminals), 30)))  # fmt: skip
-            if app_settings.mt5_candle_recording:  # exploratory PAPER input: opt-in, closed candles only
+            if (
+                app_settings.mt5_candle_recording
+            ):  # exploratory PAPER input: opt-in, closed candles only
                 from maq_api.services import mt5_candles
 
                 tasks.append(asyncio.create_task(mt5_candles.run_forever(context)))

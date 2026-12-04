@@ -16,6 +16,23 @@ Stages per strategy version: development screen (the registered D dataset, gatin
 scenarios, all conjunctive) -> robustness (a second, independent D source, only for versions that passed) ->
 ranking (deterministic, never AI) -> exploratory PAPER eligibility (``research.qualification``; enrollment is a
 separate, released and authorized step). A failed version never stops the campaign; nothing is discarded.
+
+Corrective release v03.9.3-rc2 (rc-0002 root causes, 2026-12-04):
+
+* Timeframe resolution before scheduling (``research.resolution``): a strategy whose timeframe the development
+  dataset cannot provide natively or by a supported deterministic aggregation is reported as a problem and never
+  scheduled. M5 -> M15 / H1 and M1 -> M5 / M15 / H1 are resolved by the engine (complete buckets only).
+* Planner version (``planner``): 2 for new campaigns (the warm-up counts an indicator's own timeframe, e.g. an H1
+  EMA on an M5 strategy); absent = 1, the v03.9.3-rc1 rule, so existing campaigns re-plan to their recorded jobs.
+* Outcome semantics: ``NO_QUALIFIED_CANDIDATE`` only after a COMPLETE evaluation. With technical failures or work
+  that never ran, the outcome is ``INCONCLUSIVE`` and ``evaluation`` says why (``completed_with_technical_errors`` /
+  ``incomplete``); technical failures carry readable reasons and are never financial reasons or lessons. Outcomes
+  recorded before this rule are never rewritten: ``outcome_view`` derives the same distinction at read time.
+* Recovery (``recovery_body``): a linked campaign for the technically failed jobs of a finished campaign only. The
+  same evaluation (strategy, dataset, costs, window, seed) is submitted again as job ``attempt`` N (a new spec hash;
+  the failed records stay). Successful jobs are reused, never re-run; anything that would change the evaluation is
+  refused. Accounting (OD-39): a failed attempt left no evidence and counts nothing; each recovered evaluation counts
+  once, when its evidence exists (gating = a selection unit, stress = an execution only).
 """
 
 from __future__ import annotations
@@ -74,7 +91,31 @@ INFRA_ERRORS: Final = ("broker_error", "launcher", "no launcher result", "timeou
 MAX_RETRIES: Final = 2
 SHA = re.compile(r"^[0-9a-f]{64}$")
 SPEC_KEYS: Final = frozenset({"format", "name", "mode", "strategies", "roles", "generation", "development",
-                              "robustness", "limits", "exploratory_paper", "seed", "note"})  # fmt: skip
+                              "robustness", "limits", "exploratory_paper", "seed", "note", "planner",
+                              "recovery"})  # fmt: skip
+PLANNER: Final = 2  # new campaigns; an absent planner is version 1 (v03.9.3-rc1)
+RECOVERY_KEYS: Final = frozenset({"of", "attempt", "failed", "experiment", "note"})
+INCONCLUSIVE: Final = "INCONCLUSIVE"
+EVALUATIONS: Final = ("complete", "completed_with_technical_errors", "incomplete")
+#: technical failure codes -> readable reason (never a financial reason, never a lesson)
+TECHNICAL_REASONS: Final = {
+    "timeframe_mismatch": "The dataset timeframe could not be resolved to the strategy timeframe (no supported "
+                          "aggregation was applied).",
+    "gap_open_position": "A position was open across a gap in the market data that the engine cannot price "
+                         "(the gap was not a documented market closure).",
+    "unsupported_strategy_feature": "The strategy uses an element the research engine does not implement.",
+    "empty_window": "The dataset has no complete bar inside the evaluation window.",
+    "empty_dataset": "No usable bar after resolving the dataset.",
+    "dataset_mismatch": "The staged dataset file does not match the registered dataset.",
+    "cost_model_mismatch": "The staged cost document does not match the registered cost model.",
+    "strategy_mismatch": "The staged strategy does not match the registered version.",
+    "holdout_refused": "The run would have read protected hold-out data and was refused.",
+    "clock_unverified": "The dataset clock is not verified for a strategy that reads the session clock.",
+    "timeout": "The run exceeded the sandbox time limit.",
+    "launcher": "The sandbox launcher failed (infrastructure).",
+    "broker_error": "The sandbox could not be started (infrastructure).",
+    "cancelled_by_campaign": "Withdrawn by the campaign before it ran (not evaluated).",
+}  # fmt: skip
 STATE_KEYS: Final = frozenset(
     {"status", "events", "generated", "iterations", "outcome", "experiment"}
 )
@@ -167,6 +208,19 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
         raise _bad("generation: {brief, seed_strategies} for a 'generate' campaign", "generation")
     if not isinstance(content.get("seed"), int) or not 0 <= content["seed"] < 2**31:
         raise _bad("seed: 0..2^31-1", "seed")
+    if content.get("planner") not in (None, 1, PLANNER):
+        raise _bad(f"planner: 1 or {PLANNER}", "planner")
+    rec = content.get("recovery")
+    if rec is not None and (
+        not isinstance(rec, dict) or set(rec) != RECOVERY_KEYS
+        or not re.fullmatch(r"rc-[0-9]{4,6}", str(rec["of"]))
+        or not isinstance(rec["attempt"], int) or not 2 <= rec["attempt"] <= 20
+        or not isinstance(rec["failed"], list) or not rec["failed"]
+        or not all(isinstance(x, str) and SHA.match(x) for x in rec["failed"])
+    ):  # fmt: skip
+        raise _bad(
+            "recovery: {of, attempt 2..20, failed: [spec sha256], experiment, note}", "recovery"
+        )
     if content.get("status") not in STATUSES:
         raise _bad(f"status: one of {', '.join(STATUSES)}", "status")
     return content
@@ -182,6 +236,16 @@ def create(session: Session, actor: str, body: Mapping[str, Any]) -> dict[str, A
     content = {"format": FORMAT, **spec, "roles": spec.get("roles") or {}, "generation": spec.get("generation"),
                "status": "draft", "events": [{"at": _iso(_now()), "event": "created"}], "generated": [],
                "iterations": [], "outcome": None, "experiment": None}  # fmt: skip
+    if "planner" not in spec:
+        content["planner"] = PLANNER
+    elif spec["planner"] is None:
+        del content[
+            "planner"
+        ]  # version 1 (a recovery keeps its parent's planner and therefore its windows)
+    if spec.get("recovery") is None:
+        content.pop("recovery", None)
+    else:  # recovered evidence joins the parent's experiment (one experiment per evaluation programme)
+        content["experiment"] = spec["recovery"].get("experiment")
     key = f"rc-{len(cv.documents(session, KIND)) + 1:04d}"
     return cv.view(cv.propose(session, actor, KIND, key, content, note="campaign created"))
 
@@ -227,9 +291,11 @@ def listing(session: Session) -> list[dict[str, Any]]:
     for d in cv.documents(session, KIND):
         row = cv.get_version(session, KIND, d["key"], d["latest_version"])
         c = row.content
+        view = outcome_view(c.get("outcome"))
         out.append({"key": d["key"], "version": d["latest_version"], "name": c["name"], "mode": c["mode"],
                     "status": c["status"], "strategies": len(c["strategies"]) + len(c.get("generated") or []),
-                    "outcome": (c.get("outcome") or {}).get("result"), "created_at": row.created_at})  # fmt: skip
+                    "outcome": (view or {}).get("result"), "evaluation": (view or {}).get("evaluation"),
+                    "recovery_of": (c.get("recovery") or {}).get("of"), "created_at": row.created_at})  # fmt: skip
     return sorted(out, key=lambda r: str(r["key"]), reverse=True)
 
 
@@ -275,16 +341,22 @@ def cost_sha(index: Mapping[str, Any], profile: str, scenario: str) -> str | Non
     return sorted(hits)[0] if hits else None
 
 
-def dataset_range(session: Session, sha: str) -> tuple[datetime, datetime] | None:
-    """The registered dataset's UTC range (its manifest; broker-server exports converted by their recorded rule)."""
+def dataset_manifest(session: Session, sha: str) -> Mapping[str, Any] | None:
     from maq_api.services import research_datasets
 
     for doc in cv.documents(session, research_datasets.KIND):
         content = cv.get_version(
             session, research_datasets.KIND, doc["key"], doc["latest_version"]
         ).content
-        if content.get("sha256") != sha:
-            continue
+        if content.get("sha256") == sha:
+            return content
+    return None
+
+
+def dataset_range(session: Session, sha: str) -> tuple[datetime, datetime] | None:
+    """The registered dataset's UTC range (its manifest; broker-server exports converted by their recorded rule)."""
+    content = dataset_manifest(session, sha)
+    if content is not None:
         time = content.get("time") or {}
         if time.get("first_utc") and time.get("last_utc"):
             return _aware(time["first_utc"]), _aware(time["last_utc"])
@@ -303,11 +375,23 @@ def warmup_bars(spec: Mapping[str, Any]) -> int:
     return max(periods) if periods else 0
 
 
+def warmup_minutes(spec: Mapping[str, Any], planner: int = 1) -> int:
+    """Market minutes the indicators need before the window. Planner 1 (v03.9.3-rc1): the largest period x the
+    strategy timeframe. Planner 2: every indicator on its OWN timeframe (an H1 EMA(50) needs 50 hours)."""
+    base = TF_MINUTES.get(str(spec.get("timeframe")), 1)
+    if planner < 2:
+        return warmup_bars(spec) * base
+    need = [int(v["period"]) * TF_MINUTES.get(str(v.get("timeframe") or spec.get("timeframe")), base)
+            for v in (spec.get("indicators") or {}).values()
+            if isinstance(v, dict) and isinstance(v.get("period"), int)]  # fmt: skip
+    return max(need) if need else 0
+
+
 def window(
-    first: datetime, last: datetime, spec: Mapping[str, Any]
+    first: datetime, last: datetime, spec: Mapping[str, Any], planner: int = 1
 ) -> tuple[datetime, datetime] | None:
     """Inside the dataset only: after the warm-up (whole sessions, rounded up) and before the last bar's day."""
-    minutes = warmup_bars(spec) * TF_MINUTES.get(str(spec.get("timeframe")), 1)
+    minutes = warmup_minutes(spec, planner)
     days = math.ceil(minutes / SESSION_MINUTES) + 1
     start = datetime(first.year, first.month, first.day, tzinfo=UTC) + timedelta(days=days)
     end = datetime(last.year, last.month, last.day, tzinfo=UTC)
@@ -334,9 +418,13 @@ def plan(session: Session, content: Mapping[str, Any], index: Mapping[str, Any],
          robust_for: Iterable[str] = ()) -> tuple[list[Planned], list[dict[str, Any]]]:  # fmt: skip
     """The campaign's jobs (deterministic: the same configuration gives the same spec hashes) and every input that
     could not be resolved (reported, never guessed). Robustness jobs only for ``robust_for`` versions."""
+    from maq_api.research import resolution
+
     dev, rob = content["development"], content["robustness"]
     problems: list[dict[str, Any]] = []
     out: list[Planned] = []
+    planner = int(content.get("planner") or 1)
+    rec = content.get("recovery")
     stages = [("development", dev["dataset"], set(strategies(content)))]
     if rob["enabled"]:
         stages.append(("robustness", rob["dataset"], set(robust_for)))
@@ -347,6 +435,7 @@ def plan(session: Session, content: Mapping[str, Any], index: Mapping[str, Any],
                 {"stage": stage, "problem": "dataset not registered", "dataset": dataset}
             )
             continue
+        manifest = dataset_manifest(session, dataset) or {}
         for version in strategies(content):
             if version not in members:
                 continue
@@ -356,7 +445,14 @@ def plan(session: Session, content: Mapping[str, Any], index: Mapping[str, Any],
                     {"stage": stage, "strategy": version, "problem": "not a registered version"}
                 )
                 continue
-            win = window(*rng, spec)
+            try:  # validated BEFORE any job is scheduled; the engine applies the same rule
+                resolution.resolve(str(manifest.get("source_kind") or "mt5_export"),
+                                   manifest.get("timeframe"), str(spec.get("timeframe")))  # fmt: skip
+            except resolution.ResolutionError as error:
+                problems.append({"stage": stage, "strategy": version, "code": "timeframe_mismatch",
+                                 "problem": f"timeframe: {error}"})  # fmt: skip
+                continue
+            win = window(*rng, spec, planner)
             if win is None:
                 problems.append(
                     {"stage": stage, "strategy": version, "problem": "no window after the warm-up"}
@@ -369,13 +465,34 @@ def plan(session: Session, content: Mapping[str, Any], index: Mapping[str, Any],
                     problems.append({"stage": stage, "strategy": version, "scenario": scenario,
                                      "problem": "cost document not staged"})  # fmt: skip
                     continue
-                job = _job(version, dataset, cost, win, int(content["seed"]))
+                job: dict[str, Any] | None = _job(version, dataset, cost, win, int(content["seed"]))
+                if rec is not None and stage == "development" and job is not None:
+                    job = _recovery_job(session, job, rec, problems, version, scenario)
+                if job is None:
+                    continue
                 out.append(
                     Planned(
                         stage, role, version, scenario, job, jobs.spec_sha256(jobs.parse_spec(job))
                     )
                 )
     return out, problems
+
+
+def _recovery_job(session: Session, job: dict[str, Any], rec: Mapping[str, Any], problems: list[dict[str, Any]],
+                  version: str, scenario: str) -> dict[str, Any] | None:  # fmt: skip
+    """In a recovery campaign: a failed job of the parent becomes attempt N of the SAME evaluation; a job that
+    already has evidence is reused as it is (never re-run); anything else would be a different evaluation."""
+    base = jobs.spec_sha256(jobs.parse_spec(job))
+    if base in set(rec["failed"]):
+        return {**job, "attempt": int(rec["attempt"])}
+    if session.scalar(
+        select(ResearchEvidence.evidence_id).where(ResearchEvidence.job_spec_sha256 == base)
+    ):
+        return job
+    problems.append({"stage": "development", "strategy": version, "scenario": scenario, "code": "not_a_recovery",
+                     "problem": "this job is not a failed job of the parent campaign (a changed evaluation is "
+                                "never submitted as a recovery)"})  # fmt: skip
+    return None
 
 
 def planned_specs(session: Session, content: Mapping[str, Any]) -> list[str]:
@@ -492,8 +609,8 @@ def evaluate(session: Session, content: Mapping[str, Any], planned: list[Planned
                 sensitivity = round((gating["net"] - worst) / abs(gating["net"]), 6)
             entry["stages"][stage] = {"status": status, "runs": per, "cost_sensitivity": sensitivity,
                                       "reasons": sorted({f"{x['scenario']}: {g} {v}" for x in per
-                                                         for g, v in (x.get("gates") or {}).items() if v != "pass"}
-                                                        | {f"{x['scenario']}: job {x['error']}" for x in failed})}  # fmt: skip
+                                                         for g, v in (x.get("gates") or {}).items() if v != "pass"}),
+                                      "technical": [technical_failure(x["scenario"], x["error"]) for x in failed]}  # fmt: skip
         out[version] = entry
     return out
 
@@ -522,7 +639,7 @@ def rank(evaluations: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
             rejected.append({"strategy_version": version, "reasons": dev.get("reasons", [])})
         else:
             incomplete.append({"strategy_version": version, "status": dev.get("status", "not_planned"),
-                               "reasons": dev.get("reasons", [])})  # fmt: skip
+                               "reasons": dev.get("reasons", []), "technical": dev.get("technical", [])})  # fmt: skip
 
     def key(c: Mapping[str, Any]) -> tuple[Any, ...]:
         return (0 if c["robustness"] == "pass" else 1, -(c["worst_expectancy_r"] or -1e9),
@@ -534,6 +651,168 @@ def rank(evaluations: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
             "incomplete": incomplete,
             "rule": "development screen pass (G1, G2, G3, G5 at every scenario) required; order: robustness pass, "
                     "worst-scenario expectancy R, worst profit factor, cost sensitivity, version id"}  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- outcome semantics (v03.9.3-rc2)
+def _code(error: str | None) -> str:
+    return str(error or "").split(":", 1)[0].strip() or "unknown"
+
+
+def technical_failure(scenario: str, error: str | None) -> dict[str, Any]:
+    """A failed job in readable form: a TECHNICAL reason (no evidence exists), never a financial one."""
+    code = _code(error)
+    detail = str(error or "")
+    while detail.startswith(code + ":"):
+        detail = detail[len(code) + 1 :].strip()
+    return {"scenario": scenario, "code": code,
+            "reason": TECHNICAL_REASONS.get(code, "Technical failure: the run produced no evidence."),
+            "detail": detail[:300], "kind": "technical"}  # fmt: skip
+
+
+def technical_failures(evaluations: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Every failed run of every stage (computed from the runs, so outcomes recorded before rc2 work too)."""
+    out = []
+    for version, e in evaluations.items():
+        for stage, st in (e.get("stages") or {}).items():
+            for r in st.get("runs") or []:
+                if r.get("job_state") == "failed":
+                    out.append({"strategy_version": version, "stage": stage,
+                                **technical_failure(r.get("scenario", ""), r.get("error"))})  # fmt: skip
+    return out
+
+
+def completeness(
+    evaluations: Mapping[str, Any], problems: Iterable[Any], limit_hit: bool = False
+) -> str:
+    """``complete``: every planned run produced evidence. ``completed_with_technical_errors``: every planned run
+    finished, some without evidence (technical failure). ``incomplete``: something never ran (a limit, a withdrawn
+    job, an input or timeframe problem that kept a strategy from being planned)."""
+    runs = [
+        r
+        for e in evaluations.values()
+        for st in (e.get("stages") or {}).values()
+        for r in st.get("runs") or []
+    ]
+    if limit_hit or list(problems) or any(r.get("job_state") in ("not_submitted", "queued", "leased")
+                                          or _code(r.get("error")) == "cancelled_by_campaign" for r in runs):  # fmt: skip
+        return "incomplete"
+    if any(r.get("job_state") == "failed" for r in runs):
+        return "completed_with_technical_errors"
+    return "complete"
+
+
+def outcome_view(
+    outcome: Mapping[str, Any] | None, status: str | None = None
+) -> dict[str, Any] | None:
+    """The outcome as the dashboard shows it. A recorded outcome is never rewritten: one recorded before rc2 (no
+    ``evaluation`` field) is re-read here, so a NO_QUALIFIED_CANDIDATE over failed runs reads INCONCLUSIVE."""
+    if not outcome:
+        return None
+    evaluations = outcome.get("evaluations") or {}
+    derived = outcome.get("evaluation") is None
+    evaluation = outcome.get("evaluation") or completeness(evaluations, outcome.get("problems") or [],
+                                                           status == "stopped_limit")  # fmt: skip
+    techs = outcome.get("technical_failures")
+    if techs is None:
+        techs = technical_failures(evaluations)
+    recorded = outcome.get("result")
+    result = INCONCLUSIVE if recorded == NO_CANDIDATE and evaluation != "complete" else recorded
+    runs = [
+        r
+        for e in evaluations.values()
+        for st in (e.get("stages") or {}).values()
+        for r in st.get("runs") or []
+    ]
+    done = sum(1 for r in runs if r.get("evidence"))
+    rejected = len(outcome.get("rejected") or [])
+    open_ = len(outcome.get("incomplete") or [])
+    if result == INCONCLUSIVE:
+        text = (f"Inconclusive: {len(techs)} of {len(runs)} evaluation runs did not complete for technical reasons; "
+                f"no financial conclusion for {open_} strategy version(s). {rejected} version(s) were fully "
+                f"evaluated and rejected; {done} runs produced evidence.")  # fmt: skip
+    elif result == NO_CANDIDATE:
+        text = f"No qualified candidate after a complete evaluation ({done} runs, {rejected} version(s) rejected)."
+    else:
+        text = f"{len(outcome.get('candidates') or [])} candidate(s); evaluation {evaluation.replace('_', ' ')}."
+    return {"result": result, "recorded_result": recorded, "evaluation": evaluation, "derived_at_read": derived,
+            "technical_failures": techs, "runs": len(runs), "runs_with_evidence": done, "summary": text}  # fmt: skip
+
+
+def _planned_state(session: Session, content: Mapping[str, Any], index: Mapping[str, Any]
+                   ) -> tuple[list[Planned], list[dict[str, Any]], dict[str, dict[str, Any]]]:  # fmt: skip
+    planned, problems = plan(session, content, index)
+    state = progress(session, planned)
+    pre = evaluate(session, content, planned, state)
+    robust_for = [
+        v for v, e in pre.items() if e["stages"].get("development", {}).get("status") == "pass"
+    ]
+    if robust_for and content["robustness"]["enabled"]:
+        planned, problems = plan(session, content, index, robust_for)
+        state = progress(session, planned)
+    return planned, problems, state
+
+
+def _recoverable(planned: list[Planned], state: Mapping[str, Mapping[str, Any]]) -> list[Planned]:
+    return [p for p in planned if state[p.spec_sha256]["state"] == "failed" and not state[p.spec_sha256]["evidence"]
+            and _code(state[p.spec_sha256]["error"]) != "cancelled_by_campaign"]  # fmt: skip
+
+
+def _base_sha(spec: Mapping[str, Any]) -> str:
+    return jobs.spec_sha256(jobs.parse_spec({k: v for k, v in spec.items() if k != "attempt"}))
+
+
+def _open_recovery(session: Session, key: str) -> str | None:
+    """The key of a campaign (not cancelled) that recovers ``key``, if any."""
+    for d in cv.documents(session, KIND):
+        other = cv.get_version(session, KIND, d["key"], d["latest_version"]).content
+        if (other.get("recovery") or {}).get("of") == key and other["status"] != "cancelled":
+            return str(d["key"])
+    return None
+
+
+def recovery_body(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, Any]:
+    """A linked recovery campaign for the technically failed jobs of finished campaign ``key`` (nothing else)."""
+    _, parent = latest(session, key)
+    if parent["status"] not in ("completed", "stopped_limit"):
+        raise cv.VersionError(
+            409, "not_finished", f"{key} is {parent['status']}: recover a finished campaign"
+        )
+    existing = _open_recovery(session, key)
+    if existing:
+        raise cv.VersionError(409, "recovery_exists", f"{existing} already recovers {key}")
+    planned, _, state = _planned_state(session, parent, index)
+    failed = _recoverable(planned, state)
+    if not failed:
+        raise cv.VersionError(409, "nothing_to_recover", f"{key} has no technically failed job")
+    versions = [v for v in strategies(parent) if any(p.strategy_version == v for p in failed)]
+    roles = {}
+    for v, r in (parent.get("roles") or {}).items():
+        if v in versions:
+            roles[v] = r if r.get("parent") in (None, *versions) else {"kind": r["kind"]}
+    dev, rob = parent["development"], parent["robustness"]
+    per_version = 1 + len(dev["stress_scenarios"])
+    backtests = len(versions) * per_version * (2 if rob["enabled"] else 1)
+    attempt = max(int(p.spec.get("attempt") or 1) for p in failed) + 1
+    return {"name": f"Recovery of {key}: {parent['name']}"[:80], "mode": "existing", "strategies": versions,
+            "roles": roles, "generation": None, "development": dev, "robustness": rob,
+            "limits": {"max_generated": 0, "max_iterations": 0, "max_ai_usd": 0.0,
+                       "max_backtests": min(backtests, HARD_LIMITS["max_backtests"]),
+                       "max_duration_hours": parent["limits"]["max_duration_hours"]},
+            "exploratory_paper": parent["exploratory_paper"], "seed": parent["seed"],
+            "planner": parent.get("planner"),
+            "note": f"Recovery of the {len(failed)} technically failed job(s) of {key} after the v03.9.3-rc2 "
+                    "engine corrections; successful jobs are reused, never re-run.",
+            "recovery": {"of": key, "attempt": attempt, "failed": sorted({_base_sha(p.spec) for p in failed}),
+                         "experiment": parent.get("experiment"),
+                         "note": "same evaluation (strategy, dataset, costs, window, seed) as attempt "
+                                 f"{attempt}; the failed attempts left no evidence and count nothing (OD-39); "
+                                 "each recovered evaluation counts once when its evidence exists"}}  # fmt: skip
+
+
+def create_recovery(
+    session: Session, actor: str, key: str, index: Mapping[str, Any]
+) -> dict[str, Any]:
+    return create(session, actor, recovery_body(session, key, index))
 
 
 # ---------------------------------------------------------------------------- generation and improvement
@@ -586,13 +865,19 @@ def learning_context(session: Session, content: Mapping[str, Any], evaluations: 
         diag = _diag(session, row)
         if diag is None:
             continue
-        items.append({"scenario": run["scenario"], "failure_reasons": diag["diagnostics"]["failure_reasons"],
-                      "lessons": [{k: lesson.get(k) for k in ("code", "observation", "tier")}
-                                  for lesson in diag["lessons"]][:20]})  # fmt: skip
+        items.append(
+            {
+                "scenario": run["scenario"],
+                "failure_reasons": diag["diagnostics"]["failure_reasons"],
+                "lessons": lessons.tier_g(diag["lessons"])[:20],
+            }
+        )  # generator-visible projection only
     context = {
         "strategy_version": version,
         "spec": _spec_of(session, version),
         "development": items,
+        # technical failures produced no evidence: never a lesson, never shown to a generator (counted only)
+        "technical_failures_excluded": len(dev.get("technical") or []),
     }
     firewall.check(context, "generator")
     return context
@@ -821,6 +1106,12 @@ def tick(session: Session, key: str, *, store: Store, generator: Generator | Non
                 {"at": _iso(now), "event": "limit_reached", "withdrawn_jobs": withdrawn}
             )
         outcome = rank(evaluations)
+        outcome["evaluation"] = completeness(evaluations, problems, limit_hit)
+        if outcome["result"] == NO_CANDIDATE and outcome["evaluation"] != "complete":
+            outcome["result"] = (
+                INCONCLUSIVE  # never a financial conclusion from an incomplete evaluation
+            )
+        outcome["technical_failures"] = technical_failures(evaluations)
         outcome["problems"] = problems
         outcome["exploratory_paper"] = _paper_eligibility(session, content, evaluations)
         outcome["executions"] = sum(1 for s in state.values() if s["evidence"])
@@ -906,9 +1197,7 @@ def _hypothesis(session: Session, actor: str, body: Mapping[str, Any], source: s
         for k in ("title", "family", "mechanism", "prediction", "falsification")
         if k in body
     }
-    made = hyp.create(
-        session, actor, {**fields, "applies_to": [source], "source": "campaign_ai"}
-    )
+    made = hyp.create(session, actor, {**fields, "applies_to": [source], "source": "campaign_ai"})
     return str(made["key"])
 
 
@@ -930,17 +1219,8 @@ def _paper_eligibility(
 def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, Any]:
     """Read-only view for the dashboard: configuration, status, derived progress and (when finished) the outcome."""
     version, content = latest(session, key)
-    planned, problems = plan(session, content, index)
-    state = progress(session, planned)
-    evaluations_pre = evaluate(session, content, planned, state)
-    robust_for = [
-        v
-        for v, e in evaluations_pre.items()
-        if e["stages"].get("development", {}).get("status") == "pass"
-    ]
-    if robust_for and content["robustness"]["enabled"]:
-        planned, problems = plan(session, content, index, robust_for)
-        state = progress(session, planned)
+    planned, problems, state = _planned_state(session, content, index)
+    recovered_by = _open_recovery(session, key)
     counts: dict[str, int] = {}
     for s in state.values():
         counts[s["state"]] = counts.get(s["state"], 0) + 1
@@ -949,7 +1229,10 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
     return {"key": key, "version": version, **{k: content.get(k) for k in SPEC_KEYS | STATE_KEYS if k != "outcome"},
             "names": {v: {"strategy_id": n[0], "version": n[1]} for v, n in names.items()},
             "progress": {"planned": len(planned), "by_state": counts, "problems": problems},
-            "evaluations": evaluate(session, content, planned, state), "outcome": content.get("outcome")}  # fmt: skip
+            "evaluations": evaluate(session, content, planned, state), "outcome": content.get("outcome"),
+            "outcome_view": outcome_view(content.get("outcome"), content["status"]),
+            "recoverable": 0 if recovered_by or content["status"] not in ("completed", "stopped_limit")
+            else len(_recoverable(planned, state)), "recovered_by": recovered_by}  # fmt: skip
 
 
 def trial_view(session: Session) -> dict[str, Any]:
