@@ -33,6 +33,13 @@ function emptyForm(): CampaignInput {
   };
 }
 
+/** v03.9.4-rc3: the roles sent are those of the SELECTED strategy versions only. The B3 preset carries a role per
+ * preset version; a version deselected afterwards (for example for an AI-generation campaign) must not leave its role
+ * behind. Nothing is invented: a variant whose parent was deselected keeps its role and the server still refuses it. */
+export function selectedRoles(form: CampaignInput): CampaignInput["roles"] {
+  return Object.fromEntries(Object.entries(form.roles ?? {}).filter(([version]) => form.strategies.includes(version)));
+}
+
 export function CampaignsCard({ ask }: { ask: Ask }) {
   const t = useT();
   const list = useQuery({ queryKey: ["research-campaigns"], queryFn: api.researchCampaigns, refetchInterval: useRefresh() });
@@ -50,7 +57,7 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
   };
   const create = () => ask({
     title: t("Create campaign"), detail: t("The configuration is stored as an immutable version; nothing runs until you start it."),
-    confirmLabel: t("Create"), run: (reauth) => researchApi.createCampaign(reauth, form),
+    confirmLabel: t("Create"), run: (reauth) => researchApi.createCampaign(reauth, { ...form, roles: selectedRoles(form) }),
   });
   return (
     <Card title="Automated campaigns" subtitle={t("Configure once; the research worker runs the screen, the G2 benchmark, the mandatory cost stress, robustness, ranking and learning. A legitimate outcome is no qualified candidate.")}>

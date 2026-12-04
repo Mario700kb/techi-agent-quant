@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { mockApi, renderApp, scenarios } from "./render";
+import { selectedRoles } from "../pages/ResearchCampaigns";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -326,4 +327,55 @@ it("v03.9.3-rc2: an inconclusive campaign shows its technical failures apart and
   await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/research/campaigns/rc-0002/recovery")).toBe(true));
   const posted = calls.find((c) => c.url === "/api/v1/research/campaigns/rc-0002/recovery")!.body as Record<string, string>;
   expect(posted).toEqual({ password: "operator-password-1", code: "123456" });
+});
+
+it("v03.9.4-rc3: a campaign created after the B3 preset sends only the roles of the selected versions", async () => {
+  const H5 = "a".repeat(64), V1 = "b".repeat(64), D = "d".repeat(64), R = "r".repeat(64), C = "c".repeat(64), T = "t".repeat(64);
+  expect(selectedRoles({ strategies: [], roles: { [H5]: { kind: "independent_hypothesis" } } } as never)).toEqual({});
+  expect(selectedRoles({ strategies: [V1], roles: { [H5]: { kind: "independent_hypothesis" }, [V1]: { kind: "variant", parent: H5 } } } as never))
+    .toEqual({ [V1]: { kind: "variant", parent: H5 } }); // never rewritten: the server refuses a variant without its parent
+  const preset = {
+    name: "B3 wave 1 (preregistered)", mode: "existing", strategies: [H5, V1],
+    roles: { [H5]: { kind: "independent_hypothesis" }, [V1]: { kind: "variant", parent: H5 } }, generation: null,
+    development: { dataset: D, cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: true, dataset: R },
+    limits: { max_generated: 0, max_iterations: 0, max_backtests: 24, max_duration_hours: 72, max_ai_usd: 0 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null,
+  };
+  const inputs = {
+    configured: true, datasets: [D, R], cost_models: [C],
+    strategies: [{ sha256: H5, strategy_id: "SF-XAU-B3-H5-VEX", label: "0.1", version: "0.1", timeframe: "M15" },
+      { sha256: V1, strategy_id: "SF-XAU-B3-H5-VEX-V1", label: "0.1", version: "0.1", timeframe: "M15" }],
+    dataset_details: [], cost_details: [{ sha256: C, profile: "cp-0001", name: "IC Raw", scenario: "base" }],
+  };
+  const { calls } = mockApi(scenarios.loaded, {
+    ...research, "research/inputs": inputs,
+    "research/campaigns": {
+      campaigns: [], preset,
+      generation: { available: true, reason: "the factory generator", templates: [{ template: T, strategy_id: "SF-XAU-M15-MOM-001", timeframe: "M15", server: "ICMarketsSC-Demo", snapshot: "s".repeat(64) }],
+        models: [{ id: "claude-opus-5-5", provider: "claude", display_name: "Claude Opus 5.5", effort_levels: ["low", "medium", "high"], default_effort: "medium", max_output_tokens: 128000, input_per_mtok: 4, output_per_mtok: 20, default: true }] },
+      limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 8 },
+      trial_accounting: { n_raw: 283, n_sel: 25, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
+    },
+  });
+  renderApp("/research");
+  fireEvent.click(await screen.findByText("New campaign"));
+  fireEvent.click(await screen.findByRole("button", { name: "Use the prepared B3 wave 1 campaign" }));
+  fireEvent.change(screen.getByDisplayValue("Evaluate existing strategies (no AI calls)"), { target: { value: "generate" } });
+  fireEvent.click(screen.getByRole("checkbox", { name: /SF-XAU-B3-H5-VEX · v0.1/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /SF-XAU-B3-H5-VEX-V1 · v0.1/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Create campaign" }));
+  const dialog = await waitFor(() => {
+    const found = screen.getAllByRole("dialog").find((d) => within(d).queryByLabelText("Password"));
+    if (!found) throw new Error("no reauth dialog yet");
+    return found;
+  });
+  fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "operator-password-1" } });
+  fireEvent.change(within(dialog).getByLabelText("Authenticator code"), { target: { value: "123456" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/research/campaigns")).toBe(true));
+  const posted = calls.find((c) => c.method === "POST" && c.url === "/api/v1/research/campaigns")!.body as Record<string, unknown>;
+  expect(posted.mode).toBe("generate");
+  expect(posted.strategies).toEqual([]);
+  expect(posted.roles).toEqual({}); // before the fix: the six preset roles of deselected versions (422 roles)
 });
