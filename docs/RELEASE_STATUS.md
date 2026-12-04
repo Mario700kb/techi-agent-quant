@@ -15,7 +15,7 @@ Last updated 2026-12-04 (v03.9.0-rc3 DEPLOYED 10:03 UTC, schema 0021; release si
 |---|---|---|
 | Production | API **v03.9.0-rc3** (2026-12-04 10:03 UTC): `56849cf` / image `8336b1fb`, schema 0021; A6 span firewall, HistData D datasets (47) and OD-33 C cost profiles registered, techi-strategy/2 with the 6 B3 versions registered; rollback api `9134dac0` ([record](evidence/deploy/V0390_RC3_DEPLOYMENT.json)) | §6o |
 | Research worker | **running** since 2026-12-04 10:40 UTC (OD-09): compose project `techi-research`, worker `3597465…` (97355f8), sandbox `af6ff35a…` (56849cf), concurrency 1; synthetic smoke job PASS ([record](evidence/deploy/OD09_RESEARCH_WORKER_DEPLOYMENT.json)) | §6p |
-| Candidate | none | — |
+| Candidate | **v03.9.1-rc1** (2026-12-04, `27ee76a` / api `c9c1f2e1`, sandbox `ef8ffab5`, worker `2de6d754`): named research inputs in the dashboard, Standard cost profile runnable, worker without Docker socket (host launcher). Built, scanned (0 Critical), verified and loaded on techi-bot; **NOT deployed, awaiting operator approval** | §6q |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1055,6 +1055,18 @@ v0390-rc3-rollback --api-image sha256:9134dac01b27a5832e5fbdc866d327d45fe2a0d2d4
 | Store | 29 strategy versions, 47 class-D datasets, 10 Raw cost documents (cp-0001 base + 9 stresses) |
 | Smoke | synthetic M5 job `019c744f…` (B3-H1 c167db65, D window 2019-02-11..16): leased, sandbox exit 0 in 2.8 s, evidence `f59aa0dd…` imported (synthetic, not learning-eligible), shown by `/research/jobs`; N_raw 271 unchanged; SIGKILL recovery 12 s |
 | Open | cp-0002 Standard refused by the runner (modeled zero commission); dashboard lists need `MAQ_RESEARCH_STORE_DIR` in the api (api recreate) |
+
+## 6q. Release candidate v03.9.1-rc1 (built 2026-12-04; NOT deployed: [record](evidence/release/V0391_RC1_MANIFEST.json))
+
+| Item | Value |
+|---|---|
+| Commit | `27ee76a7470e7338a5ecd0d593e9ca5401b81ed0` (clean clone, `dirty: false`) |
+| API | `sha256:c9c1f2e15228e9b2a3e93dfa7c6916e295992e3267eeddfb7a999df0e12c6bba`, archive `a7ec5c33…`, Grype 0 Critical / 82 High; `release.py verify` on techi-bot OK (unsigned, OD-38) |
+| Research images | sandbox `ef8ffab5…` (archive `2f517432…`), worker `2de6d754…` (archive `284b29ec…`); 0 Critical each |
+| Scope | dashboard inputs by name + window plan; Standard zero commission (explicit `zero_reason`); host research launcher (worker loses the Docker socket); reviewed overlay `compose.onprem.research-store.yaml` |
+| Schema | 0021 unchanged |
+| Deployment plan | 1. host files (launcher + unit, worker files, overlay, deploy.py) with `.pre-v0391-rc1` copies; 2. restage the store (adds cp-0002 documents); 3. launcher config + `systemctl enable --now techi-research-launcher`; 4. worker recreated on the new images without socket; 5. `techi-deploy apply --label v0391-rc1 --api-image sha256:c9c1f2e1… --add-overlay compose.onprem.research-store.yaml --execute` (fresh verified backup, api only); 6. 5-minute observation; 7. synthetic acceptance (N_raw unchanged) |
+| Rollback | api `8336b1fb` (v03.9.0-rc3) + previous compose-stack.env; worker env/compose from `.pre-v0391-rc1`; launcher disabled |
 
 ## 7. CI status
 
