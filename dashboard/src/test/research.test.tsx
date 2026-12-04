@@ -223,3 +223,41 @@ it("queues a backtest by name: the strategy, dataset and cost are selected, the 
   expect(posted.spec).toMatchObject({ kind: "backtest", strategy_version: S, dataset: D, cost_model: C,
     window: { start: "2019-03-04T00:00:00Z", end: "2019-03-29T00:00:00Z" } });
 });
+
+it("operates automated campaigns from the jobs tab: preset, status actions, no-qualified outcome, AI not released", async () => {
+  const V = "a".repeat(64);
+  const campaign = {
+    key: "rc-0001", version: 3, name: "B3 wave 1 (preregistered)", mode: "existing", status: "completed", strategies: [V], roles: {}, generation: null,
+    development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: true, dataset: "r".repeat(64) },
+    limits: { max_generated: 0, max_iterations: 0, max_backtests: 24, max_duration_hours: 72, max_ai_usd: 0 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null,
+    events: [{ at: "2026-12-05T10:00:00Z", event: "start" }], generated: [], iterations: [], experiment: "x-0002",
+    names: { [V]: { strategy_id: "SF-XAU-B3-H5-VEX", version: "0.1" } },
+    progress: { planned: 2, by_state: { succeeded: 2 }, problems: [] },
+    evaluations: { [V]: { strategy_version: V, stages: { development: { status: "fail", cost_sensitivity: 0.4, reasons: ["base: G1 fail"],
+      runs: [{ role: "gating", scenario: "base", job_state: "succeeded", error: null, evidence: "e".repeat(64), trades: 140, net: -50, expectancy_r: -0.05, g2_pass: false, gates: { G1: "fail" } }] } } } },
+    outcome: { result: "NO_QUALIFIED_CANDIDATE", candidates: [], rejected: [{ strategy_version: V, reasons: ["base: G1 fail"] }], incomplete: [],
+      exploratory_paper: [{ strategy_version: V, eligible: false, label: "exploratory PAPER: not financially qualified; never submits broker orders", auto_enroll: false, reason: "development fail, robustness not run" }] },
+  };
+  mockApi(scenarios.loaded, {
+    ...research,
+    "research/campaigns": {
+      campaigns: [{ key: "rc-0001", version: 3, name: "B3 wave 1 (preregistered)", mode: "existing", status: "completed", strategies: 1, outcome: "NO_QUALIFIED_CANDIDATE", created_at: "2026-12-05T10:00:00Z" },
+        { key: "rc-0002", version: 1, name: "draft one", mode: "existing", status: "draft", strategies: 2, outcome: null, created_at: "2026-12-05T11:00:00Z" }],
+      preset: { ...campaign, name: "B3 wave 1 (preregistered)" }, generation: { available: false, reason: "paid AI generation is not released" },
+      limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 8 },
+      trial_accounting: { n_raw: 271, n_sel: 19, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
+    },
+    "research/campaigns/rc-0001": campaign,
+  });
+  renderApp("/research?tab=jobs");
+  expect(await screen.findByText("Automated campaigns")).toBeInTheDocument();
+  expect(await screen.findByText("paid AI generation is not released")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Start" })).toBeInTheDocument(); // the draft can start; the completed one has no action
+  fireEvent.click(screen.getByRole("button", { name: "B3 wave 1 (preregistered)" }));
+  expect(await screen.findByText("No qualified candidate")).toBeInTheDocument();
+  expect(screen.getAllByText(/SF-XAU-B3-H5-VEX v0.1/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/base: G1 fail/).length).toBeGreaterThan(0);
+  expect(screen.getByRole("button", { name: "Use the prepared B3 wave 1 campaign" })).toBeInTheDocument();
+});

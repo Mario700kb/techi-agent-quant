@@ -150,6 +150,22 @@ class Eligibility(_Closed):
     )  # sources are never declared equivalent
 
 
+class Benchmark(_Closed):
+    """G2 (OD-40): the research engine's seeded random-strategy benchmark, copied from result.json (re-checked)."""
+
+    method: str
+    seeds: int = Field(ge=1)
+    seed_first: int
+    seed_last: int
+    window_bars: int = Field(ge=0)
+    trades: int = Field(ge=0)
+    p95: float
+    median: float
+    strategy_net: float
+    g2_pass: bool
+    nets_sha256: str = SHA
+
+
 class Manifest(_Closed):
     format: Literal["techi-research-evidence/1"]
     evidence_id: str = SHA
@@ -162,6 +178,9 @@ class Manifest(_Closed):
     eligibility: Eligibility
     duplicate_key: str = SHA
     files: dict[str, FileEntry]
+    benchmark: Benchmark | None = (
+        None  # present only when the run recorded one (older bundles: absent)
+    )
 
 
 def manifest_schema() -> dict[str, Any]:
@@ -319,7 +338,7 @@ def _zip(files: Mapping[str, bytes]) -> bytes:
 
 
 def build_bundle(source: str, files: Mapping[str, bytes], identity: Identity, engine: Engine,
-                 dataset: Dataset) -> bytes:  # fmt: skip
+                 dataset: Dataset, benchmark: Mapping[str, Any] | None = None) -> bytes:  # fmt: skip
     """Seal a bundle from its entries (``trades.csv`` included); the manifest is computed, never supplied."""
     if dataset.window_end > PROTECTED_FROM:
         raise EvidenceError("holdout_refused", "the dataset window reaches the protected boundary")
@@ -333,6 +352,8 @@ def build_bundle(source: str, files: Mapping[str, bytes], identity: Identity, en
         "duplicate_key": duplicate_key(source, identity, files[TRADES]),
         "files": {name: {"sha256": sha256(data), "bytes": len(data)} for name, data in sorted(files.items())},
     }  # fmt: skip
+    if benchmark is not None:
+        body["benchmark"] = Benchmark.model_validate(dict(benchmark)).model_dump(mode="json")
     manifest = _seal(body)
     Manifest.model_validate(manifest)
     return _zip({**files, MANIFEST: canonical(manifest)})
@@ -362,7 +383,7 @@ def build_docker_bundle(job: Mapping[str, Any], output: Mapping[str, Any], *, im
     dataset = Dataset(sha256=result["dataset"], instrument=instrument, timeframe=timeframe,
                       window_start=_time(result["window"]["start"]), window_end=_time(result["window"]["end"]),
                       authorization=authorization)  # fmt: skip
-    return build_bundle("docker_engine", files, identity, engine, dataset)
+    return build_bundle("docker_engine", files, identity, engine, dataset, result.get("benchmark"))
 
 
 # ---------------------------------------------------------------------------- validation
@@ -447,6 +468,8 @@ def validate(data: bytes, *, issued_nonces: frozenset[str] = frozenset(), used_n
     if manifest.source == "docker_engine":
         _validate_docker(manifest, files)
     else:
+        if manifest.benchmark is not None:
+            raise EvidenceError("tampered", "only a research engine run records a G2 benchmark")
         _validate_native(manifest, files, issued_nonces, used_nonces, ex5_allowlist)
     return manifest
 
@@ -477,6 +500,13 @@ def _validate_docker(manifest: Manifest, files: dict[str, bytes]) -> None:
         raise EvidenceError("tampered", "the result's trade list does not match its trades_sha256")
     if trades_csv(result.get("trade_list", [])) != files[TRADES]:
         raise EvidenceError("tampered", "trades.csv is not the result's trade list")
+    recorded = result.get("benchmark")
+    declared = manifest.benchmark.model_dump(mode="json") if manifest.benchmark else None
+    if (recorded is None) != (declared is None) or (
+        recorded is not None
+        and Benchmark.model_validate(recorded).model_dump(mode="json") != declared
+    ):
+        raise EvidenceError("tampered", "the manifest benchmark is not the result's benchmark")
     if (
         result.get("engine_sha256") != manifest.engine.engine_sha256
         or result.get("dataset") != manifest.dataset.sha256

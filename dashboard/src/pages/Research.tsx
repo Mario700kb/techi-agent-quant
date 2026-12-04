@@ -16,6 +16,7 @@ import { FIELD, errorText, useReauth, useWindowOpen, type Ask } from "../compone
 import { TabBar, TabPanels, useSearchParam, useTab, type TabDef } from "../components/factory/Tabs";
 import { Badge, Button, Card, DataTable, EmptyState, Grid, KeyValue, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
 import { DASH, formatNumber, formatPercent, formatSigned } from "../lib/format";
+import { CampaignsCard } from "./ResearchCampaigns";
 import { T, useT } from "../lib/i18n";
 import type { Tone } from "../lib/status";
 
@@ -63,7 +64,7 @@ export function ResearchPage() {
       <TabPanels tabs={TABS} selected={tab} idPrefix="research" render={(id: TabId) => {
         switch (id) {
           case "overview": return <OverviewPanel />;
-          case "jobs": return <JobsPanel />;
+          case "jobs": return <JobsPanel ask={reauth.ask} />;
           case "evidence": return <EvidencePanel ask={reauth.ask} compare={compare} toggle={toggle} storeReady={Boolean(overview.data?.capabilities.evidence_store)} />;
           case "compare": return <ComparePanel ids={compare} clear={() => setCompare([])} />;
           case "learning": return <LearningPanel ask={reauth.ask} />;
@@ -139,11 +140,12 @@ function OverviewPanel() {
 }
 
 // ------------------------------------------------------------------------------------------ jobs
-function JobsPanel() {
+function JobsPanel({ ask }: { ask: Ask }) {
   const t = useT();
   const jobs = useQuery({ queryKey: ["research-jobs"], queryFn: api.researchJobs, refetchInterval: useRefresh() });
   return (
     <div className="space-y-4">
+      <CampaignsCard ask={ask} />
       <SubmitJob onDone={() => void jobs.refetch()} />
       <Card title="Job queue" subtitle={t("The Docker research engine's broker leases and runs queued jobs; the API never runs them.")}>
         <QueryView query={jobs}>{(data) => (

@@ -348,8 +348,13 @@ def _import(session: Session, data: bytes, bundle_sha: str, store: EvidenceStore
     from maq_api.research import spans
 
     span = spans.classify(manifest.dataset.window_start, manifest.dataset.window_end)
-    if span["span_class"] in ("H", "V"):  # OD-18: validation results are validator records, never learning evidence
-        raise ImportRefused(f"{span['span_class'].lower()}_span_refused", f"the window touches {span['label']} data")
+    if span["span_class"] in (
+        "H",
+        "V",
+    ):  # OD-18: validation results are validator records, never learning evidence
+        raise ImportRefused(
+            f"{span['span_class'].lower()}_span_refused", f"the window touches {span['label']} data"
+        )
     files = evidence._read_zip(data)
     rows = evidence.read_trades(files[evidence.TRADES])
     if manifest.source == "mt5_native_tester":
@@ -377,7 +382,7 @@ def _import(session: Session, data: bytes, bundle_sha: str, store: EvidenceStore
         dataset_sha256=manifest.dataset.sha256, window_start=manifest.dataset.window_start,
         window_end=manifest.dataset.window_end, data_authorization=manifest.dataset.authorization,
         holdout_boundary=manifest.holdout_boundary, trades=manifest.metrics.trades, net=manifest.metrics.net,
-        metrics=manifest.metrics.model_dump(mode="json"), eligibility=manifest.eligibility.model_dump(mode="json"),
+        metrics={**manifest.metrics.model_dump(mode="json"), **({"benchmark": manifest.benchmark.model_dump(mode="json")} if manifest.benchmark else {})}, eligibility=manifest.eligibility.model_dump(mode="json"),
         eligibility_status=manifest.eligibility.status, engineering_verdict="PASS",
         financial_verdict=financial_verdict(manifest.metrics), learning_eligible=learning_eligible(manifest),
         promotion_eligible=False, manifest=json.loads(files[evidence.MANIFEST]), bundle_sha256=bundle_sha,

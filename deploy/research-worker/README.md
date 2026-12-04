@@ -52,3 +52,29 @@ sudo docker run --rm --user 10001:10001 --network techi_backend --read-only --ca
   `standard_account_cost_in_spread`, its cost is the spread markup); any other zero commission stays refused.
 - **Dashboard:** the api mounts this store read-only (`compose.onprem.research-store.yaml`) and Research > Backtest jobs
   offers strategies, datasets and cost documents by name, with the dataset range and the warm-up need.
+
+## Automated campaigns (2026-12-04)
+
+The worker also advances every running campaign (`maq_api.research.campaigns`, `techi-research-campaign/1`) while the
+queue is idle (every 30 s), and replays exploratory PAPER enrollments (no-op while `EXPLORATORY_PAPER_RELEASED` is
+False). Campaign progress is derived from `research_jobs` and the sealed evidence, so a restart resumes exactly; the
+orchestrator writes a registered version's own spec into `/srv/techi/research-store/strategies` (the only writable
+part of the store) and registers every evidence record in the campaign's experiment (gating, `stress_scenario`,
+robustness `correlated`). G2 is computed inside each sandbox run (`techi-random-benchmark/1`, seeds 0..199) and sealed
+in the evidence (`benchmark`).
+
+Robustness dataset (HistData D 2018-01..2021-11, merged from the 47 registered partitions; register it like any other
+dataset, then stage it):
+
+```sh
+. /etc/techi/research-worker.env
+sudo docker run --rm --user 10001:10001 --read-only --network none --cap-drop ALL --entrypoint python \
+  -v /opt/techi/deploy/research-worker:/opt/research-worker:ro -v /srv/techi/research-store:/store:ro \
+  -v /srv/techi/research-datasets:/out "$TECHI_RESEARCH_WORKER_IMAGE" /opt/research-worker/merge_histdata.py \
+  --index /store/index.json --datasets /store/datasets --first 2018-01 --last 2021-11 \
+  --out /out/XAUUSD_M1_HISTDATA_D_2018-01_2021-11.csv
+# then: maq-api research-data register (dry run, then --execute --operator <you>) and stage_inputs.py --extra
+```
+
+Exploratory PAPER needs closed MT5 candles: `MAQ_API_MT5_CANDLE_RECORDING=1` in the api (off by default) and a
+reviewed release of `EXPLORATORY_PAPER_RELEASED`.

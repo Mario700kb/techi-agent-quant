@@ -143,7 +143,22 @@ def _evidence(session: Session, version_id: str) -> dict[str, Any]:
 def register(session: Session, config_dir: Path, name: str,
              operator: str | None) -> tuple[FactoryStrategyVersion, bool]:  # fmt: skip
     """Register a bundled file; returns (row, created)."""
-    spec = read_file(config_dir, name)
+    return _register(session, read_file(config_dir, name), name, operator)
+
+
+def register_spec(session: Session, data: dict[str, Any], source: str,
+                  operator: str | None) -> tuple[FactoryStrategyVersion, bool]:  # fmt: skip
+    """Register a strategy given as DATA (a campaign's generated or improved version): the same grammar validation,
+    immutable version id and label rules as a bundled file. ``source`` names its origin (never a path)."""
+    try:
+        spec = load(dict(data))
+    except ValidationError as error:
+        raise RegistryError("invalid", f"{source}: {str(error)[:600]}") from None
+    return _register(session, spec, source[:120], operator)
+
+
+def _register(session: Session, spec: StrategySpec, name: str,
+              operator: str | None) -> tuple[FactoryStrategyVersion, bool]:  # fmt: skip
     version_id = spec.version_id()
     existing = session.get(FactoryStrategyVersion, version_id)
     if existing is not None:

@@ -33,6 +33,7 @@
 ``MAQ_GATEWAY_URL``                MT5 gateway base URL (Windows). Unset: not configured.
 ``MAQ_TERMINAL_GATEWAYS_FILE``    MT-5: JSON list of further terminal gateways (``terminal_gateways``); unset: primary only.
 ``MAQ_TERMINAL_LEDGER_RECORDING``  ``1`` records verified terminal snapshots in the 0021 ledger. Default: off.
+``MAQ_API_MT5_CANDLE_RECORDING``   ``1`` stores closed MT5 M5/M15 candles (DEMO, read-only) for exploratory PAPER. Default: off.
 ``MAQ_GATEWAY_TOKEN``              Gateway bearer token (read, never exposed). Prefer
                                    ``MAQ_GATEWAY_TOKEN_FILE`` (D-32).
 ``MAQ_GATEWAY_CA_BUNDLE``          CA/certificate file for an ``https://`` gateway.
@@ -304,6 +305,7 @@ class ApiSettings:
     # opt-in recording of verified terminal snapshots into the 0021 ledger (off: nothing is written).
     terminal_gateways_file: str | None = None
     terminal_ledger_recording: bool = False
+    mt5_candle_recording: bool = False
     # v03.7.1: the host lifecycle request directory (api_state) and the terminals the host may restart
     terminal_lifecycle_dir: str | None = None
     terminal_lifecycle_terminals: tuple[str, ...] = ()
@@ -516,6 +518,7 @@ class ApiSettings:
             ea_environment=_choice(env, "MAQ_EA_ENVIRONMENT", "lab", ("production", "lab", "test")),
             terminal_gateways_file=env.get("MAQ_TERMINAL_GATEWAYS_FILE") or None,
             terminal_ledger_recording=env.get("MAQ_TERMINAL_LEDGER_RECORDING") == "1",
+            mt5_candle_recording=env.get("MAQ_API_MT5_CANDLE_RECORDING") == "1",
             terminal_lifecycle_dir=env.get("MAQ_TERMINAL_LIFECYCLE_DIR") or None,
             terminal_lifecycle_terminals=_list(env, "MAQ_TERMINAL_LIFECYCLE_TERMINALS", ()),
             terminal_lifecycle_public_key=env.get("MAQ_TERMINAL_LIFECYCLE_PUBLIC_KEY") or None,

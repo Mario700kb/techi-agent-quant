@@ -2952,3 +2952,44 @@ export interface CostProfileView { key: string; version: number; content: { name
 export interface ResearchCostProfiles { profiles: CostProfileView[]; scenarios: Record<string, Record<string, number>>; components: string[]; notice: string }
 export interface ResearchProtocols { drafts: Array<{ key: string; version: number; content: { title: string; status: string; blockers: string[] } }>;
   skeleton: Record<string, unknown>; skeleton_blockers: string[]; gates: Record<string, string>; power_floor: number; notice: string }
+
+
+// ------------------------------------------------------------------------------------------ automated campaigns
+export type CampaignActionName = "start" | "pause" | "resume" | "cancel";
+export interface CampaignLimits { max_generated: number; max_iterations: number; max_backtests: number; max_duration_hours: number; max_ai_usd: number }
+export interface CampaignInput {
+  name: string; mode: "existing" | "generate"; strategies: string[]; roles: Record<string, { kind: string; parent?: string }>;
+  generation: { brief: string; seed_strategies: string[] } | null;
+  development: { dataset: string; cost_profile: string; gating_scenario: string; stress_scenarios: string[] };
+  robustness: { enabled: boolean; dataset: string | null }; limits: CampaignLimits;
+  exploratory_paper: { auto_enroll: boolean; max_strategies: number }; seed: number; note: string | null;
+}
+export interface CampaignRow { key: string; version: number; name: string; mode: string; status: string; strategies: number; outcome: string | null; created_at: string }
+export interface CampaignsView {
+  campaigns: CampaignRow[]; preset: CampaignInput | null; generation: { available: boolean; reason: string };
+  limits_max: CampaignLimits; trial_accounting: { n_raw: number; n_sel: number; binding: string; format: string };
+  exploratory_label: string; statuses: string[]; actions: CampaignActionName[];
+}
+export interface CampaignRun { role: string; scenario: string; job_state: string; error: string | null; evidence: string | null;
+  trades?: number; net?: number; profit_factor?: number | null; expectancy_r?: number | null; max_drawdown?: number | null;
+  benchmark_p95?: number | null; g2_pass?: boolean | null; gates?: Record<string, string> }
+export interface CampaignStage { status: string; runs: CampaignRun[]; cost_sensitivity: number | null; reasons: string[] }
+export interface CampaignEvaluation { strategy_version: string; stages: Record<string, CampaignStage> }
+export interface CampaignOutcome {
+  result: string; reason?: string; rule?: string;
+  candidates: Array<{ strategy_version: string; robustness: string | null; worst_expectancy_r: number | null; worst_profit_factor: number | null; cost_sensitivity: number | null }>;
+  rejected: Array<{ strategy_version: string; reasons: string[] }>; incomplete: Array<{ strategy_version: string; status: string; reasons: string[] }>;
+  exploratory_paper?: Array<{ strategy_version: string; eligible: boolean; label: string; auto_enroll: boolean; reason: string }>;
+  executions?: number;
+}
+export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
+  key: string; version: number; status: string; limits: CampaignLimits;
+  events: Array<{ at: string; event: string; [k: string]: unknown }>;
+  generated: Array<{ version: string; parent: string | null; hypothesis: string | null; cost_usd: number }>;
+  iterations: Array<{ at: string; source: string; hypothesis?: string; version?: string; result?: string; cost_usd: number }>;
+  experiment: string | null; names: Record<string, { strategy_id: string; version: string }>;
+  progress: { planned: number; by_state: Record<string, number>; problems: Array<Record<string, string>> };
+  evaluations: Record<string, CampaignEvaluation>; outcome: CampaignOutcome | null;
+}
+export interface ExploratoryPaperView { released: boolean; label: string; broker_orders: string;
+  enrollments: Array<{ key: string; strategy_version: string; status: string; reason: string; label: string; state: Record<string, unknown> | null }> }

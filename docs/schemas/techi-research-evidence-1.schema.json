@@ -1,14 +1,80 @@
 {
   "$defs": {
+    "Benchmark": {
+      "additionalProperties": false,
+      "description": "G2 (OD-40): the research engine's seeded random-strategy benchmark, copied from result.json (re-checked).",
+      "properties": {
+        "method": {
+          "title": "Method",
+          "type": "string"
+        },
+        "seeds": {
+          "minimum": 1,
+          "title": "Seeds",
+          "type": "integer"
+        },
+        "seed_first": {
+          "title": "Seed First",
+          "type": "integer"
+        },
+        "seed_last": {
+          "title": "Seed Last",
+          "type": "integer"
+        },
+        "window_bars": {
+          "minimum": 0,
+          "title": "Window Bars",
+          "type": "integer"
+        },
+        "trades": {
+          "minimum": 0,
+          "title": "Trades",
+          "type": "integer"
+        },
+        "p95": {
+          "title": "P95",
+          "type": "number"
+        },
+        "median": {
+          "title": "Median",
+          "type": "number"
+        },
+        "strategy_net": {
+          "title": "Strategy Net",
+          "type": "number"
+        },
+        "g2_pass": {
+          "title": "G2 Pass",
+          "type": "boolean"
+        },
+        "nets_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Nets Sha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "seeds",
+        "seed_first",
+        "seed_last",
+        "window_bars",
+        "trades",
+        "p95",
+        "median",
+        "strategy_net",
+        "g2_pass",
+        "nets_sha256"
+      ],
+      "title": "Benchmark",
+      "type": "object"
+    },
     "Dataset": {
       "additionalProperties": false,
       "properties": {
-        "authorization": {
-          "enum": [
-            "synthetic",
-            "authorized_dev"
-          ],
-          "title": "Authorization",
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
           "type": "string"
         },
         "instrument": {
@@ -16,14 +82,14 @@
           "title": "Instrument",
           "type": "string"
         },
-        "sha256": {
-          "pattern": "^[0-9a-f]{64}$",
-          "title": "Sha256",
-          "type": "string"
-        },
         "timeframe": {
           "pattern": "^(M1|M5|M15|M30|H1|H4|D1)$",
           "title": "Timeframe",
+          "type": "string"
+        },
+        "window_start": {
+          "format": "date-time",
+          "title": "Window Start",
           "type": "string"
         },
         "window_end": {
@@ -31,9 +97,12 @@
           "title": "Window End",
           "type": "string"
         },
-        "window_start": {
-          "format": "date-time",
-          "title": "Window Start",
+        "authorization": {
+          "enum": [
+            "synthetic",
+            "authorized_dev"
+          ],
+          "title": "Authorization",
           "type": "string"
         }
       },
@@ -51,12 +120,20 @@
     "Eligibility": {
       "additionalProperties": false,
       "properties": {
-        "equivalent_to": {
+        "status": {
+          "enum": [
+            "research_trial",
+            "native_reference",
+            "not_eligible"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "reasons": {
           "items": {
             "type": "string"
           },
-          "maxItems": 0,
-          "title": "Equivalent To",
+          "title": "Reasons",
           "type": "array"
         },
         "limitations": {
@@ -66,21 +143,13 @@
           "title": "Limitations",
           "type": "array"
         },
-        "reasons": {
+        "equivalent_to": {
           "items": {
             "type": "string"
           },
-          "title": "Reasons",
+          "maxItems": 0,
+          "title": "Equivalent To",
           "type": "array"
-        },
-        "status": {
-          "enum": [
-            "research_trial",
-            "native_reference",
-            "not_eligible"
-          ],
-          "title": "Status",
-          "type": "string"
         }
       },
       "required": [
@@ -94,31 +163,13 @@
     "Engine": {
       "additionalProperties": false,
       "properties": {
-        "engine_sha256": {
-          "anyOf": [
-            {
-              "pattern": "^[0-9a-f]{64}$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
+        "kind": {
+          "enum": [
+            "techi_research_engine",
+            "mt5_strategy_tester"
           ],
-          "default": null,
-          "title": "Engine Sha256"
-        },
-        "ex5_sha256": {
-          "anyOf": [
-            {
-              "pattern": "^[0-9a-f]{64}$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Ex5 Sha256"
+          "title": "Kind",
+          "type": "string"
         },
         "image": {
           "anyOf": [
@@ -133,13 +184,18 @@
           "default": null,
           "title": "Image"
         },
-        "kind": {
-          "enum": [
-            "techi_research_engine",
-            "mt5_strategy_tester"
+        "engine_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
           ],
-          "title": "Kind",
-          "type": "string"
+          "default": null,
+          "title": "Engine Sha256"
         },
         "terminal_build": {
           "anyOf": [
@@ -153,6 +209,19 @@
           ],
           "default": null,
           "title": "Terminal Build"
+        },
+        "ex5_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ex5 Sha256"
         },
         "tester_model": {
           "anyOf": [
@@ -177,15 +246,15 @@
     "FileEntry": {
       "additionalProperties": false,
       "properties": {
-        "bytes": {
-          "minimum": 0,
-          "title": "Bytes",
-          "type": "integer"
-        },
         "sha256": {
           "pattern": "^[0-9a-f]{64}$",
           "title": "Sha256",
           "type": "string"
+        },
+        "bytes": {
+          "minimum": 0,
+          "title": "Bytes",
+          "type": "integer"
         }
       },
       "required": [
@@ -198,9 +267,48 @@
     "Identity": {
       "additionalProperties": false,
       "properties": {
-        "config_sha256": {
+        "job_spec_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Spec Sha256"
+        },
+        "package_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9._-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Package Id"
+        },
+        "nonce": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{16,128}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Nonce"
+        },
+        "strategy_version": {
           "pattern": "^[0-9a-f]{64}$",
-          "title": "Config Sha256",
+          "title": "Strategy Version",
           "type": "string"
         },
         "cost_model_sha256": {
@@ -216,53 +324,14 @@
           "default": null,
           "title": "Cost Model Sha256"
         },
+        "config_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Config Sha256",
+          "type": "string"
+        },
         "generated_at": {
           "format": "date-time",
           "title": "Generated At",
-          "type": "string"
-        },
-        "job_spec_sha256": {
-          "anyOf": [
-            {
-              "pattern": "^[0-9a-f]{64}$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Job Spec Sha256"
-        },
-        "nonce": {
-          "anyOf": [
-            {
-              "pattern": "^[A-Za-z0-9_-]{16,128}$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Nonce"
-        },
-        "package_id": {
-          "anyOf": [
-            {
-              "pattern": "^[A-Za-z0-9._-]{1,64}$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Package Id"
-        },
-        "strategy_version": {
-          "pattern": "^[0-9a-f]{64}$",
-          "title": "Strategy Version",
           "type": "string"
         }
       },
@@ -277,23 +346,77 @@
     "Metrics": {
       "additionalProperties": false,
       "properties": {
+        "trades": {
+          "minimum": 0,
+          "title": "Trades",
+          "type": "integer"
+        },
+        "wins": {
+          "minimum": 0,
+          "title": "Wins",
+          "type": "integer"
+        },
+        "losses": {
+          "minimum": 0,
+          "title": "Losses",
+          "type": "integer"
+        },
+        "gross": {
+          "title": "Gross",
+          "type": "number"
+        },
+        "net": {
+          "title": "Net",
+          "type": "number"
+        },
         "commission": {
           "title": "Commission",
           "type": "number"
         },
-        "entry_reasons": {
-          "additionalProperties": {
-            "type": "integer"
-          },
-          "title": "Entry Reasons",
-          "type": "object"
+        "swap": {
+          "title": "Swap",
+          "type": "number"
         },
-        "exit_reasons": {
-          "additionalProperties": {
-            "type": "integer"
-          },
-          "title": "Exit Reasons",
-          "type": "object"
+        "spread_cost": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Spread Cost"
+        },
+        "slippage_cost": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Slippage Cost"
+        },
+        "gross_profit": {
+          "title": "Gross Profit",
+          "type": "number"
+        },
+        "gross_loss": {
+          "title": "Gross Loss",
+          "type": "number"
+        },
+        "profit_factor": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Profit Factor"
         },
         "expectancy": {
           "anyOf": [
@@ -306,24 +429,7 @@
           ],
           "title": "Expectancy"
         },
-        "gross": {
-          "title": "Gross",
-          "type": "number"
-        },
-        "gross_loss": {
-          "title": "Gross Loss",
-          "type": "number"
-        },
-        "gross_profit": {
-          "title": "Gross Profit",
-          "type": "number"
-        },
-        "losses": {
-          "minimum": 0,
-          "title": "Losses",
-          "type": "integer"
-        },
-        "mae_mean": {
+        "win_rate": {
           "anyOf": [
             {
               "type": "number"
@@ -332,7 +438,7 @@
               "type": "null"
             }
           ],
-          "title": "Mae Mean"
+          "title": "Win Rate"
         },
         "max_drawdown": {
           "title": "Max Drawdown",
@@ -349,11 +455,7 @@
           ],
           "title": "Mfe Mean"
         },
-        "net": {
-          "title": "Net",
-          "type": "number"
-        },
-        "profit_factor": {
+        "mae_mean": {
           "anyOf": [
             {
               "type": "number"
@@ -362,54 +464,21 @@
               "type": "null"
             }
           ],
-          "title": "Profit Factor"
+          "title": "Mae Mean"
         },
-        "slippage_cost": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Slippage Cost"
+        "exit_reasons": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Exit Reasons",
+          "type": "object"
         },
-        "spread_cost": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Spread Cost"
-        },
-        "swap": {
-          "title": "Swap",
-          "type": "number"
-        },
-        "trades": {
-          "minimum": 0,
-          "title": "Trades",
-          "type": "integer"
-        },
-        "win_rate": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "title": "Win Rate"
-        },
-        "wins": {
-          "minimum": 0,
-          "title": "Wins",
-          "type": "integer"
+        "entry_reasons": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Entry Reasons",
+          "type": "object"
         }
       },
       "required": [
@@ -439,23 +508,47 @@
   },
   "additionalProperties": false,
   "properties": {
-    "dataset": {
-      "$ref": "#/$defs/Dataset"
-    },
-    "duplicate_key": {
-      "pattern": "^[0-9a-f]{64}$",
-      "title": "Duplicate Key",
+    "format": {
+      "const": "techi-research-evidence/1",
+      "title": "Format",
       "type": "string"
-    },
-    "eligibility": {
-      "$ref": "#/$defs/Eligibility"
-    },
-    "engine": {
-      "$ref": "#/$defs/Engine"
     },
     "evidence_id": {
       "pattern": "^[0-9a-f]{64}$",
       "title": "Evidence Id",
+      "type": "string"
+    },
+    "source": {
+      "enum": [
+        "docker_engine",
+        "mt5_native_tester"
+      ],
+      "title": "Source",
+      "type": "string"
+    },
+    "identity": {
+      "$ref": "#/$defs/Identity"
+    },
+    "engine": {
+      "$ref": "#/$defs/Engine"
+    },
+    "dataset": {
+      "$ref": "#/$defs/Dataset"
+    },
+    "holdout_boundary": {
+      "format": "date-time",
+      "title": "Holdout Boundary",
+      "type": "string"
+    },
+    "metrics": {
+      "$ref": "#/$defs/Metrics"
+    },
+    "eligibility": {
+      "$ref": "#/$defs/Eligibility"
+    },
+    "duplicate_key": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Duplicate Key",
       "type": "string"
     },
     "files": {
@@ -465,29 +558,16 @@
       "title": "Files",
       "type": "object"
     },
-    "format": {
-      "const": "techi-research-evidence/1",
-      "title": "Format",
-      "type": "string"
-    },
-    "holdout_boundary": {
-      "format": "date-time",
-      "title": "Holdout Boundary",
-      "type": "string"
-    },
-    "identity": {
-      "$ref": "#/$defs/Identity"
-    },
-    "metrics": {
-      "$ref": "#/$defs/Metrics"
-    },
-    "source": {
-      "enum": [
-        "docker_engine",
-        "mt5_native_tester"
+    "benchmark": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Benchmark"
+        },
+        {
+          "type": "null"
+        }
       ],
-      "title": "Source",
-      "type": "string"
+      "default": null
     }
   },
   "required": [

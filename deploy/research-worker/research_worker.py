@@ -39,6 +39,7 @@ from maq_api.research.importer import EvidenceStore, ImportRefused, import_bundl
 from research_engine import broker, runner
 
 POLL_SECONDS = 10
+LIFECYCLE_SECONDS = 30  # campaign orchestration and exploratory PAPER while the queue is idle
 STOP = False
 LAUNCH_FORMAT = "techi-research-launch/1"
 LAUNCH_MARGIN_SECONDS = (
@@ -165,6 +166,55 @@ def run_one(database: Database, store: Path, worker: str, image: str, limits: br
     return True
 
 
+class WorkerStore:
+    """The input store as the campaign orchestrator needs it: the staging index (read only) and the strategies
+    folder (the only writable part: a registered version's own spec, written once, re-loaded to its id)."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+
+    def index(self) -> dict[str, Any]:
+        try:
+            return dict(json.loads((self.root / "index.json").read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            return {}
+
+    def ensure_strategy(self, version_id: str, spec: Any) -> None:
+        from maq_api.factory.spec import load as load_strategy
+
+        target = self.root / "strategies" / f"{version_id}.json"
+        if target.exists():
+            return
+        if load_strategy(dict(spec)).version_id() != version_id:
+            raise ValueError(f"strategy {version_id[:12]} does not re-load to its id")
+        tmp = target.with_suffix(".tmp")
+        tmp.write_text(json.dumps(spec, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, target)
+
+
+def lifecycle_tick(database: Database, store: Path) -> None:
+    """Advance every running campaign one idempotent step, then replay exploratory PAPER (no-op while unreleased)."""
+    from maq_api.research import campaigns
+    from maq_api.services import config_versions as cv
+    from research_engine import exploratory
+
+    access = WorkerStore(store)
+    with database.session() as session:
+        keys = [d["key"] for d in cv.documents(session, campaigns.KIND)]
+    for key in keys:
+        with database.session() as session:
+            _, content = campaigns.latest(session, key)
+            if content["status"] != "running":
+                continue
+            step = campaigns.tick(session, key, store=access)
+        if step.submitted or step.events:
+            log(f"campaign {key}: submitted {step.submitted} {' '.join(step.events)}")
+    with database.session() as session:
+        written = exploratory.tick(session, "research-worker", store)
+    if written:
+        log(f"exploratory PAPER: {written} state version(s)")
+
+
 def main() -> int:
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
@@ -177,6 +227,7 @@ def main() -> int:
     launch = launcher_runner(Path(env("TECHI_WORKER_LAUNCH_DIR")), limits.wall_seconds)
     database = Database(database_url())
     log(f"started: image {image[:19]} limits {limits} store {store}")
+    last_lifecycle = 0.0
     try:
         while not STOP:
             try:
@@ -185,6 +236,12 @@ def main() -> int:
                 log("error:\n" + traceback.format_exc(limit=5))
                 busy = False
             if not busy:
+                if time.monotonic() - last_lifecycle >= LIFECYCLE_SECONDS:
+                    last_lifecycle = time.monotonic()
+                    try:
+                        lifecycle_tick(database, store)
+                    except Exception:
+                        log("lifecycle error:\n" + traceback.format_exc(limit=5))
                 for _ in range(POLL_SECONDS):
                     if STOP:
                         break

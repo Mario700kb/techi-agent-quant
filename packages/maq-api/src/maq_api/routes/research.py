@@ -25,6 +25,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal
 
@@ -194,7 +195,12 @@ def inputs(ctx: Ctx, response: Response) -> dict[str, Any]:
         "strategies": strategies,
         "datasets": datasets,
         "cost_models": costs,
-        "dataset_details": [_dataset_detail(root / "datasets" / sha, sha) for sha in datasets],
+        "dataset_details": [
+            _dataset_detail(
+                root / "datasets" / sha, sha, (index.get("datasets") or {}).get(sha) or {}
+            )
+            for sha in datasets
+        ],
         "cost_details": [
             _cost_detail(root / "costs" / sha, sha, (index.get("costs") or {}).get(sha) or {})
             for sha in costs
@@ -233,10 +239,21 @@ def _bar_time(value: str | None) -> str | None:
     return value.replace(".", "-", 2).replace(" ", "T") + "Z"
 
 
-def _dataset_detail(path: Path, sha: str) -> dict[str, Any]:
+def _dataset_detail(
+    path: Path, sha: str, registered: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """Names and range of one staged dataset. The registered UTC range and span class (staging index) win over the
+    file header, whose MT5-export times are broker-server time (reading them as UTC showed a D dataset as C)."""
     from maq_api.research import spans
 
     head = _header(path)
+    reg = registered or {}
+    if reg.get("first_utc") and reg.get("last_utc"):
+        return {"sha256": sha, "symbol": head.get("symbol"), "timeframe": head.get("timeframe"),
+                "source": head.get("source") or head.get("server"), "partition": reg.get("partition"),
+                "first_bar": str(reg["first_utc"]).replace("+00:00", "Z"),
+                "last_bar": str(reg["last_utc"]).replace("+00:00", "Z"), "clock_rule": head.get("clock_rule"),
+                "span_class": reg.get("class") or "D"}  # fmt: skip
     first, last = _bar_time(head.get("first_bar")), _bar_time(head.get("last_bar"))
     span_class: str | None = None
     if first and last:
@@ -468,3 +485,126 @@ def seal_collection(
                                                     "missing_optional", "preset_installed", "limitations")}}  # fmt: skip
 
     return _write(ctx, request, body, "collection_seal", work)
+
+
+# ---------------------------------------------------------------------------- automated campaigns (2026-12-04)
+class _ApiStore:
+    """The research input store, read only (the api never writes it)."""
+
+    def __init__(self, root: Path | None) -> None:
+        self.root = root
+
+    def index(self) -> dict[str, Any]:
+        return _json_file(self.root / "index.json") if self.root is not None else {}
+
+    def ensure_strategy(self, version_id: str, spec: Any) -> None:  # the worker stages strategies
+        return None
+
+
+class CampaignBody(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=80)
+    mode: Literal["existing", "generate"]
+    strategies: list[str] = Field(default_factory=list, max_length=30)
+    roles: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    generation: dict[str, Any] | None = None
+    development: dict[str, Any]
+    robustness: dict[str, Any]
+    limits: dict[str, Any]
+    exploratory_paper: dict[str, Any]
+    seed: int = Field(default=1, ge=0, le=2**31 - 1)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class CampaignAction(Reauth):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["start", "pause", "resume", "cancel"]
+
+
+@router.get("/research/campaigns")
+def campaigns_list(db: Db, ctx: Ctx, response: Response) -> Any:
+    from maq_api.research import campaigns, qualification
+
+    response.headers["Cache-Control"] = "no-store"
+    store = _ApiStore(ctx.settings.research_store_dir)
+    available, reason = campaigns.ReleasedFactoryGenerator().available()
+    return jsonable_encoder({
+        "campaigns": campaigns.listing(db), "preset": campaigns.b3_preset(store.index()),
+        "generation": {"available": available, "reason": reason}, "limits_max": campaigns.HARD_LIMITS,
+        "trial_accounting": campaigns.trial_view(db), "exploratory_label": qualification.EXPLORATORY_LABEL,
+        "statuses": list(campaigns.STATUSES), "actions": list(campaigns.ACTIONS)})  # fmt: skip
+
+
+@router.get("/research/campaigns/{key}")
+def campaign_detail(key: Annotated[str, PathParam(pattern=r"^rc-[0-9]{4,6}$")], db: Db, ctx: Ctx,
+                    response: Response) -> Any:  # fmt: skip
+    from maq_api.research import campaigns
+    from maq_api.services import config_versions as cv
+
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return jsonable_encoder(
+            campaigns.summary(db, key, _ApiStore(ctx.settings.research_store_dir).index())
+        )
+    except cv.VersionError as error:
+        raise HTTPException(error.status, detail=error.message) from None
+
+
+def _campaign_write(
+    ctx: Ctx, request: Request, body: Reauth, work: Any, *, reauth: bool
+) -> JSONResponse:
+    from maq_api.services import config_versions as cv
+
+    with ctx.database.session() as db:
+        if reauth:
+            try:
+                operator = _reauth(ctx, request, db, body)
+            except AuthError as error:
+                return error_response(error)
+            actor = operator.id
+        else:
+            actor = getattr(request.state, "operator_id", None) or "operator"
+        try:
+            with db.begin_nested():
+                result = work(db, actor)
+        except cv.VersionError as error:
+            return JSONResponse(error.body(), error.status)
+    ctx.bump()
+    return JSONResponse(jsonable_encoder(result), 201)
+
+
+@router.post("/research/campaigns")
+def campaign_create(body: CampaignBody, request: Request, ctx: Ctx) -> JSONResponse:
+    """Configure a campaign (reauth). A 'generate' campaign is refused while paid generation is not released."""
+    from maq_api.research import campaigns
+    from maq_api.services import config_versions as cv
+
+    if body.mode == "generate":
+        available, reason = campaigns.ReleasedFactoryGenerator().available()
+        if not available:
+            return JSONResponse(
+                cv.VersionError(409, "generation_unavailable", reason, "mode").body(), 409
+            )
+    fields = body.model_dump(exclude={"password", "code"})
+    return _campaign_write(
+        ctx, request, body, lambda db, actor: campaigns.create(db, actor, fields), reauth=True
+    )
+
+
+@router.post("/research/campaigns/{key}/actions")
+def campaign_action(key: Annotated[str, PathParam(pattern=r"^rc-[0-9]{4,6}$")], body: CampaignAction,
+                    request: Request, ctx: Ctx) -> JSONResponse:  # fmt: skip
+    """start / resume need a fresh reauth (they schedule backtests); pause / cancel only reduce work."""
+    from maq_api.research import campaigns
+
+    return _campaign_write(ctx, request, body, lambda db, actor: campaigns.act(db, actor, key, body.action),
+                           reauth=body.action in ("start", "resume"))  # fmt: skip
+
+
+@router.get("/research/exploratory-paper")
+def exploratory_paper_list(db: Db, response: Response) -> Any:
+    from maq_api.research import exploratory_paper as xp
+
+    response.headers["Cache-Control"] = "no-store"
+    return jsonable_encoder({"released": xp.EXPLORATORY_PAPER_RELEASED, "label": xp.LABEL,
+                             "enrollments": xp.listing(db), "broker_orders": "never"})  # fmt: skip

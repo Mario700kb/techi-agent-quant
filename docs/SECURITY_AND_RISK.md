@@ -112,6 +112,7 @@ Residual-risk checks (read-only, 2026-11-30):
 | I-07 | MEDIUM (pre-A0) | Campaign-5 data overlap the A0 boundary by ~25.3 h and the EA boundary by ~16 M5 bars (compliant with the code boundary at the time) | Exclude the overlap from any hold-out verdict (OD-06, OD-07) |
 | **I-08** | LOW | QA printed one AI PAPER ledger row (XAUUSD prices of 2026-11-18, inside the protected window); not analysed | Counts as an incidental exposure in the hold-out statement |
 | I-09 | INFO | An IDE auto-fetch wrote `FETCH_HEAD` in 15 worktrees; no ref changed | Optionally disable IDE auto-fetch during audits |
+| I-10 | LOW | 2026-12-04, during the authorized IS-only extraction of the ICMarkets M5 export (boundary 2025-09-25T09:40Z): an unintended background `shasum -a 256` read the whole SOURCE file (rows beyond the boundary included) into a hash whose output went to /dev/null. No row was parsed, displayed, stored, logged or transferred; the derived dataset holds IS rows only (`docs/evidence/a6/IS_ICMARKETS_DATASET_2026-12-04.json`) | Recorded; protected data not reopened. Boundary-first extraction tools never hash or read a source past its boundary |
 
 **Hold-out statement (exact wording, A0 doc 21 §3). Never shorten it to "untouched".**
 

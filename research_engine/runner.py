@@ -59,6 +59,7 @@ import argparse
 import hashlib
 import json
 import re
+import statistics
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -625,6 +626,7 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
         return out  # techi-research-result/1: the costs/1 document, byte for byte as before
     gaps = engine.unsupported_gaps(used, step)
     in_window = sorted(i for i in gaps if i >= start)
+    out["benchmark"] = g2_benchmark(used, result, contract, costs, start=start, net=out["net"])
     out.update({
         "costs": v2.summary(),
         "dataset_provenance": {**provenance, "aggregation": aggregation},
@@ -637,6 +639,29 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
                       "first_in_window": [_iso(used[i].time) for i in in_window[:10]]},
     })  # fmt: skip
     return out
+
+
+G2_METHOD: Final = (
+    "techi-random-benchmark/1: research_engine.protocol.benchmark (the factory G2), 200 random strategies with "
+    "seeds 0..199, the strategy's trade count, side mix, holding times and volumes, the same costs (modeled spread, "
+    "slippage, commission), entries at bar opens and exits at later opens strictly inside the job window"
+)
+
+
+def g2_benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: engine.Contract,
+                 costs: engine.Costs, *, start: int, net: float) -> dict[str, Any]:  # fmt: skip
+    """G2 (net above the p95 of 200 seeded random strategies) on the window bars only (no warm-up bar, nothing
+    after the window): deterministic and reproducible from the recorded seeds. No trade = no edge (fail closed)."""
+    from research_engine import protocol
+
+    nets = [round(x, 6) for x in protocol.benchmark(bars, result, contract, costs, start=start, end=len(bars))]
+    p95 = protocol.percentile(nets, 0.95) if nets else 0.0
+    trades = sum(1 for t in result.trades if t.exit_index is not None)
+    return {"method": G2_METHOD, "seeds": protocol.BENCHMARK_SEEDS, "seed_first": 0,
+            "seed_last": protocol.BENCHMARK_SEEDS - 1, "window_bars": len(bars) - start, "trades": trades,
+            "p95": round(p95, 6), "median": round(statistics.median(nets), 6) if nets else 0.0,
+            "strategy_net": round(net, 6), "g2_pass": bool(trades > 0 and net > p95),
+            "nets_sha256": sha256(canonical(nets))}  # fmt: skip
 
 
 def _span_view(found: dict[str, Any]) -> dict[str, Any]:

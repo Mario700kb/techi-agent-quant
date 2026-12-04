@@ -38,7 +38,7 @@ EDGES: Final = {
     "retired": set(),
 }
 NEEDS_EVIDENCE: Final = frozenset({"supported", "rejected"})
-SOURCES: Final = ("operator", "external_research", "mt5_research")
+SOURCES: Final = ("operator", "external_research", "mt5_research", "campaign_ai")  # campaign_ai: an automated campaign's bounded improvement
 DIRECTIONS: Final = ("increase", "decrease", "at_least", "at_most")
 QUALIFICATION: Final = "a hypothesis is never a qualification, promotion, PAPER or DEMO permission"
 SHA = re.compile(r"^[0-9a-f]{64}$")

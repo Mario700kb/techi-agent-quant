@@ -55,6 +55,8 @@ services:
     volumes:
       - {type: bind, source: /opt/techi/deploy/research-worker, target: /opt/research-worker, read_only: true}
       - {type: bind, source: /srv/techi/research-store, target: /srv/techi/research-store, read_only: true}
+      # the campaign orchestrator writes a registered version's own spec here (nothing else in the store is writable)
+      - {type: bind, source: /srv/techi/research-store/strategies, target: /srv/techi/research-store/strategies}
       - {type: bind, source: /srv/techi/research-work, target: /srv/techi/research-work}
       - {type: bind, source: /srv/techi/research-outbox, target: /srv/techi/research-outbox}
       - {type: bind, source: /srv/techi/research-launch, target: /srv/techi/research-launch}

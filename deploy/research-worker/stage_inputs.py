@@ -108,6 +108,9 @@ def main(argv: list[str] | None = None) -> int:
                         "proposed_class": (content.get("classification") or {}).get(
                             "proposed_class"
                         ),
+                        # the registered UTC range (an MT5 export's header is broker-server time)
+                        "first_utc": (content.get("time") or {}).get("first_utc"),
+                        "last_utc": (content.get("time") or {}).get("last_utc"),
                     }
             sources = sorted(args.acquisition.glob("*/*/*/derived/*.csv"))
             if args.extra is not None:

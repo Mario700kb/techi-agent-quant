@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
+import type { CampaignActionName, CampaignInput, CampaignsView, CampaignSummary, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
   BackupView, TerminalsView, TerminalDetail, ResearchDashboardOverview, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
@@ -240,6 +240,9 @@ export const api = {
   researchOverview: () => get<ResearchDashboardOverview>("/research/overview"),
   researchInputs: () => get<ResearchInputs>("/research/inputs"),
   researchJobs: () => get<{ jobs: ResearchJob[] }>("/research/jobs"),
+  researchCampaigns: () => get<CampaignsView>("/research/campaigns"),
+  researchCampaign: (key: string) => get<CampaignSummary>(`/research/campaigns/${encodeURIComponent(key)}`),
+  exploratoryPaper: () => get<ExploratoryPaperView>("/research/exploratory-paper"),
   researchEquity: (id: string) => get<ResearchEquity>(`/research/evidence/${encodeURIComponent(id)}/equity`),
   researchCompare: (ids: string[]) => get<ResearchComparison>("/research/compare", { ids: ids.join(",") }),
   researchPackages: () => get<ResearchPackages>("/research/packages"),
@@ -503,6 +506,10 @@ export const aiRegistry = {
 /** UI-4 research writes: a job only queues work for the Docker research engine; imports are records (reauth). */
 export const researchApi = {
   submitJob: (spec: ResearchBacktestSpec) => request<ResearchJob>("POST", "/research/jobs", undefined, { spec }),
+  /** Automated campaigns: configuration and start / resume need a reauth; pause / cancel only reduce work. */
+  createCampaign: (reauth: Reauth, body: CampaignInput) => request<{ key: string }>("POST", "/research/campaigns", undefined, { ...body, ...reauth }),
+  campaignAction: (key: string, action: CampaignActionName, reauth?: Reauth) =>
+    request<{ key: string }>("POST", `/research/campaigns/${encodeURIComponent(key)}/actions`, undefined, { action, ...(reauth ?? {}) }),
   importEvidence: (reauth: Reauth, filename: string, content_b64: string) =>
     request<ResearchWriteResult>("POST", "/research/evidence/import", undefined, { filename, content_b64, ...reauth }),
   registerPackage: (reauth: Reauth, filename: string, content_b64: string) =>

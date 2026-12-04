@@ -57,19 +57,18 @@ EXPLORATORY_LABEL: Final = (
 
 
 def gates(record: Mapping[str, Any]) -> dict[str, str]:
-    """G1/G3/G5 of one research record (pass / fail / unavailable); G2 is ``not_evaluated`` until the record carries
-    a random-benchmark p95 (the research engine result does not compute one yet)."""
+    """G1/G2/G3/G5 of one research record (pass / fail / unavailable / not_evaluated). G2 reads the sealed research
+    engine benchmark (``metrics.benchmark``, techi-random-benchmark/1); a record without one is ``not_evaluated``,
+    which blocks every stage that requires G2 (fail closed)."""
     m = record.get("metrics") or {}
     expectancy, drawdown, trades = m.get("expectancy"), m.get("max_drawdown"), record.get("trades")
-    g2 = record.get("benchmark_p95")
+    bench = m.get("benchmark") if isinstance(m.get("benchmark"), Mapping) else None
+    if bench is None and record.get("benchmark_p95") is not None:  # a pre-computed summary (tests, comparisons)
+        bench = {"g2_pass": float(record.get("net") or 0) > float(record["benchmark_p95"])}
     return {
         "G1": "unavailable" if expectancy is None else ("pass" if expectancy > 0 else "fail"),
-        "G2": "not_evaluated"
-        if g2 is None
-        else ("pass" if float(record.get("net") or 0) > float(g2) else "fail"),
-        "G3": "unavailable"
-        if drawdown is None
-        else ("pass" if float(drawdown) / BALANCE <= 0.10 else "fail"),
+        "G2": "not_evaluated" if bench is None else ("pass" if bench.get("g2_pass") is True else "fail"),
+        "G3": "unavailable" if drawdown is None else ("pass" if float(drawdown) / BALANCE <= 0.10 else "fail"),
         "G5": "unavailable" if trades is None else ("pass" if int(trades) >= 100 else "fail"),
     }
 
