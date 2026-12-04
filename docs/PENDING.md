@@ -50,7 +50,7 @@
   class is D and the runner converts with the recorded rule. Fix with the next api image (read the registered UTC range).
 - **Counted trials per cost scenario:** every accepted non-synthetic evidence record counts in N_raw, so a strategy run
   at C2* and C3* is two counted trials (the B3 manifests count one per strategy version).
-- **B3 rc-0002 corrective release v03.9.3-rc2 (2026-12-04, OD-43): DEPLOYED 16:43 UTC.** rc-0002
+- **(DONE 2026-12-04 16:56 UTC, rc-0003: 8/8 succeeded, NO_QUALIFIED_CANDIDATE after a complete evaluation, N_raw 283 / N_sel 25)** **B3 rc-0002 corrective release v03.9.3-rc2 (OD-43): DEPLOYED 16:43 UTC.** rc-0002
   ran 12 backtests: 4 H3 succeeded (G1/G2/G3 fail; preserved), 8 H5/H1 failed technically (M15 on M5 data; Memorial
   Day 2024 IC Markets early close counted as missing data). After approval the operator prepares the linked recovery
   campaign from the rc-0002 detail (8 jobs as attempt 2; expected N_sel 21 -> 25, N_raw 275 -> 283 if all succeed:
