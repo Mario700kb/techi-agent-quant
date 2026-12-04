@@ -13,6 +13,9 @@ ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8
 FROM ${UV_IMAGE} AS uv
 
 FROM ${PYTHON_IMAGE} AS build
+# OD-09 (2026-12-04): the production worker (control plane) image adds the PostgreSQL driver with
+# --build-arg UV_EXTRAS="--extra postgres"; the execution sandbox image is built without it (no database at all)
+ARG UV_EXTRAS=""
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_LOCKED=1 UV_PYTHON_DOWNLOADS=never UV_LINK_MODE=copy \
     UV_PROJECT_ENVIRONMENT=/opt/venv UV_COMPILE_BYTECODE=1 UV_CACHE_DIR=/root/.cache/uv
@@ -27,11 +30,11 @@ COPY packages/maq-markets/pyproject.toml packages/maq-markets/
 COPY packages/maq-risk/pyproject.toml packages/maq-risk/
 COPY services/mt5-gateway/pyproject.toml services/mt5-gateway/
 RUN --mount=type=cache,target=/root/.cache/uv,id=techi-uv \
-    uv sync --locked --no-dev --all-packages --no-install-workspace
+    uv sync --locked --no-dev --all-packages ${UV_EXTRAS} --no-install-workspace
 COPY packages/ ./packages/
 COPY services/ ./services/
 RUN --mount=type=cache,target=/root/.cache/uv,id=techi-uv \
-    uv sync --locked --no-dev --all-packages --no-editable
+    uv sync --locked --no-dev --all-packages ${UV_EXTRAS} --no-editable
 
 FROM ${PYTHON_IMAGE} AS runtime
 RUN groupadd --system --gid 10001 techi \

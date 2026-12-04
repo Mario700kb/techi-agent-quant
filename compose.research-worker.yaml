@@ -1,0 +1,81 @@
+# OD-09 production research worker (operator authorization 2026-12-04). A separate Compose project on techi-bot:
+# starting, stopping or restarting it never touches the main stack (api, postgres, proxy, mt5, NPM).
+#
+#   docker compose -p techi-research --env-file /etc/techi/research-worker.env -f /opt/techi/compose.research-worker.yaml up -d
+#
+# Two layers:
+# 1. research-worker (control plane, this service): leases ONE queued backtest at a time from research_jobs as the
+#    least-privilege role techi_app (the API's role; secret file, never on a command line), on the internal backend
+#    network only (no egress, no edge). It holds the Docker socket solely to start the sandbox below; it gets no MT5,
+#    broker, gateway, KEK or session secret. Read-only root, every capability dropped, non-root (10001 + docker group).
+# 2. the execution SANDBOX (started per job by research_engine.broker): --network none, --read-only,
+#    --cap-drop ALL, no-new-privileges, user 10001, no Docker socket, no credential, no database, inputs read-only,
+#    one empty output directory, limits from deploy/research-worker/limits.json (2 CPU, 3 GiB without swap,
+#    64 pids, 900 s wall + 900 s CPU, killed on expiry).
+#
+# The input store is read-only here (populated by deploy/research-worker/stage_inputs.py). The work directory is
+# bound at the SAME path inside and outside, because the sandbox's -v paths are resolved by the host's Docker daemon.
+# Evidence is imported into the API's existing store (the research-evidence folder of the api_state volume).
+name: techi-research
+
+services:
+  research-worker:
+    # the control-plane image: the research-engine build with the PostgreSQL driver (UV_EXTRAS=--extra postgres)
+    image: ${TECHI_RESEARCH_WORKER_IMAGE:?set TECHI_RESEARCH_WORKER_IMAGE (sha256 image id)}
+    entrypoint: ["python", "/opt/research-worker/research_worker.py"]
+    restart: unless-stopped
+    user: "10001:10001"
+    group_add: ["${TECHI_DOCKER_GID:?set TECHI_DOCKER_GID (the host docker group id)}"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 0.5
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 128
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
+    networks: [backend]
+    environment:
+      # the execution sandbox image (no database driver, no credential): started per job, network none
+      TECHI_RESEARCH_ENGINE_IMAGE: ${TECHI_RESEARCH_ENGINE_IMAGE:?set TECHI_RESEARCH_ENGINE_IMAGE (sha256 image id)}
+      TECHI_WORKER_NAME: ${TECHI_WORKER_NAME:-techi-bot-research-1}
+      TECHI_WORKER_DATABASE_URL: postgresql+psycopg://techi_app@postgres:5432/techi
+      TECHI_WORKER_DB_PASSWORD_FILE: /run/secrets/techi_db_app_password
+      TECHI_WORKER_STORE: /srv/techi/research-store
+      TECHI_WORKER_LIMITS: /opt/research-worker/limits.json
+      TECHI_WORKER_OUTBOX: /srv/techi/research-outbox
+      TECHI_WORKER_EVIDENCE_STORE: /var/lib/techi/state/research-evidence
+      TMPDIR: /srv/techi/research-work
+      DOCKER_CONFIG: /tmp/docker
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONPATH: /app
+    secrets: [techi_db_app_password]
+    volumes:
+      - {type: bind, source: /var/run/docker.sock, target: /var/run/docker.sock}
+      - {type: bind, source: /usr/bin/docker, target: /usr/local/bin/docker, read_only: true}
+      - {type: bind, source: /opt/techi/deploy/research-worker, target: /opt/research-worker, read_only: true}
+      - {type: bind, source: /srv/techi/research-store, target: /srv/techi/research-store, read_only: true}
+      - {type: bind, source: /srv/techi/research-work, target: /srv/techi/research-work}
+      - {type: bind, source: /srv/techi/research-outbox, target: /srv/techi/research-outbox}
+      - type: volume
+        source: api_state
+        target: /var/lib/techi/state/research-evidence
+        volume: {subpath: research-evidence}
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+networks:
+  backend:
+    name: techi_backend
+    external: true
+
+volumes:
+  api_state:
+    name: techi_api_state
+    external: true
+
+secrets:
+  techi_db_app_password:
+    file: /etc/techi/secrets/techi_db_app_password

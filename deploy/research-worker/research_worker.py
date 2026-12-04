@@ -1,0 +1,149 @@
+"""OD-09 production research worker (2026-12-04): the control plane that runs queued backtests, one at a time.
+
+Runs inside the research-engine image (``compose.research-worker.yaml``) and composes the existing pieces only:
+
+* ``jobs.lease`` takes the oldest queued backtest (concurrency 1: one worker, one job at a time; a lease left by a
+  crashed worker expires after 30 minutes and the job is leased again);
+* ``broker.execute`` stages the job's inputs from the read-only input store (each checked against the job's hash) and
+  runs the engine in a SANDBOX container: ``--network none --read-only --cap-drop ALL no-new-privileges``, non-root,
+  no credential, no database, no Docker socket, inputs read-only, one empty output directory, the limits of the run
+  manifest (``TECHI_WORKER_LIMITS``) and a wall-clock kill. The runner re-checks the hold-out, the span register
+  (U / V / H refused for development), warm-up and the derived-data rules;
+* ``jobs.complete`` / ``jobs.fail`` record the outcome; a succeeded container run is sealed as a
+  ``techi-research-evidence/1`` bundle (``broker.write_evidence``) and imported (``importer.import_bundle``) into the
+  API's evidence store, so the dashboard shows it. ``authorization`` is ``synthetic`` when the dataset header says
+  ``source=synthetic`` (never learning-eligible, never counted in N_raw), else ``authorized_dev`` (an accepted research
+  trial: it counts in N_raw, OD-17).
+
+The database password is read from a secret file and never put on a command line. Nothing here reaches a broker.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import sys
+import time
+import traceback
+import urllib.parse
+from pathlib import Path
+from typing import Any
+
+from maq_api.db.session import Database
+from maq_api.research import jobs
+from maq_api.research.importer import EvidenceStore, ImportRefused, import_bundle
+from research_engine import broker, runner
+
+POLL_SECONDS = 10
+STOP = False
+
+
+def _stop(*_: Any) -> None:
+    global STOP
+    STOP = True
+
+
+def log(message: str) -> None:
+    print(
+        f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} research-worker {message}",
+        flush=True,
+    )
+
+
+def env(name: str) -> str:
+    value = os.environ.get(name, "")
+    if not value:
+        sys.exit(f"research-worker: {name} is required")
+    return value
+
+
+def database_url() -> str:
+    parts = urllib.parse.urlsplit(env("TECHI_WORKER_DATABASE_URL"))
+    password = Path(env("TECHI_WORKER_DB_PASSWORD_FILE")).read_text(encoding="utf-8").strip()
+    netloc = f"{parts.username}:{urllib.parse.quote(password, safe='')}@{parts.hostname}:{parts.port or 5432}"
+    return urllib.parse.urlunsplit(parts._replace(netloc=netloc))
+
+
+def authorization_for(store: Path, dataset_sha: str) -> str:
+    """``synthetic`` only when the staged dataset's own header declares it; anything else is development data."""
+    path = store / "datasets" / dataset_sha
+    try:
+        head = runner.header(path.read_bytes()[: 64 * 1024])
+    except Exception:
+        return "authorized_dev"
+    return "synthetic" if head.get("source") == "synthetic" else "authorized_dev"
+
+
+def run_one(database: Database, store: Path, worker: str, image: str, limits: broker.Limits,
+            outbox: Path, evidence: EvidenceStore) -> bool:  # fmt: skip
+    """One job, if any. Returns whether a job was leased."""
+    with database.session() as session:
+        leased = jobs.lease(session, worker, kinds=("backtest",))
+        if leased is None:
+            return False
+        job_id, job_raw, spec = leased.id, dict(leased.spec), jobs.parse_spec(leased.spec)
+    assert isinstance(spec, jobs.BacktestJob)
+    log(f"leased {job_id} {spec.strategy_version[:12]} on {spec.dataset[:12]}")
+    started = time.monotonic()
+    try:
+        document = broker.execute(spec, store, image=image, limits=limits)
+    except broker.BrokerError as error:
+        document = {"error": "broker_error", "detail": str(error)}
+    with database.session() as session:
+        if "result" not in document:
+            jobs.fail(session, job_id, worker,
+                      reason=f"{document.get('error')}: {document.get('detail', '')}")  # fmt: skip
+            log(
+                f"job {job_id} failed: {document.get('error')} {str(document.get('detail', ''))[:200]}"
+            )
+            return True
+        jobs.complete(session, job_id, worker, result_sha256=document["result_sha256"],
+                      result=document["result"])  # fmt: skip
+    log(
+        f"job {job_id} succeeded {document['result_sha256'][:12]} in {time.monotonic() - started:.1f} s"
+    )
+    authorization = authorization_for(store, spec.dataset)
+    bundle = broker.write_evidence(job_raw, document, store, image, outbox, authorization)
+    try:
+        with database.session() as session:
+            outcome = import_bundle(session, bundle.read_bytes(), store=evidence, ex5_allowlist=frozenset(),
+                                    actor=None)  # fmt: skip
+        log(f"evidence {outcome.key} {outcome.status} ({authorization})")
+        bundle.unlink()
+    except ImportRefused as error:
+        log(f"evidence {bundle.name} NOT imported: {error.code} {error} (kept in the outbox)")
+    return True
+
+
+def main() -> int:
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    store = Path(env("TECHI_WORKER_STORE"))
+    image = env("TECHI_RESEARCH_ENGINE_IMAGE")
+    worker = env("TECHI_WORKER_NAME")
+    limits = broker.limits_from_manifest(json.loads(Path(env("TECHI_WORKER_LIMITS")).read_bytes()))
+    outbox = Path(env("TECHI_WORKER_OUTBOX"))
+    evidence = EvidenceStore(Path(env("TECHI_WORKER_EVIDENCE_STORE")))
+    database = Database(database_url())
+    log(f"started: image {image[:19]} limits {limits} store {store}")
+    try:
+        while not STOP:
+            try:
+                busy = run_one(database, store, worker, image, limits, outbox, evidence)
+            except Exception:
+                log("error:\n" + traceback.format_exc(limit=5))
+                busy = False
+            if not busy:
+                for _ in range(POLL_SECONDS):
+                    if STOP:
+                        break
+                    time.sleep(1)
+    finally:
+        database.dispose()
+        log("stopped")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
