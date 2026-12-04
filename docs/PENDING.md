@@ -50,7 +50,7 @@
   class is D and the runner converts with the recorded rule. Fix with the next api image (read the registered UTC range).
 - **Counted trials per cost scenario:** every accepted non-synthetic evidence record counts in N_raw, so a strategy run
   at C2* and C3* is two counted trials (the B3 manifests count one per strategy version).
-- **B3 rc-0002 corrective release v03.9.3-rc2 (2026-12-04, OD-43): built, awaiting deployment approval.** rc-0002
+- **B3 rc-0002 corrective release v03.9.3-rc2 (2026-12-04, OD-43): DEPLOYED 16:43 UTC.** rc-0002
   ran 12 backtests: 4 H3 succeeded (G1/G2/G3 fail; preserved), 8 H5/H1 failed technically (M15 on M5 data; Memorial
   Day 2024 IC Markets early close counted as missing data). After approval the operator prepares the linked recovery
   campaign from the rc-0002 detail (8 jobs as attempt 2; expected N_sel 21 -> 25, N_raw 275 -> 283 if all succeed:
@@ -58,7 +58,10 @@
 - **HistData D 2018-2021 holiday closures (robustness):** not documented in `techi-xau-holiday-closures/1` (IC Markets
   2024-2025 only). A robustness run holding a position across a 2018-2021 holiday gap still fails closed
   (`gap_open_position`, shown as a technical failure). A documented calendar for the HistData source would be a new
-  version (needs the source's own closure evidence).
+  version (needs the source's own closure evidence). Recorded as a known limitation of v03.9.3-rc2.
+- **Generator firewall vs the B3 specs (observation, 2026-12-04):** the campaign learning context includes the strategy
+  spec, and the B3 specs' `conventions` text holds a validation-span date, so `firewall.check` refuses it (fail closed).
+  No effect while AI generation is unreleased; before releasing it, decide how the spec is presented to the generator.
 - **Gold Bot N1:** mandatory safety correction before autonomous DEMO (see GOLD_BOT_PENDING.md).
 
 ## 1. How to read this

@@ -1,0 +1,91 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.9.3-rc2",
+ "commit": "1a593ec880cf3a3828086de2b6b5e90d2d556743",
+ "approval": "operator approval 2026-12-04 naming the three digests (standard production deployment)",
+ "deployed_at": "2026-12-04T16:43:01Z",
+ "images": {
+  "api": "sha256:1e9e6563e88a866f61f9e5d8c2426d2b39d9456d41b04d25ec50ab8831e5eedb",
+  "sandbox": "sha256:b0a0c9e1e55337bca2a0460295986d9f62839f9cdc304d31399c4c877eb10e1d",
+  "worker": "sha256:f2a5ce8ef2403177b80a2683c6de6e01fc161329b6819a1e7f23774d2316fd60"
+ },
+ "preflight": {
+  "release_verify": "release.py verify rc=0 on techi-bot (archive sha256 7133d0a6..., image id 1e9e6563...; unsigned, OD-38)",
+  "archives": {
+   "api": "7133d0a68ecbf8d9",
+   "sandbox": "2b41a3d2a39125e8",
+   "worker": "f7086d8c158f937a"
+  },
+  "host_files": "deploy/research-worker/*, launcher script, compose.research-worker.yaml identical to the repo (no change needed)",
+  "queue": "idle",
+  "backups": [
+   "techi-backup-20261204T164127Z (pre-deploy, verified)",
+   "techi-backup-20261204T164217Z (techi-deploy, verified)"
+  ],
+  "research_store_index_copy": "~/release/v03.9.3-rc2/research-store-index.before.json"
+ },
+ "steps": [
+  "launcher config approved image 288c03e1 -> b0a0c9e1 (check ok, service restarted, active); copy .pre-v0393-rc2",
+  "worker env -> f2a5ce8e / b0a0c9e1; compose up (read-only, no group, no Docker socket); copy .pre-v0393-rc2",
+  "api via techi-deploy apply --label v0393-rc2 (backup verified, env .pre-v0393-rc2)"
+ ],
+ "untouched": "techi-postgres-1, techi-mt5-1, techi-mt5-ea-1, techi-proxy-1 (restarts 0, original start times); NPM outside the stack",
+ "acceptance": {
+  "history": "research_evidence 10, factory_trials 134, jobs succeeded 9 / failed 8: digests identical before/after; rc-0002 12 job rows and 3 campaign versions identical; 4 H3 evidence rows identical; 4 H3 bundle files hash to their names (identical)",
+  "trial_accounting": {
+   "n_raw": 275,
+   "n_sel": 21,
+   "binding": "N_sel"
+  },
+  "rc0002": "shown INCONCLUSIVE, recorded NO_QUALIFIED_CANDIDATE (unchanged), completed_with_technical_errors, 8 technical failures, recoverable 8",
+  "recovery_plan": "8 jobs (H5-VEX, H5-VEX-V1, H1-TSM, H1-TSM-V1 x base + combined_stress), attempt 2, experiment x-0002, no H3 job, no problem; NOT started (operator)",
+  "synthetic_engine_sandbox": {
+   "m15_on_m5": {
+    "method": "techi-aggregate/1",
+    "target": "M15",
+    "source_is_dataset": true,
+    "bars_sha256": "2037f4481fd2",
+    "resolution": "aggregate",
+    "trades": 81
+   },
+   "incomplete_candle": {
+    "dropped_extra": 1,
+    "bucket_10_00_present": false,
+    "others_identical": true
+   },
+   "m30_refused": true,
+   "calendar": {
+    "sha256": "aeb1df904120",
+    "ic_unsupported_gaps": 0,
+    "recorded": "aeb1df904120"
+   },
+   "other_broker": {
+    "unsupported_gaps": 1,
+    "calendar": false
+   },
+   "ic_genuine_gap": {
+    "unsupported_gaps": 1
+   },
+   "genuine_gap_open_minutes_with_calendar": 115.0,
+   "memorial_gap_open_minutes": {
+    "cme_rule": 150.0,
+    "with_calendar": 0.0
+   },
+   "engine_sha256": "7e7f9f55288a"
+  },
+  "learning_firewall": "H3 lessons: 2, tier X, Tier-G projection 0 (none generator-visible); H5 technical failures have no evidence and kind technical, no financial reason; the generator firewall refuses the B3 specs' context (conventions text holds a validation-span date): fail closed",
+  "routes": "GET campaigns 401, POST recovery 403, POST actions 403 without session; /research 200",
+  "locks": [
+   true,
+   false,
+   false
+  ],
+  "flags": "PAID_GENERATION_FROM_UI False, EXPLORATORY_PAPER_RELEASED False, PAID_RESEARCH_AGENTS_RELEASED False, candle recording off, generator unavailable"
+ },
+ "observation": "techi-deploy observe 5 min clean (16:45:57-16:50:57); api/worker errors 0; restarts 0; queue idle; campaigns 2 (no recovery created)",
+ "known_limitation": "techi-xau-holiday-closures/1 covers IC Markets 2024-01..2025-09 only; HistData D 2018-2021 holiday gaps are not documented: a robustness position across one fails closed (gap_open_position, shown as a technical failure). Gap policy unchanged.",
+ "rollback": {
+  "api": "techi-deploy apply --label v0393-rc2-rollback --api-image sha256:6194a23b0779eeeb51e604daa8190cd0c6575db01e6be1ad2038bc2553a9ff5b --execute",
+  "research": "restore /etc/techi/research-launcher.json.pre-v0393-rc2 and /etc/techi/research-worker.env.pre-v0393-rc2, restart techi-research-launcher, compose up the worker"
+ }
+}
