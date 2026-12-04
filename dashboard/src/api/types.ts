@@ -1630,6 +1630,10 @@ export interface StrategyResearchResult {
   preregistered: Array<{ hypothesis: string; metric: string; direction: string; size: number; value: number | null; result: string; evidence_id?: string }>;
   evidence: number; campaigns: string[]; qualification: string | null;
   lineage: { campaign: string; parent: string | null; hypothesis: string | null; lessons: number; factory_campaign: string | null } | null;
+  /** C3: the PAPER relationship (exploratory research replay, EA experimental / qualified PAPER portfolios) */
+  paper?: { exploratory: { key: string; status: string; released: boolean } | null;
+    ea: Array<{ portfolio: string; kind: string | null; mode: string; status: string }>;
+    exploratory_eligible: boolean; ea_compatible: { compatible: boolean; reason: string | null } };
 }
 export interface DraftRow {
   id: string; strategy_id: string; version: string; spec_sha256: string; source_version_id: string | null;

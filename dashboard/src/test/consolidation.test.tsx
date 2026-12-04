@@ -60,7 +60,9 @@ it("Strategy Manager shows the research result apart from the lifecycle (a devel
       state: "registered", state_source: "evidence", archived: false, trials: 0, verdict: null, trial_row: null, dsr_max: null,
       research: { stage: "research_eligible", next_blocked_by: "development: fail", development: "fail", robustness: "no_evidence",
         preregistered: [{ hypothesis: "h-0001", metric: "r.mean", direction: "at_least", size: 0.1, value: 0.0887, result: "fail" }],
-        evidence: 4, campaigns: ["rc-0002", "rc-0003"], qualification: null, lineage: null } }],
+        evidence: 4, campaigns: ["rc-0002", "rc-0003"], qualification: null, lineage: null,
+        paper: { exploratory: null, ea: [], exploratory_eligible: false,
+          ea_compatible: { compatible: false, reason: "only agent_quant_mt5 versions run in the MT5 EA" } } } }],
   };
   mockApi(scenarios.loaded, { "factory/manager": list });
   renderApp("/strategies");
@@ -71,6 +73,18 @@ it("Strategy Manager shows the research result apart from the lifecycle (a devel
   expect(await screen.findByText("Research result")).toBeInTheDocument();
   expect(screen.getByText(/Preregistered r.mean at_least 0.1/)).toBeInTheDocument();
   expect(screen.getByText("Not qualified")).toBeInTheDocument();
+  expect(screen.getByText("Path to execution")).toBeInTheDocument(); // C3: research -> exploratory -> EA -> formal -> DEMO
+  expect(screen.getByText(/not compatible: only agent_quant_mt5 versions run in the MT5 EA/)).toBeInTheDocument();
+  expect(screen.getAllByText("not reached").length).toBe(2); // formal PAPER and controlled DEMO
+});
+
+it("C3: strategy PAPER in one place: EA portfolios and the exploratory research PAPER (not released, never an order)", async () => {
+  mockApi(scenarios.loaded, { "research/exploratory-paper": { released: false, label: "NOT FINANCIALLY QUALIFIED — EXPLORATORY PAPER",
+    enrollments: [], broker_orders: "never" } });
+  renderApp("/control");
+  expect(await screen.findByText("Exploratory research PAPER")).toBeInTheDocument();
+  expect(screen.getByText("Exploratory PAPER is not released")).toBeInTheDocument();
+  expect(screen.getByText("NOT FINANCIALLY QUALIFIED — EXPLORATORY PAPER")).toBeInTheDocument();
 });
 
 it("Learning monitors the development lessons and the improvement rounds (tier D apart from G and X)", async () => {

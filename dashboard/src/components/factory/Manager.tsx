@@ -204,7 +204,7 @@ export function ManagerPanel() {
                         </tr>
                         {open && (
                           <tr><td colSpan={12} className="space-y-3 bg-canvas px-3 py-3">
-                            {r.research && <ResearchResult res={r.research} />}
+                            {r.research && <ResearchResult res={r.research} state={r.state} />}
                             <VersionLifecycle id={r.version_id} ask={reauth.ask} />
                           </td></tr>
                         )}
@@ -223,8 +223,21 @@ export function ManagerPanel() {
 }
 
 /** C2: the research result of one version (computed on read; never a lifecycle transition or a qualification). */
-export function ResearchResult({ res }: { res: NonNullable<ManagerRow["research"]> }) {
+export function ResearchResult({ res, state }: { res: NonNullable<ManagerRow["research"]>; state?: LifecycleState }) {
   const t = useT();
+  const paper = res.paper;
+  const qualified = paper?.ea.filter((a) => a.mode === "qualified_paper" && a.status === "active") ?? [];
+  const experimental = paper?.ea.filter((a) => a.mode === "experimental_paper" && a.status === "active") ?? [];
+  const path: Array<[string, string]> = [
+    [t("Research candidate"), t(res.stage ?? "not evaluated")],
+    [t("Exploratory PAPER (research replay)"), paper?.exploratory ? `${t(paper.exploratory.status)}${paper.exploratory.released ? "" : ` · ${t("not released")}`}`
+      : t(paper?.exploratory_eligible ? "eligible, not enrolled" : "not eligible")],
+    [t("EA PAPER"), paper?.ea_compatible.compatible
+      ? `${experimental.length} ${t("experimental")} · ${qualified.length} ${t("formally qualified")}`
+      : `${t("not compatible")}: ${paper?.ea_compatible.reason ?? DASH}`],
+    [t("Formally qualified PAPER"), t(state === "qualified_paper_eligible" || state === "paper_active" || state === "paper_completed" ? state : "not reached")],
+    [t("Controlled DEMO"), t(state === "demo_eligible" ? "eligible (locked: no order is possible)" : "not reached")],
+  ];
   return (
     <div className="rounded border border-line p-2 text-xs">
       <div className="mb-1 flex flex-wrap items-center gap-2">
@@ -240,6 +253,8 @@ export function ResearchResult({ res }: { res: NonNullable<ManagerRow["research"
         [t("Research campaigns"), res.campaigns.join(", ") || DASH],
         [t("Lineage"), res.lineage ? `${res.lineage.campaign}${res.lineage.parent ? ` · ${t("improves")} ${res.lineage.parent.slice(0, 8)}` : ` · ${t("generated")}`}${res.lineage.hypothesis ? ` · ${res.lineage.hypothesis}` : ""}${res.lineage.lessons ? ` · ${res.lineage.lessons} ${t("lessons")}` : ""}` : DASH],
       ]} />
+      <p className="mt-2 font-medium">{t("Path to execution")}</p>
+      <KeyValue items={path} />
       {res.preregistered.length > 0 && (
         <ul className="mt-1 space-y-0.5">{res.preregistered.map((p, i) => (
           <li key={i}>{t("Preregistered")} {p.metric} {p.direction} {p.size}: <Badge tone={p.result === "pass" ? "ok" : p.result === "fail" ? "bad" : "warn"}>{t(p.result)}</Badge> ({p.value ?? DASH})</li>

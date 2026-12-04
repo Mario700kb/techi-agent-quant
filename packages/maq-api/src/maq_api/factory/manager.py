@@ -102,6 +102,42 @@ def rows(session: Session) -> list[dict[str, Any]]:
     return out
 
 
+def paper_paths(session: Session) -> dict[str, dict[str, Any]]:
+    """C3 (OD-45): every version's PAPER relationship, read from the existing records: its exploratory research PAPER
+    enrollment (``research.exploratory_paper``, research-engine replay, never qualification) and its EA portfolio
+    assignments (``ea``: experimental_paper = not qualification; qualified_paper = the formal path; demo stays locked)."""
+    from maq_api.db.models import EaAssignment, EaPortfolio
+    from maq_api.research import exploratory_paper as xp
+
+    out: dict[str, dict[str, Any]] = {}
+    for e in xp.listing(session):
+        out.setdefault(str(e["strategy_version"]), {"exploratory": None, "ea": []})[
+            "exploratory"
+        ] = {"key": e["key"], "status": e["status"], "released": xp.EXPLORATORY_PAPER_RELEASED}
+    kinds = {p.id: p.kind for p in session.scalars(select(EaPortfolio))}
+    for a in session.scalars(select(EaAssignment).order_by(EaAssignment.id)):
+        out.setdefault(str(a.strategy_version_id), {"exploratory": None, "ea": []})["ea"].append(
+            {
+                "portfolio": a.portfolio_id,
+                "kind": kinds.get(a.portfolio_id),
+                "mode": a.mode,
+                "status": a.status,
+            }
+        )
+    return out
+
+
+def ea_compatible(session: Session, version: str) -> dict[str, Any]:
+    """Can the MT5 EA run this version (``ea.service._version``: readable, engine agent_quant_mt5, techi-strategy/1)?"""
+    from maq_api.ea import service as ea
+
+    try:
+        ea._version(session, version)
+    except ea.EaError as error:
+        return {"compatible": False, "reason": str(error)}
+    return {"compatible": True, "reason": None}
+
+
 def research_results(session: Session, only: str | None = None) -> dict[str, dict[str, Any]]:
     """v03.9.4 (OD-45): each version's RESEARCH result for the Strategy Manager, computed on read from the
     authoritative research records: the qualification stage (``research.qualification.assess``, OD-40, with the
@@ -140,8 +176,9 @@ def research_results(session: Session, only: str | None = None) -> dict[str, dic
             lineage[str(g["version"])] = {"campaign": str(d["key"]), "parent": g.get("parent"),
                                           "hypothesis": g.get("hypothesis"), "lessons": len(g.get("lessons") or []),
                                           "factory_campaign": g.get("factory_campaign")}  # fmt: skip
+    paper = paper_paths(session)
     out = {}
-    for version in set(records) | set(in_campaigns):
+    for version in set(records) | set(in_campaigns) | set(paper):
         if only is not None and version != only:
             continue
         mine = records.get(version, [])
@@ -154,6 +191,9 @@ def research_results(session: Session, only: str | None = None) -> dict[str, dic
                         "preregistered": a["screens"]["development"].get("preregistered") or [],
                         "evidence": len(mine), "campaigns": sorted(in_campaigns.get(version, [])),
                         "lineage": lineage.get(version),
+                        "paper": {**paper.get(version, {"exploratory": None, "ea": []}),
+                                  "exploratory_eligible": "exploratory_paper_eligible" in a["reached"],
+                                  "ea_compatible": ea_compatible(session, version)},
                         "qualification": "development candidate (research): never a formal qualification"
                         if a["stage"] in ("development_candidate", "robustness_candidate", "exploratory_paper_eligible")
                         else None}  # fmt: skip

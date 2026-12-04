@@ -56,6 +56,12 @@ EXPLORATORY_LABEL: Final = (
 )
 
 
+def exploratory_paper_eligible(development: str | None, robustness: str | None) -> bool:
+    """C3 (OD-45): the ONE rule for exploratory PAPER eligibility (development and robustness passed), used by the
+    qualification stage and by the campaigns. It is never a formal qualification and never a broker order."""
+    return development == "pass" and robustness == "pass"
+
+
 def gates(record: Mapping[str, Any]) -> dict[str, str]:
     """G1/G2/G3/G5 of one research record (pass / fail / unavailable / not_evaluated). G2 reads the sealed research
     engine benchmark (``metrics.benchmark``, techi-random-benchmark/1); a record without one is ``not_evaluated``,
@@ -208,7 +214,7 @@ def assess(version: str, records: Iterable[Mapping[str, Any]], *, lifecycle_stat
     blocked: str | None = None
     if development.get("status") == "pass":
         reached.append("development_candidate")
-        if robustness.get("status") == "pass":
+        if exploratory_paper_eligible(development.get("status"), robustness.get("status")):
             reached += ["robustness_candidate", "exploratory_paper_eligible"]
         else:
             blocked = f"robustness: {robustness.get('status')}"

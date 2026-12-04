@@ -9,7 +9,8 @@
 
 import { Lock, OctagonX, Pause, Play, Plus, Square, StepForward } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { eaApi } from "../api/client";
+import { api, eaApi } from "../api/client";
+import { useQuery } from "@tanstack/react-query";
 import { useEaEquity, useEaOverview, useEaPortfolio, useEaTrades } from "../api/hooks";
 import type { EaAction, EaControlState, EaKind, EaOverview, EaPortfolio, EaPortfolioDetail, EaTradingMode } from "../api/types";
 import { LineChart } from "../components/LineChart";
@@ -67,6 +68,26 @@ const pnl = (v: number | null | undefined) => (
   </span>
 );
 
+/** C3 (OD-45): the exploratory research PAPER (research-engine replay on closed candles, the same execution semantics as
+ * the backtest evidence; never a qualification, never an order), shown next to the EA PAPER portfolios. */
+function ExploratoryPaperCard() {
+  const t = useT();
+  const xp = useQuery({ queryKey: ["exploratory-paper"], queryFn: api.exploratoryPaper });
+  return (
+    <QueryView query={xp}>{(d) => (
+      <Card title="Exploratory research PAPER" subtitle={t("Research-engine replay of an eligible research candidate on closed candles: the same execution semantics as its backtest evidence. Not financially qualified, never a broker order; formal PAPER runs in the EA portfolios above.")}>
+        {!d.released && <Notice tone="info" title={t("Exploratory PAPER is not released")}>{t("No enrollment can be created and nothing is replayed until the operator releases it.")}</Notice>}
+        <DataTable rows={d.enrollments} rowKey={(e) => e.key} dense empty={<EmptyState compact title="No exploratory PAPER enrollment" />} columns={[
+          { key: "v", header: "Strategy version", cell: (e) => <code>{e.strategy_version.slice(0, 12)}…</code> },
+          { key: "s", header: "Status", cell: (e) => t(e.status) },
+          { key: "r", header: "Reason", wrap: true, cell: (e) => e.reason || DASH },
+        ]} />
+        <p className="mt-2 text-xs text-ink-3">{d.label}</p>
+      </Card>
+    )}</QueryView>
+  );
+}
+
 export function ControlPage() {
   const overview = useEaOverview();
   const windowOpen = useWindowOpen(overview.data?.reauth_expires_at ?? null);
@@ -75,7 +96,7 @@ export function ControlPage() {
   const [creating, setCreating] = useState(false);
   return (
     <>
-      <PageHeader title="Trading Control Center" description="TECHI Strategy EA portfolios in the EA's virtual ledger. No broker order is sent from this page." />
+      <PageHeader title="Trading Control Center" description="Strategy PAPER in one place: TECHI Strategy EA portfolios in the EA's virtual ledger (experimental and formally qualified PAPER) and the exploratory research PAPER replays. No broker order is sent from this page." />
       <QueryView query={overview}>
         {(data) => {
           const current = selected && data.portfolios.some((p) => p.id === selected) ? selected : data.portfolios[0]?.id ?? null;
@@ -92,6 +113,7 @@ export function ControlPage() {
           );
         }}
       </QueryView>
+      <ExploratoryPaperCard />
       {creating && overview.data && <CreateDialog data={overview.data} ask={reauth.ask} onClose={() => setCreating(false)} />}
       {reauth.dialog}
     </>

@@ -5,6 +5,11 @@ Deterministic replay of one enrolled declarative strategy version on CLOSED cand
 positions are virtual; costs are the campaign's modeled ``techi-research-costs/2`` document. A position still open at
 the latest closed bar is reported open (mark-to-market), never "closed". No broker, gateway or order module is
 imported here (pinned by a test); nothing is learning-eligible or shown to a generator.
+
+C3 (OD-45): the replay resolves the strategy timeframe with the ONE rule of the research engine
+(``maq_api.research.resolution``) from the recorded closed M5 candles: an M15 / H1 strategy is replayed on
+``techi-aggregate/1`` buckets (complete buckets only), exactly as its backtest evidence was computed; it no longer reads
+the broker's own M15 candles (and an H1 strategy is no longer left waiting for candles that are never recorded).
 """
 
 from __future__ import annotations
@@ -20,11 +25,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from maq_api.db.models import MarketCandle
+from maq_api.factory import timeframes
 from maq_api.factory.spec import load as load_strategy
 from maq_api.research import exploratory_paper as xp
+from maq_api.research import resolution
 from research_engine import engine, runner
 
 TF_MINUTES = {"M5": 5, "M15": 15, "M30": 30, "H1": 60}
+SOURCE_TIMEFRAME = "M5"  # the recorded closed candles the replay resolves from (mt5_candles)
 HEARTBEAT = timedelta(hours=24)
 WARMUP_FACTOR = 3  # warm-up candles = 3 x the longest indicator period
 
@@ -42,10 +50,9 @@ def replay(spec_data: dict[str, Any], candles: Sequence[tuple[datetime, float, f
     minutes = TF_MINUTES.get(spec.timeframe)
     if minutes is None:
         return {"status": "unsupported_timeframe", "timeframe": spec.timeframe}
-    bars = [
-        engine.Bar(time=t, open=o, high=h, low=lo, close=c, spread=0.0)
-        for t, o, h, lo, c in candles
-    ]
+    bars = resolve_bars(spec.timeframe, candles)
+    if isinstance(bars, dict):
+        return bars
     start = next((i for i, b in enumerate(bars) if b.time >= enrolled_at), None)
     if not bars or start is None:
         return {"status": "waiting_for_candles", "bars": len(bars)}
@@ -83,6 +90,38 @@ def replay(spec_data: dict[str, Any], candles: Sequence[tuple[datetime, float, f
     body["digest"] = hashlib.sha256(json.dumps({k: body[k] for k in ("closed_trades", "open_position")},
                                                sort_keys=True, default=str).encode()).hexdigest()  # fmt: skip
     return body
+
+
+def resolve_bars(timeframe: str, candles: Sequence[tuple[datetime, float, float, float, float]]
+                 ) -> list[engine.Bar] | dict[str, Any]:  # fmt: skip
+    """The strategy timeframe's closed bars from closed M5 candles, by the research engine's resolution rule (native
+    M5, or ``techi-aggregate/1`` complete buckets); a refusal is returned as a state, never guessed."""
+    try:
+        found = resolution.resolve("mt5_export", SOURCE_TIMEFRAME, timeframe)
+    except resolution.ResolutionError as error:
+        return {
+            "status": "unsupported_timeframe",
+            "timeframe": timeframe,
+            "detail": str(error)[:200],
+        }
+    if found["mode"] == "native":
+        return [
+            engine.Bar(time=t, open=o, high=h, low=lo, close=c, spread=0.0)
+            for t, o, h, lo, c in candles
+        ]
+    if not candles:
+        return []
+    source = [timeframes.SourceBar(t, o, h, lo, c, 0) for t, o, h, lo, c in candles]
+    try:
+        agg = timeframes.aggregate(
+            source, timeframe, dataset_sha256="market_candles", rule="fixed_utc"
+        )
+    except timeframes.AggregationError as error:
+        return {"status": "invalid_candles", "detail": str(error)[:200]}
+    return [
+        engine.Bar(time=b.time, open=b.open, high=b.high, low=b.low, close=b.close, spread=0.0)
+        for b in agg.bars
+    ]
 
 
 def _candles(
@@ -123,7 +162,7 @@ def tick(session: Session, actor: str, store: Path, *, now: datetime | None = No
         minutes = TF_MINUTES.get(content["timeframe"], 5)
         spec = load_strategy(spec_data)
         since = enrolled - timedelta(minutes=minutes * (_warmup(spec) + 10) * 2)
-        state = replay(spec_data, _candles(session, content["symbol"], content["timeframe"], since),
+        state = replay(spec_data, _candles(session, content["symbol"], SOURCE_TIMEFRAME, since),
                        costs_file.read_bytes(), enrolled, now)  # fmt: skip
         previous = content.get("state") or {}
         breach = float(state.get("max_drawdown") or 0) > float(content["limits"]["max_drawdown"])

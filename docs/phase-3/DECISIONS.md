@@ -1759,6 +1759,16 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
   (`GET /research/learning` `development`: tier D lessons and improvement rounds), `/advanced` the technical tools and
   history. The Research Lab creation form is removed (merged); `/factory?tab=...` and `/research?tab=...` links
   redirect to the new homes. No backend endpoint, table or service was added.
+- **C3 (PAPER compatibility, 2026-12-04, development):** three PAPER engines stay, each for a different purpose: AI-signal
+  PAPER (`services.signal_paper`, discretionary AI fusion, separate), EA PAPER (`ea`, the MQL5 EA executes
+  `agent_quant_mt5` techi-strategy/1 versions live in MT5: experimental = not qualification, qualified = the formal
+  path counted for paper_completed/demo_eligible) and exploratory research PAPER (`research_engine.exploratory`, the
+  research engine replayed on closed candles: the backtest's own semantics, never qualification). Duplications removed:
+  the replay now uses the research engine's ONE timeframe rule (`research.resolution` + `techi-aggregate/1` on the
+  recorded M5 candles; parity with the backtest proven by test, H1 now replayable) and ONE exploratory eligibility rule
+  (`qualification.exploratory_paper_eligible`). Strategy Manager shows the path research candidate -> exploratory PAPER
+  -> EA PAPER (compatibility from `ea.service._version`) -> formal PAPER -> controlled DEMO (locked); the Trading
+  Control Center shows EA portfolios and exploratory PAPER together. `mt5_candles` stays (the replay's input).
 - **Strategy Manager:** every row and detail carries the research result (`manager.research_results`: stage, screens,
   preregistered checks, evidence, campaigns). Lifecycle TRANSITIONS are unchanged by design: `qualification_passed`,
   the hold-out and promotion stay with the factory protocol.

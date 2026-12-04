@@ -1629,7 +1629,9 @@ def _paper_eligibility(
     for version, e in evaluations.items():
         dev = e["stages"].get("development", {}).get("status")
         rob = e["stages"].get("robustness", {}).get("status")
-        eligible = dev == "pass" and rob == "pass"
+        eligible = qualification.exploratory_paper_eligible(
+            dev, rob
+        )  # C3: the one eligibility rule
         out.append({"strategy_version": version, "eligible": eligible, "label": qualification.EXPLORATORY_LABEL,
                     "auto_enroll": bool(content["exploratory_paper"]["auto_enroll"]) and eligible,
                     "reason": "development and robustness passed" if eligible else
