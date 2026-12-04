@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""TECHI research launcher (OD-09, 2026-12-04): run ONE approved research sandbox per request of the research worker.
+
+The research worker has no Docker socket. It writes a request file; this root service validates it and starts the
+sandbox with a FIXED command. Standard library only. Run by techi-research-launcher.service:
+
+    techi-research-launcher serve [--config /etc/techi/research-launcher.json]
+    techi-research-launcher check [--config ...]        # validate the config and print the fixed command shape
+
+Request (`<requests>/<name>.json`, written by the worker uid, at most 4 KiB, strict JSON, exactly these keys):
+    {"format": "techi-research-launch/1", "name": "techi-research-<12 hex>-<8 hex>",
+     "inputs": "<work_root>/<job dir>/in", "output": "<work_root>/<job dir>/out", "image": "sha256:<64 hex>"}
+
+Refused (result `refused: <code>`, nothing started) unless:
+- the file is a regular file owned by the worker uid, not a symlink; the name matches the file name;
+- `image` equals the ONE image of the root-owned config (no other image ever runs);
+- `inputs` / `output` are real paths (no symlink anywhere) directly under the same job directory below `work_root`,
+  owned by the worker uid; `inputs` holds exactly job.json, strategy.json, dataset.csv and costs.json (regular files);
+  `output` is empty.
+
+The command is FIXED: docker run --rm --name <name> --network none --read-only --cap-drop ALL
+--security-opt no-new-privileges, the config's limits (never above the hard caps here), --user <uid>:<uid>,
+--tmpfs /tmp, exactly two mounts (<inputs>:/in:ro, <output>:/out:rw), the image, and the runner's fixed arguments.
+No request value other than the two validated paths and the name reaches it. Never --privileged, a host network,
+a device, a capability or another mount. A run longer than the wall limit is killed (`docker kill <name>`, 124).
+
+Result (`<results>/<name>.json`, 0640, worker uid): returncode, the last 2000 characters of stderr, the image, times.
+The request file is removed after processing. One request at a time (the worker sends one job at a time).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Final
+
+FORMAT: Final = "techi-research-launch/1"
+RESULT_FORMAT: Final = "techi-research-launch-result/1"
+REQUEST_KEYS: Final = frozenset({"format", "name", "inputs", "output", "image"})
+INPUT_FILES: Final = frozenset({"job.json", "strategy.json", "dataset.csv", "costs.json"})
+NAME: Final = re.compile(r"^techi-research-[0-9a-f]{12}-[0-9a-f]{8}$")
+IMAGE: Final = re.compile(r"^sha256:[0-9a-f]{64}$")
+#: no config may exceed these (the research broker's HARD_LIMITS)
+HARD_CAPS: Final = {"cpus": 2.0, "memory_mb": 3072, "pids": 64, "wall_seconds": 3600, "cpu_seconds": 3600}
+CONFIG_KEYS: Final = frozenset({"image", "uid", "work_root", "requests", "results", "limits"})
+MAX_REQUEST: Final = 4096
+POLL_SECONDS: Final = 2
+
+
+class Refused(Exception):
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+
+
+def log(message: str) -> None:
+    print(f"techi-research-launcher {message}", flush=True)
+
+
+def load_config(path: Path) -> dict[str, Any]:
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise SystemExit(f"{path}: must be a regular root-owned file, not group/world writable")
+    return check_config(json.loads(path.read_text(encoding="utf-8")))
+
+
+def check_config(cfg: Any) -> dict[str, Any]:
+    if not isinstance(cfg, dict) or set(cfg) != CONFIG_KEYS:
+        raise SystemExit(f"config: exactly {sorted(CONFIG_KEYS)}")
+    if not IMAGE.fullmatch(str(cfg["image"])):
+        raise SystemExit("config image: a sha256 image id")
+    if not isinstance(cfg["uid"], int) or cfg["uid"] <= 0:
+        raise SystemExit("config uid: a non-root uid")
+    limits = cfg["limits"]
+    if not isinstance(limits, dict) or set(limits) != set(HARD_CAPS):
+        raise SystemExit(f"config limits: exactly {sorted(HARD_CAPS)}")
+    for key, cap in HARD_CAPS.items():
+        value = limits[key]
+        if isinstance(value, bool) or not isinstance(value, int | float) or not 0 < value <= cap:
+            raise SystemExit(f"config limits.{key}: 0 < value <= {cap}")
+    for key in ("work_root", "requests", "results"):
+        if not str(cfg[key]).startswith("/") or os.path.realpath(cfg[key]) != str(cfg[key]).rstrip("/"):
+            raise SystemExit(f"config {key}: an absolute real path")
+    return cfg
+
+
+def command(cfg: dict[str, Any], name: str, inputs: str, output: str) -> list[str]:
+    """The ONE command this launcher runs; only the validated name and paths vary."""
+    lim, uid = cfg["limits"], int(cfg["uid"])
+    memory = f"{int(lim['memory_mb'])}m"
+    return ["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only", "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges", "--cpus", f"{float(lim['cpus']):g}", "--memory", memory,
+            "--memory-swap", memory, "--pids-limit", str(int(lim["pids"])),
+            "--ulimit", f"cpu={int(lim['cpu_seconds'])}:{int(lim['cpu_seconds'])}", "--user", f"{uid}:{uid}",
+            "--tmpfs", "/tmp:size=64m",  # noqa: S108 - a tmpfs inside the container
+            "-v", f"{inputs}:/in:ro", "-v", f"{output}:/out:rw", str(cfg["image"]),
+            "--job", "/in/job.json", "--strategy", "/in/strategy.json", "--dataset", "/in/dataset.csv",
+            "--costs", "/in/costs.json", "--out", "/out/result.json"]  # fmt: skip
+
+
+def _owned_dir(path: str, uid: int, what: str) -> os.stat_result:
+    if os.path.realpath(path) != path:
+        raise Refused("path_not_real", f"{what} has a symlink or is not normalized")
+    info = os.lstat(path)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid:
+        raise Refused("path_not_owned", f"{what} is not a directory of the worker uid")
+    return info
+
+
+def validate(cfg: dict[str, Any], path: Path) -> dict[str, Any]:
+    """The request at ``path`` as (name, inputs, output), or ``Refused``."""
+    uid = int(cfg["uid"])
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != uid or info.st_size > MAX_REQUEST:
+        raise Refused("bad_request_file", "a regular file of the worker uid, at most 4 KiB")
+    try:
+        req = json.loads(path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise Refused("bad_json") from error
+    if not isinstance(req, dict) or set(req) != REQUEST_KEYS or req.get("format") != FORMAT:
+        raise Refused("bad_keys", f"exactly {sorted(REQUEST_KEYS)} and format {FORMAT}")
+    name, inputs, output, image = (str(req[k]) for k in ("name", "inputs", "output", "image"))
+    if not NAME.fullmatch(name) or path.name != f"{name}.json":
+        raise Refused("bad_name")
+    if image != cfg["image"]:
+        raise Refused("image_not_approved", image[:19])
+    root = str(cfg["work_root"]).rstrip("/") + "/"
+    job_dir = os.path.dirname(inputs)
+    if (not inputs.startswith(root) or os.path.dirname(output) != job_dir or os.path.basename(inputs) != "in"
+            or os.path.basename(output) != "out" or os.path.dirname(job_dir) != root.rstrip("/")):  # fmt: skip
+        raise Refused("path_outside_work_root", "inputs/output must be <work_root>/<job>/in and /out")
+    _owned_dir(job_dir, uid, "job directory")
+    _owned_dir(inputs, uid, "inputs")
+    _owned_dir(output, uid, "output")
+    entries = set(os.listdir(inputs))
+    if entries != INPUT_FILES:
+        raise Refused("unexpected_inputs", f"exactly {sorted(INPUT_FILES)}")
+    for entry in entries:
+        if not stat.S_ISREG(os.lstat(os.path.join(inputs, entry)).st_mode):
+            raise Refused("unexpected_inputs", f"{entry} is not a regular file")
+    if os.listdir(output):
+        raise Refused("output_not_empty")
+    return {"name": name, "inputs": inputs, "output": output}
+
+
+def _write_result(cfg: dict[str, Any], name: str, body: dict[str, Any]) -> None:
+    results = Path(cfg["results"])
+    target = results / f"{name}.json"
+    tmp = results / f".{name}.tmp"
+    tmp.write_text(json.dumps({"format": RESULT_FORMAT, "name": name, "image": cfg["image"], **body}),
+                   encoding="utf-8")  # fmt: skip
+    if os.geteuid() == 0:  # the service runs as root; the worker uid reads its result
+        os.chown(tmp, int(cfg["uid"]), int(cfg["uid"]))
+    tmp.chmod(0o640)
+    os.replace(tmp, target)
+
+
+def process(cfg: dict[str, Any], path: Path, run: Any = subprocess.run) -> dict[str, Any]:
+    """Validate one request, run the fixed command, write the result, remove the request."""
+    started = datetime.now(UTC).isoformat()
+    name = path.name.removesuffix(".json") if NAME.fullmatch(path.name.removesuffix(".json")) else None
+    try:
+        req = validate(cfg, path)
+        argv = command(cfg, req["name"], req["inputs"], req["output"])
+        wall = float(cfg["limits"]["wall_seconds"])
+        try:
+            done = run(argv, capture_output=True, text=True, check=False, timeout=wall)
+            body = {"returncode": done.returncode, "stderr": (done.stderr or "")[-2000:]}
+        except subprocess.TimeoutExpired:
+            run(["docker", "kill", req["name"]], capture_output=True, text=True, check=False, timeout=60)
+            body = {"returncode": 124, "stderr": f"timeout: wall-clock limit {wall:g} s, container killed"}
+    except Refused as error:
+        body = {"returncode": 126, "refused": error.code, "stderr": str(error)[:500]}
+    body.update(started=started, finished=datetime.now(UTC).isoformat())
+    if name is not None:
+        _write_result(cfg, name, body)
+    log(f"{path.name}: {body.get('refused') or 'rc ' + str(body['returncode'])}")
+    path.unlink(missing_ok=True)
+    return body
+
+
+def pending(cfg: dict[str, Any]) -> list[Path]:
+    folder = Path(cfg["requests"])
+    return sorted(p for p in folder.iterdir() if p.name.endswith(".json") and not p.name.startswith("."))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("action", choices=["serve", "check"])
+    parser.add_argument("--config", type=Path, default=Path("/etc/techi/research-launcher.json"))
+    args = parser.parse_args(argv)
+    cfg = load_config(args.config)
+    if args.action == "check":
+        print(" ".join(command(cfg, "techi-research-<job>-<nonce>", "<work>/<job>/in", "<work>/<job>/out")))
+        return 0
+    log(f"serving: image {cfg['image'][:19]} limits {cfg['limits']}")
+    while True:
+        for request in pending(cfg):
+            try:
+                process(cfg, request)
+            except OSError as error:  # an unreadable request: drop it, keep serving
+                log(f"{request.name}: {error}")
+                request.unlink(missing_ok=True)
+        time.sleep(POLL_SECONDS)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

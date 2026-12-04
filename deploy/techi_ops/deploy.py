@@ -46,10 +46,15 @@ API_STACK_KEYS = {
 }
 APP_PASSWORD_FILE = "/etc/techi/secrets/techi_db_app_password"  # noqa: S105 - a path, not a secret
 SECRET_WORDS = ("PASSWORD", "SECRET", "TOKEN", "KEY_FILE", "SESSION_KEY")
-# Reviewed overlays techi-deploy may add, with the only rendered lines each may introduce (api environment keys).
+# Reviewed overlays techi-deploy may add, with the only rendered lines each may introduce: an api environment key
+# (a bare NAME), or an exact rendered line (anything with a space or a colon), e.g. one reviewed read-only bind mount.
 REVIEWED_OVERLAYS = {
     "compose.onprem.research.yaml": ("MAQ_RESEARCH_EVIDENCE_DIR", "MAQ_RESEARCH_EX5_ALLOWLIST"),
-}
+    "compose.onprem.research-store.yaml": (
+        "MAQ_RESEARCH_STORE_DIR", "- type: bind", "source: /srv/techi/research-store",
+        "target: /var/lib/techi/research-store", "read_only: true", "bind:", "create_host_path: false",
+    ),
+}  # fmt: skip
 Runner = Callable[[Sequence[str]], Result]
 
 
@@ -122,10 +127,14 @@ def unexpected_changes(
         line[1:].strip() for line in diff if line.startswith("+") and not line.startswith("+++")
     ]
 
+    exact = {k for k in overlay_keys if " " in k or ":" in k}
+
     def expected(line: str) -> bool:
         if image and line == f"image: {image}":
             return True
-        names = [API_STACK_KEYS.get(k, k) for k in sets] + list(overlay_keys)
+        if line in exact:
+            return True
+        names = [API_STACK_KEYS.get(k, k) for k in sets] + [k for k in overlay_keys if k not in exact]
         return any(line.startswith((f"{k}:", f"{k}=")) for k in names)
 
     return [line for line in changed if not expected(line)]

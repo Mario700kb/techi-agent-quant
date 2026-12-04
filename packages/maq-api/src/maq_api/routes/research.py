@@ -177,17 +177,101 @@ def inputs(ctx: Ctx, response: Response) -> dict[str, Any]:
         return sorted(p.name.removesuffix(suffix) for p in base.iterdir()
                       if p.is_file() and not p.is_symlink() and len(p.name.removesuffix(suffix)) == 64)[:500]  # fmt: skip
 
+    index = _json_file(
+        root / "index.json"
+    )  # written by the staging tool (names only; the hashes below decide)
     strategies = []
     for sha in names("strategies", ".json"):
         body = _json_file(root / "strategies" / f"{sha}.json")
         strategies.append({"sha256": sha, "strategy_id": body.get("strategy_id") or body.get("id"),
-                           "label": body.get("version_label") or body.get("name")})  # fmt: skip
+                           "label": body.get("version_label") or body.get("version") or body.get("name"),
+                           "version": body.get("version"), "timeframe": body.get("timeframe"),
+                           "status": body.get("status"), "warmup_bars": _warmup_bars(body)})  # fmt: skip
+    datasets = names("datasets")
+    costs = names("costs")
     return {
         "configured": True,
         "strategies": strategies,
-        "datasets": names("datasets"),
-        "cost_models": names("costs"),
+        "datasets": datasets,
+        "cost_models": costs,
+        "dataset_details": [_dataset_detail(root / "datasets" / sha, sha) for sha in datasets],
+        "cost_details": [
+            _cost_detail(root / "costs" / sha, sha, (index.get("costs") or {}).get(sha) or {})
+            for sha in costs
+        ],
+        "boundaries": _boundaries(),
     }
+
+
+def _warmup_bars(body: dict[str, Any]) -> int | None:
+    """The longest indicator period: the minimum number of strategy-timeframe bars before the window start."""
+    periods = [int(v["period"]) for v in (body.get("indicators") or {}).values()
+               if isinstance(v, dict) and isinstance(v.get("period"), int)]  # fmt: skip
+    return max(periods) if periods else None
+
+
+def _header(path: Path) -> dict[str, str]:
+    """The ``# key=value`` header of a bar file (read before any row; at most 8 KiB)."""
+    try:
+        with path.open("rb") as handle:
+            head = handle.read(8192).decode("utf-8", "replace")
+    except OSError:
+        return {}
+    out: dict[str, str] = {}
+    for line in head.splitlines():
+        if not line.startswith("#"):
+            break
+        key, _, value = line[1:].strip().partition("=")
+        out[key.strip()] = value.strip()
+    return out
+
+
+def _bar_time(value: str | None) -> str | None:
+    """``YYYY.MM.DD HH:MM:SS`` (bar files) as ISO UTC text."""
+    if not value:
+        return None
+    return value.replace(".", "-", 2).replace(" ", "T") + "Z"
+
+
+def _dataset_detail(path: Path, sha: str) -> dict[str, Any]:
+    from maq_api.research import spans
+
+    head = _header(path)
+    first, last = _bar_time(head.get("first_bar")), _bar_time(head.get("last_bar"))
+    span_class: str | None = None
+    if first and last:
+        try:
+            span_class = (
+                str(spans.classify(first, last.replace("Z", "+00:00"))["span_class"])
+                if first != last
+                else None
+            )
+        except (ValueError, KeyError):
+            span_class = None
+    return {"sha256": sha, "symbol": head.get("symbol"), "timeframe": head.get("timeframe"),
+            "source": head.get("source"), "partition": head.get("partition"), "first_bar": first,
+            "last_bar": last, "clock_rule": head.get("clock_rule"), "span_class": span_class}  # fmt: skip
+
+
+def _cost_detail(path: Path, sha: str, named: dict[str, Any]) -> dict[str, Any]:
+    doc = _json_file(path)
+    profile, scenario = doc.get("cost_profile") or {}, doc.get("scenario") or {}
+    commission = (doc.get("execution") or {}).get("commission_per_lot_round_turn") or {}
+    return {"sha256": sha, "profile": profile.get("key"), "profile_version": profile.get("version"),
+            "name": named.get("name"), "scenario": scenario.get("id"),
+            "commission_per_lot_round_turn": commission.get("value"), "commission_status": commission.get("status"),
+            "commission_zero_reason": commission.get("zero_reason"), "format": doc.get("format")}  # fmt: skip
+
+
+def _boundaries() -> dict[str, Any]:
+    from maq_api.research import spans
+
+    register = spans.register()
+    return {"holdout_from": jobs.PROTECTED_FROM.isoformat(),
+            "spans": [{k: s.get(k) for k in ("id", "span_class", "status", "start", "end")}
+                      for s in register["spans"]],
+            "validation_exclusions": register["validation_exclusions"],
+            "rule": "the whole dataset and the range read (warm-up + window) must lie in D for a development job"}  # fmt: skip
 
 
 def _job_evidence(db: Db, sha: str) -> list[str]:

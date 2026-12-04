@@ -1,0 +1,26 @@
+[Unit]
+Description=TECHI research launcher: start the approved research sandbox for the research worker (OD-09)
+Documentation=file:///opt/techi/deploy/research-worker/README.md
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+ExecStart=/opt/techi/deploy/host/techi-research-launcher serve --config /etc/techi/research-launcher.json
+Restart=always
+RestartSec=5
+Environment=DOCKER_CONFIG=/run/techi-research-launcher
+RuntimeDirectory=techi-research-launcher
+RuntimeDirectoryMode=0700
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/techi/research-launch
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

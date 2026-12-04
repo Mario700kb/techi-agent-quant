@@ -298,6 +298,57 @@ def test_the_costs_v2_hash_covers_every_field() -> None:
     assert refused(i) == "cost_model_mismatch"
 
 
+STANDARD: dict[str, Any] = {
+    **PROFILE, "name": "synthetic modeled Standard profile",
+    "account": {**PROFILE["account"], "type": "standard"},
+    "components": {**PROFILE["components"], "commission_per_lot_round_turn": _modeled(0.0, "USD")},
+}  # fmt: skip
+
+
+def _standard(scenario: str = "base") -> bytes:
+    return runner.build_costs_v2(STANDARD, key="cp-0002", version=1, profile_sha256=runner.sha256(runner.canonical(
+        STANDARD)), scenario=scenario, timezone_rule="gmt2_gmt3_us_dst", contract=CONTRACT)  # fmt: skip
+
+
+def test_a_standard_profile_declares_its_zero_commission_and_runs() -> None:
+    """OD-33 C: a modeled Standard account has no separate commission (its cost is the spread markup)."""
+    raw = _standard()
+    com = json.loads(raw)["execution"]["commission_per_lot_round_turn"]
+    assert com == {"value": 0.0, "unit": "USD", "basis": "modeled", "status": "provisional",
+                   "zero_reason": runner.STANDARD_ZERO_REASON}  # fmt: skip
+    out = run(job_for(thirdparty_bytes(START), raw))
+    assert out["costs"]["commission_zero_reason"] == runner.STANDARD_ZERO_REASON
+    assert all(t["commission"] == 0 for t in out["trade_list"])
+    assert (
+        runner.load_costs_v2(_standard("combined_stress")).doc["scenario"]["commission_multiplier"]
+        == 1.2
+    )
+
+
+def test_a_zero_commission_without_the_standard_declaration_stays_refused() -> None:
+    raw_profile_zero = {**PROFILE, "components": {**PROFILE["components"],
+                                                  "commission_per_lot_round_turn": _modeled(0.0, "USD")}}  # fmt: skip
+    with pytest.raises(
+        runner.RunError, match="never zero"
+    ):  # a Raw (or unnamed) account: zero refused
+        runner.build_costs_v2(raw_profile_zero, key="cp-0001", version=1,
+                              profile_sha256=runner.sha256(runner.canonical(raw_profile_zero)), scenario="base",
+                              timezone_rule="fixed_utc", contract=CONTRACT)  # fmt: skip
+    doc = json.loads(_standard())
+    for mutate in (lambda c: c.pop("zero_reason"), lambda c: c.update(zero_reason="cheap"),
+                   lambda c: c.update(value=3.5), lambda c: c.update(basis="observed", status="verified")):  # fmt: skip
+        bad = json.loads(runner.canonical(doc))
+        mutate(bad["execution"]["commission_per_lot_round_turn"])
+        with pytest.raises(runner.RunError) as error:
+            runner.load_costs_v2(runner.canonical(bad))
+        assert error.value.code == "invalid_costs"
+
+
+def test_raw_costs_v2_bytes_are_unchanged_by_the_standard_rule() -> None:
+    com = json.loads(costs_v2())["execution"]["commission_per_lot_round_turn"]
+    assert "zero_reason" not in com and com["value"] == 7.0
+
+
 def test_costs_v2_is_closed_canonical_and_never_lowers_a_cost() -> None:
     raw = costs_v2()
     doc = json.loads(raw)

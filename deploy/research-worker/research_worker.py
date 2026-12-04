@@ -4,10 +4,12 @@ Runs inside the research-engine image (``compose.research-worker.yaml``) and com
 
 * ``jobs.lease`` takes the oldest queued backtest (concurrency 1: one worker, one job at a time; a lease left by a
   crashed worker expires after 30 minutes and the job is leased again);
-* ``broker.execute`` stages the job's inputs from the read-only input store (each checked against the job's hash) and
-  runs the engine in a SANDBOX container: ``--network none --read-only --cap-drop ALL no-new-privileges``, non-root,
-  no credential, no database, no Docker socket, inputs read-only, one empty output directory, the limits of the run
-  manifest (``TECHI_WORKER_LIMITS``) and a wall-clock kill. The runner re-checks the hold-out, the span register
+* ``broker.execute`` stages the job's inputs from the read-only input store (each checked against the job's hash);
+  the sandbox is started by the HOST launcher (``deploy/host/techi-research-launcher``): this worker has NO Docker
+  socket. It writes one request (job name + its staged in/out directories + the image it expects) and waits for the
+  result; the launcher accepts only its own approved image and runs one fixed command (``--network none --read-only
+  --cap-drop ALL no-new-privileges``, non-root, no credential, no database, inputs read-only, one empty output
+  directory, the configured limits, a wall-clock kill). The runner re-checks the hold-out, the span register
   (U / V / H refused for development), warm-up and the derived-data rules;
 * ``jobs.complete`` / ``jobs.fail`` record the outcome; a succeeded container run is sealed as a
   ``techi-research-evidence/1`` bundle (``broker.write_evidence``) and imported (``importer.import_bundle``) into the
@@ -23,6 +25,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
 import traceback
@@ -37,6 +40,10 @@ from research_engine import broker, runner
 
 POLL_SECONDS = 10
 STOP = False
+LAUNCH_FORMAT = "techi-research-launch/1"
+LAUNCH_MARGIN_SECONDS = (
+    120  # the launcher kills the sandbox at the wall limit; this only bounds the wait
+)
 
 
 def _stop(*_: Any) -> None:
@@ -65,6 +72,48 @@ def database_url() -> str:
     return urllib.parse.urlunsplit(parts._replace(netloc=netloc))
 
 
+def launcher_runner(folder: Path, wall_seconds: int) -> Any:
+    """A ``broker.Runner`` that hands the sandbox to the host launcher instead of calling Docker.
+
+    From the broker's fixed command it takes only the container name, the two staged directories and the image; the
+    launcher rebuilds the command from its own root-owned config and refuses any other image or path."""
+
+    def run(args: list[str]) -> subprocess.CompletedProcess[str]:
+        argv = list(args)
+        name = argv[argv.index("--name") + 1]
+        mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
+        inputs = next(m.removesuffix(":/in:ro") for m in mounts if m.endswith(":/in:ro"))
+        output = next(m.removesuffix(":/out:rw") for m in mounts if m.endswith(":/out:rw"))
+        image = argv[argv.index("--job") - 1]
+        request = {
+            "format": LAUNCH_FORMAT,
+            "name": name,
+            "inputs": inputs,
+            "output": output,
+            "image": image,
+        }
+        requests, results = folder / "requests", folder / "results"
+        tmp = requests / f".{name}.tmp"
+        tmp.write_text(json.dumps(request), encoding="utf-8")
+        os.replace(tmp, requests / f"{name}.json")
+        result_file = results / f"{name}.json"
+        deadline = time.monotonic() + wall_seconds + LAUNCH_MARGIN_SECONDS
+        while time.monotonic() < deadline:
+            if result_file.exists():
+                body = json.loads(result_file.read_text(encoding="utf-8"))
+                result_file.unlink(missing_ok=True)
+                if body.get("image") != image:
+                    return subprocess.CompletedProcess(argv, 126, "", "launcher ran another image")
+                stderr = str(body.get("stderr", ""))
+                if body.get("refused"):
+                    stderr = f"launcher refused: {body['refused']}: {stderr}"
+                return subprocess.CompletedProcess(argv, int(body.get("returncode", 1)), "", stderr)
+            time.sleep(1)
+        return subprocess.CompletedProcess(argv, 124, "", "no launcher result before the deadline")
+
+    return run
+
+
 def authorization_for(store: Path, dataset_sha: str) -> str:
     """``synthetic`` only when the staged dataset's own header declares it; anything else is development data."""
     path = store / "datasets" / dataset_sha
@@ -76,7 +125,7 @@ def authorization_for(store: Path, dataset_sha: str) -> str:
 
 
 def run_one(database: Database, store: Path, worker: str, image: str, limits: broker.Limits,
-            outbox: Path, evidence: EvidenceStore) -> bool:  # fmt: skip
+            outbox: Path, evidence: EvidenceStore, launch: Any) -> bool:  # fmt: skip
     """One job, if any. Returns whether a job was leased."""
     with database.session() as session:
         leased = jobs.lease(session, worker, kinds=("backtest",))
@@ -87,7 +136,7 @@ def run_one(database: Database, store: Path, worker: str, image: str, limits: br
     log(f"leased {job_id} {spec.strategy_version[:12]} on {spec.dataset[:12]}")
     started = time.monotonic()
     try:
-        document = broker.execute(spec, store, image=image, limits=limits)
+        document = broker.execute(spec, store, image=image, limits=limits, run=launch)
     except broker.BrokerError as error:
         document = {"error": "broker_error", "detail": str(error)}
     with database.session() as session:
@@ -125,12 +174,13 @@ def main() -> int:
     limits = broker.limits_from_manifest(json.loads(Path(env("TECHI_WORKER_LIMITS")).read_bytes()))
     outbox = Path(env("TECHI_WORKER_OUTBOX"))
     evidence = EvidenceStore(Path(env("TECHI_WORKER_EVIDENCE_STORE")))
+    launch = launcher_runner(Path(env("TECHI_WORKER_LAUNCH_DIR")), limits.wall_seconds)
     database = Database(database_url())
     log(f"started: image {image[:19]} limits {limits} store {store}")
     try:
         while not STOP:
             try:
-                busy = run_one(database, store, worker, image, limits, outbox, evidence)
+                busy = run_one(database, store, worker, image, limits, outbox, evidence, launch)
             except Exception:
                 log("error:\n" + traceback.format_exc(limit=5))
                 busy = False

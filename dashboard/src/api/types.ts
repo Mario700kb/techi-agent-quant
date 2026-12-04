@@ -2560,11 +2560,53 @@ export interface ResearchDashboardOverview {
   reauth_expires_at: string | null;
 }
 
+export interface ResearchInputStrategy {
+  sha256: string;
+  strategy_id: string | null;
+  label: string | null;
+  version?: string | null;
+  timeframe?: string | null;
+  status?: string | null;
+  warmup_bars?: number | null;
+}
+
+export interface ResearchInputDataset {
+  sha256: string;
+  symbol: string | null;
+  timeframe: string | null;
+  source: string | null;
+  partition: string | null;
+  first_bar: string | null;
+  last_bar: string | null;
+  clock_rule: string | null;
+  span_class: string | null;
+}
+
+export interface ResearchInputCost {
+  sha256: string;
+  profile: string | null;
+  profile_version: number | null;
+  name: string | null;
+  scenario: string | null;
+  commission_per_lot_round_turn: number | null;
+  commission_status: string | null;
+  commission_zero_reason: string | null;
+  format: string | null;
+}
+
 export interface ResearchInputs {
   configured: boolean;
-  strategies: Array<{ sha256: string; strategy_id: string | null; label: string | null }>;
+  strategies: ResearchInputStrategy[];
   datasets: string[];
   cost_models: string[];
+  dataset_details?: ResearchInputDataset[];
+  cost_details?: ResearchInputCost[];
+  boundaries?: {
+    holdout_from: string;
+    spans: Array<{ id: string; span_class: string; status: string; start: string; end: string | null }>;
+    validation_exclusions: Array<{ start: string; end: string; reason: string }>;
+    rule: string;
+  };
 }
 
 export interface ResearchJob {

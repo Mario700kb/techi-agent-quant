@@ -9,7 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { AgentEstimate, DiagnosticsGroup, HypothesisStatus, HypothesisView, Lesson, ResearchLearning, ResearchBacktestSpec, ResearchEvidenceSummary, ResearchPackage, ResearchStatuses } from "../api/types";
+import type { AgentEstimate, DiagnosticsGroup, HypothesisStatus, HypothesisView, Lesson, ResearchLearning, ResearchBacktestSpec, ResearchEvidenceSummary, ResearchInputCost, ResearchInputDataset, ResearchInputStrategy, ResearchPackage, ResearchStatuses } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LineChart } from "../components/LineChart";
 import { FIELD, errorText, useReauth, useWindowOpen, type Ask } from "../components/reauth";
@@ -192,21 +192,59 @@ function SubmitJob({ onDone }: { onDone: () => void }) {
     ) : <input className={FIELD} value={form[key]} onChange={set(key)} placeholder="sha256" />
   );
   const data = inputs.data;
+  const strategy = data?.strategies.find((s) => s.sha256 === form.strategy_version);
+  const dataset = data?.dataset_details?.find((d) => d.sha256 === form.dataset);
+  const plan = windowPlan(dataset, strategy);
+  const pickDataset = (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const next = data?.dataset_details?.find((d) => d.sha256 === e.target.value);
+    const proposal = windowPlan(next, strategy);
+    setForm({ ...form, dataset: e.target.value, ...(proposal ? { start: proposal.start, end: proposal.end } : {}) });
+  };
+  const pickStrategy = (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const next = data?.strategies.find((s) => s.sha256 === e.target.value);
+    const proposal = windowPlan(dataset, next);
+    setForm({ ...form, strategy_version: e.target.value, ...(proposal ? { start: proposal.start, end: proposal.end } : {}) });
+  };
+  const datasetOptions = data?.dataset_details?.length
+    ? data.dataset_details.map((d) => ({ value: d.sha256, label: datasetLabel(d) }))
+    : (data?.datasets ?? []).map((d) => ({ value: d, label: short(d) }));
+  const costOptions = data?.cost_details?.length
+    ? data.cost_details.map((c) => ({ value: c.sha256, label: costLabel(c) }))
+    : (data?.cost_models ?? []).map((c) => ({ value: c, label: short(c) }));
   return (
     <Card title="Queue a backtest" subtitle={t("Registered inputs only; a window reaching 2026-08-10 is refused (hold-out).")}>
       <form onSubmit={submit} className="grid gap-3 md:grid-cols-3">
         <label className="text-xs text-ink-3"><T>Strategy version</T>
-          {options((data?.strategies ?? []).map((s) => ({ value: s.sha256, label: `${s.strategy_id ?? short(s.sha256)} ${s.label ?? ""}` })), "strategy_version")}
+          {data?.strategies.length ? (
+            <select className={FIELD} value={form.strategy_version} onChange={pickStrategy}>
+              <option value="">{t("Select…")}</option>
+              {data.strategies.map((s) => <option key={s.sha256} value={s.sha256}>{strategyLabel(s)}</option>)}
+            </select>
+          ) : <input className={FIELD} value={form.strategy_version} onChange={set("strategy_version")} placeholder="sha256" />}
         </label>
         <label className="text-xs text-ink-3"><T>Dataset</T>
-          {options((data?.datasets ?? []).map((d) => ({ value: d, label: short(d) })), "dataset")}
+          {datasetOptions.length ? (
+            <select className={FIELD} value={form.dataset} onChange={pickDataset}>
+              <option value="">{t("Select…")}</option>
+              {datasetOptions.map((v) => <option key={v.value} value={v.value}>{v.label}</option>)}
+            </select>
+          ) : <input className={FIELD} value={form.dataset} onChange={set("dataset")} placeholder="sha256" />}
         </label>
         <label className="text-xs text-ink-3"><T>Cost model</T>
-          {options((data?.cost_models ?? []).map((c) => ({ value: c, label: short(c) })), "cost_model")}
+          {options(costOptions, "cost_model")}
         </label>
-        <label className="text-xs text-ink-3"><T>Window start (UTC)</T><input type="date" className={FIELD} value={form.start} onChange={set("start")} /></label>
-        <label className="text-xs text-ink-3"><T>Window end (UTC)</T><input type="date" className={FIELD} value={form.end} max="2026-08-09" onChange={set("end")} /></label>
+        <label className="text-xs text-ink-3"><T>Window start (UTC)</T><input type="date" className={FIELD} value={form.start} min={plan?.earliest} max={plan?.latest ?? "2026-08-09"} onChange={set("start")} /></label>
+        <label className="text-xs text-ink-3"><T>Window end (UTC)</T><input type="date" className={FIELD} value={form.end} min={plan?.earliest} max={plan?.latest ?? "2026-08-09"} onChange={set("end")} /></label>
         <label className="text-xs text-ink-3"><T>Seed</T><input type="number" min={0} className={FIELD} value={form.seed} onChange={set("seed")} /></label>
+        {dataset && (
+          <p className="md:col-span-3 text-xs text-ink-3" data-testid="window-plan">
+            {t("Data {first} → {last} UTC (class {cls}).", { first: day(dataset.first_bar), last: day(dataset.last_bar), cls: dataset.span_class ?? "?" })}{" "}
+            {strategy?.warmup_bars
+              ? t("Warm-up: at least {bars} {tf} bars before the window start; earliest start {earliest}.", { bars: strategy.warmup_bars, tf: strategy.timeframe ?? "", earliest: plan?.earliest ?? "?" })
+              : t("Warm-up uses the bars before the window start.")}{" "}
+            {t("The window must stay inside this dataset; the server re-checks the span register (U, V and H are refused).")}
+          </p>
+        )}
         <div className="md:col-span-3 flex items-center gap-3">
           <Button type="submit" tone="primary"><T>Queue job</T></Button>
           {message && <span role="status" className={message.tone === "ok" ? "text-xs text-emerald-500" : "text-xs text-rose-500"}>{message.text}</span>}
@@ -215,6 +253,38 @@ function SubmitJob({ onDone }: { onDone: () => void }) {
       </form>
     </Card>
   );
+}
+
+const TF_MINUTES: Record<string, number> = { M1: 1, M5: 5, M15: 15, M30: 30, H1: 60, H4: 240, D1: 1440 };
+const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : "?");
+
+function strategyLabel(s: ResearchInputStrategy): string {
+  const name = s.strategy_id ?? short(s.sha256);
+  const version = s.version ?? s.label;
+  return [name, version ? `v${version}` : null, s.timeframe].filter(Boolean).join(" · ");
+}
+
+function datasetLabel(d: ResearchInputDataset): string {
+  const tf = (d.timeframe ?? "").replace("PERIOD_", "");
+  return [d.symbol, tf, d.source, `${day(d.first_bar)} → ${day(d.last_bar)}`, d.span_class].filter(Boolean).join(" · ");
+}
+
+function costLabel(c: ResearchInputCost): string {
+  const commission = c.commission_zero_reason ? "0 USD (cost in spread)" : c.commission_per_lot_round_turn != null ? `${c.commission_per_lot_round_turn} USD/lot RT` : null;
+  return [c.name ?? c.profile ?? short(c.sha256), c.scenario, commission].filter(Boolean).join(" · ");
+}
+
+/** The window the dataset allows for this strategy: warm-up bars first (whole days, rounded up), the last bar's day as the end. */
+function windowPlan(d: ResearchInputDataset | undefined, s: ResearchInputStrategy | undefined): { earliest: string; latest: string; start: string; end: string } | null {
+  if (!d?.first_bar || !d.last_bar) return null;
+  const minutes = (s?.warmup_bars ?? 0) * (TF_MINUTES[s?.timeframe ?? ""] ?? 1);
+  const first = new Date(d.first_bar);
+  const warmDays = Math.ceil(minutes / (60 * 23)) + 1; // about 23 trading hours a day, plus the first partial day
+  const earliest = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), first.getUTCDate() + warmDays));
+  const latest = day(d.last_bar);
+  const start = earliest.toISOString().slice(0, 10);
+  if (start >= latest) return null;
+  return { earliest: start, latest, start, end: latest };
 }
 
 // ------------------------------------------------------------------------------------------ evidence

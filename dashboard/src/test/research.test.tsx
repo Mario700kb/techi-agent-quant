@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { mockApi, renderApp, scenarios } from "./render";
 
@@ -182,4 +182,30 @@ it("shows the A6 data view: acquisition, datasets, cost profiles and the blocked
   expect(await screen.findByText(/OD-34/)).toBeInTheDocument();
   expect(screen.getByText("IC Raw 2019")).toBeInTheDocument();
   expect(screen.getByText("no validation span is registered")).toBeInTheDocument();
+});
+
+it("queues a backtest by name: the strategy, dataset and cost are selected, the window proposed, the hashes sent", async () => {
+  const S = "a".repeat(64), D = "b".repeat(64), C = "c".repeat(64);
+  const inputs = {
+    configured: true, datasets: [D], cost_models: [C],
+    strategies: [{ sha256: S, strategy_id: "SF-XAU-B3-H1-TSM", label: "0.1", version: "0.1", timeframe: "M5", status: "RESEARCH", warmup_bars: 288 }],
+    dataset_details: [{ sha256: D, symbol: "XAUUSD", timeframe: "PERIOD_M1", source: "histdata", partition: "2019-03", first_bar: "2019-03-01T00:00:00Z", last_bar: "2019-03-29T20:59:00Z", clock_rule: "techi-histdata-clock/1", span_class: "D" }],
+    cost_details: [{ sha256: C, profile: "cp-0002", profile_version: 1, name: "OD-33 C modeled IC Standard", scenario: "base", commission_per_lot_round_turn: 0, commission_status: "provisional", commission_zero_reason: "standard_account_cost_in_spread", format: "techi-research-costs/2" }],
+  };
+  const { calls } = mockApi(scenarios.loaded, { ...research, "research/inputs": inputs });
+  renderApp("/research?tab=jobs");
+  const strategy = await screen.findByRole("option", { name: "SF-XAU-B3-H1-TSM · v0.1 · M5" });
+  fireEvent.change(strategy.closest("select")!, { target: { value: S } });
+  const dataset = screen.getByRole("option", { name: "XAUUSD · M1 · histdata · 2019-03-01 → 2019-03-29 · D" });
+  fireEvent.change(dataset.closest("select")!, { target: { value: D } });
+  const cost = screen.getByRole("option", { name: "OD-33 C modeled IC Standard · base · 0 USD (cost in spread)" });
+  fireEvent.change(cost.closest("select")!, { target: { value: C } });
+  expect(screen.getByTestId("window-plan")).toHaveTextContent("at least 288 M5 bars");
+  expect(screen.getByDisplayValue("2019-03-04")).toBeInTheDocument(); // 288 x 5 min = 24 h: two 23 h trading days + the first day
+  expect(screen.getByDisplayValue("2019-03-29")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Queue job" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/research/jobs")).toBe(true));
+  const posted = calls.find((c) => c.method === "POST" && c.url === "/api/v1/research/jobs")!.body as { spec: Record<string, unknown> };
+  expect(posted.spec).toMatchObject({ kind: "backtest", strategy_version: S, dataset: D, cost_model: C,
+    window: { start: "2019-03-04T00:00:00Z", end: "2019-03-29T00:00:00Z" } });
 });

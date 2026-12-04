@@ -1,0 +1,20 @@
+# OD-09 research input store for the dashboard (reviewed overlay, 2026-12-04).
+#
+# The api lists the research worker's registered inputs (strategies, datasets, cost documents) by name so the operator
+# selects them in Research > Backtest jobs. It adds ONE environment variable and ONE read-only bind mount to the api:
+# - /srv/techi/research-store is written only by deploy/research-worker/stage_inputs.py (registered records only);
+# - the api reads names, dataset headers and cost documents (never a row of data); job submission still sends only
+#   the immutable hashes, and jobs.submit + the runner keep every U / V / H refusal.
+# No new volume, no write access, no socket, no credential. Add it with:
+#   techi-deploy apply --label <label> --add-overlay compose.onprem.research-store.yaml [--api-image ...]
+services:
+  api:
+    environment:
+      MAQ_RESEARCH_STORE_DIR: /var/lib/techi/research-store
+    volumes:
+      - type: bind
+        source: /srv/techi/research-store
+        target: /var/lib/techi/research-store
+        read_only: true
+        bind:
+          create_host_path: false

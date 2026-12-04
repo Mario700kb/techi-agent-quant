@@ -106,8 +106,48 @@ def test_registered_inputs_are_listed_by_name(make_client: Any, tmp_path: Path) 
     (store / "costs" / ("f" * 64)).write_bytes(b"y")
     (store / "datasets" / "notes.txt").write_text("ignored")
     data = make_client(research_store_dir=store).get(f"{API}/inputs").json()
-    assert data["strategies"] == [{"sha256": "d" * 64, "strategy_id": "SF-T", "label": "0.1"}]
+    assert data["strategies"] == [{"sha256": "d" * 64, "strategy_id": "SF-T", "label": "0.1", "version": None,
+                                   "timeframe": None, "status": None, "warmup_bars": None}]  # fmt: skip
     assert data["datasets"] == ["e" * 64] and data["cost_models"] == ["f" * 64]
+
+
+def test_inputs_carry_human_names_ranges_costs_and_boundaries(
+    make_client: Any, tmp_path: Path
+) -> None:
+    """The dashboard selects by name; the request still carries only the immutable hashes."""
+    store = tmp_path / "inputs"
+    for folder in ("strategies", "datasets", "costs"):
+        (store / folder).mkdir(parents=True)
+    strategy = {"strategy_id": "SF-XAU-T", "version": "0.1", "timeframe": "M5", "status": "RESEARCH",
+                "indicators": {"ema_fast": {"kind": "ema", "period": 20}, "atr": {"kind": "atr", "period": 50}}}  # fmt: skip
+    (store / "strategies" / f"{'a' * 64}.json").write_text(json.dumps(strategy))
+    head = ["# format=techi-thirdparty-bars/1", "# source=histdata", "# partition=2019-03", "# symbol=XAUUSD",
+            "# timeframe=PERIOD_M1", "# clock_rule=techi-histdata-clock/1", "# first_bar=2019.03.01 00:00:00",
+            "# last_bar=2019.03.29 20:59:00", "time,open", "2019.03.01 00:00:00,1,1"]  # fmt: skip
+    (store / "datasets" / ("b" * 64)).write_text("\n".join(head))
+    costs = {"format": "techi-research-costs/2", "cost_profile": {"key": "cp-0002", "version": 1},
+             "scenario": {"id": "base"}, "execution": {"commission_per_lot_round_turn": {
+                 "value": 0, "status": "provisional", "zero_reason": "standard_account_cost_in_spread"}}}  # fmt: skip
+    (store / "costs" / ("c" * 64)).write_text(json.dumps(costs))
+    (store / "index.json").write_text(
+        json.dumps({"costs": {"c" * 64: {"name": "Standard (modeled)"}}})
+    )
+    data = make_client(research_store_dir=store).get(f"{API}/inputs").json()
+    assert data["strategies"][0]["warmup_bars"] == 50 and data["strategies"][0]["timeframe"] == "M5"
+    assert data["dataset_details"] == [{
+        "sha256": "b" * 64, "symbol": "XAUUSD", "timeframe": "PERIOD_M1", "source": "histdata", "partition": "2019-03",
+        "first_bar": "2019-03-01T00:00:00Z", "last_bar": "2019-03-29T20:59:00Z",
+        "clock_rule": "techi-histdata-clock/1", "span_class": "D"}]  # fmt: skip
+    detail = data["cost_details"][0]
+    assert (detail["profile"], detail["scenario"], detail["name"]) == (
+        "cp-0002",
+        "base",
+        "Standard (modeled)",
+    )
+    assert detail["commission_zero_reason"] == "standard_account_cost_in_spread"
+    bounds = data["boundaries"]
+    assert bounds["holdout_from"].startswith("2026-08-10")
+    assert {s["id"] for s in bounds["spans"]} >= {"xauusd-histdata-d", "xauusd-holdout"}
 
 
 # ---------------------------------------------------------------------------- imports and the native workflow

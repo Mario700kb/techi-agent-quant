@@ -147,6 +147,27 @@ def test_api_stack_keys_recreate_only_the_api_and_render_as_the_api_variable() -
     assert deploy.unexpected_changes(before, after, None, {"TECHI_AI_COMPACT_CONTEXT": "1"}) != []
 
 
+def test_the_research_store_overlay_may_add_only_its_read_only_bind(tmp_path: Path) -> None:
+    """OD-09: exactly one env key and one read-only bind of the research store; any other mount is a surprise."""
+    keys = deploy.REVIEWED_OVERLAYS["compose.onprem.research-store.yaml"]
+    before = "services:\n  api:\n    environment:\n      MAQ_API_X: a\n    volumes:\n      - api_state:/var/lib/techi/state\n"
+    after = before.replace(
+        "      MAQ_API_X: a\n",
+        "      MAQ_API_X: a\n      MAQ_RESEARCH_STORE_DIR: /var/lib/techi/research-store\n",
+    )
+    after += ("      - type: bind\n        source: /srv/techi/research-store\n        target: /var/lib/techi/research-store\n"
+              "        read_only: true\n        bind:\n          create_host_path: false\n")  # fmt: skip
+    assert deploy.unexpected_changes(before, after, None, {}, keys) == []
+    rendered = (ROOT / "compose.onprem.research-store.yaml").read_text()
+    assert "read_only: true" in rendered and "/srv/techi/research-store" in rendered
+    for bad in ("source: /var/run/docker.sock", "target: /host", "read_only: false"):
+        assert deploy.unexpected_changes(before, after + f"        {bad}\n", None, {}, keys) == [
+            bad
+        ]
+    writable = after.replace("source: /srv/techi/research-store", "source: /etc")
+    assert deploy.unexpected_changes(before, writable, None, {}, keys) == ["source: /etc"]
+
+
 def test_a_reviewed_overlay_may_add_only_its_own_keys(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

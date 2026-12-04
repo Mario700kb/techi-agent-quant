@@ -144,6 +144,8 @@ def load_costs(raw: bytes) -> tuple[engine.Costs, str]:
 _SHA = re.compile(r"^[0-9a-f]{64}$")
 _KEY = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 _SCENARIO = re.compile(r"^[a-z][a-z0-9_.]{0,31}$")
+#: OD-33 C: a modeled Standard account has no separate commission; its trading cost is the spread markup in the profile
+STANDARD_ZERO_REASON: Final = "standard_account_cost_in_spread"
 V2_KEYS: Final = frozenset({"format", "timezone_rule", "cost_profile", "spread_model", "execution", "swap",
                             "scenario", "contract"})  # fmt: skip
 CONTRACT_KEYS: Final = (
@@ -204,7 +206,9 @@ class CostsV2:
                 "spread_source": "cost_model_session_buckets (never a bar column)",
                 "commission_status": d["execution"]["commission_per_lot_round_turn"]["status"],
                 "latency_ms": d["execution"]["latency_ms"]["value"], "latency_simulated": False,
-                "swap_modelled": d["swap"]["basis"] != "unavailable", "timezone_rule": self.timezone_rule}  # fmt: skip
+                "swap_modelled": d["swap"]["basis"] != "unavailable", "timezone_rule": self.timezone_rule,
+                **({"commission_zero_reason": d["execution"]["commission_per_lot_round_turn"]["zero_reason"]}
+                   if "zero_reason" in d["execution"]["commission_per_lot_round_turn"] else {})}  # fmt: skip
 
 
 def _num(value: Any, lo: float, hi: float) -> bool:
@@ -257,15 +261,28 @@ def validate_costs_v2(doc: Any) -> dict[str, Any]:
         raise RunError(
             "invalid_costs", "execution.slippage_points: modeled/observed, 0..1000 points"
         )
-    com = _closed(ex["commission_per_lot_round_turn"], {"value", "unit", "basis", "status"},
-                  "execution.commission_per_lot_round_turn")  # fmt: skip
+    com_raw = ex["commission_per_lot_round_turn"]
+    com_keys = {"value", "unit", "basis", "status"}
+    if isinstance(com_raw, dict) and "zero_reason" in com_raw:
+        com_keys = com_keys | {"zero_reason"}  # only an explicit Standard zero carries it (below)
+    com = _closed(com_raw, com_keys, "execution.commission_per_lot_round_turn")
     if (com["basis"] not in ("modeled", "observed") or com["status"] not in ("provisional", "verified")
             or com["unit"] != "USD" or not _num(com["value"], 0, 1000)):  # fmt: skip
         raise RunError("invalid_costs", "commission_per_lot_round_turn: USD 0..1000, modeled/observed, "
                                         "provisional/verified")  # fmt: skip
-    if com["basis"] == "modeled" and (com["status"] != "provisional" or com["value"] == 0):
+    if "zero_reason" in com and (com["zero_reason"] != STANDARD_ZERO_REASON or com["value"] != 0
+                                 or com["basis"] != "modeled"):  # fmt: skip
         raise RunError(
-            "invalid_costs", "a modeled commission is provisional and never zero (OD-33)"
+            "invalid_costs",
+            f"zero_reason is only {STANDARD_ZERO_REASON!r} on a modeled zero commission",
+        )
+    if com["basis"] == "modeled" and (
+        com["status"] != "provisional" or (com["value"] == 0 and "zero_reason" not in com)
+    ):
+        raise RunError(
+            "invalid_costs",
+            "a modeled commission is provisional and never zero (OD-33), unless a Standard profile declares "
+            f"zero_reason {STANDARD_ZERO_REASON!r}",
         )
     lat = _closed(ex["latency_ms"], {"value", "basis", "simulated"}, "execution.latency_ms")
     if (
@@ -345,6 +362,11 @@ def build_costs_v2(profile: dict[str, Any], *, key: str, version: int, profile_s
     longs, shorts = comps.get("swap_long_points") or {}, comps.get("swap_short_points") or {}
     if com.get("value") is None or slip.get("value") is None:
         raise RunError("invalid_costs", "the profile has no commission or slippage value")
+    account_type = str((profile.get("account") or {}).get("type") or "").lower()
+    # OD-33 C: only a Standard account's modeled commission may be zero (its cost is in the modeled spread)
+    standard_zero = (
+        com["value"] == 0 and com.get("basis") == "modeled" and account_type == "standard"
+    )
     swap_ok = longs.get("value") is not None and shorts.get("value") is not None
     doc = {
         "format": COSTS_FORMAT_V2, "timezone_rule": timezone_rule,
@@ -356,7 +378,8 @@ def build_costs_v2(profile: dict[str, Any], *, key: str, version: int, profile_s
             "slippage_points": {"value": slip["value"], "basis": slip["basis"]},
             "commission_per_lot_round_turn": {
                 "value": com["value"], "unit": "USD", "basis": com["basis"],
-                "status": "provisional" if com["basis"] == "modeled" else "verified"},
+                "status": "provisional" if com["basis"] == "modeled" else "verified",
+                **({"zero_reason": STANDARD_ZERO_REASON} if standard_zero else {})},
             "latency_ms": {"value": lat.get("value"), "basis": lat.get("basis", "unavailable"), "simulated": False},
         },
         "swap": {"long_points": longs.get("value") if swap_ok else None,

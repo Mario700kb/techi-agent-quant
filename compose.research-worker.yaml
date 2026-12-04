@@ -6,15 +6,17 @@
 # Two layers:
 # 1. research-worker (control plane, this service): leases ONE queued backtest at a time from research_jobs as the
 #    least-privilege role techi_app (the API's role; secret file, never on a command line), on the internal backend
-#    network only (no egress, no edge). It holds the Docker socket solely to start the sandbox below; it gets no MT5,
-#    broker, gateway, KEK or session secret. Read-only root, every capability dropped, non-root (10001 + docker group).
-# 2. the execution SANDBOX (started per job by research_engine.broker): --network none, --read-only,
+#    network only (no egress, no edge). It has NO Docker socket and no docker group: it asks the host launcher
+#    (deploy/host/techi-research-launcher, root, systemd) through request files in /srv/techi/research-launch. It gets
+#    no MT5, broker, gateway, KEK or session secret. Read-only root, every capability dropped, non-root (10001).
+# 2. the execution SANDBOX (started per job by the launcher, which accepts only its own approved image, the job's
+#    staged in/out directories under /srv/techi/research-work and ONE fixed command): --network none, --read-only,
 #    --cap-drop ALL, no-new-privileges, user 10001, no Docker socket, no credential, no database, inputs read-only,
 #    one empty output directory, limits from deploy/research-worker/limits.json (2 CPU, 3 GiB without swap,
-#    64 pids, 900 s wall + 900 s CPU, killed on expiry).
+#    64 pids, 900 s wall + 900 s CPU, killed on expiry; the launcher's /etc/techi/research-launcher.json).
 #
 # The input store is read-only here (populated by deploy/research-worker/stage_inputs.py). The work directory is
-# bound at the SAME path inside and outside, because the sandbox's -v paths are resolved by the host's Docker daemon.
+# bound at the SAME path inside and outside, because the launcher validates and mounts the host paths.
 # Evidence is imported into the API's existing store (the research-evidence folder of the api_state volume).
 name: techi-research
 
@@ -25,7 +27,6 @@ services:
     entrypoint: ["python", "/opt/research-worker/research_worker.py"]
     restart: unless-stopped
     user: "10001:10001"
-    group_add: ["${TECHI_DOCKER_GID:?set TECHI_DOCKER_GID (the host docker group id)}"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -47,17 +48,16 @@ services:
       TECHI_WORKER_OUTBOX: /srv/techi/research-outbox
       TECHI_WORKER_EVIDENCE_STORE: /var/lib/techi/state/research-evidence
       TMPDIR: /srv/techi/research-work
-      DOCKER_CONFIG: /tmp/docker
+      TECHI_WORKER_LAUNCH_DIR: /srv/techi/research-launch
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONPATH: /app
     secrets: [techi_db_app_password]
     volumes:
-      - {type: bind, source: /var/run/docker.sock, target: /var/run/docker.sock}
-      - {type: bind, source: /usr/bin/docker, target: /usr/local/bin/docker, read_only: true}
       - {type: bind, source: /opt/techi/deploy/research-worker, target: /opt/research-worker, read_only: true}
       - {type: bind, source: /srv/techi/research-store, target: /srv/techi/research-store, read_only: true}
       - {type: bind, source: /srv/techi/research-work, target: /srv/techi/research-work}
       - {type: bind, source: /srv/techi/research-outbox, target: /srv/techi/research-outbox}
+      - {type: bind, source: /srv/techi/research-launch, target: /srv/techi/research-launch}
       - type: volume
         source: api_state
         target: /var/lib/techi/state/research-evidence
