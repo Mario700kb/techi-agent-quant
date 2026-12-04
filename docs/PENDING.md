@@ -16,18 +16,21 @@
   - REAL locked;
   - autonomous DEMO locked.
 
-## 0a. v03.9.4-rc1 operator decisions (2026-12-04; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
+## 0a. v03.9.4 finalization (2026-12-04; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
-1. Deploy v03.9.4-rc1: api `5921debb`, worker `28021e2b`, sandbox `b0a0c9e1` unchanged (RELEASE_STATUS §6t).
-2. Register the three frozen B3 hypotheses (procedures §1). The plan and the console procedure are ready, and the
-   dry run equals the manifests 3/3.
-3. Paid AI generation (procedures §3.3): one constant and an api rebuild. In production the ceiling, the switch and
-   the Claude account are already on, so the constant is the only gate.
-4. The autonomous pilot (procedures §2): the body is validated, the worst case is 1.72 USD and the budget is 5 USD.
-   It needs decision 3 first.
-5. Candle recording and exploratory PAPER (procedures §3.1–§3.2) are optional. No version is eligible today.
-6. HistData D 2018–2021 has no documented holiday calendar. This is a robustness limitation, fail closed, and a
-   later calendar version is a separate decision.
+Closed:
+- v03.9.4-rc1 deployed (22:35 UTC).
+- Paid AI generation released (v03.9.4-rc2, 22:45 UTC).
+- FEATURE FREEZE and FINALIZATION MODE recorded.
+
+Remaining operator actions:
+1. **Register the three B3 hypotheses**: run `docs/phase-3/b3/registration/register_b3_hypotheses.console.js` in the
+   signed-in dashboard (procedures §1). It uses the existing route, checks sha256 and expects h-0001..h-0003. Claude
+   then verifies read-only.
+2. **Create and start the pilot** in Strategy Research with the exact values of procedures §2. Create needs reauth;
+   start needs a fresh reauth. Maximum AI cost: 1.72 USD worst case, 5 USD hard budget.
+3. After the pilot: register or retire versions only through the existing lifecycle. Exploratory PAPER and candle
+   recording (§3.1–§3.2) only once a version is eligible.
 
 ## 0. Post-release backlog (v03.9.0-rc3, 2026-12-04; non-blocking)
 

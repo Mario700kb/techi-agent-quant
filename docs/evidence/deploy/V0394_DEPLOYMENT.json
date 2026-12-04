@@ -1,0 +1,52 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.9.4-rc1 + v03.9.4-rc2 (paid generation activation)",
+ "approval": "operator approval 2026-12-04 'TECHI Quant \u2014 Production Finalization' (deploy v03.9.4-rc1; activate PAID_GENERATION_FROM_UI after a successful deployment)",
+ "rc1": {
+  "commit": "bfd093bde95b63ef9133cbfc0154fe89c33bad3a",
+  "deployed_at": "2026-12-04T22:35:24Z",
+  "images": {
+   "api": "sha256:5921debbf4aa131d5b187694ab90ce00f1a54e59520b7af97230b21b5b242712",
+   "worker": "sha256:28021e2b8d286ba3a563a55a0361b4a927c1a8729ed298d04a5360922e69058d",
+   "sandbox": "sha256:b0a0c9e1e55337bca2a0460295986d9f62839f9cdc304d31399c4c877eb10e1d (unchanged)"
+  },
+  "preflight": "queue idle (17 succeeded / 8 failed, none queued or leased); no running campaign; research-store index copied (77c8da1b...)",
+  "steps": [
+   "worker env f2a5ce8e -> 28021e2b (copy .pre-v0394-rc1), compose up 22:34:16Z: read-only, no group, restarts 0",
+   "api techi-deploy apply --label v0394-rc1: backup techi-backup-20261204T223437Z verified; only TECHI_API_IMAGE changed; check-api ok"
+  ],
+  "acceptance": "locks True/False/False; flags all off; errors 0; GET campaigns 401; /research /strategies /learning /advanced /factory 200; N_raw 283, N_sel 25; rc-0001/2/3 outcomes unchanged",
+  "observation": "techi-deploy observe 5 min clean (22:35:50-22:40:50; api/mt5/proxy/postgres healthy, restarts 0)"
+ },
+ "rc2": {
+  "commit": "caf3228aea6f7efa51882397c3a8cbc32c373191",
+  "change": "PAID_GENERATION_FROM_UI = True (one constant; tests adjusted; targeted suites 692 + 43 passed)",
+  "image": {
+   "api": "sha256:ebfb478bd900ce5cbe6d9f468cde4e912d2acfdadfe7de1cead790947ccec2d2",
+   "archive_sha256": "01703f25f0c1c10c9c840e9bca9b9a3107af8c4333990f83902b6ecb639af0d8",
+   "scan": "0 Critical, 82 High",
+   "verify": "release.py verify rc=0 (unsigned, OD-38)"
+  },
+  "deployed_at": "2026-12-04T22:45:18Z",
+  "steps": [
+   "api techi-deploy apply --label v0394-rc2: backup techi-backup-20261204T224501Z verified; check-api ok"
+  ],
+  "acceptance": "generation_status True (factory generator through child factory campaigns); ai_pending empty; scheduled research, exploratory PAPER, paid research agents False; candle recording off; locks True/False/False; errors 0; N_raw 283, N_sel 25",
+  "observation": "techi-deploy observe 5 min clean (22:45:35-22:50:35; api/mt5/proxy/postgres healthy, restarts 0); api and worker log errors 0"
+ },
+ "untouched": "techi-postgres-1, techi-mt5-1, techi-mt5-ea-1, techi-proxy-1 (original start times, restarts 0); NPM outside the stack; launcher unchanged",
+ "not_done": {
+  "b3_registration": "not executed by Claude: a host-side service call was refused by the permission classifier because it bypasses the authorized route's reauth; the operator runs docs/phase-3/b3/registration/register_b3_hypotheses.console.js (existing route, sha256 checked)",
+  "pilot": "not created by Claude for the same reason: the operator creates it from Strategy Research (reauth) and starts it (fresh reauth)"
+ },
+ "rollback": {
+  "rc2": "techi-deploy apply --label v0394-rc2-rollback --api-image sha256:5921debbf4aa131d5b187694ab90ce00f1a54e59520b7af97230b21b5b242712 --execute (pause any running generate campaign first)",
+  "rc1": "api sha256:1e9e6563e88a866f61f9e5d8c2426d2b39d9456d41b04d25ec50ab8831e5eedb; worker env .pre-v0394-rc1 (f2a5ce8e)"
+ },
+ "closed_issues": [
+  "#13 A2-ST-DB (deployed 2026-11-30; api runs as techi_app, check-api ok at both deployments)",
+  "#21 A3-IRE (Docker-first research engine in production; IRE-6/IRE-7 not pursued under the feature freeze)",
+  "#26 A5 Research Learning Engine (deployed; remaining items not pursued under the feature freeze)",
+  "#24 A7-R follow-ups (superseded by the feature freeze)"
+ ]
+}

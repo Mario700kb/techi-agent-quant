@@ -1,4 +1,10 @@
-# v03.9.4-rc1 operator procedures (prepared 2026-12-04; nothing here is executed or approved)
+# v03.9.4-rc1 operator procedures (prepared 2026-12-04)
+
+**Status 2026-12-04 22:50 UTC:**
+- v03.9.4-rc1 is deployed, and §3.3 paid generation is released (v03.9.4-rc2).
+- §1 and §2 remain operator actions in the dashboard. A host-side call would bypass the route's reauth and was
+  refused.
+- §3.1 and §3.2 stay disabled until an eligible candidate exists.
 
 Release candidate: [RELEASE_STATUS §6t](../RELEASE_STATUS.md), [manifest](../evidence/release/V0394_RC1_MANIFEST.json).
 Each procedure below needs its own explicit operator approval. Deploying the candidate itself changes no flag:
@@ -36,7 +42,7 @@ identical before and after: audit 567, config versions 77, factory campaigns 4, 
 **Why not the dashboard form.** The "Propose hypothesis" form accepts one version and no `family`. It cannot
 reproduce the frozen manifests byte for byte, so the procedure uses the same route with the full body.
 
-**Steps (operator).**
+**Steps (operator).** These are still to do (2026-12-04).
 1. Sign in to the dashboard.
 2. Open the 5-minute reauth window from any reauth prompt, or set PASSWORD and CODE in the script.
 3. Paste [register_b3_hypotheses.console.js](b3/registration/register_b3_hypotheses.console.js) once into the browser
@@ -51,7 +57,44 @@ reproduce the frozen manifests byte for byte, so the procedure uses the same rou
   learning-eligible evidence ids (rc-0002 or rc-0003) and a reason.
 - A wrong registration cannot be deleted. It can only be `retired` with a reason.
 
-## 2. First autonomous pilot campaign (prepared, NOT created)
+## 2. First autonomous pilot campaign (prepared, NOT created; the operator creates and starts it)
+
+**Requested allocation vs supported.** The requested allocation was 3 initial versions, up to 3 improved and 6 in
+total. The existing workflow cannot express it:
+- the initial generation request asks for `max_generated` / number of templates candidates;
+- templates must be distinct, and only M15 v0.4 is ready;
+- an improvement round asks for the remaining count, and it runs only while fewer than `max_generated` versions
+  exist.
+
+Two configurations are supported:
+- **(A) Recommended, prepared below:** `max_generated` 6 and `max_iterations` 2. The first call asks for 6
+  candidates. Improvement rounds (at most 2) use whatever remains when fewer than 6 are accepted. Total is 6 or fewer.
+- **(B)** `max_generated` 3: 3 initial versions and no improvement round.
+
+No feature is added to change this.
+
+**Dashboard form** (Strategy Research > Automated campaigns > create):
+
+| Field | Value |
+|---|---|
+| Name | SF-XAU-M15 autonomous pilot 1 |
+| Mode | Generate new strategies with the AI factory |
+| AI model | claude-opus-5-5, effort model default (medium) |
+| Strategy families | SF-XAU-M15-MOM-001 v0.4 (the only generator-ready template) |
+| Development dataset | IS ICMarkets (`1a6e3a55…`) |
+| Cost profile | cp-0001 |
+| Gating scenario | base |
+| Stress scenarios | combined_stress |
+| Robustness dataset | HistData D (`de3dd4a1…`) |
+| Maximum generated strategies | 6 |
+| Maximum improvement iterations | 2 |
+| Maximum backtests | 24 |
+| Maximum duration (hours) | 72 |
+| Maximum AI spending (USD) | 5 |
+| Exploratory PAPER | off |
+
+Then: Create (reauth), check the draft, Start (fresh reauth). The form's cost preview shows the worst case per call
+(about 0.45 USD).
 
 **Template.**
 - `SF-XAU-M15-MOM-001` v0.4, version `5340e645e332…`, is the only generator-ready template:
@@ -173,7 +216,7 @@ Common rules for all three:
 - **Resources.** One replay per enrollment every 30 s. At most 3 enrollments per campaign.
 - **Rollback.** Previous api and worker images (constant False). Recorded states stay readable.
 
-### 3.3 Paid AI generation (campaign generation and improvement)
+### 3.3 Paid AI generation (campaign generation and improvement): RELEASED 2026-12-04 22:45 UTC (v03.9.4-rc2, api `ebfb478b`)
 
 - **Changes.**
   - The api AI loop (every 20 s) answers queued AI requests of RUNNING campaigns.

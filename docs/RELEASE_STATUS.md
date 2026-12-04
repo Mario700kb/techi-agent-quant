@@ -13,9 +13,9 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.9.3-rc2** (2026-12-04 16:43 UTC): `1a593ec` / image `1e9e6563`, schema 0021; rc-0002 corrective (OD-43): timeframe resolution, documented IC Markets holiday closures, INCONCLUSIVE outcome semantics, linked recovery (8 jobs prepared by the operator, not started); worker `f2a5ce8e`, sandbox `b0a0c9e1`; N_raw 275, N_sel 21; rollback api `6194a23b` ([record](evidence/deploy/V0393_RC2_DEPLOYMENT.json)) | — |
+| Production | API **v03.9.4-rc2** (2026-12-04 22:45 UTC): `caf3228` / image `ebfb478b`, schema 0021; integrated consolidation (OD-44, OD-45 C1–C3, v03.9.4-rc1 deployed 22:35) + paid AI generation released for research campaigns (`PAID_GENERATION_FROM_UI` True); worker `28021e2b`, sandbox `b0a0c9e1`; N_raw 283, N_sel 25; FEATURE FREEZE / FINALIZATION MODE; rollback api `5921debb` (then `1e9e6563`) ([record](evidence/deploy/V0394_DEPLOYMENT.json)) | §6t–§6u |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | **v03.9.4-rc1** (`bfd093b`): integrated consolidation (OD-44, OD-45 C1–C3); api `5921debb`, worker `28021e2b`, sandbox `b0a0c9e1` unchanged; schema 0021; built, verified and loaded on techi-bot, **NOT deployed** | §6t |
+| Candidate | none (feature freeze) | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1108,7 +1108,7 @@ Read-only pre-deployment checks on production:
 - N_raw 275, N_sel 21;
 - on the IS dataset, the unsupported gaps go from 18 to 0 and M15 aggregation leaves 0 gaps.
 
-## 6t. Release candidate v03.9.4-rc1 (built 2026-12-04; NOT deployed: [release](evidence/release/V0394_RC1_MANIFEST.json), [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
+## 6t. Release v03.9.4-rc1 (built 2026-12-04; DEPLOYED 2026-12-04 22:35 UTC: [release](evidence/release/V0394_RC1_MANIFEST.json), [deployment](evidence/deploy/V0394_DEPLOYMENT.json), [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
 Integrated consolidation release:
 - development learning eligibility (OD-44);
@@ -1139,6 +1139,26 @@ Read-only pre-deployment checks on production (candidate api image, every write 
 
 Every flag stays off, and the locks are True/False/False.
 - Rollback: api `1e9e6563`, worker `f2a5ce8e`.
+
+## 6u. Release v03.9.4-rc2: paid AI generation released (DEPLOYED 2026-12-04 22:45 UTC: [deployment](evidence/deploy/V0394_DEPLOYMENT.json))
+
+This is the operator-approved activation in procedures §3.3. One constant changed:
+`factory/research_lab.py` `PAID_GENERATION_FROM_UI = True` (`caf3228`).
+- Image: api `ebfb478b…`, archive `01703f25…`, 0 Critical / 82 High, unsigned (OD-38).
+- Tests: the targeted suites passed, 692 + 43.
+
+What it enables: the api AI loop answers queued requests of RUNNING research campaigns through the factory
+generator. These stay unchanged:
+- reservations, the parent budget lock and the paid-call gates;
+- reauth for creating and starting a campaign;
+- the generator firewall.
+
+The laboratory routes never call a provider. Scheduled research, exploratory PAPER, paid research agents and candle
+recording stay off, and the locks are True/False/False.
+- Rollback: api `5921debb` (pause any running generate campaign first).
+
+Not executed by Claude: the B3 hypothesis registration and the pilot draft. A host-side service call bypasses the
+authorized route's reauth and was refused, so both remain operator actions in the dashboard (procedures §1–§2).
 
 ## 7. CI status
 
