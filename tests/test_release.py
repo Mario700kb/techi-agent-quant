@@ -240,18 +240,22 @@ def test_ci_builds_scans_and_verifies_but_never_publishes() -> None:
 
 
 class TestR5DReleaseGates:
-    """R5-D P2-3 / P3-4: signature and scan are required by default; the VM's platform."""
+    """R5-D P3-4: the scan is required by default; the VM's platform. Signing is optional (OD-38)."""
 
     def made(self, tmp_path: Path, *extra: str, scan: bool = True) -> Path:
         out = tmp_path / "out"
         assert build(out, *extra, scan=scan)[0] == 0
         return next(out.glob("*.manifest.json"))
 
-    def test_unsigned_is_refused_by_default(self, repo: Path, tmp_path: Path,
-                                            capsys: pytest.CaptureFixture[str]) -> None:  # fmt: skip
+    def test_unsigned_is_accepted_but_checksum_still_binds(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        """OD-38: no signature gate; a changed archive is still refused without one."""
         manifest = self.made(tmp_path)
+        assert release.main(["verify", "--manifest", str(manifest)]) == 0
+        archive = manifest.with_name(json.loads(manifest.read_text())["archive"])
+        archive.write_bytes(archive.read_bytes() + b"x")
         assert release.main(["verify", "--manifest", str(manifest)]) == 1
-        assert "signed manifest is required" in capsys.readouterr().err
 
     def test_the_scan_is_of_the_same_image_and_recorded(self, repo: Path, tmp_path: Path) -> None:
         manifest = json.loads(self.made(tmp_path).read_text())

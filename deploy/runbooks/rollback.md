@@ -19,7 +19,7 @@ names its commit, and `maq-api db current` in that image shows its head.
 cd /opt/techi
 ls releases/                                   # previous commits; keep the last 3
 python3 tools/release/release.py verify --manifest releases/<previous>/<name>.manifest.json \
-  --allowed-signers /etc/techi/release_signers --identity <operator> --load
+  --load   # signature optional (OD-38): add --allowed-signers FILE --identity NAME to check one
 # edit techi.env: TECHI_API_IMAGE=sha256:<previous image id>  (keep the old line commented)
 deploy/bin/techi-preflight --env-file techi.env --project-dir /opt/techi --compose
 systemctl restart techi

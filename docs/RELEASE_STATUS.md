@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence uploads enabled; per-provider compact since 16:06 UTC).
+Last updated 2026-12-04 (v03.9.0-rc3 DEPLOYED 10:03 UTC, schema 0021; release signing optional since OD-38).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -13,15 +13,15 @@ Last updated 2026-12-01 (v03.6.1-rc1 DEPLOYED 17:23 UTC, schema 0020, evidence u
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.8.0-rc2** (2026-12-02 16:35 UTC): `7a4b82c` / image `9134dac0`, schema 0021; A5 Research Learning Engine (OD-09/16/17/18/19) on v03.7.3; both terminals verified; rollback api `9f270340` ([record](evidence/deploy/V0380_RC2_DEPLOYMENT.json)) | §6l |
-| Candidate | **v03.9.0-rc3** (2026-12-04, `56849cf` / image `8336b1fb`): A6 span firewall (U refused, candidate V reserved), approved clock rule, third-party bars with modeled costs in the research engine, techi-strategy/2. Built, scanned and loaded on techi-bot only; **NOT signed, NOT deployed**. rc2 held and superseded | §6o |
+| Production | API **v03.9.0-rc3** (2026-12-04 10:03 UTC): `56849cf` / image `8336b1fb`, schema 0021; A6 span firewall, HistData D datasets (47) and OD-33 C cost profiles registered, techi-strategy/2 with the 6 B3 versions registered; rollback api `9134dac0` ([record](evidence/deploy/V0390_RC3_DEPLOYMENT.json)) | §6o |
+| Candidate | none | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
 | Hard deadline | Gateway D3 offset defect must be fixed before **2027-03-14**. OD-25 option A is approved for local implementation and synthetic tests | M-23, [OD-25](phase-3/DECISIONS.md#od-25) |
 | CI | **Blocked since 2026-11-21** (GitHub Actions billing). No run on any v03.4.x or v03.5.x line | doc 09 §6.1; M-24 |
 | Source custody | All release lines pushed to the private origin in A2a.1 Stage 3 (local = `origin/*`). **No tags.** The M-01 acceptance item "restore from the copy builds the same image digest" is NOT VERIFIED | Stage 3; `git tag` empty; M-01 |
-| Image signing | None. `release.py sign` exists, but no `.sig` file and no signer config; integrity relies on SHA256SUMS only (B-2 deferred) | doc 09 §6.2 |
+| Image signing | **Optional, never a deployment gate** (OD-38, permanent, 2026-12-04). `release.py verify` checks archive SHA-256, scan and platform; a signature only with `--allowed-signers` | OD-38 |
 
 ## 2. How a release is produced today (as practised)
 
@@ -1010,7 +1010,7 @@ includes the A6 span register (`xauusd-histdata-d` reserved D, embargo U, `xauus
 the fail-closed U refusal and the runner's eligibility checks. Verified before the hold: archive sha256, loaded image
 id, rollback image on the VM, schema 0021, last scheduled backup 2026-12-03 18:15 UTC.
 
-## 6o. Release candidate v03.9.0-rc3 (built 2026-12-04; NOT deployed, NOT signed)
+## 6o. Release v03.9.0-rc3 (built 2026-12-04; DEPLOYED 2026-12-04 10:03 UTC: [record](evidence/deploy/V0390_RC3_DEPLOYMENT.json))
 
 Record: [V0390_RC3_MANIFEST.json](evidence/release/V0390_RC3_MANIFEST.json). Bundle (not in Git):
 `~/TECHI-Dev/lab/release/v03.9.0-rc3/`. Supersedes rc2 (§6n, held: its job gate accepted unclassified windows).
@@ -1030,6 +1030,13 @@ Record: [V0390_RC3_MANIFEST.json](evidence/release/V0390_RC3_MANIFEST.json). Bun
 `python3 tools/release/release.py sign --manifest techi-api-56849cf2dc77-linux-amd64.manifest.json --key <operator release key>`.
 On the VM: `python3 tools/release/release.py verify --manifest ~/release/v03.9.0-rc3/techi-api-56849cf2dc77-linux-amd64.manifest.json
 --allowed-signers /etc/techi/release_signers --identity <operator> --load`. The private key is never requested, copied or logged.
+
+**Deployed 2026-12-04 10:03 UTC** on the operator's written approval naming the digest; unsigned under OD-38 (signing is
+no longer a gate). Integrity: `release.py verify` archive SHA-256 + scan OK; backup `techi-backup-20261204T100307Z`
+verified; api only; observation 10:04-10:09 clean (4 services healthy, 0 restarts, 0 errors); locks unchanged. Then:
+47 HistData D datasets (2018-01..2021-11) and cost profiles cp-0001 (Raw) / cp-0002 (Standard) registered, the 6 B3
+versions registered RESEARCH; candidate V stays reserved (validation_spans empty, no V partition read); N_raw 271.
+Open: research engine worker not installed in production (OD-09). Original plan, kept for the record:
 
 **Deployment (after a valid signature and explicit final approval):** API only, fresh verified backup first; PostgreSQL,
 MT5 terminals and NPM are not restarted; trading locks unchanged. **Rollback:** `techi-deploy apply --label

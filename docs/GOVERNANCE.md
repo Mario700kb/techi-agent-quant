@@ -121,8 +121,9 @@ excluded from any hold-out verdict (OD-06).
    image digest. This holds even though agents have host access (operator rule 2026-11-19 *(memory only)*; W8 §7
    "deploy needs approval"; A0 doc 21 "STOP"). Restarts, migrations and DB writes on production need the same.
 2. **Build from a clean clone of the named commit**, for `linux/amd64`, images by digest; Grype `--fail-on critical`
-   with no waiver for Critical; record the scan in the release manifest. Releases are unsigned while B-2 is deferred
-   *(memory only)*.
+   with no waiver for Critical; record the scan in the release manifest. Cryptographic signing is optional and never a deployment gate
+   (OD-38, permanent, 2026-12-04); the archive SHA-256, scan record, commit, image digest, backup, rollback image and
+   the approval in rule 1 stay mandatory.
 3. **Branch tips are not deployed commits.** Production is api 52ebfc2 / gateway f397d0b; `techi/v0350-release` and
    `techi/v0351-release` carry later commits that are not deployed (`docs/RELEASE_STATUS.md`).
 4. **Prefer tighten-only, migration-free releases** (A0 OD-10 recommends shipping v03.5.1 Part A 274f05c alone;

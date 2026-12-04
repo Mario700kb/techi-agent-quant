@@ -7,8 +7,7 @@ Python standard library only (it also runs on the VM host). Nothing is pushed an
                                             [--release VERSION] [--postgres-image REF] [--allow-dirty]
                                             [--scan-with GRYPE --grype-config FILE]
     python3 tools/release/release.py verify --manifest FILE [--load] [--expect-platform P]
-                                            --allowed-signers FILE --identity NAME
-                                            | --allow-unsigned   (CI round trip only)
+                                            [--allowed-signers FILE --identity NAME]  (optional)
                                             [--allow-unscanned]  (never for the VM)
     python3 tools/release/release.py sign   --manifest FILE --key ~/.ssh/KEY
 
@@ -26,8 +25,9 @@ image id) and refuses to write a manifest when a Critical finding remains after 
 waivers: the archive and the scanned image are the same image (R5-D P2-3).
 
 ``verify`` fails closed (exit 1) unless the archive's SHA-256 matches the manifest, the
-manifest carries a valid OpenSSH signature (``ssh-keygen -Y``, already on both machines; no new
-tool; required unless ``--allow-unsigned``), it records a passing scan of the same image id
+signature, when ``--allowed-signers`` is given, is a valid OpenSSH signature (``ssh-keygen -Y``;
+OPTIONAL since operator decision OD-38 of 2026-12-04: release signing is no longer a deployment gate,
+``--allow-unsigned`` is accepted and changes nothing), it records a passing scan of the same image id
 (unless ``--allow-unscanned``) and its platform is ``--expect-platform`` (default
 ``linux/amd64``, the VM). With ``--load`` it then loads the archive and checks that the
 loaded image id, architecture, user (10001:10001) and revision label match the manifest, and
@@ -238,9 +238,8 @@ def verify(args: argparse.Namespace) -> dict[str, Any]:
         if not args.identity:
             raise ReleaseError("--identity is required with --allowed-signers")
         verify_signature(manifest_path, Path(args.allowed_signers), args.identity)
-    elif not args.allow_unsigned:
-        raise ReleaseError("a signed manifest is required (--allowed-signers + --identity); "
-                           "--allow-unsigned exists for the CI round trip only")  # fmt: skip
+    # OD-38 (2026-12-04): without --allowed-signers the manifest is not signature-checked; the SHA-256,
+    # scan and platform checks below stay mandatory
     scan = manifest.get("scan")
     scanned = (isinstance(scan, dict) and scan.get("passed") is True
                and scan.get("image_id") == manifest["image_id"])  # fmt: skip
@@ -314,7 +313,11 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--load", action="store_true")
     v.add_argument("--allowed-signers")
     v.add_argument("--identity")
-    v.add_argument("--allow-unsigned", action="store_true", help="CI round trip only")
+    v.add_argument(
+        "--allow-unsigned",
+        action="store_true",
+        help="accepted for compatibility; signing is optional (OD-38)",
+    )
     v.add_argument("--allow-unscanned", action="store_true", help="never for the VM")
     v.add_argument("--expect-platform", default="linux/amd64")
     s = sub.add_parser("sign")

@@ -267,8 +267,8 @@ code reads, add it to the schema too.
 - Backup sets: `load_set` binds every listed file to the set's own stamp; retention counts
   verified sets only and never deletes invalid ones; plaintext only on tmpfs (or an explicit
   `--plaintext-on-disk-ok`); upload re-checks the age structure.
-- Release: `verify` needs a signature and a recorded passing Grype scan of the same image id
-  (`build --scan-with`); `--allow-unsigned` is for the CI round trip only.
+- Release: `verify` needs the archive SHA-256 and a recorded passing Grype scan of the same image id
+  (`build --scan-with`); a signature is optional and checked only with `--allowed-signers` (OD-38, 2026-12-04).
 - Engines use `hide_parameters=True`. `maq-api ready` never creates a SQLite file.
 - Repository text in R5 paths holds no globally routable IPv4 address (`test_public_ip_hygiene`).
 - POSIX-only test parts use `tests/markers.py` (`posix_only`, `posix_shell`); fakes run through

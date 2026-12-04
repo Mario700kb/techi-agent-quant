@@ -1,0 +1,30 @@
+{
+  "format": "techi-deployment/1",
+  "release": "v03.9.0-rc3",
+  "commit": "56849cf2dc77b85223390ab9e5b42c44e53f29a3",
+  "image": "sha256:8336b1fbd4bbe31fe7ed7098a99b11952f54f2d02017ef697f68da907a2994b2",
+  "manifest_sha256": "9ebbcdba7964cbec0d1c32ca4c8bfa08db547402ad0a3f0b55e48033f179a9b2",
+  "authorization": "operator, 2026-12-04 (digest sha256:8336b1fb…); OD-38: signing not required (permanent)",
+  "pre_checks": {
+    "integrity": "release.py verify (rc3 tool copied to ~/release/tools): archive 6d941caa… OK, scan grype 0.121.2 passed (0 Critical, 82 High) for the same image id, platform linux/amd64, signature: not used (OD-38)",
+    "rollback_image": "sha256:9134dac01b27… (v03.8.0-rc2) present",
+    "dry_run": "techi-deploy apply dry run: api only; postgres, proxy, mt5 untouched"
+  },
+  "window_utc": ["2026-12-04T10:03:00Z", "2026-12-04T10:03:50Z"],
+  "backup": "techi-backup-20261204T100307Z.manifest.json (verified by techi-deploy)",
+  "unchanged": "schema 0021 (no migration); env: only the API image changed (previous kept as techi.env.pre-v0390-rc3); postgres, proxy, both MT5 terminals and NPM not restarted; authentication and scheduler configuration preserved",
+  "observation": "techi-deploy observe 5 min 10:04-10:09: api, mt5, proxy, postgres healthy, 0 restarts: clean; 0 errors in the API log",
+  "acceptance": {
+    "ready": "maq-api ready: auth, database, schema 0021 at head",
+    "locks": "BROKER_WRITES_LOCKED True, MANUAL_DEMO_WRITES_ENABLED False, AUTO_DEMO_WRITES_ENABLED False",
+    "routes": "livez 200; research/factory API routes 401 without a session; dashboard pages /research, /research-data, /research/learning, /factory 200",
+    "span_register": "techi-span/1: xauusd-histdata-d reserved, xauusd-histdata-v-candidate reserved, validation_spans [], exclusion 2023-02-01..2023-08-02",
+    "datasets": "47 research_dataset versions published (HistData D 2018-01..2021-11, class D, clock techi-histdata-clock/1, sha256 equal to A6_DATASET_REGISTER_PLAN_2026-12-03.json), bytes in the evidence store; no V or embargo partition read or registered",
+    "cost_profiles": "cp-0001 OD-33 C modeled IC Raw DEMO (c495a655…), cp-0002 OD-33 C modeled IC Standard (be3b5adb…); commission 7 USD/lot round turn provisional; HistData spread never a cost",
+    "strategy_versions": "6 B3 versions registered RESEARCH (e51f3c25, 619133a2, c167db65, 58b184e5, 33d745c2, ca9e298e), ids equal to B3_WAVE1_INDEX.json; no hypothesis, experiment, job or backtest created",
+    "research": "N_raw 271 (270 factory + 1 research), unchanged; daily Sharpe variance 0.00934",
+    "registration_path": "datasets: host command maq-api research-data register --execute --operator; cost profiles and strategy versions: host-side service calls with the same validation (no web reauth), actor = the operator account"
+  },
+  "open": "research engine image and job worker are not installed in production (OD-09 capacity check + authorization); B3 files are not bundled in config/strategies of this image (registered from the frozen files)",
+  "rollback": "techi-deploy apply --label v0390-rc3-rollback --api-image sha256:9134dac01b27a5832e5fbdc866d327d45fe2a0d2d496a3c3c27837265f14b4a6 --execute (no schema change)"
+}

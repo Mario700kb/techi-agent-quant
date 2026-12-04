@@ -23,7 +23,7 @@ the MT5 gateway stays on Windows (ZeroTier, 3.3). Caddy is local/CI only.
 | `systemd/*` | unit and timer **templates** | not installed |
 | `runbooks/*` | deploy (dry run), rollback, disaster recovery, TOTP enrolment (host; BLOCKED) | — |
 | `host/docker-user-metadata.rules` | host rule template: containers cannot reach 169.254.169.254 | not applied |
-| `../tools/release/release.py` | build (+ scan) / sign / verify release archives | build refuses a dirty tree; verify needs signature + scan |
+| `../tools/release/release.py` | build (+ scan) / sign / verify release archives | build refuses a dirty tree; verify needs SHA-256 + scan (signature optional, OD-38) |
 
 The host tools use the system `python3` and the Python standard library only (no new host
 package). `age` (backup encryption) and an S3 client are **not approved yet** (D-06): the tools
@@ -69,17 +69,16 @@ releases become frequent. Not chosen here: OD-10 stays open.
 # CI or workstation (never the VM): build from a clean commit, scan THAT image, sign.
 python3 tools/release/release.py build --out dist/ --platform linux/amd64 \
   --scan-with <verified grype> --grype-config <reviewed waivers as grype config>
-python3 tools/release/release.py sign --manifest dist/<name>.manifest.json --key ~/.ssh/<release key>
-# VM: verify (checksum + signature), load, check the loaded image against the manifest.
-python3 tools/release/release.py verify --manifest <name>.manifest.json \
-  --allowed-signers /etc/techi/release_signers --identity <operator> --load
+# optional (OD-38): python3 tools/release/release.py sign --manifest dist/<name>.manifest.json --key ~/.ssh/<release key>
+# VM: verify (checksum + scan; signature only when --allowed-signers/--identity are given), load, check the image.
+python3 tools/release/release.py verify --manifest <name>.manifest.json --load
 # -> prints image_reference: sha256:<image id>  => TECHI_API_IMAGE in techi.env
 ```
 
 The Security job `release-artifact` runs build → Grype scan of that image → remove → load →
 verify on every push (never published, unsigned because CI holds no release key). `verify`
-on the VM requires a valid signature, a recorded passing scan of the same image id and
-`linux/amd64` (R5-D P2-3, P3-4); there is no unsigned or unscanned path for the VM.
+on the VM requires the archive SHA-256, a recorded passing scan of the same image id and `linux/amd64` (R5-D P2-3,
+P3-4); there is no unscanned path for the VM. Signing is optional since OD-38 (2026-12-04).
 
 ## 4. Start order
 

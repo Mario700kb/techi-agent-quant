@@ -16,6 +16,19 @@
   - REAL locked;
   - autonomous DEMO locked.
 
+## 0. Post-release backlog (v03.9.0-rc3, 2026-12-04; non-blocking)
+
+- **Research engine in production:** the research-engine image and job worker are not installed; jobs can be listed
+  but nothing executes them. Needs the OD-09 capacity check and an operator authorization.
+- **B3 specification files:** registered from the frozen files (version ids equal); bundle them in
+  `config/strategies/` with the next API image so the dashboard lists them as bundled files.
+- **Host registration commands:** cost profiles and strategy versions have no host CLI (web route needs reauth);
+  rc3 registrations used host-side service calls. A `maq-api research-costs register` style command would make this
+  auditable through the CLI.
+- **CLAUDE.md:** stale "research engine runner stays format 1" note under A6 (runner accepts techi-thirdparty-bars/1
+  since `56849cf`).
+- **Gold Bot N1:** mandatory safety correction before autonomous DEMO (see GOLD_BOT_PENDING.md).
+
 ## 1. How to read this
 
 Each phase in §3 lists:

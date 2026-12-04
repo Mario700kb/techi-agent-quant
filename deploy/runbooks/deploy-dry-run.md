@@ -29,7 +29,7 @@ docker compose --env-file techi.env -f compose.yaml -f compose.linode.yaml confi
 
 ```bash
 python3 tools/release/release.py verify --manifest releases/<commit>/<name>.manifest.json \
-  --allowed-signers /etc/techi/release_signers --identity <operator> --load
+  --load   # signature optional (OD-38): add --allowed-signers FILE --identity NAME to check one
 # put the printed sha256:<image id> into TECHI_API_IMAGE; repeat for the backup image
 ```
 

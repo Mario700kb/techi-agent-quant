@@ -1148,6 +1148,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-35 | P2 | Home dashboard access path | — | OPEN |
 | OD-36 | P2 | Passkey (WebAuthn) sign-in on quant.techi.com.al | — | **APPROVED A 2026-11-30**; implemented on development; deployment needs separate approval |
 | OD-37 | P1 | Multi-terminal decisions D-1..D-8 | OD-22, M-09 | **DECIDED 2026-12-02** (development scope); D-1 completed; production 0021 and the second terminal install need separate approvals |
+| OD-38 | P1 | Mandatory cryptographic release signing | B-2 | **DECIDED 2026-12-04 (permanent)**: signing is NOT a deployment gate for TECHI Quant or TECHI Gold Bot; `release.py sign` stays optional |
 
 Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
 granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS.
@@ -1698,6 +1699,19 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
     showed a client-sent `X-Real-IP` as the client address (not effective). The operator then **accepted the residual
     risk for the A7 RC7 release** (deferred, not resolved; non-blocking for RC7; AQ #17 open). Next step: the
     location-based correction above.
+
+### OD-38 · [P1] Mandatory cryptographic release signing (2026-12-04)
+
+- **Status: DECIDED 2026-12-04, permanent operator decision (not a one-time exception).** Cryptographic release signing
+  is no longer a mandatory deployment requirement for TECHI Quant and TECHI Gold Bot.
+- **Effect:** `release.py verify` no longer refuses an unsigned manifest; with `--allowed-signers` + `--identity` it still
+  verifies the OpenSSH signature (optional capability kept). No signing key is created and no release signer is
+  configured by agents.
+- **Kept, unchanged:** SHA-256 of the archive against the manifest, the recorded passing scan of the same image id,
+  the platform check, commit traceability (clean clone, `dirty: false`), the immutable image digest, the fresh verified
+  backup, the rollback image, and the explicit written operator approval naming release, commit and image digest
+  (GOVERNANCE §4.1). No other security control changes (EA protocol HMAC manifests, auth, locks are unrelated).
+- **First use:** v03.9.0-rc3 deployment 2026-12-04 (`RELEASE_STATUS.md` §6o).
 
 ### OD-37 · [P1] Multi-terminal decisions D-1..D-8 (2026-12-02)
 
