@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC: automated strategy lifecycle; N_raw 271, N_sel 19).
+Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.9.3-rc2 corrective BUILT, not deployed; N_raw 275, N_sel 21).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -15,7 +15,7 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC: automated strategy life
 |---|---|---|
 | Production | API **v03.9.3-rc1** (2026-12-04 14:20 UTC): `57d790d` / image `6194a23b`, schema 0021; automated campaigns, G2 in the research engine, learning loop, exploratory PAPER adapter (unreleased); worker `8b510532`, sandbox `288c03e1`; robustness dataset `ds-de3dd4a1e426080f`; B3 wave 1 preset ready (not started); rollback api `89ee6743` ([record](evidence/deploy/V0393_RC1_DEPLOYMENT.json)) | — |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | none | — |
+| Candidate | **v03.9.3-rc2** (`1a593ec`, built 2026-12-04, NOT deployed): rc-0002 corrective (OD-43). api `1e9e6563`, sandbox `b0a0c9e1`, worker `f2a5ce8e`; loaded on techi-bot ([record](evidence/release/V0393_RC2_MANIFEST.json)) | operator deployment approval |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1083,6 +1083,30 @@ v0390-rc3-rollback --api-image sha256:9134dac01b27a5832e5fbdc866d327d45fe2a0d2d4
 | Deployment plan | launcher config image -> sandbox `0fd6578c…` (restart launcher); worker env -> worker `7366bee4…` / sandbox `0fd6578c…` (recreate worker); `techi-deploy apply --label v0392-rc1 --api-image sha256:89ee6743… --execute` (fresh verified backup, api only); 5-minute observation; synthetic acceptance (N_raw unchanged) |
 | Rollback | api `c9c1f2e1` (v03.9.1-rc1); launcher/worker back to `ef8ffab5` / `2de6d754` |
 | Result | digests verified; backup `20261204T130527Z` before any change and `20261204T130645Z` by techi-deploy; queue idle; launcher, worker, api updated; synthetic acceptance PASS (no count change); N_raw 271 / N_sel 19 / DSR 0.95; history digests unchanged; locks unchanged; observation clean |
+
+## 6s. Release candidate v03.9.3-rc2 (built 2026-12-04; NOT deployed: [release](evidence/release/V0393_RC2_MANIFEST.json))
+
+Corrective for B3 campaign rc-0002 (OD-43; [root cause](phase-3/B3_RC0002_ROOT_CAUSE.md)):
+- timeframe resolution in the planner and the engine;
+- documented IC Markets holiday closures ([evidence](evidence/b3/HOLIDAY_CLOSURES_ICMARKETS_2024_2025.json));
+- INCONCLUSIVE outcome semantics;
+- linked recovery of the 8 failed jobs.
+
+Images (unsigned, OD-38; 0 Critical / 82 High each):
+
+| Image | Digest | Archive SHA-256 |
+|---|---|---|
+| api | `1e9e6563…` | `7133d0a6…` |
+| sandbox | `b0a0c9e1…` | `2b41a3d2…` |
+| worker | `f2a5ce8e…` | `f7086d8c…` |
+
+Schema 0021 is unchanged. Tests: Python 3401 passed; dashboard 336 passed.
+
+Read-only pre-deployment checks on production:
+- rc-0002 reads INCONCLUSIVE, and the recorded outcome is unchanged;
+- the recovery plan is exactly the 8 failed specs as attempt 2;
+- N_raw 275, N_sel 21;
+- on the IS dataset, the unsupported gaps go from 18 to 0 and M15 aggregation leaves 0 gaps.
 
 ## 7. CI status
 

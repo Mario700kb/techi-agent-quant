@@ -1,0 +1,86 @@
+{
+ "format": "techi-release-record/1",
+ "release": "v03.9.3-rc2",
+ "commit": "1a593ec880cf3a3828086de2b6b5e90d2d556743",
+ "status": "BUILT, verified and loaded on techi-bot (unsigned, OD-38), NOT deployed",
+ "api": {
+  "manifest": {
+   "archive": "techi-api-1a593ec880cf-linux-amd64.tar",
+   "archive_bytes": 106083840,
+   "archive_sha256": "7133d0a68ecbf8d97c3d8e4d00e9fc51e15a75f96777060bee647931c10a0c43",
+   "base_images": {
+    "NODE_IMAGE": "node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9",
+    "PYTHON_IMAGE": "python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50",
+    "UV_IMAGE": "ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490"
+   },
+   "branch": "HEAD",
+   "built_at": "2026-12-04T16:30:15Z",
+   "commit": "1a593ec880cf3a3828086de2b6b5e90d2d556743",
+   "dirty": false,
+   "format": "techi-release/1",
+   "image": "api",
+   "image_id": "sha256:1e9e6563e88a866f61f9e5d8c2426d2b39d9456d41b04d25ec50ab8831e5eedb",
+   "platform": "linux/amd64",
+   "release": "v03.9.3-rc2",
+   "repository": "techi-api",
+   "scan": {
+    "critical": 0,
+    "high": 82,
+    "image_id": "sha256:1e9e6563e88a866f61f9e5d8c2426d2b39d9456d41b04d25ec50ab8831e5eedb",
+    "passed": true,
+    "tool": "grype",
+    "version": "Version:             0.121.2"
+   },
+   "tag": "techi-api:1a593ec880cf",
+   "tools": {
+    "buildx": "github.com/docker/buildx v0.35.0-desktop.2 b554ce1decd8b509893b1e7c6227eabfb923d094",
+    "docker": "29.6.2"
+   },
+   "user": "10001:10001"
+  }
+ },
+ "research_images": {
+  "sandbox": {
+   "loaded_id_techi_bot": "sha256:b0a0c9e1e55337bca2a0460295986d9f62839f9cdc304d31399c4c877eb10e1d",
+   "archive_sha256": "2b41a3d2a39125e81c2a3889bd6dd9f077e0be779cd07229fe4c0d45f40a53dd",
+   "scan": "0 Critical, 82 High"
+  },
+  "worker": {
+   "loaded_id_techi_bot": "sha256:f2a5ce8ef2403177b80a2683c6de6e01fc161329b6819a1e7f23774d2316fd60",
+   "archive_sha256": "f7086d8c158f937a8b3016f80ec72690dfe6a9751e0d5973dd8f7240078e4cb8",
+   "scan": "0 Critical, 82 High",
+   "build_arg": "UV_EXTRAS=--extra postgres"
+  }
+ },
+ "scope": [
+  "OD-43: timeframe resolution techi-timeframe-resolution/1 (planner + engine)",
+  "documented IC Markets holiday closures techi-xau-holiday-closures/1 (sha256 aeb1df904120f7753c72be0411cb7044d5c69cf1b8c20092532bb98c3734c7e2)",
+  "campaign outcome semantics (INCONCLUSIVE, evaluation state, technical failures)",
+  "linked recovery campaign (job attempt N), POST /research/campaigns/{key}/recovery",
+  "planner 2 warm-up",
+  "learning_context Tier-G projection"
+ ],
+ "schema": "0021 unchanged (no migration)",
+ "tests": "full Python suite 3401 passed / 100 skipped; rc2 regression 29 passed; dashboard 336 passed (35 files); typecheck clean",
+ "pre_deployment_verification_read_only": {
+  "api_one_off": "api 1e9e6563 one-off container, SET TRANSACTION READ ONLY, rolled back",
+  "rc0002_view": "INCONCLUSIVE (recorded NO_QUALIFIED_CANDIDATE, unchanged), completed_with_technical_errors, 8 technical failures (4 timeframe_mismatch H5/H5-V1, 4 gap_open_position H1/H1-V1), recoverable 8",
+  "recovery_body": "strategies H5-VEX, H5-VEX-V1, H1-TSM, H1-TSM-V1; attempt 2; 8 failed specs = the rc-0002 failed job rows; experiment x-0002; planner 1 (rc-0002 windows); max_backtests 16; plan 8 jobs, no problem",
+  "trial_view": {
+   "n_raw": 275,
+   "n_sel": 21
+  },
+  "sandbox_is_dataset": "sandbox b0a0c9e1, network none, bar times/OHLC only (no strategy run): unsupported gaps 18 (CME rule) -> 0 (documented closures); M15 aggregation 41103 bars from 123312 M5, 2 incomplete buckets dropped, 0 unsupported gaps"
+ },
+ "deployment_plan": [
+  "backups (DB + research store index), queue idle",
+  "launcher config: approved sandbox image -> b0a0c9e1",
+  "worker image -> f2a5ce8e (compose.research-worker.yaml env)",
+  "api -> 1e9e6563 via techi-deploy apply (backup verified)",
+  "5-minute observation; operator prepares the rc-0002 recovery from the dashboard and starts it"
+ ],
+ "rollback": {
+  "api": "techi-deploy apply --api-image sha256:6194a23b0779eeeb51e604daa8190cd0c6575db01e6be1ad2038bc2553a9ff5b",
+  "research": "launcher image back to 288c03e1..., worker back to 8b510532..."
+ }
+}
