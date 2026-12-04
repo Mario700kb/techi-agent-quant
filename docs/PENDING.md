@@ -18,8 +18,12 @@
 
 ## 0. Post-release backlog (v03.9.0-rc3, 2026-12-04; non-blocking)
 
-- **Research engine in production:** the research-engine image and job worker are not installed; jobs can be listed
-  but nothing executes them. Needs the OD-09 capacity check and an operator authorization.
+- **Research engine in production:** DONE 2026-12-04 (worker running, RELEASE_STATUS §6p).
+- **Standard cost profile:** `research_engine/runner.py` refuses a modeled zero commission (OD-33 rule) while
+  `services/research_costs.py` accepts it for a Standard account (OD-33 C). Align the runner (Standard only) in the
+  next research-engine build; until then cp-0002 is not staged.
+- **Dashboard input lists:** set `MAQ_RESEARCH_STORE_DIR` and mount `/srv/techi/research-store` read-only in the api
+  with the next api deployment; until then Research > Backtests takes sha256 values.
 - **B3 specification files:** registered from the frozen files (version ids equal); bundle them in
   `config/strategies/` with the next API image so the dashboard lists them as bundled files.
 - **Host registration commands:** cost profiles and strategy versions have no host CLI (web route needs reauth);

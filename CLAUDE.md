@@ -696,7 +696,8 @@ code reads, add it to the schema too.
   missing data are `unavailable`, never estimated; lessons are observations; Tier-G needs D + eligible + reproduced.
 - OD-09: `research_engine/validator.py` + `compose.research-validator.yaml` (network none, read-only, no secrets, no
   Docker socket, limits, write-once results); `services.research_validations` binds a result to its evidence's
-  manifest. Production install needs a capacity check and authorization.
+  manifest. Production: the research WORKER runs on techi-bot since 2026-12-04 (`compose.research-worker.yaml`,
+  `deploy/research-worker/`: control plane as techi_app, sandbox network none, 2 CPU / 3 GiB / 64 pids / 900 s).
 - `research.agents`: `PAID_RESEARCH_AGENTS_RELEASED: Final = False` (never flip without approval); estimates only;
   answers must cite payload paths; post-mortem outputs quarantined. Tests use fakes; `/research/agents/run` is 403.
 - Hypotheses (`services.research_hypotheses`) and the dossier (`GET /research/strategies/{version}`) never promote:

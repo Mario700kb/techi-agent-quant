@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-12-04 (v03.9.0-rc3 DEPLOYED 10:03 UTC, schema 0021; release signing optional since OD-38).
+Last updated 2026-12-04 (v03.9.0-rc3 DEPLOYED 10:03 UTC, schema 0021; release signing optional since OD-38; research worker running since 10:40 UTC).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -14,6 +14,7 @@ Last updated 2026-12-04 (v03.9.0-rc3 DEPLOYED 10:03 UTC, schema 0021; release si
 | Item | State | Evidence |
 |---|---|---|
 | Production | API **v03.9.0-rc3** (2026-12-04 10:03 UTC): `56849cf` / image `8336b1fb`, schema 0021; A6 span firewall, HistData D datasets (47) and OD-33 C cost profiles registered, techi-strategy/2 with the 6 B3 versions registered; rollback api `9134dac0` ([record](evidence/deploy/V0390_RC3_DEPLOYMENT.json)) | §6o |
+| Research worker | **running** since 2026-12-04 10:40 UTC (OD-09): compose project `techi-research`, worker `3597465…` (97355f8), sandbox `af6ff35a…` (56849cf), concurrency 1; synthetic smoke job PASS ([record](evidence/deploy/OD09_RESEARCH_WORKER_DEPLOYMENT.json)) | §6p |
 | Candidate | none | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
@@ -1042,6 +1043,18 @@ Open: research engine worker not installed in production (OD-09). Original plan,
 MT5 terminals and NPM are not restarted; trading locks unchanged. **Rollback:** `techi-deploy apply --label
 v0390-rc3-rollback --api-image sha256:9134dac01b27a5832e5fbdc866d327d45fe2a0d2d496a3c3c27837265f14b4a6 --execute`
 (v03.8.0-rc2), no schema change.
+
+## 6p. Production research worker (OD-09, installed 2026-12-04 10:40 UTC: [record](evidence/deploy/OD09_RESEARCH_WORKER_DEPLOYMENT.json))
+
+| Item | Value |
+|---|---|
+| Authorization | operator 2026-12-04 (OD-09 production installation; capacity checked live: 8 vCPU, 12 GB RAM and 24 GB disk free) |
+| Images | sandbox `sha256:af6ff35a3a8d…` (clean clone `56849cf`, no DB driver; archive `b975a51d…`); worker `sha256:3597465422b6…` (clean clone `97355f8`, `UV_EXTRAS=--extra postgres`; archive `8e777ca6…`); Grype 0 Critical / 82 High each |
+| Layout | separate Compose project `techi-research` (`/opt/techi/compose.research-worker.yaml`, `/etc/techi/research-worker.env`); main stack untouched, no api restart |
+| Isolation | worker: 10001 + docker group, read-only, cap_drop ALL, internal backend network, `techi_app` secret only, store read-only; sandbox: network none, read-only, cap_drop ALL, no socket / credential / database, 2 CPU, 3 GiB (no swap), 64 pids, 900 s wall + CPU |
+| Store | 29 strategy versions, 47 class-D datasets, 10 Raw cost documents (cp-0001 base + 9 stresses) |
+| Smoke | synthetic M5 job `019c744f…` (B3-H1 c167db65, D window 2019-02-11..16): leased, sandbox exit 0 in 2.8 s, evidence `f59aa0dd…` imported (synthetic, not learning-eligible), shown by `/research/jobs`; N_raw 271 unchanged; SIGKILL recovery 12 s |
+| Open | cp-0002 Standard refused by the runner (modeled zero commission); dashboard lists need `MAQ_RESEARCH_STORE_DIR` in the api (api recreate) |
 
 ## 7. CI status
 

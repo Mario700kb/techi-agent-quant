@@ -1119,7 +1119,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-06 | P0 | Canonical hold-out boundary | — | **APPROVED A 2026-11-30** (implementation pending) |
 | OD-07 | P0 | Hold-out custody and budget | OD-06 | OPEN |
 | OD-08 | P1 | Role of the hold-out | OD-06 | **DECIDED 2026-12-03** (B: pre-registered confirmation + forward PAPER; qualification gates G1–G5 are not bypassed) |
-| OD-09 | P1 | Host of the research engine and hold-out evaluator | OD-07 | **DECIDED 2026-12-02** (direction: Docker validator on techi-bot; dev only; production install needs a capacity check + authorization; hold-out evaluator NOT covered) |
+| OD-09 | P1 | Host of the research engine and hold-out evaluator | OD-07 | **DECIDED 2026-12-02**; **production Research Worker AUTHORIZED and INSTALLED 2026-12-04** on techi-bot (Docker; capacity checked); hold-out evaluator NOT covered |
 | OD-10 | P1 | How v03.5.1 ships (split Part A / Part B) | — | OPEN |
 | OD-11 | P1 | Single-operator approval policy (OD-P1 / OD-P4) | — | OPEN |
 | OD-12 | P1 | 0.25 % default for AI-signal PAPER | OD-10 | OPEN |
@@ -1311,6 +1311,12 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Sources:** A0 `19_OPERATOR_DECISION_REGISTER.md`, `operator_decisions.json` (A2-D2, A1-D02, D-A4-08, D-A8-01).
 - **Decision (operator, 2026-12-02):** a Docker-based validator on techi-bot (`research_engine/validator.py`, `compose.research-validator.yaml`): independent container and limits, no broker credential, no Docker socket, no production service, no hold-out, read-only inputs, results written once. Prepared and tested in development only; production installation needs a separate capacity check and authorization. Native Windows MT5 testing stays a manual fallback. The one-shot hold-out evaluator is NOT part of this decision.
 - **Status: DECIDED 2026-12-02** (operator direction for A5; see the decision line above).
+- **Production Research Worker (operator authorization 2026-12-04):** installed on techi-bot as the separate Compose
+  project `techi-research` after a live capacity check (8 vCPU, 12 GB RAM and 24 GB disk free). Control plane as
+  `techi_app` on the internal backend network; execution sandbox network none, no socket, no credential, 2 CPU /
+  3 GiB / 64 pids / 900 s, concurrency 1, automatic restart. Synthetic smoke job passed; N_raw unchanged
+  (`deploy/research-worker/README.md`, `docs/evidence/deploy/OD09_RESEARCH_WORKER_DEPLOYMENT.json`). The hold-out
+  evaluator stays out of scope.
 
 <a id="od-10"></a>
 ### OD-10 · [P1] How does v03.5.1 ship?

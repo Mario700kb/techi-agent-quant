@@ -1,0 +1,26 @@
+{
+  "format": "techi-deployment/1",
+  "component": "research worker (OD-09)",
+  "authorization": "operator, 2026-12-04: OD-09 production Research Worker installation on techi-bot using Docker",
+  "commit": "97355f8 (deployment files; packages/ and research_engine/ identical to 56849cf)",
+  "images": {
+    "sandbox": {"id": "sha256:af6ff35a3a8de433c7d9b48c52c388f8942141a7dc43fe6ffdbfab2ca9ca4634", "tag": "techi-research-engine:56849cf2dc77", "source": "clean clone 56849cf2dc77b85223390ab9e5b42c44e53f29a3, linux/amd64, no database driver", "archive_sha256": "b975a51db9386be5c694c592cb53c109be5ad7a64afaa49511f80e96bbbccb0e", "scan": "grype 0.121.2 on the archive: 0 Critical, 82 High (no waiver)"},
+    "worker": {"id": "sha256:3597465422b699608c513bc6c1c95a45cc0f0cc3c2832c7990b947bdd086c8f7", "tag": "techi-research-worker:97355f8", "source": "clean clone 97355f8, UV_EXTRAS=--extra postgres", "archive_sha256": "8e777ca665e2f73242532e16e88f9d656cac6ca5eaf9527d1b8296456147c2e4", "scan": "grype 0.121.2 on the archive: 0 Critical, 82 High (no waiver)"}
+  },
+  "capacity_preflight": "8 vCPU, 15.6 GB RAM (12 GB available), 24 GB free disk; production containers 1.7 GB RAM in use, load 0.4-0.7; budget added: worker 0.5 CPU / 512 MiB + sandbox 2 CPU / 3 GiB",
+  "installed": "compose project techi-research (/opt/techi/compose.research-worker.yaml, /etc/techi/research-worker.env), /opt/techi/deploy/research-worker/, /srv/techi/research-{store,work,outbox}; started 2026-12-04T10:40:55Z",
+  "isolation": {
+    "worker": "user 10001 + docker group 983, read-only root, cap_drop ALL, no-new-privileges, 0.5 CPU / 512 MiB / 128 pids, network techi_backend (internal) only, secret techi_db_app_password only, store read-only, evidence store subpath research-evidence only, restart unless-stopped",
+    "sandbox": "--network none --read-only --cap-drop ALL --security-opt no-new-privileges --cpus 2 --memory 3072m --memory-swap 3072m --pids-limit 64 --ulimit cpu=900:900 --user 10001:10001, tmpfs /tmp, inputs read-only, one output dir, 900 s wall kill; no socket, credential or database"
+  },
+  "store": "29 strategy versions, 47 class-D HistData datasets (2018-01..2021-11), 10 techi-research-costs/2 (cp-0001 base + 9 stress scenarios); cp-0002 refused by the runner (modeled zero commission)",
+  "smoke_test": {
+    "job": "019c744f77d245d49d9f2596a36f625f (spec 02bdd4a3ba34), SF-XAU-B3-H1-TSM c167db65, synthetic M5 dataset bc0f9081 (source=synthetic, window 2019-02-11..02-16 in the D span), cost efdba0a9 (cp-0001 base)",
+    "result": "queued 10:42 -> leased 10:42:25 -> sandbox af6ff35a exit 0 in 2.8 s -> succeeded (result 295ef7ec) -> evidence f59aa0dd imported (docker_engine, 3 trades, engineering PASS, financial negative, learning_eligible false, promotion_eligible false); listed by GET /research/jobs with its evidence id",
+    "n_raw": "271 before and after",
+    "restart": "SIGKILL of the worker process from the host: restarted automatically (RestartCount 1) and serving within 12 s",
+    "cleanup": "synthetic dataset removed from the store after the run (its evidence stays sealed)"
+  },
+  "production_impact": "api, postgres, mt5, mt5-ea, proxy: healthy, 0 restarts, 0 API errors; nothing in the main stack restarted; locks True/False/False",
+  "open": ["cp-0002 Standard not runnable (runner refuses a modeled zero commission while the cost register accepts it for Standard)", "dashboard input lists need MAQ_RESEARCH_STORE_DIR + a read-only store mount in the api (an api recreate); until then the dashboard takes sha256 values"]
+}

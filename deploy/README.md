@@ -23,6 +23,7 @@ the MT5 gateway stays on Windows (ZeroTier, 3.3). Caddy is local/CI only.
 | `systemd/*` | unit and timer **templates** | not installed |
 | `runbooks/*` | deploy (dry run), rollback, disaster recovery, TOTP enrolment (host; BLOCKED) | — |
 | `host/docker-user-metadata.rules` | host rule template: containers cannot reach 169.254.169.254 | not applied |
+| `research-worker/*` + `../compose.research-worker.yaml` | OD-09 production research worker (separate project `techi-research`): control-plane loop, input staging, sandbox limits; see `research-worker/README.md` | running on techi-bot since 2026-12-04 |
 | `../tools/release/release.py` | build (+ scan) / sign / verify release archives | build refuses a dirty tree; verify needs SHA-256 + scan (signature optional, OD-38) |
 
 The host tools use the system `python3` and the Python standard library only (no new host

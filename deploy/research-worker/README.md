@@ -1,0 +1,52 @@
+# Production research worker (OD-09, installed 2026-12-04)
+
+Runs queued research backtests on techi-bot, one at a time. A separate Compose project (`techi-research`):
+starting, stopping or updating it never touches the main stack (api, postgres, proxy, mt5, NPM).
+
+| Part | What it is |
+|---|---|
+| `compose.research-worker.yaml` | the control plane `research-worker`: image `TECHI_RESEARCH_WORKER_IMAGE` (research-engine build with `UV_EXTRAS=--extra postgres`), `restart: unless-stopped`, user 10001 + docker group, read-only root, all capabilities dropped, 0.5 CPU / 512 MiB / 128 pids, network `techi_backend` only, DB role `techi_app` from its secret file |
+| `research_worker.py` | the loop: `jobs.lease` (concurrency 1) → `broker.execute` in the sandbox → `jobs.complete` / `jobs.fail` → seal + import the evidence into the API store |
+| sandbox (per job) | image `TECHI_RESEARCH_ENGINE_IMAGE` (no database driver): `--network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 10001:10001`, no Docker socket, no credential, inputs read-only, one output dir; limits `limits.json` (2 CPU, 3 GiB, no swap, 64 pids, 900 s wall, 900 s CPU; killed on expiry) |
+| `stage_inputs.py` | fills `/srv/techi/research-store` from registered records only (strategy versions, class-D datasets with matching sha256, `techi-research-costs/2` per published cost profile and scenario); idempotent, never overwrites; writes `index.json` |
+| `/etc/techi/research-worker.env` | the two image ids, the docker group id, the worker name |
+
+Host folders (owner 10001, 0750): `/srv/techi/research-store` (read-only in the worker), `/srv/techi/research-work`
+(per-job staging, bound at the same path because the host daemon resolves the sandbox mounts),
+`/srv/techi/research-outbox` (a bundle stays here only if its import was refused). Evidence lands in the API's
+existing store (`research-evidence` subpath of the `techi_api_state` volume).
+
+## Operate
+
+```sh
+P="docker compose -p techi-research --env-file /etc/techi/research-worker.env -f /opt/techi/compose.research-worker.yaml"
+sudo $P ps            # status
+sudo $P logs -f       # leased / succeeded / failed / evidence lines
+sudo $P restart       # or: stop / up -d
+```
+
+After registering a new strategy version, dataset or cost profile, stage it (same image, store writable):
+
+```sh
+. /etc/techi/research-worker.env
+sudo docker run --rm --user 10001:10001 --network techi_backend --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --memory 1g --cpus 1 --tmpfs /tmp:size=64m --entrypoint python -e PYTHONPATH=/app \
+  -e TECHI_WORKER_DATABASE_URL=postgresql+psycopg://techi_app@postgres:5432/techi \
+  -e TECHI_WORKER_DB_PASSWORD_FILE=/run/secrets/db -v /etc/techi/secrets/techi_db_app_password:/run/secrets/db:ro \
+  -v /opt/techi/deploy/research-worker:/opt/research-worker:ro -v /srv/techi/research-store:/store \
+  -v /srv/techi/research-acquisition:/acq:ro "$TECHI_RESEARCH_WORKER_IMAGE" \
+  /opt/research-worker/stage_inputs.py --store /store --acquisition /acq
+```
+
+## Behaviour to know
+
+- **Recovery:** the container restarts by itself after a crash. A job that was running when the worker died keeps its
+  lease for 30 minutes, then the worker leases it again (attempt 2).
+- **N_raw:** evidence of a non-synthetic dataset is an accepted research trial and counts in N_raw (OD-17). A
+  dataset whose header says `source=synthetic` is imported as synthetic: never learning-eligible, never counted.
+- **Firewall:** `jobs.submit` refuses U, V and H windows for development; the runner re-checks the hold-out, the span
+  register, warm-up and derived data inside the sandbox. The store holds class-D datasets only.
+- **Cost profiles:** `cp-0002` (Standard, modeled commission 0) is refused by the runner's OD-33 rule
+  ("a modeled commission is never zero"); only `cp-0001` (Raw) is staged (backlog: `docs/PENDING.md` §0).
+- **Dashboard:** the API does not mount this store (`MAQ_RESEARCH_STORE_DIR` unset), so Research > Backtests asks for
+  the sha256 values instead of offering lists (`/srv/techi/research-store/index.json` names them).
