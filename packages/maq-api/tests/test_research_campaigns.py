@@ -115,7 +115,12 @@ def _body(lab: dict[str, Any], **change: Any) -> dict[str, Any]:
     return body
 
 
-def _work(client: TestClient, lab: dict[str, Any], fail: set[str] = frozenset()) -> int:  # type: ignore[assignment]
+def _work(
+    client: TestClient,
+    lab: dict[str, Any],
+    fail: set[str] = frozenset(),  # type: ignore[assignment]
+    authorization: str = "synthetic",
+) -> int:
     """The worker, in process: lease, run the engine (synthetic data), complete or fail, seal and import evidence."""
     done = 0
     while True:
@@ -139,7 +144,7 @@ def _work(client: TestClient, lab: dict[str, Any], fail: set[str] = frozenset())
             jobs.complete(db, job_id, "test-worker", result_sha256=document["result_sha256"],
                           result=document["result"])  # fmt: skip
             bundle = evidence.build_docker_bundle(raw, document, image=IMAGE, instrument="XAUUSD", timeframe="M5",
-                                                  authorization="synthetic")  # fmt: skip
+                                                  authorization=authorization)  # fmt: skip
             importer.import_bundle(
                 db, bundle, store=lab["ev"], ex5_allowlist=frozenset(), actor=None
             )
@@ -164,11 +169,16 @@ def _start(client: TestClient, lab: dict[str, Any], **change: Any) -> str:
 
 
 def _drive(
-    client: TestClient, lab: dict[str, Any], key: str, rounds: int = 8, **kw: Any
+    client: TestClient,
+    lab: dict[str, Any],
+    key: str,
+    rounds: int = 8,
+    authorization: str = "synthetic",
+    **kw: Any,
 ) -> dict[str, Any]:
     for _ in range(rounds):
         _tick(client, lab, key, **kw)
-        _work(client, lab)
+        _work(client, lab, authorization=authorization)
         if _state(client, key)["status"] in campaigns.TERMINAL:
             break
     return _state(client, key)
@@ -293,7 +303,9 @@ def test_generation_and_bounded_improvement_with_documented_hypotheses(client: T
                  generation={"brief": "synthetic momentum", "seed_strategies": []},
                  limits={"max_generated": 2, "max_iterations": 1, "max_backtests": 40, "max_duration_hours": 24,
                          "max_ai_usd": 1.0})  # fmt: skip
-    state = _drive(client, lab, key, rounds=12, generator=gen)
+    # the improvement loop learns only from eligible development evidence (techi-dev-lesson/1): the synthetic
+    # fixture stands in for authorized D data here (authorized_dev)
+    state = _drive(client, lab, key, rounds=12, generator=gen, authorization="authorized_dev")
     assert state["status"] == "completed"
     assert (
         len(state["generated"]) == 2

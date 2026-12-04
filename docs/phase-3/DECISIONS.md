@@ -1154,6 +1154,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-41 | P1 | Daily-return units | — | **DECIDED 2026-12-04**: one session calendar `xau-session-17ny/1` (17:00 New York close, Monday-Friday) and compounded equity returns for factory and research; annualization sqrt(252) |
 | OD-42 | P1 | B3 wave 1 counting | OD-39 | **DECIDED 2026-12-04**: 6 selection trials (N_sel 19 -> 25) and 12 backtest executions (C2* gating + C3* stress; N_raw 271 -> 283) |
 | OD-43 | P1 | rc-0002 corrective rules (timeframe resolution, documented holiday closures, outcome semantics, recovery) | OD-39, OD-41 | **IMPLEMENTED 2026-12-04 in v03.9.3-rc2** under the operator's corrective brief; in force from its approved deployment |
+| OD-44 | P1 | Development learning eligibility (`techi-dev-lesson/1`) | OD-18, OD-39 | **IMPLEMENTED 2026-12-04 (development, not deployed)** under the operator brief "Development Learning Eligibility"; in force from an approved deployment |
 
 Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
 granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS.
@@ -1725,6 +1726,30 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **OD-41** One calendar `xau-session-17ny/1` (`maq_markets.sessions`) for factory and research daily returns.
   Recorded factory runs keep their UTC-date returns (`utc-date-marks/1`, labelled); new runs use the session calendar.
 - **OD-42** B3 wave 1: 6 selection trials and 12 executions.
+
+### OD-44 · [P1] Development learning eligibility (2026-12-04)
+
+- **Status: IMPLEMENTED on `techi/development`, not deployed** (operator brief "Development Learning Eligibility",
+  after B3 wave 1 closed at `d36df9f`). Takes effect with an approved deployment.
+- **Two classes, never mixed:** `techi-trial-lesson/2` observations keep their tiers (Tier-G needs a reproduced
+  validator result; Tier-X stays Tier-X and is never reclassified). `techi-dev-lesson/1`
+  (`maq_api.research.dev_lessons`) are development-only diagnostics for the campaign improvement loop; they never
+  claim validation, qualification or promotion.
+- **Eligibility policy** `techi-dev-learning-policy/1` (one reviewed constant, sha256 recorded in every lesson):
+  `authorized_dev` (never synthetic), learning-eligible, engineering PASS, window inside the released development span
+  `xauusd-factory-is` and generator-visible at both ends (V, C, H, unclassified and RESERVED D such as the HistData
+  robustness span never qualify), at least 30 trades. Technical failures have no evidence and never produce a lesson.
+- **Allowlisted content:** expectancy before / after costs, cost sensitivity (the mandatory stress run), entry and
+  exit diagnostics, session and calendar-month performance, stop / target behaviour, the comparison with the MEDIAN
+  random strategy of the same trade structure (no percentile, threshold or pass/fail), each with evidence provenance
+  and one testable hypothesis (`change` in a closed list).
+- **Generator boundary:** the generator receives the executable fields of a specification only (never description,
+  conventions or other free text); `research.firewall` is unchanged and checks every payload. Gate verdicts, benchmark
+  percentiles, DSR, trial counts and validation data never appear.
+- **Loop:** a version is improved only when it has at least one eligible development lesson; otherwise the attempt is
+  recorded as skipped (not counted against `max_iterations`) and the generator is not called. A proposal becomes a
+  documented hypothesis (evidence refs, lesson ids) and a new immutable version (identical or invalid proposals create
+  none), re-tested automatically by the campaign. AI generation stays unreleased (`PAID_GENERATION_FROM_UI` False).
 
 ### OD-43 · [P1] B3 campaign rc-0002 corrective rules (2026-12-04)
 

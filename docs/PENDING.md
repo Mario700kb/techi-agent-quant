@@ -59,7 +59,12 @@
   2024-2025 only). A robustness run holding a position across a 2018-2021 holiday gap still fails closed
   (`gap_open_position`, shown as a technical failure). A documented calendar for the HistData source would be a new
   version (needs the source's own closure evidence). Recorded as a known limitation of v03.9.3-rc2.
-- **Generator firewall vs the B3 specs (observation, 2026-12-04):** the campaign learning context includes the strategy
+- **(RESOLVED in development, OD-44) Generator firewall vs the B3 specs (observation, 2026-12-04):** the generator now
+  receives the executable spec fields only (`campaigns.executable_spec`).
+- **Development learning eligibility (OD-44, 2026-12-04): implemented on `techi/development`, NOT deployed.** A read-only
+  preview on production (no AI, no rerun) found the 12 B3 IS records eligible: 89 development lessons, every generator
+  context firewall-clean. A release needs operator approval; AI generation stays unreleased either way.
+- **Previous wording:** the campaign learning context includes the strategy
   spec, and the B3 specs' `conventions` text holds a validation-span date, so `firewall.check` refuses it (fail closed).
   No effect while AI generation is unreleased; before releasing it, decide how the spec is presented to the generator.
 - **Gold Bot N1:** mandatory safety correction before autonomous DEMO (see GOLD_BOT_PENDING.md).

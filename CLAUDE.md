@@ -741,6 +741,16 @@ code reads, add it to the schema too.
   failed jobs, as job `attempt` N of the SAME spec (absent `attempt` keeps every existing hash); successful jobs are
   reused; the parent's experiment; a changed evaluation is refused (`not_a_recovery`).
 
+### Development learning eligibility (2026-12-04, OD-44; not deployed)
+- `maq_api.research.dev_lessons` (`techi-dev-lesson/1`, tier "D"): development-only diagnostics of eligible evidence under
+  ONE reviewed constant `POLICY` (authorized_dev, learning-eligible, PASS, released D span `xauusd-factory-is` only,
+  >= 30 trades). Never reclassify a `techi-trial-lesson/2` Tier-X lesson; never add a second eligibility switch.
+- Allowlisted kinds/fields only (`KINDS`, `project`); no gate verdict, benchmark percentile/threshold, DSR, trial count
+  or validation datum. The generator gets `campaigns.executable_spec` (no free text). `research.firewall` is unchanged.
+- The campaign improvement loop calls the generator only with >= 1 eligible development lesson (else a skipped
+  iteration, not counted); proposals become a hypothesis with evidence refs + a new immutable version, re-tested by the
+  campaign. Tests use a mocked generator; paid generation stays unreleased.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

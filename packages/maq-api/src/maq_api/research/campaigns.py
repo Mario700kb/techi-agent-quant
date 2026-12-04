@@ -855,9 +855,15 @@ def learning_context(session: Session, content: Mapping[str, Any], evaluations: 
                      version: str) -> dict[str, Any]:  # fmt: skip
     """What a generator may see: development-screen lessons and diagnostics summaries (D, generator-visible spans
     only), checked by the generator firewall. Robustness (reserved D) and anything else never enters."""
+    from maq_api.research import dev_lessons
+
     dev = (evaluations.get(version) or {}).get("stages", {}).get("development", {})
+    runs = list(dev.get("runs", []))
+    stress = next((r for r in runs if r.get("role") == "stress" and r.get("net") is not None), None)
     items: list[dict[str, Any]] = []
-    for run in dev.get("runs", []):
+    development: list[dict[str, Any]] = []
+    eligibility: list[dict[str, Any]] = []
+    for run in runs:
         row = session.get(ResearchEvidence, run.get("evidence")) if run.get("evidence") else None
         if row is None or not spans.generator_visible_at(row.window_start) or not spans.generator_visible_at(
                 row.window_end - timedelta(seconds=1)):  # fmt: skip
@@ -869,18 +875,52 @@ def learning_context(session: Session, content: Mapping[str, Any], evaluations: 
             {
                 "scenario": run["scenario"],
                 "failure_reasons": diag["diagnostics"]["failure_reasons"],
-                "lessons": lessons.tier_g(diag["lessons"])[:20],
+                "lessons": lessons.tier_g(diag["lessons"])[
+                    :20
+                ],  # Tier-G only; Tier-X stays out (never reclassified)
             }
-        )  # generator-visible projection only
+        )
+        record = {**diag["record"], "learning_eligible": row.learning_eligible}
+        found = dev_lessons.eligibility(record, int(row.trades or 0))
+        eligibility.append({"evidence_id": row.evidence_id, "scenario": run["scenario"],
+                            "eligible": found["eligible"], "reasons": found["reasons"]})  # fmt: skip
+        median = ((row.metrics or {}).get("benchmark") or {}).get("median")
+        pair = (
+            {"scenario": stress["scenario"], "net": stress["net"]}
+            if run.get("role") == "gating" and stress
+            else None
+        )
+        development += dev_lessons.build(
+            record, diag["diagnostics"], random_median_net=median, stress=pair
+        )
     context = {
         "strategy_version": version,
-        "spec": _spec_of(session, version),
+        "spec": executable_spec(_spec_of(session, version)),
         "development": items,
+        # techi-dev-lesson/1: development-only diagnostics of eligible D evidence (POLICY), allowlisted fields
+        "development_lessons": dev_lessons.project(development),
+        "development_policy": dev_lessons.POLICY_SHA256,
+        "eligibility": eligibility,
         # technical failures produced no evidence: never a lesson, never shown to a generator (counted only)
         "technical_failures_excluded": len(dev.get("technical") or []),
     }
     firewall.check(context, "generator")
     return context
+
+
+#: the executable fields of a strategy specification a generator may see: never free text (description, notes,
+#: conventions, lineage), whose dates and references the firewall would rightly refuse
+EXECUTABLE_KEYS: Final = ("format", "strategy_id", "version", "instrument", "timeframe", "type", "indicators",
+                          "entries", "exits", "risk", "filters", "execution")  # fmt: skip
+
+
+def executable_spec(spec: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    return None if spec is None else {k: spec[k] for k in EXECUTABLE_KEYS if k in spec}
+
+
+def _iterations_used(content: Mapping[str, Any]) -> int:
+    """Improvement attempts counted against ``max_iterations`` (a skipped version is not an attempt)."""
+    return sum(1 for i in content.get("iterations") or [] if not i.get("skipped"))
 
 
 # ---------------------------------------------------------------------------- the tick
@@ -1061,11 +1101,7 @@ def tick(session: Session, key: str, *, store: Store, generator: Generator | Non
     running = any(s["state"] in ("queued", "leased") for s in state.values())
     unsent = any(s["state"] == "not_submitted" for s in state.values())
     pending = running or (unsent and not limit_hit)  # past a limit, unsent jobs are never sent
-    if (
-        not pending
-        and not over_time
-        and limits["max_iterations"] > len(content.get("iterations") or [])
-    ):
+    if not pending and not over_time and limits["max_iterations"] > _iterations_used(content):
         ok, _ = gen.available()
         spent = _spent(content)
         if (
@@ -1079,19 +1115,63 @@ def tick(session: Session, key: str, *, store: Store, generator: Generator | Non
                     "development", {}
                 ).get("status") not in ("pass", "fail"):
                     continue
-                context = learning_context(session, content, evaluations, version_id)
+                try:
+                    context = learning_context(session, content, evaluations, version_id)
+                except (
+                    firewall.FirewallRefused
+                ) as error:  # fail closed: nothing is sent, the campaign goes on
+                    content.setdefault("iterations", []).append({"at": _iso(now), "source": version_id,
+                                                                 "skipped": True, "result": f"firewall: {error.code}"})  # fmt: skip
+                    changed = True
+                    continue
+                if not context[
+                    "development_lessons"
+                ]:  # only eligible development evidence is learned from
+                    content.setdefault("iterations", []).append(
+                        {
+                            "at": _iso(now),
+                            "source": version_id,
+                            "skipped": True,
+                            "result": "no eligible development lesson (techi-dev-learning-policy/1): not improved",
+                        }
+                    )
+                    changed = True
+                    continue
                 proposal, cost = gen.improve(context)
-                iteration = {"at": _iso(now), "source": version_id, "cost_usd": round(cost, 4)}
+                used = [x["lesson_id"] for x in context["development_lessons"]]
+                iteration = {
+                    "at": _iso(now),
+                    "source": version_id,
+                    "cost_usd": round(cost, 4),
+                    "lessons": used,
+                }
                 if proposal and proposal.get("hypothesis") and proposal.get("spec"):
-                    hyp_key = _hypothesis(session, actor, proposal["hypothesis"], version_id)
-                    new = _register_generated(session, actor, content, proposal["spec"], parent=version_id,
-                                              hypothesis=hyp_key, cost=cost)  # fmt: skip
-                    iteration.update(hypothesis=hyp_key, version=new)
+                    from maq_api.factory import registry
+
+                    refs = sorted(
+                        {x["provenance"]["evidence_id"] for x in context["development_lessons"]}
+                    )
+                    try:
+                        with session.begin_nested():
+                            hyp_key = _hypothesis(
+                                session, actor, proposal["hypothesis"], version_id, refs
+                            )
+                            new = _register_generated(session, actor, content, proposal["spec"], parent=version_id,
+                                                      hypothesis=hyp_key, cost=cost, lessons=used)  # fmt: skip
+                    except (registry.RegistryError, cv.VersionError) as error:
+                        new, hyp_key = None, None
+                        iteration["result"] = f"proposal refused: {str(error)[:160]}"
+                    if hyp_key is not None and new is None:
+                        iteration["result"] = (
+                            "the proposal is an existing version: nothing new to re-test"
+                        )
+                    elif hyp_key is not None:
+                        iteration.update(hypothesis=hyp_key, version=new)
                 else:
                     iteration["result"] = "no documented hypothesis: nothing generated"
                 content.setdefault("iterations", []).append(iteration)
                 changed = True
-                break  # one iteration per tick
+                break  # one improvement attempt per tick
             pending = any(
                 True for g in content.get("generated") or [] if g["version"] not in evaluations
             )
@@ -1162,7 +1242,7 @@ def _more_work(content: Mapping[str, Any], evaluations: Mapping[str, Any], gen: 
     eligible = [v for v, e in evaluations.items() if v not in done
                 and e["stages"].get("development", {}).get("status") in ("pass", "fail")]  # fmt: skip
     spent = _spent(content)
-    return bool(eligible) and len(content.get("iterations") or []) < int(limits["max_iterations"]) \
+    return bool(eligible) and _iterations_used(content) < int(limits["max_iterations"]) \
         and len(content.get("generated") or []) < int(limits["max_generated"]) and spent < float(limits["max_ai_usd"])  # fmt: skip
 
 
@@ -1178,18 +1258,29 @@ def _spent(content: Mapping[str, Any]) -> float:
 
 
 def _register_generated(session: Session, actor: str, content: dict[str, Any], spec: Mapping[str, Any], *,
-                        parent: str | None, hypothesis: str | None, cost: float) -> str:  # fmt: skip
+                        parent: str | None, hypothesis: str | None, cost: float,
+                        lessons: list[str] | None = None) -> str | None:  # fmt: skip
+    """Register a generated / improved version (immutable: its id is the sha256 of its content). An improvement that
+    equals an existing version is not new (None); an invalid proposal is refused by the registry grammar."""
     from maq_api.factory import registry
 
-    row, _ = registry.register_spec(
+    row, created = registry.register_spec(
         session, dict(spec), f"campaign {content['name']}", actor if len(actor) == 32 else None
     )
-    content.setdefault("generated", []).append({"version": row.id, "parent": parent, "hypothesis": hypothesis,
-                                                "cost_usd": round(cost, 4)})  # fmt: skip
+    if parent is not None and not created:
+        return None
+    entry: dict[str, Any] = {"version": row.id, "parent": parent, "hypothesis": hypothesis,
+                             "cost_usd": round(cost, 4)}  # fmt: skip
+    if lessons:
+        entry["lessons"] = (
+            lessons  # the development lessons (techi-dev-lesson/1) the change was derived from
+        )
+    content.setdefault("generated", []).append(entry)
     return str(row.id)
 
 
-def _hypothesis(session: Session, actor: str, body: Mapping[str, Any], source: str) -> str:
+def _hypothesis(session: Session, actor: str, body: Mapping[str, Any], source: str,
+                evidence_refs: list[str] | None = None) -> str:  # fmt: skip
     from maq_api.services import research_hypotheses as hyp
 
     fields = {
@@ -1197,7 +1288,8 @@ def _hypothesis(session: Session, actor: str, body: Mapping[str, Any], source: s
         for k in ("title", "family", "mechanism", "prediction", "falsification")
         if k in body
     }
-    made = hyp.create(session, actor, {**fields, "applies_to": [source], "source": "campaign_ai"})
+    made = hyp.create(session, actor, {**fields, "applies_to": [source], "source": "campaign_ai",
+                                       "evidence_refs": evidence_refs or []})  # fmt: skip
     return str(made["key"])
 
 
