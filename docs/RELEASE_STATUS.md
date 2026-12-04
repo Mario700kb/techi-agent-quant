@@ -13,9 +13,9 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.9.4-rc2** (2026-12-04 22:45 UTC): `caf3228` / image `ebfb478b`, schema 0021; integrated consolidation (OD-44, OD-45 C1–C3, v03.9.4-rc1 deployed 22:35) + paid AI generation released for research campaigns (`PAID_GENERATION_FROM_UI` True); worker `28021e2b`, sandbox `b0a0c9e1`; N_raw 283, N_sel 25; FEATURE FREEZE / FINALIZATION MODE; rollback api `5921debb` (then `1e9e6563`) ([record](evidence/deploy/V0394_DEPLOYMENT.json)) | §6t–§6u |
+| Production | API **v03.9.4-rc3** (2026-12-04 23:40 UTC): `0828b7e` / image `9aa709e9`, schema 0021; campaign creation usability hotfix on top of v03.9.4-rc2 (paid AI generation released for research campaigns); worker `28021e2b`, sandbox `b0a0c9e1`; N_raw 283, N_sel 25; FEATURE FREEZE / FINALIZATION MODE; rollback api `ebfb478b` ([record](evidence/deploy/V0394_DEPLOYMENT.json)) | §6t–§6v |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | **v03.9.4-rc3** (`0828b7e`): campaign creation usability hotfix (roles 422, simplified AI-generation form, organised strategies, model choice); api `9aa709e9`; built, verified and loaded on techi-bot, **NOT deployed** | §6v |
+| Candidate | none (feature freeze) | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1160,7 +1160,7 @@ recording stay off, and the locks are True/False/False.
 Not executed by Claude: the B3 hypothesis registration and the pilot draft. A host-side service call bypasses the
 authorized route's reauth and was refused, so both remain operator actions in the dashboard (procedures §1–§2).
 
-## 6v. Release candidate v03.9.4-rc3: campaign creation usability hotfix (built 2026-12-05; NOT deployed: [release](evidence/release/V0394_RC3_MANIFEST.json))
+## 6v. Release v03.9.4-rc3: campaign creation usability hotfix (built 2026-12-05; DEPLOYED 2026-12-04 23:40 UTC: [release](evidence/release/V0394_RC3_MANIFEST.json), [deployment](evidence/deploy/V0394_DEPLOYMENT.json))
 
 Root causes:
 - **422 "roles".** The B3 preset filled roles for its six versions. Deselecting them left their roles behind, and the

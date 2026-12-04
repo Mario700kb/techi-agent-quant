@@ -22,15 +22,17 @@ Closed:
 - v03.9.4-rc1 deployed (22:35 UTC).
 - Paid AI generation released (v03.9.4-rc2, 22:45 UTC).
 - FEATURE FREEZE and FINALIZATION MODE recorded.
+- v03.9.4-rc3 campaign creation hotfix deployed (23:40 UTC).
 
 Remaining operator actions:
-0. **Approve and deploy v03.9.4-rc3** (campaign creation hotfix; api `9aa709e9`, RELEASE_STATUS §6v). Without it, creating
-   a campaign after using the B3 preset fails with 422 roles, and the model can only be changed after ticking a template.
 1. **Register the three B3 hypotheses**: run `docs/phase-3/b3/registration/register_b3_hypotheses.console.js` in the
    signed-in dashboard (procedures §1). It uses the existing route, checks sha256 and expects h-0001..h-0003. Claude
    then verifies read-only.
-2. **Create and start the pilot** in Strategy Research with the exact values of procedures §2. Create needs reauth;
-   start needs a fresh reauth. Maximum AI cost: 1.72 USD worst case, 5 USD hard budget.
+2. **Create and start the pilot** in Strategy Research > New campaign > AI generation (v03.9.4-rc3 form: name, XAUUSD,
+   M15, model, objective, 6 versions, 5 USD; the resolved configuration and cost preview are shown). If Claude Fable
+   5.2 is chosen, first confirm that the organisation allows its 30-day retention requirement (else the call returns 400). Create needs reauth;
+   start needs a fresh reauth. Maximum AI cost: 1.72 USD worst case with Opus 5.5 (about 3.5 USD
+   with Fable 5.2), 5 USD hard budget.
 3. After the pilot: register or retire versions only through the existing lifecycle. Exploratory PAPER and candle
    recording (§3.1–§3.2) only once a version is eligible.
 

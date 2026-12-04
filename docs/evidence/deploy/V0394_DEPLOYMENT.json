@@ -1,6 +1,6 @@
 {
  "format": "techi-deployment-record/1",
- "release": "v03.9.4-rc1 + v03.9.4-rc2 (paid generation activation)",
+ "release": "v03.9.4-rc1 + v03.9.4-rc2 (paid generation activation) + v03.9.4-rc3 (campaign creation hotfix)",
  "approval": "operator approval 2026-12-04 'TECHI Quant \u2014 Production Finalization' (deploy v03.9.4-rc1; activate PAID_GENERATION_FROM_UI after a successful deployment)",
  "rc1": {
   "commit": "bfd093bde95b63ef9133cbfc0154fe89c33bad3a",
@@ -48,5 +48,18 @@
   "#21 A3-IRE (Docker-first research engine in production; IRE-6/IRE-7 not pursued under the feature freeze)",
   "#26 A5 Research Learning Engine (deployed; remaining items not pursued under the feature freeze)",
   "#24 A7-R follow-ups (superseded by the feature freeze)"
- ]
+ ],
+ "rc3": {
+  "commit": "0828b7ec5088",
+  "approval": "operator approval 2026-12-05 naming api sha256:9aa709e969cff38b65b0be7ce38967c052cbf29e3b89ac98a463c4645025d3fc",
+  "deployed_at": "2026-12-04T23:40:20Z",
+  "preflight": "no running campaign, ai_pending empty, image loaded and verified",
+  "steps": [
+   "api techi-deploy apply --label v0394-rc3: backup techi-backup-20261204T233932Z verified; check-api ok"
+  ],
+  "acceptance": "locks True/False/False; generation_status True; scheduled research, exploratory PAPER, paid research agents False; candle recording off; resolved defaults without problems; models claude-opus-5-5, claude-fable-5-2; N_raw 283, N_sel 25; GET campaigns/inputs 401 without session; /research /strategies 200; errors 0",
+  "observation": "techi-deploy observe 5 min clean (23:40:37-23:45:38; api/mt5/proxy/postgres healthy, restarts 0); api and worker log errors 0",
+  "untouched": "worker 28021e2b, sandbox b0a0c9e1, postgres, mt5, mt5-ea, proxy (original start times, restarts 0)",
+  "rollback": "techi-deploy apply --label v0394-rc3-rollback --api-image sha256:ebfb478bd900ce5cbe6d9f468cde4e912d2acfdadfe7de1cead790947ccec2d2 --execute"
+ }
 }

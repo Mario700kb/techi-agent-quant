@@ -2,7 +2,7 @@
  "format": "techi-release-record/1",
  "release": "v03.9.4-rc3",
  "commit": "0828b7ec508872e02900af1e5cd880b4adef938b",
- "status": "BUILT, verified and loaded on techi-bot (unsigned, OD-38), NOT deployed",
+ "status": "DEPLOYED 2026-12-04 23:40 UTC (operator approval naming the api digest); docs/evidence/deploy/V0394_DEPLOYMENT.json",
  "api": {
   "manifest": {
    "archive": "techi-api-0828b7ec5088-linux-amd64.tar",
