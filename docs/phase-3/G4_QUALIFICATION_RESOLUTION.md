@@ -64,6 +64,12 @@ properties of the gate rather than defects:
 Longer validation samples lower both terms: about 3.5/yr on ≈ 620 days (V unchanged; with V measured on the same horizon the bar falls further). **One methodological rule follows:** V and
 the candidate's T must refer to the same sample length.
 
+**Production check with the implemented methodology (2026-12-04, read-only, image `89ee6743`):** N_raw 271, N_sel 19.
+The 19 units are 18 factory trials with their base runs plus research unit `a55f0b79` (IRE-7 native S01, daily SR
+−0.2263 on `xau-session-17ny/1`). The variance of the 19 units is 0.008306; the 18 factory base runs alone give
+0.006473. The G4 bar at N_sel is therefore a daily SR of 0.2725 = **4.33/yr** (√252) on 274 sessions. The 4.00 figure
+above used the factory units only. The threshold (0.95) is unchanged.
+
 ## 2. Trial-accounting policy (proposed `techi-trial-accounting/2`; supersedes OD-17 A)
 
 | Category | Counted in the binding N_sel? | Rationale |
