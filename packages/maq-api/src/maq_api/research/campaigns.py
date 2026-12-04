@@ -37,6 +37,7 @@ Corrective release v03.9.3-rc2 (rc-0002 root causes, 2026-12-04):
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 from collections.abc import Callable, Iterable, Mapping
@@ -117,8 +118,13 @@ TECHNICAL_REASONS: Final = {
     "cancelled_by_campaign": "Withdrawn by the campaign before it ran (not evaluated).",
 }  # fmt: skip
 STATE_KEYS: Final = frozenset(
-    {"status", "events", "generated", "iterations", "outcome", "experiment"}
+    {"status", "events", "generated", "iterations", "outcome", "experiment", "ai"}
 )
+AI_OPEN: Final = (
+    "pending",
+    "running",
+)  # an AI request still to be answered by the api (research campaign AI step)
+AI_PROBLEMS: Final = ("refused", "failed", "interrupted")
 NO_CANDIDATE: Final = "NO_QUALIFIED_CANDIDATE"
 TF_MINUTES: Final = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}
 SESSION_MINUTES: Final = 23 * 60  # XAUUSD trades about 23 h per session
@@ -202,10 +208,14 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
             paper["auto_enroll"], bool) or not isinstance(paper["max_strategies"], int) or not 0 <= paper["max_strategies"] <= 3:  # fmt: skip
         raise _bad("exploratory_paper: {auto_enroll, max_strategies 0..3}", "exploratory_paper")
     generation = content.get("generation")
-    if content["mode"] == "generate" and (
-        not isinstance(generation, dict) or not generation.get("brief")
+    if generation is not None and "templates" in generation:
+        _validate_generation(generation, session)
+    if content["mode"] == "generate" and not (
+        isinstance(generation, dict) and generation.get("templates")
     ):
-        raise _bad("generation: {brief, seed_strategies} for a 'generate' campaign", "generation")
+        raise _bad(
+            "generation: {model, templates, objective} for a 'generate' campaign", "generation"
+        )
     if not isinstance(content.get("seed"), int) or not 0 <= content["seed"] < 2**31:
         raise _bad("seed: 0..2^31-1", "seed")
     if content.get("planner") not in (None, 1, PLANNER):
@@ -224,6 +234,79 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
     if content.get("status") not in STATUSES:
         raise _bad(f"status: one of {', '.join(STATUSES)}", "status")
     return content
+
+
+GENERATION_KEYS: Final = frozenset({"model", "effort", "objective", "templates"})
+
+
+def _validate_generation(generation: Mapping[str, Any], session: Session) -> None:
+    """v03.9.4 (OD-45): the AI configuration of a campaign: a verified research model (``factory/research_models.yaml``,
+    the single pricing source of research generation), an optional effort and objective, and 1..6 factory templates
+    (the strategy families) that have genuine evidence and a techi-market-research/2 snapshot."""
+    from maq_api.factory import campaign as fc
+    from maq_api.factory import research_models as rm
+
+    extra = set(generation) - GENERATION_KEYS
+    if extra:
+        raise _bad(f"generation: unknown field {sorted(extra)[0]}", "generation")
+    try:
+        entry = rm.require_verified(str(generation.get("model")))
+    except rm.ResearchModelError as error:
+        raise _bad(f"generation.model: {error}", "generation") from None
+    effort = generation.get("effort")
+    if effort is not None and effort not in entry.capabilities.effort_levels:
+        raise _bad(
+            f"generation.effort: one of {', '.join(entry.capabilities.effort_levels)}", "generation"
+        )
+    objective = generation.get("objective")
+    if objective is not None:
+        if (
+            not isinstance(objective, str)
+            or not fc.OBJECTIVE_MIN <= len(objective) <= fc.OBJECTIVE_MAX
+        ):
+            raise _bad(
+                f"generation.objective: {fc.OBJECTIVE_MIN}..{fc.OBJECTIVE_MAX} characters",
+                "generation",
+            )
+        problems = fc.objective_problems(objective)
+        if problems:
+            raise _bad("generation.objective: " + "; ".join(problems), "generation")
+    templates = generation.get("templates")
+    if (
+        not isinstance(templates, list)
+        or not 1 <= len(templates) <= 6
+        or len(set(templates)) != len(templates)
+    ):
+        raise _bad("generation.templates: 1..6 distinct factory template versions", "generation")
+    for tpl in templates:
+        if ai_template(session, str(tpl)) is None:
+            raise _bad(f"generation.templates: {str(tpl)[:12]} has no genuine evidence and research snapshot "
+                       "(a generator-ready template)", "generation")  # fmt: skip
+
+
+def ai_template(session: Session, template_id: str) -> dict[str, Any] | None:
+    """A generator-ready factory template: backtest-ready on a server (recorded evidence) and with a recorded
+    techi-market-research/2 snapshot of its own (never manufactured here). None otherwise."""
+    from maq_api.db.models import FactoryTrial
+    from maq_api.factory import evidence as fe
+    from maq_api.factory import market_research as mr
+
+    template = session.get(FactoryStrategyVersion, template_id)
+    if template is None:
+        return None
+    try:
+        servers = list(fe.status(session, template_id).get("ready_servers") or [])
+    except fe.EvidenceError:
+        return None
+    for t in session.scalars(select(FactoryTrial).where(FactoryTrial.kind == mr.KIND,
+                                                        FactoryTrial.strategy_version_id == template_id)
+                             .order_by(FactoryTrial.id.desc())):  # fmt: skip
+        snap = t.result or {}
+        server = (snap.get("source") or {}).get("server")
+        if snap.get("format") == mr.FORMAT_V2 and server in servers:
+            return {"template": template_id, "strategy_id": template.strategy_id, "timeframe": template.timeframe,
+                    "server": server, "snapshot": (t.settings or {}).get("snapshot_sha256")}  # fmt: skip
+    return None
 
 
 SPEC = cv.register(cv.KindSpec(KIND, mode="library", validate=_validate, label="Research campaigns",
@@ -257,10 +340,13 @@ def latest(session: Session, key: str) -> tuple[int, dict[str, Any]]:
     return version, dict(cv.get_version(session, KIND, key, version).content)
 
 
-def _write(
-    session: Session, actor: str, key: str, content: dict[str, Any], note: str
-) -> dict[str, Any]:
-    return cv.view(cv.propose(session, actor, KIND, key, content, note=note[:200]))
+def _write(session: Session, actor: str, key: str, content: dict[str, Any], note: str,
+           base_version: int | None = None) -> dict[str, Any]:  # fmt: skip
+    """A new version; with ``base_version`` it must still be the latest (the worker tick and the api AI step write
+    the same document: a conflict is refused, never a lost update)."""
+    return cv.view(
+        cv.propose(session, actor, KIND, key, content, base_version=base_version, note=note[:200])
+    )
 
 
 def act(session: Session, actor: str, key: str, action: str) -> dict[str, Any]:
@@ -589,15 +675,24 @@ def evaluate(session: Session, content: Mapping[str, Any], planned: list[Planned
             if not mine:
                 continue
             per = []
+            preds = qualification.predictions(session, version) if stage == "development" else []
             for p in mine:
                 s = state[p.spec_sha256]
                 row = rows.get(s["evidence"]) if s["evidence"] else None
                 diag = _diag(session, row) if row is not None else None
-                per.append({"role": p.role, "scenario": p.scenario, "job_state": s["state"], "error": s["error"],
-                            **(_metrics(row, diag) if row is not None else {"evidence": None})})  # fmt: skip
+                run = {"role": p.role, "scenario": p.scenario, "job_state": s["state"], "error": s["error"],
+                       **(_metrics(row, diag) if row is not None else {"evidence": None})}  # fmt: skip
+                if (
+                    preds and p.role == "gating" and diag is not None
+                ):  # OD-45: preregistered criteria, stricter only
+                    run["preregistered"] = [
+                        qualification.check_prediction(x, diag["diagnostics"]) for x in preds
+                    ]
+                per.append(run)
             pending = [x for x in per if x["job_state"] in ("not_submitted", "queued", "leased")]
             failed = [x for x in per if x["job_state"] == "failed"]
             values = [v for x in per if x.get("gates") for v in x["gates"].values()]
+            values += [x["result"] for r in per for x in r.get("preregistered") or []]
             status = ("pending" if pending else "incomplete" if failed else
                       "fail" if "fail" in values else
                       "incomplete" if any(v in ("unavailable", "not_evaluated") for v in values) else "pass")  # fmt: skip
@@ -609,7 +704,11 @@ def evaluate(session: Session, content: Mapping[str, Any], planned: list[Planned
                 sensitivity = round((gating["net"] - worst) / abs(gating["net"]), 6)
             entry["stages"][stage] = {"status": status, "runs": per, "cost_sensitivity": sensitivity,
                                       "reasons": sorted({f"{x['scenario']}: {g} {v}" for x in per
-                                                         for g, v in (x.get("gates") or {}).items() if v != "pass"}),
+                                                         for g, v in (x.get("gates") or {}).items() if v != "pass"}
+                                                        | {f"{x['scenario']}: preregistered {c['metric']} "
+                                                           f"{c['direction']} {c['size']} {c['result']} ({c['value']})"
+                                                           for x in per for c in x.get("preregistered") or []
+                                                           if c["result"] != "pass"}),
                                       "technical": [technical_failure(x["scenario"], x["error"]) for x in failed]}  # fmt: skip
         out[version] = entry
     return out
@@ -816,39 +915,18 @@ def create_recovery(
 
 
 # ---------------------------------------------------------------------------- generation and improvement
-class Generator(Protocol):
-    """The existing AI factory behind a narrow interface: data in (firewall-checked context), data out (specs)."""
+def generation_status() -> tuple[bool, str]:
+    """AI generation and improvement run only through the factory generator (``factory.generator``, techi-generator/5)
+    in child factory campaigns, and only where paid generation is released (``PAID_GENERATION_FROM_UI``, a reviewed
+    code constant) and every paid-call gate holds (server ceiling, panel switch, enabled account, priced model)."""
+    from maq_api.factory import research_lab
 
-    def available(self) -> tuple[bool, str]: ...
-
-    def generate(
-        self, context: Mapping[str, Any], count: int
-    ) -> tuple[list[dict[str, Any]], float]: ...
-
-    def improve(self, context: Mapping[str, Any]) -> tuple[dict[str, Any] | None, float]: ...
-
-
-class ReleasedFactoryGenerator:
-    """Production adapter: paid generation runs only where the factory releases it (``PAID_GENERATION_FROM_UI`` and
-    the paid gates). While that constant is False this adapter is unavailable and says why; it never calls a model."""
-
-    def available(self) -> tuple[bool, str]:
-        from maq_api.factory import research_lab
-
-        if not research_lab.PAID_GENERATION_FROM_UI:
-            return (
-                False,
-                "paid AI generation is not released (factory.research_lab.PAID_GENERATION_FROM_UI = False)",
-            )
-        return False, "the factory generator adapter for campaigns needs a reviewed release"
-
-    def generate(
-        self, context: Mapping[str, Any], count: int
-    ) -> tuple[list[dict[str, Any]], float]:
-        return [], 0.0
-
-    def improve(self, context: Mapping[str, Any]) -> tuple[dict[str, Any] | None, float]:
-        return None, 0.0
+    if not research_lab.PAID_GENERATION_FROM_UI:
+        return (
+            False,
+            "paid AI generation is not released (factory.research_lab.PAID_GENERATION_FROM_UI = False)",
+        )
+    return True, "the factory generator (techi-generator/5) through child factory campaigns"
 
 
 def learning_context(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any],
@@ -998,12 +1076,15 @@ def _experiment(session: Session, actor: str, content: dict[str, Any], key: str,
     return str(existing)
 
 
-def tick(session: Session, key: str, *, store: Store, generator: Generator | None = None,
-         now: datetime | None = None) -> TickResult:  # fmt: skip
-    """Advance one running campaign by one idempotent step. Safe to repeat and to resume after a restart."""
+def tick(session: Session, key: str, *, store: Store, now: datetime | None = None) -> TickResult:
+    """Advance one running campaign by one idempotent step. Safe to repeat and to resume after a restart.
+
+    AI generation and improvement are never called here (the worker holds no credential and has no egress): the
+    tick QUEUES an AI request (``content["ai"]``) and the api answers it (``ai_step``) through the factory generator.
+    While a request is open the campaign waits."""
     now = now or _now()
     result = TickResult(key)
-    _, content = latest(session, key)
+    base_version, content = latest(session, key)
     if content["status"] != "running":
         return result
     actor = str(cv.get_version(session, KIND, key, 1).created_by or "research-orchestrator")
@@ -1015,36 +1096,36 @@ def tick(session: Session, key: str, *, store: Store, generator: Generator | Non
     )
     over_time = now - first_start > timedelta(hours=float(limits["max_duration_hours"]))
     index = store.index()
-    gen = generator or ReleasedFactoryGenerator()
+    ai_ok, ai_why = generation_status()
     changed = False
-    # 1. generation (mode generate) within the configured limits
-    if content["mode"] == "generate" and not content.get("generated") and not over_time:
-        ok, why = gen.available()
-        if not ok:
+    # 1. generation (mode generate): one queued request per selected template, answered by the api
+    if content["mode"] == "generate" and not _ai_of(content, "generate") and not over_time:
+        if not ai_ok:
             content["events"].append(
-                {"at": _iso(now), "event": "generation_unavailable", "reason": why}
+                {"at": _iso(now), "event": "generation_unavailable", "reason": ai_why}
             )
             content["status"], changed = "completed", True
             content["outcome"] = {"result": NO_CANDIDATE, "candidates": [], "rejected": [], "incomplete": [],
-                                  "reason": why}  # fmt: skip
-            _write(session, actor, key, content, "campaign completed: generation unavailable")
+                                  "reason": ai_why}  # fmt: skip
+            _write(
+                session,
+                actor,
+                key,
+                content,
+                "campaign completed: generation unavailable",
+                base_version,
+            )
             result.events.append("completed")
             return result
-        else:
-            specs, cost = gen.generate(
-                {"brief": content["generation"]["brief"]}, int(limits["max_generated"])
+        templates = list(content["generation"]["templates"])
+        total = int(limits["max_generated"])
+        for n, tpl in enumerate(templates):
+            share = min(
+                math.ceil(total / len(templates)), total - n * math.ceil(total / len(templates)), 10
             )
-            for spec in specs[: int(limits["max_generated"])]:
-                _register_generated(
-                    session,
-                    actor,
-                    content,
-                    spec,
-                    parent=None,
-                    hypothesis=None,
-                    cost=cost / max(len(specs), 1),
-                )
-            changed = True
+            if share > 0:
+                content.setdefault("ai", []).append(_ai_request(key, "generate", tpl, share, now))
+        changed = True
     # 2. strategies staged for the worker
     for v in strategies(content):
         staged = _spec_of(session, v)
@@ -1100,14 +1181,15 @@ def tick(session: Session, key: str, *, store: Store, generator: Generator | Non
     evaluations = evaluate(session, content, planned, state)
     running = any(s["state"] in ("queued", "leased") for s in state.values())
     unsent = any(s["state"] == "not_submitted" for s in state.values())
-    pending = running or (unsent and not limit_hit)  # past a limit, unsent jobs are never sent
+    ai_open = any(r["status"] in AI_OPEN for r in content.get("ai") or [])
+    # past a limit, unsent jobs are never sent; an open AI request is always waited for (it may hold a reservation)
+    pending = running or (unsent and not limit_hit) or ai_open
     if not pending and not over_time and limits["max_iterations"] > _iterations_used(content):
-        ok, _ = gen.available()
-        spent = _spent(content)
         if (
-            ok
+            ai_ok
+            and (content.get("generation") or {}).get("templates")
             and len(content.get("generated") or []) < int(limits["max_generated"])
-            and spent < float(limits["max_ai_usd"])
+            and ai_spent(session, key) < float(limits["max_ai_usd"])
         ):
             done = {i["source"] for i in content.get("iterations") or []}
             for version_id in sorted(evaluations):
@@ -1137,46 +1219,40 @@ def tick(session: Session, key: str, *, store: Store, generator: Generator | Non
                     )
                     changed = True
                     continue
-                proposal, cost = gen.improve(context)
                 used = [x["lesson_id"] for x in context["development_lessons"]]
-                iteration = {
-                    "at": _iso(now),
-                    "source": version_id,
-                    "cost_usd": round(cost, 4),
-                    "lessons": used,
-                }
-                if proposal and proposal.get("hypothesis") and proposal.get("spec"):
-                    from maq_api.factory import registry
-
-                    refs = sorted(
-                        {x["provenance"]["evidence_id"] for x in context["development_lessons"]}
+                timeframe = str((_spec_of(session, version_id) or {}).get("timeframe"))
+                template = next((t for t in content["generation"]["templates"]
+                                 if (ai_template(session, t) or {}).get("timeframe") == timeframe), None)  # fmt: skip
+                if (
+                    template is None
+                ):  # never a manufactured template: no genuine evidence-backed one, no round
+                    content.setdefault("iterations", []).append(
+                        {
+                            "at": _iso(now),
+                            "source": version_id,
+                            "skipped": True,
+                            "result": f"no generator-ready template of timeframe {timeframe}: not improved",
+                        }
                     )
-                    try:
-                        with session.begin_nested():
-                            hyp_key = _hypothesis(
-                                session, actor, proposal["hypothesis"], version_id, refs
-                            )
-                            new = _register_generated(session, actor, content, proposal["spec"], parent=version_id,
-                                                      hypothesis=hyp_key, cost=cost, lessons=used)  # fmt: skip
-                    except (registry.RegistryError, cv.VersionError) as error:
-                        new, hyp_key = None, None
-                        iteration["result"] = f"proposal refused: {str(error)[:160]}"
-                    if hyp_key is not None and new is None:
-                        iteration["result"] = (
-                            "the proposal is an existing version: nothing new to re-test"
-                        )
-                    elif hyp_key is not None:
-                        iteration.update(hypothesis=hyp_key, version=new)
-                else:
-                    iteration["result"] = "no documented hypothesis: nothing generated"
-                content.setdefault("iterations", []).append(iteration)
+                    changed = True
+                    continue
+                left = int(limits["max_generated"]) - len(content.get("generated") or [])
+                request = _ai_request(
+                    key, "improve", template, min(left, 10), now, source=version_id
+                )
+                request["improvement"] = {"format": "techi-improvement/1", "parent_version": version_id,
+                                          "parent_spec": context["spec"], "lessons": context["development_lessons"][:30],
+                                          "lesson_ids": used[:30], "policy_sha256": context["development_policy"]}  # fmt: skip
+                content.setdefault("ai", []).append(request)
+                content.setdefault("iterations", []).append({"at": _iso(now), "source": version_id,
+                                                             "request": request["id"], "lessons": used})  # fmt: skip
                 changed = True
                 break  # one improvement attempt per tick
             pending = any(
                 True for g in content.get("generated") or [] if g["version"] not in evaluations
-            )
+            ) or any(r["status"] in AI_OPEN for r in content.get("ai") or [])
     # 7. completion: ranking, learning summary, exploratory PAPER eligibility
-    if not pending and (limit_hit or not _more_work(content, evaluations, gen)):
+    if not pending and (limit_hit or not _more_work(session, key, content, evaluations)):
         if limit_hit:
             withdrawn = cancel_queued(
                 session,
@@ -1187,6 +1263,13 @@ def tick(session: Session, key: str, *, store: Store, generator: Generator | Non
             )
         outcome = rank(evaluations)
         outcome["evaluation"] = completeness(evaluations, problems, limit_hit)
+        ai_problems = [r for r in content.get("ai") or [] if r["status"] in AI_PROBLEMS]
+        if (
+            ai_problems and outcome["evaluation"] == "complete"
+        ):  # an AI request that failed is a technical gap
+            outcome["evaluation"] = "completed_with_technical_errors"
+        outcome["ai"] = {"requests": len(content.get("ai") or []), "problems": len(ai_problems),
+                         "spent_usd": ai_spent(session, key)}  # fmt: skip
         if outcome["result"] == NO_CANDIDATE and outcome["evaluation"] != "complete":
             outcome["result"] = (
                 INCONCLUSIVE  # never a financial conclusion from an incomplete evaluation
@@ -1205,7 +1288,21 @@ def tick(session: Session, key: str, *, store: Store, generator: Generator | Non
             {"at": _iso(now), "event": content["status"], "result": outcome["result"]}
         )
     if changed:
-        _write(session, actor, key, content, f"campaign step ({content['status']})")
+        try:
+            with session.begin_nested():
+                _write(
+                    session,
+                    actor,
+                    key,
+                    content,
+                    f"campaign step ({content['status']})",
+                    base_version,
+                )
+        except (
+            cv.VersionError
+        ):  # the api answered an AI request meanwhile: the next tick re-reads and goes on
+            result.events.append("conflict")
+            return result
         result.events.append(content["status"])
     return result
 
@@ -1233,50 +1330,282 @@ def _retry(session: Session, content: dict[str, Any], p: Planned, now: datetime)
                               "new_spec": jobs.spec_sha256(jobs.parse_spec(spec))})  # fmt: skip
 
 
-def _more_work(content: Mapping[str, Any], evaluations: Mapping[str, Any], gen: Generator) -> bool:
-    ok, _ = gen.available()
-    if not ok:
-        return False
+def _more_work(
+    session: Session, key: str, content: Mapping[str, Any], evaluations: Mapping[str, Any]
+) -> bool:
+    ok, _ = generation_status()
     limits = content["limits"]
+    if not ok or not (content.get("generation") or {}).get("templates"):
+        return False
     done = {i["source"] for i in content.get("iterations") or []}
     eligible = [v for v, e in evaluations.items() if v not in done
                 and e["stages"].get("development", {}).get("status") in ("pass", "fail")]  # fmt: skip
-    spent = _spent(content)
     return bool(eligible) and _iterations_used(content) < int(limits["max_iterations"]) \
-        and len(content.get("generated") or []) < int(limits["max_generated"]) and spent < float(limits["max_ai_usd"])  # fmt: skip
+        and len(content.get("generated") or []) < int(limits["max_generated"]) \
+        and ai_spent(session, key) < float(limits["max_ai_usd"])  # fmt: skip
 
 
-def _spent(content: Mapping[str, Any]) -> float:
-    """AI spend recorded by the campaign: every generated version's cost and every iteration that produced none."""
-    generated = sum(float(g.get("cost_usd") or 0) for g in content.get("generated") or [])
-    empty = sum(
-        float(i.get("cost_usd") or 0)
-        for i in content.get("iterations") or []
-        if not i.get("version")
+# ---------------------------------------------------------------------------- the AI step (the api answers a request)
+def _ai_of(content: Mapping[str, Any], kind: str) -> list[dict[str, Any]]:
+    return [r for r in content.get("ai") or [] if r.get("kind") == kind]
+
+
+def _ai_request(key: str, kind: str, template: str, candidates: int, now: datetime, *,
+                source: str | None = None) -> dict[str, Any]:  # fmt: skip
+    """One queued AI request. Its id is derived from the campaign, kind, template and source: the same request is
+    never queued twice and never answered twice (the factory child campaign has exactly one call)."""
+    rid = hashlib.sha256(f"{key}|{kind}|{template}|{source or ''}".encode()).hexdigest()[:16]
+    return {"id": rid, "kind": kind, "template": template, "source": source, "candidates": int(candidates),
+            "status": "pending", "at": _iso(now)}  # fmt: skip
+
+
+def ai_pending(session: Session) -> list[str]:
+    """Running campaigns with an open AI request (what the api AI loop answers)."""
+    out = []
+    for d in cv.documents(session, KIND):
+        c = cv.get_version(session, KIND, d["key"], d["latest_version"]).content
+        if c.get("status") == "running" and any(
+            r.get("status") in AI_OPEN for r in c.get("ai") or []
+        ):
+            out.append(str(d["key"]))
+    return sorted(out)
+
+
+def _owner(session: Session, key: str) -> str:
+    """The operator who configured the campaign (every automatic write of the campaign is made in their name, as the
+    worker tick does)."""
+    return str(cv.get_version(session, KIND, key, 1).created_by or "research-orchestrator")
+
+
+def _floor_cents(value: float) -> float:
+    return math.floor(max(value, 0.0) * 100 + 1e-9) / 100
+
+
+def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[[str], Any], *,
+            actor: str | None = None, now: datetime | None = None) -> dict[str, Any]:  # fmt: skip
+    """Answer the campaign's oldest open AI request through the EXISTING factory pipeline: a child factory campaign
+    (``research_lab.compose`` + ``factory.campaign.create``, techi-generator/5, the template's genuine evidence and
+    snapshot, the parent's budget left as its cap, the improvement block for an improvement round), ONE paid call
+    (``factory.generator.generate``: reservation committed before the call, the parent's campaign-wide budget checked
+    under a lock, no retry) and the registration of every accepted candidate (``factory.dynamic_registry``) as an
+    immutable version that the campaign then backtests, stresses, ranks and learns from like any other.
+
+    Restart safe: a request found ``running`` is never called again once its child holds a reservation (a reservation
+    without an outcome is ``interrupted`` and counts its reserved estimate)."""
+    from maq_api.factory import campaign as fc
+    from maq_api.factory import generator as fgen
+    from maq_api.factory import research_lab
+    from maq_api.factory import research_models as rm
+
+    now = now or _now()
+    ok, why = generation_status()
+    if not ok:
+        return {"key": key, "blocked": why}
+    with open_session() as s:
+        version, content = latest(s, key)
+        req = next((r for r in content.get("ai") or [] if r["status"] in AI_OPEN), None)
+        if content["status"] != "running" or req is None:
+            return {"key": key, "idle": True}
+        if req["status"] == "running":
+            name = str(req["child"])
+            if fc.budget_state(s, fc.get(s, name))[
+                "calls_used"
+            ]:  # the call happened (or may have): never again
+                return _ai_finish(s, key, req["id"], name, None, actor, now)
+        else:
+            name = f"{key}-ai{sum(1 for r in content['ai'] if r.get('child')) + 1:02d}"
+            try:
+                tpl = ai_template(s, str(req["template"]))
+                if tpl is None:
+                    raise fc.CampaignError(
+                        "the template is no longer generator-ready (evidence or snapshot)"
+                    )
+                fc.lock_parent(s, key)
+                left = fc.parent_budget(s, key)["remaining_usd"]
+                gen = content["generation"]
+                entry = rm.require_verified(str(gen["model"]))
+                tokens = min(12_000, entry.capabilities.max_output_tokens)
+                assert entry.pricing is not None
+                floor = tokens * entry.pricing.output_per_mtok / 1_000_000
+                cap = _floor_cents(min(left, fc.ABSOLUTE_MAX_USD))
+                if cap < floor + 0.01:
+                    raise fc.CampaignError(f"{max(left, 0):.4f} USD of the campaign's AI budget is left: too little "
+                                           f"for one call of {gen['model']} ({floor:.2f} USD of output alone)")  # fmt: skip
+                override = cap > fc.MAX_USD + 1e-9
+                form = research_lab.LabForm(
+                    name=name, template_version_id=tpl["template"], server=tpl["server"],
+                    research_snapshot_sha256=tpl["snapshot"], model=gen["model"],
+                    effort=gen.get("effort") or entry.capabilities.default_effort, objective=gen.get("objective"),
+                    max_candidates=max(1, min(int(req["candidates"]), fc.MAX_CANDIDATES)), max_calls=1,
+                    max_usd=cap, max_output_tokens=tokens,
+                    override_reason=f"inside research campaign {key}: its AI budget approved by the operator"
+                    if override else None)  # fmt: skip
+                pre = research_lab.compose(s, form)
+                pre["parent_campaign"] = key
+                if req.get("improvement"):
+                    pre["improvement"] = req["improvement"]
+                with s.begin_nested():
+                    fc.create(
+                        s,
+                        research_lab.raw_bytes(pre),
+                        actor,
+                        approved_budget_usd=cap if override else None,
+                    )
+            except (
+                fc.CampaignError,
+                research_lab.LabError,
+                rm.ResearchModelError,
+                ValueError,
+            ) as error:
+                req.update(status="refused", error=str(error)[:300], finished_at=_iso(now))
+                _write(s, _owner(s, key), key, content, f"AI request {req['id']} refused", version)
+                return {
+                    "key": key,
+                    "request": req["id"],
+                    "status": "refused",
+                    "error": req["error"],
+                }
+            req.update(status="running", child=name, started_at=_iso(now))
+            _write(s, _owner(s, key), key, content, f"AI request {req['id']} started", version)
+    try:  # the paid-call gates (server ceiling, panel switch, account, price): closed gates leave the request open
+        complete = completion_for(name)
+    except fgen.GenerationError as error:
+        return {"key": key, "request": req["id"], "status": "running", "blocked": str(error)[:300]}
+    error_text: str | None = None
+    try:
+        fgen.generate(open_session, name, complete, actor)
+    except fgen.GenerationError as error:
+        error_text = str(error)[:300]
+    with open_session() as s:
+        return _ai_finish(s, key, req["id"], name, error_text, actor, now)
+
+
+def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | None, actor: str | None,
+               now: datetime) -> dict[str, Any]:  # fmt: skip
+    """Record a request's outcome: the accepted candidates registered as immutable versions of the campaign, the
+    child's USD (the factory reservation ledger) and, for an improvement round, a documented hypothesis linked to the
+    lessons' evidence."""
+    from maq_api.factory import campaign as fc
+    from maq_api.factory import dynamic_registry
+
+    version, content = latest(s, key)
+    req = next(r for r in content["ai"] if r["id"] == request_id)
+    state = fc.budget_state(s, fc.get(s, child))
+    req["cost_usd"] = round(float(state["usd_spent"]), 6)
+    req["finished_at"] = _iso(now)
+    if state["pending_reservations"]:
+        req.update(status="interrupted", error="the paid call has no recorded outcome (a restart or a crash): counted "
+                                               "at its reserved estimate and never retried")  # fmt: skip
+    elif error and not state["calls_used"]:
+        req.update(status="refused", error=error)
+    elif error:
+        req.update(status="failed", error=error)
+    else:
+        reg = dynamic_registry.register_campaign(s, child, actor)
+        versions = [str(e["version_id"]) for e in reg["candidates"] if e.get("version_id")]
+        refused = [e for e in reg["candidates"] if e.get("refused")]
+        hyp_key = None
+        lessons_used = list((req.get("improvement") or {}).get("lesson_ids") or [])
+        if req["kind"] == "improve" and versions:
+            lesson = next((x for x in req["improvement"]["lessons"] if x.get("hypothesis")), None)
+            if lesson is not None:
+                h = lesson["hypothesis"]
+                refs = sorted(
+                    {str(x["provenance"]["evidence_id"]) for x in req["improvement"]["lessons"]}
+                )
+                hyp_key = _hypothesis(s, _owner(s, key),
+                                      {"title": f"Improvement round: {h['title']}"[:120],
+                                       "family": f"dev-lesson:{lesson['kind']}", "mechanism": h["mechanism"],
+                                       "prediction": h["prediction"], "falsification": h["falsification"]},
+                                      str(req["source"]), refs)  # fmt: skip
+        known = {g["version"] for g in content.get("generated") or []}
+        share = req["cost_usd"] / max(len(versions), 1)
+        for v in versions:
+            if v not in known and v not in content["strategies"]:
+                entry: dict[str, Any] = {"version": v, "parent": req.get("source"), "hypothesis": hyp_key,
+                                         "cost_usd": round(share, 6), "factory_campaign": child}  # fmt: skip
+                if lessons_used:
+                    entry["lessons"] = lessons_used
+                content.setdefault("generated", []).append(entry)
+        req.update(status="done", versions=versions, refused_candidates=len(refused))
+        for it in content.get("iterations") or []:
+            if it.get("request") == request_id:
+                it.update(version=versions[0] if versions else None, versions=versions, hypothesis=hyp_key,
+                          cost_usd=req["cost_usd"],
+                          result=None if versions else "no candidate passed the factory validation")  # fmt: skip
+    _write(s, _owner(s, key), key, content, f"AI request {request_id} {req['status']}", version)
+    return {"key": key, "request": request_id, "status": req["status"], "versions": req.get("versions", []),
+            "cost_usd": req["cost_usd"], "error": req.get("error")}  # fmt: skip
+
+
+def paid_completion(database: Any, settings: Any, campaign_name: str) -> Callable[[str, str], Any]:
+    """The existing provider abstraction for a factory campaign's model, behind every paid-call gate (the server
+    ceiling MAQ_API_ENABLE_PAID_ANALYSIS, the panel's paid-analysis switch, an enabled API account of the provider, a
+    priced model); used by the host command and by the AI step (moved from ``cli``, unchanged; the factory modules
+    never import the analysis service)."""
+    from maq_api.db.models import AiAccount, DashboardSetting
+    from maq_api.factory import campaign as campaigns
+    from maq_api.factory.generator import (
+        STRUCTURED_OUTPUT,
+        GenerationError,
+        call_options,
+        provider_schema,
+        version_of,
     )
-    return generated + empty
+    from maq_api.security.envelope import SecretStore
+    from maq_api.security.kek import KekUnavailable, load_keyring
+    from maq_api.services import ai_accounts, api_agents
+    from maq_api.services.analysis import PAID_SWITCH_KEY
+
+    if not settings.paid_analysis_enabled:
+        raise GenerationError("the server ceiling MAQ_API_ENABLE_PAID_ANALYSIS is off")
+    with database.session() as session:
+        switch = session.get(DashboardSetting, PAID_SWITCH_KEY)
+        if not (switch is not None and (switch.value or {}).get("enabled") is True):
+            raise GenerationError("the panel's paid-analysis switch is off")
+        pre = campaigns.get(session, campaign_name).preregistration
+        options = call_options(pre)  # v03.4.9: an unpriced model is refused before any key is read
+        account = session.scalars(select(AiAccount).where(
+            AiAccount.provider == pre["provider"], AiAccount.enabled.is_(True), AiAccount.deleted_at.is_(None),
+            AiAccount.credential_id.is_not(None), AiAccount.auth_method == "api_key")).first()  # fmt: skip
+        if account is None:
+            raise GenerationError(f"no enabled {pre['provider']} API account")
+        sealed = ai_accounts.sealed_key(session, account)
+        timeout = float(account.timeout_seconds)
+    try:
+        store = SecretStore(load_keyring(settings.kek_file))
+    except KekUnavailable as error:
+        raise GenerationError(f"the credential store is unavailable ({error.reason})") from None
+    with store.use(sealed) as value:
+        key = bytes(value).decode()
+    schema = provider_schema(version_of(pre), pre) if STRUCTURED_OUTPUT else None
+    return api_agents.claude_structured_completion(key, pre["model"], timeout,
+                                                   max_tokens=pre["budget"]["max_output_tokens"], schema=schema,
+                                                   **options)  # fmt: skip
 
 
-def _register_generated(session: Session, actor: str, content: dict[str, Any], spec: Mapping[str, Any], *,
-                        parent: str | None, hypothesis: str | None, cost: float,
-                        lessons: list[str] | None = None) -> str | None:  # fmt: skip
-    """Register a generated / improved version (immutable: its id is the sha256 of its content). An improvement that
-    equals an existing version is not new (None); an invalid proposal is refused by the registry grammar."""
-    from maq_api.factory import registry
+def ai_loop(database: Any, settings: Any) -> list[dict[str, Any]]:
+    """The api's AI loop (background): answers every campaign's open AI request, one at a time, with the shared
+    paid-call function (every gate re-checked per call). Nothing happens while paid generation is not released."""
+    if not generation_status()[0]:
+        return []
+    with database.session() as s:
+        keys = ai_pending(s)
+    return [
+        ai_step(database.session, key, lambda name: paid_completion(database, settings, name))
+        for key in keys
+    ]
 
-    row, created = registry.register_spec(
-        session, dict(spec), f"campaign {content['name']}", actor if len(actor) == 32 else None
-    )
-    if parent is not None and not created:
-        return None
-    entry: dict[str, Any] = {"version": row.id, "parent": parent, "hypothesis": hypothesis,
-                             "cost_usd": round(cost, 4)}  # fmt: skip
-    if lessons:
-        entry["lessons"] = (
-            lessons  # the development lessons (techi-dev-lesson/1) the change was derived from
-        )
-    content.setdefault("generated", []).append(entry)
-    return str(row.id)
+
+def ai_spent(session: Session, key: str) -> float:
+    """USD of the campaign's AI calls: the factory reservations of its child campaigns (an estimate until the outcome
+    is recorded; ``factory.campaign.parent_budget``), the authoritative spending record."""
+    from maq_api.factory import campaign as fc
+
+    try:
+        return float(fc.parent_budget(session, key)["spent_usd"])
+    except fc.CampaignError:
+        return 0.0
 
 
 def _hypothesis(session: Session, actor: str, body: Mapping[str, Any], source: str,

@@ -527,10 +527,17 @@ def campaigns_list(db: Db, ctx: Ctx, response: Response) -> Any:
 
     response.headers["Cache-Control"] = "no-store"
     store = _ApiStore(ctx.settings.research_store_dir)
-    available, reason = campaigns.ReleasedFactoryGenerator().available()
+    available, reason = campaigns.generation_status()
+    from maq_api.db.models import FactoryStrategyVersion
+    from maq_api.factory import research_lab
+
+    templates = [t for v in db.scalars(select(FactoryStrategyVersion).order_by(FactoryStrategyVersion.registered_at))
+                 if (t := campaigns.ai_template(db, v.id)) is not None]  # fmt: skip
     return jsonable_encoder({
         "campaigns": campaigns.listing(db), "preset": campaigns.b3_preset(store.index()),
-        "generation": {"available": available, "reason": reason}, "limits_max": campaigns.HARD_LIMITS,
+        "generation": {"available": available, "reason": reason, "models": research_lab.research_models(),
+                       "templates": templates},
+        "limits_max": campaigns.HARD_LIMITS,
         "trial_accounting": campaigns.trial_view(db), "exploratory_label": qualification.EXPLORATORY_LABEL,
         "statuses": list(campaigns.STATUSES), "actions": list(campaigns.ACTIONS)})  # fmt: skip
 
@@ -580,7 +587,7 @@ def campaign_create(body: CampaignBody, request: Request, ctx: Ctx) -> JSONRespo
     from maq_api.services import config_versions as cv
 
     if body.mode == "generate":
-        available, reason = campaigns.ReleasedFactoryGenerator().available()
+        available, reason = campaigns.generation_status()
         if not available:
             return JSONResponse(
                 cv.VersionError(409, "generation_unavailable", reason, "mode").body(), 409

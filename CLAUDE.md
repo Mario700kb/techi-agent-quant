@@ -751,6 +751,18 @@ code reads, add it to the schema too.
   iteration, not counted); proposals become a hypothesis with evidence refs + a new immutable version, re-tested by the
   campaign. Tests use a mocked generator; paid generation stays unreleased.
 
+### Unified architecture C1 (2026-12-04, OD-45; not deployed)
+- Research campaigns are the ONLY orchestrator. Never call a model from the worker or the tick: the tick queues
+  `content["ai"]` requests; the api answers them with `campaigns.ai_step` (child factory campaign + `generator.generate`
+  + `dynamic_registry.register_campaign`). Never add another generator, budget ledger or registry.
+- Child factory campaigns carry `parent_campaign`; `generator.reserve` enforces the parent's campaign-wide budget under
+  `campaign.lock_parent`. `improvement` (techi-improvement/1) is optional and firewall-checked; absent = byte-identical
+  bodies and prompts (pinned v2-v5 tests must keep passing).
+- `generator.paid_completion` is the single paid-call function (host command and api). `PAID_GENERATION_FROM_UI` stays
+  False unless the operator releases it; tests release it with monkeypatch only.
+- Preregistered absolute predictions (`qualification.predictions`) can only add failures. Research results appear in the
+  Strategy Manager (`manager.research_results`) and never move lifecycle states.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

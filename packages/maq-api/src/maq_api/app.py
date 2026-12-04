@@ -318,6 +318,13 @@ def create_app(
                 from maq_api.services import mt5_candles
 
                 tasks.append(asyncio.create_task(mt5_candles.run_forever(context)))
+            from maq_api.research import campaigns as research_campaigns
+
+            if research_campaigns.generation_status()[
+                0
+            ]:  # v03.9.4: answers queued AI requests (released only)
+                tasks.append(asyncio.create_task(
+                    _repeat(lambda: research_campaigns.ai_loop(context.database, app_settings), 20)))  # fmt: skip
             if app_settings.terminal_ledger_recording:  # MT-5: opt-in; off = nothing is written
                 from maq_api.services.terminal_reconcile import record_all
 

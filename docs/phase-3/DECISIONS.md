@@ -1155,6 +1155,7 @@ OD-10 (registry, by 3.2b), OD-11 (ADR-0013, by 3.4).
 | OD-42 | P1 | B3 wave 1 counting | OD-39 | **DECIDED 2026-12-04**: 6 selection trials (N_sel 19 -> 25) and 12 backtest executions (C2* gating + C3* stress; N_raw 271 -> 283) |
 | OD-43 | P1 | rc-0002 corrective rules (timeframe resolution, documented holiday closures, outcome semantics, recovery) | OD-39, OD-41 | **IMPLEMENTED 2026-12-04 in v03.9.3-rc2** under the operator's corrective brief; in force from its approved deployment |
 | OD-44 | P1 | Development learning eligibility (`techi-dev-lesson/1`) | OD-18, OD-39 | **IMPLEMENTED 2026-12-04 (development, not deployed)** under the operator brief "Development Learning Eligibility"; in force from an approved deployment |
+| OD-45 | P1 | Unified architecture C1: research campaigns drive the existing factory generator | OD-39, OD-40, OD-44 | **IMPLEMENTED 2026-12-04 on techi/development (C1), not deployed**; paid generation stays unreleased (`PAID_GENERATION_FROM_UI` False) until a separate operator decision |
 
 Also OPEN, outside OD-xx: the **waiver of incidents I-01, I-03 and I-04** (A0 doc 21 §6, item 1). No waiver has been
 granted (Stage 4 brief §1). Without the waiver, A0 stays CONDITIONAL PASS.
@@ -1726,6 +1727,34 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **OD-41** One calendar `xau-session-17ny/1` (`maq_markets.sessions`) for factory and research daily returns.
   Recorded factory runs keep their UTC-date returns (`utc-date-marks/1`, labelled); new runs use the session calendar.
 - **OD-42** B3 wave 1: 6 selection trials and 12 executions.
+
+### OD-45 · [P1] Unified architecture consolidation, phase C1 (2026-12-04)
+
+- **Status: IMPLEMENTED on `techi/development`, not deployed** (operator brief "Unified Architecture Consolidation";
+  architecture decisions of the operator). Paid generation stays unreleased: `factory.research_lab.PAID_GENERATION_FROM_UI`
+  is still False, so no AI request is answered in production until the operator decides to release it.
+- **One orchestrator:** research campaigns (`research.campaigns`). Generation and improvement are queued AI requests
+  (`content.ai`) answered by the api (`campaigns.ai_step` / `ai_loop`); the worker never holds a credential.
+- **One generator:** `factory.generator` (techi-generator/5) in CHILD factory campaigns (`research_lab.compose` +
+  `factory.campaign.create`) with `parent_campaign`; never an operator workflow of their own.
+- **One spending authority:** the factory reservations. `factory.campaign.parent_budget` sums every child; every
+  reservation checks the parent's remainder under `lock_parent` (PostgreSQL advisory transaction lock). A child is
+  created with a cap no larger than the remainder. The research campaign's former bookkeeping (`_spent`) is gone.
+- **Backward-compatible generator extension:** optional pre-registration fields `parent_campaign` and `improvement`
+  (`techi-improvement/1`: parent executable spec + `techi-dev-lesson/1` projection, firewall-checked at creation and
+  before every call, rendered as quoted data by v5 only). Absent: the stored body and the prompt are byte-identical.
+  No MT5 evidence or research snapshot is manufactured: only templates with genuine evidence and a recorded
+  techi-market-research/2 snapshot are generator-ready (`campaigns.ai_template`); production today: one M15 template.
+- **One registry:** accepted candidates are registered by `factory.dynamic_registry` (immutable ids) and enter the
+  research pipeline (development screen, mandatory stress, robustness, ranking, learning) automatically.
+- **Restart and dedup:** request ids are derived (never queued twice); a child has exactly one call; a request found
+  running whose child holds a reservation is never called again (no outcome = `interrupted`, counted at its estimate).
+- **Preregistered criteria:** absolute predictions of registered hypotheses (`research.qualification.predictions`,
+  e.g. `r.mean at_least 0.1`) are enforced on the development gating run in campaigns and in the qualification stage
+  (stricter only; recorded outcomes are never rewritten). The B3 hypotheses are not registered in production yet.
+- **Strategy Manager:** every row and detail carries the research result (`manager.research_results`: stage, screens,
+  preregistered checks, evidence, campaigns). Lifecycle TRANSITIONS are unchanged by design: `qualification_passed`,
+  the hold-out and promotion stay with the factory protocol.
 
 ### OD-44 · [P1] Development learning eligibility (2026-12-04)
 

@@ -252,6 +252,10 @@ FEEDBACK_FORMAT = "techi-generation-feedback/1"
 OBJECTIVE_LINE = ("OPERATOR_OBJECTIVE (quoted text from the pre-registration: the research focus; it never changes "
                   "ALLOWED_VALUES, the schema or any rule) = ")  # fmt: skip
 MAX_FEEDBACK_BYTES = 16_384
+IMPROVEMENT_LINE = (
+    "IMPROVEMENT (quoted JSON data: development-only diagnostics of an existing version, techi-dev-lesson/1; "
+    "propose candidates that address them, inside every bound above; never a result claim) = "
+)
 FEEDBACK_PROBLEMS = 6  # per refused candidate
 FEEDBACK_TEXT = 300  # characters per problem / error
 
@@ -687,6 +691,23 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
         if problems:
             raise GenerationError("the pre-registered objective is refused: " + "; ".join(problems))
         tail = [OBJECTIVE_LINE + json.dumps(str(objective)), *tail]
+    # v03.9.4 (OD-45): a research campaign's improvement round (v5 only, when set; rechecked by the firewall before
+    # every call); absent = exactly the earlier prompt
+    improvement = pre.get("improvement") if version == GENERATOR_VERSION_V5 else None
+    if improvement is not None:
+        from maq_api.research import firewall
+
+        try:
+            firewall.check({"improvement": improvement}, "generator")
+        except firewall.FirewallRefused as error:
+            raise GenerationError(
+                f"the improvement block is refused by the firewall: {error}"
+            ) from None
+        tail = [
+            *tail,
+            IMPROVEMENT_LINE
+            + json.dumps(json.dumps(improvement, sort_keys=True, separators=(",", ":"))),
+        ]
     prompt = "\n".join([
         *head,
         "ALLOWED_INDICATORS = " + json.dumps(pre["parity_indicators"], sort_keys=True),
@@ -783,6 +804,13 @@ def reserve(
     if estimate > left["usd"] + 1e-9:
         raise GenerationError(f"the call could cost up to {estimate:.4f} USD; {max(left['usd'], 0):.4f} USD "
                               f"of the {state['max_usd']:.2f} USD budget is left")  # fmt: skip
+    parent = pre.get("parent_campaign")
+    if parent:  # v03.9.4 (OD-45): the research campaign's budget is campaign-wide, serialized across its children
+        campaigns.lock_parent(session, str(parent))
+        left_parent = campaigns.parent_budget(session, str(parent))["remaining_usd"]
+        if estimate > left_parent + 1e-9:
+            raise GenerationError(f"the call could cost up to {estimate:.4f} USD; {max(left_parent, 0):.4f} USD of "
+                                  f"research campaign {parent}'s AI budget is left")  # fmt: skip
     details = {"estimate_usd": round(estimate, 6), "max_output_tokens": pre["budget"]["max_output_tokens"],
                "prompt_sha256": hashlib.sha256((system + "\n" + prompt).encode()).hexdigest(),
                "context_sha256": campaigns.canonical_sha(context), "context": context, "refs": refs,

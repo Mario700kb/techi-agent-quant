@@ -79,6 +79,7 @@ def rows(session: Session) -> list[dict[str, Any]]:
                              .order_by(FactoryTrial.id)):  # fmt: skip
         trials.setdefault(t.strategy_version_id, []).append(t)
     families = _families(session)
+    research = research_results(session)
     out = []
     for v in versions:
         st = lifecycle.version_state(session, v.id)
@@ -96,7 +97,55 @@ def rows(session: Session) -> list[dict[str, Any]]:
             "archived": st.state == "archived", "trials": len(mine),
             "verdict": last.verdict if last else None, "trial_row": last.id if last else None,
             "dsr_max": max((r["dsr"] for r in ev.get("runs", [])), default=None),
+            "research": research.get(v.id),
         })  # fmt: skip
+    return out
+
+
+def research_results(session: Session, only: str | None = None) -> dict[str, dict[str, Any]]:
+    """v03.9.4 (OD-45): each version's RESEARCH result for the Strategy Manager, computed on read from the
+    authoritative research records: the qualification stage (``research.qualification.assess``, OD-40, with the
+    preregistered criteria), the development and robustness screens, the evidence count and the campaigns that
+    evaluated it. A research stage never moves the lifecycle: ``qualification_passed``, the hold-out and promotion
+    stay with the factory protocol (``lifecycle``, ``promotion``)."""
+    from maq_api.db.models import ResearchEvidence
+    from maq_api.research import campaigns as research_campaigns
+    from maq_api.research import qualification, spans
+    from maq_api.services import config_versions as cv
+    from maq_api.services import research_experiments as exps
+
+    parents = {t["evidence_id"]: t.get("parent") for x in exps.listing(session) for t in x["content"]["trials"]
+               if t.get("kind") == "stress_scenario"}  # fmt: skip
+    records: dict[str, list[dict[str, Any]]] = {}
+    query = select(ResearchEvidence)
+    if only is not None:
+        query = query.where(ResearchEvidence.strategy_version == only)
+    for row in session.scalars(query):
+        try:
+            span_ids = list(spans.classify(row.window_start, row.window_end)["spans"])
+        except ValueError:
+            span_ids = []
+        records.setdefault(row.strategy_version, []).append({
+            "evidence_id": row.evidence_id, "metrics": row.metrics, "trades": row.trades, "net": row.net,
+            "data_authorization": row.data_authorization, "spans": span_ids, "parent": parents.get(row.evidence_id)})  # fmt: skip
+    in_campaigns: dict[str, list[str]] = {}
+    for d in cv.documents(session, research_campaigns.KIND):
+        c = cv.get_version(session, research_campaigns.KIND, d["key"], d["latest_version"]).content
+        for v in research_campaigns.strategies(c):
+            in_campaigns.setdefault(v, []).append(str(d["key"]))
+    out = {}
+    for version in set(records) | set(in_campaigns):
+        if only is not None and version != only:
+            continue
+        mine = records.get(version, [])
+        a = qualification.assess(version, mine, lifecycle_state=None, stress=set(parents), executions=len(mine),
+                                 selection_trials=0, dsr=None,
+                                 preregistered=qualification.preregistered_results(session, version))  # fmt: skip
+        out[version] = {"stage": a["stage"], "next_blocked_by": a["next_blocked_by"],
+                        "development": a["screens"]["development"].get("status"),
+                        "robustness": a["screens"]["robustness"].get("status"),
+                        "preregistered": a["screens"]["development"].get("preregistered") or [],
+                        "evidence": len(mine), "campaigns": sorted(in_campaigns.get(version, []))}  # fmt: skip
     return out
 
 
@@ -149,7 +198,7 @@ def detail(session: Session, version_id: str) -> dict[str, Any] | None:
     for b in bts:
         b.pop("series", None)  # the charts stay on the Backtests tab
     return {**found, "family": family, "campaign": camp, "lifecycle": lifecycle.view(session, version_id),
-            "backtests": bts}  # fmt: skip
+            "backtests": bts, "research": research_results(session, only=version_id).get(version_id)}  # fmt: skip
 
 
 def _summary(b: dict[str, Any] | None) -> dict[str, Any] | None:

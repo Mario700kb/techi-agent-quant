@@ -1030,54 +1030,11 @@ def _preview_out(args: argparse.Namespace, result: dict[str, Any]) -> dict[str, 
 
 
 def _generation_completion(database: Any, settings: ApiSettings, campaign_name: str) -> Any:
-    """The existing provider abstraction for the campaign's model, behind every paid-call gate."""
-    from sqlalchemy import select
+    """The existing provider abstraction for the campaign's model, behind every paid-call gate
+    (``research.campaigns.paid_completion``, shared with the research campaign AI step)."""
+    from maq_api.research import campaigns
 
-    from maq_api.db.models import AiAccount, DashboardSetting
-    from maq_api.factory import campaign as campaigns
-    from maq_api.factory.generator import GenerationError
-    from maq_api.security.envelope import SecretStore
-    from maq_api.security.kek import KekUnavailable, load_keyring
-    from maq_api.services import ai_accounts, api_agents
-    from maq_api.services.analysis import PAID_SWITCH_KEY
-
-    if not settings.paid_analysis_enabled:
-        raise GenerationError("the server ceiling MAQ_API_ENABLE_PAID_ANALYSIS is off")
-    with database.session() as session:
-        switch = session.get(DashboardSetting, PAID_SWITCH_KEY)
-        if not (switch is not None and (switch.value or {}).get("enabled") is True):
-            raise GenerationError("the panel's paid-analysis switch is off")
-        pre = campaigns.get(session, campaign_name).preregistration
-        from maq_api.factory import generator as gen
-
-        # v03.4.9: an unpriced model is refused before any key is read
-        options = gen.call_options(pre)
-        account = session.scalars(select(AiAccount).where(
-            AiAccount.provider == pre["provider"], AiAccount.enabled.is_(True), AiAccount.deleted_at.is_(None),
-            AiAccount.credential_id.is_not(None), AiAccount.auth_method == "api_key")).first()  # fmt: skip
-        if account is None:
-            raise GenerationError(f"no enabled {pre['provider']} API account")
-        sealed = ai_accounts.sealed_key(session, account)
-        timeout = float(account.timeout_seconds)
-    try:
-        store = SecretStore(load_keyring(settings.kek_file))
-    except KekUnavailable as error:
-        raise GenerationError(f"the credential store is unavailable ({error.reason})") from None
-    with store.use(sealed) as value:
-        key = bytes(value).decode()
-
-    # v03.4.2: the response contract also as a structured-output format (verified with the provider);
-    # v03.4.7: the contract of the campaign's own generator version
-    # v03.4.10: techi-generator/5's contract carries the campaign's frozen allowed values (read from ``pre``)
-    schema = gen.provider_schema(gen.version_of(pre), pre) if gen.STRUCTURED_OUTPUT else None
-    return api_agents.claude_structured_completion(
-        key,
-        pre["model"],
-        timeout,
-        max_tokens=pre["budget"]["max_output_tokens"],
-        schema=schema,
-        **options,
-    )
+    return campaigns.paid_completion(database, settings, campaign_name)
 
 
 def _state(args: argparse.Namespace, _settings: ApiSettings) -> int:

@@ -312,6 +312,26 @@ class CostModelRef(_Model):
     unverified_assumptions_acknowledged: Literal[True]
 
 
+IMPROVEMENT_FORMAT = "techi-improvement/1"
+PARENT_KIND = "research_campaign"  # research.campaigns.KIND (the parent's budget is the campaign-wide authority)
+
+
+class Improvement(_Model):
+    """v03.9.4 (OD-45): an optional, backward-compatible extension of a techi-generator/5 campaign made by a research
+    campaign's improvement round: the executable fields of an existing version and its development-only lessons
+    (``research.dev_lessons`` projection, techi-dev-lesson/1), rendered as quoted data. Absent: the earlier body and
+    prompt, byte for byte. The template, its evidence and its research snapshot stay the campaign's genuine ones."""
+
+    format: Literal["techi-improvement/1"]
+    parent_version: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    parent_spec: dict[str, Any]
+    lessons: Annotated[list[dict[str, Any]], Field(min_length=1, max_length=30)]
+    lesson_ids: Annotated[
+        list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]], Field(min_length=1, max_length=30)
+    ]
+    policy_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
 class Preregistration(_Model):
     format: Literal["techi-campaign/1"] = "techi-campaign/1"
     name: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{2,63}$")]
@@ -349,6 +369,10 @@ class Preregistration(_Model):
         None
     )
     cost_model: CostModelRef | None = None
+    # v03.9.4 (OD-45): a child of a research campaign (its AI budget is the campaign-wide authority; enforced at every
+    # reservation) and, for an improvement round, the improvement block; both dropped from the stored body when unset
+    parent_campaign: Annotated[str, Field(pattern=r"^rc-[0-9]{4,6}$")] | None = None
+    improvement: Improvement | None = None
     holdout_selection: Literal[
         "<=2 candidates passing all six gate runs, by corrected DSR, then OOS net / max DD; chosen before any hold-out result"
     ] = (  # fmt: skip
@@ -383,6 +407,27 @@ class Preregistration(_Model):
             raise ValueError(
                 "a budget override needs a model_profile (pre-register the model's effort)"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _improvement(self) -> Preregistration:
+        if self.improvement is not None:
+            if self.generator != "techi-generator/5":
+                raise ValueError("an improvement block is rendered by techi-generator/5 only")
+            if self.parent_campaign is None:
+                raise ValueError(
+                    "an improvement block belongs to a research campaign (parent_campaign)"
+                )
+            from maq_api.research import firewall
+
+            try:  # the generator firewall, unchanged: development data only
+                firewall.check(
+                    {"improvement": self.improvement.model_dump(mode="json")}, "generator"
+                )
+            except firewall.FirewallRefused as error:
+                raise ValueError(
+                    f"the improvement block is refused by the firewall: {error}"
+                ) from None
         return self
 
     @model_validator(mode="after")
@@ -511,7 +556,20 @@ def create(session: Session, raw: bytes, operator: str | None, *, approved_budge
         if problems:
             raise CampaignError("; ".join(problems))
     cost_model = _check_cost_model(session, pre) if pre.cost_model is not None else None
+    if pre.parent_campaign is not None:  # v03.9.4: never above what the parent campaign has left
+        parent = parent_budget(session, pre.parent_campaign)
+        if pre.budget.max_usd > parent["remaining_usd"] + 1e-9:
+            raise CampaignError(f"the budget of {pre.budget.max_usd:.2f} USD is above the "
+                                f"{parent['remaining_usd']:.4f} USD left in {pre.parent_campaign}")  # fmt: skip
+    if (
+        pre.improvement is not None
+        and session.get(FactoryStrategyVersion, pre.improvement.parent_version) is None
+    ):
+        raise CampaignError("the improvement's parent version is not registered")
     body = pre.model_dump(mode="json")
+    for optional in ("parent_campaign", "improvement"):
+        if body.get(optional) is None:
+            body.pop(optional)  # v03.9.4: unset = the earlier body, byte for byte
     if pre.objective is None:
         body.pop("objective")  # v03.5: unset = the earlier body, byte for byte
     if cost_model is None:
@@ -718,6 +776,35 @@ def budget_state(session: Session, campaign: FactoryCampaign) -> dict[str, Any]:
             "candidates_accepted": len(accepted), "max_candidates": budget["max_candidates"],
             "pending_reservations": [r.id for r in reserved if r.id not in outcomes],
             "frozen": frozen is not None}  # fmt: skip
+
+
+def lock_parent(session: Session, parent: str) -> None:
+    """Serialize every reservation of one research campaign's children (PostgreSQL transaction advisory lock; the
+    lock is released at COMMIT). SQLite serializes writers itself."""
+    if session.get_bind().dialect.name == "postgresql":
+        from sqlalchemy import text
+
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"techi-ai:{parent}"}
+        )
+
+
+def parent_budget(session: Session, parent: str) -> dict[str, Any]:
+    """The campaign-wide AI budget of research campaign ``parent``: its ``limits.max_ai_usd`` against the USD of every
+    child factory campaign (a reservation counts its estimate until its outcome is recorded: ``budget_state``)."""
+    from maq_api.services import config_versions as cv
+
+    version = cv.latest_version(session, PARENT_KIND, parent)
+    if version == 0:
+        raise CampaignError(f"unknown research campaign {parent!r}")
+    cap = float(
+        cv.get_version(session, PARENT_KIND, parent, version).content["limits"]["max_ai_usd"]
+    )
+    children = [c for c in session.scalars(select(FactoryCampaign).order_by(FactoryCampaign.id))
+                if (c.preregistration or {}).get("parent_campaign") == parent]  # fmt: skip
+    spent = sum(float(budget_state(session, c)["usd_spent"]) for c in children)
+    return {"max_usd": cap, "spent_usd": round(spent, 6), "remaining_usd": round(cap - spent, 6),
+            "children": [c.name for c in children]}  # fmt: skip
 
 
 def freeze(

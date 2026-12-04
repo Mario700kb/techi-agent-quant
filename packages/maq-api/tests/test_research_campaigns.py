@@ -265,78 +265,26 @@ def test_failed_gates_give_no_qualified_candidate_and_ai_never_overrides(client:
     )
     key = _start(client, lab, limits={"max_generated": 2, "max_iterations": 1, "max_backtests": 40,
                                       "max_duration_hours": 24, "max_ai_usd": 1.0})  # fmt: skip
-    state = _drive(client, lab, key, generator=MockGenerator(improve=False))
+    state = _drive(
+        client, lab, key
+    )  # no AI is released: gates decide alone, nothing overrides them
     assert state["outcome"]["result"] == campaigns.NO_CANDIDATE
     assert {r["strategy_version"] for r in state["outcome"]["rejected"]} == set(lab["versions"])
     assert all(any("G1 fail" in x for x in r["reasons"]) for r in state["outcome"]["rejected"])
 
 
-class MockGenerator:
-    """A mocked AI factory: no model is called."""
-
-    def __init__(self, improve: bool = True) -> None:
-        self.contexts: list[dict[str, Any]] = []
-        self.allow_improve = improve
-
-    def available(self) -> tuple[bool, str]:
-        return True, "mock"
-
-    def generate(self, context: dict[str, Any], count: int) -> tuple[list[dict[str, Any]], float]:
-        return [_spec("SF-T-GEN-1", "buy")][:count], 0.05
-
-    def improve(self, context: dict[str, Any]) -> tuple[dict[str, Any] | None, float]:
-        self.contexts.append(context)
-        if not self.allow_improve:
-            return None, 0.01
-        n = len(self.contexts)
-        return {"hypothesis": {"title": f"Shorter holding {n}", "family": "test", "mechanism": "losses come late",
-                               "prediction": {"metric": "summary.expectancy", "direction": "increase", "size": 0.1},
-                               "falsification": "expectancy does not rise"},
-                "spec": {**_spec(f"SF-T-IMP-{n}", "buy"), "exits": {"atr": "atr2", "stop_loss_atr": 1.0,
-                                                                    "take_profit_atr": 1.5, "max_bars": 2}}}, 0.02  # fmt: skip
-
-
-def test_generation_and_bounded_improvement_with_documented_hypotheses(client: TestClient,
-                                                                       lab: dict[str, Any]) -> None:  # fmt: skip
-    gen = MockGenerator()
-    key = _start(client, lab, mode="generate", strategies=[], roles={},
-                 generation={"brief": "synthetic momentum", "seed_strategies": []},
-                 limits={"max_generated": 2, "max_iterations": 1, "max_backtests": 40, "max_duration_hours": 24,
-                         "max_ai_usd": 1.0})  # fmt: skip
-    # the improvement loop learns only from eligible development evidence (techi-dev-lesson/1): the synthetic
-    # fixture stands in for authorized D data here (authorized_dev)
-    state = _drive(client, lab, key, rounds=12, generator=gen, authorization="authorized_dev")
-    assert state["status"] == "completed"
-    assert (
-        len(state["generated"]) == 2
-        and state["generated"][1]["parent"] == state["generated"][0]["version"]
-    )
-    assert len(state["iterations"]) == 1 and state["iterations"][0]["hypothesis"].startswith("h-")
-    assert gen.contexts and all(
-        "development" in c for c in gen.contexts
-    )  # firewall-checked, development only
-    with _ctx(client).database.session() as db:
-        from maq_api.services import research_hypotheses as hyp
-
-        made = [h for h in hyp.listing(db) if h["content"]["source"] == "campaign_ai"]
-        assert len(made) == 1 and made[0]["content"]["applies_to"] == [
-            state["generated"][0]["version"]
-        ]
-
-
 def test_the_production_generator_is_unavailable_until_released(
     client: TestClient, lab: dict[str, Any]
 ) -> None:
-    ok, why = campaigns.ReleasedFactoryGenerator().available()
+    ok, why = campaigns.generation_status()
     assert ok is False and "PAID_GENERATION_FROM_UI" in why
-    key = _start(client, lab, mode="generate", strategies=[], roles={},
-                 generation={"brief": "x", "seed_strategies": []},
-                 limits={"max_generated": 1, "max_iterations": 0, "max_backtests": 4, "max_duration_hours": 1,
-                         "max_ai_usd": 0.0})  # fmt: skip
-    _tick(client, lab, key)
-    state = _state(client, key)
-    assert state["status"] == "completed" and state["outcome"]["result"] == campaigns.NO_CANDIDATE
-    assert "PAID_GENERATION_FROM_UI" in state["outcome"]["reason"]
+    # a generate campaign needs a generator-ready template (none here)
+    with _ctx(client).database.session() as db, pytest.raises(cv.VersionError) as refused:
+        campaigns.create(db, lab["actor"], _body(lab, mode="generate", strategies=[], roles={}, limits={**_body(lab)["limits"], "max_generated": 1},
+                                                     generation={"model": "claude-opus-5-5",
+                                                                 "templates": [lab["versions"][0]]}))  # fmt: skip
+    assert "generator-ready template" in refused.value.message
+    # the factory-backed generation and improvement path: test_research_factory_integration.py
 
 
 def test_cancel_withdraws_queued_jobs_and_stops_the_campaign(

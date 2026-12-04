@@ -22,7 +22,7 @@ G1 expectancy > 0 · G2 net above the p95 of 200 seeded random strategies · G3 
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import Any, Final
 
 FORMAT: Final = "techi-qualification-policy/1"
@@ -63,14 +63,104 @@ def gates(record: Mapping[str, Any]) -> dict[str, str]:
     m = record.get("metrics") or {}
     expectancy, drawdown, trades = m.get("expectancy"), m.get("max_drawdown"), record.get("trades")
     bench = m.get("benchmark") if isinstance(m.get("benchmark"), Mapping) else None
-    if bench is None and record.get("benchmark_p95") is not None:  # a pre-computed summary (tests, comparisons)
+    if (
+        bench is None and record.get("benchmark_p95") is not None
+    ):  # a pre-computed summary (tests, comparisons)
         bench = {"g2_pass": float(record.get("net") or 0) > float(record["benchmark_p95"])}
     return {
         "G1": "unavailable" if expectancy is None else ("pass" if expectancy > 0 else "fail"),
-        "G2": "not_evaluated" if bench is None else ("pass" if bench.get("g2_pass") is True else "fail"),
-        "G3": "unavailable" if drawdown is None else ("pass" if float(drawdown) / BALANCE <= 0.10 else "fail"),
+        "G2": "not_evaluated"
+        if bench is None
+        else ("pass" if bench.get("g2_pass") is True else "fail"),
+        "G3": "unavailable"
+        if drawdown is None
+        else ("pass" if float(drawdown) / BALANCE <= 0.10 else "fail"),
         "G5": "unavailable" if trades is None else ("pass" if int(trades) >= 100 else "fail"),
     }
+
+
+# ---------------------------------------------------------------------------- preregistered criteria (OD-45)
+#: a registered hypothesis's structured prediction is a criterion of the versions it applies to: on the DEVELOPMENT
+#: gating run (the hypothesis's own "D span with costs C2*"); it can only add a failure (never relax a gate), and
+#: a metric it names that the evidence cannot provide makes the screen incomplete (fail closed)
+PREDICTION_METRICS: Final = {"r.mean": ("r", "mean"), "summary.win_rate": ("summary", "win_rate"),
+                             "summary.expectancy": ("summary", "expectancy"), "summary.net": ("summary", "net"),
+                             "summary.gross": ("summary", "gross"), "summary.profit_factor": ("summary", "profit_factor"),
+                             "summary.trades": ("summary", "trades")}  # fmt: skip
+ABSOLUTE: Final = ("at_least", "at_most")
+
+
+def predictions(session: Any, version: str) -> list[dict[str, Any]]:
+    """The absolute predictions of every registered hypothesis that applies to ``version`` (a relative prediction,
+    or a campaign improvement hypothesis about a NEW version, is never a criterion of this one)."""
+    from maq_api.services import research_hypotheses as hyp
+
+    out = []
+    for h in hyp.listing(session):
+        c = h["content"]
+        p = c.get("prediction") or {}
+        if version in (c.get("applies_to") or []) and c.get("source") != "campaign_ai" and \
+                p.get("direction") in ABSOLUTE and p.get("metric") in PREDICTION_METRICS and \
+                isinstance(p.get("size"), int | float):  # fmt: skip
+            out.append({"hypothesis": h["key"], "metric": p["metric"], "direction": p["direction"],
+                        "size": float(p["size"])})  # fmt: skip
+    return out
+
+
+def check_prediction(
+    prediction: Mapping[str, Any], diagnostics_body: Mapping[str, Any]
+) -> dict[str, Any]:
+    block, field = PREDICTION_METRICS[str(prediction["metric"])]
+    value = (diagnostics_body.get(block) or {}).get(field)
+    size = float(prediction["size"])
+    if value is None:
+        result = "unavailable"
+    elif prediction["direction"] == "at_least":
+        result = "pass" if float(value) >= size else "fail"
+    else:
+        result = "pass" if float(value) <= size else "fail"
+    return {**prediction, "value": value, "result": result}
+
+
+def preregistered_results(session: Any, version: str) -> list[dict[str, Any]]:
+    """The predictions checked on the version's development gating evidence (non-synthetic, D development span, not
+    a registered stress scenario), computed on read from the evidence's own trades."""
+    from sqlalchemy import select
+
+    from maq_api.db.models import ResearchEvidence, ResearchEvidenceTrade
+    from maq_api.research import diagnostics, evidence, spans
+    from maq_api.services import research_experiments as exps
+
+    preds = predictions(session, version)
+    if not preds:
+        return []
+    stress = exps.stress_scenarios(session)
+    out = []
+    for row in session.scalars(
+        select(ResearchEvidence).where(ResearchEvidence.strategy_version == version)
+    ):
+        try:
+            found = spans.classify(row.window_start, row.window_end)["spans"]
+        except ValueError:
+            continue
+        if (
+            row.data_authorization == "synthetic"
+            or row.evidence_id in stress
+            or DEVELOPMENT_SPAN not in found
+        ):
+            continue
+        trades = session.scalars(select(ResearchEvidenceTrade).where(
+            ResearchEvidenceTrade.evidence_id == row.evidence_id).order_by(ResearchEvidenceTrade.seq))  # fmt: skip
+        record = {"evidence_id": row.evidence_id, "source": row.source, "window_start": row.window_start.isoformat(),
+                  "window_end": row.window_end.isoformat(), "eligibility": row.eligibility}  # fmt: skip
+        try:
+            body = diagnostics.build(
+                record, [{c: getattr(t, c) for c in evidence.TRADE_COLUMNS} for t in trades]
+            )
+        except diagnostics.DiagnosticsError:
+            continue
+        out += [{"evidence_id": row.evidence_id, **check_prediction(p, body)} for p in preds]
+    return out
 
 
 def _screen(records: list[Mapping[str, Any]], span: str, stress: set[str]) -> dict[str, Any]:
@@ -97,10 +187,21 @@ def _screen(records: list[Mapping[str, Any]], span: str, stress: set[str]) -> di
 
 
 def assess(version: str, records: Iterable[Mapping[str, Any]], *, lifecycle_state: str | None,
-           stress: set[str], executions: int, selection_trials: int, dsr: Mapping[str, Any] | None) -> dict[str, Any]:  # fmt: skip
-    """The highest stage reached and why the next one is not (computed on read; changes nothing)."""
+           stress: set[str], executions: int, selection_trials: int, dsr: Mapping[str, Any] | None,
+           preregistered: Sequence[Mapping[str, Any]] = ()) -> dict[str, Any]:  # fmt: skip
+    """The highest stage reached and why the next one is not (computed on read; changes nothing). ``preregistered``
+    (``preregistered_results``): a failed or unavailable prediction of the development gating record stops the
+    development screen (a stricter criterion; never a relaxation)."""
     rows = [r for r in records if r.get("data_authorization") != "synthetic"]
     development = _screen(rows, DEVELOPMENT_SPAN, stress)
+    mine = [p for p in preregistered if p.get("evidence_id") == development.get("gating")]
+    if development.get("status") == "pass" and mine and any(p["result"] != "pass" for p in mine):
+        development = {
+            **development,
+            "status": "fail" if any(p["result"] == "fail" for p in mine) else "incomplete",
+        }
+    if mine:
+        development = {**development, "preregistered": list(mine)}
     robustness = _screen(rows, ROBUSTNESS_SPAN, stress)
     formal = lifecycle_state in FORMAL_STATES
     reached = ["research_eligible"] if lifecycle_state is not None or rows else []

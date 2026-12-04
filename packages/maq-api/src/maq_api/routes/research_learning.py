@@ -245,7 +245,7 @@ def _qualification(db: Any, ledger: Mapping[str, Any], returns: Mapping[str, Any
         assessed = qualification.assess(version, records.get(version, []), lifecycle_state=state,
                                         stress=set(parents), executions=len(records.get(version, []))
                                         + factory_runs.get(version, 0), selection_trials=selection.get(version, 0),
-                                        dsr=dsr)  # fmt: skip
+                                        dsr=dsr, preregistered=qualification.preregistered_results(db, version))  # fmt: skip
         strategy_id, label = names.get(version, (None, None))
         out.append({**assessed, "strategy_id": strategy_id, "version_label": label})
     return out
