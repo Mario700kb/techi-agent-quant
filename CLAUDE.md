@@ -762,6 +762,10 @@ code reads, add it to the schema too.
   False unless the operator releases it; tests release it with monkeypatch only.
 - Preregistered absolute predictions (`qualification.predictions`) can only add failures. Research results appear in the
   Strategy Manager (`manager.research_results`) and never move lifecycle states.
+- C2 UI: eight nav areas (`components/Layout.tsx` NAV_GROUPS). Strategy Research `/research` (campaigns only), Strategy
+  Manager `/strategies`, Learning `/learning` (monitor only), Advanced Tools `/advanced` (reuses the Research and Factory
+  panels). Never re-add a Factory or Lab workflow page; old `?tab=` links redirect (`FACTORY_LEGACY_TABS`,
+  `RESEARCH_LEGACY_TABS`).
 
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests

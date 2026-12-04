@@ -1752,6 +1752,13 @@ separate approval and evidence. **OFF-VM BACKUP** and production disaster recove
 - **Preregistered criteria:** absolute predictions of registered hypotheses (`research.qualification.predictions`,
   e.g. `r.mean at_least 0.1`) are enforced on the development gating run in campaigns and in the qualification stage
   (stricter only; recorded outcomes are never rewritten). The B3 hypotheses are not registered in production yet.
+- **C2 (UI consolidation, 2026-12-04, development):** navigation = Dashboard, Strategy Research, Strategy Manager,
+  Learning, PAPER Trading, DEMO Trading, Advanced Tools, Settings. `/research` is the one campaign workflow (AI model,
+  objective, generator-ready families, counts, improvement rounds, budget priced by the existing `/factory/lab/preview`),
+  `/strategies` the one strategy interface (manager + registry + research results/dossier), `/learning` the monitor
+  (`GET /research/learning` `development`: tier D lessons and improvement rounds), `/advanced` the technical tools and
+  history. The Research Lab creation form is removed (merged); `/factory?tab=...` and `/research?tab=...` links
+  redirect to the new homes. No backend endpoint, table or service was added.
 - **Strategy Manager:** every row and detail carries the research result (`manager.research_results`: stage, screens,
   preregistered checks, evidence, campaigns). Lifecycle TRANSITIONS are unchanged by design: `qualification_passed`,
   the hold-out and promotion stay with the factory protocol.

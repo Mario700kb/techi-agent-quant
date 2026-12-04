@@ -129,10 +129,17 @@ def research_results(session: Session, only: str | None = None) -> dict[str, dic
             "evidence_id": row.evidence_id, "metrics": row.metrics, "trades": row.trades, "net": row.net,
             "data_authorization": row.data_authorization, "spans": span_ids, "parent": parents.get(row.evidence_id)})  # fmt: skip
     in_campaigns: dict[str, list[str]] = {}
+    lineage: dict[str, dict[str, Any]] = {}
     for d in cv.documents(session, research_campaigns.KIND):
         c = cv.get_version(session, research_campaigns.KIND, d["key"], d["latest_version"]).content
         for v in research_campaigns.strategies(c):
             in_campaigns.setdefault(v, []).append(str(d["key"]))
+        for g in (
+            c.get("generated") or []
+        ):  # how a generated / improved version came to be (campaign provenance)
+            lineage[str(g["version"])] = {"campaign": str(d["key"]), "parent": g.get("parent"),
+                                          "hypothesis": g.get("hypothesis"), "lessons": len(g.get("lessons") or []),
+                                          "factory_campaign": g.get("factory_campaign")}  # fmt: skip
     out = {}
     for version in set(records) | set(in_campaigns):
         if only is not None and version != only:
@@ -145,7 +152,11 @@ def research_results(session: Session, only: str | None = None) -> dict[str, dic
                         "development": a["screens"]["development"].get("status"),
                         "robustness": a["screens"]["robustness"].get("status"),
                         "preregistered": a["screens"]["development"].get("preregistered") or [],
-                        "evidence": len(mine), "campaigns": sorted(in_campaigns.get(version, []))}  # fmt: skip
+                        "evidence": len(mine), "campaigns": sorted(in_campaigns.get(version, [])),
+                        "lineage": lineage.get(version),
+                        "qualification": "development candidate (research): never a formal qualification"
+                        if a["stage"] in ("development_candidate", "robustness_candidate", "exploratory_paper_eligible")
+                        else None}  # fmt: skip
     return out
 
 

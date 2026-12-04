@@ -80,8 +80,8 @@ function analytics(): HoldAnalytics {
 }
 
 describe("AI Scheduler page", () => {
-  it("is in the navigation under Intelligence", () => {
-    const group = NAV_GROUPS.find((g) => g.group === "Intelligence")!;
+  it("is in the navigation under PAPER Trading (the AI-signal pipeline)", () => {
+    const group = NAV_GROUPS.find((g) => g.group === "PAPER Trading")!;
     expect(group.items.find((i) => i.to === "/scheduler")!.label).toBe("AI Scheduler");
   });
 

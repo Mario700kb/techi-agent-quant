@@ -32,10 +32,10 @@ function albanian(): Scenario {
 }
 
 describe("Strategy Router", () => {
-  it("is in the navigation under Infrastructure, next to MT5", () => {
-    const infra = NAV_GROUPS.find((g) => g.group === "Infrastructure")!;
+  it("is in the navigation under DEMO Trading, with MT5 and the terminals", () => {
+    const infra = NAV_GROUPS.find((g) => g.group === "DEMO Trading")!;
     const paths = infra.items.map((i) => i.to);
-    expect(paths.indexOf("/router")).toBe(paths.indexOf("/mt5") + 1);
+    expect(paths).toEqual(["/mt5", "/terminals", "/router"]);
     expect(infra.items.find((i) => i.to === "/router")!.label).toBe("Strategy Router");
   });
 

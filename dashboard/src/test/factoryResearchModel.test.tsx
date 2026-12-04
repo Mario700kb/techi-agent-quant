@@ -50,7 +50,7 @@ async function openCampaigns(name: string) {
 describe("Strategy Factory · research model of a campaign (v03.4.9)", () => {
   it("shows model, effort, budget override and the request sha256 of each paid call (en)", async () => {
     load("en");
-    await openCampaigns("Campaigns");
+    await openCampaigns("Factory campaigns (history)");
     expect(await screen.findByText("Research model claude-fable-5-2 · effort xhigh · messages.stream")).toBeInTheDocument();
     expect(screen.getByText("BUDGET ABOVE THE DEFAULT CAP (OPERATOR-APPROVED)")).toBeInTheDocument();
     expect(screen.getByText("30-DAY RETENTION MODEL")).toBeInTheDocument();
@@ -62,7 +62,7 @@ describe("Strategy Factory · research model of a campaign (v03.4.9)", () => {
 
   it("speaks Albanian", async () => {
     load("sq");
-    await openCampaigns("Fushatat");
+    await openCampaigns("Fushatat e fabrikës (historiku)");
     expect(await screen.findByText("Modeli i kërkimit claude-fable-5-2 · përpjekja xhigh · messages.stream")).toBeInTheDocument();
     expect(screen.getByText("BUXHET MBI KUFIRIN STANDARD (I MIRATUAR NGA OPERATORI)")).toBeInTheDocument();
     expect(screen.getByText(/Buxheti ≤ 6\.00 USD · ≤ 2 thirrje · ≤ 10 kandidatë/)).toBeInTheDocument();

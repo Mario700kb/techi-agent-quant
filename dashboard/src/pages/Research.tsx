@@ -1,4 +1,5 @@
-// UI-4 Research dashboard (A3 Integrated Research Engine + A4 evidence). One page inside the existing dashboard.
+// UI-4 Research dashboard (A3 Integrated Research Engine + A4 evidence). C2 (OD-45): the page is Strategy Research (the one
+// campaign workflow); its former tabs live in Advanced Tools and Learning, and the panels are exported for them.
 //
 // Research records only: a job only queues work for the Docker research engine (its broker runs it, never the API);
 // an import validates and records sealed evidence; nothing here can reach a broker, change a lock or promote a
@@ -7,30 +8,20 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ChangeEvent, type FormEvent } from "react";
+import { Navigate, useSearchParams } from "react-router";
 import { api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
 import type { AgentEstimate, DiagnosticsGroup, HypothesisStatus, HypothesisView, Lesson, ResearchLearning, ResearchBacktestSpec, ResearchEvidenceSummary, ResearchInputCost, ResearchInputDataset, ResearchInputStrategy, ResearchPackage, ResearchStatuses } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LineChart } from "../components/LineChart";
 import { FIELD, errorText, useReauth, useWindowOpen, type Ask } from "../components/reauth";
-import { TabBar, TabPanels, useSearchParam, useTab, type TabDef } from "../components/factory/Tabs";
+import { useSearchParam } from "../components/factory/Tabs";
 import { Badge, Button, Card, DataTable, EmptyState, Grid, KeyValue, Notice, PageHeader, QueryView, Timestamp } from "../components/ui";
 import { DASH, formatNumber, formatPercent, formatSigned } from "../lib/format";
 import { CampaignsCard } from "./ResearchCampaigns";
 import { T, useT } from "../lib/i18n";
+import { useServerText } from "../lib/serverText";
 import type { Tone } from "../lib/status";
-
-const TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "jobs", label: "Backtest jobs" },
-  { id: "evidence", label: "Evidence" },
-  { id: "compare", label: "Compare" },
-  { id: "learning", label: "Learning" },
-  { id: "data", label: "Data" },
-  { id: "legacy", label: "Legacy evidence" },
-  { id: "windows", label: "Native Windows tests" },
-] as const satisfies ReadonlyArray<TabDef<string>>;
-type TabId = (typeof TABS)[number]["id"];
 
 const FINANCIAL: Record<ResearchStatuses["financial"], { tone: Tone; label: string }> = {
   positive: { tone: "ok", label: "Net positive" },
@@ -50,32 +41,44 @@ async function fileBase64(file: File): Promise<string> {
   return btoa(binary);
 }
 
+/** C2: the former Research tabs, kept as deep links into their new homes. */
+export const RESEARCH_LEGACY_TABS: Record<string, string> = {
+  overview: "/advanced?tab=research-overview", jobs: "/advanced?tab=jobs", evidence: "/advanced?tab=evidence",
+  compare: "/advanced?tab=compare", learning: "/learning", data: "/advanced?tab=data", legacy: "/advanced?tab=legacy",
+  windows: "/advanced?tab=windows",
+};
+
+/** Strategy Research: the one campaign workflow (list, creation, detail). */
 export function ResearchPage() {
-  const [tab, setTab] = useTab(TABS);
+  const [params] = useSearchParams();
+  const overview = useQuery({ queryKey: ["research-overview"], queryFn: api.researchOverview, refetchInterval: useRefresh() });
+  const windowOpen = useWindowOpen(overview.data?.reauth_expires_at ?? null);
+  const reauth = useReauth(windowOpen, INVALIDATE);
+  const legacy = params.get("tab");
+  const target = legacy ? RESEARCH_LEGACY_TABS[legacy] : undefined;
+  if (target) {  // the former tab's other parameters (e.g. ?evidence=) are kept
+    const [path = "/advanced", query = ""] = target.split("?");
+    const next = new URLSearchParams(query);
+    params.forEach((value, key) => { if (key !== "tab") next.set(key, value); });
+    return <Navigate to={`${path}?${next.toString()}`} replace />;
+  }
+  return (
+    <>
+      <PageHeader title="Strategy Research" description="Create a campaign, choose the AI model, the objective, the strategy families, the limits and the budget, and start it: generation, registration, backtests, stress, robustness, learning, improvement and ranking then run automatically. Research records only: nothing here sends an order." />
+      <CampaignsCard ask={reauth.ask} />
+      {reauth.dialog}
+    </>
+  );
+}
+
+/** The shared reauth + comparison state of the research tools (Advanced Tools, Learning). */
+export function useResearchTools() {
   const [compare, setCompare] = useState<string[]>([]);
   const overview = useQuery({ queryKey: ["research-overview"], queryFn: api.researchOverview, refetchInterval: useRefresh() });
   const windowOpen = useWindowOpen(overview.data?.reauth_expires_at ?? null);
   const reauth = useReauth(windowOpen, INVALIDATE);
   const toggle = (id: string) => setCompare((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id].slice(-6)));
-  return (
-    <>
-      <PageHeader title="Research" description="Backtest jobs, sealed evidence and native Windows tests. Research records only: nothing here sends an order, changes a lock or promotes a strategy." />
-      <TabBar tabs={TABS} selected={tab} onSelect={(id) => setTab(id)} label="Research sections" idPrefix="research" />
-      <TabPanels tabs={TABS} selected={tab} idPrefix="research" render={(id: TabId) => {
-        switch (id) {
-          case "overview": return <OverviewPanel />;
-          case "jobs": return <JobsPanel ask={reauth.ask} />;
-          case "evidence": return <EvidencePanel ask={reauth.ask} compare={compare} toggle={toggle} storeReady={Boolean(overview.data?.capabilities.evidence_store)} />;
-          case "compare": return <ComparePanel ids={compare} clear={() => setCompare([])} />;
-          case "learning": return <LearningPanel ask={reauth.ask} />;
-          case "data": return <DataPanel />;
-          case "legacy": return <LegacyPanel />;
-          case "windows": return <WindowsPanel ask={reauth.ask} ready={Boolean(overview.data?.capabilities.evidence_store && overview.data?.capabilities.native_allowlist)} />;
-        }
-      }} />
-      {reauth.dialog}
-    </>
-  );
+  return { overview, reauth, compare, setCompare, toggle };
 }
 
 /** The four statuses of one evidence record, always apart: never one merged verdict. */
@@ -93,7 +96,7 @@ export function StatusSet({ statuses }: { statuses: ResearchStatuses }) {
 }
 
 // ------------------------------------------------------------------------------------------ overview
-function OverviewPanel() {
+export function OverviewPanel() {
   const t = useT();
   const query = useQuery({ queryKey: ["research-overview"], queryFn: api.researchOverview, refetchInterval: useRefresh() });
   return (
@@ -140,12 +143,11 @@ function OverviewPanel() {
 }
 
 // ------------------------------------------------------------------------------------------ jobs
-function JobsPanel({ ask }: { ask: Ask }) {
+export function JobsPanel() {
   const t = useT();
   const jobs = useQuery({ queryKey: ["research-jobs"], queryFn: api.researchJobs, refetchInterval: useRefresh() });
   return (
     <div className="space-y-4">
-      <CampaignsCard ask={ask} />
       <SubmitJob onDone={() => void jobs.refetch()} />
       <Card title="Job queue" subtitle={t("The Docker research engine's broker leases and runs queued jobs; the API never runs them.")}>
         <QueryView query={jobs}>{(data) => (
@@ -290,7 +292,7 @@ function windowPlan(d: ResearchInputDataset | undefined, s: ResearchInputStrateg
 }
 
 // ------------------------------------------------------------------------------------------ evidence
-function EvidencePanel({ ask, compare, toggle, storeReady }: { ask: Ask; compare: string[]; toggle: (id: string) => void; storeReady: boolean }) {
+export function EvidencePanel({ ask, compare, toggle, storeReady }: { ask: Ask; compare: string[]; toggle: (id: string) => void; storeReady: boolean }) {
   const t = useT();
   const [selected, setSelected] = useSearchParam("evidence");
   const list = useQuery({ queryKey: ["research-evidence"], queryFn: () => api.researchEvidence({ limit: 200 }), refetchInterval: useRefresh() });
@@ -410,7 +412,7 @@ const COMPARE_LABELS: Record<string, string> = {
   commission: "Commission", swap: "Swap",
 };
 
-function ComparePanel({ ids, clear }: { ids: string[]; clear: () => void }) {
+export function ComparePanel({ ids, clear }: { ids: string[]; clear: () => void }) {
   const t = useT();
   const query = useQuery({ queryKey: ["research-compare", ids], queryFn: () => api.researchCompare(ids), enabled: ids.length >= 2 });
   if (ids.length < 2) return <EmptyState title="Select two to six evidence records to compare"><T>Use the Compare boxes in the Evidence tab.</T></EmptyState>;
@@ -438,7 +440,7 @@ function ComparePanel({ ids, clear }: { ids: string[]; clear: () => void }) {
 }
 
 // ------------------------------------------------------------------------------------------ legacy
-function LegacyPanel() {
+export function LegacyPanel() {
   const t = useT();
   const query = useQuery({ queryKey: ["research-legacy"], queryFn: api.researchLegacy, refetchInterval: useRefresh() });
   return (
@@ -464,7 +466,7 @@ function LegacyPanel() {
 }
 
 // ------------------------------------------------------------------------------------------ native Windows workflow
-function WindowsPanel({ ask, ready }: { ask: Ask; ready: boolean }) {
+export function WindowsPanel({ ask, ready }: { ask: Ask; ready: boolean }) {
   const t = useT();
   const query = useQuery({ queryKey: ["research-packages"], queryFn: api.researchPackages, refetchInterval: useRefresh() });
   const pick = (title: string, run: (content: string, name: string) => (reauth: { password?: string; code?: string }) => Promise<unknown>) =>
@@ -595,13 +597,18 @@ function DiagnosticsCard({ id }: { id: string }) {
 }
 
 /** A5: strategy comparison (sources never pooled, never ranked), the failure taxonomy and hypothesis tracking. */
-function LearningPanel({ ask }: { ask: Ask }) {
+/** Learning (C2): ONE monitoring view of the existing learning services; nothing here starts an improvement (the
+ * campaigns do, through the factory generator). Tier D (development diagnostics), G (reproduced) and X (restricted)
+ * stay apart. */
+export function LearningMonitor() {
   const t = useT();
   const learning = useQuery({ queryKey: ["research-learning"], queryFn: api.researchLearning });
   return (
     <QueryView query={learning}>{(l) => (
       <div className="space-y-4">
         <Notice tone="info" title="Research view, not a qualification">{t(l.notice)}</Notice>
+        {l.development && <DevelopmentLearningCard d={l.development} hypotheses={l.hypotheses} />}
+        <LessonsCard lessons={l.lessons} />
         <Card title="Strategy comparison" subtitle={t("One row per evidence record; Docker engine and native MT5 tester results are never pooled or ranked.")}>
           {l.comparison.strategies.length === 0 ? <EmptyState title="No accepted evidence yet" /> : l.comparison.strategies.map((s) => (
             <div key={s.strategy_version} className="mb-4 space-y-2">
@@ -625,18 +632,8 @@ function LearningPanel({ ask }: { ask: Ask }) {
             </div>
           ))}
         </Card>
-        <Card title="Hypotheses" subtitle={t("Each change is a new immutable version. Supported or rejected needs learning-eligible evidence of the same strategy.")}>
-          {l.hypotheses.length === 0 ? <p className="text-xs text-ink-3"><T>No hypothesis yet.</T></p> : (
-            <div className="space-y-3">{l.hypotheses.map((h) => <HypothesisRow key={h.key} h={h} edges={l.hypothesis_edges[h.content.status] ?? []} ask={ask} />)}</div>
-          )}
-          <ProposeHypothesis ask={ask} strategies={l.comparison.strategies.map((s) => s.strategy_version)} />
-        </Card>
-        <LessonsCard lessons={l.lessons} />
-        <ExperimentsCard l={l} ask={ask} />
         <AccountingCard l={l} />
         <QualificationCard l={l} />
-        <DossierCard strategies={l.comparison.strategies.map((s) => s.strategy_version)} />
-        <AgentsCard l={l} />
         <Card title="Dataset visibility (OD-18)" subtitle={`${l.spans.format} · ${short(l.spans.sha256)}`}>
           <DataTable rows={l.spans.spans} rowKey={(r) => r.id} dense columns={[
             { key: "id", header: "Span", cell: (r) => r.id },
@@ -658,7 +655,75 @@ function LearningPanel({ ask }: { ask: Ask }) {
   );
 }
 
-function HypothesisRow({ h, edges, ask }: { h: HypothesisView; edges: HypothesisStatus[]; ask: Ask }) {
+/** Tier D: the development lessons of eligible evidence and every improvement round of the campaigns. */
+function DevelopmentLearningCard({ d, hypotheses }: { d: NonNullable<ResearchLearning["development"]>; hypotheses: HypothesisView[] }) {
+  const t = useT();
+  const st = useServerText();
+  const eligible = d.records.filter((r) => r.eligible);
+  const improvement = hypotheses.filter((h) => h.content.source === "campaign_ai");
+  return (
+    <Card title="Development learning (tier D)" subtitle={t("techi-dev-lesson/1: development-only diagnostics of eligible D evidence, used by the campaigns' improvement rounds. Tier G (reproduced) and tier X (restricted) observations are listed in the lesson registry and are never reclassified.")}>
+      <KeyValue items={[
+        [t("Eligible evidence records"), `${eligible.length} / ${d.records.length}`],
+        [t("Development lessons"), eligible.reduce((n, r) => n + r.lessons.length, 0)],
+        [t("Improvement rounds"), d.rounds.length],
+        [t("Policy"), short(d.policy_sha256)],
+      ]} />
+      <ul className="mt-2 space-y-1 text-xs text-ink-3">{Object.entries(d.tiers).map(([k, v]) => <li key={k}><b>{t("Tier")} {k}</b>: {t(v)}</li>)}</ul>
+      <TechDetails summary={t("Lessons by evidence record")}>
+        <DataTable rows={d.records} rowKey={(r) => r.evidence_id} dense columns={[
+          { key: "id", header: "Evidence", cell: (r) => <code>{short(r.evidence_id)}</code> },
+          { key: "v", header: "Strategy version", cell: (r) => <code>{short(r.strategy_version)}</code> },
+          { key: "eligible", header: "Eligible", cell: (r) => <Badge tone={r.eligible ? "ok" : "neutral"}>{t(r.eligible ? "eligible" : "not eligible")}</Badge> },
+          { key: "lessons", header: "Lessons", wrap: true, cell: (r) => r.eligible ? r.lessons.map((x) => x.kind).join(", ") || DASH : r.reasons.join("; ") },
+        ]} />
+      </TechDetails>
+      <TechDetails summary={t("Improvement rounds and results")}>
+        <DataTable rows={d.rounds} rowKey={(r) => `${r.campaign}-${r.id ?? r.source}-${r.status}`} dense empty={<EmptyState compact title="No improvement round yet" />} columns={[
+          { key: "c", header: "Campaign", cell: (r) => r.campaign },
+          { key: "kind", header: "Kind", cell: (r) => t(r.kind === "generate" ? "generation" : "improvement") },
+          { key: "source", header: "Improves", cell: (r) => (r.source ? <code>{short(r.source)}</code> : DASH) },
+          { key: "status", header: "Status", cell: (r) => t(r.status) },
+          { key: "lessons", header: "Lessons used", align: "right", cell: (r) => r.lessons },
+          { key: "versions", header: "New versions", align: "right", cell: (r) => r.versions.length },
+          { key: "refused", header: "Rejected proposals", align: "right", cell: (r) => r.refused_proposals },
+          { key: "reason", header: "Reason", wrap: true, cell: (r) => (r.error ? st(r.error) : DASH) },
+        ]} />
+      </TechDetails>
+      <TechDetails summary={`${t("Improvement hypotheses")} · ${improvement.length}`}>
+        <ul className="space-y-1 text-xs">{improvement.map((h) => <li key={h.key}><code>{h.key}</code> {h.content.title} · {t(h.content.status)}</li>)}</ul>
+      </TechDetails>
+    </Card>
+  );
+}
+
+/** Advanced Tools: hypotheses (propose, status), experiments and the AI diagnostic agents (estimates). */
+export function HypothesesPanel({ ask }: { ask: Ask }) {
+  const t = useT();
+  const learning = useQuery({ queryKey: ["research-learning"], queryFn: api.researchLearning });
+  return (
+    <QueryView query={learning}>{(l) => (
+      <div className="space-y-4">
+        <Card title="Hypotheses" subtitle={t("Each change is a new immutable version. Supported or rejected needs learning-eligible evidence of the same strategy.")}>
+          {l.hypotheses.length === 0 ? <p className="text-xs text-ink-3"><T>No hypothesis yet.</T></p> : (
+            <div className="space-y-3">{l.hypotheses.map((h) => <HypothesisRow key={h.key} h={h} edges={l.hypothesis_edges[h.content.status] ?? []} ask={ask} />)}</div>
+          )}
+          <ProposeHypothesis ask={ask} strategies={l.comparison.strategies.map((s) => s.strategy_version)} />
+        </Card>
+        <ExperimentsCard l={l} ask={ask} />
+        <AgentsCard l={l} />
+        <Card title="Failure taxonomy" subtitle={l.taxonomy.format}>
+          <KeyValue items={Object.entries(l.taxonomy.thresholds).map(([k, v]) => [k, String(v)] as [string, string])} />
+        </Card>
+        <Card title="Blocked until decided">
+          <ul className="space-y-1 text-xs text-ink-3">{Object.entries(l.blocked).map(([k, v]) => <li key={k}><code>{k}</code>: {v}</li>)}</ul>
+        </Card>
+      </div>
+    )}</QueryView>
+  );
+}
+
+export function HypothesisRow({ h, edges, ask }: { h: HypothesisView; edges: HypothesisStatus[]; ask: Ask }) {
   const t = useT();
   const [next, setNext] = useState<HypothesisStatus | "">("");
   const [reason, setReason] = useState("");
@@ -696,7 +761,7 @@ function HypothesisRow({ h, edges, ask }: { h: HypothesisView; edges: Hypothesis
   );
 }
 
-function ProposeHypothesis({ ask, strategies }: { ask: Ask; strategies: string[] }) {
+export function ProposeHypothesis({ ask, strategies }: { ask: Ask; strategies: string[] }) {
   const t = useT();
   const empty = { title: "", mechanism: "", metric: "summary.expectancy", direction: "increase", size: "0", falsification: "", strategy: strategies[0] ?? "", source: "operator" };
   const [f, setF] = useState(empty);
@@ -731,7 +796,7 @@ function ProposeHypothesis({ ask, strategies }: { ask: Ask; strategies: string[]
   );
 }
 
-function LessonsCard({ lessons }: { lessons: Lesson[] }) {
+export function LessonsCard({ lessons }: { lessons: Lesson[] }) {
   const t = useT();
   return (
     <Card title="Lesson registry" subtitle={t("Deterministic observations from eligible evidence: correlations, never proven improvements. Only Tier-G lessons may ever reach a generator.")}>
@@ -750,7 +815,7 @@ function LessonsCard({ lessons }: { lessons: Lesson[] }) {
   );
 }
 
-function ExperimentsCard({ l, ask }: { l: ResearchLearning; ask: Ask }) {
+export function ExperimentsCard({ l, ask }: { l: ResearchLearning; ask: Ask }) {
   const t = useT();
   const [title, setTitle] = useState("");
   const [profile, setProfile] = useState("DEPLOYMENT_PARITY");
@@ -789,7 +854,7 @@ function ExperimentsCard({ l, ask }: { l: ResearchLearning; ask: Ask }) {
   );
 }
 
-function AccountingCard({ l }: { l: ResearchLearning }) {
+export function AccountingCard({ l }: { l: ResearchLearning }) {
   const t = useT();
   const a = l.trial_accounting;
   return (
@@ -830,7 +895,7 @@ const STAGE_LABELS: Record<string, string> = {
   controlled_demo_eligible: "Controlled DEMO eligible", real_eligible: "REAL eligible",
 };
 
-function QualificationCard({ l }: { l: ResearchLearning }) {
+export function QualificationCard({ l }: { l: ResearchLearning }) {
   const t = useT();
   const q = l.qualification;
   if (!q) return null;
@@ -860,7 +925,7 @@ function QualificationCard({ l }: { l: ResearchLearning }) {
   );
 }
 
-function DossierCard({ strategies }: { strategies: string[] }) {
+export function DossierCard({ strategies }: { strategies: string[] }) {
   const t = useT();
   const [version, setVersion] = useState("");
   const chosen = version || strategies[0] || "";
@@ -896,7 +961,7 @@ function DossierCard({ strategies }: { strategies: string[] }) {
   );
 }
 
-function AgentsCard({ l }: { l: ResearchLearning }) {
+export function AgentsCard({ l }: { l: ResearchLearning }) {
   const t = useT();
   const g = l.agents.gates;
   const [role, setRole] = useState(l.agents.roles[0] ?? "strategy_diagnostics");
@@ -989,7 +1054,7 @@ function AcquisitionCard() {
   );
 }
 
-function DataPanel() {
+export function DataPanel() {
   const t = useT();
   const ds = useQuery({ queryKey: ["research-datasets"], queryFn: api.researchDatasets });
   const cp = useQuery({ queryKey: ["research-cost-profiles"], queryFn: api.researchCostProfiles });

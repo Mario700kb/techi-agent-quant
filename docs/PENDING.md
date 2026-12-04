@@ -61,8 +61,8 @@
   version (needs the source's own closure evidence). Recorded as a known limitation of v03.9.3-rc2.
 - **(RESOLVED in development, OD-44) Generator firewall vs the B3 specs (observation, 2026-12-04):** the generator now
   receives the executable spec fields only (`campaigns.executable_spec`).
-- **Unified architecture C1 (OD-45, 2026-12-04): implemented on `techi/development`, NOT deployed.** Open: C2 (UI
-  consolidation), C3 (PAPER compatibility), the decision to release paid generation, registering the B3 hypotheses
+- **Unified architecture C1 (OD-45, 2026-12-04): implemented on `techi/development`, NOT deployed.** C2 (UI consolidation) DONE in
+  development. Open: C3 (PAPER compatibility), the decision to release paid generation, registering the B3 hypotheses
   (preregistered criteria), a techi-market-research/2 snapshot for the M5 template (only the M15 template is generator-ready).
 - **Development learning eligibility (OD-44, 2026-12-04): implemented on `techi/development`, NOT deployed.** A read-only
   preview on production (no AI, no rerun) found the 12 B3 IS records eligible: 89 development lessons, every generator

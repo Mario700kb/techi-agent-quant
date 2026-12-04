@@ -12,6 +12,9 @@ import { ControlPage } from "./pages/Control";
 import { ConfigHistoryPage } from "./pages/ConfigHistory";
 import { FactoryPage } from "./pages/Factory";
 import { ResearchPage } from "./pages/Research";
+import { AdvancedToolsPage } from "./pages/AdvancedTools";
+import { LearningPage } from "./pages/Learning";
+import { StrategyManagerPage } from "./pages/StrategyManager";
 import { TerminalsPage } from "./pages/Terminals";
 import { HealthPage } from "./pages/Health";
 import { Mt5Page } from "./pages/Mt5";
@@ -39,6 +42,9 @@ export function App() {
           <Route path="/runs/:runId" element={<RunPage />} />
           <Route path="/factory" element={<FactoryPage />} />
           <Route path="/research" element={<ResearchPage />} />
+          <Route path="/strategies" element={<StrategyManagerPage />} />
+          <Route path="/learning" element={<LearningPage />} />
+          <Route path="/advanced" element={<AdvancedToolsPage />} />
           <Route path="/mt5" element={<Mt5Page />} />
           <Route path="/router" element={<RouterPage />} />
           <Route path="/terminals" element={<TerminalsPage />} />

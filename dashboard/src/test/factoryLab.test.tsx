@@ -2,7 +2,6 @@
 // the explicit budget approval; the dashboard never asks for a generation (paid calls stay on the host). Cost
 // profiles: Standard vs Raw with verified / unverified labels. en + sq.
 import { screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CostModelsView, LabOptions, LabPreview, ResearchCampaign, ResearchOverview } from "../api/types";
 import { mockApi, renderApp, scenarios, type Scenario } from "./render";
@@ -104,60 +103,14 @@ function load(language: "en" | "sq" = "en") {
       prior_runs_at_creation: 135, paid_generation: PREVIEW.paid_generation } });
 }
 
-describe("Strategy Factory → Research Lab", () => {
-  it("previews the exact request, needs the budget approval and reauth to create, and never asks for a generation", async () => {
-    const { calls } = load();
-    renderApp("/factory?tab=lab");
-    const form = await screen.findByRole("form", { name: "Compose a campaign pre-registration" });
-    const preview = within(form).getByRole("button", { name: "Preview request" });
-    expect(preview).toBeDisabled(); // no name yet
-    await userEvent.type(within(form).getByLabelText("Campaign name"), "campaign-6");
-    await userEvent.click(preview);
-    expect(await screen.findByText(REQ)).toBeInTheDocument(); // full sha, monospace
-    expect(screen.getByText(PRE)).toBeInTheDocument();
-    expect(screen.getByText("0.4496")).toBeInTheDocument();
-    expect(screen.getByText("0.9211")).toBeInTheDocument();
-    expect(screen.getByText("285")).toBeInTheDocument();
-    const sent = calls.find((c) => c.method === "POST" && c.url.endsWith("/factory/lab/preview"));
-    expect(sent?.body).toEqual({ form: { name: "campaign-6", template_version_id: TPL, server: "ICMarketsSC-Demo", research_snapshot_sha256: SNAP,
-      model: "claude-opus-5-5", cost_profile: "standard", max_candidates: 10, max_calls: 2, max_usd: 2, max_output_tokens: 12000 } });
-    const create = screen.getByRole("button", { name: "Create campaign" });
-    expect(create).toBeDisabled(); // the budget is not approved yet
-    await userEvent.click(screen.getByLabelText(/I approve a budget of 2.00 USD/));
-    expect(create).toBeEnabled();
-    await userEvent.click(create);
-    const dialog = await screen.findByRole("dialog");
-    await userEvent.type(within(dialog).getByLabelText("Password"), "operator-password-1");
-    await userEvent.type(within(dialog).getByLabelText("Authenticator code"), "123456");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-    await screen.findByText("Campaign created");
-    const created = calls.find((c) => c.method === "POST" && c.url.endsWith("/factory/lab/campaigns"));
-    expect(created?.body).toMatchObject({ password: "operator-password-1", code: "123456", approve_budget_usd: 2,
-      preregistration_sha256: PRE, request_sha256: REQ });
-    expect(screen.getByText("maq-api factory generate --campaign campaign-6 --confirm-paid-call")).toBeInTheDocument();
-    expect(calls.filter((c) => /generat/.test(c.url))).toEqual([]); // the dashboard never asks for a generation
-  });
-
-  it("marks a preview stale when the form changes and shows the Raw flag and the disabled schedule", async () => {
-    load();
-    renderApp("/factory?tab=lab");
-    const form = await screen.findByRole("form", { name: "Compose a campaign pre-registration" });
-    await userEvent.type(within(form).getByLabelText("Campaign name"), "campaign-6");
-    await userEvent.click(within(form).getByRole("button", { name: "Preview request" }));
-    await screen.findByText(REQ);
-    await userEvent.type(within(form).getByLabelText("Campaign name"), "x");
-    expect(screen.getByText("The form changed after this preview")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Create campaign" })).toBeDisabled();
-    await userEvent.selectOptions(within(form).getByLabelText("Cost profile"), "raw");
-    expect(screen.getByText(/UNVERIFIED ASSUMPTIONS/)).toBeInTheDocument();
-    expect(within(form).getByLabelText(/I acknowledge the unverified assumptions/)).not.toBeChecked();
-    expect(within(form).getByLabelText("Run this research on a schedule")).toBeDisabled();
-  });
-
+// C2 (OD-45): the laboratory's campaign creation is merged into Strategy Research (research campaigns, the same model
+// registry and the same /factory/lab/preview cost preview: research.test.tsx); its history stays in Advanced Tools.
+describe("Advanced Tools → factory campaign history (former Research Lab)", () => {
   it("lists every campaign with model, effort, budget, cost, candidates and verdicts", async () => {
     load();
-    renderApp("/factory?tab=lab");
-    const row = (await screen.findByText("campaign-5")).closest("tr")!;
+    renderApp("/factory?tab=campaigns"); // C2: the factory campaign history lives in Advanced Tools
+    const table = (await screen.findByRole("columnheader", { name: "Cand. acc./ref." })).closest("table")!;
+    const row = within(table as HTMLElement).getByText("campaign-5").closest("tr")!;
     for (const text of ["claude-fable-5-2", "xhigh", "6.00", "5.1235", "2/2", "3/4", "NO QUALIFIED CANDIDATES"]) {
       expect(within(row).getByText(text)).toBeInTheDocument();
     }
@@ -166,14 +119,6 @@ describe("Strategy Factory → Research Lab", () => {
     expect(verdict.textContent).toMatch(/^F3\b/);
   });
 
-  it("renders in Albanian", async () => {
-    load("sq");
-    renderApp("/factory?tab=lab");
-    expect(await screen.findByRole("form", { name: "Harto regjistrimin paraprak të një fushate" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Shiko paraprakisht kërkesën" })).toBeInTheDocument();
-    expect(screen.getAllByText("Laboratori i kërkimit").length).toBeGreaterThan(0);
-    expect(screen.getByText("Ende pa parashikim")).toBeInTheDocument();
-  });
 });
 
 describe("Strategy Factory → Cost Profiles", () => {

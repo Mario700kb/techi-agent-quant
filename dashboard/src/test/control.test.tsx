@@ -29,8 +29,8 @@ function albanian(): Scenario {
 }
 
 describe("Trading Control Center", () => {
-  it("is in the navigation under Monitor, right after the trading terminal", () => {
-    const monitor = NAV_GROUPS.find((g) => g.group === "Monitor")!;
+  it("is in the navigation under PAPER Trading, right after the trading terminal", () => {
+    const monitor = NAV_GROUPS.find((g) => g.group === "PAPER Trading")!;
     const paths = monitor.items.map((i) => i.to);
     expect(paths.indexOf("/control")).toBe(paths.indexOf("/trading") + 1);
   });

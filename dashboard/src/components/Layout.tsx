@@ -1,4 +1,4 @@
-import { type LucideIcon, Activity, Bot, CalendarClock, ChartNoAxesCombined, CandlestickChart, ChevronsLeft, Cpu, FileClock, FlaskConical, Microscope, Gauge, KeyRound, LayoutDashboard, Menu, Monitor, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, SlidersHorizontal, Waypoints, Server, X } from "lucide-react";
+import { type LucideIcon, Activity, Bot, CalendarClock, ChartNoAxesCombined, CandlestickChart, ChevronsLeft, Cpu, FileClock, FlaskConical, Microscope, Gauge, GraduationCap, KeyRound, LayoutDashboard, Menu, Monitor, MonitorCog, MoreHorizontal, Settings, ShieldCheck, Signal, SlidersHorizontal, Waypoints, Server, Wrench, X } from "lucide-react";
 import { CredentialStoreBanner, SessionControls } from "../lib/auth";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router";
@@ -20,28 +20,32 @@ export interface NavItem {
   icon: LucideIcon;
 }
 
+/** C2 (OD-45): eight operator areas. Strategy Factory and Research Laboratory are no longer workflows of their own
+ * (their functions live in Strategy Research, Strategy Manager and Advanced Tools; /factory links redirect). */
 export const NAV_GROUPS: Array<{ group: string; items: NavItem[] }> = [
-  { group: "Monitor", items: [
+  { group: "Dashboard", items: [
     { to: "/", label: "Overview", icon: LayoutDashboard },
+    { to: "/risk", label: "Risk Center", icon: ShieldCheck },
+    { to: "/health", label: "System Health", icon: Activity },
+  ] },
+  { group: "Strategy Research", items: [{ to: "/research", label: "Strategy Research", icon: Microscope }] },
+  { group: "Strategy Manager", items: [{ to: "/strategies", label: "Strategy Manager", icon: FlaskConical }] },
+  { group: "Learning", items: [{ to: "/learning", label: "Learning", icon: GraduationCap }] },
+  { group: "PAPER Trading", items: [
     { to: "/trading", label: "Trading terminal", icon: CandlestickChart },
     { to: "/control", label: "Trading Control Center", icon: Gauge },
     { to: "/signals", label: "Signals & Fusion", icon: Signal },
-  ] },
-  { group: "Intelligence", items: [
     { to: "/agents", label: "AI Agents", icon: Bot },
     { to: "/diagnostics", label: "AI Diagnostics", icon: ChartNoAxesCombined },
     { to: "/scheduler", label: "AI Scheduler", icon: CalendarClock },
-    { to: "/factory", label: "Strategy Factory", icon: FlaskConical },
-    { to: "/research", label: "Research", icon: Microscope },
   ] },
-  { group: "Risk", items: [{ to: "/risk", label: "Risk Center", icon: ShieldCheck }] },
-  { group: "Infrastructure", items: [
+  { group: "DEMO Trading", items: [
     { to: "/mt5", label: "MT5", icon: Monitor },
-    { to: "/router", label: "Strategy Router", icon: Waypoints },
     { to: "/terminals", label: "Terminals and accounts", icon: Server },
-    { to: "/health", label: "System Health", icon: Activity },
+    { to: "/router", label: "Strategy Router", icon: Waypoints },
   ] },
-  { group: "Configuration", items: [
+  { group: "Advanced Tools", items: [{ to: "/advanced", label: "Advanced Tools", icon: Wrench }] },
+  { group: "Settings", items: [
     { to: "/settings", label: "Settings", icon: Settings },
     { to: "/settings/ai-providers", label: "AI Providers", icon: KeyRound },
     { to: "/settings/ai-models", label: "AI Models", icon: Cpu },

@@ -1,13 +1,15 @@
-// Automated research campaigns (2026-12-04): functional controls only, inside Research > Backtest jobs.
+// Strategy Research (C2, OD-45): the ONE campaign workflow: list, creation (AI model, objective, strategy families, counts,
+// improvement rounds, budget with the factory's own cost preview), detail (stage, AI requests and spending, results,
+// technical failures, outcome). Generation runs only through the factory generator, and only when it is released.
 // Configure once (reauth), start / pause / resume / cancel, follow progress, review candidates, failures, lessons,
 // lineage and exploratory PAPER eligibility. Hashes are resolved by the server; the operator selects by name.
 // v03.9.3-rc2: the outcome says whether the evaluation was complete; technical failures are listed apart from the
 // financial reasons, and a finished campaign with technically failed jobs offers a linked recovery campaign.
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ChangeEvent } from "react";
-import { api, researchApi } from "../api/client";
+import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { CampaignActionName, CampaignInput, CampaignSummary, ResearchInputs } from "../api/types";
+import type { CampaignActionName, CampaignInput, CampaignModel, CampaignSummary, CampaignTemplate, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { FIELD, errorText, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, EmptyState, KeyValue, Notice, QueryView } from "../components/ui";
@@ -59,7 +61,11 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
             <KpiTile label="Backtest executions (N_raw)" value={data.trial_accounting.n_raw} />
             <KpiTile label="AI generation" value={data.generation.available ? t("available") : t("not released")} />
           </KpiRow>
-          {!data.generation.available && <p className="text-xs text-ink-3">{data.generation.reason}</p>}
+          {!data.generation.available && (
+            <Notice tone="warn" title={t("Paid AI generation is disabled")}>
+              {t("Campaigns evaluate existing strategies only: no AI request is answered until the operator releases paid generation.")} <span className="text-ink-3">({data.generation.reason})</span>
+            </Notice>
+          )}
           <DataTable rows={data.campaigns} rowKey={(c) => c.key} dense empty={<EmptyState compact title="No campaigns" />} columns={[
             { key: "name", header: "Campaign", cell: (c) => <button type="button" className="text-left underline" onClick={() => setSelected(c.key)}>{c.name}</button> },
             { key: "mode", header: "Mode", cell: (c) => t(c.mode === "generate" ? "AI generation" : "existing strategies") },
@@ -97,7 +103,7 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
 
 function CampaignForm({ form, setForm, inputs, preset, generation, limitsMax }: {
   form: CampaignInput; setForm: (f: CampaignInput) => void; inputs: ResearchInputs | undefined; preset: CampaignInput | null;
-  generation: { available: boolean; reason: string }; limitsMax: CampaignInput["limits"];
+  generation: { available: boolean; reason: string; models?: CampaignModel[]; templates?: CampaignTemplate[] }; limitsMax: CampaignInput["limits"];
 }) {
   const t = useT();
   const datasets = inputs?.dataset_details ?? [];
@@ -160,7 +166,78 @@ function CampaignForm({ form, setForm, inputs, preset, generation, limitsMax }: 
       <label className="text-xs text-ink-3"><T>Maximum generated strategies</T><input type="number" min={0} max={limitsMax.max_generated} className={FIELD} value={form.limits.max_generated} onChange={limit("max_generated")} /></label>
       <label className="text-xs text-ink-3"><T>Maximum improvement iterations</T><input type="number" min={0} max={limitsMax.max_iterations} className={FIELD} value={form.limits.max_iterations} onChange={limit("max_iterations")} /></label>
       <label className="text-xs text-ink-3"><T>Maximum AI spending (USD)</T><input type="number" min={0} max={limitsMax.max_ai_usd} step="0.5" className={FIELD} value={form.limits.max_ai_usd} onChange={limit("max_ai_usd")} /></label>
+      <AiSection form={form} setForm={setForm} generation={generation} />
     </div>
+  );
+}
+
+/** The AI configuration of a campaign: a verified research model (its registry price), an objective, the strategy
+ * families (generator-ready factory templates) and the worst-case cost of one call from the factory's own preview. */
+function AiSection({ form, setForm, generation }: {
+  form: CampaignInput; setForm: (f: CampaignInput) => void;
+  generation: { available: boolean; models?: CampaignModel[]; templates?: CampaignTemplate[] };
+}) {
+  const t = useT();
+  const models = generation.models ?? [];
+  const templates = generation.templates ?? [];
+  const g = form.generation ?? { model: models.find((m) => m.default)?.id ?? models[0]?.id ?? "", templates: [] };
+  const setGen = (next: Partial<NonNullable<CampaignInput["generation"]>>) => {
+    const merged = { ...g, ...next };
+    setForm({ ...form, generation: merged.templates.length ? merged : null });
+  };
+  const model = models.find((m) => m.id === g.model);
+  const [pv, setPv] = useState<LabPreview | null>(null);
+  const [pvError, setPvError] = useState<string | null>(null);
+  const preview = () => {
+    const tpl = templates.find((x) => g.templates.includes(x.template));
+    if (!tpl || !model) return;
+    setPvError(null);
+    aiConfig.labPreview({ name: `preview-${Date.now()}`, template_version_id: tpl.template, server: tpl.server,
+      research_snapshot_sha256: tpl.snapshot, model: model.id, effort: g.effort ?? model.default_effort, objective: g.objective ?? null,
+      cost_profile: "standard", max_candidates: Math.max(1, Math.min(10, form.limits.max_generated || 1)), max_calls: 1,
+      max_usd: 2, max_output_tokens: Math.min(12_000, model.max_output_tokens) }).then(setPv, (e: unknown) => setPvError(errorText(e, t)));
+  };
+  const perCall = pv?.cost.first_call_worst_case_usd ?? null;
+  return (
+    <fieldset className="md:col-span-2 space-y-2 rounded border border-line p-3 text-xs text-ink-3">
+      <legend className="px-1"><T>AI research</T></legend>
+      {!generation.available && <p><T>Paid AI generation is disabled: the AI settings are stored with the campaign and used only once generation is released.</T></p>}
+      <div className="grid gap-3 md:grid-cols-2">
+        <label><T>AI model</T>
+          <select className={FIELD} value={g.model} onChange={(e) => setGen({ model: e.target.value, effort: null })}>
+            {models.map((m) => <option key={m.id} value={m.id}>{`${m.display_name} · ${m.input_per_mtok} / ${m.output_per_mtok} USD ${t("per million tokens")}`}</option>)}
+          </select>
+        </label>
+        <label><T>Effort</T>
+          <select className={FIELD} value={g.effort ?? ""} onChange={(e) => setGen({ effort: e.target.value || null })}>
+            <option value="">{t("model default")}{model?.default_effort ? ` (${model.default_effort})` : ""}</option>
+            {(model?.effort_levels ?? []).map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </label>
+        <label className="md:col-span-2"><T>Research objective</T>
+          <textarea className={FIELD} rows={2} value={g.objective ?? ""} onChange={(e) => setGen({ objective: e.target.value || null })} />
+        </label>
+      </div>
+      <div><T>Strategy families (generator-ready templates)</T>
+        <div className="mt-1 grid gap-1 md:grid-cols-2">
+          {templates.length === 0 && <span>{t("No template has genuine evidence and a research snapshot.")}</span>}
+          {templates.map((x) => (
+            <label key={x.template} className="flex items-center gap-2">
+              <input type="checkbox" checked={g.templates.includes(x.template)}
+                onChange={() => setGen({ templates: g.templates.includes(x.template) ? g.templates.filter((y) => y !== x.template) : [...g.templates, x.template] })} />
+              {`${x.strategy_id} · ${x.timeframe} · ${x.server}`}
+            </label>
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button onClick={preview} disabled={!model || !g.templates.length}><T>Preview the cost of one AI call</T></Button>
+        {perCall !== null && (
+          <span>{`${t("Worst case per call")}: ${formatNumber(perCall, 4)} USD · ${t("calls covered by the budget")}: ${Math.floor((form.limits.max_ai_usd || 0) / perCall)}`}</span>
+        )}
+        {pvError && <span role="status" className="text-rose-500">{pvError}</span>}
+      </div>
+    </fieldset>
   );
 }
 
@@ -178,11 +255,18 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
       const name = (v: string) => (c.names[v] ? `${c.names[v].strategy_id} v${c.names[v].version}` : short(v));
       const outcome = c.outcome;
       const view = c.outcome_view;
+      const ai = c.ai ?? [];
+      const aiOpen = ai.some((r) => r.status === "pending" || r.status === "running");
+      const spent = ai.reduce((sum, r) => sum + (r.cost_usd ?? 0), 0);
+      const stage = c.status !== "running" ? t(c.status) : aiOpen ? t("waiting for the AI generator")
+        : (c.progress.by_state.queued || c.progress.by_state.leased) ? t("backtesting") : t("evaluating");
       const technical = view?.technical_failures ?? [];
       return (
         <div className="space-y-3 rounded border border-line p-3">
           <KeyValue items={[
             [t("Campaign"), `${c.key} · ${c.name}`], [t("Status"), t(c.status)],
+            [t("Current stage"), stage],
+            [t("AI spending"), `${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)} USD`],
             [t("Planned backtests"), c.progress.planned],
             [t("Progress"), Object.entries(c.progress.by_state).map(([k, v]) => `${t(k)} ${v}`).join(" · ") || DASH],
             [t("Outcome"), view ? `${t(view.result)} · ${t(EVALUATION_LABEL[view.evaluation] ?? view.evaluation)}` : t("not finished")],
@@ -194,6 +278,17 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
               {st(view.summary)}
               {view.derived_at_read && ` ${t("Recorded as")} ${t(view.recorded_result)}; ${t("read with the rc2 rule (the record is unchanged).")}`}
             </Notice>
+          )}
+          {ai.length > 0 && (
+            <DataTable rows={ai} rowKey={(r) => r.id} dense columns={[
+              { key: "kind", header: "AI request", cell: (r) => t(r.kind === "generate" ? "generation" : "improvement") },
+              { key: "source", header: "Improves", cell: (r) => (r.source ? name(r.source) : DASH) },
+              { key: "status", header: "Status", cell: (r) => <Badge tone={r.status === "done" ? "ok" : ["refused", "failed", "interrupted"].includes(r.status) ? "warn" : "info"}>{t(r.status)}</Badge> },
+              { key: "versions", header: "New versions", align: "right", cell: (r) => (r.versions ?? []).length },
+              { key: "refused", header: "Refused proposals", align: "right", cell: (r) => r.refused_candidates ?? 0 },
+              { key: "cost", header: "Cost (USD)", align: "right", cell: (r) => formatNumber(r.cost_usd ?? 0, 4) },
+              { key: "error", header: "Reason", wrap: true, cell: (r) => (r.error ? st(r.error) : DASH) },
+            ]} />
           )}
           {c.recoverable > 0 && (
             <div className="flex items-center gap-3">

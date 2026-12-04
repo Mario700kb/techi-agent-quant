@@ -179,7 +179,7 @@ describe("Strategy Manager (v03.5.0)", () => {
     base.campaigns = base.campaigns.map((c) => ({ ...c, budget: { calls_used: 0, max_calls: 2, usd_spent: 0, max_usd: 2, candidates_accepted: 0, max_candidates: 10, pending_reservations: [], frozen: true },
       candidates: { accepted: 0, refused: 0 }, results: null, snapshot: null, lifecycle: {} }));
     mockApi(scenarios.loaded, { "factory/research": base });
-    renderApp("/factory");
+    renderApp("/factory?tab=overview"); // C2: the factory overview lives in Advanced Tools
     const totals = await screen.findByLabelText("Research totals");
     expect(within(totals).getByText("Configurations counted (N)").parentElement).toHaveTextContent("270");
     expect(within(totals).getByText("Configurations counted (N)").parentElement).not.toHaveTextContent("810");

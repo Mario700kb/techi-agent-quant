@@ -145,6 +145,7 @@ def learning(db: Db, ctx: Ctx, response: Response) -> Any:
         "taxonomy": {"format": diagnostics.TAXONOMY, "thresholds": diagnostics.THRESHOLDS},
         "hypothesis_statuses": list(hyp.STATUSES), "hypothesis_edges": {k: sorted(v) for k, v in hyp.EDGES.items()},
         "trial_kinds": list(exps.TRIAL_KINDS),
+        "development": campaigns_monitor(db),
         "blocked": {
             "validation_data": "no independent validation span is registered: the 2018-2023 data (A6) are not authorized",
             "validator_production": "the Docker validator is prepared and tested in development; production needs a "
@@ -155,6 +156,48 @@ def learning(db: Db, ctx: Ctx, response: Response) -> Any:
         },
         "notice": diagnostics.QUALIFICATION,
     })  # fmt: skip
+
+
+def campaigns_monitor(db: Any) -> dict[str, Any]:
+    """C2: the learning monitor of the campaigns (read only): development lessons (techi-dev-lesson/1, tier D) per
+    evidence record with their eligibility, and every improvement round (request, lessons used, hypothesis, versions
+    produced, refused proposals, cost). Tier-G / Tier-X observations stay in ``lessons``; nothing is reclassified."""
+    from maq_api.research import campaigns, dev_lessons
+
+    rows = []
+    for row in db.scalars(select(ResearchEvidence).order_by(ResearchEvidence.imported_at)):
+        diag = campaigns._diag(db, row)
+        if diag is None:
+            continue
+        record = {**diag["record"], "learning_eligible": row.learning_eligible}
+        found = dev_lessons.eligibility(record, int(row.trades or 0))
+        median = ((row.metrics or {}).get("benchmark") or {}).get("median")
+        built = (
+            dev_lessons.build(record, diag["diagnostics"], random_median_net=median)
+            if found["eligible"]
+            else []
+        )
+        rows.append({"evidence_id": row.evidence_id, "strategy_version": row.strategy_version,
+                     "eligible": found["eligible"], "reasons": found["reasons"],
+                     "lessons": [{"kind": x["kind"], "observation": x["observation"],
+                                  "hypothesis": (x["hypothesis"] or {}).get("title")} for x in built]})  # fmt: skip
+    rounds = []
+    for d in cv.documents(db, campaigns.KIND):
+        c = cv.get_version(db, campaigns.KIND, d["key"], d["latest_version"]).content
+        for r in c.get("ai") or []:
+            rounds.append({"campaign": d["key"], "id": r["id"], "kind": r["kind"], "status": r["status"],
+                           "source": r.get("source"), "lessons": len((r.get("improvement") or {}).get("lesson_ids") or []),
+                           "versions": r.get("versions") or [], "refused_proposals": r.get("refused_candidates", 0),
+                           "cost_usd": r.get("cost_usd"), "error": r.get("error")})  # fmt: skip
+        for it in c.get("iterations") or []:
+            if it.get("skipped"):
+                rounds.append({"campaign": d["key"], "id": None, "kind": "improve", "status": "skipped",
+                               "source": it.get("source"), "lessons": 0, "versions": [], "refused_proposals": 0,
+                               "cost_usd": 0.0, "error": it.get("result")})  # fmt: skip
+    return {"policy": dev_lessons.POLICY, "policy_sha256": dev_lessons.POLICY_SHA256, "records": rows,
+            "rounds": rounds, "tiers": {"D": "development diagnostics: the improvement loop only (techi-dev-lesson/1)",
+                                        "G": "reproduced observations: generator-visible (techi-trial-lesson/2)",
+                                        "X": "restricted observations: diagnostics only, never in a generator payload"}}  # fmt: skip
 
 
 @router.get("/research/strategies/{strategy_version}")

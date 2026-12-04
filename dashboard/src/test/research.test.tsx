@@ -54,7 +54,7 @@ const research = {
 
 it("shows the research overview with promotion disabled and evidence as a record", async () => {
   mockApi(scenarios.loaded, research);
-  renderApp("/research");
+  renderApp("/advanced?tab=research-overview"); // C2: the research engine overview lives in Advanced Tools
   expect(await screen.findByText("Strategy promotion is disabled in this release")).toBeInTheDocument();
   expect(screen.getByText("Evidence is a record, never a permission")).toBeInTheDocument();
   expect(screen.getByText("Sealed evidence")).toBeInTheDocument();
@@ -142,22 +142,28 @@ const learning = {
 
 it("shows the A5 learning view: comparison by source, failure reasons, hypotheses and what is blocked", async () => {
   mockApi(scenarios.loaded, learning);
-  renderApp("/research?tab=learning");
+  renderApp("/research?tab=learning"); // C2: the old link opens the Learning monitor
   expect(await screen.findByText("Strategy comparison")).toBeInTheDocument();
   expect(screen.getByText("no_pre_cost_edge, side_imbalance")).toBeInTheDocument();
-  expect(screen.getByText("Asia breakouts fail")).toBeInTheDocument();
-  expect(screen.getByText(/OD-18 open/)).toBeInTheDocument();
-  expect(screen.getByRole("form", { name: "Propose hypothesis" })).toBeInTheDocument();
   expect(screen.getByText("Lesson registry")).toBeInTheDocument();
-  expect(screen.getByText("S01 momentum")).toBeInTheDocument();
   expect(screen.getByText("Selection trials (N_sel, binding)")).toBeInTheDocument();
   expect(screen.getByText("Backtest executions (N_raw)")).toBeInTheDocument();
   expect(screen.getByText("Qualification stage (OD-40)")).toBeInTheDocument();
   expect(screen.getByText("SF-XAU-M5-MOM-001 v0.3")).toBeInTheDocument();
   expect(screen.getByText("Research eligible")).toBeInTheDocument();
   expect(screen.getByText(/never submits broker orders/)).toBeInTheDocument();
-  expect(screen.getByText("paid runs not released")).toBeInTheDocument();
   expect(screen.getByText(/validation stays blocked until A6/)).toBeInTheDocument();
+  expect(screen.queryByRole("form", { name: "Propose hypothesis" })).toBeNull(); // Learning is monitoring only
+});
+
+it("C2: hypotheses, experiments and the AI agents are managed in Advanced Tools", async () => {
+  mockApi(scenarios.loaded, learning);
+  renderApp("/advanced?tab=hypotheses");
+  expect(await screen.findByText("Asia breakouts fail")).toBeInTheDocument();
+  expect(screen.getByText(/OD-18 open/)).toBeInTheDocument();
+  expect(screen.getByRole("form", { name: "Propose hypothesis" })).toBeInTheDocument();
+  expect(screen.getByText("paid runs not released")).toBeInTheDocument();
+  expect(screen.getByText("S01 momentum")).toBeInTheDocument(); // the experiment history
 });
 
 it("shows the A6 data view: acquisition, datasets, cost profiles and the blocked v2 protocol", async () => {
@@ -251,9 +257,10 @@ it("operates automated campaigns from the jobs tab: preset, status actions, no-q
     },
     "research/campaigns/rc-0001": campaign,
   });
-  renderApp("/research?tab=jobs");
+  renderApp("/research");
   expect(await screen.findByText("Automated campaigns")).toBeInTheDocument();
-  expect(await screen.findByText("paid AI generation is not released")).toBeInTheDocument();
+  expect(await screen.findByText("Paid AI generation is disabled")).toBeInTheDocument(); // C2: stated plainly
+  expect(screen.getByText(/paid AI generation is not released/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Start" })).toBeInTheDocument(); // the draft can start; the completed one has no action
   fireEvent.click(screen.getByRole("button", { name: "B3 wave 1 (preregistered)" }));
   expect(await screen.findByText("No qualified candidate")).toBeInTheDocument();
@@ -299,7 +306,7 @@ it("v03.9.3-rc2: an inconclusive campaign shows its technical failures apart and
     },
     "research/campaigns/rc-0002": campaign,
   });
-  renderApp("/research?tab=jobs");
+  renderApp("/research");
   expect(await screen.findByText("completed with technical errors")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "B3 wave 1 (preregistered)" }));
   expect(await screen.findByText("No financial conclusion")).toBeInTheDocument();

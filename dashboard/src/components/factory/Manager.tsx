@@ -14,7 +14,7 @@ import { T, useT } from "../../lib/i18n";
 import { useServerText } from "../../lib/serverText";
 import type { Tone } from "../../lib/status";
 import { FIELD, useReauth, useWindowOpen, type Ask } from "../reauth";
-import { Badge, Button, Card, cx, EmptyState, ErrorState, Loading, Modal, Notice, Timestamp } from "../ui";
+import { Badge, Button, Card, cx, EmptyState, ErrorState, KeyValue, Loading, Modal, Notice, Timestamp } from "../ui";
 import { ApprovalsPanel, PROMOTION_INVALIDATE, PromotionChainPanel, requestApproval } from "./Promotion";
 import { dsrNum, short } from "./Research";
 import { useSearchParam } from "./Tabs";
@@ -166,6 +166,7 @@ export function ManagerPanel() {
                     <th scope="col" className="sticky top-0 z-10 border-b border-line bg-surface px-2 py-1.5 font-medium">{t("Family")}</th>
                     {header("timeframe", "TF")}
                     {header("campaign", "Campaign")}
+                    <th scope="col" className="sticky top-0 z-10 border-b border-line bg-surface px-2 py-1.5 font-medium">{t("Research stage")}</th>
                     {header("trials", "Trials", "right")}
                     {header("dsr", "Max DSR", "right")}
                     {header("registered", "Registered")}
@@ -192,7 +193,8 @@ export function ManagerPanel() {
                           <td className="whitespace-nowrap px-2 py-1">{r.verdict ? <Badge tone={verdictTone(r.verdict)}>{r.verdict}</Badge> : <span className="text-ink-3"><T>no backtest</T></span>}</td>
                           <td className="whitespace-nowrap px-2 py-1 text-ink-2">{r.family ?? <span className="text-ink-3">{r.source === "bundled" ? t("template") : DASH}</span>}</td>
                           <td className="whitespace-nowrap px-2 py-1 text-ink-2">{r.timeframe}</td>
-                          <td className="whitespace-nowrap px-2 py-1 text-ink-2">{r.campaign ?? DASH}</td>
+                          <td className="whitespace-nowrap px-2 py-1 text-ink-2">{r.campaign ?? r.research?.campaigns.join(", ") ?? DASH}</td>
+                          <td className="whitespace-nowrap px-2 py-1">{r.research?.stage ? <Badge tone={r.research.development === "pass" ? "info" : r.research.development === "fail" ? "bad" : "neutral"}>{t(r.research.stage)}</Badge> : <span className="text-ink-3">{DASH}</span>}</td>
                           <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums text-ink-2">{r.trials}</td>
                           <td className="whitespace-nowrap px-2 py-1 text-right tabular-nums text-ink-2">{dsrNum(r.dsr_max)}</td>
                           <td className="whitespace-nowrap px-2 py-1 text-ink-3"><Timestamp iso={r.registered_at} relative={false} /></td>
@@ -201,7 +203,10 @@ export function ManagerPanel() {
                           </td>
                         </tr>
                         {open && (
-                          <tr><td colSpan={11} className="bg-canvas px-3 py-3"><VersionLifecycle id={r.version_id} ask={reauth.ask} /></td></tr>
+                          <tr><td colSpan={12} className="space-y-3 bg-canvas px-3 py-3">
+                            {r.research && <ResearchResult res={r.research} />}
+                            <VersionLifecycle id={r.version_id} ask={reauth.ask} />
+                          </td></tr>
                         )}
                       </Fragment>
                     );
@@ -213,6 +218,34 @@ export function ManagerPanel() {
         )}
       {cloneOf && <CloneDialog source={cloneOf} ask={reauth.ask} onClose={() => setCloneOf(null)} />}
       {reauth.dialog}
+    </div>
+  );
+}
+
+/** C2: the research result of one version (computed on read; never a lifecycle transition or a qualification). */
+export function ResearchResult({ res }: { res: NonNullable<ManagerRow["research"]> }) {
+  const t = useT();
+  return (
+    <div className="rounded border border-line p-2 text-xs">
+      <div className="mb-1 flex flex-wrap items-center gap-2">
+        <b>{t("Research result")}</b>
+        {res.stage && <Badge tone="info">{t(res.stage)}</Badge>}
+        <Badge tone="neutral">{t(res.qualification ? "Development candidate, not formally qualified" : "Not qualified")}</Badge>
+      </div>
+      <KeyValue items={[
+        [t("Development screen (base + stress)"), t(res.development ?? "no evidence")],
+        [t("Robustness"), t(res.robustness ?? "not run")],
+        [t("Next stage blocked by"), res.next_blocked_by ?? DASH],
+        [t("Research evidence"), String(res.evidence)],
+        [t("Research campaigns"), res.campaigns.join(", ") || DASH],
+        [t("Lineage"), res.lineage ? `${res.lineage.campaign}${res.lineage.parent ? ` · ${t("improves")} ${res.lineage.parent.slice(0, 8)}` : ` · ${t("generated")}`}${res.lineage.hypothesis ? ` · ${res.lineage.hypothesis}` : ""}${res.lineage.lessons ? ` · ${res.lineage.lessons} ${t("lessons")}` : ""}` : DASH],
+      ]} />
+      {res.preregistered.length > 0 && (
+        <ul className="mt-1 space-y-0.5">{res.preregistered.map((p, i) => (
+          <li key={i}>{t("Preregistered")} {p.metric} {p.direction} {p.size}: <Badge tone={p.result === "pass" ? "ok" : p.result === "fail" ? "bad" : "warn"}>{t(p.result)}</Badge> ({p.value ?? DASH})</li>
+        ))}</ul>
+      )}
+      <p className="mt-1 text-ink-3">{t("Formal qualification, the hold-out and promotion stay with the lifecycle and the approval chain below.")}</p>
     </div>
   );
 }

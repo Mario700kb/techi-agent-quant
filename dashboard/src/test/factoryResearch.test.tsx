@@ -56,19 +56,34 @@ function mocks(data: ResearchOverview, extra: Record<string, unknown> = {}) {
   mockApi(scenarios.loaded, { "factory/research": data, "factory/strategies": { versions: [], bundled: [] }, "factory/cost-profile": profile, "factory/cost-profiles": [], ...extra });
 }
 
+/** C2 (OD-45): the former Factory tabs now live in Advanced Tools (Strategies in Strategy Manager); /factory?tab=
+ * links redirect there, so the content checks below are unchanged. */
 function load(data: ResearchOverview, tab?: string) {
   mocks(data);
-  renderApp(tab ? `/factory?tab=${tab}` : "/factory");
+  renderApp(tab ? `/factory?tab=${tab}` : "/advanced?tab=factory-overview");
 }
 
+const NEW_TAB: Record<string, string> = {
+  Overview: "Factory overview", Research: "Market research", Campaigns: "Factory campaigns (history)",
+  Backtests: "Factory backtests (history)", "Market Costs": "Market costs", Evidence: "Factory evidence",
+};
+
 async function openTab(name: string) {
-  await userEvent.click(await screen.findByRole("tab", { name }));
+  if (name === "Strategies") {  // now in Strategy Manager
+    await userEvent.click(screen.getAllByRole("link", { name: /Strategy Manager/ })[0]!);
+    await userEvent.click(await screen.findByRole("tab", { name: "Versions and registry" }));
+  } else {
+    if (!screen.queryByRole("tablist", { name: "Advanced Tools sections" })) {
+      await userEvent.click(screen.getAllByRole("link", { name: /Advanced Tools/ })[0]!);
+    }
+    await userEvent.click(await screen.findByRole("tab", { name: NEW_TAB[name] ?? name }));
+  }
   await waitFor(() => expect(screen.queryAllByText(/Loading…/)).toHaveLength(0));
 }
 
 /** Every tab, one after the other: no control on any of them may start a backtest, PAPER or an order. */
 async function expectOnlyResearchControlsOnEveryTab() {
-  for (const tab of screen.getAllByRole("tab").map((t) => t.textContent ?? "")) {
+  for (const tab of screen.getAllByRole("tab").map((t) => t.textContent ?? "").filter((x) => Object.values(NEW_TAB).includes(x))) {
     await openTab(tab);
     for (const button of screen.queryAllByRole("button")) expect(button.textContent ?? "").not.toMatch(FORBIDDEN);
     expect(within(document.body).queryByText("ELIGIBLE")).toBeNull(); // never a bare "eligible"
@@ -272,19 +287,22 @@ function renderWithLocation(path: string) {
   );
 }
 const location = () => screen.getByTestId("location").textContent;
-const TAB_NAMES = ["Overview", "Research", "Campaigns", "Research Lab", "Cost Profiles", "Strategies", "Strategy Manager", "Backtests", "Market Costs", "Evidence"];
+const TAB_NAMES = ["Backtest jobs", "Evidence", "Compare", "Datasets", "Cost profiles", "Market costs", "Market research",
+  "Experiments and hypotheses", "Factory campaigns (history)", "Factory backtests (history)", "Factory evidence",
+  "Factory overview", "Research engine", "Legacy evidence", "Native Windows tests"];
 const EMPTY: ResearchOverview = { versions: [], backtests: [], artifacts: [], campaigns: [], candidates: [], activity: [], cost_profiles: [],
   accounting: [], market_research: [], chain: { rows: 0, ok: true, first_bad: null, head: null } };
 
-describe("Strategy Factory tabs (v03.4.5)", () => {
-  it("has ten accessible tabs, Overview first, each controlling its own panel", async () => {
-    load(RESEARCH);
-    const list = await screen.findByRole("tablist", { name: "Strategy Factory sections" });
+describe("Advanced Tools tabs (C2; the former Strategy Factory tabs, v03.4.5)", () => {
+  it("has accessible tabs, Backtest jobs first, each controlling its own panel", async () => {
+    mocks(RESEARCH);
+    renderApp("/advanced");
+    const list = await screen.findByRole("tablist", { name: "Advanced Tools sections" });
     const tabs = within(list).getAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(TAB_NAMES);
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     expect(tabs.filter((t) => t.getAttribute("aria-selected") === "true")).toHaveLength(1);
-    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1, -1, -1, -1, -1, -1, -1, -1]); // roving tab stop
+    expect(tabs.map((t) => t.tabIndex)).toEqual(TAB_NAMES.map((_, i) => (i === 0 ? 0 : -1))); // roving tab stop
     for (const tab of tabs) {
       const panel = document.getElementById(tab.getAttribute("aria-controls")!);
       expect(panel).toHaveAttribute("role", "tabpanel");
@@ -295,40 +313,41 @@ describe("Strategy Factory tabs (v03.4.5)", () => {
 
   it("keeps the selected tab in the URL and opens a tab from a link", async () => {
     mocks(RESEARCH);
-    renderWithLocation("/factory?tab=evidence");
-    expect(await screen.findByRole("tab", { name: "Evidence" })).toHaveAttribute("aria-selected", "true");
+    renderWithLocation("/factory?tab=evidence"); // the old link redirects to its new home
+    expect(await screen.findByRole("tab", { name: "Factory evidence" })).toHaveAttribute("aria-selected", "true");
+    expect(location()).toBe("/advanced?tab=factory-evidence");
     expect(await screen.findByText("Analysis artifacts")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("tab", { name: "Backtests" }));
-    expect(location()).toBe("/factory?tab=backtests");
+    await userEvent.click(screen.getByRole("tab", { name: "Factory backtests (history)" }));
+    expect(location()).toBe("/advanced?tab=factory-backtests");
     expect(await screen.findByRole("region", { name: "Acceptance matrix" })).toBeInTheDocument();
     expect(screen.queryByText("Analysis artifacts")).toBeNull(); // only the selected panel is rendered
   });
 
-  it("falls back to Overview for an unknown tab", async () => {
-    load(RESEARCH, "nonsense");
-    expect(await screen.findByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByText("Campaign comparison")).toBeInTheDocument();
+  it("falls back to the first tab for an unknown tab", async () => {
+    mocks(RESEARCH);
+    renderApp("/advanced?tab=nonsense");
+    expect(await screen.findByRole("tab", { name: "Backtest jobs" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("moves between tabs with the arrow keys, Home and End (wrapping)", async () => {
     mocks(RESEARCH);
-    renderWithLocation("/factory");
-    const overview = await screen.findByRole("tab", { name: "Overview" });
-    overview.focus();
+    renderWithLocation("/advanced");
+    const first = await screen.findByRole("tab", { name: "Backtest jobs" });
+    first.focus();
     await userEvent.keyboard("{ArrowRight}");
-    expect(screen.getByRole("tab", { name: "Research" })).toHaveFocus();
-    expect(screen.getByRole("tab", { name: "Research" })).toHaveAttribute("aria-selected", "true");
-    expect(location()).toBe("/factory?tab=research");
-    await userEvent.keyboard("{End}");
     expect(screen.getByRole("tab", { name: "Evidence" })).toHaveFocus();
-    await userEvent.keyboard("{ArrowRight}");
-    expect(screen.getByRole("tab", { name: "Overview" })).toHaveFocus(); // wraps to the first
-    await userEvent.keyboard("{ArrowLeft}");
     expect(screen.getByRole("tab", { name: "Evidence" })).toHaveAttribute("aria-selected", "true");
+    expect(location()).toBe("/advanced?tab=evidence");
+    await userEvent.keyboard("{End}");
+    expect(screen.getByRole("tab", { name: "Native Windows tests" })).toHaveFocus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "Backtest jobs" })).toHaveFocus(); // wraps to the first
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("tab", { name: "Native Windows tests" })).toHaveAttribute("aria-selected", "true");
     await userEvent.keyboard("{Home}");
-    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: "Overview" }).tabIndex).toBe(0);
-    expect(screen.getByRole("tab", { name: "Evidence" }).tabIndex).toBe(-1);
+    expect(screen.getByRole("tab", { name: "Backtest jobs" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Backtest jobs" }).tabIndex).toBe(0);
+    expect(screen.getByRole("tab", { name: "Native Windows tests" }).tabIndex).toBe(-1);
   });
 
   it("Overview: totals, chain, accounting, connectivity and the campaign comparison", async () => {
@@ -385,7 +404,7 @@ describe("Strategy Factory tabs (v03.4.5)", () => {
     renderWithLocation("/factory?tab=strategies");
     expect(await screen.findByText("No version selected")).toBeInTheDocument();
     await userEvent.click(await screen.findByText("SF-XAU-M5-MOM-001 v0.3.1"));
-    expect(location()).toBe(`/factory?tab=strategies&version=${V031}`);
+    expect(location()).toBe(`/strategies?tab=versions&version=${V031}`); // C2: now in Strategy Manager
     const card = (await screen.findByText("Version detail")).closest("section") as HTMLElement;
     expect(within(card).getByText("none (bundled file)")).toBeInTheDocument();
     expect(within(card).getByText("XAUUSD · M5")).toBeInTheDocument();
@@ -396,7 +415,7 @@ describe("Strategy Factory tabs (v03.4.5)", () => {
     expect(await screen.findByText("ema20 > ema50")).toBeInTheDocument(); // entry rule from GET /factory/versions/:id
     expect(screen.getByText("1.5 × atr14")).toBeInTheDocument(); // exit rule
     await userEvent.click(within(card).getByRole("button", { name: "Trial row 25" }));
-    expect(location()).toBe(`/factory?tab=backtests&version=${V031}&trial=25`);
+    expect(location()).toMatch(/^\/advanced\?tab=factory-backtests&.*trial=25/); // C2: the trial opens in Advanced Tools
     expect(await screen.findByRole("region", { name: "Acceptance matrix" })).toBeInTheDocument();
     await openTab("Strategies");
     await userEvent.click(await screen.findByText("SF-XAU-M5-MOM-001-C01-01 v1.0"));

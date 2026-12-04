@@ -1,19 +1,21 @@
 // Strategy Factory SF-1: declarative strategy versions, their open decisions and spread profiles.
 // Research only: no backtest, no PAPER, no order is started from this page.
 // v03.4.5: seven linkable tabs (?tab=); every panel reuses the existing cards and recorded data only.
+// C2 (OD-45): the Strategy Factory is no longer an operator workflow of its own. Its panels are exported for Strategy
+// Manager and Advanced Tools; /factory?tab=... deep links redirect there (the Research Lab tab to Strategy Research).
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
+import { Navigate, useSearchParams } from "react-router";
 import { aiConfig } from "../api/client";
 import { useFactoryCostProfile, useFactoryCostProfiles, useFactoryResearch, useFactoryStrategies, useFactoryVersion, useOverview } from "../api/hooks";
 import type { FactoryBundled, FactoryCondition, FactoryRegistered, FactoryServerStatus, FactorySpec, ResearchOverview } from "../api/types";
-import { CostProfilesPanel, ResearchLabPanel } from "../components/factory/Lab";
 import { MarketCostEfficiency } from "../components/factory/MarketResearch";
-import { BacktestsPanel, CampaignsPanel, EvidencePanel, OverviewPanel, ResearchPanel, type Go } from "../components/factory/Panels";
-import { LifecycleCard, ManagerNotice, ManagerPanel } from "../components/factory/Manager";
+import type { Go } from "../components/factory/Panels";
+import { LifecycleCard } from "../components/factory/Manager";
 import { CostProfiles, StatusTriple, VersionStatuses } from "../components/factory/Research";
-import { TabBar, TabPanels, useSearchParam, useTab, type TabDef } from "../components/factory/Tabs";
+import { useSearchParam } from "../components/factory/Tabs";
 import { errorText } from "../components/reauth";
-import { Badge, Button, Card, DataTable, EmptyState, Grid, KeyValue, Notice, PageHeader, QueryView, Stat, Timestamp } from "../components/ui";
+import { Badge, Button, Card, DataTable, EmptyState, Grid, KeyValue, Notice, QueryView, Stat, Timestamp } from "../components/ui";
 import { DASH } from "../lib/format";
 import { T, useT } from "../lib/i18n";
 
@@ -31,54 +33,34 @@ export function exactPercent(value: number | null | undefined): string {
   return `${pct.toFixed(4)}%`;
 }
 
-const TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "research", label: "Research" },
-  { id: "campaigns", label: "Campaigns" },
-  { id: "lab", label: "Research Lab" },
-  { id: "cost-profiles", label: "Cost Profiles" },
-  { id: "strategies", label: "Strategies" },
-  { id: "manager", label: "Strategy Manager" },
-  { id: "backtests", label: "Backtests" },
-  { id: "market-costs", label: "Market Costs" },
-  { id: "evidence", label: "Evidence" },
-] as const satisfies ReadonlyArray<TabDef<string>>;
-type TabId = (typeof TABS)[number]["id"];
+/** C2: every former Strategy Factory tab and its new home (other query parameters are kept). */
+export const FACTORY_LEGACY_TABS: Record<string, string> = {
+  overview: "/advanced?tab=factory-overview", research: "/advanced?tab=market-research",
+  campaigns: "/advanced?tab=factory-campaigns", lab: "/research", "cost-profiles": "/advanced?tab=cost-profiles",
+  strategies: "/strategies?tab=versions", manager: "/strategies?tab=manager", backtests: "/advanced?tab=factory-backtests",
+  "market-costs": "/advanced?tab=market-costs", evidence: "/advanced?tab=factory-evidence",
+};
 
 /** A panel that needs GET /factory/research (one shared query, refreshed every minute). */
-function WithResearch({ children }: { children: (data: ResearchOverview) => ReactNode }) {
+export function WithResearch({ children }: { children: (data: ResearchOverview) => ReactNode }) {
   const query = useFactoryResearch();
   return <QueryView query={query}>{children}</QueryView>;
 }
 
+/** /factory: redirects every former tab to its new home (Strategy Manager, Strategy Research or Advanced Tools). */
 export function FactoryPage() {
-  const [tab, setTab] = useTab(TABS);
-  const go: Go = (id, extra) => setTab(TABS.find((t) => t.id === id)?.id ?? "overview", extra);
-  return (
-    <>
-      <PageHeader title="Strategy Factory" description="Research only: strategy versions, their open decisions and real costs. Nothing here backtests, opens a PAPER position or sends an order." />
-      <TabBar tabs={TABS} selected={tab} onSelect={(id) => setTab(id)} label="Strategy Factory sections" idPrefix="factory" />
-      <TabPanels tabs={TABS} selected={tab} idPrefix="factory" render={(id: TabId) => {
-        switch (id) {
-          case "overview": return <WithResearch>{(data) => <OverviewPanel data={data} go={go} />}</WithResearch>;
-          case "research": return <WithResearch>{(data) => <ResearchPanel data={data} go={go} />}</WithResearch>;
-          case "campaigns": return <WithResearch>{(data) => <CampaignsPanel data={data} />}</WithResearch>;
-          case "lab": return <WithResearch>{(data) => <ResearchLabPanel data={data} />}</WithResearch>;
-          case "cost-profiles": return <CostProfilesPanel />;
-          case "strategies": return <StrategiesPanel go={go} />;
-          case "manager": return <div className="space-y-3"><ManagerNotice /><ManagerPanel /></div>;
-          case "backtests": return <WithResearch>{(data) => <BacktestsPanel data={data} />}</WithResearch>;
-          case "market-costs": return <MarketCostsPanel />;
-          case "evidence": return <WithResearch>{(data) => <EvidencePanel data={data} />}</WithResearch>;
-        }
-      }} />
-    </>
-  );
+  const [params] = useSearchParams();
+  const target = FACTORY_LEGACY_TABS[params.get("tab") ?? "manager"] ?? "/strategies?tab=manager";
+  const [path = "/strategies", query = ""] = target.split("?");
+  const next = new URLSearchParams(query ?? "");
+  params.forEach((value, key) => { if (key !== "tab") next.set(key, value); });
+  const qs = next.toString();
+  return <Navigate to={qs ? `${path}?${qs}` : path} replace />;
 }
 
 // ------------------------------------------------------------------------------------------ Strategies
 /** Version statuses (research), the registry of bundled files and one selected version (?version=). */
-function StrategiesPanel({ go }: { go: Go }) {
+export function StrategiesPanel({ go }: { go: Go }) {
   const [selected, setSelected] = useSearchParam("version");
   const research = useFactoryResearch();
   return (
@@ -141,7 +123,7 @@ function VersionSummary({ id, data, go }: { id: string | null; data: ResearchOve
 
 // ------------------------------------------------------------------------------------------ Market costs
 /** Modeled (frozen) profiles a backtest pays, and the live quotes this system records, never mixed. */
-function MarketCostsPanel() {
+export function MarketCostsPanel() {
   const t = useT();
   const overview = useOverview();
   const server = overview.data?.broker.account?.server ?? null;

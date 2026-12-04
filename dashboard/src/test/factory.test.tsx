@@ -122,11 +122,12 @@ describe("Strategy Factory", () => {
     const data = JSON.parse(JSON.stringify(scenarios.loaded)) as Scenario;
     (data.settings as { preferences: Record<string, unknown> }).preferences.language = "sq";
     mockApi(data, { "factory/strategies": UNREGISTERED, "factory/cost-profile": PROFILE, "factory/cost-profiles": [] });
-    renderApp("/factory?tab=strategies");
+    renderApp("/factory?tab=strategies"); // C2: the former Factory tab redirects into Strategy Manager
     expect(await screen.findByText("Versionet e strategjive")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("tab", { name: "Kostot e tregut" }));
+    expect(screen.getAllByRole("link", { name: /Menaxheri i strategjive/ }).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getAllByRole("link", { name: /Mjete të avancuara/ })[0]!);
+    await userEvent.click(await screen.findByRole("tab", { name: "Kostot e tregut" }));
     expect(await screen.findByText("Ende jo përfaqësues")).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /Fabrika e strategjive/ }).length).toBeGreaterThan(0);
   });
 });
 

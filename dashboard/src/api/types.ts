@@ -1622,6 +1622,14 @@ export interface ManagerRow {
   campaign: string | null; instrument: string; timeframe: string; engine: string; source: "bundled" | "generated";
   registered_at: string; state: LifecycleState; state_source: "evidence" | "recorded"; archived: boolean; trials: number;
   verdict: string | null; trial_row: number | null; dsr_max: number | null;
+  /** C1/C2 (OD-45): the research result, computed on read; never a lifecycle transition */
+  research?: StrategyResearchResult | null;
+}
+export interface StrategyResearchResult {
+  stage: string | null; next_blocked_by: string | null; development: string | null; robustness: string | null;
+  preregistered: Array<{ hypothesis: string; metric: string; direction: string; size: number; value: number | null; result: string; evidence_id?: string }>;
+  evidence: number; campaigns: string[]; qualification: string | null;
+  lineage: { campaign: string; parent: string | null; hypothesis: string | null; lessons: number; factory_campaign: string | null } | null;
 }
 export interface DraftRow {
   id: string; strategy_id: string; version: string; spec_sha256: string; source_version_id: string | null;
@@ -2868,7 +2876,15 @@ export interface ValidationSummary { verdict: string; purpose: string; validatio
 export interface SpanRegister { format: string; sha256: string; validation_spans: string[];
   spans: Array<{ id: string; span_class: string; label: string; start: string; end: string | null; status: string; source: string }> }
 export interface AgentGates { released: boolean; server_ceiling: boolean; panel_switch: boolean; max_run_usd: number; default_run_usd: number }
+export interface DevelopmentLearning {
+  policy: Record<string, unknown>; policy_sha256: string; tiers: Record<"D" | "G" | "X", string>;
+  records: Array<{ evidence_id: string; strategy_version: string; eligible: boolean; reasons: string[];
+    lessons: Array<{ kind: string; observation: string; hypothesis: string | null }> }>;
+  rounds: Array<{ campaign: string; id: string | null; kind: string; status: string; source: string | null; lessons: number;
+    versions: string[]; refused_proposals: number; cost_usd: number | null; error: string | null }>;
+}
 export interface ResearchLearning {
+  development?: DevelopmentLearning;
   lessons: Lesson[];
   experiments: ExperimentView[];
   validations: Record<string, ValidationSummary>;
@@ -2957,9 +2973,17 @@ export interface ResearchProtocols { drafts: Array<{ key: string; version: numbe
 // ------------------------------------------------------------------------------------------ automated campaigns
 export type CampaignActionName = "start" | "pause" | "resume" | "cancel";
 export interface CampaignLimits { max_generated: number; max_iterations: number; max_backtests: number; max_duration_hours: number; max_ai_usd: number }
+/** a verified research model (factory/research_models.yaml: the single pricing source of research generation) */
+export interface CampaignModel { id: string; display_name: string; input_per_mtok: number; output_per_mtok: number; default: boolean;
+  effort_levels: string[]; default_effort: string | null; max_output_tokens: number }
+/** a generator-ready factory template (genuine evidence + techi-market-research/2 snapshot) */
+export interface CampaignTemplate { template: string; strategy_id: string; timeframe: string; server: string; snapshot: string }
+export interface CampaignGeneration { model: string; effort?: string | null; objective?: string | null; templates: string[] }
+export interface CampaignAiRequest { id: string; kind: "generate" | "improve"; template: string; source: string | null; candidates: number;
+  status: string; child?: string; cost_usd?: number; versions?: string[]; refused_candidates?: number; error?: string }
 export interface CampaignInput {
   name: string; mode: "existing" | "generate"; strategies: string[]; roles: Record<string, { kind: string; parent?: string }>;
-  generation: { brief: string; seed_strategies: string[] } | null;
+  generation: CampaignGeneration | null;
   development: { dataset: string; cost_profile: string; gating_scenario: string; stress_scenarios: string[] };
   robustness: { enabled: boolean; dataset: string | null }; limits: CampaignLimits;
   exploratory_paper: { auto_enroll: boolean; max_strategies: number }; seed: number; note: string | null;
@@ -2968,7 +2992,8 @@ export type CampaignEvaluationState = "complete" | "completed_with_technical_err
 export interface CampaignRow { key: string; version: number; name: string; mode: string; status: string; strategies: number; outcome: string | null;
   evaluation: CampaignEvaluationState | null; recovery_of: string | null; created_at: string }
 export interface CampaignsView {
-  campaigns: CampaignRow[]; preset: CampaignInput | null; generation: { available: boolean; reason: string };
+  campaigns: CampaignRow[]; preset: CampaignInput | null;
+  generation: { available: boolean; reason: string; models?: CampaignModel[]; templates?: CampaignTemplate[] };
   limits_max: CampaignLimits; trial_accounting: { n_raw: number; n_sel: number; binding: string; format: string };
   exploratory_label: string; statuses: string[]; actions: CampaignActionName[];
 }
@@ -3000,6 +3025,7 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   outcome_view: { result: string; recorded_result: string; evaluation: CampaignEvaluationState; derived_at_read: boolean;
     technical_failures: CampaignTechnicalFailure[]; runs: number; runs_with_evidence: number; summary: string } | null;
   recoverable: number; recovered_by?: string | null;
+  ai?: CampaignAiRequest[] | null;
   recovery?: { of: string; attempt: number; failed: string[]; experiment: string | null; note: string } | null;
 }
 export interface ExploratoryPaperView { released: boolean; label: string; broker_orders: string;
