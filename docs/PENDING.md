@@ -16,6 +16,19 @@
   - REAL locked;
   - autonomous DEMO locked.
 
+## 0a. v03.9.4-rc1 operator decisions (2026-12-04; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
+
+1. Deploy v03.9.4-rc1: api `5921debb`, worker `28021e2b`, sandbox `b0a0c9e1` unchanged (RELEASE_STATUS §6t).
+2. Register the three frozen B3 hypotheses (procedures §1). The plan and the console procedure are ready, and the
+   dry run equals the manifests 3/3.
+3. Paid AI generation (procedures §3.3): one constant and an api rebuild. In production the ceiling, the switch and
+   the Claude account are already on, so the constant is the only gate.
+4. The autonomous pilot (procedures §2): the body is validated, the worst case is 1.72 USD and the budget is 5 USD.
+   It needs decision 3 first.
+5. Candle recording and exploratory PAPER (procedures §3.1–§3.2) are optional. No version is eligible today.
+6. HistData D 2018–2021 has no documented holiday calendar. This is a robustness limitation, fail closed, and a
+   later calendar version is a separate decision.
+
 ## 0. Post-release backlog (v03.9.0-rc3, 2026-12-04; non-blocking)
 
 - **Research engine in production:** DONE 2026-12-04 (worker running, RELEASE_STATUS §6p).

@@ -1,0 +1,286 @@
+{
+ "format": "techi-release-record/1",
+ "release": "v03.9.4-rc1",
+ "commit": "bfd093bde95b63ef9133cbfc0154fe89c33bad3a",
+ "status": "BUILT, verified and loaded on techi-bot (unsigned, OD-38), NOT deployed",
+ "api": {
+  "manifest": {
+   "archive": "techi-api-bfd093bde95b-linux-amd64.tar",
+   "archive_bytes": 106140672,
+   "archive_sha256": "e3c70e193f357c7fdba5a81b62486f7903a73b704d0cf13e99181ca3f7439144",
+   "base_images": {
+    "NODE_IMAGE": "node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9",
+    "PYTHON_IMAGE": "python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50",
+    "UV_IMAGE": "ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490"
+   },
+   "branch": "HEAD",
+   "built_at": "2026-12-04T22:23:17Z",
+   "commit": "bfd093bde95b63ef9133cbfc0154fe89c33bad3a",
+   "dirty": false,
+   "format": "techi-release/1",
+   "image": "api",
+   "image_id": "sha256:5921debbf4aa131d5b187694ab90ce00f1a54e59520b7af97230b21b5b242712",
+   "platform": "linux/amd64",
+   "release": "v03.9.4-rc1",
+   "repository": "techi-api",
+   "scan": {
+    "critical": 0,
+    "high": 82,
+    "image_id": "sha256:5921debbf4aa131d5b187694ab90ce00f1a54e59520b7af97230b21b5b242712",
+    "passed": true,
+    "tool": "grype",
+    "version": "Version:             0.121.2"
+   },
+   "tag": "techi-api:bfd093bde95b",
+   "tools": {
+    "buildx": "github.com/docker/buildx v0.35.0-desktop.2 b554ce1decd8b509893b1e7c6227eabfb923d094",
+    "docker": "29.6.2"
+   },
+   "user": "10001:10001"
+  }
+ },
+ "research_images": {
+  "worker": {
+   "loaded_id_techi_bot": "sha256:28021e2b8d286ba3a563a55a0361b4a927c1a8729ed298d04a5360922e69058d",
+   "local_build_id": "sha256:4ed7a95f6ae28c0970b54d7a7c327039e587f74274176dd2e540fd0b12f18043",
+   "archive": "techi-research-worker-bfd093b-linux-amd64.tar",
+   "archive_sha256": "b30e96281d251c04fcb23724f9ccb98d0db723fe1e7a10dc8873e36fd3b4c95c",
+   "scan": "0 Critical, 82 High",
+   "build_arg": "UV_EXTRAS=--extra postgres",
+   "why": "deploy/research-worker runs research_engine/exploratory.py (changed in C3) and the campaign tick (C1)"
+  },
+  "sandbox": {
+   "unchanged": "sha256:b0a0c9e1e55337bca2a0460295986d9f62839f9cdc304d31399c4c877eb10e1d",
+   "why": "no input of the job runner changed since 1a593ec: ENGINE_FILES (engine, backtest, protocol, runner, holidays) and every maq_api module the runner imports are byte-identical; the engine identity (7e7f9f55288a) is unchanged; research_engine/exploratory.py is not used by the runner"
+  }
+ },
+ "scope": [
+  "OD-44 development learning eligibility techi-dev-lesson/1",
+  "C1 (OD-45) research campaigns drive the existing factory generator: queued AI requests, child factory campaigns, parent budget under lock (reservations = single spending authority), dynamic registry, preregistered absolute predictions, research results in the Strategy Manager",
+  "C2 (OD-45) UI consolidation: 8 navigation areas, Strategy Research /research, Strategy Manager /strategies, Learning /learning, Advanced Tools /advanced, legacy ?tab= redirects",
+  "C3 (OD-45) PAPER compatibility: exploratory replay uses the timeframe resolution rule, one exploratory eligibility rule, PAPER path and EA compatibility in the Strategy Manager"
+ ],
+ "schema": "0021 unchanged (no migration)",
+ "flags": {
+  "PAID_GENERATION_FROM_UI": false,
+  "EXPLORATORY_PAPER_RELEASED": false,
+  "PAID_RESEARCH_AGENTS_RELEASED": false,
+  "MAQ_API_MT5_CANDLE_RECORDING": "unset (off)",
+  "locks": [
+   true,
+   false,
+   false
+  ]
+ },
+ "tests": "full Python suite 2495 passed / 95 skipped / 0 failed (packages/maq-api/tests + tests, 14 min 22 s); dashboard 339 passed (36 files), typecheck clean, production build ok; the dashboard has no lint script (typecheck + build cover it)",
+ "verify_on_techi_bot": "release.py verify rc=0 (archive sha256 e3c70e19..., image id 5921debb..., platform linux/amd64, unsigned per OD-38)",
+ "pre_deployment_verification_read_only": {
+  "method": "api 5921debb one-off container on techi_backend; every write inside a rolled-back transaction or savepoint",
+  "row_counts": {
+   "before": {
+    "audit": 567,
+    "config_versions": 77,
+    "factory_campaigns": 4,
+    "strategy_versions": 29
+   },
+   "after": {
+    "audit": 567,
+    "config_versions": 77,
+    "factory_campaigns": 4,
+    "strategy_versions": 29
+   }
+  },
+  "campaigns": [
+   [
+    "rc-0003",
+    "completed",
+    "NO_QUALIFIED_CANDIDATE",
+    "complete"
+   ],
+   [
+    "rc-0002",
+    "completed",
+    "INCONCLUSIVE",
+    "completed_with_technical_errors"
+   ],
+   [
+    "rc-0001",
+    "completed",
+    "NO_QUALIFIED_CANDIDATE",
+    "complete"
+   ]
+  ],
+  "trial_view": {
+   "n_raw": 283,
+   "n_sel": 25,
+   "binding": "N_sel",
+   "format": "techi-trial-accounting/2"
+  },
+  "generation_status": [
+   false,
+   "paid AI generation is not released (factory.research_lab.PAID_GENERATION_FROM_UI = False)"
+  ],
+  "ai_pending": [],
+  "b3_hypotheses_dry_run": [
+   {
+    "manifest": "hypothesis.B3-H1.json",
+    "manifest_sha256": "5ebbb91e902105efab49192ee06baff973df132e88d123bd33ab3ef824097351",
+    "stored_content_sha256": "b68673a5749aa4ecef11b886c1080add68e11d98cc26c6a68f608fdcb6c5bc7f",
+    "equals_manifest_content": true,
+    "duplicates": []
+   },
+   {
+    "manifest": "hypothesis.B3-H3.json",
+    "manifest_sha256": "e61c11656b443ef66e7a24581c9f84b35aaac78338c35e857e50fc61e2b118aa",
+    "stored_content_sha256": "10b3fad75292a353021998997832f3dd76c40628f1a044968c42df0f46d42eea",
+    "equals_manifest_content": true,
+    "duplicates": []
+   },
+   {
+    "manifest": "hypothesis.B3-H5.json",
+    "manifest_sha256": "13bbb956a29700e65d00e6c1c4d905417b483056c8abace79d2099763d363542",
+    "stored_content_sha256": "6fd98dd4c0c2a86f0c1f1a6533052d2a928deef9c436fff15fb721357049fb56",
+    "equals_manifest_content": true,
+    "duplicates": []
+   }
+  ],
+  "generator_ready_templates": [
+   [
+    [
+     "SF-XAU-M15-MOM-001",
+     "0.4"
+    ],
+    "M15",
+    "ICMarketsSC-Demo",
+    "3c33a000f7ef"
+   ]
+  ],
+  "pilot_template": {
+   "id": "5340e645e332c8667ae9cfd4f80c00a7bc9cff702e0607435c09c80708223e70",
+   "name": [
+    "SF-XAU-M15-MOM-001",
+    "0.4",
+    "M15"
+   ],
+   "server": "ICMarketsSC-Demo",
+   "snapshot": "3c33a000f7efd8644e16cb1f7bf5f16aa3469cd5bc07de772189c6056fca3bc7"
+  },
+  "pilot_preview": {
+   "generator": "techi-generator/5",
+   "model": "claude-opus-5-5",
+   "effort": "medium",
+   "candidates_this_call": 6,
+   "request_bytes": 88281,
+   "request_sha256": "be444c23d8ca70716554a9fe3e078a902595c03abf099719a765ca3f180affa9",
+   "cost": {
+    "first_call_worst_case_usd": 0.449656,
+    "later_call_bound_usd": 0.0,
+    "calls_worst_case_usd": 0.449656,
+    "budget_usd": 5.0,
+    "campaign_worst_case_usd": 0.449656,
+    "basis": "input ~ characters / chars_per_token + 500 tokens, output = max_tokens, registry price; a reservation is refused above the remaining budget"
+   }
+  },
+  "pricing_registry": {
+   "input_per_mtok": 4.0,
+   "output_per_mtok": 20.0,
+   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+   "verified_on": "2026-11-25",
+   "max_output_tokens": 128000,
+   "default_effort": "medium"
+  },
+  "improvement_call_bound_usd": 0.637416,
+  "recorded_factory_calls": [
+   [
+    "campaign-1",
+    2,
+    0.2195
+   ],
+   [
+    "campaign-2",
+    1,
+    0.2063
+   ],
+   [
+    "campaign-4",
+    1,
+    2.5983
+   ],
+   [
+    "campaign-5",
+    2,
+    3.4745
+   ]
+  ],
+  "pilot_body_dry_run": {
+   "key": "rc-0004",
+   "status": "draft",
+   "planner": 2
+  },
+  "strategy_manager_b3": {
+   "SF-XAU-B3-H5-VEX": [
+    "research_eligible",
+    false
+   ],
+   "SF-XAU-B3-H5-VEX-V1": [
+    "research_eligible",
+    false
+   ],
+   "SF-XAU-B3-H3-SPB-V1": [
+    "research_eligible",
+    false
+   ],
+   "SF-XAU-B3-H1-TSM": [
+    "research_eligible",
+    false
+   ],
+   "SF-XAU-B3-H1-TSM-V1": [
+    "research_eligible",
+    false
+   ],
+   "SF-XAU-B3-H3-SPB": [
+    "research_eligible",
+    false
+   ]
+  }
+ },
+ "deployment_plan": {
+  "approval": "explicit operator approval naming api sha256:5921debb... and worker sha256:28021e2b... (sandbox b0a0c9e1 unchanged)",
+  "preflight": [
+   "queue idle and no running campaign (ai_pending empty)",
+   "backup verified (techi-deploy takes one)",
+   "copy /srv/techi/research-store/index.json to ~/release/v03.9.4-rc1/",
+   "host files: deploy/research-worker/*, the launcher and compose.research-worker.yaml are unchanged since rc2: no host file change"
+  ],
+  "steps": [
+   "worker: /etc/techi/research-worker.env TECHI_RESEARCH_WORKER_IMAGE f2a5ce8e -> 28021e2b (copy .pre-v0394-rc1; TECHI_RESEARCH_ENGINE_IMAGE stays b0a0c9e1); docker compose -p techi-research --env-file /etc/techi/research-worker.env -f /opt/techi/compose.research-worker.yaml up -d",
+   "api: cd /opt/techi && sudo -n /opt/techi/deploy/bin/techi-deploy apply --label v0394-rc1 --api-image sha256:5921debbf4aa131d5b187694ab90ce00f1a54e59520b7af97230b21b5b242712 --execute",
+   "launcher: unchanged (approved sandbox b0a0c9e1)"
+  ],
+  "untouched": "techi-postgres-1, techi-mt5-1, techi-mt5-ea-1, techi-proxy-1, NPM",
+  "five_minute_verification": [
+   "techi-deploy observe --minutes 5: clean",
+   "api and worker images as approved; restarts 0; postgres/mt5/mt5-ea/proxy start times unchanged",
+   "api/worker log errors 0; startup log has NO AI loop (generation unreleased) and no candle recorder",
+   "locks True/False/False; flags all False/off",
+   "N_raw 283, N_sel 25; rc-0001/2/3 outcomes unchanged (NO_QUALIFIED_CANDIDATE / INCONCLUSIVE / NO_QUALIFIED_CANDIDATE); research_evidence, factory_trials, jobs, config_versions and audit counts >= before (prefix rule)",
+   "GET /research/campaigns 401 and POST recovery 403 without a session; /research, /strategies, /learning, /advanced 200"
+  ],
+  "ui_acceptance": [
+   "navigation shows 8 areas: Dashboard, Strategy Research, Strategy Manager, Learning, PAPER Trading, DEMO Trading, Advanced Tools, Settings",
+   "Strategy Research: campaigns rc-0001..rc-0003 with outcomes; the AI section says generation is not released",
+   "Strategy Manager: Research stage column; B3 versions at research_eligible with their blockers; Path to execution shows EA not compatible (gold_bot engine)",
+   "Learning: development learning card (tier D), Tier-G/X lessons, hypotheses, trial accounting N_raw 283 / N_sel 25",
+   "Advanced Tools: 15 tabs (Backtest jobs, Evidence, Compare, Datasets, Cost profiles, Market costs, Market research, Experiments and hypotheses, Factory campaigns (history), Factory backtests (history), Factory evidence, Factory overview, Research engine, Legacy evidence, Native Windows tests)",
+   "legacy links redirect: /factory?tab=lab -> /research, /factory?tab=manager -> /strategies?tab=manager, /research?tab=jobs -> /advanced?tab=jobs, /research?tab=learning -> /learning",
+   "Trading Control Center: AI-signal PAPER unchanged; the exploratory PAPER card says not released; DEMO locked",
+   "Albanian UI: no untranslated label on the new pages"
+  ]
+ },
+ "rollback": {
+  "api": "techi-deploy apply --label v0394-rc1-rollback --api-image sha256:1e9e6563e88a866f61f9e5d8c2426d2b39d9456d41b04d25ec50ab8831e5eedb --execute",
+  "worker": "restore /etc/techi/research-worker.env.pre-v0394-rc1 (worker f2a5ce8e) and compose up -d",
+  "safe_because": "no migration; while generation is unreleased no C1 state key (content.ai, parent_campaign) is written; B3 hypotheses registered under rc1 use the unchanged rc2 hypothesis service"
+ },
+ "procedures": "docs/phase-3/V0394_RC1_OPERATOR_PROCEDURES.md (B3 registration, pilot, activation of candle recording / exploratory PAPER / paid generation, HistData limitation)"
+}

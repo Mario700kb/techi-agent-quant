@@ -1,0 +1,117 @@
+{
+ "format": "techi-hypothesis-registration-plan/1",
+ "purpose": "Register the three frozen B3 hypotheses (wave 1) in production through the existing authorized route POST /api/v1/research/hypotheses (session + CSRF + reauth), byte-equal to the frozen manifests.",
+ "frozen_in": "a34d2e0 (2026-12-04 00:09 +0100), before any B3 backtest; manifests unchanged since",
+ "route": "POST /api/v1/research/hypotheses (techi-hypothesis/1; services.research_hypotheses.create; status 'proposed'; evidence_refs empty)",
+ "history_rules": [
+  "registration is a NEW immutable document per hypothesis (library mode); nothing recorded earlier is rewritten",
+  "status stays 'proposed': moving to under_test/supported/rejected is a separate operator decision that needs accepted, learning-eligible evidence ids (rc-0002/rc-0003 evidence) and a reason",
+  "B3 is not rerun; no evidence, trial, N_raw or N_sel changes",
+  "a hypothesis is never a qualification, promotion, PAPER or DEMO permission"
+ ],
+ "dry_run": {
+  "at": "2026-12-04",
+  "image": "api sha256:5921debbf4aa (v03.9.4-rc1 candidate), one-off container on techi-bot, hyp.create inside a savepoint, rolled back",
+  "result": "3/3 stored content == manifest content (applies_to sorted, evidence_refs []); content sha256 as below; no existing hypothesis, no duplicate title; all six applies_to versions registered",
+  "row_counts_before_after": {
+   "before": {
+    "audit": 567,
+    "config_versions": 77,
+    "factory_campaigns": 4,
+    "strategy_versions": 29
+   },
+   "after": {
+    "audit": 567,
+    "config_versions": 77,
+    "factory_campaigns": 4,
+    "strategy_versions": 29
+   }
+  }
+ },
+ "registrations": [
+  {
+   "order": 1,
+   "expected_key": "h-0001",
+   "manifest": "docs/phase-3/b3/manifests/hypothesis.B3-H1.json",
+   "manifest_sha256": "5ebbb91e902105efab49192ee06baff973df132e88d123bd33ab3ef824097351",
+   "body": {
+    "title": "London-to-New-York session momentum persists into the New York afternoon (XAUUSD)",
+    "family": "trend_continuation/session_momentum",
+    "mechanism": "Information priced during the European session (London price discovery, LBMA auctions) is absorbed gradually; US participants who arrive later (COMEX, ETF and macro hedging flows) trade in the direction of the morning move, so a large London-open-to-11:00-NY move tends to continue until the New York afternoon. External idea (intraday time-series momentum literature), not verified on XAUUSD in TECHI data. One decision per day, wide stop, time exit: cost share is low by construction.",
+    "prediction": {
+     "metric": "r.mean",
+     "direction": "at_least",
+     "size": 0.1
+    },
+    "falsification": "Rejected if, on the D span with the pre-declared rule and costs C2*, r.mean < +0.10 R net or summary.win_rate < 0.50 or r.mean <= 0 at C3*, or if the D screen fails any A-D gate; a later V look failing G1-G5 rejects it for qualification.",
+    "applies_to": [
+     "58b184e50f8c758de52e8e8a037c01eff307f2f9735c1057c1da9f181f517666",
+     "c167db659dc4700be9f2cdd5b19fcd78a2a51a4d05629fd64e60cde9845807a2"
+    ],
+    "source": "external_research",
+    "evidence_refs": []
+   },
+   "expected_content_sha256": "b68673a5749aa4ecef11b886c1080add68e11d98cc26c6a68f608fdcb6c5bc7f",
+   "applies_to_versions": [
+    "SF-XAU-B3-H1-TSM-V1 v0.1",
+    "SF-XAU-B3-H1-TSM v0.1"
+   ]
+  },
+  {
+   "order": 2,
+   "expected_key": "h-0002",
+   "manifest": "docs/phase-3/b3/manifests/hypothesis.B3-H3.json",
+   "manifest_sha256": "e61c11656b443ef66e7a24581c9f84b35aaac78338c35e857e50fc61e2b118aa",
+   "body": {
+    "title": "Structural pullbacks (real depth, higher low) in an H1-aligned trend resume the trend (XAUUSD)",
+    "family": "pullback_continuation/structural",
+    "mechanism": "Inside an established intraday trend, counter-moves driven by profit taking and liquidity provision are temporary. Entering after a retracement of real depth that keeps a higher low buys at a better price than chasing and gives a structural invalidation point. Successor of S02, whose EMA-touch rule had no depth or structure requirement (25 of 91 July trades never reached +0.25 R; exposed C data, hypothesis-generating only).",
+    "prediction": {
+     "metric": "r.mean",
+     "direction": "at_least",
+     "size": 0.1
+    },
+    "falsification": "Rejected if, on the D span with costs C2*, r.mean < +0.10 R net, or r.mean <= 0 at C3*, or summary.win_rate < 0.36 with the fixed 2 R target, or if any A-D gate fails.",
+    "applies_to": [
+     "33d745c2bcb4eb1c42ee5a58324d5dc5ae21c3a32cdd1eeafeda8db954ff1b9a",
+     "ca9e298e2cac7f62986c152d7ceb9e29eac54c169ef242089db85038b979dc29"
+    ],
+    "source": "mt5_research",
+    "evidence_refs": []
+   },
+   "expected_content_sha256": "10b3fad75292a353021998997832f3dd76c40628f1a044968c42df0f46d42eea",
+   "applies_to_versions": [
+    "SF-XAU-B3-H3-SPB v0.1",
+    "SF-XAU-B3-H3-SPB-V1 v0.1"
+   ]
+  },
+  {
+   "order": 3,
+   "expected_key": "h-0003",
+   "manifest": "docs/phase-3/b3/manifests/hypothesis.B3-H5.json",
+   "manifest_sha256": "13bbb956a29700e65d00e6c1c4d905417b483056c8abace79d2099763d363542",
+   "body": {
+    "title": "After volatility compression, an M15 close beyond the 4-hour range starts an expansion that carries (XAUUSD)",
+    "family": "volatility_expansion/compression_breakout",
+    "mechanism": "Volatility clusters and mean-reverts: periods of unusually low realised range relative to the daily norm are followed by expansion. Orders accumulate at the edges of a compressed range; the first decisive close outside it resolves the direction and triggers them. The stylized fact (volatility clustering) is well established externally; the direction-resolution step is the testable claim, not verified on XAUUSD in TECHI data.",
+    "prediction": {
+     "metric": "r.mean",
+     "direction": "at_least",
+     "size": 0.1
+    },
+    "falsification": "Rejected if, on the D span with costs C2*, r.mean < +0.10 R net, or r.mean <= 0 at C3*, or summary.win_rate < 0.36 with the fixed 2 R target, or if any A-D gate fails.",
+    "applies_to": [
+     "619133a2a7bf66279bae2becd45d7915f621949972ba261838f5790568646b76",
+     "e51f3c25df3d1cce298841a297aa2049076b346847a61452821ad48146dc2960"
+    ],
+    "source": "external_research",
+    "evidence_refs": []
+   },
+   "expected_content_sha256": "6fd98dd4c0c2a86f0c1f1a6533052d2a928deef9c436fff15fb721357049fb56",
+   "applies_to_versions": [
+    "SF-XAU-B3-H5-VEX-V1 v0.1",
+    "SF-XAU-B3-H5-VEX v0.1"
+   ]
+  }
+ ]
+}

@@ -15,7 +15,7 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 |---|---|---|
 | Production | API **v03.9.3-rc2** (2026-12-04 16:43 UTC): `1a593ec` / image `1e9e6563`, schema 0021; rc-0002 corrective (OD-43): timeframe resolution, documented IC Markets holiday closures, INCONCLUSIVE outcome semantics, linked recovery (8 jobs prepared by the operator, not started); worker `f2a5ce8e`, sandbox `b0a0c9e1`; N_raw 275, N_sel 21; rollback api `6194a23b` ([record](evidence/deploy/V0393_RC2_DEPLOYMENT.json)) | — |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | none | — |
+| Candidate | **v03.9.4-rc1** (`bfd093b`): integrated consolidation (OD-44, OD-45 C1–C3); api `5921debb`, worker `28021e2b`, sandbox `b0a0c9e1` unchanged; schema 0021; built, verified and loaded on techi-bot, **NOT deployed** | §6t |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1107,6 +1107,38 @@ Read-only pre-deployment checks on production:
 - the recovery plan is exactly the 8 failed specs as attempt 2;
 - N_raw 275, N_sel 21;
 - on the IS dataset, the unsupported gaps go from 18 to 0 and M15 aggregation leaves 0 gaps.
+
+## 6t. Release candidate v03.9.4-rc1 (built 2026-12-04; NOT deployed: [release](evidence/release/V0394_RC1_MANIFEST.json), [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
+
+Integrated consolidation release:
+- development learning eligibility (OD-44);
+- research campaigns drive the existing factory generator, with reservations as the single spending authority (C1);
+- the eight-area UI with legacy redirects (C2);
+- PAPER compatibility (C3).
+
+There is no new feature, engine or module, and no migration (schema 0021).
+
+Images (unsigned, OD-38; 0 Critical / 82 High each):
+
+| Image | Digest on techi-bot | Archive SHA-256 |
+|---|---|---|
+| api | `5921debb…` | `e3c70e19…` |
+| worker | `28021e2b…` | `b30e9628…` |
+| sandbox | `b0a0c9e1…` (unchanged: no runner input changed) | — |
+
+Tests:
+- Python: 2495 passed, 95 skipped.
+- Dashboard: 339 passed; typecheck and build are clean.
+
+Read-only pre-deployment checks on production (candidate api image, every write rolled back; row counts identical):
+- rc-0001/2/3 read NO_QUALIFIED_CANDIDATE / INCONCLUSIVE / NO_QUALIFIED_CANDIDATE;
+- N_raw 283, N_sel 25;
+- generation is not released and no AI request is pending;
+- the B3 hypothesis dry run equals the manifests 3/3;
+- the pilot body is valid, with a worst-case AI cost of 1.72 USD against a 5 USD budget.
+
+Every flag stays off, and the locks are True/False/False.
+- Rollback: api `1e9e6563`, worker `f2a5ce8e`.
 
 ## 7. CI status
 
