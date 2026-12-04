@@ -1,0 +1,19 @@
+{
+  "format": "techi-deployment/1",
+  "release": "v03.9.1-rc1",
+  "commit": "27ee76a7470e7338a5ecd0d593e9ca5401b81ed0",
+  "authorization": "operator, 2026-12-04 (API sha256:c9c1f2e1…, sandbox ef8ffab5…, worker 2de6d754…, restricted host launcher, research-store overlay; OD-38 unsigned)",
+  "digests_verified": {"api": "sha256:c9c1f2e15228e9b2a3e93dfa7c6916e295992e3267eeddfb7a999df0e12c6bba", "sandbox": "sha256:ef8ffab5a661e3b18cc9de11341e0d8b1b137c2353c2653b58f10f867a19a15e", "worker": "sha256:2de6d75421fb22d49df07e17cdf014d1825675871094a1f23a15a36c77b45450", "archives": "a7ec5c33… / 2f517432… / 284b29ec… equal to V0391_RC1_MANIFEST.json"},
+  "dry_run": "techi-deploy apply dry run passed (api only; overlay limited to its 7 reviewed lines)",
+  "host_backups": "deploy.py, compose.research-worker.yaml, research-worker.env, research_worker.py, stage_inputs.py kept as *.pre-v0391-rc1; techi.env.pre-v0391-rc1 and compose-stack.env.pre-v0391-rc1 by techi-deploy",
+  "sequence_utc": {"launcher_active": "11:39:00", "worker_recreated": "11:39:17 (no Docker socket, no docker group, no docker CLI)", "api_deployed": "11:39:30-11:40 (backup techi-backup-20261204T113930Z verified; dbroles check ok)"},
+  "observation": "11:40:30-11:45:30 clean: api, mt5, proxy, postgres healthy, 0 restarts, 0 API errors; locks True/False/False; schema 0021",
+  "acceptance": {
+    "inputs": "GET /research/inputs (deployed api, store mounted read-only): 29 strategies with names/versions/timeframes/warm-up, 47 D datasets with symbol/timeframe/source/range/class, 20 cost documents (Raw and Standard, 10 scenarios each), span boundaries and hold-out",
+    "job": "synthetic job 015ea776 (B3-H1 c167db65, synthetic M5 data in a D window, cost cp-0002 Standard base 8a9e25d3): leased, launcher rc 0, sandbox ef8ffab5 4.0 s, succeeded, evidence aa59e937 imported (synthetic, not learning-eligible), listed by /research/jobs",
+    "launcher_refusal": "a request written from the worker for another image: refused image_not_approved, nothing started",
+    "n_raw": "271 unchanged",
+    "cleanup": "synthetic dataset and forged request removed"
+  },
+  "rollback": "techi-deploy apply --label v0391-rc1-rollback --api-image sha256:8336b1fbd4bbe31fe7ed7098a99b11952f54f2d02017ef697f68da907a2994b2 --execute with compose-stack.env.pre-v0391-rc1; worker env/compose *.pre-v0391-rc1; systemctl disable --now techi-research-launcher"
+}

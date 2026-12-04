@@ -19,10 +19,10 @@
 ## 0. Post-release backlog (v03.9.0-rc3, 2026-12-04; non-blocking)
 
 - **Research engine in production:** DONE 2026-12-04 (worker running, RELEASE_STATUS §6p).
-- **(fixed in v03.9.1-rc1, pending deploy) Standard cost profile:** `research_engine/runner.py` refuses a modeled zero commission (OD-33 rule) while
+- **(DONE, v03.9.1-rc1 deployed) Standard cost profile:** `research_engine/runner.py` refuses a modeled zero commission (OD-33 rule) while
   `services/research_costs.py` accepts it for a Standard account (OD-33 C). Align the runner (Standard only) in the
   next research-engine build; until then cp-0002 is not staged.
-- **(fixed in v03.9.1-rc1, pending deploy) Dashboard input lists:** set `MAQ_RESEARCH_STORE_DIR` and mount `/srv/techi/research-store` read-only in the api
+- **(DONE, v03.9.1-rc1 deployed) Dashboard input lists:** set `MAQ_RESEARCH_STORE_DIR` and mount `/srv/techi/research-store` read-only in the api
   with the next api deployment; until then Research > Backtests takes sha256 values.
 - **B3 specification files:** registered from the frozen files (version ids equal); bundle them in
   `config/strategies/` with the next API image so the dashboard lists them as bundled files.
@@ -31,9 +31,14 @@
   auditable through the CLI.
 - **CLAUDE.md:** stale "research engine runner stays format 1" note under A6 (runner accepts techi-thirdparty-bars/1
   since `56849cf`).
-- **Initial-screen dataset (D 2024-2025):** the research store holds HistData D 2018-2021 only. The factory IS
+- **(DONE 2026-12-04, `ds-1a6e3a55e5c10bfa`) Initial-screen dataset (D 2024-2025):** the research store held HistData D 2018-2021 only. The factory IS
   exports run to 2026-11-23 (hold-out inside): an IS-trimmed research dataset needs an explicit operator authorization
   (stream cut at 2025-09-25T09:40Z, no later row read), then registration.
+- **Dashboard class tag of MT5-export datasets:** `/research/inputs` reads the header's broker-server times as UTC, so the
+  IS ICMarkets dataset shows class C (its last bar 12:35 server looks later than the 09:40Z IS end). The registered
+  class is D and the runner converts with the recorded rule. Fix with the next api image (read the registered UTC range).
+- **Counted trials per cost scenario:** every accepted non-synthetic evidence record counts in N_raw, so a strategy run
+  at C2* and C3* is two counted trials (the B3 manifests count one per strategy version).
 - **Gold Bot N1:** mandatory safety correction before autonomous DEMO (see GOLD_BOT_PENDING.md).
 
 ## 1. How to read this

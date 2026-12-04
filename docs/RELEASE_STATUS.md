@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-12-04 (v03.9.0-rc3 DEPLOYED 10:03 UTC, schema 0021; release signing optional since OD-38; research worker running since 10:40 UTC).
+Last updated 2026-12-04 (v03.9.1-rc1 DEPLOYED 11:40 UTC, schema 0021; research worker behind the host launcher; release signing optional since OD-38).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -13,9 +13,9 @@ Last updated 2026-12-04 (v03.9.0-rc3 DEPLOYED 10:03 UTC, schema 0021; release si
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.9.0-rc3** (2026-12-04 10:03 UTC): `56849cf` / image `8336b1fb`, schema 0021; A6 span firewall, HistData D datasets (47) and OD-33 C cost profiles registered, techi-strategy/2 with the 6 B3 versions registered; rollback api `9134dac0` ([record](evidence/deploy/V0390_RC3_DEPLOYMENT.json)) | §6o |
-| Research worker | **running** since 2026-12-04 10:40 UTC (OD-09): compose project `techi-research`, worker `3597465…` (97355f8), sandbox `af6ff35a…` (56849cf), concurrency 1; synthetic smoke job PASS ([record](evidence/deploy/OD09_RESEARCH_WORKER_DEPLOYMENT.json)) | §6p |
-| Candidate | **v03.9.1-rc1** (2026-12-04, `27ee76a` / api `c9c1f2e1`, sandbox `ef8ffab5`, worker `2de6d754`): named research inputs in the dashboard, Standard cost profile runnable, worker without Docker socket (host launcher). Built, scanned (0 Critical), verified and loaded on techi-bot; **NOT deployed, awaiting operator approval** | §6q |
+| Production | API **v03.9.1-rc1** (2026-12-04 11:40 UTC): `27ee76a` / image `c9c1f2e1`, schema 0021; research inputs by name in the dashboard (store mounted read-only), Standard costs runnable, worker without Docker socket (host launcher); 48 D datasets incl. the IS ICMarkets 2024-2025 dataset; rollback api `8336b1fb` ([record](evidence/deploy/V0391_RC1_DEPLOYMENT.json)) | §6q |
+| Research worker | **running** (OD-09): worker `2de6d754…`, sandbox `ef8ffab5…` (both 27ee76a) via the root host launcher `techi-research-launcher`; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p, §6q |
+| Candidate | none | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1056,7 +1056,7 @@ v0390-rc3-rollback --api-image sha256:9134dac01b27a5832e5fbdc866d327d45fe2a0d2d4
 | Smoke | synthetic M5 job `019c744f…` (B3-H1 c167db65, D window 2019-02-11..16): leased, sandbox exit 0 in 2.8 s, evidence `f59aa0dd…` imported (synthetic, not learning-eligible), shown by `/research/jobs`; N_raw 271 unchanged; SIGKILL recovery 12 s |
 | Open | cp-0002 Standard refused by the runner (modeled zero commission); dashboard lists need `MAQ_RESEARCH_STORE_DIR` in the api (api recreate) |
 
-## 6q. Release candidate v03.9.1-rc1 (built 2026-12-04; NOT deployed: [record](evidence/release/V0391_RC1_MANIFEST.json))
+## 6q. Release v03.9.1-rc1 (built 2026-12-04; DEPLOYED 2026-12-04 11:40 UTC: [release](evidence/release/V0391_RC1_MANIFEST.json), [deployment](evidence/deploy/V0391_RC1_DEPLOYMENT.json))
 
 | Item | Value |
 |---|---|
@@ -1067,6 +1067,8 @@ v0390-rc3-rollback --api-image sha256:9134dac01b27a5832e5fbdc866d327d45fe2a0d2d4
 | Schema | 0021 unchanged |
 | Deployment plan | 1. host files (launcher + unit, worker files, overlay, deploy.py) with `.pre-v0391-rc1` copies; 2. restage the store (adds cp-0002 documents); 3. launcher config + `systemctl enable --now techi-research-launcher`; 4. worker recreated on the new images without socket; 5. `techi-deploy apply --label v0391-rc1 --api-image sha256:c9c1f2e1… --add-overlay compose.onprem.research-store.yaml --execute` (fresh verified backup, api only); 6. 5-minute observation; 7. synthetic acceptance (N_raw unchanged) |
 | Rollback | api `8336b1fb` (v03.9.0-rc3) + previous compose-stack.env; worker env/compose from `.pre-v0391-rc1`; launcher disabled |
+| Result | digests verified; dry run passed; launcher active 11:39; worker recreated without socket 11:39; api deployed 11:40 (backup `20261204T113930Z` verified); observation clean; synthetic Standard-cost job end to end PASS; forged launcher request refused; N_raw 271 |
+| Dataset | IS ICMarkets M5 2024-01-01T23:00Z..2025-09-25T09:40Z registered `ds-1a6e3a55e5c10bfa` (sha `1a6e3a55…`, 123 312 bars, span D xauusd-factory-is) ([derivation](evidence/a6/IS_ICMARKETS_DATASET_2026-12-04.json)) |
 
 ## 7. CI status
 

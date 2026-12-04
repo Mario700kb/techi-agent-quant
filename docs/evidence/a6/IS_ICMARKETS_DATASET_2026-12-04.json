@@ -1,0 +1,11 @@
+{
+  "format": "techi-dataset-derivation/1",
+  "authorization": "operator 2026-12-04: IS-only 2024-2025 development dataset from the existing ICMarkets export, exclusive upper boundary 2025-09-25T09:40:00Z",
+  "source": {"file": "work/ic-evidence/techi_factory_XAUUSD_M5_ICMarketsSC-Demo.csv (operator Mac, unchanged: mtime and size identical before/after)", "identity": "header only: techi-mt5-export/1, Raw Trading Ltd / ICMarketsSC-Demo, XAUUSD M5, first_bar 2024.01.02 01:00 / last_bar 2026.11.23 17:40 server = factory_datasets 1b8fb2df6631… (2024-01-01T23:00Z .. 2026-11-23T15:40Z)"},
+  "method": "unbuffered byte reads; per data row only the 19-byte timestamp is read first; the first bar ending after 2025-09-25 12:40 server (= 09:40Z, gmt2_gmt3_us_dst, US DST) stops the scan before any of its price fields and nothing after it is read; times strictly increasing; output written only after the scan; header copied with requested_to/last_bar set to the last kept bar",
+  "deviation": "an unintended background `shasum -a 256` was started on the SOURCE file in the same command: it read the whole file (rows beyond the boundary included) into a hash whose output went to /dev/null. No row was parsed, displayed, stored, logged or transferred. Recorded here as a breach of the 'do not read beyond the boundary' requirement.",
+  "result": {"sha256": "1a6e3a55e5c10bfa7a275162d5a04dbdb30cd35e234da793def0b76ae6f17ead", "rows": 123312, "utc": "2024-01-01T23:00Z .. last bar 2025-09-25T09:35Z (ends 09:40Z)", "quality": "0 duplicates, 0 non-increasing, 0 bad OHLC, 92 gaps > 24 h (weekends/holidays), 357 < 24 h, largest intraday 215 min", "warm_up": "inside the dataset only (IS)"},
+  "registration": {"key": "ds-1a6e3a55e5c10bfa", "status": "published", "stored": "datasets/1a/1a6e3a55….zip", "timezone_rule": "gmt2_gmt3_us_dst (VERIFIED_RULE_SUPPLIED)", "proposed_class": "C (previously used by factory trials: never validation)", "registered_span": "D xauusd-factory-is (register bc61da42)"},
+  "staging": "research store datasets/1a6e3a55… (stage_inputs.py stages by the registered D span); host copy /srv/techi/research-datasets/ (0440, 10001); the local scratch copy deleted",
+  "also_authorized": "HistData D 2018-2021 (47 registered datasets) for later robustness under C-02"
+}

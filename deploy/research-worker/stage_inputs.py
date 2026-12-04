@@ -4,8 +4,8 @@ Runs once in the research-engine image, as 10001, with the store writable (``REA
 
 * ``strategies/<version id>.json``: every registered strategy version (``factory_strategy_versions``), written only when
   the stored spec re-loads to the same version id;
-* ``datasets/<sha256>``: every registered ``research_dataset`` of class D, copied from the acquisition store
-  (``derived/*.csv``) only when the file hashes to the registered sha256. Nothing else is ever copied: no V, U or H
+* ``datasets/<sha256>``: every registered ``research_dataset`` wholly inside a registered D span, copied from the
+  acquisition store (``derived/*.csv``) or ``--extra`` only when the file hashes to the registered sha256. Nothing else is ever copied: no V, U or H
   partition can enter the store (the job gate and the runner refuse such windows again);
 * ``costs/<sha256>``: ``techi-research-costs/2`` for every published ``research_cost_profile``, scenario ``base`` and
   each stress scenario the profile declares; a profile the runner refuses is reported and skipped (never patched);
@@ -68,6 +68,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--acquisition", type=Path, required=True, help="the A6 acquisition store (read only)"
     )
+    parser.add_argument(
+        "--extra", type=Path, help="a folder of further registered dataset files (*.csv, read only)"
+    )
     args = parser.parse_args(argv)
     for folder in ("strategies", "datasets", "costs"):
         (args.store / folder).mkdir(parents=True, exist_ok=True)
@@ -94,18 +97,28 @@ def main(argv: list[str] | None = None) -> int:
                 content = cv.get_version(
                     session, research_datasets.KIND, doc["key"], doc["latest_version"]
                 ).content
-                cls = (content.get("classification") or {}).get("proposed_class")
-                if cls == "D":
+                # the span register decides (OD-18): a dataset wholly inside a registered D span is development
+                # data; the proposal may say C (previously used: never validation), which development allows
+                span = (content.get("classification") or {}).get("registered") or {}
+                if span.get("span_class") == "D" and not span.get("unclassified_part"):
                     registered[str(content["sha256"])] = {
                         "key": doc["key"],
                         "years": content["coverage"]["years"],
+                        "spans": span.get("spans"),
+                        "proposed_class": (content.get("classification") or {}).get(
+                            "proposed_class"
+                        ),
                     }
-            for csv in sorted(args.acquisition.glob("*/*/*/derived/*.csv")):
+            sources = sorted(args.acquisition.glob("*/*/*/derived/*.csv"))
+            if args.extra is not None:
+                sources += sorted(args.extra.glob("*.csv"))
+            for csv in sources:
                 data = csv.read_bytes()
                 digest = sha256(data)
                 if digest in registered:
                     state = write_once(args.store / "datasets" / digest, data)
-                    index["datasets"][digest] = {**registered.pop(digest), "partition": csv.parent.parent.name,
+                    partition = csv.parent.parent.name if csv.parent.name == "derived" else csv.stem
+                    index["datasets"][digest] = {**registered.pop(digest), "partition": partition,
                                                  "class": "D", "file": state}  # fmt: skip
             index["skipped"] += [
                 {"dataset": k, "why": "registered file not found"} for k in registered
