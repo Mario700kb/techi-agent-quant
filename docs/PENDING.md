@@ -34,6 +34,11 @@
 - **(DONE 2026-12-04, `ds-1a6e3a55e5c10bfa`) Initial-screen dataset (D 2024-2025):** the research store held HistData D 2018-2021 only. The factory IS
   exports run to 2026-11-23 (hold-out inside): an IS-trimmed research dataset needs an explicit operator authorization
   (stream cut at 2025-09-25T09:40Z, no later row read), then registration.
+- **MANDATORY dependency of automated Strategy Factory orchestration: G2 in the research engine.** The research
+  engine result (`techi-research-result/2`) carries no random-strategy benchmark, so OD-40's G2 (net above the p95 of
+  200 seeded random strategies) is `not_evaluated` for every research record and no version can reach
+  `development_candidate`. Orchestration must not start promoting candidates until the runner records the benchmark
+  p95 (the factory protocol's `benchmark` exists) and the evidence carries it. Recorded 2026-12-04; not started.
 - **Dashboard class tag of MT5-export datasets:** `/research/inputs` reads the header's broker-server times as UTC, so the
   IS ICMarkets dataset shows class C (its last bar 12:35 server looks later than the 09:40Z IS end). The registered
   class is D and the runner converts with the recorded rule. Fix with the next api image (read the registered UTC range).

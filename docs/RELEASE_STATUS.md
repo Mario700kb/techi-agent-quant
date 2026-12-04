@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-12-04 (v03.9.1-rc1 DEPLOYED 11:40 UTC, schema 0021; research worker behind the host launcher; release signing optional since OD-38).
+Last updated 2026-12-04 (v03.9.2-rc1 DEPLOYED 13:07 UTC, schema 0021; trial accounting v2 active: N_raw 271, N_sel 19).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -13,9 +13,9 @@ Last updated 2026-12-04 (v03.9.1-rc1 DEPLOYED 11:40 UTC, schema 0021; research w
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.9.1-rc1** (2026-12-04 11:40 UTC): `27ee76a` / image `c9c1f2e1`, schema 0021; research inputs by name in the dashboard (store mounted read-only), Standard costs runnable, worker without Docker socket (host launcher); 48 D datasets incl. the IS ICMarkets 2024-2025 dataset; rollback api `8336b1fb` ([record](evidence/deploy/V0391_RC1_DEPLOYMENT.json)) | §6q |
-| Research worker | **running** (OD-09): worker `2de6d754…`, sandbox `ef8ffab5…` (both 27ee76a) via the root host launcher `techi-research-launcher`; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p, §6q |
-| Candidate | **v03.9.2-rc1** (2026-12-04, `91c15a4` / api `89ee6743`, sandbox `0fd6578c`, worker `7366bee4`): G4 qualification (OD-39..OD-42): N_sel binding, session calendar, stage policy, dashboard N_sel/N_raw + qualification stage. Built, scanned (0 Critical), verified and loaded on techi-bot; production read-only check N_raw 271 / N_sel 19; **NOT deployed, awaiting operator approval** | §6r |
+| Production | API **v03.9.2-rc1** (2026-12-04 13:07 UTC): `91c15a4` / image `89ee6743`, schema 0021; OD-39..OD-42: `techi-trial-accounting/2` (N_sel binding), `xau-session-17ny/1`, `techi-qualification-policy/1`; worker `7366bee4`, sandbox `0fd6578c`; rollback api `c9c1f2e1` ([record](evidence/deploy/V0392_RC1_DEPLOYMENT.json)) | §6r |
+| Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
+| Candidate | none | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1070,7 +1070,7 @@ v0390-rc3-rollback --api-image sha256:9134dac01b27a5832e5fbdc866d327d45fe2a0d2d4
 | Result | digests verified; dry run passed; launcher active 11:39; worker recreated without socket 11:39; api deployed 11:40 (backup `20261204T113930Z` verified); observation clean; synthetic Standard-cost job end to end PASS; forged launcher request refused; N_raw 271 |
 | Dataset | IS ICMarkets M5 2024-01-01T23:00Z..2025-09-25T09:40Z registered `ds-1a6e3a55e5c10bfa` (sha `1a6e3a55…`, 123 312 bars, span D xauusd-factory-is) ([derivation](evidence/a6/IS_ICMARKETS_DATASET_2026-12-04.json)) |
 
-## 6r. Release candidate v03.9.2-rc1 (built 2026-12-04; NOT deployed: [record](evidence/release/V0392_RC1_MANIFEST.json))
+## 6r. Release v03.9.2-rc1 (built 2026-12-04; DEPLOYED 2026-12-04 13:07 UTC: [release](evidence/release/V0392_RC1_MANIFEST.json), [deployment](evidence/deploy/V0392_RC1_DEPLOYMENT.json))
 
 | Item | Value |
 |---|---|
@@ -1082,6 +1082,7 @@ v0390-rc3-rollback --api-image sha256:9134dac01b27a5832e5fbdc866d327d45fe2a0d2d4
 | Read-only production check | N_raw 271, N_sel 19 (18 factory trials with their base run + 1 research unit); variance of the units 0.008306; G4 bar at N_sel: daily SR 0.2725 (4.33/yr) on 274 sessions; best unit 0.1036 |
 | Deployment plan | launcher config image -> sandbox `0fd6578c…` (restart launcher); worker env -> worker `7366bee4…` / sandbox `0fd6578c…` (recreate worker); `techi-deploy apply --label v0392-rc1 --api-image sha256:89ee6743… --execute` (fresh verified backup, api only); 5-minute observation; synthetic acceptance (N_raw unchanged) |
 | Rollback | api `c9c1f2e1` (v03.9.1-rc1); launcher/worker back to `ef8ffab5` / `2de6d754` |
+| Result | digests verified; backup `20261204T130527Z` before any change and `20261204T130645Z` by techi-deploy; queue idle; launcher, worker, api updated; synthetic acceptance PASS (no count change); N_raw 271 / N_sel 19 / DSR 0.95; history digests unchanged; locks unchanged; observation clean |
 
 ## 7. CI status
 

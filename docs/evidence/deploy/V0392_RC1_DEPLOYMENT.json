@@ -1,0 +1,19 @@
+{
+  "format": "techi-deployment/1",
+  "release": "v03.9.2-rc1",
+  "commit": "91c15a45b4bd2370119e20b0abfec80da2e3aae1",
+  "authorization": "operator, 2026-12-04 (API sha256:89ee6743…, sandbox 0fd6578c…, worker 7366bee4…; OD-38 unsigned)",
+  "digests_verified": {"api": "sha256:89ee6743a1971f1c26b1e0b43db3e5e9a76bb200ba4a88f2b9829f7ee55a18d2", "sandbox": "sha256:0fd6578c9f248e9f02141d4e94ced2909169a2b88f24b492f795ede3ead53863", "worker": "sha256:7366bee45a60ae0742826b737fa46d60471abc29f0560c5895655c6fc9a416fe", "archives": "4673920e… / 1a674824… / 402ffae9… equal to V0392_RC1_MANIFEST.json"},
+  "pre_change_backup": "techi-backup-20261204T130527Z.manifest.json (verified, before any configuration change)",
+  "queue": "idle (research_jobs: 2 succeeded, none queued or leased)",
+  "sequence_utc": {"launcher": "13:06 config image -> 0fd6578c (copy research-launcher.json.pre-v0392-rc1), restarted, active", "worker": "13:06:21 recreated on 7366bee4 (copy research-worker.env.pre-v0392-rc1), no docker group", "api": "13:06:45-13:07 techi-deploy (backup techi-backup-20261204T130645Z verified, dbroles ok)"},
+  "acceptance": {"synthetic_job": "532c8ddc (B3-H3 33d745c2, synthetic M5 data in a D window, cp-0001 base efdba0a9): launcher rc 0, 4.0 s, evidence 105822fc imported synthetic, learning_eligible false",
+                 "accounting": "techi-trial-accounting/2 active, binding N_sel; N_raw 271, N_sel 19, G4 minimum DSR 0.95",
+                 "history": "3 earlier research evidence records and 134 factory_trials rows: digests 7426b2b63dcb0164 / da348e385dae366e identical before and after",
+                 "qualification": "techi-qualification-policy/1: 21 versions assessed, all research_eligible, real_eligible false everywhere",
+                 "locks": "BROKER_WRITES_LOCKED True, MANUAL_DEMO_WRITES_ENABLED False, AUTO_DEMO_WRITES_ENABLED False",
+                 "compatibility": "api 91c15a4, worker 91c15a4 and sandbox 91c15a4 from one commit; launcher accepts only the sandbox image"},
+  "observation": "13:08:51-13:13:51 clean: api, mt5, proxy, postgres healthy, 0 restarts, 0 API errors; worker 0 restarts; launcher active",
+  "cleanup": "synthetic dataset removed from the store",
+  "rollback": "techi-deploy apply --label v0392-rc1-rollback --api-image sha256:c9c1f2e15228e9b2a3e93dfa7c6916e295992e3267eeddfb7a999df0e12c6bba --execute; launcher/worker configs from *.pre-v0392-rc1"
+}
