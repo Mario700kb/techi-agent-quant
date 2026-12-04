@@ -1,6 +1,6 @@
 # Release status
 
-Last updated 2026-12-04 (v03.9.2-rc1 DEPLOYED 13:07 UTC, schema 0021; trial accounting v2 active: N_raw 271, N_sel 19).
+Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC: automated strategy lifecycle; N_raw 271, N_sel 19).
 
 - **Scope:** the state of the release pipeline, the blockers, and the plan for the next release.
 - **Related documents:** production state is in [PROJECT_STATE](PROJECT_STATE.md); release history is in
@@ -13,9 +13,9 @@ Last updated 2026-12-04 (v03.9.2-rc1 DEPLOYED 13:07 UTC, schema 0021; trial acco
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.9.2-rc1** (2026-12-04 13:07 UTC): `91c15a4` / image `89ee6743`, schema 0021; OD-39..OD-42: `techi-trial-accounting/2` (N_sel binding), `xau-session-17ny/1`, `techi-qualification-policy/1`; worker `7366bee4`, sandbox `0fd6578c`; rollback api `c9c1f2e1` ([record](evidence/deploy/V0392_RC1_DEPLOYMENT.json)) | §6r |
+| Production | API **v03.9.3-rc1** (2026-12-04 14:20 UTC): `57d790d` / image `6194a23b`, schema 0021; automated campaigns, G2 in the research engine, learning loop, exploratory PAPER adapter (unreleased); worker `8b510532`, sandbox `288c03e1`; robustness dataset `ds-de3dd4a1e426080f`; B3 wave 1 preset ready (not started); rollback api `89ee6743` ([record](evidence/deploy/V0393_RC1_DEPLOYMENT.json)) | — |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | **v03.9.3-rc1** (2026-12-04, `57d790d` / api `6194a23b`, sandbox `288c03e1`, worker `8b510532`): automated strategy lifecycle (G2 in the research engine, persistent campaigns, learning loop, exploratory PAPER adapter unreleased, dashboard campaign controls). Built, scanned (0 Critical), verified and loaded on techi-bot; **NOT deployed, awaiting operator approval** ([record](evidence/release/V0393_RC1_MANIFEST.json)) | — |
+| Candidate | none | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
