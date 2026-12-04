@@ -5,11 +5,14 @@
 // lineage and exploratory PAPER eligibility. Hashes are resolved by the server; the operator selects by name.
 // v03.9.3-rc2: the outcome says whether the evaluation was complete; technical failures are listed apart from the
 // financial reasons, and a finished campaign with technically failed jobs offers a linked recovery campaign.
+// v03.9.4-rc3: AI generation asks only name, instrument, timeframe, model, objective, versions and budget; templates,
+// datasets, costs and limits are resolved (server defaults, OD-42) and shown with the cost preview; technical overrides sit
+// under Advanced Configuration. Existing-strategy evaluation is separate and groups versions by their recorded organisation.
 import { useQuery } from "@tanstack/react-query";
-import { useState, type ChangeEvent } from "react";
+import { useEffect, useState, type ChangeEvent } from "react";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { CampaignActionName, CampaignInput, CampaignModel, CampaignSummary, CampaignTemplate, LabPreview, ResearchInputs } from "../api/types";
+import type { CampaignActionName, CampaignDefaults, CampaignInput, CampaignModel, CampaignSummary, CampaignTemplate, CampaignsView, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { FIELD, errorText, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, EmptyState, KeyValue, Notice, QueryView } from "../components/ui";
@@ -22,6 +25,15 @@ const STATUS_TONE: Record<string, "ok" | "bad" | "info" | "warn"> = { running: "
 const EVALUATION_LABEL: Record<string, string> = {
   complete: "complete evaluation", completed_with_technical_errors: "completed with technical errors", incomplete: "incomplete evaluation",
 };
+
+function initialChoice(models: CampaignModel[], templates: CampaignTemplate[]): GenerationChoice {
+  const instrument = templates[0]?.instrument ?? "XAUUSD";
+  return {
+    name: "", instrument, timeframe: templates.find((x) => (x.instrument ?? "XAUUSD") === instrument)?.timeframe ?? "",
+    model: models.find((m) => m.default)?.id ?? models[0]?.id ?? "", objective: "", max_generated: 6, max_ai_usd: 5,
+    effort: null, max_iterations: null, max_backtests: null, max_duration_hours: null, evaluation: null,
+  };
+}
 
 function emptyForm(): CampaignInput {
   return {
@@ -45,6 +57,8 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
   const list = useQuery({ queryKey: ["research-campaigns"], queryFn: api.researchCampaigns, refetchInterval: useRefresh() });
   const inputs = useQuery({ queryKey: ["research-inputs"], queryFn: api.researchInputs, staleTime: 60_000 });
   const [form, setForm] = useState<CampaignInput>(emptyForm);
+  const [mode, setMode] = useState<"generate" | "existing" | null>(null);
+  const [choice, setChoice] = useState<GenerationChoice | null>(null);
   const [selected, setSelected] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const act = (key: string, action: CampaignActionName) => {
@@ -55,9 +69,9 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
       researchApi.campaignAction(key, action).then(() => void list.refetch(), (e) => setMessage(errorText(e, t)));
     }
   };
-  const create = () => ask({
+  const create = (body: CampaignInput) => ask({
     title: t("Create campaign"), detail: t("The configuration is stored as an immutable version; nothing runs until you start it."),
-    confirmLabel: t("Create"), run: (reauth) => researchApi.createCampaign(reauth, { ...form, roles: selectedRoles(form) }),
+    confirmLabel: t("Create"), run: (reauth) => researchApi.createCampaign(reauth, body),
   });
   return (
     <Card title="Automated campaigns" subtitle={t("Configure once; the research worker runs the screen, the G2 benchmark, the mandatory cost stress, robustness, ranking and learning. A legitimate outcome is no qualified candidate.")}>
@@ -96,11 +110,38 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
           {message && <p role="status" className="text-xs text-rose-500">{message}</p>}
           {selected && <CampaignDetail campaignKey={selected} ask={ask} />}
           <TechDetails summary={t("New campaign")}>
-            <CampaignForm form={form} setForm={setForm} inputs={inputs.data} preset={data.preset} generation={data.generation} limitsMax={data.limits_max} />
-            <div className="mt-3 flex items-center gap-3">
-              <Button tone="primary" onClick={create} disabled={!form.name || !form.development.dataset || !form.development.cost_profile || (form.mode === "existing" && !form.strategies.length)}><T>Create campaign</T></Button>
-              <span className="text-xs text-ink-3"><T>Exploratory PAPER enrollment is not released; eligible strategies are listed in the outcome.</T></span>
-            </div>
+            {(() => {
+              const current = mode ?? (data.generation.available ? "generate" : "existing");
+              const models = data.generation.models ?? [];
+              const templates = data.generation.templates ?? [];
+              const ch = choice ?? initialChoice(models, templates);
+              const resolved = resolveGeneration(ch, data.defaults, templates, models, data.limits_max);
+              return (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("Campaign type")}>
+                    <Button tone={current === "generate" ? "primary" : undefined} disabled={!data.generation.available} onClick={() => setMode("generate")}>
+                      {t("AI generation")}{data.generation.available ? "" : ` (${t("not released")})`}
+                    </Button>
+                    <Button tone={current === "existing" ? "primary" : undefined} onClick={() => setMode("existing")}><T>Evaluate existing strategies</T></Button>
+                  </div>
+                  {current === "generate" ? (
+                    <>
+                      <GenerationForm choice={ch} setChoice={setChoice} view={data} inputs={inputs.data} resolved={resolved} />
+                      <Button tone="primary" onClick={() => resolved.body && create(resolved.body)} disabled={!resolved.body || !ch.name.trim()}><T>Create campaign</T></Button>
+                    </>
+                  ) : (
+                    <>
+                      <ExistingForm form={form} setForm={setForm} inputs={inputs.data} preset={data.preset} limitsMax={data.limits_max} />
+                      <div className="flex items-center gap-3">
+                        <Button tone="primary" onClick={() => create({ ...form, mode: "existing", generation: null, roles: selectedRoles(form) })}
+                          disabled={!form.name || !form.development.dataset || !form.development.cost_profile || !form.strategies.length}><T>Create campaign</T></Button>
+                        <span className="text-xs text-ink-3"><T>Exploratory PAPER enrollment is not released; eligible strategies are listed in the outcome.</T></span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
           </TechDetails>
         </div>
       )}</QueryView>
@@ -108,143 +149,235 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
   );
 }
 
-function CampaignForm({ form, setForm, inputs, preset, generation, limitsMax }: {
-  form: CampaignInput; setForm: (f: CampaignInput) => void; inputs: ResearchInputs | undefined; preset: CampaignInput | null;
-  generation: { available: boolean; reason: string; models?: CampaignModel[]; templates?: CampaignTemplate[] }; limitsMax: CampaignInput["limits"];
-}) {
-  const t = useT();
+/** Shared technical inputs (dataset labels, cost profiles, scenarios) of the registered research store. */
+function useStoreInputs(inputs: ResearchInputs | undefined, costProfile: string) {
   const datasets = inputs?.dataset_details ?? [];
   const costs = inputs?.cost_details ?? [];
   const profiles = [...new Map(costs.map((c) => [c.profile ?? "", c.name ?? c.profile ?? ""])).entries()].filter(([k]) => k);
-  const scenarios = [...new Set(costs.filter((c) => c.profile === form.development.cost_profile).map((c) => c.scenario ?? ""))].filter(Boolean);
-  const dsLabel = (sha: string) => {
+  const scenarios = [...new Set(costs.filter((c) => c.profile === costProfile).map((c) => c.scenario ?? ""))].filter(Boolean);
+  const dsLabel = (sha: string | null) => {
+    if (!sha) return DASH;
     const d = datasets.find((x) => x.sha256 === sha);
     return d ? `${d.symbol ?? ""} ${(d.timeframe ?? "").replace("PERIOD_", "")} · ${d.source ?? ""} · ${(d.first_bar ?? "").slice(0, 10)} → ${(d.last_bar ?? "").slice(0, 10)} · ${d.span_class ?? "?"}` : short(sha);
   };
-  const set = <K extends keyof CampaignInput>(key: K, value: CampaignInput[K]) => setForm({ ...form, [key]: value });
-  const toggleStrategy = (sha: string) => set("strategies", form.strategies.includes(sha) ? form.strategies.filter((s) => s !== sha) : [...form.strategies, sha]);
-  const limit = (key: keyof CampaignInput["limits"]) => (e: ChangeEvent<HTMLInputElement>) => set("limits", { ...form.limits, [key]: Number(e.target.value) });
+  const profileName = (key: string) => profiles.find(([k]) => k === key)?.[1] ?? key;
+  return { datasets, profiles, scenarios, dsLabel, profileName };
+}
+
+/** The technical evaluation inputs (datasets, cost profile, stress) as editable selects. */
+function EvaluationInputs({ value, onChange, inputs }: {
+  value: Pick<CampaignInput, "development" | "robustness">; onChange: (v: Pick<CampaignInput, "development" | "robustness">) => void;
+  inputs: ResearchInputs | undefined;
+}) {
+  const t = useT();
+  const { datasets, profiles, scenarios, dsLabel } = useStoreInputs(inputs, value.development.cost_profile);
+  const dev = value.development;
   return (
-    <div className="grid gap-3 md:grid-cols-2">
-      {preset && <div className="md:col-span-2"><Button onClick={() => setForm(preset)}><T>Use the prepared B3 wave 1 campaign</T></Button></div>}
-      <label className="text-xs text-ink-3"><T>Name</T><input className={FIELD} value={form.name} onChange={(e) => set("name", e.target.value)} /></label>
-      <label className="text-xs text-ink-3"><T>Mode</T>
-        <select className={FIELD} value={form.mode} onChange={(e) => set("mode", e.target.value as CampaignInput["mode"])}>
-          <option value="existing">{t("Evaluate existing strategies (no AI calls)")}</option>
-          <option value="generate" disabled={!generation.available}>{t("Generate new strategies with the AI factory")}{generation.available ? "" : ` (${t("not released")})`}</option>
-        </select>
-      </label>
-      <fieldset className="md:col-span-2 text-xs text-ink-3"><legend><T>Strategies</T></legend>
-        <div className="mt-1 grid max-h-48 gap-1 overflow-y-auto md:grid-cols-2">
-          {(inputs?.strategies ?? []).map((s) => (
-            <label key={s.sha256} className="flex items-center gap-2">
-              <input type="checkbox" checked={form.strategies.includes(s.sha256)} onChange={() => toggleStrategy(s.sha256)} />
-              {`${s.strategy_id ?? short(s.sha256)} · v${s.version ?? s.label ?? ""} · ${s.timeframe ?? ""}`}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+    <>
       <label className="text-xs text-ink-3"><T>Development dataset (screen)</T>
-        <select className={FIELD} value={form.development.dataset} onChange={(e) => set("development", { ...form.development, dataset: e.target.value })}>
+        <select className={FIELD} value={dev.dataset} onChange={(e) => onChange({ ...value, development: { ...dev, dataset: e.target.value } })}>
           <option value="">{t("Select…")}</option>
           {datasets.map((d) => <option key={d.sha256} value={d.sha256}>{dsLabel(d.sha256)}</option>)}
         </select>
       </label>
       <label className="text-xs text-ink-3"><T>Robustness dataset (second D source)</T>
-        <select className={FIELD} value={form.robustness.dataset ?? ""} onChange={(e) => set("robustness", { enabled: Boolean(e.target.value), dataset: e.target.value || null })}>
+        <select className={FIELD} value={value.robustness.dataset ?? ""} onChange={(e) => onChange({ ...value, robustness: { enabled: Boolean(e.target.value), dataset: e.target.value || null } })}>
           <option value="">{t("none")}</option>
-          {datasets.filter((d) => d.sha256 !== form.development.dataset).map((d) => <option key={d.sha256} value={d.sha256}>{dsLabel(d.sha256)}</option>)}
+          {datasets.filter((d) => d.sha256 !== dev.dataset).map((d) => <option key={d.sha256} value={d.sha256}>{dsLabel(d.sha256)}</option>)}
         </select>
       </label>
       <label className="text-xs text-ink-3"><T>Cost profile</T>
-        <select className={FIELD} value={form.development.cost_profile} onChange={(e) => set("development", { ...form.development, cost_profile: e.target.value })}>
+        <select className={FIELD} value={dev.cost_profile} onChange={(e) => onChange({ ...value, development: { ...dev, cost_profile: e.target.value } })}>
           <option value="">{t("Select…")}</option>
           {profiles.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select>
       </label>
       <label className="text-xs text-ink-3"><T>Mandatory stress scenarios</T>
-        <select multiple className={FIELD} value={form.development.stress_scenarios}
-          onChange={(e) => set("development", { ...form.development, stress_scenarios: [...e.target.selectedOptions].map((o) => o.value) })}>
-          {scenarios.filter((s) => s !== form.development.gating_scenario).map((s) => <option key={s} value={s}>{s}</option>)}
+        <select multiple className={FIELD} value={dev.stress_scenarios}
+          onChange={(e) => onChange({ ...value, development: { ...dev, stress_scenarios: [...e.target.selectedOptions].map((o) => o.value) } })}>
+          {scenarios.filter((s) => s !== dev.gating_scenario).map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
       </label>
-      <label className="text-xs text-ink-3"><T>Maximum backtests</T><input type="number" min={1} max={limitsMax.max_backtests} className={FIELD} value={form.limits.max_backtests} onChange={limit("max_backtests")} /></label>
-      <label className="text-xs text-ink-3"><T>Maximum duration (hours)</T><input type="number" min={1} max={limitsMax.max_duration_hours} className={FIELD} value={form.limits.max_duration_hours} onChange={limit("max_duration_hours")} /></label>
-      <label className="text-xs text-ink-3"><T>Maximum generated strategies</T><input type="number" min={0} max={limitsMax.max_generated} className={FIELD} value={form.limits.max_generated} onChange={limit("max_generated")} /></label>
-      <label className="text-xs text-ink-3"><T>Maximum improvement iterations</T><input type="number" min={0} max={limitsMax.max_iterations} className={FIELD} value={form.limits.max_iterations} onChange={limit("max_iterations")} /></label>
-      <label className="text-xs text-ink-3"><T>Maximum AI spending (USD)</T><input type="number" min={0} max={limitsMax.max_ai_usd} step="0.5" className={FIELD} value={form.limits.max_ai_usd} onChange={limit("max_ai_usd")} /></label>
-      <AiSection form={form} setForm={setForm} generation={generation} />
+    </>
+  );
+}
+
+/** v03.9.4-rc3: the simple AI-generation inputs; everything else is resolved (server defaults, generator-ready templates). */
+export interface GenerationChoice {
+  name: string; instrument: string; timeframe: string; model: string; objective: string; max_generated: number; max_ai_usd: number;
+  effort: string | null; max_iterations: number | null; max_backtests: number | null; max_duration_hours: number | null;
+  evaluation: Pick<CampaignInput, "development" | "robustness"> | null;
+}
+
+/** Resolve an AI-generation campaign from the simple choice: the generator-ready templates of the instrument and timeframe,
+ * the server-resolved evaluation inputs (OD-42 policy) and the existing limits. Fails closed with the reasons. */
+export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDefaults | undefined, templates: CampaignTemplate[],
+  models: CampaignModel[], limitsMax: CampaignInput["limits"]): { body: CampaignInput | null; templates: CampaignTemplate[]; problems: string[] } {
+  const problems: string[] = [];
+  const matching = templates.filter((x) => (x.instrument ?? "XAUUSD") === choice.instrument && x.timeframe === choice.timeframe);
+  if (!defaults) problems.push("the server did not resolve the evaluation inputs");
+  else if (!choice.evaluation) problems.push(...defaults.problems);
+  if (!matching.length) problems.push(`no generator-ready template for ${choice.instrument} ${choice.timeframe || "?"} (genuine evidence and a research snapshot are required)`);
+  if (!models.some((m) => m.id === choice.model)) problems.push("no verified research model is selected");
+  if (!(choice.max_generated >= 1 && choice.max_generated <= limitsMax.max_generated)) problems.push(`maximum strategy versions: 1..${limitsMax.max_generated}`);
+  if (!(choice.max_ai_usd > 0 && choice.max_ai_usd <= limitsMax.max_ai_usd)) problems.push(`maximum AI budget: more than 0 and at most ${limitsMax.max_ai_usd} USD`);
+  const evaluation = choice.evaluation ?? (defaults ? { development: { ...defaults.development, dataset: defaults.development.dataset ?? "" }, robustness: defaults.robustness } : null);
+  if (problems.length || !defaults || !evaluation) return { body: null, templates: matching, problems };
+  const perVersion = defaults.limits.backtests_per_version;
+  const body: CampaignInput = {
+    name: choice.name.trim(), mode: "generate", strategies: [], roles: {},
+    generation: { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template) },
+    development: evaluation.development, robustness: evaluation.robustness,
+    limits: { max_generated: choice.max_generated, max_iterations: choice.max_iterations ?? defaults.limits.max_iterations,
+      max_backtests: choice.max_backtests ?? Math.min(limitsMax.max_backtests, choice.max_generated * perVersion),
+      max_duration_hours: choice.max_duration_hours ?? defaults.limits.max_duration_hours, max_ai_usd: choice.max_ai_usd },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null,
+  };
+  return { body, templates: matching, problems };
+}
+
+function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
+  choice: GenerationChoice; setChoice: (c: GenerationChoice) => void; view: CampaignsView; inputs: ResearchInputs | undefined;
+  resolved: ReturnType<typeof resolveGeneration>;
+}) {
+  const t = useT();
+  const models = view.generation.models ?? [];
+  const templates = view.generation.templates ?? [];
+  const instruments = [...new Set(templates.map((x) => x.instrument ?? "XAUUSD"))];
+  const timeframes = [...new Set(templates.filter((x) => (x.instrument ?? "XAUUSD") === choice.instrument).map((x) => x.timeframe))];
+  const model = models.find((m) => m.id === choice.model);
+  const set = (next: Partial<GenerationChoice>) => setChoice({ ...choice, ...next });
+  const { dsLabel, profileName } = useStoreInputs(inputs, resolved.body?.development.cost_profile ?? "");
+  const [pv, setPv] = useState<LabPreview | null>(null);
+  const [pvError, setPvError] = useState<string | null>(null);
+  const tpl = resolved.templates[0];
+  const previewKey = tpl && model ? `${tpl.template}|${model.id}|${choice.effort ?? ""}|${choice.max_generated}` : "";
+  useEffect(() => {
+    if (!previewKey || !tpl || !model) { setPv(null); return; }
+    let live = true;
+    setPvError(null);
+    aiConfig.labPreview({ name: `preview-${Date.now()}`, template_version_id: tpl.template, server: tpl.server,
+      research_snapshot_sha256: tpl.snapshot, model: model.id, effort: choice.effort ?? model.default_effort, objective: null,
+      cost_profile: "standard", max_candidates: Math.max(1, Math.min(10, choice.max_generated)), max_calls: 1,
+      max_usd: 2, max_output_tokens: Math.min(12_000, model.max_output_tokens) })
+      .then((r) => { if (live) setPv(r); }, (e: unknown) => { if (live) { setPv(null); setPvError(errorText(e, t)); } });
+    return () => { live = false; };
+  }, [previewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const b = resolved.body;
+  const calls = b ? resolved.templates.length + b.limits.max_iterations : 0;
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-3 md:grid-cols-2">
+        <label className="text-xs text-ink-3"><T>Campaign name</T><input className={FIELD} value={choice.name} onChange={(e) => set({ name: e.target.value })} /></label>
+        <label className="text-xs text-ink-3"><T>Instrument</T>
+          <select className={FIELD} value={choice.instrument} onChange={(e) => set({ instrument: e.target.value })}>
+            {(instruments.length ? instruments : ["XAUUSD"]).map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </label>
+        <label className="text-xs text-ink-3"><T>Timeframe</T>
+          <select className={FIELD} value={choice.timeframe} onChange={(e) => set({ timeframe: e.target.value })}>
+            {!timeframes.length && <option value="">{t("none available")}</option>}
+            {timeframes.map((x) => <option key={x} value={x}>{x}</option>)}
+          </select>
+        </label>
+        <label className="text-xs text-ink-3"><T>AI model</T>
+          <select className={FIELD} value={choice.model} onChange={(e) => set({ model: e.target.value, effort: null })}>
+            {models.map((m) => <option key={m.id} value={m.id}>{`${m.display_name} · ${m.input_per_mtok} / ${m.output_per_mtok} USD ${t("per million tokens")}`}</option>)}
+          </select>
+        </label>
+        <label className="text-xs text-ink-3 md:col-span-2"><T>Research objective</T>
+          <textarea className={FIELD} rows={2} value={choice.objective} onChange={(e) => set({ objective: e.target.value })} />
+        </label>
+        <label className="text-xs text-ink-3"><T>Maximum strategy versions</T>
+          <input type="number" min={1} max={view.limits_max.max_generated} className={FIELD} value={choice.max_generated} onChange={(e) => set({ max_generated: Number(e.target.value) })} />
+        </label>
+        <label className="text-xs text-ink-3"><T>Maximum AI budget (USD)</T>
+          <input type="number" min={0.5} max={view.limits_max.max_ai_usd} step="0.5" className={FIELD} value={choice.max_ai_usd} onChange={(e) => set({ max_ai_usd: Number(e.target.value) })} />
+        </label>
+      </div>
+      {resolved.problems.length > 0 ? (
+        <Notice tone="warn" title={t("No eligible configuration")}>
+          <ul className="list-disc pl-4">{resolved.problems.map((x) => <li key={x}>{t(x)}</li>)}</ul>
+        </Notice>
+      ) : b && (
+        <div className="rounded border border-line p-3 text-xs" aria-label={t("Resolved configuration")}>
+          <p className="mb-2 font-medium"><T>Resolved configuration</T></p>
+          <KeyValue items={[
+            [t("Strategy families (generator-ready templates)"), resolved.templates.map((x) => `${x.strategy_id} · ${x.timeframe} · ${x.server}`).join(", ")],
+            [t("Development dataset (screen)"), dsLabel(b.development.dataset)],
+            [t("Robustness dataset (second D source)"), b.robustness.enabled ? dsLabel(b.robustness.dataset) : t("none")],
+            [t("Cost profile"), `${profileName(b.development.cost_profile)} · ${b.development.gating_scenario} + ${b.development.stress_scenarios.join(", ")}`],
+            [t("Effort"), choice.effort ?? `${t("model default")} (${model?.default_effort ?? DASH})`],
+            [t("Limits"), `${b.limits.max_generated} ${t("versions")} · ${b.limits.max_iterations} ${t("improvement rounds")} · ${b.limits.max_backtests} ${t("backtests")} · ${b.limits.max_duration_hours} h · ${b.limits.max_ai_usd} USD`],
+            [t("Cost preview"), pv ? `${t("Worst case per call")}: ${formatNumber(pv.cost.first_call_worst_case_usd, 4)} USD · ${t("at most {n} calls", { n: String(calls) })} · ${t("hard budget")}: ${b.limits.max_ai_usd} USD` : (pvError ?? t("calculating…"))],
+          ]} />
+          <p className="mt-2 text-ink-3"><T>The budget is a hard limit: every call is reserved before it is sent and refused above the remaining budget. Improvement calls can cost more than the first call.</T></p>
+        </div>
+      )}
+      <details className="rounded border border-line p-3 text-xs text-ink-3">
+        <summary className="cursor-pointer"><T>Advanced Configuration</T></summary>
+        <div className="mt-3 grid gap-3 md:grid-cols-2">
+          <label><T>Effort</T>
+            <select className={FIELD} value={choice.effort ?? ""} onChange={(e) => set({ effort: e.target.value || null })}>
+              <option value="">{t("model default")}{model?.default_effort ? ` (${model.default_effort})` : ""}</option>
+              {(model?.effort_levels ?? []).map((x) => <option key={x} value={x}>{x}</option>)}
+            </select>
+          </label>
+          <label><T>Maximum improvement iterations</T><input type="number" min={0} max={view.limits_max.max_iterations} className={FIELD} value={b?.limits.max_iterations ?? choice.max_iterations ?? 0} onChange={(e) => set({ max_iterations: Number(e.target.value) })} /></label>
+          <label><T>Maximum backtests</T><input type="number" min={1} max={view.limits_max.max_backtests} className={FIELD} value={b?.limits.max_backtests ?? choice.max_backtests ?? 1} onChange={(e) => set({ max_backtests: Number(e.target.value) })} /></label>
+          <label><T>Maximum duration (hours)</T><input type="number" min={1} max={view.limits_max.max_duration_hours} className={FIELD} value={b?.limits.max_duration_hours ?? choice.max_duration_hours ?? 72} onChange={(e) => set({ max_duration_hours: Number(e.target.value) })} /></label>
+          {b && <EvaluationInputs value={choice.evaluation ?? { development: b.development, robustness: b.robustness }} onChange={(v) => set({ evaluation: v })} inputs={inputs} />}
+        </div>
+      </details>
     </div>
   );
 }
 
-/** The AI configuration of a campaign: a verified research model (its registry price), an objective, the strategy
- * families (generator-ready factory templates) and the worst-case cost of one call from the factory's own preview. */
-function AiSection({ form, setForm, generation }: {
-  form: CampaignInput; setForm: (f: CampaignInput) => void;
-  generation: { available: boolean; models?: CampaignModel[]; templates?: CampaignTemplate[] };
+const CATEGORY_ORDER: Array<{ key: string; label: string; open: boolean }> = [
+  { key: "template", label: "Templates", open: true }, { key: "hypothesis", label: "Research hypotheses", open: true },
+  { key: "variant", label: "Variants", open: true }, { key: "generated", label: "Generated strategies", open: true },
+  { key: "failed", label: "Failed candidates", open: false }, { key: "archived", label: "Archived strategies", open: false },
+];
+
+/** Existing-strategy evaluation (separate from AI generation): the registered versions grouped by their recorded organisation. */
+function ExistingForm({ form, setForm, inputs, preset, limitsMax }: {
+  form: CampaignInput; setForm: (f: CampaignInput) => void; inputs: ResearchInputs | undefined; preset: CampaignInput | null;
+  limitsMax: CampaignInput["limits"];
 }) {
   const t = useT();
-  const models = generation.models ?? [];
-  const templates = generation.templates ?? [];
-  const g = form.generation ?? { model: models.find((m) => m.default)?.id ?? models[0]?.id ?? "", templates: [] };
-  const setGen = (next: Partial<NonNullable<CampaignInput["generation"]>>) => {
-    const merged = { ...g, ...next };
-    setForm({ ...form, generation: merged.templates.length ? merged : null });
-  };
-  const model = models.find((m) => m.id === g.model);
-  const [pv, setPv] = useState<LabPreview | null>(null);
-  const [pvError, setPvError] = useState<string | null>(null);
-  const preview = () => {
-    const tpl = templates.find((x) => g.templates.includes(x.template));
-    if (!tpl || !model) return;
-    setPvError(null);
-    aiConfig.labPreview({ name: `preview-${Date.now()}`, template_version_id: tpl.template, server: tpl.server,
-      research_snapshot_sha256: tpl.snapshot, model: model.id, effort: g.effort ?? model.default_effort, objective: g.objective ?? null,
-      cost_profile: "standard", max_candidates: Math.max(1, Math.min(10, form.limits.max_generated || 1)), max_calls: 1,
-      max_usd: 2, max_output_tokens: Math.min(12_000, model.max_output_tokens) }).then(setPv, (e: unknown) => setPvError(errorText(e, t)));
-  };
-  const perCall = pv?.cost.first_call_worst_case_usd ?? null;
+  const set = <K extends keyof CampaignInput>(key: K, value: CampaignInput[K]) => setForm({ ...form, [key]: value });
+  const toggleStrategy = (sha: string) => set("strategies", form.strategies.includes(sha) ? form.strategies.filter((s) => s !== sha) : [...form.strategies, sha]);
+  const limit = (key: keyof CampaignInput["limits"]) => (e: ChangeEvent<HTMLInputElement>) => set("limits", { ...form.limits, [key]: Number(e.target.value) });
+  const all = inputs?.strategies ?? [];
+  const groupOf = (s: (typeof all)[number]) =>
+    s.category === "archived" ? "archived" : s.failed ? "failed" : s.category && s.category !== "unregistered" ? s.category : "hypothesis";
   return (
-    <fieldset className="md:col-span-2 space-y-2 rounded border border-line p-3 text-xs text-ink-3">
-      <legend className="px-1"><T>AI research</T></legend>
-      {!generation.available && <p><T>Paid AI generation is disabled: the AI settings are stored with the campaign and used only once generation is released.</T></p>}
-      <div className="grid gap-3 md:grid-cols-2">
-        <label><T>AI model</T>
-          <select className={FIELD} value={g.model} onChange={(e) => setGen({ model: e.target.value, effort: null })}>
-            {models.map((m) => <option key={m.id} value={m.id}>{`${m.display_name} · ${m.input_per_mtok} / ${m.output_per_mtok} USD ${t("per million tokens")}`}</option>)}
-          </select>
-        </label>
-        <label><T>Effort</T>
-          <select className={FIELD} value={g.effort ?? ""} onChange={(e) => setGen({ effort: e.target.value || null })}>
-            <option value="">{t("model default")}{model?.default_effort ? ` (${model.default_effort})` : ""}</option>
-            {(model?.effort_levels ?? []).map((x) => <option key={x} value={x}>{x}</option>)}
-          </select>
-        </label>
-        <label className="md:col-span-2"><T>Research objective</T>
-          <textarea className={FIELD} rows={2} value={g.objective ?? ""} onChange={(e) => setGen({ objective: e.target.value || null })} />
-        </label>
+    <div className="grid gap-3 md:grid-cols-2">
+      {preset && <div className="md:col-span-2"><Button onClick={() => setForm({ ...preset, mode: "existing" })}><T>Use the prepared B3 wave 1 campaign</T></Button></div>}
+      <label className="text-xs text-ink-3"><T>Campaign name</T><input className={FIELD} value={form.name} onChange={(e) => set("name", e.target.value)} /></label>
+      <div className="md:col-span-2 space-y-1 text-xs text-ink-3"><T>Strategies</T>
+        {CATEGORY_ORDER.map((g) => {
+          const items = all.filter((s) => groupOf(s) === g.key);
+          if (!items.length) return null;
+          return (
+            <details key={g.key} open={g.open || items.some((s) => form.strategies.includes(s.sha256))} className="rounded border border-line p-2">
+              <summary className="cursor-pointer">{`${t(g.label)} (${items.length})`}</summary>
+              <div className="mt-1 grid max-h-48 gap-1 overflow-y-auto md:grid-cols-2">
+                {items.map((s) => (
+                  <label key={s.sha256} className="flex items-center gap-2">
+                    <input type="checkbox" checked={form.strategies.includes(s.sha256)} onChange={() => toggleStrategy(s.sha256)} />
+                    {`${s.strategy_id ?? short(s.sha256)} · v${s.version ?? s.label ?? ""} · ${s.timeframe ?? ""}`}
+                  </label>
+                ))}
+              </div>
+            </details>
+          );
+        })}
       </div>
-      <div><T>Strategy families (generator-ready templates)</T>
-        <div className="mt-1 grid gap-1 md:grid-cols-2">
-          {templates.length === 0 && <span>{t("No template has genuine evidence and a research snapshot.")}</span>}
-          {templates.map((x) => (
-            <label key={x.template} className="flex items-center gap-2">
-              <input type="checkbox" checked={g.templates.includes(x.template)}
-                onChange={() => setGen({ templates: g.templates.includes(x.template) ? g.templates.filter((y) => y !== x.template) : [...g.templates, x.template] })} />
-              {`${x.strategy_id} · ${x.timeframe} · ${x.server}`}
-            </label>
-          ))}
-        </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={preview} disabled={!model || !g.templates.length}><T>Preview the cost of one AI call</T></Button>
-        {perCall !== null && (
-          <span>{`${t("Worst case per call")}: ${formatNumber(perCall, 4)} USD · ${t("calls covered by the budget")}: ${Math.floor((form.limits.max_ai_usd || 0) / perCall)}`}</span>
-        )}
-        {pvError && <span role="status" className="text-rose-500">{pvError}</span>}
-      </div>
-    </fieldset>
+      <EvaluationInputs value={form} onChange={(v) => setForm({ ...form, ...v })} inputs={inputs} />
+      <label className="text-xs text-ink-3"><T>Maximum backtests</T><input type="number" min={1} max={limitsMax.max_backtests} className={FIELD} value={form.limits.max_backtests} onChange={limit("max_backtests")} /></label>
+      <label className="text-xs text-ink-3"><T>Maximum duration (hours)</T><input type="number" min={1} max={limitsMax.max_duration_hours} className={FIELD} value={form.limits.max_duration_hours} onChange={limit("max_duration_hours")} /></label>
+    </div>
   );
 }
 

@@ -770,6 +770,9 @@ code reads, add it to the schema too.
   Manager `/strategies`, Learning `/learning` (monitor only), Advanced Tools `/advanced` (reuses the Research and Factory
   panels). Never re-add a Factory or Lab workflow page; old `?tab=` links redirect (`FACTORY_LEGACY_TABS`,
   `RESEARCH_LEGACY_TABS`).
+- v03.9.4-rc3 (usability, no new workflow): AI generation needs only name, instrument, timeframe, model, objective, versions
+  and budget; `campaigns.resolved_defaults` (OD-42 inputs from the store index, problems = fail closed) and
+  `campaigns.strategy_catalog` (template / generated / variant / hypothesis / archived + failed, read-only) feed the form.
 - C3 PAPER: never a fourth PAPER engine. Exploratory replay = research-engine semantics (`exploratory.resolve_bars` uses
   `research.resolution`); EA PAPER = MQL5 execution (agent_quant_mt5 only); AI-signal PAPER stays separate. One eligibility
   rule `qualification.exploratory_paper_eligible`; the path is shown by `manager.paper_paths` / `ea_compatible`.

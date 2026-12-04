@@ -330,7 +330,7 @@ it("v03.9.3-rc2: an inconclusive campaign shows its technical failures apart and
 });
 
 it("v03.9.4-rc3: a campaign created after the B3 preset sends only the roles of the selected versions", async () => {
-  const H5 = "a".repeat(64), V1 = "b".repeat(64), D = "d".repeat(64), R = "r".repeat(64), C = "c".repeat(64), T = "t".repeat(64);
+  const H5 = "a".repeat(64), V1 = "b".repeat(64), D = "d".repeat(64), R = "r".repeat(64), C = "c".repeat(64);
   expect(selectedRoles({ strategies: [], roles: { [H5]: { kind: "independent_hypothesis" } } } as never)).toEqual({});
   expect(selectedRoles({ strategies: [V1], roles: { [H5]: { kind: "independent_hypothesis" }, [V1]: { kind: "variant", parent: H5 } } } as never))
     .toEqual({ [V1]: { kind: "variant", parent: H5 } }); // never rewritten: the server refuses a variant without its parent
@@ -344,16 +344,14 @@ it("v03.9.4-rc3: a campaign created after the B3 preset sends only the roles of 
   };
   const inputs = {
     configured: true, datasets: [D, R], cost_models: [C],
-    strategies: [{ sha256: H5, strategy_id: "SF-XAU-B3-H5-VEX", label: "0.1", version: "0.1", timeframe: "M15" },
-      { sha256: V1, strategy_id: "SF-XAU-B3-H5-VEX-V1", label: "0.1", version: "0.1", timeframe: "M15" }],
+    strategies: [{ sha256: H5, strategy_id: "SF-XAU-B3-H5-VEX", label: "0.1", version: "0.1", timeframe: "M15", category: "hypothesis", failed: false },
+      { sha256: V1, strategy_id: "SF-XAU-B3-H5-VEX-V1", label: "0.1", version: "0.1", timeframe: "M15", category: "variant", parent: H5, failed: false }],
     dataset_details: [], cost_details: [{ sha256: C, profile: "cp-0001", name: "IC Raw", scenario: "base" }],
   };
   const { calls } = mockApi(scenarios.loaded, {
     ...research, "research/inputs": inputs,
     "research/campaigns": {
-      campaigns: [], preset,
-      generation: { available: true, reason: "the factory generator", templates: [{ template: T, strategy_id: "SF-XAU-M15-MOM-001", timeframe: "M15", server: "ICMarketsSC-Demo", snapshot: "s".repeat(64) }],
-        models: [{ id: "claude-opus-5-5", provider: "claude", display_name: "Claude Opus 5.5", effort_levels: ["low", "medium", "high"], default_effort: "medium", max_output_tokens: 128000, input_per_mtok: 4, output_per_mtok: 20, default: true }] },
+      campaigns: [], preset, generation: { available: false, reason: "not released" },
       limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 8 },
       trial_accounting: { n_raw: 283, n_sel: 25, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
     },
@@ -361,8 +359,8 @@ it("v03.9.4-rc3: a campaign created after the B3 preset sends only the roles of 
   renderApp("/research");
   fireEvent.click(await screen.findByText("New campaign"));
   fireEvent.click(await screen.findByRole("button", { name: "Use the prepared B3 wave 1 campaign" }));
-  fireEvent.change(screen.getByDisplayValue("Evaluate existing strategies (no AI calls)"), { target: { value: "generate" } });
-  fireEvent.click(screen.getByRole("checkbox", { name: /SF-XAU-B3-H5-VEX · v0.1/ }));
+  expect(screen.getByText("Research hypotheses (1)")).toBeInTheDocument(); // grouped by recorded organisation
+  expect(screen.getByText("Variants (1)")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("checkbox", { name: /SF-XAU-B3-H5-VEX-V1 · v0.1/ }));
   fireEvent.click(screen.getByRole("button", { name: "Create campaign" }));
   const dialog = await waitFor(() => {
@@ -375,7 +373,7 @@ it("v03.9.4-rc3: a campaign created after the B3 preset sends only the roles of 
   fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
   await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/research/campaigns")).toBe(true));
   const posted = calls.find((c) => c.method === "POST" && c.url === "/api/v1/research/campaigns")!.body as Record<string, unknown>;
-  expect(posted.mode).toBe("generate");
-  expect(posted.strategies).toEqual([]);
-  expect(posted.roles).toEqual({}); // before the fix: the six preset roles of deselected versions (422 roles)
+  expect(posted.mode).toBe("existing");
+  expect(posted.strategies).toEqual([H5]);
+  expect(posted.roles).toEqual({ [H5]: { kind: "independent_hypothesis" } }); // before the fix: the deselected variant's role too (422)
 });

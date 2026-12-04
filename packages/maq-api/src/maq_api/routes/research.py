@@ -164,8 +164,11 @@ def _json_file(path: Path) -> dict[str, Any]:
 
 
 @router.get("/research/inputs")
-def inputs(ctx: Ctx, response: Response) -> dict[str, Any]:
-    """The broker store's registered inputs: names only (and the strategy's own id / label); never the data."""
+def inputs(ctx: Ctx, db: Db, response: Response) -> dict[str, Any]:
+    """The broker store's registered inputs: names only (and the strategy's own id / label); never the data.
+    v03.9.4-rc3: each strategy carries its organisation (``campaigns.strategy_catalog``: template, generated, variant,
+    hypothesis, archived; failed), read from existing records."""
+    from maq_api.research import campaigns
     response.headers["Cache-Control"] = "no-store"
     root = ctx.settings.research_store_dir
     if root is None or not root.is_dir():
@@ -182,12 +185,16 @@ def inputs(ctx: Ctx, response: Response) -> dict[str, Any]:
         root / "index.json"
     )  # written by the staging tool (names only; the hashes below decide)
     strategies = []
+    catalog = campaigns.strategy_catalog(db)
     for sha in names("strategies", ".json"):
         body = _json_file(root / "strategies" / f"{sha}.json")
+        org = catalog.get(sha) or {"category": "unregistered", "failed": False, "generator_ready": False, "parent": None}
         strategies.append({"sha256": sha, "strategy_id": body.get("strategy_id") or body.get("id"),
                            "label": body.get("version_label") or body.get("version") or body.get("name"),
                            "version": body.get("version"), "timeframe": body.get("timeframe"),
-                           "status": body.get("status"), "warmup_bars": _warmup_bars(body)})  # fmt: skip
+                           "status": body.get("status"), "warmup_bars": _warmup_bars(body),
+                           "category": org["category"], "failed": org["failed"],
+                           "generator_ready": org["generator_ready"], "parent": org["parent"]})  # fmt: skip
     datasets = names("datasets")
     costs = names("costs")
     return {
@@ -535,6 +542,7 @@ def campaigns_list(db: Db, ctx: Ctx, response: Response) -> Any:
                  if (t := campaigns.ai_template(db, v.id)) is not None]  # fmt: skip
     return jsonable_encoder({
         "campaigns": campaigns.listing(db), "preset": campaigns.b3_preset(store.index()),
+        "defaults": campaigns.resolved_defaults(store.index()),
         "generation": {"available": available, "reason": reason, "models": research_lab.research_models(),
                        "templates": templates},
         "limits_max": campaigns.HARD_LIMITS,

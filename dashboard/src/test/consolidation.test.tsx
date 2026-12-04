@@ -27,27 +27,86 @@ it("has exactly the eight operator areas and no Strategy Factory or Research Lab
   expect(new Set(paths).size).toBe(paths.length); // no duplicate navigation entry
 });
 
-it("one campaign workflow: AI model, objective, families, counts, rounds, budget and the factory cost preview", async () => {
+it("v03.9.4-rc3: one simple AI-generation form; templates, datasets, costs and limits resolved; Fable selectable; fail closed", async () => {
+  const DEV = "d".repeat(64), ROB = "r".repeat(64);
+  const view = {
+    ...campaigns,
+    generation: { available: true, reason: "the factory generator",
+      models: [...campaigns.generation.models, { id: "claude-fable-5-2", display_name: "Claude Fable 5.2", input_per_mtok: 8, output_per_mtok: 40,
+        default: false, effort_levels: ["low", "medium", "high", "xhigh"], default_effort: "medium", max_output_tokens: 128000 }],
+      templates: [{ ...campaigns.generation.templates[0], instrument: "XAUUSD" }] },
+    defaults: { development: { dataset: DEV, cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+      robustness: { enabled: true, dataset: ROB }, limits: { max_iterations: 2, max_duration_hours: 72, backtests_per_version: 4 }, problems: [] },
+  };
+  const inputs = { configured: true, datasets: [DEV, ROB], cost_models: [],
+    strategies: Array.from({ length: 3 }, (_, i) => ({ sha256: String(i).repeat(64), strategy_id: `SF-XAU-M5-MOM-001-C01-0${i}`, label: "1.0", version: "1.0", timeframe: "M5", category: "generated", failed: true })),
+    dataset_details: [{ sha256: DEV, symbol: "XAUUSD", timeframe: "PERIOD_M5", source: "mt5_export", partition: null, first_bar: "2024-01-02T00:00:00Z", last_bar: "2025-09-30T00:00:00Z", span_class: "D" },
+      { sha256: ROB, symbol: "XAUUSD", timeframe: "PERIOD_M1", source: "histdata", partition: null, first_bar: "2018-01-02T00:00:00Z", last_bar: "2021-11-30T00:00:00Z", span_class: "D" }],
+    cost_details: [{ sha256: "c".repeat(64), profile: "cp-0001", name: "IC Raw", scenario: "base" }, { sha256: "e".repeat(64), profile: "cp-0001", name: "IC Raw", scenario: "combined_stress" }] };
   const { calls } = mockApi(scenarios.loaded, {
-    "research/campaigns": campaigns, "research/inputs": { configured: true, strategies: [], datasets: [], cost_models: [] },
-    "factory/lab/preview": { cost: { first_call_worst_case_usd: 0.3827, later_call_bound_usd: 0, calls_worst_case_usd: 0.3827, budget_usd: 2,
-      campaign_worst_case_usd: 0.3827, basis: "b" } },
+    "research/campaigns": view, "research/inputs": inputs,
+    "factory/lab/preview": { cost: { first_call_worst_case_usd: 0.4497, later_call_bound_usd: 0, calls_worst_case_usd: 0.4497, budget_usd: 2,
+      campaign_worst_case_usd: 0.4497, basis: "b" } },
   });
   renderApp("/factory?tab=lab"); // the former Research Lab link opens Strategy Research
-  expect(await screen.findByText("Paid AI generation is disabled")).toBeInTheDocument();
-  fireEvent.click(screen.getByText("New campaign"));
-  expect(screen.getByRole("option", { name: /Claude Opus 5.5 · 4 \/ 20 USD/ })).toBeInTheDocument();
-  expect(screen.getByLabelText("Research objective")).toBeInTheDocument();
-  expect(screen.getByLabelText("Maximum generated strategies")).toBeInTheDocument();
-  expect(screen.getByLabelText("Maximum improvement iterations")).toBeInTheDocument();
-  expect(screen.getByLabelText("Maximum AI spending (USD)")).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Maximum AI spending (USD)"), { target: { value: "5" } });
-  fireEvent.click(screen.getByLabelText("SF-XAU-M15-MOM-001 · M15 · ICMarketsSC-Demo"));
-  fireEvent.click(screen.getByRole("button", { name: "Preview the cost of one AI call" }));
-  expect(await screen.findByText(/Worst case per call: 0.3827 USD · calls covered by the budget: 13/)).toBeInTheDocument();
-  const posted = calls.find((c) => c.url === "/api/v1/factory/lab/preview")!.body as { form: Record<string, unknown> };
-  expect(posted.form).toMatchObject({ template_version_id: TPL, model: "claude-opus-5-5", max_calls: 1 });
-  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.includes("/generate"))).toBe(false)); // nothing generates
+  fireEvent.click(await screen.findByText("New campaign"));
+  // the normal workflow asks only for these; no strategy version list, no dataset or cost selects outside Advanced
+  for (const label of ["Campaign name", "Instrument", "Timeframe", "AI model", "Research objective", "Maximum strategy versions", "Maximum AI budget (USD)"]) {
+    expect(screen.getByLabelText(label)).toBeInTheDocument();
+  }
+  expect(screen.queryByText(/SF-XAU-M5-MOM-001-C01-00/)).not.toBeInTheDocument();
+  // the model is chosen first and stays chosen (before rc3 it snapped back to the default until a template was ticked)
+  fireEvent.change(screen.getByLabelText("AI model"), { target: { value: "claude-fable-5-2" } });
+  expect((screen.getByLabelText("AI model") as HTMLSelectElement).value).toBe("claude-fable-5-2");
+  fireEvent.change(screen.getByLabelText("Campaign name"), { target: { value: "SF-XAU-M15 autonomous pilot 1" } });
+  fireEvent.change(screen.getByLabelText("Research objective"), { target: { value: "trend continuation after volatility compression" } });
+  const resolved = await screen.findByLabelText("Resolved configuration");
+  expect(within(resolved).getByText("SF-XAU-M15-MOM-001 · M15 · ICMarketsSC-Demo")).toBeInTheDocument();
+  expect(within(resolved).getByText(/mt5_export · 2024-01-02 → 2025-09-30 · D/)).toBeInTheDocument();
+  expect(within(resolved).getByText(/histdata · 2018-01-02 → 2021-11-30 · D/)).toBeInTheDocument();
+  expect(within(resolved).getByText("IC Raw · base + combined_stress")).toBeInTheDocument();
+  expect(within(resolved).getByText(/6 versions · 2 improvement rounds · 24 backtests · 72 h · 5 USD/)).toBeInTheDocument();
+  expect(await within(resolved).findByText(/Worst case per call: 0.4497 USD · at most 3 calls · hard budget: 5 USD/)).toBeInTheDocument();
+  await waitFor(() => {
+    const last = calls.filter((c) => c.url === "/api/v1/factory/lab/preview").at(-1)!.body as { form: Record<string, unknown> };
+    expect(last.form).toMatchObject({ template_version_id: TPL, model: "claude-fable-5-2", max_calls: 1, max_candidates: 6 }); // re-priced for the chosen model
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Create campaign" }));
+  const dialog = await waitFor(() => {
+    const found = screen.getAllByRole("dialog").find((d) => within(d).queryByLabelText("Password"));
+    if (!found) throw new Error("no reauth dialog yet");
+    return found;
+  });
+  fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "operator-password-1" } });
+  fireEvent.change(within(dialog).getByLabelText("Authenticator code"), { target: { value: "123456" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/research/campaigns")).toBe(true));
+  const body = calls.find((c) => c.method === "POST" && c.url === "/api/v1/research/campaigns")!.body as Record<string, unknown>;
+  expect(body).toMatchObject({
+    name: "SF-XAU-M15 autonomous pilot 1", mode: "generate", strategies: [], roles: {},
+    generation: { model: "claude-fable-5-2", effort: null, objective: "trend continuation after volatility compression", templates: [TPL] },
+    development: { dataset: DEV, cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: true, dataset: ROB },
+    limits: { max_generated: 6, max_iterations: 2, max_backtests: 24, max_duration_hours: 72, max_ai_usd: 5 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, password: "operator-password-1", code: "123456",
+  });
+  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url.includes("/generate"))).toBe(false)); // nothing generates here
+});
+
+it("v03.9.4-rc3: without a resolvable configuration the AI-generation form fails closed and says why", async () => {
+  mockApi(scenarios.loaded, {
+    "research/campaigns": { ...campaigns, generation: { ...campaigns.generation, available: true },
+      defaults: { development: { dataset: null, cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+        robustness: { enabled: false, dataset: null }, limits: { max_iterations: 2, max_duration_hours: 72, backtests_per_version: 4 },
+        problems: ["no registered development dataset of the released D span xauusd-factory-is"] } },
+    "research/inputs": { configured: true, strategies: [], datasets: [], cost_models: [] },
+  });
+  renderApp("/research");
+  fireEvent.click(await screen.findByText("New campaign"));
+  fireEvent.change(screen.getByLabelText("Campaign name"), { target: { value: "x" } });
+  expect(screen.getByText("No eligible configuration")).toBeInTheDocument();
+  expect(screen.getByText(/no registered development dataset of the released D span/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Create campaign" })).toBeDisabled();
 });
 
 it("Strategy Manager shows the research result apart from the lifecycle (a development candidate is not qualified)", async () => {

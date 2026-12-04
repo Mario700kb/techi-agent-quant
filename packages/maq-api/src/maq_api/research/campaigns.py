@@ -305,7 +305,8 @@ def ai_template(session: Session, template_id: str) -> dict[str, Any] | None:
         server = (snap.get("source") or {}).get("server")
         if snap.get("format") == mr.FORMAT_V2 and server in servers:
             return {"template": template_id, "strategy_id": template.strategy_id, "timeframe": template.timeframe,
-                    "server": server, "snapshot": (t.settings or {}).get("snapshot_sha256")}  # fmt: skip
+                    "instrument": template.instrument, "server": server,
+                    "snapshot": (t.settings or {}).get("snapshot_sha256")}  # fmt: skip
     return None
 
 
@@ -1681,20 +1682,82 @@ B3_PRESET_NOTE: Final = (
 )
 
 
+DEFAULT_DEVELOPMENT_SPAN: Final = "xauusd-factory-is"  # the released D span (OD-18; techi-dev-learning-policy/1)
+DEFAULT_ROBUSTNESS_PARTITION: Final = "XAUUSD_M1_HISTDATA_D_2018-01_2021-11"  # the reserved D robustness source
+DEFAULT_COST_PROFILE: Final = "cp-0001"  # OD-42: gating C2* = Raw base, mandatory stress C3* = combined_stress
+DEFAULT_GATING: Final = "base"
+DEFAULT_STRESS: Final = ("combined_stress",)
+
+
+def _default_datasets(index: Mapping[str, Any]) -> tuple[str | None, str | None]:
+    datasets = index.get("datasets") or {}
+    dev = next((sha for sha, d in datasets.items() if DEFAULT_DEVELOPMENT_SPAN in (d.get("spans") or [])), None)
+    rob = next((sha for sha, d in datasets.items() if d.get("partition") == DEFAULT_ROBUSTNESS_PARTITION), None)
+    return dev, rob
+
+
+def resolved_defaults(index: Mapping[str, Any]) -> dict[str, Any]:
+    """v03.9.4-rc3: the evaluation inputs an AI-generation campaign uses unless the operator overrides them, resolved
+    from the registered store index with the OD-42 policy (never typed hashes, never guessed): the released D
+    development dataset, the reserved D robustness source, cp-0001 base gating and its combined_stress scenario.
+    Anything that cannot be resolved is listed in ``problems`` (fail closed: the dashboard does not create)."""
+    dev, rob = _default_datasets(index)
+    scenarios = {str(c.get("scenario")) for c in (index.get("costs") or {}).values()
+                 if c.get("profile") == DEFAULT_COST_PROFILE}  # fmt: skip
+    problems = []
+    if dev is None:
+        problems.append(f"no registered development dataset of the released D span {DEFAULT_DEVELOPMENT_SPAN}")
+    if rob is None:
+        problems.append(f"no registered robustness dataset {DEFAULT_ROBUSTNESS_PARTITION}")
+    missing = [s for s in (DEFAULT_GATING, *DEFAULT_STRESS) if s not in scenarios]
+    if missing:
+        problems.append(f"cost profile {DEFAULT_COST_PROFILE} has no staged scenario {', '.join(missing)}")
+    return {"development": {"dataset": dev, "cost_profile": DEFAULT_COST_PROFILE, "gating_scenario": DEFAULT_GATING,
+                            "stress_scenarios": list(DEFAULT_STRESS)},
+            "robustness": {"enabled": rob is not None, "dataset": rob},
+            "limits": {"max_iterations": 2, "max_duration_hours": 72, "backtests_per_version": 4},
+            "problems": problems}  # fmt: skip
+
+
+def strategy_catalog(session: Session) -> dict[str, dict[str, Any]]:
+    """v03.9.4-rc3: how each registered version is organised in the dashboard, read from existing records only (never
+    stored, never changing a state): ``template`` (a bundled member of a factory program family; ``generator_ready``
+    when ``ai_template`` resolves it), ``generated`` (registered from a campaign), ``variant`` (a research campaign
+    role), ``hypothesis`` (another bundled research version) or ``archived`` (lifecycle); ``failed`` marks a recorded
+    lifecycle failure or a development failure of a research campaign."""
+    from maq_api.factory import campaign as fc
+    from maq_api.factory import manager
+
+    family_members = {m for members in fc.PROGRAM_FAMILIES.values() for m in members}
+    roles: dict[str, dict[str, Any]] = {}
+    for d in cv.documents(session, KIND):
+        content = cv.get_version(session, KIND, d["key"], d["latest_version"]).content
+        for version, role in (content.get("roles") or {}).items():
+            roles.setdefault(str(version), dict(role))
+    out = {}
+    for r in manager.rows(session):
+        vid, state, research = r["version_id"], str(r["state"]), r.get("research") or {}
+        lineage = research.get("lineage") or {}
+        if r["archived"]:
+            category = "archived"
+        elif r["source"] == "bundled" and r["strategy_id"] in family_members:
+            category = "template"
+        elif r["source"] == "generated":
+            category = "generated"
+        elif (roles.get(vid) or {}).get("kind") == "variant" or lineage.get("parent"):
+            category = "variant"
+        else:
+            category = "hypothesis"
+        failed = "failed" in state or str(research.get("next_blocked_by") or "").endswith(": fail")
+        out[vid] = {"category": category, "failed": bool(failed and category != "template"), "state": state,
+                    "parent": (roles.get(vid) or {}).get("parent") or lineage.get("parent"),
+                    "generator_ready": category == "template" and ai_template(session, vid) is not None}  # fmt: skip
+    return out
+
+
 def b3_preset(index: Mapping[str, Any]) -> dict[str, Any] | None:
     """The prepared first campaign (OD-42): resolved from the registered store index, never from typed hashes."""
-    datasets = index.get("datasets") or {}
-    dev = next(
-        (sha for sha, d in datasets.items() if "xauusd-factory-is" in (d.get("spans") or [])), None
-    )
-    rob = next(
-        (
-            sha
-            for sha, d in datasets.items()
-            if d.get("partition") == "XAUUSD_M1_HISTDATA_D_2018-01_2021-11"
-        ),
-        None,
-    )
+    dev, rob = _default_datasets(index)
     strategies_ = {s.get("strategy_id"): sha for sha, s in (index.get("strategies") or {}).items()}
     names = ["SF-XAU-B3-H5-VEX", "SF-XAU-B3-H5-VEX-V1", "SF-XAU-B3-H1-TSM", "SF-XAU-B3-H1-TSM-V1",
              "SF-XAU-B3-H3-SPB", "SF-XAU-B3-H3-SPB-V1"]  # fmt: skip

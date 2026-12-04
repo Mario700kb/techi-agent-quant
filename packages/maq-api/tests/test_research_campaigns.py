@@ -485,6 +485,22 @@ def test_campaign_routes_and_the_b3_preset(client: TestClient, lab: dict[str, An
         and preset["robustness"]["dataset"] == "b" * 64
     )
     assert sum(1 for r in preset["roles"].values() if r["kind"] == "variant") == 3
+    # v03.9.4-rc3: the AI-generation defaults come from the same registered index (OD-42 policy); missing = fail closed
+    index["costs"] = {"c" * 64: {"profile": "cp-0001", "scenario": "base"}, "d" * 64: {"profile": "cp-0001", "scenario": "combined_stress"}}
+    defaults = campaigns.resolved_defaults(index)
+    assert defaults["problems"] == [] and defaults["development"] == {
+        "dataset": "a" * 64, "cost_profile": "cp-0001", "gating_scenario": "base", "stress_scenarios": ["combined_stress"]}
+    assert defaults["robustness"] == {"enabled": True, "dataset": "b" * 64}
+    missing = campaigns.resolved_defaults({"datasets": {}, "costs": {}})
+    assert missing["development"]["dataset"] is None and len(missing["problems"]) == 3
+    assert "defaults" in body and isinstance(body["defaults"]["problems"], list)
+    # the organisation of registered versions is read from existing records; nothing is stored or deleted
+    with _ctx(client).database.session() as db:
+        catalog = campaigns.strategy_catalog(db)
+    assert set(lab["versions"]) <= set(catalog)
+    assert all(c["category"] in ("template", "generated", "variant", "hypothesis", "archived") for c in catalog.values())
+    inputs = client.get("/api/v1/research/inputs").json()
+    assert all("category" in s and "failed" in s for s in inputs.get("strategies", []))
 
 
 def test_a_virtual_drawdown_breach_suspends_the_enrollment(client: TestClient, lab: dict[str, Any],

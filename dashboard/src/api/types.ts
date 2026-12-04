@@ -2580,6 +2580,11 @@ export interface ResearchInputStrategy {
   timeframe?: string | null;
   status?: string | null;
   warmup_bars?: number | null;
+  /** v03.9.4-rc3: organisation read from existing records (never a state change) */
+  category?: "template" | "generated" | "variant" | "hypothesis" | "archived" | "unregistered";
+  failed?: boolean;
+  generator_ready?: boolean;
+  parent?: string | null;
 }
 
 export interface ResearchInputDataset {
@@ -2981,7 +2986,14 @@ export interface CampaignLimits { max_generated: number; max_iterations: number;
 export interface CampaignModel { id: string; display_name: string; input_per_mtok: number; output_per_mtok: number; default: boolean;
   effort_levels: string[]; default_effort: string | null; max_output_tokens: number }
 /** a generator-ready factory template (genuine evidence + techi-market-research/2 snapshot) */
-export interface CampaignTemplate { template: string; strategy_id: string; timeframe: string; server: string; snapshot: string }
+export interface CampaignTemplate { template: string; strategy_id: string; timeframe: string; instrument?: string; server: string; snapshot: string }
+/** v03.9.4-rc3: the evaluation inputs of an AI-generation campaign resolved by the server (OD-42 policy); problems = fail closed */
+export interface CampaignDefaults {
+  development: { dataset: string | null; cost_profile: string; gating_scenario: string; stress_scenarios: string[] };
+  robustness: { enabled: boolean; dataset: string | null };
+  limits: { max_iterations: number; max_duration_hours: number; backtests_per_version: number };
+  problems: string[];
+}
 export interface CampaignGeneration { model: string; effort?: string | null; objective?: string | null; templates: string[] }
 export interface CampaignAiRequest { id: string; kind: "generate" | "improve"; template: string; source: string | null; candidates: number;
   status: string; child?: string; cost_usd?: number; versions?: string[]; refused_candidates?: number; error?: string }
@@ -2996,7 +3008,7 @@ export type CampaignEvaluationState = "complete" | "completed_with_technical_err
 export interface CampaignRow { key: string; version: number; name: string; mode: string; status: string; strategies: number; outcome: string | null;
   evaluation: CampaignEvaluationState | null; recovery_of: string | null; created_at: string }
 export interface CampaignsView {
-  campaigns: CampaignRow[]; preset: CampaignInput | null;
+  campaigns: CampaignRow[]; preset: CampaignInput | null; defaults?: CampaignDefaults;
   generation: { available: boolean; reason: string; models?: CampaignModel[]; templates?: CampaignTemplate[] };
   limits_max: CampaignLimits; trial_accounting: { n_raw: number; n_sel: number; binding: string; format: string };
   exploratory_label: string; statuses: string[]; actions: CampaignActionName[];
