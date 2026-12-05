@@ -13,9 +13,9 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.9.5-rc2** (2026-12-05 10:53 UTC): `c4d292c` / api `137e26d3`, worker `e6bd0cbf` (same revision), sandbox `b0a0c9e1`, schema 0021; research intelligence + adaptive AI output budget (effort-aware limits up to 64 000, full-cost check, streaming, opt-in retry); N_raw 323, N_sel 45; rollback api `e2756079`, worker `2c4df394` ([record](evidence/deploy/V0395_RC2_DEPLOYMENT.json)) | §6t–§6z |
+| Production | API **v03.9.6-rc2** (2026-12-05 12:40 UTC): `2bb2006` / api `6ed8b01b`, worker `3a9f31cb` (same revision), sandbox `b0a0c9e1`, schema 0021; research continuation (allocation, Continue Research, multi-generation improvement, deterministic stopping); campaign AI ceiling 25 USD, per call 8 USD; N_raw 339, N_sel 53; rollback api `137e26d3`, worker `e6bd0cbf` ([record](evidence/deploy/V0396_RC2_DEPLOYMENT.json)) | §6t–§6za |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | **v03.9.6-rc2** (`2bb2006`): research continuation + campaign AI budget ceiling 25 USD (per call 8 USD); api `6ed8b01b` + worker `3a9f31cb`; built, verified and loaded, **NOT deployed** (rc1 digests superseded) | §6za |
+| Candidate | none (feature freeze) | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1253,7 +1253,7 @@ Images: api `137e26d3…` and worker `e6bd0cbf…`; the sandbox is unchanged.
 - Tests: targeted backend suites and dashboard 342 passed.
 - Worst case for one real v6 call: Opus medium 0.82 USD, Fable high 2.61 USD, Fable xhigh 3.25 USD.
 
-## 6za. Release candidate v03.9.6-rc2: research continuation + 25 USD campaign ceiling (built 2026-12-05; NOT deployed: [release](evidence/release/V0396_RC2_MANIFEST.json); rc1 [superseded](evidence/release/V0396_RC1_MANIFEST.json))
+## 6za. Release v03.9.6-rc2: research continuation + 25 USD campaign ceiling (built 2026-12-05; DEPLOYED 2026-12-05 12:40 UTC, [deployment](evidence/deploy/V0396_RC2_DEPLOYMENT.json): [release](evidence/release/V0396_RC2_MANIFEST.json); rc1 [superseded](evidence/release/V0396_RC1_MANIFEST.json))
 
 Changes:
 - **Allocation:** the initial generation no longer consumes the improvement reserve.

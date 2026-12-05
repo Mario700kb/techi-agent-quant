@@ -1,0 +1,38 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.9.6-rc2",
+ "commit": "2bb200627ebc",
+ "approval": "operator approval 2026-12-05 naming the api and worker digests",
+ "deployed_at": "2026-12-05T12:40:57Z",
+ "images": {
+  "api": "sha256:6ed8b01bd385da2a3bfc4f96492e01c5103d7644a825819a2008e2e566b2a742",
+  "worker": "sha256:3a9f31cbb5bd73b1cd4aead50382578e7cec7d549b4a113040407df44ed88ce2",
+  "sandbox": "sha256:b0a0c9e1e55337bca2a0460295986d9f62839f9cdc304d31399c4c877eb10e1d (unchanged)"
+ },
+ "preflight": "no active campaign; ai_pending empty; disk 11 GB free (82 %); rollback images present (api 137e26d3, worker e6bd0cbf)",
+ "backups": [
+  "techi-backup-20261205T123954Z (techi-backup.service started BEFORE any container change; techi-backupctl verify rc 0, 2 entries)",
+  "techi-backup-20261205T124042Z (techi-deploy apply, verified)"
+ ],
+ "steps": [
+  "worker env e6bd0cbf -> 3a9f31cb (copy .pre-v0396-rc2), compose up 12:40:28Z",
+  "api techi-deploy apply --label v0396-rc2: check-api ok"
+ ],
+ "verification": {
+  "same_release": "api and worker: identical campaigns.py + factory campaign.py (d5d83d9c4f553366)",
+  "ceilings": "campaign 25.0 USD, per call 8.0 USD",
+  "default_budget": "new campaign 5 USD (served dashboard bundle)",
+  "continuation": "continuation_body available in both; POST /research/campaigns/{key}/continuation 403 without a session; rc-0016 has no open continuation",
+  "allocation": "enforced: no reserve with rounds and initial above total are refused",
+  "paid_generation": "True in both",
+  "unchanged": "evidence 74, factory trials 274, factory campaigns 14, generation runs 32; N_raw 339 / N_sel 53; jobs 73/8; ai_pending empty",
+  "locks": [
+   true,
+   false,
+   false
+  ]
+ },
+ "observation": "techi-deploy observe 5 min clean (12:41:28-12:46:28; api/mt5/proxy/postgres healthy, restarts 0); api and worker errors 0",
+ "untouched": "sandbox, postgres, mt5, mt5-ea, proxy (original start times, restarts 0); NPM outside the stack",
+ "rollback": "api techi-deploy apply --label v0396-rc2-rollback --api-image sha256:137e26d31f0c73b68de62cf2a0ab71017e2be46ec0c2b32abc84bfe640c58f2c --execute; worker env .pre-v0396-rc2 (e6bd0cbf) + compose up"
+}
