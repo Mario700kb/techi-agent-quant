@@ -246,5 +246,6 @@
   "Technical failure: the run produced no evidence.",
   "Inconclusive: {failed} of {runs} evaluation runs did not complete for technical reasons; no financial conclusion for {open} strategy version(s). {rejected} version(s) were fully evaluated and rejected; {done} runs produced evidence.",
   "No qualified candidate after a complete evaluation ({done} runs, {rejected} version(s) rejected).",
+  "No qualified candidate after a complete evaluation ({done} runs, {rejected} version(s) rejected). AI improvement incomplete: {failed} failed AI request(s) ({cost} USD) produced no version; the backtests are unaffected.",
   "{count} candidate(s); evaluation {evaluation}."
 ]

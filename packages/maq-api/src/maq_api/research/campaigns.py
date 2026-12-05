@@ -973,9 +973,9 @@ def outcome_view(
     rejected = len(outcome.get("rejected") or [])
     open_ = len(outcome.get("incomplete") or [])
     if result == INCONCLUSIVE:
-        text = (f"Inconclusive: {len(run_techs)} of {len(runs)} evaluation runs did not complete for technical reasons "
-                f"and {len(ai_techs)} AI request(s) failed; no financial conclusion for {open_} strategy version(s). "
-                f"{rejected} version(s) were fully evaluated and rejected; {done} runs produced evidence.")  # fmt: skip
+        text = (f"Inconclusive: {len(techs)} of {len(runs)} evaluation runs did not complete for technical reasons; "
+                f"no financial conclusion for {open_} strategy version(s). {rejected} version(s) were fully "
+                f"evaluated and rejected; {done} runs produced evidence.")  # fmt: skip
     elif result == NO_CANDIDATE:
         text = f"No qualified candidate after a complete evaluation ({done} runs, {rejected} version(s) rejected)."
     else:
