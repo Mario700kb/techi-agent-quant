@@ -38,6 +38,7 @@ Corrective release v03.9.3-rc2 (rc-0002 root causes, 2026-12-04):
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -1030,15 +1031,38 @@ LESSON_PRIORITY: Final = ("negative_execution_adjusted_gross", "random_entry_com
                           "negative_after_commission", "entry_diagnostics", "session_performance",
                           "stop_take_profit", "exit_diagnostics", "month_performance")  # fmt: skip
 MAX_BLOCK_LESSONS: Final = 30  # the Improvement / History model limit
+#: v03.9.5 token guard: the bytes of quoted lessons a block adds to a prompt (the parent's own lessons always stay)
+MAX_SIBLING_LESSON_BYTES: Final = 49_152
+MAX_HISTORY_BYTES: Final = 24_576
+
+
+def _size(value: Any) -> int:
+    return len(json.dumps(value, sort_keys=True, separators=(",", ":")).encode())
+
+
+def _trim(lessons: list[dict[str, Any]], max_bytes: int) -> list[dict[str, Any]]:
+    """The leading lessons that fit ``max_bytes`` (the order is the relevance order)."""
+    out: list[dict[str, Any]] = []
+    for lesson in lessons:
+        if _size([*out, lesson]) > max_bytes:
+            break
+        out.append(lesson)
+    return out
 
 
 def _round_robin(groups: Sequence[Sequence[dict[str, Any]]], limit: int, per_group: int,
-                 taken: set[str]) -> list[dict[str, Any]]:  # fmt: skip
+                 taken: set[str], rotate: bool = False) -> list[dict[str, Any]]:  # fmt: skip
     """Up to ``limit`` lessons, at most ``per_group`` from each group, alternating between groups (so every evaluated
-    version contributes), each group in ``LESSON_PRIORITY`` order; never a lesson id twice."""
+    version contributes), each group in ``LESSON_PRIORITY`` order (``rotate``: group i starts i kinds later, so the
+    failure categories spread across versions); never a lesson id twice."""
     rank = {k: i for i, k in enumerate(LESSON_PRIORITY)}
-    queues = [sorted(g, key=lambda x: (rank.get(str(x.get("kind")), len(rank)), str(x.get("lesson_id"))))
-              for g in groups]  # fmt: skip
+    queues = []
+    for i, g in enumerate(groups):
+        q = sorted(g, key=lambda x: (rank.get(str(x.get("kind")), len(rank)), str(x.get("lesson_id"))))
+        if rotate and q:
+            shift = i % len(q)
+            q = q[shift:] + q[:shift]
+        queues.append(q)
     out: list[dict[str, Any]] = []
     used = [0] * len(queues)
     progress = True
@@ -1072,6 +1096,7 @@ def learning_context(session: Session, content: Mapping[str, Any], evaluations: 
     taken = {str(x["lesson_id"]) for x in own}
     groups = [dev_lessons.project(_lessons_of(session, evaluations, v)[1]) for v in siblings if v != version]
     others = _round_robin(groups, MAX_BLOCK_LESSONS - len(own), 4, taken) if groups else []
+    others = _trim(others, MAX_SIBLING_LESSON_BYTES)
     combined = [*own, *others]
     context: dict[str, Any] = {
         "strategy_version": version,
@@ -1193,7 +1218,8 @@ def history_block(session: Session, key: str, template_id: str) -> dict[str, Any
         agg["positive_execution_adjusted_gross"] += int("negative_execution_adjusted_gross" not in kinds
                                                         and "negative_expectancy_before_costs" not in kinds)  # fmt: skip
         agg["lesson_ids"] = sorted({*agg["lesson_ids"], *(str(x["lesson_id"]) for x in items)})[:10]
-    picked = _round_robin([items for (_c, _s, items) in found.values()], HISTORY_LESSONS, HISTORY_PER_VERSION, set())
+    picked = _trim(_round_robin([items for (_c, _s, items) in found.values()], HISTORY_LESSONS, HISTORY_PER_VERSION,
+                                set(), rotate=True), MAX_HISTORY_BYTES)  # fmt: skip
     block = {"format": "techi-history/1", "lessons": picked, "lesson_ids": [str(x["lesson_id"]) for x in picked],
              "tested_mechanisms": sorted(mechanisms.values(), key=lambda m: (-m["versions"], m["signature"]))[
                  :HISTORY_MECHANISMS],
