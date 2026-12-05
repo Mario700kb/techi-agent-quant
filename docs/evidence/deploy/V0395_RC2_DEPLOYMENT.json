@@ -1,0 +1,29 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.9.5-rc2",
+ "commit": "c4d292c183605012a069d0e75e9d66d92188acd8",
+ "approval": "operator approval 2026-12-05 naming the api and worker digests",
+ "deployed_at": "2026-12-05T10:53:23Z",
+ "images": {
+  "api": "sha256:137e26d31f0c73b68de62cf2a0ab71017e2be46ec0c2b32abc84bfe640c58f2c",
+  "worker": "sha256:e6bd0cbffbb80d0188a19c43eac50749641e88fdb676661b87df2dcfc5661cdd",
+  "sandbox": "sha256:b0a0c9e1e55337bca2a0460295986d9f62839f9cdc304d31399c4c877eb10e1d (unchanged)"
+ },
+ "preflight": "approved and rollback images present (api e2756079, worker 2c4df394); no active campaign; ai_pending empty",
+ "steps": [
+  "worker env 2c4df394 -> e6bd0cbf (copy .pre-v0395-rc2), compose up 10:52:27Z",
+  "api techi-deploy apply --label v0395-rc2: backup techi-backup-20261205T105239Z verified; check-api ok"
+ ],
+ "verification": {
+  "same_release": "api and worker: identical campaigns.py + research_models.py + generator.py + registry (f3a584de2413a432); paid generation True",
+  "limits": "opus and fable: low 12000, medium 24000, high 48000, xhigh 64000; max refused",
+  "fable_xhigh": "64000 output tokens",
+  "streaming": "64000 -> streamed; opus low 12000 -> not streamed",
+  "one_policy": "ai_step resolves the limit with research_models.output_limit for every request kind (generation and improvement)",
+  "reservation": "rolled-back Fable xhigh child: max_output_tokens 64000, explicit override, streamed, reserved worst case 3.0095 USD (output alone 2.56)",
+  "unchanged": "evidence 58, factory trials 234, factory campaigns 12, generation runs 28 (identical before/after); N_raw 323 / N_sel 45; jobs 57/8; locks True/False/False"
+ },
+ "observation": "techi-deploy observe 5 min clean (10:53:37-10:58:37; api/mt5/proxy/postgres healthy, restarts 0); api and worker errors 0",
+ "untouched": "sandbox, postgres, mt5, mt5-ea, proxy (original start times, restarts 0); NPM outside the stack",
+ "rollback": "api techi-deploy apply --label v0395-rc2-rollback --api-image sha256:e27560791e11584384c98a482ca172f982eba9eefd6a5575d68336c15b0cb142 --execute; worker env .pre-v0395-rc2 (2c4df394) + compose up"
+}

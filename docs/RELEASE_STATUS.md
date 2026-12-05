@@ -13,9 +13,9 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.9.5-rc1** (2026-12-05 10:06 UTC): `84607f7` / api `e2756079`, worker `2c4df394` (same revision; techi-generator/6 for research campaigns; paid generation True in both), sandbox `b0a0c9e1`, schema 0021; research intelligence (merit selection, campaign-wide + cross-campaign learning, lesson policy 2, MQL5 parity guard); N_raw 311, N_sel 39; rollback api `02fdefe3`, worker `7c3b77a9` ([record](evidence/deploy/V0395_RC1_DEPLOYMENT.json)) | §6t–§6y |
+| Production | API **v03.9.5-rc2** (2026-12-05 10:53 UTC): `c4d292c` / api `137e26d3`, worker `e6bd0cbf` (same revision), sandbox `b0a0c9e1`, schema 0021; research intelligence + adaptive AI output budget (effort-aware limits up to 64 000, full-cost check, streaming, opt-in retry); N_raw 323, N_sel 45; rollback api `e2756079`, worker `2c4df394` ([record](evidence/deploy/V0395_RC2_DEPLOYMENT.json)) | §6t–§6z |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | **v03.9.5-rc2** (`c4d292c`): adaptive AI output budget (effort-aware limits, full-cost check, streaming, opt-in retry); api `137e26d3` + worker `e6bd0cbf`; built, verified and loaded, **NOT deployed** | §6z |
+| Candidate | none (feature freeze) | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1237,7 +1237,7 @@ Images: api `e2756079…` and worker `2c4df394…`; the sandbox is unchanged.
 - Read-only production check: in rc-0013 the merit order puts C39-06 first; the history retrieves 13 lessons of
   7 kinds from rc-0003, rc-0011 and rc-0013.
 
-## 6z. Release candidate v03.9.5-rc2: adaptive AI output budget (built 2026-12-05; NOT deployed: [release](evidence/release/V0395_RC2_MANIFEST.json))
+## 6z. Release v03.9.5-rc2: adaptive AI output budget (built 2026-12-05; DEPLOYED 2026-12-05 10:53 UTC: [release](evidence/release/V0395_RC2_MANIFEST.json), [deployment](evidence/deploy/V0395_RC2_DEPLOYMENT.json))
 
 Cause of rc-0012 and rc-0015: every generation call used a fixed 12 000 max_tokens, and Fable spends most of it on
 thinking.

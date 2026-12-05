@@ -26,6 +26,8 @@ Closed:
 - Incidents: rc-0010 (stale worker gate) and rc-0012 (Fable answer cut off at 12 000 tokens) are corrected. Both
   now read INCONCLUSIVE, and their records are not rewritten.
 - FEATURE FREEZE and FINALIZATION MODE are recorded.
+- v03.9.5-rc2 adaptive AI output budget deployed 2026-12-05 10:53 UTC (Fable xhigh 64 000 output tokens; full-cost check
+  before any paid call; opt-in single retry after a cut-off).
 - v03.9.5-rc1 research intelligence deployed 2026-12-05 10:06 UTC (operator-approved freeze exception): merit
   selection, campaign-wide and cross-campaign learning, lesson policy 2, techi-generator/6, MQL5 parity guard.
 - Standard research model: Claude Opus 5.5, effort medium (the registry default). Fable 5.2 stays available with
@@ -37,7 +39,6 @@ Open, kept separate:
   pass exists yet. HistData holiday gaps fail closed (known limitation).
 
 Remaining operator actions:
-0. **Approve and deploy v03.9.5-rc2** (adaptive AI output budget; api `137e26d3` + worker `e6bd0cbf`, RELEASE_STATUS §6z).
 1. **Register the three B3 hypotheses.** None is registered; production lists only h-0001, an rc-0011
    improvement-round hypothesis.
    - Sign in to the dashboard and open the reauth window.
