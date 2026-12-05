@@ -88,8 +88,9 @@ LIMIT_KEYS: Final = (
 )
 #: v03.9.6: the campaign-wide AI budget ceiling, a reviewed server-side code constant (one value for the api, the worker,
 #: the validation and the dashboard; never a setting). It is separate from the per-call ceiling of a child factory
-#: campaign (``factory.campaign.ABSOLUTE_MAX_USD``). Raising it is an operator decision (a reviewed release).
-CAMPAIGN_MAX_AI_USD: Final = 8.0
+#: campaign (``factory.campaign.ABSOLUTE_MAX_USD``, 8.00 per call, unchanged). Raised from 8.0 to 25.0 by operator decision
+#: (2026-12-05, v03.9.6-rc2). A ceiling only: every campaign budget is set and authorized explicitly by the operator.
+CAMPAIGN_MAX_AI_USD: Final = 25.0
 #: v03.9.6 optional allocation limits (absent = the earlier behaviour: the initial generation may use every version)
 OPTIONAL_LIMIT_KEYS: Final = ("initial_generated", "max_variants_per_round")
 HARD_LIMITS: Final = {"max_generated": 20, "max_iterations": 5, "max_backtests": 300, "max_duration_hours": 336,

@@ -851,3 +851,22 @@ def test_the_continuation_route_needs_reauth_and_matches_the_campaign_rules(worl
     assert client.get(f"/api/v1/research/campaigns/{first}").json()["continued_by"] == made.json()["key"]
     again = client.post(url, json={**body, "password": PASSWORD, "code": fresh_code(client, client.operator.secret)})  # type: ignore[attr-defined]
     assert again.status_code == 409  # one open continuation at a time
+
+
+def test_the_campaign_ceiling_is_25_usd_and_every_call_stays_within_the_8_usd_per_call_ceiling(
+    world: dict[str, Any],
+) -> None:
+    w = world
+    assert campaigns.CAMPAIGN_MAX_AI_USD == 25.0 and campaigns.HARD_LIMITS["max_ai_usd"] == 25.0
+    assert fc.ABSOLUTE_MAX_USD == 8.0  # the per-call ceiling is unchanged
+    with _db(w["client"]).session() as db, pytest.raises(cv.VersionError, match="max_ai_usd"):
+        campaigns.create(db, w["actor"], _body(w, limits=_limits(max_ai_usd=25.01)))
+    assert w["client"].get("/api/v1/research/campaigns").json()["limits_max"]["max_ai_usd"] == 25.0  # the dashboard bound
+    key = _start(w, limits=_limits(max_ai_usd=20.0))  # an explicitly configured budget above the earlier 8 USD
+    _tick(w, key)
+    model = FakeModel(answer(proposal(**OK)))
+    assert _ai(w, key, model)["status"] == "done"
+    pre = _child_pre(w, key)
+    assert pre["budget"]["max_usd"] == 8.0  # one call never reserves more than the per-call ceiling
+    with _db(w["client"]).session() as db:
+        assert campaigns.ai_spent(db, key) <= 8.0 and fc.parent_budget(db, key)["remaining_usd"] >= 12.0
