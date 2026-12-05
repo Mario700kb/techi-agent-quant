@@ -686,7 +686,9 @@ def call_options(pre: Mapping[str, Any]) -> dict[str, Any]:
     b = basis(pre)
     if not b.profile:
         return {}
-    return {"effort": b.effort, "stream": b.transport == "messages.stream", "usage_details": True}
+    # v03.9.5-rc2: a call whose max_tokens is above what a non-streaming request may ask for always streams
+    large = int(pre["budget"]["max_output_tokens"]) > rm.NONSTREAMING_MAX_OUTPUT_TOKENS
+    return {"effort": b.effort, "stream": b.transport == "messages.stream" or large, "usage_details": True}
 
 
 def estimate_usd(

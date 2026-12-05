@@ -22,7 +22,7 @@ import json
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -62,6 +62,11 @@ class Capabilities(_Model):
     context_window_tokens: Annotated[int, Field(ge=1000)]
     requires_30_day_retention: bool
     streaming_recommended: bool
+    # v03.9.5-rc2: the APPLICATION's output-token budget per pre-registrable effort (thinking is billed as output and
+    # counted inside max_tokens on these models, so a higher effort needs a larger budget). A policy, not a provider
+    # capability: bounded by max_output_tokens here and by the campaign's absolute ceiling. Absent = the earlier fixed
+    # 12 000 tokens.
+    output_tokens_by_effort: dict[Effort, Annotated[int, Field(ge=1000)]] | None = None
 
     @model_validator(mode="after")
     def _levels(self) -> Capabilities:
@@ -71,6 +76,11 @@ class Capabilities(_Model):
             raise ValueError("effort_levels must be a non-empty subset of provider_effort_levels")
         if self.default_effort not in self.provider_effort_levels:
             raise ValueError("default_effort must be one of provider_effort_levels")
+        policy = self.output_tokens_by_effort or {}
+        if not set(policy) <= set(self.effort_levels):
+            raise ValueError("output_tokens_by_effort may name pre-registrable effort levels only")
+        if any(v > self.max_output_tokens for v in policy.values()):
+            raise ValueError("an output-token budget above the model's max_output_tokens")
         return self
 
 
@@ -171,6 +181,29 @@ def require_verified(model_id: str, reg: Registry | None = None) -> ResearchMode
     if entry.pricing is None:
         raise ResearchModelError(f"model {model_id!r} has no sourced pricing")
     return entry
+
+
+#: the official Python SDK refuses a NON-streaming request whose max_tokens implies more than 10 minutes
+#: (60 * 60 * max_tokens / 128 000 > 600); above this a call must stream
+NONSTREAMING_MAX_OUTPUT_TOKENS: Final = 21_333
+LEGACY_OUTPUT_TOKENS: Final = 12_000
+
+
+def output_limit(entry: ResearchModel, effort: str | None) -> int:
+    """The output-token budget of one generation call of ``entry`` at ``effort`` (None = the model's API default):
+    the registry policy for that effort, never above the model's max_output_tokens. An effort that is not
+    pre-registrable, or a model without a policy for it, is refused (fail closed: never a silent downgrade)."""
+    caps = entry.capabilities
+    level = effort or caps.default_effort
+    if level not in caps.effort_levels:
+        raise ResearchModelError(f"effort {level!r} is not pre-registrable for {entry.id} "
+                                 f"({', '.join(caps.effort_levels)})")  # fmt: skip
+    if caps.output_tokens_by_effort is None:
+        return min(LEGACY_OUTPUT_TOKENS, caps.max_output_tokens)
+    limit = caps.output_tokens_by_effort.get(level)
+    if limit is None:
+        raise ResearchModelError(f"no output-token budget for {entry.id} at effort {level!r}")
+    return min(int(limit), caps.max_output_tokens)
 
 
 def entry_sha256(entry: ResearchModel) -> str:

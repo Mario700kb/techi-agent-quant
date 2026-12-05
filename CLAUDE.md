@@ -797,6 +797,18 @@ code reads, add it to the schema too.
 - Generated entries record `mechanism` (signature of the executable rules), `lineage` (new_mechanism / parameter_variant)
   and `execution` (mql5_verified / research_engine_only); trial accounting unchanged.
 
+### Adaptive AI output budget v03.9.5-rc2 (2026-12-05)
+- The output budget of a research generation call comes ONLY from the model registry
+  (`research_models.yaml` `output_tokens_by_effort`, `research_models.output_limit`): low 12 000, medium 24 000, high
+  48 000, xhigh 64 000 (application policy, thinking included; never above the model's 128K or the campaign's absolute
+  64 000). `max` effort stays not pre-registrable. Above 32 000 the child carries an explicit budget override.
+- Before any paid call `ai_step` renders the child's request (`generator.preview`) and refuses it when the worst case
+  (input + every output token) exceeds the campaign budget left, naming the required budget. Never a silent downgrade.
+- A call above 21 333 max_tokens always streams (`generator.call_options`).
+- A cut-off answer (stop_reason max_tokens) is never parsed; it is a failed request with its cost. With
+  `generation.retry_on_truncation` (opt-in) ONE retry at twice the limit (<= 64 000) is queued; a recovered failure no
+  longer makes the campaign INCONCLUSIVE, but its cost and reason stay recorded.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

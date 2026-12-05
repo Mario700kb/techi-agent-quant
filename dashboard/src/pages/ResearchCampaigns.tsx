@@ -213,7 +213,14 @@ function EvaluationInputs({ value, onChange, inputs }: {
 export interface GenerationChoice {
   name: string; instrument: string; timeframe: string; model: string; objective: string; max_generated: number; max_ai_usd: number;
   effort: string | null; max_iterations: number | null; max_backtests: number | null; max_duration_hours: number | null;
-  evaluation: Pick<CampaignInput, "development" | "robustness"> | null;
+  evaluation: Pick<CampaignInput, "development" | "robustness"> | null; retry_on_truncation?: boolean;
+}
+
+/** v03.9.5-rc2: the output-token budget of one call at an effort (registry policy; the earlier fixed 12 000 without it). */
+export function outputLimit(model: CampaignModel | undefined, effort: string | null): number {
+  if (!model) return 12_000;
+  const level = effort ?? model.default_effort ?? "";
+  return model.output_tokens_by_effort?.[level] ?? Math.min(12_000, model.max_output_tokens);
 }
 
 /** Resolve an AI-generation campaign from the simple choice: the generator-ready templates of the instrument and timeframe,
@@ -233,7 +240,8 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
   const perVersion = defaults.limits.backtests_per_version;
   const body: CampaignInput = {
     name: choice.name.trim(), mode: "generate", strategies: [], roles: {},
-    generation: { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template) },
+    generation: { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template),
+      ...(choice.retry_on_truncation ? { retry_on_truncation: true } : {}) },
     development: evaluation.development, robustness: evaluation.robustness,
     limits: { max_generated: choice.max_generated, max_iterations: choice.max_iterations ?? defaults.limits.max_iterations,
       max_backtests: choice.max_backtests ?? Math.min(limitsMax.max_backtests, choice.max_generated * perVersion),
@@ -258,7 +266,8 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
   const [pv, setPv] = useState<LabPreview | null>(null);
   const [pvError, setPvError] = useState<string | null>(null);
   const tpl = resolved.templates[0];
-  const previewKey = tpl && model ? `${tpl.template}|${model.id}|${choice.effort ?? ""}|${choice.max_generated}` : "";
+  const limit = outputLimit(model, choice.effort);
+  const previewKey = tpl && model ? `${tpl.template}|${model.id}|${choice.effort ?? ""}|${choice.max_generated}|${limit}` : "";
   useEffect(() => {
     if (!previewKey || !tpl || !model) { setPv(null); return; }
     let live = true;
@@ -266,7 +275,8 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
     aiConfig.labPreview({ name: `preview-${Date.now()}`, template_version_id: tpl.template, server: tpl.server,
       research_snapshot_sha256: tpl.snapshot, model: model.id, effort: choice.effort ?? model.default_effort, objective: null,
       cost_profile: "standard", max_candidates: Math.max(1, Math.min(10, choice.max_generated)), max_calls: 1,
-      max_usd: 2, max_output_tokens: Math.min(12_000, model.max_output_tokens) })
+      // the worst case of one call at the campaign's output budget (the server checks it again before any call)
+      max_usd: 8, max_output_tokens: limit, override_reason: "campaign configuration preview (no call)" })
       .then((r) => { if (live) setPv(r); }, (e: unknown) => { if (live) { setPv(null); setPvError(errorText(e, t)); } });
     return () => { live = false; };
   }, [previewKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -316,9 +326,13 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
             [t("Cost profile"), `${profileName(b.development.cost_profile)} · ${b.development.gating_scenario} + ${b.development.stress_scenarios.join(", ")}`],
             [t("Effort"), choice.effort ?? `${t("model default")} (${model?.default_effort ?? DASH})`],
             [t("Limits"), `${b.limits.max_generated} ${t("versions")} · ${b.limits.max_iterations} ${t("improvement rounds")} · ${b.limits.max_backtests} ${t("backtests")} · ${b.limits.max_duration_hours} h · ${b.limits.max_ai_usd} USD`],
+            [t("Output limit per call"), `${limit.toLocaleString("en-US")} ${t("tokens (thinking included)")}`],
             [t("Cost preview"), pv ? `${t("Worst case per call")}: ${formatNumber(pv.cost.first_call_worst_case_usd, 4)} USD · ${t("at most {n} calls", { n: String(calls) })} · ${t("hard budget")}: ${b.limits.max_ai_usd} USD` : (pvError ?? t("calculating…"))],
           ]} />
           <p className="mt-2 text-ink-3"><T>The budget is a hard limit: every call is reserved before it is sent and refused above the remaining budget. Improvement calls can cost more than the first call.</T></p>
+          {pv && pv.cost.first_call_worst_case_usd > b.limits.max_ai_usd && (
+            <p role="status" className="mt-1 text-rose-500">{t("The AI budget is below the worst case of one call: raise it to at least {usd} USD or choose a lower effort.", { usd: formatNumber(pv.cost.first_call_worst_case_usd, 2) })}</p>
+          )}
         </div>
       )}
       <details className="rounded border border-line p-3 text-xs text-ink-3">
@@ -330,6 +344,8 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
               {(model?.effort_levels ?? []).map((x) => <option key={x} value={x}>{x}</option>)}
             </select>
           </label>
+          <label className="flex items-center gap-2 md:col-span-2"><input type="checkbox" checked={Boolean(choice.retry_on_truncation)} onChange={(e) => set({ retry_on_truncation: e.target.checked })} />
+            <T>One retry with twice the output limit if an answer is cut off (within the budget)</T></label>
           <label><T>Maximum improvement iterations</T><input type="number" min={0} max={view.limits_max.max_iterations} className={FIELD} value={b?.limits.max_iterations ?? choice.max_iterations ?? 0} onChange={(e) => set({ max_iterations: Number(e.target.value) })} /></label>
           <label><T>Maximum backtests</T><input type="number" min={1} max={view.limits_max.max_backtests} className={FIELD} value={b?.limits.max_backtests ?? choice.max_backtests ?? 1} onChange={(e) => set({ max_backtests: Number(e.target.value) })} /></label>
           <label><T>Maximum duration (hours)</T><input type="number" min={1} max={view.limits_max.max_duration_hours} className={FIELD} value={b?.limits.max_duration_hours ?? choice.max_duration_hours ?? 72} onChange={(e) => set({ max_duration_hours: Number(e.target.value) })} /></label>

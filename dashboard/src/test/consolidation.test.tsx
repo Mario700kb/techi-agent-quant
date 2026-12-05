@@ -33,7 +33,8 @@ it("v03.9.4-rc3: one simple AI-generation form; templates, datasets, costs and l
     ...campaigns,
     generation: { available: true, reason: "the factory generator",
       models: [...campaigns.generation.models, { id: "claude-fable-5-2", display_name: "Claude Fable 5.2", input_per_mtok: 8, output_per_mtok: 40,
-        default: false, effort_levels: ["low", "medium", "high", "xhigh"], default_effort: "medium", max_output_tokens: 128000 }],
+        default: false, effort_levels: ["low", "medium", "high", "xhigh"], default_effort: "high", max_output_tokens: 128000,
+        output_tokens_by_effort: { low: 12000, medium: 24000, high: 48000, xhigh: 64000 } }],
       templates: [{ ...campaigns.generation.templates[0], instrument: "XAUUSD" }] },
     defaults: { development: { dataset: DEV, cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
       robustness: { enabled: true, dataset: ROB }, limits: { max_iterations: 2, max_duration_hours: 72, backtests_per_version: 4 }, problems: [] },
@@ -67,9 +68,11 @@ it("v03.9.4-rc3: one simple AI-generation form; templates, datasets, costs and l
   expect(within(resolved).getByText("IC Raw · base + combined_stress")).toBeInTheDocument();
   expect(within(resolved).getByText(/6 versions · 2 improvement rounds · 24 backtests · 72 h · 5 USD/)).toBeInTheDocument();
   expect(await within(resolved).findByText(/Worst case per call: 0.4497 USD · at most 3 calls · hard budget: 5 USD/)).toBeInTheDocument();
+  expect(within(resolved).getByText("48,000 tokens (thinking included)")).toBeInTheDocument(); // Fable high: never the fixed 12 000
   await waitFor(() => {
     const last = calls.filter((c) => c.url === "/api/v1/factory/lab/preview").at(-1)!.body as { form: Record<string, unknown> };
-    expect(last.form).toMatchObject({ template_version_id: TPL, model: "claude-fable-5-2", max_calls: 1, max_candidates: 6 }); // re-priced for the chosen model
+    expect(last.form).toMatchObject({ template_version_id: TPL, model: "claude-fable-5-2", max_calls: 1, max_candidates: 6,
+      max_output_tokens: 48000 }); // re-priced for the chosen model at its effort budget
   });
   fireEvent.click(screen.getByRole("button", { name: "Create campaign" }));
   const dialog = await waitFor(() => {

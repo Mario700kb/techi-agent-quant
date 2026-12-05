@@ -2984,7 +2984,9 @@ export type CampaignActionName = "start" | "pause" | "resume" | "cancel";
 export interface CampaignLimits { max_generated: number; max_iterations: number; max_backtests: number; max_duration_hours: number; max_ai_usd: number }
 /** a verified research model (factory/research_models.yaml: the single pricing source of research generation) */
 export interface CampaignModel { id: string; display_name: string; input_per_mtok: number; output_per_mtok: number; default: boolean;
-  effort_levels: string[]; default_effort: string | null; max_output_tokens: number }
+  effort_levels: string[]; default_effort: string | null; max_output_tokens: number;
+  /** v03.9.5-rc2: the output-token budget per effort (registry policy, thinking included) */
+  output_tokens_by_effort?: Record<string, number> }
 /** a generator-ready factory template (genuine evidence + techi-market-research/2 snapshot) */
 export interface CampaignTemplate { template: string; strategy_id: string; timeframe: string; instrument?: string; server: string; snapshot: string }
 /** v03.9.4-rc3: the evaluation inputs of an AI-generation campaign resolved by the server (OD-42 policy); problems = fail closed */
@@ -2994,7 +2996,8 @@ export interface CampaignDefaults {
   limits: { max_iterations: number; max_duration_hours: number; backtests_per_version: number };
   problems: string[];
 }
-export interface CampaignGeneration { model: string; effort?: string | null; objective?: string | null; templates: string[] }
+export interface CampaignGeneration { model: string; effort?: string | null; objective?: string | null; templates: string[];
+  retry_on_truncation?: boolean }
 export interface CampaignAiRequest { id: string; kind: "generate" | "improve"; template: string; source: string | null; candidates: number;
   status: string; child?: string; cost_usd?: number; versions?: string[]; refused_candidates?: number; error?: string }
 export interface CampaignInput {

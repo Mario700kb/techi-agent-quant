@@ -241,7 +241,9 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
     return content
 
 
-GENERATION_KEYS: Final = frozenset({"model", "effort", "objective", "templates"})
+GENERATION_KEYS: Final = frozenset({"model", "effort", "objective", "templates", "retry_on_truncation"})
+#: v03.9.5-rc2: the error text a cut-off answer is recorded with (factory.generator.record)
+TRUNCATED: Final = "stop_reason: max_tokens"
 
 
 def _validate_generation(generation: Mapping[str, Any], session: Session) -> None:
@@ -263,6 +265,8 @@ def _validate_generation(generation: Mapping[str, Any], session: Session) -> Non
         raise _bad(
             f"generation.effort: one of {', '.join(entry.capabilities.effort_levels)}", "generation"
         )
+    if "retry_on_truncation" in generation and not isinstance(generation["retry_on_truncation"], bool):
+        raise _bad("generation.retry_on_truncation: true or false", "generation")
     objective = generation.get("objective")
     if objective is not None:
         if (
@@ -795,7 +799,7 @@ def ai_failures(session: Session, content: Mapping[str, Any]) -> list[dict[str, 
 
     out = []
     for r in content.get("ai") or []:
-        if r.get("status") in AI_PROBLEMS:
+        if r.get("status") in AI_PROBLEMS and not _recovered(content, r):
             out.append(generation_failed_failure(r, str(r.get("error") or r["status"])))
         elif r.get("status") == "done" and r.get("child") and not r.get("versions"):
             camp = session.scalar(select(FactoryCampaign).where(FactoryCampaign.name == r["child"]))
@@ -1524,7 +1528,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
             )
         outcome = rank(evaluations)
         outcome["evaluation"] = completeness(evaluations, problems, limit_hit)
-        ai_problems = [r for r in content.get("ai") or [] if r["status"] in AI_PROBLEMS]
+        ai_problems = [r for r in content.get("ai") or [] if r["status"] in AI_PROBLEMS and not _recovered(content, r)]
         if (
             ai_problems and outcome["evaluation"] == "complete"
         ):  # an AI request that failed is a technical gap
@@ -1611,12 +1615,17 @@ def _ai_of(content: Mapping[str, Any], kind: str) -> list[dict[str, Any]]:
 
 
 def _ai_request(key: str, kind: str, template: str, candidates: int, now: datetime, *,
-                source: str | None = None) -> dict[str, Any]:  # fmt: skip
-    """One queued AI request. Its id is derived from the campaign, kind, template and source: the same request is
-    never queued twice and never answered twice (the factory child campaign has exactly one call)."""
-    rid = hashlib.sha256(f"{key}|{kind}|{template}|{source or ''}".encode()).hexdigest()[:16]
-    return {"id": rid, "kind": kind, "template": template, "source": source, "candidates": int(candidates),
-            "status": "pending", "at": _iso(now)}  # fmt: skip
+                source: str | None = None, retry_of: str | None = None) -> dict[str, Any]:  # fmt: skip
+    """One queued AI request. Its id is derived from the campaign, kind, template and source (and, for the one
+    permitted retry, the failed request): the same request is never queued twice and never answered twice (the
+    factory child campaign has exactly one call)."""
+    tail = f"|retry:{retry_of}" if retry_of else ""
+    rid = hashlib.sha256(f"{key}|{kind}|{template}|{source or ''}{tail}".encode()).hexdigest()[:16]
+    out = {"id": rid, "kind": kind, "template": template, "source": source, "candidates": int(candidates),
+           "status": "pending", "at": _iso(now)}  # fmt: skip
+    if retry_of:
+        out["retry_of"] = retry_of
+    return out
 
 
 def ai_pending(session: Session) -> list[str]:
@@ -1684,14 +1693,20 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                 left = fc.parent_budget(s, key)["remaining_usd"]
                 gen = content["generation"]
                 entry = rm.require_verified(str(gen["model"]))
-                tokens = min(12_000, entry.capabilities.max_output_tokens)
+                effort = gen.get("effort") or entry.capabilities.default_effort
+                # v03.9.5-rc2: the model- and effort-aware output budget of the registry (thinking included), or the
+                # larger limit of an explicitly permitted retry; never above the campaign's absolute ceiling
+                tokens = min(int(req.get("max_output_tokens") or rm.output_limit(entry, effort)),
+                             fc.ABSOLUTE_MAX_OUTPUT_TOKENS)  # fmt: skip
                 assert entry.pricing is not None
                 floor = tokens * entry.pricing.output_per_mtok / 1_000_000
                 cap = _floor_cents(min(left, fc.ABSOLUTE_MAX_USD))
                 if cap < floor + 0.01:
                     raise fc.CampaignError(f"{max(left, 0):.4f} USD of the campaign's AI budget is left: too little "
-                                           f"for one call of {gen['model']} ({floor:.2f} USD of output alone)")  # fmt: skip
-                override = cap > fc.MAX_USD + 1e-9
+                                           f"for one call of {gen['model']} at effort {effort} ({tokens} output tokens "
+                                           f"= {floor:.2f} USD of output alone, thinking included); raise the "
+                                           "campaign's AI budget or choose a lower effort")  # fmt: skip
+                override = cap > fc.MAX_USD + 1e-9 or tokens > fc.MAX_OUTPUT_TOKENS
                 form = research_lab.LabForm(
                     name=name, template_version_id=tpl["template"], server=tpl["server"],
                     research_snapshot_sha256=tpl["snapshot"], model=gen["model"],
@@ -1710,16 +1725,26 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                 if req.get("history"):
                     pre["history"] = req["history"]
                 with s.begin_nested():
-                    fc.create(
+                    child = fc.create(
                         s,
                         research_lab.raw_bytes(pre),
                         actor,
                         approved_budget_usd=cap if override else None,
                     )
+                    # v03.9.5-rc2: the complete request (input + every output token, thinking included) must fit the
+                    # campaign budget left BEFORE anything is recorded or paid; otherwise refused with the amount
+                    worst = float(fgen.preview(s, child)["estimate_usd"])
+                    if worst > cap + 1e-9:
+                        raise fc.CampaignError(f"one call of {gen['model']} at effort {effort} with {tokens} output "
+                                               f"tokens can cost up to {worst:.4f} USD; {max(left, 0):.4f} USD of the "
+                                               f"campaign's AI budget is left (raise it to at least "
+                                               f"{worst + (float(content['limits']['max_ai_usd']) - left):.2f} USD or "
+                                               "choose a lower effort)")  # fmt: skip
             except (
                 fc.CampaignError,
                 research_lab.LabError,
                 rm.ResearchModelError,
+                fgen.GenerationError,
                 ValueError,
             ) as error:
                 req.update(status="refused", error=str(error)[:300], finished_at=_iso(now))
@@ -1767,6 +1792,7 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
         req.update(status="refused", error=error)
     elif error:
         req.update(status="failed", error=error)
+        _maybe_retry(s, key, content, req, child, now)
     else:
         reg = dynamic_registry.register_campaign(s, child, actor)
         versions = [str(e["version_id"]) for e in reg["candidates"] if e.get("version_id")]
@@ -1810,6 +1836,40 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
     _write(s, _owner(s, key), key, content, f"AI request {request_id} {req['status']}", version)
     return {"key": key, "request": request_id, "status": req["status"], "versions": req.get("versions", []),
             "cost_usd": req["cost_usd"], "error": req.get("error")}  # fmt: skip
+
+
+def _recovered(content: Mapping[str, Any], request: Mapping[str, Any]) -> bool:
+    """v03.9.5-rc2: a failed request whose permitted retry produced versions (its cost and reason stay recorded)."""
+    retry = next((r for r in content.get("ai") or [] if r.get("retry_of") == request.get("id")), None)
+    return bool(retry and retry.get("status") == "done" and retry.get("versions"))
+
+
+def _maybe_retry(s: Session, key: str, content: dict[str, Any], req: dict[str, Any], child: str,
+                 now: datetime) -> None:  # fmt: skip
+    """v03.9.5-rc2: at most ONE controlled retry of a cut-off answer (stop_reason max_tokens), only when the campaign
+    configuration permits it (``generation.retry_on_truncation``), with a larger supported output limit (twice the
+    failed one, never above the campaign's absolute ceiling). The budget is checked again before the retry is called
+    (``ai_step``); the failed call's cost and reason stay recorded. Nothing incomplete is ever parsed."""
+    from maq_api.factory import campaign as fc
+
+    if TRUNCATED not in str(req.get("error") or "") or req.get("retry_of"):
+        return
+    if not (content.get("generation") or {}).get("retry_on_truncation"):
+        req["retry"] = {"queued": False, "reason": "retry_on_truncation is not enabled for this campaign"}
+        return
+    used = int(fc.get(s, child).preregistration["budget"]["max_output_tokens"])
+    larger = min(used * 2, fc.ABSOLUTE_MAX_OUTPUT_TOKENS)
+    if larger <= used:
+        req["retry"] = {"queued": False, "reason": f"{used} output tokens is already the largest supported limit"}
+        return
+    retry = _ai_request(key, str(req["kind"]), str(req["template"]), int(req["candidates"]), now,
+                        source=req.get("source"), retry_of=str(req["id"]))  # fmt: skip
+    retry["max_output_tokens"] = larger
+    for carried in ("improvement", "history"):
+        if req.get(carried):
+            retry[carried] = req[carried]
+    content.setdefault("ai", []).append(retry)
+    req["retry"] = {"queued": True, "request": retry["id"], "max_output_tokens": larger}
 
 
 def _known_mechanisms(session: Session, content: Mapping[str, Any]) -> set[str]:

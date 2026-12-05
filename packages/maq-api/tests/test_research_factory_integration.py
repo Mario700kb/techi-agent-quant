@@ -614,3 +614,108 @@ def test_mechanism_signature_separates_variants_from_new_mechanisms_and_unknown_
     assert any("outside the research catalog" in p for p in cands.semantic_problems_v6(unknown, catalog, allowed["exits"]))
     h1 = cands.allowed_values_v6({"timeframe": "H1"}, fc.PARITY_INDICATORS, allowed["exits"], 4)
     assert "ema50_h1" not in h1["indicator_definitions"]  # an H1 template gets no H1 indicator (grammar rule)
+
+
+# ---------------------------------------------------------------------------- v03.9.5-rc2 adaptive output budget
+def _limits(**over: Any) -> dict[str, Any]:
+    return {"max_generated": 2, "max_iterations": 0, "max_backtests": 40, "max_duration_hours": 24,
+            "max_ai_usd": 8.0, **over}  # fmt: skip
+
+
+def _child_pre(w: dict[str, Any], key: str) -> dict[str, Any]:
+    with _db(w["client"]).session() as db:
+        rows = [c for c in db.scalars(select(FactoryCampaign).order_by(FactoryCampaign.id))
+                if c.preregistration.get("parent_campaign") == key]  # fmt: skip
+        return dict(rows[-1].preregistration)
+
+
+@pytest.mark.parametrize(("model", "effort", "tokens"), [
+    ("claude-fable-5-2", "high", 48_000), ("claude-fable-5-2", "xhigh", 64_000), ("claude-opus-5-5", "medium", 24_000),
+    ("claude-opus-5-5", None, 24_000), ("claude-fable-5-2", None, 48_000)])  # fmt: skip
+def test_the_output_budget_follows_the_model_and_effort_and_reserves_every_output_token(
+    world: dict[str, Any], model: str, effort: str | None, tokens: int
+) -> None:
+    from maq_api.factory import research_models as rm
+
+    w = world
+    gen = {"model": model, "templates": [w["m15"]], **({"effort": effort} if effort else {})}
+    key = _start(w, generation=gen, limits=_limits())
+    _tick(w, key)
+    fake = FakeModel(answer(proposal(**OK)))
+    out = _ai(w, key, fake)
+    assert out["status"] == "done" and fake.calls == 1
+    pre = _child_pre(w, key)
+    assert pre["budget"]["max_output_tokens"] == tokens  # never the earlier fixed 12 000 for these efforts
+    assert pre["budget"]["operator_override"]["max_output_tokens"] == tokens  # above 32 000: explicit override
+    assert generator.call_options(pre)["stream"] is True  # above 21 333 output tokens: streamed
+    with _db(w["client"]).session() as db:
+        child = next(c for c in db.scalars(select(FactoryCampaign)) if c.preregistration.get("parent_campaign") == key)
+        [res] = [g for g in db.scalars(select(FactoryGenerationRun).where(FactoryGenerationRun.campaign_id == child.id))
+                 if g.kind == "reserved"]  # fmt: skip
+    price = rm.require_verified(model).pricing.output_per_mtok  # type: ignore[union-attr]
+    assert res.cost_usd >= tokens * price / 1_000_000  # the reservation counts every output token, thinking included
+
+
+def test_an_unsupported_effort_is_refused_and_a_small_budget_never_reaches_the_provider(world: dict[str, Any]) -> None:
+    w = world
+    with _db(w["client"]).session() as db, pytest.raises(cv.VersionError, match=r"generation\.effort"):
+        campaigns.create(db, w["actor"], _body(w, generation={"model": "claude-fable-5-2", "effort": "max",
+                                                                "templates": [w["m15"]]}))  # fmt: skip
+    key = _start(w, generation={"model": "claude-fable-5-2", "effort": "xhigh", "templates": [w["m15"]]},
+                 limits=_limits(max_ai_usd=1.0))  # fmt: skip
+    _tick(w, key)
+    fake = FakeModel(answer(proposal(**OK)))
+    out = _ai(w, key, fake)
+    assert out["status"] == "refused" and fake.calls == 0  # rejected before any paid request
+    assert "64000 output tokens" in out["error"] and "lower effort" in out["error"]
+    with _db(w["client"]).session() as db:
+        assert campaigns.ai_spent(db, key) == 0.0
+
+
+class _CutOff:
+    """A mocked provider answer that stopped at max_tokens (incomplete JSON), then, if asked again, a valid one."""
+
+    def __init__(self, then: str | None = None) -> None:
+        self.calls, self.then = 0, then
+
+    def __call__(self, system: str, prompt: str) -> Any:
+        from maq_api.factory.generator import ApiCall
+
+        self.calls += 1
+        if self.calls == 1 or self.then is None:
+            return ApiCall('{"candidates": [{"family": "pullback"', "claude-opus-5-5",
+                           {"prompt_tokens": 40000, "completion_tokens": 24000}, {"finish_reason": "max_tokens"})  # fmt: skip
+        return ApiCall(self.then, "claude-opus-5-5", {"prompt_tokens": 40000, "completion_tokens": 9000},
+                       {"finish_reason": "end_turn"})  # fmt: skip
+
+
+def test_a_cut_off_answer_is_never_parsed_and_retries_once_only_when_permitted(world: dict[str, Any]) -> None:
+    w = world
+    # without permission: failed, cost kept, no retry, INCONCLUSIVE
+    key = _start(w, limits=_limits())
+    _tick(w, key)
+    model = _CutOff(then=answer(proposal(**OK)))
+    out = _ai(w, key, model)
+    assert out["status"] == "failed" and "max_tokens" in out["error"] and model.calls == 1
+    [req] = _state(w, key)["ai"]
+    assert req["cost_usd"] > 0 and req["retry"]["queued"] is False
+    state = _drive(w, key, model)
+    assert state["outcome"]["result"] == campaigns.INCONCLUSIVE and model.calls == 1
+    # with permission: one retry at twice the limit, the recovered failure keeps its cost and reason
+    key2 = _start(w, name="pilot with retry", generation={"model": MODEL, "templates": [w["m15"]],
+                                                         "retry_on_truncation": True}, limits=_limits())  # fmt: skip
+    _tick(w, key2)
+    model2 = _CutOff(then=answer(proposal(**OK)))
+    first = _ai(w, key2, model2)
+    assert first["status"] == "failed"
+    failed, retry = _state(w, key2)["ai"]
+    assert failed["retry"]["queued"] is True and retry["retry_of"] == failed["id"]
+    assert retry["max_output_tokens"] == 48_000  # 2 x the Opus medium budget of 24 000, inside the 64 000 ceiling
+    second = _ai(w, key2, model2)
+    assert second["status"] == "done" and len(second["versions"]) == 1 and model2.calls == 2
+    assert _child_pre(w, key2)["budget"]["max_output_tokens"] == 48_000
+    assert _ai(w, key2, model2).get("idle") is True and model2.calls == 2  # at most one retry
+    state2 = _drive(w, key2, model2)
+    assert state2["status"] == "completed" and model2.calls == 2
+    assert not any(f.get("stage") == "generation" for f in state2["outcome"]["technical_failures"])  # recovered
+    assert next(r for r in state2["ai"] if r["id"] == failed["id"])["cost_usd"] > 0  # the failed call's cost stays

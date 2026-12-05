@@ -96,6 +96,8 @@ def research_models() -> list[dict[str, Any]]:
         out.append({"id": m.id, "provider": m.account_provider, "display_name": m.display_name,
                     "effort_levels": list(caps.effort_levels), "default_effort": caps.default_effort,
                     "max_output_tokens": caps.max_output_tokens,
+                    # v03.9.5-rc2: the output-token budget per pre-registrable effort (registry policy, thinking included)
+                    "output_tokens_by_effort": {lvl: rm.output_limit(m, lvl) for lvl in caps.effort_levels},
                     "input_per_mtok": m.pricing.input_per_mtok, "output_per_mtok": m.pricing.output_per_mtok,
                     "pricing_source": m.pricing.source, "verified_on": m.pricing.verified_on.isoformat(),
                     "requires_30_day_retention": caps.requires_30_day_retention,

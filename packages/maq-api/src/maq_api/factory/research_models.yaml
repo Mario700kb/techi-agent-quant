@@ -46,6 +46,9 @@ models:
       context_window_tokens: 1000000
       requires_30_day_retention: false
       streaming_recommended: false         # campaign-1/2 calls (12 000 max_tokens) completed without streaming
+      # v03.9.5-rc2 application policy (not a provider capability): output tokens per pre-registrable effort, thinking
+      # included (billed as output inside max_tokens); above 21 333 a call streams; max effort stays excluded
+      output_tokens_by_effort: {low: 12000, medium: 24000, high: 48000, xhigh: 64000}
     pricing:
       currency: USD
       input_per_mtok: 4.00
@@ -86,6 +89,7 @@ models:
       context_window_tokens: 1000000
       requires_30_day_retention: true      # Covered Model: 400 under Legacy ZDR unless authorized
       streaming_recommended: true          # long turns; the call is still ONE request, no retry
+      output_tokens_by_effort: {low: 12000, medium: 24000, high: 48000, xhigh: 64000}   # v03.9.5-rc2 policy
     pricing:
       currency: USD
       input_per_mtok: 8.00
