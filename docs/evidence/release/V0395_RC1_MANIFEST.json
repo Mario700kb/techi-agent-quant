@@ -2,7 +2,7 @@
  "format": "techi-release-record/1",
  "release": "v03.9.5-rc1",
  "commit": "84607f7aca2a2cef636c48e22ee4894e360616d1",
- "status": "BUILT, verified and loaded on techi-bot (unsigned, OD-38), NOT deployed",
+ "status": "DEPLOYED 2026-12-05 10:06 UTC (api + worker); docs/evidence/deploy/V0395_RC1_DEPLOYMENT.json",
  "approval_scope": "operator-approved narrowly scoped exception to the feature freeze: research intelligence (2026-12-05)",
  "api": {
   "manifest": {

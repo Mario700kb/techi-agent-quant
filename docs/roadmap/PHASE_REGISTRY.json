@@ -51,17 +51,17 @@
     ]
   },
   "production_reference": {
-    "release": "v03.9.4-rc5",
-    "api_commit": "609bc9a",
-    "api_image": "02fdefe3",
-    "research_worker_image": "7c3b77a9",
+    "release": "v03.9.5-rc1",
+    "api_commit": "84607f7",
+    "api_image": "e2756079",
+    "research_worker_image": "2c4df394",
     "research_sandbox_image": "b0a0c9e1",
     "gateway_image": "b455c49a",
     "schema": "0021_trading_terminals",
     "rollback_reference": {
-      "release": "v03.9.4-rc4",
-      "api_image": "b9afbb5f",
-      "worker_image": "5e080c3d"
+      "release": "v03.9.4-rc5",
+      "api_image": "02fdefe3",
+      "worker_image": "7c3b77a9"
     },
     "note": "updated 2026-12-04 (finalization); history of earlier references: docs/RELEASE_STATUS.md and docs/evidence/deploy/"
   },

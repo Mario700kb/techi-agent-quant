@@ -13,9 +13,9 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.9.4-rc5** (2026-12-05 00:46 UTC): `609bc9a` / api `02fdefe3`, worker `7c3b77a9` (same revision, generation gate True in both), sandbox `b0a0c9e1`, schema 0021; standard research model Claude Opus 5.5 (effort medium), Fable 5.2 available (12 000-token answer cap unchanged); N_raw 295, N_sel 31; FEATURE FREEZE / FINALIZATION MODE; rollback api `b9afbb5f`, worker `5e080c3d` ([record](evidence/deploy/V0394_DEPLOYMENT.json)) | §6t–§6x |
+| Production | API **v03.9.5-rc1** (2026-12-05 10:06 UTC): `84607f7` / api `e2756079`, worker `2c4df394` (same revision; techi-generator/6 for research campaigns; paid generation True in both), sandbox `b0a0c9e1`, schema 0021; research intelligence (merit selection, campaign-wide + cross-campaign learning, lesson policy 2, MQL5 parity guard); N_raw 311, N_sel 39; rollback api `02fdefe3`, worker `7c3b77a9` ([record](evidence/deploy/V0395_RC1_DEPLOYMENT.json)) | §6t–§6y |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | **v03.9.5-rc1** (`84607f7`): research intelligence (merit selection, campaign-wide + cross-campaign learning, lesson policy 2, techi-generator/6, MQL5 parity guard); api `e2756079` + worker `2c4df394`; built, verified and loaded, **NOT deployed** | §6y |
+| Candidate | none (feature freeze) | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1217,7 +1217,7 @@ failure, but `campaigns.ai_step` ignored the failed result that `generator.gener
 Images: api `02fdefe3…` and worker `7c3b77a9…`; the sandbox is unchanged.
 - Tests: targeted backend 173, dashboard 23.
 
-## 6y. Release candidate v03.9.5-rc1: research intelligence (built 2026-12-05; NOT deployed: [release](evidence/release/V0395_RC1_MANIFEST.json))
+## 6y. Release v03.9.5-rc1: research intelligence (built 2026-12-05; DEPLOYED 2026-12-05 10:06 UTC: [release](evidence/release/V0395_RC1_MANIFEST.json), [deployment](evidence/deploy/V0395_RC1_DEPLOYMENT.json))
 
 This is an operator-approved exception to the feature freeze, limited to research intelligence. It makes five
 changes:

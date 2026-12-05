@@ -1,0 +1,29 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.9.5-rc1",
+ "commit": "84607f7aca2a2cef636c48e22ee4894e360616d1",
+ "approval": "operator approval 2026-12-05 naming the api and worker digests",
+ "deployed_at": "2026-12-05T10:06:49Z",
+ "images": {
+  "api": "sha256:e27560791e11584384c98a482ca172f982eba9eefd6a5575d68336c15b0cb142",
+  "worker": "sha256:2c4df3947e2f0f6392570faee959cbd1cf15d572bcd30a555e80aea35d3ae14c",
+  "sandbox": "sha256:b0a0c9e1e55337bca2a0460295986d9f62839f9cdc304d31399c4c877eb10e1d (unchanged)"
+ },
+ "preflight": "approved and rollback images present (api 02fdefe3, worker 7c3b77a9); no active campaign; ai_pending empty; N_raw 311 / N_sel 39",
+ "steps": [
+  "worker env 7c3b77a9 -> 2c4df394 (copy .pre-v0395-rc1), compose up 10:06:21Z: read-only, restarts 0",
+  "api techi-deploy apply --label v0395-rc1: backup techi-backup-20261205T100634Z verified; check-api ok"
+ ],
+ "functional_verification": {
+  "same_release": "api and worker: identical campaigns.py+generator.py+candidates.py (e8d145c46eedb5e0), system_v6 ad02275bba62, contract_v6 75bdcac79caf, paid generation True in both",
+  "generator_v6": "ai_step composes research children with techi-generator/6; a rolled-back preview of such a child renders the v6 rules and the research catalog (first-call worst case 0.4648 USD; no call)",
+  "cross_campaign_learning": "history for SF-XAU-M15-MOM-001 v0.4: rc-0003, rc-0011, rc-0013; 13 lessons of 7 kinds; 12 tested mechanisms",
+  "firewall": "a history block with a verdict key is refused (forbidden_key); a history block outside a research campaign is refused by the pre-registration",
+  "merit_selection": "rc-0013 re-evaluated: C39-06, C39-01, C39-03, C40-02 (the recorded round used C39-01, hash order)",
+  "ea_guard": "a temporary generated version with hh20 (rolled back) is refused by ea.service._version: no_mql5_parity",
+  "unchanged": "evidence 46, factory trials 204, factory campaigns 9, generation runs 22 (identical before/after); N_raw 311 / N_sel 39; jobs 45/8; locks True/False/False; ai_pending empty"
+ },
+ "observation": "techi-deploy observe 5 min clean (10:07:02-10:12:03; api/mt5/proxy/postgres healthy, restarts 0); api and worker errors 0",
+ "untouched": "sandbox, postgres, mt5, mt5-ea, proxy (original start times, restarts 0); NPM outside the stack",
+ "rollback": "api techi-deploy apply --label v0395-rc1-rollback --api-image sha256:02fdefe3b47aed301b284736f5982dc7d78a05673b18debff5a67f87b59f3e35 --execute; worker env .pre-v0395-rc1 (7c3b77a9) + compose up (both images present on techi-bot)"
+}
