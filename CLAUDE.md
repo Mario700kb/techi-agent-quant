@@ -809,6 +809,22 @@ code reads, add it to the schema too.
   `generation.retry_on_truncation` (opt-in) ONE retry at twice the limit (<= 64 000) is queued; a recovered failure no
   longer makes the campaign INCONCLUSIVE, but its cost and reason stay recorded.
 
+### Research continuation v03.9.6 (2026-12-05)
+- Budget: `campaigns.CAMPAIGN_MAX_AI_USD` (8.0) is THE campaign-wide AI ceiling (one reviewed code constant for api,
+  worker, validation and dashboard; never a setting), separate from the per-call child ceiling
+  (`factory.campaign.ABSOLUTE_MAX_USD`). Raising it is an operator decision.
+- Allocation: optional `limits.initial_generated` and `limits.max_variants_per_round` (`campaigns.allocation`); the
+  initial generation never uses the improvement reserve (`_validate_allocation`). Absent = the earlier behaviour.
+- Continuation: `campaigns.continuation_body` / `POST /research/campaigns/{key}/continuation` (reauth, draft): mode
+  existing, improvement only, from a manual parent (only that version) or by merit (every evaluated version), the
+  RECORDED evaluation of the finished campaign, identical job specs (evidence reused, never re-run) and the parent's
+  experiment (counted once). The earlier campaign is never changed. One open continuation per campaign.
+- Multi-generation: improved versions become parents by merit; `campaigns.lineage` (generation, parent-versus-child
+  merit, `improved` = stress net AND random-median excess both higher). `improvement_stop` (`STOP_RULES`, first match):
+  generation_unavailable, iteration_limit, version_limit, budget_exhausted (one call's output floor), development_candidate,
+  technical_failures (2), duplicates / stagnation (2 rounds), no_eligible_parent. Recorded in `outcome.stop`.
+  Repeated improvement on the development data is in-sample research, never validation.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

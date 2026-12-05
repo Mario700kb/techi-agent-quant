@@ -5,7 +5,7 @@
 // reach a broker. There is intentionally no function here that could place, close or modify
 // an order.
 
-import type { CampaignActionName, CampaignInput, CampaignsView, CampaignSummary, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
+import type { CampaignActionName, CampaignContinuationInput, CampaignInput, CampaignsView, CampaignSummary, ExploratoryPaperView, AiCostSummary, ResearchAcquisition, ResearchDatasets, ResearchCostProfiles, ResearchProtocols, StrategyDossier, ExperimentView, AgentEstimate, StrategyDiagnostics, ResearchLearning, HypothesisView, HypothesisInput, CostModelsView, LabCreated, LabForm, LabOptions, LabPreview, BarsView, LiveTicksView, FactoryCostProfile, FactoryStoredProfile, FactoryStrategies, FactoryVersionDetail, ResearchOverview, CompareVersion, DraftDetail, DraftRow, LifecycleAction, LifecycleView, ApprovalAction, ApprovalList, ApprovalRequest, PromotionChain, ManagerFilters, ManagerList, ManagerVersionDetail, HoldAnalytics, SchedulerChanges, SchedulerView,
   AgentDetail,
   ControlState,
   BackupView, TerminalsView, TerminalDetail, ResearchDashboardOverview, ResearchInputs, ResearchJob, ResearchBacktestSpec, ResearchEquity, ResearchComparison, ResearchPackages, ResearchWriteResult, ResearchEvidenceList, ResearchEvidenceDetail, ResearchTrades, ResearchLegacyList, ResearchResults, HostHealthView, AiDiagnostics, A7ExperimentsView, RecordedReplay, CostOptimization, AiUsage, SnapshotStatus, LearningGate,
@@ -513,6 +513,9 @@ export const researchApi = {
   /** v03.9.3-rc2: prepare (draft, reauth) the linked recovery campaign of a finished campaign's technically failed jobs. */
   campaignRecovery: (key: string, reauth: Reauth) =>
     request<{ key: string }>("POST", `/research/campaigns/${encodeURIComponent(key)}/recovery`, undefined, { ...reauth }),
+  /** v03.9.6: a linked continuation (draft) of a finished campaign */
+  campaignContinuation: (key: string, body: CampaignContinuationInput, reauth: Reauth) =>
+    request<{ key: string }>("POST", `/research/campaigns/${encodeURIComponent(key)}/continuation`, undefined, { ...body, ...reauth }),
   importEvidence: (reauth: Reauth, filename: string, content_b64: string) =>
     request<ResearchWriteResult>("POST", "/research/evidence/import", undefined, { filename, content_b64, ...reauth }),
   registerPackage: (reauth: Reauth, filename: string, content_b64: string) =>

@@ -86,15 +86,23 @@ LIMIT_KEYS: Final = (
     "max_duration_hours",
     "max_ai_usd",
 )
+#: v03.9.6: the campaign-wide AI budget ceiling, a reviewed server-side code constant (one value for the api, the worker,
+#: the validation and the dashboard; never a setting). It is separate from the per-call ceiling of a child factory
+#: campaign (``factory.campaign.ABSOLUTE_MAX_USD``). Raising it is an operator decision (a reviewed release).
+CAMPAIGN_MAX_AI_USD: Final = 8.0
+#: v03.9.6 optional allocation limits (absent = the earlier behaviour: the initial generation may use every version)
+OPTIONAL_LIMIT_KEYS: Final = ("initial_generated", "max_variants_per_round")
 HARD_LIMITS: Final = {"max_generated": 20, "max_iterations": 5, "max_backtests": 300, "max_duration_hours": 336,
-                      "max_ai_usd": 8.0}  # fmt: skip  # max_ai_usd: the generator's budget override ceiling
+                      "max_ai_usd": CAMPAIGN_MAX_AI_USD, "initial_generated": 20, "max_variants_per_round": 10}  # fmt: skip
 ROLES: Final = ("independent_hypothesis", "variant")
 INFRA_ERRORS: Final = ("broker_error", "launcher", "no launcher result", "timeout")
 MAX_RETRIES: Final = 2
 SHA = re.compile(r"^[0-9a-f]{64}$")
 SPEC_KEYS: Final = frozenset({"format", "name", "mode", "strategies", "roles", "generation", "development",
                               "robustness", "limits", "exploratory_paper", "seed", "note", "planner",
-                              "recovery"})  # fmt: skip
+                              "recovery", "continuation"})  # fmt: skip
+#: v03.9.6: a linked continuation of a finished campaign (``continuation_body``)
+CONTINUATION_KEYS: Final = frozenset({"of", "parent", "selection", "improved_before", "depths", "experiment", "note"})
 PLANNER: Final = 2  # new campaigns; an absent planner is version 1 (v03.9.3-rc1)
 RECOVERY_KEYS: Final = frozenset({"of", "attempt", "failed", "experiment", "note"})
 INCONCLUSIVE: Final = "INCONCLUSIVE"
@@ -143,6 +151,32 @@ def _pos(value: Any, cap: float, name: str, integral: bool = True) -> None:
     ok = isinstance(value, int if integral else int | float) and not isinstance(value, bool)
     if not ok or not 0 <= value <= cap:
         raise _bad(f"limits.{name}: 0..{cap}", "limits")
+
+
+def _validate_allocation(mode: str, limits: Mapping[str, Any]) -> None:
+    """v03.9.6: the initial generation never consumes the capacity reserved for improvement rounds."""
+    total, rounds = int(limits["max_generated"]), int(limits["max_iterations"])
+    initial = int(limits.get("initial_generated", total if mode == "generate" else 0))
+    per_round = int(limits.get("max_variants_per_round", 10))
+    if initial > total:
+        raise _bad(f"limits: initial_generated {initial} is above max_generated {total}", "limits")
+    if mode == "generate" and initial < 1:
+        raise _bad("a 'generate' campaign needs initial_generated >= 1", "limits")
+    if mode == "existing" and "initial_generated" in limits and initial != 0:
+        raise _bad("an 'existing' campaign generates no initial strategies (initial_generated 0)", "limits")
+    if per_round < 1:
+        raise _bad("limits: max_variants_per_round >= 1", "limits")
+    if "initial_generated" in limits and rounds > 0 and total - initial < 1:
+        raise _bad(f"limits: {rounds} improvement round(s) need reserved capacity: max_generated - initial_generated "
+                   f">= 1 ({total} - {initial})", "limits")  # fmt: skip
+
+
+def allocation(limits: Mapping[str, Any], mode: str) -> dict[str, int]:
+    """The campaign's version allocation (initial generation, improvement reserve, per round), as validated."""
+    total = int(limits["max_generated"])
+    initial = int(limits.get("initial_generated", total if mode == "generate" else 0))
+    return {"total": total, "initial": initial, "reserved_for_improvement": total - initial,
+            "rounds": int(limits["max_iterations"]), "per_round": int(limits.get("max_variants_per_round", 10))}
 
 
 def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
@@ -200,14 +234,15 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
             rob["enabled"] and not SHA.match(str(rob["dataset"]))) or (rob["enabled"] and rob["dataset"] == dev["dataset"]):  # fmt: skip
         raise _bad("robustness: {enabled, dataset}: a second, independent D dataset", "robustness")
     limits = content.get("limits")
-    if not isinstance(limits, dict) or set(limits) != set(LIMIT_KEYS):
-        raise _bad(f"limits: exactly {', '.join(LIMIT_KEYS)}", "limits")
-    for key in LIMIT_KEYS:
+    if not isinstance(limits, dict) or not set(LIMIT_KEYS) <= set(limits) <= {*LIMIT_KEYS, *OPTIONAL_LIMIT_KEYS}:
+        raise _bad(f"limits: {', '.join(LIMIT_KEYS)} (optional: {', '.join(OPTIONAL_LIMIT_KEYS)})", "limits")
+    for key in (*LIMIT_KEYS, *(k for k in OPTIONAL_LIMIT_KEYS if k in limits)):
         _pos(limits[key], HARD_LIMITS[key], key, integral=key != "max_ai_usd")
     if limits["max_backtests"] < 1 or limits["max_duration_hours"] < 1:
         raise _bad("limits: at least one backtest and one hour", "limits")
     if content["mode"] == "generate" and limits["max_generated"] < 1:
         raise _bad("a 'generate' campaign needs max_generated >= 1", "limits")
+    _validate_allocation(content["mode"], limits)
     paper = content.get("exploratory_paper")
     if not isinstance(paper, dict) or set(paper) != {"auto_enroll", "max_strategies"} or not isinstance(
             paper["auto_enroll"], bool) or not isinstance(paper["max_strategies"], int) or not 0 <= paper["max_strategies"] <= 3:  # fmt: skip
@@ -225,6 +260,19 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
         raise _bad("seed: 0..2^31-1", "seed")
     if content.get("planner") not in (None, 1, PLANNER):
         raise _bad(f"planner: 1 or {PLANNER}", "planner")
+    cont = content.get("continuation")
+    if cont is not None and (
+        not isinstance(cont, dict) or set(cont) != CONTINUATION_KEYS
+        or not re.fullmatch(r"rc-[0-9]{4,6}", str(cont["of"]))
+        or cont["selection"] not in ("merit", "manual")
+        or (cont["parent"] is not None and (not SHA.match(str(cont["parent"])) or cont["parent"] not in strategies))
+        or (cont["selection"] == "manual") != (cont["parent"] is not None)
+        or not isinstance(cont["improved_before"], list) or not isinstance(cont["depths"], dict)
+    ):  # fmt: skip
+        raise _bad("continuation: {of, parent (manual) | null (merit), selection, improved_before, depths, experiment,"
+                   " note}", "continuation")
+    if cont is not None and content.get("recovery") is not None:
+        raise _bad("a campaign is a recovery or a continuation, never both", "continuation")
     rec = content.get("recovery")
     if rec is not None and (
         not isinstance(rec, dict) or set(rec) != RECOVERY_KEYS
@@ -339,6 +387,10 @@ def create(session: Session, actor: str, body: Mapping[str, Any]) -> dict[str, A
         content.pop("recovery", None)
     else:  # recovered evidence joins the parent's experiment (one experiment per evaluation programme)
         content["experiment"] = spec["recovery"].get("experiment")
+    if spec.get("continuation") is None:
+        content.pop("continuation", None)
+    else:  # v03.9.6: reused evidence is already in the parent's experiment: never counted twice (OD-39)
+        content["experiment"] = spec["continuation"].get("experiment")
     key = f"rc-{len(cv.documents(session, KIND)) + 1:04d}"
     return cv.view(cv.propose(session, actor, KIND, key, content, note="campaign created"))
 
@@ -970,6 +1022,114 @@ def create_recovery(
     return create(session, actor, recovery_body(session, key, index))
 
 
+def _open_continuation(session: Session, key: str) -> str | None:
+    """The key of an unfinished campaign (draft, running, paused) that continues ``key``, if any."""
+    for d in cv.documents(session, KIND):
+        other = cv.get_version(session, KIND, d["key"], d["latest_version"]).content
+        if (other.get("continuation") or {}).get("of") == key and other["status"] in ("draft", "running", "paused"):
+            return str(d["key"])
+    return None
+
+
+def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, model: str, max_ai_usd: float,
+                      max_generated: int, max_iterations: int, max_variants_per_round: int, effort: str | None = None,
+                      parent: str | None = None, retry_on_truncation: bool = False) -> dict[str, Any]:  # fmt: skip
+    """v03.9.6: a linked continuation of finished campaign ``key`` (the earlier campaign is never reopened or changed).
+    ``parent`` = one evaluated version to improve first (manual), or None: every evaluated version, chosen by merit.
+    The continued versions keep their evaluation (dataset, costs, window, seed, planner): their identical jobs and
+    evidence are reused, never re-run, and the evidence stays in the earlier campaign's experiment (counted once).
+    Generation is improvement only (no initial generation); its budget, versions and rounds are the continuation's."""
+    _, prev = latest(session, key)
+    if prev["status"] not in ("completed", "stopped_limit"):
+        raise cv.VersionError(409, "not_finished", f"{key} is {prev['status']}: continue a finished campaign")
+    existing = _open_continuation(session, key)
+    if existing:
+        raise cv.VersionError(409, "continuation_exists", f"{existing} already continues {key}")
+    # the RECORDED evaluation of the finished campaign (never recomputed, never changed); recomputed only for a
+    # campaign finished before outcomes carried their evaluations
+    evals = (prev.get("outcome") or {}).get("evaluations")
+    if not evals:
+        planned, _, state = _planned_state(session, prev, index)
+        evals = evaluate(session, prev, planned, state)
+    evaluated = [v for v in strategies(prev) if run_merit(evals, v) is not None]
+    if not evaluated:
+        raise cv.VersionError(409, "nothing_to_continue", f"{key} has no evaluated strategy version")
+    if parent is not None and parent not in evaluated:
+        raise cv.VersionError(422, "invalid_parent", f"{str(parent)[:12]} is not an evaluated version of {key}")
+    chosen = [parent] if parent else evaluated
+    timeframe = (_spec_of(session, chosen[0]) or {}).get("timeframe")
+    templates = [t for t in ((prev.get("generation") or {}).get("templates") or [])
+                 if (ai_template(session, t) or {}).get("timeframe") == timeframe]  # fmt: skip
+    if not templates:
+        raise cv.VersionError(409, "no_template", f"no generator-ready template of timeframe {timeframe} in {key}")
+    depths = {str(k): int(v) for k, v in ((prev.get("continuation") or {}).get("depths") or {}).items()}
+    depths.update({x["version"]: x["generation"] for x in lineage(prev, evals)})
+    parents = {g["version"]: g.get("parent") for g in prev.get("generated") or []}
+    roles: dict[str, dict[str, Any]] = {}
+    for v in chosen:
+        role = dict((prev.get("roles") or {}).get(v) or {})
+        if v in parents:
+            role = {"kind": "variant", **({"parent": parents[v]} if parents[v] in chosen else {})}
+        elif role.get("parent") not in (None, *chosen):
+            role = {"kind": role.get("kind", "independent_hypothesis")}
+        roles[v] = role or {"kind": "independent_hypothesis"}
+    dev, rob = prev["development"], prev["robustness"]
+    per_version = (1 + len(dev["stress_scenarios"])) * (2 if rob["enabled"] else 1)
+    reused = sum(len(st.get("runs") or []) for v in chosen for st in (evals.get(v) or {}).get("stages", {}).values())
+    gen: dict[str, Any] = {"model": model, "templates": templates}
+    if effort:
+        gen["effort"] = effort
+    if retry_on_truncation:
+        gen["retry_on_truncation"] = True
+    return {"name": f"Continuation of {key}: {prev['name']}"[:80], "mode": "existing", "strategies": chosen,
+            "roles": roles, "generation": gen, "development": dev, "robustness": rob,
+            "limits": {"max_generated": int(max_generated), "max_iterations": int(max_iterations),
+                       "max_backtests": min(reused + int(max_generated) * per_version, HARD_LIMITS["max_backtests"]),
+                       "max_duration_hours": prev["limits"]["max_duration_hours"], "max_ai_usd": float(max_ai_usd),
+                       "initial_generated": 0, "max_variants_per_round": int(max_variants_per_round)},
+            "exploratory_paper": prev["exploratory_paper"], "seed": prev["seed"], "planner": prev.get("planner"),
+            "note": f"Continuation of {key}: improvement only; the continued versions' evidence is reused, never re-run.",
+            "continuation": {"of": key, "parent": parent, "selection": "manual" if parent else "merit",
+                             "improved_before": sorted(v for v in _improved_sources(prev) if v in chosen),
+                             "depths": {v: d for v, d in depths.items() if v in chosen},
+                             "experiment": prev.get("experiment"),
+                             "note": "in-sample research on the same development data (never independent validation); "
+                                     "robustness and PAPER eligibility stay with the existing policies"}}  # fmt: skip
+
+
+def create_continuation(session: Session, actor: str, key: str, index: Mapping[str, Any],
+                        **choice: Any) -> dict[str, Any]:  # fmt: skip
+    return create(session, actor, continuation_body(session, key, index, **choice))
+
+
+def next_call(session: Session, key: str, content: Mapping[str, Any]) -> dict[str, Any] | None:
+    """v03.9.6: the estimated cost of the next AI request: its output budget (every output token, thinking included)
+    and the worst case reserved for the campaign's latest call, as a guide to the input part."""
+    from maq_api.db.models import FactoryCampaign, FactoryGenerationRun
+    from maq_api.factory import research_models as rm
+
+    gen = content.get("generation") or {}
+    if not gen.get("model"):
+        return None
+    entry = rm.require_verified(str(gen["model"]))
+    effort = gen.get("effort") or entry.capabilities.default_effort
+    tokens = rm.output_limit(entry, effort)
+    output_usd = tokens * float(entry.pricing.output_per_mtok) / 1_000_000 if entry.pricing else None
+    keys = [key, str((content.get("continuation") or {}).get("of") or "")]
+    last = None
+    for k in keys:
+        ids = [c.id for c in session.scalars(select(FactoryCampaign))
+               if (c.preregistration or {}).get("parent_campaign") == k]  # fmt: skip
+        if ids:
+            last = session.scalars(select(FactoryGenerationRun).where(FactoryGenerationRun.campaign_id.in_(ids),
+                                   FactoryGenerationRun.kind == "reserved").order_by(FactoryGenerationRun.id.desc())).first()  # fmt: skip
+        if last is not None:
+            break
+    return {"model": gen["model"], "effort": effort, "output_tokens": tokens,
+            "output_usd": round(output_usd, 4) if output_usd is not None else None,
+            "last_reserved_usd": round(float(last.cost_usd), 4) if last is not None and last.cost_usd is not None else None}  # fmt: skip
+
+
 # ---------------------------------------------------------------------------- generation and improvement
 def generation_status() -> tuple[bool, str]:
     """AI generation and improvement run only through the factory generator (``factory.generator``, techi-generator/6)
@@ -1131,6 +1291,28 @@ IMPROVEMENT_SELECTION: Final = {
 }  # fmt: skip
 
 
+def run_merit(evaluations: Mapping[str, Any], version: str | None) -> dict[str, Any] | None:
+    """One version's development-screen merit from its recorded runs (None: not evaluated, or a technical failure):
+    stress-run net, its excess over the matched random median (share of the p95 - median spread), base net, max
+    drawdown and the smallest run's trade count. The same metrics the improvement selection reads."""
+    if version is None:
+        return None
+    dev = (evaluations.get(version) or {}).get("stages", {}).get("development") or {}
+    runs = list(dev.get("runs") or [])
+    if dev.get("status") not in ("pass", "fail") or not runs or any(
+            r.get("job_state") != "succeeded" or not r.get("evidence") for r in runs):  # fmt: skip
+        return None
+    ref = next((r for r in runs if r.get("role") == "stress"), runs[0])
+    base = next((r for r in runs if r.get("role") == "gating"), runs[0])
+    net, median, p95 = ref.get("net"), ref.get("benchmark_median"), ref.get("benchmark_p95")
+    excess = None
+    if net is not None and median is not None:
+        spread = float(p95) - float(median) if p95 is not None and float(p95) > float(median) else None
+        excess = round((float(net) - float(median)) / spread if spread else float(net) - float(median), 6)
+    return {"status": dev["status"], "stress_net": net, "base_net": base.get("net"), "random_median_excess": excess,
+            "max_drawdown": ref.get("max_drawdown"), "trades_min": min(int(r.get("trades") or 0) for r in runs)}  # fmt: skip
+
+
 def improvement_order(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any]
                       ) -> list[dict[str, Any]]:  # fmt: skip
     """The campaign's evaluated versions that may be improved, best first (``IMPROVEMENT_SELECTION``). Reads the
@@ -1142,26 +1324,19 @@ def improvement_order(session: Session, content: Mapping[str, Any], evaluations:
         spec = _spec_of(session, v)
         return str(cands.mechanism_signature(spec)["signature"]) if spec else None
 
-    improved = {mechanism(str(it["source"])) for it in content.get("iterations") or []
-                if it.get("source") and not it.get("skipped")}  # fmt: skip
+    sources = {str(it["source"]) for it in content.get("iterations") or [] if it.get("source") and not it.get("skipped")}
+    sources |= set((content.get("continuation") or {}).get("improved_before") or [])
+    improved = {mechanism(v) for v in sources}
     rows = []
     for version in sorted(evaluations):
-        dev = evaluations[version].get("stages", {}).get("development") or {}
-        runs = list(dev.get("runs") or [])
-        if dev.get("status") not in ("pass", "fail") or not runs or any(
-                r.get("job_state") != "succeeded" or not r.get("evidence") for r in runs):  # fmt: skip
+        m = run_merit(evaluations, version)
+        if m is None:
             continue
-        ref = next((r for r in runs if r.get("role") == "stress"), runs[0])
-        net, median, p95 = ref.get("net"), ref.get("benchmark_median"), ref.get("benchmark_p95")
-        excess = None
-        if net is not None and median is not None:
-            spread = float(p95) - float(median) if p95 is not None and float(p95) > float(median) else None
-            excess = round((float(net) - float(median)) / spread if spread else float(net) - float(median), 6)
         mech = mechanism(version)
-        rows.append({"version": version, "sufficient": min(int(r.get("trades") or 0) for r in runs)
-                     >= int(dev_lessons.POLICY["min_trades"]), "new_mechanism": mech not in improved,
-                     "mechanism": mech, "random_median_excess": excess, "stress_net": net,
-                     "max_drawdown": ref.get("max_drawdown")})  # fmt: skip
+        rows.append({"version": version, "sufficient": m["trades_min"] >= int(dev_lessons.POLICY["min_trades"]),
+                     "new_mechanism": mech not in improved, "mechanism": mech,
+                     "random_median_excess": m["random_median_excess"], "stress_net": m["stress_net"],
+                     "max_drawdown": m["max_drawdown"]})  # fmt: skip
     rows.sort(key=lambda r: (not r["sufficient"], not r["new_mechanism"],
                              -(r["random_median_excess"] if r["random_median_excess"] is not None else -1e18),
                              -(float(r["stress_net"]) if r["stress_net"] is not None else -1e18),
@@ -1170,6 +1345,98 @@ def improvement_order(session: Session, content: Mapping[str, Any], evaluations:
     for i, r in enumerate(rows, 1):
         r["rank"] = i
     return rows
+
+
+def lineage(content: Mapping[str, Any], evaluations: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """v03.9.6: every generated version with its generation (parent generation + 1; a continuation starts from its
+    parent campaign's depths), its parent, mechanism and the parent-versus-child comparison of their development
+    screens. ``improved``: the child beats its parent on BOTH the stress-run net and the random-median excess (None
+    until both are evaluated). Read-only; never a qualification."""
+    depths: dict[str, int] = {str(k): int(v) for k, v in ((content.get("continuation") or {}).get("depths") or {}).items()}
+    out = []
+    for g in content.get("generated") or []:
+        parent = g.get("parent")
+        generation = depths.get(str(parent), 0) + 1 if parent else 0
+        depths[str(g["version"])] = generation
+        pm, cm = run_merit(evaluations, parent), run_merit(evaluations, g["version"])
+        improved = None
+        if pm and cm and None not in (pm["stress_net"], cm["stress_net"]):
+            pe = pm["random_median_excess"] if pm["random_median_excess"] is not None else -1e18
+            ce = cm["random_median_excess"] if cm["random_median_excess"] is not None else -1e18
+            improved = bool(float(cm["stress_net"]) > float(pm["stress_net"]) and ce > pe)
+        out.append({"version": g["version"], "parent": parent, "generation": generation,
+                    "mechanism": (g.get("mechanism") or {}).get("key"), "lineage": g.get("lineage"),
+                    "execution": g.get("execution"), "parent_merit": pm, "child_merit": cm, "improved": improved})  # fmt: skip
+    return out
+
+
+#: v03.9.6 deterministic stopping of the improvement loop (checked in this order before every round)
+STOP_RULES: Final = ("generation_unavailable", "iteration_limit", "version_limit", "budget_exhausted",
+                     "development_candidate", "technical_failures", "duplicates", "stagnation", "no_eligible_parent")
+STAGNATION_ROUNDS: Final = 2  # consecutive finished rounds without an improved child (or without any new version)
+MAX_AI_FAILURES: Final = 2  # unrecovered failed / refused AI requests
+
+
+def improvement_stop(session: Session, key: str, content: Mapping[str, Any], evaluations: Mapping[str, Any]
+                     ) -> dict[str, Any] | None:  # fmt: skip
+    """Why no further improvement round may start (``STOP_RULES``, first match), or None. Deterministic: reads the
+    campaign document, its evaluation runs and its AI spending only. Never a gate change."""
+    from maq_api.factory import research_models as rm
+
+    gen = content.get("generation") or {}
+    if not gen.get("templates"):
+        return {"reason": "generation_unavailable", "detail": "the campaign has no AI generation configuration"}
+    ok, why = generation_status()
+    if not ok:
+        return {"reason": "generation_unavailable", "detail": why}
+    limits = content["limits"]
+    if _iterations_used(content) >= int(limits["max_iterations"]):
+        return {"reason": "iteration_limit", "detail": f"{_iterations_used(content)} of {limits['max_iterations']} "
+                                                       "improvement rounds used"}  # fmt: skip
+    if len(content.get("generated") or []) >= int(limits["max_generated"]):
+        return {"reason": "version_limit", "detail": f"{len(content.get('generated') or [])} of "
+                                                     f"{limits['max_generated']} strategy versions generated"}  # fmt: skip
+    entry = rm.require_verified(str(gen["model"]))
+    tokens = rm.output_limit(entry, gen.get("effort") or entry.capabilities.default_effort)
+    floor = tokens * float(entry.pricing.output_per_mtok) / 1_000_000 if entry.pricing else 0.0
+    left = float(limits["max_ai_usd"]) - ai_spent(session, key)
+    if left < floor + 0.01:
+        return {"reason": "budget_exhausted", "detail": f"{max(left, 0):.4f} USD of the AI budget left; one call needs "
+                                                        f"at least {floor:.2f} USD of output ({tokens} tokens)"}  # fmt: skip
+    passed = sorted(v for v, e in evaluations.items() if (e.get("stages", {}).get("development") or {}).get("status")
+                    == "pass")  # fmt: skip
+    if passed:
+        return {"reason": "development_candidate", "detail": f"{len(passed)} version(s) passed the development screen: "
+                                                             "the qualification and robustness workflow takes over"}  # fmt: skip
+    failures = [r for r in content.get("ai") or [] if r.get("status") in AI_PROBLEMS and not _recovered(content, r)]
+    if len(failures) >= MAX_AI_FAILURES:
+        return {"reason": "technical_failures", "detail": f"{len(failures)} AI requests failed or were refused"}
+    rounds = [r for r in content.get("ai") or [] if r.get("kind") == "improve" and r.get("status") == "done"]
+    last = rounds[-STAGNATION_ROUNDS:]
+    if len(last) == STAGNATION_ROUNDS:
+        if all(not r.get("versions") for r in last):
+            return {"reason": "duplicates", "detail": f"the last {STAGNATION_ROUNDS} improvement rounds produced no new "
+                                                      "executable version (duplicates or refused proposals)"}  # fmt: skip
+        status = {x["version"]: x["improved"] for x in lineage(content, evaluations)}
+        verdicts = [[status.get(v) for v in r.get("versions") or []] for r in last]
+        if all(None not in v for v in verdicts) and not any(any(v) for v in verdicts):
+            return {"reason": "stagnation", "detail": f"the last {STAGNATION_ROUNDS} improvement rounds produced no "
+                                                      "child that beats its parent (stress net and random-median excess)"}  # fmt: skip
+    done = _improved_sources(content)
+    if not any(r["version"] not in done for r in improvement_order(session, content, evaluations)):
+        return {"reason": "no_eligible_parent", "detail": "every evaluated version has been improved or is not eligible"}
+    return None
+
+
+def _improved_sources(content: Mapping[str, Any]) -> set[str]:
+    """Parents already improved: in this campaign, and (a continuation) in its parent campaign, except the operator's
+    explicitly chosen starting parent before its first round here."""
+    done = {str(i["source"]) for i in content.get("iterations") or [] if i.get("source")}
+    cont = content.get("continuation") or {}
+    before = set(cont.get("improved_before") or [])
+    if cont.get("parent") and not any(not i.get("skipped") for i in content.get("iterations") or []):
+        before.discard(str(cont["parent"]))
+    return done | before
 
 
 #: v03.9.5 cross-campaign learning for an initial generation (techi-history/1)
@@ -1370,7 +1637,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
             result.events.append("completed")
             return result
         templates = list(content["generation"]["templates"])
-        total = int(limits["max_generated"])
+        total = allocation(limits, content["mode"])["initial"]  # v03.9.6: never the improvement reserve
         for n, tpl in enumerate(templates):
             share = min(
                 math.ceil(total / len(templates)), total - n * math.ceil(total / len(templates)), 10
@@ -1444,16 +1711,18 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
     # past a limit, unsent jobs are never sent; an open AI request is always waited for (it may hold a reservation)
     pending = running or (unsent and not limit_hit) or ai_open
     if not pending and not over_time and limits["max_iterations"] > _iterations_used(content):
-        if (
-            ai_ok
-            and (content.get("generation") or {}).get("templates")
-            and len(content.get("generated") or []) < int(limits["max_generated"])
-            and ai_spent(session, key) < float(limits["max_ai_usd"])
-        ):
-            done = {i["source"] for i in content.get("iterations") or []}
+        # v03.9.6: deterministic stopping (budget, limits, stagnation, duplicates, technical failures, no parent)
+        if ai_ok and improvement_stop(session, key, content, evaluations) is None:
+            done = _improved_sources(content)
             # v03.9.5: merit order (IMPROVEMENT_SELECTION), not the version-id order; technically invalid excluded
             order = improvement_order(session, content, evaluations)
+            manual = (content.get("continuation") or {}).get("parent")
+            if manual and manual not in done:  # v03.9.6: the operator's starting parent goes first, once
+                order = sorted(order, key=lambda r: r["version"] != manual)
             ranked = [r["version"] for r in order]
+            depths = {x["version"]: x["generation"] for x in lineage(content, evaluations)}
+            depths.update({str(k): int(v) for k, v in ((content.get("continuation") or {}).get("depths") or {}).items()
+                           if k not in depths})  # fmt: skip
             for merit in order:
                 version_id = merit["version"]
                 if version_id in done:
@@ -1499,8 +1768,9 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                     changed = True
                     continue
                 left = int(limits["max_generated"]) - len(content.get("generated") or [])
+                per_round = allocation(limits, content["mode"])["per_round"]
                 request = _ai_request(
-                    key, "improve", template, min(left, 10), now, source=version_id
+                    key, "improve", template, min(left, per_round, 10), now, source=version_id
                 )
                 request["improvement"] = {"format": "techi-improvement/1", "parent_version": version_id,
                                           "parent_spec": context["spec"], "lessons": context["development_lessons"][:30],
@@ -1510,7 +1780,8 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                                                              "request": request["id"], "lessons": used,
                                                              "lesson_sources": context.get("lesson_sources", []),
                                                              "selection": {"policy": IMPROVEMENT_SELECTION["format"],
-                                                                           **merit}})  # fmt: skip
+                                                                           "manual": version_id == manual, **merit},
+                                                             "generation": depths.get(version_id, 0) + 1})  # fmt: skip
                 changed = True
                 break  # one improvement attempt per tick
             pending = any(
@@ -1541,6 +1812,13 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
             )
         outcome["technical_failures"] = technical_failures(evaluations) + ai_failures(session, content)
         outcome["problems"] = problems
+        # v03.9.6: why the improvement loop stopped, the version allocation and the parent-versus-child lineage
+        outcome["stop"] = (improvement_stop(session, key, content, evaluations) if (content.get("generation") or {})
+                           .get("templates") else None) or ({"reason": "limit_reached", "detail": "a backtest or "
+                           "duration limit was reached"} if limit_hit else {"reason": "evaluation_complete",
+                           "detail": "every planned evaluation finished"})  # fmt: skip
+        outcome["allocation"] = allocation(limits, content["mode"])
+        outcome["lineage"] = lineage(content, evaluations)
         outcome["exploratory_paper"] = _paper_eligibility(session, content, evaluations)
         outcome["executions"] = sum(1 for s in state.values() if s["evidence"])
         outcome["evaluations"] = evaluations
@@ -1602,11 +1880,8 @@ def _more_work(
     limits = content["limits"]
     if not ok or not (content.get("generation") or {}).get("templates"):
         return False
-    done = {i["source"] for i in content.get("iterations") or []}
-    eligible = [r["version"] for r in improvement_order(session, content, evaluations) if r["version"] not in done]
-    return bool(eligible) and _iterations_used(content) < int(limits["max_iterations"]) \
-        and len(content.get("generated") or []) < int(limits["max_generated"]) \
-        and ai_spent(session, key) < float(limits["max_ai_usd"])  # fmt: skip
+    return improvement_stop(session, key, content, evaluations) is None and \
+        _iterations_used(content) < int(limits["max_iterations"])  # fmt: skip
 
 
 # ---------------------------------------------------------------------------- the AI step (the api answers a request)
@@ -2014,13 +2289,24 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
         counts[s["state"]] = counts.get(s["state"], 0) + 1
     names = {r.id: (r.strategy_id, r.version_label) for r in session.scalars(
         select(FactoryStrategyVersion).where(FactoryStrategyVersion.id.in_(strategies(content))))}  # fmt: skip
+    evaluations = evaluate(session, content, planned, state)
+    spent = ai_spent(session, key)
     return {"key": key, "version": version, **{k: content.get(k) for k in SPEC_KEYS | STATE_KEYS if k != "outcome"},
             "names": {v: {"strategy_id": n[0], "version": n[1]} for v, n in names.items()},
             "progress": {"planned": len(planned), "by_state": counts, "problems": problems},
-            "evaluations": evaluate(session, content, planned, state), "outcome": content.get("outcome"),
+            "evaluations": evaluations, "outcome": content.get("outcome"),
             "outcome_view": outcome_view(content.get("outcome"), content["status"], ai_failures(session, content)),
             "recoverable": 0 if recovered_by or content["status"] not in ("completed", "stopped_limit")
-            else len(_recoverable(planned, state)), "recovered_by": recovered_by}  # fmt: skip
+            else len(_recoverable(planned, state)), "recovered_by": recovered_by,
+            # v03.9.6: allocation, budget, next request, lineage, live stop reason, continuation links
+            "allocation": allocation(content["limits"], content["mode"]),
+            "budget": {"max_ai_usd": float(content["limits"]["max_ai_usd"]), "spent_usd": round(spent, 4),
+                       "remaining_usd": round(max(float(content["limits"]["max_ai_usd"]) - spent, 0.0), 4),
+                       "ceiling_usd": CAMPAIGN_MAX_AI_USD, "next_call": next_call(session, key, content)},
+            "lineage": lineage(content, evaluations),
+            "stop": (content.get("outcome") or {}).get("stop") if content["status"] in TERMINAL else (
+                improvement_stop(session, key, content, evaluations) if content.get("generation") else None),
+            "continued_by": _open_continuation(session, key)}  # fmt: skip
 
 
 def trial_view(session: Session) -> dict[str, Any]:

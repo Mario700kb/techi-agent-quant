@@ -1512,6 +1512,8 @@ export interface LabModel {
   id: string; provider: string; display_name: string; effort_levels: string[]; default_effort: string;
   max_output_tokens: number; input_per_mtok: number; output_per_mtok: number; pricing_source: string;
   verified_on: string; requires_30_day_retention: boolean; transport: string; default: boolean;
+  /** v03.9.5-rc2: the output-token budget per effort (registry policy, thinking included) */
+  output_tokens_by_effort?: Record<string, number>;
 }
 export interface LabTemplate {
   version_id: string; strategy_id: string; version: string; instrument: string; timeframe: string; family: string;
@@ -2981,7 +2983,16 @@ export interface ResearchProtocols { drafts: Array<{ key: string; version: numbe
 
 // ------------------------------------------------------------------------------------------ automated campaigns
 export type CampaignActionName = "start" | "pause" | "resume" | "cancel";
-export interface CampaignLimits { max_generated: number; max_iterations: number; max_backtests: number; max_duration_hours: number; max_ai_usd: number }
+export interface CampaignLimits { max_generated: number; max_iterations: number; max_backtests: number; max_duration_hours: number; max_ai_usd: number;
+  /** v03.9.6: the initial generation never uses the improvement reserve (max_generated - initial_generated) */
+  initial_generated?: number; max_variants_per_round?: number }
+/** v03.9.6 */
+export interface CampaignMerit { status: string; stress_net: number | null; base_net: number | null; random_median_excess: number | null;
+  max_drawdown: number | null; trades_min: number }
+export interface CampaignLineage { version: string; parent: string | null; generation: number; mechanism: string | null; lineage: string | null;
+  execution: string | null; parent_merit: CampaignMerit | null; child_merit: CampaignMerit | null; improved: boolean | null }
+export interface CampaignContinuationInput { parent: string | null; model: string; effort: string | null; max_ai_usd: number;
+  max_generated: number; max_iterations: number; max_variants_per_round: number; retry_on_truncation: boolean }
 /** a verified research model (factory/research_models.yaml: the single pricing source of research generation) */
 export interface CampaignModel { id: string; display_name: string; input_per_mtok: number; output_per_mtok: number; default: boolean;
   effort_levels: string[]; default_effort: string | null; max_output_tokens: number;
@@ -3046,6 +3057,15 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   recoverable: number; recovered_by?: string | null;
   ai?: CampaignAiRequest[] | null;
   recovery?: { of: string; attempt: number; failed: string[]; experiment: string | null; note: string } | null;
+  /** v03.9.6 */
+  continuation?: { of: string; parent: string | null; selection: "merit" | "manual"; improved_before: string[]; depths: Record<string, number>;
+    experiment: string | null; note: string } | null;
+  allocation?: { total: number; initial: number; reserved_for_improvement: number; rounds: number; per_round: number };
+  budget?: { max_ai_usd: number; spent_usd: number; remaining_usd: number; ceiling_usd: number;
+    next_call: { model: string; effort: string; output_tokens: number; output_usd: number | null; last_reserved_usd: number | null } | null };
+  lineage?: CampaignLineage[];
+  stop?: { reason: string; detail: string } | null;
+  continued_by?: string | null;
 }
 export interface ExploratoryPaperView { released: boolean; label: string; broker_orders: string;
   enrollments: Array<{ key: string; strategy_version: string; status: string; reason: string; label: string; state: Record<string, unknown> | null }> }

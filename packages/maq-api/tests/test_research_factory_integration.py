@@ -19,7 +19,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from maq_api.db.models import (
     FactoryCampaign,
@@ -719,3 +719,135 @@ def test_a_cut_off_answer_is_never_parsed_and_retries_once_only_when_permitted(w
     assert state2["status"] == "completed" and model2.calls == 2
     assert not any(f.get("stage") == "generation" for f in state2["outcome"]["technical_failures"])  # recovered
     assert next(r for r in state2["ai"] if r["id"] == failed["id"])["cost_usd"] > 0  # the failed call's cost stays
+
+
+# ---------------------------------------------------------------------------- v03.9.6 continuation and allocation
+def _variant(i: int) -> dict[str, Any]:
+    """Distinct, active executable proposals (different exits; both sides): never a duplicate of each other, and enough
+    trades on the synthetic development data for eligible development lessons (>= 30)."""
+    return proposal(family="momentum", indicators=["atr14", "ema20"], evidence_refs=["mr:directional_balance"],
+                    entries=[{"side": "buy", "all": [{"op": "gt", "left": "close", "right": "ema20"}]},
+                             {"side": "sell", "all": [{"op": "lt", "left": "close", "right": "ema20"}]}],
+                    exits={"stop_loss_atr": 0.5 + 0.05 * i, "take_profit_atr": 0.6 + 0.05 * i, "max_bars": 2})
+
+
+def _finished_generation(w: dict[str, Any], **limits: Any) -> str:
+    key = _start(w, limits=_limits(max_generated=2, initial_generated=2, max_iterations=0, **limits))
+    state = _drive(w, key, FakeModel(answer(_variant(0), _variant(9))))
+    assert state["status"] == "completed" and len(state["generated"]) == 2
+    return key
+
+
+def test_the_initial_generation_preserves_the_improvement_reserve(world: dict[str, Any],
+                                                                  monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)  # the small synthetic dataset (test only)
+    w = world
+    with _db(w["client"]).session() as db:
+        for bad in ({"initial_generated": 5}, {"initial_generated": 4, "max_iterations": 1}):
+            with pytest.raises(cv.VersionError, match="limits"):
+                campaigns.create(db, w["actor"], _body(w, limits=_limits(max_generated=4, **bad)))
+    key = _start(w, limits=_limits(max_generated=4, initial_generated=2, max_iterations=2, max_variants_per_round=1))
+    _tick(w, key)
+    [first] = _state(w, key)["ai"]
+    assert first["kind"] == "generate" and first["candidates"] == 2  # never the 2 versions reserved for improvement
+    model = FakeModel(answer(_variant(0), BREAKOUT), *(answer(_variant(i)) for i in range(1, 6)))
+    state = _drive(w, key, model, rounds=30)
+    improve = [r for r in state["ai"] if r["kind"] == "improve"]
+    assert improve and all(r["candidates"] == 1 for r in improve)  # max_variants_per_round
+    assert len(state["generated"]) <= 4 and state["outcome"]["allocation"] == {
+        "total": 4, "initial": 2, "reserved_for_improvement": 2, "rounds": 2, "per_round": 1}
+    assert state["outcome"]["stop"]["reason"] in campaigns.STOP_RULES or state["outcome"]["stop"]["reason"] == "evaluation_complete"
+
+
+def test_a_continuation_improves_previously_improved_candidates_over_three_generations(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import maq_core.safety as safety
+
+    monkeypatch.setattr(campaigns, "STAGNATION_ROUNDS", 4)  # the mocked children need not beat their parents here
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)  # the small synthetic dataset (test only)
+    w = world
+    first = _finished_generation(w)
+    with _db(w["client"]).session() as db:
+        before = (cv.latest_version(db, campaigns.KIND, first), campaigns.latest(db, first)[1])
+        jobs_before = db.scalar(select(func.count()).select_from(ResearchJob))
+        start = before[1]["generated"][0]["version"]
+        made = campaigns.create_continuation(db, w["actor"], first, w["store"].index(), model=MODEL, max_ai_usd=8.0,
+                                             max_generated=3, max_iterations=3, max_variants_per_round=1, parent=start)  # fmt: skip
+        key = str(made["key"])
+        campaigns.act(db, w["actor"], key, "start")
+    content = _state(w, key)
+    assert content["continuation"]["of"] == first and content["experiment"] == before[1]["experiment"]
+    assert content["strategies"] == [start] and content["limits"]["initial_generated"] == 0
+    model = FakeModel(*(answer(_variant(i)) for i in range(1, 8)))
+    state = _drive(w, key, model, rounds=40)
+    assert state["status"] == "completed"
+    rounds = [i for i in state["iterations"] if not i.get("skipped")]
+    assert len(rounds) == 3 and rounds[0]["source"] == start and rounds[0]["selection"]["manual"] is True
+    gens = {x["version"]: x for x in state["outcome"]["lineage"]}
+    assert rounds[1]["source"] in gens and rounds[2]["source"] in gens  # an improved candidate became the next parent
+    assert max(x["generation"] for x in gens.values()) >= 3 and [r["generation"] for r in rounds] == [1, 2, 3]
+    assert all(x["child_merit"] for x in gens.values())  # every child was screened (base + mandatory stress)
+    assert state["outcome"]["stop"]["reason"] in ("iteration_limit", "version_limit")
+    with _db(w["client"]).session() as db:
+        after = (cv.latest_version(db, campaigns.KIND, first), campaigns.latest(db, first)[1])
+        assert after == before  # the earlier campaign is never reopened or changed
+        runs_then = before[1]["outcome"]["evaluations"][start]["stages"]["development"]["runs"]
+        runs_now = state["outcome"]["evaluations"][start]["stages"]["development"]["runs"]
+        assert [r["evidence"] for r in runs_now] == [r["evidence"] for r in runs_then]  # reused, never re-run
+        new_jobs = db.scalar(select(func.count()).select_from(ResearchJob)) - jobs_before
+        assert new_jobs == 3 * 2  # only the three new versions were backtested (base + stress)
+        calls, jobs = model.calls, db.scalar(select(func.count()).select_from(ResearchJob))
+    _tick(w, key)  # a restart: nothing is asked or backtested twice
+    _ai(w, key, model)
+    with _db(w["client"]).session() as db:
+        assert model.calls == calls and db.scalar(select(func.count()).select_from(ResearchJob)) == jobs
+    assert safety.BROKER_WRITES_LOCKED is True and safety.AUTO_DEMO_WRITES_ENABLED is False
+
+
+def test_duplicates_and_an_insufficient_budget_stop_the_loop_safely(world: dict[str, Any],
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)  # the small synthetic dataset (test only)
+    w = world
+    first = _finished_generation(w)
+    with _db(w["client"]).session() as db:
+        start = campaigns.latest(db, first)[1]["generated"][0]["version"]
+        assert start  # merit selection over every evaluated version of the first campaign (no manual parent)
+        dup = campaigns.create_continuation(db, w["actor"], first, w["store"].index(), model=MODEL, max_ai_usd=8.0,
+                                            max_generated=5, max_iterations=5, max_variants_per_round=1)  # fmt: skip
+        campaigns.act(db, w["actor"], str(dup["key"]), "start")
+    same = answer(_variant(3))
+    state = _drive(w, str(dup["key"]), FakeModel(same, same, same, same, same), rounds=40)
+    assert state["outcome"]["stop"]["reason"] in ("duplicates", "stagnation")  # never endless re-proposals
+    assert len([r for r in state["ai"] if r["kind"] == "improve"]) <= 3
+    with _db(w["client"]).session() as db:
+        poor = campaigns.create_continuation(db, w["actor"], first, w["store"].index(), model=MODEL, max_ai_usd=0.3,
+                                             max_generated=2, max_iterations=2, max_variants_per_round=1)  # fmt: skip
+        campaigns.act(db, w["actor"], str(poor["key"]), "start")
+    model = FakeModel(answer(_variant(5)))
+    state = _drive(w, str(poor["key"]), model)
+    assert state["status"] == "completed" and model.calls == 0 and not state.get("ai")  # nothing asked, nothing spent
+    assert state["outcome"]["stop"]["reason"] == "budget_exhausted" and "24000 tokens" in state["outcome"]["stop"]["detail"]
+
+
+def test_the_continuation_route_needs_reauth_and_matches_the_campaign_rules(world: dict[str, Any]) -> None:
+    from tests.auth_support import PASSWORD, fresh_code
+
+    w = world
+    first = _finished_generation(w)
+    client = w["client"]
+    url = f"/api/v1/research/campaigns/{first}/continuation"
+    body = {"model": MODEL, "max_ai_usd": 6.0, "max_generated": 3, "max_iterations": 2, "max_variants_per_round": 1}
+    assert client.post(url, json={**body, "password": "wrong", "code": "000000"}).status_code in (401, 403)
+    too_much = client.post(url, json={**body, "max_ai_usd": campaigns.CAMPAIGN_MAX_AI_USD + 1, "password": PASSWORD,
+                                      "code": fresh_code(client, client.operator.secret)})  # type: ignore[attr-defined]
+    assert too_much.status_code == 422, too_much.text  # the server-side ceiling (CAMPAIGN_MAX_AI_USD)
+    made = client.post(url, json={**body, "password": PASSWORD, "code": fresh_code(client, client.operator.secret)})  # type: ignore[attr-defined]
+    assert made.status_code == 201 and made.json()["content"]["status"] == "draft"
+    detail = client.get(f"/api/v1/research/campaigns/{made.json()['key']}").json()
+    assert detail["allocation"]["initial"] == 0 and detail["allocation"]["reserved_for_improvement"] == 3
+    assert detail["budget"]["ceiling_usd"] == campaigns.CAMPAIGN_MAX_AI_USD and detail["budget"]["remaining_usd"] == 6.0
+    assert detail["budget"]["next_call"]["output_tokens"] == 24_000
+    assert client.get(f"/api/v1/research/campaigns/{first}").json()["continued_by"] == made.json()["key"]
+    again = client.post(url, json={**body, "password": PASSWORD, "code": fresh_code(client, client.operator.secret)})  # type: ignore[attr-defined]
+    assert again.status_code == 409  # one open continuation at a time

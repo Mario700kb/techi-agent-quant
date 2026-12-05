@@ -397,3 +397,68 @@ it("v03.9.4-rc4: cancelled campaigns are hidden by default and shown on request 
   expect(screen.getByText("campaign rc-0009")).toBeInTheDocument();
   expect(screen.getByText("campaign rc-0008")).toBeInTheDocument();
 });
+
+it("v03.9.6: a finished campaign shows allocation, budget, lineage and stop reason and continues by reauth", async () => {
+  const P = "a".repeat(64), C = "c".repeat(64), T = "t".repeat(64);
+  const run = (net: number) => ({ role: "gating", scenario: "base", job_state: "succeeded", error: null, evidence: "e".repeat(64), trades: 300, net, g2_pass: false });
+  const merit = (stress: number, base: number) => ({ status: "fail", stress_net: stress, base_net: base, random_median_excess: 0.2, max_drawdown: 0.05, trades_min: 300 });
+  const campaign = {
+    key: "rc-0016", version: 9, name: "Techi-XAU-Research-06", mode: "generate", status: "completed", strategies: [], roles: {},
+    generation: { model: "claude-opus-5-5", effort: null, templates: [T] },
+    development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: true, dataset: "r".repeat(64) },
+    limits: { max_generated: 8, max_iterations: 2, max_backtests: 32, max_duration_hours: 72, max_ai_usd: 8, initial_generated: 7, max_variants_per_round: 1 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null, events: [], experiment: "x-0009",
+    generated: [{ version: P, parent: null, hypothesis: null, cost_usd: 1 }, { version: C, parent: P, hypothesis: "h-0002", cost_usd: 1 }], iterations: [],
+    names: { [P]: { strategy_id: "SF-XAU-M15-MOM-001-C68-06", version: "1.0" }, [C]: { strategy_id: "SF-XAU-M15-MOM-001-C69-01", version: "1.0" } },
+    progress: { planned: 16, by_state: { succeeded: 16 }, problems: [] },
+    evaluations: { [P]: { strategy_version: P, stages: { development: { status: "fail", cost_sensitivity: 2, reasons: ["base: G2 fail"], runs: [run(371.85)] } } },
+      [C]: { strategy_version: C, stages: { development: { status: "fail", cost_sensitivity: 0.5, reasons: ["base: G2 fail"], runs: [run(573.18)] } } } },
+    outcome: { result: "NO_QUALIFIED_CANDIDATE", candidates: [], rejected: [], incomplete: [] },
+    outcome_view: { result: "NO_QUALIFIED_CANDIDATE", recorded_result: "NO_QUALIFIED_CANDIDATE", evaluation: "complete", derived_at_read: false, technical_failures: [], runs: 16, runs_with_evidence: 16, summary: "s" },
+    recoverable: 0, recovered_by: null, ai: [],
+    allocation: { total: 8, initial: 7, reserved_for_improvement: 1, rounds: 2, per_round: 1 },
+    budget: { max_ai_usd: 8, spent_usd: 4.2521, remaining_usd: 3.7479, ceiling_usd: 8, next_call: { model: "claude-opus-5-5", effort: "medium", output_tokens: 24000, output_usd: 0.48, last_reserved_usd: 0.82 } },
+    lineage: [{ version: P, parent: null, generation: 0, mechanism: "a|two_sided|target", lineage: "new_mechanism", execution: "mql5_verified", parent_merit: null, child_merit: merit(-372.26, 371.85), improved: null },
+      { version: C, parent: P, generation: 1, mechanism: "b|long_only|target", lineage: "new_mechanism", execution: "mql5_verified", parent_merit: merit(-372.26, 371.85), child_merit: merit(272.36, 573.18), improved: true }],
+    stop: { reason: "version_limit", detail: "8 of 8 strategy versions generated" }, continued_by: null,
+  };
+  const { calls } = mockApi(scenarios.loaded, {
+    ...research,
+    "research/campaigns": {
+      campaigns: [{ key: "rc-0016", version: 9, name: "Techi-XAU-Research-06", mode: "generate", status: "completed", strategies: 8, outcome: "NO_QUALIFIED_CANDIDATE", evaluation: "complete", recovery_of: null, created_at: "2026-12-05T11:00:00Z" }],
+      preset: null, generation: { available: true, reason: "ok", models: [{ id: "claude-opus-5-5", display_name: "Claude Opus 5.5", input_per_mtok: 4, output_per_mtok: 20, default: true,
+        effort_levels: ["low", "medium", "high", "xhigh"], default_effort: "medium", max_output_tokens: 128000, output_tokens_by_effort: { low: 12000, medium: 24000, high: 48000, xhigh: 64000 } }], templates: [] },
+      limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 8 },
+      trial_accounting: { n_raw: 339, n_sel: 53, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
+    },
+    "research/campaigns/rc-0016": campaign,
+  });
+  renderApp("/research");
+  fireEvent.click(await screen.findByRole("button", { name: "Techi-XAU-Research-06" }));
+  expect(await screen.findByText(/7 initial · 1 reserved for improvement · 2 improvement rounds · 1 per round/)).toBeInTheDocument();
+  expect(screen.getByText(/remaining 3.7479 USD/)).toBeInTheDocument();
+  expect(screen.getByText(/24,000 output tokens · output alone 0.48 USD/)).toBeInTheDocument();
+  expect(screen.getByText(/8 of 8 strategy versions generated/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText(/Improvement history · 2/));
+  expect(screen.getByText("-372.26 → 272.36")).toBeInTheDocument(); // parent versus child under stress
+  fireEvent.click(screen.getAllByText("Continue Research")[0]!); // the expandable section's summary
+  const form = screen.getByLabelText("Starting parent").closest("div")!; // the continuation form only
+  fireEvent.change(within(form).getByLabelText("Starting parent"), { target: { value: C } });
+  fireEvent.change(within(form).getByLabelText("Effort"), { target: { value: "high" } });
+  expect(within(form).getByText(/48,000 tokens \(thinking included\) · output alone 0.96 USD · server ceiling 8.00 USD/)).toBeInTheDocument();
+  fireEvent.click(within(form).getByRole("button", { name: "Continue Research" }));
+  const dialog = await waitFor(() => {
+    const found = screen.getAllByRole("dialog").find((d) => within(d).queryByLabelText("Password"));
+    if (!found) throw new Error("no reauth dialog yet");
+    return found;
+  });
+  fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "operator-password-1" } });
+  fireEvent.change(within(dialog).getByLabelText("Authenticator code"), { target: { value: "123456" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Prepare" }));
+  await waitFor(() => expect(calls.some((x) => x.method === "POST" && x.url === "/api/v1/research/campaigns/rc-0016/continuation")).toBe(true));
+  const body = calls.find((x) => x.url === "/api/v1/research/campaigns/rc-0016/continuation")!.body as Record<string, unknown>;
+  // exactly the fields of the backend's CampaignContinuation model
+  expect(Object.keys(body).sort()).toEqual(["code", "effort", "max_ai_usd", "max_generated", "max_iterations", "max_variants_per_round", "model", "parent", "password", "retry_on_truncation"]);
+  expect(body).toMatchObject({ parent: C, model: "claude-opus-5-5", effort: "high", max_ai_usd: 8, max_generated: 3, max_iterations: 3, max_variants_per_round: 1 });
+});

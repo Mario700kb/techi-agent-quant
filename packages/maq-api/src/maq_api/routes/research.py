@@ -632,6 +632,37 @@ def campaign_recovery(key: Annotated[str, PathParam(pattern=r"^rc-[0-9]{4,6}$")]
                            lambda db, actor: campaigns.create_recovery(db, actor, key, index), reauth=True)  # fmt: skip
 
 
+class CampaignContinuation(Reauth):
+    """v03.9.6: the operator's choices for a linked continuation (validated again by the campaign rules)."""
+
+    model_config = ConfigDict(extra="forbid")
+    parent: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None  # None: every evaluated version, by merit
+    model: Annotated[str, Field(min_length=3, max_length=64)]
+    effort: Literal["low", "medium", "high", "xhigh"] | None = None
+    max_ai_usd: Annotated[float, Field(gt=0)]
+    max_generated: Annotated[int, Field(ge=1, le=20)]
+    max_iterations: Annotated[int, Field(ge=1, le=5)]
+    max_variants_per_round: Annotated[int, Field(ge=1, le=10)] = 1
+    retry_on_truncation: bool = False
+
+
+@router.post("/research/campaigns/{key}/continuation")
+def campaign_continuation(key: Annotated[str, PathParam(pattern=r"^rc-[0-9]{4,6}$")], body: CampaignContinuation,
+                          request: Request, ctx: Ctx) -> JSONResponse:  # fmt: skip
+    """Prepare (as a draft, reauth) a linked continuation of a finished campaign: improvement only, from a chosen
+    version or by merit, with its own budget, versions and rounds. The earlier campaign is never changed."""
+    from maq_api.research import campaigns
+    from maq_api.services import config_versions as cv
+
+    available, reason = campaigns.generation_status()
+    if not available:
+        return JSONResponse(cv.VersionError(409, "generation_unavailable", reason, "model").body(), 409)
+    index = _ApiStore(ctx.settings.research_store_dir).index()
+    choice = body.model_dump(exclude={"password", "code"})
+    return _campaign_write(ctx, request, body,
+                           lambda db, actor: campaigns.create_continuation(db, actor, key, index, **choice), reauth=True)  # fmt: skip
+
+
 @router.get("/research/exploratory-paper")
 def exploratory_paper_list(db: Db, response: Response) -> Any:
     from maq_api.research import exploratory_paper as xp

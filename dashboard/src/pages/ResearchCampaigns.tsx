@@ -12,7 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ChangeEvent } from "react";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { CampaignActionName, CampaignDefaults, CampaignInput, CampaignModel, CampaignSummary, CampaignTemplate, CampaignsView, LabPreview, ResearchInputs } from "../api/types";
+import type { CampaignActionName, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignSummary, CampaignTemplate, CampaignsView, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { FIELD, errorText, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, EmptyState, KeyValue, Notice, QueryView } from "../components/ui";
@@ -214,6 +214,17 @@ export interface GenerationChoice {
   name: string; instrument: string; timeframe: string; model: string; objective: string; max_generated: number; max_ai_usd: number;
   effort: string | null; max_iterations: number | null; max_backtests: number | null; max_duration_hours: number | null;
   evaluation: Pick<CampaignInput, "development" | "robustness"> | null; retry_on_truncation?: boolean;
+  /** v03.9.6: null = derived (total - rounds, and the reserve split across the rounds) */
+  initial_generated?: number | null; max_variants_per_round?: number | null;
+}
+
+/** v03.9.6: the version allocation the server enforces (the initial generation never uses the improvement reserve). */
+export function allocationOf(choice: GenerationChoice, rounds: number): { initial: number; reserved: number; perRound: number } {
+  const total = choice.max_generated;
+  const initial = choice.initial_generated ?? Math.max(1, total - rounds);
+  const reserved = total - initial;
+  const perRound = choice.max_variants_per_round ?? Math.max(1, rounds > 0 ? Math.floor(reserved / rounds) || 1 : 1);
+  return { initial, reserved, perRound };
 }
 
 /** v03.9.5-rc2: the output-token budget of one call at an effort (registry policy; the earlier fixed 12 000 without it). */
@@ -235,6 +246,10 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
   if (!models.some((m) => m.id === choice.model)) problems.push("no verified research model is selected");
   if (!(choice.max_generated >= 1 && choice.max_generated <= limitsMax.max_generated)) problems.push(`maximum strategy versions: 1..${limitsMax.max_generated}`);
   if (!(choice.max_ai_usd > 0 && choice.max_ai_usd <= limitsMax.max_ai_usd)) problems.push(`maximum AI budget: more than 0 and at most ${limitsMax.max_ai_usd} USD`);
+  const rounds = choice.max_iterations ?? defaults?.limits.max_iterations ?? 0;
+  const alloc = allocationOf(choice, rounds);
+  if (alloc.initial < 1 || alloc.initial > choice.max_generated) problems.push(`initial strategies: 1..${choice.max_generated}`);
+  if (rounds > 0 && alloc.reserved < 1) problems.push("improvement rounds need reserved capacity: maximum versions above the initial strategies");
   const evaluation = choice.evaluation ?? (defaults ? { development: { ...defaults.development, dataset: defaults.development.dataset ?? "" }, robustness: defaults.robustness } : null);
   if (problems.length || !defaults || !evaluation) return { body: null, templates: matching, problems };
   const perVersion = defaults.limits.backtests_per_version;
@@ -243,7 +258,8 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
     generation: { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template),
       ...(choice.retry_on_truncation ? { retry_on_truncation: true } : {}) },
     development: evaluation.development, robustness: evaluation.robustness,
-    limits: { max_generated: choice.max_generated, max_iterations: choice.max_iterations ?? defaults.limits.max_iterations,
+    limits: { max_generated: choice.max_generated, initial_generated: alloc.initial, max_variants_per_round: alloc.perRound,
+      max_iterations: choice.max_iterations ?? defaults.limits.max_iterations,
       max_backtests: choice.max_backtests ?? Math.min(limitsMax.max_backtests, choice.max_generated * perVersion),
       max_duration_hours: choice.max_duration_hours ?? defaults.limits.max_duration_hours, max_ai_usd: choice.max_ai_usd },
     exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null,
@@ -305,6 +321,11 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
         <label className="text-xs text-ink-3 md:col-span-2"><T>Research objective</T>
           <textarea className={FIELD} rows={2} value={choice.objective} onChange={(e) => set({ objective: e.target.value })} />
         </label>
+        <label className="text-xs text-ink-3"><T>Initial strategies</T>
+          <input type="number" min={1} max={choice.max_generated} className={FIELD}
+            value={choice.initial_generated ?? allocationOf(choice, choice.max_iterations ?? view.defaults?.limits.max_iterations ?? 0).initial}
+            onChange={(e) => set({ initial_generated: Number(e.target.value) })} />
+        </label>
         <label className="text-xs text-ink-3"><T>Maximum strategy versions</T>
           <input type="number" min={1} max={view.limits_max.max_generated} className={FIELD} value={choice.max_generated} onChange={(e) => set({ max_generated: Number(e.target.value) })} />
         </label>
@@ -326,6 +347,7 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
             [t("Cost profile"), `${profileName(b.development.cost_profile)} · ${b.development.gating_scenario} + ${b.development.stress_scenarios.join(", ")}`],
             [t("Effort"), choice.effort ?? `${t("model default")} (${model?.default_effort ?? DASH})`],
             [t("Limits"), `${b.limits.max_generated} ${t("versions")} · ${b.limits.max_iterations} ${t("improvement rounds")} · ${b.limits.max_backtests} ${t("backtests")} · ${b.limits.max_duration_hours} h · ${b.limits.max_ai_usd} USD`],
+            [t("Allocation"), `${b.limits.initial_generated ?? b.limits.max_generated} ${t("initial")} · ${b.limits.max_generated - (b.limits.initial_generated ?? b.limits.max_generated)} ${t("reserved for improvement")} · ${b.limits.max_variants_per_round ?? 10} ${t("per round")}`],
             [t("Output limit per call"), `${limit.toLocaleString("en-US")} ${t("tokens (thinking included)")}`],
             [t("Cost preview"), pv ? `${t("Worst case per call")}: ${formatNumber(pv.cost.first_call_worst_case_usd, 4)} USD · ${t("at most {n} calls", { n: String(calls) })} · ${t("hard budget")}: ${b.limits.max_ai_usd} USD` : (pvError ?? t("calculating…"))],
           ]} />
@@ -347,6 +369,7 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
           <label className="flex items-center gap-2 md:col-span-2"><input type="checkbox" checked={Boolean(choice.retry_on_truncation)} onChange={(e) => set({ retry_on_truncation: e.target.checked })} />
             <T>One retry with twice the output limit if an answer is cut off (within the budget)</T></label>
           <label><T>Maximum improvement iterations</T><input type="number" min={0} max={view.limits_max.max_iterations} className={FIELD} value={b?.limits.max_iterations ?? choice.max_iterations ?? 0} onChange={(e) => set({ max_iterations: Number(e.target.value) })} /></label>
+          <label><T>Maximum new variants per improvement round</T><input type="number" min={1} max={10} className={FIELD} value={b?.limits.max_variants_per_round ?? choice.max_variants_per_round ?? 1} onChange={(e) => set({ max_variants_per_round: Number(e.target.value) })} /></label>
           <label><T>Maximum backtests</T><input type="number" min={1} max={view.limits_max.max_backtests} className={FIELD} value={b?.limits.max_backtests ?? choice.max_backtests ?? 1} onChange={(e) => set({ max_backtests: Number(e.target.value) })} /></label>
           <label><T>Maximum duration (hours)</T><input type="number" min={1} max={view.limits_max.max_duration_hours} className={FIELD} value={b?.limits.max_duration_hours ?? choice.max_duration_hours ?? 72} onChange={(e) => set({ max_duration_hours: Number(e.target.value) })} /></label>
           {b && <EvaluationInputs value={choice.evaluation ?? { development: b.development, robustness: b.robustness }} onChange={(v) => set({ evaluation: v })} inputs={inputs} />}
@@ -404,6 +427,57 @@ function ExistingForm({ form, setForm, inputs, preset, limitsMax }: {
   );
 }
 
+/** v03.9.6: a linked continuation of a finished campaign (draft; reauth). The earlier campaign is never changed. */
+function ContinueResearch({ c, ask, name }: { c: CampaignSummary; ask: Ask; name: (v: string) => string }) {
+  const t = useT();
+  const view = useQuery({ queryKey: ["research-campaigns"], queryFn: api.researchCampaigns, staleTime: 60_000 });
+  const models = view.data?.generation.models ?? [];
+  const ceiling = c.budget?.ceiling_usd ?? view.data?.limits_max.max_ai_usd ?? 8;
+  const evaluated = Object.values(c.evaluations).filter((e) => ["pass", "fail"].includes(e.stages.development?.status ?? "")).map((e) => e.strategy_version);
+  const [f, setF] = useState<CampaignContinuationInput>({ parent: null, model: c.generation?.model ?? "", effort: c.generation?.effort ?? null,
+    max_ai_usd: Math.min(ceiling, c.limits.max_ai_usd), max_generated: 3, max_iterations: 3, max_variants_per_round: 1, retry_on_truncation: false });
+  const set = (next: Partial<CampaignContinuationInput>) => setF({ ...f, ...next });
+  const model = models.find((m) => m.id === f.model);
+  const limit = outputLimit(model, f.effort);
+  const floor = model ? (limit * model.output_per_mtok) / 1_000_000 : null;
+  const go = () => ask({
+    title: t("Continue Research"),
+    detail: `${t("A linked draft campaign continues")} ${c.key} (${f.parent ? name(f.parent) : t("parents chosen by merit")}); ${t("the earlier campaign is never changed and its evidence is reused, never re-run. Nothing runs until you start it.")}`,
+    confirmLabel: t("Prepare"), run: (reauth) => researchApi.campaignContinuation(c.key, f, reauth),
+  });
+  return (
+    <div className="grid gap-3 text-xs text-ink-3 md:grid-cols-2">
+      <label><T>Starting parent</T>
+        <select className={FIELD} value={f.parent ?? ""} onChange={(e) => set({ parent: e.target.value || null })}>
+          <option value="">{t("automatic (merit-based)")}</option>
+          {evaluated.map((v) => <option key={v} value={v}>{name(v)}</option>)}
+        </select>
+      </label>
+      <label><T>AI model</T>
+        <select className={FIELD} value={f.model} onChange={(e) => set({ model: e.target.value, effort: null })}>
+          {models.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
+        </select>
+      </label>
+      <label><T>Effort</T>
+        <select className={FIELD} value={f.effort ?? ""} onChange={(e) => set({ effort: e.target.value || null })}>
+          <option value="">{t("model default")}{model?.default_effort ? ` (${model.default_effort})` : ""}</option>
+          {(model?.effort_levels ?? []).map((x) => <option key={x} value={x}>{x}</option>)}
+        </select>
+      </label>
+      <label><T>Additional AI budget (USD)</T><input type="number" min={0.5} max={ceiling} step="0.5" className={FIELD} value={f.max_ai_usd} onChange={(e) => set({ max_ai_usd: Number(e.target.value) })} /></label>
+      <label><T>Maximum new versions</T><input type="number" min={1} max={20} className={FIELD} value={f.max_generated} onChange={(e) => set({ max_generated: Number(e.target.value) })} /></label>
+      <label><T>Maximum improvement iterations</T><input type="number" min={1} max={5} className={FIELD} value={f.max_iterations} onChange={(e) => set({ max_iterations: Number(e.target.value) })} /></label>
+      <label><T>Maximum new variants per improvement round</T><input type="number" min={1} max={10} className={FIELD} value={f.max_variants_per_round} onChange={(e) => set({ max_variants_per_round: Number(e.target.value) })} /></label>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={f.retry_on_truncation} onChange={(e) => set({ retry_on_truncation: e.target.checked })} />
+        <T>One retry with twice the output limit if an answer is cut off (within the budget)</T></label>
+      <p className="md:col-span-2">{`${t("Output limit per call")}: ${limit.toLocaleString("en-US")} ${t("tokens (thinking included)")}`
+        + (floor != null ? ` · ${t("output alone")} ${formatNumber(floor, 2)} USD` : "")
+        + ` · ${t("server ceiling")} ${formatNumber(ceiling, 2)} USD`}</p>
+      <div className="md:col-span-2"><Button tone="primary" onClick={go} disabled={!f.model || f.max_ai_usd <= 0 || f.max_ai_usd > ceiling}><T>Continue Research</T></Button></div>
+    </div>
+  );
+}
+
 function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask }) {
   const t = useT();
   const st = useServerText();
@@ -429,7 +503,15 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
           <KeyValue items={[
             [t("Campaign"), `${c.key} · ${c.name}`], [t("Status"), t(c.status)],
             [t("Current stage"), stage],
-            [t("AI spending"), `${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)} USD`],
+            [t("AI spending"), `${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)} USD`
+              + (c.budget ? ` · ${t("remaining")} ${formatNumber(c.budget.remaining_usd, 4)} USD` : "")],
+            ...(c.budget?.next_call ? [[t("Next AI request"), `${c.budget.next_call.model} · ${c.budget.next_call.effort} · ${c.budget.next_call.output_tokens.toLocaleString("en-US")} ${t("output tokens")}`
+              + (c.budget.next_call.output_usd != null ? ` · ${t("output alone")} ${formatNumber(c.budget.next_call.output_usd, 2)} USD` : "")
+              + (c.budget.next_call.last_reserved_usd != null ? ` · ${t("last reserved worst case")} ${formatNumber(c.budget.next_call.last_reserved_usd, 4)} USD` : "")] as [string, string]] : []),
+            ...(c.allocation && (c.generation || c.allocation.rounds > 0) ? [[t("Allocation"), `${c.allocation.initial} ${t("initial")} · ${c.allocation.reserved_for_improvement} ${t("reserved for improvement")} · ${c.allocation.rounds} ${t("improvement rounds")} · ${c.allocation.per_round} ${t("per round")}`] as [string, string]] : []),
+            ...(c.continuation ? [[t("Continuation of"), `${c.continuation.of} · ${c.continuation.parent ? `${t("starting parent")} ${name(c.continuation.parent)}` : t("parents chosen by merit")}`] as [string, string]] : []),
+            ...(c.continued_by ? [[t("Continued by"), c.continued_by] as [string, string]] : []),
+            ...(c.stop ? [[t("Stopping reason"), `${t(c.stop.reason)} · ${c.stop.detail}`] as [string, string]] : []),
             [t("Planned backtests"), c.progress.planned],
             [t("Progress"), Object.entries(c.progress.by_state).map(([k, v]) => `${t(k)} ${v}`).join(" · ") || DASH],
             [t("Outcome"), view ? `${t(view.result)} · ${t(EVALUATION_LABEL[view.evaluation] ?? view.evaluation)}` : t("not finished")],
@@ -452,6 +534,23 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
               { key: "cost", header: "Cost (USD)", align: "right", cell: (r) => formatNumber(r.cost_usd ?? 0, 4) },
               { key: "error", header: "Reason", wrap: true, cell: (r) => (r.error ? st(r.error) : DASH) },
             ]} />
+          )}
+          {(c.lineage ?? []).length > 0 && (
+            <TechDetails summary={`${t("Improvement history")} · ${(c.lineage ?? []).length} · ${new Set((c.lineage ?? []).map((x) => x.mechanism)).size} ${t("mechanisms")}`}>
+              <DataTable rows={c.lineage ?? []} rowKey={(x) => x.version} dense columns={[
+                { key: "gen", header: "Generation", align: "right", cell: (x) => x.generation },
+                { key: "child", header: "Version", cell: (x) => name(x.version) },
+                { key: "parent", header: "Parent", cell: (x) => (x.parent ? name(x.parent) : DASH) },
+                { key: "base", header: "Base net (parent → child)", align: "right", cell: (x) => `${formatNumber(x.parent_merit?.base_net ?? null, 2)} → ${formatNumber(x.child_merit?.base_net ?? null, 2)}` },
+                { key: "stress", header: "Stress net (parent → child)", align: "right", cell: (x) => `${formatNumber(x.parent_merit?.stress_net ?? null, 2)} → ${formatNumber(x.child_merit?.stress_net ?? null, 2)}` },
+                { key: "improved", header: "Improved", cell: (x) => (x.improved == null ? DASH : <Badge tone={x.improved ? "ok" : "warn"}>{t(x.improved ? "yes" : "no")}</Badge>) },
+                { key: "lineage", header: "Mechanism", cell: (x) => t(x.lineage === "parameter_variant" ? "parameter variant" : x.lineage === "new_mechanism" ? "new mechanism" : DASH) },
+                { key: "exec", header: "Execution", cell: (x) => t(x.execution === "mql5_verified" ? "MQL5 verified" : x.execution === "research_engine_only" ? "research engine only" : DASH) },
+              ]} />
+            </TechDetails>
+          )}
+          {["completed", "stopped_limit"].includes(c.status) && !c.continued_by && c.generation && (
+            <TechDetails summary={t("Continue Research")}><ContinueResearch c={c} ask={ask} name={name} /></TechDetails>
           )}
           {c.recoverable > 0 && (
             <div className="flex items-center gap-3">
