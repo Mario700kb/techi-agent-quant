@@ -1,0 +1,73 @@
+{
+ "format": "techi-release-record/1",
+ "release": "v03.9.6-rc2",
+ "commit": "2bb200627ebc6112fb3a9df5033e4028d4676691",
+ "status": "BUILT, verified and loaded on techi-bot (unsigned, OD-38), NOT deployed",
+ "base": "v03.9.6-rc1 (92ede19, accepted) + the operator-approved campaign budget ceiling change (2bb2006)",
+ "api": {
+  "manifest": {
+   "archive": "techi-api-2bb200627ebc-linux-amd64.tar",
+   "archive_bytes": 106208768,
+   "archive_sha256": "72f347deff0eb161d992dafad8cf3d8315d6e87b050cd2daca34787ccb040fee",
+   "base_images": {
+    "NODE_IMAGE": "node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9",
+    "PYTHON_IMAGE": "python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50",
+    "UV_IMAGE": "ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490"
+   },
+   "branch": "HEAD",
+   "built_at": "2026-12-05T12:14:51Z",
+   "commit": "2bb200627ebc6112fb3a9df5033e4028d4676691",
+   "dirty": false,
+   "format": "techi-release/1",
+   "image": "api",
+   "image_id": "sha256:6ed8b01bd385da2a3bfc4f96492e01c5103d7644a825819a2008e2e566b2a742",
+   "platform": "linux/amd64",
+   "release": "v03.9.6-rc2",
+   "repository": "techi-api",
+   "scan": {
+    "critical": 0,
+    "high": 82,
+    "image_id": "sha256:6ed8b01bd385da2a3bfc4f96492e01c5103d7644a825819a2008e2e566b2a742",
+    "passed": true,
+    "tool": "grype",
+    "version": "Version:             0.121.2"
+   },
+   "tag": "techi-api:2bb200627ebc",
+   "tools": {
+    "buildx": "github.com/docker/buildx v0.35.0-desktop.2 b554ce1decd8b509893b1e7c6227eabfb923d094",
+    "docker": "29.6.2"
+   },
+   "user": "10001:10001"
+  }
+ },
+ "research_images": {
+  "worker": {
+   "loaded_id_techi_bot": "sha256:3a9f31cbb5bd73b1cd4aead50382578e7cec7d549b4a113040407df44ed88ce2",
+   "archive_sha256": "0bfbc6a5bf080b5574b7154122a3f7e8510a45ddcfb4827eea780cd9a7f4e7b6",
+   "scan": "0 Critical, 82 High"
+  },
+  "sandbox": {
+   "unchanged": "sha256:b0a0c9e1e55337bca2a0460295986d9f62839f9cdc304d31399c4c877eb10e1d"
+  }
+ },
+ "budget_change": {
+  "decision": "operator 2026-12-05: CAMPAIGN_MAX_AI_USD 8 -> 25 USD; per-call ceiling stays 8 USD; never a default",
+  "authoritative_source": "maq_api.research.campaigns.CAMPAIGN_MAX_AI_USD (HARD_LIMITS max_ai_usd): campaign validation (api and worker), GET /research/campaigns limits_max and campaign budget.ceiling_usd (dashboard)",
+  "per_call": "factory.campaign.ABSOLUTE_MAX_USD 8.00 unchanged: ai_step caps each child at min(campaign budget left, 8.00); reservations under the parent lock",
+  "defaults": "new campaign 5 USD; a continuation starts from its parent's configured budget; the operator sets and authorizes every budget (reauth)"
+ },
+ "verification": "api and worker images: ceiling 25.0, limits_max 25.0, per-call 8.0, identical campaigns.py (b0f58efc3bdfaef8)",
+ "tests": "targeted: research factory integration, campaigns, api contract, research lab 70 passed (new: 25.01 refused, a 20 USD campaign call reserves at most 8 USD, limits_max 25); dashboard 343 passed",
+ "unchanged": "gates, benchmark, per-call reservations, evidence, trial accounting, firewall, MQL5 parity, locks, sandbox, schema",
+ "deployment_plan": {
+  "approval": "explicit operator approval naming api sha256:6ed8b01bd385da2a3bfc4f96492e01c5103d7644a825819a2008e2e566b2a742 and worker sha256:3a9f31cbb5bd73b1cd4aead50382578e7cec7d549b4a113040407df44ed88ce2",
+  "steps": [
+   "preflight: no running campaign, ai_pending empty",
+   "worker env TECHI_RESEARCH_WORKER_IMAGE e6bd0cbf -> 3a9f31cb (copy .pre-v0396-rc2) + compose up",
+   "cd /opt/techi && sudo -n /opt/techi/deploy/bin/techi-deploy apply --label v0396-rc2 --api-image sha256:6ed8b01bd385da2a3bfc4f96492e01c5103d7644a825819a2008e2e566b2a742 --execute (verified backup first)",
+   "verify ceiling 25 / per-call 8 and same release in both containers, locks, N unchanged; techi-deploy observe --minutes 5"
+  ],
+  "rollback": "api techi-deploy apply --label v0396-rc2-rollback --api-image sha256:137e26d31f0c73b68de62cf2a0ab71017e2be46ec0c2b32abc84bfe640c58f2c --execute; worker env .pre-v0396-rc2 (e6bd0cbf) + compose up"
+ },
+ "first_acceptance_campaign": "after deployment: Continue Research on rc-0016 from C69-01 (operator, dashboard)"
+}

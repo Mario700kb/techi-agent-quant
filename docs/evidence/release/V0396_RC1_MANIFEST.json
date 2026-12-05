@@ -2,7 +2,7 @@
  "format": "techi-release-record/1",
  "release": "v03.9.6-rc1",
  "commit": "92ede19d65b66c778f2d6d8c77a464d45490a37c",
- "status": "BUILT, verified and loaded on techi-bot (unsigned, OD-38), NOT deployed",
+ "status": "SUPERSEDED by v03.9.6-rc2 (budget ceiling change): never deploy these digests",
  "api": {
   "manifest": {
    "archive": "techi-api-92ede19d65b6-linux-amd64.tar",
