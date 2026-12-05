@@ -15,7 +15,7 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 |---|---|---|
 | Production | API **v03.9.6-rc2** (2026-12-05 12:40 UTC): `2bb2006` / api `6ed8b01b`, worker `3a9f31cb` (same revision), sandbox `b0a0c9e1`, schema 0021; research continuation (allocation, Continue Research, multi-generation improvement, deterministic stopping); campaign AI ceiling 25 USD, per call 8 USD; N_raw 339, N_sel 53; rollback api `137e26d3`, worker `e6bd0cbf` ([record](evidence/deploy/V0396_RC2_DEPLOYMENT.json)) | §6t–§6za |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | none (feature freeze) | — |
+| Candidate | **v03.9.7-rc1** (built 2026-12-05, NOT deployed): `25ce5b1` / api `78672d63`, worker `6ec8b15d`, sandbox candidate `7a27f51b`; research evolution corrections D1-D5 ([record](evidence/release/V0397_RC1_MANIFEST.json)) | §6zb |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1334,3 +1334,26 @@ Images (rc2): api `6ed8b01b…` and worker `3a9f31cb…`; the sandbox is unchang
 - the promotion UI;
 - the D3 gateway fix, which is a separate gateway release (§6);
 - any change to the AI-signal PAPER sizing.
+
+## 6zb. Release candidate v03.9.7-rc1: research evolution corrections D1-D5 (built 2026-12-05; NOT deployed: [release](evidence/release/V0397_RC1_MANIFEST.json), [benchmark v2 comparison](evidence/release/V0397_RC1_BENCHMARK_V2_COMPARISON.json))
+
+Operator-approved corrections after the rc-0016 / rc-0017 / rc-0018 review:
+- D1: an evolutionary parent needs the development stage's G5 sample (100) in every development run
+  (`qualification.min_trades`, one constant); learning eligibility (30) stays separate. C78-02 (71 trades) can no
+  longer become a parent.
+- D2: the lineage elite (best eligible version across the campaign and every campaign it continues) is preserved,
+  replaced only by a version better on stress net AND random-median excess, carried into continuations, and given one
+  bounded extra attempt; inferior variants are never parents. Stop rules, budgets and limits unchanged.
+- D3: a mechanism is the entry trigger + exit style; contextual filters and sides are variants; no novelty bonus.
+- D4: improvement rounds receive a firewall-checked lineage memory (permitted D fields; across continuations,
+  including manual ones); ancestors' lessons come first.
+- D5: `techi-random-benchmark/2` (session- and risk-matched) is recorded as a non-gating diagnostic beside v1.
+  Offline comparison on the recorded D evidence of C69-01, C74-01, C78-01, C78-02 (all reproduced exactly): no
+  candidate exceeds the matched v2 p95; only the bracketed variant (the strategy's own exits) is exceeded, in sample.
+  G2 stays v1.
+
+Images (linux/amd64, loaded on techi-bot, `release.py verify` rc 0, 0 Critical): api
+`sha256:78672d6347613455fa333191f95600fb03f8757edd544052c5ee24f289cd56c1`, worker
+`sha256:6ec8b15d31058979d796c56cabc763ed298d6dd1f57150d7ba98adf6e7df9a0c`, sandbox candidate
+`sha256:7a27f51bbf5fd94925eab98b58ac6f8923835758ae9a7951c6d4ead814ad9d59` (needed only for v2 in new evidence).
+Tests: backend 1192 passed; dashboard 344 passed. Rollback: api `6ed8b01b`, worker `3a9f31cb`, sandbox `b0a0c9e1`.

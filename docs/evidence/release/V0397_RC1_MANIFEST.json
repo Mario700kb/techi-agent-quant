@@ -1,0 +1,74 @@
+{
+ "format": "techi-release-record/1",
+ "release": "v03.9.7-rc1",
+ "commit": "25ce5b1934fbf25932265fba191f1bb545113567",
+ "status": "BUILT, VERIFIED AND LOADED ON techi-bot 2026-12-05; NOT DEPLOYED (awaits explicit operator approval naming the digests)",
+ "base": "v03.9.6-rc2 (production) + the operator-approved research evolution corrections D1-D5",
+ "api": {
+  "manifest": {
+   "archive": "techi-api-25ce5b1934fb-linux-amd64.tar",
+   "archive_bytes": 106239488,
+   "archive_sha256": "0cd482e9943b7d302816745cb347c1085d4bb362766f81e65601cc4eb5f9bf58",
+   "base_images": {
+    "NODE_IMAGE": "node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9",
+    "PYTHON_IMAGE": "python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50",
+    "UV_IMAGE": "ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490"
+   },
+   "branch": "HEAD",
+   "built_at": "2026-12-05T22:15:09Z",
+   "commit": "25ce5b1934fbf25932265fba191f1bb545113567",
+   "dirty": false,
+   "format": "techi-release/1",
+   "image": "api",
+   "image_id": "sha256:78672d6347613455fa333191f95600fb03f8757edd544052c5ee24f289cd56c1",
+   "platform": "linux/amd64",
+   "release": "v03.9.7-rc1",
+   "repository": "techi-api",
+   "scan": {
+    "critical": 0,
+    "high": 82,
+    "image_id": "sha256:78672d6347613455fa333191f95600fb03f8757edd544052c5ee24f289cd56c1",
+    "passed": true,
+    "tool": "grype",
+    "version": "Version:             0.121.2"
+   },
+   "tag": "techi-api:25ce5b1934fb",
+   "tools": {
+    "buildx": "github.com/docker/buildx v0.35.0-desktop.2 b554ce1decd8b509893b1e7c6227eabfb923d094",
+    "docker": "29.6.2"
+   },
+   "user": "10001:10001"
+  }
+ },
+ "research_images": {
+  "worker": {
+   "image_id": "sha256:6ec8b15d31058979d796c56cabc763ed298d6dd1f57150d7ba98adf6e7df9a0c",
+   "archive": "techi-research-worker-25ce5b1-linux-amd64.tar",
+   "archive_sha256": "0c7ce21a1b13ff60d3b2e6fbc22fbb3b2cdef17fd7194f6bf1e04ea6b497626f",
+   "scan": "0 Critical, 82 High"
+  },
+  "sandbox_candidate": {
+   "image_id": "sha256:7a27f51bbf5fd94925eab98b58ac6f8923835758ae9a7951c6d4ead814ad9d59",
+   "archive": "techi-research-engine-25ce5b1-linux-amd64.tar",
+   "archive_sha256": "3bed278c3486b2749da027163ce8ab6a0d0abe4f4e50ea5f4d45969eeb3f85e7",
+   "scan": "0 Critical, 82 High",
+   "note": "needed only for benchmark v2 in NEW evidence (the runner executes in the sandbox); changes the engine identity of new evidence (engine_sha256 e04d1413...); job specs and evidence reuse are unaffected. Operator decision: deploy it, or keep sandbox b0a0c9e1 (then v2 exists only as the recorded offline comparison)"
+  }
+ },
+ "verification": "api, worker and sandbox images: identical campaigns.py (ea909c8a8bf582bb), ceiling 25.0, per-call 8.0, G5 100 = parent sample, techi-evolution/1, ELITE_RETRIES 1, benchmark_v2 forbidden by the firewall, locks True/False/False; worker and sandbox engine techi-random-benchmark/2 (e04d1413bac761f4); release.py verify rc 0",
+ "tests": "backend research + factory + api contract + server messages: 1192 passed, 36 skipped; new tests/test_research_evolution.py 12 (C78-02 never a parent below G5, inferior child never displaces the elite, bounded elite retry, contextual filter never a new mechanism, manual continuation keeps ancestor learning, reuse never inflates N_sel/N_raw, v2 deterministic / risk-matched / session-matched / gap-safe / no lookahead, v1 G2 unchanged); dashboard 344 passed; mypy strict and ruff clean on the changed modules",
+ "unchanged": "gates and thresholds (G5 100, p95, DSR 0.95), benchmark v1, trial accounting, firewall rules (only forbidden keys added), MQL5 parity, strategy grammar, budgets (25 USD campaign, 8 USD per call), locks, schema 0021",
+ "benchmark_v2_comparison": "docs/evidence/release/V0397_RC1_BENCHMARK_V2_COMPARISON.json",
+ "deployment_plan": {
+  "approval": "explicit operator approval naming api sha256:78672d6347613455fa333191f95600fb03f8757edd544052c5ee24f289cd56c1 and worker sha256:6ec8b15d31058979d796c56cabc763ed298d6dd1f57150d7ba98adf6e7df9a0c (and, if chosen, sandbox sha256:7a27f51bbf5fd94925eab98b58ac6f8923835758ae9a7951c6d4ead814ad9d59)",
+  "steps": [
+   "preflight: no running campaign, ai_pending empty, disk",
+   "verified backup (techi-backup.service + techi-backupctl verify) before any container change",
+   "worker: /etc/techi/research-worker.env TECHI_RESEARCH_WORKER_IMAGE 3a9f31cb -> 6ec8b15d (copy .pre-v0397-rc1) + compose up",
+   "optional sandbox: TECHI_RESEARCH_ENGINE_IMAGE b0a0c9e1 -> 7a27f51b and the launcher's approved image (/etc/techi/research-launcher.json)",
+   "api: sudo -n /opt/techi/deploy/bin/techi-deploy apply --label v0397-rc1 --api-image sha256:78672d6347613455fa333191f95600fb03f8757edd544052c5ee24f289cd56c1 --execute",
+   "verify identical code in api and worker, constants, locks, counters; techi-deploy observe --minutes 5"
+  ],
+  "rollback": "api: techi-deploy apply --label v0397-rc1-rollback --api-image sha256:6ed8b01bd385da2a3bfc4f96492e01c5103d7644a825819a2008e2e566b2a742 --execute; worker: env .pre-v0397-rc1 (3a9f31cbb5bd73b1cd4aead50382578e7cec7d549b4a113040407df44ed88ce2) + compose up; sandbox (if changed): b0a0c9e1e55337bca2a0460295986d9f62839f9cdc304d31399c4c877eb10e1d in the env and the launcher config"
+ }
+}

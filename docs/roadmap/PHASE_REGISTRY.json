@@ -63,7 +63,15 @@
       "api_image": "137e26d3",
       "worker_image": "e6bd0cbf"
     },
-    "note": "updated 2026-12-04 (finalization); history of earlier references: docs/RELEASE_STATUS.md and docs/evidence/deploy/"
+    "note": "updated 2026-12-04 (finalization); history of earlier references: docs/RELEASE_STATUS.md and docs/evidence/deploy/",
+    "candidate": {
+      "release": "v03.9.7-rc1",
+      "commit": "25ce5b1",
+      "api_image": "78672d63",
+      "research_worker_image": "6ec8b15d",
+      "research_sandbox_candidate": "7a27f51b",
+      "status": "built, not deployed"
+    }
   },
   "locks": {
     "BROKER_WRITES_LOCKED": true,

@@ -28,6 +28,8 @@ Closed:
 - FEATURE FREEZE and FINALIZATION MODE are recorded.
 - v03.9.6-rc2 research continuation deployed 2026-12-05 12:40 UTC (campaign AI ceiling 25 USD, per call 8 USD). Next:
   the operator's Continue Research on rc-0016 from C69-01 (dashboard).
+- v03.9.7-rc1 research evolution corrections D1-D5 built and verified 2026-12-05 (api `78672d63`, worker `6ec8b15d`,
+  sandbox candidate `7a27f51b`); NOT deployed: awaits explicit operator approval naming the digests and the sandbox decision.
 - v03.9.5-rc2 adaptive AI output budget deployed 2026-12-05 10:53 UTC (Fable xhigh 64 000 output tokens; full-cost check
   before any paid call; opt-in single retry after a cut-off).
 - v03.9.5-rc1 research intelligence deployed 2026-12-05 10:06 UTC (operator-approved freeze exception): merit

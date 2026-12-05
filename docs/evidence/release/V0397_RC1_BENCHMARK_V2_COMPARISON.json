@@ -1,0 +1,328 @@
+{
+ "format": "techi-benchmark-comparison/1",
+ "release": "v03.9.7-rc1",
+ "commit": "25ce5b1",
+ "method": "offline re-run of the recorded development jobs (identical job specs, dataset 1a6e3a55, window 2024-01-05..2025-09-25, class D, before the protected boundary) in the v03.9.7-rc1 research-engine image sha256:7a27f51bbf5fd94925eab98b58ac6f8923835758ae9a7951c6d4ead814ad9d59 on techi-bot: --network none, read-only, no database, no evidence written, no job submitted, no trial counted",
+ "reproduction": "every run reproduced its recorded trades, net and v1 nets_sha256 exactly",
+ "runs": [
+  {
+   "label": "C69-01 base",
+   "reproduced": true,
+   "trades": 327,
+   "net": 573.18,
+   "v1": {
+    "median": 257.89,
+    "p95": 1080.5,
+    "g2_pass": false,
+    "nets_sha256": "d7107ed932ce060a94b56ecbd58cdcaa71c5a8904355288e81f4639cf7d3db21"
+   },
+   "v2": {
+    "risk_matched": {
+     "median": 520.33,
+     "nets_sha256": "fcc51ba8c26f5149df51f8930c2dd5f24c16c9c7e5cec4e81c99a8a859d70097",
+     "p95": 1392.92,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "independent_side_hold": {
+     "median": 505.87,
+     "nets_sha256": "aca99bf39f0cdf8e1ccec3c4ab7eb5626cdecd6d2ccc6d4be86781da3cbfd914",
+     "p95": 1297.89,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "bracketed": {
+     "median": 107.930357,
+     "nets_sha256": "61531fcb6a91bb72e076b55989e425fdbd21fb514c0c93d0efeb780a2f7a5449",
+     "p95": 661.485714,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "eligible_entry_bars": 28261,
+    "window_bars": 40785,
+    "skipped_trades": 0
+   }
+  },
+  {
+   "label": "C69-01 combined_stress",
+   "reproduced": true,
+   "trades": 327,
+   "net": 272.36,
+   "v1": {
+    "median": 59.561,
+    "p95": 829.74,
+    "g2_pass": false,
+    "nets_sha256": "4ab14c6845aa08f336eb2d5e142009927a8e8f35f03128c22e1a43c701da7157"
+   },
+   "v2": {
+    "risk_matched": {
+     "median": 237.077,
+     "nets_sha256": "b890682dd5953bf9fa09988c57679d4ef950d9ea3c1458db0ccf850aa53f7de9",
+     "p95": 1046.116,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "independent_side_hold": {
+     "median": 282.915,
+     "nets_sha256": "067de9d3660f778a7bc5810dcd37a8890b6f1bfe3ae099e137364ef1dfb00394",
+     "p95": 1134.734,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "bracketed": {
+     "median": -189.335714,
+     "nets_sha256": "7ad55262027caddd43ecef8b2818927f79a7ced2bc1a2443b559a2873e95aa18",
+     "p95": 356.290143,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "eligible_entry_bars": 28261,
+    "window_bars": 40785,
+    "skipped_trades": 0
+   }
+  },
+  {
+   "label": "C74-01 base",
+   "reproduced": true,
+   "trades": 126,
+   "net": 625.14,
+   "v1": {
+    "median": 229.66,
+    "p95": 694.25,
+    "g2_pass": false,
+    "nets_sha256": "870d23d09f72055ddc492094b93a43dab6a0f15e4fea79b24a64e291f92fdf3b"
+   },
+   "v2": {
+    "risk_matched": {
+     "median": 364.77,
+     "nets_sha256": "2bc6926cdd6c7e89ea674de1772a2a3236eca64615f681ead8b17ec9802b6c5d",
+     "p95": 877.17,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "independent_side_hold": {
+     "median": 294.655,
+     "nets_sha256": "ec811020446e443abc80b020e66da4c5485f952eca40f27f4e41c0dc9139519a",
+     "p95": 856.67,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "bracketed": {
+     "median": 127.811429,
+     "nets_sha256": "de46628d8352ceb4ec08ee4198af70c2a89069370949090bf2df09058ce6a7d6",
+     "p95": 530.697857,
+     "skipped_trades": 0,
+     "strategy_above_p95": true
+    },
+    "eligible_entry_bars": 19638,
+    "window_bars": 40785,
+    "skipped_trades": 0
+   }
+  },
+  {
+   "label": "C74-01 combined_stress",
+   "reproduced": true,
+   "trades": 124,
+   "net": 401.49,
+   "v1": {
+    "median": 108.863,
+    "p95": 627.796,
+    "g2_pass": false,
+    "nets_sha256": "88db22941ab9d00288370c772019c06fd21c7648eeb696cb74c0563af1eaa87e"
+   },
+   "v2": {
+    "risk_matched": {
+     "median": 230.768,
+     "nets_sha256": "2cc7ee35fcac639e134db0275e13ab84b869b38deeb42ec881f242edb06bdff8",
+     "p95": 744.736,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "independent_side_hold": {
+     "median": 197.702,
+     "nets_sha256": "88c0ab58afb6440c740be2642ed532dbad90adae431da77c7de4cbbc1f7082e6",
+     "p95": 735.28,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "bracketed": {
+     "median": 0.5895,
+     "nets_sha256": "00042b28d06aeac76787f5cc51ed15ff0972567255cb12b4b4037167fe1058d5",
+     "p95": 407.230857,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "eligible_entry_bars": 19638,
+    "window_bars": 40785,
+    "skipped_trades": 0
+   }
+  },
+  {
+   "label": "C78-01 base",
+   "reproduced": true,
+   "trades": 101,
+   "net": 543.52,
+   "v1": {
+    "median": 94.34,
+    "p95": 755.96,
+    "g2_pass": false,
+    "nets_sha256": "6ce3d8dd3c0f51ea5f3590c15fce9259c39f03cd7da9a99761c9d487093bf860"
+   },
+   "v2": {
+    "risk_matched": {
+     "median": 276.32,
+     "nets_sha256": "d328d7a4447bf35f774417c6bd9a90d28e8a519487818bd9305a085c798e0e06",
+     "p95": 760.69,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "independent_side_hold": {
+     "median": 287.11,
+     "nets_sha256": "76e54b4c6662a8a0f3bdddac17f1ff414b8b22e22e3f92e761cf892832626a17",
+     "p95": 820.03,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "bracketed": {
+     "median": 64.283929,
+     "nets_sha256": "b438d7216757a2c85a350197ed6edcc89f8ff4ad1465a38ab6d5a66c4d790a4b",
+     "p95": 385.684286,
+     "skipped_trades": 0,
+     "strategy_above_p95": true
+    },
+    "eligible_entry_bars": 17060,
+    "window_bars": 40785,
+    "skipped_trades": 0
+   }
+  },
+  {
+   "label": "C78-01 combined_stress",
+   "reproduced": true,
+   "trades": 100,
+   "net": 341.44,
+   "v1": {
+    "median": 26.966,
+    "p95": 626.198,
+    "g2_pass": false,
+    "nets_sha256": "86e4afeebc70b5aa7211d861a6f3fc8d9cd94394fcbc99d3fdb0a73b33defd6b"
+   },
+   "v2": {
+    "risk_matched": {
+     "median": 172.862,
+     "nets_sha256": "2129aa8491a85bd39f0f240fbba91507036e95b35fe206ba61a15b8af2018617",
+     "p95": 594.31,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "independent_side_hold": {
+     "median": 158.492,
+     "nets_sha256": "31a7b9e349662843f7d070312e12ab2e0b9bf42705cc528327710259790f3fe0",
+     "p95": 674.416,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "bracketed": {
+     "median": -20.023857,
+     "nets_sha256": "dd65d89bcbc5892bf6159522d72af650180dbcd23d9418191e43138d59227432",
+     "p95": 294.111429,
+     "skipped_trades": 0,
+     "strategy_above_p95": true
+    },
+    "eligible_entry_bars": 17060,
+    "window_bars": 40785,
+    "skipped_trades": 0
+   }
+  },
+  {
+   "label": "C78-02 base",
+   "reproduced": true,
+   "trades": 71,
+   "net": 444.15,
+   "v1": {
+    "median": 106.895,
+    "p95": 577.75,
+    "g2_pass": false,
+    "nets_sha256": "26c4c2e48e35ea7e7fb998dda44a68fd0ae50373c642deeb2ac1a7e9f5ae01f2"
+   },
+   "v2": {
+    "risk_matched": {
+     "median": 176.86,
+     "nets_sha256": "3675918c363d37be2923a97ee27491c2ae2398010dcdceba05a2b1132dc6158c",
+     "p95": 465.09,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "independent_side_hold": {
+     "median": 151.325,
+     "nets_sha256": "8e7802a7977a027f74cd3e7e9506e71e0b9f50251947820026a105991fd69c37",
+     "p95": 503.83,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "bracketed": {
+     "median": 48.816429,
+     "nets_sha256": "d6a97ac4450b4041efbda6f38233ffab725bf7b77fd5553285a1dd20899d3143",
+     "p95": 313.801429,
+     "skipped_trades": 0,
+     "strategy_above_p95": true
+    },
+    "eligible_entry_bars": 11683,
+    "window_bars": 40785,
+    "skipped_trades": 0
+   }
+  },
+  {
+   "label": "C78-02 combined_stress",
+   "reproduced": true,
+   "trades": 71,
+   "net": 341.33,
+   "v1": {
+    "median": 60.204,
+    "p95": 528.582,
+    "g2_pass": false,
+    "nets_sha256": "f96e8480148906faa038e67a0976da69c67a29c178013d363797242f0955b5ff"
+   },
+   "v2": {
+    "risk_matched": {
+     "median": 100.5,
+     "nets_sha256": "fb88652ad4e0a0031720c29536e871653ce52e10a71bdb7934e8896f2ddb8651",
+     "p95": 393.188,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "independent_side_hold": {
+     "median": 86.714,
+     "nets_sha256": "7512a5ba208c8aabc10f2e0845f5e90c325ed5a7b175f3526262e57e0cb48b4c",
+     "p95": 423.266,
+     "skipped_trades": 0,
+     "strategy_above_p95": false
+    },
+    "bracketed": {
+     "median": -6.109143,
+     "nets_sha256": "add10dd8e7f7867ea5ae3d662d13ba249deaa9e735b5383e1aaf960f2738b6ea",
+     "p95": 250.882,
+     "skipped_trades": 0,
+     "strategy_above_p95": true
+    },
+    "eligible_entry_bars": 11683,
+    "window_bars": 40785,
+    "skipped_trades": 0
+   }
+  }
+ ],
+ "findings": [
+  "no candidate exceeds the risk- and session-matched v2 p95 (base or stress): G2 v1 was not the cause of the failures",
+  "the matched null's median is higher than v1's for every run (e.g. C69-01 base 520 vs 258): inside the strategies' permitted windows most of the net is the 2024-2025 long drift",
+  "with the strategy's own stop/target bracket the random p95 falls well below v1 (e.g. C74-01 base 531 vs 694); C74-01 base, C78-01 base/stress and C78-02 base/stress exceed it: entry timing adds something over random entries with the same exits, IN SAMPLE, after 63 selection units; diagnostic only, never a qualification",
+  "drawing side and holding time independently changes p95 by under 10 % (direction/holding dependence is small)"
+ ],
+ "limitations": [
+  "diagnostic only: G2 reads techi-random-benchmark/1; the percentile (p95) is unchanged",
+  "the strategy's own path-dependent rules (cooldown, trades per day, daily loss stop, once-per-leg) are not replayed: they depend on the strategy's own trades, not on exogenous time",
+  "volumes are risk-sized on the starting balance (the strategy compounds its balance); margin is not re-checked",
+  "random trades are independent and may overlap (the strategy holds at most one position)",
+  "swap is not charged (as v1); exits without a bracket leave at a later bar open (as v1)",
+  "the eligible-entry mask is computed on the job's window from the decision bar's information only"
+ ],
+ "authority": "G2 and every qualification decision use techi-random-benchmark/1; v2 is non-gating, never generator-facing, and no historical evidence, qualification result or trial count was changed"
+}
