@@ -25,6 +25,9 @@ Closed:
 - v03.9.4-rc3 campaign creation hotfix deployed (23:40 UTC).
 
 Remaining operator actions:
+0. **Approve and deploy v03.9.4-rc4** (api `b9afbb5f` + worker `5e080c3d`, RELEASE_STATUS §6w): until then every
+   AI-generation campaign completes at once as generation unavailable (stale worker gate). rc-0010 spent nothing and
+   cannot be recovered; create a new campaign after the deployment.
 1. **Register the three B3 hypotheses**: run `docs/phase-3/b3/registration/register_b3_hypotheses.console.js` in the
    signed-in dashboard (procedures §1). It uses the existing route, checks sha256 and expects h-0001..h-0003. Claude
    then verifies read-only.
