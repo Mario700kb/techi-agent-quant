@@ -41,7 +41,8 @@ from maq_api.db.models import (
 )
 from maq_api.factory import candidates as cands
 from maq_api.factory import evidence, generator, lifecycle
-from maq_api.factory.spec import load
+from maq_api.factory.spec import FORMAT as FORMAT_V1
+from maq_api.factory.spec import FORMAT_V2, load
 
 INHERITED = "evidence_inherited"
 CATEGORIES: dict[str, tuple[str, str, tuple[str, ...]]] = {
@@ -120,13 +121,18 @@ def register_candidate(
     assert template is not None
     tpl = load(template.spec).model_dump(mode="json", exclude_none=True)
     mine = spec.model_dump(mode="json", exclude_none=True)
-    drift = [k for k in cands.TEMPLATE_KEYS if mine.get(k) != tpl.get(k)]
+    # v03.9.5 (techi-generator/6): the campaign's frozen research catalog replaces the parity allow-list, and a
+    # candidate that uses a higher-timeframe indicator or a time window is techi-strategy/2 (a strict superset)
+    catalog = generator.catalog_of(camp.preregistration)
+    upgraded = catalog is not None and mine.get("format") == FORMAT_V2 and tpl.get("format") == FORMAT_V1
+    drift = [k for k in cands.TEMPLATE_KEYS if mine.get(k) != tpl.get(k) and not (upgraded and k == "format")]
     if drift:
         problems.append(f"frozen sections differ from the campaign template: {drift}")
-    parity = camp.preregistration["parity_indicators"]
+    parity = catalog if catalog is not None else camp.preregistration["parity_indicators"]
+    word = "research-catalog" if catalog is not None else "parity-verified"
     for name, ind in mine["indicators"].items():
         if parity.get(name) != {**{"source": "close", "exclude_current": False}, **ind}:
-            problems.append(f"indicator {name} is not a parity-verified definition")
+            problems.append(f"indicator {name} is not a {word} definition")
     if cands.rule_fingerprint(spec) != cand.rule_fingerprint:
         problems.append("the rule fingerprint differs from the recorded one")
     if (

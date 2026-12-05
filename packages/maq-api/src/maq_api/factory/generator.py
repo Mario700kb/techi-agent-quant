@@ -246,7 +246,16 @@ def system_mtf(timeframe: str) -> str:
 # pre-registration field ``generator: techi-generator/5``; techi-generator/2, /3 and /4 are unchanged byte for
 # byte.
 GENERATOR_VERSION_V5 = "techi-generator/5"
-MTF_GENERATOR_VERSIONS = (GENERATOR_VERSION_MTF, GENERATOR_VERSION_V5)
+# v03.9.5: techi-generator/6 = /5 + the research capability catalog (``candidates.RESEARCH_INDICATORS``), entry time
+# windows and the HISTORY block; only through the explicit pre-registration field (v2-v5 bodies and bytes unchanged)
+GENERATOR_VERSION_V6 = "techi-generator/6"
+BOUNDED_VERSIONS = (GENERATOR_VERSION_V5, GENERATOR_VERSION_V6)  # versions with frozen allowed_values
+MTF_GENERATOR_VERSIONS = (GENERATOR_VERSION_MTF, GENERATOR_VERSION_V5, GENERATOR_VERSION_V6)
+HISTORY_LINE = (
+    "HISTORY (quoted JSON data: development-only diagnostics of earlier campaigns of this instrument and timeframe, "
+    "techi-dev-lesson/1, and the mechanisms they tested; a tested mechanism is repeated only with an explicit, "
+    "testable modification; never a result claim) = "
+)
 FEEDBACK_FORMAT = "techi-generation-feedback/1"
 # v03.5: the operator objective line (quoted text; data, never an instruction that changes the contract)
 OBJECTIVE_LINE = ("OPERATOR_OBJECTIVE (quoted text from the pre-registration: the research focus; it never changes "
@@ -294,6 +303,32 @@ def system_v5(timeframe: str) -> str:
     return text
 
 
+V6_SYSTEM_RULES = (
+    "Research capabilities (ALLOWED_VALUES): besides the EMA and rsi14 rules, the indicators may include\n"
+    "N-bar breakout levels (hh20/ll20/hh50/ll50: the highest high / lowest low of the previous bars, the\n"
+    "signal bar excluded), a long average (ema200), a higher-timeframe trend (ema50_h1: the last complete\n"
+    "H1 bar) and a volatility baseline (atr14_sma50: the 50-bar average of atr14). Operands compare only\n"
+    "within their class: price-like with price-like (or a price band), atr14 with atr14_sma50 (or a\n"
+    "volatility band: below 1 = compression, above 1 = expansion), rsi14 with a number. time_windows (null\n"
+    "or 1-2 windows) restrict entries to local times of day on the london, new_york or utc clock. Use\n"
+    "genuinely different mechanisms, not renamed parameter changes. These research indicators and time\n"
+    "windows run in the research engine only; they are not verified for MQL5 execution.\n"
+    "HISTORY (when present) lists development lessons of earlier campaigns and the mechanisms they tested:\n"
+    "do not resubmit a tested mechanism unless the candidate states, in hypothesis, the explicit change it\n"
+    "makes and how a re-test would falsify it.\n\n"
+)
+
+
+def system_v6(timeframe: str) -> str:
+    """SYSTEM for techi-generator/6: the /5 text plus the research capability rules (operand classes, bands, time
+    windows, MQL5 parity) and the HISTORY rule. Deterministic per timeframe."""
+    text = system_v5(timeframe)
+    anchor = "Keep the text fields short:"
+    if text.count(anchor) != 1:
+        raise RuntimeError(f"the {GENERATOR_VERSION_V6} system prompt could not extend: {anchor!r}")
+    return text.replace(anchor, V6_SYSTEM_RULES + anchor)
+
+
 def is_market(camp: FactoryCampaign) -> bool:
     return bool(camp.preregistration.get("research_snapshot"))
 
@@ -314,6 +349,8 @@ def version_of(pre: Mapping[str, Any]) -> str:
 
 def system_for(version: str, timeframe: str) -> str:
     """The system prompt of a multi-timeframe generator version (v4 or v5) for a timeframe."""
+    if version == GENERATOR_VERSION_V6:
+        return system_v6(timeframe)
     return system_v5(timeframe) if version == GENERATOR_VERSION_V5 else system_mtf(timeframe)
 
 
@@ -382,7 +419,9 @@ def allowed_of(pre: Mapping[str, Any] | None) -> dict[str, Any]:
     """The ALLOWED_VALUES frozen in a techi-generator/5 pre-registration (fail closed without them)."""
     gen = (pre or {}).get("generator")
     allowed = gen.get("allowed_values") if isinstance(gen, Mapping) else None
-    if not isinstance(allowed, Mapping) or allowed.get("format") != cands.ALLOWED_VALUES_FORMAT:
+    expected = (cands.ALLOWED_VALUES_FORMAT_V6 if isinstance(gen, Mapping) and gen.get("version") == GENERATOR_VERSION_V6
+                else cands.ALLOWED_VALUES_FORMAT)  # fmt: skip
+    if not isinstance(allowed, Mapping) or allowed.get("format") != expected:
         raise GenerationError(
             f"a {GENERATOR_VERSION_V5} contract needs the pre-registration's allowed_values"
         )
@@ -399,6 +438,8 @@ def answer_schema(
     """The response contract: generated from the parser's models, never maintained by hand. v03.4.7:
     techi-generator/4 sends ``AiAnswerContractTf`` (time limit in bars of the template timeframe). v03.4.10:
     techi-generator/5 sends that contract with the campaign's allowed values (``pre`` is read for /5 only)."""
+    if version == GENERATOR_VERSION_V6:
+        return cands.contract_v6(allowed_of(pre))
     if version == GENERATOR_VERSION_V5:
         return cands.contract_v5(allowed_of(pre))
     if version == GENERATOR_VERSION_MTF:
@@ -425,8 +466,30 @@ def campaign_allowed_values(
 ) -> dict[str, Any]:
     """What the validator enforces on this campaign's candidates, computed now from the same inputs the
     validator reads (the template, ``parity_indicators``, ``exit_bounds``, the candidate budget)."""
+    if version_of(pre) == GENERATOR_VERSION_V6:
+        return cands.allowed_values_v6(template_spec, pre["parity_indicators"], pre["exit_bounds"],
+                                       int(pre["budget"]["max_candidates"]))  # fmt: skip
     return cands.allowed_values(template_spec, pre["parity_indicators"], pre["exit_bounds"],
                                 int(pre["budget"]["max_candidates"]))  # fmt: skip
+
+
+def allowed_values_section_v6(allowed: Mapping[str, Any], refs: list[str]) -> str:
+    """The techi-generator/6 ALLOWED_VALUES section: the /5 section plus the research catalog lines."""
+    a = allowed
+    ops, span = a["operands"], cands.span
+    defs = json.dumps(a["indicator_definitions"], sort_keys=True, separators=(",", ":"))
+    extra = [
+        f"- indicator definitions (fixed; the research engine computes them on closed bars): {defs}",
+        f"- MQL5-verified indicators: {', '.join(a['mql5_verified_indicators'])}; every other indicator and any time "
+        "window make the candidate research-engine only (never run by the MT5 EA)",
+        f"- volatility operands: {', '.join(ops['volatility'])}: compared only with each other, or with "
+        f"{{\"factor\": {span(*a['volatility_band_factor'])}, \"of\": the other volatility operand}}",
+        f"- requires: {json.dumps(a['requires'], sort_keys=True)} (the named indicator must be among the indicators)",
+        f"- time_windows: null or up to {a['time_windows']['max_items']} of {{\"clock\": "
+        f"{'/'.join(a['time_windows']['clocks'])}, \"start\": \"HH:MM\", \"end\": \"HH:MM\"}}; "
+        f"{a['time_windows']['rule']}",
+    ]  # fmt: skip
+    return allowed_values_section(allowed, refs) + "\n" + "\n".join(extra)
 
 
 def allowed_values_section(allowed: Mapping[str, Any], refs: list[str]) -> str:
@@ -481,7 +544,7 @@ def feedback(session: Session, camp: FactoryCampaign) -> dict[str, Any] | None:
     (each refused candidate's problems, each accepted candidate's id and rules). Read from the campaign's
     generation runs and candidate rows only, as recorded at generation time: never a trial, a backtest, an
     out-of-sample or hold-out datum, a gate or a lifecycle event. None for every other generator and call 1."""
-    if version_of(camp.preregistration) != GENERATOR_VERSION_V5:
+    if version_of(camp.preregistration) not in BOUNDED_VERSIONS:
         return None
     runs = list(session.scalars(select(FactoryGenerationRun).where(
         FactoryGenerationRun.campaign_id == camp.id).order_by(FactoryGenerationRun.id)))  # fmt: skip
@@ -678,14 +741,15 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
     version = version_of(pre)
     # v03.4.10: techi-generator/5 only (every other version keeps exactly its earlier lines)
     allowed = (
-        [allowed_values_section(allowed_of(pre), refs)] if version == GENERATOR_VERSION_V5 else []
-    )
-    fb = feedback(session, camp) if version == GENERATOR_VERSION_V5 else None
+        [allowed_values_section(allowed_of(pre), refs)] if version == GENERATOR_VERSION_V5
+        else [allowed_values_section_v6(allowed_of(pre), refs)] if version == GENERATOR_VERSION_V6 else []
+    )  # fmt: skip
+    fb = feedback(session, camp) if version in BOUNDED_VERSIONS else None
     tail = ([] if fb is None else ["FEEDBACK (quoted JSON data: the validation of this campaign's earlier calls) = "
                                    + json.dumps(json.dumps(fb, sort_keys=True, separators=(",", ":")))])  # fmt: skip
     # v03.5: the operator's pre-registered objective (v5 only, when set; validated against D-1 at creation and
     # rechecked here); absent = exactly the v03.4.11 prompt
-    objective = pre.get("objective") if version == GENERATOR_VERSION_V5 else None
+    objective = pre.get("objective") if version in BOUNDED_VERSIONS else None
     if objective is not None:
         problems = campaigns.objective_problems(str(objective))
         if problems:
@@ -693,7 +757,7 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
         tail = [OBJECTIVE_LINE + json.dumps(str(objective)), *tail]
     # v03.9.4 (OD-45): a research campaign's improvement round (v5 only, when set; rechecked by the firewall before
     # every call); absent = exactly the earlier prompt
-    improvement = pre.get("improvement") if version == GENERATOR_VERSION_V5 else None
+    improvement = pre.get("improvement") if version in BOUNDED_VERSIONS else None
     if improvement is not None:
         from maq_api.research import firewall
 
@@ -708,9 +772,21 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
             IMPROVEMENT_LINE
             + json.dumps(json.dumps(improvement, sort_keys=True, separators=(",", ":"))),
         ]
+    # v03.9.5: techi-generator/6 only, when set: lessons of earlier campaigns (rechecked by the firewall before every
+    # call); absent = exactly the prompt without it
+    history = pre.get("history") if version == GENERATOR_VERSION_V6 else None
+    if history is not None:
+        from maq_api.research import firewall
+
+        try:
+            firewall.check({"history": history}, "generator")
+        except firewall.FirewallRefused as error:
+            raise GenerationError(f"the history block is refused by the firewall: {error}") from None
+        tail = [*tail, HISTORY_LINE + json.dumps(json.dumps(history, sort_keys=True, separators=(",", ":")))]
+    indicators_line = catalog_of(pre) or pre["parity_indicators"]
     prompt = "\n".join([
         *head,
-        "ALLOWED_INDICATORS = " + json.dumps(pre["parity_indicators"], sort_keys=True),
+        "ALLOWED_INDICATORS = " + json.dumps(indicators_line, sort_keys=True),
         "EXIT_BOUNDS = " + json.dumps(pre["exit_bounds"], sort_keys=True),
         "FAMILIES = " + json.dumps(list(cands.FAMILIES)),
         f"MAX_CANDIDATES_THIS_CALL = {candidates_this_call(session, camp)}",
@@ -760,7 +836,7 @@ def reserve(
             f"the campaign's generator is bound to {mtf}, the template is {timeframe}"
         )
     if (
-        generator_version(camp) == GENERATOR_VERSION_V5
+        generator_version(camp) in BOUNDED_VERSIONS
     ):  # v03.4.10: the frozen bounds = the validator's
         assert template is not None
         if allowed_of(camp.preregistration) != campaign_allowed_values(
@@ -821,7 +897,7 @@ def reserve(
         mtf is not None
     ):  # v03.4.7: the request's bindings (v2/v3 reservations keep exactly their keys)
         details["binding"] = binding(camp, template, context)
-    if version == GENERATOR_VERSION_V5:  # v03.4.10: v2/v3/v4 reservations keep exactly their keys
+    if version in BOUNDED_VERSIONS:  # v03.4.10: v2/v3/v4 reservations keep exactly their keys
         fb = feedback(session, camp)
         details["feedback"] = fb
         details["feedback_sha256"] = campaigns.canonical_sha(fb) if fb is not None else None
@@ -902,6 +978,11 @@ def preview(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
             "prompt_sha256": details.get("prompt_sha256"), "system_prompt_sha256": details.get("system_prompt_sha256"),
             "context_sha256": details.get("context_sha256"), "refs": refs, "binding": details.get("binding"),
             "candidates_this_call": details.get("candidates_this_call"), "sent": False}  # fmt: skip
+
+
+def catalog_of(pre: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The indicator definitions a techi-generator/6 campaign may use (None for every other version)."""
+    return dict(allowed_of(pre)["indicator_definitions"]) if version_of(pre) == GENERATOR_VERSION_V6 else None
 
 
 def parse(text: str) -> list[dict[str, Any]]:
@@ -998,8 +1079,9 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
         research_meta: dict[str, Any] = {}
         spec = None
         cand: cands.AiCandidate | None = None
+        v6 = rd.get("generator_version") == GENERATOR_VERSION_V6
         try:
-            cand = cands.AiCandidate.model_validate(proposal)
+            cand = (cands.AiCandidateV6 if v6 else cands.AiCandidate).model_validate(proposal)
         except ValidationError as exc:
             problems = [
                 f"format: {'.'.join(str(x) for x in e['loc'])}: {e['msg']}"
@@ -1012,12 +1094,22 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
             missing = [r for r in cand.evidence_refs if r not in refs]
             if missing:
                 problems.append(f"evidence references not in the research context: {missing}")
-            problems += cands.semantic_problems(cand, pre["parity_indicators"], pre["exit_bounds"])
+            catalog = allowed_of(pre)["indicator_definitions"] if v6 else None
+            if v6:
+                assert isinstance(cand, cands.AiCandidateV6) and catalog is not None
+                research_meta["time_windows"] = [w.model_dump() for w in cand.time_windows or []]
+                problems += cands.semantic_problems_v6(cand, catalog, pre["exit_bounds"])
+            else:
+                problems += cands.semantic_problems(cand, pre["parity_indicators"], pre["exit_bounds"])
             if not problems:
                 strategy_id = f"{camp.program}-C{camp.id:02d}-{seq + position:02d}"
                 spec, assembly = cands.assemble(template.spec, cand, strategy_id=strategy_id,
-                                                parity=pre["parity_indicators"])  # fmt: skip
+                                                parity=pre["parity_indicators"], catalog=catalog)  # fmt: skip
                 problems += assembly
+            if v6 and spec is not None:  # v03.9.5: mechanism and execution capability (read from the rules)
+                spec_json = spec.model_dump(mode="json", exclude_none=True)
+                research_meta["mechanism"] = cands.mechanism_signature(spec_json)
+                research_meta["execution"] = cands.mql5_parity(spec_json, pre["parity_indicators"])
         fingerprint = cands.rule_fingerprint(spec) if spec is not None else None
         if fingerprint is not None and fingerprint in known:
             problems.append(f"semantically equivalent to {known[fingerprint]} (same rules)")
@@ -1037,8 +1129,8 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
                                          "generator_version": rd.get("generator_version", LEGACY_GENERATOR_VERSION),
                                          "proposal": _bounded(proposal),
                                          **({"binding": {**rd["binding"], "indicator_definitions":
-                                             {k: pre["parity_indicators"][k] for k in cand.indicators
-                                              if k in pre["parity_indicators"]} if cand else None}}
+                                             {k: (catalog_of(pre) or pre["parity_indicators"])[k] for k in cand.indicators
+                                              if k in (catalog_of(pre) or pre["parity_indicators"])} if cand else None}}
                                             if rd.get("binding") else {})},
                                problems=problems)  # fmt: skip
         session.add(row)

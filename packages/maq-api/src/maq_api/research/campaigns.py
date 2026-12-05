@@ -40,7 +40,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Protocol
@@ -662,7 +662,7 @@ def _metrics(row: ResearchEvidence, diag: Mapping[str, Any] | None) -> dict[str,
     return {"evidence": row.evidence_id, "trades": row.trades, "net": row.net, "profit_factor": m.get("profit_factor"),
             "expectancy": m.get("expectancy"), "max_drawdown": m.get("max_drawdown"),
             "expectancy_r": ((diag or {}).get("diagnostics") or {}).get("r", {}).get("mean"),
-            "benchmark_p95": bench.get("p95"), "g2_pass": bench.get("g2_pass"),
+            "benchmark_p95": bench.get("p95"), "benchmark_median": bench.get("median"), "g2_pass": bench.get("g2_pass"),
             "gates": qualification.gates(_record(row))}  # fmt: skip
 
 
@@ -967,7 +967,7 @@ def create_recovery(
 
 # ---------------------------------------------------------------------------- generation and improvement
 def generation_status() -> tuple[bool, str]:
-    """AI generation and improvement run only through the factory generator (``factory.generator``, techi-generator/5)
+    """AI generation and improvement run only through the factory generator (``factory.generator``, techi-generator/6)
     in child factory campaigns, and only where paid generation is released (``PAID_GENERATION_FROM_UI``, a reviewed
     code constant) and every paid-call gate holds (server ceiling, panel switch, enabled account, priced model)."""
     from maq_api.factory import research_lab
@@ -977,13 +977,13 @@ def generation_status() -> tuple[bool, str]:
             False,
             "paid AI generation is not released (factory.research_lab.PAID_GENERATION_FROM_UI = False)",
         )
-    return True, "the factory generator (techi-generator/5) through child factory campaigns"
+    return True, "the factory generator (techi-generator/6) through child factory campaigns"
 
 
-def learning_context(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any],
-                     version: str) -> dict[str, Any]:  # fmt: skip
-    """What a generator may see: development-screen lessons and diagnostics summaries (D, generator-visible spans
-    only), checked by the generator firewall. Robustness (reserved D) and anything else never enters."""
+def _lessons_of(session: Session, evaluations: Mapping[str, Any], version: str
+                ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], int]:  # fmt: skip
+    """One evaluated version's development diagnostics, its development lessons (techi-dev-lesson/1 under
+    ``dev_lessons.POLICY``), the eligibility of each run and its technical-failure count. D, generator-visible only."""
     from maq_api.research import dev_lessons
 
     dev = (evaluations.get(version) or {}).get("stages", {}).get("development", {})
@@ -1022,19 +1022,189 @@ def learning_context(session: Session, content: Mapping[str, Any], evaluations: 
         development += dev_lessons.build(
             record, diag["diagnostics"], random_median_net=median, stress=pair
         )
-    context = {
+    return items, development, eligibility, len(dev.get("technical") or [])
+
+
+#: v03.9.5: the order in which lessons of OTHER versions fill an improvement or history block (edge first)
+LESSON_PRIORITY: Final = ("negative_execution_adjusted_gross", "random_entry_comparison", "cost_sensitivity",
+                          "negative_after_commission", "entry_diagnostics", "session_performance",
+                          "stop_take_profit", "exit_diagnostics", "month_performance")  # fmt: skip
+MAX_BLOCK_LESSONS: Final = 30  # the Improvement / History model limit
+
+
+def _round_robin(groups: Sequence[Sequence[dict[str, Any]]], limit: int, per_group: int,
+                 taken: set[str]) -> list[dict[str, Any]]:  # fmt: skip
+    """Up to ``limit`` lessons, at most ``per_group`` from each group, alternating between groups (so every evaluated
+    version contributes), each group in ``LESSON_PRIORITY`` order; never a lesson id twice."""
+    rank = {k: i for i, k in enumerate(LESSON_PRIORITY)}
+    queues = [sorted(g, key=lambda x: (rank.get(str(x.get("kind")), len(rank)), str(x.get("lesson_id"))))
+              for g in groups]  # fmt: skip
+    out: list[dict[str, Any]] = []
+    used = [0] * len(queues)
+    progress = True
+    while progress and len(out) < limit:
+        progress = False
+        for i, q in enumerate(queues):
+            while q and used[i] < per_group:
+                lesson = q.pop(0)
+                if str(lesson.get("lesson_id")) in taken:
+                    continue
+                taken.add(str(lesson.get("lesson_id")))
+                out.append(lesson)
+                used[i] += 1
+                progress = True
+                break
+            if len(out) >= limit:
+                break
+    return out
+
+
+def learning_context(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any],
+                     version: str, siblings: Sequence[str] = ()) -> dict[str, Any]:  # fmt: skip
+    """What a generator may see: development-screen lessons and diagnostics summaries (D, generator-visible spans
+    only), checked by the generator firewall. Robustness (reserved D) and anything else never enters. v03.9.5: the
+    lessons of the other evaluated versions of the campaign (``siblings``, best first) follow the parent's own, up to
+    the block limit, each with its exact provenance."""
+    from maq_api.research import dev_lessons
+
+    items, development, eligibility, technical = _lessons_of(session, evaluations, version)
+    own = dev_lessons.project(development)[:MAX_BLOCK_LESSONS]
+    taken = {str(x["lesson_id"]) for x in own}
+    groups = [dev_lessons.project(_lessons_of(session, evaluations, v)[1]) for v in siblings if v != version]
+    others = _round_robin(groups, MAX_BLOCK_LESSONS - len(own), 4, taken) if groups else []
+    combined = [*own, *others]
+    context: dict[str, Any] = {
         "strategy_version": version,
         "spec": executable_spec(_spec_of(session, version)),
         "development": items,
         # techi-dev-lesson/1: development-only diagnostics of eligible D evidence (POLICY), allowlisted fields
-        "development_lessons": dev_lessons.project(development),
+        "development_lessons": combined,
         "development_policy": dev_lessons.POLICY_SHA256,
         "eligibility": eligibility,
         # technical failures produced no evidence: never a lesson, never shown to a generator (counted only)
-        "technical_failures_excluded": len(dev.get("technical") or []),
+        "technical_failures_excluded": technical,
     }
+    if siblings:  # v03.9.5: which versions contributed (absent for a parent-only context: the earlier keys)
+        context["lesson_sources"] = sorted({str(x["provenance"]["strategy_version"]) for x in combined})
     firewall.check(context, "generator")
     return context
+
+
+#: v03.9.5 merit-based improvement selection (replaces the version-id order); deterministic, recorded per round
+IMPROVEMENT_SELECTION: Final = {
+    "format": "techi-improvement-selection/1",
+    "eligible": "development screen pass or fail and every development run succeeded with evidence (technical "
+                "failures are never improved)",
+    "order": ["sample sufficient: every development run has at least the development-lesson policy's min_trades",
+              "mechanism not yet improved in this campaign (diversity)",
+              "stress-run net above the matched random median, as a share of the random p95 - median spread",
+              "stress-run net", "stress-run max drawdown (lower first)", "version id (ascending, the tie-break)"],
+}  # fmt: skip
+
+
+def improvement_order(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any]
+                      ) -> list[dict[str, Any]]:  # fmt: skip
+    """The campaign's evaluated versions that may be improved, best first (``IMPROVEMENT_SELECTION``). Reads the
+    recorded evaluation runs only (the same metrics the ranking uses); never a gate change, never a new ranking."""
+    from maq_api.factory import candidates as cands
+    from maq_api.research import dev_lessons
+
+    def mechanism(v: str) -> str | None:
+        spec = _spec_of(session, v)
+        return str(cands.mechanism_signature(spec)["signature"]) if spec else None
+
+    improved = {mechanism(str(it["source"])) for it in content.get("iterations") or []
+                if it.get("source") and not it.get("skipped")}  # fmt: skip
+    rows = []
+    for version in sorted(evaluations):
+        dev = evaluations[version].get("stages", {}).get("development") or {}
+        runs = list(dev.get("runs") or [])
+        if dev.get("status") not in ("pass", "fail") or not runs or any(
+                r.get("job_state") != "succeeded" or not r.get("evidence") for r in runs):  # fmt: skip
+            continue
+        ref = next((r for r in runs if r.get("role") == "stress"), runs[0])
+        net, median, p95 = ref.get("net"), ref.get("benchmark_median"), ref.get("benchmark_p95")
+        excess = None
+        if net is not None and median is not None:
+            spread = float(p95) - float(median) if p95 is not None and float(p95) > float(median) else None
+            excess = round((float(net) - float(median)) / spread if spread else float(net) - float(median), 6)
+        mech = mechanism(version)
+        rows.append({"version": version, "sufficient": min(int(r.get("trades") or 0) for r in runs)
+                     >= int(dev_lessons.POLICY["min_trades"]), "new_mechanism": mech not in improved,
+                     "mechanism": mech, "random_median_excess": excess, "stress_net": net,
+                     "max_drawdown": ref.get("max_drawdown")})  # fmt: skip
+    rows.sort(key=lambda r: (not r["sufficient"], not r["new_mechanism"],
+                             -(r["random_median_excess"] if r["random_median_excess"] is not None else -1e18),
+                             -(float(r["stress_net"]) if r["stress_net"] is not None else -1e18),
+                             float(r["max_drawdown"]) if r["max_drawdown"] is not None else 1e18,
+                             r["version"]))  # fmt: skip
+    for i, r in enumerate(rows, 1):
+        r["rank"] = i
+    return rows
+
+
+#: v03.9.5 cross-campaign learning for an initial generation (techi-history/1)
+HISTORY_LESSONS: Final = 20
+HISTORY_MECHANISMS: Final = 30
+HISTORY_PER_VERSION: Final = 3
+
+
+def history_block(session: Session, key: str, template_id: str) -> dict[str, Any] | None:
+    """Development lessons of EARLIER research campaigns relevant to a new generation: same instrument and timeframe
+    as the template, every evaluated version contributing (newest campaign first, failure categories in
+    ``LESSON_PRIORITY`` order), plus the mechanisms they tested with lesson-level observations (never a gate or a
+    verdict; a mechanism is never blacklisted). Computed from the persisted evidence under the CURRENT lesson policy;
+    firewall-checked; None when nothing relevant exists."""
+    from maq_api.factory import candidates as cands
+    from maq_api.research import dev_lessons
+
+    template = _spec_of(session, template_id) or {}
+    instrument, timeframe = template.get("instrument"), template.get("timeframe")
+    found: dict[str, tuple[str, dict[str, Any], list[dict[str, Any]]]] = {}
+    for d in sorted(cv.documents(session, KIND), key=lambda x: str(x["key"]), reverse=True):
+        if d["key"] == key:
+            continue
+        evals = (cv.get_version(session, KIND, d["key"], d["latest_version"]).content.get("outcome") or {}).get(
+            "evaluations") or {}  # fmt: skip
+        for version in sorted(evals):
+            spec = _spec_of(session, version)
+            if version in found or not spec or spec.get("instrument") != instrument or spec.get("timeframe") != timeframe:
+                continue
+            projected = dev_lessons.project(_lessons_of(session, evals, version)[1])
+            if projected:
+                found[version] = (str(d["key"]), spec, projected)
+    if not found:
+        return None
+    mechanisms: dict[str, dict[str, Any]] = {}
+    for _camp, spec, items in found.values():
+        m = cands.mechanism_signature(spec)
+        agg = mechanisms.setdefault(m["signature"], {"signature": m["signature"], "mechanism": m["key"],
+                                                     "tags": m["tags"], "families": [], "versions": 0,
+                                                     "above_random_median": 0, "survives_stress": 0,
+                                                     "positive_execution_adjusted_gross": 0, "lesson_ids": []})  # fmt: skip
+        agg["versions"] += 1
+        if spec.get("type") and spec["type"] not in agg["families"]:
+            agg["families"].append(spec["type"])
+        kinds = {str(x["kind"]): x for x in items}
+        agg["above_random_median"] += int(bool((kinds.get("random_entry_comparison") or {}).get("metrics", {}).get(
+            "above_random_median")))  # fmt: skip
+        agg["survives_stress"] += int(bool((kinds.get("cost_sensitivity") or {}).get("metrics", {}).get(
+            "survives_stress")))  # fmt: skip
+        agg["positive_execution_adjusted_gross"] += int("negative_execution_adjusted_gross" not in kinds
+                                                        and "negative_expectancy_before_costs" not in kinds)  # fmt: skip
+        agg["lesson_ids"] = sorted({*agg["lesson_ids"], *(str(x["lesson_id"]) for x in items)})[:10]
+    picked = _round_robin([items for (_c, _s, items) in found.values()], HISTORY_LESSONS, HISTORY_PER_VERSION, set())
+    block = {"format": "techi-history/1", "lessons": picked, "lesson_ids": [str(x["lesson_id"]) for x in picked],
+             "tested_mechanisms": sorted(mechanisms.values(), key=lambda m: (-m["versions"], m["signature"]))[
+                 :HISTORY_MECHANISMS],
+             "policy_sha256": dev_lessons.POLICY_SHA256,
+             "retrieval": {"instrument": instrument, "timeframe": timeframe,
+                           "campaigns": sorted({c for (c, _s, _i) in found.values()}), "versions": len(found),
+                           "rule": "same instrument and timeframe; every evaluated version contributes up to "
+                                   f"{HISTORY_PER_VERSION} lessons, newest campaign first, failure categories by "
+                                   "priority; development evidence only (techi-dev-lesson/1 policy)"}}  # fmt: skip
+    firewall.check(block, "generator")
+    return block
 
 
 #: the executable fields of a strategy specification a generator may see: never free text (description, notes,
@@ -1176,7 +1346,14 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                 math.ceil(total / len(templates)), total - n * math.ceil(total / len(templates)), 10
             )
             if share > 0:
-                content.setdefault("ai", []).append(_ai_request(key, "generate", tpl, share, now))
+                request = _ai_request(key, "generate", tpl, share, now)
+                try:  # v03.9.5: lessons of earlier campaigns of this instrument and timeframe (fail closed: none)
+                    history = history_block(session, key, tpl)
+                except firewall.FirewallRefused:
+                    history = None
+                if history is not None:
+                    request["history"] = history
+                content.setdefault("ai", []).append(request)
         changed = True
     # 2. strategies staged for the worker
     for v in strategies(content):
@@ -1244,13 +1421,16 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
             and ai_spent(session, key) < float(limits["max_ai_usd"])
         ):
             done = {i["source"] for i in content.get("iterations") or []}
-            for version_id in sorted(evaluations):
-                if version_id in done or evaluations[version_id]["stages"].get(
-                    "development", {}
-                ).get("status") not in ("pass", "fail"):
+            # v03.9.5: merit order (IMPROVEMENT_SELECTION), not the version-id order; technically invalid excluded
+            order = improvement_order(session, content, evaluations)
+            ranked = [r["version"] for r in order]
+            for merit in order:
+                version_id = merit["version"]
+                if version_id in done:
                     continue
                 try:
-                    context = learning_context(session, content, evaluations, version_id)
+                    context = learning_context(session, content, evaluations, version_id,
+                                               siblings=[v for v in ranked if v != version_id])  # fmt: skip
                 except (
                     firewall.FirewallRefused
                 ) as error:  # fail closed: nothing is sent, the campaign goes on
@@ -1266,7 +1446,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                             "at": _iso(now),
                             "source": version_id,
                             "skipped": True,
-                            "result": "no eligible development lesson (techi-dev-learning-policy/1): not improved",
+                            "result": "no eligible development lesson (techi-dev-learning-policy/2): not improved",
                         }
                     )
                     changed = True
@@ -1297,7 +1477,10 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                                           "lesson_ids": used[:30], "policy_sha256": context["development_policy"]}  # fmt: skip
                 content.setdefault("ai", []).append(request)
                 content.setdefault("iterations", []).append({"at": _iso(now), "source": version_id,
-                                                             "request": request["id"], "lessons": used})  # fmt: skip
+                                                             "request": request["id"], "lessons": used,
+                                                             "lesson_sources": context.get("lesson_sources", []),
+                                                             "selection": {"policy": IMPROVEMENT_SELECTION["format"],
+                                                                           **merit}})  # fmt: skip
                 changed = True
                 break  # one improvement attempt per tick
             pending = any(
@@ -1390,8 +1573,7 @@ def _more_work(
     if not ok or not (content.get("generation") or {}).get("templates"):
         return False
     done = {i["source"] for i in content.get("iterations") or []}
-    eligible = [v for v, e in evaluations.items() if v not in done
-                and e["stages"].get("development", {}).get("status") in ("pass", "fail")]  # fmt: skip
+    eligible = [r["version"] for r in improvement_order(session, content, evaluations) if r["version"] not in done]
     return bool(eligible) and _iterations_used(content) < int(limits["max_iterations"]) \
         and len(content.get("generated") or []) < int(limits["max_generated"]) \
         and ai_spent(session, key) < float(limits["max_ai_usd"])  # fmt: skip
@@ -1494,8 +1676,13 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                     if override else None)  # fmt: skip
                 pre = research_lab.compose(s, form)
                 pre["parent_campaign"] = key
+                # v03.9.5: research campaigns generate with techi-generator/6 (the research capability catalog and
+                # the HISTORY block); the laboratory keeps /5
+                pre["generator"] = fgen.GENERATOR_VERSION_V6
                 if req.get("improvement"):
                     pre["improvement"] = req["improvement"]
+                if req.get("history"):
+                    pre["history"] = req["history"]
                 with s.begin_nested():
                     fc.create(
                         s,
@@ -1561,11 +1748,13 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
         hyp_key = None
         lessons_used = list((req.get("improvement") or {}).get("lesson_ids") or [])
         if req["kind"] == "improve" and versions:
-            lesson = next((x for x in req["improvement"]["lessons"] if x.get("hypothesis")), None)
+            lesson = next((x for x in req["improvement"]["lessons"] if x.get("hypothesis")
+                           and x["provenance"].get("strategy_version") in (None, req.get("source"))), None)
             if lesson is not None:
                 h = lesson["hypothesis"]
-                refs = sorted(
-                    {str(x["provenance"]["evidence_id"]) for x in req["improvement"]["lessons"]}
+                refs = sorted(  # v03.9.5: the hypothesis applies to the parent: only its own evidence is cited
+                    {str(x["provenance"]["evidence_id"]) for x in req["improvement"]["lessons"]
+                     if x["provenance"].get("strategy_version") in (None, req.get("source"))}
                 )
                 hyp_key = _hypothesis(s, _owner(s, key),
                                       {"title": f"Improvement round: {h['title']}"[:120],
@@ -1574,12 +1763,17 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
                                       str(req["source"]), refs)  # fmt: skip
         known = {g["version"] for g in content.get("generated") or []}
         share = req["cost_usd"] / max(len(versions), 1)
+        seen = _known_mechanisms(s, content)
         for v in versions:
             if v not in known and v not in content["strategies"]:
                 entry: dict[str, Any] = {"version": v, "parent": req.get("source"), "hypothesis": hyp_key,
                                          "cost_usd": round(share, 6), "factory_campaign": child}  # fmt: skip
                 if lessons_used:
                     entry["lessons"] = lessons_used
+                lineage = _mechanism_lineage(s, v, seen)
+                if lineage is not None:  # v03.9.5: new mechanism or parameter variant; MQL5 parity or research only
+                    entry.update(lineage)
+                    seen.add(str(lineage["mechanism"]["signature"]))
                 content.setdefault("generated", []).append(entry)
         req.update(status="done", versions=versions, refused_candidates=len(refused))
         for it in content.get("iterations") or []:
@@ -1590,6 +1784,37 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
     _write(s, _owner(s, key), key, content, f"AI request {request_id} {req['status']}", version)
     return {"key": key, "request": request_id, "status": req["status"], "versions": req.get("versions", []),
             "cost_usd": req["cost_usd"], "error": req.get("error")}  # fmt: skip
+
+
+def _known_mechanisms(session: Session, content: Mapping[str, Any]) -> set[str]:
+    """The mechanism signatures this campaign already holds (its strategies, its generated versions and the
+    mechanisms its history block listed as tested)."""
+    from maq_api.factory import candidates as cands
+
+    out: set[str] = set()
+    versions = list(content.get("strategies") or []) + [g["version"] for g in content.get("generated") or []]
+    for v in versions:
+        spec = _spec_of(session, str(v))
+        if spec:
+            out.add(str(cands.mechanism_signature(spec)["signature"]))
+    for r in content.get("ai") or []:
+        out |= {str(m["signature"]) for m in (r.get("history") or {}).get("tested_mechanisms") or []}
+    return out
+
+
+def _mechanism_lineage(session: Session, version: str, seen: set[str]) -> dict[str, Any] | None:
+    """A registered version's executable mechanism (read from its rules), whether it is new for the campaign or a
+    parameter variant of one it already holds, and its execution capability (MQL5-verified or research only)."""
+    from maq_api.factory import campaign as fc
+    from maq_api.factory import candidates as cands
+
+    spec = _spec_of(session, version)
+    if not spec:
+        return None
+    mech = cands.mechanism_signature(spec)
+    return {"mechanism": {"signature": mech["signature"], "key": mech["key"]},
+            "lineage": "parameter_variant" if mech["signature"] in seen else "new_mechanism",
+            "execution": cands.mql5_parity(spec, fc.PARITY_INDICATORS)["capability"]}  # fmt: skip
 
 
 def paid_completion(database: Any, settings: Any, campaign_name: str) -> Callable[[str, str], Any]:

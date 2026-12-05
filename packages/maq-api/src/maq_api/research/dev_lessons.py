@@ -19,7 +19,8 @@ Eligibility (every rule, fail closed; ``eligibility``):
 3. at least ``min_trades`` trades;
 4. technical failures have no evidence and therefore never produce a lesson.
 
-Content is ALLOWLISTED (``KINDS``, ``METRIC_KEYS``): expectancy before and after costs, cost sensitivity (the
+Content is ALLOWLISTED (``KINDS``, ``METRIC_KEYS``): the execution-adjusted gross (policy 2: the modeled spread and
+slippage are inside the fill prices) and the commission-adjusted net, cost sensitivity (the
 campaign's mandatory stress run of the same strategy, dataset and window), entry and exit diagnostics, session and
 calendar-month performance, stop-loss / take-profit behaviour and the comparison with random entries of the same trade
 structure (the random strategies' MEDIAN only: no percentile, no gate threshold, no pass/fail). Every lesson carries
@@ -42,7 +43,8 @@ from maq_api.research import spans
 FORMAT: Final = "techi-dev-lesson/1"
 TIER: Final = "D"  # development diagnostic: improvement loop only; never G, never a reclassified X
 POLICY: Final[dict[str, Any]] = {
-    "format": "techi-dev-learning-policy/1",
+    # v03.9.5: policy 2 corrects the cost semantics (policy 1 called an execution-adjusted gross "before costs")
+    "format": "techi-dev-learning-policy/2",
     "spans": ["xauusd-factory-is"],
     "authorization": "authorized_dev",
     "engineering": "PASS",
@@ -52,11 +54,18 @@ POLICY: Final[dict[str, Any]] = {
     "never": ["validation (V), reused OOS (C) and hold-out (H) data", "reserved D spans (robustness)", "synthetic data",
               "technical failures", "gate verdicts", "benchmark percentiles or thresholds", "DSR", "trial counts",
               "a qualification or promotion claim"],
+    "cost_semantics": "gross = execution-adjusted P&L: the modeled spread and slippage are inside the fill prices; "
+                      "net = gross - commission + swap (commission-adjusted)",
 }  # fmt: skip
 POLICY_SHA256: Final = hashlib.sha256(json.dumps(POLICY, sort_keys=True).encode()).hexdigest()
+#: policy 2 kinds: an execution-adjusted gross (spread and slippage already paid) at or below zero, and a positive
+#: execution-adjusted gross that the commission (and swap) turn negative
+EXECUTION_ADJUSTED_KINDS: Final = ("negative_execution_adjusted_gross", "negative_after_commission")
+#: policy 1 kinds: never produced again; kept readable for recorded improvement blocks (never rewritten)
+LEGACY_KINDS: Final = ("negative_expectancy_before_costs", "negative_expectancy_after_costs")
 KINDS: Final = (
-    "negative_expectancy_before_costs",
-    "negative_expectancy_after_costs",
+    *EXECUTION_ADJUSTED_KINDS,
+    *LEGACY_KINDS,
     "cost_sensitivity",
     "entry_diagnostics",
     "exit_diagnostics",
@@ -161,17 +170,21 @@ def build(record: Mapping[str, Any], diag: Mapping[str, Any], *, random_median_n
         out.append(lesson)
 
     gross, net = float(s["gross"]), float(s["net"])
+    # policy 2: the gross already pays the modeled spread and slippage (they are in the fill prices); only the
+    # commission and the swap separate it from the net
     if gross <= 0:
-        add("negative_expectancy_before_costs", "negative before costs: the entry rule has no directional edge here; "
-            "costs cannot be the cause", {"trades": n, "gross": gross, "gross_per_trade": round(gross / n, 6),
-                                           "net": net},
-            _hyp("Change the entry signal, not the costs", "entries carry no directional information on this data",
+        add("negative_execution_adjusted_gross", "execution-adjusted gross at or below zero: after the modeled spread "
+            "and slippage (paid in the fill prices) the entries carry no edge; commission and swap are not the "
+            "cause", {"trades": n, "execution_adjusted_gross": gross, "gross_per_trade": round(gross / n, 6),
+                      "net": net, "commission_and_swap": round(gross - net, 6)},
+            _hyp("Change the entry signal", "the entries carry no edge after the spread and slippage they pay",
                  "summary.gross", "increase", 0, "entry_rule"))  # fmt: skip
     elif net <= 0:
-        add("negative_expectancy_after_costs", "positive before costs, negative after them: the edge per trade is "
-            "smaller than its cost", {"trades": n, "gross": gross, "net": net,
-                                      "cost_per_trade": round((gross - net) / n, 6)},
-            _hyp("Fewer, larger trades", "the per-trade edge is smaller than the per-trade cost", "summary.net",
+        add("negative_after_commission", "positive execution-adjusted gross, negative after the commission (and "
+            "swap): the edge per trade is smaller than the commission per trade",
+            {"trades": n, "execution_adjusted_gross": gross, "net": net,
+             "commission_and_swap_per_trade": round((gross - net) / n, 6)},
+            _hyp("Fewer, larger trades", "the per-trade edge is smaller than the per-trade commission", "summary.net",
                  "increase", 0, "turnover"))  # fmt: skip
     if stress and stress.get("net") is not None:
         stressed = float(stress["net"])

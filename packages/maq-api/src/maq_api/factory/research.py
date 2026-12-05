@@ -286,8 +286,8 @@ def build_market(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
     if ai_research_policy(camp) != "excluded":
         raise evidence.EvidenceError("a market-research campaign keeps ai_research excluded")
     gen = pre.get("generator")
-    # v03.4.10: techi-generator/5 reads exactly the techi-generator/4 research (the same builder, D-1)
-    if isinstance(gen, dict) and gen.get("version") in ("techi-generator/4", "techi-generator/5"):
+    # v03.4.10: techi-generator/5 reads exactly the techi-generator/4 research (the same builder, D-1); v03.9.5: /6 too
+    if isinstance(gen, dict) and gen.get("version") in ("techi-generator/4", "techi-generator/5", "techi-generator/6"):
         return _build_mtf(session, camp, snap, gen)
     holdout = (_ts(ctx["holdout_from_utc"]), _ts(ctx["holdout_to_utc"]))
     assert holdout[0] is not None and holdout[1] is not None

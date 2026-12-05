@@ -777,6 +777,26 @@ code reads, add it to the schema too.
   `research.resolution`); EA PAPER = MQL5 execution (agent_quant_mt5 only); AI-signal PAPER stays separate. One eligibility
   rule `qualification.exploratory_paper_eligible`; the path is shown by `manager.paper_paths` / `ea_compatible`.
 
+### Research intelligence v03.9.5 (2026-12-05; operator-approved exception to the feature freeze)
+- Improvement parents by merit (`campaigns.improvement_order`, `techi-improvement-selection/1`): sufficient sample, new
+  mechanism, stress net vs the matched random median (share of p95 - median), stress net, drawdown, version id. Never a
+  gate change, never a second ranking. Each round records its `selection`.
+- Improvement blocks carry the lessons of every evaluated version (parent first, round robin, <= 30, exact provenance;
+  `learning_context(..., siblings)`); the round's hypothesis cites the parent's own evidence only.
+- Initial generations get `techi-history/1` (`campaigns.history_block`): lessons of earlier campaigns of the same
+  instrument/timeframe (<= 20, <= 3 per version, under the CURRENT lesson policy) + tested mechanisms with lesson-level
+  observations (never verdicts, never a blacklist). Firewall-checked in the pre-registration and before every call.
+- Lesson policy 2 (`techi-dev-learning-policy/2`): `negative_execution_adjusted_gross` / `negative_after_commission`
+  (the gross already pays spread and slippage in the fill prices); policy-1 kinds stay readable, never produced.
+- `techi-generator/6` (research campaigns only; the laboratory keeps /5; v2-v5 bytes pinned): the closed research
+  catalog `candidates.RESEARCH_INDICATORS` (hh/ll 20/50 exclude_current, ema200, ema50_h1, atr14_sma50), operand
+  classes (price / volatility / rsi14), volatility bands 0.5-2.0, entry `time_windows` (filters.time_window, v2). A
+  candidate with an H1 indicator or a window is `techi-strategy/2`. `dynamic_registry` verifies against the frozen catalog.
+- MQL5 parity: only the D-C1 allow-list + format 1 is verified (`candidates.mql5_parity`); a GENERATED version with any
+  research capability is refused by the MT5 EA (`ea.service._version`, `no_mql5_parity`), researched in Docker only.
+- Generated entries record `mechanism` (signature of the executable rules), `lineage` (new_mechanism / parameter_variant)
+  and `execution` (mql5_verified / research_engine_only); trial accounting unchanged.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

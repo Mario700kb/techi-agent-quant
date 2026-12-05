@@ -250,6 +250,16 @@ def _version(session: Session, version_id: str) -> tuple[FactoryStrategyVersion,
         raise EaError("unreadable_version", "this build cannot read the strategy version", 409)
     if row.engine != MT5_ENGINE:
         raise EaError("wrong_engine", f"only {MT5_ENGINE} versions run in the MT5 EA", 409)
+    if (row.source_file or "").startswith("generated:"):
+        # v03.9.5: a generated version may use research-engine-only capabilities (techi-generator/6); the EA runs
+        # only what is verified for MQL5 (format 1 + the parity allow-list, D-C1). Research in Docker stays allowed.
+        from maq_api.factory import campaign as factory_campaign
+        from maq_api.factory import candidates
+
+        parity = candidates.mql5_parity(row.spec or {}, factory_campaign.PARITY_INDICATORS)
+        if not parity["verified"]:
+            raise EaError("no_mql5_parity", "this generated version uses research-engine-only capabilities: "
+                          + "; ".join(parity["reasons"]), 409, list(parity["reasons"]))  # fmt: skip
     canonical = protocol.strict_loads(spec.canonical())
     assert isinstance(canonical, dict)
     return row, canonical

@@ -332,6 +332,23 @@ class Improvement(_Model):
     policy_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
+HISTORY_FORMAT = "techi-history/1"
+
+
+class History(_Model):
+    """v03.9.5 (techi-generator/6): what an initial generation of a research campaign may learn from EARLIER
+    campaigns: projected development lessons (techi-dev-lesson/1, eligible D evidence only, exact provenance) and the
+    executable mechanisms those campaigns tested with their lesson-level observations. Quoted data, firewall-checked;
+    absent = the body and prompt without it."""
+
+    format: Literal["techi-history/1"]
+    lessons: Annotated[list[dict[str, Any]], Field(max_length=30)]
+    lesson_ids: Annotated[list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]], Field(max_length=30)]
+    tested_mechanisms: Annotated[list[dict[str, Any]], Field(max_length=30)]
+    policy_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    retrieval: dict[str, Any]
+
+
 class Preregistration(_Model):
     format: Literal["techi-campaign/1"] = "techi-campaign/1"
     name: Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{2,63}$")]
@@ -363,7 +380,7 @@ class Preregistration(_Model):
     # timeframe; it is the only generator for an M15/H1 template.
     # v03.4.10: or techi-generator/5 (v4 + the validator's bounds in the contract and the prompt, and the
     # earlier calls' validation feedback); also only when named here.
-    generator: Literal["techi-generator/4", "techi-generator/5"] | None = None
+    generator: Literal["techi-generator/4", "techi-generator/5", "techi-generator/6"] | None = None
     # v03.5 (research laboratory): both dropped from the stored body when unset (the earlier body, byte for byte)
     objective: Annotated[str, Field(min_length=OBJECTIVE_MIN, max_length=OBJECTIVE_MAX)] | None = (
         None
@@ -373,6 +390,7 @@ class Preregistration(_Model):
     # reservation) and, for an improvement round, the improvement block; both dropped from the stored body when unset
     parent_campaign: Annotated[str, Field(pattern=r"^rc-[0-9]{4,6}$")] | None = None
     improvement: Improvement | None = None
+    history: History | None = None
     holdout_selection: Literal[
         "<=2 candidates passing all six gate runs, by corrected DSR, then OOS net / max DD; chosen before any hold-out result"
     ] = (  # fmt: skip
@@ -412,8 +430,8 @@ class Preregistration(_Model):
     @model_validator(mode="after")
     def _improvement(self) -> Preregistration:
         if self.improvement is not None:
-            if self.generator != "techi-generator/5":
-                raise ValueError("an improvement block is rendered by techi-generator/5 only")
+            if self.generator not in ("techi-generator/5", "techi-generator/6"):
+                raise ValueError("an improvement block is rendered by techi-generator/5 or /6 only")
             if self.parent_campaign is None:
                 raise ValueError(
                     "an improvement block belongs to a research campaign (parent_campaign)"
@@ -431,10 +449,25 @@ class Preregistration(_Model):
         return self
 
     @model_validator(mode="after")
+    def _history(self) -> Preregistration:
+        if self.history is not None:
+            if self.generator != "techi-generator/6":
+                raise ValueError("a history block is rendered by techi-generator/6 only")
+            if self.parent_campaign is None:
+                raise ValueError("a history block belongs to a research campaign (parent_campaign)")
+            from maq_api.research import firewall
+
+            try:  # the generator firewall, unchanged: development data only
+                firewall.check({"history": self.history.model_dump(mode="json")}, "generator")
+            except firewall.FirewallRefused as error:
+                raise ValueError(f"the history block is refused by the firewall: {error}") from None
+        return self
+
+    @model_validator(mode="after")
     def _objective(self) -> Preregistration:
         if self.objective is not None:
-            if self.generator != "techi-generator/5":
-                raise ValueError("an objective is rendered by techi-generator/5 only")
+            if self.generator not in ("techi-generator/5", "techi-generator/6"):
+                raise ValueError("an objective is rendered by techi-generator/5 or /6 only")
             problems = objective_problems(self.objective)
             if problems:
                 raise ValueError("; ".join(problems))
@@ -567,7 +600,7 @@ def create(session: Session, raw: bytes, operator: str | None, *, approved_budge
     ):
         raise CampaignError("the improvement's parent version is not registered")
     body = pre.model_dump(mode="json")
-    for optional in ("parent_campaign", "improvement"):
+    for optional in ("parent_campaign", "improvement", "history"):
         if body.get(optional) is None:
             body.pop(optional)  # v03.9.4: unset = the earlier body, byte for byte
     if pre.objective is None:
@@ -664,13 +697,14 @@ def _check_generator(
     from maq_api.factory import candidates as cands
 
     bounds = timeframe_exit_bounds(pre, tf) or pre.exit_bounds
-    allowed = cands.allowed_values(template.spec or {}, PARITY_INDICATORS, bounds.model_dump(mode="json"),
-                                   pre.budget.max_candidates)  # fmt: skip
+    v6 = pre.generator == gen.GENERATOR_VERSION_V6
+    allowed = (cands.allowed_values_v6 if v6 else cands.allowed_values)(
+        template.spec or {}, PARITY_INDICATORS, bounds.model_dump(mode="json"), pre.budget.max_candidates)
     body = {"version": pre.generator, "timeframe": tf, "bar_minutes": gen.BAR_MINUTES[tf],
             "bars_basis": "derived_from_m5_not_broker_verified" if derived else "broker_export",
             "research_format": snap["format"], "strategy_format": (template.spec or {}).get("format"),
             "bars_sha256": snap["source"]["aggregation"]["bars_sha256"] if derived else None,
-            "system_prompt_sha256": hashlib.sha256(gen.system_v5(tf).encode()).hexdigest(),
+            "system_prompt_sha256": hashlib.sha256((gen.system_v6 if v6 else gen.system_v5)(tf).encode()).hexdigest(),
             "allowed_values": allowed}  # fmt: skip
     body["schema_sha256"] = gen.schema_sha256(pre.generator, {"generator": body})
     return body

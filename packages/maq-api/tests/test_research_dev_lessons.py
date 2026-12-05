@@ -76,8 +76,13 @@ def test_lessons_are_allowlisted_with_provenance_and_pass_the_unchanged_firewall
     built = dev_lessons.build(_record(), _diag(), random_median_net=-20.0,
                               stress={"scenario": "combined_stress", "net": -140.0})  # fmt: skip
     kinds = {x["kind"] for x in built}
-    assert kinds == {"negative_expectancy_before_costs", "cost_sensitivity", "entry_diagnostics", "exit_diagnostics",
+    # policy 2 (v03.9.5): the gross is execution-adjusted (spread and slippage in the fill prices), never "before costs"
+    assert kinds == {"negative_execution_adjusted_gross", "cost_sensitivity", "entry_diagnostics", "exit_diagnostics",
                      "stop_take_profit", "session_performance", "month_performance", "random_entry_comparison"}  # fmt: skip
+    assert not kinds & set(dev_lessons.LEGACY_KINDS) and dev_lessons.POLICY["format"] == "techi-dev-learning-policy/2"
+    gross = next(x for x in built if x["kind"] == "negative_execution_adjusted_gross")
+    assert "costs cannot be the cause" not in gross["observation"] and "spread and slippage" in gross["observation"]
+    assert set(gross["metrics"]) >= {"execution_adjusted_gross", "net", "commission_and_swap"}
     assert kinds <= set(dev_lessons.KINDS)
     for x in built:
         assert x["tier"] == "D" and x["span_class"] == "D" and x["generator_visible"] is True

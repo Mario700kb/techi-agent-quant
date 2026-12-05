@@ -414,7 +414,7 @@ def test_an_objective_needs_generator_5_and_is_rechecked_before_a_call(
     client, m15, snap = _setup(make_client)
     text = "Explore pullbacks in the direction of the EMA50 trend with an ATR based stop and a time exit"
     with _db(client).session() as s:
-        with pytest.raises(campaigns.CampaignError, match="techi-generator/5 only"):
+        with pytest.raises(campaigns.CampaignError, match="techi-generator/5 or /6 only"):
             campaigns.create(s, prereg_mtf(m15, snap, objective=text), "op", preview=True)  # v4
         s.rollback()
     # the objective is rechecked before every call: a stored objective that a stricter rule refuses blocks the

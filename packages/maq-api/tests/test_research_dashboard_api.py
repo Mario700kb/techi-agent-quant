@@ -107,7 +107,10 @@ def test_registered_inputs_are_listed_by_name(make_client: Any, tmp_path: Path) 
     (store / "datasets" / "notes.txt").write_text("ignored")
     data = make_client(research_store_dir=store).get(f"{API}/inputs").json()
     assert data["strategies"] == [{"sha256": "d" * 64, "strategy_id": "SF-T", "label": "0.1", "version": None,
-                                   "timeframe": None, "status": None, "warmup_bars": None}]  # fmt: skip
+                                   "timeframe": None, "status": None, "warmup_bars": None,
+                                   # v03.9.4-rc3: organisation from existing records (an unregistered staged file)
+                                   "category": "unregistered", "failed": False, "generator_ready": False,
+                                   "parent": None}]  # fmt: skip
     assert data["datasets"] == ["e" * 64] and data["cost_models"] == ["f" * 64]
 
 

@@ -23,13 +23,14 @@ from sqlalchemy import select
 
 from maq_api.db.models import (
     FactoryCampaign,
+    FactoryCandidate,
     FactoryGenerationRun,
     FactoryStrategyVersion,
     ResearchJob,
 )
 from maq_api.factory import campaign as fc
 from maq_api.factory import generator, manager, registry, research_lab
-from maq_api.research import campaigns, datasets, dev_lessons, importer
+from maq_api.research import campaigns, datasets, dev_lessons, firewall, importer
 from maq_api.services import config_versions as cv
 from maq_api.services import research_datasets
 from maq_api.services import research_experiments as exps
@@ -143,7 +144,7 @@ def test_a_campaign_generates_through_the_factory_and_tests_the_new_versions_aut
         ]
         pre = child.preregistration
         assert (
-            pre["generator"]["version"] == "techi-generator/5" and pre["budget"]["max_calls"] == 1
+            pre["generator"]["version"] == "techi-generator/6" and pre["budget"]["max_calls"] == 1
         )
         assert pre["budget"]["max_usd"] <= 1.0 and "improvement" not in pre
         v = db.get(FactoryStrategyVersion, out["versions"][0])
@@ -442,3 +443,174 @@ def test_generation_needs_released_paid_generation_and_a_ready_template(world: d
     assert view["evaluation"] == "incomplete" and view["technical_failures"][0]["code"] == "generation_unavailable"
     assert campaigns.ai_step(_db(w["client"]).session, key, lambda n: None).get("blocked")
     assert json.dumps(state).count("child") == 0
+
+
+# ---------------------------------------------------------------------------- v03.9.5 research intelligence
+def _v6(family: str, indicators: list[str], entries: list[dict[str, Any]], **over: Any) -> dict[str, Any]:
+    return proposal(family=family, indicators=indicators, entries=entries,
+                    hypothesis=f"A {family} mechanism with its own executable rule set, tested on development data.",
+                    evidence_refs=["mr:directional_balance"], **over)  # fmt: skip
+
+
+#: four genuinely different supported mechanisms + one parity-only candidate + one unsupported (fail closed)
+BREAKOUT = _v6("breakout", ["atr14", "hh20", "ll20"],
+               [{"side": "buy", "all": [{"op": "gt", "left": "close", "right": "hh20"}]},
+                {"side": "sell", "all": [{"op": "lt", "left": "close", "right": "ll20"}]}])  # fmt: skip
+EXPANSION = _v6("volatility_filtered", ["atr14", "atr14_sma50", "ema20"],
+                [{"side": "buy", "all": [{"op": "gt", "left": "atr14", "right": {"factor": 1.2, "of": "atr14_sma50"}},
+                                         {"op": "gt", "left": "close", "right": "ema20"}]}])  # fmt: skip
+HTF_PULLBACK = _v6("pullback", ["atr14", "ema20", "ema50_h1"],
+                   [{"side": "buy", "all": [{"op": "gt", "left": "close", "right": "ema50_h1"},
+                                            {"op": "le", "left": "low", "right": "ema20"},
+                                            {"op": "gt", "left": "close", "right": "ema20"}]}])  # fmt: skip
+SESSION = _v6("momentum", ["atr14", "ema20", "rsi14"],
+              [{"side": "buy", "all": [{"op": "gt", "left": "close", "right": "ema20"},
+                                       {"op": "gt", "left": "rsi14", "right": 55}]}],
+              time_windows=[{"clock": "london", "start": "08:00", "end": "11:00"}])  # fmt: skip
+PARITY_ONLY = _v6("trend_following", ["atr14", "ema20", "ema50"],
+                  [{"side": "sell", "all": [{"op": "lt", "left": "ema20", "right": "ema50"},
+                                            {"op": "lt", "left": "close", "right": "ema20"}]}])  # fmt: skip
+UNSUPPORTED = _v6("breakout", ["atr14", "hh20"],
+                  [{"side": "buy", "all": [{"op": "gt", "left": "atr14", "right": "hh20"}]}])  # volatility vs price
+
+
+def test_generator_6_accepts_distinct_supported_mechanisms_that_execute_and_research_only_never_reach_the_ea(
+    world: dict[str, Any],
+) -> None:
+    from maq_api.ea import service as ea_service
+    from maq_api.factory import candidates as cands
+
+    w = world
+    key = _start(w, limits={"max_generated": 6, "max_iterations": 0, "max_backtests": 40, "max_duration_hours": 24,
+                            "max_ai_usd": 1.0})  # fmt: skip
+    _tick(w, key)
+    model = FakeModel(answer(BREAKOUT, EXPANSION, HTF_PULLBACK, SESSION, PARITY_ONLY, UNSUPPORTED))
+    out = _ai(w, key, model)
+    assert out["status"] == "done" and len(out["versions"]) == 5 and model.calls == 1
+    system, prompt = model.prompts[0]
+    assert generator.V6_SYSTEM_RULES in system and "atr14_sma50" in prompt  # the catalog is advertised
+    with _db(w["client"]).session() as db:
+        [child] = [c for c in db.scalars(select(FactoryCampaign)) if c.preregistration.get("parent_campaign") == key]
+        refused = [c for c in db.scalars(select(FactoryCandidate).where(FactoryCandidate.campaign_id == child.id))
+                   if c.status == "refused"]  # fmt: skip
+        assert len(refused) == 1 and any("compared only with another volatility" in p for p in refused[0].problems)
+        specs = {v: db.get(FactoryStrategyVersion, v).spec for v in out["versions"]}  # type: ignore[union-attr]
+        compat = {v: manager.ea_compatible(db, v) for v in out["versions"]}
+        with pytest.raises(ea_service.EaError) as refused_ea:
+            ea_service._version(db, next(v for v, s in specs.items() if s.get("format") == "techi-strategy/2"))
+        assert refused_ea.value.code == "no_mql5_parity"
+    state = _state(w, key)
+    gen = {g["version"]: g for g in state["generated"]}
+    signatures = {g["mechanism"]["signature"] for g in gen.values()}
+    assert len(signatures) == 5 and {g["lineage"] for g in gen.values()} == {"new_mechanism"}  # genuinely distinct
+    parity = [v for v, g in gen.items() if g["execution"] == "mql5_verified"]
+    assert len(parity) == 1 and specs[parity[0]]["format"] == "techi-strategy/1"
+    assert all(g["execution"] == "research_engine_only" for v, g in gen.items() if v not in parity)
+    assert {s["format"] for s in specs.values()} == {"techi-strategy/1", "techi-strategy/2"}  # HTF / window -> v2
+    for v, c in compat.items():  # research-only versions never bypass MQL5 parity
+        assert c["compatible"] is (v in parity) or "research-engine-only" in str(c["reason"])
+    tags = {t for g in gen.values() for t in g["mechanism"]["key"].split("|")[0].split("+")}
+    assert {"breakout_level", "volatility_expansion", "higher_timeframe_trend", "pullback_touch",
+            "session_window"} <= tags  # fmt: skip
+    assert cands.mechanism_signature(specs[parity[0]])["sides"] == "short_only"
+    state = _drive(w, key, model)
+    assert state["status"] == "completed"
+    for v in out["versions"]:  # every generated definition executes through the existing research engine
+        runs = state["outcome"]["evaluations"][v]["stages"]["development"]["runs"]
+        assert runs and all(r["evidence"] for r in runs), (v, runs)
+
+
+def test_improvement_selects_by_merit_and_learns_from_every_evaluated_version(world: dict[str, Any]) -> None:
+    w = world
+    with _db(w["client"]).session() as db:
+        a, _ = registry.register_spec(db, {**_rc._spec("SF-T-M15-A", side="buy"), "timeframe": "M15"}, "test",
+                                      w["actor"])  # fmt: skip
+        b, _ = registry.register_spec(db, {**_rc._spec("SF-T-M15-B", side="sell"), "timeframe": "M15"}, "test",
+                                      w["actor"])  # fmt: skip
+        ids = [str(a.id), str(b.id)]
+    key = _start(w, mode="existing", strategies=ids, roles={v: {"kind": "independent_hypothesis"} for v in ids},
+                 limits={"max_generated": 1, "max_iterations": 1, "max_backtests": 40, "max_duration_hours": 24,
+                         "max_ai_usd": 1.0})  # fmt: skip
+    model = FakeModel(answer(proposal(**OK)))
+    state = _drive(w, key, model)
+    assert state["status"] == "completed"
+    [it] = [i for i in state["iterations"] if not i.get("skipped")]
+    with _db(w["client"]).session() as db:
+        order = campaigns.improvement_order(db, {**state, "iterations": []}, state["outcome"]["evaluations"])
+    assert order[0]["version"] == it["source"]  # merit order, recorded with the round
+    assert it["selection"]["policy"] == "techi-improvement-selection/1" and it["selection"]["rank"] == 1
+    best = max(order, key=lambda r: (r["random_median_excess"], r["stress_net"]))
+    assert it["source"] == best["version"]  # not the version-id order
+    [req] = state["ai"]
+    sources = {x["provenance"]["strategy_version"] for x in req["improvement"]["lessons"]}
+    assert sources == set(ids) and set(it["lesson_sources"]) == set(ids)  # campaign-wide lessons, exact provenance
+    assert req["improvement"]["lessons"][0]["provenance"]["strategy_version"] == it["source"]  # the parent's first
+    assert len(req["improvement"]["lessons"]) <= 30
+
+
+def test_an_initial_generation_retrieves_relevant_lessons_of_earlier_campaigns(world: dict[str, Any]) -> None:
+    from maq_api.db.models import ResearchEvidence
+
+    w = world
+    lead = _m15_strategy(w)
+    first = _start(w, mode="existing", strategies=[lead], roles={lead: {"kind": "independent_hypothesis"}},
+                   limits={"max_generated": 0, "max_iterations": 0, "max_backtests": 40, "max_duration_hours": 24,
+                           "max_ai_usd": 0.0})  # fmt: skip
+    done = _drive(w, first, FakeModel())
+    assert done["status"] == "completed"
+    with _db(w["client"]).session() as db:
+        before = (cv.latest_version(db, campaigns.KIND, first),
+                  sorted(e.evidence_id for e in db.scalars(select(ResearchEvidence))))  # fmt: skip
+    key = _start(w)
+    _tick(w, key)
+    [req] = _state(w, key)["ai"]
+    history = req["history"]
+    assert history["format"] == "techi-history/1" and history["retrieval"]["campaigns"] == [first]
+    assert {x["provenance"]["strategy_version"] for x in history["lessons"]} == {lead}
+    assert history["retrieval"]["instrument"] == "XAUUSD" and history["retrieval"]["timeframe"] == "M15"
+    assert history["tested_mechanisms"] and history["tested_mechanisms"][0]["versions"] == 1
+    assert all(x["kind"] != "negative_expectancy_before_costs" for x in history["lessons"])  # policy 2 semantics
+    model = FakeModel(answer(BREAKOUT))
+    out = _ai(w, key, model)
+    assert out["status"] == "done"
+    _system, prompt = model.prompts[0]
+    assert generator.HISTORY_LINE in prompt and history["lesson_ids"][0] in prompt
+    with _db(w["client"]).session() as db:
+        [child] = [c for c in db.scalars(select(FactoryCampaign)) if c.preregistration.get("parent_campaign") == key]
+        assert child.preregistration["history"]["lesson_ids"] == history["lesson_ids"]
+        after = (cv.latest_version(db, campaigns.KIND, first),
+                 sorted(e.evidence_id for e in db.scalars(select(ResearchEvidence))))  # fmt: skip
+        assert after == before  # historical records unchanged (no new evidence, no new version of the first campaign)
+    # the context firewall stays enforced: a history block carrying a gate key is refused (the same check runs in the
+    # pre-registration validator and again before every call)
+    bad = {**history, "lessons": [{**history["lessons"][0], "verdict": "PASS"}]}
+    with pytest.raises(firewall.FirewallRefused):
+        firewall.check({"history": bad}, "generator")
+
+
+
+def test_mechanism_signature_separates_variants_from_new_mechanisms_and_unknown_capabilities_fail_closed() -> None:
+    from maq_api.factory import candidates as cands
+
+    def spec(entries: list[dict[str, Any]], indicators: dict[str, Any], **filters: Any) -> dict[str, Any]:
+        return {"format": "techi-strategy/1", "indicators": indicators, "entries": entries,
+                "exits": {"atr": "atr14", "stop_loss_atr": 2.0, "take_profit_atr": 4.0}, "filters": filters}  # fmt: skip
+
+    ind = {"atr14": fc.PARITY_INDICATORS["atr14"], "ema20": fc.PARITY_INDICATORS["ema20"],
+           "ema50": fc.PARITY_INDICATORS["ema50"]}  # fmt: skip
+    a = spec([{"side": "buy", "all": [{"op": "gt", "left": "ema20", "right": {"factor": 1.001, "of": "ema50"}}]}], ind)
+    b = spec([{"side": "buy", "all": [{"op": "gt", "left": "ema20", "right": {"factor": 1.004, "of": "ema50"}}]}], ind)
+    c = spec([{"side": "buy", "all": [{"op": "gt", "left": "close", "right": "hh20"}]}],
+             {**ind, "hh20": cands.RESEARCH_INDICATORS["hh20"]})  # fmt: skip
+    sig = cands.mechanism_signature
+    assert sig(a)["signature"] == sig(b)["signature"]  # a parameter variant
+    assert sig(a)["signature"] != sig(c)["signature"]  # a new mechanism
+    assert cands.mql5_parity(a, fc.PARITY_INDICATORS)["verified"] is True
+    assert cands.mql5_parity(c, fc.PARITY_INDICATORS)["capability"] == "research_engine_only"
+    allowed = cands.allowed_values_v6({"timeframe": "M15"}, fc.PARITY_INDICATORS,
+                                      {"stop_loss_atr": [0.5, 5.0], "take_profit_atr": [0.5, 10.0], "max_bars": [1, 96]}, 4)  # fmt: skip
+    catalog = allowed["indicator_definitions"]
+    unknown = cands.AiCandidateV6.model_validate({**proposal(), "indicators": ["atr14", "vwap"]})
+    assert any("outside the research catalog" in p for p in cands.semantic_problems_v6(unknown, catalog, allowed["exits"]))
+    h1 = cands.allowed_values_v6({"timeframe": "H1"}, fc.PARITY_INDICATORS, allowed["exits"], 4)
+    assert "ema50_h1" not in h1["indicator_definitions"]  # an H1 template gets no H1 indicator (grammar rule)

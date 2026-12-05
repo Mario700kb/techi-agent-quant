@@ -19,7 +19,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from maq_api.factory.spec import StrategySpec, load
+from maq_api.factory.spec import FORMAT as FORMAT_V1
+from maq_api.factory.spec import FORMAT_V2, StrategySpec, load
 
 PRICE = ("open", "high", "low", "close", "ema20", "ema50")  # price-like operands
 FAMILIES = ("trend_following", "momentum", "mean_reversion", "pullback", "breakout",
@@ -219,13 +220,17 @@ def span(lo: Any, hi: Any) -> str:
 
 def contract_v5(allowed: Mapping[str, Any]) -> dict[str, Any]:
     """The techi-generator/5 response contract: the techi-generator/4 contract with ``allowed``'s bounds."""
-    schema = copy.deepcopy(AiAnswerContractTf.model_json_schema())
+    return _bounded_contract(copy.deepcopy(AiAnswerContractTf.model_json_schema()), allowed, "AiCandidateTf")
+
+
+def _bounded_contract(schema: dict[str, Any], allowed: Mapping[str, Any], cand_def: str) -> dict[str, Any]:
+    """``allowed``'s bounds written into a generated contract (v5: unchanged steps; v6 adds its own after)."""
     defs = schema["$defs"]
     lo, hi = allowed["candidates_per_answer"]
     schema["properties"]["candidates"].update(
         maxItems=hi, description=f"{span(lo, hi)} candidates, at most MAX_CANDIDATES_THIS_CALL"
     )
-    cand = defs["AiCandidateTf"]["properties"]
+    cand = defs[cand_def]["properties"]
     ind = allowed["indicators"]
     cand["indicators"]["items"] = {"type": "string", "enum": list(ind["ids"])}
     cand["indicators"]["description"] = (
@@ -464,10 +469,17 @@ def _filters(template: dict[str, Any], f: AiFilters) -> tuple[dict[str, Any] | N
     return (base or None), problems
 
 
-def assemble(template: dict[str, Any], c: AiCandidate, *, strategy_id: str,
-             parity: dict[str, Any]) -> tuple[StrategySpec | None, list[str]]:  # fmt: skip
-    """The full specification: the template's frozen sections + the candidate's approved fields."""
+def assemble(template: dict[str, Any], c: AiCandidate, *, strategy_id: str, parity: dict[str, Any],
+             catalog: Mapping[str, Any] | None = None) -> tuple[StrategySpec | None, list[str]]:  # fmt: skip
+    """The full specification: the template's frozen sections + the candidate's approved fields. v03.9.5
+    (techi-generator/6): ``catalog`` = the parity allow-list + the research indicators; a candidate that uses a
+    higher-timeframe indicator or a time window becomes ``techi-strategy/2`` (a strict superset: every frozen
+    template section stays byte-equal)."""
+    definitions = dict(catalog) if catalog is not None else dict(parity)
     filters, problems = _filters(template, c.filters)
+    windows = list(getattr(c, "time_windows", None) or [])
+    if windows:
+        filters = {**(filters or {}), "time_window": [w.model_dump() for w in windows]}
     entries = []
     for e in c.entries:
         conds = []
@@ -492,10 +504,13 @@ def assemble(template: dict[str, Any], c: AiCandidate, *, strategy_id: str,
         exits["max_bars"] = c.exits.max_bars
     data = {k: template[k] for k in TEMPLATE_KEYS if k in template}
     data.update(strategy_id=strategy_id, version="1.0", status="RESEARCH", type=c.family,
-                description=c.hypothesis, indicators={k: parity[k] for k in c.indicators if k in parity},
+                description=c.hypothesis, indicators={k: definitions[k] for k in c.indicators if k in definitions},
                 entries=entries, exits=exits)  # fmt: skip
     if filters is not None:
         data["filters"] = filters
+    upgraded = bool(windows) or any("timeframe" in dict(data["indicators"][k]) for k in data["indicators"])
+    if upgraded:
+        data["format"] = FORMAT_V2
     if problems:
         return None, problems
     try:
@@ -505,7 +520,8 @@ def assemble(template: dict[str, Any], c: AiCandidate, *, strategy_id: str,
             f"the assembled specification is invalid: {e['loc']}: {e['msg']}"
             for e in error.errors()[:5]
         ]
-    drift = [k for k in TEMPLATE_KEYS if k in template and spec.model_dump(mode="json", exclude_none=True).get(k)
+    drift = [k for k in TEMPLATE_KEYS if k in template and not (upgraded and k == "format")
+             and spec.model_dump(mode="json", exclude_none=True).get(k)
              != load(template).model_dump(mode="json", exclude_none=True).get(k)]  # fmt: skip
     if drift:  # defence in depth: the frozen sections must be byte-equal after validation
         return None, [f"template sections changed: {drift}"]
@@ -524,3 +540,245 @@ def rule_fingerprint(spec: StrategySpec) -> str:
     body = {"indicators": sorted(d["indicators"]), "entries": sorted(entries), "exits": d["exits"],
             "filters": d.get("filters")}  # fmt: skip
     return hashlib.sha256(json.dumps(body, sort_keys=True, default=str).encode()).hexdigest()
+
+
+# --------------------------------------------------------------------------- techi-generator/6 (v03.9.5)
+# The research capability catalog: closed, named indicator definitions of the EXISTING techi-strategy grammar that the
+# research engine executes (``research_engine.engine``: highest/lowest with exclude_current, an SMA of another
+# indicator, a closed higher-timeframe bar; ``filters.time_window``). They are NOT verified for MQL5 execution: only
+# the parity allow-list (D-C1, ``campaign.PARITY_INDICATORS``) is. A version using any of them is researched in Docker
+# only and is refused by the MT5 EA (``mql5_parity``, ``ea.service``).
+RESEARCH_INDICATORS: dict[str, dict[str, Any]] = {
+    "ema200": {"kind": "ema", "period": 200, "source": "close", "exclude_current": False},
+    "hh20": {"kind": "highest", "period": 20, "source": "high", "exclude_current": True},
+    "ll20": {"kind": "lowest", "period": 20, "source": "low", "exclude_current": True},
+    "hh50": {"kind": "highest", "period": 50, "source": "high", "exclude_current": True},
+    "ll50": {"kind": "lowest", "period": 50, "source": "low", "exclude_current": True},
+    "atr14_sma50": {"kind": "sma", "period": 50, "source": "atr14", "exclude_current": False},
+    "ema50_h1": {"kind": "ema", "period": 50, "source": "close", "exclude_current": False, "timeframe": "H1"},
+}
+#: what each research indicator needs among the candidate's indicators
+REQUIRES: dict[str, str] = {"atr14_sma50": "atr14"}
+PRICE_V6 = (*OHLC, "ema20", "ema50", "ema200", "ema50_h1", "hh20", "ll20", "hh50", "ll50")
+VOLATILITY = ("atr14", "atr14_sma50")
+VOLATILITY_FACTOR = (0.5, 2.0)  # a {factor, of} volatility band: compression below 1, expansion above
+TIME_CLOCKS = ("london", "new_york", "utc")
+MAX_TIME_WINDOWS = 2
+MAX_INDICATORS_V6 = 8
+ALLOWED_VALUES_FORMAT_V6 = "techi-allowed-values/2"
+EXECUTION_CAPABILITY = ("mql5_verified", "research_engine_only")
+
+
+def research_catalog(template: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    """The research indicators a template may use: a higher-timeframe indicator needs a decision timeframe below it
+    (``spec.HTF_MINUTES`` / ``DECISION_MINUTES``), so an H1 template gets no H1 indicator."""
+    tf = str(template.get("timeframe") or "")
+    return {k: dict(v) for k, v in RESEARCH_INDICATORS.items()
+            if "timeframe" not in v or tf in ("M5", "M15")}  # fmt: skip
+
+
+class AiTimeWindow(_Model):
+    """[start, end) of the local time of day on ``clock`` in which entries are allowed (no wrap past midnight)."""
+
+    clock: Literal["london", "new_york", "utc"]
+    start: Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", description="HH:MM")]
+    end: Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", description="HH:MM, after start")]
+
+
+class AiCandidateV6(AiCandidateTf):
+    """One techi-generator/6 candidate: the v5 fields, up to 8 indicators of the research catalog and optional entry
+    time windows."""
+
+    indicators: Annotated[list[str], Field(min_length=1, max_length=MAX_INDICATORS_V6,
+                                           description="a subset of ALLOWED_INDICATORS; atr14 is required")]  # fmt: skip
+    time_windows: Annotated[list[AiTimeWindow], Field(max_length=MAX_TIME_WINDOWS)] | None = Field(
+        default=None, description="null, or 1-2 local time windows in which entries are allowed")
+
+
+class AiAnswerContractV6(_Model):
+    candidates: Annotated[list[AiCandidateV6], Field(min_length=1, max_length=10)]
+
+
+def allowed_values_v6(template: Mapping[str, Any], parity: Mapping[str, Any], exit_bounds: Mapping[str, Any],
+                      max_candidates: int) -> dict[str, Any]:  # fmt: skip
+    """The v5 record plus the research catalog, the operand classes, the volatility band, the time windows and which
+    indicators are MQL5-verified. Frozen in the pre-registration; the single source of the v6 schema and prompt."""
+    research = research_catalog(template)
+    out = allowed_values(template, parity, exit_bounds, max_candidates)
+    ids = sorted({*parity, *research})
+    out.update(
+        format=ALLOWED_VALUES_FORMAT_V6,
+        indicators={"ids": ids, "required": [EXIT_ATR], "min_items": 1, "max_items": MAX_INDICATORS_V6},
+        indicator_definitions={k: (dict(parity[k]) if k in parity else research[k]) for k in ids},
+        requires=dict(REQUIRES),
+        mql5_verified_indicators=sorted(parity),
+        operands={"price": [n for n in PRICE_V6 if n in OHLC or n in ids],
+                  "volatility": [n for n in VOLATILITY if n in ids],
+                  "oscillator": [OSCILLATOR] if OSCILLATOR in ids else []},
+        volatility_band_factor=list(VOLATILITY_FACTOR),
+        time_windows={"clocks": list(TIME_CLOCKS), "max_items": MAX_TIME_WINDOWS,
+                      "rule": "HH:MM, start < end on the clock's local day; entries only inside a window"},
+    )  # fmt: skip
+    return out
+
+
+def contract_v6(allowed: Mapping[str, Any]) -> dict[str, Any]:
+    """The techi-generator/6 response contract: the v5 bounds on ``AiCandidateV6`` plus the volatility operands, the
+    wider band for volatility ratios and the time windows. Generated from ``allowed``; nothing is written by hand."""
+    schema = _bounded_contract(copy.deepcopy(AiAnswerContractV6.model_json_schema()), allowed, "AiCandidateV6")
+    defs = schema["$defs"]
+    price, vol, osc = allowed["operands"]["price"], allowed["operands"]["volatility"], allowed["operands"]["oscillator"]
+    cond = defs["AiCondition"]["properties"]
+    cond["left"] = {"enum": [*price, *vol, *osc], "title": "Left",
+                    "description": f"a price-like operand ({', '.join(price)}), a volatility operand ({', '.join(vol)})"
+                                   f" or {', '.join(osc)}; an indicator only if it is in the candidate's indicators"}  # fmt: skip
+    cond["right"]["anyOf"][1] = {"enum": [*price, *vol], "description": "another operand of the SAME class as left"}
+    lo, hi = allowed["price_band_factor"]
+    v_lo, v_hi = allowed["volatility_band_factor"]
+    scaled = defs["AiScaled"]["properties"]
+    scaled["factor"] = {"type": "number", "minimum": min(lo, v_lo), "maximum": max(hi, v_hi), "title": "Factor",
+                        "description": f"price band {span(lo, hi)}; volatility band {span(v_lo, v_hi)}"}  # fmt: skip
+    scaled["of"] = {"enum": [*price, *vol], "title": "Of", "description": "another operand of the SAME class as left"}
+    tw = defs["AiTimeWindow"]["properties"]
+    tw["clock"]["enum"] = list(allowed["time_windows"]["clocks"])
+    return schema
+
+
+def operand_classes(ids: set[str]) -> dict[str, str]:
+    """The class of every operand a v6 candidate with indicators ``ids`` may use (price fields are always allowed)."""
+    out = {n: "price" for n in PRICE_V6 if n in OHLC or n in ids}
+    out.update({n: "volatility" for n in VOLATILITY if n in ids})
+    if OSCILLATOR in ids:
+        out[OSCILLATOR] = "oscillator"
+    return out
+
+
+def semantic_problems_v6(c: AiCandidateV6, catalog: Mapping[str, Any], bounds: Mapping[str, Any]) -> list[str]:
+    """The v5 rules generalized to the research catalog: operands compare only within their class (a price with a
+    price, a volatility with a volatility, rsi14 with a number), bands within the class's factor range, required
+    indicators present, time windows well formed. Every unsupported element is refused (fail closed)."""
+    problems: list[str] = []
+    ids = set(c.indicators)
+    unknown = ids - set(catalog)
+    if unknown:
+        problems.append(f"indicators outside the research catalog: {sorted(unknown)}")
+    if EXIT_ATR not in ids:
+        problems.append("the exits need atr14 among the indicators")
+    for name, need in REQUIRES.items():
+        if name in ids and need not in ids:
+            problems.append(f"{name} needs {need} among the indicators")
+    classes = operand_classes(ids & set(catalog))
+    if len({e.side for e in c.entries}) != len(c.entries):
+        problems.append("two entries for the same side")
+    for e in c.entries:
+        seen: set[tuple[Any, ...]] = set()
+        lo_rsi, hi_rsi = float(RSI_LOW), float(RSI_HIGH)
+        for i, cond in enumerate(e.all, 1):
+            where = f"{e.side} condition {i}"
+            left = classes.get(cond.left)
+            if left is None:
+                problems.append(f"{where}: left operand {cond.left!r} is not an allowed operand of the candidate")
+                continue
+            if cond.op == "between":
+                if left != "oscillator" or cond.low is None or cond.high is None or cond.right is not None:
+                    problems.append(f"{where}: between is allowed only on rsi14 with low and high")
+                elif not RSI_LOW <= cond.low < cond.high <= RSI_HIGH:
+                    problems.append(f"{where}: rsi14 between needs 0 <= low < high <= 100")
+                else:
+                    lo_rsi, hi_rsi = max(lo_rsi, cond.low), min(hi_rsi, cond.high)
+            elif cond.low is not None or cond.high is not None or cond.right is None:
+                problems.append(f"{where}: {cond.op} needs right only")
+            elif left == "oscillator":
+                if not isinstance(cond.right, float | int) or not RSI_LOW < float(cond.right) < RSI_HIGH:
+                    problems.append(f"{where}: rsi14 is compared only with a number in (0, 100)")
+                elif cond.op in ("gt", "ge"):
+                    lo_rsi = max(lo_rsi, float(cond.right))
+                else:
+                    hi_rsi = min(hi_rsi, float(cond.right))
+            elif isinstance(cond.right, float | int):
+                problems.append(f"{where}: a {left} operand is never compared with a fixed number")
+            elif isinstance(cond.right, str):
+                if classes.get(cond.right) != left or cond.right == cond.left:
+                    problems.append(f"{where}: {cond.left} is compared only with another {left} operand")
+            else:
+                band = SCALED_FACTOR if left == "price" else VOLATILITY_FACTOR
+                if classes.get(cond.right.of) != left or cond.right.of == cond.left:
+                    problems.append(f"{where}: the scaled operand must be another {left} operand")
+                elif not band[0] <= cond.right.factor <= band[1]:
+                    problems.append(f"{where}: a {left} band needs a factor in [{band[0]}, {band[1]}]")
+            key = _norm(cond)
+            if key in seen:
+                problems.append(f"{where}: duplicate condition")
+            seen.add(key)
+        if lo_rsi >= hi_rsi:
+            problems.append(f"{e.side}: the rsi14 conditions contradict each other (never true)")
+    for i, w in enumerate(c.time_windows or [], 1):
+        if w.start >= w.end:
+            problems.append(f"time window {i}: start < end (no wrap past midnight)")
+    ex = c.exits
+    sl, tp, mb = bounds["stop_loss_atr"], bounds["take_profit_atr"], bounds["max_bars"]
+    if not sl[0] <= ex.stop_loss_atr <= sl[1]:
+        problems.append(f"stop_loss_atr outside the campaign bounds {sl}")
+    if ex.take_profit_atr is not None and not tp[0] <= ex.take_profit_atr <= tp[1]:
+        problems.append(f"take_profit_atr outside the campaign bounds {tp}")
+    if ex.max_bars is not None and not mb[0] <= ex.max_bars <= mb[1]:
+        problems.append(f"max_bars outside the campaign bounds {mb}")
+    if ex.take_profit_atr is None and ex.max_bars is None:
+        problems.append("an exit needs a take profit or a time limit besides the stop")
+    return problems
+
+
+def mql5_parity(spec: Mapping[str, Any], parity: Mapping[str, Any]) -> dict[str, Any]:
+    """Whether a specification uses only MQL5-verified capabilities: techi-strategy/1, every indicator definition one
+    of the parity allow-list's (D-C1) and no techi-strategy/2 element. Anything else is research-engine only."""
+    reasons: list[str] = []
+    if spec.get("format") != FORMAT_V1:
+        reasons.append(f"format {spec.get('format')} (MQL5 parity covers {FORMAT_V1} only)")
+    verified = [json.dumps(dict(v), sort_keys=True) for v in parity.values()]
+    for name, definition in sorted((spec.get("indicators") or {}).items()):
+        if json.dumps(dict(definition), sort_keys=True) not in verified:
+            reasons.append(f"indicator {name} is not MQL5-verified")
+    if ((spec.get("filters") or {}).get("time_window")) is not None:
+        reasons.append("filters.time_window is not MQL5-verified")
+    return {"capability": "research_engine_only" if reasons else "mql5_verified", "verified": not reasons,
+            "reasons": reasons}  # fmt: skip
+
+
+def mechanism_signature(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """The executable mechanism of a specification (not its name): which kinds of conditions its entries combine,
+    which sides it trades and how it exits. Two versions with the same signature differ only in parameters (a
+    variant); a new signature is a new mechanism. Read from the rules only; never stored in the specification."""
+    tags: set[str] = set()
+    averages = {"ema20", "ema50", "ema200", "ema50_h1"}
+    for e in spec.get("entries") or []:
+        for cond in e.get("all") or []:
+            left, right, op = cond.get("left"), cond.get("right"), cond.get("op")
+            of = right.get("of") if isinstance(right, dict) else right
+            names = {left, of}
+            if names & {"hh20", "ll20", "hh50", "ll50"}:
+                tags.add("breakout_level")
+            if any(isinstance(n, str) and n.endswith("_h1") for n in names):
+                tags.add("higher_timeframe_trend")
+            if names <= set(VOLATILITY):
+                tags.add("volatility_compression" if op in ("lt", "le") else "volatility_expansion")
+            elif {left, of} <= {"high", "low"}:
+                tags.add("range_expansion_bar")
+            elif left in averages and of in averages:
+                tags.add("trend_filter")
+            elif left in ("low", "high") and of in averages:
+                tags.add("pullback_touch")
+            elif left in OHLC and of in averages:
+                tags.add("price_vs_average")
+            elif {left, of} <= set(OHLC):
+                tags.add("candle_structure")
+            elif left == OSCILLATOR:
+                tags.add("oscillator")
+    if (spec.get("filters") or {}).get("time_window"):
+        tags.add("session_window")
+    sides = sorted({e.get("side") for e in spec.get("entries") or []})
+    exits = spec.get("exits") or {}
+    exit_style = "target" if exits.get("take_profit_atr") or exits.get("take_profit_r") else "time"
+    side = {("buy",): "long_only", ("sell",): "short_only"}.get(tuple(sides), "two_sided")
+    key = "+".join(sorted(tags)) + f"|{side}|{exit_style}"
+    return {"tags": sorted(tags), "sides": side, "exit": exit_style,
+            "signature": hashlib.sha256(key.encode()).hexdigest()[:16], "key": key}  # fmt: skip
