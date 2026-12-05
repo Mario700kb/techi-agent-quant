@@ -107,6 +107,8 @@ TECHNICAL_REASONS: Final = {
     "unsupported_strategy_feature": "The strategy uses an element the research engine does not implement.",
     "empty_window": "The dataset has no complete bar inside the evaluation window.",
     "empty_dataset": "No usable bar after resolving the dataset.",
+    "generation_failed": "The paid AI generation call produced no usable proposal (see the request error: for example "
+                         "a cut-off or refused answer); nothing was registered from it.",
     "generation_unavailable": "AI generation was not available to the campaign orchestrator: no AI request was sent, "
                               "nothing was reserved and no strategy was evaluated.",
     "dataset_mismatch": "The staged dataset file does not match the registered dataset.",
@@ -380,7 +382,7 @@ def listing(session: Session) -> list[dict[str, Any]]:
     for d in cv.documents(session, KIND):
         row = cv.get_version(session, KIND, d["key"], d["latest_version"])
         c = row.content
-        view = outcome_view(c.get("outcome"))
+        view = outcome_view(c.get("outcome"), c.get("status"), ai_failures(session, c) if c.get("ai") else None)
         out.append({"key": d["key"], "version": d["latest_version"], "name": c["name"], "mode": c["mode"],
                     "status": c["status"], "strategies": len(c["strategies"]) + len(c.get("generated") or []),
                     "outcome": (view or {}).get("result"), "evaluation": (view or {}).get("evaluation"),
@@ -777,6 +779,34 @@ def generation_unavailable_failure(reason: str) -> dict[str, Any]:
     return {"strategy_version": None, "stage": "generation", **technical_failure("", f"generation_unavailable: {reason}")}
 
 
+def generation_failed_failure(request: Mapping[str, Any], error: str) -> dict[str, Any]:
+    """v03.9.4-rc5: a paid generation call that produced no usable proposal (cut off, refused, unparseable): a
+    technical failure of the campaign's generation, never a financial result."""
+    return {"strategy_version": None, "stage": "generation", "request": request.get("id"),
+            "child": request.get("child"), "cost_usd": request.get("cost_usd"),
+            **technical_failure("", f"generation_failed: {error}")}  # fmt: skip
+
+
+def ai_failures(session: Session, content: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Failed AI requests of a campaign, read from its own records and, for requests recorded ``done`` before rc5,
+    from the child factory campaign's recorded outcome (``factory_generation_runs`` kind ``failed``). Read-only."""
+    from maq_api.db.models import FactoryCampaign, FactoryGenerationRun
+
+    out = []
+    for r in content.get("ai") or []:
+        if r.get("status") in AI_PROBLEMS:
+            out.append(generation_failed_failure(r, str(r.get("error") or r["status"])))
+        elif r.get("status") == "done" and r.get("child") and not r.get("versions"):
+            camp = session.scalar(select(FactoryCampaign).where(FactoryCampaign.name == r["child"]))
+            last = None if camp is None else session.scalars(
+                select(FactoryGenerationRun).where(FactoryGenerationRun.campaign_id == camp.id,
+                                                   FactoryGenerationRun.kind.in_(("completed", "failed")))
+                .order_by(FactoryGenerationRun.id.desc())).first()  # fmt: skip
+            if last is not None and last.kind == "failed":
+                out.append(generation_failed_failure(r, str((last.details or {}).get("error") or "failed")))
+    return out
+
+
 def technical_failures(evaluations: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Every failed run of every stage (computed from the runs, so outcomes recorded before rc2 work too)."""
     out = []
@@ -810,7 +840,8 @@ def completeness(
 
 
 def outcome_view(
-    outcome: Mapping[str, Any] | None, status: str | None = None
+    outcome: Mapping[str, Any] | None, status: str | None = None,
+    generation_failures: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     """The outcome as the dashboard shows it. A recorded outcome is never rewritten: one recorded before rc2 (no
     ``evaluation`` field) is re-read here, so a NO_QUALIFIED_CANDIDATE over failed runs reads INCONCLUSIVE."""
@@ -827,6 +858,13 @@ def outcome_view(
             and "generation is not released" in str(outcome.get("reason") or ""):  # fmt: skip
         # v03.9.4-rc4: recorded before rc4 as NO_QUALIFIED_CANDIDATE although nothing was generated or evaluated
         evaluation, techs = "incomplete", [generation_unavailable_failure(str(outcome["reason"]))]
+    known_ai = {f.get("request") for f in techs if f.get("stage") == "generation"}
+    missing_ai = [f for f in generation_failures or [] if f.get("request") not in known_ai]
+    if missing_ai:  # v03.9.4-rc5: a failed generation call recorded "done" before rc5 is re-read from the ledger
+        techs = [*techs, *missing_ai]
+        derived = True
+        if evaluation == "complete":
+            evaluation = "completed_with_technical_errors"
     recorded = outcome.get("result")
     result = INCONCLUSIVE if recorded == NO_CANDIDATE and evaluation != "complete" else recorded
     runs = [
@@ -1288,7 +1326,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
             outcome["result"] = (
                 INCONCLUSIVE  # never a financial conclusion from an incomplete evaluation
             )
-        outcome["technical_failures"] = technical_failures(evaluations)
+        outcome["technical_failures"] = technical_failures(evaluations) + ai_failures(session, content)
         outcome["problems"] = problems
         outcome["exploratory_paper"] = _paper_eligibility(session, content, evaluations)
         outcome["executions"] = sum(1 for s in state.values() if s["evidence"])
@@ -1487,7 +1525,9 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
         return {"key": key, "request": req["id"], "status": "running", "blocked": str(error)[:300]}
     error_text: str | None = None
     try:
-        fgen.generate(open_session, name, complete, actor)
+        recorded = fgen.generate(open_session, name, complete, actor)
+        if recorded.get("kind") == "failed":  # v03.9.4-rc5: a recorded failure (cut off, refused, unparseable)
+            error_text = str(recorded.get("error") or "the generation call failed")[:300]
     except fgen.GenerationError as error:
         error_text = str(error)[:300]
     with open_session() as s:
@@ -1667,7 +1707,7 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
             "names": {v: {"strategy_id": n[0], "version": n[1]} for v, n in names.items()},
             "progress": {"planned": len(planned), "by_state": counts, "problems": problems},
             "evaluations": evaluate(session, content, planned, state), "outcome": content.get("outcome"),
-            "outcome_view": outcome_view(content.get("outcome"), content["status"]),
+            "outcome_view": outcome_view(content.get("outcome"), content["status"], ai_failures(session, content)),
             "recoverable": 0 if recovered_by or content["status"] not in ("completed", "stopped_limit")
             else len(_recoverable(planned, state)), "recovered_by": recovered_by}  # fmt: skip
 

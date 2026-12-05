@@ -3901,6 +3901,7 @@ export const SQ: Record<string, string> = {
   "The strategy uses an element the research engine does not implement.": "Strategjia përdor një element që motori i kërkimit nuk e implementon.",
   "The dataset has no complete bar inside the evaluation window.": "Dataset-i nuk ka asnjë bar të plotë brenda dritares së vlerësimit.",
   "No usable bar after resolving the dataset.": "Asnjë bar i përdorshëm pas përshtatjes së dataset-it.",
+  "The paid AI generation call produced no usable proposal (see the request error: for example a cut-off or refused answer); nothing was registered from it.": "Thirrja AI me pagesë për gjenerim nuk dha asnjë propozim të përdorshëm (shih gabimin e kërkesës: p.sh. përgjigje e ndërprerë ose e refuzuar); asgjë nuk u regjistrua prej saj.",
   "AI generation was not available to the campaign orchestrator: no AI request was sent, nothing was reserved and no strategy was evaluated.": "Gjenerimi AI nuk ishte i disponueshëm për orkestruesin e fushatës: nuk u dërgua asnjë kërkesë AI, nuk u rezervua asgjë dhe nuk u vlerësua asnjë strategji.",
   "The staged dataset file does not match the registered dataset.": "Skedari i dataset-it të përgatitur nuk përputhet me dataset-in e regjistruar.",
   "The staged cost document does not match the registered cost model.": "Dokumenti i kostove i përgatitur nuk përputhet me modelin e regjistruar të kostove.",

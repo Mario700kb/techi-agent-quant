@@ -232,6 +232,7 @@
   "The strategy uses an element the research engine does not implement.",
   "The dataset has no complete bar inside the evaluation window.",
   "No usable bar after resolving the dataset.",
+  "The paid AI generation call produced no usable proposal (see the request error: for example a cut-off or refused answer); nothing was registered from it.",
   "AI generation was not available to the campaign orchestrator: no AI request was sent, nothing was reserved and no strategy was evaluated.",
   "The staged dataset file does not match the registered dataset.",
   "The staged cost document does not match the registered cost model.",

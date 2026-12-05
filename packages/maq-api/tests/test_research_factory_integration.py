@@ -172,6 +172,45 @@ def test_a_campaign_generates_through_the_factory_and_tests_the_new_versions_aut
         assert row["campaigns"] == [key] and row["evidence"] == 2  # visible in the Strategy Manager
 
 
+def test_a_cut_off_generation_answer_is_a_failed_request_and_an_inconclusive_campaign(world: dict[str, Any]) -> None:
+    """v03.9.4-rc5 (production rc-0012): the provider's answer stopped at max_tokens. The factory ledger recorded the
+    call as failed, but the campaign marked the request done and ended NO_QUALIFIED_CANDIDATE / complete."""
+    from maq_api.factory.generator import ApiCall
+
+    class CutOff:
+        calls = 0
+
+        def __call__(self, system: str, prompt: str) -> ApiCall:
+            self.calls += 1
+            return ApiCall('{"candidates": [{"name": "x"', "claude-opus-5-5",
+                           {"prompt_tokens": 41573, "completion_tokens": 12000}, {"finish_reason": "max_tokens"})  # fmt: skip
+
+    w = world
+    key = _start(w)
+    _tick(w, key)
+    model = CutOff()
+    out = _ai(w, key, model)
+    assert out["status"] == "failed" and model.calls == 1
+    [req] = _state(w, key)["ai"]
+    assert req["status"] == "failed" and "cut off" in req["error"] and req["cost_usd"] > 0  # paid, reported
+    assert _ai(w, key, model).get("idle") is True and model.calls == 1  # never retried
+    state = _drive(w, key, model)
+    assert state["status"] == "completed" and state["generated"] == []
+    assert state["outcome"]["result"] == campaigns.INCONCLUSIVE  # never NO_QUALIFIED_CANDIDATE without an evaluation
+    assert state["outcome"]["evaluation"] == "completed_with_technical_errors"
+    [failure] = [f for f in state["outcome"]["technical_failures"] if f["stage"] == "generation"]
+    assert failure["code"] == "generation_failed" and "max_tokens" in failure["detail"]
+    # a campaign recorded before rc5 (request "done", outcome NO_QUALIFIED_CANDIDATE / complete) is re-read from the
+    # factory ledger, never rewritten
+    with _db(w["client"]).session() as db:
+        old = {**state, "ai": [{**req, "status": "done", "error": None, "versions": []}],
+               "outcome": {**state["outcome"], "result": campaigns.NO_CANDIDATE, "evaluation": "complete",
+                           "technical_failures": []}}  # fmt: skip
+        view = campaigns.outcome_view(old["outcome"], "completed", campaigns.ai_failures(db, old))
+    assert view is not None and view["result"] == campaigns.INCONCLUSIVE and view["recorded_result"] == campaigns.NO_CANDIDATE
+    assert view["derived_at_read"] is True and [f["code"] for f in view["technical_failures"]] == ["generation_failed"]
+
+
 def test_the_campaign_budget_is_enforced_across_children_by_the_reservations(
     world: dict[str, Any],
 ) -> None:
