@@ -855,6 +855,7 @@ def generation_failed_failure(request: Mapping[str, Any], error: str) -> dict[st
     """v03.9.4-rc5: a paid generation call that produced no usable proposal (cut off, refused, unparseable): a
     technical failure of the campaign's generation, never a financial result."""
     return {"strategy_version": None, "stage": "generation", "request": request.get("id"),
+            "request_kind": request.get("kind"),  # v03.9.8: an initial generation or an improvement round
             "child": request.get("child"), "cost_usd": request.get("cost_usd"),
             **technical_failure("", f"generation_failed: {error}")}  # fmt: skip
 
@@ -877,6 +878,18 @@ def ai_failures(session: Session, content: Mapping[str, Any]) -> list[dict[str, 
             if last is not None and last.kind == "failed":
                 out.append(generation_failed_failure(r, str((last.details or {}).get("error") or "failed")))
     return out
+
+
+def generation_summary(content: Mapping[str, Any]) -> dict[str, Any]:
+    """v03.9.8: the AI requests of a campaign apart from its backtests: failed (and not recovered), recovered, their
+    cost, improvement rounds versus technical attempts."""
+    ai = list(content.get("ai") or [])
+    failed = [r for r in ai if r.get("status") in AI_PROBLEMS]
+    unrecovered = [r for r in failed if not _recovered(content, r)]
+    return {"requests": len(ai), "failed": len(unrecovered), "recovered": len(failed) - len(unrecovered),
+            "failed_cost_usd": round(sum(float(r.get("cost_usd") or 0) for r in failed), 6),
+            "status": "incomplete" if unrecovered else "complete",
+            "improvement_rounds": _iterations_used(content), "technical_attempts": technical_attempts(content)}
 
 
 def technical_failures(evaluations: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -913,7 +926,7 @@ def completeness(
 
 def outcome_view(
     outcome: Mapping[str, Any] | None, status: str | None = None,
-    generation_failures: list[dict[str, Any]] | None = None,
+    generation_failures: list[dict[str, Any]] | None = None, requests: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any] | None:
     """The outcome as the dashboard shows it. A recorded outcome is never rewritten: one recorded before rc2 (no
     ``evaluation`` field) is re-read here, so a NO_QUALIFIED_CANDIDATE over failed runs reads INCONCLUSIVE."""
@@ -938,7 +951,6 @@ def outcome_view(
         if evaluation == "complete":
             evaluation = "completed_with_technical_errors"
     recorded = outcome.get("result")
-    result = INCONCLUSIVE if recorded == NO_CANDIDATE and evaluation != "complete" else recorded
     runs = [
         r
         for e in evaluations.values()
@@ -946,18 +958,38 @@ def outcome_view(
         for r in st.get("runs") or []
     ]
     done = sum(1 for r in runs if r.get("evidence"))
+    kinds = {str(r.get("id")): r.get("kind") for r in requests}
+    ai_techs = [f for f in techs if f.get("stage") == "generation"]
+    run_techs = [f for f in techs if f.get("stage") != "generation"]
+    # v03.9.8: when only improvement-round AI requests failed and every planned run produced evidence, the backtests
+    # are complete (read so even for an outcome recorded before v03.9.8; the record is unchanged)
+    recorded_view: Any = recorded
+    if evaluation == "completed_with_technical_errors" and ai_techs and not run_techs and runs and done == len(runs) \
+            and all((f.get("request_kind") or kinds.get(str(f.get("request")))) == "improve" for f in ai_techs):  # fmt: skip
+        evaluation, derived = "complete", True
+        if recorded == INCONCLUSIVE and not outcome.get("candidates") and outcome.get("rejected"):
+            recorded_view = NO_CANDIDATE
+    result = INCONCLUSIVE if recorded_view == NO_CANDIDATE and evaluation != "complete" else recorded_view
     rejected = len(outcome.get("rejected") or [])
     open_ = len(outcome.get("incomplete") or [])
     if result == INCONCLUSIVE:
-        text = (f"Inconclusive: {len(techs)} of {len(runs)} evaluation runs did not complete for technical reasons; "
-                f"no financial conclusion for {open_} strategy version(s). {rejected} version(s) were fully "
-                f"evaluated and rejected; {done} runs produced evidence.")  # fmt: skip
+        text = (f"Inconclusive: {len(run_techs)} of {len(runs)} evaluation runs did not complete for technical reasons "
+                f"and {len(ai_techs)} AI request(s) failed; no financial conclusion for {open_} strategy version(s). "
+                f"{rejected} version(s) were fully evaluated and rejected; {done} runs produced evidence.")  # fmt: skip
     elif result == NO_CANDIDATE:
         text = f"No qualified candidate after a complete evaluation ({done} runs, {rejected} version(s) rejected)."
     else:
         text = f"{len(outcome.get('candidates') or [])} candidate(s); evaluation {evaluation.replace('_', ' ')}."
+    if ai_techs and result != INCONCLUSIVE:
+        cost = sum(float(f.get("cost_usd") or 0) for f in ai_techs)
+        text += (f" AI improvement incomplete: {len(ai_techs)} failed AI request(s) ({cost:.4f} USD) produced no "
+                 "version; the backtests are unaffected.")  # fmt: skip
     return {"result": result, "recorded_result": recorded, "evaluation": evaluation, "derived_at_read": derived,
-            "technical_failures": techs, "runs": len(runs), "runs_with_evidence": done, "summary": text}  # fmt: skip
+            "technical_failures": techs, "runs": len(runs), "runs_with_evidence": done, "summary": text,
+            # v03.9.8: backtests and AI requests apart
+            "backtests": {"runs": len(runs), "with_evidence": done, "technical_failures": len(run_techs)},
+            "ai_requests": {"failed": len(ai_techs), "failed_cost_usd": round(sum(float(f.get("cost_usd") or 0)
+                                                                                  for f in ai_techs), 6)}}  # fmt: skip
 
 
 def _planned_state(session: Session, content: Mapping[str, Any], index: Mapping[str, Any]
@@ -1539,10 +1571,12 @@ def parent_candidates(session: Session, content: Mapping[str, Any], evaluations:
     sample = parent_sample()
     done = _improved_sources(content)
     attempts: dict[str, int] = {}
+    technical: dict[str, int] = {}
     for doc in _chain(session, content):
         for it in doc.get("iterations") or []:
-            if it.get("source"):
-                attempts[str(it["source"])] = attempts.get(str(it["source"]), 0) + 1
+            if it.get("source"):  # v03.9.8: a technical attempt never uses the elite's improvement allowance
+                into = technical if round_status(doc, it) == "technical" else attempts
+                into[str(it["source"])] = into.get(str(it["source"]), 0) + 1
     manual = (content.get("continuation") or {}).get("parent")
 
     def core(v: str | None) -> str | None:
@@ -1589,7 +1623,8 @@ def parent_candidates(session: Session, content: Mapping[str, Any], evaluations:
             kind, reason = "inferior_variant", ("a filter or parameter variant that did not beat its parent: never "
                                                 "displaces the elite, never a parent")  # fmt: skip
         rows.append({"version": v, "parent": parent, "kind": kind, "reason": reason, "selectable": kind in SELECTABLE,
-                     "elite": v == elite_v, "attempts": attempts.get(v, 0), "trades_min": m["trades_min"],
+                     "elite": v == elite_v, "attempts": attempts.get(v, 0), "technical_attempts": technical.get(v, 0),
+                     "trades_min": m["trades_min"],
                      "random_median_excess": m["random_median_excess"], "stress_net": m["stress_net"],
                      "max_drawdown": m["max_drawdown"]})  # fmt: skip
     order = {k: i for i, k in enumerate(SELECTABLE)}
@@ -1821,7 +1856,7 @@ def evolution_view(session: Session, content: Mapping[str, Any], evaluations: Ma
     return {"policy": EVOLUTION["format"], "parent_sample": parent_sample(), "elite": best, "candidates": rows,
             "last_selection": (last or {}).get("selection"), "trade_series": series,
             "improvement": {"rounds": len(rounds), "rounds_without_improvement": streak,
-                            "stagnation_limit": STAGNATION_ROUNDS},
+                            "stagnation_limit": STAGNATION_ROUNDS, "technical_attempts": technical_attempts(content)},
             "evidence": {"inherited": inherited, "new": len(ids) - inherited}}  # fmt: skip
 
 
@@ -1886,10 +1921,12 @@ def improvement_stop(session: Session, key: str, content: Mapping[str, Any], eva
 def _improved_sources(content: Mapping[str, Any]) -> set[str]:
     """Parents already improved: in this campaign, and (a continuation) in its parent campaign, except the operator's
     explicitly chosen starting parent before its first round here."""
-    done = {str(i["source"]) for i in content.get("iterations") or [] if i.get("source")}
+    done = {str(i["source"]) for i in content.get("iterations") or []
+            if i.get("source") and round_status(content, i) != "technical"}  # v03.9.8: a failed call is no round
     cont = content.get("continuation") or {}
     before = set(cont.get("improved_before") or [])
-    if cont.get("parent") and not any(not i.get("skipped") for i in content.get("iterations") or []):
+    if cont.get("parent") and not any(round_status(content, i) in ("round", "open")
+                                      for i in content.get("iterations") or []):  # fmt: skip
         before.discard(str(cont["parent"]))
     return done | before
 
@@ -1969,9 +2006,36 @@ def executable_spec(spec: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return None if spec is None else {k: spec[k] for k in EXECUTABLE_KEYS if k in spec}
 
 
+def round_status(content: Mapping[str, Any], iteration: Mapping[str, Any]) -> str:
+    """v03.9.8: ``skipped`` (no request), ``open`` (its request or its recovery is pending or running), ``round`` (a
+    request of it answered: an improvement round, evaluated like any other) or ``technical`` (every request of it
+    failed, was refused or interrupted: a technical generation attempt, never an evolutionary round)."""
+    if iteration.get("skipped") or not iteration.get("request"):
+        return "skipped" if iteration.get("skipped") else "round"
+    chain, ids = [], {str(iteration["request"])}
+    for r in content.get("ai") or []:
+        if str(r.get("id")) in ids or str(r.get("retry_of") or "") in ids:
+            chain.append(r)
+            ids.add(str(r.get("id")))
+    if not chain:
+        return "round"
+    if any(r.get("status") == "done" for r in chain):
+        return "round"
+    if any(r.get("status") in AI_OPEN for r in chain):
+        return "open"
+    return "technical"
+
+
 def _iterations_used(content: Mapping[str, Any]) -> int:
-    """Improvement attempts counted against ``max_iterations`` (a skipped version is not an attempt)."""
-    return sum(1 for i in content.get("iterations") or [] if not i.get("skipped"))
+    """Improvement rounds counted against ``max_iterations``: a skipped version and (v03.9.8) a technical attempt (its
+    AI request and its recovery failed, nothing was generated or evaluated) are not rounds. Technical attempts stay
+    bounded by ``MAX_AI_FAILURES`` and the budget."""
+    return sum(1 for i in content.get("iterations") or [] if round_status(content, i) in ("round", "open"))
+
+
+def technical_attempts(content: Mapping[str, Any]) -> int:
+    """v03.9.8: improvement attempts whose AI requests all failed technically (counted separately from rounds)."""
+    return sum(1 for i in content.get("iterations") or [] if round_status(content, i) == "technical")
 
 
 # ---------------------------------------------------------------------------- the tick
@@ -2262,12 +2326,17 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
         outcome = rank(evaluations)
         outcome["evaluation"] = completeness(evaluations, problems, limit_hit)
         ai_problems = [r for r in content.get("ai") or [] if r["status"] in AI_PROBLEMS and not _recovered(content, r)]
-        if (
-            ai_problems and outcome["evaluation"] == "complete"
-        ):  # an AI request that failed is a technical gap
+        # v03.9.8: a failed AI request is a technical gap of the GENERATION, not of the backtests: it makes the
+        # evaluation incomplete only when the initial generation failed or nothing was evaluated; a failed
+        # improvement round leaves every evaluated version fully evaluated (outcome["generation"] records it)
+        evaluated_runs = any(r.get("evidence") for e in evaluations.values()
+                             for st in (e.get("stages") or {}).values() for r in st.get("runs") or [])  # fmt: skip
+        if ai_problems and outcome["evaluation"] == "complete" and (
+                not evaluated_runs or any(r.get("kind") != "improve" for r in ai_problems)):  # fmt: skip
             outcome["evaluation"] = "completed_with_technical_errors"
         outcome["ai"] = {"requests": len(content.get("ai") or []), "problems": len(ai_problems),
                          "spent_usd": ai_spent(session, key)}  # fmt: skip
+        outcome["generation"] = generation_summary(content)
         if outcome["result"] == NO_CANDIDATE and outcome["evaluation"] != "complete":
             outcome["result"] = (
                 INCONCLUSIVE  # never a financial conclusion from an incomplete evaluation
@@ -2430,7 +2499,8 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                 left = fc.parent_budget(s, key)["remaining_usd"]
                 gen = content["generation"]
                 entry = rm.require_verified(str(gen["model"]))
-                effort = gen.get("effort") or entry.capabilities.default_effort
+                # v03.9.8: a recovery request carries its own (lower) effort; otherwise the campaign's
+                effort = req.get("effort") or gen.get("effort") or entry.capabilities.default_effort
                 # v03.9.5-rc2: the model- and effort-aware output budget of the registry (thinking included), or the
                 # larger limit of an explicitly permitted retry; never above the campaign's absolute ceiling
                 tokens = min(int(req.get("max_output_tokens") or rm.output_limit(entry, effort)),
@@ -2447,7 +2517,7 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                 form = research_lab.LabForm(
                     name=name, template_version_id=tpl["template"], server=tpl["server"],
                     research_snapshot_sha256=tpl["snapshot"], model=gen["model"],
-                    effort=gen.get("effort") or entry.capabilities.default_effort, objective=gen.get("objective"),
+                    effort=effort, objective=gen.get("objective"),
                     max_candidates=max(1, min(int(req["candidates"]), fc.MAX_CANDIDATES)), max_calls=1,
                     max_usd=cap, max_output_tokens=tokens,
                     override_reason=f"inside research campaign {key}: its AI budget approved by the operator"
@@ -2530,6 +2600,11 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
     elif error:
         req.update(status="failed", error=error)
         _maybe_retry(s, key, content, req, child, now)
+    if req["status"] in AI_PROBLEMS:  # v03.9.8: a technical attempt, recorded on its iteration (never a round)
+        for it in content.get("iterations") or []:
+            if it.get("request") in (request_id, req.get("retry_of")):
+                it.update(technical=True, cost_usd=round(float(it.get("cost_usd") or 0) + float(req["cost_usd"]), 6),
+                          result=f"technical: {str(req.get('error') or req['status'])[:200]}")  # fmt: skip
     else:
         reg = dynamic_registry.register_campaign(s, child, actor)
         versions = [str(e["version_id"]) for e in reg["candidates"] if e.get("version_id")]
@@ -2571,10 +2646,13 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
                 content.setdefault("generated", []).append(entry)
         req.update(status="done", versions=versions, refused_candidates=len(refused))
         for it in content.get("iterations") or []:
-            if it.get("request") == request_id:
+            if it.get("request") in (request_id, req.get("retry_of")):  # v03.9.8: or the recovery of its request
                 it.update(version=versions[0] if versions else None, versions=versions, hypothesis=hyp_key,
-                          cost_usd=req["cost_usd"],
+                          cost_usd=round(float(it.get("cost_usd") or 0) + req["cost_usd"], 6)
+                          if it.get("request") != request_id else req["cost_usd"],
                           result=None if versions else "no candidate passed the factory validation")  # fmt: skip
+                if it.get("request") != request_id:
+                    it["recovered_by"] = request_id
     _write(s, _owner(s, key), key, content, f"AI request {request_id} {req['status']}", version)
     return {"key": key, "request": request_id, "status": req["status"], "versions": req.get("versions", []),
             "cost_usd": req["cost_usd"], "error": req.get("error")}  # fmt: skip
@@ -2586,32 +2664,95 @@ def _recovered(content: Mapping[str, Any], request: Mapping[str, Any]) -> bool:
     return bool(retry and retry.get("status") == "done" and retry.get("versions"))
 
 
+RECOVERY_FORMAT: Final = "techi-generation-recovery/1"
+RECOVERY_LESSONS: Final = 12  # v03.9.8: the compact improvement block of a recovery (the parent's own lessons first)
+RECOVERY_ATTEMPTS: Final = 5  # unsuccessful attempts kept in a recovery's memory
+RECOVERY_MECHANISMS: Final = 6
+RECOVERY_HISTORY_LESSONS: Final = 10
+
+
+def compact_improvement(improvement: Mapping[str, Any]) -> dict[str, Any]:
+    """v03.9.8: the structured improvement block of a recovery request: the parent's spec, its own lessons first and at
+    most ``RECOVERY_LESSONS`` in all, and the essential lineage memory (lineage, trade frequency, rules, the first
+    unsuccessful attempts and tested mechanisms). Firewall-checked like the original (raises ``FirewallRefused``)."""
+    parent = str(improvement.get("parent_version"))
+    lessons = list(improvement.get("lessons") or [])
+    own = [x for x in lessons if (x.get("provenance") or {}).get("strategy_version") in (None, parent)]
+    kept = (own + [x for x in lessons if x not in own])[:RECOVERY_LESSONS]
+    out = {**improvement, "lessons": kept, "lesson_ids": [str(x["lesson_id"]) for x in kept]}
+    memory = improvement.get("memory")
+    if isinstance(memory, Mapping):
+        out["memory"] = {**memory, "unsuccessful_attempts": list(memory.get("unsuccessful_attempts") or [])[:RECOVERY_ATTEMPTS],
+                         "tested_mechanisms": list(memory.get("tested_mechanisms") or [])[:RECOVERY_MECHANISMS]}  # fmt: skip
+    firewall.check({"improvement": out}, "generator")
+    return out
+
+
+def compact_history(history: Mapping[str, Any]) -> dict[str, Any]:
+    """v03.9.8: the history block of a recovered initial generation (fewer quoted lessons; firewall-checked)."""
+    kept = list(history.get("lessons") or [])[:RECOVERY_HISTORY_LESSONS]
+    out = {**history, "lessons": kept, "lesson_ids": [str(x["lesson_id"]) for x in kept],
+           "tested_mechanisms": list(history.get("tested_mechanisms") or [])[:15]}
+    firewall.check(out, "generator")
+    return out
+
+
+def _lower_effort(levels: Sequence[str], effort: str) -> str:
+    """One pre-registrable reasoning level lower (the lowest stays)."""
+    return levels[levels.index(effort) - 1] if effort in levels and levels.index(effort) > 0 else effort
+
+
 def _maybe_retry(s: Session, key: str, content: dict[str, Any], req: dict[str, Any], child: str,
                  now: datetime) -> None:  # fmt: skip
-    """v03.9.5-rc2: at most ONE controlled retry of a cut-off answer (stop_reason max_tokens), only when the campaign
-    configuration permits it (``generation.retry_on_truncation``), with a larger supported output limit (twice the
-    failed one, never above the campaign's absolute ceiling). The budget is checked again before the retry is called
-    (``ai_step``); the failed call's cost and reason stay recorded. Nothing incomplete is ever parsed."""
+    """At most ONE controlled retry of a cut-off answer (stop_reason max_tokens); nothing incomplete is ever parsed and
+    the failed call's cost and reason stay recorded. The budget is checked again (worst case, before anything is
+    reserved) and the factory reservation is transactional when the retry is called (``ai_step``).
+
+    * v03.9.5-rc2, with ``generation.retry_on_truncation``: twice the failed output limit, while one is supported.
+    * v03.9.8, otherwise (automatic): the SAME parent / template with a compact structured context
+      (``compact_improvement`` / ``compact_history``), half the requested versions and one reasoning level lower,
+      at the same output limit (``techi-generation-recovery/1``). A recovery is never retried again."""
     from maq_api.factory import campaign as fc
+    from maq_api.factory import research_models as rm
 
     if TRUNCATED not in str(req.get("error") or "") or req.get("retry_of"):
         return
-    if not (content.get("generation") or {}).get("retry_on_truncation"):
-        req["retry"] = {"queued": False, "reason": "retry_on_truncation is not enabled for this campaign"}
-        return
+    gen = content.get("generation") or {}
     used = int(fc.get(s, child).preregistration["budget"]["max_output_tokens"])
     larger = min(used * 2, fc.ABSOLUTE_MAX_OUTPUT_TOKENS)
-    if larger <= used:
-        req["retry"] = {"queued": False, "reason": f"{used} output tokens is already the largest supported limit"}
+    if gen.get("retry_on_truncation") and larger > used:
+        retry = _ai_request(key, str(req["kind"]), str(req["template"]), int(req["candidates"]), now,
+                            source=req.get("source"), retry_of=str(req["id"]))  # fmt: skip
+        retry["max_output_tokens"] = larger
+        for carried in ("improvement", "history", "effort"):
+            if req.get(carried):
+                retry[carried] = req[carried]
+        content.setdefault("ai", []).append(retry)
+        req["retry"] = {"queued": True, "request": retry["id"], "mode": "larger_output", "max_output_tokens": larger}
         return
-    retry = _ai_request(key, str(req["kind"]), str(req["template"]), int(req["candidates"]), now,
-                        source=req.get("source"), retry_of=str(req["id"]))  # fmt: skip
-    retry["max_output_tokens"] = larger
-    for carried in ("improvement", "history"):
-        if req.get(carried):
-            retry[carried] = req[carried]
+    entry = rm.require_verified(str(gen["model"]))
+    effort = str(req.get("effort") or gen.get("effort") or entry.capabilities.default_effort)
+    lower = _lower_effort(list(entry.capabilities.effort_levels), effort)
+    candidates = max(1, int(req["candidates"]) // 2)
+    retry = _ai_request(key, str(req["kind"]), str(req["template"]), candidates, now, source=req.get("source"),
+                        retry_of=str(req["id"]))  # fmt: skip
+    try:
+        if req.get("improvement"):
+            retry["improvement"] = compact_improvement(req["improvement"])
+        if req.get("history"):
+            retry["history"] = compact_history(req["history"])
+    except firewall.FirewallRefused as error:  # fail closed: no recovery with a context the firewall refuses
+        req["retry"] = {"queued": False, "reason": f"recovery context refused by the firewall: {error.code}"}
+        return
+    retry.update(effort=lower, max_output_tokens=used)
+    retry["recovery"] = {"format": RECOVERY_FORMAT, "of": req["id"], "reason": "cut off (stop_reason max_tokens)",
+                         "effort": [effort, lower], "candidates": [int(req["candidates"]), candidates],
+                         "max_output_tokens": used,
+                         "context_bytes": [_size(req.get("improvement") or req.get("history")),
+                                           _size(retry.get("improvement") or retry.get("history"))]}  # fmt: skip
     content.setdefault("ai", []).append(retry)
-    req["retry"] = {"queued": True, "request": retry["id"], "max_output_tokens": larger}
+    req["retry"] = {"queued": True, "request": retry["id"], "mode": "compact", "effort": lower,
+                    "candidates": candidates, "max_output_tokens": used}  # fmt: skip
 
 
 def _known_mechanisms(session: Session, content: Mapping[str, Any]) -> set[str]:
@@ -2765,7 +2906,9 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
             "names": {v: {"strategy_id": n[0], "version": n[1]} for v, n in names.items()},
             "progress": {"planned": len(planned), "by_state": counts, "problems": problems},
             "evaluations": evaluations, "outcome": content.get("outcome"),
-            "outcome_view": outcome_view(content.get("outcome"), content["status"], ai_failures(session, content)),
+            "outcome_view": outcome_view(content.get("outcome"), content["status"], ai_failures(session, content),
+                                         content.get("ai") or []),
+            "generation_summary": generation_summary(content),  # v03.9.8
             "recoverable": 0 if recovered_by or content["status"] not in ("completed", "stopped_limit")
             else len(_recoverable(planned, state)), "recovered_by": recovered_by,
             # v03.9.6: allocation, budget, next request, lineage, live stop reason, continuation links

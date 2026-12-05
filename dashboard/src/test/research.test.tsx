@@ -524,3 +524,48 @@ it("v03.9.7: the campaign shows the elite, parent selection, trade-count evoluti
   expect(screen.getByText(/G2 and every qualification decision use benchmark v1/)).toBeInTheDocument();
   expect(screen.getByText("80 / 410")).toBeInTheDocument();
 });
+
+it("v03.9.8: a cut-off AI request is shown apart from the backtests, with its bounded compact recovery", async () => {
+  const E = "a".repeat(64), T = "t".repeat(64);
+  const run = { role: "gating", scenario: "base", job_state: "succeeded", error: null, evidence: "e".repeat(64), trades: 743, net: 724.93, g2_pass: false };
+  const campaign = {
+    key: "rc-0019", version: 9, name: "TECHI-XAU-RESEARCH-08", mode: "generate", status: "completed", strategies: [], roles: {},
+    generation: { model: "claude-fable-5-2", effort: "xhigh", templates: [T] },
+    development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: false, dataset: null },
+    limits: { max_generated: 12, max_iterations: 2, max_backtests: 48, max_duration_hours: 72, max_ai_usd: 20, initial_generated: 6, max_variants_per_round: 3 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null, events: [], experiment: "x-0010",
+    generated: [{ version: E, parent: null, hypothesis: null, cost_usd: 1 }], iterations: [],
+    names: { [E]: { strategy_id: "SF-XAU-M15-MOM-001-C85-01", version: "1.0" } },
+    progress: { planned: 16, by_state: { succeeded: 16 }, problems: [] },
+    evaluations: { [E]: { strategy_version: E, stages: { development: { status: "fail", cost_sensitivity: 1.2, reasons: [], runs: [run] } } } },
+    outcome: { result: "INCONCLUSIVE", candidates: [], rejected: [{ strategy_version: E, reasons: ["base: G2 fail"] }], incomplete: [] },
+    outcome_view: { result: "NO_QUALIFIED_CANDIDATE", recorded_result: "INCONCLUSIVE", evaluation: "complete", derived_at_read: true,
+      technical_failures: [{ scenario: "", code: "generation_failed", reason: "The paid AI generation call produced no usable proposal", detail: "cut off at 64000 tokens", kind: "technical", stage: "generation" }],
+      runs: 16, runs_with_evidence: 16, summary: "No qualified candidate after a complete evaluation (16 runs). AI improvement incomplete: 1 failed AI request(s) (3.1714 USD) produced no version; the backtests are unaffected.",
+      backtests: { runs: 16, with_evidence: 16, technical_failures: 0 }, ai_requests: { failed: 1, failed_cost_usd: 3.171432 } },
+    generation_summary: { requests: 4, failed: 0, recovered: 1, failed_cost_usd: 3.171432, status: "complete", improvement_rounds: 1, technical_attempts: 0 },
+    recoverable: 0, recovered_by: null,
+    ai: [{ id: "r1", kind: "improve", template: T, source: E, candidates: 3, status: "failed", cost_usd: 3.171432, error: "the answer was cut off at 64000 tokens (stop_reason: max_tokens)", retry: { queued: true, request: "r2", mode: "compact" } },
+      { id: "r2", kind: "improve", template: T, source: E, candidates: 1, status: "done", cost_usd: 1.9, versions: [E], retry_of: "r1", effort: "high",
+        recovery: { format: "techi-generation-recovery/1", of: "r1", reason: "cut off", effort: ["xhigh", "high"], candidates: [3, 1], max_output_tokens: 64000 } }],
+    stop: { reason: "iteration_limit", detail: "2 of 2" }, continued_by: null,
+  };
+  mockApi(scenarios.loaded, {
+    ...research,
+    "research/campaigns": {
+      campaigns: [{ key: "rc-0019", version: 9, name: "TECHI-XAU-RESEARCH-08", mode: "generate", status: "completed", strategies: 8, outcome: "INCONCLUSIVE", evaluation: "complete", recovery_of: null, created_at: "2026-12-05T22:36:00Z" }],
+      preset: null, generation: { available: true, reason: "ok", models: [], templates: [] },
+      limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 25 },
+      trial_accounting: { n_raw: 375, n_sel: 71, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
+    },
+    "research/campaigns/rc-0019": campaign,
+  });
+  renderApp("/research");
+  fireEvent.click(await screen.findByRole("button", { name: "TECHI-XAU-RESEARCH-08" }));
+  expect(await screen.findByText(/16 of 16 runs with evidence · 0 backtest failures/)).toBeInTheDocument();
+  expect(screen.getByText(/4 · 0 failed · 1 recovered · failed calls cost 3.1714 USD · 1 improvement rounds · 0 technical attempts/)).toBeInTheDocument();
+  expect(screen.getByText(/compact retry · effort xhigh → high · versions 3 → 1/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText(/Technical failures \(no evidence, not a strategy result\) · 1 AI requests · 0 backtests/));
+  expect(screen.getAllByText(/cut off at 64000 tokens/).length).toBeGreaterThan(1); // the request and its failure
+});

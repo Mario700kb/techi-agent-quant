@@ -852,6 +852,20 @@ code reads, add it to the schema too.
   `benchmark`; the importer copies it to `metrics.benchmark_v2`. G2 (`qualification.gates`) reads v1 only; p95 unchanged;
   historical evidence never rewritten.
 
+### AI improvement failure recovery v03.9.8 (2026-12-06; production rc-0019)
+- A technical generation attempt is not an evolutionary round: `campaigns.round_status` (skipped / open / round /
+  technical) drives `_iterations_used` (rounds only), `_improved_sources` and the elite's improvement allowance
+  (`parent_candidates` `attempts` vs `technical_attempts`); technical attempts stay bounded by `MAX_AI_FAILURES` and the
+  budget. A request id repeats a parent only with `attempt` N (unique).
+- A cut-off answer (stop_reason max_tokens) gets ONE automatic recovery (`_maybe_retry`): with the opt-in
+  `generation.retry_on_truncation` and a larger supported limit, twice the limit; otherwise `techi-generation-recovery/1`:
+  the same parent / template, `compact_improvement` / `compact_history` (<= 12 lessons, the parent's own first; lineage
+  memory kept; firewall-checked), half the versions, one reasoning level lower (`req["effort"]`, read by `ai_step`), the
+  same output limit. A recovery is never retried; its worst case is checked against the budget before anything is paid.
+- Outcomes keep AI requests apart from backtests: a failed improvement round no longer makes a fully backtested
+  evaluation incomplete (an initial-generation failure still does); `outcome["generation"]` / `generation_summary`;
+  `outcome_view` adds `backtests` and `ai_requests` and re-reads older records the same way (never rewritten).
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

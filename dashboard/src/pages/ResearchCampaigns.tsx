@@ -535,6 +535,9 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
             [t("Planned backtests"), c.progress.planned],
             [t("Progress"), Object.entries(c.progress.by_state).map(([k, v]) => `${t(k)} ${v}`).join(" · ") || DASH],
             [t("Outcome"), view ? `${t(view.result)} · ${t(EVALUATION_LABEL[view.evaluation] ?? view.evaluation)}` : t("not finished")],
+            ...(view?.backtests ? [[t("Backtest evidence"), `${view.backtests.with_evidence} ${t("of")} ${view.backtests.runs} ${t("runs with evidence")} · ${view.backtests.technical_failures} ${t("backtest failures")}`] as [string, string]] : []),
+            ...(c.generation_summary && c.generation_summary.requests > 0 ? [[t("AI requests"), `${c.generation_summary.requests} · ${c.generation_summary.failed} ${t("failed")} · ${c.generation_summary.recovered} ${t("recovered")}`
+              + ` · ${t("failed calls cost")} ${formatNumber(c.generation_summary.failed_cost_usd, 4)} USD · ${c.generation_summary.improvement_rounds} ${t("improvement rounds")} · ${c.generation_summary.technical_attempts} ${t("technical attempts")}`] as [string, string]] : []),
             ...(c.recovery ? [[t("Recovery of"), `${c.recovery.of} · ${t("attempt")} ${c.recovery.attempt} · ${c.recovery.failed.length} ${t("failed jobs")}`] as [string, string]] : []),
             ...(c.recovered_by ? [[t("Recovered by"), c.recovered_by] as [string, string]] : []),
           ]} />
@@ -552,6 +555,8 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
               { key: "versions", header: "New versions", align: "right", cell: (r) => (r.versions ?? []).length },
               { key: "refused", header: "Refused proposals", align: "right", cell: (r) => r.refused_candidates ?? 0 },
               { key: "cost", header: "Cost (USD)", align: "right", cell: (r) => formatNumber(r.cost_usd ?? 0, 4) },
+              { key: "recovery", header: "Recovery", wrap: true, cell: (r) => (r.recovery ? `${t("compact retry")} · ${t("effort")} ${r.recovery.effort[0]} → ${r.recovery.effort[1]} · ${t("versions")} ${r.recovery.candidates[0]} → ${r.recovery.candidates[1]}`
+                : r.retry?.queued ? t("retry queued") : r.retry?.reason ? st(r.retry.reason) : DASH) },
               { key: "error", header: "Reason", wrap: true, cell: (r) => (r.error ? st(r.error) : DASH) },
             ]} />
           )}
@@ -577,6 +582,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
                 { key: "version", header: "Version", cell: (r) => <>{name(r.version)}{r.elite && <> <Badge tone="ok">{t("elite")}</Badge></>}</> },
                 { key: "kind", header: "Class", cell: (r) => <Badge tone={r.selectable ? "info" : "neutral"}>{t(PARENT_KIND[r.kind] ?? r.kind)}</Badge> },
                 { key: "trades", header: "Trades (min)", align: "right", cell: (r) => r.trades_min },
+                { key: "attempts", header: "Attempts", align: "right", cell: (r) => `${r.attempts}${r.technical_attempts ? ` (+${r.technical_attempts} ${t("technical")})` : ""}` },
                 { key: "stress", header: "Stress net", align: "right", cell: (r) => formatNumber(r.stress_net, 2) },
                 { key: "reason", header: "Reason", wrap: true, cell: (r) => r.reason },
               ]} />
@@ -633,7 +639,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
                 </ul>
               </TechDetails>
               {technical.length > 0 && (
-                <TechDetails summary={`${t("Technical failures (no evidence, not a strategy result)")} · ${technical.length}`}>
+                <TechDetails summary={`${t("Technical failures (no evidence, not a strategy result)")} · ${technical.filter((x) => x.stage === "generation").length} ${t("AI requests")} · ${technical.filter((x) => x.stage !== "generation").length} ${t("backtests")}`}>
                   <ul className="space-y-1 text-xs">
                     {technical.map((x, i) => (
                       <li key={`${x.strategy_version}-${x.scenario}-${i}`}>

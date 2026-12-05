@@ -364,3 +364,164 @@ def test_the_runner_records_v2_as_a_non_gating_diagnostic_and_g2_stays_v1() -> N
     with pytest.raises(firewall.FirewallRefused):
         firewall.check({"x": {"benchmark_v2": v2}}, "generator")  # never generator-facing
     assert math.isfinite(v2["risk_matched"]["median"])
+
+
+# ---------------------------------------------------------------------------- v03.9.8 AI improvement failure recovery
+class _Seq:
+    """Mocked provider answers in turn; ``CUT`` = an answer stopped at max_tokens (incomplete JSON, all thinking)."""
+
+    CUT = object()
+
+    def __init__(self, *answers: Any) -> None:
+        self.answers, self.calls, self.prompts = list(answers), 0, []  # type: ignore[var-annotated]
+
+    def __call__(self, system: str, prompt: str) -> Any:
+        from maq_api.factory.generator import ApiCall
+
+        self.calls += 1
+        self.prompts.append(prompt)
+        found = self.answers.pop(0)
+        if found is self.CUT:
+            return ApiCall('{"candidates": [{"family": "breakout"', "claude-opus-5-5",
+                           {"prompt_tokens": 76429, "completion_tokens": 64000}, {"finish_reason": "max_tokens"})  # fmt: skip
+        return ApiCall(found, "claude-opus-5-5", {"prompt_tokens": 9000, "completion_tokens": 3000},
+                       {"finish_reason": "end_turn"})  # fmt: skip
+
+
+def _rc0019(w: dict[str, Any]) -> str:
+    from .test_research_factory_integration import _limits, _start
+
+    return _start(w, generation={"model": MODEL, "effort": "xhigh", "templates": [w["m15"]]},
+                  limits=_limits(max_generated=6, initial_generated=2, max_iterations=2, max_variants_per_round=2,
+                                 max_ai_usd=20.0))  # fmt: skip
+
+
+def _ai_once(w: dict[str, Any], key: str, model: Any) -> dict[str, Any]:
+    return campaigns.ai_step(_db(w["client"]).session, key, lambda name: model)
+
+
+def _until_improve(w: dict[str, Any], key: str, model: Any) -> dict[str, Any]:
+    from .test_research_campaigns import _work
+
+    for _ in range(20):
+        _tick(w, key)
+        content = _state(w, key)
+        if any(r["kind"] == "improve" for r in content.get("ai") or []):
+            return content
+        _ai_once(w, key, model)
+        _work(w["client"], {"store": w["store"], "ev": w["ev"]}, authorization="authorized_dev")
+    raise AssertionError("no improvement round was queued")
+
+
+def test_rc0019_a_cut_off_improvement_is_recovered_compactly_and_counted_once(world: dict[str, Any],
+                                                                             monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)
+    w = world
+    key = _rc0019(w)
+    model = _Seq(answer(_variant(0), _variant(9)), _Seq.CUT, answer(_variant(5)), answer(_variant(6)))
+    content = _until_improve(w, key, model)
+    [first] = [r for r in content["ai"] if r["kind"] == "improve"]
+    elite_v = first["source"]
+    assert first["candidates"] == 2 and first["improvement"].get("memory")
+    out = _ai_once(w, key, model)  # the rc-0019 call: cut off at the output limit, paid, nothing parsed
+    assert out["status"] == "failed" and "max_tokens" in out["error"]
+    content = _state(w, key)
+    failed, recovery = [r for r in content["ai"] if r["kind"] == "improve"]
+    assert failed["retry"] == {"queued": True, "request": recovery["id"], "mode": "compact", "effort": "high",
+                               "candidates": 1, "max_output_tokens": 64_000}  # fmt: skip
+    assert recovery["source"] == elite_v and recovery["retry_of"] == failed["id"]  # the SAME parent
+    assert len(recovery["improvement"]["lessons"]) <= campaigns.RECOVERY_LESSONS
+    assert recovery["improvement"]["memory"]["lineage"] == failed["improvement"]["memory"]["lineage"]  # kept
+    assert recovery["recovery"]["context_bytes"][1] <= recovery["recovery"]["context_bytes"][0]
+    firewall.check({"improvement": recovery["improvement"]}, "generator")
+    with _db(w["client"]).session() as db:  # while the recovery is open: no round used, the elite not "improved"
+        assert campaigns._iterations_used(content) == 1 and campaigns.technical_attempts(content) == 0
+        jobs, calls = db.scalar(select(func.count()).select_from(ResearchJob)), model.calls
+    _tick(w, key)  # restart safety: nothing queued twice, nothing called twice
+    assert [r["id"] for r in _state(w, key)["ai"]] == [r["id"] for r in content["ai"]] and model.calls == calls
+    done = _ai_once(w, key, model)  # the recovery: one version, the same parent
+    assert done["status"] == "done" and len(done["versions"]) == 1 and model.calls == calls + 1
+    assert _ai_once(w, key, model).get("idle") is True  # idempotent
+    state = _drive(w, key, model, rounds=30)
+    assert state["status"] == "completed"
+    [it] = [i for i in state["iterations"] if i["request"] == failed["id"]]
+    assert it["recovered_by"] == recovery["id"] and it["versions"] == done["versions"]
+    summary = state["outcome"]["generation"]
+    assert summary["failed"] == 0 and summary["recovered"] == 1 and summary["technical_attempts"] == 0
+    assert summary["failed_cost_usd"] == pytest.approx(failed["cost_usd"])
+    assert state["outcome"]["evaluation"] == "complete"  # the recovered failure leaves no technical gap
+    with _db(w["client"]).session() as db:  # every call charged exactly once (the factory ledger)
+        assert campaigns.ai_spent(db, key) == pytest.approx(sum(r["cost_usd"] for r in state["ai"]), abs=1e-6)
+        assert db.scalar(select(func.count()).select_from(ResearchJob)) - jobs == 2 * (len(state["generated"]) - 2)
+
+
+def test_rc0019_a_failed_recovery_is_a_bounded_technical_attempt_and_the_elite_stays_eligible(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)
+    w = world
+    key = _rc0019(w)
+    model = _Seq(answer(_variant(0), _variant(9)), _Seq.CUT, _Seq.CUT, answer(_variant(5)))
+    content = _until_improve(w, key, model)
+    elite_v = next(r for r in content["ai"] if r["kind"] == "improve")["source"]
+    with _db(w["client"]).session() as db:
+        before = campaigns.trial_view(db)
+    assert _ai_once(w, key, model)["status"] == "failed" and _ai_once(w, key, model)["status"] == "failed"
+    assert _ai_once(w, key, model).get("idle") is True and model.calls == 3  # a recovery is never retried
+    state = _drive(w, key, model, rounds=30)
+    assert state["status"] == "completed" and model.calls == 3
+    assert state["outcome"]["stop"]["reason"] == "technical_failures"  # bounded (MAX_AI_FAILURES), never endless
+    with _db(w["client"]).session() as db:
+        planned, _p, st = campaigns._planned_state(db, state, w["store"].index())
+        rows = campaigns.parent_candidates(db, state, campaigns.evaluate(db, state, planned, st))
+        after = campaigns.trial_view(db)
+    elite = next(r for r in rows if r["version"] == elite_v)
+    assert elite["kind"] == "elite" and elite["selectable"]  # never "elite_exhausted" by a technical attempt
+    assert elite["attempts"] == 0 and elite["technical_attempts"] == 1
+    assert campaigns._iterations_used(state) == 0 and campaigns.technical_attempts(state) == 1
+    assert after == before  # nothing was generated: N_sel and N_raw unchanged
+    view = state["outcome"]
+    assert view["evaluation"] == "complete" and view["generation"]["status"] == "incomplete"  # backtests complete
+    assert view["generation"]["failed"] == 2 and view["result"] in (campaigns.NO_CANDIDATE, "CANDIDATES")
+    # an operator-authorized continuation from the elite: no evidence re-run
+    with _db(w["client"]).session() as db:
+        jobs = db.scalar(select(func.count()).select_from(ResearchJob))
+        made = campaigns.create_continuation(db, w["actor"], key, w["store"].index(), model=MODEL, max_ai_usd=8.0,
+                                             max_generated=1, max_iterations=1, max_variants_per_round=1, parent=elite_v)  # fmt: skip
+        campaigns.act(db, w["actor"], str(made["key"]), "start")
+    _tick(w, str(made["key"]))
+    cont = _state(w, str(made["key"]))
+    assert cont["strategies"][0] == elite_v and [r["source"] for r in cont["ai"]] == [elite_v]
+    with _db(w["client"]).session() as db:
+        assert db.scalar(select(func.count()).select_from(ResearchJob)) == jobs  # evidence reused, never re-run
+
+
+def test_rc0019_the_recorded_outcome_reads_backtests_and_ai_requests_apart() -> None:
+    runs = [{"role": r, "scenario": "base", "job_state": "succeeded", "evidence": f"e{i}{r}"} for i in range(8)
+            for r in ("gating", "stress")]  # fmt: skip
+    evaluations = {f"v{i}": {"stages": {"development": {"status": "fail", "runs": runs[2 * i:2 * i + 2]}}}
+                   for i in range(8)}  # fmt: skip
+    failure = {"stage": "generation", "code": "generation_failed", "request": "e4cf09f4efa14c95", "cost_usd": 3.171432,
+               "detail": "the answer was cut off at 64000 tokens (stop_reason: max_tokens)", "strategy_version": None}  # fmt: skip
+    recorded = {"result": campaigns.INCONCLUSIVE, "evaluation": "completed_with_technical_errors",
+                "technical_failures": [failure], "evaluations": evaluations, "candidates": [],
+                "rejected": [{"strategy_version": f"v{i}", "reasons": ["base: G2 fail"]} for i in range(8)], "incomplete": []}  # fmt: skip
+    view = campaigns.outcome_view(recorded, "completed", [], [{"id": "e4cf09f4efa14c95", "kind": "improve"}])
+    assert view is not None and view["result"] == campaigns.NO_CANDIDATE and view["evaluation"] == "complete"
+    assert view["recorded_result"] == campaigns.INCONCLUSIVE and view["derived_at_read"] is True  # never rewritten
+    assert view["backtests"] == {"runs": 16, "with_evidence": 16, "technical_failures": 0}
+    assert view["ai_requests"] == {"failed": 1, "failed_cost_usd": 3.171432}
+    assert "AI improvement incomplete" in view["summary"]
+    initial = campaigns.outcome_view(recorded, "completed", [], [{"id": "e4cf09f4efa14c95", "kind": "generate"}])
+    assert initial is not None and initial["result"] == campaigns.INCONCLUSIVE  # an initial generation gap stays
+
+
+def test_rc0019_a_technical_attempt_never_exhausts_the_elite(recorded: None) -> None:
+    content = {**_rc0018(), "iterations": [{"source": C74, "request": "r1", "at": "t0"}],
+               "ai": [{"id": "r1", "kind": "improve", "status": "failed", "source": C74, "cost_usd": 3.17}]}  # fmt: skip
+    rows = campaigns.parent_candidates(None, content, RECORDED)  # type: ignore[arg-type]
+    elite = next(r for r in rows if r["version"] == C74)
+    assert elite["kind"] in ("manual", "elite") and elite["selectable"] and elite["technical_attempts"] == 1
+    assert campaigns._iterations_used(content) == 0 and campaigns.round_status(content, content["iterations"][0]) == "technical"
+    content["ai"].append({"id": "r2", "kind": "improve", "status": "done", "retry_of": "r1", "versions": [C7801]})
+    assert campaigns.round_status(content, content["iterations"][0]) == "round" and campaigns._iterations_used(content) == 1

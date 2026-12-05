@@ -2995,13 +2995,13 @@ export interface CampaignLineage { version: string; parent: string | null; gener
   variation?: string; context?: string[]; sides?: string }
 /** v03.9.7 (D1-D4): the evolution policy techi-evolution/1 */
 export interface CampaignParentCandidate { version: string; parent: string | null; kind: string; reason: string; selectable: boolean;
-  elite: boolean; attempts: number; trades_min: number; random_median_excess: number | null; stress_net: number | null;
+  elite: boolean; attempts: number; technical_attempts?: number; trades_min: number; random_median_excess: number | null; stress_net: number | null;
   max_drawdown: number | null; rank: number }
 export interface CampaignEvolution { policy: string; parent_sample: number;
   elite: { version: string; merit: CampaignMerit | null; replaced: Array<{ from: string; to: string }> } | null;
   candidates: CampaignParentCandidate[]; last_selection: (Partial<CampaignParentCandidate> & { policy?: string; elite_version?: string | null }) | null;
   trade_series: Array<{ version: string; trades_min: number | null }>;
-  improvement: { rounds: number; rounds_without_improvement: number; stagnation_limit: number };
+  improvement: { rounds: number; rounds_without_improvement: number; stagnation_limit: number; technical_attempts?: number };
   evidence: { inherited: number; new: number } }
 /** v03.9.7 (D5): techi-random-benchmark/2, a NON-GATING diagnostic (G2 reads benchmark v1) */
 export interface BenchmarkV2Part { median: number | null; p95: number | null; strategy_above_p95: boolean | null }
@@ -3026,7 +3026,13 @@ export interface CampaignDefaults {
 export interface CampaignGeneration { model: string; effort?: string | null; objective?: string | null; templates: string[];
   retry_on_truncation?: boolean }
 export interface CampaignAiRequest { id: string; kind: "generate" | "improve"; template: string; source: string | null; candidates: number;
-  status: string; child?: string; cost_usd?: number; versions?: string[]; refused_candidates?: number; error?: string }
+  status: string; child?: string; cost_usd?: number; versions?: string[]; refused_candidates?: number; error?: string;
+  /** v03.9.8: the bounded recovery of a cut-off answer */
+  retry_of?: string; effort?: string; retry?: { queued: boolean; request?: string; mode?: string; reason?: string };
+  recovery?: { format: string; of: string; reason: string; effort: [string, string]; candidates: [number, number]; max_output_tokens: number } }
+/** v03.9.8: AI requests apart from the backtests */
+export interface CampaignGenerationSummary { requests: number; failed: number; recovered: number; failed_cost_usd: number;
+  status: "complete" | "incomplete"; improvement_rounds: number; technical_attempts: number }
 export interface CampaignInput {
   name: string; mode: "existing" | "generate"; strategies: string[]; roles: Record<string, { kind: string; parent?: string }>;
   generation: CampaignGeneration | null;
@@ -3070,7 +3076,9 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   evaluations: Record<string, CampaignEvaluation>; outcome: CampaignOutcome | null;
   /** the outcome as shown: a recorded outcome is never rewritten; one recorded before rc2 is re-read (derived_at_read) */
   outcome_view: { result: string; recorded_result: string; evaluation: CampaignEvaluationState; derived_at_read: boolean;
-    technical_failures: CampaignTechnicalFailure[]; runs: number; runs_with_evidence: number; summary: string } | null;
+    technical_failures: CampaignTechnicalFailure[]; runs: number; runs_with_evidence: number; summary: string;
+    backtests?: { runs: number; with_evidence: number; technical_failures: number }; ai_requests?: { failed: number; failed_cost_usd: number } } | null;
+  generation_summary?: CampaignGenerationSummary;
   recoverable: number; recovered_by?: string | null;
   ai?: CampaignAiRequest[] | null;
   recovery?: { of: string; attempt: number; failed: string[]; experiment: string | null; note: string } | null;
