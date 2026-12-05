@@ -39,6 +39,8 @@ Open, kept separate:
   pass exists yet. HistData holiday gaps fail closed (known limitation).
 
 Remaining operator actions:
+0. **Approve and deploy v03.9.6-rc1** (research continuation; api `8c8faf3e` + worker `2e2800a2`, RELEASE_STATUS §6za);
+   decide whether to raise `CAMPAIGN_MAX_AI_USD` (8 -> proposal 25 USD). Then Continue Research on rc-0016 from C69-01.
 1. **Register the three B3 hypotheses.** None is registered; production lists only h-0001, an rc-0011
    improvement-round hypothesis.
    - Sign in to the dashboard and open the reauth window.

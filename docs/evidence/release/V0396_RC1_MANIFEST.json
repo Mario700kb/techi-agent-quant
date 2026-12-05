@@ -1,0 +1,83 @@
+{
+ "format": "techi-release-record/1",
+ "release": "v03.9.6-rc1",
+ "commit": "92ede19d65b66c778f2d6d8c77a464d45490a37c",
+ "status": "BUILT, verified and loaded on techi-bot (unsigned, OD-38), NOT deployed",
+ "api": {
+  "manifest": {
+   "archive": "techi-api-92ede19d65b6-linux-amd64.tar",
+   "archive_bytes": 106210304,
+   "archive_sha256": "7ab7c5f1f1209a2fe55ed357069d4b162c0b9a5d572064d3301a929785b2f3d7",
+   "base_images": {
+    "NODE_IMAGE": "node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9",
+    "PYTHON_IMAGE": "python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50",
+    "UV_IMAGE": "ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490"
+   },
+   "branch": "HEAD",
+   "built_at": "2026-12-05T12:00:52Z",
+   "commit": "92ede19d65b66c778f2d6d8c77a464d45490a37c",
+   "dirty": false,
+   "format": "techi-release/1",
+   "image": "api",
+   "image_id": "sha256:8c8faf3e3eaa16f37fcc2b286489b72bfd73508010b19a23eb3575f344bb9f4b",
+   "platform": "linux/amd64",
+   "release": "v03.9.6-rc1",
+   "repository": "techi-api",
+   "scan": {
+    "critical": 0,
+    "high": 82,
+    "image_id": "sha256:8c8faf3e3eaa16f37fcc2b286489b72bfd73508010b19a23eb3575f344bb9f4b",
+    "passed": true,
+    "tool": "grype",
+    "version": "Version:             0.121.2"
+   },
+   "tag": "techi-api:92ede19d65b6",
+   "tools": {
+    "buildx": "github.com/docker/buildx v0.35.0-desktop.2 b554ce1decd8b509893b1e7c6227eabfb923d094",
+    "docker": "29.6.2"
+   },
+   "user": "10001:10001"
+  }
+ },
+ "research_images": {
+  "worker": {
+   "loaded_id_techi_bot": "sha256:2e2800a2268e8767f8a42023388c35680d6081fd552d8b7a42622b77910bbccd",
+   "archive_sha256": "908817a110eba856a556147c1fcd9fc8ce367bdcf53d201be53be1181205589b",
+   "scan": "0 Critical, 82 High"
+  },
+  "sandbox": {
+   "unchanged": "sha256:b0a0c9e1e55337bca2a0460295986d9f62839f9cdc304d31399c4c877eb10e1d"
+  }
+ },
+ "budget_policy": {
+  "finding": "the 8 USD limit is an INTENTIONAL policy: research campaigns reused the per-call ceiling of a child factory campaign (factory.campaign.ABSOLUTE_MAX_USD 8.00) as their campaign-wide limit (HARD_LIMITS max_ai_usd). UI, API, worker and reservations were consistent (all read HARD_LIMITS).",
+  "change": "campaigns.CAMPAIGN_MAX_AI_USD: one reviewed server-side constant for the campaign-wide ceiling (api, worker, validation, dashboard), separate from the per-call ceiling; value UNCHANGED at 8.0",
+  "operator_decision": "raise CAMPAIGN_MAX_AI_USD (proposal: 25.00 USD; per-call ceiling stays 8.00) with a reviewed one-line release; worst case per call: Opus medium 0.82, Fable xhigh 3.25 USD"
+ },
+ "changes": [
+  "allocation: initial_generated and max_variants_per_round (initial generation never uses the improvement reserve)",
+  "linked continuation route (reauth, draft) from the recorded evaluation; manual parent or merit; evidence reused; parent's experiment",
+  "multi-generation lineage with parent-versus-child merit",
+  "deterministic stopping (STOP_RULES) in outcome.stop",
+  "dashboard: Continue Research, allocation, remaining budget, next request, improvement history, stop reason",
+  "contract fixtures regenerated (not regenerated since v03.9.5-rc2)"
+ ],
+ "unchanged": "G1-G5, G2 benchmark, cost models, evidence, N_sel/N_raw rules, firewall, holdout, MQL5 parity, locks, schema",
+ "tests": "backend affected suites 571 passed + 4 new acceptance tests (allocation; three-generation continuation with records unchanged, evidence reused, restart safe; duplicates and budget stops; route reauth/ceiling/one open continuation); dashboard 343 passed, typecheck and build clean",
+ "read_only_production_check": {
+  "same_release": "api and worker campaigns.py identical (4df3cb5ffa4eb2d9), generation True, ceiling 8.0",
+  "rc0016_continuation_plan": "parent C69-01 (manual), strategies [C69-01], depth 1, experiment x-0006 (counted once), 2 evidence records reused (never re-run), allocation 0 initial / 4 reserved / 3 rounds / 1 per round, max_backtests 18",
+  "insight": "C69-01 vs C68-06: stress net +272.36 vs -372.26 but random-median excess 0.28 vs 0.59 (its long-only structure has a positive random median, +59.56 under stress): lineage marks it not improved (both measures must rise); this is why G2 fails"
+ },
+ "deployment_plan": {
+  "approval": "explicit operator approval naming api sha256:8c8faf3e3eaa16f37fcc2b286489b72bfd73508010b19a23eb3575f344bb9f4b and worker sha256:2e2800a2268e8767f8a42023388c35680d6081fd552d8b7a42622b77910bbccd",
+  "steps": [
+   "preflight: no running campaign, ai_pending empty",
+   "worker env TECHI_RESEARCH_WORKER_IMAGE e6bd0cbf -> 2e2800a2 (copy .pre-v0396-rc1) + compose up",
+   "cd /opt/techi && sudo -n /opt/techi/deploy/bin/techi-deploy apply --label v0396-rc1 --api-image sha256:8c8faf3e3eaa16f37fcc2b286489b72bfd73508010b19a23eb3575f344bb9f4b --execute (backup verified first)",
+   "verify same release, locks, N unchanged; techi-deploy observe --minutes 5"
+  ],
+  "rollback": "api techi-deploy apply --label v0396-rc1-rollback --api-image sha256:137e26d31f0c73b68de62cf2a0ab71017e2be46ec0c2b32abc84bfe640c58f2c --execute; worker env .pre-v0396-rc1 (e6bd0cbf) + compose up"
+ },
+ "first_acceptance_campaign": "after deployment: Continue Research on rc-0016 with starting parent C69-01 (operator, dashboard)"
+}

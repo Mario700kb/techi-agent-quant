@@ -15,7 +15,7 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 |---|---|---|
 | Production | API **v03.9.5-rc2** (2026-12-05 10:53 UTC): `c4d292c` / api `137e26d3`, worker `e6bd0cbf` (same revision), sandbox `b0a0c9e1`, schema 0021; research intelligence + adaptive AI output budget (effort-aware limits up to 64 000, full-cost check, streaming, opt-in retry); N_raw 323, N_sel 45; rollback api `e2756079`, worker `2c4df394` ([record](evidence/deploy/V0395_RC2_DEPLOYMENT.json)) | §6t–§6z |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | none (feature freeze) | — |
+| Candidate | **v03.9.6-rc1** (`92ede19`): research continuation (allocation, linked continuation, multi-generation improvement, deterministic stopping); api `8c8faf3e` + worker `2e2800a2`; built, verified and loaded, **NOT deployed** | §6za |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1252,6 +1252,23 @@ thinking.
 Images: api `137e26d3…` and worker `e6bd0cbf…`; the sandbox is unchanged.
 - Tests: targeted backend suites and dashboard 342 passed.
 - Worst case for one real v6 call: Opus medium 0.82 USD, Fable high 2.61 USD, Fable xhigh 3.25 USD.
+
+## 6za. Release candidate v03.9.6-rc1: research continuation (built 2026-12-05; NOT deployed: [release](evidence/release/V0396_RC1_MANIFEST.json))
+
+Changes:
+- **Allocation:** the initial generation no longer consumes the improvement reserve.
+- **Continue Research:** a linked draft continuation (reauth) built from the recorded evaluation, starting from a
+  chosen candidate or by merit. Evidence is reused, never re-run; the parent's experiment is used, so nothing is
+  counted twice; the earlier campaign is never changed.
+- **Multi-generation improvement:** carries a parent-versus-child lineage.
+- **Stopping:** deterministic rules, recorded in `outcome.stop`.
+- **Budget:** `CAMPAIGN_MAX_AI_USD` is the single campaign ceiling, unchanged at 8 USD. Raising it (proposal: 25 USD)
+  is an operator decision.
+
+Unchanged: the gates, the benchmark, costs, accounting, the firewall, MQL5 parity and the locks.
+
+Images: api `8c8faf3e…` and worker `2e2800a2…`; the sandbox is unchanged.
+- Tests: backend 571 plus 4 new acceptance tests; dashboard 343.
 
 ## 7. CI status
 
