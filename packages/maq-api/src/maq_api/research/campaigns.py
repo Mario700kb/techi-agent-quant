@@ -107,6 +107,8 @@ TECHNICAL_REASONS: Final = {
     "unsupported_strategy_feature": "The strategy uses an element the research engine does not implement.",
     "empty_window": "The dataset has no complete bar inside the evaluation window.",
     "empty_dataset": "No usable bar after resolving the dataset.",
+    "generation_unavailable": "AI generation was not available to the campaign orchestrator: no AI request was sent, "
+                              "nothing was reserved and no strategy was evaluated.",
     "dataset_mismatch": "The staged dataset file does not match the registered dataset.",
     "cost_model_mismatch": "The staged cost document does not match the registered cost model.",
     "strategy_mismatch": "The staged strategy does not match the registered version.",
@@ -769,6 +771,12 @@ def technical_failure(scenario: str, error: str | None) -> dict[str, Any]:
             "detail": detail[:300], "kind": "technical"}  # fmt: skip
 
 
+def generation_unavailable_failure(reason: str) -> dict[str, Any]:
+    """v03.9.4-rc4: a generate campaign that could not generate is a technical failure of the campaign, never a
+    financial result: nothing was evaluated."""
+    return {"strategy_version": None, "stage": "generation", **technical_failure("", f"generation_unavailable: {reason}")}
+
+
 def technical_failures(evaluations: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Every failed run of every stage (computed from the runs, so outcomes recorded before rc2 work too)."""
     out = []
@@ -815,6 +823,10 @@ def outcome_view(
     techs = outcome.get("technical_failures")
     if techs is None:
         techs = technical_failures(evaluations)
+    if derived and not evaluations and not outcome.get("candidates") and not outcome.get("rejected") \
+            and "generation is not released" in str(outcome.get("reason") or ""):  # fmt: skip
+        # v03.9.4-rc4: recorded before rc4 as NO_QUALIFIED_CANDIDATE although nothing was generated or evaluated
+        evaluation, techs = "incomplete", [generation_unavailable_failure(str(outcome["reason"]))]
     recorded = outcome.get("result")
     result = INCONCLUSIVE if recorded == NO_CANDIDATE and evaluation != "complete" else recorded
     runs = [
@@ -1106,8 +1118,9 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                 {"at": _iso(now), "event": "generation_unavailable", "reason": ai_why}
             )
             content["status"], changed = "completed", True
-            content["outcome"] = {"result": NO_CANDIDATE, "candidates": [], "rejected": [], "incomplete": [],
-                                  "reason": ai_why}  # fmt: skip
+            content["outcome"] = {"result": INCONCLUSIVE, "evaluation": "incomplete", "candidates": [], "rejected": [],
+                                  "incomplete": [], "evaluations": {}, "reason": ai_why,
+                                  "technical_failures": [generation_unavailable_failure(ai_why)]}  # fmt: skip
             _write(
                 session,
                 actor,

@@ -392,5 +392,14 @@ def test_generation_needs_released_paid_generation_and_a_ready_template(world: d
     assert (
         state["status"] == "completed" and "PAID_GENERATION_FROM_UI" in state["outcome"]["reason"]
     )
+    # v03.9.4-rc4: nothing was generated or evaluated: a technical INCONCLUSIVE, never NO_QUALIFIED_CANDIDATE
+    assert state["outcome"]["result"] == campaigns.INCONCLUSIVE and state["outcome"]["evaluation"] == "incomplete"
+    assert [f["code"] for f in state["outcome"]["technical_failures"]] == ["generation_unavailable"]
+    # an outcome recorded before rc4 (production rc-0010) is re-read, never rewritten
+    old = {"reason": "paid AI generation is not released (factory.research_lab.PAID_GENERATION_FROM_UI = False)",
+           "result": campaigns.NO_CANDIDATE, "rejected": [], "candidates": [], "incomplete": []}
+    view = campaigns.outcome_view(old)
+    assert view is not None and view["result"] == campaigns.INCONCLUSIVE and view["recorded_result"] == campaigns.NO_CANDIDATE
+    assert view["evaluation"] == "incomplete" and view["technical_failures"][0]["code"] == "generation_unavailable"
     assert campaigns.ai_step(_db(w["client"]).session, key, lambda n: None).get("blocked")
     assert json.dumps(state).count("child") == 0

@@ -377,3 +377,23 @@ it("v03.9.4-rc3: a campaign created after the B3 preset sends only the roles of 
   expect(posted.strategies).toEqual([H5]);
   expect(posted.roles).toEqual({ [H5]: { kind: "independent_hypothesis" } }); // before the fix: the deselected variant's role too (422)
 });
+
+it("v03.9.4-rc4: cancelled campaigns are hidden by default and shown on request (nothing is deleted)", async () => {
+  const row = (key: string, status: string) => ({ key, version: 2, name: `campaign ${key}`, mode: "generate", status, strategies: 0, outcome: null,
+    evaluation: null, recovery_of: null, created_at: "2026-12-04T23:57:00Z" });
+  mockApi(scenarios.loaded, {
+    ...research,
+    "research/campaigns": {
+      campaigns: [row("rc-0010", "completed"), row("rc-0009", "cancelled"), row("rc-0008", "cancelled")], preset: null,
+      generation: { available: false, reason: "not released" },
+      limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 8 },
+      trial_accounting: { n_raw: 283, n_sel: 25, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
+    },
+  });
+  renderApp("/research");
+  expect(await screen.findByText("campaign rc-0010")).toBeInTheDocument();
+  expect(screen.queryByText("campaign rc-0009")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show cancelled (2)" }));
+  expect(screen.getByText("campaign rc-0009")).toBeInTheDocument();
+  expect(screen.getByText("campaign rc-0008")).toBeInTheDocument();
+});

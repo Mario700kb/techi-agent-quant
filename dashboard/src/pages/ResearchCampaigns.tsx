@@ -58,6 +58,7 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
   const inputs = useQuery({ queryKey: ["research-inputs"], queryFn: api.researchInputs, staleTime: 60_000 });
   const [form, setForm] = useState<CampaignInput>(emptyForm);
   const [mode, setMode] = useState<"generate" | "existing" | null>(null);
+  const [showCancelled, setShowCancelled] = useState(false);
   const [choice, setChoice] = useState<GenerationChoice | null>(null);
   const [selected, setSelected] = useState("");
   const [message, setMessage] = useState<string | null>(null);
@@ -87,7 +88,13 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
               {t("Campaigns evaluate existing strategies only: no AI request is answered until the operator releases paid generation.")} <span className="text-ink-3">({data.generation.reason})</span>
             </Notice>
           )}
-          <DataTable rows={data.campaigns} rowKey={(c) => c.key} dense empty={<EmptyState compact title="No campaigns" />} columns={[
+          {data.campaigns.some((c) => c.status === "cancelled") && (
+            <label className="flex items-center gap-2 text-xs text-ink-3">
+              <input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} />
+              {`${t("Show cancelled")} (${data.campaigns.filter((c) => c.status === "cancelled").length})`}
+            </label>
+          )}
+          <DataTable rows={data.campaigns.filter((c) => showCancelled || c.status !== "cancelled")} rowKey={(c) => c.key} dense empty={<EmptyState compact title="No campaigns" />} columns={[
             { key: "name", header: "Campaign", cell: (c) => <button type="button" className="text-left underline" onClick={() => setSelected(c.key)}>{c.name}</button> },
             { key: "mode", header: "Mode", cell: (c) => t(c.mode === "generate" ? "AI generation" : "existing strategies") },
             { key: "status", header: "Status", cell: (c) => <Badge tone={STATUS_TONE[c.status] ?? "info"}>{t(c.status)}</Badge> },

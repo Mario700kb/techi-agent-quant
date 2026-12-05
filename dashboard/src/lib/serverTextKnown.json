@@ -232,6 +232,7 @@
   "The strategy uses an element the research engine does not implement.",
   "The dataset has no complete bar inside the evaluation window.",
   "No usable bar after resolving the dataset.",
+  "AI generation was not available to the campaign orchestrator: no AI request was sent, nothing was reserved and no strategy was evaluated.",
   "The staged dataset file does not match the registered dataset.",
   "The staged cost document does not match the registered cost model.",
   "The staged strategy does not match the registered version.",
