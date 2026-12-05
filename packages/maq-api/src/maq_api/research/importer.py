@@ -370,6 +370,7 @@ def _import(session: Session, data: bytes, bundle_sha: str, store: EvidenceStore
             raise ImportRefused("tampered", "package_manifest.json differs from the issued package")
         _native_holdout(files, rows)
     ref = store.put("bundles", data)
+    diagnostic = _benchmark_v2(files) if manifest.source == "docker_engine" else None
     record = ResearchEvidence(
         evidence_id=manifest.evidence_id, format=manifest.format, source=manifest.source,
         duplicate_key=manifest.duplicate_key, package_id=manifest.identity.package_id, nonce=manifest.identity.nonce,
@@ -382,7 +383,8 @@ def _import(session: Session, data: bytes, bundle_sha: str, store: EvidenceStore
         dataset_sha256=manifest.dataset.sha256, window_start=manifest.dataset.window_start,
         window_end=manifest.dataset.window_end, data_authorization=manifest.dataset.authorization,
         holdout_boundary=manifest.holdout_boundary, trades=manifest.metrics.trades, net=manifest.metrics.net,
-        metrics={**manifest.metrics.model_dump(mode="json"), **({"benchmark": manifest.benchmark.model_dump(mode="json")} if manifest.benchmark else {})}, eligibility=manifest.eligibility.model_dump(mode="json"),
+        metrics={**manifest.metrics.model_dump(mode="json"), **({"benchmark": manifest.benchmark.model_dump(mode="json")} if manifest.benchmark else {}),
+                 **({"benchmark_v2": diagnostic} if diagnostic else {})}, eligibility=manifest.eligibility.model_dump(mode="json"),
         eligibility_status=manifest.eligibility.status, engineering_verdict="PASS",
         financial_verdict=financial_verdict(manifest.metrics), learning_eligible=learning_eligible(manifest),
         promotion_eligible=False, manifest=json.loads(files[evidence.MANIFEST]), bundle_sha256=bundle_sha,
@@ -590,3 +592,16 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())
+
+
+def _benchmark_v2(files: dict[str, bytes]) -> dict[str, Any] | None:
+    """v03.9.7: the runner's techi-random-benchmark/2 diagnostic, copied from the sealed result.json (part of the
+    verified bundle) into the evidence metrics as ``benchmark_v2``: NON-GATING (G2 reads ``benchmark`` only), never
+    generator-facing (the firewall refuses the key). Absent or malformed: nothing is recorded."""
+    try:
+        found = (json.loads(files["result.json"]).get("result") or {}).get("benchmark_v2")
+    except (KeyError, ValueError, AttributeError):
+        return None
+    if not isinstance(found, dict) or found.get("format") != "techi-random-benchmark/2" or found.get("gating") is not False:
+        return None
+    return found

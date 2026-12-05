@@ -37,6 +37,7 @@ Corrective release v03.9.3-rc2 (rc-0002 root causes, 2026-12-04):
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
@@ -721,7 +722,20 @@ def _metrics(row: ResearchEvidence, diag: Mapping[str, Any] | None) -> dict[str,
             "expectancy": m.get("expectancy"), "max_drawdown": m.get("max_drawdown"),
             "expectancy_r": ((diag or {}).get("diagnostics") or {}).get("r", {}).get("mean"),
             "benchmark_p95": bench.get("p95"), "benchmark_median": bench.get("median"), "g2_pass": bench.get("g2_pass"),
-            "gates": qualification.gates(_record(row))}  # fmt: skip
+            "gates": qualification.gates(_record(row)),
+            # v03.9.7 (D5): techi-random-benchmark/2, a NON-GATING diagnostic (G2 reads ``benchmark`` only)
+            **({"benchmark_v2": diagnostic_view(m["benchmark_v2"])} if isinstance(m.get("benchmark_v2"), dict) else {})}  # fmt: skip
+
+
+def diagnostic_view(found: Mapping[str, Any]) -> dict[str, Any]:
+    """The dashboard summary of a recorded benchmark v2 diagnostic (never a gate, never generator-facing)."""
+    def part(name: str) -> dict[str, Any] | None:
+        x = found.get(name)
+        return {k: x.get(k) for k in ("median", "p95", "strategy_above_p95")} if isinstance(x, Mapping) else None
+
+    return {"method": found.get("method"), "gating": False, "eligible_entry_bars": found.get("eligible_entry_bars"),
+            "skipped_trades": found.get("skipped_trades"), "risk_matched": part("risk_matched"),
+            "independent_side_hold": part("independent_side_hold"), "bracketed": part("bracketed")}  # fmt: skip
 
 
 def evaluate(session: Session, content: Mapping[str, Any], planned: list[Planned],
@@ -1058,6 +1072,9 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
     if parent is not None and parent not in evaluated:
         raise cv.VersionError(422, "invalid_parent", f"{str(parent)[:12]} is not an evaluated version of {key}")
     chosen = [parent] if parent else evaluated
+    best = elite(ancestry(session, prev, evals))  # v03.9.7 (D2): the lineage's elite is preserved, never re-run
+    if best and best["version"] not in chosen:
+        chosen.append(best["version"])
     timeframe = (_spec_of(session, chosen[0]) or {}).get("timeframe")
     templates = [t for t in ((prev.get("generation") or {}).get("templates") or [])
                  if (ai_template(session, t) or {}).get("timeframe") == timeframe]  # fmt: skip
@@ -1249,7 +1266,8 @@ def _round_robin(groups: Sequence[Sequence[dict[str, Any]]], limit: int, per_gro
 
 
 def learning_context(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any],
-                     version: str, siblings: Sequence[str] = ()) -> dict[str, Any]:  # fmt: skip
+                     version: str, siblings: Sequence[str] = (), ancestors: Sequence[str] = (),
+                     extra: Mapping[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
     """What a generator may see: development-screen lessons and diagnostics summaries (D, generator-visible spans
     only), checked by the generator firewall. Robustness (reserved D) and anything else never enters. v03.9.5: the
     lessons of the other evaluated versions of the campaign (``siblings``, best first) follow the parent's own, up to
@@ -1259,8 +1277,14 @@ def learning_context(session: Session, content: Mapping[str, Any], evaluations: 
     items, development, eligibility, technical = _lessons_of(session, evaluations, version)
     own = dev_lessons.project(development)[:MAX_BLOCK_LESSONS]
     taken = {str(x["lesson_id"]) for x in own}
-    groups = [dev_lessons.project(_lessons_of(session, evaluations, v)[1]) for v in siblings if v != version]
-    others = _round_robin(groups, MAX_BLOCK_LESSONS - len(own), 4, taken) if groups else []
+    # v03.9.7 (D4): the direct ancestors (nearest first, from every campaign of the lineage) before unrelated versions
+    merged = {**(extra or {}), **evaluations}
+    near = [v for v in ancestors if v != version]
+    first = [dev_lessons.project(_lessons_of(session, merged, v)[1]) for v in near]
+    groups = [dev_lessons.project(_lessons_of(session, evaluations, v)[1]) for v in siblings
+              if v != version and v not in near]  # fmt: skip
+    others = _round_robin(first, MAX_BLOCK_LESSONS - len(own), 4, taken) if first else []
+    others += _round_robin(groups, MAX_BLOCK_LESSONS - len(own) - len(others), 2 if near else 4, taken) if groups else []
     others = _trim(others, MAX_SIBLING_LESSON_BYTES)
     combined = [*own, *others]
     context: dict[str, Any] = {
@@ -1274,20 +1298,19 @@ def learning_context(session: Session, content: Mapping[str, Any], evaluations: 
         # technical failures produced no evidence: never a lesson, never shown to a generator (counted only)
         "technical_failures_excluded": technical,
     }
-    if siblings:  # v03.9.5: which versions contributed (absent for a parent-only context: the earlier keys)
+    if siblings or near:  # v03.9.5: which versions contributed (absent for a parent-only context: the earlier keys)
         context["lesson_sources"] = sorted({str(x["provenance"]["strategy_version"]) for x in combined})
     firewall.check(context, "generator")
     return context
 
 
-#: v03.9.5 merit-based improvement selection (replaces the version-id order); deterministic, recorded per round
+#: v03.9.5 merit-based improvement selection; v03.9.7 (D3): no novelty advantage in the merit order (mechanism
+#: novelty is a classification of the evolution policy, ``EVOLUTION``, never a ranking bonus)
 IMPROVEMENT_SELECTION: Final = {
-    "format": "techi-improvement-selection/1",
-    "eligible": "development screen pass or fail and every development run succeeded with evidence (technical "
-                "failures are never improved)",
-    "order": ["sample sufficient: every development run has at least the development-lesson policy's min_trades",
-              "mechanism not yet improved in this campaign (diversity)",
-              "stress-run net above the matched random median, as a share of the random p95 - median spread",
+    "format": "techi-improvement-selection/2",
+    "eligible": "development screen pass or fail, every development run succeeded with evidence (technical failures "
+                "are never improved) and every development run has the development stage's G5 sample",
+    "order": ["stress-run net above the matched random median, as a share of the random p95 - median spread",
               "stress-run net", "stress-run max drawdown (lower first)", "version id (ascending, the tie-break)"],
 }  # fmt: skip
 
@@ -1314,41 +1337,50 @@ def run_merit(evaluations: Mapping[str, Any], version: str | None) -> dict[str, 
             "max_drawdown": ref.get("max_drawdown"), "trades_min": min(int(r.get("trades") or 0) for r in runs)}  # fmt: skip
 
 
+def _merit_key(m: Mapping[str, Any] | None, version: str) -> tuple[Any, ...]:
+    """The merit order of ``IMPROVEMENT_SELECTION`` (best first)."""
+    m = m or {}
+    return (-(m["random_median_excess"] if m.get("random_median_excess") is not None else -1e18),
+            -(float(m["stress_net"]) if m.get("stress_net") is not None else -1e18),
+            float(m["max_drawdown"]) if m.get("max_drawdown") is not None else 1e18, version)  # fmt: skip
+
+
 def improvement_order(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any]
                       ) -> list[dict[str, Any]]:  # fmt: skip
-    """The campaign's evaluated versions that may be improved, best first (``IMPROVEMENT_SELECTION``). Reads the
-    recorded evaluation runs only (the same metrics the ranking uses); never a gate change, never a new ranking."""
+    """The campaign's evaluated versions by merit, best first (``IMPROVEMENT_SELECTION``), each with its parent
+    eligibility (the development stage's G5 sample, D1). Reads the recorded evaluation runs only; never a gate change.
+    Which of them may become a parent is the evolution policy (``parent_candidates``)."""
     from maq_api.factory import candidates as cands
-    from maq_api.research import dev_lessons
 
-    def mechanism(v: str) -> str | None:
-        spec = _spec_of(session, v)
-        return str(cands.mechanism_signature(spec)["signature"]) if spec else None
-
-    sources = {str(it["source"]) for it in content.get("iterations") or [] if it.get("source") and not it.get("skipped")}
-    sources |= set((content.get("continuation") or {}).get("improved_before") or [])
-    improved = {mechanism(v) for v in sources}
+    sample = parent_sample()
     rows = []
     for version in sorted(evaluations):
         m = run_merit(evaluations, version)
         if m is None:
             continue
-        mech = mechanism(version)
-        rows.append({"version": version, "sufficient": m["trades_min"] >= int(dev_lessons.POLICY["min_trades"]),
-                     "new_mechanism": mech not in improved, "mechanism": mech,
+        spec = _spec_of(session, version)
+        rows.append({"version": version, "sufficient": _parent_eligible(m),
+                     "mechanism": str(cands.mechanism_signature(spec)["signature"]) if spec else None,
+                     "trades_min": m["trades_min"], "parent_sample": sample,
                      "random_median_excess": m["random_median_excess"], "stress_net": m["stress_net"],
                      "max_drawdown": m["max_drawdown"]})  # fmt: skip
-    rows.sort(key=lambda r: (not r["sufficient"], not r["new_mechanism"],
-                             -(r["random_median_excess"] if r["random_median_excess"] is not None else -1e18),
-                             -(float(r["stress_net"]) if r["stress_net"] is not None else -1e18),
-                             float(r["max_drawdown"]) if r["max_drawdown"] is not None else 1e18,
-                             r["version"]))  # fmt: skip
+    rows.sort(key=lambda r: (not r["sufficient"], *_merit_key(r, r["version"])))
     for i, r in enumerate(rows, 1):
         r["rank"] = i
     return rows
 
 
-def lineage(content: Mapping[str, Any], evaluations: Mapping[str, Any]) -> list[dict[str, Any]]:
+def _dominates(child: Mapping[str, Any] | None, parent: Mapping[str, Any] | None) -> bool | None:
+    """``child`` beats ``parent`` on BOTH the stress-run net and the random-median excess (None: not comparable)."""
+    if not child or not parent or None in (child.get("stress_net"), parent.get("stress_net")):
+        return None
+    pe = parent["random_median_excess"] if parent.get("random_median_excess") is not None else -1e18
+    ce = child["random_median_excess"] if child.get("random_median_excess") is not None else -1e18
+    return bool(float(child["stress_net"]) > float(parent["stress_net"]) and ce > pe)
+
+
+def lineage(content: Mapping[str, Any], evaluations: Mapping[str, Any],
+            session: Session | None = None) -> list[dict[str, Any]]:  # fmt: skip
     """v03.9.6: every generated version with its generation (parent generation + 1; a continuation starts from its
     parent campaign's depths), its parent, mechanism and the parent-versus-child comparison of their development
     screens. ``improved``: the child beats its parent on BOTH the stress-run net and the random-median excess (None
@@ -1360,15 +1392,437 @@ def lineage(content: Mapping[str, Any], evaluations: Mapping[str, Any]) -> list[
         generation = depths.get(str(parent), 0) + 1 if parent else 0
         depths[str(g["version"])] = generation
         pm, cm = run_merit(evaluations, parent), run_merit(evaluations, g["version"])
-        improved = None
-        if pm and cm and None not in (pm["stress_net"], cm["stress_net"]):
-            pe = pm["random_median_excess"] if pm["random_median_excess"] is not None else -1e18
-            ce = cm["random_median_excess"] if cm["random_median_excess"] is not None else -1e18
-            improved = bool(float(cm["stress_net"]) > float(pm["stress_net"]) and ce > pe)
-        out.append({"version": g["version"], "parent": parent, "generation": generation,
-                    "mechanism": (g.get("mechanism") or {}).get("key"), "lineage": g.get("lineage"),
-                    "execution": g.get("execution"), "parent_merit": pm, "child_merit": cm, "improved": improved})  # fmt: skip
+        row = {"version": g["version"], "parent": parent, "generation": generation,
+               "mechanism": (g.get("mechanism") or {}).get("key"), "lineage": g.get("lineage"),
+               "execution": g.get("execution"), "parent_merit": pm, "child_merit": cm, "improved": _dominates(cm, pm)}  # fmt: skip
+        if session is not None:  # v03.9.7 (D3): read from the rules (recorded labels before v03.9.7 are not rewritten)
+            row.update(_variation(session, str(g["version"]), str(parent) if parent else None))
+        out.append(row)
     return out
+
+
+def _variation(session: Session, version: str, parent: str | None) -> dict[str, Any]:
+    """v03.9.7 (D3): the version's mechanism (entry trigger + exit) and how it differs from its parent: a new mechanism,
+    a filter variant (only contextual filters or sides changed) or a parameter variant (the same rules, other values)."""
+    from maq_api.factory import candidates as cands
+
+    spec = _spec_of(session, version)
+    if spec is None:
+        return {}
+    mine = cands.mechanism_signature(spec)
+    out: dict[str, Any] = {"mechanism": mine["key"], "context": mine["context"], "sides": mine["sides"]}
+    pspec = _spec_of(session, parent) if parent else None
+    if pspec is None:
+        out["variation"] = "root"
+        return out
+    theirs = cands.mechanism_signature(pspec)
+    out["variation"] = ("new_mechanism" if mine["signature"] != theirs["signature"] else
+                        "filter_variant" if mine["variant_signature"] != theirs["variant_signature"] else
+                        "parameter_variant")  # fmt: skip
+    return out
+
+
+# ---------------------------------------------------------------------------- v03.9.7 research evolution (D1-D4)
+PARENT_STAGE: Final = "development_candidate"  # D1: the stage whose G5 sample requirement an evolutionary parent meets
+ELITE_RETRIES: Final = 1  # D2: bounded extra attempts from the elite once its descendants failed to improve it
+SELECTABLE: Final = ("manual", "elite", "improved_child", "elite_retry", "root", "exploration")  # D2: in this order
+EVOLUTION: Final = {
+    "format": "techi-evolution/1",
+    "parent_eligibility": "every development run succeeded with evidence AND has at least the development stage's G5 "
+                          "sample (qualification.min_trades); learning eligibility (the development-lesson policy) is "
+                          "separate and unchanged",
+    "elite": "the best parent-eligible version of the lineage (this campaign and every campaign it continues): the "
+             "best root by merit, replaced only by a version that beats it on BOTH stress net and random-median excess; "
+             "never by an inferior child",
+    "order": ["the operator's starting parent (once)", "the elite (first attempt)",
+              "an improved child (beats its parent), by merit",
+              f"the elite again ({ELITE_RETRIES} bounded extra attempt) once its descendants failed to improve it",
+              "a root version, by merit", "exploration: a child with a new mechanism (entry trigger + exit), by merit"],
+    "never": "a parameter or filter variant that did not beat its parent; a version below the G5 sample",
+    "merit": IMPROVEMENT_SELECTION["order"],
+    "stopping": "every STOP_RULES rule, budget and version limit is unchanged; selecting the elite again never resets "
+                "the stagnation count (it reads the rounds, not the parents)",
+}  # fmt: skip
+
+
+def parent_sample() -> int:
+    """D1: the minimum trades of every development run of an evolutionary parent (the development stage's G5)."""
+    return int(qualification.min_trades(PARENT_STAGE) or 0)
+
+
+def _parent_eligible(m: Mapping[str, Any] | None) -> bool:
+    return m is not None and int(m.get("trades_min") or 0) >= parent_sample()
+
+
+def _chain(session: Session, content: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """This campaign's document followed by every campaign it continues, newest first (recorded documents, read only)."""
+    out: list[Mapping[str, Any]] = [content]
+    seen: set[str] = set()
+    key = (content.get("continuation") or {}).get("of")
+    while key and str(key) not in seen and len(out) <= 32:
+        seen.add(str(key))
+        try:
+            _, prev = latest(session, str(key))
+        except cv.VersionError:
+            break
+        out.append(prev)
+        key = (prev.get("continuation") or {}).get("of")
+    return out
+
+
+def ancestry(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any]
+             ) -> dict[str, dict[str, Any]]:  # fmt: skip
+    """D4: every version of the lineage (this campaign and every campaign it continues, oldest first) with its parent,
+    hypothesis, creation order and development evaluation (this campaign's own first, else the most recent recorded
+    one). Learning context only: an ancestor is never a parent by being listed here."""
+    chain = _chain(session, content)
+    out: dict[str, dict[str, Any]] = {}
+    for doc in reversed(chain):
+        for v in doc.get("strategies") or []:
+            out.setdefault(str(v), {"parent": None, "hypothesis": None})
+        for g in doc.get("generated") or []:
+            out.setdefault(str(g["version"]), {"parent": g.get("parent"), "hypothesis": g.get("hypothesis")})
+    for i, (v, info) in enumerate(out.items()):
+        info["order"] = i
+        found = evaluations.get(v)
+        for doc in chain[1:]:
+            if found:
+                break
+            found = ((doc.get("outcome") or {}).get("evaluations") or {}).get(v)
+        info["evaluation"] = found
+    return out
+
+
+def _ancestors(anc: Mapping[str, Mapping[str, Any]], version: str) -> list[str]:
+    """The direct ancestors of ``version`` (nearest first)."""
+    out: list[str] = []
+    v = anc.get(version, {}).get("parent")
+    while v and v in anc and v not in out and v != version:
+        out.append(str(v))
+        v = anc[v].get("parent")
+    return out
+
+
+def _evals_of(anc: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    return {v: i["evaluation"] for v, i in anc.items() if i.get("evaluation")}
+
+
+def elite(anc: Mapping[str, Mapping[str, Any]]) -> dict[str, Any] | None:
+    """D2: the best parent-eligible version of the lineage (``EVOLUTION["elite"]``), with every replacement."""
+    evals = _evals_of(anc)
+    merit = {v: run_merit(evals, v) for v in evals}
+    ok = {v for v, m in merit.items() if _parent_eligible(m)}
+    roots = [v for v in anc if v in ok and anc[v].get("parent") not in anc]
+    current = min(roots, key=lambda v: _merit_key(merit[v], v)) if roots else None
+    replaced: list[dict[str, str]] = []
+    for v in sorted(anc, key=lambda x: anc[x]["order"]):
+        if v not in ok or v == current or anc[v].get("parent") not in anc:
+            continue
+        if current is None or _dominates(merit[v], merit[current]):
+            if current is not None:
+                replaced.append({"from": current, "to": v})
+            current = v
+    return None if current is None else {"version": current, "merit": merit[current], "replaced": replaced}
+
+
+def parent_candidates(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any],
+                      anc: Mapping[str, Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:  # fmt: skip
+    """D1-D3: every evaluated version of THIS campaign with its evolution class (``EVOLUTION``), the reason, and
+    whether it may be the next parent; selectable ones first in ``SELECTABLE`` order, then by merit. Deterministic;
+    reads the recorded documents and evaluations only."""
+    from maq_api.factory import candidates as cands
+
+    anc = anc if anc is not None else ancestry(session, content, evaluations)
+    everything = _evals_of(anc)
+    best = elite(anc)
+    elite_v = best["version"] if best else None
+    sample = parent_sample()
+    done = _improved_sources(content)
+    attempts: dict[str, int] = {}
+    for doc in _chain(session, content):
+        for it in doc.get("iterations") or []:
+            if it.get("source"):
+                attempts[str(it["source"])] = attempts.get(str(it["source"]), 0) + 1
+    manual = (content.get("continuation") or {}).get("parent")
+
+    def core(v: str | None) -> str | None:
+        spec = _spec_of(session, v) if v else None
+        return str(cands.mechanism_signature(spec)["signature"]) if spec else None
+
+    def descendants(v: str) -> list[str]:
+        return [x for x in anc if v in _ancestors(anc, x)]
+
+    rows = []
+    for v in sorted(evaluations):
+        m = run_merit(evaluations, v)
+        if m is None:
+            continue
+        parent = anc.get(v, {}).get("parent")
+        pm = run_merit(everything, parent) if parent else None
+        if not _parent_eligible(m):
+            kind, reason = "ineligible", (f"{m['trades_min']} trades in a development run: below the development "
+                                          f"stage's G5 sample of {sample}; never a parent (learning only)")  # fmt: skip
+        elif v == manual and v not in done:
+            kind, reason = "manual", "the operator's starting parent"
+        elif v == elite_v and v not in done:
+            kind, reason = "elite", "the best parent-eligible version of the lineage"
+        elif v == elite_v:
+            family = descendants(v)
+            failed = bool(family) and all(run_merit(everything, x) is not None for x in family) and not any(
+                _parent_eligible(run_merit(everything, x)) and _dominates(run_merit(everything, x), m)
+                for x in family)  # fmt: skip
+            if failed and attempts.get(v, 0) <= ELITE_RETRIES:
+                kind, reason = "elite_retry", (f"the elite again: none of its {len(family)} descendants improved it "
+                                               f"(attempt {attempts.get(v, 0) + 1} of {ELITE_RETRIES + 1})")  # fmt: skip
+            else:
+                kind, reason = "elite_exhausted", ("the elite keeps its place; its bounded attempts are used"
+                                                   if failed else "the elite: its descendants are still evaluated")  # fmt: skip
+        elif v in done:
+            kind, reason = "improved_already", "already improved in this lineage"
+        elif parent not in anc:
+            kind, reason = "root", "a root version of the lineage"
+        elif _dominates(m, pm):
+            kind, reason = "improved_child", "beats its parent on stress net and random-median excess"
+        elif core(v) != core(str(parent)):
+            kind, reason = "exploration", "a new mechanism (entry trigger or exit style) on its own branch"
+        else:
+            kind, reason = "inferior_variant", ("a filter or parameter variant that did not beat its parent: never "
+                                                "displaces the elite, never a parent")  # fmt: skip
+        rows.append({"version": v, "parent": parent, "kind": kind, "reason": reason, "selectable": kind in SELECTABLE,
+                     "elite": v == elite_v, "attempts": attempts.get(v, 0), "trades_min": m["trades_min"],
+                     "random_median_excess": m["random_median_excess"], "stress_net": m["stress_net"],
+                     "max_drawdown": m["max_drawdown"]})  # fmt: skip
+    order = {k: i for i, k in enumerate(SELECTABLE)}
+    rows.sort(key=lambda r: (order.get(r["kind"], len(order)), *_merit_key(r, r["version"])))
+    for i, r in enumerate(rows, 1):
+        r["rank"] = i
+    return rows
+
+
+# --- D4: persistent research memory (generator-facing, firewall-checked, permitted D fields only)
+MAX_MEMORY_LINEAGE: Final = 8
+MAX_MEMORY_ATTEMPTS: Final = 10
+MAX_MEMORY_MECHANISMS: Final = 12
+MAX_MEMORY_BYTES: Final = 16_384
+MEMORY_FORMAT: Final = "techi-research-memory/1"
+MEMORY_RULES: Final = (
+    "net_above_random_median is a development observation on the data the versions were evaluated on: a positive "
+    "value is not financial qualification",
+    "a lesson's sample.sufficient means enough trades for a development diagnostic only; parent_sample_sufficient "
+    "false means a version traded too little to be continued as a parent",
+    "trade_frequency.declining: successive versions trade less; a filter that removes trades without raising net above "
+    "the random median is not an improvement",
+    "never repeat the changes of an unsuccessful attempt or an identical rule set; address a listed failure explicitly",
+    "a new mechanism is a new entry trigger or exit style; adding or retuning a session, trend or volatility filter is a "
+    "filter variant of the same mechanism",
+)  # fmt: skip
+
+
+def _cond_text(c: Mapping[str, Any]) -> str:
+    right = c.get("right")
+    if c.get("op") == "between":
+        return f"{c.get('left')} between {c.get('low')} and {c.get('high')}"
+    if isinstance(right, Mapping):
+        right = f"{right.get('factor')} x {right.get('of')}"
+    return f"{c.get('left')} {c.get('op')} {right}"
+
+
+def spec_changes(parent: Mapping[str, Any] | None, child: Mapping[str, Any] | None) -> dict[str, Any]:
+    """D4: the permitted executable changes from ``parent`` to ``child`` (entry conditions per side, sides, exits,
+    filters, risk); empty for a root."""
+    if not parent or not child:
+        return {}
+    out: dict[str, Any] = {}
+    pe = {e.get("side"): {_cond_text(c) for c in e.get("all") or []} for e in parent.get("entries") or []}
+    ce = {e.get("side"): {_cond_text(c) for c in e.get("all") or []} for e in child.get("entries") or []}
+    for side in sorted(set(pe) | set(ce), key=str):
+        if side not in ce:
+            out.setdefault("sides_removed", []).append(side)
+        elif side not in pe:
+            out.setdefault("sides_added", []).append(side)
+        else:
+            if ce[side] - pe[side]:
+                out.setdefault("conditions_added", {})[side] = sorted(ce[side] - pe[side])
+            if pe[side] - ce[side]:
+                out.setdefault("conditions_removed", {})[side] = sorted(pe[side] - ce[side])
+    for block in ("exits", "filters", "risk"):
+        a, b = parent.get(block) or {}, child.get(block) or {}
+        diff = {k: [a.get(k), b.get(k)] for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)}
+        if diff:
+            out[f"{block}_changed"] = diff
+    return out
+
+
+def _facts(session: Session, evaluation: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """D4: one version's permitted development facts: trades, base / stress net, the stress run's random median net and
+    the net above it (no percentile, no gate). Generator-visible D evidence only (fail closed)."""
+    runs = ((evaluation or {}).get("stages", {}).get("development") or {}).get("runs") or []
+    base = next((r for r in runs if r.get("role") == "gating"), None)
+    stress = next((r for r in runs if r.get("role") == "stress"), None)
+    if base is None or base.get("net") is None or any(r.get("job_state") != "succeeded" for r in runs):
+        return None
+    for r in runs:
+        row = session.get(ResearchEvidence, r.get("evidence")) if r.get("evidence") else None
+        if row is None or not spans.generator_visible_at(row.window_start) or not spans.generator_visible_at(
+                row.window_end - timedelta(seconds=1)):  # fmt: skip
+            return None
+    ref = stress if stress is not None and stress.get("net") is not None else base
+    median = ref.get("benchmark_median")
+    return {"trades": {"base": base.get("trades"), "stress": (stress or {}).get("trades")},
+            "net": {"base": round(float(base["net"]), 2),
+                    "stress": round(float(stress["net"]), 2) if stress and stress.get("net") is not None else None},
+            "random_median_net": round(float(median), 2) if median is not None else None,
+            "net_above_random_median": round(float(ref["net"]) - float(median), 2) if median is not None else None,
+            "trades_min": min(int(r.get("trades") or 0) for r in runs)}  # fmt: skip
+
+
+def _beat(child: Mapping[str, Any] | None, parent: Mapping[str, Any] | None) -> str | None:
+    """D4 (generator-facing, no percentile): the child beats its parent on stress net AND net above the random median."""
+    if not child or not parent:
+        return None
+    cs, ps = (child.get("net") or {}).get("stress"), (parent.get("net") or {}).get("stress")
+    ce, pe = child.get("net_above_random_median"), parent.get("net_above_random_median")
+    if cs is None or ps is None or ce is None or pe is None:
+        return None
+    return "beat_parent" if float(cs) > float(ps) and float(ce) > float(pe) else "did_not_beat_parent"
+
+
+def research_memory(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any], version: str,
+                    anc: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, Any]:  # fmt: skip
+    """D4: the compact, deduplicated memory of an improvement round (``techi-research-memory/1``): the direct lineage
+    of ``version`` with the permitted changes and facts of every step and their hypotheses' outcomes, the trade
+    frequency, unsuccessful attempts (this lineage first) and the mechanisms tested. Permitted D fields only; bounded
+    (``MAX_MEMORY_BYTES``); firewall-checked (raises ``FirewallRefused``)."""
+    from maq_api.factory import candidates as cands
+    from maq_api.services import research_hypotheses as hyp
+
+    anc = anc if anc is not None else ancestry(session, content, evaluations)
+    specs: dict[str, dict[str, Any] | None] = {}
+
+    def spec(v: str | None) -> dict[str, Any] | None:
+        if v is None:
+            return None
+        if v not in specs:
+            specs[v] = _spec_of(session, v)
+        return specs[v]
+
+    hyps: dict[str, Any] | None = None
+
+    def hypothesis(key: str | None) -> dict[str, Any] | None:
+        nonlocal hyps
+        if not key:
+            return None
+        if hyps is None:
+            hyps = {str(h["key"]): h.get("content") or {} for h in hyp.listing(session)}
+        h = hyps.get(str(key)) or {}
+        return {"key": str(key), "title": str(h.get("title") or "")[:200], "mechanism": str(h.get("mechanism") or "")[:300]}
+
+    facts = {v: _facts(session, i.get("evaluation")) for v, i in anc.items()}
+    sample = parent_sample()
+    chain = [*reversed(_ancestors(anc, version)), version][-MAX_MEMORY_LINEAGE:]
+    steps = []
+    for v in chain:
+        found = anc.get(v, {}).get("parent")
+        parent = str(found) if found in anc else None
+        f = facts.get(v) or {}
+        own, other = spec(v), spec(parent)
+        mine = cands.mechanism_signature(own) if own else None
+        theirs = cands.mechanism_signature(other) if other else None
+        relation = "root" if theirs is None or mine is None else (
+            "new_mechanism" if mine["signature"] != theirs["signature"] else
+            "filter_variant" if mine["variant_signature"] != theirs["variant_signature"] else "parameter_variant")  # fmt: skip
+        steps.append({"version": v, "parent": parent, "relation": relation, "mechanism": (mine or {}).get("key"),
+                      "changes_from_parent": spec_changes(spec(parent), spec(v)),
+                      **{k: f.get(k) for k in ("trades", "net", "random_median_net", "net_above_random_median")},
+                      "parent_sample_sufficient": bool(f) and int(f.get("trades_min") or 0) >= sample,
+                      "hypothesis": hypothesis(anc.get(v, {}).get("hypothesis")),
+                      "outcome": _beat(f or None, facts.get(parent) if parent else None)})  # fmt: skip
+    series = [int((facts.get(v) or {}).get("trades_min") or 0) for v in chain if facts.get(v)]
+    lineage_set = set(chain)
+    attempts = []
+    for v, info in anc.items():
+        parent = str(info.get("parent") or "")
+        if v in lineage_set or parent not in anc or _beat(facts.get(v), facts.get(parent)) != "did_not_beat_parent":
+            continue
+        f = facts.get(v) or {}
+        pf = facts.get(parent) or {}
+        attempts.append((0 if parent in lineage_set else 1, -info["order"], {
+            "version": v, "parent": parent, "changes_from_parent": spec_changes(spec(parent), spec(v)),
+            "hypothesis": hypothesis(info.get("hypothesis")), "trades": f.get("trades"),
+            "stress_net_change": round(float(f["net"]["stress"]) - float(pf["net"]["stress"]), 2),
+            "net_above_random_median_change": round(float(f["net_above_random_median"])
+                                                    - float(pf["net_above_random_median"]), 2)}))  # fmt: skip
+    attempts.sort(key=lambda x: (x[0], x[1]))
+    mechanisms: dict[str, dict[str, Any]] = {}
+    for v, info in anc.items():
+        s = spec(v)
+        if not s:
+            continue
+        m = cands.mechanism_signature(s)
+        agg = mechanisms.setdefault(m["signature"], {"mechanism": m["key"], "versions": 0, "variants": set(),
+                                                     "beat_parent": 0, "best_net_above_random_median": None})  # fmt: skip
+        agg["versions"] += 1
+        agg["variants"].add(m["variant_signature"])
+        fv = facts.get(v)
+        if _beat(fv, facts.get(str(info.get("parent") or ""))) == "beat_parent":
+            agg["beat_parent"] += 1
+        if fv and fv.get("net_above_random_median") is not None and (agg["best_net_above_random_median"] is None or
+                                                                     fv["net_above_random_median"] > agg["best_net_above_random_median"]):  # fmt: skip
+            agg["best_net_above_random_median"] = fv["net_above_random_median"]
+    tested = sorted(({**a, "variants": len(a["variants"])} for a in mechanisms.values()),
+                    key=lambda a: (-a["versions"], a["mechanism"]))[:MAX_MEMORY_MECHANISMS]  # fmt: skip
+    block: dict[str, Any] = {
+        "format": MEMORY_FORMAT,
+        "lineage": steps,
+        "trade_frequency": {"series": series, "declining": len(series) >= 2 and series[-1] < series[0],
+                            "parent_sample_sufficient": bool(steps) and bool(steps[-1]["parent_sample_sufficient"])},
+        "unsuccessful_attempts": [a for _, _, a in attempts[:MAX_MEMORY_ATTEMPTS]],
+        "tested_mechanisms": tested,
+        "rules": list(MEMORY_RULES),
+    }
+    while _size(block) > MAX_MEMORY_BYTES and (block["unsuccessful_attempts"] or len(block["lineage"]) > 1
+                                               or block["tested_mechanisms"]):  # fmt: skip
+        if block["unsuccessful_attempts"]:
+            block["unsuccessful_attempts"].pop()
+        elif len(block["lineage"]) > 1:
+            block["lineage"].pop(0)
+        else:
+            block["tested_mechanisms"].pop()
+    firewall.check(block, "generator")
+    return block
+
+
+def evolution_view(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any]) -> dict[str, Any]:
+    """D1-D4 for the dashboard: the elite, the parent candidates with their class and reason, the last selection, the
+    trade-count evolution of the elite's lineage, improvement / stagnation status and inherited versus new evidence."""
+    anc = ancestry(session, content, evaluations)
+    best = elite(anc)
+    rows = parent_candidates(session, content, evaluations, anc)
+    last = next((i for i in reversed(content.get("iterations") or []) if not i.get("skipped")), None)
+    focus = best["version"] if best else None
+    chain = [*reversed(_ancestors(anc, focus)), focus] if focus else []
+    evals = _evals_of(anc)
+    series = [{"version": v, "trades_min": (run_merit(evals, v) or {}).get("trades_min")} for v in chain]
+    rounds = [r for r in content.get("ai") or [] if r.get("kind") == "improve" and r.get("status") == "done"]
+    status = {x["version"]: x["improved"] for x in lineage(content, evaluations)}
+    streak = 0
+    for r in reversed(rounds):
+        if any(status.get(v) for v in r.get("versions") or []):
+            break
+        streak += 1
+    ids = {str(r["evidence"]) for e in evaluations.values() for st in (e.get("stages") or {}).values()
+           for r in st.get("runs") or [] if r.get("evidence")}  # fmt: skip
+    start = next((_aware(e["at"]) for e in content.get("events") or [] if e["event"] == "start"), None)
+    inherited = 0
+    if ids:
+        for row in session.scalars(select(ResearchEvidence).where(ResearchEvidence.evidence_id.in_(ids))):
+            imported = row.imported_at if row.imported_at.tzinfo else row.imported_at.replace(tzinfo=UTC)
+            inherited += int(start is None or imported < start)
+    return {"policy": EVOLUTION["format"], "parent_sample": parent_sample(), "elite": best, "candidates": rows,
+            "last_selection": (last or {}).get("selection"), "trade_series": series,
+            "improvement": {"rounds": len(rounds), "rounds_without_improvement": streak,
+                            "stagnation_limit": STAGNATION_ROUNDS},
+            "evidence": {"inherited": inherited, "new": len(ids) - inherited}}  # fmt: skip
 
 
 #: v03.9.6 deterministic stopping of the improvement loop (checked in this order before every round)
@@ -1423,9 +1877,9 @@ def improvement_stop(session: Session, key: str, content: Mapping[str, Any], eva
         if all(None not in v for v in verdicts) and not any(any(v) for v in verdicts):
             return {"reason": "stagnation", "detail": f"the last {STAGNATION_ROUNDS} improvement rounds produced no "
                                                       "child that beats its parent (stress net and random-median excess)"}  # fmt: skip
-    done = _improved_sources(content)
-    if not any(r["version"] not in done for r in improvement_order(session, content, evaluations)):
-        return {"reason": "no_eligible_parent", "detail": "every evaluated version has been improved or is not eligible"}
+    if not any(r["selectable"] for r in parent_candidates(session, content, evaluations)):  # v03.9.7: EVOLUTION
+        return {"reason": "no_eligible_parent", "detail": "no evaluated version may be a parent: improved, below the G5 "
+                                                          "sample, an inferior variant or an elite whose attempts are used"}  # fmt: skip
     return None
 
 
@@ -1714,23 +2168,23 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
     if not pending and not over_time and limits["max_iterations"] > _iterations_used(content):
         # v03.9.6: deterministic stopping (budget, limits, stagnation, duplicates, technical failures, no parent)
         if ai_ok and improvement_stop(session, key, content, evaluations) is None:
-            done = _improved_sources(content)
-            # v03.9.5: merit order (IMPROVEMENT_SELECTION), not the version-id order; technically invalid excluded
-            order = improvement_order(session, content, evaluations)
+            # v03.9.7 (D1-D3): the evolution policy (EVOLUTION): parent-eligible versions only, the elite preserved,
+            # never an inferior variant; the merit order (no novelty bonus) inside each class
+            anc = ancestry(session, content, evaluations)
+            order = parent_candidates(session, content, evaluations, anc)
+            best = elite(anc)
             manual = (content.get("continuation") or {}).get("parent")
-            if manual and manual not in done:  # v03.9.6: the operator's starting parent goes first, once
-                order = sorted(order, key=lambda r: r["version"] != manual)
-            ranked = [r["version"] for r in order]
+            ranked = [r["version"] for r in improvement_order(session, content, evaluations)]
             depths = {x["version"]: x["generation"] for x in lineage(content, evaluations)}
             depths.update({str(k): int(v) for k, v in ((content.get("continuation") or {}).get("depths") or {}).items()
                            if k not in depths})  # fmt: skip
-            for merit in order:
+            for merit in (r for r in order if r["selectable"]):
                 version_id = merit["version"]
-                if version_id in done:
-                    continue
+                ancestors = _ancestors(anc, version_id)
                 try:
                     context = learning_context(session, content, evaluations, version_id,
-                                               siblings=[v for v in ranked if v != version_id])  # fmt: skip
+                                               siblings=[v for v in ranked if v != version_id],
+                                               ancestors=ancestors, extra=_evals_of(anc))  # fmt: skip
                 except (
                     firewall.FirewallRefused
                 ) as error:  # fail closed: nothing is sent, the campaign goes on
@@ -1770,18 +2224,25 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                     continue
                 left = int(limits["max_generated"]) - len(content.get("generated") or [])
                 per_round = allocation(limits, content["mode"])["per_round"]
+                earlier = sum(1 for r in content.get("ai") or [] if r.get("kind") == "improve"
+                              and r.get("source") == version_id and not r.get("retry_of"))  # fmt: skip
                 request = _ai_request(
-                    key, "improve", template, min(left, per_round, 10), now, source=version_id
+                    key, "improve", template, min(left, per_round, 10), now, source=version_id, attempt=earlier
                 )
                 request["improvement"] = {"format": "techi-improvement/1", "parent_version": version_id,
                                           "parent_spec": context["spec"], "lessons": context["development_lessons"][:30],
                                           "lesson_ids": used[:30], "policy_sha256": context["development_policy"]}  # fmt: skip
+                with contextlib.suppress(firewall.FirewallRefused):  # v03.9.7 (D4): the lineage memory (D fields only)
+                    request["improvement"]["memory"] = research_memory(session, content, evaluations, version_id, anc)
                 content.setdefault("ai", []).append(request)
                 content.setdefault("iterations", []).append({"at": _iso(now), "source": version_id,
                                                              "request": request["id"], "lessons": used,
                                                              "lesson_sources": context.get("lesson_sources", []),
-                                                             "selection": {"policy": IMPROVEMENT_SELECTION["format"],
-                                                                           "manual": version_id == manual, **merit},
+                                                             "selection": {"policy": EVOLUTION["format"],
+                                                                           "merit_order": IMPROVEMENT_SELECTION["format"],
+                                                                           "manual": version_id == manual,
+                                                                           "elite_version": best["version"] if best else None,
+                                                                           **merit},
                                                              "generation": depths.get(version_id, 0) + 1})  # fmt: skip
                 changed = True
                 break  # one improvement attempt per tick
@@ -1891,11 +2352,11 @@ def _ai_of(content: Mapping[str, Any], kind: str) -> list[dict[str, Any]]:
 
 
 def _ai_request(key: str, kind: str, template: str, candidates: int, now: datetime, *,
-                source: str | None = None, retry_of: str | None = None) -> dict[str, Any]:  # fmt: skip
+                source: str | None = None, retry_of: str | None = None, attempt: int = 0) -> dict[str, Any]:  # fmt: skip
     """One queued AI request. Its id is derived from the campaign, kind, template and source (and, for the one
-    permitted retry, the failed request): the same request is never queued twice and never answered twice (the
-    factory child campaign has exactly one call)."""
-    tail = f"|retry:{retry_of}" if retry_of else ""
+    permitted retry, the failed request; v03.9.7, for a bounded later attempt from the same parent, its number): the
+    same request is never queued twice and never answered twice (the factory child campaign has exactly one call)."""
+    tail = (f"|retry:{retry_of}" if retry_of else "") + (f"|attempt:{attempt}" if attempt else "")
     rid = hashlib.sha256(f"{key}|{kind}|{template}|{source or ''}{tail}".encode()).hexdigest()[:16]
     out = {"id": rid, "kind": kind, "template": template, "source": source, "candidates": int(candidates),
            "status": "pending", "at": _iso(now)}  # fmt: skip
@@ -2102,6 +2563,11 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
                 if lineage is not None:  # v03.9.5: new mechanism or parameter variant; MQL5 parity or research only
                     entry.update(lineage)
                     seen.add(str(lineage["mechanism"]["signature"]))
+                    sp = _spec_of(s, v)
+                    if sp is not None:
+                        from maq_api.factory import candidates as cands
+
+                        seen.add("variant:" + str(cands.mechanism_signature(sp)["variant_signature"]))
                 content.setdefault("generated", []).append(entry)
         req.update(status="done", versions=versions, refused_candidates=len(refused))
         for it in content.get("iterations") or []:
@@ -2158,7 +2624,8 @@ def _known_mechanisms(session: Session, content: Mapping[str, Any]) -> set[str]:
     for v in versions:
         spec = _spec_of(session, str(v))
         if spec:
-            out.add(str(cands.mechanism_signature(spec)["signature"]))
+            m = cands.mechanism_signature(spec)
+            out |= {str(m["signature"]), "variant:" + str(m["variant_signature"])}
     for r in content.get("ai") or []:
         out |= {str(m["signature"]) for m in (r.get("history") or {}).get("tested_mechanisms") or []}
     return out
@@ -2174,8 +2641,10 @@ def _mechanism_lineage(session: Session, version: str, seen: set[str]) -> dict[s
     if not spec:
         return None
     mech = cands.mechanism_signature(spec)
-    return {"mechanism": {"signature": mech["signature"], "key": mech["key"]},
-            "lineage": "parameter_variant" if mech["signature"] in seen else "new_mechanism",
+    label = ("new_mechanism" if mech["signature"] not in seen else  # v03.9.7 (D3): trigger + exit, filters are context
+             "filter_variant" if "variant:" + mech["variant_signature"] not in seen else "parameter_variant")  # fmt: skip
+    return {"mechanism": {"signature": mech["signature"], "key": mech["key"], "context": mech["context"]},
+            "lineage": label,
             "execution": cands.mql5_parity(spec, fc.PARITY_INDICATORS)["capability"]}  # fmt: skip
 
 
@@ -2304,7 +2773,8 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
             "budget": {"max_ai_usd": float(content["limits"]["max_ai_usd"]), "spent_usd": round(spent, 4),
                        "remaining_usd": round(max(float(content["limits"]["max_ai_usd"]) - spent, 0.0), 4),
                        "ceiling_usd": CAMPAIGN_MAX_AI_USD, "next_call": next_call(session, key, content)},
-            "lineage": lineage(content, evaluations),
+            "lineage": lineage(content, evaluations, session),
+            "evolution": evolution_view(session, content, evaluations),  # v03.9.7 (D1-D4)
             "stop": (content.get("outcome") or {}).get("stop") if content["status"] in TERMINAL else (
                 improvement_stop(session, key, content, evaluations) if content.get("generation") else None),
             "continued_by": _open_continuation(session, key)}  # fmt: skip

@@ -29,6 +29,9 @@ GENERATOR_FACING: Final = frozenset({"generator", "hypothesis_generation"})
 FORBIDDEN_KEYS: Final = frozenset({
     "gates", "gate_distances", "dsr", "dsr_bases", "n_raw", "n_eff", "trial_count", "benchmark", "benchmark_percentile",
     "verdict", "validation", "out_of_sample", "holdout", "oos", "qualification_verdict",
+    # v03.9.7: the non-gating benchmark v2 diagnostic, the G2 percentile and its pass flag, and the p95-normalized
+    # random-median excess never reach a generator (only the net above the random median, a D observation, does)
+    "benchmark_v2", "benchmark_p95", "g2_pass", "random_median_excess",
 })  # fmt: skip
 _DATE = re.compile(r"\b(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?))?")
 

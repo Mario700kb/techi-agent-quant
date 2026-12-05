@@ -330,6 +330,9 @@ class Improvement(_Model):
         list[Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]], Field(min_length=1, max_length=30)
     ]
     policy_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    # v03.9.7 (D4): the lineage memory (``research.campaigns.research_memory``, techi-research-memory/1: permitted D
+    # fields only, bounded, firewall-checked). Absent: the earlier body, byte for byte (never serialized as null).
+    memory: dict[str, Any] | None = None
 
 
 HISTORY_FORMAT = "techi-history/1"
@@ -603,6 +606,8 @@ def create(session: Session, raw: bytes, operator: str | None, *, approved_budge
     for optional in ("parent_campaign", "improvement", "history"):
         if body.get(optional) is None:
             body.pop(optional)  # v03.9.4: unset = the earlier body, byte for byte
+    if body.get("improvement") is not None and body["improvement"].get("memory") is None:
+        body["improvement"].pop("memory", None)  # v03.9.7: no memory = the earlier improvement block, byte for byte
     if pre.objective is None:
         body.pop("objective")  # v03.5: unset = the earlier body, byte for byte
     if cost_model is None:

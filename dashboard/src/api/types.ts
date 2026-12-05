@@ -2990,7 +2990,23 @@ export interface CampaignLimits { max_generated: number; max_iterations: number;
 export interface CampaignMerit { status: string; stress_net: number | null; base_net: number | null; random_median_excess: number | null;
   max_drawdown: number | null; trades_min: number }
 export interface CampaignLineage { version: string; parent: string | null; generation: number; mechanism: string | null; lineage: string | null;
-  execution: string | null; parent_merit: CampaignMerit | null; child_merit: CampaignMerit | null; improved: boolean | null }
+  execution: string | null; parent_merit: CampaignMerit | null; child_merit: CampaignMerit | null; improved: boolean | null;
+  /** v03.9.7 (D3): read from the rules: root / new_mechanism / filter_variant / parameter_variant */
+  variation?: string; context?: string[]; sides?: string }
+/** v03.9.7 (D1-D4): the evolution policy techi-evolution/1 */
+export interface CampaignParentCandidate { version: string; parent: string | null; kind: string; reason: string; selectable: boolean;
+  elite: boolean; attempts: number; trades_min: number; random_median_excess: number | null; stress_net: number | null;
+  max_drawdown: number | null; rank: number }
+export interface CampaignEvolution { policy: string; parent_sample: number;
+  elite: { version: string; merit: CampaignMerit | null; replaced: Array<{ from: string; to: string }> } | null;
+  candidates: CampaignParentCandidate[]; last_selection: (Partial<CampaignParentCandidate> & { policy?: string; elite_version?: string | null }) | null;
+  trade_series: Array<{ version: string; trades_min: number | null }>;
+  improvement: { rounds: number; rounds_without_improvement: number; stagnation_limit: number };
+  evidence: { inherited: number; new: number } }
+/** v03.9.7 (D5): techi-random-benchmark/2, a NON-GATING diagnostic (G2 reads benchmark v1) */
+export interface BenchmarkV2Part { median: number | null; p95: number | null; strategy_above_p95: boolean | null }
+export interface BenchmarkV2View { method: string | null; gating: false; eligible_entry_bars: number | null; skipped_trades: number | null;
+  risk_matched: BenchmarkV2Part | null; independent_side_hold: BenchmarkV2Part | null; bracketed: BenchmarkV2Part | null }
 export interface CampaignContinuationInput { parent: string | null; model: string; effort: string | null; max_ai_usd: number;
   max_generated: number; max_iterations: number; max_variants_per_round: number; retry_on_truncation: boolean }
 /** a verified research model (factory/research_models.yaml: the single pricing source of research generation) */
@@ -3029,7 +3045,8 @@ export interface CampaignsView {
 }
 export interface CampaignRun { role: string; scenario: string; job_state: string; error: string | null; evidence: string | null;
   trades?: number; net?: number; profit_factor?: number | null; expectancy_r?: number | null; max_drawdown?: number | null;
-  benchmark_p95?: number | null; g2_pass?: boolean | null; gates?: Record<string, string> }
+  benchmark_p95?: number | null; benchmark_median?: number | null; g2_pass?: boolean | null; gates?: Record<string, string>;
+  benchmark_v2?: BenchmarkV2View }
 /** v03.9.3-rc2: a failed run in readable form (technical: no evidence exists; never a financial reason or a lesson). */
 export interface CampaignTechnicalFailure { scenario: string; code: string; reason: string; detail: string; kind: "technical"; strategy_version?: string; stage?: string }
 export interface CampaignStage { status: string; runs: CampaignRun[]; cost_sensitivity: number | null; reasons: string[]; technical?: CampaignTechnicalFailure[] }
@@ -3064,6 +3081,7 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   budget?: { max_ai_usd: number; spent_usd: number; remaining_usd: number; ceiling_usd: number;
     next_call: { model: string; effort: string; output_tokens: number; output_usd: number | null; last_reserved_usd: number | null } | null };
   lineage?: CampaignLineage[];
+  evolution?: CampaignEvolution;
   stop?: { reason: string; detail: string } | null;
   continued_by?: string | null;
 }

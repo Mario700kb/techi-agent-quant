@@ -47,6 +47,17 @@ from .test_research_rc2_corrective import _icm
 MODEL = "claude-opus-5-5"
 
 
+REAL_PARENT_SAMPLE = campaigns.parent_sample  # the development stage's G5 requirement (qualification.min_trades)
+
+
+@pytest.fixture(autouse=True)
+def _synthetic_parent_sample(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The small synthetic development data trade far fewer than the development stage's G5 sample (100): the loop
+    tests read the development-lesson minimum as the parent sample (test only). The v03.9.7 tests of parent
+    eligibility itself restore ``REAL_PARENT_SAMPLE``."""
+    monkeypatch.setattr(campaigns, "parent_sample", lambda: int(dev_lessons.POLICY["min_trades"]))
+
+
 @pytest.fixture
 def world(
     make_client: Callable[..., TestClient], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -501,15 +512,20 @@ def test_generator_6_accepts_distinct_supported_mechanisms_that_execute_and_rese
         assert refused_ea.value.code == "no_mql5_parity"
     state = _state(w, key)
     gen = {g["version"]: g for g in state["generated"]}
-    signatures = {g["mechanism"]["signature"] for g in gen.values()}
-    assert len(signatures) == 5 and {g["lineage"] for g in gen.values()} == {"new_mechanism"}  # genuinely distinct
+    # v03.9.7 (D3): 5 distinct executable rule sets; the mechanism is the entry trigger + exit, so versions that differ
+    # only in contextual filters are filter variants of one mechanism (never a false novelty)
+    variants = {cands.mechanism_signature(specs[v])["variant_signature"] for v in gen}
+    mechanisms = {g["mechanism"]["signature"] for g in gen.values()}
+    assert len(variants) == 5 and 1 < len(mechanisms) <= 5
+    assert {g["lineage"] for g in gen.values()} <= {"new_mechanism", "filter_variant"}
+    assert sum(1 for g in gen.values() if g["lineage"] == "new_mechanism") == len(mechanisms)
     parity = [v for v, g in gen.items() if g["execution"] == "mql5_verified"]
     assert len(parity) == 1 and specs[parity[0]]["format"] == "techi-strategy/1"
     assert all(g["execution"] == "research_engine_only" for v, g in gen.items() if v not in parity)
     assert {s["format"] for s in specs.values()} == {"techi-strategy/1", "techi-strategy/2"}  # HTF / window -> v2
     for v, c in compat.items():  # research-only versions never bypass MQL5 parity
         assert c["compatible"] is (v in parity) or "research-engine-only" in str(c["reason"])
-    tags = {t for g in gen.values() for t in g["mechanism"]["key"].split("|")[0].split("+")}
+    tags = {t for v in gen for t in cands.mechanism_signature(specs[v])["tags"]}
     assert {"breakout_level", "volatility_expansion", "higher_timeframe_trend", "pullback_touch",
             "session_window"} <= tags  # fmt: skip
     assert cands.mechanism_signature(specs[parity[0]])["sides"] == "short_only"
@@ -538,7 +554,9 @@ def test_improvement_selects_by_merit_and_learns_from_every_evaluated_version(wo
     with _db(w["client"]).session() as db:
         order = campaigns.improvement_order(db, {**state, "iterations": []}, state["outcome"]["evaluations"])
     assert order[0]["version"] == it["source"]  # merit order, recorded with the round
-    assert it["selection"]["policy"] == "techi-improvement-selection/1" and it["selection"]["rank"] == 1
+    assert it["selection"]["policy"] == "techi-evolution/1" and it["selection"]["rank"] == 1
+    assert it["selection"]["merit_order"] == "techi-improvement-selection/2"
+    assert it["selection"]["kind"] == "elite" and it["selection"]["elite_version"] == it["source"]  # the best root
     best = max(order, key=lambda r: (r["random_median_excess"], r["stress_net"]))
     assert it["source"] == best["version"]  # not the version-id order
     [req] = state["ai"]
@@ -785,8 +803,17 @@ def test_a_continuation_improves_previously_improved_candidates_over_three_gener
     rounds = [i for i in state["iterations"] if not i.get("skipped")]
     assert len(rounds) == 3 and rounds[0]["source"] == start and rounds[0]["selection"]["manual"] is True
     gens = {x["version"]: x for x in state["outcome"]["lineage"]}
-    assert rounds[1]["source"] in gens and rounds[2]["source"] in gens  # an improved candidate became the next parent
-    assert max(x["generation"] for x in gens.values()) >= 3 and [r["generation"] for r in rounds] == [1, 2, 3]
+    # v03.9.7 (D2): every later parent is the elite, an improved child or the bounded elite retry; never an inferior
+    # variant; a generated parent beat its own parent (it became the elite or an improved child)
+    kinds = [r["selection"]["kind"] for r in rounds]
+    assert kinds[0] == "manual" and set(kinds[1:]) <= {"elite", "improved_child", "elite_retry"}, kinds
+    assert sum(1 for k in kinds if k == "elite_retry") <= campaigns.ELITE_RETRIES * len({r["source"] for r in rounds})
+    for r in rounds[1:]:
+        if r["source"] in gens:
+            assert gens[r["source"]]["improved"] is True, (r["source"], gens[r["source"]])
+    assert max(x["generation"] for x in gens.values()) >= 2
+    assert [r["generation"] for r in rounds] == [1 + (gens[r["source"]]["generation"] if r["source"] in gens else 0)
+                                                  for r in rounds]  # fmt: skip
     assert all(x["child_merit"] for x in gens.values())  # every child was screened (base + mandatory stress)
     assert state["outcome"]["stop"]["reason"] in ("iteration_limit", "version_limit")
     with _db(w["client"]).session() as db:

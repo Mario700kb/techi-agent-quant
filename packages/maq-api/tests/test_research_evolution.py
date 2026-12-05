@@ -1,0 +1,366 @@
+"""v03.9.7 research evolution corrections D1-D5 (review of rc-0016 / rc-0017 / rc-0018).
+
+The parent-selection tests reproduce the recorded production case: C74-01 (the lineage's best version), its children
+C78-01 (a filter variant that did not beat it) and C78-02 (71 trades: below the development stage's G5 sample), with
+their recorded development-screen numbers and rules. The benchmark v2 tests use synthetic bars only.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import random
+import types
+from datetime import timedelta
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from sqlalchemy import func, select
+
+from maq_api.db.models import ResearchEvidence, ResearchJob
+from maq_api.factory import candidates as cands
+from maq_api.research import campaigns, dev_lessons, firewall, qualification
+from research_engine import engine, protocol, runner
+
+from .test_factory_generator import FakeModel, answer
+from .test_research_engine_engine import GOLD, bars_from, simple_spec
+from .test_research_engine_external import (
+    START,
+    _spec_with,
+    costs_v2,
+    job_for,
+    primitives,
+    thirdparty_bytes,
+)
+from .test_research_factory_integration import (
+    MODEL,
+    _db,
+    _drive,
+    _finished_generation,
+    _state,
+    _synthetic_parent_sample,
+    _tick,
+    _variant,
+    world,
+)
+
+__all__ = ["_synthetic_parent_sample", "primitives", "world"]  # pytest fixtures re-used from their modules
+
+# ---------------------------------------------------------------------------- the recorded rc-0018 case
+C74, C7801, C7802, C79 = "a" * 64, "b" * 64, "c" * 64, "d" * 64
+EXITS_74 = {"atr": "atr14", "stop_loss_atr": 3.0, "take_profit_atr": 6.0, "max_bars": 40}
+CORE_74 = [{"op": "ge", "left": "hh20", "right": "hh50"}, {"op": "le", "left": "low", "right": "ema20"},
+           {"op": "gt", "left": "low", "right": "ema50"}, {"op": "gt", "left": "close", "right": "ema20"},
+           {"op": "gt", "left": "close", "right": "open"}, {"op": "gt", "left": "ema50", "right": "ema200"},
+           {"op": "ge", "left": "atr14", "right": {"of": "atr14_sma50", "factor": 0.9}},
+           {"op": "le", "left": "atr14", "right": {"of": "atr14_sma50", "factor": 1.5}}]  # fmt: skip
+WINDOW_74 = [{"clock": "london", "start": "00:00", "end": "08:00"}, {"clock": "london", "start": "13:00", "end": "23:59"}]
+
+
+def _spec(entries: list[dict[str, Any]], exits: dict[str, Any], window: list[dict[str, Any]] | None) -> dict[str, Any]:
+    filters: dict[str, Any] = {"spread_gate": "above_hour_p95", "weekend_close_buffer_minutes": 600}
+    if window:
+        filters["time_window"] = window
+    return {"format": "techi-strategy/2", "entries": [{"side": "buy", "all": entries}], "exits": exits,
+            "filters": filters, "risk": {"risk_per_trade": 0.0025}}  # fmt: skip
+
+
+SPECS = {
+    C74: _spec(CORE_74, EXITS_74, WINDOW_74),
+    C7801: _spec(CORE_74, EXITS_74, [WINDOW_74[0], {"clock": "london", "start": "13:00", "end": "17:00"}]),
+    C7802: _spec([{"op": "lt", "left": "atr14", "right": {"of": "atr14_sma50", "factor": 0.9}},
+                  {"op": "ge", "left": "atr14", "right": {"of": "atr14_sma50", "factor": 0.55}}, *CORE_74[:6]],
+                 {**EXITS_74, "stop_loss_atr": 4.0, "take_profit_atr": 8.0}, WINDOW_74[:1]),
+    C79: _spec([{"op": "ge", "left": "rsi14", "right": 48.0}, *CORE_74[1:6]], EXITS_74, WINDOW_74[:1]),
+}  # fmt: skip
+
+
+def _run(role: str, trades: int, net: float, median: float, p95: float, dd: float) -> dict[str, Any]:
+    return {"role": role, "scenario": "base" if role == "gating" else "combined_stress", "job_state": "succeeded",
+            "evidence": f"{role}-{trades}-{net}", "trades": trades, "net": net, "benchmark_median": median,
+            "benchmark_p95": p95, "max_drawdown": dd}  # fmt: skip
+
+
+def _evaluation(gating: tuple[float, ...], stress: tuple[float, ...]) -> dict[str, Any]:
+    return {"stages": {"development": {"status": "fail", "runs": [_run("gating", *gating), _run("stress", *stress)]}}}
+
+
+RECORDED = {  # rc-0018 outcome.evaluations (trades, net, random median, random p95, max drawdown)
+    C74: _evaluation((126, 625.13643, 229.66, 694.25, 125.03), (124, 401.492002, 108.863, 627.796, 146.15)),
+    C7801: _evaluation((101, 543.515716, 94.34, 755.96, 97.9), (100, 341.441144, 26.966, 626.198, 133.15)),
+    C7802: _evaluation((71, 444.14857, 106.895, 577.75, 114.15), (71, 341.332285, 60.204, 528.582, 114.3)),
+}
+
+
+def _rc0018(*rounds: str) -> dict[str, Any]:
+    return {"strategies": [C74], "continuation": {"parent": C74},
+            "generated": [{"version": C7801, "parent": C74}, {"version": C7802, "parent": C74}],
+            "iterations": [{"source": s, "at": f"t{i}"} for i, s in enumerate(rounds)]}  # fmt: skip
+
+
+@pytest.fixture
+def recorded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(campaigns, "_spec_of", lambda _s, v: SPECS.get(str(v)) if v else None)
+    monkeypatch.setattr(campaigns, "parent_sample", _real_parent_sample)  # the real G5 requirement (not the synthetic)
+
+
+def _real_parent_sample() -> int:
+    return int(qualification.min_trades(campaigns.PARENT_STAGE) or 0)
+
+
+def _kinds(rows: list[dict[str, Any]]) -> dict[str, str]:
+    return {r["version"]: r["kind"] for r in rows}
+
+
+# ---------------------------------------------------------------------------- D1 parent eligibility
+def test_the_parent_sample_is_the_development_stage_g5_requirement_and_learning_stays_separate() -> None:
+    assert _real_parent_sample() == qualification.G5_MIN_TRADES == 100  # one value, read from the policy
+    assert qualification.min_trades("research_eligible") is None  # a stage without G5 requires no sample
+    assert qualification.gates({"trades": 99, "metrics": {}})["G5"] == "fail"
+    assert qualification.gates({"trades": 100, "metrics": {}})["G5"] == "pass"
+    assert dev_lessons.POLICY["min_trades"] == 30  # diagnostic learning eligibility is unchanged and separate
+
+
+def test_c78_02_cannot_become_a_parent_when_its_g5_sample_fails(recorded: None) -> None:
+    rows = campaigns.parent_candidates(None, _rc0018(C74), RECORDED)  # type: ignore[arg-type]
+    kinds = _kinds(rows)
+    assert kinds[C7802] == "ineligible" and "below the development stage's G5 sample of 100" in next(
+        r["reason"] for r in rows if r["version"] == C7802)  # fmt: skip
+    assert kinds[C7801] == "inferior_variant"  # 101 trades but did not beat C74-01: never a parent
+    first = next(r for r in rows if r["selectable"])
+    assert first["version"] == C74 and first["kind"] == "elite_retry"  # the elite keeps the lineage, not C78-02
+    # the recorded v03.9.6 order would have taken C78-02 (higher random-median excess, lower stress net)
+    assert campaigns.run_merit(RECORDED, C7802)["random_median_excess"] > campaigns.run_merit(RECORDED, C74)["random_median_excess"]  # type: ignore[index]
+
+
+# ---------------------------------------------------------------------------- D2 elite preservation
+def test_an_inferior_child_never_displaces_the_elite(recorded: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    content = _rc0018(C74)
+    anc = campaigns.ancestry(None, content, RECORDED)  # type: ignore[arg-type]
+    assert campaigns.elite(anc)["version"] == C74  # type: ignore[index]
+    monkeypatch.setattr(campaigns, "parent_sample", lambda: 50)  # even with C78-02 eligible: not better on both
+    assert campaigns.elite(anc)["version"] == C74  # type: ignore[index]
+    better = {**RECORDED, C79: _evaluation((140, 700.0, 100.0, 800.0, 90.0), (139, 450.0, 50.0, 600.0, 95.0))}
+    content["generated"].append({"version": C79, "parent": C74})
+    found = campaigns.elite(campaigns.ancestry(None, content, better))  # type: ignore[arg-type]
+    assert found["version"] == C79 and found["replaced"] == [{"from": C74, "to": C79}]  # type: ignore[index]
+
+
+def test_elite_reselection_is_bounded_and_never_resets_stagnation(recorded: None) -> None:
+    once = _kinds(campaigns.parent_candidates(None, _rc0018(C74, C74), RECORDED))  # type: ignore[arg-type]
+    assert once[C74] == "elite_exhausted"  # 1 + ELITE_RETRIES attempts used
+    rows = campaigns.parent_candidates(None, _rc0018(C74, C74), RECORDED)  # type: ignore[arg-type]
+    assert not any(r["selectable"] for r in rows)  # -> no_eligible_parent (a deterministic stop)
+    assert campaigns.ELITE_RETRIES == 1 and "never resets the stagnation" in campaigns.EVOLUTION["stopping"]
+    # stagnation reads the rounds' children, not their parents: two finished rounds without an improved child stop
+    content = {**_rc0018(C74, C74), "ai": [{"kind": "improve", "status": "done", "versions": [C7801]},
+                                           {"kind": "improve", "status": "done", "versions": [C7802]}]}  # fmt: skip
+    status = {x["version"]: x["improved"] for x in campaigns.lineage(content, RECORDED)}
+    assert status == {C7801: False, C7802: False}
+
+
+# ---------------------------------------------------------------------------- D3 genuine mechanism diversity
+def test_a_contextual_filter_never_creates_a_new_mechanism(recorded: None) -> None:
+    sig = cands.mechanism_signature
+    assert sig(SPECS[C74])["signature"] == sig(SPECS[C7801])["signature"]  # only the session window was retuned
+    assert sig(SPECS[C74])["variant_signature"] == sig(SPECS[C7801])["variant_signature"]  # a parameter variant
+    assert sig(SPECS[C74])["signature"] == sig(SPECS[C7802])["signature"]  # volatility band + exits: same trigger
+    assert sig(SPECS[C7802])["signature"] != sig(SPECS[C79])["signature"]  # breakout replaced by an oscillator
+    no_filters = _spec(CORE_74[:5], EXITS_74, None)
+    assert sig(no_filters)["signature"] == sig(SPECS[C74])["signature"]  # trend / volatility / session = context
+    assert sig(no_filters)["variant_signature"] != sig(SPECS[C74])["variant_signature"]  # added filters: a variant
+    SPECS["e" * 64] = no_filters
+    try:
+        assert campaigns._variation(None, C74, "e" * 64)["variation"] == "filter_variant"  # type: ignore[arg-type]
+    finally:
+        SPECS.pop("e" * 64)
+    assert campaigns._variation(None, C7801, C74)["variation"] == "parameter_variant"  # type: ignore[arg-type]
+    assert campaigns._variation(None, C79, C7802)["variation"] == "new_mechanism"  # type: ignore[arg-type]
+    rows = campaigns.improvement_order(None, _rc0018(), RECORDED)  # type: ignore[arg-type]
+    assert "new_mechanism" not in rows[0] and campaigns.IMPROVEMENT_SELECTION["format"].endswith("/2")
+
+
+# ---------------------------------------------------------------------------- D4 persistent memory (integration)
+def test_a_manual_continuation_keeps_the_permitted_ancestor_learning(world: dict[str, Any],
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)  # the small synthetic dataset (test only)
+    monkeypatch.setattr(campaigns, "STAGNATION_ROUNDS", 4)
+    w = world
+    first = _finished_generation(w)
+    with _db(w["client"]).session() as db:
+        start = campaigns.latest(db, first)[1]["generated"][0]["version"]
+        one = campaigns.create_continuation(db, w["actor"], first, w["store"].index(), model=MODEL, max_ai_usd=8.0,
+                                            max_generated=1, max_iterations=1, max_variants_per_round=1, parent=start)  # fmt: skip
+        campaigns.act(db, w["actor"], str(one["key"]), "start")
+    state = _drive(w, str(one["key"]), FakeModel(answer(_variant(4))), rounds=20)
+    [child] = [g["version"] for g in state["generated"]]
+    with _db(w["client"]).session() as db:
+        two = campaigns.create_continuation(db, w["actor"], str(one["key"]), w["store"].index(), model=MODEL,
+                                            max_ai_usd=8.0, max_generated=1, max_iterations=1,
+                                            max_variants_per_round=1, parent=child)  # fmt: skip
+        campaigns.act(db, w["actor"], str(two["key"]), "start")
+    _tick(w, str(two["key"]))
+    content = _state(w, str(two["key"]))
+    assert content["strategies"][0] == child  # the operator's parent; ancestors are learning context, not parents
+    [req] = content["ai"]
+    memory = req["improvement"]["memory"]
+    assert memory["format"] == campaigns.MEMORY_FORMAT
+    steps = [s["version"] for s in memory["lineage"]]
+    assert steps[-2:] == [start, child]  # the ancestor from the earlier campaign, then the parent
+    assert memory["lineage"][-1]["changes_from_parent"]  # the permitted rule changes parent -> child
+    assert {"trades", "net", "random_median_net", "net_above_random_median"} <= set(memory["lineage"][-1])
+    assert "series" in memory["trade_frequency"] and any("not financial qualification" in r for r in memory["rules"])
+    [it] = [i for i in content["iterations"] if not i.get("skipped")]
+    assert start in it["lesson_sources"]  # the ancestor's lessons, although it is no longer a campaign strategy
+    text = json.dumps(req["improvement"])
+    for forbidden in ("benchmark", "p95", "g2_pass", "random_median_excess", "gates", "verdict"):
+        assert f'"{forbidden}' not in text  # no percentile, gate or qualification feedback in the generator context
+    firewall.check({"improvement": req["improvement"]}, "generator")
+
+
+def test_renamed_duplicates_are_never_added_and_reuse_never_inflates_n(world: dict[str, Any],
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)
+    w = world
+    first = _finished_generation(w)
+    with _db(w["client"]).session() as db:
+        before = campaigns.trial_view(db)
+        jobs = db.scalar(select(func.count()).select_from(ResearchJob))
+        evidence = db.scalar(select(func.count()).select_from(ResearchEvidence))
+        made = campaigns.create_continuation(db, w["actor"], first, w["store"].index(), model=MODEL, max_ai_usd=8.0,
+                                             max_generated=2, max_iterations=2, max_variants_per_round=1)  # fmt: skip
+        campaigns.act(db, w["actor"], str(made["key"]), "start")
+    # the same executable rules as a version of the first campaign, under a new strategy id: a duplicate
+    state = _drive(w, str(made["key"]), FakeModel(answer(_variant(0)), answer(_variant(7))), rounds=30)
+    first_round = next(r for r in state["ai"] if r["kind"] == "improve")
+    assert first_round["versions"] == []  # the identical rules never become a campaign version again (the factory's
+    # semantic duplicate check against every registered version)
+    new = [g["version"] for g in state["generated"]]
+    with _db(w["client"]).session() as db:
+        after = campaigns.trial_view(db)
+        assert after["n_sel"] - before["n_sel"] == len(new)  # one selection unit per NEW version only
+        assert after["n_raw"] - before["n_raw"] == 2 * len(new)  # base + stress of the new versions only
+        assert db.scalar(select(func.count()).select_from(ResearchJob)) - jobs == 2 * len(new)
+        assert db.scalar(select(func.count()).select_from(ResearchEvidence)) - evidence == 2 * len(new)
+        view = campaigns.summary(db, str(made["key"]), w["store"].index())["evolution"]
+    inherited = sum(len(e["stages"]["development"]["runs"]) for v, e in state["outcome"]["evaluations"].items()
+                    if v not in new)  # fmt: skip
+    assert view["evidence"] == {"inherited": inherited, "new": 2 * len(new)}
+
+
+# ---------------------------------------------------------------------------- D5 benchmark v2 (diagnostic)
+def _walk(n: int = 900, seed: int = 3) -> list[engine.Bar]:
+    rng = random.Random(seed)
+    rows, close = [], 100.0
+    for _ in range(n):
+        o = close
+        close = round(close + rng.uniform(-0.6, 0.62), 2)
+        rows.append((o, round(max(o, close) + rng.uniform(0, 0.4), 2), round(min(o, close) - rng.uniform(0, 0.4), 2),
+                     close))  # fmt: skip
+    return bars_from(rows)
+
+
+def _windowed(prims: types.ModuleType) -> Any:
+    prims.time_window_open = lambda window, utc, rule: utc.hour < 8  # type: ignore[attr-defined]
+    filters = SimpleNamespace(time_window=SimpleNamespace(), rollover=None, weekend_close_buffer_minutes=None,
+                              spread_gate=None)  # fmt: skip
+    return _spec_with(simple_spec(), filters=filters)
+
+
+def test_benchmark_v2_is_deterministic_and_leaves_the_run_and_benchmark_v1_unchanged() -> None:
+    bars, spec = _walk(), simple_spec()
+    plain = engine.run(spec, bars, GOLD, engine.Costs(slippage=0.05, commission_per_lot=7.0), start=40)
+    ctx = engine.run(spec, bars, GOLD, engine.Costs(slippage=0.05, commission_per_lot=7.0), start=40,
+                     benchmark_context=True)  # fmt: skip
+    assert plain.context is None and ctx.context is not None
+    assert ctx.digest() == plain.digest() and ctx.trades == plain.trades and ctx.skipped == plain.skipped
+    costs = engine.Costs(slippage=0.05, commission_per_lot=7.0)
+    v1 = protocol.benchmark(bars, plain, GOLD, costs, start=40, end=len(bars))
+    assert v1 == protocol.benchmark(bars, ctx, GOLD, costs, start=40, end=len(bars))  # v1 untouched by the context
+    one = protocol.benchmark_v2(bars, ctx, GOLD, costs, start=40, end=len(bars), risk_per_trade=0.01)
+    assert one == protocol.benchmark_v2(bars, ctx, GOLD, costs, start=40, end=len(bars), risk_per_trade=0.01)
+    assert len(one[0]) == protocol.BENCHMARK_SEEDS and one[0] != v1
+
+
+def test_benchmark_v2_sizes_every_random_trade_with_the_strategy_risk_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    bars, spec = _walk(), simple_spec()
+    costs = engine.Costs(slippage=0.05, commission_per_lot=7.0)
+    result = engine.run(spec, bars, GOLD, costs, start=40, benchmark_context=True)
+    seen: list[tuple[str, int, int, float]] = []
+    real = protocol._random_trade
+
+    def spy(b: Any, c: Any, vpp: float, side: str, k: int, hold: int, volume: float, *rest: Any) -> float:
+        seen.append((side, k, hold, volume))
+        return real(b, c, vpp, side, k, hold, volume, *rest)
+
+    monkeypatch.setattr(protocol, "_random_trade", spy)
+    protocol.benchmark_v2(bars, result, GOLD, costs, start=40, end=len(bars), risk_per_trade=0.01, seeds=5)
+    assert seen
+    values, _ready = engine.compute_indicators(spec, bars)
+    for _side, k, _hold, volume in seen:
+        atr = values["atr2"][k - 1]  # the decision bar's value: nothing of bar k or later
+        stop_dist = spec.exits.stop_loss_atr * atr  # type: ignore[operator]
+        per_lot = stop_dist * GOLD.value_per_price + costs.commission_per_lot
+        assert volume == round(engine._floor(0.01 * 10_000 / per_lot, GOLD.volume_step), 8)
+        assert stop_dist * GOLD.value_per_price * volume <= 0.01 * 10_000 + 1e-9  # never more than the risk budget
+    pairs = {(t.side, max(1, t.exit_index - t.entry_index)) for t in result.trades if t.exit_index is not None}  # type: ignore[operator]
+    assert {(s, h) for s, _k, h, _v in seen} <= pairs  # the strategy's own (side, holding time) pairs
+
+
+def test_benchmark_v2_enters_only_where_the_strategy_may_enter_and_never_across_a_gap(
+    primitives: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spec = _windowed(primitives)
+    bars = _walk(1200)
+    shift = timedelta(minutes=60)  # an unsupported gap after bar 600
+    bars = [b if k <= 600 else engine.Bar(b.time + shift, b.open, b.high, b.low, b.close, b.spread)
+            for k, b in enumerate(bars)]  # fmt: skip
+    costs = engine.Costs(slippage=0.05)
+    result = engine.run(spec, bars, GOLD, costs, start=40, reject_unsupported_gaps=True, benchmark_context=True)
+    ctx = result.context
+    assert ctx is not None and 601 in ctx["gaps"] and 601 not in ctx["entries"]
+    assert ctx["entries"] and all(bars[k].time.hour < 8 for k in ctx["entries"])  # the strategy's window only
+    assert all(bars[t.entry_index].time.hour < 8 for t in result.trades)
+    seen: list[tuple[int, int]] = []
+    real = protocol._random_trade
+
+    def spy(b: Any, c: Any, vpp: float, side: str, k: int, hold: int, *rest: Any) -> float:
+        seen.append((k, hold))
+        return real(b, c, vpp, side, k, hold, *rest)
+
+    monkeypatch.setattr(protocol, "_random_trade", spy)
+    protocol.benchmark_v2(bars, result, GOLD, costs, start=40, end=len(bars), risk_per_trade=0.01, seeds=20)
+    assert seen and all(bars[k].time.hour < 8 for k, _ in seen)
+    assert not any(k < 601 <= k + hold for k, hold in seen)  # never open across the unsupported gap
+
+
+def test_benchmark_v2_reads_no_future_bar(primitives: types.ModuleType) -> None:
+    spec = _windowed(primitives)
+    bars = _walk(800)
+    full = engine.run(spec, bars, GOLD, engine.Costs(), start=40, benchmark_context=True).context
+    cut = 500
+    future = [*bars[:cut], *(engine.Bar(b.time, b.open * 3, b.high * 3, b.low * 3, b.close * 3, b.spread)
+                             for b in bars[cut:])]  # fmt: skip
+    changed = engine.run(spec, future, GOLD, engine.Costs(), start=40, benchmark_context=True).context
+    assert full is not None and changed is not None
+    early = {k: v for k, v in full["entries"].items() if k < cut}
+    assert early and early == {k: v for k, v in changed["entries"].items() if k < cut}  # decided before the bar
+
+
+def test_the_runner_records_v2_as_a_non_gating_diagnostic_and_g2_stays_v1() -> None:
+    i = job_for(thirdparty_bytes(START), costs_v2())
+    out = runner.run_backtest(i["job"], i["strategy"], i["dataset"], i["costs"])
+    v2 = out["benchmark_v2"]
+    assert v2["format"] == protocol.BENCHMARK_V2 and v2["gating"] is False and v2["percentile"] == 0.95
+    assert {"risk_matched", "independent_side_hold", "bracketed", "limitations"} <= set(v2)
+    assert out["benchmark"]["method"].startswith("techi-random-benchmark/1")  # the authoritative G2
+    again = runner.run_backtest(i["job"], i["strategy"], i["dataset"], i["costs"])
+    assert again["benchmark_v2"] == v2 and again["benchmark"] == out["benchmark"]  # deterministic
+    record = {"trades": 150, "metrics": {"expectancy": 1.0, "max_drawdown": 10.0,
+                                          "benchmark": {**out["benchmark"], "g2_pass": False},
+                                          "benchmark_v2": {**v2, "risk_matched": {"strategy_above_p95": True}}}}  # fmt: skip
+    assert qualification.gates(record)["G2"] == "fail"  # v2 never changes a gate
+    with pytest.raises(firewall.FirewallRefused):
+        firewall.check({"x": {"benchmark_v2": v2}}, "generator")  # never generator-facing
+    assert math.isfinite(v2["risk_matched"]["median"])

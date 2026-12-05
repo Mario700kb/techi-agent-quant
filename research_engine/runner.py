@@ -595,7 +595,7 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
     try:
         result = engine.run(strategy, used, contract, costs, start=start,
                             reject_unsupported_gaps=v2 is not None, clock_rule=rule,
-                            holiday_closures=closures)  # fmt: skip
+                            holiday_closures=closures, benchmark_context=v2 is not None)  # fmt: skip
     except engine.GapRejected as error:
         raise RunError("gap_open_position", str(error)) from error
     except engine.UnsupportedFeature as error:
@@ -640,6 +640,9 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
         server, [c for c in closures if used[0].time <= c[0] <= used[-1].time]
     )
     out["benchmark"] = g2_benchmark(used, result, contract, costs, start=start, net=out["net"])
+    # v03.9.7: techi-random-benchmark/2, a separately identified NON-GATING diagnostic (G2 stays the v1 above)
+    out["benchmark_v2"] = benchmark_v2_diagnostic(used, result, contract, costs, start=start, net=out["net"],
+                                                  risk_per_trade=float(strategy.risk.risk_per_trade))  # fmt: skip
     out.update({
         "costs": v2.summary(),
         "dataset_provenance": {**provenance, "aggregation": aggregation},
@@ -724,6 +727,42 @@ def g2_benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: en
             "p95": round(p95, 6), "median": round(statistics.median(nets), 6) if nets else 0.0,
             "strategy_net": round(net, 6), "g2_pass": bool(trades > 0 and net > p95),
             "nets_sha256": sha256(canonical(nets))}  # fmt: skip
+
+
+G2_V2_METHOD: Final = (
+    "techi-random-benchmark/2 (diagnostic, non-gating): research_engine.protocol.benchmark_v2, 200 random strategies "
+    "with seeds 0..199, the strategy's trade count and (side, holding time) pairs, entries only where the strategy's "
+    "exogenous rules permit one (time window, session / rollover, weekend buffer, spread gate, gap rules), risk-sized "
+    "from the decision bar's ATR stop, the same costs; variants: side and holding time drawn independently, and the "
+    "strategy's stop / target bracket"
+)
+
+
+def benchmark_v2_diagnostic(bars: Sequence[engine.Bar], result: engine.Result, contract: engine.Contract,
+                            costs: engine.Costs, *, start: int, net: float, risk_per_trade: float) -> dict[str, Any]:  # fmt: skip
+    """The v03.9.7 benchmark v2 diagnostic of one run (``protocol.benchmark_v2``): the risk- and session-matched null
+    (joint side / holding time, exit at a later open), the same with side and holding time drawn independently, and
+    with the strategy's bracket. The percentile is G2's (p95, unchanged); never a gate (``gating: false``)."""
+    from research_engine import protocol
+
+    trades = sum(1 for t in result.trades if t.exit_index is not None)
+    window = [k for k in ((result.context or {}).get("entries") or {}) if k >= start]
+    out: dict[str, Any] = {"method": G2_V2_METHOD, "format": protocol.BENCHMARK_V2, "gating": False,
+                           "seeds": protocol.BENCHMARK_SEEDS, "seed_first": 0, "seed_last": protocol.BENCHMARK_SEEDS - 1,
+                           "trades": trades, "window_bars": len(bars) - start, "eligible_entry_bars": len(window),
+                           "strategy_net": round(net, 6), "percentile": protocol.GATES["benchmark_percentile"]}  # fmt: skip
+    for name, joint, bracket in (("risk_matched", True, False), ("independent_side_hold", False, False),
+                                 ("bracketed", True, True)):  # fmt: skip
+        nets, skipped = protocol.benchmark_v2(bars, result, contract, costs, start=start, end=len(bars),
+                                              risk_per_trade=risk_per_trade, joint=joint, bracket=bracket)  # fmt: skip
+        nets = [round(x, 6) for x in nets]
+        p95 = protocol.percentile(nets, protocol.GATES["benchmark_percentile"]) if nets else 0.0
+        out[name] = {"median": round(statistics.median(nets), 6) if nets else 0.0, "p95": round(p95, 6),
+                     "strategy_above_p95": bool(trades > 0 and net > p95), "skipped_trades": skipped,
+                     "nets_sha256": sha256(canonical(nets))}  # fmt: skip
+    out["skipped_trades"] = out["risk_matched"]["skipped_trades"]
+    out["limitations"] = list(protocol.V2_LIMITATIONS)
+    return out
 
 
 def _span_view(found: dict[str, Any]) -> dict[str, Any]:

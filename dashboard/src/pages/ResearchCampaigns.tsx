@@ -478,6 +478,16 @@ function ContinueResearch({ c, ask, name }: { c: CampaignSummary; ask: Ask; name
   );
 }
 
+/** v03.9.7 (D1-D3): the evolution classes and mechanism variations, as shown */
+const PARENT_KIND: Record<string, string> = {
+  manual: "starting parent", elite: "elite", improved_child: "improved child", elite_retry: "elite (bounded retry)",
+  root: "root version", exploration: "exploration (new mechanism)", ineligible: "below the parent sample",
+  inferior_variant: "inferior variant", improved_already: "already improved", elite_exhausted: "elite (attempts used)",
+};
+const VARIATION: Record<string, string> = {
+  root: "root", new_mechanism: "new mechanism", filter_variant: "filter variant", parameter_variant: "parameter variant",
+};
+
 function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask }) {
   const t = useT();
   const st = useServerText();
@@ -498,6 +508,9 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
       const stage = c.status !== "running" ? t(c.status) : aiOpen ? t("waiting for the AI generator")
         : (c.progress.by_state.queued || c.progress.by_state.leased) ? t("backtesting") : t("evaluating");
       const technical = view?.technical_failures ?? [];
+      const evo = c.evolution;
+      const runsV2 = Object.values(c.evaluations).flatMap((e) => (e.stages.development?.runs ?? [])
+        .filter((r) => r.benchmark_v2).map((r) => ({ version: e.strategy_version, run: r })));
       return (
         <div className="space-y-3 rounded border border-line p-3">
           <KeyValue items={[
@@ -512,6 +525,13 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
             ...(c.continuation ? [[t("Continuation of"), `${c.continuation.of} · ${c.continuation.parent ? `${t("starting parent")} ${name(c.continuation.parent)}` : t("parents chosen by merit")}`] as [string, string]] : []),
             ...(c.continued_by ? [[t("Continued by"), c.continued_by] as [string, string]] : []),
             ...(c.stop ? [[t("Stopping reason"), `${t(c.stop.reason)} · ${c.stop.detail}`] as [string, string]] : []),
+            ...(evo && (c.generation || evo.improvement.rounds > 0) ? [
+              [t("Elite candidate"), evo.elite ? `${name(evo.elite.version)} · ${t("stress net")} ${formatNumber(evo.elite.merit?.stress_net ?? null, 2)} · ${evo.elite.merit?.trades_min ?? DASH} ${t("trades")}` : t("none (no version meets the parent sample)")] as [string, string],
+              [t("Parent selection"), evo.last_selection?.kind ? `${t(PARENT_KIND[evo.last_selection.kind] ?? evo.last_selection.kind)} · ${evo.last_selection.version ? name(evo.last_selection.version) : DASH} · ${evo.last_selection.reason ?? ""}` : DASH] as [string, string],
+              [t("Improvement status"), `${evo.improvement.rounds} ${t("improvement rounds")} · ${evo.improvement.rounds_without_improvement} ${t("without an improved child")} (${t("stagnation stop at")} ${evo.improvement.stagnation_limit})`] as [string, string],
+              [t("Trade-count evolution"), evo.trade_series.length ? evo.trade_series.map((x) => x.trades_min ?? DASH).join(" → ") : DASH] as [string, string],
+              [t("Backtests"), `${evo.evidence.inherited} ${t("inherited (reused, never re-run)")} · ${evo.evidence.new} ${t("newly executed")}`] as [string, string],
+            ] : []),
             [t("Planned backtests"), c.progress.planned],
             [t("Progress"), Object.entries(c.progress.by_state).map(([k, v]) => `${t(k)} ${v}`).join(" · ") || DASH],
             [t("Outcome"), view ? `${t(view.result)} · ${t(EVALUATION_LABEL[view.evaluation] ?? view.evaluation)}` : t("not finished")],
@@ -543,9 +563,36 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
                 { key: "parent", header: "Parent", cell: (x) => (x.parent ? name(x.parent) : DASH) },
                 { key: "base", header: "Base net (parent → child)", align: "right", cell: (x) => `${formatNumber(x.parent_merit?.base_net ?? null, 2)} → ${formatNumber(x.child_merit?.base_net ?? null, 2)}` },
                 { key: "stress", header: "Stress net (parent → child)", align: "right", cell: (x) => `${formatNumber(x.parent_merit?.stress_net ?? null, 2)} → ${formatNumber(x.child_merit?.stress_net ?? null, 2)}` },
+                { key: "trades", header: "Trades (parent → child)", align: "right", cell: (x) => `${x.parent_merit?.trades_min ?? DASH} → ${x.child_merit?.trades_min ?? DASH}` },
                 { key: "improved", header: "Improved", cell: (x) => (x.improved == null ? DASH : <Badge tone={x.improved ? "ok" : "warn"}>{t(x.improved ? "yes" : "no")}</Badge>) },
-                { key: "lineage", header: "Mechanism", cell: (x) => t(x.lineage === "parameter_variant" ? "parameter variant" : x.lineage === "new_mechanism" ? "new mechanism" : DASH) },
+                { key: "lineage", header: "Mechanism", cell: (x) => { const v = x.variation ?? x.lineage; return t(v ? (VARIATION[v] ?? v) : DASH); } },
                 { key: "exec", header: "Execution", cell: (x) => t(x.execution === "mql5_verified" ? "MQL5 verified" : x.execution === "research_engine_only" ? "research engine only" : DASH) },
+              ]} />
+            </TechDetails>
+          )}
+          {evo && evo.candidates.length > 0 && (c.generation || evo.improvement.rounds > 0) && (
+            <TechDetails summary={`${t("Parent selection")} · ${evo.candidates.filter((r) => r.selectable).length} ${t("eligible")} · ${t("parent sample")} ${evo.parent_sample} ${t("trades")}`}>
+              <DataTable rows={evo.candidates} rowKey={(r) => r.version} dense columns={[
+                { key: "rank", header: "Rank", align: "right", cell: (r) => r.rank },
+                { key: "version", header: "Version", cell: (r) => <>{name(r.version)}{r.elite && <> <Badge tone="ok">{t("elite")}</Badge></>}</> },
+                { key: "kind", header: "Class", cell: (r) => <Badge tone={r.selectable ? "info" : "neutral"}>{t(PARENT_KIND[r.kind] ?? r.kind)}</Badge> },
+                { key: "trades", header: "Trades (min)", align: "right", cell: (r) => r.trades_min },
+                { key: "stress", header: "Stress net", align: "right", cell: (r) => formatNumber(r.stress_net, 2) },
+                { key: "reason", header: "Reason", wrap: true, cell: (r) => r.reason },
+              ]} />
+            </TechDetails>
+          )}
+          {runsV2.length > 0 && (
+            <TechDetails summary={`${t("Advanced")} · ${t("Benchmark v2 diagnostics (non-gating)")}`}>
+              <Notice tone="info" title={t("Diagnostic only")}>{t("G2 and every qualification decision use benchmark v1. Benchmark v2 matches the strategy's entry windows and risk sizing; it never changes a gate and never reaches the AI generator.")}</Notice>
+              <DataTable rows={runsV2} rowKey={(x) => `${x.version}-${x.run.scenario}`} dense columns={[
+                { key: "strategy", header: "Strategy", cell: (x) => `${name(x.version)} · ${x.run.scenario}` },
+                { key: "net", header: "Net", align: "right", cell: (x) => formatNumber(x.run.net ?? null, 2) },
+                { key: "v1", header: "v1 median / p95", align: "right", cell: (x) => `${formatNumber(x.run.benchmark_median ?? null, 0)} / ${formatNumber(x.run.benchmark_p95 ?? null, 0)}` },
+                { key: "v2", header: "v2 risk-matched median / p95", align: "right", cell: (x) => `${formatNumber(x.run.benchmark_v2?.risk_matched?.median ?? null, 0)} / ${formatNumber(x.run.benchmark_v2?.risk_matched?.p95 ?? null, 0)}` },
+                { key: "ind", header: "v2 independent side/hold p95", align: "right", cell: (x) => formatNumber(x.run.benchmark_v2?.independent_side_hold?.p95 ?? null, 0) },
+                { key: "br", header: "v2 with bracket p95", align: "right", cell: (x) => formatNumber(x.run.benchmark_v2?.bracketed?.p95 ?? null, 0) },
+                { key: "above", header: "Above v2 p95 (diagnostic)", cell: (x) => { const a = x.run.benchmark_v2?.risk_matched?.strategy_above_p95; return a == null ? DASH : t(a ? "yes" : "no"); } },
               ]} />
             </TechDetails>
           )}

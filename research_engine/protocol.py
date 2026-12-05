@@ -14,13 +14,14 @@ SF-2B runs on synthetic data only: nothing here reads a real dataset or a databa
 
 from __future__ import annotations
 
+import bisect
 import math
 import random
 import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Final
 
 from maq_api.factory.spec import StrategySpec
 from maq_markets import sessions
@@ -173,6 +174,117 @@ def benchmark(bars: Sequence[engine.Bar], result: engine.Result, contract: engin
             net += gross - costs.commission_per_lot * volume
         out.append(net)
     return out
+
+
+# --------------------------------------------------------------------------- random benchmark v2 (diagnostic only)
+BENCHMARK_V2: Final = "techi-random-benchmark/2"
+V2_MAX_TRIES: Final = 64  # entry draws per random trade before it is counted as skipped (no permitted entry)
+V2_LIMITATIONS: Final = (
+    "diagnostic only: G2 reads techi-random-benchmark/1; the percentile (p95) is unchanged",
+    "the strategy's own path-dependent rules (cooldown, trades per day, daily loss stop, once-per-leg) are not "
+    "replayed: they depend on the strategy's own trades, not on exogenous time",
+    "volumes are risk-sized on the starting balance (the strategy compounds its balance); margin is not re-checked",
+    "random trades are independent and may overlap (the strategy holds at most one position)",
+    "swap is not charged (as v1); exits without a bracket leave at a later bar open (as v1)",
+    "the eligible-entry mask is computed on the job's window from the decision bar's information only",
+)  # fmt: skip
+
+
+def _gap_inside(gaps: Sequence[int], k: int, last: int) -> bool:
+    """An unsupported gap lies before a bar in (k, last] (a position there would reject the simulation)."""
+    i = bisect.bisect_right(gaps, k)
+    return i < len(gaps) and gaps[i] <= last
+
+
+def _random_trade(bars: Sequence[engine.Bar], costs: engine.Costs, vpp: float, side: str, k: int, hold: int,
+                  volume: float, stop: float | None, target: float | None) -> float:  # fmt: skip
+    """The net of one random trade entered at the open of bar k: with a bracket (``stop``), the engine's exit order
+    (gap stop, gap target, stop first inside a bar, target) until the time exit at the open of k + hold; without one,
+    the v1 exit at that open."""
+    spread_k = engine.fill_spread(bars, k, costs)
+    fill = bars[k].open + spread_k + costs.slippage if side == "buy" else bars[k].open - costs.slippage
+    exit_price = None
+    if stop is not None:
+        for j in range(k, k + hold):
+            bar = bars[j]
+            if side == "buy":
+                if bar.open <= stop:
+                    exit_price = bar.open - costs.slippage
+                elif target is not None and bar.open >= target:
+                    exit_price = target
+                elif bar.low <= stop:
+                    exit_price = stop - costs.slippage
+                elif target is not None and bar.high >= target:
+                    exit_price = target
+            else:
+                spread = engine.fill_spread(bars, j, costs)
+                ask_open, ask_high, ask_low = bar.open + spread, bar.high + spread, bar.low + spread
+                if ask_open >= stop:
+                    exit_price = ask_open + costs.slippage
+                elif target is not None and ask_open <= target:
+                    exit_price = target
+                elif ask_high >= stop:
+                    exit_price = stop + costs.slippage
+                elif target is not None and ask_low <= target:
+                    exit_price = target
+            if exit_price is not None:
+                break
+    if exit_price is None:
+        out = bars[k + hold]
+        exit_price = (out.open - costs.slippage if side == "buy"
+                      else out.open + engine.fill_spread(bars, k + hold, costs) + costs.slippage)  # fmt: skip
+    gross = ((exit_price - fill) if side == "buy" else (fill - exit_price)) * vpp * volume
+    return gross - costs.commission_per_lot * volume
+
+
+def benchmark_v2(bars: Sequence[engine.Bar], result: engine.Result, contract: engine.Contract,
+                 costs: engine.Costs, *, start: int, end: int, risk_per_trade: float, balance: float = 10_000.0,
+                 seeds: int = BENCHMARK_SEEDS, joint: bool = True, bracket: bool = False) -> tuple[list[float], int]:  # fmt: skip
+    """``techi-random-benchmark/2`` (a DIAGNOSTIC; never a gate): the nets of ``seeds`` random strategies with the
+    strategy's trade count and (``joint``) its (side, holding time) pairs, entered only at bars where the strategy's
+    exogenous rules permit an entry (``result.context``: warm indicators, time window, session / rollover, weekend
+    buffer, spread gate, no gap before the entry, no unsupported gap while open), sized by the strategy's risk policy
+    from the decision bar's ATR stop (``risk_per_trade`` x ``balance`` / (stop distance x value per price +
+    commission), floored to the volume step), the same costs. ``bracket``: the strategy's stop / target levels at the
+    random entry. Never conditioned on the strategy's entry signal. Deterministic (seeds 0..seeds-1). Returns the nets
+    and the number of random trades that found no permitted entry."""
+    ctx = result.context
+    closed = [t for t in result.trades if t.exit_index is not None]
+    if not closed or ctx is None:
+        return [0.0] * seeds, 0
+    pairs = [(t.side, max(1, (t.exit_index or t.entry_index) - t.entry_index)) for t in closed]
+    entries = ctx["entries"]
+    eligible = sorted(k for k in entries if start <= k < end)
+    gaps = list(ctx["gaps"])
+    vpp = contract.value_per_price
+    out: list[float] = []
+    skipped = 0
+    for seed in range(seeds):
+        rng = random.Random(seed)  # noqa: S311 - a seeded, reproducible benchmark, not a secret
+        net = 0.0
+        for _ in range(len(closed)):
+            if joint:
+                side, hold = pairs[rng.randrange(len(pairs))]
+            else:
+                side, hold = pairs[rng.randrange(len(pairs))][0], pairs[rng.randrange(len(pairs))][1]
+            placed = False
+            for _try in range(V2_MAX_TRIES if eligible else 0):
+                k = eligible[rng.randrange(len(eligible))]
+                levels = entries[k].get(side)
+                if k + hold >= end or levels is None or _gap_inside(gaps, k, k + hold):
+                    continue
+                stop_dist, stop, target = levels
+                per_lot = stop_dist * vpp + costs.commission_per_lot
+                volume = engine._floor(risk_per_trade * balance / per_lot, contract.volume_step) if per_lot > 0 else 0.0
+                if volume + 1e-12 < contract.volume_min:
+                    continue
+                net += _random_trade(bars, costs, vpp, side, k, hold, round(volume, 8),
+                                     stop if bracket else None, target if bracket else None)  # fmt: skip
+                placed = True
+                break
+            skipped += int(not placed)
+        out.append(net)
+    return out, skipped
 
 
 def percentile(values: Sequence[float], q: float) -> float:

@@ -352,6 +352,11 @@ class Result:
     skipped: dict[str, int]
     label: str = LABEL
     settings: dict[str, Any] = field(default_factory=dict)
+    #: v03.9.7 (techi-random-benchmark/2, diagnostic): for every bar k at whose open an entry is exogenously permitted
+    #: (warm indicators, time window, session / rollover, weekend buffer, spread gate, no gap before k), the stop
+    #: distance, stop and target of a hypothetical buy and sell from the decision bar k-1's values; plus the gap bars.
+    #: Never part of the digest, never read by the strategy, None unless ``run(benchmark_context=True)``.
+    context: dict[str, Any] | None = None
 
     def digest(self) -> str:
         body = json.dumps({"trades": [asdict(t) for t in self.trades], "equity": self.equity,
@@ -508,7 +513,7 @@ def _floor(volume: float, step: float) -> float:
 def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Costs, *,
         balance: float = 10_000.0, start: int = 0, end: int | None = None,
         reject_unsupported_gaps: bool = False, clock_rule: str | None = None,
-        holiday_closures: Sequence[tuple[datetime, datetime]] = ()) -> Result:  # fmt: skip
+        holiday_closures: Sequence[tuple[datetime, datetime]] = (), benchmark_context: bool = False) -> Result:  # fmt: skip
     """Trade ``bars[start:end]`` (indicators read from bar 0); a position open at ``end`` is
     closed at the last bar's close at the exit-side price (reason ``boundary``).
 
@@ -554,6 +559,8 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
         anchors = {side: list(primitives.leg_anchors(spec.indicators[name], prices))
                    for side, name in once_per.items()}  # fmt: skip
     used_anchors: dict[str, set[int]] = {side: set() for side in once_per}
+    context: dict[str, Any] | None = {"entries": {}, "gaps": sorted(gaps)} if benchmark_context else None
+    scratch: Counter[str] = Counter()  # the context's filter checks never touch the run's own ``skipped`` counts
 
     def history(j: int) -> None:
         """Bar j becomes known history (after its close): trailing spreads, the weekend close."""
@@ -737,6 +744,20 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
                 (1.0 if p.side == "buy" else -1.0) * (mark - p.entry_price) * vpp * p.volume
             )
         equity.append((bar.time.isoformat(), round(balance + unrealised, 8)))
+        # v03.9.7: the exogenous entry permission of bar i+1 (never the signal; the same state the decision reads)
+        if context is not None and i + 1 < end and i >= ready and (i + 1) not in gaps and not _filters_block(
+                i, bar, bars, filters, trailing, last_friday_close, scratch, costs.spread_model, clock, primitives):  # fmt: skip
+            a = values[exits.atr][i]
+            if a is not None:
+                k = i + 1
+                permitted: dict[str, tuple[float, float, float | None] | None] = {}
+                for side in ("buy", "sell"):
+                    fill = (bars[k].open + fill_spread(bars, k, costs) + costs.slippage if side == "buy"
+                            else bars[k].open - costs.slippage)  # fmt: skip
+                    bracket = (_bracket(exits, side, fill, a, i, bars, values, primitives) if uses_bracket
+                               else _atr_levels(exits, side, fill, a))  # fmt: skip
+                    permitted[side] = None if isinstance(bracket, str) else bracket
+                context["entries"][k] = permitted
         # 4. the decision at the close of i (for the open of i+1)
         if i + 1 < end and position is None:
             pending = _decide(i, bar, bars, values, ready, entries, filters, trailing, last_friday_close,
@@ -750,7 +771,7 @@ def run(spec: StrategySpec, bars: Sequence[Bar], contract: Contract, costs: Cost
         trailing.add(bar)  # bar i is history from now on (its close is known)
     label = EXECUTION_LABEL if costs.spread_model is not None else LABEL
     model = costs.spread_model
-    return Result(trades=trades, equity=equity, skipped=dict(sorted(skipped.items())), label=label,
+    return Result(trades=trades, equity=equity, skipped=dict(sorted(skipped.items())), label=label, context=context,
                   settings={"costs": asdict(costs), "start": start, "end": end, "label": label,
                             "spread_model": None if model is None else {
                                 "scenario": model.scenario, "rule": model.rule,
@@ -800,6 +821,58 @@ def _bracket(exits: Any, side: str, fill: float, a: float, signal_index: int, ba
     return float(br.distance), float(br.stop), None if br.target is None else float(br.target)
 
 
+
+def _filters_block(i: int, bar: Bar, bars: Sequence[Bar], filters: Any, trailing: TrailingSpreads,
+                   last_friday_close: time | None, skipped: Counter[str], model: SpreadModel | None = None,
+                   clock: str | None = None, primitives: Any = None) -> bool:  # fmt: skip
+    """True when the strategy's filters forbid an entry at the open of bar i+1 (decided at the close of i): time
+    window, session / rollover, weekend buffer, spread gate. Exogenous: never the entry signal. ``_decide`` and the
+    v03.9.7 benchmark context read it (the context with a scratch counter)."""
+    if filters is None:
+        return False
+    nxt = bars[i + 1]
+    window = getattr(filters, "time_window", None)
+    if window is not None and not primitives.time_window_open(window, nxt.time, clock or ""):
+        skipped["time_window"] += 1  # techi-strategy/2: no entry while the window is closed
+        return True
+    if isinstance(filters.rollover, SessionRolloverFilter):
+        if model is None:
+            skipped["no_session"] += 1  # the broker session comes with the profile
+            return True
+        if model.in_session_block(nxt.time, filters.rollover.before_break_minutes,
+                                  filters.rollover.after_open_minutes):  # fmt: skip
+            skipped["rollover_window"] += 1
+            return True
+    elif filters.rollover is not None:
+        roll = trailing.rollover(nxt.time.hour, filters.rollover.multiple)
+        if roll is None:
+            skipped["no_spread_statistics"] += 1
+            return True
+        if roll:
+            skipped["rollover_hour"] += 1
+            return True
+    if filters.weekend_close_buffer_minutes is not None and nxt.time.weekday() == 4:
+        if last_friday_close is None:
+            skipped["weekend_close_unknown"] += (
+                1  # no earlier Friday close known: no Friday entry
+            )
+            return True
+        limit = (datetime.combine(nxt.time.date(), last_friday_close, tzinfo=nxt.time.tzinfo)
+                 - timedelta(minutes=filters.weekend_close_buffer_minutes))  # fmt: skip
+        if nxt.time >= limit:
+            skipped["weekend_buffer"] += 1
+            return True
+    if filters.spread_gate == "above_hour_p95":
+        p95 = trailing.hour_p95(nxt.time.hour)
+        if p95 is None:
+            skipped["no_spread_statistics"] += 1
+            return True
+        if bar.spread > p95:  # the last known spread (bar t), never the coming bar's
+            skipped["spread_gate"] += 1
+            return True
+    return False
+
+
 def _decide(i: int, bar: Bar, bars: Sequence[Bar], values: dict[str, list[float | None]], ready: int,
             entries: dict[str, Any], filters: Any, trailing: TrailingSpreads, last_friday_close: time | None,
             cooldown_until: int, day_entries: int, risk: Any, day_pnl: float, day_start: float,
@@ -827,44 +900,6 @@ def _decide(i: int, bar: Bar, bars: Sequence[Bar], values: dict[str, list[float 
     if risk.max_daily_loss is not None and day_pnl <= -risk.max_daily_loss * day_start:
         skipped["daily_loss"] += 1
         return None
-    if filters is not None:
-        window = getattr(filters, "time_window", None)
-        if window is not None and not primitives.time_window_open(window, nxt.time, clock or ""):
-            skipped["time_window"] += 1  # techi-strategy/2: no entry while the window is closed
-            return None
-        if isinstance(filters.rollover, SessionRolloverFilter):
-            if model is None:
-                skipped["no_session"] += 1  # the broker session comes with the profile
-                return None
-            if model.in_session_block(nxt.time, filters.rollover.before_break_minutes,
-                                      filters.rollover.after_open_minutes):  # fmt: skip
-                skipped["rollover_window"] += 1
-                return None
-        elif filters.rollover is not None:
-            roll = trailing.rollover(nxt.time.hour, filters.rollover.multiple)
-            if roll is None:
-                skipped["no_spread_statistics"] += 1
-                return None
-            if roll:
-                skipped["rollover_hour"] += 1
-                return None
-        if filters.weekend_close_buffer_minutes is not None and nxt.time.weekday() == 4:
-            if last_friday_close is None:
-                skipped["weekend_close_unknown"] += (
-                    1  # no earlier Friday close known: no Friday entry
-                )
-                return None
-            limit = (datetime.combine(nxt.time.date(), last_friday_close, tzinfo=nxt.time.tzinfo)
-                     - timedelta(minutes=filters.weekend_close_buffer_minutes))  # fmt: skip
-            if nxt.time >= limit:
-                skipped["weekend_buffer"] += 1
-                return None
-        if filters.spread_gate == "above_hour_p95":
-            p95 = trailing.hour_p95(nxt.time.hour)
-            if p95 is None:
-                skipped["no_spread_statistics"] += 1
-                return None
-            if bar.spread > p95:  # the last known spread (bar t), never the coming bar's
-                skipped["spread_gate"] += 1
-                return None
+    if _filters_block(i, bar, bars, filters, trailing, last_friday_close, skipped, model, clock, primitives):
+        return None
     return side, i

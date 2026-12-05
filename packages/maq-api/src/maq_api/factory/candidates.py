@@ -15,7 +15,7 @@ import copy
 import hashlib
 import json
 from collections.abc import Mapping
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -744,10 +744,16 @@ def mql5_parity(spec: Mapping[str, Any], parity: Mapping[str, Any]) -> dict[str,
             "reasons": reasons}  # fmt: skip
 
 
-def mechanism_signature(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """The executable mechanism of a specification (not its name): which kinds of conditions its entries combine,
-    which sides it trades and how it exits. Two versions with the same signature differ only in parameters (a
-    variant); a new signature is a new mechanism. Read from the rules only; never stored in the specification."""
+#: v03.9.7 (D3): the condition kinds that make the ENTRY TRIGGER of a mechanism; every other kind is a contextual filter
+#: (trend, price location, higher timeframe, volatility regime, session window). A mechanism = trigger kinds + exit
+#: style; a version that only adds, removes or retunes contextual filters (or restricts its sides) is a variant.
+TRIGGER_TAGS: Final = frozenset({"breakout_level", "range_expansion_bar", "pullback_touch", "candle_structure",
+                                 "oscillator"})  # fmt: skip
+CONTEXT_TAGS: Final = frozenset({"trend_filter", "price_vs_average", "higher_timeframe_trend", "volatility_compression",
+                                 "volatility_expansion", "session_window"})  # fmt: skip
+
+
+def _condition_tags(spec: Mapping[str, Any]) -> set[str]:
     tags: set[str] = set()
     averages = {"ema20", "ema50", "ema200", "ema50_h1"}
     for e in spec.get("entries") or []:
@@ -775,10 +781,27 @@ def mechanism_signature(spec: Mapping[str, Any]) -> dict[str, Any]:
                 tags.add("oscillator")
     if (spec.get("filters") or {}).get("time_window"):
         tags.add("session_window")
+    return tags
+
+
+def mechanism_signature(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """The executable mechanism of a specification (not its name), read from the rules only, never stored in it.
+
+    v03.9.7 (D3): ``signature`` / ``key`` name the MECHANISM: the entry-trigger kinds (``TRIGGER_TAGS``) and the exit
+    style. The contextual filters (``CONTEXT_TAGS``) and the traded sides are ``context``; together with the mechanism
+    they make the ``variant_key`` (the v03.9.5 key). Two versions with the same signature are variants of one
+    mechanism: adding a session, trend or volatility filter never makes a new mechanism."""
+    tags = _condition_tags(spec)
     sides = sorted({e.get("side") for e in spec.get("entries") or []})
     exits = spec.get("exits") or {}
     exit_style = "target" if exits.get("take_profit_atr") or exits.get("take_profit_r") else "time"
     side = {("buy",): "long_only", ("sell",): "short_only"}.get(tuple(sides), "two_sided")
-    key = "+".join(sorted(tags)) + f"|{side}|{exit_style}"
-    return {"tags": sorted(tags), "sides": side, "exit": exit_style,
-            "signature": hashlib.sha256(key.encode()).hexdigest()[:16], "key": key}  # fmt: skip
+    core = sorted(tags & TRIGGER_TAGS)
+    context = sorted(tags - TRIGGER_TAGS)
+    key = ("+".join(core) or "no_trigger") + f"|{exit_style}"
+    variant_key = "+".join(sorted(tags)) + f"|{side}|{exit_style}"
+    return {"tags": sorted(tags), "core": core, "context": context, "sides": side, "exit": exit_style,
+            "signature": hashlib.sha256(key.encode()).hexdigest()[:16], "key": key,
+            "variant_signature": hashlib.sha256(variant_key.encode()).hexdigest()[:16],
+            "variant_key": variant_key}  # fmt: skip
+

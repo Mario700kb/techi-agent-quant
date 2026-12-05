@@ -49,6 +49,8 @@ POLICY: Final = {
 }  # fmt: skip
 FORMAL_STATES: Final = ("qualification_passed", "holdout_pending", "holdout_validated", "qualified_paper_eligible",
                         "paper_active", "paper_paused", "paper_completed", "demo_eligible")  # fmt: skip
+#: G5: the minimum trade count of a stage that requires it (the ONE value; ``gates`` and ``min_trades`` read it)
+G5_MIN_TRADES: Final = 100
 DEVELOPMENT_SPAN: Final = "xauusd-factory-is"
 ROBUSTNESS_SPAN: Final = "xauusd-histdata-d"
 EXPLORATORY_LABEL: Final = (
@@ -81,8 +83,14 @@ def gates(record: Mapping[str, Any]) -> dict[str, str]:
         "G3": "unavailable"
         if drawdown is None
         else ("pass" if float(drawdown) / BALANCE <= 0.10 else "fail"),
-        "G5": "unavailable" if trades is None else ("pass" if int(trades) >= 100 else "fail"),
+        "G5": "unavailable" if trades is None else ("pass" if int(trades) >= G5_MIN_TRADES else "fail"),
     }
+
+
+def min_trades(stage: str) -> int | None:
+    """v03.9.7: the G5 sample requirement of ``stage`` under ``POLICY`` (None: the stage does not require G5). The
+    research campaigns read it for evolutionary parent eligibility; never a second threshold."""
+    return G5_MIN_TRADES if str(POLICY[stage]["G5"]).startswith("required") else None
 
 
 # ---------------------------------------------------------------------------- preregistered criteria (OD-45)

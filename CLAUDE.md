@@ -825,6 +825,33 @@ code reads, add it to the schema too.
   technical_failures (2), duplicates / stagnation (2 rounds), no_eligible_parent. Recorded in `outcome.stop`.
   Repeated improvement on the development data is in-sample research, never validation.
 
+### Research evolution corrections v03.9.7 (2026-12-05; operator-approved D1-D5 after the rc-0016..rc-0018 review)
+- D1 parent eligibility: an evolutionary parent needs the development stage's G5 sample in every development run
+  (`campaigns.parent_sample()` = `qualification.min_trades("development_candidate")` = `qualification.G5_MIN_TRADES`,
+  the ONE value `qualification.gates` also reads). Learning eligibility (`dev_lessons.POLICY["min_trades"]`) is separate.
+- D2 evolution policy `campaigns.EVOLUTION` (`techi-evolution/1`, `parent_candidates`): manual starting parent (once) ->
+  elite -> improved child -> elite retry (`ELITE_RETRIES` = 1, once its descendants failed) -> root -> exploration (a
+  child with a new mechanism). Never an inferior variant (same mechanism, did not beat its parent) or a version below the
+  sample. `campaigns.elite` = best eligible version of the whole lineage (`ancestry`: the campaign and every campaign it
+  continues), replaced only by a version that beats it on stress net AND random-median excess. A continuation carries
+  the elite (evidence reused). Stop rules, budgets and limits unchanged; selecting the elite again never resets stagnation.
+- D3: `candidates.mechanism_signature` `signature`/`key` = entry-trigger kinds (`TRIGGER_TAGS`) + exit style; trend,
+  price-location, higher-timeframe, volatility and session conditions and the sides are `context` (`variant_key` = the
+  v03.9.5 key). Labels new_mechanism / filter_variant / parameter_variant. The merit order has no novelty bonus
+  (`techi-improvement-selection/2`).
+- D4: improvement blocks may carry `memory` (`campaigns.research_memory`, `techi-research-memory/1`, <= 16 KiB): the
+  direct lineage across campaigns with permitted rule changes, trades, base/stress net, random median net, net above it,
+  parent-sample sufficiency, previous hypotheses and outcomes; unsuccessful attempts (lineage first); tested
+  mechanisms; interpretation rules. Ancestors' lessons come before unrelated versions (`learning_context(ancestors=)`).
+  Firewall-checked; `benchmark_v2`, `benchmark_p95`, `g2_pass` and the p95-normalized `random_median_excess` are
+  forbidden keys. Absent memory = the earlier improvement block, byte for byte.
+- D5: `protocol.benchmark_v2` (`techi-random-benchmark/2`) is a NON-GATING diagnostic: entries only where the strategy's
+  exogenous rules permit one (`engine.run(benchmark_context=True)` / `Result.context`, never in the digest; time window,
+  session / rollover, weekend buffer, spread gate, gap rules), risk-sized from the decision bar's ATR stop, joint
+  (side, hold) pairs; variants independent side/hold and bracketed. The runner records `benchmark_v2` beside the v1
+  `benchmark`; the importer copies it to `metrics.benchmark_v2`. G2 (`qualification.gates`) reads v1 only; p95 unchanged;
+  historical evidence never rewritten.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.
