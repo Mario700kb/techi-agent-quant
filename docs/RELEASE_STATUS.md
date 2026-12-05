@@ -15,7 +15,7 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 |---|---|---|
 | Production | API **v03.9.4-rc4** (2026-12-05 00:10 UTC): `e3635e6` / api `b9afbb5f`, worker `5e080c3d` (same revision; paid generation gate True in both), sandbox `b0a0c9e1`, schema 0021; unavailable generation reads INCONCLUSIVE; cancelled campaigns hidden by default; N_raw 283, N_sel 25; FEATURE FREEZE / FINALIZATION MODE; rollback api `9aa709e9`, worker `28021e2b` ([record](evidence/deploy/V0394_DEPLOYMENT.json)) | §6t–§6w |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | none (feature freeze) | — |
+| Candidate | **v03.9.4-rc5** (`609bc9a`): rc-0012 generation incident (a recorded failed generation call was reported done; campaign now INCONCLUSIVE); api `02fdefe3` + worker `7c3b77a9`; built, verified and loaded, **NOT deployed** | §6x |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1200,6 +1200,22 @@ Affected containers: api `b9afbb5f…` and worker `5e080c3d…`; the sandbox is 
 - Tests: backend 166, dashboard 23.
 - A read-only production check passed.
 - rc-0010 cannot be recovered (no failed job); a new campaign is needed after the deployment.
+
+## 6x. Release candidate v03.9.4-rc5: rc-0012 generation incident (built 2026-12-05; NOT deployed: [release](evidence/release/V0394_RC5_MANIFEST.json))
+
+**What happened in rc-0012.** The campaign used Claude Fable 5.2 at effort high. The answer stopped at the
+12 000-token cap (8 041 thinking tokens), cost 0.8126 USD, and yielded 0 proposals. The factory ledger recorded the
+failure, but `campaigns.ai_step` ignored the failed result that `generator.generate` returned. As a result:
+- the request was marked done;
+- the campaign ended NO_QUALIFIED_CANDIDATE / complete.
+
+**Correction:**
+- The request is now marked failed with its error.
+- Completion lists it as the technical failure `generation_failed`, so the campaign reads INCONCLUSIVE.
+- Earlier campaigns are re-read from the ledger and never rewritten. rc-0011 is unchanged.
+
+Images: api `02fdefe3…` and worker `7c3b77a9…`; the sandbox is unchanged.
+- Tests: targeted backend 173, dashboard 23.
 
 ## 7. CI status
 

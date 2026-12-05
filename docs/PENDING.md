@@ -27,6 +27,9 @@ Closed:
   (spent nothing) reads INCONCLUSIVE; cancelled campaigns hidden by default.
 
 Remaining operator actions:
+0. **Approve and deploy v03.9.4-rc5** (api `02fdefe3` + worker `7c3b77a9`, RELEASE_STATUS §6x): rc-0012 then reads
+   INCONCLUSIVE (cut-off Fable answer, 0.8126 USD, no strategy). For Fable 5.2 choose effort medium or fewer versions
+   under Advanced Configuration (the 12 000-token answer cap is unchanged), or use Opus 5.5.
 1. **Register the three B3 hypotheses**: run `docs/phase-3/b3/registration/register_b3_hypotheses.console.js` in the
    signed-in dashboard (procedures §1). It uses the existing route, checks sha256 and expects h-0001..h-0003. Claude
    then verifies read-only.

@@ -1,0 +1,81 @@
+{
+ "format": "techi-release-record/1",
+ "release": "v03.9.4-rc5",
+ "commit": "609bc9a81ede59f410c1c1d788927e66d659571b",
+ "status": "BUILT, verified and loaded on techi-bot (unsigned, OD-38), NOT deployed",
+ "api": {
+  "manifest": {
+   "archive": "techi-api-609bc9a81ede-linux-amd64.tar",
+   "archive_bytes": 106150912,
+   "archive_sha256": "b4590fee952aa8eada6060ba66786388a3c100bf8ced3c75cbb976fc03b0c70f",
+   "base_images": {
+    "NODE_IMAGE": "node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9",
+    "PYTHON_IMAGE": "python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50",
+    "UV_IMAGE": "ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490"
+   },
+   "branch": "HEAD",
+   "built_at": "2026-12-05T00:41:02Z",
+   "commit": "609bc9a81ede59f410c1c1d788927e66d659571b",
+   "dirty": false,
+   "format": "techi-release/1",
+   "image": "api",
+   "image_id": "sha256:02fdefe3b47aed301b284736f5982dc7d78a05673b18debff5a67f87b59f3e35",
+   "platform": "linux/amd64",
+   "release": "v03.9.4-rc5",
+   "repository": "techi-api",
+   "scan": {
+    "critical": 0,
+    "high": 82,
+    "image_id": "sha256:02fdefe3b47aed301b284736f5982dc7d78a05673b18debff5a67f87b59f3e35",
+    "passed": true,
+    "tool": "grype",
+    "version": "Version:             0.121.2"
+   },
+   "tag": "techi-api:609bc9a81ede",
+   "tools": {
+    "buildx": "github.com/docker/buildx v0.35.0-desktop.2 b554ce1decd8b509893b1e7c6227eabfb923d094",
+    "docker": "29.6.2"
+   },
+   "user": "10001:10001"
+  }
+ },
+ "research_images": {
+  "worker": {
+   "loaded_id_techi_bot": "sha256:7c3b77a9e699dc7025b8ca6000742e40c2be7a9647c4b225180e3950ea84de9d",
+   "archive_sha256": "85d7cee6f705b0bf36fbd02cba4092bc8f1f32117808d2d43eceecf8d53f2d65",
+   "scan": "0 Critical, 82 High"
+  },
+  "sandbox": {
+   "unchanged": "sha256:b0a0c9e1e55337bca2a0460295986d9f62839f9cdc304d31399c4c877eb10e1d"
+  }
+ },
+ "incident": {
+  "campaign": "rc-0012 (Techi-XAU-Research-03)",
+  "provider": "anthropic (claude api_key account)",
+  "model": "claude-fable-5-2 (response model identical, no mismatch)",
+  "effort": "high (Fable default; effort left at model default)",
+  "transport": "messages.stream",
+  "request_id": "req_011ChhdoastP4N8iCJYYEc9G",
+  "response": "truncated: finish_reason max_tokens at the 12 000-token cap (8 041 thinking tokens), 41 573 input tokens, 9 427 response bytes; the generator refused to parse a cut-off answer (no proposals); factory_generation_runs row 60 kind failed with the error; cost 0.812584 USD",
+  "discarded_proposals": "none: 0 proposals were parsed (no partial parse); no candidate rows, no dedup/registration step ran",
+  "comparison_rc0011": "rc-0011-ai01: claude-opus-5-5, effort medium, end_turn, 4 845 output tokens (2 184 thinking), 4 proposals parsed and accepted, 0.263192 USD"
+ },
+ "root_cause": "campaigns.ai_step ignored the value returned by factory.generator.generate: a recorded failure (cut-off, refused or unparseable answer) is returned as kind failed with an error, not raised, so the request was marked done without error and the campaign completed NO_QUALIFIED_CANDIDATE / complete without any generated or evaluated strategy.",
+ "correction": [
+  "ai_step: a returned failed outcome marks the request failed with the recorded error",
+  "completion: failed AI requests are technical failures (generation_failed) -> INCONCLUSIVE / completed_with_technical_errors (existing rule)",
+  "outcome_view re-reads earlier campaigns from the factory ledger (rc-0012 reads INCONCLUSIVE with the cut-off reason; recorded outcome unchanged; rc-0011 unchanged)"
+ ],
+ "contributing_factor": "Fable 5.2 at effort high spent 8 041 of the fixed 12 000 output tokens on thinking for 8 requested candidates; not changed (a budget/limit decision): choose effort medium or fewer versions for Fable, or Opus 5.5",
+ "tests": "regression test fails without the fix and passes with it; research factory integration, campaigns, rc2 corrective, server messages, db pool: 173 passed; dashboard research, consolidation, i18n: 23 passed",
+ "read_only_production_check": "current api image with the corrected campaigns.py mounted read-only: rc-0012 INCONCLUSIVE / completed_with_technical_errors (generation_failed: cut off at 12000 tokens, 0.812584 USD); rc-0011 NO_QUALIFIED_CANDIDATE / complete (unchanged)",
+ "deployment_plan": {
+  "approval": "explicit operator approval naming api sha256:02fdefe3b47aed301b284736f5982dc7d78a05673b18debff5a67f87b59f3e35 and worker sha256:7c3b77a9e699dc7025b8ca6000742e40c2be7a9647c4b225180e3950ea84de9d",
+  "steps": [
+   "worker env TECHI_RESEARCH_WORKER_IMAGE 5e080c3d -> 7c3b77a9 (copy .pre-v0394-rc5) + compose up",
+   "cd /opt/techi && sudo -n /opt/techi/deploy/bin/techi-deploy apply --label v0394-rc5 --api-image sha256:02fdefe3b47aed301b284736f5982dc7d78a05673b18debff5a67f87b59f3e35 --execute",
+   "verify gate True and identical code in api and worker; techi-deploy observe --minutes 5"
+  ],
+  "rollback": "api techi-deploy apply --label v0394-rc5-rollback --api-image sha256:b9afbb5fcfeb9de6f7f858626ee6c139e88bd1b6274f594f399972dbdcc5a69a --execute; worker env .pre-v0394-rc5 (5e080c3d) + compose up"
+ }
+}
