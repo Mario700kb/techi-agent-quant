@@ -1,0 +1,41 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.9.7-rc1",
+ "commit": "25ce5b1",
+ "approval": "operator approval 2026-12-05 naming the api, worker and research sandbox digests (one coordinated release)",
+ "deployed_at": "2026-12-05T22:27:46Z",
+ "images": {
+  "api": "sha256:78672d6347613455fa333191f95600fb03f8757edd544052c5ee24f289cd56c1",
+  "worker": "sha256:6ec8b15d31058979d796c56cabc763ed298d6dd1f57150d7ba98adf6e7df9a0c",
+  "sandbox": "sha256:7a27f51bbf5fd94925eab98b58ac6f8923835758ae9a7951c6d4ead814ad9d59"
+ },
+ "preflight": "campaigns 12 completed / 6 cancelled, none draft/running/paused; research jobs 93 succeeded / 8 failed, none queued or leased; ai_pending empty; disk 9.5 GB free (84 %)",
+ "backups": [
+  "techi-backup-20261205T222541Z (techi-backup.service BEFORE any change; techi-backupctl verify rc 0, 2 entries)",
+  "techi-backup-20261205T222643Z (techi-deploy apply, verified)"
+ ],
+ "sequence_utc": {
+  "worker_stopped": "22:26:20 (no research execution while versions changed)",
+  "launcher": "22:26:30 /etc/techi/research-launcher.json image b0a0c9e1 -> 7a27f51b (copy .pre-v0397-rc1), launcher check rc 0, restarted, serving 7a27f51b",
+  "worker_env": "TECHI_RESEARCH_WORKER_IMAGE 3a9f31cb -> 6ec8b15d, TECHI_RESEARCH_ENGINE_IMAGE b0a0c9e1 -> 7a27f51b (copy research-worker.env.pre-v0397-rc1)",
+  "api": "22:26:42-22:27:36 techi-deploy apply --label v0397-rc1 (backup verified, check-api ok, techi.env.pre-v0397-rc1 kept)",
+  "worker_started": "22:27:46 on 6ec8b15d, sandbox 7a27f51b"
+ },
+ "verification": {
+  "running": "api 78672d63, worker 6ec8b15d (engine env 7a27f51b), launcher 7a27f51b; postgres, mt5, mt5-ea, proxy untouched (started 17:04, restarts 0)",
+  "engine_contract": "worker and sandbox research engine e04d1413bac761f4, techi-random-benchmark/2; identical campaigns.py ea909c8a8bf582bb in api and worker",
+  "constants": "campaign ceiling 25.0, per call 8.0, G5 100 = parent sample, techi-evolution/1, ELITE_RETRIES 1",
+  "benchmark": "G2 re-derived from metrics.benchmark (v1) for all 90 recorded records: 0 mismatches; benchmark_v2 in 0 records (no evidence rewritten); benchmark_v2 is a firewall-forbidden key",
+  "evolution_read_only": "rc-0018: C78-02 ineligible (71 trades < 100), C78-01 inferior_variant, C74-01 improved_already, C79-01 / C79-02 exploration; lineage memory for C74-01: C68-06 -> C69-01 -> C71-01 -> C73-01 -> C74-01, trades 716 -> 124 declining, 7 unsuccessful attempts, 8 mechanisms, firewall ok, no forbidden key; mechanism classes C71-01 filter_variant, C78-01 parameter_variant, C79-01 new_mechanism",
+  "unchanged": "N_raw 359, N_sel 63, evidence 94, jobs 101, ai_pending empty; locks True/False/False"
+ },
+ "finding": "the lineage elite under techi-evolution/1 is C68-06 (stress net -372.26, normalized random-median excess 0.593, 716 trades): the merit order puts the normalized excess first and a replacement must beat the elite on BOTH stress net and excess, so C74-01 (stress net +401.49, excess 0.564) does not replace it. A merit continuation would include C68-06 as elite (at most its bounded attempts). Not changed (no feature work in this deployment); operator decision recorded in docs/PENDING.md",
+ "observation": "techi-deploy observe 5 min clean (22:28:16-22:33:17; api/mt5/proxy/postgres healthy, restarts 0); api and worker errors 0; launcher active",
+ "disk_after": "9.5 GB free (84 %); rollback images kept: api 6ed8b01b, worker 3a9f31cb, sandbox b0a0c9e1",
+ "rollback": {
+  "stop_worker_first": "docker compose -p techi-research ... stop",
+  "launcher": "restore /etc/techi/research-launcher.json.pre-v0397-rc1 (b0a0c9e1) and restart techi-research-launcher",
+  "worker": "restore /etc/techi/research-worker.env.pre-v0397-rc1 (3a9f31cb, sandbox b0a0c9e1) and compose up -d",
+  "api": "techi-deploy apply --label v0397-rc1-rollback --api-image sha256:6ed8b01bd385da2a3bfc4f96492e01c5103d7644a825819a2008e2e566b2a742 --execute"
+ }
+}

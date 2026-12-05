@@ -51,27 +51,20 @@
     ]
   },
   "production_reference": {
-    "release": "v03.9.6-rc2",
-    "api_commit": "2bb2006",
-    "api_image": "6ed8b01b",
-    "research_worker_image": "3a9f31cb",
-    "research_sandbox_image": "b0a0c9e1",
+    "release": "v03.9.7-rc1",
+    "api_commit": "25ce5b1",
+    "api_image": "78672d63",
+    "research_worker_image": "6ec8b15d",
+    "research_sandbox_image": "7a27f51b",
     "gateway_image": "b455c49a",
     "schema": "0021_trading_terminals",
     "rollback_reference": {
-      "release": "v03.9.5-rc2",
-      "api_image": "137e26d3",
-      "worker_image": "e6bd0cbf"
+      "release": "v03.9.6-rc2",
+      "api_image": "6ed8b01b",
+      "worker_image": "3a9f31cb",
+      "sandbox_image": "b0a0c9e1"
     },
-    "note": "updated 2026-12-04 (finalization); history of earlier references: docs/RELEASE_STATUS.md and docs/evidence/deploy/",
-    "candidate": {
-      "release": "v03.9.7-rc1",
-      "commit": "25ce5b1",
-      "api_image": "78672d63",
-      "research_worker_image": "6ec8b15d",
-      "research_sandbox_candidate": "7a27f51b",
-      "status": "built, not deployed"
-    }
+    "note": "updated 2026-12-04 (finalization); history of earlier references: docs/RELEASE_STATUS.md and docs/evidence/deploy/"
   },
   "locks": {
     "BROKER_WRITES_LOCKED": true,

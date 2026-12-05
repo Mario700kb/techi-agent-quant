@@ -2,7 +2,7 @@
  "format": "techi-release-record/1",
  "release": "v03.9.7-rc1",
  "commit": "25ce5b1934fbf25932265fba191f1bb545113567",
- "status": "BUILT, VERIFIED AND LOADED ON techi-bot 2026-12-05; NOT DEPLOYED (awaits explicit operator approval naming the digests)",
+ "status": "DEPLOYED 2026-12-05 22:27 UTC (api + worker + sandbox); docs/evidence/deploy/V0397_RC1_DEPLOYMENT.json",
  "base": "v03.9.6-rc2 (production) + the operator-approved research evolution corrections D1-D5",
  "api": {
   "manifest": {

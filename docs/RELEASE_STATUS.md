@@ -13,9 +13,9 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.9.6-rc2** (2026-12-05 12:40 UTC): `2bb2006` / api `6ed8b01b`, worker `3a9f31cb` (same revision), sandbox `b0a0c9e1`, schema 0021; research continuation (allocation, Continue Research, multi-generation improvement, deterministic stopping); campaign AI ceiling 25 USD, per call 8 USD; N_raw 339, N_sel 53; rollback api `137e26d3`, worker `e6bd0cbf` ([record](evidence/deploy/V0396_RC2_DEPLOYMENT.json)) | §6t–§6za |
+| Production | API **v03.9.7-rc1** (2026-12-05 22:27 UTC): `25ce5b1` / api `78672d63`, worker `6ec8b15d`, sandbox `7a27f51b` (one coordinated release), schema 0021; research evolution corrections D1-D5 (G5 parent sample, elite preservation, mechanism = trigger + exit, lineage memory, non-gating benchmark v2); campaign AI ceiling 25 USD, per call 8 USD; N_raw 359, N_sel 63; rollback api `6ed8b01b`, worker `3a9f31cb`, sandbox `b0a0c9e1` ([record](evidence/deploy/V0397_RC1_DEPLOYMENT.json)) | §6t–§6zb |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | **v03.9.7-rc1** (built 2026-12-05, NOT deployed): `25ce5b1` / api `78672d63`, worker `6ec8b15d`, sandbox candidate `7a27f51b`; research evolution corrections D1-D5 ([record](evidence/release/V0397_RC1_MANIFEST.json)) | §6zb |
+| Candidate | none (feature freeze) | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1335,7 +1335,7 @@ Images (rc2): api `6ed8b01b…` and worker `3a9f31cb…`; the sandbox is unchang
 - the D3 gateway fix, which is a separate gateway release (§6);
 - any change to the AI-signal PAPER sizing.
 
-## 6zb. Release candidate v03.9.7-rc1: research evolution corrections D1-D5 (built 2026-12-05; NOT deployed: [release](evidence/release/V0397_RC1_MANIFEST.json), [benchmark v2 comparison](evidence/release/V0397_RC1_BENCHMARK_V2_COMPARISON.json))
+## 6zb. Release v03.9.7-rc1: research evolution corrections D1-D5 (built 2026-12-05; DEPLOYED 2026-12-05 22:27 UTC, [deployment](evidence/deploy/V0397_RC1_DEPLOYMENT.json): [release](evidence/release/V0397_RC1_MANIFEST.json), [benchmark v2 comparison](evidence/release/V0397_RC1_BENCHMARK_V2_COMPARISON.json))
 
 Operator-approved corrections after the rc-0016 / rc-0017 / rc-0018 review:
 - D1: an evolutionary parent needs the development stage's G5 sample (100) in every development run
