@@ -1,0 +1,92 @@
+{
+ "format": "techi-release-record/1",
+ "release": "v03.9.5-rc1",
+ "commit": "84607f7aca2a2cef636c48e22ee4894e360616d1",
+ "status": "BUILT, verified and loaded on techi-bot (unsigned, OD-38), NOT deployed",
+ "approval_scope": "operator-approved narrowly scoped exception to the feature freeze: research intelligence (2026-12-05)",
+ "api": {
+  "manifest": {
+   "archive": "techi-api-84607f7aca2a-linux-amd64.tar",
+   "archive_bytes": 106180096,
+   "archive_sha256": "a38a75fb56dbb980cf378a6a38831daa547224cda477350337a64de2ce2fe146",
+   "base_images": {
+    "NODE_IMAGE": "node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9",
+    "PYTHON_IMAGE": "python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50",
+    "UV_IMAGE": "ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490"
+   },
+   "branch": "HEAD",
+   "built_at": "2026-12-05T02:02:40Z",
+   "commit": "84607f7aca2a2cef636c48e22ee4894e360616d1",
+   "dirty": false,
+   "format": "techi-release/1",
+   "image": "api",
+   "image_id": "sha256:e27560791e11584384c98a482ca172f982eba9eefd6a5575d68336c15b0cb142",
+   "platform": "linux/amd64",
+   "release": "v03.9.5-rc1",
+   "repository": "techi-api",
+   "scan": {
+    "critical": 0,
+    "high": 82,
+    "image_id": "sha256:e27560791e11584384c98a482ca172f982eba9eefd6a5575d68336c15b0cb142",
+    "passed": true,
+    "tool": "grype",
+    "version": "Version:             0.121.2"
+   },
+   "tag": "techi-api:84607f7aca2a",
+   "tools": {
+    "buildx": "github.com/docker/buildx v0.35.0-desktop.2 b554ce1decd8b509893b1e7c6227eabfb923d094",
+    "docker": "29.6.2"
+   },
+   "user": "10001:10001"
+  }
+ },
+ "research_images": {
+  "worker": {
+   "loaded_id_techi_bot": "sha256:2c4df3947e2f0f6392570faee959cbd1cf15d572bcd30a555e80aea35d3ae14c",
+   "archive_sha256": "4e5e2bc06525da973e883c4adea238f9504d359c42e7fc8a68e973485d3fe1eb",
+   "scan": "0 Critical, 82 High",
+   "why": "the campaign tick (merit order, history retrieval, campaign-wide lessons) runs in the worker"
+  },
+  "sandbox": {
+   "unchanged": "sha256:b0a0c9e1e55337bca2a0460295986d9f62839f9cdc304d31399c4c877eb10e1d",
+   "why": "the research engine already executes every enabled capability (highest/lowest, SMA of an indicator, H1 indicators, filters.time_window); no engine or runner input changed"
+  }
+ },
+ "changes": [
+  "merit-based improvement selection (techi-improvement-selection/1)",
+  "campaign-wide improvement lessons (parent first, <= 30, sibling bytes <= 48 KiB)",
+  "cross-campaign history for initial generations (techi-history/1, <= 20 lessons, <= 24 KiB, kinds rotated across versions; tested mechanisms with lesson-level observations)",
+  "lesson policy 2 (execution-adjusted gross vs commission-adjusted net; policy-1 kinds readable)",
+  "techi-generator/6 for research campaigns (research catalog, operand classes, volatility bands, time windows; lab keeps /5)",
+  "MQL5 parity guard in the EA for generated versions",
+  "mechanism signature, lineage and execution capability on generated versions"
+ ],
+ "unchanged": "G1-G5, G2 benchmark, execution costs, trial accounting, budgets and reservations, reauth, firewall rules, trading locks, schema 0021",
+ "tests": "targeted: generator/campaign/lesson/EA/registry/research suites 262 + 599 passed (incl. pinned v2-v5 contracts); new acceptance tests 4 passed (v6 mechanisms execute through the research engine and fail closed; research-only versions refused by the EA; merit selection + campaign-wide lessons; cross-campaign history with records unchanged and the firewall enforced; mechanism signature variants)",
+ "read_only_production_check": {
+  "image": "api e2756079 one-off container, SET TRANSACTION READ ONLY",
+  "history": "for SF-XAU-M15-MOM-001 v0.4: campaigns rc-0003, rc-0011, rc-0013; 15 versions; 13 lessons of 7 kinds (no policy-1 kind); 12 tested mechanisms; 38 464 bytes",
+  "merit_order_rc0013": "C39-06 first (random-median excess 0.69 of the p95 spread), then C39-01 (0.27): the recorded round used C39-01 (hash order)",
+  "trial_accounting": {
+   "n_raw": 311,
+   "n_sel": 39
+  },
+  "gate": "generation True in both images; identical campaigns.py (37ea9822eac3f1cc)"
+ },
+ "limitations": [
+  "the research catalog is research-engine only: no MQL5 verification of hh/ll, ema200, ema50_h1, atr14_sma50 or time windows (Gold Bot unchanged in this phase)",
+  "history adds about 38 KB to an initial generation prompt (about 0.1-0.3 USD of input per call depending on the model)",
+  "mechanism lineage is recorded in the campaign document; the dashboard shows it only through the existing AI request / results views",
+  "lessons remain development-only diagnostics; improvements are re-tested on the same development data before robustness"
+ ],
+ "deployment_plan": {
+  "approval": "explicit operator approval naming api sha256:e27560791e11584384c98a482ca172f982eba9eefd6a5575d68336c15b0cb142 and worker sha256:2c4df3947e2f0f6392570faee959cbd1cf15d572bcd30a555e80aea35d3ae14c",
+  "steps": [
+   "preflight: no running campaign, ai_pending empty",
+   "worker env TECHI_RESEARCH_WORKER_IMAGE 7c3b77a9 -> 2c4df394 (copy .pre-v0395-rc1) + compose up",
+   "cd /opt/techi && sudo -n /opt/techi/deploy/bin/techi-deploy apply --label v0395-rc1 --api-image sha256:e27560791e11584384c98a482ca172f982eba9eefd6a5575d68336c15b0cb142 --execute",
+   "verify: same campaigns.py in api and worker, generation True, locks True/False/False, N unchanged; techi-deploy observe --minutes 5"
+  ],
+  "rollback": "api techi-deploy apply --label v0395-rc1-rollback --api-image sha256:02fdefe3b47aed301b284736f5982dc7d78a05673b18debff5a67f87b59f3e35 --execute; worker env .pre-v0395-rc1 (7c3b77a9) + compose up"
+ }
+}

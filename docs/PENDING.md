@@ -35,6 +35,7 @@ Open, kept separate:
   pass exists yet. HistData holiday gaps fail closed (known limitation).
 
 Remaining operator actions:
+0. **Approve and deploy v03.9.5-rc1** (research intelligence; api `e2756079` + worker `2c4df394`, RELEASE_STATUS §6y).
 1. **Register the three B3 hypotheses.** None is registered; production lists only h-0001, an rc-0011
    improvement-round hypothesis.
    - Sign in to the dashboard and open the reauth window.

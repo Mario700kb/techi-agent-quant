@@ -15,7 +15,7 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 |---|---|---|
 | Production | API **v03.9.4-rc5** (2026-12-05 00:46 UTC): `609bc9a` / api `02fdefe3`, worker `7c3b77a9` (same revision, generation gate True in both), sandbox `b0a0c9e1`, schema 0021; standard research model Claude Opus 5.5 (effort medium), Fable 5.2 available (12 000-token answer cap unchanged); N_raw 295, N_sel 31; FEATURE FREEZE / FINALIZATION MODE; rollback api `b9afbb5f`, worker `5e080c3d` ([record](evidence/deploy/V0394_DEPLOYMENT.json)) | §6t–§6x |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | none (feature freeze) | — |
+| Candidate | **v03.9.5-rc1** (`84607f7`): research intelligence (merit selection, campaign-wide + cross-campaign learning, lesson policy 2, techi-generator/6, MQL5 parity guard); api `e2756079` + worker `2c4df394`; built, verified and loaded, **NOT deployed** | §6y |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1216,6 +1216,26 @@ failure, but `campaigns.ai_step` ignored the failed result that `generator.gener
 
 Images: api `02fdefe3…` and worker `7c3b77a9…`; the sandbox is unchanged.
 - Tests: targeted backend 173, dashboard 23.
+
+## 6y. Release candidate v03.9.5-rc1: research intelligence (built 2026-12-05; NOT deployed: [release](evidence/release/V0395_RC1_MANIFEST.json))
+
+This is an operator-approved exception to the feature freeze, limited to research intelligence. It makes five
+changes:
+- improvement parents are chosen by merit;
+- improvement rounds learn from every evaluated version of the campaign;
+- initial generations retrieve lessons of earlier campaigns (`techi-history/1`);
+- lesson policy 2 uses execution-adjusted gross;
+- `techi-generator/6` brings the research capability catalog and time windows.
+
+Generated versions that use research-only capabilities are refused by the MT5 EA (`no_mql5_parity`).
+
+Unchanged: G1–G5, the G2 benchmark, execution costs, trial accounting, budgets, reauth, the firewall rules, the locks
+and the schema.
+
+Images: api `e2756079…` and worker `2c4df394…`; the sandbox is unchanged.
+- Tests: targeted suites passed, including the pinned v2–v5 contracts, plus 4 new acceptance tests.
+- Read-only production check: in rc-0013 the merit order puts C39-06 first; the history retrieves 13 lessons of
+  7 kinds from rc-0003, rc-0011 and rc-0013.
 
 ## 7. CI status
 
