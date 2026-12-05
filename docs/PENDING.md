@@ -23,15 +23,14 @@ Closed:
 - Paid AI generation released (v03.9.4-rc2, 22:45 UTC).
 - FEATURE FREEZE and FINALIZATION MODE recorded.
 - v03.9.4-rc3 campaign creation hotfix deployed (23:40 UTC).
+- v03.9.4-rc4 deployed 2026-12-05 00:10 UTC: api and worker on one revision (paid generation gate True in both); rc-0010
+  (spent nothing) reads INCONCLUSIVE; cancelled campaigns hidden by default.
 
 Remaining operator actions:
-0. **Approve and deploy v03.9.4-rc4** (api `b9afbb5f` + worker `5e080c3d`, RELEASE_STATUS §6w): until then every
-   AI-generation campaign completes at once as generation unavailable (stale worker gate). rc-0010 spent nothing and
-   cannot be recovered; create a new campaign after the deployment.
 1. **Register the three B3 hypotheses**: run `docs/phase-3/b3/registration/register_b3_hypotheses.console.js` in the
    signed-in dashboard (procedures §1). It uses the existing route, checks sha256 and expects h-0001..h-0003. Claude
    then verifies read-only.
-2. **Create and start the pilot** in Strategy Research > New campaign > AI generation (v03.9.4-rc3 form: name, XAUUSD,
+2. **Create and start a new pilot** (rc-0010 cannot be recovered; nothing was spent) in Strategy Research > New campaign > AI generation (v03.9.4-rc3 form: name, XAUUSD,
    M15, model, objective, 6 versions, 5 USD; the resolved configuration and cost preview are shown). If Claude Fable
    5.2 is chosen, first confirm that the organisation allows its 30-day retention requirement (else the call returns 400). Create needs reauth;
    start needs a fresh reauth. Maximum AI cost: 1.72 USD worst case with Opus 5.5 (about 3.5 USD

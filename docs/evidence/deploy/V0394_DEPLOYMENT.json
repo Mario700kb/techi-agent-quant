@@ -1,6 +1,6 @@
 {
  "format": "techi-deployment-record/1",
- "release": "v03.9.4-rc1 + v03.9.4-rc2 (paid generation activation) + v03.9.4-rc3 (campaign creation hotfix)",
+ "release": "v03.9.4-rc1 + rc2 (paid generation activation) + rc3 (campaign creation hotfix) + rc4 (worker gate, INCONCLUSIVE, hide cancelled)",
  "approval": "operator approval 2026-12-04 'TECHI Quant \u2014 Production Finalization' (deploy v03.9.4-rc1; activate PAID_GENERATION_FROM_UI after a successful deployment)",
  "rc1": {
   "commit": "bfd093bde95b63ef9133cbfc0154fe89c33bad3a",
@@ -61,5 +61,38 @@
   "observation": "techi-deploy observe 5 min clean (23:40:37-23:45:38; api/mt5/proxy/postgres healthy, restarts 0); api and worker log errors 0",
   "untouched": "worker 28021e2b, sandbox b0a0c9e1, postgres, mt5, mt5-ea, proxy (original start times, restarts 0)",
   "rollback": "techi-deploy apply --label v0394-rc3-rollback --api-image sha256:ebfb478bd900ce5cbe6d9f468cde4e912d2acfdadfe7de1cead790947ccec2d2 --execute"
+ },
+ "rc4": {
+  "commit": "e3635e6249188fc5f62f1f465773702848fba6d9",
+  "approval": "operator approval 2026-12-05 naming api and worker digests",
+  "images": {
+   "api": "sha256:b9afbb5fcfeb9de6f7f858626ee6c139e88bd1b6274f594f399972dbdcc5a69a",
+   "worker": "sha256:5e080c3d00cccf660649724775683a2991e3dffa38da0c14017b1e940565d237",
+   "sandbox": "sha256:b0a0c9e1e55337bca2a0460295986d9f62839f9cdc304d31399c4c877eb10e1d (unchanged)"
+  },
+  "preflight": "no running/draft/paused campaign; ai_pending empty; jobs 17 succeeded / 8 failed",
+  "steps": [
+   "worker env 28021e2b -> 5e080c3d (copy .pre-v0394-rc4), compose up 00:09:16Z: read-only, cap_drop ALL, no group, techi_backend only",
+   "api techi-deploy apply --label v0394-rc4 (00:10:18Z): backup techi-backup-20261205T000933Z verified; check-api ok"
+  ],
+  "acceptance": {
+   "gate": "PAID_GENERATION_FROM_UI True and generation_status True in api AND worker; identical code hash of campaigns.py + research_lab.py (ee4256945190c2bb)",
+   "worker_isolation": "techi_backend internal=true, read-only, cap_drop ALL, no Docker socket, 0 AI-related env vars",
+   "rc0010": "shown INCONCLUSIVE / incomplete / generation_unavailable; recorded NO_QUALIFIED_CANDIDATE unchanged (3 versions, not rewritten)",
+   "cancelled": "default list rc-0010, rc-0003, rc-0002, rc-0001; rc-0004..rc-0009 hidden behind 'Show cancelled (6)' (served bundle contains the filter); no record deleted",
+   "locks": [
+    true,
+    false,
+    false
+   ],
+   "trial_accounting": {
+    "n_raw": 283,
+    "n_sel": 25
+   },
+   "errors": 0
+  },
+  "observation": "techi-deploy observe 5 min clean (00:10:51-00:15:51; api/mt5/proxy/postgres healthy, restarts 0); api and worker errors 0, restarts 0",
+  "untouched": "sandbox b0a0c9e1, postgres, mt5, mt5-ea, proxy (original start times, restarts 0)",
+  "rollback": "api techi-deploy apply --label v0394-rc4-rollback --api-image sha256:9aa709e969cff38b65b0be7ce38967c052cbf29e3b89ac98a463c4645025d3fc --execute; worker env .pre-v0394-rc4 (28021e2b) + compose up"
  }
 }

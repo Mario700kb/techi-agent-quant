@@ -13,9 +13,9 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.9.4-rc3** (2026-12-04 23:40 UTC): `0828b7e` / image `9aa709e9`, schema 0021; campaign creation usability hotfix on top of v03.9.4-rc2 (paid AI generation released for research campaigns); worker `28021e2b`, sandbox `b0a0c9e1`; N_raw 283, N_sel 25; FEATURE FREEZE / FINALIZATION MODE; rollback api `ebfb478b` ([record](evidence/deploy/V0394_DEPLOYMENT.json)) | §6t–§6v |
+| Production | API **v03.9.4-rc4** (2026-12-05 00:10 UTC): `e3635e6` / api `b9afbb5f`, worker `5e080c3d` (same revision; paid generation gate True in both), sandbox `b0a0c9e1`, schema 0021; unavailable generation reads INCONCLUSIVE; cancelled campaigns hidden by default; N_raw 283, N_sel 25; FEATURE FREEZE / FINALIZATION MODE; rollback api `9aa709e9`, worker `28021e2b` ([record](evidence/deploy/V0394_DEPLOYMENT.json)) | §6t–§6w |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | **v03.9.4-rc4** (`e3635e6`): AI generation blocker (worker gate stale), INCONCLUSIVE for unavailable generation, hide cancelled campaigns; api `b9afbb5f` + worker `5e080c3d`; built, verified and loaded, **NOT deployed** | §6w |
+| Candidate | none (feature freeze) | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1183,7 +1183,7 @@ Image: api `9aa709e9…`, archive `69c8fc22…`, 0 Critical / 82 High, unsigned.
 - A read-only production check of the resolved inputs and the catalog passed.
 - Fable's 30-day-retention requirement on the provider side is unverified.
 
-## 6w. Release candidate v03.9.4-rc4: production AI generation blocker (built 2026-12-05; NOT deployed: [release](evidence/release/V0394_RC4_MANIFEST.json))
+## 6w. Release v03.9.4-rc4: production AI generation blocker (built 2026-12-05; DEPLOYED 2026-12-05 00:10 UTC: [release](evidence/release/V0394_RC4_MANIFEST.json), [deployment](evidence/deploy/V0394_DEPLOYMENT.json))
 
 **Root cause.** The campaign tick runs in the research worker and checks `generation_status()` there. v03.9.4-rc2
 replaced only the api image, so the worker (`28021e2b`) kept `PAID_GENERATION_FROM_UI = False`. As a result, rc-0010
