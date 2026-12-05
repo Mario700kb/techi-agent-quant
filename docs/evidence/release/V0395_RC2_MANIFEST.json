@@ -1,0 +1,109 @@
+{
+ "format": "techi-release-record/1",
+ "release": "v03.9.5-rc2",
+ "commit": "c4d292c183605012a069d0e75e9d66d92188acd8",
+ "status": "BUILT, verified and loaded on techi-bot (unsigned, OD-38), NOT deployed",
+ "api": {
+  "manifest": {
+   "archive": "techi-api-c4d292c18360-linux-amd64.tar",
+   "archive_bytes": 106189312,
+   "archive_sha256": "fe8041b986b3bce71ab2f3bcb449f5d6d42f320623f238440cad5de5783e2410",
+   "base_images": {
+    "NODE_IMAGE": "node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9",
+    "PYTHON_IMAGE": "python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50",
+    "UV_IMAGE": "ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490"
+   },
+   "branch": "HEAD",
+   "built_at": "2026-12-05T10:46:08Z",
+   "commit": "c4d292c183605012a069d0e75e9d66d92188acd8",
+   "dirty": false,
+   "format": "techi-release/1",
+   "image": "api",
+   "image_id": "sha256:137e26d31f0c73b68de62cf2a0ab71017e2be46ec0c2b32abc84bfe640c58f2c",
+   "platform": "linux/amd64",
+   "release": "v03.9.5-rc2",
+   "repository": "techi-api",
+   "scan": {
+    "critical": 0,
+    "high": 82,
+    "image_id": "sha256:137e26d31f0c73b68de62cf2a0ab71017e2be46ec0c2b32abc84bfe640c58f2c",
+    "passed": true,
+    "tool": "grype",
+    "version": "Version:             0.121.2"
+   },
+   "tag": "techi-api:c4d292c18360",
+   "tools": {
+    "buildx": "github.com/docker/buildx v0.35.0-desktop.2 b554ce1decd8b509893b1e7c6227eabfb923d094",
+    "docker": "29.6.2"
+   },
+   "user": "10001:10001"
+  }
+ },
+ "research_images": {
+  "worker": {
+   "loaded_id_techi_bot": "sha256:e6bd0cbffbb80d0188a19c43eac50749641e88fdb676661b87df2dcfc5661cdd",
+   "archive_sha256": "c86f11ca9759a19539524d2e00d4217495bc735ccf609d8b0300c07bbefa3f1a",
+   "scan": "0 Critical, 82 High"
+  },
+  "sandbox": {
+   "unchanged": "sha256:b0a0c9e1e55337bca2a0460295986d9f62839f9cdc304d31399c4c877eb10e1d"
+  }
+ },
+ "incident": "rc-0012 (Fable 5.2 high) and rc-0015 (Fable 5.2 xhigh, 1.0335 USD) were cut off at the fixed 12 000 output tokens (stop_reason max_tokens): thinking is billed as output inside max_tokens",
+ "verified_against_docs": {
+  "source": "Claude API model reference (models overview, effort, thinking): Claude Opus 5.5 and Claude Fable 5.2 have a 128K max output, thinking always on (effort is the control; defaults Opus medium, Fable high), thinking tokens billed as output inside max_tokens, streaming required for large outputs (the Python SDK refuses non-streaming above about 21 333 max_tokens)"
+ },
+ "policy": {
+  "source": "factory/research_models.yaml output_tokens_by_effort (application policy, not a provider capability)",
+  "opus_5_5": {
+   "low": 12000,
+   "medium": 24000,
+   "high": 48000,
+   "xhigh": 64000
+  },
+  "fable_5_2": {
+   "low": 12000,
+   "medium": 24000,
+   "high": 48000,
+   "xhigh": 64000
+  },
+  "max": "not pre-registrable (cost guard) and above the campaign's absolute 64 000 ceiling: refused",
+  "streaming": "above 21 333 max_tokens"
+ },
+ "cost_examples_usd": {
+  "basis": "generator.preview of a real v6 initial-generation request for SF-XAU-M15-MOM-001 v0.4 with the history block (no call); worst case = estimated input + every output token",
+  "claude-opus-5-5": {
+   "low": 0.5846,
+   "medium": 0.8246,
+   "high": 1.3046,
+   "xhigh": 1.6246
+  },
+  "claude-fable-5-2": {
+   "low": 1.1692,
+   "medium": 1.6492,
+   "high": 2.6092,
+   "xhigh": 3.2492
+  }
+ },
+ "changes": [
+  "effort-aware output budget from the registry (output_limit)",
+  "explicit override above 32 000 tokens",
+  "full worst-case check before any paid call, refusal names the required budget",
+  "streaming above 21 333 max_tokens",
+  "opt-in single retry at twice the limit after a cut-off; recovered failures do not force INCONCLUSIVE; cost and reason kept",
+  "dashboard: effective output limit and budget warning in the preview; retry option"
+ ],
+ "unchanged": "G1-G5, benchmark, qualification, execution costs, evidence, trial accounting, firewall, locks, schema",
+ "tests": "backend targeted suites 260 + 85 passed (incl. new: Fable high/xhigh, Opus medium, defaults, unsupported effort, insufficient budget without a call, reservation counts every output token, truncation with/without retry); dashboard 342 passed, typecheck and build clean",
+ "same_release": "api and worker images: identical campaigns.py + research_models.py + registry (02ce28cdbfd5a1ad), paid generation True",
+ "deployment_plan": {
+  "approval": "explicit operator approval naming api sha256:137e26d31f0c73b68de62cf2a0ab71017e2be46ec0c2b32abc84bfe640c58f2c and worker sha256:e6bd0cbffbb80d0188a19c43eac50749641e88fdb676661b87df2dcfc5661cdd",
+  "steps": [
+   "preflight: no running campaign, ai_pending empty",
+   "worker env TECHI_RESEARCH_WORKER_IMAGE 2c4df394 -> e6bd0cbf (copy .pre-v0395-rc2) + compose up",
+   "cd /opt/techi && sudo -n /opt/techi/deploy/bin/techi-deploy apply --label v0395-rc2 --api-image sha256:137e26d31f0c73b68de62cf2a0ab71017e2be46ec0c2b32abc84bfe640c58f2c --execute",
+   "verify same release in api and worker, locks, N unchanged; techi-deploy observe --minutes 5"
+  ],
+  "rollback": "api techi-deploy apply --label v0395-rc2-rollback --api-image sha256:e27560791e11584384c98a482ca172f982eba9eefd6a5575d68336c15b0cb142 --execute; worker env .pre-v0395-rc2 (2c4df394) + compose up"
+ }
+}

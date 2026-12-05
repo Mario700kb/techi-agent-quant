@@ -37,6 +37,7 @@ Open, kept separate:
   pass exists yet. HistData holiday gaps fail closed (known limitation).
 
 Remaining operator actions:
+0. **Approve and deploy v03.9.5-rc2** (adaptive AI output budget; api `137e26d3` + worker `e6bd0cbf`, RELEASE_STATUS §6z).
 1. **Register the three B3 hypotheses.** None is registered; production lists only h-0001, an rc-0011
    improvement-round hypothesis.
    - Sign in to the dashboard and open the reauth window.
