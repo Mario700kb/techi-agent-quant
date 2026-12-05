@@ -1,0 +1,75 @@
+{
+ "format": "techi-release-record/1",
+ "release": "v03.9.8-rc1",
+ "commit": "7ed4696886cb6e2cb5a9a5513bf7c20ff464c7bb",
+ "status": "BUILT, VERIFIED AND LOADED ON techi-bot 2026-12-06; NOT DEPLOYED (awaits explicit operator approval naming the digests)",
+ "base": "v03.9.7-rc1 (production) + the AI improvement failure recovery (production rc-0019)",
+ "root_cause": [
+  "rc-0019 had no generation.retry_on_truncation (request retry: 'retry_on_truncation is not enabled for this campaign'); even with it, the only retry doubled the output limit and 64 000 is already the ceiling",
+  "Fable 5.2 at effort xhigh spent all 64 000 output tokens on thinking (thinking_tokens 64 000, finish max_tokens) on a 76 429-token input (improvement block 61 638 bytes, 30 lessons, memory 2 105 bytes); cost 3.171432 USD, nothing parsed",
+  "the failed call's iteration counted as an improvement round (1 of 2) and put the elite C85-01 among the improved sources: without descendants it read elite_exhausted, so the next round took the root C85-05",
+  "the unrecovered AI failure turned a fully backtested evaluation (16/16 runs with evidence) into completed_with_technical_errors / INCONCLUSIVE"
+ ],
+ "api": {
+  "manifest": {
+   "archive": "techi-api-7ed4696886cb-linux-amd64.tar",
+   "archive_bytes": 106249728,
+   "archive_sha256": "3554a3555425e0be566e28b04a4cb39c57564357e17176d97fdded8c87897c54",
+   "base_images": {
+    "NODE_IMAGE": "node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9",
+    "PYTHON_IMAGE": "python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50",
+    "UV_IMAGE": "ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490"
+   },
+   "branch": "HEAD",
+   "built_at": "2026-12-05T23:52:11Z",
+   "commit": "7ed4696886cb6e2cb5a9a5513bf7c20ff464c7bb",
+   "dirty": false,
+   "format": "techi-release/1",
+   "image": "api",
+   "image_id": "sha256:ec12faf8e2b3e91a2114a0cf1463e354db01d06436d61ac014bc0d02e56f724d",
+   "platform": "linux/amd64",
+   "release": "v03.9.8-rc1",
+   "repository": "techi-api",
+   "scan": {
+    "critical": 0,
+    "high": 82,
+    "image_id": "sha256:ec12faf8e2b3e91a2114a0cf1463e354db01d06436d61ac014bc0d02e56f724d",
+    "passed": true,
+    "tool": "grype",
+    "version": "Version:             0.121.2"
+   },
+   "tag": "techi-api:7ed4696886cb",
+   "tools": {
+    "buildx": "github.com/docker/buildx v0.35.0-desktop.2 b554ce1decd8b509893b1e7c6227eabfb923d094",
+    "docker": "29.6.2"
+   },
+   "user": "10001:10001"
+  }
+ },
+ "research_images": {
+  "worker": {
+   "image_id": "sha256:b49e0d9ad1d69618a6bab00299a4c59a6d7d2b8e1e1ccd777126979712560b77",
+   "archive": "techi-research-worker-7ed4696-linux-amd64.tar",
+   "archive_sha256": "66ef30de9fac71852064edb78159a93cf34f349693c2a3b429a385f17a935bd1",
+   "scan": "0 Critical, 82 High"
+  },
+  "sandbox": {
+   "unchanged": "sha256:7a27f51bbf5fd94925eab98b58ac6f8923835758ae9a7951c6d4ead814ad9d59",
+   "note": "research_engine unchanged since 25ce5b1 (engine e04d1413bac761f4 in the worker and the sandbox)"
+  }
+ },
+ "verification": "api and worker: identical campaigns.py (c67ab1d4267a8dcb), ceiling 25.0, per-call 8.0, locks True/False/False; release.py verify rc 0; the recorded rc-0019 document read offline by the new code: rounds 1, technical attempts 1, backtests 16/16, result NO_QUALIFIED_CANDIDATE (recorded INCONCLUSIVE, never rewritten)",
+ "tests": "backend research + factory + api contract + server messages: 1195 passed (the one mapped-text failure fixed in 7ed4696, then the affected suites re-run: 133 + 68 passed); 4 new rc-0019 tests (compact recovery of a cut-off improvement counted once, budget / restart / idempotency, failed recovery = bounded technical attempt with the elite still eligible and N unchanged, continuation from the elite without re-run, recorded outcome read apart); dashboard 345 passed",
+ "unchanged": "G1-G5, benchmark v1 / v2, trial accounting, firewall, evidence, budgets (25 USD campaign, 8 USD per call), MQL5 parity, grammar, locks, schema 0021, research engine and sandbox",
+ "deployment_plan": {
+  "approval": "explicit operator approval naming api sha256:ec12faf8e2b3e91a2114a0cf1463e354db01d06436d61ac014bc0d02e56f724d and worker sha256:b49e0d9ad1d69618a6bab00299a4c59a6d7d2b8e1e1ccd777126979712560b77",
+  "steps": [
+   "preflight: no running campaign, no queued/leased job, ai_pending empty, disk",
+   "verified backup before any container change",
+   "stop the research worker; worker env TECHI_RESEARCH_WORKER_IMAGE 6ec8b15d -> b49e0d9a (copy .pre-v0398-rc1); sandbox and launcher unchanged",
+   "api: sudo -n /opt/techi/deploy/bin/techi-deploy apply --label v0398-rc1 --api-image sha256:ec12faf8e2b3e91a2114a0cf1463e354db01d06436d61ac014bc0d02e56f724d --execute",
+   "start the worker; verify identities, constants, locks, counters; techi-deploy observe --minutes 5"
+  ],
+  "rollback": "stop the worker; api techi-deploy apply --label v0398-rc1-rollback --api-image sha256:78672d6347613455fa333191f95600fb03f8757edd544052c5ee24f289cd56c1 --execute; worker env .pre-v0398-rc1 (6ec8b15d31058979d796c56cabc763ed298d6dd1f57150d7ba98adf6e7df9a0c) + compose up"
+ }
+}
