@@ -810,7 +810,7 @@ code reads, add it to the schema too.
   longer makes the campaign INCONCLUSIVE, but its cost and reason stay recorded.
 
 ### Research continuation v03.9.6 (2026-12-05)
-- Budget: `campaigns.CAMPAIGN_MAX_AI_USD` (8.0) is THE campaign-wide AI ceiling (one reviewed code constant for api,
+- Budget: `campaigns.CAMPAIGN_MAX_AI_USD` (25.0 since v03.9.6-rc2; was 8.0) is THE campaign-wide AI ceiling (one reviewed code constant for api,
   worker, validation and dashboard; never a setting), separate from the per-call child ceiling
   (`factory.campaign.ABSOLUTE_MAX_USD`). Raising it is an operator decision.
 - Allocation: optional `limits.initial_generated` and `limits.max_variants_per_round` (`campaigns.allocation`); the
