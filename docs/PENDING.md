@@ -16,30 +16,51 @@
   - REAL locked;
   - autonomous DEMO locked.
 
-## 0a. v03.9.4 finalization (2026-12-04; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
+## 0a. v03.9.4 finalization (2026-12-05; [procedures](phase-3/V0394_RC1_OPERATOR_PROCEDURES.md))
 
 Closed:
-- v03.9.4-rc1 deployed (22:35 UTC).
-- Paid AI generation released (v03.9.4-rc2, 22:45 UTC).
-- FEATURE FREEZE and FINALIZATION MODE recorded.
-- v03.9.4-rc3 campaign creation hotfix deployed (23:40 UTC).
-- v03.9.4-rc4 deployed 2026-12-05 00:10 UTC: api and worker on one revision (paid generation gate True in both); rc-0010
-  (spent nothing) reads INCONCLUSIVE; cancelled campaigns hidden by default.
+- C1–C3 implementation (OD-45): v03.9.4-rc1..rc5 deployed (rc5 at 2026-12-05 00:46 UTC). Paid generation is
+  released, with the same release in the api and the worker.
+- Autonomous research functional acceptance: rc-0011 ran AI generation through the factory, two improvement-round
+  versions, base + stress development screens and ranking for 0.55 USD; the result was NO_QUALIFIED_CANDIDATE.
+- Incidents: rc-0010 (stale worker gate) and rc-0012 (Fable answer cut off at 12 000 tokens) are corrected. Both
+  now read INCONCLUSIVE, and their records are not rewritten.
+- FEATURE FREEZE and FINALIZATION MODE are recorded.
+- Standard research model: Claude Opus 5.5, effort medium (the registry default). Fable 5.2 stays available with
+  the unchanged 12 000-token answer cap. For Fable, choose effort medium or fewer versions.
+
+Open, kept separate:
+- **Financial qualification:** no candidate has qualified so far (rc-0001..rc-0012). No gate changes.
+- **Production robustness acceptance:** the robustness stage has never run in production, because no development
+  pass exists yet. HistData holiday gaps fail closed (known limitation).
 
 Remaining operator actions:
-0. **Approve and deploy v03.9.4-rc5** (api `02fdefe3` + worker `7c3b77a9`, RELEASE_STATUS §6x): rc-0012 then reads
-   INCONCLUSIVE (cut-off Fable answer, 0.8126 USD, no strategy). For Fable 5.2 choose effort medium or fewer versions
-   under Advanced Configuration (the 12 000-token answer cap is unchanged), or use Opus 5.5.
-1. **Register the three B3 hypotheses**: run `docs/phase-3/b3/registration/register_b3_hypotheses.console.js` in the
-   signed-in dashboard (procedures §1). It uses the existing route, checks sha256 and expects h-0001..h-0003. Claude
-   then verifies read-only.
-2. **Create and start a new pilot** (rc-0010 cannot be recovered; nothing was spent) in Strategy Research > New campaign > AI generation (v03.9.4-rc3 form: name, XAUUSD,
-   M15, model, objective, 6 versions, 5 USD; the resolved configuration and cost preview are shown). If Claude Fable
-   5.2 is chosen, first confirm that the organisation allows its 30-day retention requirement (else the call returns 400). Create needs reauth;
-   start needs a fresh reauth. Maximum AI cost: 1.72 USD worst case with Opus 5.5 (about 3.5 USD
-   with Fable 5.2), 5 USD hard budget.
-3. After the pilot: register or retire versions only through the existing lifecycle. Exploratory PAPER and candle
-   recording (§3.1–§3.2) only once a version is eligible.
+1. **Register the three B3 hypotheses.** None is registered; production lists only h-0001, an rc-0011
+   improvement-round hypothesis.
+   - Sign in to the dashboard and open the reauth window.
+   - Run `docs/phase-3/b3/registration/register_b3_hypotheses.console.js` once in the browser console.
+   - Expected keys are h-0002..h-0004. OK requires the stored sha256 to be `b68673a5…` / `10b3fad7…` / `6fd98dd4…`.
+   - Claude then verifies read-only.
+2. **Next research campaigns:** Strategy Research > New campaign > AI generation, with Opus 5.5 medium by default.
+
+## 0b. Next mandatory executable task: PAPER and Gold Bot EA integration
+
+**B1 R6.4.1 safety remediation**, Gold Bot repository. Done so far:
+- F-3 Fix A + F-4 + F-2 (default off) committed in `techi-gold-bot` `76216a5`;
+- verify.py rc 0;
+- mutation suite 33/33 detected.
+
+To finish B1, in order:
+1. **Lab MetaEditor compile** of `76216a5` on the EA lab image. This needs the operator's lab-compile approval.
+2. Package with SHA-256.
+3. Independent QA.
+
+Then:
+- B2, W9–W13 on the operator's Windows laptop;
+- v03.5.1 Part A (#19, the 0.25 % EA experimental PAPER rule). This must precede any EA enablement, and OD-10 is
+  open.
+
+The EA bridge stays inert: no HMAC key, 0 portfolios. Exploratory PAPER waits for an eligible candidate.
 
 ## 0. Post-release backlog (v03.9.0-rc3, 2026-12-04; non-blocking)
 

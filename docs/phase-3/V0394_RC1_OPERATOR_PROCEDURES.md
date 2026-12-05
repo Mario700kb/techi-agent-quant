@@ -30,9 +30,9 @@ identical before and after: audit 567, config versions 77, factory campaigns 4, 
 
 | Order | Expected key | Manifest (sha256) | Stored content sha256 | Applies to |
 |---|---|---|---|---|
-| 1 | h-0001 | B3-H1 (`5ebbb91e…`) | `b68673a5749a…` | H1-TSM, H1-TSM-V1 |
-| 2 | h-0002 | B3-H3 (`e61c1165…`) | `10b3fad75292…` | H3-SPB, H3-SPB-V1 |
-| 3 | h-0003 | B3-H5 (`13bbb956…`) | `6fd98dd4c0c2…` | H5-VEX, H5-VEX-V1 |
+| 1 | h-0002 | B3-H1 (`5ebbb91e…`) | `b68673a5749a…` | H1-TSM, H1-TSM-V1 |
+| 2 | h-0003 | B3-H3 (`e61c1165…`) | `10b3fad75292…` | H3-SPB, H3-SPB-V1 |
+| 3 | h-0004 | B3-H5 (`13bbb956…`) | `6fd98dd4c0c2…` | H5-VEX, H5-VEX-V1 |
 
 **Dry run (done, read-only).** `research_hypotheses.create` ran inside a savepoint and was rolled back:
 - the stored content equals the manifest content 3/3 (the only normalization is that applies_to is sorted);
@@ -48,7 +48,7 @@ reproduce the frozen manifests byte for byte, so the procedure uses the same rou
 3. Paste [register_b3_hypotheses.console.js](b3/registration/register_b3_hypotheses.console.js) once into the browser
    console of that tab. It reads the CSRF token from `GET /api/v1/auth/session`, posts the three bodies in order and
    prints `OK` only when the stored sha256 equals the plan. It stops at the first difference.
-4. Verification (Claude, read-only): 3 documents h-0001..h-0003, status `proposed`, evidence_refs empty, sha256 as in
+4. Verification (Claude, read-only): 3 documents h-0002..h-0004 (h-0001 is an rc-0011 improvement-round hypothesis since 2026-12-05), status `proposed`, evidence_refs empty, sha256 as in
    the table above. N_raw 283 and N_sel 25 unchanged. No evidence, trial or campaign row changed.
 
 **History rules.**

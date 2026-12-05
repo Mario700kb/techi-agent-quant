@@ -51,17 +51,17 @@
     ]
   },
   "production_reference": {
-    "release": "v03.9.4-rc4",
-    "api_commit": "e3635e6",
-    "api_image": "b9afbb5f",
-    "research_worker_image": "5e080c3d",
+    "release": "v03.9.4-rc5",
+    "api_commit": "609bc9a",
+    "api_image": "02fdefe3",
+    "research_worker_image": "7c3b77a9",
     "research_sandbox_image": "b0a0c9e1",
     "gateway_image": "b455c49a",
     "schema": "0021_trading_terminals",
     "rollback_reference": {
-      "release": "v03.9.4-rc3",
-      "api_image": "9aa709e9",
-      "worker_image": "28021e2b"
+      "release": "v03.9.4-rc4",
+      "api_image": "b9afbb5f",
+      "worker_image": "5e080c3d"
     },
     "note": "updated 2026-12-04 (finalization); history of earlier references: docs/RELEASE_STATUS.md and docs/evidence/deploy/"
   },
@@ -653,7 +653,8 @@
         "TQIP-P1-P2"
       ],
       "progress": "2026-12-02 A5 complete for every unblocked part (467ff26, not deployed): OD-09/16/17/18/19 decided and implemented (spans + firewall, profiles, N_raw trial accounting + experiments, Docker validator tested in dev, lessons, AI agent interfaces with paid calls disabled, strategy dossier, Research > Learning). Remaining: V spans and the first v2 iteration (A6 data), validator production install (capacity + authorization), paid agents (approval), factory G4 on combined N_raw via techi-prereg/2.",
-      "status_note_2026_12_04": "Deployed (v03.8.0-rc2 onward; development learning OD-44 and the unified campaign loop OD-45 in v03.9.4). Not formally accepted."
+      "status_note_2026_12_04": "Deployed (v03.8.0-rc2 onward; development learning OD-44 and the unified campaign loop OD-45 in v03.9.4). Not formally accepted.",
+      "status_note_2026_12_05": "C1-C3 (OD-45) implementation complete and deployed (v03.9.4-rc1..rc5)."
     },
     {
       "id": "A6",
@@ -1129,7 +1130,8 @@
         "R6.5",
         "SF-MTF-H1"
       ],
-      "status_note_2026_12_04": "Started: research campaigns operational in production (rc-0001..rc-0003, B3 wave 1 complete: NO_QUALIFIED_CANDIDATE); first autonomous pilot prepared (v03.9.4)."
+      "status_note_2026_12_04": "Started: research campaigns operational in production (rc-0001..rc-0003, B3 wave 1 complete: NO_QUALIFIED_CANDIDATE); first autonomous pilot prepared (v03.9.4).",
+      "status_note_2026_12_05": "Autonomous research FUNCTIONALLY ACCEPTED in production (rc-0011: AI generation -> 6 versions incl. 2 improvement-round versions -> base + stress development screens -> ranking, 0.55 USD). Open, separate: financial qualification (no qualified candidate) and production robustness acceptance (the robustness stage has not run in production: no development pass yet)."
     },
     {
       "id": "B5",

@@ -31,7 +31,7 @@
  "registrations": [
   {
    "order": 1,
-   "expected_key": "h-0001",
+   "expected_key": "h-0002",
    "manifest": "docs/phase-3/b3/manifests/hypothesis.B3-H1.json",
    "manifest_sha256": "5ebbb91e902105efab49192ee06baff973df132e88d123bd33ab3ef824097351",
    "body": {
@@ -59,7 +59,7 @@
   },
   {
    "order": 2,
-   "expected_key": "h-0002",
+   "expected_key": "h-0003",
    "manifest": "docs/phase-3/b3/manifests/hypothesis.B3-H3.json",
    "manifest_sha256": "e61c11656b443ef66e7a24581c9f84b35aaac78338c35e857e50fc61e2b118aa",
    "body": {
@@ -87,7 +87,7 @@
   },
   {
    "order": 3,
-   "expected_key": "h-0003",
+   "expected_key": "h-0004",
    "manifest": "docs/phase-3/b3/manifests/hypothesis.B3-H5.json",
    "manifest_sha256": "13bbb956a29700e65d00e6c1c4d905417b483056c8abace79d2099763d363542",
    "body": {
@@ -113,5 +113,6 @@
     "SF-XAU-B3-H5-VEX v0.1"
    ]
   }
- ]
+ ],
+ "status_2026_12_05": "NOT registered (production lists only h-0001, an rc-0011 improvement-round hypothesis, source campaign_ai). Keys are server-assigned: expect h-0002..h-0004; the stored content sha256 values are unchanged and decide."
 }
