@@ -32,9 +32,9 @@ Closed:
   sandbox `7a27f51b`). Next: the operator's next research campaign (dashboard).
 - v03.9.8-rc1 AI improvement failure recovery deployed 2026-12-06 00:05 UTC (api `ec12faf8`, worker `b49e0d9a`,
   sandbox unchanged). Next: the operator's continuation of rc-0019 from C85-01 (dashboard; evidence reused).
-- v03.10.0-rc1 hybrid research H2-H6 built, verified and loaded on techi-bot 2026-12-06 (api `70121676`, worker
-  `0c6d0a79`, sandbox unchanged; no migration). Next: operator approval of the deployment, then the hybrid pilot
-  (continuation of rc-0020 from C89-01, docs/evidence/hybrid/H6_PILOT_PLAN.json) started from the dashboard.
+- v03.10.0-rc1 hybrid research H2-H6 deployed 2026-12-06 23:48 UTC (api `70121676`, worker `0c6d0a79`, sandbox
+  unchanged; no migration; observation clean). Next: the operator's hybrid pilot (continuation of rc-0020 from C89-01,
+  docs/evidence/hybrid/H6_PILOT_PLAN.json) started from the dashboard.
 - Operator decision open: the lineage elite is C68-06 (stress net -372, normalized excess 0.593) because the merit order
   puts the normalized random-median excess first and a replacement must beat both metrics; C74-01 (stress net +401)
   does not replace it. Keep, or order the elite by stress net / require a positive stress net (a reviewed change).

@@ -1,0 +1,35 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.10.0-rc1",
+ "commit": "730cff1",
+ "approval": "operator approval 2026-12-06 naming the api and worker digests (H6 and the consolidated hybrid research release accepted)",
+ "deployed_at": "2026-12-06T23:48:39Z",
+ "images": {
+  "api": "sha256:70121676a46b0919554af0cf444ad2761a1b31f0e1852858246d795dd4b2addd",
+  "worker": "sha256:0c6d0a794f02cc47aa87b2a20b490e075fe5676df378f54ad2c6b2632523b68d",
+  "sandbox": "sha256:7a27f51bbf5fd94925eab98b58ac6f8923835758ae9a7951c6d4ead814ad9d59 (unchanged, launcher unchanged)"
+ },
+ "preflight": "server image ids and the api manifest verified (sha256 OK, image_id 70121676); campaigns 14 completed / 6 cancelled, none active; jobs 113 succeeded / 8 failed, none queued or leased; ai_pending empty; schema 0021_trading_terminals; disk 31 GB free (48 %); rollback images present (api ec12faf8 / 78672d63, worker b49e0d9a / 6ec8b15d, sandbox 7a27f51b); N_raw 379, N_sel 73; locks True/False/False",
+ "backups": [
+  "techi-backup-20261206T234800Z (BEFORE any change; techi-backupctl verify rc 0, 2 entries)",
+  "techi-backup-20261206T234816Z (techi-deploy apply, verified)"
+ ],
+ "sequence_utc": {
+  "worker_stopped": "23:48:14",
+  "worker_env": "TECHI_RESEARCH_WORKER_IMAGE b49e0d9a -> 0c6d0a79 (copy research-worker.env.pre-v03100-rc1); engine image 7a27f51b unchanged",
+  "api": "techi-deploy apply --label v03100-rc1 (backup verified, check-api ok, techi.env.pre-v03100-rc1 kept)",
+  "worker_started": "23:48:39 (sandbox 7a27f51b)"
+ },
+ "verification": {
+  "running": "api 70121676 healthy, worker 0c6d0a79 ready (sandbox 7a27f51b, limits 2 CPU / 3072 MB / 64 pids / 900 s), launcher active on 7a27f51b; postgres, mt5, mt5-ea, proxy untouched (started 2026-12-05 17:04, restarts 0)",
+  "dashboard": "livez ok; dashboard served (200) with the hybrid research mode and the measured AI usage view",
+  "historical": "all 20 campaign records identical before and after (version, status, result, evaluation, stop); all 20 summaries and the listing render with the new code; rc-0020 NO_QUALIFIED_CANDIDATE, optimization view present",
+  "pareto": "rc-0020 lineage: elite C85-01; Pareto front C89-01 (1), C89-02 (2), C85-01 (3); classes C89-01 pareto, C85-01 elite_retry, C89-02 exploration",
+  "hybrid": "GENERATION_KEYS has hybrid; optimization limits accepted; route CampaignContinuation has hybrid + both limits; the pilot body (rc-0020 from C89-01, hybrid, 16 / 2 x 2 / 4 / 12) validates read-only: continued C89-01, C85-01, C89-02, Python room 12, max_backtests 70; a body without room (4 / 2 x 2) has room 0 and would be refused at creation; nothing created (20 documents, no open continuation)",
+  "unchanged": "N_raw 379, N_sel 73, evidence 114, jobs 113 succeeded / 8 failed, ai_pending empty; schema 0021; campaign ceiling 25 USD; locks True/False/False"
+ },
+ "observation": "techi-deploy observe 5 min clean (23:49:06-23:54:07; api/mt5/proxy/postgres healthy, restarts 0); api and worker errors 0",
+ "disk_after": "31 GB free (48 %); rollback images kept: api ec12faf8, worker b49e0d9a",
+ "rollback": "only while no hybrid campaign is running or queued (stop it first): stop the worker; api: techi-deploy apply --label v03100-rc1-rollback --api-image sha256:ec12faf8e2b3e91a2114a0cf1463e354db01d06436d61ac014bc0d02e56f724d --execute; worker: restore /etc/techi/research-worker.env.pre-v03100-rc1 (b49e0d9a) + compose up -d; no schema step",
+ "not_done": "no campaign created or started, no paid AI request, no PAPER/DEMO/REAL activation, H7 not started, main unchanged"
+}

@@ -2,7 +2,7 @@
  "format": "techi-release-record/1",
  "release": "v03.10.0-rc1",
  "commit": "730cff1e1122e80311df5eaeec144f25536f4f4e",
- "status": "BUILT, VERIFIED AND LOADED on techi-bot 2026-12-06 23:40 UTC; NOT DEPLOYED (awaits explicit operator approval naming the digests)",
+ "status": "DEPLOYED 2026-12-06 23:48 UTC (api + worker; sandbox unchanged); docs/evidence/deploy/V03100_RC1_DEPLOYMENT.json",
  "base": "v03.9.8-rc1 (production, 7ed4696) + hybrid research H2 (a067241), H3 (b039fec), H5 (c2e14c2), H4 (c5f80cc), H6 (730cff1)",
  "contents": [
   "H2: campaign list reads outcomes like the detail; effective round limits (rounds_guaranteed / rounds_possible); new campaigns refuse more rounds than reserved versions",

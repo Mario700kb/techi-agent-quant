@@ -13,9 +13,9 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.9.8-rc1** (2026-12-06 00:05 UTC): `7ed4696` / api `ec12faf8`, worker `b49e0d9a`, sandbox `7a27f51b` (unchanged), schema 0021; AI improvement failure recovery on top of v03.9.7 (D1-D5); campaign AI ceiling 25 USD, per call 8 USD; N_raw 375, N_sel 71; rollback api `78672d63`, worker `6ec8b15d` ([record](evidence/deploy/V0398_RC1_DEPLOYMENT.json)) | §6t–§6zc |
+| Production | API **v03.10.0-rc1** (2026-12-06 23:48 UTC): `730cff1` / api `70121676`, worker `0c6d0a79`, sandbox `7a27f51b` (unchanged), schema 0021; hybrid research H2+H3+H5+H4+H6 on top of v03.9.8; campaign AI ceiling 25 USD, per call 8 USD; N_raw 379, N_sel 73; rollback api `ec12faf8`, worker `b49e0d9a` (only while no hybrid campaign runs) ([record](evidence/deploy/V03100_RC1_DEPLOYMENT.json)) | §6t–§6zd |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | **v03.10.0-rc1** hybrid research (H2+H3+H5+H4+H6) `730cff1`: api `70121676`, worker `0c6d0a79`, sandbox `7a27f51b` unchanged; built, verified and loaded on techi-bot 2026-12-06; **not deployed** (awaits operator approval); no migration ([record](evidence/release/V03100_RC1_MANIFEST.json)) | §6zd |
+| Candidate | none | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1373,7 +1373,7 @@ backtests (older records re-read, never rewritten). Images: api
 `sha256:b49e0d9ad1d69618a6bab00299a4c59a6d7d2b8e1e1ccd777126979712560b77`, sandbox unchanged `7a27f51b`.
 Rollback: api `78672d63`, worker `6ec8b15d`.
 
-## 6zd. Release v03.10.0-rc1: hybrid research H2-H6 (built 2026-12-06; NOT DEPLOYED, [release](evidence/release/V03100_RC1_MANIFEST.json))
+## 6zd. Release v03.10.0-rc1: hybrid research H2-H6 (built 2026-12-06; DEPLOYED 2026-12-06 23:48 UTC, [deployment](evidence/deploy/V03100_RC1_DEPLOYMENT.json): [release](evidence/release/V03100_RC1_MANIFEST.json))
 
 One consolidated release of the operator-approved hybrid research phases on top of v03.9.8-rc1: H2 effective round
 limits, H3 Pareto evolution (`techi-evolution/2`), H5 prompt layout 2 with a 1-hour prompt cache and measured usage,
