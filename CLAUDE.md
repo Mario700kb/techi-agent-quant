@@ -897,6 +897,23 @@ code reads, add it to the schema too.
   `HIGH_EFFORT_HEADROOM` x high's output floor. Requests record `usage` (tokens, thinking, cache) and `context`
   (compaction statistics); `generation_summary` sums them.
 
+### Hybrid research H4: deterministic parameter exploration (v03.9.9, development; not deployed)
+- `techi-generator/7` (`generator.V6_FAMILY` = v6 + v7; v2-v6 bytes unchanged): a candidate may carry a bounded
+  `parameter_space` (`candidates.AiCandidateV7`: <= 3 paths of its own numeric rules - exits stop/target/max_bars,
+  `entries.I.all.J.factor|value|low|high` - with 2-3 values; `parameter_space_problems` refuses a space whole when any
+  path or ANY combination fails the v6 rules; the structural candidate stays). Stored on the spec's paths
+  (`parameter_space_to_spec`) in the candidate's research and on the campaign's generated entry.
+- `generation.hybrid: true`: the tick runs `optimization_plan` / `optimization_cycle` BEFORE any AI round: deterministic
+  greedy farthest-point sampling (`select_points`, seed sha256(campaign | root | space), ties by hash), parents with a
+  space and G5-eligible base + stress evidence (elite, then the Pareto front, then merit), variants registered through
+  `registry.register_spec` (grammar) with fingerprint deduplication (`dynamic_registry._registered_fingerprints`),
+  strategy id `<base>-O<fingerprint6>` (idempotent), same mechanism required. Limits `optimization_variants_per_parent`
+  (default 4, max 6) and `max_optimization_variants` (16, max 24) are subordinate to max_generated / max_backtests;
+  `storage_ok` (2 GiB and 5 % free) gates a cycle. AI is asked only when no cycle is possible or after
+  `OPTIMIZATION_STAGNATION` (2) cycles without a D2-improving variant since the last AI round
+  (`content["optimization"]["escalations"]` records why). Variants get the full plan (base + every stress) and trial
+  kind `optimization` (one N_sel unit each, every execution in N_raw). `summary()["optimization"]` = the H6 contract.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

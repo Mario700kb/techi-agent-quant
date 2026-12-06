@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 from collections.abc import Mapping
 from typing import Annotated, Any, Final, Literal
 
@@ -599,6 +600,120 @@ class AiAnswerContractV6(_Model):
     candidates: Annotated[list[AiCandidateV6], Field(min_length=1, max_length=10)]
 
 
+# --------------------------------------------------------------------------- techi-generator/7 (v03.9.9 H4)
+PARAMETER_SPACE_FORMAT: Final = "techi-parameter-space/1"
+MAX_PARAMETERS: Final = 3
+MAX_PARAMETER_VALUES: Final = 3
+#: the numeric parameters a candidate may open to deterministic exploration (its own exits and conditions only)
+PARAMETER_PATH: Final = (r"^(exits\.(stop_loss_atr|take_profit_atr|max_bars)"
+                         r"|entries\.[0-9]\.all\.[0-9]{1,2}\.(factor|value|low|high))$")  # fmt: skip
+
+
+class AiParameter(_Model):
+    """One numeric parameter of the candidate's OWN rules and 2-3 alternative values (never an expression)."""
+
+    path: Annotated[str, Field(pattern=PARAMETER_PATH, description=(
+        "exits.stop_loss_atr | exits.take_profit_atr | exits.max_bars | entries.I.all.J.factor (a {factor, of} band) "
+        "| entries.I.all.J.value (a number on the right) | entries.I.all.J.low / .high (between); I and J count from 0 "
+        "in this candidate's own entries and conditions"))]  # fmt: skip
+    values: Annotated[list[float], Field(min_length=2, max_length=MAX_PARAMETER_VALUES,
+                                         description="2-3 distinct alternative values inside ALLOWED_VALUES")]  # fmt: skip
+
+
+class AiCandidateV7(AiCandidateV6):
+    """One techi-generator/7 candidate: a v6 candidate and, optionally, up to three numeric parameters with 2-3
+    values each that the research campaign explores deterministically (no further AI call). The structure (the
+    mechanism) is never part of the space."""
+
+    parameter_space: Annotated[list[AiParameter], Field(max_length=MAX_PARAMETERS)] | None = Field(
+        default=None, description="null, or 1-3 numeric parameters of this candidate's own rules")
+
+
+class AiAnswerContractV7(_Model):
+    candidates: Annotated[list[AiCandidateV7], Field(min_length=1, max_length=10)]
+
+
+def _with_value(c: AiCandidateV6, path: str, value: float) -> dict[str, Any]:
+    data = c.model_dump(mode="json")
+    parts = path.split(".")
+    if parts[0] == "exits":
+        data["exits"][parts[1]] = int(value) if parts[1] == "max_bars" else value
+        return data
+    cond = data["entries"][int(parts[1])]["all"][int(parts[3])]
+    if parts[4] == "factor":
+        cond["right"]["factor"] = value
+    elif parts[4] == "value":
+        cond["right"] = value
+    else:
+        cond[parts[4]] = value
+    return data
+
+
+def parameter_space_problems(c: AiCandidateV7, catalog: Mapping[str, Any], bounds: Mapping[str, Any]) -> list[str]:
+    """Why a candidate's ``parameter_space`` cannot be explored (empty = valid): a path must name a numeric value of
+    the candidate's own rules (a band factor, a right-hand number, a between bound, an exit), values distinct and
+    finite (whole bars for max_bars), and EVERY combination must pass the v6 rules unchanged (bounds, operand
+    classes, between order): a contradictory space is refused whole. Never an expression or new structure."""
+    space = list(c.parameter_space or [])
+    if not space:
+        return []
+    problems: list[str] = []
+    paths = [p.path for p in space]
+    if len(set(paths)) != len(paths):
+        problems.append("a parameter path is listed twice")
+    for p in space:
+        values = [float(v) for v in p.values]
+        if len(set(values)) != len(values) or any(not math.isfinite(v) for v in values):
+            problems.append(f"{p.path}: values must be distinct finite numbers")
+        parts = p.path.split(".")
+        if parts[0] == "exits":
+            if getattr(c.exits, parts[1]) is None:
+                problems.append(f"{p.path}: the candidate does not set this exit")
+            if parts[1] == "max_bars" and any(v != int(v) or v < 1 for v in values):
+                problems.append(f"{p.path}: whole bars of at least 1")
+            continue
+        i, j, field_name = int(parts[1]), int(parts[3]), parts[4]
+        if i >= len(c.entries) or j >= len(c.entries[i].all):
+            problems.append(f"{p.path}: no such entry condition")
+            continue
+        cond = c.entries[i].all[j]
+        ok = ((field_name == "factor" and isinstance(cond.right, AiScaled))
+              or (field_name == "value" and cond.op != "between" and isinstance(cond.right, int | float)
+                  and not isinstance(cond.right, bool))
+              or (field_name in ("low", "high") and cond.op == "between"))  # fmt: skip
+        if not ok:
+            problems.append(f"{p.path}: not a numeric {field_name} of this condition")
+    if problems:
+        return problems
+    import itertools
+
+    for combo in itertools.product(*[[float(v) for v in p.values] for p in space]):
+        data = c.model_dump(mode="json")
+        for p, value in zip(space, combo, strict=True):
+            data = _with_value(AiCandidateV7.model_validate(data), p.path, value)
+        variant = AiCandidateV7.model_validate(data)
+        found = semantic_problems_v6(variant, catalog, bounds)
+        if found:
+            return [f"the combination {dict(zip(paths, combo, strict=True))} is invalid: {found[0]}"]
+    return []
+
+
+def parameter_space_to_spec(c: AiCandidateV7) -> list[dict[str, Any]]:
+    """The candidate's parameter space on the assembled specification's own paths (``assemble`` keeps the entry and
+    condition order): ``exits.X``, ``entries.I.all.J.right.factor``, ``entries.I.all.J.right``, ``.low``, ``.high``."""
+    out = []
+    for p in c.parameter_space or []:
+        parts = p.path.split(".")
+        if parts[0] == "exits":
+            path = p.path
+        else:
+            base = f"entries.{parts[1]}.all.{parts[3]}"
+            path = {"factor": f"{base}.right.factor", "value": f"{base}.right"}.get(parts[4], f"{base}.{parts[4]}")
+        integral = p.path == "exits.max_bars"
+        out.append({"path": path, "values": [int(v) if integral else float(v) for v in p.values]})
+    return out
+
+
 def allowed_values_v6(template: Mapping[str, Any], parity: Mapping[str, Any], exit_bounds: Mapping[str, Any],
                       max_candidates: int) -> dict[str, Any]:  # fmt: skip
     """The v5 record plus the research catalog, the operand classes, the volatility band, the time windows and which
@@ -625,7 +740,16 @@ def allowed_values_v6(template: Mapping[str, Any], parity: Mapping[str, Any], ex
 def contract_v6(allowed: Mapping[str, Any]) -> dict[str, Any]:
     """The techi-generator/6 response contract: the v5 bounds on ``AiCandidateV6`` plus the volatility operands, the
     wider band for volatility ratios and the time windows. Generated from ``allowed``; nothing is written by hand."""
-    schema = _bounded_contract(copy.deepcopy(AiAnswerContractV6.model_json_schema()), allowed, "AiCandidateV6")
+    return _contract_v6_family(AiAnswerContractV6, "AiCandidateV6", allowed)
+
+
+def contract_v7(allowed: Mapping[str, Any]) -> dict[str, Any]:
+    """v03.9.9 (H4) techi-generator/7: the v6 contract plus the optional bounded ``parameter_space`` of a candidate."""
+    return _contract_v6_family(AiAnswerContractV7, "AiCandidateV7", allowed)
+
+
+def _contract_v6_family(model: type[BaseModel], name: str, allowed: Mapping[str, Any]) -> dict[str, Any]:
+    schema = _bounded_contract(copy.deepcopy(model.model_json_schema()), allowed, name)
     defs = schema["$defs"]
     price, vol, osc = allowed["operands"]["price"], allowed["operands"]["volatility"], allowed["operands"]["oscillator"]
     cond = defs["AiCondition"]["properties"]

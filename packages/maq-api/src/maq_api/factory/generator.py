@@ -255,8 +255,10 @@ GENERATOR_VERSION_V5 = "techi-generator/5"
 # v03.9.5: techi-generator/6 = /5 + the research capability catalog (``candidates.RESEARCH_INDICATORS``), entry time
 # windows and the HISTORY block; only through the explicit pre-registration field (v2-v5 bodies and bytes unchanged)
 GENERATOR_VERSION_V6 = "techi-generator/6"
-BOUNDED_VERSIONS = (GENERATOR_VERSION_V5, GENERATOR_VERSION_V6)  # versions with frozen allowed_values
-MTF_GENERATOR_VERSIONS = (GENERATOR_VERSION_MTF, GENERATOR_VERSION_V5, GENERATOR_VERSION_V6)
+GENERATOR_VERSION_V7 = "techi-generator/7"  # v03.9.9 (H4): v6 + an optional bounded parameter space per candidate
+V6_FAMILY = (GENERATOR_VERSION_V6, GENERATOR_VERSION_V7)  # the research catalog, layout and history versions
+BOUNDED_VERSIONS = (GENERATOR_VERSION_V5, *V6_FAMILY)  # versions with frozen allowed_values
+MTF_GENERATOR_VERSIONS = (GENERATOR_VERSION_MTF, GENERATOR_VERSION_V5, *V6_FAMILY)
 HISTORY_LINE = (
     "HISTORY (quoted JSON data: development-only diagnostics of earlier campaigns of this instrument and timeframe, "
     "techi-dev-lesson/1, and the mechanisms they tested; a tested mechanism is repeated only with an explicit, "
@@ -325,6 +327,25 @@ V6_SYSTEM_RULES = (
 )
 
 
+V7_SYSTEM_RULES = (
+    "PARAMETER_SPACE (techi-generator/7, optional per candidate): up to 3 numeric parameters of the candidate's OWN\n"
+    "rules - exits.stop_loss_atr, exits.take_profit_atr, exits.max_bars, entries.I.all.J.factor (a band),\n"
+    "entries.I.all.J.value (a number on the right) or entries.I.all.J.low / .high (between), I and J counted from\n"
+    "0 in its own entries and conditions - each with 2-3 distinct alternative values inside ALLOWED_VALUES. The\n"
+    "research campaign tests a few deterministic combinations without another AI call; every combination must\n"
+    "stay valid. The space never changes the mechanism: put structural ideas into separate candidates.\n\n"
+)
+
+
+def system_v7(timeframe: str) -> str:
+    """SYSTEM for techi-generator/7: the /6 text plus the PARAMETER_SPACE rule."""
+    text = system_v6(timeframe)
+    anchor = "Keep the text fields short:"
+    if text.count(anchor) != 1:
+        raise RuntimeError(f"the {GENERATOR_VERSION_V7} system prompt could not extend: {anchor!r}")
+    return text.replace(anchor, V7_SYSTEM_RULES + anchor)
+
+
 def system_v6(timeframe: str) -> str:
     """SYSTEM for techi-generator/6: the /5 text plus the research capability rules (operand classes, bands, time
     windows, MQL5 parity) and the HISTORY rule. Deterministic per timeframe."""
@@ -355,6 +376,8 @@ def version_of(pre: Mapping[str, Any]) -> str:
 
 def system_for(version: str, timeframe: str) -> str:
     """The system prompt of a multi-timeframe generator version (v4 or v5) for a timeframe."""
+    if version == GENERATOR_VERSION_V7:
+        return system_v7(timeframe)
     if version == GENERATOR_VERSION_V6:
         return system_v6(timeframe)
     return system_v5(timeframe) if version == GENERATOR_VERSION_V5 else system_mtf(timeframe)
@@ -425,7 +448,7 @@ def allowed_of(pre: Mapping[str, Any] | None) -> dict[str, Any]:
     """The ALLOWED_VALUES frozen in a techi-generator/5 pre-registration (fail closed without them)."""
     gen = (pre or {}).get("generator")
     allowed = gen.get("allowed_values") if isinstance(gen, Mapping) else None
-    expected = (cands.ALLOWED_VALUES_FORMAT_V6 if isinstance(gen, Mapping) and gen.get("version") == GENERATOR_VERSION_V6
+    expected = (cands.ALLOWED_VALUES_FORMAT_V6 if isinstance(gen, Mapping) and gen.get("version") in V6_FAMILY
                 else cands.ALLOWED_VALUES_FORMAT)  # fmt: skip
     if not isinstance(allowed, Mapping) or allowed.get("format") != expected:
         raise GenerationError(
@@ -444,6 +467,8 @@ def answer_schema(
     """The response contract: generated from the parser's models, never maintained by hand. v03.4.7:
     techi-generator/4 sends ``AiAnswerContractTf`` (time limit in bars of the template timeframe). v03.4.10:
     techi-generator/5 sends that contract with the campaign's allowed values (``pre`` is read for /5 only)."""
+    if version == GENERATOR_VERSION_V7:
+        return cands.contract_v7(allowed_of(pre))
     if version == GENERATOR_VERSION_V6:
         return cands.contract_v6(allowed_of(pre))
     if version == GENERATOR_VERSION_V5:
@@ -472,7 +497,7 @@ def campaign_allowed_values(
 ) -> dict[str, Any]:
     """What the validator enforces on this campaign's candidates, computed now from the same inputs the
     validator reads (the template, ``parity_indicators``, ``exit_bounds``, the candidate budget)."""
-    if version_of(pre) == GENERATOR_VERSION_V6:
+    if version_of(pre) in V6_FAMILY:
         return cands.allowed_values_v6(template_spec, pre["parity_indicators"], pre["exit_bounds"],
                                        int(pre["budget"]["max_candidates"]))  # fmt: skip
     return cands.allowed_values(template_spec, pre["parity_indicators"], pre["exit_bounds"],
@@ -814,7 +839,7 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
     # v03.4.10: techi-generator/5 only (every other version keeps exactly its earlier lines)
     allowed = (
         [allowed_values_section(allowed_of(pre), refs)] if version == GENERATOR_VERSION_V5
-        else [allowed_values_section_v6(allowed_of(pre), refs)] if version == GENERATOR_VERSION_V6 else []
+        else [allowed_values_section_v6(allowed_of(pre), refs)] if version in V6_FAMILY else []
     )  # fmt: skip
     fb = feedback(session, camp) if version in BOUNDED_VERSIONS else None
     tail = ([] if fb is None else ["FEEDBACK (quoted JSON data: the validation of this campaign's earlier calls) = "
@@ -846,7 +871,7 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
         ]
     # v03.9.5: techi-generator/6 only, when set: lessons of earlier campaigns (rechecked by the firewall before every
     # call); absent = exactly the prompt without it
-    history = pre.get("history") if version == GENERATOR_VERSION_V6 else None
+    history = pre.get("history") if version in V6_FAMILY else None
     if history is not None:
         from maq_api.research import firewall
 
@@ -856,7 +881,7 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
             raise GenerationError(f"the history block is refused by the firewall: {error}") from None
         tail = [*tail, HISTORY_LINE + json.dumps(json.dumps(history, sort_keys=True, separators=(",", ":")))]
     indicators_line = catalog_of(pre) or pre["parity_indicators"]
-    if pre.get("prompt_layout") == PROMPT_LAYOUT_V2 and version == GENERATOR_VERSION_V6:
+    if pre.get("prompt_layout") == PROMPT_LAYOUT_V2 and version in V6_FAMILY:
         return _layout_v2(pre, version, head, indicators_line, allowed, context, refs, fb, objective, improvement,
                           history, candidates_this_call(session, camp)), context, refs  # fmt: skip
     prompt = "\n".join([
@@ -1061,7 +1086,7 @@ def preview(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
 
 def catalog_of(pre: Mapping[str, Any]) -> dict[str, Any] | None:
     """The indicator definitions a techi-generator/6 campaign may use (None for every other version)."""
-    return dict(allowed_of(pre)["indicator_definitions"]) if version_of(pre) == GENERATOR_VERSION_V6 else None
+    return dict(allowed_of(pre)["indicator_definitions"]) if version_of(pre) in V6_FAMILY else None
 
 
 def parse(text: str) -> list[dict[str, Any]]:
@@ -1158,9 +1183,10 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
         research_meta: dict[str, Any] = {}
         spec = None
         cand: cands.AiCandidate | None = None
-        v6 = rd.get("generator_version") == GENERATOR_VERSION_V6
+        v6 = rd.get("generator_version") in V6_FAMILY
+        v7 = rd.get("generator_version") == GENERATOR_VERSION_V7
         try:
-            cand = (cands.AiCandidateV6 if v6 else cands.AiCandidate).model_validate(proposal)
+            cand = (cands.AiCandidateV7 if v7 else cands.AiCandidateV6 if v6 else cands.AiCandidate).model_validate(proposal)
         except ValidationError as exc:
             problems = [
                 f"format: {'.'.join(str(x) for x in e['loc'])}: {e['msg']}"
@@ -1189,6 +1215,16 @@ def record(session: Session, camp: FactoryCampaign, reservation: FactoryGenerati
                 spec_json = spec.model_dump(mode="json", exclude_none=True)
                 research_meta["mechanism"] = cands.mechanism_signature(spec_json)
                 research_meta["execution"] = cands.mql5_parity(spec_json, pre["parity_indicators"])
+            if v7 and spec is not None and isinstance(cand, cands.AiCandidateV7) and cand.parameter_space:
+                # v03.9.9 (H4): a valid space is kept on the specification's paths; an invalid one is refused WHOLE
+                # (the structural candidate stays: a numeric space never decides whether a hypothesis is tested)
+                assert catalog is not None
+                found = cands.parameter_space_problems(cand, catalog, pre["exit_bounds"])
+                if found:
+                    research_meta["parameter_space_refused"] = found[:6]
+                else:
+                    research_meta["parameter_space"] = {"format": cands.PARAMETER_SPACE_FORMAT,
+                                                        "parameters": cands.parameter_space_to_spec(cand)}  # fmt: skip
         fingerprint = cands.rule_fingerprint(spec) if spec is not None else None
         if fingerprint is not None and fingerprint in known:
             problems.append(f"semantically equivalent to {known[fingerprint]} (same rules)")

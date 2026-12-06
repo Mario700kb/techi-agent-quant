@@ -873,3 +873,228 @@ def test_h5_a_recovery_keeps_the_layout_without_a_cache_write_and_lowers_the_eff
     assert "prompt_cache" not in recovered and recovered["effort"] == "high" and recovered["prompt_layout"]
     assert len(recovered["improvement"]["lessons"]) <= campaigns.RECOVERY_LESSONS
     assert recovered["improvement"].get("shared") == cut["improvement"].get("shared")  # the compact block survives
+
+
+# ---------------------------------------------------------------------------- v03.9.9 H4 hybrid parameter exploration
+SPACE_8901 = [{"path": "exits.stop_loss_atr", "values": [2.0, 2.5, 3.0]},
+              {"path": "exits.take_profit_atr", "values": [4.0, 5.0, 6.0]},
+              {"path": "exits.max_bars", "values": [32, 40, 48]}]  # fmt: skip
+
+
+def test_h4_selection_is_deterministic_spread_out_and_exhausts_cleanly() -> None:
+    parent = {"exits.stop_loss_atr": 2.5, "exits.take_profit_atr": 5.0, "exits.max_bars": 40.0}
+    one = campaigns.select_points(SPACE_8901, parent, [], 4, "seed-a")
+    assert one == campaigns.select_points(SPACE_8901, parent, [], 4, "seed-a")  # reproducible
+    assert len(one) == 4 and parent not in one and len({json.dumps(p, sort_keys=True) for p in one}) == 4
+    lo = {s["path"]: min(s["values"]) for s in SPACE_8901}
+    hi = {s["path"]: max(s["values"]) for s in SPACE_8901}
+    assert all(one[0][k] in (lo[k], hi[k]) for k in lo)  # farthest first: a corner of the 3x3x3 grid
+    assert all(one[1][k] == (hi[k] if one[0][k] == lo[k] else lo[k]) for k in lo)  # then the opposite corner
+
+    def norm(point: dict[str, float]) -> list[float]:
+        return [(point[k] - lo[k]) / (hi[k] - lo[k]) for k in lo]
+
+    chosen = [norm(parent), *(norm(x) for x in one)]
+    assert min(sum(abs(a - b) for a, b in zip(x, y, strict=True))
+               for i, x in enumerate(chosen) for y in chosen[i + 1:]) >= 1.0  # never adjacent (0.5) combinations
+    nxt = campaigns.select_points(SPACE_8901, parent, one, 4, "seed-a")
+    assert not {json.dumps(p, sort_keys=True) for p in nxt} & {json.dumps(p, sort_keys=True) for p in one}
+    everything = campaigns.select_points(SPACE_8901, parent, [], 99, "seed-a")
+    assert len(everything) == 26  # 27 points minus the parent
+    assert campaigns.select_points(SPACE_8901, parent, everything, 4, "seed-a") == []  # an exhausted space
+
+
+def test_h4_variants_change_only_the_numbers_and_keep_the_mechanism(rc0020: None) -> None:
+    point = {"exits.stop_loss_atr": 3.0, "exits.take_profit_atr": 6.0, "exits.max_bars": 48.0}
+    variant = campaigns.apply_parameters(RC0020_SPECS[P8901], point)
+    assert variant["exits"] == {**RC0020_SPECS[P8901]["exits"], "stop_loss_atr": 3.0, "take_profit_atr": 6.0, "max_bars": 48}
+    assert {k: v for k, v in variant.items() if k != "exits"} == {k: v for k, v in RC0020_SPECS[P8901].items() if k != "exits"}
+    assert cands.mechanism_signature(variant)["signature"] == cands.mechanism_signature(RC0020_SPECS[P8901])["signature"]
+    assert RC0020_SPECS[P8901]["exits"]["stop_loss_atr"] == 2.5  # the immutable fixture is unchanged
+
+
+def test_h4_the_generator_7_contract_validates_bounded_parameter_spaces() -> None:
+    from maq_api.factory import campaign as fc
+
+    from .test_factory_generator import proposal
+
+    allowed = cands.allowed_values_v6({"timeframe": "M15"}, fc.PARITY_INDICATORS,
+                                      {"stop_loss_atr": [0.5, 5.0], "take_profit_atr": [0.5, 10.0], "max_bars": [1, 96]}, 4)  # fmt: skip
+    catalog, bounds = allowed["indicator_definitions"], allowed["exits"]
+    assert "parameter_space" in json.dumps(cands.contract_v7(allowed))
+    assert "parameter_space" not in json.dumps(cands.contract_v6(allowed))  # v6 unchanged
+    base = proposal(family="momentum", indicators=["atr14", "ema20", "atr14_sma50"],
+                    entries=[{"side": "buy", "all": [{"op": "gt", "left": "close", "right": "ema20"},
+                                                     {"op": "gt", "left": "atr14", "right": {"factor": 1.1, "of": "atr14_sma50"}}]}],
+                    exits={"stop_loss_atr": 1.0, "take_profit_atr": 2.0, "max_bars": 8})  # fmt: skip
+
+    def problems(space: list[dict[str, Any]]) -> list[str]:
+        return cands.parameter_space_problems(cands.AiCandidateV7.model_validate({**base, "parameter_space": space}), catalog, bounds)
+
+    good = [{"path": "exits.stop_loss_atr", "values": [0.8, 1.2]}, {"path": "entries.0.all.1.factor", "values": [1.2, 1.4]},
+            {"path": "exits.max_bars", "values": [6, 10, 12]}]  # fmt: skip
+    assert problems(good) == []
+    cand = cands.AiCandidateV7.model_validate({**base, "parameter_space": good})
+    assert cands.parameter_space_to_spec(cand)[1]["path"] == "entries.0.all.1.right.factor"
+    assert problems([good[0], good[0]])  # a path twice
+    assert problems([{"path": "entries.0.all.5.factor", "values": [1.2, 1.4]}])  # no such condition
+    assert problems([{"path": "entries.0.all.0.factor", "values": [1.2, 1.4]}])  # not a band
+    assert problems([{"path": "exits.max_bars", "values": [6.5, 10]}])  # whole bars only
+    assert problems([{"path": "exits.stop_loss_atr", "values": [1.0, 9.0]}])  # a combination out of bounds
+    with pytest.raises(Exception):  # noqa: B017 - more than 3 dimensions / values, or an expression: refused by the model
+        cands.AiCandidateV7.model_validate({**base, "parameter_space": [*good, good[0]]})
+    with pytest.raises(Exception):  # noqa: B017
+        cands.AiCandidateV7.model_validate({**base, "parameter_space": [{"path": "__import__('os')", "values": [1, 2]}]})
+
+
+def _content20(**limits: Any) -> dict[str, Any]:
+    content = _rc0020()
+    content.update(name="hybrid fixture", generation={"hybrid": True, "templates": ["t"], "model": MODEL},
+                   development={"stress_scenarios": ["combined_stress"]}, robustness={"enabled": False},
+                   limits={"max_generated": 20, "max_backtests": 300, "max_iterations": 2, "max_ai_usd": 20.0, **limits})  # fmt: skip
+    for g in content["generated"]:
+        g["parameter_space"] = {"format": cands.PARAMETER_SPACE_FORMAT, "parameters": SPACE_8901}
+    content["strategies"] = [P85]
+    return content
+
+
+def test_h4_plans_start_with_the_elite_then_the_pareto_front_and_respect_every_limit(rc0020: None,
+                                                                                    monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    monkeypatch.setattr(campaigns, "storage_ok", lambda: (True, "ok"))
+    content = _content20()
+    content["generated"].insert(0, {"version": P85, "parent": None,
+                                    "parameter_space": {"format": cands.PARAMETER_SPACE_FORMAT, "parameters": SPACE_8901}})
+    plan = campaigns.optimization_plan(None, content, RC0020, 6)  # type: ignore[arg-type]
+    assert plan["parent"] == P85 and plan["k"] == 4 and len(plan["points"]) == 4  # the statistical elite first
+    assert plan == campaigns.optimization_plan(None, content, RC0020, 6)  # type: ignore[arg-type]  # deterministic
+    content["optimization"] = {"cycles": [{"at": "t1", "parent": P85, "space_root": P85, "seed": plan["seed"],
+                                           "points": plan["points"], "versions": []}]}  # fmt: skip
+    content["optimization"]["cycles"][0]["versions"] = ["9" * 64] * 4  # its 4 variants per parent are used
+    plan2 = campaigns.optimization_plan(None, content, RC0020, 14)  # type: ignore[arg-type]
+    assert plan2["parent"] == P8901  # then the Pareto front by rank (C89-01 is front rank 1)
+    assert "versions" not in campaigns.optimization_plan(None, _content20(max_optimization_variants=1), RC0020, 6)  # type: ignore[arg-type]
+    full = campaigns.optimization_plan(None, _content20(max_backtests=6), RC0020, 6)  # type: ignore[arg-type]
+    assert full == {"none": "the backtest limit is reached"}
+    capped = campaigns.optimization_plan(None, _content20(max_generated=2), RC0020, 6)  # type: ignore[arg-type]
+    assert capped == {"none": "the campaign's version limit is reached"}
+    monkeypatch.setattr(campaigns, "storage_ok", lambda: (False, "1.0 GiB free: below the storage reserve"))
+    assert campaigns.optimization_plan(None, _content20(), RC0020, 6) == {"none": "1.0 GiB free: below the storage reserve"}  # type: ignore[arg-type]
+
+
+def test_h4_two_cycles_without_improvement_escalate_to_ai_deterministically(rc0020: None,
+                                                                           monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    monkeypatch.setattr(campaigns, "storage_ok", lambda: (True, "ok"))
+    content = _content20()
+    worse = _eval20((300, 500.0, 400.0, 1800.0, 600.0, 0.05), (300, 300.0, 150.0, 1300.0, 600.0, 0.03))
+    evals = dict(RC0020)
+    cycles = []
+    for i in range(2):
+        v = f"{'a' if i == 0 else 'b'}" * 63 + "0"
+        evals[v] = worse
+        content["generated"].append({"version": v, "parent": P8901, "origin": campaigns.OPTIMIZATION_ORIGIN})
+        cycles.append({"at": f"2026-12-06T0{i + 1}:00:00Z", "parent": P8901, "space_root": P8901, "seed": "s",
+                       "points": [], "versions": [v]})  # fmt: skip
+    content["optimization"] = {"cycles": cycles}
+    state = campaigns.optimization_state(None, content, evals)  # type: ignore[arg-type]
+    assert [c["improved"] for c in state["cycles"]] == [False, False] and state["stagnation"] == 2
+    assert "without improvement" in campaigns.optimization_plan(None, content, evals, 10)["none"]  # type: ignore[arg-type]
+    content["ai"] = [{"kind": "improve", "at": "2026-12-06T03:00:00Z", "status": "done"}]  # an AI round resets it
+    assert campaigns.optimization_state(None, content, evals)["stagnation"] == 0  # type: ignore[arg-type]
+    pending = {**evals}
+    pending.pop("b" * 63 + "0")
+    assert campaigns.optimization_state(None, {**content, "ai": []}, pending)["cycles"][1]["improved"] is None  # type: ignore[arg-type]
+
+
+def _hybrid_proposal(i: int) -> dict[str, Any]:
+    return {**_variant(i), "parameter_space": [{"path": "exits.stop_loss_atr", "values": [0.5 + 0.05 * i, 0.85, 1.25]},
+                                               {"path": "exits.take_profit_atr", "values": [0.6 + 0.05 * i, 0.95, 1.45]}]}  # fmt: skip
+
+
+def test_h4_a_hybrid_campaign_explores_in_python_counts_every_variant_and_escalates_to_ai(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from maq_api.services import research_experiments as exps
+
+    from .test_research_campaigns import _work
+    from .test_research_factory_integration import _limits, _start
+
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)
+    monkeypatch.setattr(campaigns, "storage_ok", lambda: (True, "ok"))
+    w = world
+    with _db(w["client"]).session() as db:
+        before = campaigns.trial_view(db)
+    key = _start(w, name="hybrid pilot", generation={"model": MODEL, "templates": [w["m15"]], "hybrid": True},
+                 limits=_limits(max_generated=12, initial_generated=2, max_iterations=1, max_variants_per_round=1,
+                                max_backtests=40, max_ai_usd=20.0, optimization_variants_per_parent=3,
+                                max_optimization_variants=6))  # fmt: skip
+    model = _Seq(answer(_hybrid_proposal(1), _hybrid_proposal(12)), answer(_variant(20)))
+    lab = {"store": w["store"], "ev": w["ev"]}
+    for _ in range(40):
+        _tick(w, key)
+        _ai_once(w, key, model)
+        _work(w["client"], lab, authorization="authorized_dev")
+        if _state(w, key)["status"] in campaigns.TERMINAL:
+            break
+    state = _state(w, key)
+    assert state["status"] == "completed", (state["status"], (state.get("outcome") or {}).get("stop"))
+    gen = state["generated"]
+    python = [g for g in gen if g.get("origin") == campaigns.OPTIMIZATION_ORIGIN]
+    ai = [g for g in gen if g.get("origin") != campaigns.OPTIMIZATION_ORIGIN]
+    assert ai and all(g.get("parameter_space") for g in ai[:2])  # the AI declared spaces (techi-generator/7)
+    assert 1 <= len(python) <= 6 and all(g["optimization"]["changes"] for g in python)
+    per_root: dict[str, int] = {}
+    for g in python:
+        per_root[g["optimization"]["space_root"]] = per_root.get(g["optimization"]["space_root"], 0) + 1
+        assert g["mechanism"]["signature"] == next(x for x in gen if x["version"] == g["parent"])["mechanism"]["signature"]
+    assert max(per_root.values()) <= 3  # optimization_variants_per_parent
+    for g in python:  # every variant: base AND combined stress, with evidence
+        runs = state["outcome"]["evaluations"][g["version"]]["stages"]["development"]["runs"]
+        assert {r["role"] for r in runs} == {"gating", "stress"} and all(r["evidence"] for r in runs)
+    assert model.calls == 2  # one generation; then AI only after Python exploration could not continue
+    [esc] = state["optimization"]["escalations"]
+    assert esc["reason"] and esc["request"] == next(r["id"] for r in state["ai"] if r["kind"] == "improve")
+    with _db(w["client"]).session() as db:
+        after = campaigns.trial_view(db)
+        trials = cv.get_version(db, exps.KIND, state["experiment"],
+                                cv.latest_version(db, exps.KIND, state["experiment"])).content["trials"]  # fmt: skip
+        jobs = db.scalar(select(func.count()).select_from(ResearchJob))
+    assert sum(1 for t in trials if t["kind"] == "optimization") == len(python)
+    assert after["n_sel"] - before["n_sel"] == len(gen)  # every unique evaluated version, Python ones included
+    assert after["n_raw"] - before["n_raw"] == 2 * len(gen)  # base + stress of each
+    _tick(w, key)  # a restart after completion: nothing registered or scheduled again
+    with _db(w["client"]).session() as db:
+        assert db.scalar(select(func.count()).select_from(ResearchJob)) == jobs
+    assert len(_state(w, key)["generated"]) == len(gen)
+
+
+def test_h4_paused_or_cancelled_campaigns_never_explore_and_ai_only_campaigns_are_unchanged(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .test_research_factory_integration import _limits, _start
+
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)
+    monkeypatch.setattr(campaigns, "storage_ok", lambda: (True, "ok"))
+    w = world
+    key = _start(w, name="hybrid paused", generation={"model": MODEL, "templates": [w["m15"]], "hybrid": True},
+                 limits=_limits(max_generated=8, initial_generated=2, max_iterations=1, max_variants_per_round=1, max_ai_usd=20.0))  # fmt: skip
+    model = _Seq(answer(_hybrid_proposal(2), _hybrid_proposal(14)))
+    from .test_research_campaigns import _work
+
+    for _ in range(6):  # the generation and its evaluation only
+        _tick(w, key)
+        _ai_once(w, key, model)
+        _work(w["client"], {"store": w["store"], "ev": w["ev"]}, authorization="authorized_dev")
+    with _db(w["client"]).session() as db:
+        campaigns.act(db, w["actor"], key, "pause")
+    before = len(_state(w, key)["generated"])
+    _tick(w, key)
+    assert len(_state(w, key)["generated"]) == before  # paused: no exploration
+    with _db(w["client"]).session() as db:
+        campaigns.act(db, w["actor"], key, "cancel")
+    _tick(w, key)
+    assert len(_state(w, key)["generated"]) == before and _state(w, key)["status"] == "cancelled"
+    plain = _start(w, name="ai only", generation={"model": MODEL, "templates": [w["m15"]]}, limits=_limits())
+    _tick(w, plain)
+    assert "optimization" not in _state(w, plain)  # an AI-only campaign: no exploration state at all
+    with _db(w["client"]).session() as db:
+        assert campaigns.summary(db, plain, w["store"].index())["optimization"]["mode"] == "ai_only"

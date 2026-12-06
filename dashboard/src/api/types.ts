@@ -3007,6 +3007,14 @@ export interface CampaignEvolution { policy: string; parent_sample: number;
   trade_series: Array<{ version: string; trades_min: number | null }>;
   improvement: { rounds: number; rounds_without_improvement: number; stagnation_limit: number; technical_attempts?: number };
   evidence: { inherited: number; new: number } }
+/** v03.9.9 (H4) */
+export interface CampaignOptimizationCycle { at: string; parent: string; space_root: string; seed: string; requested?: number;
+  points: Array<Record<string, number>>; versions: string[]; skipped?: Array<{ point: Record<string, number>; reason: string }>; improved: boolean | null }
+export interface CampaignOptimization { mode: "hybrid" | "ai_only"; policy: Record<string, string>;
+  limits: { optimization_variants_per_parent: number; max_optimization_variants: number; stagnation_cycles: number };
+  used: number; stagnation: number; cycles: CampaignOptimizationCycle[]; versions: { ai: number; python: number };
+  next: { parent?: string; k?: number; points?: Array<Record<string, number>>; none?: string } | null;
+  escalations: Array<{ at: string; reason: string; request: string; parent: string }> }
 /** v03.9.7 (D5): techi-random-benchmark/2, a NON-GATING diagnostic (G2 reads benchmark v1) */
 export interface BenchmarkV2Part { median: number | null; p95: number | null; strategy_above_p95: boolean | null }
 export interface BenchmarkV2View { method: string | null; gating: false; eligible_entry_bars: number | null; skipped_trades: number | null;
@@ -3101,6 +3109,8 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
     next_call: { model: string; effort: string; output_tokens: number; output_usd: number | null; last_reserved_usd: number | null } | null };
   lineage?: CampaignLineage[];
   evolution?: CampaignEvolution;
+  /** v03.9.9 (H4): hybrid parameter exploration (full dashboard integration in H6) */
+  optimization?: CampaignOptimization;
   stop?: { reason: string; detail: string } | null;
   continued_by?: string | null;
 }

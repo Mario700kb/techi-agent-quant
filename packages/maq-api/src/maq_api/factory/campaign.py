@@ -386,7 +386,7 @@ class Preregistration(_Model):
     # timeframe; it is the only generator for an M15/H1 template.
     # v03.4.10: or techi-generator/5 (v4 + the validator's bounds in the contract and the prompt, and the
     # earlier calls' validation feedback); also only when named here.
-    generator: Literal["techi-generator/4", "techi-generator/5", "techi-generator/6"] | None = None
+    generator: Literal["techi-generator/4", "techi-generator/5", "techi-generator/6", "techi-generator/7"] | None = None
     # v03.5 (research laboratory): both dropped from the stored body when unset (the earlier body, byte for byte)
     objective: Annotated[str, Field(min_length=OBJECTIVE_MIN, max_length=OBJECTIVE_MAX)] | None = (
         None
@@ -440,7 +440,7 @@ class Preregistration(_Model):
     @model_validator(mode="after")
     def _prompt_layout(self) -> Preregistration:
         if (self.prompt_layout is not None or self.prompt_cache is not None) and (
-                self.generator != "techi-generator/6" or self.parent_campaign is None):  # fmt: skip
+                self.generator not in ("techi-generator/6", "techi-generator/7") or self.parent_campaign is None):  # fmt: skip
             raise ValueError("the research prompt layout and prompt cache belong to a techi-generator/6 research "
                              "campaign (parent_campaign)")  # fmt: skip
         if self.prompt_cache and self.prompt_layout is None:
@@ -450,7 +450,7 @@ class Preregistration(_Model):
     @model_validator(mode="after")
     def _improvement(self) -> Preregistration:
         if self.improvement is not None:
-            if self.generator not in ("techi-generator/5", "techi-generator/6"):
+            if self.generator not in ("techi-generator/5", "techi-generator/6", "techi-generator/7"):
                 raise ValueError("an improvement block is rendered by techi-generator/5 or /6 only")
             if self.parent_campaign is None:
                 raise ValueError(
@@ -471,8 +471,8 @@ class Preregistration(_Model):
     @model_validator(mode="after")
     def _history(self) -> Preregistration:
         if self.history is not None:
-            if self.generator != "techi-generator/6":
-                raise ValueError("a history block is rendered by techi-generator/6 only")
+            if self.generator not in ("techi-generator/6", "techi-generator/7"):
+                raise ValueError("a history block is rendered by techi-generator/6 or /7 only")
             if self.parent_campaign is None:
                 raise ValueError("a history block belongs to a research campaign (parent_campaign)")
             from maq_api.research import firewall
@@ -486,7 +486,7 @@ class Preregistration(_Model):
     @model_validator(mode="after")
     def _objective(self) -> Preregistration:
         if self.objective is not None:
-            if self.generator not in ("techi-generator/5", "techi-generator/6"):
+            if self.generator not in ("techi-generator/5", "techi-generator/6", "techi-generator/7"):
                 raise ValueError("an objective is rendered by techi-generator/5 or /6 only")
             problems = objective_problems(self.objective)
             if problems:
@@ -725,14 +725,14 @@ def _check_generator(
     from maq_api.factory import candidates as cands
 
     bounds = timeframe_exit_bounds(pre, tf) or pre.exit_bounds
-    v6 = pre.generator == gen.GENERATOR_VERSION_V6
+    v6 = pre.generator in gen.V6_FAMILY
     allowed = (cands.allowed_values_v6 if v6 else cands.allowed_values)(
         template.spec or {}, PARITY_INDICATORS, bounds.model_dump(mode="json"), pre.budget.max_candidates)
     body = {"version": pre.generator, "timeframe": tf, "bar_minutes": gen.BAR_MINUTES[tf],
             "bars_basis": "derived_from_m5_not_broker_verified" if derived else "broker_export",
             "research_format": snap["format"], "strategy_format": (template.spec or {}).get("format"),
             "bars_sha256": snap["source"]["aggregation"]["bars_sha256"] if derived else None,
-            "system_prompt_sha256": hashlib.sha256((gen.system_v6 if v6 else gen.system_v5)(tf).encode()).hexdigest(),
+            "system_prompt_sha256": hashlib.sha256(gen.system_for(str(pre.generator), tf).encode()).hexdigest(),
             "allowed_values": allowed}  # fmt: skip
     body["schema_sha256"] = gen.schema_sha256(pre.generator, {"generator": body})
     return body
