@@ -1,0 +1,19 @@
+{
+ "format": "techi-ops-record/1",
+ "action": "techi-bot storage cleanup, operator-approved categories 1-4 (2026-12-06)",
+ "disk": {"before": "49 GB used, 8.7 GB free (86 %)", "after": "28 GB used, 31 GB free (48 %)"},
+ "removed": {
+  "1_images": "55 unused images (39 techi-api, 12 techi-research-worker, 4 techi-research-engine) of releases before v03.9.6-rc2; none used by a container or referenced by the current or previous env / launcher files; docker image rm without force; 0 failures",
+  "2_archives": "52 image archives (*.tar, 5.1 GB) in ~/release (v03.9.0-rc1 .. v03.9.6-rc1, research-engine-56849cf), ~/releases (all) and ~/incoming (techi-api-*.tar only); manifests, checksums and scripts kept",
+  "3_backups": "techi-backupctl prune --keep-last 14 --keep-days 3 --apply: 144 of 177 verified sets deleted; 33 kept (2026-12-03T06:16Z .. 2026-12-06T00:19Z); newest set verified",
+  "4_logs": "journal vacuumed to 64 MB; apt cache cleaned"
+ },
+ "kept": {
+  "images": "running api ec12faf8, worker b49e0d9a, sandbox 7a27f51b; rollback v03.9.7 api 78672d63 / worker 6ec8b15d; v03.9.6 api 6ed8b01b / worker 3a9f31cb / sandbox b0a0c9e1; techi-mt5 f397 + 89107cf6 (EA lab); techi-backup; techi-edge; postgres; techi-api 5589af53 (techi-migrate container)",
+  "archives": "MT5 image archives (incoming/v0350gw, incoming/mt5gw-v0348); release folders v03.9.6-rc2, v03.9.7-rc1, v03.9.8-rc1",
+  "data": "pgdata, /srv/techi/mt5*, ea-lab, research-*, evidence CSVs in ~/incoming",
+  "operator_decision_open": "NPM image (1.05 GB, no container on this host), /srv/techi/mt5c-backup-20261125T214813Z (955 MB), /srv/techi/mt5b-evidence-20261125 (204 MB)"
+ },
+ "health_after": "all services healthy, 0 restarts; launcher, backup and healthcheck timers active; livez ok",
+ "note": "backups grow about 450 MB/day and prune is not scheduled: an automatic retention timer is an open proposal (operator approval needed)"
+}
