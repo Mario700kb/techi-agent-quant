@@ -2985,7 +2985,9 @@ export interface ResearchProtocols { drafts: Array<{ key: string; version: numbe
 export type CampaignActionName = "start" | "pause" | "resume" | "cancel";
 export interface CampaignLimits { max_generated: number; max_iterations: number; max_backtests: number; max_duration_hours: number; max_ai_usd: number;
   /** v03.9.6: the initial generation never uses the improvement reserve (max_generated - initial_generated) */
-  initial_generated?: number; max_variants_per_round?: number }
+  initial_generated?: number; max_variants_per_round?: number;
+  /** v03.9.9 (H4): Python exploration, subordinate to max_generated / max_backtests */
+  optimization_variants_per_parent?: number; max_optimization_variants?: number }
 /** v03.9.6 */
 export interface CampaignMerit { status: string; stress_net: number | null; base_net: number | null; random_median_excess: number | null;
   max_drawdown: number | null; trades_min: number }
@@ -3009,18 +3011,22 @@ export interface CampaignEvolution { policy: string; parent_sample: number;
   evidence: { inherited: number; new: number } }
 /** v03.9.9 (H4) */
 export interface CampaignOptimizationCycle { at: string; parent: string; space_root: string; seed: string; requested?: number;
-  points: Array<Record<string, number>>; versions: string[]; skipped?: Array<{ point: Record<string, number>; reason: string }>; improved: boolean | null }
+  points: Array<Record<string, number>>; versions: string[]; skipped?: Array<{ point: Record<string, number>; reason: string }>; improved: boolean | null;
+  /** v03.9.9 (H6) */ pareto?: string[] | null; progress?: boolean | null }
 export interface CampaignOptimization { mode: "hybrid" | "ai_only"; policy: Record<string, string>;
   limits: { optimization_variants_per_parent: number; max_optimization_variants: number; stagnation_cycles: number };
   used: number; stagnation: number; cycles: CampaignOptimizationCycle[]; versions: { ai: number; python: number };
   next: { parent?: string; k?: number; points?: Array<Record<string, number>>; none?: string } | null;
+  capacity?: { versions_left: number; ai_reserve: number | null; backtests_left: number; optimization_left: number };
   escalations: Array<{ at: string; reason: string; request: string; parent: string }> }
 /** v03.9.7 (D5): techi-random-benchmark/2, a NON-GATING diagnostic (G2 reads benchmark v1) */
 export interface BenchmarkV2Part { median: number | null; p95: number | null; strategy_above_p95: boolean | null }
 export interface BenchmarkV2View { method: string | null; gating: false; eligible_entry_bars: number | null; skipped_trades: number | null;
   risk_matched: BenchmarkV2Part | null; independent_side_hold: BenchmarkV2Part | null; bracketed: BenchmarkV2Part | null }
 export interface CampaignContinuationInput { parent: string | null; model: string; effort: string | null; max_ai_usd: number;
-  max_generated: number; max_iterations: number; max_variants_per_round: number; retry_on_truncation: boolean }
+  max_generated: number; max_iterations: number; max_variants_per_round: number; retry_on_truncation: boolean;
+  /** v03.9.9 (H6): sent only for a hybrid continuation */
+  hybrid?: boolean; optimization_variants_per_parent?: number; max_optimization_variants?: number }
 /** a verified research model (factory/research_models.yaml: the single pricing source of research generation) */
 export interface CampaignModel { id: string; display_name: string; input_per_mtok: number; output_per_mtok: number; default: boolean;
   effort_levels: string[]; default_effort: string | null; max_output_tokens: number;
@@ -3036,7 +3042,7 @@ export interface CampaignDefaults {
   problems: string[];
 }
 export interface CampaignGeneration { model: string; effort?: string | null; objective?: string | null; templates: string[];
-  retry_on_truncation?: boolean }
+  retry_on_truncation?: boolean; /** v03.9.9 (H4) */ hybrid?: boolean }
 export interface CampaignAiRequest { id: string; kind: "generate" | "improve"; template: string; source: string | null; candidates: number;
   status: string; child?: string; cost_usd?: number; versions?: string[]; refused_candidates?: number; error?: string;
   /** v03.9.8: the bounded recovery of a cut-off answer */
@@ -3087,7 +3093,9 @@ export interface CampaignOutcome {
 export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   key: string; version: number; status: string; limits: CampaignLimits;
   events: Array<{ at: string; event: string; [k: string]: unknown }>;
-  generated: Array<{ version: string; parent: string | null; hypothesis: string | null; cost_usd: number }>;
+  generated: Array<{ version: string; parent: string | null; hypothesis: string | null; cost_usd: number;
+    /** v03.9.9 (H4) */ origin?: string; optimization?: { space_root: string; seed: string; point: Record<string, number>;
+      changes: Array<{ path: string; from: number; to: number }> }; parameter_space?: { format: string; parameters: Array<{ path: string; values: number[] }> } }>;
   iterations: Array<{ at: string; source: string; hypothesis?: string; version?: string; result?: string; cost_usd: number }>;
   experiment: string | null; names: Record<string, { strategy_id: string; version: string }>;
   progress: { planned: number; by_state: Record<string, number>; problems: Array<Record<string, string>> };

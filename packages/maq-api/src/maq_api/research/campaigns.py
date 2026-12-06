@@ -190,6 +190,14 @@ def allocation(limits: Mapping[str, Any], mode: str) -> dict[str, int]:
             "rounds_possible": min(rounds, max(reserved, 0))}  # fmt: skip
 
 
+def hybrid_capacity(limits: Mapping[str, Any], mode: str) -> int:
+    """v03.9.9 (H6): the versions a hybrid campaign leaves for Python exploration: the improvement reserve minus the
+    configured AI rounds' versions, at most ``max_optimization_variants`` (never extra capacity)."""
+    a = allocation(limits, mode)
+    cap = int(limits.get("max_optimization_variants", 16))
+    return max(min(a["reserved_for_improvement"] - a["rounds"] * a["per_round"], cap), 0)
+
+
 def round_capacity_problem(limits: Mapping[str, Any], mode: str) -> str | None:
     """v03.9.9 (H2): a NEW campaign may not configure more improvement rounds than versions reserved for them (every
     round creates at least one version, so the extra rounds could never run). Checked at creation only: recorded
@@ -409,6 +417,12 @@ def create(session: Session, actor: str, body: Mapping[str, Any]) -> dict[str, A
         problem = round_capacity_problem(spec["limits"], str(spec["mode"]))
         if problem:
             raise _bad(problem, "limits")
+        if (spec.get("generation") or {}).get("hybrid") is True:  # v03.9.9 (H6): room for Python exploration
+            room = hybrid_capacity(spec["limits"], str(spec["mode"]))
+            if room < 1:
+                raise _bad("limits: a hybrid campaign needs at least one version for Python exploration beyond the "
+                           "initial generation and the configured AI rounds (max_generated - initial_generated - "
+                           "max_iterations x max_variants_per_round >= 1)", "limits")  # fmt: skip
     content = {"format": FORMAT, **spec, "roles": spec.get("roles") or {}, "generation": spec.get("generation"),
                "status": "draft", "events": [{"at": _iso(_now()), "event": "created"}], "generated": [],
                "iterations": [], "outcome": None, "experiment": None}  # fmt: skip
@@ -1144,7 +1158,9 @@ def _open_continuation(session: Session, key: str) -> str | None:
 
 def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, model: str, max_ai_usd: float,
                       max_generated: int, max_iterations: int, max_variants_per_round: int, effort: str | None = None,
-                      parent: str | None = None, retry_on_truncation: bool = False) -> dict[str, Any]:  # fmt: skip
+                      parent: str | None = None, retry_on_truncation: bool = False, hybrid: bool = False,
+                      optimization_variants_per_parent: int | None = None,
+                      max_optimization_variants: int | None = None) -> dict[str, Any]:  # fmt: skip
     """v03.9.6: a linked continuation of finished campaign ``key`` (the earlier campaign is never reopened or changed).
     ``parent`` = one evaluated version to improve first (manual), or None: every evaluated version, chosen by merit.
     The continued versions keep their evaluation (dataset, costs, window, seed, planner): their identical jobs and
@@ -1199,12 +1215,17 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
         gen["effort"] = effort
     if retry_on_truncation:
         gen["retry_on_truncation"] = True
+    optimization: dict[str, int] = {}
+    if hybrid:  # v03.9.9 (H6): a hybrid continuation (legacy versions without a space are improved by AI first)
+        gen["hybrid"] = True
+        optimization = {k: int(v) for k, v in (("optimization_variants_per_parent", optimization_variants_per_parent),
+                                               ("max_optimization_variants", max_optimization_variants)) if v is not None}
     return {"name": f"Continuation of {key}: {prev['name']}"[:80], "mode": "existing", "strategies": chosen,
             "roles": roles, "generation": gen, "development": dev, "robustness": rob,
             "limits": {"max_generated": int(max_generated), "max_iterations": int(max_iterations),
                        "max_backtests": min(reused + int(max_generated) * per_version, HARD_LIMITS["max_backtests"]),
                        "max_duration_hours": prev["limits"]["max_duration_hours"], "max_ai_usd": float(max_ai_usd),
-                       "initial_generated": 0, "max_variants_per_round": int(max_variants_per_round)},
+                       "initial_generated": 0, "max_variants_per_round": int(max_variants_per_round), **optimization},
             "exploratory_paper": prev["exploratory_paper"], "seed": prev["seed"], "planner": prev.get("planner"),
             "note": f"Continuation of {key}: improvement only; the continued versions' evidence is reused, never re-run.",
             "continuation": {"of": key, "parent": parent, "selection": "manual" if parent else "merit",
@@ -2200,28 +2221,53 @@ def optimization_state(session: Session, content: Mapping[str, Any], evaluations
     """The recorded cycles with their evaluated outcome (restart safe: read from the campaign document and the
     evaluations only), the per-parent and campaign usage and the stagnation since the last AI round."""
     cycles = [dict(c) for c in ((content.get("optimization") or {}).get("cycles") or [])]
+    front = {r["version"] for r in pareto_front(ancestry(session, content, evaluations))} if cycles else set()
     for c in cycles:
         pm = run_merit(evaluations, c["parent"])
         merits = [run_merit(evaluations, v) for v in c.get("versions") or []]
         c["improved"] = (None if not c.get("versions") or pm is None or any(m is None for m in merits)
                          else any(bool(_dominates(m, pm)) for m in merits))  # fmt: skip
+        # v03.9.9 (H6): a variant that enters the lineage's Pareto front is research progress too (Evolution v2):
+        # a D2 failure never makes an eligible Pareto candidate count as stagnation
+        c["pareto"] = None if c["improved"] is None else sorted(v for v in c.get("versions") or [] if v in front)
+        c["progress"] = None if c["improved"] is None else bool(c["improved"] or c["pareto"])
     last_ai = max((str(r.get("at") or "") for r in content.get("ai") or [] if r.get("kind") == "improve"), default="")
     stagnation = 0
     for c in reversed(cycles):
-        if str(c.get("at") or "") <= last_ai or c["improved"] is None:
+        if str(c.get("at") or "") <= last_ai or c["progress"] is None:
             break
-        if c["improved"]:
+        if c["progress"]:
             break
         stagnation += 1
-    per_parent: dict[str, int] = {}
+    per_parent: dict[str, int] = {}  # v03.9.9 (H6): per actual parent version ("variants per parent")
     for c in cycles:
-        per_parent[c["space_root"]] = per_parent.get(c["space_root"], 0) + len(c.get("versions") or [])
+        per_parent[c["parent"]] = per_parent.get(c["parent"], 0) + len(c.get("versions") or [])
     used = sum(len(c.get("versions") or []) for c in cycles)
-    return {"cycles": cycles, "stagnation": stagnation, "per_space": per_parent, "used": used}
+    return {"cycles": cycles, "stagnation": stagnation, "per_parent": per_parent, "used": used}
+
+
+#: improvement_stop reasons after which no configured AI round can run any more (its reserve is released)
+AI_RESERVE_RELEASED: Final = ("generation_unavailable", "budget_exhausted", "technical_failures", "development_candidate",
+                              "duplicates", "stagnation")  # fmt: skip
+
+
+def ai_reserve(session: Session, key: str, content: Mapping[str, Any], evaluations: Mapping[str, Any]) -> int:
+    """v03.9.9 (H6): the versions kept for the configured AI improvement rounds still to run (rounds left x versions
+    per round, within the versions left). Python exploration never takes them; released only when no AI round can run
+    any more (``AI_RESERVE_RELEASED``)."""
+    limits = content["limits"]
+    rounds_left = max(int(limits["max_iterations"]) - _iterations_used(content), 0)
+    if rounds_left == 0 or not (content.get("generation") or {}).get("templates"):
+        return 0
+    stop = improvement_stop(session, key, content, evaluations)
+    if stop is not None and stop["reason"] in AI_RESERVE_RELEASED:
+        return 0
+    left_versions = int(limits["max_generated"]) - len(content.get("generated") or [])
+    return max(min(rounds_left * allocation(limits, content["mode"])["per_round"], left_versions), 0)
 
 
 def optimization_plan(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any],
-                      planned_jobs: int) -> dict[str, Any]:  # fmt: skip
+                      planned_jobs: int, key: str = "") -> dict[str, Any]:  # fmt: skip
     """The next exploration cycle (``{"parent", "space", "k", "points", "seed"}``) or why there is none
     (``{"none": reason}``): limits, stagnation, storage, no space left. Deterministic; reads only."""
     if not hybrid(content):
@@ -2231,30 +2277,40 @@ def optimization_plan(session: Session, content: Mapping[str, Any], evaluations:
     if state["stagnation"] >= OPTIMIZATION_STAGNATION:
         return {"none": f"{state['stagnation']} exploration cycles without improvement: structural (AI) improvement"}
     left_campaign = caps["max_optimization_variants"] - state["used"]
-    left_versions = int(content["limits"]["max_generated"]) - len(content.get("generated") or [])
+    reserve = ai_reserve(session, key, content, evaluations)  # v03.9.9 (H6): never the configured AI rounds' capacity
+    left_versions = int(content["limits"]["max_generated"]) - len(content.get("generated") or []) - reserve
     dev = content["development"]
     per_version = (1 + len(dev["stress_scenarios"])) * (2 if content["robustness"]["enabled"] else 1)
-    left_backtests = (int(content["limits"]["max_backtests"]) - planned_jobs) // per_version
+    left_backtests = (int(content["limits"]["max_backtests"]) - planned_jobs) // per_version - reserve
     room = min(left_campaign, left_versions, left_backtests)
     if room < 1:
         why = ("the campaign's optimization variants are used" if left_campaign < 1 else
-               "the campaign's version limit is reached" if left_versions < 1 else "the backtest limit is reached")
+               ("the versions left are reserved for the configured AI rounds" if reserve else
+                "the campaign's version limit is reached") if left_versions < 1 else
+               "the backtest limit is reached")  # fmt: skip
         return {"none": why}
     anc = ancestry(session, content, evaluations)
     best = elite(anc)
     front = {r["version"]: r["rank"] for r in pareto_front(anc)}
     tried_by_root: dict[str, list[dict[str, float]]] = {}
-    for c in state["cycles"]:
-        tried_by_root.setdefault(c["space_root"], []).extend(c.get("points") or [])
+    for c in state["cycles"]:  # tried = registered AND skipped points (a skipped point is never proposed again)
+        tried_by_root.setdefault(c["space_root"], []).extend(
+            [*(c.get("points") or []), *(s["point"] for s in c.get("skipped") or [] if s.get("point"))])
     rows = []
+    parents = {g["version"]: g for g in content.get("generated") or []}
     for v in evaluations:
         space = _space_of(content, v)
         m = run_merit(evaluations, v)
         if not space or not _parent_eligible(m) or not (m or {}).get("base_and_stress"):
             continue
-        root = next((g.get("optimization", {}).get("space_root") for g in content.get("generated") or []
-                     if g["version"] == v and g.get("optimization")), None) or v  # fmt: skip
-        if state["per_space"].get(root, 0) >= caps["optimization_variants_per_parent"]:
+        entry = parents.get(v) or {}
+        root = (entry.get("optimization") or {}).get("space_root") or v
+        if entry.get("origin") == OPTIMIZATION_ORIGIN:  # v03.9.9 (H6): a Python variant explores further only as the
+            # elite, a Pareto front member or a D2-improved child (Evolution v2: never an inferior variant)
+            pm = run_merit(evaluations, str(entry.get("parent")))
+            if not ((best and best["version"] == v) or v in front or _dominates(m, pm)):
+                continue
+        if state["per_parent"].get(v, 0) >= caps["optimization_variants_per_parent"]:
             continue
         rows.append((0 if best and best["version"] == v else 1, front.get(v, 10**6), *_merit_key(m, v), v, root, space))
     for row in sorted(rows):
@@ -2264,7 +2320,7 @@ def optimization_plan(session: Session, content: Mapping[str, Any], evaluations:
             parent_point = {str(p["path"]): float(_get_path(spec, str(p["path"]))) for p in space}
         except (KeyError, IndexError, TypeError, ValueError):
             continue
-        k = min(caps["optimization_variants_per_parent"] - state["per_space"].get(root, 0), room)
+        k = min(caps["optimization_variants_per_parent"] - state["per_parent"].get(v, 0), room)
         seed = hashlib.sha256(f"{content.get('name')}|{root}|{json.dumps(space, sort_keys=True)}".encode()).hexdigest()
         points = select_points(space, parent_point, tried_by_root.get(root, []), k, seed)
         if points:
@@ -2343,7 +2399,7 @@ def optimization_cycle(session: Session, key: str, content: dict[str, Any], plan
 
 
 def optimization_view(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any],
-                      planned_jobs: int) -> dict[str, Any]:
+                      planned_jobs: int, key: str = "") -> dict[str, Any]:
     """H6 contract: the mode, limits, cycles with progress and outcome, AI- versus Python-generated versions, the next
     plan or why there is none, and the recorded escalations."""
     state = optimization_state(session, content, evaluations)
@@ -2351,9 +2407,13 @@ def optimization_view(session: Session, content: Mapping[str, Any], evaluations:
     return {"mode": "hybrid" if hybrid(content) else "ai_only", "policy": OPTIMIZATION_POLICY,
             "limits": {**optimization_limits(content), "stagnation_cycles": OPTIMIZATION_STAGNATION},
             "used": state["used"], "stagnation": state["stagnation"], "cycles": state["cycles"],
+            "capacity": {"versions_left": int(content["limits"]["max_generated"]) - len(generated),
+                         "ai_reserve": ai_reserve(session, key, content, evaluations) if hybrid(content) else None,
+                         "backtests_left": int(content["limits"]["max_backtests"]) - planned_jobs,
+                         "optimization_left": optimization_limits(content)["max_optimization_variants"] - state["used"]},
             "versions": {"ai": sum(1 for g in generated if g.get("origin") != OPTIMIZATION_ORIGIN),
                          "python": sum(1 for g in generated if g.get("origin") == OPTIMIZATION_ORIGIN)},
-            "next": {k: v for k, v in optimization_plan(session, content, evaluations, planned_jobs).items()
+            "next": {k: v for k, v in optimization_plan(session, content, evaluations, planned_jobs, key).items()
                      if k in ("parent", "k", "points", "none")} if hybrid(content) else None,
             "escalations": list((content.get("optimization") or {}).get("escalations") or [])}  # fmt: skip
 
@@ -2735,7 +2795,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
     # exploration is possible (OPTIMIZATION_POLICY["escalation"]), within the existing AI limits below
     escalation: str | None = None
     if not pending and not over_time and not limit_hit and hybrid(content):
-        nxt = optimization_plan(session, content, evaluations, len(planned))
+        nxt = optimization_plan(session, content, evaluations, len(planned), key)
         if "parent" in nxt:
             made = optimization_cycle(session, key, content, nxt, actor, now)
             changed = True
@@ -2942,7 +3002,7 @@ def _retry(session: Session, content: dict[str, Any], p: Planned, now: datetime)
 def _more_work(
     session: Session, key: str, content: Mapping[str, Any], evaluations: Mapping[str, Any], planned_jobs: int = 0
 ) -> bool:
-    if hybrid(content) and "parent" in optimization_plan(session, content, evaluations, planned_jobs):
+    if hybrid(content) and "parent" in optimization_plan(session, content, evaluations, planned_jobs, key):
         return True  # v03.9.9 (H4): an exploration cycle is still possible (no AI needed)
     ok, _ = generation_status()
     limits = content["limits"]
@@ -3477,7 +3537,7 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
                        "ceiling_usd": CAMPAIGN_MAX_AI_USD, "next_call": next_call(session, key, content)},
             "lineage": lineage(content, evaluations, session),
             "evolution": evolution_view(session, content, evaluations),  # v03.9.7 (D1-D4)
-            "optimization": optimization_view(session, content, evaluations, len(planned)),  # v03.9.9 (H4)
+            "optimization": optimization_view(session, content, evaluations, len(planned), key),  # v03.9.9 (H4)
             "stop": (content.get("outcome") or {}).get("stop") if content["status"] in TERMINAL else (
                 improvement_stop(session, key, content, evaluations) if content.get("generation") else None),
             "continued_by": _open_continuation(session, key)}  # fmt: skip

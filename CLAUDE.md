@@ -914,6 +914,19 @@ code reads, add it to the schema too.
   (`content["optimization"]["escalations"]` records why). Variants get the full plan (base + every stress) and trial
   kind `optimization` (one N_sel unit each, every execution in N_raw). `summary()["optimization"]` = the H6 contract.
 
+### Hybrid research H6: integration (v03.9.9 / v03.10.0, development; not deployed)
+- Optimization progress = a D2-improving variant OR a variant that enters the lineage's Pareto front
+  (`optimization_state` `progress`); stagnation counts cycles without progress. The per-parent cap is per actual parent
+  version; a Python variant explores further only as the elite, a Pareto front member or a D2-improved child.
+  Skipped points (duplicates, mechanism changes) count as tried (never proposed again).
+- `ai_reserve`: Python exploration never takes the versions (and backtests) of the configured AI rounds still to run
+  (rounds left x per round), released only when `improvement_stop` says no AI round can run (`AI_RESERVE_RELEASED`).
+  A NEW hybrid campaign needs `hybrid_capacity` >= 1 (creation only).
+- Continuations take `hybrid` + the two optimization limits (route `CampaignContinuation`); a legacy version without a
+  parameter space escalates to AI (techi-generator/7) first; its specification and evidence are never changed.
+- Dashboard: research mode (AI only / Hybrid) in creation and continuation, exploration limits under Advanced, measured
+  provider usage (tokens, cache), Python exploration (cycles, progress, escalations), origin and parameter changes.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

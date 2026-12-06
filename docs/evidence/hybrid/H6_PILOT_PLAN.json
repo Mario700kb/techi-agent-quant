@@ -1,0 +1,66 @@
+{
+ "format": "techi-hybrid-pilot-plan/1",
+ "phase": "H6",
+ "date": "2026-12-07",
+ "status": "PREPARED, NOT STARTED: needs v03.10.0-rc1 in production and the operator's start from the dashboard",
+ "source": {
+  "campaign": "rc-0020 (completed; continues rc-0019)",
+  "parent": "SF-XAU-M15-MOM-001-C89-01 (ea620d19b630ce06968b36e5598681a423567b5c48f1ba8119cfdb7a7e989773)",
+  "parent_evidence": "development base + combined_stress complete; trades_min 377 (G5 parent sample 100 met); stress net 1100.32, base net 1340.31, normalized random-median excess 0.790, max drawdown 428.25, stress expectancy 0.134 R; status fail (development gates), parent-eligible",
+  "parameter_space": "none (legacy techi-generator/6 version): the first step is an AI improvement round with techi-generator/7, which may return a bounded parameter space",
+  "lineage_read_with_the_new_code": {
+   "elite": "C85-01 (stress net -145.02, excess 1.008): C89-01 does not replace it (excess 0.790 < 1.008)",
+   "pareto_front": ["C89-01 (rank 1)", "C89-02 (rank 2)", "C85-01 (rank 3)"],
+   "continued_versions": "C89-01 (manual parent), C85-01 (elite), C89-02 (Pareto front); 6 development runs reused, never re-run"
+  }
+ },
+ "dashboard": {
+  "where": "Strategy Research > rc-0020 > Continue Research",
+  "fields": {
+   "Starting parent": "SF-XAU-M15-MOM-001-C89-01",
+   "AI model": "claude-fable-5-2 (as rc-0019 / rc-0020)",
+   "Effort": "high",
+   "Research mode": "Hybrid (AI structure + Python parameter exploration)",
+   "Additional AI budget (USD)": 10,
+   "Maximum new versions": 16,
+   "Maximum improvement iterations": 2,
+   "Maximum new variants per improvement round": 2,
+   "retry on truncation": "off (the automatic compact recovery of v03.9.8 still applies)",
+   "Python exploration limits > Optimization variants per parent": 4,
+   "Python exploration limits > Maximum optimization variants (campaign)": 12
+  },
+  "derived_by_the_server": {
+   "max_backtests": "6 reused + 16 x 4 = 70 (a ceiling, not a target)",
+   "dataset": "development 1a6e3a55e5c10bfa (inherited); robustness de3dd4a1e426080f (inherited, enabled)",
+   "cost_profile": "cp-0001, gating base, stress combined_stress (inherited)",
+   "ai_reserve": "2 rounds x 2 versions = 4 versions kept for AI; Python room 16 - 4 = 12 (capped by 12)",
+   "max_duration_hours": "72 (inherited)"
+  },
+  "then": "Prepare (reauth) creates a DRAFT; the operator starts it"
+ },
+ "expected_flow": [
+  "tick 1: no continued version has a parameter space -> escalation 'no parameter space' -> AI improve request for C89-01 (techi-generator/7, effort high, prompt layout 2, 1-hour cache breakpoint because 2 rounds are possible)",
+  "the AI returns up to 2 structural versions, each with an optional parameter space; both are backtested (base + combined_stress)",
+  "an AI version with a space and >= 100 trades in every development run becomes a Python parent: up to 4 variants per parent per cycle (farthest-point sampling, same mechanism, strategy id <base>-O<fp6>), 12 in all",
+  "a variant that beats its parent (D2) or enters the lineage's Pareto front is progress; 2 cycles without progress -> the second AI round (4 versions stay reserved for it until then)",
+  "stop: versions, backtests, budget, stagnation or no eligible parent (outcome.stop)"
+ ],
+ "expected_resources": {
+  "ai_calls": "1-2 improve requests (+ at most 1 automatic compact recovery each)",
+  "ai_cost_usd": "expected 0.7-1.5 per request (rc-0020: 0.7428 for one Fable 5.2 high request); worst case reserved per request ~2.7 (48 000 output tokens x 40 USD/MTok + ~45 000 input tokens priced as a 1-hour cache write); expected total 1.5-3 USD, hard stop 10 USD",
+  "backtests": "expected 24-32 development runs (up to 16 new versions x base + combined_stress); robustness runs only for a development candidate; ceiling 70",
+  "worker_time": "about 5-8 minutes of backtest time at concurrency 1 (2 CPU sandbox), plus the AI latency",
+  "storage": "about 6-10 MB of evidence; storage_ok requires 2 GiB and 5 % free before every cycle (production: 32 GB free)",
+  "trial_accounting": "every new version one N_sel unit (AI versions variant, Python variants optimization); every execution in N_raw"
+ },
+ "acceptance": [
+  "the first AI request is an improve request with techi-generator/7 and the escalation reason names the missing parameter space",
+  "measured provider usage (input / output / thinking / cache written / cache read) is recorded and shown as measured, separate from estimates",
+  "at least one Python optimization cycle runs from an AI version with a space, with variants that share the parent's mechanism and never repeat a tried point",
+  "Python variants never take the 4 versions reserved for the second AI round while it can still run",
+  "C89-01, C85-01 and C89-02 keep their specifications and evidence (reused, never re-run); rc-0020 is unchanged",
+  "the campaign ends with a recorded stop reason; G1-G5, benchmark v1 (authoritative) and benchmark v2 (diagnostic) are unchanged; no N_sel/N_raw exemption"
+ ],
+ "references": "rc-0019 and rc-0020 are engineering and cost references only, not a controlled comparison",
+ "not_done": "no campaign was created or started; no paid call was made"
+}

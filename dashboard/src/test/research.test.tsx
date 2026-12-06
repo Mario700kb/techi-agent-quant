@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { mockApi, renderApp, scenarios } from "./render";
-import { selectedRoles } from "../pages/ResearchCampaigns";
+import { hybridCapacity, resolveGeneration, selectedRoles } from "../pages/ResearchCampaigns";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -688,4 +688,155 @@ it("v03.9.9 H3: a Pareto research candidate and the Pareto front are shown besid
   expect(screen.getByText(/Pareto front · 0 of 3 Pareto rounds used · research-parent eligibility only, never a qualification/)).toBeInTheDocument();
   expect(screen.getAllByText("1,100.32").length).toBeGreaterThan(0);
   expect(screen.getByText("0.134")).toBeInTheDocument();
+});
+
+it("v03.9.9 H6: a hybrid campaign shows its mode, measured AI usage, Python exploration and parameter changes", async () => {
+  const E = "a".repeat(64), T = "t".repeat(64), P1 = "p".repeat(64);
+  const run = { role: "gating", scenario: "base", job_state: "succeeded", error: null, evidence: "e".repeat(64), trades: 743, net: 724.93, g2_pass: false };
+  const campaign = {
+    key: "rc-0019", version: 9, name: "TECHI-XAU-RESEARCH-08", mode: "generate", status: "completed", strategies: [], roles: {},
+    generation: { model: "claude-fable-5-2", effort: "xhigh", templates: [T], hybrid: true },
+    development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: false, dataset: null },
+    limits: { max_generated: 12, max_iterations: 2, max_backtests: 48, max_duration_hours: 72, max_ai_usd: 20, initial_generated: 6, max_variants_per_round: 3 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null, events: [], experiment: "x-0010",
+    generated: [{ version: E, parent: null, hypothesis: null, cost_usd: 1 }, { version: P1, parent: E, hypothesis: null, cost_usd: 0, origin: "python_optimizer", optimization: { space_root: E, seed: "s", point: { "exits.stop_loss_atr": 3 }, changes: [{ path: "exits.stop_loss_atr", from: 2.5, to: 3 }] } }], iterations: [],
+    names: { [E]: { strategy_id: "SF-XAU-M15-MOM-001-C85-01", version: "1.0" }, [P1]: { strategy_id: "SF-XAU-M15-MOM-001-C85-01-O3FA9C2", version: "1.0" } },
+    progress: { planned: 16, by_state: { succeeded: 16 }, problems: [] },
+    evaluations: { [E]: { strategy_version: E, stages: { development: { status: "fail", cost_sensitivity: 1.2, reasons: [], runs: [run] } } } },
+    outcome: { result: "INCONCLUSIVE", candidates: [], rejected: [{ strategy_version: E, reasons: ["base: G2 fail"] }], incomplete: [] },
+    outcome_view: { result: "NO_QUALIFIED_CANDIDATE", recorded_result: "INCONCLUSIVE", evaluation: "complete", derived_at_read: true,
+      technical_failures: [{ scenario: "", code: "generation_failed", reason: "The paid AI generation call produced no usable proposal", detail: "cut off at 64000 tokens", kind: "technical", stage: "generation" }],
+      runs: 16, runs_with_evidence: 16, summary: "No qualified candidate after a complete evaluation (16 runs). AI improvement incomplete: 1 failed AI request(s) (3.1714 USD) produced no version; the backtests are unaffected.",
+      backtests: { runs: 16, with_evidence: 16, technical_failures: 0 }, ai_requests: { failed: 1, failed_cost_usd: 3.171432 } },
+    generation_summary: { requests: 4, failed: 0, recovered: 1, failed_cost_usd: 3.171432, status: "complete", improvement_rounds: 1, technical_attempts: 0,
+      cost_usd: 5.07, cached_requests: 1, tokens: { input_tokens: 61350, output_tokens: 6300, thinking_tokens: 4116, cache_creation_input_tokens: 26000, cache_read_input_tokens: 0 } },
+    lineage: [{ version: P1, parent: E, generation: 1, mechanism: "breakout_level|target", lineage: "parameter_variant", execution: "research_engine_only",
+      parent_merit: null, child_merit: null, improved: null, variation: "parameter_variant" }],
+    optimization: { mode: "hybrid", policy: {}, limits: { optimization_variants_per_parent: 4, max_optimization_variants: 16, stagnation_cycles: 2 },
+      used: 1, stagnation: 1, versions: { ai: 1, python: 1 }, next: { none: "2 exploration cycles without improvement: structural (AI) improvement" },
+      capacity: { versions_left: 9, ai_reserve: 2, backtests_left: 18, optimization_left: 15 },
+      cycles: [{ at: "2026-12-07T01:00:00Z", parent: E, space_root: E, seed: "s", requested: 4, points: [{ "exits.stop_loss_atr": 3 }], versions: [P1], skipped: [], improved: false, pareto: [P1], progress: true }],
+      escalations: [{ at: "2026-12-07T02:00:00Z", reason: "2 exploration cycles without improvement: structural (AI) improvement", request: "r9", parent: E }] },
+    recoverable: 0, recovered_by: null,
+    ai: [{ id: "r1", kind: "improve", template: T, source: E, candidates: 3, status: "failed", cost_usd: 3.171432, error: "the answer was cut off at 64000 tokens (stop_reason: max_tokens)", retry: { queued: true, request: "r2", mode: "compact" } },
+      { id: "r2", kind: "improve", template: T, source: E, candidates: 1, status: "done", cost_usd: 1.9, versions: [E], retry_of: "r1", effort: "high",
+        recovery: { format: "techi-generation-recovery/1", of: "r1", reason: "cut off", effort: ["xhigh", "high"], candidates: [3, 1], max_output_tokens: 64000 } }],
+    stop: { reason: "iteration_limit", detail: "2 of 2" }, continued_by: null,
+  };
+  mockApi(scenarios.loaded, {
+    ...research,
+    "research/campaigns": {
+      campaigns: [{ key: "rc-0019", version: 9, name: "TECHI-XAU-RESEARCH-08", mode: "generate", status: "completed", strategies: 8, outcome: "INCONCLUSIVE", evaluation: "complete", recovery_of: null, created_at: "2026-12-05T22:36:00Z" }],
+      preset: null, generation: { available: true, reason: "ok", models: [], templates: [] },
+      limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 25 },
+      trial_accounting: { n_raw: 375, n_sel: 71, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
+    },
+    "research/campaigns/rc-0019": campaign,
+  });
+  renderApp("/research");
+  fireEvent.click(await screen.findByRole("button", { name: "TECHI-XAU-RESEARCH-08" }));
+  expect(await screen.findByText(/16 of 16 runs with evidence · 0 backtest failures/)).toBeInTheDocument();
+  expect(screen.getByText(/4 · 0 failed · 1 recovered · failed calls cost 3.1714 USD · 1 improvement rounds · 0 technical attempts/)).toBeInTheDocument();
+  expect(screen.getByText(/compact retry · effort xhigh → high · versions 3 → 1/)).toBeInTheDocument();
+  expect(screen.getAllByText("Hybrid (AI structure + Python parameter exploration)").length).toBeGreaterThan(0);
+  expect(screen.getByText(/61,350 input · 6,300 output · 4,116 thinking · cache 26,000 written \/ 0 read · 5.0700 USD recorded/)).toBeInTheDocument();
+  expect(screen.getByText(/1 versions · 0 USD API cost · 1 of 16 optimization variants used/)).toBeInTheDocument();
+  expect(screen.getByText(/9 versions · 18 backtests · 2 versions reserved for the configured AI rounds/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText(/Python parameter exploration · 1 cycles · 1 Python \/ 1 AI versions/));
+  expect(screen.getByText("Pareto candidate")).toBeInTheDocument();
+  expect(screen.getByText(/AI asked: 2 exploration cycles without improvement/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText(/Improvement history · 1/));
+  expect(screen.getByText("stop_loss_atr 2.5 → 3")).toBeInTheDocument();
+});
+
+it("v03.9.9 H6: the hybrid generation body carries the mode and the server-default exploration limits", () => {
+  const defaults = { development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: false, dataset: null }, limits: { max_iterations: 2, max_duration_hours: 72, backtests_per_version: 2 }, problems: [] };
+  const templates = [{ template: "t".repeat(64), strategy_id: "SF-XAU-M15-MOM-001", timeframe: "M15", instrument: "XAUUSD", server: "ICMarketsSC-Demo", snapshot: "s".repeat(64) }];
+  const models = [{ id: "claude-opus-5-5", display_name: "Opus", input_per_mtok: 4, output_per_mtok: 20, default: true, effort_levels: ["low", "medium", "high", "xhigh"],
+    default_effort: "medium", max_output_tokens: 128000 }];
+  const limitsMax = { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 25 };
+  const choice = { name: "hybrid pilot", instrument: "XAUUSD", timeframe: "M15", model: "claude-opus-5-5", objective: "", max_generated: 12, max_ai_usd: 10,
+    effort: null, max_iterations: 2, max_backtests: null, max_duration_hours: null, evaluation: null, initial_generated: 4, max_variants_per_round: 2, hybrid: true };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const out = resolveGeneration(choice as any, defaults, templates, models as any, limitsMax);
+  expect(out.problems).toEqual([]);
+  expect(out.body?.generation?.hybrid).toBe(true);
+  expect(out.body?.limits).toMatchObject({ optimization_variants_per_parent: 4, max_optimization_variants: 16 });
+  expect(hybridCapacity(12, 4, 2, 2, 16)).toBe(4);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const tight = resolveGeneration({ ...choice, max_generated: 8 } as any, defaults, templates, models as any, limitsMax);
+  expect(tight.problems.some((x) => x.startsWith("a hybrid campaign needs"))).toBe(true);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const ai = resolveGeneration({ ...choice, hybrid: false } as any, defaults, templates, models as any, limitsMax);
+  expect(ai.body?.generation && "hybrid" in ai.body.generation).toBe(false);
+  expect(ai.body?.limits && "max_optimization_variants" in ai.body.limits).toBe(false);  // AI-only body unchanged
+});
+
+it("v03.9.9 H6: a hybrid continuation sends the mode and the exploration limits", async () => {
+  const P = "a".repeat(64), C = "c".repeat(64), T = "t".repeat(64);
+  const run = (net: number) => ({ role: "gating", scenario: "base", job_state: "succeeded", error: null, evidence: "e".repeat(64), trades: 300, net, g2_pass: false });
+  const merit = (stress: number, base: number) => ({ status: "fail", stress_net: stress, base_net: base, random_median_excess: 0.2, max_drawdown: 0.05, trades_min: 300 });
+  const campaign = {
+    key: "rc-0016", version: 9, name: "Techi-XAU-Research-06", mode: "generate", status: "completed", strategies: [], roles: {},
+    generation: { model: "claude-opus-5-5", effort: null, templates: [T] },
+    development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: true, dataset: "r".repeat(64) },
+    limits: { max_generated: 8, max_iterations: 2, max_backtests: 32, max_duration_hours: 72, max_ai_usd: 8, initial_generated: 7, max_variants_per_round: 1 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null, events: [], experiment: "x-0009",
+    generated: [{ version: P, parent: null, hypothesis: null, cost_usd: 1 }, { version: C, parent: P, hypothesis: "h-0002", cost_usd: 1 }], iterations: [],
+    names: { [P]: { strategy_id: "SF-XAU-M15-MOM-001-C68-06", version: "1.0" }, [C]: { strategy_id: "SF-XAU-M15-MOM-001-C69-01", version: "1.0" } },
+    progress: { planned: 16, by_state: { succeeded: 16 }, problems: [] },
+    evaluations: { [P]: { strategy_version: P, stages: { development: { status: "fail", cost_sensitivity: 2, reasons: ["base: G2 fail"], runs: [run(371.85)] } } },
+      [C]: { strategy_version: C, stages: { development: { status: "fail", cost_sensitivity: 0.5, reasons: ["base: G2 fail"], runs: [run(573.18)] } } } },
+    outcome: { result: "NO_QUALIFIED_CANDIDATE", candidates: [], rejected: [], incomplete: [] },
+    outcome_view: { result: "NO_QUALIFIED_CANDIDATE", recorded_result: "NO_QUALIFIED_CANDIDATE", evaluation: "complete", derived_at_read: false, technical_failures: [], runs: 16, runs_with_evidence: 16, summary: "s" },
+    recoverable: 0, recovered_by: null, ai: [],
+    allocation: { total: 8, initial: 7, reserved_for_improvement: 1, rounds: 2, per_round: 1 },
+    budget: { max_ai_usd: 8, spent_usd: 4.2521, remaining_usd: 3.7479, ceiling_usd: 8, next_call: { model: "claude-opus-5-5", effort: "medium", output_tokens: 24000, output_usd: 0.48, last_reserved_usd: 0.82 } },
+    lineage: [{ version: P, parent: null, generation: 0, mechanism: "a|two_sided|target", lineage: "new_mechanism", execution: "mql5_verified", parent_merit: null, child_merit: merit(-372.26, 371.85), improved: null },
+      { version: C, parent: P, generation: 1, mechanism: "b|long_only|target", lineage: "new_mechanism", execution: "mql5_verified", parent_merit: merit(-372.26, 371.85), child_merit: merit(272.36, 573.18), improved: true }],
+    stop: { reason: "version_limit", detail: "8 of 8 strategy versions generated" }, continued_by: null,
+  };
+  const { calls } = mockApi(scenarios.loaded, {
+    ...research,
+    "research/campaigns": {
+      campaigns: [{ key: "rc-0016", version: 9, name: "Techi-XAU-Research-06", mode: "generate", status: "completed", strategies: 8, outcome: "NO_QUALIFIED_CANDIDATE", evaluation: "complete", recovery_of: null, created_at: "2026-12-05T11:00:00Z" }],
+      preset: null, generation: { available: true, reason: "ok", models: [{ id: "claude-opus-5-5", display_name: "Claude Opus 5.5", input_per_mtok: 4, output_per_mtok: 20, default: true,
+        effort_levels: ["low", "medium", "high", "xhigh"], default_effort: "medium", max_output_tokens: 128000, output_tokens_by_effort: { low: 12000, medium: 24000, high: 48000, xhigh: 64000 } }], templates: [] },
+      limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 8 },
+      trial_accounting: { n_raw: 339, n_sel: 53, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
+    },
+    "research/campaigns/rc-0016": campaign,
+  });
+  renderApp("/research");
+  fireEvent.click(await screen.findByRole("button", { name: "Techi-XAU-Research-06" }));
+  expect(await screen.findByText(/7 initial · 1 reserved for improvement · 2 improvement rounds · 1 per round/)).toBeInTheDocument();
+  expect(screen.getByText(/remaining 3.7479 USD/)).toBeInTheDocument();
+  expect(screen.getByText(/24,000 output tokens · output alone 0.48 USD/)).toBeInTheDocument();
+  expect(screen.getByText(/8 of 8 strategy versions generated/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText(/Improvement history · 2/));
+  expect(screen.getByText("-372.26 → 272.36")).toBeInTheDocument(); // parent versus child under stress
+  fireEvent.click(screen.getAllByText("Continue Research")[0]!); // the expandable section's summary
+  const form = screen.getByLabelText("Starting parent").closest("div")!; // the continuation form only
+  fireEvent.change(within(form).getByLabelText("Starting parent"), { target: { value: C } });
+  fireEvent.change(within(form).getByLabelText("Effort"), { target: { value: "high" } });
+  fireEvent.change(within(form).getByLabelText("Research mode"), { target: { value: "hybrid" } });
+  expect(within(form).getByText(/Python exploration: 0 versions at most/)).toBeInTheDocument();  // 3 versions - 3 AI rounds x 1
+  expect(within(form).getByRole("button", { name: "Continue Research" })).toBeDisabled();
+  fireEvent.change(within(form).getByLabelText("Maximum new versions"), { target: { value: 8 } });
+  expect(within(form).getByText(/Python exploration: 5 versions at most/)).toBeInTheDocument();
+  fireEvent.click(within(form).getByRole("button", { name: "Continue Research" }));
+  const dialog = await waitFor(() => {
+    const found = screen.getAllByRole("dialog").find((d) => within(d).queryByLabelText("Password"));
+    if (!found) throw new Error("no reauth dialog yet");
+    return found;
+  });
+  fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "operator-password-1" } });
+  fireEvent.change(within(dialog).getByLabelText("Authenticator code"), { target: { value: "123456" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Prepare" }));
+  await waitFor(() => expect(calls.some((x) => x.method === "POST" && x.url === "/api/v1/research/campaigns/rc-0016/continuation")).toBe(true));
+  const body = calls.find((x) => x.url === "/api/v1/research/campaigns/rc-0016/continuation")!.body as Record<string, unknown>;
+  expect(body).toMatchObject({ parent: C, hybrid: true, max_generated: 8, optimization_variants_per_parent: 4, max_optimization_variants: 16 });
 });

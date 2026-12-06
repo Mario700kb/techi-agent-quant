@@ -22,6 +22,8 @@ export const MISSING_KEY_ALLOWED = new Set([
 export const SAME_IN_BOTH_ALLOWED = new Set([
   // A5: profile codes and technical terms kept as written
   "DEPLOYMENT_PARITY", "RESEARCH", "Latch", "Span",
+  // v03.9.9 (H6): provider token categories and technology names shown as the provider reports them
+  "AI", "Python", "input", "output", "thinking", "cache",
   "Ask", "Bid", "Buy", "Dashboard", "Drawdown", "Equity", "FIXTURE", "Fixtures", "Fusion", "Gateway", "Hash", "Info",
   "PostgreSQL", "Kill switch", "MT5", "N/A", "OK", "SL / TP pips", "Spread", "Stop loss", "Take profit", "Timeframe", "Vol", "ok",
   "risk_config.yaml · enforcement.enabled", "take profit", "stop loss", "kill switch", "Backtest", "Trailing stop",

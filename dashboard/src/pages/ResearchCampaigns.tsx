@@ -216,6 +216,16 @@ export interface GenerationChoice {
   evaluation: Pick<CampaignInput, "development" | "robustness"> | null; retry_on_truncation?: boolean;
   /** v03.9.6: null = derived (total - rounds, and the reserve split across the rounds) */
   initial_generated?: number | null; max_variants_per_round?: number | null;
+  /** v03.9.9 (H6): hybrid research (Python parameter exploration before AI); null limits = the server defaults */
+  hybrid?: boolean; optimization_variants_per_parent?: number | null; max_optimization_variants?: number | null;
+}
+
+/** v03.9.9 (H6): the server defaults and bounds of Python exploration (research.campaigns.OPTIMIZATION_DEFAULTS) */
+export const OPTIMIZATION_DEFAULTS = { per_parent: 4, per_parent_max: 6, campaign: 16, campaign_max: 24 };
+
+/** v03.9.9 (H6): the versions a hybrid campaign leaves for Python exploration (research.campaigns.hybrid_capacity). */
+export function hybridCapacity(total: number, initial: number, rounds: number, perRound: number, cap: number): number {
+  return Math.max(Math.min(total - initial - rounds * perRound, cap), 0);
 }
 
 /** v03.9.6: the version allocation the server enforces (the initial generation never uses the improvement reserve). */
@@ -257,21 +267,39 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
   if (alloc.initial < 1 || alloc.initial > choice.max_generated) problems.push(`initial strategies: 1..${choice.max_generated}`);
   if (rounds > 0 && alloc.reserved < 1) problems.push("improvement rounds need reserved capacity: maximum versions above the initial strategies");
   else if (rounds > alloc.reserved) problems.push(`${rounds} improvement rounds cannot all run: only ${alloc.reserved} version(s) are reserved for improvement (each round creates at least one); lower the rounds or raise the maximum versions`);
+  const optCap = choice.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign;
+  if (choice.hybrid && hybridCapacity(choice.max_generated, alloc.initial, rounds, alloc.perRound, optCap) < 1)
+    problems.push("a hybrid campaign needs at least one version for Python exploration beyond the initial strategies and the AI rounds; raise the maximum versions");
   const evaluation = choice.evaluation ?? (defaults ? { development: { ...defaults.development, dataset: defaults.development.dataset ?? "" }, robustness: defaults.robustness } : null);
   if (problems.length || !defaults || !evaluation) return { body: null, templates: matching, problems };
   const perVersion = defaults.limits.backtests_per_version;
   const body: CampaignInput = {
     name: choice.name.trim(), mode: "generate", strategies: [], roles: {},
     generation: { model: choice.model, effort: choice.effort, objective: choice.objective.trim() || null, templates: matching.map((x) => x.template),
-      ...(choice.retry_on_truncation ? { retry_on_truncation: true } : {}) },
+      ...(choice.retry_on_truncation ? { retry_on_truncation: true } : {}), ...(choice.hybrid ? { hybrid: true } : {}) },
     development: evaluation.development, robustness: evaluation.robustness,
     limits: { max_generated: choice.max_generated, initial_generated: alloc.initial, max_variants_per_round: alloc.perRound,
       max_iterations: choice.max_iterations ?? defaults.limits.max_iterations,
       max_backtests: choice.max_backtests ?? Math.min(limitsMax.max_backtests, choice.max_generated * perVersion),
-      max_duration_hours: choice.max_duration_hours ?? defaults.limits.max_duration_hours, max_ai_usd: choice.max_ai_usd },
+      max_duration_hours: choice.max_duration_hours ?? defaults.limits.max_duration_hours, max_ai_usd: choice.max_ai_usd,
+      ...(choice.hybrid ? { optimization_variants_per_parent: choice.optimization_variants_per_parent ?? OPTIMIZATION_DEFAULTS.per_parent,
+        max_optimization_variants: optCap } : {}) },
     exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null,
   };
   return { body, templates: matching, problems };
+}
+
+/** v03.9.9 (H6): the two Python exploration limits (advanced; server-validated, never extra capacity). */
+function OptimizationFields({ perParent, perCampaign, onChange }: { perParent: number; perCampaign: number;
+  onChange: (perParent: number, perCampaign: number) => void }) {
+  return (
+    <>
+      <label><T>Optimization variants per parent</T><input type="number" min={1} max={OPTIMIZATION_DEFAULTS.per_parent_max} className={FIELD} value={perParent}
+        onChange={(e) => onChange(Number(e.target.value), perCampaign)} /></label>
+      <label><T>Maximum optimization variants (campaign)</T><input type="number" min={1} max={OPTIMIZATION_DEFAULTS.campaign_max} className={FIELD} value={perCampaign}
+        onChange={(e) => onChange(perParent, Number(e.target.value))} /></label>
+    </>
+  );
 }
 
 function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
@@ -325,6 +353,12 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
             {models.map((m) => <option key={m.id} value={m.id}>{`${m.display_name} · ${m.input_per_mtok} / ${m.output_per_mtok} USD ${t("per million tokens")}`}</option>)}
           </select>
         </label>
+        <label className="text-xs text-ink-3"><T>Research mode</T>
+          <select className={FIELD} value={choice.hybrid ? "hybrid" : "ai"} onChange={(e) => set({ hybrid: e.target.value === "hybrid" })}>
+            <option value="ai">{t("AI only")}</option>
+            <option value="hybrid">{t("Hybrid (AI structure + Python parameter exploration)")}</option>
+          </select>
+        </label>
         <label className="text-xs text-ink-3 md:col-span-2"><T>Research objective</T>
           <textarea className={FIELD} rows={2} value={choice.objective} onChange={(e) => set({ objective: e.target.value })} />
         </label>
@@ -355,6 +389,7 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
             [t("Effort"), choice.effort ?? `${t("model default")} (${model?.default_effort ?? DASH})`],
             [t("Limits"), `${b.limits.max_generated} ${t("versions")} · ${b.limits.max_iterations} ${t("improvement rounds")} · ${b.limits.max_backtests} ${t("backtests")} · ${b.limits.max_duration_hours} h · ${b.limits.max_ai_usd} USD`],
             [t("Allocation"), `${b.limits.initial_generated ?? b.limits.max_generated} ${t("initial")} · ${b.limits.max_generated - (b.limits.initial_generated ?? b.limits.max_generated)} ${t("reserved for improvement")} · ${b.limits.max_variants_per_round ?? 10} ${t("per round")}`],
+            ...(choice.hybrid ? [[t("Python exploration"), `${hybridCapacity(b.limits.max_generated, b.limits.initial_generated ?? 0, b.limits.max_iterations, b.limits.max_variants_per_round ?? 10, b.limits.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign)} ${t("versions at most")} · ${b.limits.optimization_variants_per_parent} ${t("per parent")} · ${t("no API cost; AI only when exploration cannot continue")}`] as [string, string]] : []),
             [t("Output limit per call"), `${limit.toLocaleString("en-US")} ${t("tokens (thinking included)")}`],
             [t("Cost preview"), pv ? `${t("Worst case per call")}: ${formatNumber(pv.cost.first_call_worst_case_usd, 4)} USD · ${t("at most {n} calls", { n: String(calls) })} · ${t("hard budget")}: ${b.limits.max_ai_usd} USD` : (pvError ?? t("calculating…"))],
           ]} />
@@ -379,6 +414,9 @@ function GenerationForm({ choice, setChoice, view, inputs, resolved }: {
           <label><T>Maximum new variants per improvement round</T><input type="number" min={1} max={10} className={FIELD} value={b?.limits.max_variants_per_round ?? choice.max_variants_per_round ?? 1} onChange={(e) => set({ max_variants_per_round: Number(e.target.value) })} /></label>
           <label><T>Maximum backtests</T><input type="number" min={1} max={view.limits_max.max_backtests} className={FIELD} value={b?.limits.max_backtests ?? choice.max_backtests ?? 1} onChange={(e) => set({ max_backtests: Number(e.target.value) })} /></label>
           <label><T>Maximum duration (hours)</T><input type="number" min={1} max={view.limits_max.max_duration_hours} className={FIELD} value={b?.limits.max_duration_hours ?? choice.max_duration_hours ?? 72} onChange={(e) => set({ max_duration_hours: Number(e.target.value) })} /></label>
+          {choice.hybrid && <OptimizationFields perParent={choice.optimization_variants_per_parent ?? OPTIMIZATION_DEFAULTS.per_parent}
+            perCampaign={choice.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign}
+            onChange={(perParent, perCampaign) => set({ optimization_variants_per_parent: perParent, max_optimization_variants: perCampaign })} />}
           {b && <EvaluationInputs value={choice.evaluation ?? { development: b.development, robustness: b.robustness }} onChange={(v) => set({ evaluation: v })} inputs={inputs} />}
         </div>
       </details>
@@ -449,10 +487,14 @@ function ContinueResearch({ c, ask, name }: { c: CampaignSummary; ask: Ask; name
   const floor = model ? (limit * model.output_per_mtok) / 1_000_000 : null;
   const cap = roundCapacity(f.max_iterations, f.max_generated, f.max_variants_per_round);
   const tooManyRounds = f.max_iterations > f.max_generated;
+  const pythonRoom = f.hybrid ? hybridCapacity(f.max_generated, 0, f.max_iterations, f.max_variants_per_round, f.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign) : null;
   const go = () => ask({
     title: t("Continue Research"),
     detail: `${t("A linked draft campaign continues")} ${c.key} (${f.parent ? name(f.parent) : t("parents chosen by merit")}); ${t("the earlier campaign is never changed and its evidence is reused, never re-run. Nothing runs until you start it.")}`,
-    confirmLabel: t("Prepare"), run: (reauth) => researchApi.campaignContinuation(c.key, f, reauth),
+    confirmLabel: t("Prepare"), run: (reauth) => researchApi.campaignContinuation(c.key, f.hybrid ? {
+      ...f, optimization_variants_per_parent: f.optimization_variants_per_parent ?? OPTIMIZATION_DEFAULTS.per_parent,
+      max_optimization_variants: f.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign }
+      : (({ hybrid: _h, optimization_variants_per_parent: _p, max_optimization_variants: _m, ...rest }) => rest)(f), reauth),
   });
   return (
     <div className="grid gap-3 text-xs text-ink-3 md:grid-cols-2">
@@ -473,6 +515,12 @@ function ContinueResearch({ c, ask, name }: { c: CampaignSummary; ask: Ask; name
           {(model?.effort_levels ?? []).map((x) => <option key={x} value={x}>{x}</option>)}
         </select>
       </label>
+      <label><T>Research mode</T>
+        <select className={FIELD} value={f.hybrid ? "hybrid" : "ai"} onChange={(e) => set({ hybrid: e.target.value === "hybrid" })}>
+          <option value="ai">{t("AI only")}</option>
+          <option value="hybrid">{t("Hybrid (AI structure + Python parameter exploration)")}</option>
+        </select>
+      </label>
       <label><T>Additional AI budget (USD)</T><input type="number" min={0.5} max={ceiling} step="0.5" className={FIELD} value={f.max_ai_usd} onChange={(e) => set({ max_ai_usd: Number(e.target.value) })} /></label>
       <label><T>Maximum new versions</T><input type="number" min={1} max={20} className={FIELD} value={f.max_generated} onChange={(e) => set({ max_generated: Number(e.target.value) })} /></label>
       <label><T>Maximum improvement iterations</T><input type="number" min={1} max={5} className={FIELD} value={f.max_iterations} onChange={(e) => set({ max_iterations: Number(e.target.value) })} /></label>
@@ -480,11 +528,21 @@ function ContinueResearch({ c, ask, name }: { c: CampaignSummary; ask: Ask; name
       <label className="flex items-center gap-2"><input type="checkbox" checked={f.retry_on_truncation} onChange={(e) => set({ retry_on_truncation: e.target.checked })} />
         <T>One retry with twice the output limit if an answer is cut off (within the budget)</T></label>
       <p className="md:col-span-2">{`${t("Effective improvement rounds")}: ${cap.guaranteed} ${t("guaranteed")} · ${t("at most")} ${cap.possible} ${t("possible")} (${t("configured")} ${f.max_iterations})`}</p>
+      {f.hybrid && (
+        <details className="md:col-span-2 rounded border border-line p-2"><summary className="cursor-pointer"><T>Python exploration limits</T></summary>
+          <div className="mt-2 grid gap-3 md:grid-cols-2">
+            <OptimizationFields perParent={f.optimization_variants_per_parent ?? OPTIMIZATION_DEFAULTS.per_parent} perCampaign={f.max_optimization_variants ?? OPTIMIZATION_DEFAULTS.campaign}
+              onChange={(perParent, perCampaign) => set({ optimization_variants_per_parent: perParent, max_optimization_variants: perCampaign })} />
+          </div>
+          <p className="mt-1">{`${t("Python exploration")}: ${pythonRoom} ${t("versions at most")} · ${t("versions without a parameter space are first improved by AI (techi-generator/7)")}`}</p>
+        </details>
+      )}
+      {pythonRoom === 0 && <div className="md:col-span-2"><Notice tone="warn" title={t("No room for Python exploration")}>{t("Raise the maximum new versions above the AI rounds' versions.")}</Notice></div>}
       {tooManyRounds && <div className="md:col-span-2"><Notice tone="warn" title={t("Rounds exceed the version reserve")}>{t("Each round creates at least one version: lower the improvement rounds to at most the maximum new versions.")}</Notice></div>}
       <p className="md:col-span-2">{`${t("Output limit per call")}: ${limit.toLocaleString("en-US")} ${t("tokens (thinking included)")}`
         + (floor != null ? ` · ${t("output alone")} ${formatNumber(floor, 2)} USD` : "")
         + ` · ${t("server ceiling")} ${formatNumber(ceiling, 2)} USD`}</p>
-      <div className="md:col-span-2"><Button tone="primary" onClick={go} disabled={!f.model || f.max_ai_usd <= 0 || f.max_ai_usd > ceiling || tooManyRounds}><T>Continue Research</T></Button></div>
+      <div className="md:col-span-2"><Button tone="primary" onClick={go} disabled={!f.model || f.max_ai_usd <= 0 || f.max_ai_usd > ceiling || tooManyRounds || pythonRoom === 0}><T>Continue Research</T></Button></div>
     </div>
   );
 }
@@ -521,12 +579,17 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
         : (c.progress.by_state.queued || c.progress.by_state.leased) ? t("backtesting") : t("evaluating");
       const technical = view?.technical_failures ?? [];
       const evo = c.evolution;
+      const opt = c.optimization;
+      const gs = c.generation_summary;
+      const tok = (n: number | null | undefined) => (n == null ? DASH : n.toLocaleString("en-US"));
+      const genOf = (v: string) => c.generated.find((g) => g.version === v);
       const runsV2 = Object.values(c.evaluations).flatMap((e) => (e.stages.development?.runs ?? [])
         .filter((r) => r.benchmark_v2).map((r) => ({ version: e.strategy_version, run: r })));
       return (
         <div className="space-y-3 rounded border border-line p-3">
           <KeyValue items={[
             [t("Campaign"), `${c.key} · ${c.name}`], [t("Status"), t(c.status)],
+            ...(c.generation ? [[t("Research mode"), c.generation.hybrid ? t("Hybrid (AI structure + Python parameter exploration)") : t("AI only")] as [string, string]] : []),
             [t("Current stage"), stage],
             [t("AI spending"), `${formatNumber(spent, 4)} / ${formatNumber(c.limits.max_ai_usd, 2)} USD`
               + (c.budget ? ` · ${t("remaining")} ${formatNumber(c.budget.remaining_usd, 4)} USD` : "")],
@@ -550,6 +613,9 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
             [t("Progress"), Object.entries(c.progress.by_state).map(([k, v]) => `${t(k)} ${v}`).join(" · ") || DASH],
             [t("Outcome"), view ? `${t(view.result)} · ${t(EVALUATION_LABEL[view.evaluation] ?? view.evaluation)}` : t("not finished")],
             ...(view?.backtests ? [[t("Backtest evidence"), `${view.backtests.with_evidence} ${t("of")} ${view.backtests.runs} ${t("runs with evidence")} · ${view.backtests.technical_failures} ${t("backtest failures")}`] as [string, string]] : []),
+            ...(gs?.tokens && gs.requests > 0 ? [[t("AI usage (measured, provider-reported)"), `${tok(gs.tokens.input_tokens)} ${t("input")} · ${tok(gs.tokens.output_tokens)} ${t("output")} · ${tok(gs.tokens.thinking_tokens)} ${t("thinking")} · ${t("cache")} ${tok(gs.tokens.cache_creation_input_tokens)} ${t("written")} / ${tok(gs.tokens.cache_read_input_tokens)} ${t("read")} · ${formatNumber(gs.cost_usd ?? 0, 4)} USD ${t("recorded")}`] as [string, string]] : []),
+            ...(opt && opt.mode === "hybrid" ? [[t("Python optimization"), `${opt.versions.python} ${t("versions")} · 0 USD ${t("API cost")} · ${opt.used} ${t("of")} ${opt.limits.max_optimization_variants} ${t("optimization variants used")}`] as [string, string]] : []),
+            ...(opt?.capacity ? [[t("Remaining capacity"), `${opt.capacity.versions_left} ${t("versions")} · ${opt.capacity.backtests_left} ${t("backtests")}` + (opt.capacity.ai_reserve != null ? ` · ${opt.capacity.ai_reserve} ${t("versions reserved for the configured AI rounds")}` : "")] as [string, string]] : []),
             ...(c.generation_summary && c.generation_summary.requests > 0 ? [[t("AI requests"), `${c.generation_summary.requests} · ${c.generation_summary.failed} ${t("failed")} · ${c.generation_summary.recovered} ${t("recovered")}`
               + ` · ${t("failed calls cost")} ${formatNumber(c.generation_summary.failed_cost_usd, 4)} USD · ${c.generation_summary.improvement_rounds} ${t("improvement rounds")} · ${c.generation_summary.technical_attempts} ${t("technical attempts")}`] as [string, string]] : []),
             ...(c.recovery ? [[t("Recovery of"), `${c.recovery.of} · ${t("attempt")} ${c.recovery.attempt} · ${c.recovery.failed.length} ${t("failed jobs")}`] as [string, string]] : []),
@@ -569,6 +635,9 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
               { key: "versions", header: "New versions", align: "right", cell: (r) => (r.versions ?? []).length },
               { key: "refused", header: "Refused proposals", align: "right", cell: (r) => r.refused_candidates ?? 0 },
               { key: "cost", header: "Cost (USD)", align: "right", cell: (r) => formatNumber(r.cost_usd ?? 0, 4) },
+              { key: "tokens", header: "Tokens in / out / thinking", align: "right", cell: (r) => (r.usage ? `${tok(r.usage.input_tokens)} / ${tok(r.usage.output_tokens)} / ${tok(r.usage.thinking_tokens)}` : DASH) },
+              { key: "cache", header: "Cache written / read", align: "right", cell: (r) => (r.usage ? `${tok(r.usage.cache_creation_input_tokens)} / ${tok(r.usage.cache_read_input_tokens)}${r.usage.prompt_cache ? "" : ` (${t("no cache")})`}` : DASH) },
+              { key: "context", header: "Context (lessons, bytes)", align: "right", cell: (r) => (r.context ? `${r.context.lessons[0]} → ${r.context.lessons[1]} · ${tok(r.context.lesson_bytes[0])} → ${tok(r.context.lesson_bytes[1])}` : DASH) },
               { key: "recovery", header: "Recovery", wrap: true, cell: (r) => (r.recovery ? `${t("compact retry")} · ${t("effort")} ${r.recovery.effort[0]} → ${r.recovery.effort[1]} · ${t("versions")} ${r.recovery.candidates[0]} → ${r.recovery.candidates[1]}`
                 : r.retry?.queued ? t("retry queued") : r.retry?.reason ? st(r.retry.reason) : DASH) },
               { key: "error", header: "Reason", wrap: true, cell: (r) => (r.error ? st(r.error) : DASH) },
@@ -578,6 +647,8 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
             <TechDetails summary={`${t("Improvement history")} · ${(c.lineage ?? []).length} · ${new Set((c.lineage ?? []).map((x) => x.mechanism)).size} ${t("mechanisms")}`}>
               <DataTable rows={c.lineage ?? []} rowKey={(x) => x.version} dense columns={[
                 { key: "gen", header: "Generation", align: "right", cell: (x) => x.generation },
+                { key: "origin", header: "Origin", cell: (x) => t(genOf(x.version)?.origin === "python_optimizer" ? "Python" : "AI") },
+                { key: "changes", header: "Parameter changes", wrap: true, cell: (x) => { const ch = genOf(x.version)?.optimization?.changes; return ch?.length ? ch.map((d) => `${d.path.replace(/^exits\./, "")} ${d.from} → ${d.to}`).join(", ") : DASH; } },
                 { key: "child", header: "Version", cell: (x) => name(x.version) },
                 { key: "parent", header: "Parent", cell: (x) => (x.parent ? name(x.parent) : DASH) },
                 { key: "base", header: "Base net (parent → child)", align: "right", cell: (x) => `${formatNumber(x.parent_merit?.base_net ?? null, 2)} → ${formatNumber(x.child_merit?.base_net ?? null, 2)}` },
@@ -627,6 +698,31 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
                 { key: "br", header: "v2 with bracket p95", align: "right", cell: (x) => formatNumber(x.run.benchmark_v2?.bracketed?.p95 ?? null, 0) },
                 { key: "above", header: "Above v2 p95 (diagnostic)", cell: (x) => { const a = x.run.benchmark_v2?.risk_matched?.strategy_above_p95; return a == null ? DASH : t(a ? "yes" : "no"); } },
               ]} />
+            </TechDetails>
+          )}
+          {opt && opt.mode === "hybrid" && (
+            <TechDetails summary={`${t("Python parameter exploration")} · ${opt.cycles.length} ${t("cycles")} · ${opt.versions.python} ${t("Python")} / ${opt.versions.ai} ${t("AI")} ${t("versions")}`}>
+              <KeyValue items={[
+                [t("Limits"), `${opt.limits.optimization_variants_per_parent} ${t("per parent")} · ${opt.limits.max_optimization_variants} ${t("per campaign")} · ${t("AI after")} ${opt.limits.stagnation_cycles} ${t("cycles without progress")}`],
+                [t("Cycles without progress"), `${opt.stagnation} / ${opt.limits.stagnation_cycles}`],
+                [t("Next exploration"), opt.next?.parent ? `${name(opt.next.parent)} · ${opt.next.k} ${t("variants")}` : (opt.next?.none ?? DASH)],
+              ]} />
+              {opt.cycles.length > 0 && (
+                <DataTable rows={opt.cycles} rowKey={(x) => `${x.at}-${x.parent}`} dense columns={[
+                  { key: "at", header: "Time", cell: (x) => x.at.slice(0, 16) },
+                  { key: "parent", header: "Parent", cell: (x) => name(x.parent) },
+                  { key: "variants", header: "Variants", align: "right", cell: (x) => `${x.versions.length} / ${x.requested ?? x.points.length}` },
+                  { key: "skipped", header: "Skipped", align: "right", cell: (x) => (x.skipped ?? []).length },
+                  { key: "progress", header: "Progress", cell: (x) => (x.progress == null ? t("evaluating")
+                    : x.improved ? t("improved (D2)") : (x.pareto ?? []).length ? t("Pareto candidate") : t("no progress")) },
+                ]} />
+              )}
+              {opt.escalations.length > 0 && (
+                <ul className="mt-2 space-y-1 text-xs">
+                  {opt.escalations.map((e) => <li key={e.request}>{e.at.slice(0, 16)} · {t("AI asked")}: {e.reason} ({name(e.parent)})</li>)}
+                </ul>
+              )}
+              <p className="mt-1 text-xs text-ink-3">{t("Python variants are research versions like any other: base and combined stress, counted in N_sel and N_raw; research-parent eligibility is never a qualification.")}</p>
             </TechDetails>
           )}
           {["completed", "stopped_limit"].includes(c.status) && !c.continued_by && c.generation && (

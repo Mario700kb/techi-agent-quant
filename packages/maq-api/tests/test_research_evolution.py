@@ -949,9 +949,9 @@ def test_h4_the_generator_7_contract_validates_bounded_parameter_spaces() -> Non
 
 def _content20(**limits: Any) -> dict[str, Any]:
     content = _rc0020()
-    content.update(name="hybrid fixture", generation={"hybrid": True, "templates": ["t"], "model": MODEL},
+    content.update(name="hybrid fixture", mode="existing", generation={"hybrid": True, "templates": ["t"], "model": MODEL},
                    development={"stress_scenarios": ["combined_stress"]}, robustness={"enabled": False},
-                   limits={"max_generated": 20, "max_backtests": 300, "max_iterations": 2, "max_ai_usd": 20.0, **limits})  # fmt: skip
+                   limits={"max_generated": 20, "max_backtests": 300, "max_iterations": 0, "max_ai_usd": 20.0, **limits})  # fmt: skip
     for g in content["generated"]:
         g["parameter_space"] = {"format": cands.PARAMETER_SPACE_FORMAT, "parameters": SPACE_8901}
     content["strategies"] = [P85]
@@ -1029,7 +1029,7 @@ def test_h4_a_hybrid_campaign_explores_in_python_counts_every_variant_and_escala
                                 max_optimization_variants=6))  # fmt: skip
     model = _Seq(answer(_hybrid_proposal(1), _hybrid_proposal(12)), answer(_variant(20)))
     lab = {"store": w["store"], "ev": w["ev"]}
-    for _ in range(40):
+    for _ in range(90):
         _tick(w, key)
         _ai_once(w, key, model)
         _work(w["client"], lab, authorization="authorized_dev")
@@ -1042,17 +1042,20 @@ def test_h4_a_hybrid_campaign_explores_in_python_counts_every_variant_and_escala
     ai = [g for g in gen if g.get("origin") != campaigns.OPTIMIZATION_ORIGIN]
     assert ai and all(g.get("parameter_space") for g in ai[:2])  # the AI declared spaces (techi-generator/7)
     assert 1 <= len(python) <= 6 and all(g["optimization"]["changes"] for g in python)
-    per_root: dict[str, int] = {}
+    per_parent: dict[str, int] = {}
     for g in python:
-        per_root[g["optimization"]["space_root"]] = per_root.get(g["optimization"]["space_root"], 0) + 1
+        per_parent[g["parent"]] = per_parent.get(g["parent"], 0) + 1
         assert g["mechanism"]["signature"] == next(x for x in gen if x["version"] == g["parent"])["mechanism"]["signature"]
-    assert max(per_root.values()) <= 3  # optimization_variants_per_parent
+    assert max(per_parent.values()) <= 3  # optimization_variants_per_parent (per actual parent version)
     for g in python:  # every variant: base AND combined stress, with evidence
         runs = state["outcome"]["evaluations"][g["version"]]["stages"]["development"]["runs"]
         assert {r["role"] for r in runs} == {"gating", "stress"} and all(r["evidence"] for r in runs)
     assert model.calls == 2  # one generation; then AI only after Python exploration could not continue
     [esc] = state["optimization"]["escalations"]
     assert esc["reason"] and esc["request"] == next(r["id"] for r in state["ai"] if r["kind"] == "improve")
+    tried = [(c["space_root"], json.dumps(pt, sort_keys=True)) for c in state["optimization"]["cycles"]
+             for pt in [*c["points"], *(x["point"] for x in c.get("skipped") or [])]]  # fmt: skip
+    assert len(tried) == len(set(tried))  # no point is ever proposed twice (registered or skipped)
     with _db(w["client"]).session() as db:
         after = campaigns.trial_view(db)
         trials = cv.get_version(db, exps.KIND, state["experiment"],
@@ -1098,3 +1101,105 @@ def test_h4_paused_or_cancelled_campaigns_never_explore_and_ai_only_campaigns_ar
     assert "optimization" not in _state(w, plain)  # an AI-only campaign: no exploration state at all
     with _db(w["client"]).session() as db:
         assert campaigns.summary(db, plain, w["store"].index())["optimization"]["mode"] == "ai_only"
+
+
+# ---------------------------------------------------------------------------- v03.9.9 H6 integration checks
+def test_h6_a_pareto_variant_is_progress_and_may_explore_but_an_inferior_variant_never(rc0020: None,
+                                                                                      monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    monkeypatch.setattr(campaigns, "storage_ok", lambda: (True, "ok"))
+    content = _content20(optimization_variants_per_parent=1)
+    space = {"format": cands.PARAMETER_SPACE_FORMAT, "parameters": SPACE_8901}
+    content["generated"] = [{"version": P85, "parent": None, "parameter_space": space},
+                            {"version": P8901, "parent": P85, "origin": campaigns.OPTIMIZATION_ORIGIN, "parameter_space": space,
+                             "optimization": {"space_root": P85}},
+                            {"version": PDOM, "parent": P85, "origin": campaigns.OPTIMIZATION_ORIGIN, "parameter_space": space,
+                             "optimization": {"space_root": P85}}]  # fmt: skip
+    evals = {P85: RC0020[P85], P8901: RC0020[P8901],
+             PDOM: _eval20((300, 900.0, 404.0, 1801.0, 470.0, 0.12), (300, 700.0, 175.0, 1346.0, 450.0, 0.10))}  # fmt: skip
+    content["optimization"] = {"cycles": [{"at": "2026-12-07T01:00:00Z", "parent": P85, "space_root": P85, "seed": "s",
+                                           "points": [], "versions": [P8901, PDOM]}]}  # fmt: skip
+    state = campaigns.optimization_state(None, content, evals)  # type: ignore[arg-type]
+    cycle = state["cycles"][0]
+    assert cycle["improved"] is False and cycle["pareto"] == [P8901] and cycle["progress"] is True
+    assert state["stagnation"] == 0  # a D2 failure that enters the Pareto front is not stagnation
+    plan = campaigns.optimization_plan(None, content, evals, 6)  # type: ignore[arg-type]
+    assert plan["parent"] == P8901  # the elite's per-parent cap (1) is used: the Pareto variant explores next
+    content["optimization"]["cycles"].append({"at": "2026-12-07T02:00:00Z", "parent": P8901, "space_root": P85,
+                                              "seed": "s", "points": [], "versions": ["e" * 64]})  # fmt: skip
+    assert "parent" not in campaigns.optimization_plan(None, content, evals, 8)  # type: ignore[arg-type]  # never PDOM
+
+
+def test_h6_python_exploration_never_takes_the_configured_ai_rounds_capacity(rc0020: None,
+                                                                            monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    monkeypatch.setattr(campaigns, "storage_ok", lambda: (True, "ok"))
+    monkeypatch.setattr(campaigns, "generation_status", lambda: (True, "ok"))
+    content = _content20(max_generated=8, max_iterations=2, max_variants_per_round=2)
+    content["generated"].insert(0, {"version": P85, "parent": None,
+                                    "parameter_space": {"format": cands.PARAMETER_SPACE_FORMAT, "parameters": SPACE_8901}})
+    content["iterations"] = []
+    content["ai"] = []
+    monkeypatch.setattr(campaigns, "improvement_stop", lambda *a, **k: None)
+    assert campaigns.ai_reserve(None, "rc-x", content, RC0020) == 4  # type: ignore[arg-type]  # 2 rounds x 2 versions
+    assert campaigns.optimization_plan(None, content, RC0020, 6)["k"] == 1  # type: ignore[arg-type]  # 8 - 3 - 4
+    monkeypatch.setattr(campaigns, "improvement_stop", lambda *a, **k: {"reason": "budget_exhausted", "detail": "x"})
+    assert campaigns.ai_reserve(None, "rc-x", content, RC0020) == 0  # type: ignore[arg-type]  # released
+    assert campaigns.optimization_plan(None, content, RC0020, 6)["k"] == 4  # type: ignore[arg-type]
+    assert campaigns.hybrid_capacity({"max_generated": 6, "initial_generated": 2, "max_iterations": 2,
+                                      "max_variants_per_round": 2}, "generate") == 0  # fmt: skip
+
+
+def test_h6_a_new_hybrid_campaign_without_room_for_exploration_is_refused(world: dict[str, Any]) -> None:
+    from .test_research_factory_integration import _body, _limits
+
+    w = world
+    with _db(w["client"]).session() as db, pytest.raises(cv.VersionError, match="hybrid campaign needs"):
+        campaigns.create(db, w["actor"], _body(w, generation={"model": MODEL, "templates": [w["m15"]], "hybrid": True},
+                                               limits=_limits(max_generated=4, initial_generated=2, max_iterations=2,
+                                                              max_variants_per_round=1)))  # fmt: skip
+
+
+def test_h6_a_legacy_version_enters_a_hybrid_continuation_through_ai_then_python(world: dict[str, Any],
+                                                                                monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    from .test_research_campaigns import _work
+
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)
+    monkeypatch.setattr(campaigns, "storage_ok", lambda: (True, "ok"))
+    w = world
+    first = _finished_generation(w)  # AI-only (techi-generator/6): no parameter space anywhere
+    with _db(w["client"]).session() as db:
+        _, prev = campaigns.latest(db, first)
+        start = prev["generated"][0]["version"]
+        spec_before = campaigns._spec_of(db, start)
+        jobs_before = {j.spec_sha256 for j in db.scalars(select(ResearchJob))}
+        made = campaigns.create_continuation(db, w["actor"], first, w["store"].index(), model=MODEL, max_ai_usd=10.0,
+                                             max_generated=6, max_iterations=1, max_variants_per_round=1, parent=start,
+                                             hybrid=True, optimization_variants_per_parent=2, max_optimization_variants=4)  # fmt: skip
+        key = str(made["key"])
+        campaigns.act(db, w["actor"], key, "start")
+    content = _state(w, key)
+    assert content["generation"]["hybrid"] is True and content["limits"]["max_optimization_variants"] == 4
+    model = _Seq(answer(_hybrid_proposal(30)))
+    for _ in range(60):
+        _tick(w, key)
+        _ai_once(w, key, model)
+        _work(w["client"], {"store": w["store"], "ev": w["ev"]}, authorization="authorized_dev")
+        if _state(w, key)["status"] in campaigns.TERMINAL:
+            break
+    state = _state(w, key)
+    assert state["status"] == "completed", (state["status"], (state.get("outcome") or {}).get("stop"))
+    [esc] = state["optimization"]["escalations"]
+    assert "parameter space" in esc["reason"] and esc["parent"] == start  # no space yet: AI first, explained
+    from .test_research_factory_integration import _child_pre
+
+    assert _child_pre(w, key)["generator"]["version"] == "techi-generator/7"
+    ai_version = next(g for g in state["generated"] if g.get("origin") != campaigns.OPTIMIZATION_ORIGIN)
+    assert ai_version["parameter_space"]["parameters"]  # the AI supplied a valid structural candidate and a space
+    python = [g for g in state["generated"] if g.get("origin") == campaigns.OPTIMIZATION_ORIGIN]
+    assert python and all(g["optimization"]["space_root"] == ai_version["version"] for g in python)
+    with _db(w["client"]).session() as db:
+        assert campaigns._spec_of(db, start) == spec_before  # the legacy specification is never modified
+        reused = [r["evidence"] for r in state["outcome"]["evaluations"][start]["stages"]["development"]["runs"]]
+        assert all(db.get(ResearchEvidence, e) for e in reused)
+        new_jobs = {j.spec_sha256 for j in db.scalars(select(ResearchJob))} - jobs_before
+    assert len(new_jobs) == 2 * len(state["generated"])  # inherited evidence reused: only new versions ran
+    assert not any(g.get("parameter_space") for g in state["generated"] if g["version"] == start)  # no fabricated space

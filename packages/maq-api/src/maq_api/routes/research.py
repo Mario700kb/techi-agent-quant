@@ -644,6 +644,10 @@ class CampaignContinuation(Reauth):
     max_iterations: Annotated[int, Field(ge=1, le=5)]
     max_variants_per_round: Annotated[int, Field(ge=1, le=10)] = 1
     retry_on_truncation: bool = False
+    # v03.9.9 (H6): hybrid research (Python parameter exploration before AI); limits validated by the campaign rules
+    hybrid: bool = False
+    optimization_variants_per_parent: Annotated[int, Field(ge=1, le=6)] | None = None
+    max_optimization_variants: Annotated[int, Field(ge=1, le=24)] | None = None
 
 
 @router.post("/research/campaigns/{key}/continuation")
