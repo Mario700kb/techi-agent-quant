@@ -558,7 +558,7 @@ def test_improvement_selects_by_merit_and_learns_from_every_evaluated_version(wo
     with _db(w["client"]).session() as db:
         order = campaigns.improvement_order(db, {**state, "iterations": []}, state["outcome"]["evaluations"])
     assert order[0]["version"] == it["source"]  # merit order, recorded with the round
-    assert it["selection"]["policy"] == "techi-evolution/1" and it["selection"]["rank"] == 1
+    assert it["selection"]["policy"] == "techi-evolution/2" and it["selection"]["rank"] == 1
     assert it["selection"]["merit_order"] == "techi-improvement-selection/2"
     assert it["selection"]["kind"] == "elite" and it["selection"]["elite_version"] == it["source"]  # the best root
     best = max(order, key=lambda r: (r["random_median_excess"], r["stress_net"]))
@@ -802,7 +802,11 @@ def test_a_continuation_improves_previously_improved_candidates_over_three_gener
         campaigns.act(db, w["actor"], key, "start")
     content = _state(w, key)
     assert content["continuation"]["of"] == first and content["experiment"] == before[1]["experiment"]
-    assert content["strategies"] == [start] and content["limits"]["initial_generated"] == 0
+    assert content["strategies"][0] == start and content["limits"]["initial_generated"] == 0
+    with _db(w["client"]).session() as db:  # v03.9.9 (H3): plus the lineage's elite and Pareto front (evidence reused)
+        anc = campaigns.ancestry(db, before[1], before[1]["outcome"]["evaluations"])
+        carried = {r["version"] for r in campaigns.pareto_front(anc)} | {(campaigns.elite(anc) or {}).get("version")}
+    assert set(content["strategies"][1:]) <= carried
     model = FakeModel(*(answer(_variant(i)) for i in range(1, 8)))
     state = _drive(w, key, model, rounds=40)
     assert state["status"] == "completed"
@@ -812,11 +816,14 @@ def test_a_continuation_improves_previously_improved_candidates_over_three_gener
     # v03.9.7 (D2): every later parent is the elite, an improved child or the bounded elite retry; never an inferior
     # variant; a generated parent beat its own parent (it became the elite or an improved child)
     kinds = [r["selection"]["kind"] for r in rounds]
-    assert kinds[0] == "manual" and set(kinds[1:]) <= {"elite", "improved_child", "elite_retry"}, kinds
+    assert kinds[0] == "manual" and set(kinds[1:]) <= {"elite", "improved_child", "elite_retry", "pareto", "root"}, kinds
     assert sum(1 for k in kinds if k == "elite_retry") <= campaigns.ELITE_RETRIES * len({r["source"] for r in rounds})
-    for r in rounds[1:]:
+    for r in rounds[1:]:  # v03.9.9 (H3): or a Pareto research candidate (one attempt; never a qualification)
         if r["source"] in gens:
-            assert gens[r["source"]]["improved"] is True, (r["source"], gens[r["source"]])
+            assert gens[r["source"]]["improved"] is True or r["selection"]["kind"] == "pareto", (r["source"], r["selection"])
+    assert sum(1 for r in rounds if r["selection"]["kind"] == "pareto") <= campaigns.PARETO_MAX
+    assert len({r["source"] for r in rounds if r["selection"]["kind"] == "pareto"}) == sum(
+        1 for r in rounds if r["selection"]["kind"] == "pareto")  # one successful attempt per Pareto candidate
     assert max(x["generation"] for x in gens.values()) >= 2
     assert [r["generation"] for r in rounds] == [1 + (gens[r["source"]]["generation"] if r["source"] in gens else 0)
                                                   for r in rounds]  # fmt: skip

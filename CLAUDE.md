@@ -866,6 +866,19 @@ code reads, add it to the schema too.
   evaluation incomplete (an initial-generation failure still does); `outcome["generation"]` / `generation_summary`;
   `outcome_view` adds `backtests` and `ai_requests` and re-reads older records the same way (never rewritten).
 
+### Hybrid research H2-H3 (v03.9.9, development; not deployed)
+- H2: `listing()` reads outcomes like `summary()` (`outcome_view` with the AI requests). `allocation()` reports
+  `rounds_guaranteed` / `rounds_possible`; a NEW campaign with more rounds than versions reserved for improvement is
+  refused (`round_capacity_problem`, at creation only: recorded campaigns are never re-validated).
+- H3 EVOLUTION v2 (`techi-evolution/2`): the statistical elite and the D2 improvement rule are unchanged. `pareto_front`
+  = the lineage's non-dominated, parent-eligible versions with complete base + combined-stress evidence and finite
+  `PARETO_OBJECTIVES` (stress net, normalized random-median excess, stress expectancy R up; stress drawdown down),
+  ranked by those fields then version id. The first `PARETO_MAX` (3) front members that no other class makes
+  selectable (never the elite) are class `pareto`: one successful attempt each, at most 3 successful Pareto rounds per
+  lineage (`_pareto_rounds`, technical attempts never count); a Pareto round precedes improved children unless the
+  previous successful round was a Pareto round. Continuations carry the front (evidence reused). Research-parent
+  eligibility only: G1-G5, benchmark v1/v2, N_sel/N_raw, PAPER/DEMO are unaffected.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

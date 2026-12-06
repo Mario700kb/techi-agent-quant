@@ -1130,9 +1130,13 @@ def continuation_body(session: Session, key: str, index: Mapping[str, Any], *, m
     if parent is not None and parent not in evaluated:
         raise cv.VersionError(422, "invalid_parent", f"{str(parent)[:12]} is not an evaluated version of {key}")
     chosen = [parent] if parent else evaluated
-    best = elite(ancestry(session, prev, evals))  # v03.9.7 (D2): the lineage's elite is preserved, never re-run
+    lineage_anc = ancestry(session, prev, evals)
+    best = elite(lineage_anc)  # v03.9.7 (D2): the lineage's elite is preserved, never re-run
     if best and best["version"] not in chosen:
         chosen.append(best["version"])
+    for r in pareto_front(lineage_anc)[:PARETO_MAX + 1]:  # v03.9.9 (H3): the Pareto front too (evidence reused)
+        if r["version"] not in chosen and lineage_anc.get(r["version"], {}).get("evaluation"):
+            chosen.append(r["version"])
     timeframe = (_spec_of(session, chosen[0]) or {}).get("timeframe")
     templates = [t for t in ((prev.get("generation") or {}).get("templates") or [])
                  if (ai_template(session, t) or {}).get("timeframe") == timeframe]  # fmt: skip
@@ -1392,7 +1396,10 @@ def run_merit(evaluations: Mapping[str, Any], version: str | None) -> dict[str, 
         spread = float(p95) - float(median) if p95 is not None and float(p95) > float(median) else None
         excess = round((float(net) - float(median)) / spread if spread else float(net) - float(median), 6)
     return {"status": dev["status"], "stress_net": net, "base_net": base.get("net"), "random_median_excess": excess,
-            "max_drawdown": ref.get("max_drawdown"), "trades_min": min(int(r.get("trades") or 0) for r in runs)}  # fmt: skip
+            "max_drawdown": ref.get("max_drawdown"), "trades_min": min(int(r.get("trades") or 0) for r in runs),
+            # v03.9.9 (H3): the Pareto objectives need the stress run's expectancy R and both evidence roles
+            "stress_expectancy_r": ref.get("expectancy_r") if ref.get("role") == "stress" else None,
+            "base_and_stress": {"gating", "stress"} <= {str(r.get("role")) for r in runs}}  # fmt: skip
 
 
 def _merit_key(m: Mapping[str, Any] | None, version: str) -> tuple[Any, ...]:
@@ -1483,9 +1490,22 @@ def _variation(session: Session, version: str, parent: str | None) -> dict[str, 
 # ---------------------------------------------------------------------------- v03.9.7 research evolution (D1-D4)
 PARENT_STAGE: Final = "development_candidate"  # D1: the stage whose G5 sample requirement an evolutionary parent meets
 ELITE_RETRIES: Final = 1  # D2: bounded extra attempts from the elite once its descendants failed to improve it
-SELECTABLE: Final = ("manual", "elite", "improved_child", "elite_retry", "root", "exploration")  # D2: in this order
+SELECTABLE: Final = ("manual", "elite", "pareto", "improved_child", "elite_retry", "root", "exploration")
+PARETO_MAX: Final = 3  # v03.9.9 (H3): Pareto research candidates per lineage, one successful attempt each
+#: v03.9.9 (H3): the Pareto objectives (field, direction): higher stress net, normalized random-median excess and stress
+#: expectancy R, lower stress max drawdown. Research-parent eligibility only, never a qualification.
+PARETO_OBJECTIVES: Final = (("stress_net", 1), ("random_median_excess", 1), ("stress_expectancy_r", 1),
+                            ("max_drawdown", -1))  # fmt: skip
 EVOLUTION: Final = {
-    "format": "techi-evolution/1",
+    "format": "techi-evolution/2",
+    "pareto": f"v03.9.9 (H3): the lineage's non-dominated, parent-eligible versions with complete base and combined-stress "
+              f"evidence and finite objectives {[f for f, _ in PARETO_OBJECTIVES]} (stress net, normalized random-median "
+              f"excess, stress expectancy R: higher; stress max drawdown: lower). Ranked by stress net, excess, "
+              f"expectancy R (descending), drawdown (ascending), version id; the first {PARETO_MAX} that no other class "
+              f"makes selectable (never the elite) are the Pareto candidates, one successful improvement attempt each "
+              f"and at most {PARETO_MAX} successful Pareto rounds per lineage. A Pareto round goes before improved "
+              f"children unless the previous successful round was a Pareto round (the statistical elite cannot starve "
+              f"it). Research-parent eligibility only: G1-G5, benchmark v1 and PAPER / DEMO are unaffected",
     "parent_eligibility": "every development run succeeded with evidence AND has at least the development stage's G5 "
                           "sample (qualification.min_trades); learning eligibility (the development-lesson policy) is "
                           "separate and unchanged",
@@ -1493,6 +1513,7 @@ EVOLUTION: Final = {
              "best root by merit, replaced only by a version that beats it on BOTH stress net and random-median excess; "
              "never by an inferior child",
     "order": ["the operator's starting parent (once)", "the elite (first attempt)",
+              "a Pareto candidate (before improved children unless the previous successful round was a Pareto round)",
               "an improved child (beats its parent), by merit",
               f"the elite again ({ELITE_RETRIES} bounded extra attempt) once its descendants failed to improve it",
               "a root version, by merit", "exploration: a child with a new mechanism (entry trigger + exit), by merit"],
@@ -1583,6 +1604,58 @@ def elite(anc: Mapping[str, Mapping[str, Any]]) -> dict[str, Any] | None:
     return None if current is None else {"version": current, "merit": merit[current], "replaced": replaced}
 
 
+def _pareto_vector(m: Mapping[str, Any] | None) -> tuple[float, ...] | None:
+    """The oriented Pareto objectives of a merit (higher is better for every component), or None when one is missing
+    or not finite (such a version never enters the front: fail closed)."""
+    if not m or not m.get("base_and_stress") or not _parent_eligible(m):
+        return None
+    out = []
+    for field_name, sign in PARETO_OBJECTIVES:
+        value = m.get(field_name)
+        try:
+            number = float(value)  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return None
+        if not math.isfinite(number):
+            return None
+        out.append(sign * number)
+    return tuple(out)
+
+
+def _dominates_all(a: Sequence[float], b: Sequence[float]) -> bool:
+    return all(x >= y for x, y in zip(a, b, strict=True)) and any(x > y for x, y in zip(a, b, strict=True))
+
+
+def pareto_front(anc: Mapping[str, Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """v03.9.9 (H3): the lineage's non-dominated parent-eligible versions (``EVOLUTION["pareto"]``), ranked
+    deterministically, each with its objectives. Dominated, ineligible, incomplete and non-finite versions are absent."""
+    evals = _evals_of(anc)
+    vectors = {v: vec for v in evals if (vec := _pareto_vector(run_merit(evals, v))) is not None}
+    front = [v for v, vec in vectors.items() if not any(_dominates_all(o, vec) for w, o in vectors.items() if w != v)]
+    rows: list[dict[str, Any]] = []
+    for v in front:
+        m = run_merit(evals, v) or {}
+        rows.append({"version": v, **{f: m.get(f) for f, _ in PARETO_OBJECTIVES}, "trades_min": m.get("trades_min")})
+    rows.sort(key=lambda r: (-float(r["stress_net"]), -float(r["random_median_excess"]),
+                             -float(r["stress_expectancy_r"]), float(r["max_drawdown"]), r["version"]))  # fmt: skip
+    for i, r in enumerate(rows, 1):
+        r["rank"] = i
+    return rows
+
+
+def _pareto_rounds(session: Session, content: Mapping[str, Any]) -> tuple[int, str | None]:
+    """Successful Pareto rounds of the lineage and the class of its latest successful round (restart safe: read from
+    the recorded iterations; a technical attempt never counts)."""
+    used, last = 0, None
+    for doc in reversed(_chain(session, content)):  # oldest first, so ``last`` is the latest
+        for it in doc.get("iterations") or []:
+            if it.get("source") and round_status(doc, it) in ("round", "open"):
+                kind = (it.get("selection") or {}).get("kind")
+                used += int(kind == "pareto")
+                last = kind
+    return used, last
+
+
 def parent_candidates(session: Session, content: Mapping[str, Any], evaluations: Mapping[str, Any],
                       anc: Mapping[str, Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:  # fmt: skip
     """D1-D3: every evaluated version of THIS campaign with its evolution class (``EVOLUTION``), the reason, and
@@ -1653,7 +1726,30 @@ def parent_candidates(session: Session, content: Mapping[str, Any], evaluations:
                      "trades_min": m["trades_min"],
                      "random_median_excess": m["random_median_excess"], "stress_net": m["stress_net"],
                      "max_drawdown": m["max_drawdown"]})  # fmt: skip
-    order = {k: i for i, k in enumerate(SELECTABLE)}
+    # v03.9.9 (H3): Pareto research candidates (EVOLUTION["pareto"]): only versions no other class makes selectable
+    front = pareto_front(anc)
+    rank_of = {r["version"]: r["rank"] for r in front}
+    pareto_used, last_kind = _pareto_rounds(session, content)
+    designated = 0
+    for r in rows:
+        r["pareto_front"], r["pareto_rank"] = r["version"] in rank_of, rank_of.get(r["version"])
+    for r in sorted((r for r in rows if r["pareto_front"] and not r["elite"]), key=lambda r: r["pareto_rank"]):
+        if r["kind"] not in ("inferior_variant", "improved_already") or designated >= PARETO_MAX:
+            continue
+        designated += 1
+        if r["attempts"] == 0 and r["kind"] == "inferior_variant" and pareto_used < PARETO_MAX:
+            r["kind"], r["selectable"] = "pareto", True
+            r["reason"] = (f"Pareto research candidate (front rank {r['pareto_rank']}): no lineage version is better on "
+                           "stress net, normalized random-median excess, stress expectancy R and drawdown together; "
+                           "research-parent eligibility only, never a qualification")  # fmt: skip
+        elif r["kind"] == "inferior_variant":
+            r["kind"] = "pareto_exhausted"
+            r["reason"] = (f"Pareto front rank {r['pareto_rank']}: the lineage's {PARETO_MAX} successful Pareto rounds "
+                           "are used")  # fmt: skip
+    pareto_turn = last_kind != "pareto"  # the elite and improved children cannot starve a Pareto candidate
+    sequence = ["manual", "elite", *(["pareto"] if pareto_turn else []), "improved_child",
+                *([] if pareto_turn else ["pareto"]), "elite_retry", "root", "exploration"]  # fmt: skip
+    order = {k: i for i, k in enumerate(sequence)}
     rows.sort(key=lambda r: (order.get(r["kind"], len(order)), *_merit_key(r, r["version"])))
     for i, r in enumerate(rows, 1):
         r["rank"] = i
@@ -1879,7 +1975,9 @@ def evolution_view(session: Session, content: Mapping[str, Any], evaluations: Ma
         for row in session.scalars(select(ResearchEvidence).where(ResearchEvidence.evidence_id.in_(ids))):
             imported = row.imported_at if row.imported_at.tzinfo else row.imported_at.replace(tzinfo=UTC)
             inherited += int(start is None or imported < start)
+    pareto_used, _last = _pareto_rounds(session, content)
     return {"policy": EVOLUTION["format"], "parent_sample": parent_sample(), "elite": best, "candidates": rows,
+            "pareto": {"front": pareto_front(anc), "limit": PARETO_MAX, "rounds_used": pareto_used},
             "last_selection": (last or {}).get("selection"), "trade_series": series,
             "improvement": {"rounds": len(rounds), "rounds_without_improvement": streak,
                             "stagnation_limit": STAGNATION_ROUNDS, "technical_attempts": technical_attempts(content)},

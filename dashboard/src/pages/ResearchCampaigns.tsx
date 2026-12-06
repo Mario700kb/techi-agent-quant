@@ -494,6 +494,7 @@ const PARENT_KIND: Record<string, string> = {
   manual: "starting parent", elite: "elite", improved_child: "improved child", elite_retry: "elite (bounded retry)",
   root: "root version", exploration: "exploration (new mechanism)", ineligible: "below the parent sample",
   inferior_variant: "inferior variant", improved_already: "already improved", elite_exhausted: "elite (attempts used)",
+  pareto: "Pareto research candidate", pareto_exhausted: "Pareto (rounds used)",
 };
 const VARIATION: Record<string, string> = {
   root: "root", new_mechanism: "new mechanism", filter_variant: "filter variant", parameter_variant: "parameter variant",
@@ -599,6 +600,19 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
                 { key: "stress", header: "Stress net", align: "right", cell: (r) => formatNumber(r.stress_net, 2) },
                 { key: "reason", header: "Reason", wrap: true, cell: (r) => r.reason },
               ]} />
+              {evo.pareto && evo.pareto.front.length > 0 && (
+                <div className="mt-2 space-y-1">
+                  <p className="text-xs text-ink-3">{`${t("Pareto front")} · ${evo.pareto.rounds_used} ${t("of")} ${evo.pareto.limit} ${t("Pareto rounds used")} · ${t("research-parent eligibility only, never a qualification")}`}</p>
+                  <DataTable rows={evo.pareto.front} rowKey={(r) => r.version} dense columns={[
+                    { key: "rank", header: "Rank", align: "right", cell: (r) => r.rank },
+                    { key: "version", header: "Version", cell: (r) => <>{name(r.version)}{evo.elite?.version === r.version && <> <Badge tone="ok">{t("elite")}</Badge></>}</> },
+                    { key: "stress", header: "Stress net", align: "right", cell: (r) => formatNumber(r.stress_net, 2) },
+                    { key: "excess", header: "Random-median excess", align: "right", cell: (r) => formatNumber(r.random_median_excess, 3) },
+                    { key: "r", header: "Stress expectancy R", align: "right", cell: (r) => formatNumber(r.stress_expectancy_r, 3) },
+                    { key: "dd", header: "Stress drawdown", align: "right", cell: (r) => formatNumber(r.max_drawdown, 2) },
+                  ]} />
+                </div>
+              )}
             </TechDetails>
           )}
           {runsV2.length > 0 && (

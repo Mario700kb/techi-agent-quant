@@ -2995,11 +2995,15 @@ export interface CampaignLineage { version: string; parent: string | null; gener
   variation?: string; context?: string[]; sides?: string }
 /** v03.9.7 (D1-D4): the evolution policy techi-evolution/1 */
 export interface CampaignParentCandidate { version: string; parent: string | null; kind: string; reason: string; selectable: boolean;
-  elite: boolean; attempts: number; technical_attempts?: number; trades_min: number; random_median_excess: number | null; stress_net: number | null;
+  elite: boolean; attempts: number; technical_attempts?: number; trades_min: number; pareto_front?: boolean; pareto_rank?: number | null; random_median_excess: number | null; stress_net: number | null;
   max_drawdown: number | null; rank: number }
 export interface CampaignEvolution { policy: string; parent_sample: number;
   elite: { version: string; merit: CampaignMerit | null; replaced: Array<{ from: string; to: string }> } | null;
-  candidates: CampaignParentCandidate[]; last_selection: (Partial<CampaignParentCandidate> & { policy?: string; elite_version?: string | null }) | null;
+  candidates: CampaignParentCandidate[];
+  /** v03.9.9 (H3): the Pareto front (research-parent eligibility only, never a qualification) */
+  pareto?: { front: Array<{ version: string; rank: number; stress_net: number | null; random_median_excess: number | null;
+    stress_expectancy_r: number | null; max_drawdown: number | null; trades_min: number | null }>; limit: number; rounds_used: number };
+  last_selection: (Partial<CampaignParentCandidate> & { policy?: string; elite_version?: string | null }) | null;
   trade_series: Array<{ version: string; trades_min: number | null }>;
   improvement: { rounds: number; rounds_without_improvement: number; stagnation_limit: number; technical_attempts?: number };
   evidence: { inherited: number; new: number } }

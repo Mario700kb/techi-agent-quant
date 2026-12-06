@@ -575,3 +575,158 @@ def test_h2_rounds_beyond_the_version_reserve_are_refused_at_creation_only(world
                          "a v03.9.8 record (test)", version)  # fmt: skip
         detail = campaigns.summary(db, key, w["store"].index())
     assert detail["allocation"]["rounds_possible"] == 2 and detail["allocation"]["rounds"] == 3
+
+
+# ---------------------------------------------------------------------------- v03.9.9 H3 Pareto evolution (rc-0020)
+P85, P8901, P8902, PDOM = "1" * 64, "2" * 64, "3" * 64, "4" * 64
+_COND = [{"op": "gt", "left": "close", "right": "ema50_h1"}, {"op": "gt", "left": "ema20", "right": "ema50"},
+         {"op": "ge", "left": "hh20", "right": "hh50"}, {"op": "le", "left": "low", "right": "ema20"},
+         {"op": "gt", "left": "close", "right": "ema20"}, {"op": "gt", "left": "close", "right": "open"}]  # fmt: skip
+_SELL = [{"op": "lt", "left": "close", "right": "ema50_h1"}, {"op": "lt", "left": "ema20", "right": "ema50"},
+         {"op": "le", "left": "ll20", "right": "ll50"}, {"op": "ge", "left": "high", "right": "ema20"},
+         {"op": "lt", "left": "close", "right": "ema20"}, {"op": "lt", "left": "close", "right": "open"}]  # fmt: skip
+_ROLL = {"rule": "server_session_window", "source": "broker_session", "after_open_minutes": 15, "before_break_minutes": 30}
+RC0020_SPECS = {  # the recorded rules of SF-XAU-M15-MOM-001-C85-01 / C89-01 / C89-02 (immutable; copied, never changed)
+    P85: {"entries": [{"side": "buy", "all": _COND}, {"side": "sell", "all": _SELL}],
+          "exits": {"atr": "atr14", "max_bars": 32, "trailing": "none", "stop_loss_atr": 2.0, "take_profit_atr": 4.0},
+          "filters": {"rollover": _ROLL, "spread_gate": "above_hour_p95", "weekend_close_buffer_minutes": 480}},
+    P8901: {"entries": [{"side": "buy", "all": _COND}],
+            "exits": {"atr": "atr14", "max_bars": 40, "trailing": "none", "stop_loss_atr": 2.5, "take_profit_atr": 5.0},
+            "filters": {"rollover": _ROLL, "spread_gate": "above_hour_p95", "weekend_close_buffer_minutes": 480,
+                        "time_window": [{"end": "07:00", "clock": "utc", "start": "00:00"},
+                                        {"end": "21:00", "clock": "utc", "start": "09:00"}]}},
+    P8902: {"entries": [{"side": "buy", "all": [
+                {"op": "gt", "left": "ema50", "right": "ema200"}, {"op": "gt", "left": "close", "right": "ema200"},
+                {"op": "lt", "left": "close", "right": "ema50"},
+                {"op": "between", "low": 25.0, "high": 40.0, "left": "rsi14", "bounds": "inclusive"},
+                {"op": "lt", "left": "atr14", "right": {"of": "atr14_sma50", "factor": 1.25}}]}],
+            "exits": {"atr": "atr14", "max_bars": 24, "trailing": "none", "stop_loss_atr": 3.0},
+            "filters": {"rollover": _ROLL, "spread_gate": "above_hour_p95", "weekend_close_buffer_minutes": 480}},
+}  # fmt: skip
+RC0020_SPECS[PDOM] = {**RC0020_SPECS[P8901], "exits": {**RC0020_SPECS[P8901]["exits"], "max_bars": 36}}
+
+
+def _run20(role: str, trades: int, net: float, median: float, p95: float, dd: float, r: float | None) -> dict[str, Any]:
+    gates = {"G1": "pass" if r and r > 0 else "fail", "G2": "pass" if net > p95 else "fail", "G3": "pass",
+             "G5": "pass" if trades >= 100 else "fail"}  # fmt: skip
+    return {"role": role, "scenario": "base" if role == "gating" else "combined_stress", "job_state": "succeeded",
+            "evidence": f"{role}-{trades}-{net}", "trades": trades, "net": net, "benchmark_median": median,
+            "benchmark_p95": p95, "max_drawdown": dd, "expectancy_r": r, "gates": gates}  # fmt: skip
+
+
+def _eval20(gating: tuple[Any, ...], stress: tuple[Any, ...]) -> dict[str, Any]:
+    return {"stages": {"development": {"status": "fail", "runs": [_run20("gating", *gating), _run20("stress", *stress)]}}}
+
+
+RC0020 = {  # rc-0020 outcome.evaluations: trades, net, random median, random p95, max drawdown, expectancy R
+    P85: _eval20((743, 724.925714, -630.73, 899.33, 569.878573, 0.052317),
+                 (754, -145.021711, -1651.177, -156.556, 946.326859, -0.004224)),
+    P8901: _eval20((377, 1340.307494, 404.865, 1801.33, 458.448217, 0.165826),
+                   (379, 1100.319637, 175.86, 1346.622, 428.248003, 0.13435)),
+    P8902: _eval20((223, 263.716431, 203.03, 1063.48, 274.532143, 0.078148),
+                   (224, -38.910568, 40.368, 819.262, 322.786858, 0.011245)),
+}  # fmt: skip
+
+
+def _rc0020(*more: dict[str, Any], ai: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
+    return {"strategies": [P85], "continuation": {"parent": P85},
+            "generated": [{"version": P8901, "parent": P85}, {"version": P8902, "parent": P85}],
+            "iterations": [{"source": P85, "request": "r1", "at": "t0", "selection": {"kind": "manual"}}, *more],
+            "ai": [{"id": "r1", "kind": "improve", "status": "done", "versions": [P8901, P8902]}, *ai]}  # fmt: skip
+
+
+@pytest.fixture
+def rc0020(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(campaigns, "_spec_of", lambda _s, v: RC0020_SPECS.get(str(v)) if v else None)
+    monkeypatch.setattr(campaigns, "parent_sample", _real_parent_sample)
+
+
+def test_h3_rc0020_c89_01_is_a_pareto_research_parent_and_c85_01_stays_the_statistical_elite(rc0020: None) -> None:
+    content = _rc0020()
+    anc = campaigns.ancestry(None, content, RC0020)  # type: ignore[arg-type]
+    assert campaigns.elite(anc)["version"] == P85  # type: ignore[index]  # D2 unchanged
+    status = {x["version"]: x["improved"] for x in campaigns.lineage(content, RC0020)}
+    assert status == {P8901: False, P8902: False}  # the D2 improvement criterion is unchanged
+    rows = {r["version"]: r for r in campaigns.parent_candidates(None, content, RC0020, anc)}  # type: ignore[arg-type]
+    assert rows[P8901]["kind"] == "pareto" and rows[P8901]["selectable"] and rows[P8901]["pareto_front"]
+    assert rows[P8902]["kind"] == "exploration"  # its mechanism-exploration class is kept
+    assert rows[P85]["kind"] == "elite_retry" and rows[P85]["elite"]
+    order = [r["version"] for r in campaigns.parent_candidates(None, content, RC0020, anc) if r["selectable"]]  # type: ignore[arg-type]
+    assert order[0] == P8901  # the elite cannot starve it: the Pareto round goes first after a non-Pareto round
+    dev = RC0020[P8901]["stages"]["development"]
+    assert dev["status"] == "fail" and {r["gates"]["G2"] for r in dev["runs"]} == {"fail"}  # never qualified
+    assert campaigns.EVOLUTION["format"] == "techi-evolution/2" and campaigns.STAGNATION_ROUNDS == 2
+
+
+def test_h3_dominated_incomplete_or_non_finite_versions_never_enter_the_front(rc0020: None) -> None:
+    evals = {**RC0020, PDOM: _eval20((300, 900.0, 404.0, 1801.0, 470.0, 0.12), (300, 700.0, 175.0, 1346.0, 450.0, 0.10))}
+    content = _rc0020()
+    content["generated"].append({"version": PDOM, "parent": P85})
+    front = {r["version"] for r in campaigns.pareto_front(campaigns.ancestry(None, content, evals))}  # type: ignore[arg-type]
+    assert PDOM not in front and {P85, P8901, P8902} == front  # dominated by C89-01 on every objective
+    for bad in (None, float("nan"), float("inf")):
+        broken = {**RC0020, P8901: _eval20((377, 1340.3, 404.9, 1801.3, 458.4, 0.17), (379, 1100.3, 175.9, 1346.6, 428.2, bad))}
+        assert P8901 not in {r["version"] for r in campaigns.pareto_front(campaigns.ancestry(None, _rc0020(), broken))}  # type: ignore[arg-type]
+    base_only = {**RC0020, P8901: {"stages": {"development": {"status": "fail", "runs": [RC0020[P8901]["stages"]["development"]["runs"][0]]}}}}
+    assert P8901 not in {r["version"] for r in campaigns.pareto_front(campaigns.ancestry(None, _rc0020(), base_only))}  # type: ignore[arg-type]
+
+
+def test_h3_one_successful_attempt_per_pareto_candidate_technical_failures_do_not_count_and_restarts_are_stable(
+    rc0020: None,
+) -> None:
+    failed = _rc0020({"source": P8901, "request": "r2", "at": "t1", "selection": {"kind": "pareto"}},
+                     ai=({"id": "r2", "kind": "improve", "status": "failed", "source": P8901},))  # fmt: skip
+    rows = {r["version"]: r for r in campaigns.parent_candidates(None, failed, RC0020)}  # type: ignore[arg-type]
+    assert rows[P8901]["kind"] == "pareto" and rows[P8901]["technical_attempts"] == 1  # still eligible
+    done = _rc0020({"source": P8901, "request": "r2", "at": "t1", "selection": {"kind": "pareto"}},
+                   ai=({"id": "r2", "kind": "improve", "status": "done", "source": P8901, "versions": []},))  # fmt: skip
+    first = campaigns.parent_candidates(None, done, RC0020)  # type: ignore[arg-type]
+    again = campaigns.parent_candidates(None, done, RC0020)  # type: ignore[arg-type]
+    assert first == again  # deterministic: a restart re-reads the same attempts, nothing is reset or duplicated
+    rows = {r["version"]: r for r in first}
+    assert not rows[P8901]["selectable"] and rows[P8901]["attempts"] == 1  # its one successful attempt is used
+    assert campaigns._pareto_rounds(None, done) == (1, "pareto")  # type: ignore[arg-type]
+    sequence = [r["kind"] for r in first if r["selectable"]]
+    assert sequence[0] != "pareto"  # after a Pareto round the statistical side goes first again
+
+
+def test_h3_at_most_three_pareto_candidates_per_lineage_in_a_deterministic_order(rc0020: None) -> None:
+    variants, evals = [], dict(RC0020)
+    for i in range(5):  # five mutually non-dominated filter variants of C85-01 (net up, drawdown up, excess down)
+        v = f"{i + 5}" * 64
+        RC0020_SPECS[v] = {**RC0020_SPECS[P8901], "exits": {**RC0020_SPECS[P8901]["exits"], "max_bars": 41 + i}}
+        evals[v] = _eval20((400, 1000.0 + i, 400.0, 1800.0, 400.0, 0.1),
+                           (400, 600.0 + 100 * i, 100.0 + 20 * i, 1400.0, 300.0 + 40 * i, 0.20 - 0.01 * i))
+        variants.append(v)
+    try:
+        content = _rc0020()
+        content["generated"] += [{"version": v, "parent": P85} for v in variants]
+        rows = campaigns.parent_candidates(None, content, evals)  # type: ignore[arg-type]
+        pareto = [r["version"] for r in rows if r["kind"] == "pareto"]
+        assert len(pareto) == campaigns.PARETO_MAX
+        front = campaigns.pareto_front(campaigns.ancestry(None, content, evals))  # type: ignore[arg-type]
+        ranked = [r["version"] for r in front if r["version"] in set(variants) | {P8901}]
+        assert pareto == ranked[:3] == sorted(pareto, key=ranked.index)  # by front rank (stress net first)
+    finally:
+        for v in variants:
+            RC0020_SPECS.pop(v, None)
+
+
+def test_h3_a_continuation_carries_the_pareto_front_without_re_running_evidence(world: dict[str, Any],
+                                                                                monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)
+    w = world
+    first = _finished_generation(w)
+    with _db(w["client"]).session() as db:
+        _, prev = campaigns.latest(db, first)
+        start = prev["generated"][0]["version"]
+        front = [r["version"] for r in campaigns.pareto_front(campaigns.ancestry(db, prev, prev["outcome"]["evaluations"]))]
+        jobs = db.scalar(select(func.count()).select_from(ResearchJob))
+        made = campaigns.create_continuation(db, w["actor"], first, w["store"].index(), model=MODEL, max_ai_usd=8.0,
+                                             max_generated=1, max_iterations=1, max_variants_per_round=1, parent=start)  # fmt: skip
+        campaigns.act(db, w["actor"], str(made["key"]), "start")
+    _tick(w, str(made["key"]))
+    content = _state(w, str(made["key"]))
+    assert content["strategies"][0] == start and set(front) <= set(content["strategies"])
+    with _db(w["client"]).session() as db:
+        assert db.scalar(select(func.count()).select_from(ResearchJob)) == jobs  # reused, never re-run

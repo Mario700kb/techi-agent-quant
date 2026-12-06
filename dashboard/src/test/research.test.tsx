@@ -626,3 +626,66 @@ it("v03.9.9 H2: effective round limits are shown and the continuation refuses ro
   expect(within(form).getByText(/Effective improvement rounds: 2 guaranteed · at most 2 possible \(configured 2\)/)).toBeInTheDocument();
   expect(calls.some((x) => x.method === "POST")).toBe(false);
 });
+
+it("v03.9.9 H3: a Pareto research candidate and the Pareto front are shown beside the statistical elite", async () => {
+  const E = "a".repeat(64), C1 = "b".repeat(64), C2 = "c".repeat(64), T = "t".repeat(64);
+  const v2 = { method: "techi-random-benchmark/2", gating: false as const, eligible_entry_bars: 9000, skipped_trades: 0,
+    risk_matched: { median: 80, p95: 410, strategy_above_p95: false }, independent_side_hold: { median: 75, p95: 430, strategy_above_p95: false },
+    bracketed: { median: 70, p95: 380, strategy_above_p95: true } };
+  const run = (trades: number, net: number) => ({ role: "gating", scenario: "base", job_state: "succeeded", error: null, evidence: "e".repeat(64), trades, net,
+    g2_pass: false, benchmark_median: 230, benchmark_p95: 694, benchmark_v2: v2 });
+  const merit = (stress: number, trades: number) => ({ status: "fail", stress_net: stress, base_net: stress + 200, random_median_excess: 0.5, max_drawdown: 120, trades_min: trades });
+  const campaign = {
+    key: "rc-0018", version: 4, name: "Continuation of rc-0017", mode: "existing", status: "completed", strategies: [E], roles: {},
+    generation: { model: "claude-opus-5-5", effort: null, templates: [T] },
+    development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: false, dataset: null },
+    limits: { max_generated: 4, max_iterations: 2, max_backtests: 10, max_duration_hours: 72, max_ai_usd: 8, initial_generated: 0, max_variants_per_round: 2 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null, events: [], experiment: "x-0006",
+    generated: [{ version: C1, parent: E, hypothesis: "h-0008", cost_usd: 1 }, { version: C2, parent: E, hypothesis: "h-0008", cost_usd: 1 }], iterations: [],
+    names: { [E]: { strategy_id: "SF-XAU-M15-MOM-001-C74-01", version: "1.0" }, [C1]: { strategy_id: "SF-XAU-M15-MOM-001-C78-01", version: "1.0" },
+      [C2]: { strategy_id: "SF-XAU-M15-MOM-001-C78-02", version: "1.0" } },
+    progress: { planned: 6, by_state: { succeeded: 6 }, problems: [] },
+    evaluations: { [E]: { strategy_version: E, stages: { development: { status: "fail", cost_sensitivity: 0.3, reasons: [], runs: [run(126, 625.14)] } } } },
+    outcome: { result: "NO_QUALIFIED_CANDIDATE", candidates: [], rejected: [], incomplete: [] },
+    outcome_view: { result: "NO_QUALIFIED_CANDIDATE", recorded_result: "NO_QUALIFIED_CANDIDATE", evaluation: "complete", derived_at_read: false, technical_failures: [], runs: 6, runs_with_evidence: 6, summary: "s" },
+    recoverable: 0, recovered_by: null, ai: [],
+    lineage: [{ version: C2, parent: E, generation: 5, mechanism: "breakout_level|target", lineage: "parameter_variant", execution: "research_engine_only",
+      parent_merit: merit(401.49, 124), child_merit: merit(341.33, 71), improved: false, variation: "filter_variant" }],
+    evolution: { policy: "techi-evolution/1", parent_sample: 100, elite: { version: E, merit: merit(401.49, 124), replaced: [] },
+      candidates: [
+        { version: E, parent: null, kind: "elite_retry", reason: "the elite again", selectable: true, elite: true, attempts: 1, trades_min: 124, random_median_excess: 0.56, stress_net: 401.49, max_drawdown: 146, rank: 1 },
+        { version: C1, parent: E, kind: "pareto", reason: "Pareto research candidate (front rank 1): no lineage version is better", selectable: true, elite: false, attempts: 0, trades_min: 377, random_median_excess: 0.79, stress_net: 1100.32, max_drawdown: 428.25, rank: 0, pareto_front: true, pareto_rank: 1 },
+        { version: C2, parent: E, kind: "ineligible", reason: "71 trades in a development run: below the development stage's G5 sample of 100", selectable: false, elite: false, attempts: 0, trades_min: 71, random_median_excess: 0.6, stress_net: 341.33, max_drawdown: 114, rank: 2 },
+      ],
+      pareto: { limit: 3, rounds_used: 0, front: [
+        { version: C1, rank: 1, stress_net: 1100.32, random_median_excess: 0.79, stress_expectancy_r: 0.134, max_drawdown: 428.25, trades_min: 377 },
+        { version: E, rank: 2, stress_net: -145.02, random_median_excess: 1.008, stress_expectancy_r: -0.004, max_drawdown: 946.33, trades_min: 743 }] },
+      last_selection: { kind: "elite_retry", version: E, reason: "none of its 2 descendants improved it" },
+      trade_series: [{ version: "x", trades_min: 716 }, { version: "y", trades_min: 327 }, { version: E, trades_min: 124 }],
+      improvement: { rounds: 2, rounds_without_improvement: 2, stagnation_limit: 2 }, evidence: { inherited: 2, new: 8 } },
+    stop: { reason: "stagnation", detail: "no improved child" }, continued_by: null,
+  };
+  mockApi(scenarios.loaded, {
+    ...research,
+    "research/campaigns": {
+      campaigns: [{ key: "rc-0018", version: 4, name: "Continuation of rc-0017", mode: "existing", status: "completed", strategies: 1, outcome: "NO_QUALIFIED_CANDIDATE", evaluation: "complete", recovery_of: null, created_at: "2026-12-05T20:00:00Z" }],
+      preset: null, generation: { available: true, reason: "ok", models: [], templates: [] },
+      limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 25 },
+      trial_accounting: { n_raw: 359, n_sel: 63, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
+    },
+    "research/campaigns/rc-0018": campaign,
+  });
+  renderApp("/research");
+  fireEvent.click(await screen.findByRole("button", { name: "Continuation of rc-0017" }));
+  expect(await screen.findByText(/SF-XAU-M15-MOM-001-C74-01 v1.0 · stress net 401.49 · 124 trades/)).toBeInTheDocument();
+  expect(screen.getByText(/elite \(bounded retry\) · SF-XAU-M15-MOM-001-C74-01 v1.0/)).toBeInTheDocument();
+  expect(screen.getByText("716 → 327 → 124")).toBeInTheDocument();
+  expect(screen.getByText(/2 inherited \(reused, never re-run\) · 8 newly executed/)).toBeInTheDocument();
+  expect(screen.getByText(/2 without an improved child \(stagnation stop at 2\)/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText(/Parent selection · 2 eligible · parent sample 100 trades/));
+  expect(screen.getByText("Pareto research candidate")).toBeInTheDocument();
+  expect(screen.getByText(/Pareto front · 0 of 3 Pareto rounds used · research-parent eligibility only, never a qualification/)).toBeInTheDocument();
+  expect(screen.getAllByText("1,100.32").length).toBeGreaterThan(0);
+  expect(screen.getByText("0.134")).toBeInTheDocument();
+});
