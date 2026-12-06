@@ -77,6 +77,12 @@ MAX_PROPOSAL_BYTES = (
 # claude-opus-5-5; the contract schema was verified against the provider with the free count_tokens
 # endpoint before enabling (V0342_HOTFIX_READINESS_REPORT.md). The parser still validates everything.
 STRUCTURED_OUTPUT = True
+#: v03.9.9 (H5): the research-campaign prompt layout (techi-generator/6 only, when pre-registered): stable sections
+#: first (cacheable), then the per-call context after DYNAMIC_MARKER; JSON data single-encoded, the research snapshot's
+#: records as tables (``ai_context.columnar_deep``, lossless) and, with structured output, no second copy of the schema
+#: in the prompt. Absent: exactly the earlier prompt.
+PROMPT_LAYOUT_V2 = "techi-prompt-layout/2"
+DYNAMIC_MARKER = "=== THIS CALL (per-call context; everything above is identical for every call of this research) ==="
 
 SYSTEM = """You are a quantitative research assistant inside the TECHI Strategy Factory.
 You propose candidate trading strategies for XAUUSD on M5 bars (scalping and intraday) as DATA in a
@@ -602,12 +608,26 @@ def _rules(c: FactoryCandidate) -> dict[str, Any]:
 
 
 def provider_request(model: str, max_tokens: int, system: str, prompt: str,
-                     schema: dict[str, Any] | None, effort: str | None = None) -> dict[str, Any]:  # fmt: skip
+                     schema: dict[str, Any] | None, effort: str | None = None,
+                     prompt_cache: bool = False) -> dict[str, Any]:  # fmt: skip
     """The exact keyword arguments ``api_agents.claude_structured_completion`` passes to the Messages API
     (one call, no retry; the same function builds both). Building it sends nothing."""
     from maq_api.services.api_agents import structured_request
 
-    return structured_request(model, max_tokens, system, prompt, schema, effort)
+    return structured_request(model, max_tokens, system, prompt, schema, effort, prompt_cache=prompt_cache)
+
+
+def prompt_cache_enabled(pre: Mapping[str, Any]) -> bool:
+    """v03.9.9 (H5): an explicit cache breakpoint is sent only for a ``PROMPT_LAYOUT_V2`` pre-registration that opts in
+    (``prompt_cache``) on a priced model profile whose registry entry lists cache read and 1-hour write prices
+    (Claude). Anything else: no ``cache_control`` (the provider's earlier request)."""
+    if pre.get("prompt_layout") != PROMPT_LAYOUT_V2 or pre.get("prompt_cache") is not True:
+        return False
+    try:
+        b = basis(pre)
+    except GenerationError:
+        return False
+    return b.profile and b.cache_read_per_mtok is not None and b.cache_write_per_mtok is not None
 
 
 def canonical_request(request: dict[str, Any]) -> bytes:
@@ -688,17 +708,25 @@ def call_options(pre: Mapping[str, Any]) -> dict[str, Any]:
         return {}
     # v03.9.5-rc2: a call whose max_tokens is above what a non-streaming request may ask for always streams
     large = int(pre["budget"]["max_output_tokens"]) > rm.NONSTREAMING_MAX_OUTPUT_TOKENS
-    return {"effort": b.effort, "stream": b.transport == "messages.stream" or large, "usage_details": True}
+    out: dict[str, Any] = {"effort": b.effort, "stream": b.transport == "messages.stream" or large, "usage_details": True}
+    if prompt_cache_enabled(pre):  # v03.9.9 (H5)
+        out["prompt_cache"] = True
+    return out
 
 
 def estimate_usd(
-    pre_or_model: Mapping[str, Any] | str, prompt_chars: int, max_output_tokens: int
+    pre_or_model: Mapping[str, Any] | str, prompt_chars: int, max_output_tokens: int, cacheable_chars: int = 0
 ) -> float:
     """A conservative upper estimate of one call: input ~ chars / chars_per_token tokens, output = max_tokens
-    (on Claude Opus 5.5 and Fable 5.2 thinking tokens are billed as output and counted inside max_tokens)."""
+    (on Claude Opus 5.5 and Fable 5.2 thinking tokens are billed as output and counted inside max_tokens).
+    v03.9.9 (H5): ``cacheable_chars`` (a cached prefix) are priced as a worst-case cache MISS that writes the
+    1-hour cache (never as a read), so a cached request can never exceed what was reserved."""
     b = basis(pre_or_model)
     tokens_in = math.ceil(prompt_chars / b.chars_per_token) + 500
-    return (tokens_in * b.input_per_mtok + max_output_tokens * b.output_per_mtok) / 1_000_000
+    cost = tokens_in * b.input_per_mtok + max_output_tokens * b.output_per_mtok
+    if cacheable_chars and b.cache_write_per_mtok is not None:
+        cost += math.ceil(cacheable_chars / b.chars_per_token) * max(float(b.cache_write_per_mtok) - b.input_per_mtok, 0)
+    return cost / 1_000_000
 
 
 def actual_usd(pre_or_model: Mapping[str, Any] | str, usage: dict[str, int] | None, fallback: float,
@@ -727,6 +755,48 @@ def actual_usd(pre_or_model: Mapping[str, Any] | str, usage: dict[str, int] | No
         if str(details.get("inference_geo") or "").lower() == "us":
             cost *= US_INFERENCE_MULTIPLIER
     return cost / 1_000_000
+
+
+def _layout_v2(pre: Mapping[str, Any], version: str, head: list[str], indicators_line: Any, allowed: list[str],
+               context: Mapping[str, Any], refs: list[str], fb: Any, objective: Any, improvement: Any, history: Any,
+               max_candidates: int) -> str:  # fmt: skip
+    """v03.9.9 (H5) ``PROMPT_LAYOUT_V2``: the same sections and the same data as the earlier prompt, ordered stable
+    first. The research context's campaign name is per-call; everything else of it is the same for every call of a
+    template and server. The improvement block is sent without its ``lesson_ids`` (each lesson carries its id)."""
+    from maq_api.services.ai_context import columnar_deep
+
+    def data(value: Any) -> str:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+    research = {k: v for k, v in context.items() if k != "campaign"}
+    stable = [
+        *head,
+        "ALLOWED_INDICATORS = " + json.dumps(indicators_line, sort_keys=True),
+        "EXIT_BOUNDS = " + json.dumps(pre["exit_bounds"], sort_keys=True),
+        "FAMILIES = " + json.dumps(list(cands.FAMILIES)),
+        *allowed,
+        *([] if STRUCTURED_OUTPUT else
+          ["ANSWER_JSON_SCHEMA = " + json.dumps(answer_schema(version, pre), sort_keys=True, separators=(",", ":"))]),
+        *([OBJECTIVE_LINE + json.dumps(str(objective))] if objective is not None else []),
+        "RESEARCH (JSON data; a table {\"columns\", \"rows\"} lists records row by row and {\"index\", \"columns\", "
+        "\"rows\"} names each row by its index entry) = " + data(columnar_deep(research)),
+    ]  # fmt: skip
+    dynamic = [
+        DYNAMIC_MARKER,
+        "RESEARCH_CAMPAIGN = " + json.dumps(context.get("campaign")),
+        f"MAX_CANDIDATES_THIS_CALL = {max_candidates}",
+        *(["FEEDBACK (JSON data: the validation of this campaign's earlier calls) = " + data(fb)] if fb is not None else []),
+        *([IMPROVEMENT_LINE + data({k: v for k, v in improvement.items() if k != "lesson_ids"})]
+          if improvement is not None else []),
+        *([HISTORY_LINE + data(history)] if history is not None else []),
+    ]  # fmt: skip
+    return "\n".join([*stable, *dynamic])
+
+
+def split_prompt(prompt: str) -> tuple[str, str] | None:
+    """(stable, per-call) parts of a ``PROMPT_LAYOUT_V2`` prompt, or None for any other prompt."""
+    head, sep, tail = prompt.partition("\n" + DYNAMIC_MARKER + "\n")
+    return (head, DYNAMIC_MARKER + "\n" + tail) if sep else None
 
 
 def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str, Any], list[str]]:
@@ -786,6 +856,9 @@ def build_prompt(session: Session, camp: FactoryCampaign) -> tuple[str, dict[str
             raise GenerationError(f"the history block is refused by the firewall: {error}") from None
         tail = [*tail, HISTORY_LINE + json.dumps(json.dumps(history, sort_keys=True, separators=(",", ":")))]
     indicators_line = catalog_of(pre) or pre["parity_indicators"]
+    if pre.get("prompt_layout") == PROMPT_LAYOUT_V2 and version == GENERATOR_VERSION_V6:
+        return _layout_v2(pre, version, head, indicators_line, allowed, context, refs, fb, objective, improvement,
+                          history, candidates_this_call(session, camp)), context, refs  # fmt: skip
     prompt = "\n".join([
         *head,
         "ALLOWED_INDICATORS = " + json.dumps(indicators_line, sort_keys=True),
@@ -875,7 +948,9 @@ def reserve(
         )
     prompt, context, refs = build_prompt(session, camp)
     schema_chars = len(json.dumps(provider_schema(version, pre))) if STRUCTURED_OUTPUT else 0
-    estimate = estimate_usd(pre, len(system) + len(prompt) + schema_chars, max_tokens)
+    parts = split_prompt(prompt) if prompt_cache_enabled(pre) else None
+    cacheable = len(system) + len(parts[0]) if parts else 0  # v03.9.9 (H5): the prefix a cache write may bill
+    estimate = estimate_usd(pre, len(system) + len(prompt) + schema_chars, max_tokens, cacheable)
     if call_basis.profile and estimate > float(pre["budget"]["max_usd"]) + 1e-9:
         raise GenerationError(f"one call of {pre['model']} could cost up to {estimate:.4f} USD, more than the "
                               f"campaign's whole {float(pre['budget']['max_usd']):.2f} USD budget")  # fmt: skip
@@ -907,7 +982,8 @@ def reserve(
         # the sha256 of the exact canonical request this reservation pays for (the one preview renders and
         # generate sends): the dashboard shows it next to the campaign's model, effort and budget
         request = provider_request(pre["model"], max_tokens, system, prompt,
-                                   provider_schema(version, pre) if STRUCTURED_OUTPUT else None, call_basis.effort)  # fmt: skip
+                                   provider_schema(version, pre) if STRUCTURED_OUTPUT else None, call_basis.effort,
+                                   prompt_cache_enabled(pre))  # fmt: skip
         details["model_request"] = {"model": pre["model"], "effort": call_basis.effort,
                                     "transport": call_basis.transport, "max_tokens": max_tokens,
                                     "model_profile_sha256": campaigns.canonical_sha(pre["model_profile"]),
@@ -963,7 +1039,8 @@ def preview(session: Session, camp: FactoryCampaign) -> dict[str, Any]:
     call_basis = basis(pre)
     schema = provider_schema(version, pre) if STRUCTURED_OUTPUT else None
     request = provider_request(
-        pre["model"], pre["budget"]["max_output_tokens"], system, prompt, schema, call_basis.effort
+        pre["model"], pre["budget"]["max_output_tokens"], system, prompt, schema, call_basis.effort,
+        prompt_cache_enabled(pre),
     )
     body = canonical_request(request)
     extra: dict[str, Any] = {}

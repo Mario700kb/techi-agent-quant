@@ -1,0 +1,43 @@
+{
+ "format": "techi-measurement/1",
+ "phase": "H5 AI cost and context optimization (v03.9.9 development)",
+ "date": "2026-12-06",
+ "method": "the recorded inputs of production child campaigns rc-0019-ai02 (the 64 000-token cut-off) and rc-0020-ai01 were read read-only (pre-registration, research context, refs, system prompt, schema, recorded usage) and re-rendered offline with the new layout (techi-prompt-layout/2) and the proactive lesson compaction; no provider was called. Old token counts are the provider-reported input_tokens; new token counts are ESTIMATES: request bytes divided by the bytes-per-token ratio measured on the same request (about 1.93-1.94), and a conservative bound at 1.75 bytes per token",
+ "requests": {
+  "rc-0019-ai02": {
+   "old_bytes": 148218,
+   "old_tokens": 76429,
+   "new_bytes": 84657,
+   "new_tokens_est": 43654,
+   "new_tokens_conservative": 48375,
+   "prefix_tokens_est": 26085,
+   "lessons": [
+    30,
+    20
+   ],
+   "own_lessons_all_kept": true
+  },
+  "rc-0020-ai01": {
+   "old_bytes": 118512,
+   "old_tokens": 61350,
+   "new_bytes": 79808,
+   "new_tokens_est": 41314,
+   "new_tokens_conservative": 45605,
+   "prefix_tokens_est": 25872,
+   "lessons": [
+    14,
+    14
+   ],
+   "own_lessons_all_kept": true
+  }
+ },
+ "changes": [
+  "research snapshot records as lossless tables (columnar_deep): 50 696 -> 37 439 bytes (expand_deep restores the same data)",
+  "repeated lesson metadata once (compact_lessons, lossless) and the leading lessons within 20 480 bytes (the parent's own first): rc-0019 30 -> 20 lessons, all 8+ own lessons kept",
+  "JSON blocks single-encoded (no escaped double encoding); the improvement block without its redundant lesson_ids",
+  "no second copy of the answer schema in the prompt when structured output enforces it",
+  "stable sections first, per-call context after DYNAMIC_MARKER; the research context's campaign name moved to the per-call part"
+ ],
+ "cache": "an explicit 1-hour breakpoint ends the stable part (system + stable sections, about 26 000 tokens estimated); sent only for improvement rounds of a campaign that can run two or more (same effort and prefix), never for initial generations or recoveries; reservations price that prefix as a worst-case 1-hour cache write; hit rates are not promised",
+ "limits": "estimates, not provider counts: the provider's input_tokens of the next real request are the measurement of record"
+}

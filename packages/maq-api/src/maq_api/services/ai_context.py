@@ -83,6 +83,54 @@ def expand(compact: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+TABLE_KEYS: Final = frozenset({"columns", "rows"})
+INDEXED_TABLE_KEYS: Final = frozenset({"index", "columns", "rows"})
+
+
+def _uniform(records: Sequence[Any]) -> list[str] | None:
+    """The shared (sorted) keys of two or more non-empty records, or None."""
+    if len(records) < 2 or not all(isinstance(r, dict) and r for r in records):
+        return None
+    keys = sorted(records[0])
+    if any(sorted(r) != keys for r in records) or set(keys) in (TABLE_KEYS, INDEXED_TABLE_KEYS):
+        return None
+    return keys
+
+
+def columnar_deep(value: Any) -> Any:
+    """v03.9.9 (H5): records as tables, at any depth: a list of two or more records with the same keys becomes
+    ``{"columns": [...], "rows": [[...], ...]}`` and a mapping of three or more such records becomes
+    ``{"index": [...], "columns": [...], "rows": [[...], ...]}``. Lossless: ``expand_deep`` restores the same data
+    (no value dropped, rounded or changed; key order inside a record is not data)."""
+    if isinstance(value, Mapping):
+        inner = {k: columnar_deep(v) for k, v in value.items()}
+        keys = _uniform(list(inner.values())) if len(inner) >= 3 else None
+        if keys is not None:
+            return {"index": list(inner), "columns": keys, "rows": [[r[c] for c in keys] for r in inner.values()]}
+        return inner
+    if isinstance(value, list):
+        items = [columnar_deep(v) for v in value]
+        keys = _uniform(items)
+        if keys is not None:
+            return {"columns": keys, "rows": [[r[c] for c in keys] for r in items]}
+        return items
+    return value
+
+
+def expand_deep(value: Any) -> Any:
+    """The inverse of ``columnar_deep``."""
+    if isinstance(value, Mapping):
+        if set(value) == INDEXED_TABLE_KEYS:
+            return {k: dict(zip(value["columns"], (expand_deep(c) for c in row), strict=True))
+                    for k, row in zip(value["index"], value["rows"], strict=True)}  # fmt: skip
+        if set(value) == TABLE_KEYS and isinstance(value["rows"], list):
+            return [dict(zip(value["columns"], (expand_deep(c) for c in row), strict=True)) for row in value["rows"]]
+        return {k: expand_deep(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [expand_deep(v) for v in value]
+    return value
+
+
 def compact_user_message(snapshot: Mapping[str, Any]) -> str:
     body = json.dumps(compact_snapshot(snapshot), separators=(",", ":"), sort_keys=True)
     return ("Market snapshot (compact JSON; bar series are columns: 'columns' names the fields of "

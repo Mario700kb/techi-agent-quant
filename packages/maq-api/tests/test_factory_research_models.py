@@ -421,7 +421,8 @@ def test_the_fake_client_sees_one_request_with_effort_and_never_thinking_samplin
     assert call.usage == {"prompt_tokens": 48_000, "completion_tokens": 9_000}
     assert call.meta["usage_details"] == {"input_tokens": 48_000, "output_tokens": 9_000, "thinking_tokens": 6_500,
                                           "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
-                                          "inference_geo": None}  # fmt: skip
+                                          "cache_creation_5m_input_tokens": None,  # v03.9.9 (H5): by duration
+                                          "cache_creation_1h_input_tokens": None, "inference_geo": None}  # fmt: skip
     # a streamed long turn gets the per-read timeout floor (the account's 900 s would be kept if larger)
     assert seen["client"]["timeout"] == api_agents.STREAM_READ_TIMEOUT_FLOOR_S == 1800.0
     assert (call.meta["requested_model"], call.meta["effort"], call.meta["transport"], call.model) == (

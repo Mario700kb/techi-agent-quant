@@ -191,13 +191,25 @@ def check_generator_request(body: dict[str, Any]) -> dict[str, Any]:
 
 
 def structured_request(model: str, max_tokens: int, system: str, prompt: str,
-                       schema: dict[str, Any] | None, effort: str | None = None) -> dict[str, Any]:  # fmt: skip
+                       schema: dict[str, Any] | None, effort: str | None = None, *,
+                       prompt_cache: bool = False) -> dict[str, Any]:  # fmt: skip
     """The keyword arguments of the generator's Messages call (v03.4.7: one place, so an offline preview
     renders exactly what is sent): model, max_tokens, system, one user message and, with ``schema``, the
     structured-output format. v03.4.9: ``output_config.effort`` only when the pre-registration names one;
     without it the body is exactly the earlier one (same keys, same bytes)."""
     body: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "system": system,
                             "messages": [{"role": "user", "content": prompt}]}  # fmt: skip
+    # v03.9.9 (H5): with ``prompt_cache`` a research-layout prompt (factory.generator.PROMPT_LAYOUT_V2) is sent as two
+    # text blocks; the explicit 1-hour breakpoint ends its stable part, so system + stable sections form the cached
+    # prefix (identical bytes only: a cache entry can never serve other content). Without it: the earlier body.
+    if prompt_cache:
+        from maq_api.factory.generator import split_prompt
+
+        parts = split_prompt(prompt)
+        if parts is not None:
+            body["messages"] = [{"role": "user", "content": [
+                {"type": "text", "text": parts[0], "cache_control": {"type": "ephemeral", "ttl": "1h"}},
+                {"type": "text", "text": parts[1]}]}]  # fmt: skip
     if schema is not None:
         body["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
     if effort is not None:
@@ -216,6 +228,11 @@ def _usage_details(usage: Any) -> dict[str, int | str | None]:
             getattr(usage, "cache_creation_input_tokens", None)
         ),
         "cache_read_input_tokens": _int_or_none(getattr(usage, "cache_read_input_tokens", None)),
+        # v03.9.9 (H5): the cache writes by duration (their sum is cache_creation_input_tokens)
+        "cache_creation_5m_input_tokens": _int_or_none(getattr(getattr(usage, "cache_creation", None),
+                                                               "ephemeral_5m_input_tokens", None)),
+        "cache_creation_1h_input_tokens": _int_or_none(getattr(getattr(usage, "cache_creation", None),
+                                                               "ephemeral_1h_input_tokens", None)),
         # where inference ran (US-only inference is billed at 1.1x); None when not reported
         "inference_geo": _str_or_none(getattr(usage, "inference_geo", None)),
     }
@@ -227,7 +244,8 @@ def _str_or_none(value: Any) -> str | None:
 
 def claude_structured_completion(key: str, model: str, timeout: float, *, max_tokens: int,
                                  schema: dict[str, Any] | None, effort: str | None = None,
-                                 stream: bool = False, usage_details: bool = False) -> Complete:  # fmt: skip
+                                 stream: bool = False, usage_details: bool = False,
+                                 prompt_cache: bool = False) -> Complete:  # fmt: skip
     """The Strategy Factory generator's call (v03.4.2): one Messages call, no retry, with the response
     contract as a structured-output format when ``schema`` is given. It never raises on a refusal or a
     cut-off answer: the caller keeps the text and records the stop reason. The meta carries the
@@ -248,7 +266,7 @@ def claude_structured_completion(key: str, model: str, timeout: float, *, max_to
                                  timeout=max(timeout, STREAM_READ_TIMEOUT_FLOOR_S) if stream else timeout)  # fmt: skip
 
     def complete(system: str, prompt: str) -> ApiCall:
-        request = structured_request(model, max_tokens, system, prompt, schema, effort)
+        request = structured_request(model, max_tokens, system, prompt, schema, effort, prompt_cache=prompt_cache)
         stream_request_id: str | None = None
         if stream:
             with client.messages.stream(**request) as events:

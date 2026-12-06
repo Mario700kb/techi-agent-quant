@@ -206,16 +206,16 @@ def test_a_cut_off_generation_answer_is_a_failed_request_and_an_inconclusive_cam
     req, recovery = _state(w, key)["ai"]  # v03.9.8: one automatic compact recovery is queued, never more
     assert req["status"] == "failed" and "cut off" in req["error"] and req["cost_usd"] > 0  # paid, reported
     assert recovery["retry_of"] == req["id"] and recovery["recovery"]["format"] == campaigns.RECOVERY_FORMAT
-    second = _ai(w, key, model)  # the recovery's worst case does not fit the 1 USD budget left: refused, never paid
-    assert second["status"] == "refused" and "budget" in second["error"] and model.calls == 1
-    assert _ai(w, key, model).get("idle") is True and model.calls == 1  # a recovery is never retried
+    second = _ai(w, key, model)  # v03.9.9 (H5): the compact research layout fits the budget left: the recovery runs
+    assert second["status"] == "failed" and "cut off" in second["error"] and model.calls == 2  # cut off again
+    assert _ai(w, key, model).get("idle") is True and model.calls == 2  # a recovery is never retried
     state = _drive(w, key, model)
     assert state["status"] == "completed" and state["generated"] == []
     assert state["outcome"]["result"] == campaigns.INCONCLUSIVE  # never NO_QUALIFIED_CANDIDATE without an evaluation
     assert state["outcome"]["evaluation"] == "completed_with_technical_errors"
-    failure, refused = [f for f in state["outcome"]["technical_failures"] if f["stage"] == "generation"]
+    failure, recovery_failure = [f for f in state["outcome"]["technical_failures"] if f["stage"] == "generation"]
     assert failure["code"] == "generation_failed" and "max_tokens" in failure["detail"]
-    assert failure["request_kind"] == "generate" and "budget" in refused["detail"]  # the recovery, refused unpaid
+    assert failure["request_kind"] == "generate" and "max_tokens" in recovery_failure["detail"]  # bounded: 2 calls
     # a campaign recorded before rc5 (request "done", outcome NO_QUALIFIED_CANDIDATE / complete) is re-read from the
     # factory ledger, never rewritten
     with _db(w["client"]).session() as db:

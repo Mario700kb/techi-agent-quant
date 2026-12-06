@@ -333,6 +333,8 @@ class Improvement(_Model):
     # v03.9.7 (D4): the lineage memory (``research.campaigns.research_memory``, techi-research-memory/1: permitted D
     # fields only, bounded, firewall-checked). Absent: the earlier body, byte for byte (never serialized as null).
     memory: dict[str, Any] | None = None
+    # v03.9.9 (H5): the lesson fields identical in every lesson, once (``research.campaigns.compact_lessons``)
+    shared: dict[str, Any] | None = None
 
 
 HISTORY_FORMAT = "techi-history/1"
@@ -350,6 +352,7 @@ class History(_Model):
     tested_mechanisms: Annotated[list[dict[str, Any]], Field(max_length=30)]
     policy_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     retrieval: dict[str, Any]
+    shared: dict[str, Any] | None = None  # v03.9.9 (H5)
 
 
 class Preregistration(_Model):
@@ -394,6 +397,10 @@ class Preregistration(_Model):
     parent_campaign: Annotated[str, Field(pattern=r"^rc-[0-9]{4,6}$")] | None = None
     improvement: Improvement | None = None
     history: History | None = None
+    # v03.9.9 (H5): the research prompt layout (techi-generator/6) and an explicit prompt-cache breakpoint (priced
+    # Claude profiles only, ``generator.prompt_cache_enabled``). Absent: the earlier body and prompt, byte for byte.
+    prompt_layout: Literal["techi-prompt-layout/2"] | None = None
+    prompt_cache: bool | None = None
     holdout_selection: Literal[
         "<=2 candidates passing all six gate runs, by corrected DSR, then OOS net / max DD; chosen before any hold-out result"
     ] = (  # fmt: skip
@@ -428,6 +435,16 @@ class Preregistration(_Model):
             raise ValueError(
                 "a budget override needs a model_profile (pre-register the model's effort)"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _prompt_layout(self) -> Preregistration:
+        if (self.prompt_layout is not None or self.prompt_cache is not None) and (
+                self.generator != "techi-generator/6" or self.parent_campaign is None):  # fmt: skip
+            raise ValueError("the research prompt layout and prompt cache belong to a techi-generator/6 research "
+                             "campaign (parent_campaign)")  # fmt: skip
+        if self.prompt_cache and self.prompt_layout is None:
+            raise ValueError("a prompt cache needs the research prompt layout (techi-prompt-layout/2)")
         return self
 
     @model_validator(mode="after")
@@ -608,6 +625,12 @@ def create(session: Session, raw: bytes, operator: str | None, *, approved_budge
             body.pop(optional)  # v03.9.4: unset = the earlier body, byte for byte
     if body.get("improvement") is not None and body["improvement"].get("memory") is None:
         body["improvement"].pop("memory", None)  # v03.9.7: no memory = the earlier improvement block, byte for byte
+    for block in ("improvement", "history"):  # v03.9.9 (H5): no shared part = the earlier block, byte for byte
+        if body.get(block) is not None and body[block].get("shared") is None:
+            body[block].pop("shared", None)
+    for optional in ("prompt_layout", "prompt_cache"):  # v03.9.9 (H5): absent = the earlier body
+        if body.get(optional) is None:
+            body.pop(optional, None)
     if pre.objective is None:
         body.pop("objective")  # v03.5: unset = the earlier body, byte for byte
     if cost_model is None:

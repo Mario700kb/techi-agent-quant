@@ -730,3 +730,146 @@ def test_h3_a_continuation_carries_the_pareto_front_without_re_running_evidence(
     assert content["strategies"][0] == start and set(front) <= set(content["strategies"])
     with _db(w["client"]).session() as db:
         assert db.scalar(select(func.count()).select_from(ResearchJob)) == jobs  # reused, never re-run
+
+
+# ---------------------------------------------------------------------------- v03.9.9 H5 cost and context
+def _lesson(i: int, parent: str) -> dict[str, Any]:
+    own = i < 8
+    return {"format": "techi-dev-lesson/1", "tier": "D", "span_class": "D", "generator_visible": True, "hypothesis": None,
+            "kind": ["random_entry_comparison", "cost_sensitivity", "stop_take_profit"][i % 3], "lesson_id": f"{i:064x}",
+            "limitations": ["development data only: a diagnosis on the data the strategy was evaluated on",
+                            "costs_in_fill_prices: spread and slippage are inside the fills", "no_mfe_mae"],
+            "metrics": {"strategy_net": 100.0 + i, "random_median_net": 20.0}, "observation": f"net {100 + i} vs 20",
+            "sample": {"trades": 120, "sufficient": True},
+            "provenance": {"spans": ["xauusd-factory-is"], "source": "docker_engine", "authorization": "authorized_dev",
+                           "window": {"start": "2024-01-05T00:00:00+00:00", "end": "2025-09-25T00:00:00+00:00"},
+                           "policy_sha256": "5" * 64, "dataset_sha256": "1" * 64, "evidence_id": f"{i + 100:064x}",
+                           "diagnostics_id": f"{i + 200:064x}", "strategy_version": parent if own else f"{i + 300:064x}"}}  # fmt: skip
+
+
+def test_h5_lesson_compaction_is_lossless_keeps_the_parent_first_and_passes_the_firewall() -> None:
+    parent = "a" * 64
+    lessons = [_lesson(i, parent) for i in range(30)]
+    full, shared = campaigns.compact_lessons(lessons)
+    assert campaigns.expand_lessons(full, shared) == lessons  # nothing dropped: identical fields once, in ``shared``
+    assert set(shared) == {"format", "tier", "limitations", "provenance"} and "evidence_id" not in shared["provenance"]
+    assert campaigns._size(full) + campaigns._size(shared) < 0.7 * campaigns._size(lessons)
+    capped, shared2 = campaigns.compact_lessons(lessons, 8_000)
+    assert 0 < len(capped) < 30 and campaigns._size(capped) <= 8_000
+    assert [x["provenance"]["strategy_version"] for x in capped[:8]] == [parent] * 8  # the parent's own first
+    assert all(x["provenance"]["evidence_id"] and x["lesson_id"] for x in capped)  # provenance per lesson kept
+    firewall.check({"improvement": {"lessons": capped, "shared": shared2}}, "generator")
+
+
+def test_h5_the_research_snapshot_as_tables_is_lossless() -> None:
+    from maq_api.services.ai_context import columnar_deep, expand_deep
+
+    snapshot = {"by_horizon": {str(h): {"samples": 100 + h, "up_share": 0.51, "median_abs_move_atr": 0.4 * h}
+                               for h in (1, 4, 16, 64)},
+                "buckets": [{"bucket": b, "spread": 0.2 + i / 10, "range": 1.5} for i, b in enumerate(("asia", "london", "ny"))],
+                "mixed": [{"a": 1}, {"b": 2}], "two": {"x": {"k": 1}, "y": {"k": 2}}, "scalar": 3, "refs": ["ds:1", "mr:2"]}  # fmt: skip
+    table = columnar_deep(snapshot)
+    assert table["by_horizon"]["columns"] == ["median_abs_move_atr", "samples", "up_share"]
+    assert table["buckets"]["columns"] == ["bucket", "range", "spread"] and table["mixed"] == snapshot["mixed"]
+    assert table["two"] == snapshot["two"]  # fewer than three records: kept as is
+    assert expand_deep(table) == snapshot
+    assert len(json.dumps(table)) < len(json.dumps(snapshot))
+
+
+def test_h5_a_research_improvement_uses_the_compact_layout_and_a_cache_breakpoint(world: dict[str, Any],
+                                                                                  monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    from maq_api.factory import generator as fgen
+    from maq_api.services.api_agents import structured_request
+
+    from .test_research_factory_integration import _child_pre, _limits, _start
+
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)
+    w = world
+    seen: list[int] = []
+    real = fgen.estimate_usd
+    monkeypatch.setattr(fgen, "estimate_usd", lambda pre, chars, out, cacheable=0: (seen.append(cacheable), real(pre, chars, out, cacheable))[1])
+    key = _rc0019(w)  # max_generated 6, 2 initial, 2 rounds, explicit effort xhigh, 20 USD
+    model = _Seq(answer(_variant(0), _variant(9)), answer(_variant(5)), answer(_variant(6)))
+    content = _until_improve(w, key, model)
+    [req] = [r for r in content["ai"] if r["kind"] == "improve"]
+    assert req["context"]["format"] == campaigns.CONTEXT_FORMAT and req["context"]["lessons"][1] <= req["context"]["lessons"][0]
+    assert "effort" not in req  # the operator's explicit effort (xhigh) is kept
+    assert _ai_once(w, key, model)["status"] == "done"
+    pre = _child_pre(w, key)
+    assert pre["prompt_layout"] == fgen.PROMPT_LAYOUT_V2 and pre["prompt_cache"] is True  # 2 rounds possible
+    assert seen[-1] > 0  # the reservation priced the cacheable prefix as a worst-case 1-hour cache write
+    prompt = model.prompts[-1]
+    stable, dynamic = fgen.split_prompt(prompt)  # type: ignore[misc]
+    assert "IMPROVEMENT" in dynamic and "IMPROVEMENT" not in stable and pre["name"] not in stable
+    assert "ANSWER_JSON_SCHEMA" not in prompt and '\\"lessons\\"' not in prompt and '"lessons":[' in prompt  # single-encoded
+    assert '"memory":' in dynamic and '"parent_spec":' in dynamic  # lineage memory and the parent kept
+    body = structured_request("claude-opus-5-5", 1000, "S", prompt, None, None, prompt_cache=True)
+    first, second = body["messages"][0]["content"]
+    assert first["cache_control"] == {"type": "ephemeral", "ttl": "1h"} and "cache_control" not in second
+    assert structured_request("claude-opus-5-5", 1000, "S", prompt, None)["messages"][0]["content"] == prompt  # no cache
+    state = _state(w, key)
+    [done] = [r for r in state["ai"] if r["kind"] == "improve"]
+    assert done["usage"]["input_tokens"] == 9000 and done["usage"]["prompt_cache"] is True  # request telemetry
+    assert campaigns.generation_summary(state)["tokens"]["input_tokens"] >= 9000
+    # one improvement round possible: never a cache write that no read could repay
+    key2 = _start(w, name="one round", generation={"model": MODEL, "templates": [w["m15"]]},
+                  limits=_limits(max_generated=3, initial_generated=2, max_iterations=1, max_variants_per_round=1, max_ai_usd=20.0))  # fmt: skip
+    model2 = _Seq(answer(_variant(3), _variant(4)), answer(_variant(7)))  # rules not registered yet (no duplicates)
+    content2 = _until_improve(w, key2, model2)
+    [req2] = [r for r in content2["ai"] if r["kind"] == "improve"]
+    assert req2["effort"] == "high"  # no operator effort and enough budget: improvement defaults to high
+    _ai_once(w, key2, model2)
+    assert "prompt_cache" not in _child_pre(w, key2) and _child_pre(w, key2)["prompt_layout"] == fgen.PROMPT_LAYOUT_V2
+
+
+def test_h5_cache_accounting_hit_miss_write_and_worst_case_reservation(world: dict[str, Any],
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    from maq_api.factory import generator as fgen
+
+    from .test_research_factory_integration import _child_pre
+
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)
+    w = world
+    key = _rc0019(w)
+    model = _Seq(answer(_variant(0), _variant(9)), answer(_variant(5)))
+    _until_improve(w, key, model)
+    _ai_once(w, key, model)
+    pre = _child_pre(w, key)  # a priced Opus 5.5 profile: input 4, output 20, cache read 0.20, 1-hour write 8 USD / Mtok
+    usage = {"prompt_tokens": 1_000, "completion_tokens": 2_000}
+    miss = fgen.actual_usd(pre, usage, 99.0, {"cache_creation_input_tokens": 20_000, "cache_read_input_tokens": 0})
+    hit = fgen.actual_usd(pre, usage, 99.0, {"cache_creation_input_tokens": 0, "cache_read_input_tokens": 20_000})
+    plain = fgen.actual_usd(pre, usage, 99.0, {})
+    assert miss == pytest.approx((1_000 * 4 + 2_000 * 20 + 20_000 * 8) / 1e6)
+    assert hit == pytest.approx((1_000 * 4 + 2_000 * 20 + 20_000 * 0.20) / 1e6)
+    assert plain == pytest.approx((1_000 * 4 + 2_000 * 20) / 1e6) and hit < plain + 20_000 * 4 / 1e6 < miss
+    b = fgen.basis(pre)
+    chars = int(21_000 * b.chars_per_token)
+    worst = fgen.estimate_usd(pre, chars, 2_000, int(20_000 * b.chars_per_token))
+    assert worst >= miss and worst > fgen.estimate_usd(pre, chars, 2_000)  # never under-reserved on a cache miss
+    no_cache = {k: v for k, v in pre.items() if k != "prompt_cache"}
+    assert not fgen.prompt_cache_enabled(no_cache) and "prompt_cache" not in fgen.call_options(no_cache)
+    unpriced = {**pre, "model_profile": {**pre["model_profile"], "pricing": {
+        k: v for k, v in pre["model_profile"]["pricing"].items() if not k.startswith("cache")}}}  # fmt: skip
+    assert not fgen.prompt_cache_enabled(unpriced)  # a provider/model without cache prices: no breakpoint (fallback)
+    assert fgen.prompt_cache_enabled({**pre, "prompt_layout": fgen.PROMPT_LAYOUT_V2, "prompt_cache": True})
+
+
+def test_h5_a_recovery_keeps_the_layout_without_a_cache_write_and_lowers_the_effort(world: dict[str, Any],
+                                                                                    monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    from maq_api.db.models import FactoryCampaign
+
+    monkeypatch.setitem(dev_lessons.POLICY, "min_trades", 20)
+    w = world
+    key = _rc0019(w)
+    model = _Seq(answer(_variant(0), _variant(9)), _Seq.CUT, answer(_variant(5)))
+    _until_improve(w, key, model)
+    assert _ai_once(w, key, model)["status"] == "failed"
+    assert _ai_once(w, key, model)["status"] == "done"
+    with _db(w["client"]).session() as db:
+        children = [c.preregistration for c in db.scalars(select(FactoryCampaign).order_by(FactoryCampaign.id))
+                    if c.preregistration.get("parent_campaign") == key]  # fmt: skip
+    cut, recovered = children[-2], children[-1]
+    assert cut["prompt_cache"] is True and cut["effort"] == "xhigh"
+    assert "prompt_cache" not in recovered and recovered["effort"] == "high" and recovered["prompt_layout"]
+    assert len(recovered["improvement"]["lessons"]) <= campaigns.RECOVERY_LESSONS
+    assert recovered["improvement"].get("shared") == cut["improvement"].get("shared")  # the compact block survives

@@ -906,16 +906,46 @@ def ai_failures(session: Session, content: Mapping[str, Any]) -> list[dict[str, 
     return out
 
 
+USAGE_FIELDS: Final = ("input_tokens", "output_tokens", "thinking_tokens", "cache_creation_input_tokens",
+                        "cache_creation_5m_input_tokens", "cache_creation_1h_input_tokens", "cache_read_input_tokens")
+
+
+def request_usage(session: Session, child: str) -> dict[str, Any] | None:
+    """v03.9.9 (H5): the provider-reported tokens of a child campaign's recorded call (completed or failed) and
+    whether it was sent with the research layout and a cache breakpoint. None when nothing was recorded."""
+    from maq_api.db.models import FactoryCampaign, FactoryGenerationRun
+
+    camp = session.scalar(select(FactoryCampaign).where(FactoryCampaign.name == child))
+    if camp is None:
+        return None
+    run = session.scalars(select(FactoryGenerationRun).where(
+        FactoryGenerationRun.campaign_id == camp.id, FactoryGenerationRun.kind.in_(("completed", "failed")))
+        .order_by(FactoryGenerationRun.id.desc())).first()  # fmt: skip
+    if run is None:
+        return None
+    details = run.details or {}
+    found = dict(((details.get("meta") or {}).get("usage_details")) or {})
+    if not found and details.get("usage"):
+        found = {"input_tokens": details["usage"].get("prompt_tokens"),
+                 "output_tokens": details["usage"].get("completion_tokens")}  # fmt: skip
+    pre = camp.preregistration or {}
+    return {**{k: found.get(k) for k in USAGE_FIELDS}, "cost_usd": float(run.cost_usd) if run.cost_usd is not None else None,
+            "prompt_layout": pre.get("prompt_layout"), "prompt_cache": bool(pre.get("prompt_cache"))}  # fmt: skip
+
+
 def generation_summary(content: Mapping[str, Any]) -> dict[str, Any]:
     """v03.9.8: the AI requests of a campaign apart from its backtests: failed (and not recovered), recovered, their
     cost, improvement rounds versus technical attempts."""
     ai = list(content.get("ai") or [])
     failed = [r for r in ai if r.get("status") in AI_PROBLEMS]
     unrecovered = [r for r in failed if not _recovered(content, r)]
+    tokens = {k: sum(int((r.get("usage") or {}).get(k) or 0) for r in ai) for k in USAGE_FIELDS}  # v03.9.9 (H5)
     return {"requests": len(ai), "failed": len(unrecovered), "recovered": len(failed) - len(unrecovered),
             "failed_cost_usd": round(sum(float(r.get("cost_usd") or 0) for r in failed), 6),
             "status": "incomplete" if unrecovered else "complete",
-            "improvement_rounds": _iterations_used(content), "technical_attempts": technical_attempts(content)}
+            "improvement_rounds": _iterations_used(content), "technical_attempts": technical_attempts(content),
+            "cost_usd": round(sum(float(r.get("cost_usd") or 0) for r in ai), 6), "tokens": tokens,
+            "cached_requests": sum(1 for r in ai if (r.get("usage") or {}).get("prompt_cache"))}
 
 
 def technical_failures(evaluations: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -1342,6 +1372,15 @@ def learning_context(session: Session, content: Mapping[str, Any], evaluations: 
     # v03.9.7 (D4): the direct ancestors (nearest first, from every campaign of the lineage) before unrelated versions
     merged = {**(extra or {}), **evaluations}
     near = [v for v in ancestors if v != version]
+    # v03.9.9 (H5): the siblings of the parent's own mechanism first (stable order otherwise)
+    from maq_api.factory import candidates as cands
+
+    def core(v: str) -> str | None:
+        found = _spec_of(session, v)
+        return str(cands.mechanism_signature(found)["signature"]) if found else None
+
+    mine = core(version)
+    siblings = sorted(siblings, key=lambda v: core(v) != mine) if mine else list(siblings)
     first = [dev_lessons.project(_lessons_of(session, merged, v)[1]) for v in near]
     groups = [dev_lessons.project(_lessons_of(session, evaluations, v)[1]) for v in siblings
               if v != version and v not in near]  # fmt: skip
@@ -1364,6 +1403,60 @@ def learning_context(session: Session, content: Mapping[str, Any], evaluations: 
         context["lesson_sources"] = sorted({str(x["provenance"]["strategy_version"]) for x in combined})
     firewall.check(context, "generator")
     return context
+
+
+# ---------------------------------------------------------------------------- v03.9.9 (H5) proactive context compaction
+#: lesson fields that are identical across a block move into its ``shared`` part once (never dropped)
+SHARED_LESSON_FIELDS: Final = ("format", "tier", "limitations")
+SHARED_PROVENANCE_FIELDS: Final = ("spans", "source", "window", "authorization", "policy_sha256", "dataset_sha256")
+MAX_IMPROVEMENT_LESSON_BYTES: Final = 20_480  # the compacted lessons of a normal improvement request
+CONTEXT_FORMAT: Final = "techi-context-compaction/1"
+#: v03.9.9 (H5): an improvement round defaults to effort high only when the AI budget left covers this multiple of
+#: high's output floor (input included); otherwise the model's default effort (an explicit operator effort always wins)
+HIGH_EFFORT_HEADROOM: Final = 1.5
+MAX_HISTORY_LESSON_BYTES: Final = 16_384  # the compacted lessons of an initial generation's history block
+
+
+def compact_lessons(lessons: Sequence[Mapping[str, Any]], max_bytes: int | None = None
+                    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:  # fmt: skip
+    """v03.9.9 (H5): the same lessons without repeated metadata: a field (or provenance field) identical in every
+    lesson moves into ``shared`` once, an empty hypothesis is omitted. Every lesson keeps its id, kind, metrics,
+    observation, sample, span class, visibility and its own provenance (strategy version, evidence, diagnostics).
+    ``max_bytes``: the leading lessons (relevance order: the parent's own first) that fit. Lossless otherwise."""
+    items = [dict(x) for x in lessons]
+    shared: dict[str, Any] = {}
+    if len(items) >= 2:
+        for f in SHARED_LESSON_FIELDS:
+            if all(f in x for x in items) and all(x[f] == items[0][f] for x in items):
+                shared[f] = items[0][f]
+        prov = [x.get("provenance") if isinstance(x.get("provenance"), Mapping) else None for x in items]
+        if all(prov):
+            common = {f: prov[0][f] for f in SHARED_PROVENANCE_FIELDS  # type: ignore[index]
+                      if all(f in q and q[f] == prov[0][f] for q in prov)}  # type: ignore[index, operator]
+            if common:
+                shared["provenance"] = common
+    out = []
+    for x in items:
+        y = {k: v for k, v in x.items() if k not in shared and not (k == "hypothesis" and v is None)}
+        if "provenance" in shared and isinstance(x.get("provenance"), Mapping):
+            y["provenance"] = {k: v for k, v in x["provenance"].items() if k not in shared["provenance"]}
+        out.append(y)
+    if max_bytes is not None:
+        out = _trim(out, max_bytes) or out[:1]
+    return out, shared
+
+
+def expand_lessons(lessons: Sequence[Mapping[str, Any]], shared: Mapping[str, Any] | None) -> list[dict[str, Any]]:
+    """The inverse of ``compact_lessons`` (for readers that need a whole lesson)."""
+    shared = shared or {}
+    out = []
+    for x in lessons:
+        y = {**{k: v for k, v in shared.items() if k != "provenance"}, **x}
+        if "provenance" in shared:
+            y["provenance"] = {**shared["provenance"], **(x.get("provenance") or {})}
+        y.setdefault("hypothesis", None)
+        out.append(y)
+    return out
 
 
 #: v03.9.5 merit-based improvement selection; v03.9.7 (D3): no novelty advantage in the merit order (mechanism
@@ -2107,7 +2200,9 @@ def history_block(session: Session, key: str, template_id: str) -> dict[str, Any
         agg["lesson_ids"] = sorted({*agg["lesson_ids"], *(str(x["lesson_id"]) for x in items)})[:10]
     picked = _trim(_round_robin([items for (_c, _s, items) in found.values()], HISTORY_LESSONS, HISTORY_PER_VERSION,
                                 set(), rotate=True), MAX_HISTORY_BYTES)  # fmt: skip
+    picked, shared = compact_lessons(picked, MAX_HISTORY_LESSON_BYTES)  # v03.9.9 (H5)
     block = {"format": "techi-history/1", "lessons": picked, "lesson_ids": [str(x["lesson_id"]) for x in picked],
+             **({"shared": shared} if shared else {}),
              "tested_mechanisms": sorted(mechanisms.values(), key=lambda m: (-m["versions"], m["signature"]))[
                  :HISTORY_MECHANISMS],
              "policy_sha256": dev_lessons.POLICY_SHA256,
@@ -2417,9 +2512,25 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                 request = _ai_request(
                     key, "improve", template, min(left, per_round, 10), now, source=version_id, attempt=earlier
                 )
+                # v03.9.9 (H5): proactive compaction (repeated lesson metadata once, the leading lessons that fit)
+                before = context["development_lessons"][:30]
+                lessons_sent, shared = compact_lessons(before, MAX_IMPROVEMENT_LESSON_BYTES)
+                used = [str(x["lesson_id"]) for x in lessons_sent]
                 request["improvement"] = {"format": "techi-improvement/1", "parent_version": version_id,
-                                          "parent_spec": context["spec"], "lessons": context["development_lessons"][:30],
-                                          "lesson_ids": used[:30], "policy_sha256": context["development_policy"]}  # fmt: skip
+                                          "parent_spec": context["spec"], "lessons": lessons_sent,
+                                          "lesson_ids": used, "policy_sha256": context["development_policy"],
+                                          **({"shared": shared} if shared else {})}  # fmt: skip
+                request["context"] = {"format": CONTEXT_FORMAT, "lessons": [len(before), len(lessons_sent)],
+                                      "lesson_bytes": [_size(before), _size(lessons_sent) + _size(shared)]}  # fmt: skip
+                if not content["generation"].get("effort"):  # v03.9.9 (H5): improvement default high (if offered)
+                    from maq_api.factory import research_models as rm
+
+                    entry = rm.require_verified(str(content["generation"]["model"]))
+                    floor = (rm.output_limit(entry, "high") * float(entry.pricing.output_per_mtok) / 1_000_000
+                             if entry.pricing and "high" in entry.capabilities.effort_levels else None)  # fmt: skip
+                    left = float(content["limits"]["max_ai_usd"]) - ai_spent(session, key)
+                    if floor is not None and left >= HIGH_EFFORT_HEADROOM * floor:  # else the model default (never a refusal)
+                        request["effort"] = "high"
                 with contextlib.suppress(firewall.FirewallRefused):  # v03.9.7 (D4): the lineage memory (D fields only)
                     request["improvement"]["memory"] = research_memory(session, content, evaluations, version_id, anc)
                 content.setdefault("ai", []).append(request)
@@ -2651,6 +2762,14 @@ def ai_step(open_session: Callable[[], Any], key: str, completion_for: Callable[
                 # v03.9.5: research campaigns generate with techi-generator/6 (the research capability catalog and
                 # the HISTORY block); the laboratory keeps /5
                 pre["generator"] = fgen.GENERATOR_VERSION_V6
+                # v03.9.9 (H5): the research prompt layout (stable first, compact, single-encoded); an explicit 1-hour
+                # cache breakpoint only for improvement rounds of a campaign that can run two or more of them (same
+                # effort and stable prefix, so a later round can read what the first one wrote). Recoveries and
+                # initial generations are one-off calls: never a cache write that no read could repay.
+                pre["prompt_layout"] = fgen.PROMPT_LAYOUT_V2
+                if req["kind"] == "improve" and not req.get("retry_of") and \
+                        allocation(content["limits"], content["mode"])["rounds_possible"] >= 2:  # fmt: skip
+                    pre["prompt_cache"] = True
                 if req.get("improvement"):
                     pre["improvement"] = req["improvement"]
                 if req.get("history"):
@@ -2716,6 +2835,9 @@ def _ai_finish(s: Session, key: str, request_id: str, child: str, error: str | N
     state = fc.budget_state(s, fc.get(s, child))
     req["cost_usd"] = round(float(state["usd_spent"]), 6)
     req["finished_at"] = _iso(now)
+    usage = request_usage(s, child)  # v03.9.9 (H5): tokens, thinking, cache writes / reads (as the provider reported)
+    if usage:
+        req["usage"] = usage
     if state["pending_reservations"]:
         req.update(status="interrupted", error="the paid call has no recorded outcome (a restart or a crash): counted "
                                                "at its reserved estimate and never retried")  # fmt: skip

@@ -3033,10 +3033,16 @@ export interface CampaignAiRequest { id: string; kind: "generate" | "improve"; t
   status: string; child?: string; cost_usd?: number; versions?: string[]; refused_candidates?: number; error?: string;
   /** v03.9.8: the bounded recovery of a cut-off answer */
   retry_of?: string; effort?: string; retry?: { queued: boolean; request?: string; mode?: string; reason?: string };
-  recovery?: { format: string; of: string; reason: string; effort: [string, string]; candidates: [number, number]; max_output_tokens: number } }
+  recovery?: { format: string; of: string; reason: string; effort: [string, string]; candidates: [number, number]; max_output_tokens: number };
+  /** v03.9.9 (H5): provider-reported tokens of the call and the context compaction of the request */
+  usage?: CampaignAiUsage; context?: { format: string; lessons: [number, number]; lesson_bytes: [number, number] } }
+export interface CampaignAiUsage { input_tokens: number | null; output_tokens: number | null; thinking_tokens: number | null;
+  cache_creation_input_tokens: number | null; cache_creation_5m_input_tokens: number | null; cache_creation_1h_input_tokens: number | null;
+  cache_read_input_tokens: number | null; cost_usd: number | null; prompt_layout: string | null; prompt_cache: boolean }
 /** v03.9.8: AI requests apart from the backtests */
 export interface CampaignGenerationSummary { requests: number; failed: number; recovered: number; failed_cost_usd: number;
-  status: "complete" | "incomplete"; improvement_rounds: number; technical_attempts: number }
+  status: "complete" | "incomplete"; improvement_rounds: number; technical_attempts: number;
+  /** v03.9.9 (H5) */ cost_usd?: number; cached_requests?: number; tokens?: Record<string, number> }
 export interface CampaignInput {
   name: string; mode: "existing" | "generate"; strategies: string[]; roles: Record<string, { kind: string; parent?: string }>;
   generation: CampaignGeneration | null;

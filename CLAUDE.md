@@ -879,6 +879,24 @@ code reads, add it to the schema too.
   previous successful round was a Pareto round. Continuations carry the front (evidence reused). Research-parent
   eligibility only: G1-G5, benchmark v1/v2, N_sel/N_raw, PAPER/DEMO are unaffected.
 
+### Hybrid research H5: AI cost and context (v03.9.9, development; not deployed)
+- Research campaigns render `techi-generator/6` with `prompt_layout: "techi-prompt-layout/2"` (`generator._layout_v2`):
+  stable sections first (allowed values, catalog, objective, the research snapshot as lossless tables via
+  `ai_context.columnar_deep` / `expand_deep`), then `DYNAMIC_MARKER` and the per-call context (campaign name, max
+  candidates, feedback, improvement without `lesson_ids`, history); JSON single-encoded; no prompt copy of the schema
+  under structured output. Absent `prompt_layout`: the earlier prompt byte for byte (laboratory and v2-v5 unchanged).
+- Lessons are compacted proactively (`campaigns.compact_lessons`: identical metadata once in `shared`, lossless via
+  `expand_lessons`; improvement <= `MAX_IMPROVEMENT_LESSON_BYTES`, history <= `MAX_HISTORY_LESSON_BYTES`, the parent's
+  own first; siblings of the parent's mechanism first). Improvement / History models carry optional `shared`.
+- `prompt_cache: true` (improvement rounds of a campaign with >= 2 possible rounds, never recoveries or initial
+  generations) sends one explicit `{"type":"ephemeral","ttl":"1h"}` breakpoint after the stable part
+  (`api_agents.structured_request(prompt_cache=)`), only when `generator.prompt_cache_enabled` (priced profile with
+  cache read + 1-hour write prices). Reservations price the cacheable prefix as a worst-case cache write
+  (`estimate_usd(cacheable_chars=)`); `actual_usd` prices reads / writes; usage records 5m / 1h writes.
+- Improvement rounds default to effort `high` when the operator set none and the budget left covers
+  `HIGH_EFFORT_HEADROOM` x high's output floor. Requests record `usage` (tokens, thinking, cache) and `context`
+  (compaction statistics); `generation_summary` sums them.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.
