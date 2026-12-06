@@ -1,0 +1,34 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.9.8-rc1",
+ "commit": "7ed4696",
+ "approval": "operator approval 2026-12-06 naming the api and worker digests",
+ "deployed_at": "2026-12-06T00:05:11Z",
+ "images": {
+  "api": "sha256:ec12faf8e2b3e91a2114a0cf1463e354db01d06436d61ac014bc0d02e56f724d",
+  "worker": "sha256:b49e0d9ad1d69618a6bab00299a4c59a6d7d2b8e1e1ccd777126979712560b77",
+  "sandbox": "sha256:7a27f51bbf5fd94925eab98b58ac6f8923835758ae9a7951c6d4ead814ad9d59 (unchanged, launcher unchanged)"
+ },
+ "preflight": "campaigns 13 completed / 6 cancelled, none active; jobs 109 succeeded / 8 failed, none queued or leased; ai_pending empty; disk 8.7 GB free (86 %)",
+ "backups": [
+  "techi-backup-20261206T000401Z (BEFORE any change; techi-backupctl verify rc 0, 2 entries)",
+  "techi-backup-20261206T000416Z (techi-deploy apply, verified)"
+ ],
+ "sequence_utc": {
+  "worker_stopped": "00:04:15",
+  "worker_env": "TECHI_RESEARCH_WORKER_IMAGE 6ec8b15d -> b49e0d9a (copy research-worker.env.pre-v0398-rc1); engine image 7a27f51b unchanged",
+  "api": "techi-deploy apply --label v0398-rc1 (backup verified, check-api ok, techi.env.pre-v0398-rc1 kept)",
+  "worker_started": "00:05:11 (sandbox 7a27f51b)"
+ },
+ "verification": {
+  "running": "api ec12faf8 healthy, worker b49e0d9a ready (sandbox 7a27f51b), launcher active on 7a27f51b; postgres, mt5, mt5-ea, proxy untouched (started 2026-12-05 17:04, restarts 0)",
+  "dashboard": "livez ok; dashboard served (200) with the v03.9.8 bundle",
+  "rc_0019": "read NO_QUALIFIED_CANDIDATE (recorded INCONCLUSIVE, not rewritten), backtests 16/16 with evidence, 1 separate failed AI request (3.171432 USD); improvement rounds 1, technical attempts 1",
+  "continuation": "C85-01 evaluated, class elite (selectable), attempts 0 + 1 technical, not among improved sources; no open continuation of rc-0019",
+  "recovery": "techi-generation-recovery/1 available (automatic, 12 lessons, one effort level lower, half the versions)",
+  "unchanged": "N_raw 375, N_sel 71, evidence 110, jobs 117, ai_pending empty; campaign ceiling 25 USD, per call 8 USD; G5 100; protected boundary 2026-08-10; locks True/False/False"
+ },
+ "observation": "techi-deploy observe 5 min clean (00:05:29-00:10:29; api/mt5/proxy/postgres healthy, restarts 0); api and worker errors 0",
+ "disk_after": "8.7 GB free (86 %); rollback images kept: api 78672d63, worker 6ec8b15d",
+ "rollback": "stop the worker; api: techi-deploy apply --label v0398-rc1-rollback --api-image sha256:78672d6347613455fa333191f95600fb03f8757edd544052c5ee24f289cd56c1 --execute; worker: restore /etc/techi/research-worker.env.pre-v0398-rc1 (6ec8b15d) + compose up -d"
+}

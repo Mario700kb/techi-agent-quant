@@ -2,7 +2,7 @@
  "format": "techi-release-record/1",
  "release": "v03.9.8-rc1",
  "commit": "7ed4696886cb6e2cb5a9a5513bf7c20ff464c7bb",
- "status": "BUILT, VERIFIED AND LOADED ON techi-bot 2026-12-06; NOT DEPLOYED (awaits explicit operator approval naming the digests)",
+ "status": "DEPLOYED 2026-12-06 00:05 UTC (api + worker; sandbox unchanged); docs/evidence/deploy/V0398_RC1_DEPLOYMENT.json",
  "base": "v03.9.7-rc1 (production) + the AI improvement failure recovery (production rc-0019)",
  "root_cause": [
   "rc-0019 had no generation.retry_on_truncation (request retry: 'retry_on_truncation is not enabled for this campaign'); even with it, the only retry doubled the output limit and 64 000 is already the ceiling",

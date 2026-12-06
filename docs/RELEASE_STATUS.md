@@ -13,9 +13,9 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 
 | Item | State | Evidence |
 |---|---|---|
-| Production | API **v03.9.7-rc1** (2026-12-05 22:27 UTC): `25ce5b1` / api `78672d63`, worker `6ec8b15d`, sandbox `7a27f51b` (one coordinated release), schema 0021; research evolution corrections D1-D5 (G5 parent sample, elite preservation, mechanism = trigger + exit, lineage memory, non-gating benchmark v2); campaign AI ceiling 25 USD, per call 8 USD; N_raw 359, N_sel 63; rollback api `6ed8b01b`, worker `3a9f31cb`, sandbox `b0a0c9e1` ([record](evidence/deploy/V0397_RC1_DEPLOYMENT.json)) | §6t–§6zb |
+| Production | API **v03.9.8-rc1** (2026-12-06 00:05 UTC): `7ed4696` / api `ec12faf8`, worker `b49e0d9a`, sandbox `7a27f51b` (unchanged), schema 0021; AI improvement failure recovery on top of v03.9.7 (D1-D5); campaign AI ceiling 25 USD, per call 8 USD; N_raw 375, N_sel 71; rollback api `78672d63`, worker `6ec8b15d` ([record](evidence/deploy/V0398_RC1_DEPLOYMENT.json)) | §6t–§6zc |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | **v03.9.8-rc1** (built 2026-12-06, NOT deployed): `7ed4696` / api `ec12faf8`, worker `b49e0d9a`, sandbox `7a27f51b` unchanged; AI improvement failure recovery (rc-0019) ([record](evidence/release/V0398_RC1_MANIFEST.json)) | §6zc |
+| Candidate | none (feature freeze) | — |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1358,7 +1358,7 @@ Images (linux/amd64, loaded on techi-bot, `release.py verify` rc 0, 0 Critical):
 `sha256:7a27f51bbf5fd94925eab98b58ac6f8923835758ae9a7951c6d4ead814ad9d59` (needed only for v2 in new evidence).
 Tests: backend 1192 passed; dashboard 344 passed. Rollback: api `6ed8b01b`, worker `3a9f31cb`, sandbox `b0a0c9e1`.
 
-## 6zc. Release candidate v03.9.8-rc1: AI improvement failure recovery (built 2026-12-06; NOT deployed: [release](evidence/release/V0398_RC1_MANIFEST.json))
+## 6zc. Release v03.9.8-rc1: AI improvement failure recovery (built 2026-12-06; DEPLOYED 2026-12-06 00:05 UTC, [deployment](evidence/deploy/V0398_RC1_DEPLOYMENT.json): [release](evidence/release/V0398_RC1_MANIFEST.json))
 
 Production rc-0019: the improvement request for the elite C85-01 (Fable 5.2, effort xhigh) was cut off at 64 000
 output tokens (all thinking, input 76 429 tokens), cost 3.1714 USD and produced nothing; retry_on_truncation was not
