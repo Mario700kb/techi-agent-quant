@@ -19,5 +19,10 @@
   "operator_decision_open": "/srv/techi/mt5c-backup-20261125T214813Z (955 MB), /srv/techi/mt5b-evidence-20261125 (204 MB)"
  },
  "health_after": "all services healthy, 0 restarts; launcher, backup and healthcheck timers active; livez ok",
- "note": "backups grow about 450 MB/day and prune is not scheduled: an automatic retention timer is an open proposal (operator approval needed)"
+ "note": "backups are now kept to the newest 14 verified sets plus every set of the last 3 days (about 3-3.5 GB)",
+ "retention_timer": {
+  "installed": "2026-12-06 on techi-bot: /etc/systemd/system/techi-backup-prune.{service,timer} (repo deploy/systemd), systemd-analyze verify ok, enabled",
+  "policy": "techi-backupctl prune --dir /var/backups/techi --keep-last 14 --keep-days 3 --apply --confirm PRUNE, daily 03:45 UTC (+<=5 min), Persistent; verified sets only, invalid sets never deleted, refuses below 14 verified sets",
+  "first_run": "manual test run: Result=success, 33 sets before and after (all within 3 days); about 11 s, 1.6 GB memory peak (it verifies every set)"
+ }
 }

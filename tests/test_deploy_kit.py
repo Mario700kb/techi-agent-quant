@@ -294,6 +294,20 @@ def test_every_read_write_path_is_created_by_tmpfiles() -> None:
                 assert line.split("=", 2)[2] in created, unit.name
 
 
+def test_backup_retention_keeps_verified_sets_and_runs_apart_from_the_backup_cycle() -> None:
+    """2026-12-06: the daily prune keeps the newest 14 verified sets and every set of the last 3 days (techi-backupctl
+    refuses below keep-last and never deletes an invalid set); it writes only the backup directory."""
+    unit = (DEPLOY / "systemd" / "techi-backup-prune.service").read_text()
+    [exec_line] = [x for x in unit.splitlines() if x.startswith("ExecStart=")]
+    assert "techi-backupctl prune --dir /var/backups/techi" in exec_line
+    assert "--keep-last 14" in exec_line and "--keep-days 3" in exec_line and "--confirm PRUNE" in exec_line
+    assert "ReadWritePaths=/var/backups/techi\n" in unit and "NoNewPrivileges=yes" in unit
+    timer = (DEPLOY / "systemd" / "techi-backup-prune.timer").read_text()
+    assert "OnCalendar=*-*-* 03:45:00 UTC" in timer and "Persistent=true" in timer
+    backup = (DEPLOY / "systemd" / "techi-backup.timer").read_text()
+    assert "00/6:15:00" in backup  # the prune hour never meets a backup cycle (00:15, 06:15, 12:15, 18:15)
+
+
 # Files the deployment kit cannot work without. R5-E shipped a commit without the env template
 # because `.gitignore` (env/) hid it from `git ls-files --others --exclude-standard`.
 REQUIRED_KIT_FILES = (
@@ -304,7 +318,8 @@ REQUIRED_KIT_FILES = (
     *(f"deploy/bin/{n}" for n in ("techi-backup-run", "techi-backupctl", "techi-healthcheck",
                                   "techi-preflight", "techi-restore-promote")),
     *(f"deploy/systemd/{n}" for n in ("techi.service", "techi-backup.service",
-                                      "techi-backup.timer", "techi-healthcheck.service",
+                                      "techi-backup.timer", "techi-backup-prune.service",
+                                      "techi-backup-prune.timer", "techi-healthcheck.service",
                                       "techi-healthcheck.timer", "techi-tmpfiles.conf")),
     *(f"deploy/runbooks/{n}" for n in ("deploy-dry-run.md", "rollback.md",
                                        "disaster-recovery.md", "totp-enrolment.md")),

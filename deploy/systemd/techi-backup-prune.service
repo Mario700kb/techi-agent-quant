@@ -1,0 +1,16 @@
+# Backup retention (operator decision 2026-12-06). Deletes only VERIFIED backup sets that are older than
+# --keep-days AND not among the newest --keep-last; invalid sets never count and are never deleted, and
+# techi-backupctl refuses when fewer than --keep-last verified sets would remain. Only a set's own files.
+[Unit]
+Description=TECHI backup retention (keep the newest 14 verified sets and every set of the last 3 days)
+After=techi-backup.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/techi/deploy/bin/techi-backupctl prune --dir /var/backups/techi --keep-last 14 --keep-days 3 --apply --confirm PRUNE
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+ReadWritePaths=/var/backups/techi
+TimeoutStartSec=900
