@@ -1,0 +1,89 @@
+{
+ "format": "techi-release-record/1",
+ "release": "v03.10.0-rc1",
+ "commit": "730cff1e1122e80311df5eaeec144f25536f4f4e",
+ "status": "BUILT, VERIFIED AND LOADED on techi-bot 2026-12-06 23:40 UTC; NOT DEPLOYED (awaits explicit operator approval naming the digests)",
+ "base": "v03.9.8-rc1 (production, 7ed4696) + hybrid research H2 (a067241), H3 (b039fec), H5 (c2e14c2), H4 (c5f80cc), H6 (730cff1)",
+ "contents": [
+  "H2: campaign list reads outcomes like the detail; effective round limits (rounds_guaranteed / rounds_possible); new campaigns refuse more rounds than reserved versions",
+  "H3: EVOLUTION v2 (techi-evolution/2): Pareto front of parent-eligible versions (PARETO_MAX 3), elite and D2 unchanged",
+  "H5: prompt layout techi-prompt-layout/2 (stable part first, columnar research snapshot, compact lessons), 1-hour prompt cache breakpoint for improvement rounds, measured request usage and context telemetry",
+  "H4: techi-generator/7 (bounded parameter_space) and deterministic Python parameter exploration (generation.hybrid; farthest-point sampling; trial kind optimization)",
+  "H6: Pareto progress and per-parent cap, AI round reserve, hybrid continuation of legacy versions, dashboard integration (research mode, exploration limits, measured usage, Python exploration, parameter changes)"
+ ],
+ "api": {
+  "manifest": {
+   "archive": "techi-api-730cff1e1122-linux-amd64.tar",
+   "archive_bytes": 106306560,
+   "archive_sha256": "3aa7c8a9dfa21aad55584e913124976ed16045979139ae7d022b268cb8ee13d2",
+   "base_images": {
+    "NODE_IMAGE": "node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9",
+    "PYTHON_IMAGE": "python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50",
+    "UV_IMAGE": "ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b981e1334471a90c4a1d93bb490"
+   },
+   "branch": "HEAD",
+   "built_at": "2026-12-06T23:35:08Z",
+   "commit": "730cff1e1122e80311df5eaeec144f25536f4f4e",
+   "dirty": false,
+   "format": "techi-release/1",
+   "image": "api",
+   "image_id": "sha256:70121676a46b0919554af0cf444ad2761a1b31f0e1852858246d795dd4b2addd",
+   "platform": "linux/amd64",
+   "release": "v03.10.0-rc1",
+   "repository": "techi-api",
+   "scan": {
+    "critical": 0,
+    "high": 82,
+    "image_id": "sha256:70121676a46b0919554af0cf444ad2761a1b31f0e1852858246d795dd4b2addd",
+    "passed": true,
+    "tool": "grype",
+    "version": "Version:             0.121.2"
+   },
+   "tag": "techi-api:730cff1e1122",
+   "tools": {
+    "buildx": "github.com/docker/buildx v0.35.0-desktop.2 b554ce1decd8b509893b1e7c6227eabfb923d094",
+    "docker": "29.6.2"
+   },
+   "user": "10001:10001"
+  }
+ },
+ "research_images": {
+  "worker": {
+   "image_id": "sha256:0c6d0a794f02cc47aa87b2a20b490e075fe5676df378f54ad2c6b2632523b68d",
+   "note": "image id as loaded on techi-bot (= the linux/amd64 manifest digest in the archive's OCI index; the local build host reports the index digest sha256:ce6ddbc5213cbbd8859e039115fba59f1f37675ff5596930ad5dd54aa1780820)",
+   "tag": "techi-research-worker:730cff1",
+   "archive": "techi-research-worker-730cff1-linux-amd64.tar",
+   "archive_sha256": "f0d7a90031fd3df3471c8b9041ee4c89f3f5e5c9a086375bf9355d252f653af4",
+   "scan": "0 Critical, 82 High (grype 0.121.2, same configuration as v03.9.8-rc1)"
+  },
+  "sandbox": {
+   "unchanged": "sha256:7a27f51bbf5fd94925eab98b58ac6f8923835758ae9a7951c6d4ead814ad9d59",
+   "note": "research_engine unchanged since 25ce5b1"
+  }
+ },
+ "migrations": "none: schema stays 0021; new state lives in campaign config_versions documents (generation.hybrid, limits.optimization_*, content.optimization), older documents read unchanged",
+ "verification": "archives transferred to ~/release/v03.10.0-rc1, sha256 equal on both sides; release.py verify rc 0 (--allow-unsigned, linux/amd64); offline containers (--network none) of api and worker: identical campaigns.py (7d51b8110f59f836 = commit), CAMPAIGN_MAX_AI_USD 25.0, techi-evolution/2, OPTIMIZATION_DEFAULTS 4/16, locks True/False/False",
+ "tests": "backend research + factory + a7 + api contract + server messages: 1246 passed, 36 skipped; dashboard 350 passed; H4 + H6 mocked end-to-end tests 11 passed (Pareto progress, AI reserve, hybrid creation check, legacy continuation through AI then Python)",
+ "storage": "techi-bot before transfer 27G used / 32G free (46 %); after load 28G / 31G (48 %); ~/release 704M before",
+ "unchanged": "G1-G5, benchmark v1 (authoritative) / v2 (diagnostic), trial accounting (no N_sel/N_raw exemption), firewall, evidence, budgets (25 USD campaign, 8 USD per call), MQL5 parity, locks, schema 0021, research engine and sandbox, PostgreSQL, MT5, MT5-EA, proxy",
+ "deployment_plan": {
+  "approval": "explicit operator approval naming api sha256:70121676a46b0919554af0cf444ad2761a1b31f0e1852858246d795dd4b2addd and worker sha256:0c6d0a794f02cc47aa87b2a20b490e075fe5676df378f54ad2c6b2632523b68d",
+  "steps": [
+   "preflight: no running campaign, no queued/leased job, ai_pending empty, disk >= 2 GiB and 5 % free",
+   "verified backup before any container change (techi-backup.service, then techi-backupctl verify --manifest <newest>)",
+   "stop the research worker; worker env TECHI_RESEARCH_WORKER_IMAGE b49e0d9a -> 0c6d0a79 (copy .pre-v03100-rc1); sandbox and launcher unchanged",
+   "api: sudo -n /opt/techi/deploy/bin/techi-deploy apply --label v03100-rc1 --api-image sha256:70121676a46b0919554af0cf444ad2761a1b31f0e1852858246d795dd4b2addd --execute",
+   "start the worker; verify identities, constants, locks, counters (N_raw / N_sel unchanged), dashboard research page; techi-deploy observe --minutes 5"
+  ],
+  "rollback": "roll back only while no hybrid campaign is running or queued (stop it first): stop the worker; api techi-deploy apply --label v03100-rc1-rollback --api-image sha256:ec12faf8e2b3e91a2114a0cf1463e354db01d06436d61ac014bc0d02e56f724d --execute; worker env .pre-v03100-rc1 (b49e0d9ad1d69618a6bab00299a4c59a6d7d2b8e1e1ccd777126979712560b77) + compose up; no schema step (no migration)",
+  "rollback_images_present": [
+   "api ec12faf8 (v03.9.8-rc1)",
+   "api 78672d63 (v03.9.7-rc1)",
+   "worker b49e0d9a (v03.9.8-rc1)",
+   "worker 6ec8b15d (v03.9.7-rc1)",
+   "sandbox 7a27f51b"
+  ],
+  "rollback_compatibility": "v03.9.8 re-validates every new version of a campaign document: a hybrid campaign (generation.hybrid, limits.optimization_*, content.optimization) is refused on its next write, so v03.9.8 can display a recorded hybrid campaign but cannot continue one; AI-only campaigns written by v03.10.0 keep the v03.9.8 keys and stay compatible (prompt usage/context telemetry lives inside the ai requests). No hybrid campaign exists before the pilot."
+ },
+ "pilot": "docs/evidence/hybrid/H6_PILOT_PLAN.json (prepared, not started)"
+}

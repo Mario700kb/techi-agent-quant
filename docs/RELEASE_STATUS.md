@@ -15,7 +15,7 @@ Last updated 2026-12-04 (v03.9.3-rc1 DEPLOYED 14:20 UTC; rc-0002 ran 15:44; v03.
 |---|---|---|
 | Production | API **v03.9.8-rc1** (2026-12-06 00:05 UTC): `7ed4696` / api `ec12faf8`, worker `b49e0d9a`, sandbox `7a27f51b` (unchanged), schema 0021; AI improvement failure recovery on top of v03.9.7 (D1-D5); campaign AI ceiling 25 USD, per call 8 USD; N_raw 375, N_sel 71; rollback api `78672d63`, worker `6ec8b15d` ([record](evidence/deploy/V0398_RC1_DEPLOYMENT.json)) | §6t–§6zc |
 | Research worker | **running** (OD-09): worker `7366bee4…`, sandbox `0fd6578c…` (both 91c15a4) via the root host launcher; no Docker socket in the worker; concurrency 1; synthetic acceptance PASS | §6p–§6r |
-| Candidate | none (feature freeze) | — |
+| Candidate | **v03.10.0-rc1** hybrid research (H2+H3+H5+H4+H6) `730cff1`: api `70121676`, worker `0c6d0a79`, sandbox `7a27f51b` unchanged; built, verified and loaded on techi-bot 2026-12-06; **not deployed** (awaits operator approval); no migration ([record](evidence/release/V03100_RC1_MANIFEST.json)) | §6zd |
 | Earlier line | v03.5.1 RC on `techi/v0351-release` 1a21bd9. **Not built, not deployed**; no bundle, no rollback script, no image | doc 09 §8.1; `RELEASE_NOTES_v0351.md:1` |
 | Release recommendation | Split: Part A alone as v03.5.1-a; Part B held. **OD-10 OPEN** (not approved) | doc 10 §5.2; OD-10 |
 | Rollback baseline | "F17 final safe point" is obsolete; replacement **OD-13 OPEN** | M-22; OD-13 |
@@ -1372,3 +1372,16 @@ backtests (older records re-read, never rewritten). Images: api
 `sha256:ec12faf8e2b3e91a2114a0cf1463e354db01d06436d61ac014bc0d02e56f724d`, worker
 `sha256:b49e0d9ad1d69618a6bab00299a4c59a6d7d2b8e1e1ccd777126979712560b77`, sandbox unchanged `7a27f51b`.
 Rollback: api `78672d63`, worker `6ec8b15d`.
+
+## 6zd. Release v03.10.0-rc1: hybrid research H2-H6 (built 2026-12-06; NOT DEPLOYED, [release](evidence/release/V03100_RC1_MANIFEST.json))
+
+One consolidated release of the operator-approved hybrid research phases on top of v03.9.8-rc1: H2 effective round
+limits, H3 Pareto evolution (`techi-evolution/2`), H5 prompt layout 2 with a 1-hour prompt cache and measured usage,
+H4 `techi-generator/7` parameter spaces with deterministic Python parameter exploration, H6 integration (Pareto
+progress, AI round reserve, hybrid continuation of legacy versions, dashboard). Gates G1-G5, benchmark v1 / v2, trial
+accounting, budgets, locks and schema 0021 are unchanged; no migration. Images: api
+`sha256:70121676a46b0919554af0cf444ad2761a1b31f0e1852858246d795dd4b2addd`, worker
+`sha256:0c6d0a794f02cc47aa87b2a20b490e075fe5676df378f54ad2c6b2632523b68d`, sandbox unchanged `7a27f51b`; 0 Critical /
+82 High each. Tests: backend 1246 passed, dashboard 350 passed. Rollback: api `ec12faf8`, worker `b49e0d9a` (only
+while no hybrid campaign runs: v03.9.8 cannot continue one). Pilot (prepared, not started): hybrid continuation of
+rc-0020 from C89-01 ([plan](evidence/hybrid/H6_PILOT_PLAN.json)).
