@@ -778,7 +778,8 @@ def test_the_initial_generation_preserves_the_improvement_reserve(world: dict[st
     improve = [r for r in state["ai"] if r["kind"] == "improve"]
     assert improve and all(r["candidates"] == 1 for r in improve)  # max_variants_per_round
     assert len(state["generated"]) <= 4 and state["outcome"]["allocation"] == {
-        "total": 4, "initial": 2, "reserved_for_improvement": 2, "rounds": 2, "per_round": 1}
+        "total": 4, "initial": 2, "reserved_for_improvement": 2, "rounds": 2, "per_round": 1,
+        "rounds_guaranteed": 2, "rounds_possible": 2}  # v03.9.9 (H2)
     assert state["outcome"]["stop"]["reason"] in campaigns.STOP_RULES or state["outcome"]["stop"]["reason"] == "evaluation_complete"
 
 

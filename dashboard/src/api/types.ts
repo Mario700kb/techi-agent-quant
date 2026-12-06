@@ -3085,7 +3085,8 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   /** v03.9.6 */
   continuation?: { of: string; parent: string | null; selection: "merit" | "manual"; improved_before: string[]; depths: Record<string, number>;
     experiment: string | null; note: string } | null;
-  allocation?: { total: number; initial: number; reserved_for_improvement: number; rounds: number; per_round: number };
+  allocation?: { total: number; initial: number; reserved_for_improvement: number; rounds: number; per_round: number;
+    /** v03.9.9 (H2) */ rounds_guaranteed?: number; rounds_possible?: number };
   budget?: { max_ai_usd: number; spent_usd: number; remaining_usd: number; ceiling_usd: number;
     next_call: { model: string; effort: string; output_tokens: number; output_usd: number | null; last_reserved_usd: number | null } | null };
   lineage?: CampaignLineage[];

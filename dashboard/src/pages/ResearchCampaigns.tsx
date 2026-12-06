@@ -227,6 +227,12 @@ export function allocationOf(choice: GenerationChoice, rounds: number): { initia
   return { initial, reserved, perRound };
 }
 
+/** v03.9.9 (H2): the rounds a version reserve allows: guaranteed (every round creates its full per-round versions)
+ * and possible (each round creates at least one version); the server refuses a new campaign whose rounds exceed it. */
+export function roundCapacity(rounds: number, reserved: number, perRound: number): { guaranteed: number; possible: number } {
+  return { guaranteed: reserved > 0 && perRound > 0 ? Math.min(rounds, Math.ceil(reserved / perRound)) : 0, possible: Math.min(rounds, Math.max(reserved, 0)) };
+}
+
 /** v03.9.5-rc2: the output-token budget of one call at an effort (registry policy; the earlier fixed 12 000 without it). */
 export function outputLimit(model: CampaignModel | undefined, effort: string | null): number {
   if (!model) return 12_000;
@@ -250,6 +256,7 @@ export function resolveGeneration(choice: GenerationChoice, defaults: CampaignDe
   const alloc = allocationOf(choice, rounds);
   if (alloc.initial < 1 || alloc.initial > choice.max_generated) problems.push(`initial strategies: 1..${choice.max_generated}`);
   if (rounds > 0 && alloc.reserved < 1) problems.push("improvement rounds need reserved capacity: maximum versions above the initial strategies");
+  else if (rounds > alloc.reserved) problems.push(`${rounds} improvement rounds cannot all run: only ${alloc.reserved} version(s) are reserved for improvement (each round creates at least one); lower the rounds or raise the maximum versions`);
   const evaluation = choice.evaluation ?? (defaults ? { development: { ...defaults.development, dataset: defaults.development.dataset ?? "" }, robustness: defaults.robustness } : null);
   if (problems.length || !defaults || !evaluation) return { body: null, templates: matching, problems };
   const perVersion = defaults.limits.backtests_per_version;
@@ -440,6 +447,8 @@ function ContinueResearch({ c, ask, name }: { c: CampaignSummary; ask: Ask; name
   const model = models.find((m) => m.id === f.model);
   const limit = outputLimit(model, f.effort);
   const floor = model ? (limit * model.output_per_mtok) / 1_000_000 : null;
+  const cap = roundCapacity(f.max_iterations, f.max_generated, f.max_variants_per_round);
+  const tooManyRounds = f.max_iterations > f.max_generated;
   const go = () => ask({
     title: t("Continue Research"),
     detail: `${t("A linked draft campaign continues")} ${c.key} (${f.parent ? name(f.parent) : t("parents chosen by merit")}); ${t("the earlier campaign is never changed and its evidence is reused, never re-run. Nothing runs until you start it.")}`,
@@ -470,10 +479,12 @@ function ContinueResearch({ c, ask, name }: { c: CampaignSummary; ask: Ask; name
       <label><T>Maximum new variants per improvement round</T><input type="number" min={1} max={10} className={FIELD} value={f.max_variants_per_round} onChange={(e) => set({ max_variants_per_round: Number(e.target.value) })} /></label>
       <label className="flex items-center gap-2"><input type="checkbox" checked={f.retry_on_truncation} onChange={(e) => set({ retry_on_truncation: e.target.checked })} />
         <T>One retry with twice the output limit if an answer is cut off (within the budget)</T></label>
+      <p className="md:col-span-2">{`${t("Effective improvement rounds")}: ${cap.guaranteed} ${t("guaranteed")} · ${t("at most")} ${cap.possible} ${t("possible")} (${t("configured")} ${f.max_iterations})`}</p>
+      {tooManyRounds && <div className="md:col-span-2"><Notice tone="warn" title={t("Rounds exceed the version reserve")}>{t("Each round creates at least one version: lower the improvement rounds to at most the maximum new versions.")}</Notice></div>}
       <p className="md:col-span-2">{`${t("Output limit per call")}: ${limit.toLocaleString("en-US")} ${t("tokens (thinking included)")}`
         + (floor != null ? ` · ${t("output alone")} ${formatNumber(floor, 2)} USD` : "")
         + ` · ${t("server ceiling")} ${formatNumber(ceiling, 2)} USD`}</p>
-      <div className="md:col-span-2"><Button tone="primary" onClick={go} disabled={!f.model || f.max_ai_usd <= 0 || f.max_ai_usd > ceiling}><T>Continue Research</T></Button></div>
+      <div className="md:col-span-2"><Button tone="primary" onClick={go} disabled={!f.model || f.max_ai_usd <= 0 || f.max_ai_usd > ceiling || tooManyRounds}><T>Continue Research</T></Button></div>
     </div>
   );
 }
@@ -522,6 +533,8 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
               + (c.budget.next_call.output_usd != null ? ` · ${t("output alone")} ${formatNumber(c.budget.next_call.output_usd, 2)} USD` : "")
               + (c.budget.next_call.last_reserved_usd != null ? ` · ${t("last reserved worst case")} ${formatNumber(c.budget.next_call.last_reserved_usd, 4)} USD` : "")] as [string, string]] : []),
             ...(c.allocation && (c.generation || c.allocation.rounds > 0) ? [[t("Allocation"), `${c.allocation.initial} ${t("initial")} · ${c.allocation.reserved_for_improvement} ${t("reserved for improvement")} · ${c.allocation.rounds} ${t("improvement rounds")} · ${c.allocation.per_round} ${t("per round")}`] as [string, string]] : []),
+            ...(c.allocation && c.allocation.rounds > 0 && c.allocation.rounds_possible != null ? [[t("Effective improvement rounds"), `${c.allocation.rounds_guaranteed} ${t("guaranteed")} · ${t("at most")} ${c.allocation.rounds_possible} ${t("possible")} (${t("configured")} ${c.allocation.rounds})`
+              + (c.allocation.rounds_possible < c.allocation.rounds ? ` · ${t("the version reserve ends the loop first")}` : "")] as [string, string]] : []),
             ...(c.continuation ? [[t("Continuation of"), `${c.continuation.of} · ${c.continuation.parent ? `${t("starting parent")} ${name(c.continuation.parent)}` : t("parents chosen by merit")}`] as [string, string]] : []),
             ...(c.continued_by ? [[t("Continued by"), c.continued_by] as [string, string]] : []),
             ...(c.stop ? [[t("Stopping reason"), `${t(c.stop.reason)} · ${c.stop.detail}`] as [string, string]] : []),

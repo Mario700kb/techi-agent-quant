@@ -21,6 +21,7 @@ from sqlalchemy import func, select
 from maq_api.db.models import ResearchEvidence, ResearchJob
 from maq_api.factory import candidates as cands
 from maq_api.research import campaigns, dev_lessons, firewall, qualification
+from maq_api.services import config_versions as cv
 from research_engine import engine, protocol, runner
 
 from .test_factory_generator import FakeModel, answer
@@ -525,3 +526,52 @@ def test_rc0019_a_technical_attempt_never_exhausts_the_elite(recorded: None) -> 
     assert campaigns._iterations_used(content) == 0 and campaigns.round_status(content, content["iterations"][0]) == "technical"
     content["ai"].append({"id": "r2", "kind": "improve", "status": "done", "retry_of": "r1", "versions": [C7801]})
     assert campaigns.round_status(content, content["iterations"][0]) == "round" and campaigns._iterations_used(content) == 1
+
+
+# ---------------------------------------------------------------------------- v03.9.9 H2 listing and round capacity
+def test_h2_the_campaign_list_reads_a_recorded_outcome_like_the_detail(world: dict[str, Any]) -> None:
+    from .test_research_factory_integration import _body, _m15_strategy
+
+    w = world
+    lead = _m15_strategy(w)
+    runs = [{"role": r, "scenario": "base", "job_state": "succeeded", "evidence": f"e{r}"} for r in ("gating", "stress")]
+    legacy = {"result": campaigns.INCONCLUSIVE, "evaluation": "completed_with_technical_errors", "candidates": [],
+              "rejected": [{"strategy_version": lead, "reasons": ["base: G2 fail"]}], "incomplete": [],
+              "evaluations": {lead: {"strategy_version": lead, "stages": {"development": {"status": "fail", "runs": runs}}}},
+              "technical_failures": [{"stage": "generation", "code": "generation_failed", "request": "r1",
+                                      "cost_usd": 3.17, "detail": "cut off", "strategy_version": None}]}  # fmt: skip
+    with _db(w["client"]).session() as db:
+        key = str(campaigns.create(db, w["actor"], _body(w, mode="existing", strategies=[lead],
+                                                         roles={lead: {"kind": "independent_hypothesis"}}))["key"])  # fmt: skip
+        version, content = campaigns.latest(db, key)
+        recorded = {**content, "status": "completed", "outcome": legacy,
+                    "ai": [{"id": "r1", "kind": "improve", "status": "failed", "source": lead, "cost_usd": 3.17}]}  # fmt: skip
+        campaigns._write(db, w["actor"], key, recorded, "a v03.9.7 record (test)", version)
+        row = next(x for x in campaigns.listing(db) if x["key"] == key)
+        detail = campaigns.summary(db, key, w["store"].index())
+        assert campaigns.latest(db, key)[1]["outcome"]["result"] == campaigns.INCONCLUSIVE  # never rewritten
+    assert row["outcome"] == detail["outcome_view"]["result"] == campaigns.NO_CANDIDATE
+    assert row["evaluation"] == detail["outcome_view"]["evaluation"] == "complete"
+
+
+def test_h2_rounds_beyond_the_version_reserve_are_refused_at_creation_only(world: dict[str, Any]) -> None:
+    from .test_research_factory_integration import _body, _limits
+
+    w = world
+    rc0020 = {"max_generated": 2, "initial_generated": 0, "max_iterations": 3, "max_variants_per_round": 2}
+    assert campaigns.allocation(rc0020, "existing") == {"total": 2, "initial": 0, "reserved_for_improvement": 2,
+                                                         "rounds": 3, "per_round": 2, "rounds_guaranteed": 1,
+                                                         "rounds_possible": 2}  # fmt: skip
+    with _db(w["client"]).session() as db:
+        with pytest.raises(cv.VersionError, match="cannot all run"):
+            campaigns.create(db, w["actor"], _body(w, limits=_limits(max_generated=4, initial_generated=2,
+                                                                      max_iterations=3, max_variants_per_round=1)))  # fmt: skip
+        made = campaigns.create(db, w["actor"], _body(w, limits=_limits(max_generated=4, initial_generated=2,
+                                                                         max_iterations=2, max_variants_per_round=1)))  # fmt: skip
+        key = str(made["key"])
+        version, content = campaigns.latest(db, key)
+        # a recorded campaign (as rc-0020: 3 rounds, 2 reserved) stays writable: the rule never re-validates records
+        campaigns._write(db, w["actor"], key, {**content, "limits": {**content["limits"], "max_iterations": 3}},
+                         "a v03.9.8 record (test)", version)  # fmt: skip
+        detail = campaigns.summary(db, key, w["store"].index())
+    assert detail["allocation"]["rounds_possible"] == 2 and detail["allocation"]["rounds"] == 3

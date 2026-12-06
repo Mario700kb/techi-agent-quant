@@ -174,11 +174,32 @@ def _validate_allocation(mode: str, limits: Mapping[str, Any]) -> None:
 
 
 def allocation(limits: Mapping[str, Any], mode: str) -> dict[str, int]:
-    """The campaign's version allocation (initial generation, improvement reserve, per round), as validated."""
+    """The campaign's version allocation (initial generation, improvement reserve, per round), as validated.
+    v03.9.9 (H2): ``rounds_guaranteed`` = the rounds the reserve always allows (every round creating its full
+    ``per_round`` versions); ``rounds_possible`` = the most rounds that can run (each round creates at least one
+    version). ``rounds`` stays the configured maximum."""
     total = int(limits["max_generated"])
     initial = int(limits.get("initial_generated", total if mode == "generate" else 0))
-    return {"total": total, "initial": initial, "reserved_for_improvement": total - initial,
-            "rounds": int(limits["max_iterations"]), "per_round": int(limits.get("max_variants_per_round", 10))}
+    rounds, per_round, reserved = int(limits["max_iterations"]), int(limits.get("max_variants_per_round", 10)), total - initial
+    return {"total": total, "initial": initial, "reserved_for_improvement": reserved,
+            "rounds": rounds, "per_round": per_round,
+            "rounds_guaranteed": min(rounds, math.ceil(reserved / per_round)) if reserved > 0 and per_round > 0 else 0,
+            "rounds_possible": min(rounds, max(reserved, 0))}  # fmt: skip
+
+
+def round_capacity_problem(limits: Mapping[str, Any], mode: str) -> str | None:
+    """v03.9.9 (H2): a NEW campaign may not configure more improvement rounds than versions reserved for them (every
+    round creates at least one version, so the extra rounds could never run). Checked at creation only: recorded
+    campaigns are never re-validated against it."""
+    if "initial_generated" not in limits or int(limits["max_iterations"]) <= 0:
+        return None
+    a = allocation(limits, mode)
+    if a["rounds"] > a["reserved_for_improvement"]:
+        return (f"limits: {a['rounds']} improvement round(s) cannot all run: each round creates at least one version "
+                f"and only {a['reserved_for_improvement']} version(s) are reserved for improvement (max_generated - "
+                f"initial_generated); lower max_iterations to at most {a['reserved_for_improvement']} or raise "
+                "max_generated")  # fmt: skip
+    return None
 
 
 def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
@@ -376,6 +397,10 @@ SPEC = cv.register(cv.KindSpec(KIND, mode="library", validate=_validate, label="
 # ---------------------------------------------------------------------------- documents
 def create(session: Session, actor: str, body: Mapping[str, Any]) -> dict[str, Any]:
     spec = {k: v for k, v in body.items() if k in SPEC_KEYS and k != "format"}
+    if isinstance(spec.get("limits"), Mapping) and spec.get("mode") in MODES:  # v03.9.9 (H2): new campaigns only
+        problem = round_capacity_problem(spec["limits"], str(spec["mode"]))
+        if problem:
+            raise _bad(problem, "limits")
     content = {"format": FORMAT, **spec, "roles": spec.get("roles") or {}, "generation": spec.get("generation"),
                "status": "draft", "events": [{"at": _iso(_now()), "event": "created"}], "generated": [],
                "iterations": [], "outcome": None, "experiment": None}  # fmt: skip
@@ -441,7 +466,8 @@ def listing(session: Session) -> list[dict[str, Any]]:
     for d in cv.documents(session, KIND):
         row = cv.get_version(session, KIND, d["key"], d["latest_version"])
         c = row.content
-        view = outcome_view(c.get("outcome"), c.get("status"), ai_failures(session, c) if c.get("ai") else None)
+        view = outcome_view(c.get("outcome"), c.get("status"), ai_failures(session, c) if c.get("ai") else None,
+                            c.get("ai") or [])  # v03.9.9 (H2): the same reading as summary()
         out.append({"key": d["key"], "version": d["latest_version"], "name": c["name"], "mode": c["mode"],
                     "status": c["status"], "strategies": len(c["strategies"]) + len(c.get("generated") or []),
                     "outcome": (view or {}).get("result"), "evaluation": (view or {}).get("evaluation"),
