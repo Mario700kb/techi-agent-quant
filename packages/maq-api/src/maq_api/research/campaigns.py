@@ -982,6 +982,18 @@ def cancel_queued(session: Session, specs: Iterable[str]) -> int:
     return n
 
 
+def requeue_withdrawn(session: Session, sha: str) -> bool:
+    """A job withdrawn before it ever ran (``cancelled_by_campaign``: never leased, no attempt, no evidence) that a
+    RUNNING campaign still plans (jobs are shared by spec hash, so another campaign's cancel can withdraw it) is queued
+    again with the SAME specification: nothing ran, so nothing is repeated, and no seed or input changes."""
+    done = session.execute(update(ResearchJob).where(ResearchJob.spec_sha256 == sha, ResearchJob.state == "failed",
+                                                     ResearchJob.error == "cancelled_by_campaign",
+                                                     ResearchJob.attempts == 0, ResearchJob.lease_owner.is_(None))
+                           .values(state="queued", finished_at=None, error=None)
+                           .execution_options(synchronize_session=False))  # fmt: skip
+    return bool(getattr(done, "rowcount", 0))
+
+
 # ---------------------------------------------------------------------------- progress and evaluation
 def progress(session: Session, planned: list[Planned]) -> dict[str, dict[str, Any]]:
     """Per planned spec: the job state and the evidence id (derived; nothing stored)."""
@@ -3201,11 +3213,24 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
         planned, problems = plan(session, content, index, robust_for)
         state = progress(session, planned)
     # 4. submission within the backtest budget (idempotent: an existing spec is never queued twice)
-    submitted_before = sum(1 for s in state.values() if s["state"] != "not_submitted")
+    # a job withdrawn before it ran (another campaign's cancel; shared spec hash) never consumed a backtest
+    withdrawn = {sha for sha, s in state.items()
+                 if s["state"] == "failed" and _code(s["error"]) == "cancelled_by_campaign"}  # fmt: skip
+    submitted_before = sum(1 for sha, s in state.items() if s["state"] != "not_submitted" and sha not in withdrawn)
     budget = int(limits["max_backtests"]) - submitted_before
     limit_hit = over_time
     for p in executable(planned):  # H9: a run the dataset cannot execute is never submitted (nor retried)
         s = state[p.spec_sha256]
+        if p.spec_sha256 in withdrawn and not over_time:
+            if budget <= 0:
+                limit_hit = True
+                break
+            if requeue_withdrawn(session, p.spec_sha256):
+                content["events"].append({"at": _iso(now), "event": "requeued_withdrawn", "spec": p.spec_sha256})
+                budget -= 1
+                result.submitted += 1
+                changed = True
+            continue
         if (
             s["state"] == "failed"
             and _infra(s["error"])

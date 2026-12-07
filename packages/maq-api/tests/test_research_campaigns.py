@@ -305,6 +305,42 @@ def test_cancel_withdraws_queued_jobs_and_stops_the_campaign(
         campaigns.act(db, lab["actor"], key, "resume")
 
 
+def test_a_job_withdrawn_by_another_campaigns_cancel_is_queued_again_unchanged(
+    client: TestClient, lab: dict[str, Any]
+) -> None:
+    """rc-0022 / rc-0023 (2026-12-07): two campaigns plan the same specifications (jobs are shared by spec hash);
+    cancelling the first withdraws the queued jobs; the running second campaign queues the SAME jobs again (never
+    leased, no attempt, so nothing is repeated and no seed changes) without spending its backtest budget on them."""
+    first = _start(client, lab)
+    assert _tick(client, lab, first).submitted == 4
+    second = _start(
+        client,
+        lab,
+        name="the same evaluation again",
+        limits={**_body(lab)["limits"], "max_backtests": 4},
+    )
+    with _ctx(client).database.session() as db:
+        campaigns.act(db, lab["actor"], first, "cancel")
+        before = {j.spec_sha256: j.spec for j in db.scalars(select(ResearchJob))}
+    assert len(before) == 4
+    assert (
+        _tick(client, lab, second).submitted == 4
+    )  # within max_backtests 4: the withdrawn jobs never ran
+    with _ctx(client).database.session() as db:
+        rows = list(db.scalars(select(ResearchJob)))
+        assert {j.state for j in rows} == {"queued"} and {j.error for j in rows} == {None}
+        assert {
+            j.spec_sha256: j.spec for j in rows
+        } == before  # the same specifications, no new job
+    assert sum(e["event"] == "requeued_withdrawn" for e in _state(client, second)["events"]) == 4
+    assert _state(client, first)["status"] == "cancelled"  # the cancelled campaign stays cancelled
+    final = _drive(client, lab, second)
+    assert final["status"] == "completed" and final["outcome"]["evaluation"] != "incomplete"
+    # a job that ran and failed is never re-queued by this rule (only never-leased withdrawn jobs are)
+    with _ctx(client).database.session() as db:
+        assert campaigns.requeue_withdrawn(db, next(iter(before))) is False
+
+
 def test_pause_resume_and_restart_recovery_from_derived_state(
     client: TestClient, lab: dict[str, Any]
 ) -> None:
@@ -486,10 +522,17 @@ def test_campaign_routes_and_the_b3_preset(client: TestClient, lab: dict[str, An
     )
     assert sum(1 for r in preset["roles"].values() if r["kind"] == "variant") == 3
     # v03.9.4-rc3: the AI-generation defaults come from the same registered index (OD-42 policy); missing = fail closed
-    index["costs"] = {"c" * 64: {"profile": "cp-0001", "scenario": "base"}, "d" * 64: {"profile": "cp-0001", "scenario": "combined_stress"}}
+    index["costs"] = {
+        "c" * 64: {"profile": "cp-0001", "scenario": "base"},
+        "d" * 64: {"profile": "cp-0001", "scenario": "combined_stress"},
+    }
     defaults = campaigns.resolved_defaults(index)
     assert defaults["problems"] == [] and defaults["development"] == {
-        "dataset": "a" * 64, "cost_profile": "cp-0001", "gating_scenario": "base", "stress_scenarios": ["combined_stress"]}
+        "dataset": "a" * 64,
+        "cost_profile": "cp-0001",
+        "gating_scenario": "base",
+        "stress_scenarios": ["combined_stress"],
+    }
     assert defaults["robustness"] == {"enabled": True, "dataset": "b" * 64}
     missing = campaigns.resolved_defaults({"datasets": {}, "costs": {}})
     assert missing["development"]["dataset"] is None and len(missing["problems"]) == 3
@@ -498,7 +541,10 @@ def test_campaign_routes_and_the_b3_preset(client: TestClient, lab: dict[str, An
     with _ctx(client).database.session() as db:
         catalog = campaigns.strategy_catalog(db)
     assert set(lab["versions"]) <= set(catalog)
-    assert all(c["category"] in ("template", "generated", "variant", "hypothesis", "archived") for c in catalog.values())
+    assert all(
+        c["category"] in ("template", "generated", "variant", "hypothesis", "archived")
+        for c in catalog.values()
+    )
     inputs = client.get("/api/v1/research/inputs").json()
     assert all("category" in s and "failed" in s for s in inputs.get("strategies", []))
 
