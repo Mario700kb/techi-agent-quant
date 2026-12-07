@@ -98,3 +98,24 @@ def test_summary_shape():
     assert s["stages"]["capability"] == native.RESEARCH_ENGINE_ONLY and s["plan"] is None
     assert set(s) == {"format", "version_id", "capability", "plan", "comparison", "stages", "qualification",
                       "native_execution_claimed"}  # fmt: skip
+
+
+def test_cli_native_commands(tmp_path, capsys):
+    import json
+
+    from maq_api import cli
+
+    spec = tmp_path / "spec.json"
+    spec.write_text(json.dumps(V2_H1))
+    assert cli.main(["research", "native", "capability", "--spec-file", str(spec)]) == 0
+    assert json.loads(capsys.readouterr().out)["status"] == native.RESEARCH_ENGINE_ONLY
+    args = ["research", "native", "plan", "--spec-file", str(spec), "--ex5-sha256", "0" * 64,
+            "--package-id", "p-1", "--from", "2025-02-03", "--to", "2025-06-30", "--out", str(tmp_path / "o")]  # fmt: skip
+    assert cli.main(args) == 3
+    out = json.loads(capsys.readouterr().out)
+    assert out["status"] == "BLOCKED" and out["reasons"] and not (tmp_path / "o").exists()
+    py, nat = tmp_path / "py.json", tmp_path / "nat.json"
+    py.write_text(json.dumps(manifest("docker_engine")))
+    nat.write_text(json.dumps(manifest("mt5_native_tester", net=101)))
+    assert cli.main(["research", "native", "compare", "--python", str(py), "--native", str(nat)]) == 0
+    assert json.loads(capsys.readouterr().out)["verdict"] == "within_tolerance"

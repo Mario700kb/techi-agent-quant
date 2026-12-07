@@ -136,6 +136,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     a7.add_argument("--key", help="record-experiment: the experiment's document key (e.g. exp1)")
     a7.add_argument("--operator", help="record-experiment: the operator recording it (audited)")
     a7.add_argument("--out", type=Path, help="write the report here instead of stdout")
+    rnative = sub.add_parser(
+        "research", help="H8 native MT5 research chain (offline, no DB): research native capability|plan|compare"
+    )
+    rnative.add_argument("group", choices=["native"])
+    rnative.add_argument("action", choices=["capability", "plan", "compare"])
+    rnative.add_argument("--spec-file", type=Path, help="capability/plan: the registered techi-strategy JSON spec")
+    rnative.add_argument("--version-id", help="plan: the version id (default: the spec's content hash)")
+    rnative.add_argument("--ex5-sha256", help="plan: the allow-listed research EX5 sha256")
+    rnative.add_argument("--ex5-file", type=Path, help="plan: the EX5 file (its sha256 must equal --ex5-sha256)")
+    rnative.add_argument("--allowlist", type=Path, default=Path("config/research/ex5_allowlist.json"))
+    rnative.add_argument("--package-id", help="plan: package id")
+    rnative.add_argument("--symbol", default="XAUUSD")
+    rnative.add_argument("--period", default="M15")
+    rnative.add_argument("--from", dest="nfrom", help="plan: tester FromDate YYYY-MM-DD")
+    rnative.add_argument("--to", dest="nto", help="plan: tester ToDate YYYY-MM-DD (<= 2026-08-08)")
+    rnative.add_argument("--out", type=Path, help="plan: output directory")
+    rnative.add_argument("--python", type=Path, help="compare: docker_engine evidence manifest JSON")
+    rnative.add_argument("--native", type=Path, help="compare: mt5_native_tester evidence manifest JSON")
     factory = sub.add_parser(
         "factory", help="Strategy Factory evidence (host only; reads files on stdin)"
     )
@@ -278,6 +296,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "acquisition-status",
     ):  # no DB
         return _research_acquire(args)
+    if args.command == "research":  # offline: no settings, no DB
+        return _research_native(args)
     if args.command == "research-data" and args.action == "inspect":  # offline: no settings, no DB
         return _research_data(args, None)
 
@@ -1312,4 +1332,62 @@ def _a7_record(args: argparse.Namespace, settings: ApiSettings) -> int:
         print(f"maq-api a7: REFUSED: {error.message}", file=sys.stderr)
         return 2
     print(json.dumps(row, indent=2))
+    return 0
+
+
+def _research_native(args: argparse.Namespace) -> int:
+    """H8: capability / plan / compare of the native MT5 chain. Nothing runs Windows or MT5; exit 3 = BLOCKED."""
+    from datetime import date
+
+    from maq_api.research import native
+    from maq_api.research import windows_package as wp
+
+    def load(path: Path | None, option: str) -> Any:
+        if path is None:
+            raise SystemExit(f"maq-api research native {args.action}: {option} is required")
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    if args.action == "compare":
+        report = native.compare(load(args.python, "--python"), load(args.native, "--native"))
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 0 if report["verdict"] != "not_comparable" else 3
+    spec = load(args.spec_file, "--spec-file")
+    cap = native.capability_report(spec, version_id=args.version_id)
+    if args.action == "capability":
+        print(json.dumps(cap, indent=2, sort_keys=True))
+        return 0
+    missing = [n for n, v in (("--ex5-sha256", args.ex5_sha256), ("--package-id", args.package_id),
+                              ("--from", args.nfrom), ("--to", args.nto), ("--out", args.out)) if not v]  # fmt: skip
+    if missing:
+        print(f"maq-api research native plan: {', '.join(missing)} required", file=sys.stderr)
+        return 2
+    executor = next((e for e in native.NATIVE_EXECUTORS.values() if e.ex5_sha256 == args.ex5_sha256), None)
+    if executor is None or not cap["native_package"]:
+        reasons = cap["reasons"] if not cap["native_package"] else []
+        if executor is None:
+            reasons = [*reasons, "BLOCKED: no registered research executor for this EX5 (NATIVE_EXECUTORS is empty)"]
+        print(json.dumps({"status": "BLOCKED", "capability": cap, "reasons": reasons}, indent=2, sort_keys=True))
+        return 3
+    if args.ex5_file is None:
+        print("maq-api research native plan: --ex5-file is required", file=sys.stderr)
+        return 2
+    from maq_api.research import spans
+
+    d = next(x for x in spans.SPANS if x.id == "xauusd-factory-is")
+    try:
+        allow = native.load_allowlist(args.allowlist)
+        package, record = native.plan(
+            spec, version_id=cap["version_id"], executor=executor, allowlist=allow, package_id=args.package_id,
+            symbol=args.symbol, period=args.period, d_window=(d.start.date(), (d.end or d.start).date()),
+            from_date=date.fromisoformat(args.nfrom), to_date=date.fromisoformat(args.nto))  # fmt: skip
+        ex5 = args.ex5_file.read_bytes()
+        data = wp.build_package(package, ex5, ex5_allowlist=frozenset(allow))
+        wp.check_package(data, ex5_allowlist=frozenset(allow))
+    except (native.NativeError, wp.PackageError) as error:
+        print(f"maq-api research native: REFUSED {error}", file=sys.stderr)
+        return 3
+    args.out.mkdir(parents=True, exist_ok=True)
+    (args.out / f"{args.package_id}.zip").write_bytes(data)
+    (args.out / f"{args.package_id}.plan.json").write_text(json.dumps(record, indent=2, sort_keys=True))
+    print(json.dumps(record, indent=2, sort_keys=True))
     return 0
