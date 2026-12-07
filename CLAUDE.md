@@ -973,8 +973,13 @@ code reads, add it to the schema too.
   cycle is judged on its evaluated variants (a technical failure never stalls stagnation or escalation).
 - H8 native chain: `research/native.py` (capability `techi-native-capability/1` via `candidates.mql5_parity`,
   deterministic plan `techi-native-plan/1`, evidence validation, `techi-native-vs-python/1` with pre-declared
-  tolerances, never a gate); `NATIVE_EXECUTORS` stays empty until a reviewed research EX5 that executes registered
-  specs is allow-listed; host commands `maq-api research native capability|plan|compare` (offline; BLOCKED exit 3).
+  tolerances, never a gate); host commands `maq-api research native capability|plan|compare|executor` (offline;
+  BLOCKED exit 3). The ONE executor is the spec interpreter `TechiSpecResearchEA` (`research/native_interpreter.py`,
+  sources `tools/mt5/research/MQL5`, techi-spec-interpreter/1; Strategy Tester only, the spec file verified by sha256):
+  its EX5 is PENDING Windows compile + acceptance (`ex5_sha256` None, allow-list `pending` entry without a hash that no
+  evidence path reads), so no version is `native_package_eligible`. The Python feature matrix (`FEATURES`,
+  `UNSUPPORTED_CODES`) must equal `Features.mqh`; a source change updates the pending entry's hashes. Acceptance is a
+  reviewed change (allow-list `entries` role `research_executor` + `SPEC_INTERPRETER` sha256); never claim it earlier.
 - Lifecycle trace: `research/lifecycle_trace.py` (`techi-lifecycle-trace/1`), read-only, derived from existing
   records (campaigns, evidence, lifecycle, qualification, native summary); exposed as `lifecycle_trace` in the
   strategy dossier. It never stores, promotes or lifts a lock; missing data = `unavailable`.

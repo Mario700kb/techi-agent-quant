@@ -47,5 +47,31 @@
       "evidence": "STRATEGY_EA_ACCEPTANCE.md section 4 (Layer C PASS); /srv/techi/ea-lab/out/ex5.sha256. IRE-3 rebuild target; never in a research package",
       "rebuild_verified": false
     }
+  ],
+  "pending": [
+    {
+      "name": "TechiSpecResearchEA.ex5",
+      "role": "research_executor",
+      "status": "pending_windows_acceptance",
+      "ex5_sha256": null,
+      "interpreter": "techi-spec-interpreter/1",
+      "expert_path": "TechiResearch\\TechiSpecResearchEA.ex5",
+      "entry": "Experts/TechiResearch/TechiSpecResearchEA.mq5",
+      "source_tree": "dcc3c4f4ac72c28f940d78a394a00c464da961219631fdfd2cc88efeeebabff8",
+      "source_files": {
+        "Experts/TechiResearch/TechiSpecResearchEA.mq5": "9e475dc763a3ac324987e061e98be09a43fde88c692fad31437d68b6c36c0809",
+        "Include/TechiSpecResearch/Broker.mqh": "4c7f8ad429875bcb831f45dab87cb8715f2f55344e5c1d9db83f0ed162682664",
+        "Include/TechiSpecResearch/Clock.mqh": "88513afa3b120299da2ed5171265dbb3de279e52c1286146f041df6874cec517",
+        "Include/TechiSpecResearch/Features.mqh": "96df21d4b328eb05013b2063b2b303d3fc7b011d9bbd7ecf7daf8e2b9d82360a",
+        "Include/TechiSpecResearch/Interpreter.mqh": "b16262607ced66a4e350ddc19f5fbd07b22efc6e5077cca243c024fc5b36a49d",
+        "Include/TechiSpecResearch/Json.mqh": "25f3c579544f23b9c6531262994d3f6321cd6d6c88e9722453a4dacc9fd191dd",
+        "Include/TechiSpecResearch/Report.mqh": "20ad53132baf9ed1dd1fe01557c15739980d80ec61006e510a15cb2b9deaf361",
+        "Include/TechiSpecResearch/Series.mqh": "a1eb9d446ef58bbc775d854605f8243342cf9901883a25fe265f87eec49beb74",
+        "Include/TechiSpecResearch/Spec.mqh": "b3c9718ef46a2386f67ecc3e909723b0d699c911dc3d7ff6c97b5f8c8c6a4e36"
+      },
+      "source_rev": "techi-agent-quant techi/development tools/mt5/research/MQL5 (H8 native interpreter)",
+      "recorded": "2026-12-07",
+      "evidence": "H8: source identity only. NOT compiled, NOT accepted: the EX5 is compiled on Windows (MetaEditor), run on the acceptance fixtures and recorded under entries (role research_executor) only by a reviewed change; never usable for evidence while pending."
+    }
   ]
 }

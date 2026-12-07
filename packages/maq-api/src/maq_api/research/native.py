@@ -5,20 +5,25 @@ Chain: registered version (immutable ``techi-strategy`` spec) -> capability repo
 ``seal_collection`` (``techi-research-evidence/1``, source ``mt5_native_tester``) -> ``compare`` (parity report) ->
 ``summary`` (read only, for the API / UI).
 
-Honest state (nothing here runs Windows or MT5): ``NATIVE_EXECUTORS`` is EMPTY. The allow-listed research EX5s are a
-fixed-strategy scalp research EA (``InpStrategy`` selects a built-in strategy id, it does not read a techi-strategy spec)
-and a history probe; the only EA that executes techi-strategy manifests (``TechiStrategyEA``) has role
-``execution_reference`` and is never accepted in a research package. So no registered version can have a native
-package until a reviewed research EX5 that executes specs is added to ``config/research/ex5_allowlist.json`` AND
-registered here with its input mapping. Parity gaps are reported by ``candidates.mql5_parity`` (one rule, reused).
-Tolerances of the comparison are declared up front and are reporting only: never a gate.
+Honest state (nothing here runs Windows or MT5). The allow-listed research EX5s are a fixed-strategy scalp research EA
+(``InpStrategy`` selects a built-in strategy id) and a history probe; ``TechiStrategyEA`` (role
+``execution_reference``) is never accepted in a research package. The ONE executor registered in ``NATIVE_EXECUTORS``
+is the native research interpreter ``TechiSpecResearchEA`` (``research.native_interpreter``, sources in
+``tools/mt5/research/MQL5``): one EA for every supported techi-strategy/1 specification. Its EX5 is compiled on Windows
+and is PENDING acceptance (``ex5_sha256`` None; a pending allow-list entry without a hash that no evidence path reads),
+so no version is ``native_package_eligible`` until a reviewed change records the accepted EX5 sha256 here AND in
+``config/research/ex5_allowlist.json`` (role ``research_executor``).
+
+Capability = the parity rule (``candidates.mql5_parity``, one rule, reused) AND the interpreter's declared feature
+matrix (``native_interpreter.unsupported``: exact reasons) AND an accepted executor. Tolerances of the comparison are
+declared up front and are reporting only: never a gate.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any, Final
@@ -27,6 +32,7 @@ from maq_api.factory import campaign as factory_campaign
 from maq_api.factory import candidates
 from maq_api.factory.spec import FORMAT as spec_format_v1
 from maq_api.research import evidence
+from maq_api.research import native_interpreter as interp
 from maq_api.research import windows_package as wp
 from maq_api.research.evidence import canonical, sha256
 
@@ -37,7 +43,11 @@ SUMMARY_FORMAT: Final = "techi-native-summary/1"
 
 RESEARCH_ENGINE_ONLY: Final = "research_engine_only"
 NO_EXECUTOR: Final = "mql5_verified_no_research_executor"
+INTERPRETER_UNSUPPORTED: Final = "native_interpreter_unsupported"
+EXECUTOR_PENDING: Final = "native_executor_pending_acceptance"
 ELIGIBLE: Final = "native_package_eligible"
+ACCEPTED: Final = "accepted"
+PENDING: Final = "pending_windows_acceptance"
 
 #: Declared BEFORE any native run and recorded in every report (never tuned after seeing a result, never a gate).
 DEFAULT_TOLERANCES: Final = {
@@ -57,17 +67,44 @@ class NativeError(ValueError):
 
 @dataclass(frozen=True)
 class Executor:
-    """A reviewed research EX5 that executes a techi-strategy spec. ``input_map`` is pure and deterministic."""
+    """A reviewed research EX5 that executes a techi-strategy spec. ``input_map`` is pure and deterministic.
+
+    ``ex5_sha256`` None = the EX5 is not accepted yet (``state`` pending): the executor is known (its capability and
+    source identity are reported) but no plan or package can use it. ``supports`` lists the interpreter's exact
+    reasons a spec cannot run (empty = supported); ``data_files`` are the files the EA reads (``MQL5\\Files``);
+    ``run_inputs`` the inputs a plan supplies (``check_run_inputs`` validates them)."""
 
     name: str
-    ex5_sha256: str
+    ex5_sha256: str | None
     expert_path: str
     spec_formats: tuple[str, ...]
     input_map: Callable[[Mapping[str, Any]], dict[str, bool | int | float | str]]
+    supports: Callable[[Mapping[str, Any]], list[dict[str, str]]] | None = None
+    data_files: Callable[[Mapping[str, Any]], dict[str, bytes]] | None = None
+    data_install: Mapping[str, str] = field(default_factory=dict)
+    run_inputs: tuple[str, ...] = ()
+    check_run_inputs: Callable[[Mapping[str, Any]], list[str]] | None = None
+    allowlist_role: str = "research"
+    state: str = ACCEPTED
+    differences: tuple[str, ...] = ()
+
+    @property
+    def accepted(self) -> bool:
+        return self.state == ACCEPTED and self.ex5_sha256 is not None
 
 
-#: Empty on purpose (see the module docstring). Adding one is a reviewed change next to the allow-list entry.
-NATIVE_EXECUTORS: Final[dict[str, Executor]] = {}
+#: The native research interpreter (techi-spec-interpreter/1): registered, EX5 PENDING Windows compile + acceptance.
+#: Acceptance is a reviewed change: ``ex5_sha256`` = the compiled EX5's sha256, ``state`` = ACCEPTED, and the
+#: allow-list entry moved from ``pending`` to ``entries`` (role ``research_executor``) with the same sha256.
+SPEC_INTERPRETER: Final = Executor(
+    name=interp.EX5_NAME, ex5_sha256=None, expert_path=interp.EXPERT_PATH, spec_formats=(spec_format_v1,),
+    input_map=interp.input_map, supports=interp.unsupported, data_files=interp.data_files,
+    data_install={interp.SPEC_DATA_FILE: interp.SPEC_INSTALL_AS}, run_inputs=interp.RUN_INPUTS,
+    check_run_inputs=interp.check_run_inputs, allowlist_role="research_executor", state=PENDING,
+    differences=interp.NATIVE_DIFFERENCES)  # fmt: skip
+
+#: Adding or accepting one is a reviewed change next to the allow-list entry.
+NATIVE_EXECUTORS: Final[dict[str, Executor]] = {"techi_spec_interpreter": SPEC_INTERPRETER}
 
 
 def load_allowlist(path: Path) -> dict[str, dict[str, Any]]:
@@ -111,13 +148,18 @@ def capability_report(spec: Mapping[str, Any], *, version_id: str | None = None,
 
     * ``research_engine_only``: at least one parity gap (``gaps`` lists each element); no native package;
     * ``mql5_verified_no_research_executor``: no gap, but no registered research EX5 executes this spec format;
-    * ``native_package_eligible``: no gap and a reviewed executor exists (``executor`` names it).
+    * ``native_interpreter_unsupported``: no parity gap, but the executor's interpreter does not support every element
+      (``interpreter_gaps``: element, exact code, detail);
+    * ``native_executor_pending_acceptance``: fully supported, but the executor's EX5 is not accepted yet;
+    * ``native_package_eligible``: no gap, fully supported and an accepted executor (``executor`` names it).
     """
     parity = factory_campaign.PARITY_INDICATORS if parity is None else parity
     executors = NATIVE_EXECUTORS if executors is None else executors
     rule = candidates.mql5_parity(spec, parity)  # THE parity rule (D-C1); the gaps below are its structured form
     gaps = _gaps(spec, parity)
-    executor = next((e for e in executors.values() if spec.get("format") in e.spec_formats), None)
+    matching = [e for e in executors.values() if spec.get("format") in e.spec_formats]
+    executor = next((e for e in matching if e.accepted), matching[0] if matching else None)
+    interpreter_gaps = (executor.supports(spec) if executor and executor.supports else []) if executor else []
     if gaps or not rule["verified"]:
         status = RESEARCH_ENGINE_ONLY
         reasons = list(rule["reasons"])
@@ -125,12 +167,22 @@ def capability_report(spec: Mapping[str, Any], *, version_id: str | None = None,
         status = NO_EXECUTOR
         reasons = ["no allow-listed research EX5 executes techi-strategy specs (TechiScalpResearchEA runs built-in "
                    "strategy ids; TechiStrategyEA is execution_reference and never enters a research package)"]  # fmt: skip
+    elif interpreter_gaps:
+        status = INTERPRETER_UNSUPPORTED
+        reasons = [f"{g['code']} ({g['element']})" for g in interpreter_gaps]
+    elif not executor.accepted:
+        status = EXECUTOR_PENDING
+        reasons = [f"the research executor {executor.name} is registered but its EX5 is not accepted (compile on "
+                   "Windows + functional acceptance + reviewed allow-list entry pending)"]  # fmt: skip
     else:
         status, reasons = ELIGIBLE, []
     return {"format": CAPABILITY_FORMAT, "version_id": version_id or spec_sha256(spec),
             "spec_sha256": spec_sha256(spec), "spec_format": spec.get("format"), "status": status,
             "native_package": status == ELIGIBLE, "mql5_parity_verified": bool(rule["verified"]), "gaps": gaps,
             "reasons": reasons, "executor": executor.name if executor and status == ELIGIBLE else None,
+            "executor_candidate": executor.name if executor else None,
+            "executor_state": executor.state if executor else None, "interpreter_gaps": interpreter_gaps,
+            "native_differences": list(executor.differences) if executor else [],
             "parity_allow_list": sorted(parity)}  # fmt: skip
 
 
@@ -139,30 +191,52 @@ def plan(spec: Mapping[str, Any], *, version_id: str, executor: Executor, allowl
          package_id: str, symbol: str, period: str, d_window: tuple[date, date], from_date: date, to_date: date,
          model: int = 4, deposit: float = 10000, leverage: int = 100, currency: str = "USD",
          cost_model_sha256: str | None = None, job_spec_sha256: str | None = None,
-         data_reference: str = "authorized D window") -> tuple[wp.PackageSpec, dict[str, Any]]:  # fmt: skip
+         data_reference: str = "authorized D window",
+         run_inputs: Mapping[str, bool | int | float | str] | None = None) -> tuple[wp.PackageSpec, dict[str, Any]]:  # fmt: skip
     """The ``PackageSpec`` plus the plan record (hashes of the spec, the EX5 reference and the settings).
 
-    Refuses a version with parity gaps, an EX5 that is not an allow-listed ``research`` entry, and a run window
-    outside the authorized D window (``d_start <= from_date < to_date <= d_end``; ``PackageSpec`` then also keeps
-    ``to_date <= 2026-08-08``). Pure: the same arguments give the same bytes."""
+    Refuses a version with parity gaps or unsupported elements, an executor whose EX5 is not accepted, an EX5 that is
+    not an allow-listed entry of the executor's role (``research``, or ``research_executor`` for the spec interpreter;
+    ``execution_reference`` never), a symbol / period other than the spec's instrument / timeframe, run inputs that are
+    not exactly the executor's, and a run window outside the authorized D window (``d_start <= from_date < to_date <=
+    d_end``; ``PackageSpec`` then also keeps ``to_date <= 2026-08-08``). Pure: the same arguments give the same bytes.
+    The executor's data files (the specification file) are bound by sha256 in ``PackageSpec.data_files``; their bytes
+    come from ``package_files``."""
     cap = capability_report(spec, version_id=version_id, executors={executor.name: executor})
     if not cap["native_package"]:
         raise NativeError(cap["status"], "; ".join(cap["reasons"]) or "no native package")
-    entry = allowlist.get(executor.ex5_sha256)
-    if entry is None or entry.get("role") != "research":
-        raise NativeError("ex5_not_allow_listed", "the EX5 must be an allow-listed role=research entry")
+    entry = allowlist.get(executor.ex5_sha256 or "")
+    if entry is None or entry.get("role") != executor.allowlist_role or entry.get("role") == "execution_reference":
+        raise NativeError("ex5_not_allow_listed",
+                          f"the EX5 must be an allow-listed role={executor.allowlist_role} entry")  # fmt: skip
+    if spec.get("timeframe") is not None and period != spec.get("timeframe"):
+        raise NativeError("period_mismatch", f"period {period} is not the spec timeframe {spec.get('timeframe')}")
+    if spec.get("instrument") is not None and symbol != spec.get("instrument"):
+        raise NativeError("symbol_mismatch", f"symbol {symbol} is not the spec instrument {spec.get('instrument')}")
+    extra = dict(run_inputs or {})
+    if set(extra) != set(executor.run_inputs):
+        raise NativeError("run_inputs", f"run inputs must be exactly {sorted(executor.run_inputs)}")
+    problems = executor.check_run_inputs(extra) if executor.check_run_inputs else []
+    if problems:
+        raise NativeError("run_inputs", "; ".join(problems))
+    inputs = executor.input_map(spec)
+    if set(inputs) & set(extra):
+        raise NativeError("run_inputs", "a run input repeats a spec input")
     d_start, d_end = d_window
     if not (d_start <= from_date < to_date <= d_end):
         raise NativeError("window_outside_d", f"{from_date}..{to_date} is not inside {d_start}..{d_end}")
+    files = package_files(spec, executor)
     try:
         package = wp.PackageSpec.model_validate({
             "package_id": package_id, "expert_path": executor.expert_path, "symbol": symbol, "period": period,
             "model": model, "from_date": from_date, "to_date": to_date, "deposit": deposit, "currency": currency,
-            "leverage": leverage, "inputs": executor.input_map(spec), "strategy_version": version_id,
+            "leverage": leverage, "inputs": {**inputs, **extra}, "strategy_version": version_id,
+            "data_files": {name: {"install_as": executor.data_install[name], "sha256": sha256(data)}
+                           for name, data in files.items()},
             "cost_model_sha256": cost_model_sha256, "job_spec_sha256": job_spec_sha256,
             "data_authorization": "authorized_dev", "data_reference": data_reference,
             "revision": wp.CURRENT_REVISION})  # fmt: skip
-    except ValueError as error:
+    except (ValueError, KeyError) as error:
         raise NativeError("invalid_package_spec", str(error)) from error
     record = {"format": PLAN_FORMAT, "version_id": version_id, "spec_sha256": spec_sha256(spec),
               "capability_status": cap["status"], "executor": executor.name, "ex5_sha256": executor.ex5_sha256,
@@ -172,8 +246,17 @@ def plan(spec: Mapping[str, Any], *, version_id: str, executor: Executor, allowl
                          "to_date": to_date.isoformat(), "d_window": [d_start.isoformat(), d_end.isoformat()]},
               "tester_ini_sha256": sha256(wp.tester_ini(package)), "set_sha256": sha256(wp.preset(package)),
               "package_spec_sha256": sha256(canonical(package.model_dump(mode="json")))}  # fmt: skip
+    if files:  # absent for an executor without data files: the earlier record, byte for byte
+        record["data_files"] = {name: sha256(data) for name, data in sorted(files.items())}
+    if executor.differences:
+        record["native_differences"] = list(executor.differences)
     record["plan_sha256"] = sha256(canonical(record))
     return package, record
+
+
+def package_files(spec: Mapping[str, Any], executor: Executor) -> dict[str, bytes]:
+    """The data files the executor's EA reads for this version (the spec interpreter: ``spec.json``)."""
+    return dict(executor.data_files(spec)) if executor.data_files else {}
 
 
 # ---------------------------------------------------------------------------- 3. evidence validation + comparison

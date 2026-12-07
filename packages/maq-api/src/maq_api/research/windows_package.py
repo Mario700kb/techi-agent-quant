@@ -727,25 +727,37 @@ def main(argv: list[str] | None = None) -> int:
     build.add_argument("--spec", required=True, type=Path)
     build.add_argument("--ex5", required=True, type=Path)
     build.add_argument("--allow-ex5", action="append", default=[])
-    build.add_argument("--allowlist", type=Path, help="techi-ex5-allowlist/1 file (role research)")
+    build.add_argument(
+        "--allowlist",
+        type=Path,
+        help="techi-ex5-allowlist/1 file (roles research, research_executor)",
+    )
     build.add_argument("--data-file", action="append", default=[], type=Path)
     build.add_argument("--out", required=True, type=Path)
     check = sub.add_parser("check")
     check.add_argument("package", type=Path)
     check.add_argument("--allow-ex5", action="append", default=[])
-    check.add_argument("--allowlist", type=Path, help="techi-ex5-allowlist/1 file (role research)")
+    check.add_argument(
+        "--allowlist",
+        type=Path,
+        help="techi-ex5-allowlist/1 file (roles research, research_executor)",
+    )
     seal = sub.add_parser("seal")
     seal.add_argument("collection", type=Path)
     seal.add_argument("--package", required=True, type=Path)
     seal.add_argument("--allow-ex5", action="append", default=[])
-    seal.add_argument("--allowlist", type=Path, help="techi-ex5-allowlist/1 file (role research)")
+    seal.add_argument(
+        "--allowlist",
+        type=Path,
+        help="techi-ex5-allowlist/1 file (roles research, research_executor)",
+    )
     seal.add_argument("--out-dir", required=True, type=Path)
     args = parser.parse_args(argv)
     allow = frozenset(args.allow_ex5)
     if args.allowlist is not None:
         from maq_api.research import ex5_allowlist
 
-        allow |= ex5_allowlist.hashes(args.allowlist, role="research")
+        allow |= ex5_allowlist.research_package_hashes(args.allowlist)
     try:
         if args.command == "build":
             spec = PackageSpec.model_validate(evidence._strict_json(args.spec.read_bytes(), "spec"))

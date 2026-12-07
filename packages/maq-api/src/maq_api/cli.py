@@ -151,10 +151,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     rfin.add_argument("--approve-sha256", help="build-profile --execute: the EXACT content sha256 of the dry run")
     rfin.add_argument("--execute", action="store_true", help="build-profile: register the new profile")
     rnative = sub.add_parser(
-        "research", help="H8 native MT5 research chain (offline, no DB): research native capability|plan|compare"
+        "research", help="H8 native MT5 research chain (offline, no DB): research native capability|plan|compare|executor"
     )
     rnative.add_argument("group", choices=["native"])
-    rnative.add_argument("action", choices=["capability", "plan", "compare"])
+    rnative.add_argument("action", choices=["capability", "plan", "compare", "executor"])
     rnative.add_argument("--spec-file", type=Path, help="capability/plan: the registered techi-strategy JSON spec")
     rnative.add_argument("--version-id", help="plan: the version id (default: the spec's content hash)")
     rnative.add_argument("--ex5-sha256", help="plan: the allow-listed research EX5 sha256")
@@ -166,6 +166,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     rnative.add_argument("--from", dest="nfrom", help="plan: tester FromDate YYYY-MM-DD")
     rnative.add_argument("--to", dest="nto", help="plan: tester ToDate YYYY-MM-DD (<= 2026-08-08)")
     rnative.add_argument("--out", type=Path, help="plan: output directory")
+    rnative.add_argument("--timezone-rule", help="plan: the server's recorded D-SF-9 rule (EA input InpTimezoneRule)")
+    rnative.add_argument("--sizing-commission-per-lot", type=float, default=0.0,
+                         help="plan: round-turn commission per lot used only in the EA's position size")
     rnative.add_argument("--python", type=Path, help="compare: docker_engine evidence manifest JSON")
     rnative.add_argument("--native", type=Path, help="compare: mt5_native_tester evidence manifest JSON")
     factory = sub.add_parser(
@@ -1448,6 +1451,16 @@ def _research_native(args: argparse.Namespace) -> int:
         report = native.compare(load(args.python, "--python"), load(args.native, "--native"))
         print(json.dumps(report, indent=2, sort_keys=True))
         return 0 if report["verdict"] != "not_comparable" else 3
+    if args.action == "executor":
+        from maq_api.research import ex5_allowlist
+        from maq_api.research import native_interpreter as interp
+
+        state = ex5_allowlist.executor_state(args.allowlist, interp.EX5_NAME)
+        print(json.dumps({"executor": interp.EX5_NAME, "registered_state": native.SPEC_INTERPRETER.state,
+                          "allowlist_state": state, "features": list(interp.FEATURES),
+                          "unsupported_codes": list(interp.UNSUPPORTED_CODES),
+                          "source": interp.source_manifest()}, indent=2, sort_keys=True))  # fmt: skip
+        return 0
     spec = load(args.spec_file, "--spec-file")
     cap = native.capability_report(spec, version_id=args.version_id)
     if args.action == "capability":
@@ -1458,11 +1471,13 @@ def _research_native(args: argparse.Namespace) -> int:
     if missing:
         print(f"maq-api research native plan: {', '.join(missing)} required", file=sys.stderr)
         return 2
-    executor = next((e for e in native.NATIVE_EXECUTORS.values() if e.ex5_sha256 == args.ex5_sha256), None)
+    executor = next((e for e in native.NATIVE_EXECUTORS.values() if e.accepted and e.ex5_sha256 == args.ex5_sha256),
+                    None)  # fmt: skip
     if executor is None or not cap["native_package"]:
         reasons = cap["reasons"] if not cap["native_package"] else []
         if executor is None:
-            reasons = [*reasons, "BLOCKED: no registered research executor for this EX5 (NATIVE_EXECUTORS is empty)"]
+            reasons = [*reasons, "BLOCKED: no ACCEPTED research executor for this EX5 (TechiSpecResearchEA is "
+                       "registered, its EX5 is pending Windows compile and acceptance)"]  # fmt: skip
         print(json.dumps({"status": "BLOCKED", "capability": cap, "reasons": reasons}, indent=2, sort_keys=True))
         return 3
     if args.ex5_file is None:
@@ -1471,15 +1486,22 @@ def _research_native(args: argparse.Namespace) -> int:
     from maq_api.research import spans
 
     d = next(x for x in spans.SPANS if x.id == "xauusd-factory-is")
+    from maq_api.research import ex5_allowlist
+
+    run_inputs = ({"InpTimezoneRule": args.timezone_rule or "", "InpSizingCommissionPerLot": args.sizing_commission_per_lot}
+                  if executor.run_inputs else {})  # fmt: skip
     try:
         allow = native.load_allowlist(args.allowlist)
         package, record = native.plan(
             spec, version_id=cap["version_id"], executor=executor, allowlist=allow, package_id=args.package_id,
             symbol=args.symbol, period=args.period, d_window=(d.start.date(), (d.end or d.start).date()),
-            from_date=date.fromisoformat(args.nfrom), to_date=date.fromisoformat(args.nto))  # fmt: skip
+            from_date=date.fromisoformat(args.nfrom), to_date=date.fromisoformat(args.nto),
+            run_inputs=run_inputs)  # fmt: skip
         ex5 = args.ex5_file.read_bytes()
-        data = wp.build_package(package, ex5, ex5_allowlist=frozenset(allow))
-        wp.check_package(data, ex5_allowlist=frozenset(allow))
+        package_allow = ex5_allowlist.research_package_hashes(args.allowlist)
+        data = wp.build_package(package, ex5, ex5_allowlist=package_allow,
+                                data_files=native.package_files(spec, executor))  # fmt: skip
+        wp.check_package(data, ex5_allowlist=package_allow)
     except (native.NativeError, wp.PackageError) as error:
         print(f"maq-api research native: REFUSED {error}", file=sys.stderr)
         return 3

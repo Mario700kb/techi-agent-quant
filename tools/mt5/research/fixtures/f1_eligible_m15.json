@@ -1,0 +1,118 @@
+{
+  "conventions": [],
+  "description": "H8 native interpreter acceptance fixture (synthetic research specification; never a candidate).",
+  "engine": "agent_quant_mt5",
+  "entries": [
+    {
+      "all": [
+        {
+          "left": "ema20",
+          "op": "gt",
+          "right": "ema50"
+        },
+        {
+          "bounds": "inclusive",
+          "high": 70.0,
+          "left": "rsi14",
+          "low": 52.0,
+          "op": "between"
+        },
+        {
+          "left": "close",
+          "op": "gt",
+          "right": "ema20"
+        }
+      ],
+      "side": "buy"
+    },
+    {
+      "all": [
+        {
+          "left": "ema20",
+          "op": "lt",
+          "right": "ema50"
+        },
+        {
+          "bounds": "inclusive",
+          "high": 48.0,
+          "left": "rsi14",
+          "low": 30.0,
+          "op": "between"
+        },
+        {
+          "left": "close",
+          "op": "lt",
+          "right": "ema20"
+        }
+      ],
+      "side": "sell"
+    }
+  ],
+  "execution": {
+    "buy": {
+      "entry": "ask",
+      "exit": "bid"
+    },
+    "closed_bars_only": true,
+    "entry": "next_executable_price",
+    "gap_fill": "first_executable_price",
+    "intrabar_conflict": "sl_first",
+    "sell": {
+      "entry": "bid",
+      "exit": "ask"
+    }
+  },
+  "exits": {
+    "atr": "atr14",
+    "max_bars": 8,
+    "stop_loss_atr": 1.5,
+    "take_profit_atr": 2.0,
+    "trailing": "none"
+  },
+  "filters": {
+    "weekend_close_buffer_minutes": 30
+  },
+  "format": "techi-strategy/1",
+  "indicators": {
+    "atr14": {
+      "exclude_current": false,
+      "kind": "atr",
+      "period": 14,
+      "source": "close"
+    },
+    "ema20": {
+      "exclude_current": false,
+      "kind": "ema",
+      "period": 20,
+      "source": "close"
+    },
+    "ema50": {
+      "exclude_current": false,
+      "kind": "ema",
+      "period": 50,
+      "source": "close"
+    },
+    "rsi14": {
+      "exclude_current": false,
+      "kind": "rsi",
+      "period": 14,
+      "source": "close"
+    }
+  },
+  "instrument": "XAUUSD",
+  "optimisation": "none",
+  "risk": {
+    "cooldown_bars": 1,
+    "daily_loss_basis": "realized_and_unrealized",
+    "max_daily_loss": 0.02,
+    "max_positions": 1,
+    "max_trades_per_day": 6,
+    "on_daily_loss": "block_new_entries",
+    "risk_per_trade": 0.0025
+  },
+  "status": "RESEARCH",
+  "strategy_id": "SF-H8-NATIVE-F1",
+  "timeframe": "M15",
+  "type": "h8_native_acceptance_fixture",
+  "version": "1.0"
+}

@@ -555,7 +555,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not args.database_url:
         parser.error("--database-url or MAQ_IMPORTER_DATABASE_URL is required")
-    allow = ex5_allowlist.hashes(args.allowlist, role="research")
+    allow = ex5_allowlist.research_package_hashes(args.allowlist)  # roles research + research_executor
     store = EvidenceStore(args.store)
     database = Database(args.database_url)
     try:
