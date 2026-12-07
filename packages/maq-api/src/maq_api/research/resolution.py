@@ -18,7 +18,7 @@ MT5 M1 export) is refused before a job is scheduled (``timeframe_mismatch``) and
 
 from __future__ import annotations
 
-from typing import Final
+from typing import Any, Final, Protocol
 
 FORMAT: Final = "techi-timeframe-resolution/1"
 MINUTES: Final = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440}
@@ -67,3 +67,27 @@ def resolve(
         "target": target,
         "method": method,
     }
+
+
+#: H9 (``techi-dataset-compatibility/1``): what a dataset of each source kind can supply to a strategy. A third-party
+#: feed's spread column is a source quote minimum, never a broker spread: it is never read (research engine).
+COMPATIBILITY_FORMAT: Final = "techi-dataset-compatibility/1"
+CAPABILITIES: Final = {"mt5_export": frozenset({"broker_bar_spread"}), "third_party": frozenset()}
+BAR_SPREAD_CAPABILITY: Final = "broker_bar_spread"
+
+
+class _ReadsBarSpread(Protocol):
+    def bar_spread_readers(self) -> list[str]: ...
+
+
+def compatibility(source_kind: str, spec: _ReadsBarSpread) -> dict[str, Any] | None:
+    """None when a dataset of ``source_kind`` can run the strategy, else the missing capability (fail closed for an
+    unknown source kind). The one compatibility rule: the campaign planner applies it BEFORE scheduling (no job
+    known to fail is created) and the research engine applies it again at run time (``bar_spread_unsupported``)."""
+    readers = spec.bar_spread_readers()
+    if not readers or BAR_SPREAD_CAPABILITY in CAPABILITIES.get(source_kind, frozenset()):
+        return None
+    return {"format": COMPATIBILITY_FORMAT, "code": "dataset_incompatible", "capability": BAR_SPREAD_CAPABILITY,
+            "source_kind": source_kind, "features": readers,
+            "detail": f"the strategy reads the bar spread ({', '.join(readers)}); a {source_kind} dataset has no "
+                      "broker bar spread (a third-party spread column is never read): it needs a broker MT5 export"}  # fmt: skip

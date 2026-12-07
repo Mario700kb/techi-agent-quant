@@ -3061,7 +3061,7 @@ export interface CampaignInput {
   name: string; mode: "existing" | "generate"; strategies: string[]; roles: Record<string, { kind: string; parent?: string }>;
   generation: CampaignGeneration | null;
   development: { dataset: string; cost_profile: string; gating_scenario: string; stress_scenarios: string[] };
-  robustness: { enabled: boolean; dataset: string | null }; limits: CampaignLimits;
+  robustness: { enabled: boolean; dataset: string | null; /** H9 */ substitution?: RobustnessSubstitution }; limits: CampaignLimits;
   exploratory_paper: { auto_enroll: boolean; max_strategies: number }; seed: number; note: string | null;
 }
 export type CampaignEvaluationState = "complete" | "completed_with_technical_errors" | "incomplete";
@@ -3076,10 +3076,20 @@ export interface CampaignsView {
 export interface CampaignRun { role: string; scenario: string; job_state: string; error: string | null; evidence: string | null;
   trades?: number; net?: number; profit_factor?: number | null; expectancy_r?: number | null; max_drawdown?: number | null;
   benchmark_p95?: number | null; benchmark_median?: number | null; g2_pass?: boolean | null; gates?: Record<string, string>;
-  benchmark_v2?: BenchmarkV2View }
+  benchmark_v2?: BenchmarkV2View; /** H9 */ unavailable?: CampaignUnavailable }
+/** H9: a stage the dataset cannot run (a missing capability; never submitted, never a technical failure). */
+export interface CampaignUnavailable { code: string; capability: string; source_kind: string; features: string[]; detail: string;
+  stage?: string; dataset?: string; strategy_version?: string }
+/** H9: the recorded dataset substitution of a robustness resumption. */
+export interface RobustnessSubstitution { of: string; from: string; to: string; reason: string[]; versions: string[];
+  dataset: { key: string; source: string; source_kind: string; timeframe: string; server: string | null; first_utc: string; last_utc: string };
+  experiment: string | null; note: string }
+export interface RobustnessDataset { key: string; sha256: string; source: string; source_kind: string; timeframe: string;
+  server: string | null; first_utc: string; last_utc: string }
 /** v03.9.3-rc2: a failed run in readable form (technical: no evidence exists; never a financial reason or a lesson). */
 export interface CampaignTechnicalFailure { scenario: string; code: string; reason: string; detail: string; kind: "technical"; strategy_version?: string; stage?: string }
-export interface CampaignStage { status: string; runs: CampaignRun[]; cost_sensitivity: number | null; reasons: string[]; technical?: CampaignTechnicalFailure[] }
+export interface CampaignStage { status: string; runs: CampaignRun[]; cost_sensitivity: number | null; reasons: string[]; technical?: CampaignTechnicalFailure[];
+  /** H9 */ unavailable?: CampaignUnavailable }
 export interface CampaignEvaluation { strategy_version: string; stages: Record<string, CampaignStage> }
 export interface CampaignOutcome {
   result: string; reason?: string; rule?: string;
@@ -3098,12 +3108,13 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
       changes: Array<{ path: string; from: number; to: number }> }; parameter_space?: { format: string; parameters: Array<{ path: string; values: number[] }> } }>;
   iterations: Array<{ at: string; source: string; hypothesis?: string; version?: string; result?: string; cost_usd: number }>;
   experiment: string | null; names: Record<string, { strategy_id: string; version: string }>;
-  progress: { planned: number; by_state: Record<string, number>; problems: Array<Record<string, string>> };
+  progress: { planned: number; by_state: Record<string, number>; problems: Array<Record<string, string>>; /** H9 */ unavailable?: number };
   evaluations: Record<string, CampaignEvaluation>; outcome: CampaignOutcome | null;
   /** the outcome as shown: a recorded outcome is never rewritten; one recorded before rc2 is re-read (derived_at_read) */
   outcome_view: { result: string; recorded_result: string; evaluation: CampaignEvaluationState; derived_at_read: boolean;
     technical_failures: CampaignTechnicalFailure[]; runs: number; runs_with_evidence: number; summary: string;
-    backtests?: { runs: number; with_evidence: number; technical_failures: number }; ai_requests?: { failed: number; failed_cost_usd: number } } | null;
+    backtests?: { runs: number; with_evidence: number; technical_failures: number }; ai_requests?: { failed: number; failed_cost_usd: number };
+    /** H9 */ unavailable?: CampaignUnavailable[] } | null;
   generation_summary?: CampaignGenerationSummary;
   recoverable: number; recovered_by?: string | null;
   ai?: CampaignAiRequest[] | null;
@@ -3121,6 +3132,8 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
   optimization?: CampaignOptimization;
   stop?: { reason: string; detail: string } | null;
   continued_by?: string | null;
+  /** H9: development candidates without robustness, the missing capability and the compatible registered datasets */
+  robustness_resumption?: { versions: string[]; missing_capabilities: string[]; datasets: RobustnessDataset[]; open: string | null } | null;
 }
 export interface ExploratoryPaperView { released: boolean; label: string; broker_orders: string;
   enrollments: Array<{ key: string; strategy_version: string; status: string; reason: string; label: string; state: Record<string, unknown> | null }> }

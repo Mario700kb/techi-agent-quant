@@ -106,6 +106,8 @@ SHA = re.compile(r"^[0-9a-f]{64}$")
 SPEC_KEYS: Final = frozenset({"format", "name", "mode", "strategies", "roles", "generation", "development",
                               "robustness", "limits", "exploratory_paper", "seed", "note", "planner",
                               "recovery", "continuation"})  # fmt: skip
+#: H9: the recorded dataset substitution of a robustness resumption (``robustness_body``)
+SUBSTITUTION_KEYS: Final = frozenset({"of", "from", "to", "reason", "versions", "dataset", "experiment", "note"})
 #: v03.9.6: a linked continuation of a finished campaign (``continuation_body``)
 CONTINUATION_KEYS: Final = frozenset({"of", "parent", "selection", "improved_before", "depths", "experiment", "note"})
 PLANNER: Final = 2  # new campaigns; an absent planner is version 1 (v03.9.3-rc1)
@@ -264,9 +266,17 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
             "development",
         )
     rob = content.get("robustness")
-    if not isinstance(rob, dict) or set(rob) != {"enabled", "dataset"} or not isinstance(rob["enabled"], bool) or (
-            rob["enabled"] and not SHA.match(str(rob["dataset"]))) or (rob["enabled"] and rob["dataset"] == dev["dataset"]):  # fmt: skip
+    if not isinstance(rob, dict) or not {"enabled", "dataset"} <= set(rob) <= {"enabled", "dataset", "substitution"} \
+            or not isinstance(rob["enabled"], bool) or (rob["enabled"] and not SHA.match(str(rob["dataset"]))) \
+            or (rob["enabled"] and rob["dataset"] == dev["dataset"]):  # fmt: skip
         raise _bad("robustness: {enabled, dataset}: a second, independent D dataset", "robustness")
+    sub = rob.get("substitution")
+    if "substitution" in rob and (not isinstance(sub, dict) or set(sub) != SUBSTITUTION_KEYS
+                                  or not re.match(r"^rc-[0-9]{4,6}$", str(sub["of"]))
+                                  or not SHA.match(str(sub["from"])) or sub["to"] != rob["dataset"]
+                                  or sub["from"] == sub["to"] or not rob["enabled"]):  # fmt: skip
+        raise _bad("robustness.substitution: the recorded dataset substitution of a robustness resumption "
+                   f"({', '.join(sorted(SUBSTITUTION_KEYS))}; to = the robustness dataset)", "robustness")  # fmt: skip
     limits = content.get("limits")
     if not isinstance(limits, dict) or not set(LIMIT_KEYS) <= set(limits) <= {*LIMIT_KEYS, *OPTIONAL_LIMIT_KEYS}:
         raise _bad(f"limits: {', '.join(LIMIT_KEYS)} (optional: {', '.join(OPTIONAL_LIMIT_KEYS)})", "limits")
@@ -440,6 +450,9 @@ def create(session: Session, actor: str, body: Mapping[str, Any]) -> dict[str, A
         content.pop("continuation", None)
     else:  # v03.9.6: reused evidence is already in the parent's experiment: never counted twice (OD-39)
         content["experiment"] = spec["continuation"].get("experiment")
+    substitution = (spec.get("robustness") or {}).get("substitution")
+    if substitution:  # H9: a robustness resumption joins the parent's experiment (development evidence counted once)
+        content["experiment"] = substitution.get("experiment")
     key = f"rc-{len(cv.documents(session, KIND)) + 1:04d}"
     return cv.view(cv.propose(session, actor, KIND, key, content, note="campaign created"))
 
@@ -514,6 +527,9 @@ class Planned:
     scenario: str
     spec: dict[str, Any]
     spec_sha256: str
+    # H9: the dataset lacks a capability the strategy needs (``resolution.compatibility``): never submitted, the
+    # stage reads ``unavailable``; an earlier (pre-H9) job of the same spec stays visible as history
+    unavailable: Mapping[str, Any] | None = None
 
 
 def _now() -> datetime:
@@ -650,6 +666,9 @@ def plan(session: Session, content: Mapping[str, Any], index: Mapping[str, Any],
                 problems.append({"stage": stage, "strategy": version, "code": "timeframe_mismatch",
                                  "problem": f"timeframe: {error}"})  # fmt: skip
                 continue
+            missing = _compatibility(manifest, spec)  # H9: validated BEFORE any job is scheduled (one rule)
+            if missing is not None:
+                missing = {**missing, "stage": stage, "dataset": dataset}
             win = window(*rng, spec, planner)
             if win is None:
                 problems.append(
@@ -670,10 +689,28 @@ def plan(session: Session, content: Mapping[str, Any], index: Mapping[str, Any],
                     continue
                 out.append(
                     Planned(
-                        stage, role, version, scenario, job, jobs.spec_sha256(jobs.parse_spec(job))
+                        stage, role, version, scenario, job, jobs.spec_sha256(jobs.parse_spec(job)), missing
                     )
                 )
     return out, problems
+
+
+def _compatibility(manifest: Mapping[str, Any], spec: Mapping[str, Any]) -> dict[str, Any] | None:
+    """H9: the missing dataset capability for this strategy (``resolution.compatibility``, the rule the research engine
+    applies again at run time), or None. An unparseable specification is left to the engine's own refusal."""
+    from maq_api.factory import spec as spec_mod
+    from maq_api.research import resolution
+
+    try:
+        parsed = spec_mod.load(dict(spec))
+    except ValueError:
+        return None
+    return resolution.compatibility(str(manifest.get("source_kind") or "mt5_export"), parsed)
+
+
+def executable(planned: Iterable[Planned]) -> list[Planned]:
+    """H9: the planned runs that can be submitted (a run whose dataset lacks a capability never is)."""
+    return [p for p in planned if p.unavailable is None]
 
 
 def _recovery_job(session: Session, job: dict[str, Any], rec: Mapping[str, Any], problems: list[dict[str, Any]],
@@ -806,7 +843,8 @@ def evaluate(session: Session, content: Mapping[str, Any], planned: list[Planned
                 row = rows.get(s["evidence"]) if s["evidence"] else None
                 diag = _diag(session, row) if row is not None else None
                 run = {"role": p.role, "scenario": p.scenario, "job_state": s["state"], "error": s["error"],
-                       **(_metrics(row, diag) if row is not None else {"evidence": None})}  # fmt: skip
+                       **(_metrics(row, diag) if row is not None else {"evidence": None}),
+                       **({"unavailable": dict(p.unavailable)} if p.unavailable is not None else {})}  # fmt: skip
                 if (
                     preds and p.role == "gating" and diag is not None
                 ):  # OD-45: preregistered criteria, stricter only
@@ -814,11 +852,12 @@ def evaluate(session: Session, content: Mapping[str, Any], planned: list[Planned
                         qualification.check_prediction(x, diag["diagnostics"]) for x in preds
                     ]
                 per.append(run)
-            pending = [x for x in per if x["job_state"] in ("not_submitted", "queued", "leased")]
-            failed = [x for x in per if x["job_state"] == "failed"]
+            missing = next((x["unavailable"] for x in per if x.get("unavailable")), None)  # H9
+            pending = [x for x in per if x["job_state"] in ("not_submitted", "queued", "leased") and not x.get("unavailable")]
+            failed = [x for x in per if x["job_state"] == "failed" and not x.get("unavailable")]
             values = [v for x in per if x.get("gates") for v in x["gates"].values()]
             values += [x["result"] for r in per for x in r.get("preregistered") or []]
-            status = ("pending" if pending else "incomplete" if failed else
+            status = ("unavailable" if missing else "pending" if pending else "incomplete" if failed else
                       "fail" if "fail" in values else
                       "incomplete" if any(v in ("unavailable", "not_evaluated") for v in values) else "pass")  # fmt: skip
             gating = next((x for x in per if x["role"] == "gating"), {})
@@ -834,7 +873,8 @@ def evaluate(session: Session, content: Mapping[str, Any], planned: list[Planned
                                                            f"{c['direction']} {c['size']} {c['result']} ({c['value']})"
                                                            for x in per for c in x.get("preregistered") or []
                                                            if c["result"] != "pass"}),
-                                      "technical": [technical_failure(x["scenario"], x["error"]) for x in failed]}  # fmt: skip
+                                      "technical": [technical_failure(x["scenario"], x["error"]) for x in failed],
+                                      **({"unavailable": missing} if missing else {})}  # fmt: skip
         out[version] = entry
     return out
 
@@ -976,7 +1016,7 @@ def technical_failures(evaluations: Mapping[str, Any]) -> list[dict[str, Any]]:
     for version, e in evaluations.items():
         for stage, st in (e.get("stages") or {}).items():
             for r in st.get("runs") or []:
-                if r.get("job_state") == "failed":
+                if r.get("job_state") == "failed" and not r.get("unavailable"):
                     out.append({"strategy_version": version, "stage": stage,
                                 **technical_failure(r.get("scenario", ""), r.get("error"))})  # fmt: skip
     return out
@@ -993,6 +1033,7 @@ def completeness(
         for e in evaluations.values()
         for st in (e.get("stages") or {}).values()
         for r in st.get("runs") or []
+        if not r.get("unavailable")  # H9: a stage the dataset cannot run is reported apart, never "incomplete"
     ]
     if limit_hit or list(problems) or any(r.get("job_state") in ("not_submitted", "queued", "leased")
                                           or _code(r.get("error")) == "cancelled_by_campaign" for r in runs):  # fmt: skip
@@ -1034,8 +1075,13 @@ def outcome_view(
         for e in evaluations.values()
         for st in (e.get("stages") or {}).values()
         for r in st.get("runs") or []
+        if not (r.get("unavailable") and r.get("job_state") == "not_submitted")  # H9: never a run
     ]
     done = sum(1 for r in runs if r.get("evidence"))
+    unavailable = [{"strategy_version": v, "stage": stage, **{k: st["unavailable"].get(k) for k in
+                    ("code", "capability", "source_kind", "features", "dataset", "detail")}}
+                   for v, e in evaluations.items() for stage, st in (e.get("stages") or {}).items()
+                   if st.get("unavailable")]  # fmt: skip
     kinds = {str(r.get("id")): r.get("kind") for r in requests}
     ai_techs = [f for f in techs if f.get("stage") == "generation"]
     run_techs = [f for f in techs if f.get("stage") != "generation"]
@@ -1058,6 +1104,11 @@ def outcome_view(
         text = f"No qualified candidate after a complete evaluation ({done} runs, {rejected} version(s) rejected)."
     else:
         text = f"{len(outcome.get('candidates') or [])} candidate(s); evaluation {evaluation.replace('_', ' ')}."
+    if unavailable:  # H9: a stage the dataset cannot run (a missing capability, never a technical failure)
+        stages = sorted({u["stage"] for u in unavailable})
+        text += (f" {' and '.join(s.capitalize() for s in stages)} unavailable for "
+                 f"{len({u['strategy_version'] for u in unavailable})} version(s): the dataset lacks "
+                 f"{', '.join(sorted({str(u['capability']) for u in unavailable}))}.")  # fmt: skip
     if ai_techs and result != INCONCLUSIVE:
         cost = sum(float(f.get("cost_usd") or 0) for f in ai_techs)
         text += (f" AI improvement incomplete: {len(ai_techs)} failed AI request(s) ({cost:.4f} USD) produced no "
@@ -1066,6 +1117,7 @@ def outcome_view(
             "technical_failures": techs, "runs": len(runs), "runs_with_evidence": done, "summary": text,
             # v03.9.8: backtests and AI requests apart
             "backtests": {"runs": len(runs), "with_evidence": done, "technical_failures": len(run_techs)},
+            "unavailable": unavailable,  # H9
             "ai_requests": {"failed": len(ai_techs), "failed_cost_usd": round(sum(float(f.get("cost_usd") or 0)
                                                                                   for f in ai_techs), 6)}}  # fmt: skip
 
@@ -1085,8 +1137,8 @@ def _planned_state(session: Session, content: Mapping[str, Any], index: Mapping[
 
 
 def _recoverable(planned: list[Planned], state: Mapping[str, Mapping[str, Any]]) -> list[Planned]:
-    return [p for p in planned if state[p.spec_sha256]["state"] == "failed" and not state[p.spec_sha256]["evidence"]
-            and _code(state[p.spec_sha256]["error"]) != "cancelled_by_campaign"]  # fmt: skip
+    return [p for p in executable(planned) if state[p.spec_sha256]["state"] == "failed"  # H9: never an incompatible run
+            and not state[p.spec_sha256]["evidence"] and _code(state[p.spec_sha256]["error"]) != "cancelled_by_campaign"]  # fmt: skip
 
 
 def _base_sha(spec: Mapping[str, Any]) -> str:
@@ -1145,6 +1197,119 @@ def create_recovery(
     session: Session, actor: str, key: str, index: Mapping[str, Any]
 ) -> dict[str, Any]:
     return create(session, actor, recovery_body(session, key, index))
+
+
+def _open_robustness(session: Session, key: str) -> str | None:
+    """H9: the key of a campaign (not cancelled) that resumes the robustness stage of ``key``, if any."""
+    for d in cv.documents(session, KIND):
+        other = cv.get_version(session, KIND, d["key"], d["latest_version"]).content
+        if ((other.get("robustness") or {}).get("substitution") or {}).get("of") == key \
+                and other["status"] != "cancelled":  # fmt: skip
+            return str(d["key"])
+    return None
+
+
+def robustness_pending(evaluations: Mapping[str, Any]) -> list[str]:
+    """H9: versions that passed the development screen and whose robustness stage could not run (``unavailable``)
+    or produced no evidence (``incomplete``): the versions a robustness resumption may evaluate."""
+    return [v for v, e in evaluations.items()
+            if (e.get("stages") or {}).get("development", {}).get("status") == "pass"
+            and (e.get("stages") or {}).get("robustness", {}).get("status") in ("unavailable", "incomplete")]  # fmt: skip
+
+
+def robustness_datasets(session: Session, content: Mapping[str, Any], versions: Sequence[str]
+                        ) -> list[dict[str, Any]]:  # fmt: skip
+    """H9: registered datasets that can run the robustness stage of every version: another dataset than the
+    development and the current robustness one, the strategy timeframe resolvable, the capability present
+    (``resolution.compatibility``) and every run window in an authorized development (D) span. Read-only; the
+    research engine and ``jobs.submit`` apply their own refusals again."""
+    from maq_api.research import resolution
+    from maq_api.services import research_datasets
+
+    taken = {content["development"]["dataset"], (content.get("robustness") or {}).get("dataset")}
+    specs = {v: spec for v in versions if (spec := _spec_of(session, v)) is not None}
+    if not versions or len(specs) != len(versions):
+        return []
+    out = []
+    for doc in cv.documents(session, research_datasets.KIND):
+        manifest = cv.get_version(session, research_datasets.KIND, doc["key"], doc["latest_version"]).content
+        sha = manifest.get("sha256")
+        rng = dataset_range(session, str(sha)) if sha not in taken else None
+        if rng is None:
+            continue
+        kind = str(manifest.get("source_kind") or "mt5_export")
+        ok = True
+        for spec in specs.values():
+            try:
+                resolution.resolve(kind, manifest.get("timeframe"), str(spec.get("timeframe")))
+            except resolution.ResolutionError:
+                ok = False
+                break
+            win = window(*rng, spec, int(content.get("planner") or 1))
+            if _compatibility(manifest, spec) is not None or win is None \
+                    or spans.classify(*win)["span_class"] != "D":  # fmt: skip
+                ok = False
+                break
+        if ok:
+            out.append({"key": doc["key"], "sha256": sha, "source": manifest.get("source"), "source_kind": kind,
+                        "timeframe": manifest.get("timeframe"), "server": (manifest.get("broker") or {}).get("server"),
+                        "first_utc": rng[0].isoformat(), "last_utc": rng[1].isoformat()})  # fmt: skip
+    return out
+
+
+def robustness_body(session: Session, key: str, index: Mapping[str, Any], dataset: str) -> dict[str, Any]:
+    """H9: a linked campaign that runs ONLY the missing robustness stage of finished campaign ``key``'s development
+    candidates on a substituted, compatible dataset. The candidates are the same immutable versions; their
+    development jobs are identical (evidence reused, never re-run); no generation, no AI budget; the parent's
+    experiment (development evidence counted once, the robustness evidence as its correlated trial, OD-39). The
+    substitution (from / to / reason / dataset provenance) is recorded in ``robustness.substitution``; the gates and
+    the qualification workflow are unchanged."""
+    _, parent = latest(session, key)
+    if parent["status"] not in ("completed", "stopped_limit"):
+        raise cv.VersionError(409, "not_finished", f"{key} is {parent['status']}: resume a finished campaign")
+    existing = _open_robustness(session, key)
+    if existing:
+        raise cv.VersionError(409, "robustness_exists", f"{existing} already resumes the robustness of {key}")
+    planned, _, state = _planned_state(session, parent, index)
+    evals = evaluate(session, parent, planned, state)
+    versions = robustness_pending(evals)
+    if not versions or not parent["robustness"]["enabled"]:
+        raise cv.VersionError(409, "nothing_to_resume", f"{key} has no development candidate without robustness")
+    choice = next((d for d in robustness_datasets(session, parent, versions) if d["sha256"] == dataset), None)
+    if choice is None:
+        raise cv.VersionError(422, "dataset_not_compatible", f"{str(dataset)[:12]} is not a registered, compatible "
+                              "D dataset for these versions (capability, timeframe, window span)", "dataset")  # fmt: skip
+    reasons = sorted({str((evals[v]["stages"]["robustness"].get("unavailable") or {}).get("capability")
+                          or "technical_failure") for v in versions})  # fmt: skip
+    roles = {v: ({"kind": r["kind"]} if r.get("parent") not in (None, *versions) else r)
+             for v, r in (parent.get("roles") or {}).items() if v in versions}  # fmt: skip
+    for v in versions:  # a generated candidate keeps its lineage as a variant of a version outside this campaign
+        roles.setdefault(v, {"kind": "variant"})
+    dev = parent["development"]
+    per_version = 1 + len(dev["stress_scenarios"])
+    return {"name": f"Robustness of {key}: {parent['name']}"[:80], "mode": "existing", "strategies": versions,
+            "roles": roles, "generation": None, "development": dev,
+            "robustness": {"enabled": True, "dataset": dataset,
+                           "substitution": {"of": key, "from": parent["robustness"]["dataset"], "to": dataset,
+                                            "reason": reasons, "versions": versions,
+                                            "dataset": {k: choice[k] for k in ("key", "source", "source_kind",
+                                                                               "timeframe", "server", "first_utc",
+                                                                               "last_utc")},
+                                            "experiment": parent.get("experiment"),
+                                            "note": "robustness resumption on a substituted dataset (operator "
+                                                    "choice); development evidence reused, never re-run; the "
+                                                    "earlier robustness dataset and its failures stay recorded"}},
+            "limits": {"max_generated": 0, "max_iterations": 0, "max_ai_usd": 0.0,
+                       "max_backtests": min(len(versions) * per_version * 2, HARD_LIMITS["max_backtests"]),
+                       "max_duration_hours": parent["limits"]["max_duration_hours"]},
+            "exploratory_paper": parent["exploratory_paper"], "seed": parent["seed"], "planner": parent.get("planner"),
+            "note": f"Robustness resumption of {key} for {len(versions)} development candidate(s): the same immutable "
+                    "versions, development evidence reused, only the robustness stage runs."}  # fmt: skip
+
+
+def create_robustness(session: Session, actor: str, key: str, index: Mapping[str, Any],
+                      dataset: str) -> dict[str, Any]:  # fmt: skip
+    return create(session, actor, robustness_body(session, key, index, dataset))
 
 
 def _open_continuation(session: Session, key: str) -> str | None:
@@ -2754,7 +2919,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
     submitted_before = sum(1 for s in state.values() if s["state"] != "not_submitted")
     budget = int(limits["max_backtests"]) - submitted_before
     limit_hit = over_time
-    for p in planned:
+    for p in executable(planned):  # H9: a run the dataset cannot execute is never submitted (nor retried)
         s = state[p.spec_sha256]
         if (
             s["state"] == "failed"
@@ -2787,7 +2952,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
     # 6. improvement iterations (bounded, documented hypothesis, firewall-checked context)
     evaluations = evaluate(session, content, planned, state)
     running = any(s["state"] in ("queued", "leased") for s in state.values())
-    unsent = any(s["state"] == "not_submitted" for s in state.values())
+    unsent = any(state[p.spec_sha256]["state"] == "not_submitted" for p in executable(planned))
     ai_open = any(r["status"] in AI_OPEN for r in content.get("ai") or [])
     # past a limit, unsent jobs are never sent; an open AI request is always waited for (it may hold a reservation)
     pending = running or (unsent and not limit_hit) or ai_open
@@ -2795,7 +2960,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
     # exploration is possible (OPTIMIZATION_POLICY["escalation"]), within the existing AI limits below
     escalation: str | None = None
     if not pending and not over_time and not limit_hit and hybrid(content):
-        nxt = optimization_plan(session, content, evaluations, len(planned), key)
+        nxt = optimization_plan(session, content, evaluations, len(executable(planned)), key)
         if "parent" in nxt:
             made = optimization_cycle(session, key, content, nxt, actor, now)
             changed = True
@@ -2909,7 +3074,7 @@ def tick(session: Session, key: str, *, store: Store, now: datetime | None = Non
                 True for g in content.get("generated") or [] if g["version"] not in evaluations
             ) or any(r["status"] in AI_OPEN for r in content.get("ai") or [])
     # 7. completion: ranking, learning summary, exploratory PAPER eligibility
-    if not pending and (limit_hit or not _more_work(session, key, content, evaluations, len(planned))):
+    if not pending and (limit_hit or not _more_work(session, key, content, evaluations, len(executable(planned)))):
         if limit_hit:
             withdrawn = cancel_queued(
                 session,
@@ -3515,15 +3680,18 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
     planned, problems, state = _planned_state(session, content, index)
     recovered_by = _open_recovery(session, key)
     counts: dict[str, int] = {}
-    for s in state.values():
-        counts[s["state"]] = counts.get(s["state"], 0) + 1
+    for p in planned:  # H9: an incompatible run never submitted is "unavailable", not "not_submitted"
+        st = state[p.spec_sha256]["state"]
+        if p.unavailable is None or st != "not_submitted":
+            counts[st] = counts.get(st, 0) + 1
     names = {r.id: (r.strategy_id, r.version_label) for r in session.scalars(
         select(FactoryStrategyVersion).where(FactoryStrategyVersion.id.in_(strategies(content))))}  # fmt: skip
     evaluations = evaluate(session, content, planned, state)
     spent = ai_spent(session, key)
     return {"key": key, "version": version, **{k: content.get(k) for k in SPEC_KEYS | STATE_KEYS if k != "outcome"},
             "names": {v: {"strategy_id": n[0], "version": n[1]} for v, n in names.items()},
-            "progress": {"planned": len(planned), "by_state": counts, "problems": problems},
+            "progress": {"planned": len(executable(planned)), "by_state": counts, "problems": problems,
+                         "unavailable": len(planned) - len(executable(planned))},  # H9
             "evaluations": evaluations, "outcome": content.get("outcome"),
             "outcome_view": outcome_view(content.get("outcome"), content["status"], ai_failures(session, content),
                                          content.get("ai") or []),
@@ -3537,10 +3705,26 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
                        "ceiling_usd": CAMPAIGN_MAX_AI_USD, "next_call": next_call(session, key, content)},
             "lineage": lineage(content, evaluations, session),
             "evolution": evolution_view(session, content, evaluations),  # v03.9.7 (D1-D4)
-            "optimization": optimization_view(session, content, evaluations, len(planned), key),  # v03.9.9 (H4)
+            "optimization": optimization_view(session, content, evaluations, len(executable(planned)), key),  # v03.9.9 (H4)
             "stop": (content.get("outcome") or {}).get("stop") if content["status"] in TERMINAL else (
                 improvement_stop(session, key, content, evaluations) if content.get("generation") else None),
-            "continued_by": _open_continuation(session, key)}  # fmt: skip
+            "continued_by": _open_continuation(session, key),
+            "robustness_resumption": _resumption_view(session, key, content, evaluations)}  # fmt: skip
+
+
+def _resumption_view(session: Session, key: str, content: Mapping[str, Any],
+                     evaluations: Mapping[str, Any]) -> dict[str, Any] | None:  # fmt: skip
+    """H9: for a finished campaign whose development candidates lack robustness: the versions, the missing
+    capability, the compatible registered datasets (possibly none) and an open resumption."""
+    if content["status"] not in ("completed", "stopped_limit") or not content["robustness"]["enabled"]:
+        return None
+    versions = robustness_pending(evaluations)
+    if not versions:
+        return None
+    missing = sorted({str(evaluations[v]["stages"]["robustness"]["unavailable"].get("capability"))
+                      for v in versions if evaluations[v]["stages"]["robustness"].get("unavailable")})  # fmt: skip
+    return {"versions": versions, "missing_capabilities": missing,
+            "datasets": robustness_datasets(session, content, versions), "open": _open_robustness(session, key)}
 
 
 def trial_view(session: Session) -> dict[str, Any]:

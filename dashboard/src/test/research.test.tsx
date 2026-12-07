@@ -840,3 +840,58 @@ it("v03.9.9 H6: a hybrid continuation sends the mode and the exploration limits"
   const body = calls.find((x) => x.url === "/api/v1/research/campaigns/rc-0016/continuation")!.body as Record<string, unknown>;
   expect(body).toMatchObject({ parent: C, hybrid: true, max_generated: 8, optimization_variants_per_parent: 4, max_optimization_variants: 16 });
 });
+
+it("H9: an unavailable robustness stage names the missing capability and the resumption sends the substitute dataset", async () => {
+  const A = "a".repeat(64), B = "b".repeat(64), S = "5".repeat(64);
+  const run = { role: "gating", scenario: "base", job_state: "succeeded", error: null, evidence: "e".repeat(64), trades: 310, net: 1415.32, g2_pass: true };
+  const missing = { code: "dataset_incompatible", capability: "broker_bar_spread", source_kind: "third_party", features: ["filters.spread_gate"],
+    detail: "the strategy reads the bar spread", stage: "robustness", dataset: "r".repeat(64) };
+  const stages = { development: { status: "pass", cost_sensitivity: 0.15, reasons: [], runs: [run] },
+    robustness: { status: "unavailable", cost_sensitivity: null, reasons: [], technical: [], runs: [], unavailable: missing } };
+  const campaign = {
+    key: "rc-0022", version: 5, name: "HYBRID-02", mode: "existing", status: "completed", strategies: [A, B], roles: {},
+    generation: null, development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: true, dataset: "r".repeat(64) },
+    limits: { max_generated: 0, max_iterations: 0, max_backtests: 8, max_duration_hours: 72, max_ai_usd: 0 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null, events: [], experiment: "x-0007", generated: [], iterations: [],
+    names: { [A]: { strategy_id: "SF-XAU-M15-MOM-001-C95-01-O93E4CC", version: "1.0" }, [B]: { strategy_id: "SF-XAU-M15-MOM-001-C95-01-OD80B9D", version: "1.0" } },
+    progress: { planned: 4, by_state: { succeeded: 4 }, problems: [], unavailable: 4 },
+    evaluations: { [A]: { strategy_version: A, stages }, [B]: { strategy_version: B, stages } },
+    outcome: { result: "CANDIDATES", candidates: [{ strategy_version: A, robustness: "unavailable", worst_expectancy_r: 0.2, worst_profit_factor: 1.4, cost_sensitivity: 0.2 }], rejected: [], incomplete: [] },
+    outcome_view: { result: "CANDIDATES", recorded_result: "CANDIDATES", evaluation: "complete", derived_at_read: false, technical_failures: [], runs: 4, runs_with_evidence: 4,
+      summary: "2 candidate(s); evaluation complete. Robustness unavailable for 2 version(s): the dataset lacks broker_bar_spread.",
+      backtests: { runs: 4, with_evidence: 4, technical_failures: 0 }, unavailable: [{ ...missing, strategy_version: A }] },
+    recoverable: 0, recovered_by: null, ai: [], stop: null, continued_by: null,
+    robustness_resumption: { versions: [A, B], missing_capabilities: ["broker_bar_spread"], open: null,
+      datasets: [{ key: "ds-5555", sha256: S, source: "ICMarketsSC-Demo MT5 export", source_kind: "mt5_export", timeframe: "PERIOD_M5", server: "ICMarketsSC-Demo",
+        first_utc: "2018-01-02T00:00:00+00:00", last_utc: "2021-12-30T00:00:00+00:00" }] },
+  };
+  const { calls } = mockApi(scenarios.loaded, {
+    ...research,
+    "research/campaigns": {
+      campaigns: [{ key: "rc-0022", version: 5, name: "HYBRID-02", mode: "existing", status: "completed", strategies: 2, outcome: "CANDIDATES", evaluation: "complete", recovery_of: null, created_at: "2026-12-07T00:00:00Z" }],
+      preset: null, generation: { available: true, reason: "ok", models: [], templates: [] },
+      limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 25 },
+      trial_accounting: { n_raw: 407, n_sel: 87, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
+    },
+    "research/campaigns/rc-0022": campaign,
+  });
+  renderApp("/research");
+  fireEvent.click(await screen.findByRole("button", { name: "HYBRID-02" }));
+  expect(await screen.findByText("Robustness unavailable: missing dataset capability")).toBeInTheDocument();
+  expect(screen.getAllByText(/unavailable: needs broker bar spread \(MT5 export\)/).length).toBe(2);
+  expect(screen.getByText(/the robustness dataset lacks broker bar spread \(MT5 export\)/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Prepare recovery campaign" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Prepare robustness campaign" }));
+  const dialog = await waitFor(() => {
+    const found = screen.getAllByRole("dialog").find((d) => within(d).queryByLabelText("Password"));
+    if (!found) throw new Error("no reauth dialog yet");
+    return found;
+  });
+  fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "operator-password-1" } });
+  fireEvent.change(within(dialog).getByLabelText("Authenticator code"), { target: { value: "123456" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Prepare" }));
+  await waitFor(() => expect(calls.some((x) => x.method === "POST" && x.url === "/api/v1/research/campaigns/rc-0022/robustness")).toBe(true));
+  const body = calls.find((x) => x.url === "/api/v1/research/campaigns/rc-0022/robustness")!.body as Record<string, unknown>;
+  expect(body).toEqual({ dataset: S, password: "operator-password-1", code: "123456" });
+});

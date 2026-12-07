@@ -74,7 +74,7 @@ from typing import Any, Final
 
 from maq_api.factory import mt5_export
 from maq_api.factory.evidence import TIMEZONE_RULES
-from maq_api.factory.spec import SessionRolloverFilter, StrategySpec
+from maq_api.factory.spec import StrategySpec
 from maq_api.factory.spec import load as load_strategy
 from maq_api.research import jobs, resolution, spans
 from maq_api.research.acquisition import clock as acquisition_clock
@@ -460,16 +460,10 @@ def third_party_bars(export: mt5_export.Export) -> list[engine.Bar]:
 
 
 def reads_bar_spread(spec: StrategySpec) -> bool:
-    """Does the strategy read the bar spread column (spread gate, hourly rollover statistics, spread stress)?"""
-    f = spec.filters
-    uses = spec.costs.spread_stress is not None
-    if f is not None:
-        uses = (
-            uses
-            or f.spread_gate is not None
-            or (f.rollover is not None and not isinstance(f.rollover, SessionRolloverFilter))
-        )
-    return uses
+    """Does the strategy read the bar spread column (spread gate, hourly rollover statistics, spread stress)? H9: the
+    one rule is ``StrategySpec.bar_spread_readers`` (the planner checks it before scheduling via
+    ``resolution.compatibility``)."""
+    return bool(spec.bar_spread_readers())
 
 
 def _span(start: datetime, end: datetime, purpose: str, what: str) -> dict[str, Any]:
@@ -523,7 +517,7 @@ def run_backtest(job_raw: Any, strategy_raw: bytes, dataset_raw: bytes, costs_ra
         if v2 is None:
             raise RunError("modeled_spread_required",
                            f"third-party bars need {COSTS_FORMAT_V2}: their spread column is never a cost")  # fmt: skip
-        if reads_bar_spread(strategy):
+        if resolution.compatibility("third_party", strategy) is not None:  # H9: the planner's rule
             raise RunError(
                 "bar_spread_unsupported",
                 "a third-party spread column is never read (filters included)",

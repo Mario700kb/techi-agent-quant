@@ -513,6 +513,9 @@ export const researchApi = {
   /** v03.9.3-rc2: prepare (draft, reauth) the linked recovery campaign of a finished campaign's technically failed jobs. */
   campaignRecovery: (key: string, reauth: Reauth) =>
     request<{ key: string }>("POST", `/research/campaigns/${encodeURIComponent(key)}/recovery`, undefined, { ...reauth }),
+  /** H9: a linked campaign (draft) that runs only the missing robustness stage on a compatible dataset */
+  campaignRobustness: (key: string, dataset: string, reauth: Reauth) =>
+    request<{ key: string }>("POST", `/research/campaigns/${encodeURIComponent(key)}/robustness`, undefined, { dataset, ...reauth }),
   /** v03.9.6: a linked continuation (draft) of a finished campaign */
   campaignContinuation: (key: string, body: CampaignContinuationInput, reauth: Reauth) =>
     request<{ key: string }>("POST", `/research/campaigns/${encodeURIComponent(key)}/continuation`, undefined, { ...body, ...reauth }),

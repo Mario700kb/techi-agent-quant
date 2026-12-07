@@ -512,13 +512,7 @@ class StrategySpec(_Model):
             raise ValueError("one entry per side")
         if self.engine == "binance_spot" and "sell" in sides:
             raise ValueError("binance_spot is long only")
-        needs_stats = self.costs.spread_stress is not None or (
-            self.filters is not None
-            and (
-                isinstance(self.filters.rollover, RolloverFilter)
-                or self.filters.spread_gate is not None
-            )
-        )
+        needs_stats = bool(self.bar_spread_readers())
         if needs_stats and self.costs.spread_statistics is None:
             raise ValueError(
                 "spread stress, the rollover filter and the spread gate need costs.spread_statistics"
@@ -629,6 +623,20 @@ class StrategySpec(_Model):
         out.update(f"entries.{e.side}.once_per" for e in self.entries if e.once_per is not None)
         if self.filters is not None and self.filters.time_window is not None:
             out.add("filters.time_window")
+        return sorted(out)
+
+    def bar_spread_readers(self) -> list[str]:
+        """H9: the elements that read the bar spread column (the spread gate, the hourly-median rollover rule, the
+        spread stress), sorted; empty = none. THE one rule for the dataset capability ``broker_bar_spread``: the spec
+        validation, the campaign planner (``research.resolution.compatibility``) and the research engine use it."""
+        out = []
+        if self.costs.spread_stress is not None:
+            out.append("costs.spread_stress")
+        if self.filters is not None:
+            if isinstance(self.filters.rollover, RolloverFilter):
+                out.append("filters.rollover")
+            if self.filters.spread_gate is not None:
+                out.append("filters.spread_gate")
         return sorted(out)
 
     def requires_session_clock(self) -> bool:

@@ -212,6 +212,7 @@ ALLOWED_WRITE_ROUTES = frozenset(
         ("POST", f"{API_PREFIX}/research/campaigns"),
         ("POST", f"{API_PREFIX}/research/campaigns/{{key}}/actions"),
         ("POST", f"{API_PREFIX}/research/campaigns/{{key}}/recovery"),
+        ("POST", f"{API_PREFIX}/research/campaigns/{{key}}/robustness"),  # H9
         ("POST", f"{API_PREFIX}/research/campaigns/{{key}}/continuation"),
         ("POST", f"{API_PREFIX}/research/evidence/import"),
         ("POST", f"{API_PREFIX}/research/packages"),

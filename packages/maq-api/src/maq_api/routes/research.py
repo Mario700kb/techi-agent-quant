@@ -632,6 +632,26 @@ def campaign_recovery(key: Annotated[str, PathParam(pattern=r"^rc-[0-9]{4,6}$")]
                            lambda db, actor: campaigns.create_recovery(db, actor, key, index), reauth=True)  # fmt: skip
 
 
+class CampaignRobustness(Reauth):
+    """H9: the operator's substitute robustness dataset (validated again by the campaign rules)."""
+
+    model_config = ConfigDict(extra="forbid")
+    dataset: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+@router.post("/research/campaigns/{key}/robustness")
+def campaign_robustness(key: Annotated[str, PathParam(pattern=r"^rc-[0-9]{4,6}$")], body: CampaignRobustness,
+                        request: Request, ctx: Ctx) -> JSONResponse:  # fmt: skip
+    """H9: prepare (as a draft, reauth) the linked campaign that runs only the missing robustness stage of a finished
+    campaign's development candidates on a compatible dataset. No generation, no AI; development evidence reused."""
+    from maq_api.research import campaigns
+
+    index = _ApiStore(ctx.settings.research_store_dir).index()
+    return _campaign_write(ctx, request, body,
+                           lambda db, actor: campaigns.create_robustness(db, actor, key, index, body.dataset),
+                           reauth=True)  # fmt: skip
+
+
 class CampaignContinuation(Reauth):
     """v03.9.6: the operator's choices for a linked continuation (validated again by the campaign rules)."""
 

@@ -12,7 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ChangeEvent } from "react";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { CampaignActionName, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignSummary, CampaignTemplate, CampaignsView, LabPreview, ResearchInputs } from "../api/types";
+import type { CampaignActionName, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignTemplate, CampaignsView, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { FIELD, errorText, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, EmptyState, KeyValue, Notice, QueryView } from "../components/ui";
@@ -558,6 +558,45 @@ const VARIATION: Record<string, string> = {
   root: "root", new_mechanism: "new mechanism", filter_variant: "filter variant", parameter_variant: "parameter variant",
 };
 
+/** H9: the dataset capabilities a strategy may need (``resolution.CAPABILITIES``). */
+const CAPABILITY: Record<string, string> = { broker_bar_spread: "broker bar spread (MT5 export)" };
+const dsShort = (sha: string) => sha.slice(0, 12);
+
+function stageText(t: (s: string) => string, stage: CampaignStage | undefined, none: string): string {
+  if (!stage) return t(none);
+  if (stage.status === "unavailable" && stage.unavailable) return `${t("unavailable")}: ${t("needs")} ${t(CAPABILITY[stage.unavailable.capability] ?? stage.unavailable.capability)}`;
+  return t(stage.status);
+}
+
+/** H9: development candidates whose robustness stage the dataset could not run, and the resumption on a compatible
+ * registered dataset (the same immutable versions; development evidence reused; no AI). */
+export function RobustnessResumption({ c, ask, name }: { c: CampaignSummary; ask: Ask; name: (v: string) => string }) {
+  const t = useT();
+  const r = c.robustness_resumption!;
+  const [dataset, setDataset] = useState<string>(r.datasets[0]?.sha256 ?? "");
+  const prepare = () => ask({
+    title: t("Prepare robustness campaign"),
+    detail: `${t("A linked draft campaign runs only the missing robustness stage of")} ${r.versions.length} ${t("development candidate(s) on the chosen dataset; the substitution is recorded. No strategy is generated, no AI is called and the development backtests are reused, never re-run.")}`,
+    confirmLabel: t("Prepare"), run: (reauth) => researchApi.campaignRobustness(c.key, dataset, reauth),
+  });
+  const missing = r.missing_capabilities.map((m) => t(CAPABILITY[m] ?? m)).join(", ");
+  return (
+    <Notice tone="warn" title={t("Robustness unavailable: missing dataset capability")}>
+      <p>{`${r.versions.map(name).join(", ")}: ${missing ? `${t("the robustness dataset lacks")} ${missing}. ${t("A third-party dataset never supplies a broker spread.")}` : t("the robustness stage produced no evidence.")}`}</p>
+      {r.open ? <p className="mt-1">{t("Robustness resumption")}: {r.open}</p>
+        : r.datasets.length === 0 ? <p className="mt-1">{t("No compatible registered dataset: a broker MT5 export of an authorized development span is needed.")}</p>
+        : (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <select className={FIELD} aria-label={t("Robustness dataset")} value={dataset} onChange={(e) => setDataset(e.target.value)}>
+              {r.datasets.map((d) => <option key={d.sha256} value={d.sha256}>{`${d.source} · ${d.first_utc.slice(0, 10)} – ${d.last_utc.slice(0, 10)} · ${dsShort(d.sha256)}`}</option>)}
+            </select>
+            <Button tone="primary" onClick={prepare} disabled={!dataset}><T>Prepare robustness campaign</T></Button>
+          </div>
+        )}
+    </Notice>
+  );
+}
+
 function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask }) {
   const t = useT();
   const st = useServerText();
@@ -734,12 +773,18 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
               <span className="text-xs text-ink-3">{c.recoverable} {t("technically failed jobs can be retried after the correction.")}</span>
             </div>
           )}
+          {c.robustness_resumption && <RobustnessResumption c={c} ask={ask} name={name} />}
+          {c.robustness.substitution && (
+            <Notice tone="info" title={t("Robustness dataset substituted")}>
+              {`${t("Robustness resumption of")} ${c.robustness.substitution.of}: ${dsShort(c.robustness.substitution.from)} → ${dsShort(c.robustness.substitution.to)} (${c.robustness.substitution.dataset.source}, ${c.robustness.substitution.dataset.first_utc.slice(0, 10)} – ${c.robustness.substitution.dataset.last_utc.slice(0, 10)}). ${t("Reason")}: ${c.robustness.substitution.reason.map((r) => t(CAPABILITY[r] ?? r)).join(", ")}. ${t("The same immutable versions; development evidence reused, never re-run.")}`}
+            </Notice>
+          )}
           {c.progress.problems.length > 0 && <Notice tone="warn" title={t("Inputs not resolved")}>{c.progress.problems.map((p) => Object.values(p).join(" · ")).join("; ")}</Notice>}
           {outcome?.reason && <Notice tone="warn" title={t("Outcome")}>{outcome.reason}</Notice>}
           <DataTable rows={Object.values(c.evaluations)} rowKey={(e) => e.strategy_version} dense columns={[
             { key: "strategy", header: "Strategy", cell: (e) => name(e.strategy_version) },
-            { key: "dev", header: "Development screen", cell: (e) => t(e.stages.development?.status ?? "not planned") },
-            { key: "rob", header: "Robustness", cell: (e) => t(e.stages.robustness?.status ?? "not run") },
+            { key: "dev", header: "Development screen", cell: (e) => stageText(t, e.stages.development, "not planned") },
+            { key: "rob", header: "Robustness", cell: (e) => stageText(t, e.stages.robustness, "not run") },
             { key: "trades", header: "Trades (gating)", align: "right", cell: (e) => e.stages.development?.runs.find((r) => r.role === "gating")?.trades ?? DASH },
             { key: "r", header: "Expectancy R (gating)", align: "right", cell: (e) => formatNumber(e.stages.development?.runs.find((r) => r.role === "gating")?.expectancy_r ?? null, 3) },
             { key: "g2", header: "G2", cell: (e) => { const g = e.stages.development?.runs.find((r) => r.role === "gating")?.g2_pass; return g == null ? DASH : t(g ? "pass" : "fail"); } },

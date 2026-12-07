@@ -927,6 +927,20 @@ code reads, add it to the schema too.
 - Dashboard: research mode (AI only / Hybrid) in creation and continuation, exploration limits under Advanced, measured
   provider usage (tokens, cache), Python exploration (cycles, progress, escalations), origin and parameter changes.
 
+### H9 dataset compatibility and robustness resumption (v03.10.x, development; not deployed)
+- ONE compatibility rule: `StrategySpec.bar_spread_readers()` (spread gate, hourly-median rollover, spread stress) ->
+  `research.resolution.compatibility(source_kind, spec)` (`CAPABILITIES`: an MT5 export has `broker_bar_spread`, a
+  third-party feed has none). The spec validation, the campaign planner (before scheduling) and the research engine
+  (`runner.reads_bar_spread`, `bar_spread_unsupported`) use it; never write a second copy.
+- `plan()` marks an incompatible run `Planned.unavailable`: never submitted or retried (`executable()`), the stage
+  reads `unavailable` with the missing capability, completeness ignores it, recovery never schedules it. Older failed
+  jobs of the same spec stay visible as history; recorded outcomes are never rewritten.
+- `robustness_body` / `POST /research/campaigns/{key}/robustness` (reauth, draft): only the missing robustness stage
+  of the development candidates on a registered, compatible D dataset (`robustness_datasets`), the same immutable
+  versions, development jobs identical (evidence reused), no generation or AI, the parent's experiment, the
+  substitution recorded in `robustness.substitution`. Operator procedure for the IC Markets export:
+  `deploy/runbooks/h9-icmarkets-robustness-export.md`.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.
