@@ -1063,3 +1063,97 @@ it("the campaign detail shows datasets & capabilities, the style and the technic
   fireEvent.click(screen.getByText(/Python parameter exploration · 1 cycles/));
   expect(await screen.findByText("2 technical failures")).toBeInTheDocument();
 });
+
+// ---------------------------------------------------------------------------- Workstream 3: automatic lifecycle
+const W3_POLICY = { format: "techi-lifecycle-policy/1", default_automatic: true, actor: "research-orchestrator", max_automatic_recoveries: 2,
+  steps: [], gates: {}, never_automatic: [] };
+const w3List = (extra: Record<string, unknown> = {}) => ({
+  campaigns: [{ key: "rc-0031", version: 4, name: "W3 campaign", mode: "existing", status: "completed", strategies: 1, outcome: "INCONCLUSIVE",
+    evaluation: "completed_with_technical_errors", recovery_of: null, created_at: "2026-12-07T08:00:00Z", lifecycle_automatic: true }],
+  preset: null, generation: { available: false, reason: "not released" },
+  limits_max: { max_generated: 20, max_iterations: 5, max_backtests: 300, max_duration_hours: 336, max_ai_usd: 25 },
+  trial_accounting: { n_raw: 1, n_sel: 1, binding: "N_sel", format: "techi-trial-accounting/2" }, exploratory_label: "x", statuses: [], actions: [],
+  lifecycle_policy: W3_POLICY, ...extra,
+});
+
+it("W3: the campaign view shows the automatic lifecycle, its next step and the automatic transitions; recovery is no operator action", async () => {
+  const V = "a".repeat(64);
+  const campaign = {
+    key: "rc-0031", version: 4, name: "W3 campaign", mode: "existing", status: "completed", strategies: [V], roles: {}, generation: null,
+    development: { dataset: "d".repeat(64), cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: false, dataset: null }, limits: { max_generated: 0, max_iterations: 0, max_backtests: 24, max_duration_hours: 72, max_ai_usd: 0 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null, events: [], generated: [], iterations: [], experiment: null,
+    names: {}, progress: { planned: 2, by_state: { succeeded: 1, failed: 1 }, problems: [] }, evaluations: {}, outcome: null,
+    recoverable: 1, recovered_by: "rc-0032", lifecycle: { automatic: true, policy: "techi-lifecycle-policy/1" },
+    lifecycle_view: { format: "techi-lifecycle-policy/1", automatic: true, recorded: true, inherited_from: null,
+      steps: [{ id: "recovery", automation: "automatic", gate: null }, { id: "robustness_resumption", automation: "automatic", gate: null },
+        { id: "continuation", automation: "gate", gate: "operator_ai_budget" }],
+      events: [{ at: "2026-12-07T09:00:00Z", event: "lifecycle_automatic", step: "recovery", created: "rc-0032", actor: "research-orchestrator" }],
+      next: { kind: "none", step: null, gate: null, detail: "nothing further in this campaign" } },
+  };
+  mockApi(scenarios.loaded, { ...research, "research/campaigns": w3List(), "research/campaigns/rc-0031": campaign });
+  renderApp("/research");
+  expect(await screen.findByText("auto")).toBeInTheDocument(); // the list badge
+  fireEvent.click(await screen.findByRole("button", { name: "W3 campaign" }));
+  const box = await screen.findByTestId("campaign-lifecycle");
+  expect(within(box).getByText("Automatic lifecycle")).toBeInTheDocument();
+  expect(within(box).getByText("Recovery · automatic")).toBeInTheDocument();
+  expect(within(box).getByText("Continuation · gate")).toBeInTheDocument();
+  expect(within(box).getByText(/recovery created and started: rc-0032/)).toBeInTheDocument();
+  expect(within(box).getByTestId("lifecycle-next")).toHaveTextContent("nothing further");
+  const { operatorActions } = await import("../pages/ResearchCampaigns");
+  const live = { ...campaign, recovered_by: null, status: "completed" } as never;
+  expect(operatorActions(live, (s) => s).map((a) => a.id)).not.toContain("recover"); // the orchestrator recovers by itself
+  const manual = { ...campaign, recovered_by: null, lifecycle_view: { ...campaign.lifecycle_view, automatic: false } } as never;
+  expect(operatorActions(manual, (s) => s).map((a) => a.id)).toContain("recover"); // automation off: the operator button as before
+});
+
+it("W3: campaign creation sends the lifecycle opt-in, defaulting to the policy and switchable off", async () => {
+  const H5 = "a".repeat(64), D = "d".repeat(64), R = "r".repeat(64), C = "c".repeat(64);
+  const preset = {
+    name: "B3 wave 1 (preregistered)", mode: "existing", strategies: [H5], roles: { [H5]: { kind: "independent_hypothesis" } }, generation: null,
+    development: { dataset: D, cost_profile: "cp-0001", gating_scenario: "base", stress_scenarios: ["combined_stress"] },
+    robustness: { enabled: true, dataset: R }, limits: { max_generated: 0, max_iterations: 0, max_backtests: 24, max_duration_hours: 72, max_ai_usd: 0 },
+    exploratory_paper: { auto_enroll: false, max_strategies: 0 }, seed: 1, note: null,
+  };
+  const inputs = { configured: true, datasets: [D, R], cost_models: [C], dataset_details: [], cost_details: [{ sha256: C, profile: "cp-0001", name: "IC Raw", scenario: "base" }],
+    strategies: [{ sha256: H5, strategy_id: "SF-XAU-B3-H5-VEX", label: "0.1", version: "0.1", timeframe: "M15", category: "hypothesis", failed: false }] };
+  const { calls } = mockApi(scenarios.loaded, { ...research, "research/inputs": inputs, "research/campaigns": w3List({ campaigns: [], preset }) });
+  renderApp("/research");
+  fireEvent.click(await screen.findByText("New campaign"));
+  const toggle = await screen.findByRole("checkbox", { name: "Automatic lifecycle" });
+  expect(toggle).toBeChecked(); // the policy default
+  fireEvent.click(screen.getByRole("button", { name: "Use the prepared B3 wave 1 campaign" }));
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole("button", { name: "Create campaign" }));
+  const dialog = await waitFor(() => {
+    const found = screen.getAllByRole("dialog").find((d) => within(d).queryByLabelText("Password"));
+    if (!found) throw new Error("no reauth dialog yet");
+    return found;
+  });
+  fireEvent.change(within(dialog).getByLabelText("Password"), { target: { value: "operator-password-1" } });
+  fireEvent.change(within(dialog).getByLabelText("Authenticator code"), { target: { value: "123456" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+  await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/research/campaigns")).toBe(true));
+  const posted = calls.find((c) => c.method === "POST" && c.url === "/api/v1/research/campaigns")!.body as Record<string, unknown>;
+  expect(posted.lifecycle).toEqual({ automatic: false });
+});
+
+it("W3: the lifecycle trace marks gated steps and says who takes the next step", async () => {
+  const ids = ["campaign", "origin", "development", "combined_stress", "robustness", "learning", "candidate", "qualification", "paper", "demo"];
+  const gate: Record<string, string> = { campaign: "operator_start", qualification: "protected_validation", paper: "promotion_approval", demo: "promotion_approval" };
+  mockApi(scenarios.loaded, traceDossier({
+    format: "techi-lifecycle-trace/1", strategy_version: "5".repeat(64), current_step: "qualification",
+    steps: ids.map((id) => ({ id, status: ["qualification", "paper", "demo"].includes(id) ? "pending" : "done", detail: null,
+      automation: gate[id] ? "gate" : "automatic", gate: gate[id] ?? null })),
+    by_step: {}, lifecycle_state: "registered", next_required_action: "formal qualification not run", blocked_by: [], native: null,
+    automation: { policy: "techi-lifecycle-policy/1", automatic: true, next: { kind: "gate", step: "qualification", gate: "protected_validation" },
+      campaigns: [{ key: "rc-0031", status: "completed", automatic: true }], linked: [] },
+    read_only: true, promotes: false,
+  }));
+  renderApp("/strategies?tab=research");
+  const trace = await screen.findByTestId("lifecycle-trace");
+  expect(within(trace).getAllByText("gate")).toHaveLength(4);
+  expect(within(trace).getByTestId("lifecycle-next")).toHaveTextContent("waiting for a gate: protected validation (hold-out) · Qualification");
+  expect(within(trace).getByText("on")).toBeInTheDocument();
+});

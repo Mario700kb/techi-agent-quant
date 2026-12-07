@@ -13,8 +13,9 @@ import { useEffect, useState, type ChangeEvent } from "react";
 import { useSearchParams } from "react-router";
 import { aiConfig, api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { StyleAvailability, CapabilityView, CampaignActionName, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignTemplate, CampaignsView, LabPreview, ResearchInputs } from "../api/types";
+import type { CampaignLifecycleView, StyleAvailability, CapabilityView, CampaignActionName, CampaignContinuationInput, CampaignDefaults, CampaignInput, CampaignModel, CampaignStage, CampaignSummary, CampaignTemplate, CampaignsView, LabPreview, ResearchInputs } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
+import { LifecycleNextText, LifecyclePipeline } from "../components/LifecyclePipeline";
 import { FIELD, errorText, type Ask } from "../components/reauth";
 import { Badge, Button, Card, DataTable, EmptyState, KeyValue, Notice, QueryView } from "../components/ui";
 import { DASH, formatNumber } from "../lib/format";
@@ -64,6 +65,7 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
   const [params] = useSearchParams();
   const [selected, setSelected] = useState(params.get("campaign") ?? "");
   const [message, setMessage] = useState<string | null>(null);
+  const [automatic, setAutomatic] = useState<boolean | null>(null); // Workstream 3: null = the policy default
   const act = (key: string, action: CampaignActionName) => {
     if (action === "start" || action === "resume") {
       ask({ title: t("Start campaign"), detail: t("Backtests are queued for the research worker (sandbox, no broker). Financial results are recorded as research evidence."),
@@ -111,7 +113,12 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
           <DataTable rows={data.campaigns.filter((c) => showCancelled || c.status !== "cancelled")} rowKey={(c) => c.key} dense empty={<EmptyState compact title="No campaigns" />} columns={[
             { key: "name", header: "Campaign", cell: (c) => <button type="button" className="text-left underline" onClick={() => setSelected(c.key)}>{c.name}</button> },
             { key: "mode", header: "Mode", cell: (c) => t(c.mode === "generate" ? "AI generation" : "existing strategies") },
-            { key: "status", header: "Status", cell: (c) => <Badge tone={STATUS_TONE[c.status] ?? "info"}>{t(c.status)}</Badge> },
+            { key: "status", header: "Status", cell: (c) => (
+              <span className="flex flex-wrap items-center gap-1">
+                <Badge tone={STATUS_TONE[c.status] ?? "info"}>{t(c.status)}</Badge>
+                {c.lifecycle_automatic && <Badge tone="neutral" title={t("Automatic lifecycle")}>{t("auto")}</Badge>}
+              </span>
+            ) },
             { key: "strategies", header: "Strategies", align: "right", cell: (c) => c.strategies },
             { key: "outcome", header: "Outcome", cell: (c) => (c.outcome ? (
               <span className="flex flex-wrap items-center gap-1">
@@ -137,8 +144,14 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
               const templates = data.generation.templates ?? [];
               const ch = choice ?? initialChoice(models, templates);
               const resolved = resolveGeneration(ch, data.defaults, templates, models, data.limits_max);
+              const auto = automatic ?? data.lifecycle_policy?.default_automatic ?? true;
+              const withLifecycle = (body: CampaignInput): CampaignInput => ({ ...body, lifecycle: { automatic: auto } });
               return (
                 <div className="space-y-3">
+                  <label className="flex items-start gap-2 text-xs">
+                    <input type="checkbox" checked={auto} onChange={(e) => setAutomatic(e.target.checked)} aria-label={t("Automatic lifecycle")} />
+                    <span><b>{t("Automatic lifecycle")}</b> · {t("authorized zero-AI research stages proceed automatically after the campaign (recovery of technical failures, robustness on a compatible registered dataset). Continuation (new AI budget), protected validation, promotion and trading activation always wait for you.")}</span>
+                  </label>
                   <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t("Campaign type")}>
                     <Button tone={current === "generate" ? "primary" : undefined} disabled={!data.generation.available} onClick={() => setMode("generate")}>
                       {t("AI generation")}{data.generation.available ? "" : ` (${t("not released")})`}
@@ -148,13 +161,13 @@ export function CampaignsCard({ ask }: { ask: Ask }) {
                   {current === "generate" ? (
                     <>
                       <GenerationForm choice={ch} setChoice={setChoice} view={data} inputs={inputs.data} resolved={resolved} />
-                      <Button tone="primary" onClick={() => resolved.body && create(resolved.body)} disabled={!resolved.body || !ch.name.trim()}><T>Create campaign</T></Button>
+                      <Button tone="primary" onClick={() => resolved.body && create(withLifecycle(resolved.body))} disabled={!resolved.body || !ch.name.trim()}><T>Create campaign</T></Button>
                     </>
                   ) : (
                     <>
                       <ExistingForm form={form} setForm={setForm} inputs={inputs.data} preset={data.preset} limitsMax={data.limits_max} />
                       <div className="flex items-center gap-3">
-                        <Button tone="primary" onClick={() => create({ ...form, mode: "existing", generation: null, roles: selectedRoles(form) })}
+                        <Button tone="primary" onClick={() => create(withLifecycle({ ...form, mode: "existing", generation: null, roles: selectedRoles(form) }))}
                           disabled={!form.name || !form.development.dataset || !form.development.cost_profile || !form.strategies.length}><T>Create campaign</T></Button>
                         <span className="text-xs text-ink-3"><T>Exploratory PAPER enrollment is not released; eligible strategies are listed in the outcome.</T></span>
                       </div>
@@ -661,15 +674,38 @@ export function CampaignProgressHeader({ c }: { c: CampaignSummary }) {
   );
 }
 
+/** Workstream 3: the automatic lifecycle of one campaign (opt-in, the linked steps, the next step, automatic events). */
+export function CampaignLifecycle({ view }: { view: CampaignLifecycleView }) {
+  const t = useT();
+  const auto = view.events.filter((e) => e.event === "lifecycle_automatic");
+  return (
+    <div className="space-y-1 rounded border border-line p-2 text-xs" data-testid="campaign-lifecycle">
+      <div className="flex flex-wrap items-center gap-2">
+        <b>{t("Automatic lifecycle")}</b>
+        <Badge tone={view.automatic ? "ok" : "neutral"}>{t(view.automatic ? "on" : view.recorded ? "off" : "not recorded (earlier campaign)")}</Badge>
+        {view.inherited_from && <span className="text-ink-3">{t("inherited from the parent campaign")} {view.inherited_from}</span>}
+        <LifecycleNextText next={view.next} />
+      </div>
+      <LifecyclePipeline steps={view.steps} current={view.next.step} />
+      {auto.length > 0 && (
+        <ul className="list-disc pl-4 text-ink-3">
+          {auto.map((e) => <li key={`${e.at}-${String(e.created)}`}>{`${e.at.slice(0, 16).replace("T", " ")} · ${t(String(e.step) === "recovery" ? "recovery created and started" : "robustness resumption created and started")}: ${String(e.created)}`}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export interface OperatorAction { id: string; text: string }
 /** What the operator must do next, from the fields the server already returns. */
 export function operatorActions(c: CampaignSummary, t: (s: string) => string): OperatorAction[] {
   const a: OperatorAction[] = [];
   if (c.status === "draft") a.push({ id: "start", text: t("This campaign is a draft: start it from the campaign list; nothing runs until you do.") });
   if (c.status === "paused") a.push({ id: "resume", text: t("This campaign is paused: resume it from the campaign list.") });
-  if (c.recoverable > 0 && !c.recovered_by) a.push({ id: "recover", text: `${c.recoverable} ${t("technically failed jobs can be retried: prepare a recovery campaign.")}` });
+  const auto = c.lifecycle_view?.automatic === true; // Workstream 3: the orchestrator recovers / resumes by itself
+  if (c.recoverable > 0 && !c.recovered_by && !auto) a.push({ id: "recover", text: `${c.recoverable} ${t("technically failed jobs can be retried: prepare a recovery campaign.")}` });
   const r = c.robustness_resumption;
-  if (r && !r.open) a.push(r.datasets.length > 0
+  if (r && !r.open && !(auto && r.datasets.length > 0)) a.push(r.datasets.length > 0
     ? { id: "robustness", text: `${t("Robustness can resume on a compatible registered dataset for")} ${r.versions.length} ${t("development candidate(s): prepare the robustness campaign.")}` }
     : { id: "capability", text: t("Dataset capability missing: register a broker MT5 export of an authorized development span to run robustness.") });
   if (r?.open) a.push({ id: "open", text: `${t("A robustness resumption is already open")}: ${r.open}` });
@@ -810,6 +846,7 @@ function CampaignDetail({ campaignKey, ask }: { campaignKey: string; ask: Ask })
         <div className="space-y-3 rounded border border-line p-3">
           <NeedsAction items={operatorActions(c, t)} />
           <CampaignProgressHeader c={c} />
+          {c.lifecycle_view && <CampaignLifecycle view={c.lifecycle_view} />}
           <KeyValue items={[
             [t("Campaign"), `${c.key} · ${c.name}`], [t("Status"), t(c.status)],
             ...(c.generation ? [[t("Research mode"), c.generation.hybrid ? t("Hybrid (AI structure + Python parameter exploration)") : t("AI only")] as [string, string]] : []),

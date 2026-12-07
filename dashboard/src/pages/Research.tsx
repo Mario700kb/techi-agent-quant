@@ -13,6 +13,7 @@ import { api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
 import type { AgentEstimate, LifecycleTrace, DiagnosticsGroup, HypothesisStatus, HypothesisView, Lesson, ResearchLearning, ResearchBacktestSpec, ResearchEvidenceSummary, ResearchInputCost, ResearchInputDataset, ResearchInputStrategy, ResearchPackage, ResearchStatuses } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
+import { LIFECYCLE_GATE_LABEL, LifecycleNextText } from "../components/LifecyclePipeline";
 import { LineChart } from "../components/LineChart";
 import { FIELD, errorText, useReauth, useWindowOpen, type Ask } from "../components/reauth";
 import { useSearchParam } from "../components/factory/Tabs";
@@ -937,8 +938,19 @@ export function LifecycleTraceView({ trace }: { trace: LifecycleTrace }) {
     <div className="space-y-2 rounded border border-line p-2" data-testid="lifecycle-trace">
       <div className="flex flex-wrap items-center gap-1">
         <b>{t("Lifecycle trace")}</b>
-        {trace.steps.map((x) => <Badge key={x.id} tone={TRACE_TONE[x.status] ?? "neutral"} title={x.id === trace.current_step ? t("current step") : undefined}>{`${t(TRACE_LABEL[x.id] ?? x.id)}: ${t(x.status)}`}</Badge>)}
+        {trace.steps.map((x) => (
+          <span key={x.id} className="inline-flex items-center gap-0.5">
+            <Badge tone={TRACE_TONE[x.status] ?? "neutral"} title={x.id === trace.current_step ? t("current step") : undefined}>{`${t(TRACE_LABEL[x.id] ?? x.id)}: ${t(x.status)}`}</Badge>
+            {x.automation === "gate" && <span className="text-[10px] font-semibold text-amber-600" title={`${t("gate")}: ${t(LIFECYCLE_GATE_LABEL[x.gate ?? ""] ?? x.gate ?? "")}`}>{t("gate")}</span>}
+          </span>
+        ))}
       </div>
+      {trace.automation && (
+        <p className="flex flex-wrap items-center gap-2">
+          <span>{t("Automatic lifecycle")}: <b>{t(trace.automation.automatic ? "on" : "off")}</b></span>
+          <LifecycleNextText next={trace.automation.next} />
+        </p>
+      )}
       {trace.next_required_action && <p><b>{t("Next required action")}</b>: {trace.next_required_action}</p>}
       {trace.blocked_by.length > 0 && <ul className="list-disc pl-4">{trace.blocked_by.map((b) => <li key={b}>{t("Blocked by")}: {b}</li>)}</ul>}
       <p className="text-ink-3">{t("Read-only trace: eligibility only, never permission to trade; it promotes nothing.")}</p>

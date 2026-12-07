@@ -2950,9 +2950,13 @@ export interface NativeSummary {
 }
 export interface LifecycleTrace {
   format: string; strategy_version: string; current_step: string | null;
-  steps: Array<{ id: string; status: "done" | "failed" | "pending" | "unavailable"; detail: Record<string, unknown> | null }>;
+  steps: Array<{ id: string; status: "done" | "failed" | "pending" | "unavailable"; detail: Record<string, unknown> | null;
+    /** Workstream 3 */ automation?: "automatic" | "gate"; gate?: string | null }>;
   by_step: Record<string, string>; lifecycle_state: string | null; next_required_action: string | null; blocked_by: string[];
   native: NativeSummary | null; read_only: boolean; promotes: boolean;
+  /** Workstream 3 (techi-lifecycle-policy/1): opt-in of the version's campaigns and who takes the next step */
+  automation?: { policy: string; automatic: boolean; next: LifecycleNext; campaigns: Array<{ key: string; status: string; automatic: boolean }>;
+    linked: Array<{ id: string; automation: "automatic" | "gate"; gate: string | null }> } | null;
 }
 
 // ------------------------------------------------------------------------------------------ A6 historical data
@@ -3079,16 +3083,29 @@ export interface CampaignInput {
   robustness: { enabled: boolean; dataset: string | null; /** H9 */ substitution?: RobustnessSubstitution;
     /** the operator accepts that robustness cannot run for strategies that read the bar spread (never set silently) */ acknowledge_unavailable?: boolean }; limits: CampaignLimits;
   exploratory_paper: { auto_enroll: boolean; max_strategies: number }; seed: number; note: string | null;
+  /** Workstream 3 (techi-lifecycle-policy/1): the automatic lifecycle opt-in; absent on campaigns recorded before it */
+  lifecycle?: { automatic: boolean; policy?: string; inherited_from?: string } | null;
 }
+/** Workstream 3: one lifecycle step of the policy (automatic, or waiting for a named gate) */
+export interface LifecyclePolicyStep { id: string; automation: "automatic" | "gate"; gate: string | null; blocked_gate?: string;
+  performed_by?: string; automatic_part?: string }
+export interface LifecyclePolicy { format: string; default_automatic: boolean; actor: string; max_automatic_recoveries: number;
+  steps: LifecyclePolicyStep[]; gates: Record<string, string>; never_automatic: string[] }
+/** who takes the next step: the research orchestrator, an operator button (automation off) or a gate */
+export interface LifecycleNext { kind: "automatic" | "gate" | "operator" | "none"; step: string | null; gate: string | null; detail?: string | null }
+export interface CampaignLifecycleView { format: string; automatic: boolean; recorded: boolean; inherited_from: string | null;
+  steps: LifecyclePolicyStep[]; events: Array<Record<string, unknown> & { at: string; event: string }>; next: LifecycleNext }
 export type CampaignEvaluationState = "complete" | "completed_with_technical_errors" | "incomplete";
 export interface CampaignRow { key: string; version: number; name: string; mode: string; status: string; strategies: number; outcome: string | null;
-  evaluation: CampaignEvaluationState | null; recovery_of: string | null; created_at: string }
+  evaluation: CampaignEvaluationState | null; recovery_of: string | null; created_at: string; /** Workstream 3 */ lifecycle_automatic?: boolean }
 export interface CampaignsView {
   campaigns: CampaignRow[]; preset: CampaignInput | null; defaults?: CampaignDefaults;
   generation: { available: boolean; reason: string; models?: CampaignModel[]; templates?: CampaignTemplate[] };
   limits_max: CampaignLimits; trial_accounting: { n_raw: number; n_sel: number; binding: string; format: string };
   exploratory_label: string; statuses: string[]; actions: CampaignActionName[];
   styles?: StyleAvailability | null;
+  /** Workstream 3: the automatic lifecycle policy (the creation toggle defaults to default_automatic) */
+  lifecycle_policy?: LifecyclePolicy;
 }
 export interface StyleReason { code: string; capability?: string; detail: string }
 export interface StyleProfile { id: string; label: string; description: string; timeframes: string[]; holding: { min_minutes: number; max_minutes: number };
@@ -3171,6 +3188,8 @@ export interface CampaignSummary extends Omit<CampaignInput, "limits"> {
     capability?: string; features?: string[]; detail: string }> } | null;
   style?: CampaignStyleView | null;
   robustness_resumption?: { versions: string[]; missing_capabilities: string[]; datasets: RobustnessDataset[]; open: string | null } | null;
+  /** Workstream 3: the automation state (opt-in, linked steps, automatic events, the next automatic action or gate) */
+  lifecycle_view?: CampaignLifecycleView | null;
 }
 export interface ExploratoryPaperView { released: boolean; label: string; broker_orders: string;
   enrollments: Array<{ key: string; strategy_version: string; status: string; reason: string; label: string; state: Record<string, unknown> | null }> }
