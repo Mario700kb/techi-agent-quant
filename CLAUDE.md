@@ -943,6 +943,32 @@ code reads, add it to the schema too.
   substitution recorded in `robustness.substitution`. Operator procedure for the IC Markets export:
   `deploy/runbooks/h9-icmarkets-robustness-export.md`.
 
+### Overnight sprint 2026-12-07 (development; see tasks/overnight-sprint-20261207)
+- Dataset-aware research (Priority B): `resolution.view` / `supported_timeframes` over the ONE compatibility rule.
+  `create()` (new campaigns only; recovery / continuation / robustness bodies are never re-validated) refuses a
+  template or strategy that cannot run on a planned stage's dataset: a development-stage problem always, a
+  robustness-stage problem unless `robustness.enabled` is false or `robustness.acknowledge_unavailable: true`. Never
+  remove filters or change specs to make a campaign pass. New campaigns record `dataset_capabilities`; `summary()`
+  adds `capability_view` (live). Research generators (v6/v7, layout 2) get a stable `DATASET_CAPABILITIES` block only
+  when the pre-registration carries it (absent = byte-identical). The AI cannot choose bar-spread elements (they come
+  from the template); `candidates.dataset_problems` is a defensive check. The optimizer's `select_points(accept=)`
+  skips points the planned datasets or the style cannot evaluate (recorded with a reason).
+- H7 trading style profiles: `research/styles.py` (`techi-style-profile/1`: scalping, intraday, swing), declarative
+  constraints that only ADD requirements (gates, benchmarks, N_sel/N_raw, qualification untouched). Availability
+  (`techi-style-availability/1`, `GET /research/styles`) comes from registered datasets, generator-ready templates,
+  cost profiles and engine facts (swing unavailable while swap is not modelled). Optional `generation.style` narrows
+  exit bounds, adds a stable `TRADING_STYLE` block, refuses out-of-style candidates and bounds the optimizer; entries
+  and lineage carry `style`. Absent = earlier behaviour.
+- Hybrid: an optimization variant whose run failed technically is listed in the cycle's `technical` field and the
+  cycle is judged on its evaluated variants (a technical failure never stalls stagnation or escalation).
+- H8 native chain: `research/native.py` (capability `techi-native-capability/1` via `candidates.mql5_parity`,
+  deterministic plan `techi-native-plan/1`, evidence validation, `techi-native-vs-python/1` with pre-declared
+  tolerances, never a gate); `NATIVE_EXECUTORS` stays empty until a reviewed research EX5 that executes registered
+  specs is allow-listed; host commands `maq-api research native capability|plan|compare` (offline; BLOCKED exit 3).
+- Lifecycle trace: `research/lifecycle_trace.py` (`techi-lifecycle-trace/1`), read-only, derived from existing
+  records (campaigns, evidence, lifecycle, qualification, native summary); exposed as `lifecycle_trace` in the
+  strategy dossier. It never stores, promotes or lifts a lock; missing data = `unavailable`.
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.
