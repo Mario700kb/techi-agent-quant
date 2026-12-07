@@ -2,7 +2,7 @@
  "format": "techi-release-record/1",
  "release": "v03.12.0-rc1",
  "commit": "cb14040a8a5dcd5bfb7dedcc68cff78f6385deb0",
- "status": "BUILT AND SCANNED 2026-12-07 (local); NOT loaded on techi-bot, NOT deployed: deployment needs the operator's authorization",
+ "status": "DEPLOYED 2026-12-07 20:29 UTC (api + worker + sandbox); docs/evidence/deploy/V03120_RC1_DEPLOYMENT.json",
  "base": "v03.11.0-rc1 (3548c79) + post-sprint continuation 2026-12-07 (bff9490..cb14040)",
  "contents": [
   "datasets: bar spread regime diagnostic techi-bar-spread-regimes/1 in new MT5-export manifests (diagnostic only)",

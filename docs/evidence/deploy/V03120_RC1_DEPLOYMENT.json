@@ -1,0 +1,39 @@
+{
+ "format": "techi-deployment-record/1",
+ "release": "v03.12.0-rc1",
+ "commit": "cb14040",
+ "approval": "operator authorization 2026-12-07 'TECHI QUANT - DEPLOY v03.12.0-rc1' (existing validated artifacts, no rebuild, no migration, locks unchanged)",
+ "deployed_at": "2026-12-07T20:29:59Z",
+ "images": {
+  "api": "sha256:e4b779cacdeac43336915dba4088f82867ee41fe639acab0179eba46075d89fd",
+  "worker": "sha256:2b7d5e08fe0a1722c02c5560e26d313ff5612dca0d0dc2fbdd2118a17ee197a6",
+  "sandbox": "sha256:5e731db50d7bba4021e48992235edb9ee24e8bf56d02acb0e8c0fdd1f31c7f6b"
+ },
+ "artifact_identity": "archives sha256 equal to V03120_RC1_MANIFEST.json (api 50b51adc, worker 6a3f7f5f, sandbox 47c9ec9e); loaded image IDs equal; release.py verify rc 0 (unsigned, linux/amd64); in-image campaigns.py 0e5c7819 = cb14040, engine 6cb55f91 = manifest; no rebuild, no rescan",
+ "preflight": "production v03.11.0-rc1 healthy (api be0cb415, worker 0a9ca6e8, sandbox 53624f2b); 15 completed / 6 cancelled campaigns, none active; jobs succeeded 141 / failed 12, none queued or leased; ai_pending empty; N_raw 407, N_sel 87; evidence 142 (digest eb6f9077); schema 0021_trading_terminals; locks True/False/False; disk 27 GB free; no compose, deploy-tool or migration change between 3548c79 and cb14040; no new environment variables",
+ "backups": [
+  "techi-backup-20261207T202913Z (before any change; verify rc 0, 2 entries)",
+  "techi-backup-20261207T202935Z (techi-deploy apply, verified)"
+ ],
+ "sequence_utc": {
+  "worker_stopped": "20:29:27",
+  "launcher": "53624f2b -> 5e731db5 (copy .pre-v03120-rc1), check ok, restarted, active",
+  "worker_env": "WORKER 0a9ca6e8 -> 2b7d5e08, ENGINE 53624f2b -> 5e731db5 (copy .pre-v03120-rc1)",
+  "api": "techi-deploy apply --label v03120-rc1 (backup verified, dbroles check-api ok, techi.env.pre-v03120-rc1); api recreated 20:29:50",
+  "worker_started": "20:29:59"
+ },
+ "services_recreated": "api, research-worker (and the techi-research-launcher host unit restarted); postgres, mt5, mt5-ea, proxy untouched (restarts 0, started 2026-12-05)",
+ "migrations": "none (schema 0021_trading_terminals before and after)",
+ "verification": {
+  "running": "api e4b779ca healthy, worker 2b7d5e08 on sandbox 5e731db5, launcher active; livez ok; dashboard 200 and livez 200 through the proxy; unauthenticated research API 401",
+  "history": "21 campaign records, 142 evidence rows (digest), 153 jobs, both rc-0021 candidate specs, N_raw 407 / N_sel 87, ai_pending, locks and schema identical before/after; all 21 summaries + listing render",
+  "lifecycle": "techi-lifecycle-policy/1 loaded; no existing campaign is lifecycle-automatic (rc-0021 not auto-advanced)",
+  "rc_0021": "robustness unavailable for both candidates, recoverable 0",
+  "h7": "financing module loaded; styles: intraday available; scalping unavailable (generator_timeframe, no_template: M5 template not registered); swing unavailable (missing_swap_financing, missing_stress_scenario, no_template: profile and template not registered)",
+  "h8": "native_interpreter loaded; executor techi_spec_interpreter state pending_windows_acceptance, ex5_sha256 None, indicator_rule canonical_interpreter"
+ },
+ "observation": "techi-deploy observe 5 min clean (20:30:08-20:35:08 UTC; api/mt5/proxy/postgres healthy, restarts 0); api and worker log errors 0 (8 min window); disk 27 GB free",
+ "rollback": "stop the worker; launcher /etc/techi/research-launcher.json.pre-v03120-rc1 (53624f2b) + restart techi-research-launcher; worker env /etc/techi/research-worker.env.pre-v03120-rc1 (worker 0a9ca6e8, engine 53624f2b) + compose up; api techi-deploy apply --label v03120-rc1-rollback --api-image sha256:be0cb415636054409700bd4eb02ded9dc0668720498e2f6a99640b6377703d85 --execute; no schema step",
+ "not_done": "no rebuild, no rescan, no full test rerun; no campaign created or started, no paid AI, no dataset registered, no template or financing profile registered, no robustness run, no PAPER/DEMO/REAL, no MT5/EA change, Gold Bot R6.4.2 not deployed, main unchanged",
+ "elapsed": "21:24:35-21:35:15 CET (10 min 40 s, including transfer, 5 min observation and verification); production change window 20:29:12-20:29:59 UTC; worker paused 32 s, api recreated in place"
+}
