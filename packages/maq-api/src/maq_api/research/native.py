@@ -14,9 +14,16 @@ and is PENDING acceptance (``ex5_sha256`` None; a pending allow-list entry witho
 so no version is ``native_package_eligible`` until a reviewed change records the accepted EX5 sha256 here AND in
 ``config/research/ex5_allowlist.json`` (role ``research_executor``).
 
-Capability = the parity rule (``candidates.mql5_parity``, one rule, reused) AND the interpreter's declared feature
-matrix (``native_interpreter.unsupported``: exact reasons) AND an accepted executor. Tolerances of the comparison are
-declared up front and are reporting only: never a gate.
+Capability. The D-C1 parity rule (``candidates.mql5_parity``, unchanged) records which indicator definitions have a
+recorded equality between the canonical formulas and MT5's BUILT-IN indicators (iMA / iRSI / iATR, C-01..C-03, on an
+MT5 export); it guards the MQL5 execution path (``ea.service``) and the generator labels. An executor with
+``indicator_rule = "canonical_interpreter"`` (the spec interpreter) calls no built-in indicator: it computes the
+canonical formulas itself from the tester's bars (``Series.mqh``, proven equal to ``factory.indicators`` by the
+reference model), so for it the indicator list of D-C1 is not the question; its own declared feature matrix
+(``native_interpreter.unsupported``: exact reasons) decides, and the D-C1 result is still reported
+(``mql5_parity_verified``, ``gaps``) for its original purpose. Any other executor keeps the D-C1 rule as before.
+Eligible also needs an accepted executor. Tolerances of the comparison are declared up front and are reporting only:
+never a gate.
 """
 
 from __future__ import annotations
@@ -83,10 +90,13 @@ class Executor:
     data_files: Callable[[Mapping[str, Any]], dict[str, bytes]] | None = None
     data_install: Mapping[str, str] = field(default_factory=dict)
     run_inputs: tuple[str, ...] = ()
-    check_run_inputs: Callable[[Mapping[str, Any]], list[str]] | None = None
+    check_run_inputs: Callable[[Mapping[str, Any], Mapping[str, Any]], list[str]] | None = None
     allowlist_role: str = "research"
     state: str = ACCEPTED
     differences: tuple[str, ...] = ()
+    #: "d_c1_parity": the D-C1 indicator allow-list applies (executors that rely on MT5 built-in indicator parity);
+    #: "canonical_interpreter": the EA computes the canonical formulas itself (no built-in indicator call)
+    indicator_rule: str = "d_c1_parity"
 
     @property
     def accepted(self) -> bool:
@@ -101,7 +111,7 @@ SPEC_INTERPRETER: Final = Executor(
     input_map=interp.input_map, supports=interp.unsupported, data_files=interp.data_files,
     data_install={interp.SPEC_DATA_FILE: interp.SPEC_INSTALL_AS}, run_inputs=interp.RUN_INPUTS,
     check_run_inputs=interp.check_run_inputs, allowlist_role="research_executor", state=PENDING,
-    differences=interp.NATIVE_DIFFERENCES)  # fmt: skip
+    differences=interp.NATIVE_DIFFERENCES, indicator_rule="canonical_interpreter")  # fmt: skip
 
 #: Adding or accepting one is a reviewed change next to the allow-list entry.
 NATIVE_EXECUTORS: Final[dict[str, Executor]] = {"techi_spec_interpreter": SPEC_INTERPRETER}
@@ -146,12 +156,16 @@ def capability_report(spec: Mapping[str, Any], *, version_id: str | None = None,
                       executors: Mapping[str, Executor] | None = None) -> dict[str, Any]:  # fmt: skip
     """Structured native capability of ONE registered version. ``status``:
 
-    * ``research_engine_only``: at least one parity gap (``gaps`` lists each element); no native package;
+    * ``research_engine_only``: at least one D-C1 parity gap (``gaps`` lists each element) for an executor that relies
+      on MT5 built-in indicator parity, or no executor runs the format; no native package;
     * ``mql5_verified_no_research_executor``: no gap, but no registered research EX5 executes this spec format;
     * ``native_interpreter_unsupported``: no parity gap, but the executor's interpreter does not support every element
       (``interpreter_gaps``: element, exact code, detail);
     * ``native_executor_pending_acceptance``: fully supported, but the executor's EX5 is not accepted yet;
     * ``native_package_eligible``: no gap, fully supported and an accepted executor (``executor`` names it).
+
+    ``indicator_rule`` says which indicator rule decided: ``d_c1_parity`` (the allow-list) or ``canonical_interpreter``
+    (the interpreter's feature matrix; the D-C1 result stays reported in ``mql5_parity_verified`` / ``gaps``).
     """
     parity = factory_campaign.PARITY_INDICATORS if parity is None else parity
     executors = NATIVE_EXECUTORS if executors is None else executors
@@ -160,7 +174,8 @@ def capability_report(spec: Mapping[str, Any], *, version_id: str | None = None,
     matching = [e for e in executors.values() if spec.get("format") in e.spec_formats]
     executor = next((e for e in matching if e.accepted), matching[0] if matching else None)
     interpreter_gaps = (executor.supports(spec) if executor and executor.supports else []) if executor else []
-    if gaps or not rule["verified"]:
+    canonical = executor is not None and executor.indicator_rule == "canonical_interpreter"
+    if not canonical and (gaps or not rule["verified"]):
         status = RESEARCH_ENGINE_ONLY
         reasons = list(rule["reasons"])
     elif executor is None:
@@ -183,6 +198,7 @@ def capability_report(spec: Mapping[str, Any], *, version_id: str | None = None,
             "executor_candidate": executor.name if executor else None,
             "executor_state": executor.state if executor else None, "interpreter_gaps": interpreter_gaps,
             "native_differences": list(executor.differences) if executor else [],
+            "indicator_rule": "canonical_interpreter" if canonical else "d_c1_parity",
             "parity_allow_list": sorted(parity)}  # fmt: skip
 
 
@@ -216,7 +232,7 @@ def plan(spec: Mapping[str, Any], *, version_id: str, executor: Executor, allowl
     extra = dict(run_inputs or {})
     if set(extra) != set(executor.run_inputs):
         raise NativeError("run_inputs", f"run inputs must be exactly {sorted(executor.run_inputs)}")
-    problems = executor.check_run_inputs(extra) if executor.check_run_inputs else []
+    problems = executor.check_run_inputs(spec, extra) if executor.check_run_inputs else []
     if problems:
         raise NativeError("run_inputs", "; ".join(problems))
     inputs = executor.input_map(spec)

@@ -28,6 +28,12 @@ from maq_api.research import windows_package as wp
 
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures"
+REPO = HERE.parents[2]
+TEMPLATES = REPO / "config" / "strategies"
+#: the session of filters.rollover server_session_window for the template runs: a techi-cost-profile/3 profile gives
+#: the CME break on the New York clock (engine.SpreadModel.from_session_buckets); the source named is the sha256 of the
+#: repository's evidence copy of the OD-33 C Raw profile (NOT a claim that it is the production registry key)
+SESSION_SOURCE = REPO / "docs" / "evidence" / "a6" / "cost_profiles" / "OD33C_raw.json"
 WINDOW = (
     date(2024, 3, 1),
     date(2024, 6, 1),
@@ -41,6 +47,10 @@ def sha(data: bytes) -> str:
 
 
 def fixture(name: str) -> dict[str, Any]:
+    if name.startswith("SF-"):  # a bundled research template (config/strategies)
+        import yaml
+
+        return dict(yaml.safe_load((TEMPLATES / f"{name}.yaml").read_text(encoding="utf-8")))
     return dict(json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8")))
 
 
@@ -54,9 +64,9 @@ RUNS: tuple[dict[str, Any], ...] = (
      "purpose": "supported parity-indicator spec runs; trades, deals and decisions are written"},
     {"id": "A2", "fixture": "f2_interpreter_extended_m15", "expect": {"status": "completed", "refusal": None},
      "purpose": "SMA of an indicator, highest/lowest exclude_current, scaled operand run"},
-    {"id": "A3", "fixture": "f3_unsupported_spread_gate_m15",
-     "expect": {"status": "refused", "refusal": "unsupported:filters.spread_gate"},
-     "purpose": "an unsupported filter is refused with its explicit code"},
+    {"id": "A3", "fixture": "f3_spread_gate_median_rollover_m15", "expect": {"status": "completed", "refusal": None},
+     "purpose": "spread gate above_hour_p95 and the trailing-median rollover rule run (decisions.csv: spread_gate, "
+                "rollover_hour, no_spread_statistics skips)"},
     {"id": "A4", "fixture": "f4_unsupported_v2_window_m15", "expect": {"status": "refused", "refusal": "unsupported:format"},
      "purpose": "a techi-strategy/2 version is refused as a whole"},
     {"id": "A5", "fixture": "f5_unsupported_close_and_block_m15",
@@ -69,6 +79,14 @@ RUNS: tuple[dict[str, Any], ...] = (
      "purpose": "the chart period must be the spec timeframe"},
     {"id": "A8", "fixture": "f1_eligible_m15", "repeat_of": "A1", "expect": {"status": "completed", "refusal": None},
      "purpose": "determinism: the same run again gives byte-identical trades.csv, deals.csv and decisions.csv"},
+    {"id": "A9", "fixture": "SF-XAU-M15-MOM-001.v0.4", "session": True, "expect": {"status": "completed", "refusal": None},
+     "purpose": "the bundled M15 research template (session rollover, weekend buffer, spread gate, SMA of ATR, "
+                "breakout levels) runs with the cost profile's session inputs"},
+    {"id": "A10", "fixture": "SF-XAU-M15-MOM-001.v0.4", "expect": {"status": "refused", "refusal": "session_inputs_missing"},
+     "purpose": "a session-rollover version without the cost profile's session is refused (never guessed)"},
+    {"id": "A11", "fixture": "f6_unsupported_realized_basis_m15",
+     "expect": {"status": "refused", "refusal": "unsupported:risk.daily_loss_basis"},
+     "purpose": "daily_loss_basis realized is refused (the interpreter counts realised + unrealised, as the engine)"},
 )  # fmt: skip
 
 
@@ -79,6 +97,9 @@ def run_files(run: dict[str, Any]) -> tuple[dict[str, bytes], dict[str, Any]]:
     )  # a techi-strategy/2 version has canonical bytes too; the EA refuses it by format
     inputs: dict[str, bool | int | float | str] = {"InpSpecSha256": sha(data), "InpSpecBytes": len(data),
                                                    "InpTimezoneRule": TIMEZONE_RULE, "InpSizingCommissionPerLot": 7.0}  # fmt: skip
+    inputs.update(interp.NO_SESSION)
+    if run.get("session"):
+        inputs.update(interp.session_from_session_buckets(sha(SESSION_SOURCE.read_bytes())))
     if "sha_of" in run:
         inputs["InpSpecSha256"] = sha(spec_bytes(fixture(run["sha_of"])))
     package_id = f"h8-accept-{run['id'].lower()}"
@@ -98,6 +119,9 @@ def run_files(run: dict[str, Any]) -> tuple[dict[str, bytes], dict[str, Any]]:
                 "python_native_refusal": interp.native_refusal(doc), **run["expect"]}  # fmt: skip
     if "repeat_of" in run:
         expected["identical_to"] = run["repeat_of"]
+    if run.get("session"):
+        expected["session_source"] = ("sha256 of docs/evidence/a6/cost_profiles/OD33C_raw.json (repository evidence copy "
+                                      "of a techi-cost-profile/3; CME break 17:00 -> 18:00 New York)")  # fmt: skip
     return files, expected
 
 
@@ -145,7 +169,7 @@ Step 2  Install the sources and compile (MetaEditor)
 
 Step 3  The acceptance runs (Strategy Tester)
 ---------------------------------------------
-For every run A1 .. A8 (runs\<id>\ of this package; expected.json says what each must produce):
+For every run A1 .. A11 (runs\<id>\ of this package; expected.json says what each must produce):
 1. Close MT5 (the tester reads tester.ini only at start).
 2. Copy runs\<id>\spec.json to <data folder>\MQL5\Files\techi_research\spec.json (create the folder; overwrite the
    previous run's file). Copy runs\<id>\techi_h8-accept-<id>.set to <data folder>\MQL5\Profiles\Tester\.
@@ -162,7 +186,8 @@ For every run A1 .. A8 (runs\<id>\ of this package; expected.json says what each
    Then DELETE the agent's whole MQL5\Files\techi_research\ folder (A6 writes into A2's folder name, A7 / A8 into
    A1's): every run must start without an earlier output.
 6. Check run.json: "status" and "refusal" must equal expected.json; "spec"."sha256" must equal "spec_file_sha256"
-   (A6: the refusal is reported and no trade is written). A1/A2: "status" "completed" and "last_tick_utc" set.
+   (A6: the refusal is reported and no trade is written). A1/A2/A3/A9: "status" "completed", "last_tick_utc" set;
+   A3 / A9: decisions.csv shows the gate skips (spread_gate, rollover_hour / rollover_window) when they occur.
    A8: trades.csv, deals.csv and decisions.csv must be byte-identical to A1's (compare Get-FileHash).
 
 Step 4  Tester-only guard (optional, recommended)
@@ -174,7 +199,7 @@ written under MQL5\Files\techi_research\. Screenshot to results\guard.png.
 Step 5  Return the results
 --------------------------
 Zip into h8-native-acceptance-results-<yyyymmdd>.zip: TechiSpecResearchEA.ex5, ex5.txt, compile_log.txt, the
-terminal build (Help > About), results\A1 .. results\A8 (and guard.png). Never add, edit or repair a file by hand;
+terminal build (Help > About), results\A1 .. results\A11 (and guard.png). Never add, edit or repair a file by hand;
 anything missing is listed in RESULTS.txt with the reason.
 
 What TECHI Agent Quant does with it (not the operator)

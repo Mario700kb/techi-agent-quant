@@ -11,8 +11,9 @@ per strategy. This module owns what AQ needs to know about it:
   refuses the same version with the FIRST of these codes (``run.json`` ``refusal``). ``features_used(spec)``: the
   feature keys a version uses (all of them are in ``FEATURES`` when ``unsupported`` is empty).
 * ``input_map(spec)``: pure and deterministic: the version id (= sha256 of the canonical bytes) and their size.
-  ``RUN_INPUTS`` are the run-level inputs a plan supplies (server clock rule, sizing commission); ``check_run_inputs``
-  validates them. ``data_files(spec)``: the specification file (the canonical bytes) shipped as
+  ``RUN_INPUTS`` are the run-level inputs a plan supplies (server clock rule, sizing commission and, for
+  ``filters.rollover`` server_session_window only, the broker session of the REGISTERED cost profile with its sha256:
+  ``session_from_spread_profile`` / ``session_from_session_buckets``); ``check_run_inputs`` validates them. ``data_files(spec)``: the specification file (the canonical bytes) shipped as
   ``MQL5\\Files\\techi_research\\spec.json``.
 * ``source_manifest()``: the source identity (sha256 of every ``.mq5`` / ``.mqh`` and the ``techi-ea-source/1`` tree
   digest of ``research_engine.ea_build``). The EX5 is compiled on Windows and identified only when accepted; until then
@@ -52,10 +53,19 @@ SOURCE_FILES: Final = (
     "Include/TechiSpecResearch/Report.mqh",
     "Include/TechiSpecResearch/Series.mqh",
     "Include/TechiSpecResearch/Spec.mqh",
+    "Include/TechiSpecResearch/Trailing.mqh",
 )
 #: packages/maq-api/src/maq_api/research -> the repository root (absent in the API image: read lazily, tests only)
 SOURCE_ROOT: Final = Path(__file__).resolve().parents[5] / "tools" / "mt5" / "research" / "MQL5"
-RUN_INPUTS: Final = ("InpTimezoneRule", "InpSizingCommissionPerLot")
+RUN_INPUTS: Final = ("InpTimezoneRule", "InpSizingCommissionPerLot", "InpSessionClock", "InpSessionCloseMinute",
+                      "InpSessionOpenMinute", "InpSessionSourceSha256")  # fmt: skip
+SESSION_INPUTS: Final = RUN_INPUTS[2:]
+#: the session inputs of a version without filters.rollover server_session_window
+NO_SESSION: Final[dict[str, int | str]] = {"InpSessionClock": "none", "InpSessionCloseMinute": 0, "InpSessionOpenMinute": 0,
+                     "InpSessionSourceSha256": ""}  # fmt: skip
+SESSION_CLOCKS: Final = ("server", "new_york")
+#: research_engine.engine.SpreadModel.from_session_buckets: the CME daily break on the New York clock
+NEW_YORK_BREAK: Final = (17 * 60, 18 * 60)
 #: maq_api.factory.evidence.TIMEZONE_RULES (D-SF-9); a test keeps them equal (that module pulls the database layer)
 TIMEZONE_RULES: Final = ("fixed_utc", *(f"fixed_{s}{h:02d}" for s in "+-" for h in range(1, 13)),
                          "gmt2_gmt3_us_dst", "gmt2_gmt3_eu_dst")  # fmt: skip
@@ -104,6 +114,9 @@ FEATURES: Final = (
     "execution:gap_fill_first_executable_price",
     "execution:veto_ignored_strategy_only",
     "filters:weekend_close_buffer_minutes",
+    "filters:spread_gate_above_hour_p95",
+    "filters:rollover_median_spread_above_multiple",
+    "filters:rollover_server_session_window",
     "costs:tester_costs_not_executed",
     "conventions:not_executed",
 )
@@ -114,8 +127,6 @@ UNSUPPORTED_CODES: Final = (
     "unsupported:timeframe",
     "unsupported:indicator_kind",
     "unsupported:indicator_derived_source",
-    "unsupported:filters.rollover",
-    "unsupported:filters.spread_gate",
     "unsupported:filters.time_window",
     "unsupported:risk.on_daily_loss",
     "unsupported:risk.daily_loss_basis",
@@ -131,6 +142,8 @@ NATIVE_DIFFERENCES: Final = (
     "the tester's bars are the broker's native bars of the timeframe (M15 / H1 are derived from M5 in the engine)",
     "stops are rounded to the symbol digits; the tester's stops level, volume maximum and margin can skip an entry",
     "the daily loss counts native nets (commission charged at entry is in the balance at the day start)",
+    "spread gate / median rollover read the tester bars' MqlRates.spread (M15 / H1: the native bar's value; the engine "
+    "uses the bucket minimum of derived bars); the session rollover uses the cost profile's break from run inputs",
 )
 
 
@@ -184,14 +197,6 @@ def unsupported(spec: Mapping[str, Any]) -> list[dict[str, str]]:
     if filters is not None:
         if filters.time_window is not None:
             out.append(_gap("filters.time_window", "unsupported:filters.time_window"))
-        if filters.rollover is not None:
-            out.append(
-                _gap("filters.rollover", "unsupported:filters.rollover", filters.rollover.rule)
-            )
-        if filters.spread_gate is not None:
-            out.append(
-                _gap("filters.spread_gate", "unsupported:filters.spread_gate", filters.spread_gate)
-            )
     risk = loaded.risk
     if risk.daily_loss_basis is not None and risk.daily_loss_basis != "realized_and_unrealized":
         out.append(
@@ -257,6 +262,16 @@ def features_used(spec: Mapping[str, Any]) -> list[str]:
         used.add("execution:veto_ignored_strategy_only")
     if loaded.filters is not None and loaded.filters.weekend_close_buffer_minutes is not None:
         used.add("filters:weekend_close_buffer_minutes")
+    if loaded.filters is not None and loaded.filters.spread_gate is not None:
+        used.add("filters:spread_gate_above_hour_p95")
+    if loaded.filters is not None and isinstance(
+        loaded.filters.rollover, strategy_spec.RolloverFilter
+    ):
+        used.add("filters:rollover_median_spread_above_multiple")
+    if loaded.filters is not None and isinstance(
+        loaded.filters.rollover, strategy_spec.SessionRolloverFilter
+    ):
+        used.add("filters:rollover_server_session_window")
     if loaded.conventions:
         used.add("conventions:not_executed")
     return sorted(used)
@@ -273,8 +288,67 @@ def data_files(spec: Mapping[str, Any]) -> dict[str, bytes]:
     return {SPEC_DATA_FILE: canonical_bytes(spec)}
 
 
-def check_run_inputs(values: Mapping[str, Any]) -> list[str]:
-    """Problems of the run-level inputs a plan supplies (empty = valid)."""
+def uses_session(spec: Mapping[str, Any]) -> bool:
+    loaded = load(spec)
+    return bool(
+        loaded
+        and loaded.filters
+        and isinstance(loaded.filters.rollover, strategy_spec.SessionRolloverFilter)
+    )
+
+
+def session_inputs(
+    clock: str, close_minute: int, open_minute: int, source_sha256: str
+) -> dict[str, int | str]:
+    """The session run inputs of filters.rollover server_session_window, from a REGISTERED cost profile (never a
+    guess): ``clock`` server (the run's D-SF-9 rule) or new_york, the break close / reopen minute of that clock and the
+    sha256 of the profile they come from (it names the evidence in the package's inputs)."""
+    values: dict[str, int | str] = {"InpSessionClock": clock, "InpSessionCloseMinute": close_minute, "InpSessionOpenMinute": open_minute,
+              "InpSessionSourceSha256": source_sha256}  # fmt: skip
+    problems = _session_problems(values)
+    if problems:
+        raise InterpreterError("; ".join(problems))
+    return values
+
+
+def session_from_spread_profile(
+    profile: Mapping[str, Any], profile_sha256: str
+) -> dict[str, int | str]:
+    """From a recorded ``evidence_spread_profile`` result (``engine.SpreadModel.from_profile``: the server clock break)."""
+    brk = profile["break"]
+    return session_inputs(
+        "server", int(brk["close_minute"]), int(brk["open_minute"]), profile_sha256
+    )
+
+
+def session_from_session_buckets(profile_sha256: str) -> dict[str, int | str]:
+    """From a registered ``techi-cost-profile/3`` (``engine.SpreadModel.from_session_buckets``: the CME break on the New
+    York clock, 17:00 -> 18:00)."""
+    return session_inputs("new_york", NEW_YORK_BREAK[0], NEW_YORK_BREAK[1], profile_sha256)
+
+
+def _session_problems(values: Mapping[str, Any]) -> list[str]:
+    clock = values.get("InpSessionClock")
+    minutes = [values.get("InpSessionCloseMinute"), values.get("InpSessionOpenMinute")]
+    source = values.get("InpSessionSourceSha256")
+    if clock == "none":
+        return (
+            []
+            if minutes == [0, 0] and source == ""
+            else ["session inputs must be none / 0 / 0 / '' when unused"]
+        )
+    problems = []
+    if clock not in SESSION_CLOCKS:
+        problems.append(f"InpSessionClock must be none, server or new_york, not {clock!r}")
+    if any(isinstance(m, bool) or not isinstance(m, int) or not 0 <= m <= 1439 for m in minutes):
+        problems.append("the session close / open minutes must be integers in [0, 1439]")
+    if not isinstance(source, str) or not re.fullmatch(r"[0-9a-f]{64}", source):
+        problems.append("InpSessionSourceSha256 must name the registered cost profile (sha256)")
+    return problems
+
+
+def check_run_inputs(spec: Mapping[str, Any], values: Mapping[str, Any]) -> list[str]:
+    """Problems of the run-level inputs a plan supplies for this version (empty = valid)."""
     problems = []
     if set(values) != set(RUN_INPUTS):
         problems.append(f"run inputs must be exactly {', '.join(RUN_INPUTS)}")
@@ -288,6 +362,16 @@ def check_run_inputs(values: Mapping[str, Any]) -> list[str]:
         or not 0 <= commission <= 1000
     ):
         problems.append("InpSizingCommissionPerLot must be a number in [0, 1000]")
+    problems += _session_problems(values)
+    session = values.get("InpSessionClock") not in (None, "none")
+    if uses_session(spec) and not session:
+        problems.append(
+            "filters.rollover server_session_window needs the session inputs of the registered cost profile"
+        )
+    if session and not uses_session(spec):
+        problems.append(
+            "session inputs given for a version without filters.rollover server_session_window"
+        )
     return problems
 
 

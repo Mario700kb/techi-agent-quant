@@ -57,6 +57,9 @@ string TSR_FEATURES[] =
    "execution:gap_fill_first_executable_price",
    "execution:veto_ignored_strategy_only",
    "filters:weekend_close_buffer_minutes",
+   "filters:spread_gate_above_hour_p95",
+   "filters:rollover_median_spread_above_multiple",
+   "filters:rollover_server_session_window",
    "costs:tester_costs_not_executed",
    "conventions:not_executed"
   };
@@ -70,8 +73,6 @@ string TSR_UNSUPPORTED[] =
    "unsupported:timeframe",
    "unsupported:indicator_kind",
    "unsupported:indicator_derived_source",
-   "unsupported:filters.rollover",
-   "unsupported:filters.spread_gate",
    "unsupported:filters.time_window",
    "unsupported:risk.on_daily_loss",
    "unsupported:risk.daily_loss_basis"

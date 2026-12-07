@@ -10,7 +10,10 @@
 //   1. the closed bar t is appended and every indicator computed at t (Series.mqh);
 //   2. the decision at the close of t (engine._decide): only when no position was open at the end of bar t;
 //      t >= ready, the first entry whose conditions all hold, then cooldown, max_trades_per_day, daily loss
-//      (realised; flat at a decision) and the weekend close buffer, in the engine's order and with its skip names;
+//      (realised; flat at a decision), then the filters in engine._filters_block order: rollover (the trailing
+//      median rule, or the broker session window from explicit, hashed run inputs), the weekend close buffer and the
+//      spread gate (the last known bar spread of t above the trailing p95 of the next bar's UTC hour), with the
+//      engine's skip names;
 //   3. a new UTC day starts the day counters (balance at the day start, realised P&L, entries);
 //   4. a position the tester closed (stop / target, on its own ticks) is recorded: exit bar i, cooldown until
 //      i + cooldown_bars, its native net added to the day's realised P&L;
@@ -25,6 +28,7 @@
 #ifndef TECHI_SPEC_RESEARCH_INTERPRETER_MQH
 #define TECHI_SPEC_RESEARCH_INTERPRETER_MQH
 #include "Series.mqh"
+#include "Trailing.mqh"
 #include "Broker.mqh"
 #include "Report.mqh"
 
@@ -49,6 +53,13 @@ string g_tsr_in_sha = "";
 int g_tsr_in_bytes = 0;
 string g_tsr_in_rule = "";
 double g_tsr_in_commission = 0.0;
+// the broker session of filters.rollover server_session_window: explicit run inputs derived from the registered cost
+// profile (never guessed): clock 0 none, 1 server (the D-SF-9 rule), 2 new_york; [close - before, open + after)
+int g_tsr_session_clock = 0;
+string g_tsr_in_session_clock = "";
+int g_tsr_session_close = 0;
+int g_tsr_session_open = 0;
+string g_tsr_session_source = "";
 string g_tsr_spec_sha = "";
 int g_tsr_spec_bytes = 0;
 bool g_tsr_started = false;
@@ -150,7 +161,8 @@ int TsrPeriodMinutes()
   }
 
 // ---------------------------------------------------------------- init
-int TsrInit(const string spec_sha256, const int spec_bytes, const string timezone_rule, const double sizing_commission)
+int TsrInit(const string spec_sha256, const int spec_bytes, const string timezone_rule, const double sizing_commission,
+            const string session_clock, const int session_close, const int session_open, const string session_source)
   {
    if(!TsrTesterOnly())
      {
@@ -162,6 +174,10 @@ int TsrInit(const string spec_sha256, const int spec_bytes, const string timezon
    g_tsr_in_bytes = spec_bytes;
    g_tsr_in_rule = timezone_rule;
    g_tsr_in_commission = sizing_commission;
+   g_tsr_in_session_clock = session_clock;
+   g_tsr_session_close = session_close;
+   g_tsr_session_open = session_open;
+   g_tsr_session_source = session_source;
    g_tsr_dir = "techi_research\\spec_" + (TsrValidSha(spec_sha256) ? StringSubstr(spec_sha256, 0, 16) : "invalid") + "\\";
    TsrSeriesReset();
    if(!TsrValidSha(spec_sha256)) return TsrRefuseInit("input_spec_sha256_invalid");
@@ -169,6 +185,15 @@ int TsrInit(const string spec_sha256, const int spec_bytes, const string timezon
    if(!TsrClockInit(timezone_rule)) return TsrRefuseInit("timezone_rule_invalid");
    if(!MathIsValidNumber(sizing_commission) || sizing_commission < 0.0 || sizing_commission > 1000.0)
       return TsrRefuseInit("sizing_commission_invalid");
+   if(session_clock == "none") g_tsr_session_clock = 0;
+   else if(session_clock == "server") g_tsr_session_clock = 1;
+   else if(session_clock == "new_york") g_tsr_session_clock = 2;
+   else return TsrRefuseInit("session_inputs_invalid");
+   if(g_tsr_session_clock == 0 && (session_close != 0 || session_open != 0 || session_source != ""))
+      return TsrRefuseInit("session_inputs_invalid");
+   if(g_tsr_session_clock != 0 && (session_close < 0 || session_close > 1439 || session_open < 0 || session_open > 1439 ||
+                                   !TsrValidSha(session_source)))
+      return TsrRefuseInit("session_inputs_invalid");
    int n = 0;
    const int rc = TsrReadFile(TSR_SPEC_FILE, TSR_SPEC_MAX_BYTES, g_tsr_jb, n);
    if(rc == 1) return TsrRefuseInit("spec_file_missing");
@@ -184,6 +209,9 @@ int TsrInit(const string spec_sha256, const int spec_bytes, const string timezon
    if(!TsrSpecLoad(root, g_tsr)) return TsrRefuseInit(g_tsr.error);
    if(_Symbol != g_tsr.instrument) return TsrRefuseInit("symbol_mismatch");
    if(TsrPeriodMinutes() != g_tsr.tf_minutes) return TsrRefuseInit("period_mismatch");
+   if(g_tsr.roll == TSR_ROLL_SESSION && g_tsr_session_clock == 0) return TsrRefuseInit("session_inputs_missing");
+   if(g_tsr.roll != TSR_ROLL_SESSION && g_tsr_session_clock != 0) return TsrRefuseInit("session_inputs_unexpected");
+   TsrTrailInit(g_tsr.needs_stats, g_tsr.roll == TSR_ROLL_MEDIAN, g_tsr.trailing_days);
    const double tick_size = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
    const double tick_value = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
    const double step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
@@ -211,8 +239,16 @@ bool TsrAppendRate(const MqlRates &r)
    const long server = (long)r.time;
    const long utc = TsrServerToUtc(server);
    if(utc < 0) { TsrStop("fault", "clock_conversion_failed"); return false; }
-   if(!TsrAppendBar(g_tsr, server, utc, r.open, r.high, r.low, r.close)) { TsrStop("fault", "bar_order_or_memory"); return false; }
-   TsrFridayCheck(g_tsr_bn - 1);
+   if(!TsrAppendBar(g_tsr, server, utc, r.open, r.high, r.low, r.close, (double)r.spread * _Point))
+     {
+      TsrStop("fault", "bar_order_or_memory");
+      return false;
+     }
+   const int t = g_tsr_bn - 1;
+   TsrFridayCheck(t);
+   // engine order: bar t - 1 became history after its decision, then the window advances to bar t
+   if(t >= 1) TsrTrailAdd(t - 1);
+   TsrTrailAdvance(g_tsr_butc[t]);
    g_tsr_bars_seen++;
    return true;
   }
@@ -250,6 +286,8 @@ bool TsrAppendClosed(const long bar_open)
   }
 
 // ---------------------------------------------------------------- decision (engine._decide)
+string TsrFiltersBlock(const int t, const long next_utc);
+
 int TsrDecide(const int t, const long next_utc)
   {
    if(t < g_tsr.ready) return 0;
@@ -262,12 +300,7 @@ int TsrDecide(const int t, const long next_utc)
            TsrUtcDay(next_utc) == TsrUtcDay(g_tsr_butc[t]))
       outcome = "max_trades_per_day";
    else if(g_tsr.has_daily_loss && g_tsr_day_realised <= -g_tsr.max_daily_loss * g_tsr_day_start) outcome = "daily_loss";
-   else if(g_tsr.has_weekend && TsrUtcWeekday(next_utc) == 4)
-     {
-      if(!g_tsr_friday_known) outcome = "weekend_close_unknown";
-      else if(next_utc >= TsrUtcDay(next_utc) * 86400 + g_tsr_friday_close_sod - (long)g_tsr.weekend_buffer * 60)
-         outcome = "weekend_buffer";
-     }
+   else outcome = TsrFiltersBlock(t, next_utc);
    if(outcome != "")
      {
       TsrSkip(outcome);
@@ -275,6 +308,47 @@ int TsrDecide(const int t, const long next_utc)
       return 0;
      }
    return side;
+  }
+
+// engine.SpreadModel.in_session_block for the run's session inputs
+bool TsrSessionBlock(const long utc)
+  {
+   if(g_tsr_session_clock == 1)
+     {
+      const int minute = (int)(TsrUtcSecondOfDay(utc + TsrOffset(utc)) / 60);
+      return g_tsr_session_close - g_tsr.before_break <= minute || minute < g_tsr_session_open + g_tsr.after_open;
+     }
+   const int minute = (int)(TsrUtcSecondOfDay(utc + TsrNewYorkOffset(utc)) / 60);
+   return g_tsr_session_close - g_tsr.before_break <= minute && minute < g_tsr_session_open + g_tsr.after_open;
+  }
+
+// engine._filters_block for the entry at the open of the next bar (decided at the close of t): "" = permitted
+string TsrFiltersBlock(const int t, const long next_utc)
+  {
+   const int hour = TsrHourOf(next_utc);
+   if(g_tsr.roll == TSR_ROLL_SESSION)
+     {
+      if(TsrSessionBlock(next_utc)) return "rollover_window";
+     }
+   else if(g_tsr.roll == TSR_ROLL_MEDIAN)
+     {
+      const int roll = TsrRolloverHour(hour, g_tsr.roll_multiple);
+      if(roll < 0) return "no_spread_statistics";
+      if(roll > 0) return "rollover_hour";
+     }
+   if(g_tsr.has_weekend && TsrUtcWeekday(next_utc) == 4)
+     {
+      if(!g_tsr_friday_known) return "weekend_close_unknown";
+      if(next_utc >= TsrUtcDay(next_utc) * 86400 + g_tsr_friday_close_sod - (long)g_tsr.weekend_buffer * 60)
+         return "weekend_buffer";
+     }
+   if(g_tsr.gate_p95)
+     {
+      double p95 = 0.0;
+      if(!TsrHourP95(hour, p95)) return "no_spread_statistics";
+      if(g_tsr_bs[t] > p95) return "spread_gate";  // the last known spread (bar t), never the coming bar's
+     }
+   return "";
   }
 
 void TsrDayRoll(const long bar_utc)
@@ -583,7 +657,9 @@ void TsrFinish(const string where)
    run += ",\"tester\":{\"symbol\":" + TsrQ(_Symbol) + ",\"period_minutes\":" + IntegerToString(TsrPeriodMinutes()) +
           ",\"deposit_currency\":" + TsrQ(AccountInfoString(ACCOUNT_CURRENCY)) + "}";
    run += ",\"inputs\":{\"InpSpecSha256\":" + TsrQ(g_tsr_in_sha) + ",\"InpSpecBytes\":" + IntegerToString(g_tsr_in_bytes) +
-          ",\"InpTimezoneRule\":" + TsrQ(g_tsr_in_rule) + ",\"InpSizingCommissionPerLot\":" + TsrNum(g_tsr_in_commission, 6) + "}";
+          ",\"InpTimezoneRule\":" + TsrQ(g_tsr_in_rule) + ",\"InpSizingCommissionPerLot\":" + TsrNum(g_tsr_in_commission, 6) +
+          ",\"InpSessionClock\":" + TsrQ(g_tsr_in_session_clock) + ",\"InpSessionCloseMinute\":" + IntegerToString(g_tsr_session_close) +
+          ",\"InpSessionOpenMinute\":" + IntegerToString(g_tsr_session_open) + ",\"InpSessionSourceSha256\":" + TsrQ(g_tsr_session_source) + "}";
    run += ",\"spec\":{\"sha256\":" + (g_tsr_spec_sha == "" ? "null" : TsrQ(g_tsr_spec_sha)) + ",\"bytes\":" + IntegerToString(g_tsr_spec_bytes) +
           ",\"sha256_verified\":" + (g_tsr_spec_sha != "" && g_tsr_spec_sha == g_tsr_in_sha ? "true" : "false") +
           ",\"strategy_id\":" + (spec_loaded ? TsrQ(g_tsr.strategy_id) : "null") + ",\"version\":" + (spec_loaded ? TsrQ(g_tsr.version) : "null") +

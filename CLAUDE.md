@@ -982,7 +982,11 @@ code reads, add it to the schema too.
   sources `tools/mt5/research/MQL5`, techi-spec-interpreter/1; Strategy Tester only, the spec file verified by sha256):
   its EX5 is PENDING Windows compile + acceptance (`ex5_sha256` None, allow-list `pending` entry without a hash that no
   evidence path reads), so no version is `native_package_eligible`. The Python feature matrix (`FEATURES`,
-  `UNSUPPORTED_CODES`) must equal `Features.mqh`; a source change updates the pending entry's hashes. Acceptance is a
+  `UNSUPPORTED_CODES`) must equal `Features.mqh`; a source change updates the pending entry's hashes. Spread gate,
+  median and session rollover follow `engine.TrailingSpreads` / `_filters_block` (reference model equal to `engine.run`
+  on the bundled templates); the session comes only from hashed run inputs of the registered cost profile. The D-C1
+  allow-list (MT5 built-in indicator parity) binds executors with `indicator_rule` `d_c1_parity` (MQL5 execution EA
+  path unchanged); the interpreter (`canonical_interpreter`, no built-in indicator call) is decided by its matrix. Acceptance is a
   reviewed change (allow-list `entries` role `research_executor` + `SPEC_INTERPRETER` sha256); never claim it earlier.
 - Lifecycle trace: `research/lifecycle_trace.py` (`techi-lifecycle-trace/1`), read-only, derived from existing
   records (campaigns, evidence, lifecycle, qualification, native summary); exposed as `lifecycle_trace` in the

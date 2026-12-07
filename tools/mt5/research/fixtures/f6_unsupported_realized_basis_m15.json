@@ -1,12 +1,5 @@
 {
   "conventions": [],
-  "costs": {
-    "spread_statistics": {
-      "history": "trailing_bar_spreads",
-      "live": "latest_representative_profile",
-      "trailing_days": 28
-    }
-  },
   "description": "H8 native interpreter acceptance fixture (synthetic research specification; never a candidate).",
   "engine": "agent_quant_mt5",
   "entries": [
@@ -77,7 +70,6 @@
     "trailing": "none"
   },
   "filters": {
-    "spread_gate": "above_hour_p95",
     "weekend_close_buffer_minutes": 30
   },
   "format": "techi-strategy/1",
@@ -111,7 +103,7 @@
   "optimisation": "none",
   "risk": {
     "cooldown_bars": 1,
-    "daily_loss_basis": "realized_and_unrealized",
+    "daily_loss_basis": "realized",
     "max_daily_loss": 0.02,
     "max_positions": 1,
     "max_trades_per_day": 6,
@@ -119,7 +111,7 @@
     "risk_per_trade": 0.0025
   },
   "status": "RESEARCH",
-  "strategy_id": "SF-H8-NATIVE-F3",
+  "strategy_id": "SF-H8-NATIVE-F6",
   "timeframe": "M15",
   "type": "h8_native_acceptance_fixture",
   "version": "1.0"

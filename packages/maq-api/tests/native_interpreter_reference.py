@@ -16,9 +16,11 @@ Test helper only (synthetic bars); it never claims what a real Strategy Tester r
 
 from __future__ import annotations
 
+import bisect
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from maq_api.factory.spec import PRICE_FIELDS, Scaled, StrategySpec
@@ -201,9 +203,65 @@ def _weekday(utc: int) -> int:  # Python weekday of a UTC epoch second: Monday =
     return (utc // DAY + 3) % 7
 
 
+class Trailing:
+    """``Trailing.mqh``: index-based trailing bar-spread statistics (sorted per UTC hour and overall)."""
+
+    def __init__(self, utc: list[int], spread: list[float], days: int) -> None:
+        self.utc, self.spread, self.window = utc, spread, days * DAY
+        self.hour: list[list[float]] = [[] for _ in range(24)]
+        self.all: list[float] = []
+        self.head = self.added = 0
+
+    def add(self, i: int) -> None:
+        if i != self.added:
+            return
+        bisect.insort(self.hour[(self.utc[i] % DAY) // 3600], self.spread[i])
+        bisect.insort(self.all, self.spread[i])
+        self.added = i + 1
+
+    def advance(self, now: int) -> None:
+        while self.head < self.added and self.utc[self.head] < now - self.window:
+            h = self.hour[(self.utc[self.head] % DAY) // 3600]
+            del h[bisect.bisect_left(h, self.spread[self.head])]
+            del self.all[bisect.bisect_left(self.all, self.spread[self.head])]
+            self.head += 1
+
+    def p95(self, hour: int) -> float | None:
+        values = self.hour[hour]
+        if not values:
+            return None
+        return values[min(len(values) - 1, max(0, math.ceil(0.95 * len(values)) - 1))]
+
+    @staticmethod
+    def _median(values: list[float]) -> float:
+        n = len(values)
+        return values[n // 2] if n % 2 else (values[n // 2 - 1] + values[n // 2]) / 2
+
+    def rollover(self, hour: int, multiple: float) -> bool | None:
+        if not self.hour[hour] or not self.all:
+            return None
+        return self._median(self.hour[hour]) > multiple * self._median(self.all)
+
+
+def _ny_offset(utc: int) -> int:
+    """``TsrNewYorkOffset``: EDT from the second Sunday of March 07:00 UTC to the first Sunday of November 06:00 UTC."""
+    year = datetime.fromtimestamp(utc, UTC).year
+
+    def nth_sunday(month: int, n: int) -> int:
+        first = datetime(year, month, 1, tzinfo=UTC)
+        return int(first.timestamp()) + ((6 - first.weekday()) % 7) * DAY + (n - 1) * 7 * DAY
+
+    return (
+        -4 * 3600
+        if nth_sunday(3, 2) + 7 * 3600 <= utc < nth_sunday(11, 1) + 6 * 3600
+        else -5 * 3600
+    )
+
+
 def run(spec: StrategySpec, bars: Sequence[Any], *, tick_size: float, tick_value: float, volume_min: float,
         volume_step: float, warmup: int, first: int = 0, commission_per_lot: float = 0.0,
-        balance: float = 10_000.0, fills: str = "engine") -> RefResult:  # fmt: skip
+        balance: float = 10_000.0, fills: str = "engine", fill_spread: Callable[[int], float] | None = None,
+        session: tuple[str, int, int] | None = None, timezone_rule: str = "") -> RefResult:  # fmt: skip
     """Bars ``first .. first + warmup - 1`` are the warm-up (series seeded at ``first``); the test starts at bar
     ``first + warmup`` (its first tick: no decision). ``bars`` carry UTC ``time`` (aware), OHLC (bid) and ``spread``."""
     utc = [int(b.time.timestamp()) for b in bars]
@@ -212,7 +270,61 @@ def run(spec: StrategySpec, bars: Sequence[Any], *, tick_size: float, tick_value
     vpp = tick_value / tick_size
     risk, ex, filters = spec.risk, spec.exits, spec.filters
     weekend = None if filters is None else filters.weekend_close_buffer_minutes
+    rollover = None if filters is None else filters.rollover
+    gate = None if filters is None else filters.spread_gate
+    stats = spec.costs.spread_statistics
+    trailing = Trailing(utc, [b.spread for b in bars], stats.trailing_days if stats else 28)
+    trailing.head = trailing.added = first
     friday_close: int | None = None
+
+    def fspread(
+        i: int,
+    ) -> float:  # the spread a fill / exit-side price pays (the tester's own, natively)
+        return bars[i].spread if fill_spread is None else fill_spread(i)
+
+    def session_block(at: int) -> bool:
+        from maq_api.factory import timezone as tz
+
+        assert session is not None and rollover is not None
+        clock, close_minute, open_minute = session
+        if clock == "server":
+            server = tz.to_server(timezone_rule, datetime.fromtimestamp(at, UTC))
+            minute = server.hour * 60 + server.minute
+            return (
+                close_minute - rollover.before_break_minutes <= minute
+                or minute < open_minute + rollover.after_open_minutes
+            )  # type: ignore[union-attr]
+        minute = ((at + _ny_offset(at)) % DAY) // 60
+        return (
+            close_minute - rollover.before_break_minutes
+            <= minute
+            < open_minute + rollover.after_open_minutes
+        )  # type: ignore[union-attr]
+
+    def filters_block(t: int, i: int) -> str:
+        hour = (utc[i] % DAY) // 3600
+        if rollover is not None and rollover.rule == "server_session_window":
+            if session_block(utc[i]):
+                return "rollover_window"
+        elif rollover is not None:
+            roll = trailing.rollover(hour, rollover.multiple)  # type: ignore[union-attr]
+            if roll is None:
+                return "no_spread_statistics"
+            if roll:
+                return "rollover_hour"
+        if weekend is not None and _weekday(utc[i]) == 4:
+            if friday_close is None:
+                return "weekend_close_unknown"
+            if utc[i] >= (utc[i] // DAY) * DAY + friday_close - weekend * 60:
+                return "weekend_buffer"
+        if gate is not None:
+            p95 = trailing.p95(hour)
+            if p95 is None:
+                return "no_spread_statistics"
+            if bars[i - 1].spread > p95:
+                return "spread_gate"
+        return ""
+
     skipped: dict[str, int] = {}
     trades: list[RefTrade] = []
     pos: RefTrade | None = None
@@ -234,6 +346,9 @@ def run(spec: StrategySpec, bars: Sequence[Any], *, tick_size: float, tick_value
         t = local(i)
         if t >= 1 and utc[i] - utc[i - 1] >= DAY and _weekday(utc[i - 1]) == 4:
             friday_close = (utc[i - 1] + step) % DAY
+        if t >= 1:
+            trailing.add(i - 1)
+        trailing.advance(utc[i])
 
     def close(i: int, price: float, reason: str) -> None:
         nonlocal pos, balance, day_realised, cooldown_until
@@ -274,11 +389,8 @@ def run(spec: StrategySpec, bars: Sequence[Any], *, tick_size: float, tick_value
                         and day_realised <= -risk.max_daily_loss * day_start
                     ):
                         outcome = "daily_loss"
-                    elif weekend is not None and _weekday(utc[i]) == 4:
-                        if friday_close is None:
-                            outcome = "weekend_close_unknown"
-                        elif utc[i] >= (utc[i] // DAY) * DAY + friday_close - weekend * 60:
-                            outcome = "weekend_buffer"
+                    else:
+                        outcome = filters_block(t, i)
                     if outcome:
                         skip(outcome)
                     else:
@@ -290,10 +402,10 @@ def run(spec: StrategySpec, bars: Sequence[Any], *, tick_size: float, tick_value
                 and ex.max_bars is not None
                 and local(i) - local(pos.entry_index) >= ex.max_bars
             ):
-                close(i, b.open if pos.side == "buy" else b.open + b.spread, "time")
+                close(i, b.open if pos.side == "buy" else b.open + fspread(i), "time")
             if pending and pos is None:
                 t = local(i - 1)
-                fill = b.open + b.spread if pending > 0 else b.open
+                fill = b.open + fspread(i) if pending > 0 else b.open
                 a = s.v[ex.atr][t]
                 assert a is not None
                 dist = ex.stop_loss_atr * a
@@ -333,7 +445,8 @@ def run(spec: StrategySpec, bars: Sequence[Any], *, tick_size: float, tick_value
                 elif pos.target is not None and b.high >= pos.target:
                     close(i, pos.target, "target")
             else:
-                ask_open, ask_high, ask_low = b.open + b.spread, b.high + b.spread, b.low + b.spread
+                sp = fspread(i)
+                ask_open, ask_high, ask_low = b.open + sp, b.high + sp, b.low + sp
                 if ask_open >= pos.stop:
                     close(i, ask_open, "stop_gap")
                 elif pos.target is not None and ask_open <= pos.target:
@@ -343,7 +456,7 @@ def run(spec: StrategySpec, bars: Sequence[Any], *, tick_size: float, tick_value
                 elif pos.target is not None and ask_low <= pos.target:
                     close(i, pos.target, "target")
         if pos is not None and i == len(bars) - 1:
-            close(i, b.close if pos.side == "buy" else b.close + b.spread,
+            close(i, b.close if pos.side == "buy" else b.close + fspread(i),
                   "boundary" if fills == "engine" else "end_of_test")  # fmt: skip
         last_tick_pos = pos is not None
     return RefResult(trades=trades, skipped=dict(sorted(skipped.items())), signals=signals)

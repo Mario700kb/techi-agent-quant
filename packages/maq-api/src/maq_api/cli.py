@@ -169,6 +169,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     rnative.add_argument("--timezone-rule", help="plan: the server's recorded D-SF-9 rule (EA input InpTimezoneRule)")
     rnative.add_argument("--sizing-commission-per-lot", type=float, default=0.0,
                          help="plan: round-turn commission per lot used only in the EA's position size")
+    rnative.add_argument("--session-clock", default="none", choices=["none", "server", "new_york"],
+                         help="plan (filters.rollover server_session_window only): the cost profile's session clock")
+    rnative.add_argument("--session-close-minute", type=int, default=0, help="plan: the profile's break close minute")
+    rnative.add_argument("--session-open-minute", type=int, default=0, help="plan: the profile's reopen minute")
+    rnative.add_argument("--session-source-sha256", default="", help="plan: sha256 of the registered cost profile")
     rnative.add_argument("--python", type=Path, help="compare: docker_engine evidence manifest JSON")
     rnative.add_argument("--native", type=Path, help="compare: mt5_native_tester evidence manifest JSON")
     factory = sub.add_parser(
@@ -1492,7 +1497,9 @@ def _research_native(args: argparse.Namespace) -> int:
     d = next(x for x in spans.SPANS if x.id == "xauusd-factory-is")
     from maq_api.research import ex5_allowlist
 
-    run_inputs = ({"InpTimezoneRule": args.timezone_rule or "", "InpSizingCommissionPerLot": args.sizing_commission_per_lot}
+    run_inputs = ({"InpTimezoneRule": args.timezone_rule or "", "InpSizingCommissionPerLot": args.sizing_commission_per_lot,
+                   "InpSessionClock": args.session_clock, "InpSessionCloseMinute": args.session_close_minute,
+                   "InpSessionOpenMinute": args.session_open_minute, "InpSessionSourceSha256": args.session_source_sha256}
                   if executor.run_inputs else {})  # fmt: skip
     try:
         allow = native.load_allowlist(args.allowlist)

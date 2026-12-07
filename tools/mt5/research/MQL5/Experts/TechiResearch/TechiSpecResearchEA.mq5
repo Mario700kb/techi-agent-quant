@@ -23,6 +23,13 @@ input int InpSpecBytes = 0;
 input string InpTimezoneRule = "";
 // commission per lot (round turn, account currency) used ONLY in the position size, as the research engine's sizing
 input double InpSizingCommissionPerLot = 0.0;
+// filters.rollover server_session_window only: the broker session of the registered cost profile ("none" otherwise):
+// clock "server" (the D-SF-9 rule above) or "new_york", the daily break close / reopen minute of that clock, and the
+// sha256 of the cost profile it was taken from. Never guessed: a session spec without them is refused.
+input string InpSessionClock = "none";
+input int InpSessionCloseMinute = 0;
+input int InpSessionOpenMinute = 0;
+input string InpSessionSourceSha256 = "";
 
 int OnInit()
   {
@@ -31,7 +38,8 @@ int OnInit()
       Print("TECHI SPEC RESEARCH init REFUSED not_strategy_tester");
       return INIT_FAILED;
      }
-   return TsrInit(InpSpecSha256, InpSpecBytes, InpTimezoneRule, InpSizingCommissionPerLot);
+   return TsrInit(InpSpecSha256, InpSpecBytes, InpTimezoneRule, InpSizingCommissionPerLot, InpSessionClock,
+                  InpSessionCloseMinute, InpSessionOpenMinute, InpSessionSourceSha256);
   }
 
 void OnTick()

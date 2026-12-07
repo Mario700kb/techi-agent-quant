@@ -109,6 +109,17 @@ long TsrServerToUtc(const long server)
    return -1;
   }
 
+// America/New_York minus UTC at the UTC instant (zoneinfo rules since 2007): EDT from the second Sunday of March
+// 02:00 EST (07:00 UTC) to the first Sunday of November 02:00 EDT (06:00 UTC), else EST.
+long TsrNewYorkOffset(const long utc)
+  {
+   MqlDateTime s;
+   TimeToStruct((datetime)utc, s);
+   const long start = TsrNthSunday(s.year, 3, 2) + 7 * 3600;
+   const long end = TsrNthSunday(s.year, 11, 1) + 6 * 3600;
+   return (start <= utc && utc < end) ? -4 * 3600 : -5 * 3600;
+  }
+
 long TsrUtcDay(const long utc)
   {
    return utc >= 0 ? utc / 86400 : -1 - (-utc - 1) / 86400;

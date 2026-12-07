@@ -32,6 +32,10 @@
 
 #define TSR_MAX_IND 30
 
+#define TSR_ROLL_NONE 0
+#define TSR_ROLL_MEDIAN 1    // median_spread_above_multiple (trailing bar spreads)
+#define TSR_ROLL_SESSION 2   // server_session_window (the broker session from the registered cost profile)
+
 struct TsrIndicator
   {
    string id;
@@ -98,6 +102,13 @@ struct TsrSpec
    int cooldown_bars;
    bool has_weekend;
    int weekend_buffer;
+   int roll;              // TSR_ROLL_*
+   double roll_multiple;
+   int before_break;
+   int after_open;
+   bool gate_p95;         // filters.spread_gate above_hour_p95
+   int trailing_days;     // costs.spread_statistics.trailing_days (engine default 28)
+   bool needs_stats;      // the trailing bar-spread statistics are read
    int ready;
   };
 
@@ -413,11 +424,43 @@ bool TsrLoadFilters(TsrSpec &s, const int node)
   {
    s.has_weekend = false;
    s.weekend_buffer = 0;
+   s.roll = TSR_ROLL_NONE;
+   s.roll_multiple = 0.0;
+   s.before_break = 0;
+   s.after_open = 0;
+   s.gate_p95 = false;
    if(node < 0 || g_tsr_jkind[node] == TSR_J_NULL) return true;
    if(!TsrKeys(s, node, "filters", "rollover,weekend_close_buffer_minutes,spread_gate,time_window")) return false;
    if(!TsrJsonAbsentOrNull(node, "time_window")) return TsrFail(s, "unsupported:filters.time_window");
-   if(!TsrJsonAbsentOrNull(node, "rollover")) return TsrFail(s, "unsupported:filters.rollover");
-   if(!TsrJsonAbsentOrNull(node, "spread_gate")) return TsrFail(s, "unsupported:filters.spread_gate");
+   const int roll = TsrJsonGet(node, "rollover");
+   if(roll >= 0 && g_tsr_jkind[roll] != TSR_J_NULL)
+     {
+      string rule = "", source = "";
+      if(!TsrJsonStr(roll, "rule", rule)) return TsrFail(s, "spec_invalid:rollover_rule");
+      if(rule == "server_session_window")
+        {
+         long before = 0, after = 0;
+         if(!TsrKeys(s, roll, "rollover_session", "rule,before_break_minutes,after_open_minutes,source")) return false;
+         if(!TsrJsonInt(roll, "before_break_minutes", before) || !TsrJsonInt(roll, "after_open_minutes", after) ||
+            before < 1 || before > 180 || after < 1 || after > 180)
+            return TsrFail(s, "spec_invalid:rollover_session");
+         if(TsrJsonGet(roll, "source") >= 0 && (!TsrJsonStr(roll, "source", source) || source != "broker_session"))
+            return TsrFail(s, "spec_invalid:rollover_session");
+         s.roll = TSR_ROLL_SESSION;
+         s.before_break = (int)before;
+         s.after_open = (int)after;
+        }
+      else if(rule == "median_spread_above_multiple")
+        {
+         if(!TsrKeys(s, roll, "rollover_median", "rule,multiple,source")) return false;
+         if(!TsrJsonNum(roll, "multiple", s.roll_multiple) || !(s.roll_multiple > 1.0) || s.roll_multiple > 20.0)
+            return TsrFail(s, "spec_invalid:rollover_median");
+         if(TsrJsonGet(roll, "source") >= 0 && (!TsrJsonStr(roll, "source", source) || source != "spread_statistics"))
+            return TsrFail(s, "spec_invalid:rollover_median");
+         s.roll = TSR_ROLL_MEDIAN;
+        }
+      else return TsrFail(s, "spec_invalid:rollover_rule:" + rule);
+     }
    if(!TsrJsonAbsentOrNull(node, "weekend_close_buffer_minutes"))
      {
       long buffer = 0;
@@ -426,6 +469,31 @@ bool TsrLoadFilters(TsrSpec &s, const int node)
       s.has_weekend = true;
       s.weekend_buffer = (int)buffer;
      }
+   if(!TsrJsonAbsentOrNull(node, "spread_gate"))
+     {
+      string gate = "";
+      if(!TsrJsonStr(node, "spread_gate", gate) || gate != "above_hour_p95") return TsrFail(s, "spec_invalid:spread_gate");
+      s.gate_p95 = true;
+     }
+   return true;
+  }
+
+// costs: a cost assumption of the research engine, never executed here (the tester charges its own spread,
+// commission and swap). Only costs.spread_statistics.trailing_days is read: the window of the trailing bar-spread
+// statistics of the spread gate and the median rollover rule (engine: 28 days when absent).
+bool TsrLoadCosts(TsrSpec &s, const int costs)
+  {
+   s.trailing_days = 28;
+   if(costs >= 0 && g_tsr_jkind[costs] != TSR_J_OBJECT) return TsrFail(s, "spec_invalid:costs");
+   const int stats = costs >= 0 ? TsrJsonGet(costs, "spread_statistics") : -1;
+   if(stats >= 0 && g_tsr_jkind[stats] != TSR_J_NULL)
+     {
+      long days = 0;
+      if(!TsrJsonInt(stats, "trailing_days", days) || days < 5 || days > 365) return TsrFail(s, "spec_invalid:spread_statistics");
+      s.trailing_days = (int)days;
+     }
+   s.needs_stats = s.gate_p95 || s.roll == TSR_ROLL_MEDIAN;
+   if(s.needs_stats && (stats < 0 || g_tsr_jkind[stats] == TSR_J_NULL)) return TsrFail(s, "spec_invalid:spread_statistics_required");
    return true;
   }
 
@@ -502,10 +570,8 @@ bool TsrSpecLoad(const int spec, TsrSpec &s)
    if(!TsrLoadExits(s, TsrJsonGet(spec, "exits"))) return false;
    if(!TsrLoadRisk(s, TsrJsonGet(spec, "risk"))) return false;
    if(!TsrLoadExecution(s, TsrJsonGet(spec, "execution"))) return false;
-   // costs: a cost assumption of the research engine, never executed here (the tester charges its own spread,
-   // commission and swap); conventions: documentation of decisions, not executed (as the research engine)
-   const int costs = TsrJsonGet(spec, "costs");
-   if(costs >= 0 && g_tsr_jkind[costs] != TSR_J_OBJECT) return TsrFail(s, "spec_invalid:costs");
+   if(!TsrLoadCosts(s, TsrJsonGet(spec, "costs"))) return false;
+   // conventions: documentation of decisions, not executed (as the research engine)
    const int conv = TsrJsonGet(spec, "conventions");
    if(conv >= 0 && g_tsr_jkind[conv] != TSR_J_ARRAY) return TsrFail(s, "spec_invalid:conventions");
    s.ok = true;

@@ -25,6 +25,7 @@ double g_tsr_bo[];
 double g_tsr_bh[];
 double g_tsr_bl[];
 double g_tsr_bc[];
+double g_tsr_bs[];           // the bar spread column (MqlRates.spread x point): filters only, never a cost
 double g_tsr_tr[];
 bool g_tsr_trok[];
 TsrSeries g_tsr_sv[TSR_MAX_IND];
@@ -47,7 +48,7 @@ bool TsrGrow(const int n)
   {
    if(ArrayResize(g_tsr_bt, n, TSR_RESERVE) != n || ArrayResize(g_tsr_butc, n, TSR_RESERVE) != n ||
       ArrayResize(g_tsr_bo, n, TSR_RESERVE) != n || ArrayResize(g_tsr_bh, n, TSR_RESERVE) != n ||
-      ArrayResize(g_tsr_bl, n, TSR_RESERVE) != n || ArrayResize(g_tsr_bc, n, TSR_RESERVE) != n ||
+      ArrayResize(g_tsr_bl, n, TSR_RESERVE) != n || ArrayResize(g_tsr_bc, n, TSR_RESERVE) != n || ArrayResize(g_tsr_bs, n, TSR_RESERVE) != n ||
       ArrayResize(g_tsr_tr, n, TSR_RESERVE) != n || ArrayResize(g_tsr_trok, n, TSR_RESERVE) != n)
       return false;
    for(int k = 0; k < TSR_MAX_IND; k++)
@@ -180,7 +181,7 @@ void TsrIndicatorStep(const TsrSpec &s, const int k, const int t)
 
 // Appends one closed bar and computes every indicator at it. False: memory, or a bar not after the previous one.
 bool TsrAppendBar(const TsrSpec &s, const long server, const long utc, const double o, const double h, const double l,
-                  const double c)
+                  const double c, const double spread)
   {
    if(g_tsr_bn > 0 && (server <= g_tsr_bt[g_tsr_bn - 1] || utc <= g_tsr_butc[g_tsr_bn - 1])) return false;
    const int t = g_tsr_bn;
@@ -191,6 +192,7 @@ bool TsrAppendBar(const TsrSpec &s, const long server, const long utc, const dou
    g_tsr_bh[t] = h;
    g_tsr_bl[t] = l;
    g_tsr_bc[t] = c;
+   g_tsr_bs[t] = spread;
    g_tsr_trok[t] = false;
    g_tsr_tr[t] = 0.0;
    if(t >= 1)

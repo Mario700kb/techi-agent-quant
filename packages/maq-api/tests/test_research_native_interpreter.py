@@ -45,8 +45,19 @@ def fixture(name: str) -> dict[str, Any]:
 
 
 F1, F2 = fixture("f1_eligible_m15"), fixture("f2_interpreter_extended_m15")
-F3, F4, F5 = (fixture("f3_unsupported_spread_gate_m15"), fixture("f4_unsupported_v2_window_m15"),
+F3, F4, F5 = (fixture("f3_spread_gate_median_rollover_m15"), fixture("f4_unsupported_v2_window_m15"),
               fixture("f5_unsupported_close_and_block_m15"))  # fmt: skip
+F6 = fixture("f6_unsupported_realized_basis_m15")
+
+
+def template(name: str) -> dict[str, Any]:
+    import yaml
+
+    return dict(yaml.safe_load((ROOT / "config" / "strategies" / f"{name}.yaml").read_text()))
+
+
+M15_V04, M5_V05, H1_V05 = (template("SF-XAU-M15-MOM-001.v0.4"), template("SF-XAU-M5-MOM-001.v0.5"),
+                           template("SF-XAU-H1-MOM-001.v0.5"))  # fmt: skip
 SOURCE_TEXT = {p: (MQL5 / p).read_text(encoding="utf-8") for p in interp.SOURCE_FILES}
 
 
@@ -69,23 +80,41 @@ def test_fixture_capabilities_and_native_refusals() -> None:
     assert set(interp.features_used(F1)) <= set(interp.FEATURES)
     assert set(interp.features_used(F2)) <= set(interp.FEATURES)
     assert "indicator:sma_of_indicator" in interp.features_used(F2)
-    assert interp.native_refusal(F3) == "unsupported:filters.spread_gate"
+    assert interp.unsupported(F3) == []
+    assert {
+        "filters:spread_gate_above_hour_p95",
+        "filters:rollover_median_spread_above_multiple",
+    } <= set(interp.features_used(F3))
+    for name, tpl in (
+        ("m15", M15_V04),
+        ("m5", M5_V05),
+        ("h1", H1_V05),
+    ):  # the bundled research templates
+        assert interp.unsupported(tpl) == [], name
+        assert "filters:rollover_server_session_window" in interp.features_used(tpl), name
+        assert set(interp.features_used(tpl)) <= set(interp.FEATURES), name
     assert interp.native_refusal(F4) == "unsupported:format"
     assert interp.native_refusal(F5) == "unsupported:risk.on_daily_loss"
+    assert interp.native_refusal(F6) == "unsupported:risk.daily_loss_basis"
     assert interp.native_refusal({"format": "techi-strategy/1"}) == "spec_invalid"
-    for spec in (F3, F4, F5):
+    for spec in (F4, F5, F6):
         assert all(g["code"] in interp.UNSUPPORTED_CODES for g in interp.unsupported(spec))
 
 
 def test_unsupported_lists_every_element_in_the_loader_order() -> None:
     spec = json.loads(json.dumps(F3))
     spec["engine"] = "gold_bot"
-    spec["filters"]["rollover"] = {"rule": "median_spread_above_multiple", "multiple": 3.0}
     spec["risk"]["daily_loss_basis"] = "realized"
     spec["risk"]["on_daily_loss"] = "close_and_block"
+    spec["indicators"]["ema_of_atr"] = {
+        "kind": "ema",
+        "period": 5,
+        "source": "atr14",
+        "exclude_current": False,
+    }
     codes = [g["code"] for g in interp.unsupported(spec)]
-    assert codes == ["unsupported:filters.rollover", "unsupported:filters.spread_gate",
-                     "unsupported:risk.daily_loss_basis", "unsupported:risk.on_daily_loss"]  # fmt: skip
+    assert codes == ["unsupported:indicator_derived_source", "unsupported:risk.daily_loss_basis",
+                     "unsupported:risk.on_daily_loss"]  # fmt: skip
     h1 = {**F1, "timeframe": "M30"}
     assert interp.native_refusal(h1) == "unsupported:timeframe"
 
@@ -100,11 +129,31 @@ def test_capability_reports_with_the_registered_pending_executor() -> None:
         and c1["executor"] is None
     )
     assert c1["executor_candidate"] == interp.EX5_NAME and c1["native_differences"]
-    c2 = native.capability_report(F2)  # interpreter-supported, but not the D-C1 parity allow-list
-    assert c2["status"] == native.RESEARCH_ENGINE_ONLY and c2["interpreter_gaps"] == []
-    c3 = native.capability_report(F3)
-    assert c3["status"] == native.INTERPRETER_UNSUPPORTED
-    assert [g["code"] for g in c3["interpreter_gaps"]] == ["unsupported:filters.spread_gate"]
+    # F2 is outside the D-C1 allow-list (hh10, atr14_avg50): the interpreter computes the canonical formulas itself,
+    # so its own matrix decides; the D-C1 result stays reported for the MQL5 execution path
+    c2 = native.capability_report(F2)
+    assert (
+        c2["status"] == native.EXECUTOR_PENDING and c2["indicator_rule"] == "canonical_interpreter"
+    )
+    assert c2["mql5_parity_verified"] is False and c2["gaps"]
+    for spec in (F3, M15_V04, M5_V05, H1_V05):
+        assert native.capability_report(spec)["status"] == native.EXECUTOR_PENDING
+    c6 = native.capability_report(F6)
+    assert c6["status"] == native.INTERPRETER_UNSUPPORTED
+    assert [g["code"] for g in c6["interpreter_gaps"]] == ["unsupported:risk.daily_loss_basis"]
+    # an executor that relies on MT5 built-in indicator parity keeps the D-C1 rule exactly as before
+    builtin = dataclasses.replace(ACCEPTED, indicator_rule="d_c1_parity")
+    assert (
+        native.capability_report(F2, executors={"b": builtin})["status"]
+        == native.RESEARCH_ENGINE_ONLY
+    )
+    assert native.capability_report(F1, executors={"b": builtin})["status"] == native.ELIGIBLE
+    from maq_api.factory import campaign as factory_campaign
+    from maq_api.factory import candidates
+
+    assert (
+        candidates.mql5_parity(F2, factory_campaign.PARITY_INDICATORS)["verified"] is False
+    )  # unchanged rule
     assert native.capability_report(F4)["status"] == native.RESEARCH_ENGINE_ONLY
     assert native.capability_report(F1, executors={})["status"] == native.NO_EXECUTOR
 
@@ -126,11 +175,33 @@ def test_input_map_is_pure_and_names_the_version() -> None:
 
 
 def test_run_inputs_are_checked() -> None:
-    good = {"InpTimezoneRule": "gmt2_gmt3_us_dst", "InpSizingCommissionPerLot": 7.0}
-    assert interp.check_run_inputs(good) == []
-    assert interp.check_run_inputs({**good, "InpTimezoneRule": "auto"})
-    assert interp.check_run_inputs({**good, "InpSizingCommissionPerLot": -1})
-    assert interp.check_run_inputs({"InpTimezoneRule": "fixed_utc"})
+    good = {
+        "InpTimezoneRule": "gmt2_gmt3_us_dst",
+        "InpSizingCommissionPerLot": 7.0,
+        **interp.NO_SESSION,
+    }
+    assert interp.check_run_inputs(F1, good) == []
+    assert interp.check_run_inputs(F1, {**good, "InpTimezoneRule": "auto"})
+    assert interp.check_run_inputs(F1, {**good, "InpSizingCommissionPerLot": -1})
+    assert interp.check_run_inputs(F1, {"InpTimezoneRule": "fixed_utc"})
+    # the session form needs the registered profile's session, and only it
+    assert interp.check_run_inputs(M15_V04, good)
+    session = interp.session_from_session_buckets("a" * 64)
+    assert session == {"InpSessionClock": "new_york", "InpSessionCloseMinute": 1020, "InpSessionOpenMinute": 1080,
+                       "InpSessionSourceSha256": "a" * 64}  # fmt: skip
+    assert interp.check_run_inputs(M15_V04, {**good, **session}) == []
+    assert interp.check_run_inputs(F1, {**good, **session})
+    server = interp.session_from_spread_profile(
+        {"break": {"close_minute": 1435, "open_minute": 60}}, "b" * 64
+    )
+    assert (
+        server["InpSessionClock"] == "server"
+        and interp.check_run_inputs(M15_V04, {**good, **server}) == []
+    )
+    with pytest.raises(interp.InterpreterError):
+        interp.session_inputs("server", 1500, 60, "b" * 64)
+    with pytest.raises(interp.InterpreterError):
+        interp.session_inputs("new_york", 1020, 1080, "not-a-sha")
     from maq_api.factory.evidence import TIMEZONE_RULES
 
     assert tuple(TIMEZONE_RULES) == interp.TIMEZONE_RULES
@@ -261,7 +332,7 @@ def test_the_ea_writes_what_the_seal_reads() -> None:
 TICK = {"tick_size": 0.01, "tick_value": 1.0, "volume_min": 0.01, "volume_step": 0.01}
 
 
-def synthetic_bars(n: int, seed: int, minutes: int = 15) -> list[Any]:
+def synthetic_bars(n: int, seed: int, minutes: int = 15, hourly_spread: bool = False) -> list[Any]:
     """A deterministic random walk with trend regimes on the CME week (Sunday 23:00 -> Friday 21:00 UTC)."""
     from research_engine import engine
 
@@ -287,12 +358,18 @@ def synthetic_bars(n: int, seed: int, minutes: int = 15) -> list[Any]:
                 round(h, 2),
                 round(lo, 2),
                 round(c, 2),
-                round(0.15 + rng.random() * 0.2, 2),
+                round(spread_of(t, rng) if hourly_spread else 0.15 + rng.random() * 0.2, 2),
             )
         )
         price = c
         t += timedelta(minutes=minutes)
     return out
+
+
+def spread_of(t: datetime, rng: random.Random) -> float:
+    """Wider spreads around the daily break and random spikes: the spread gate and the median rule must bite."""
+    base = 0.18 + (0.45 if t.hour in (21, 22) else 0.0) + rng.random() * 0.12
+    return base * (3.0 if rng.random() < 0.04 else 1.0)
 
 
 def engine_run(spec: dict[str, Any], bars: list[Any], start: int, commission: float = 0.0) -> Any:
@@ -327,6 +404,104 @@ def test_the_interpreter_procedure_equals_the_research_engine(
                                                            "below_min_volume")}  # fmt: skip
     assert native_like.skipped == guards
     assert {t.reason for t in py.trades} >= {"stop", "target", "time"}
+
+
+GATE_GUARDS = ("cooldown", "max_trades_per_day", "daily_loss", "weekend_buffer", "weekend_close_unknown",
+               "below_min_volume", "rollover_window", "rollover_hour", "no_spread_statistics", "spread_gate")  # fmt: skip
+
+
+def run_both(spec: dict[str, Any], bars: list[Any], *, model: Any = None, session: tuple[str, int, int] | None = None,
+             rule: str = "", commission: float = 7.0) -> tuple[Any, Any]:  # fmt: skip
+    from research_engine import engine
+
+    loaded = strategy_spec.load(spec)
+    warmup = 3 * (ref.Series(loaded).ready + 1)
+    contract = engine.Contract(
+        tick_size=0.01, tick_value=1.0, volume_min=0.01, volume_step=0.01, point=0.01
+    )
+    py = engine.run(loaded, bars, contract, engine.Costs(commission_per_lot=commission, spread_model=model),
+                    balance=10_000.0, start=warmup)  # fmt: skip
+    fill = None if model is None else (lambda i: model.at(bars[i].time)[0])
+    native_like = ref.run(loaded, bars, warmup=warmup, commission_per_lot=commission, fill_spread=fill,
+                          session=session, timezone_rule=rule, **TICK)  # fmt: skip
+    return py, native_like
+
+
+def assert_same(py: Any, native_like: Any, gates: set[str]) -> None:
+    assert len(py.trades) >= 10, len(py.trades)
+    assert trade_rows(native_like.trades) == trade_rows(py.trades)
+    assert native_like.skipped == {k: v for k, v in py.skipped.items() if k in GATE_GUARDS}
+    assert gates <= set(py.skipped), (gates, py.skipped)
+
+
+def test_spread_gate_and_median_rollover_equal_the_research_engine() -> None:
+    bars = synthetic_bars(7000, seed=5, hourly_spread=True)
+    py, native_like = run_both(F3, bars)
+    assert_same(py, native_like, {"spread_gate", "rollover_hour"})
+
+
+def session_bucket_model(bars_rule: str = "gmt2_gmt3_us_dst") -> Any:
+    from maq_api.factory.market_research import BUCKETS
+    from research_engine import engine
+
+    points = {b: 20.0 + 3.0 * k for k, b in enumerate(sorted(BUCKETS))}
+    return engine.SpreadModel.from_session_buckets(points, point=0.01, multiplier=1.0, scenario="base",
+                                                   rule=bars_rule, profile_sha256="d" * 64)  # fmt: skip
+
+
+def server_profile_model(rule: str) -> Any:
+    from research_engine import engine
+
+    profile = {"break": {"close_minute": 1435, "open_minute": 60},
+               "windows": {"pre_break": {"window_minutes": 20, "p95": 0.6}, "post_open": {"window_minutes": 60, "p95": 0.5}},
+               "hours": {str(h): {"p50": 0.2 + 0.01 * h, "p95": 0.35 + 0.01 * h} for h in range(24)}}  # fmt: skip
+    scenario = strategy_spec.SpreadScenario(name="profile_base", rule="bucket_p50")
+    return engine.SpreadModel.from_profile(profile, "e" * 64, scenario, rule), profile
+
+
+def test_session_rollover_new_york_form_equals_the_research_engine_on_the_m15_template() -> None:
+    bars = synthetic_bars(7000, seed=13, hourly_spread=True)
+    model = session_bucket_model()
+    inputs = interp.session_from_session_buckets("d" * 64)
+    session = (
+        str(inputs["InpSessionClock"]),
+        int(inputs["InpSessionCloseMinute"]),
+        int(inputs["InpSessionOpenMinute"]),
+    )
+    py, native_like = run_both(M15_V04, bars, model=model, session=session)
+    assert_same(py, native_like, {"rollover_window", "spread_gate"})
+
+
+def test_session_rollover_server_form_equals_the_research_engine_on_the_m5_template() -> None:
+    rule = "gmt2_gmt3_us_dst"
+    bars = synthetic_bars(9000, seed=17, minutes=5, hourly_spread=True)
+    model, profile = server_profile_model(rule)
+    inputs = interp.session_from_spread_profile(profile, "e" * 64)
+    session = (
+        str(inputs["InpSessionClock"]),
+        int(inputs["InpSessionCloseMinute"]),
+        int(inputs["InpSessionOpenMinute"]),
+    )
+    py, native_like = run_both(M5_V05, bars, model=model, session=session, rule=rule)
+    assert_same(py, native_like, {"rollover_window", "spread_gate"})
+
+
+def test_session_rollover_equals_the_research_engine_on_the_h1_template() -> None:
+    bars = synthetic_bars(6000, seed=19, minutes=60, hourly_spread=True)
+    py, native_like = run_both(
+        H1_V05, bars, model=session_bucket_model(), session=("new_york", 1020, 1080)
+    )
+    assert_same(py, native_like, {"rollover_window"})
+
+
+def test_the_interpreter_calls_no_builtin_indicator() -> None:
+    """Why the D-C1 indicator list does not bind the interpreter: no MT5 built-in indicator is used anywhere; the
+    values come from Series.mqh (the canonical formulas, proven equal to factory.indicators by the reference model)."""
+    builtin = re.compile(
+        r"\b(iMA|iRSI|iATR|iBands|iStdDev|iCustom|iMACD|iStochastic|IndicatorCreate|CopyBuffer)\b"
+    )
+    for name, raw in SOURCE_TEXT.items():
+        assert not builtin.search(code(raw)), (name, builtin.search(code(raw)))
 
 
 def test_incremental_series_equal_the_canonical_indicators_bit_for_bit() -> None:
@@ -378,7 +553,11 @@ def test_documented_difference_target_gap_and_end_of_test() -> None:
 EX5 = b"MQL5-EX5 synthetic spec research expert (not a compiled binary) " * 16
 EX5_SHA = evidence.sha256(EX5)
 ACCEPTED = dataclasses.replace(native.SPEC_INTERPRETER, ex5_sha256=EX5_SHA, state=native.ACCEPTED)
-RUN_INPUTS = {"InpTimezoneRule": "gmt2_gmt3_us_dst", "InpSizingCommissionPerLot": 7.0}
+RUN_INPUTS = {
+    "InpTimezoneRule": "gmt2_gmt3_us_dst",
+    "InpSizingCommissionPerLot": 7.0,
+    **interp.NO_SESSION,
+}
 NONCE = "synthetic-nonce-h8-native-000001"
 
 
@@ -409,8 +588,22 @@ def test_plan_with_an_accepted_executor_is_deterministic_and_binds_the_spec_file
             native.plan(F1, **{**plan_args(ACCEPTED, ALLOW), **change})
         assert error.value.code == code, change
     with pytest.raises(native.NativeError) as error:
-        native.plan(F3, **plan_args(ACCEPTED, ALLOW))
+        native.plan(F6, **plan_args(ACCEPTED, ALLOW))
     assert error.value.code == native.INTERPRETER_UNSUPPORTED
+    # the session template: refused without the profile's session, planned with it (the inputs carry its sha256)
+    tpl_args = {
+        **plan_args(ACCEPTED, ALLOW),
+        "version_id": strategy_spec.load(M15_V04).version_id(),
+    }
+    with pytest.raises(native.NativeError) as error:
+        native.plan(M15_V04, **tpl_args)
+    assert error.value.code == "run_inputs"
+    session = interp.session_from_session_buckets("c" * 64)
+    package, _ = native.plan(M15_V04, **{**tpl_args, "run_inputs": {**RUN_INPUTS, **session}})
+    assert (
+        package.inputs["InpSessionSourceSha256"] == "c" * 64
+        and package.inputs["InpSessionClock"] == "new_york"
+    )
 
 
 def unzip(data: bytes) -> dict[str, bytes]:
