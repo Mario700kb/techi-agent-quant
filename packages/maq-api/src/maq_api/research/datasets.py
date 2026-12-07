@@ -30,7 +30,7 @@ import hashlib
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
@@ -230,7 +230,8 @@ def build(data: bytes, *, source: str, provenance: str, timezone_rule: str | Non
     m = export.meta
     prices: dict[str, Any] = {
         "ohlc_basis": "bid (MT5 bars)", "ask": "unavailable (bars carry no ask)",
-        "bar_spread_points": {**q["spread_points"], **bar_spread_semantics(export.meta)},
+        "bar_spread_points": {**q["spread_points"], **bar_spread_semantics(export.meta),
+                              "regimes": bar_spread_regimes(export.time, export.spread_points)},
         "execution_spread": "unavailable without a tick dataset of the same period"}  # fmt: skip
     if third_party:
         prices = {"ohlc_basis": m.get("price_basis"), "ask": m.get("ask_basis", "unavailable"),
@@ -257,6 +258,74 @@ def build(data: bytes, *, source: str, provenance: str, timezone_rule: str | Non
         json.dumps(body, sort_keys=True, default=str).encode()
     ).hexdigest()
     return body
+
+
+REGIMES_FORMAT: Final = "techi-bar-spread-regimes/1"
+#: a server day is "zero-dominated" when this share of its bars reports a bar spread of 0
+REGIME_DAY_ZERO_SHARE: Final = 0.05
+#: consecutive zero-dominated trading days that make a regime (single days are listed only through the count)
+REGIME_MIN_DAYS: Final = 5
+#: a regime ends after this many consecutive trading days below the day threshold
+REGIME_END_DAYS: Final = 3
+MAX_LISTED_REGIMES: Final = 20
+
+
+def bar_spread_regimes(times: Sequence[datetime], spreads: Sequence[int]) -> dict[str, Any]:
+    """A DIAGNOSTIC of abrupt zero bar-spread regimes in a new MT5-export manifest (never a gate, never a correction).
+
+    Found on the authorized D part of the 2018-2021 IC Markets GUI export (2026-12-07): the zero share of the bar spread
+    field is about 0.01 % for months and then jumps on a single day (2018-12-17 to 2019-01, and from 2020-12-02 through
+    2021-12, 32-76 % per month), rising with the bar's tick volume and range. Bars cannot tell why (a feed or history
+    change, or the field's aggregation); the block only makes such segments visible to the admission review. Days are
+    broker server days; nothing is inferred about tick-level spreads (``techi-bar-spread/2``)."""
+    days: dict[Any, list[int]] = {}
+    for t, s in zip(times, spreads, strict=True):
+        days.setdefault(t.date(), [0, 0])
+        days[t.date()][0] += 1
+        days[t.date()][1] += s == 0
+    ordered = sorted(days.items())
+    regimes: list[dict[str, Any]] = []
+    run: list[tuple[Any, list[int]]] = []
+    inside_zeros: list[int] = []
+    below = 0
+
+    def close() -> None:
+        hot = [d for d in run if d[1][1] / d[1][0] >= REGIME_DAY_ZERO_SHARE]
+        if len(hot) >= REGIME_MIN_DAYS:
+            first, last = hot[0][0], hot[-1][0]
+            inside = [d for d in run if first <= d[0] <= last]
+            bars, zeros = sum(d[1][0] for d in inside), sum(d[1][1] for d in inside)
+            inside_zeros.append(zeros)
+            regimes.append({"from_server_day": first.isoformat(), "to_server_day": last.isoformat(),
+                            "trading_days": len(inside), "bars": bars, "zero_share": round(zeros / bars, 4)})  # fmt: skip
+
+    for day, (n, zeros) in ordered:
+        if zeros / n >= REGIME_DAY_ZERO_SHARE:
+            run.append((day, [n, zeros]))
+            below = 0
+        elif run:
+            below += 1
+            run.append((day, [n, zeros]))
+            if below >= REGIME_END_DAYS:
+                close()
+                run, below = [], 0
+    open_at_end = bool(run) and below == 0
+    if run:
+        close()
+    if regimes and open_at_end and regimes[-1]["to_server_day"] == ordered[-1][0].isoformat():
+        # the export ends inside the regime: its end is unknown
+        regimes[-1]["open_at_data_end"] = True
+    total = len(spreads)
+    outside = total - sum(r["bars"] for r in regimes)
+    zeros_outside = sum(1 for s in spreads if s == 0) - sum(inside_zeros)
+    return {"format": REGIMES_FORMAT, "status": "regimes_found" if regimes else "none_found",
+            "rule": {"day_zero_share_at_least": REGIME_DAY_ZERO_SHARE, "min_trading_days": REGIME_MIN_DAYS,
+                     "end_after_days_below": REGIME_END_DAYS, "day": "broker server day"},
+            "zero_share_overall": round(sum(1 for s in spreads if s == 0) / total, 4) if total else None,
+            "zero_share_outside_regimes": round(zeros_outside / outside, 4) if outside else None,
+            "regimes": regimes[:MAX_LISTED_REGIMES], "regimes_total": len(regimes),
+            "meaning": "diagnostic only: an abrupt segment of zero bar spreads makes the field incomparable across the "
+                       "segment boundary for strategies that read it; it is never corrected, filled or used as a cost"}  # fmt: skip
 
 
 def bar_spread_semantics(meta: Mapping[str, str]) -> dict[str, Any]:
