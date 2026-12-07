@@ -1343,7 +1343,11 @@ def _research_financing(args: argparse.Namespace, settings: ApiSettings | None) 
         if args.action == "build-profile" and args.dataset:
             spec = None  # read from the registered dataset below
         else:
-            header, raw = fin.read_header(sys.stdin.buffer)
+            try:  # a real stdin: unbuffered, never past the header; a test's in-memory stdin has no descriptor
+                lines: Any = fin.unbuffered_lines(sys.stdin.fileno())
+            except (AttributeError, OSError, ValueError):
+                lines = sys.stdin.buffer
+            header, raw = fin.read_header(lines)
             spec = fin.spec_from_header(header, raw)
         if spec is not None and args.action == "inspect":
             problems = fin.spec_problems(spec)

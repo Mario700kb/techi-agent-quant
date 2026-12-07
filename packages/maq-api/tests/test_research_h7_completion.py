@@ -79,6 +79,20 @@ def test_the_specification_is_read_from_the_header_only_never_a_bar_row() -> Non
     assert fin.spec_problems(spec) == [] and fin.sha256(spec) == fin.sha256(json.loads(json.dumps(spec)))
 
 
+def test_the_host_command_reads_stdin_unbuffered_and_stops_at_the_first_bar_byte(tmp_path: Path) -> None:
+    import os
+
+    path = tmp_path / "export.csv"
+    path.write_bytes(HEADER + b"time,open,high,low,close\n2024.01.02 01:00:00,1,1,1,1\n")
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        fields, raw = fin.read_header(fin.unbuffered_lines(fd))
+        assert raw == HEADER and fields["swap_long"] == "-40.000000"
+        assert os.lseek(fd, 0, os.SEEK_CUR) == len(HEADER) + 1  # the header and ONE byte of the next line
+    finally:
+        os.close(fd)
+
+
 def test_a_missing_or_unsupported_field_is_refused_never_estimated() -> None:
     with pytest.raises(fin.FinancingError, match="swap_short") as missing:
         _spec(HEADER.replace(b"# swap_short=12.500000\n", b""))
@@ -355,3 +369,143 @@ def test_scalping_needs_the_combined_stress_among_the_campaign_scenarios(scalp: 
         body["development"] = {**body["development"], "stress_scenarios": []}
         with pytest.raises(cv.VersionError, match="combined_stress"):
             campaigns.create(db, w["actor"], body)
+
+
+# ---------------------------------------------------------------------------- swing (the H1 template)
+H1_SWING_FILE = "SF-XAU-H1-MOM-001.v0.5.yaml"
+H1_SWING_ID = "638d3b80bb19d129a12216a1ca6ca0530cdd153c29c3fee21126c26990af07a8"
+
+
+def _h1_ready(client: TestClient) -> str:
+    """The H1 swing template registered and backtest-ready on the test server (its own evidence rows, on an M5 export
+    long enough for > 200 complete in-sample H1 buckets) with its recorded derived H1 snapshot, as the operator's host
+    commands make them (``factory evidence-mt5 / broker-costs / timezone / spread-profile``, ``market-research
+    --timeframe H1``)."""
+    from maq_api.db.models import BrokerAccount
+    from maq_api.factory import evidence, mt5_export
+    from maq_api.factory import market_research as mr
+    from maq_api.factory.registry import register
+
+    from .test_factory_evidence import _record_quotes, export_bytes
+    from .test_factory_sf2c import WEEK, tick_lines
+    from .test_factory_trial_record import RULE, SERVER
+
+    ctx = client.app.state.context  # type: ignore[attr-defined]
+    data, quotes = export_bytes(n=6000)
+    with ctx.database.session() as db:
+        version, _ = register(db, Path(ctx.settings.config_dir), H1_SWING_FILE, "op")
+        db.add(BrokerAccount(label="gw", server=SERVER, login="1000001", account_kind="demo",
+                             is_active=True, status="connected"))  # fmt: skip
+        _record_quotes(db, quotes)
+        evidence.mt5_evidence(db, version.id, data, "op")
+        evidence.broker_costs(db, version.id, server=SERVER, commission_per_lot=0.0, currency="USD",
+                              source="broker contract page, test", operator="op")  # fmt: skip
+        evidence.timezone_rule(db, version.id, server=SERVER, rule=RULE, source="broker statement, test",
+                               operator="op")  # fmt: skip
+        evidence.spread_profile_evidence(db, version.id, tick_lines(WEEK), server=SERVER, account_type="standard",
+                                         representativeness="confirmed", source="live quote log, test",
+                                         operator="op")  # fmt: skip
+        g = mr.gather(db, template_version_id=version.id, server=SERVER, program="SF-XAU-H1-MOM-001",
+                      include_family=True)  # fmt: skip
+        snap = mr.build_aggregated(mt5_export.parse(data), g["rule"], "H1", server=SERVER,
+                                   template_version_id=version.id, spec=g["spec"], profile_row=g["profile_row"],
+                                   broker_costs_row=g["broker_costs_row"], trials=g["trials"])  # fmt: skip
+        mr.record(db, snap, template_version_id=version.id, operator="op")
+        return str(version.id)
+
+
+@pytest.fixture
+def swing(make_client: Callable[..., TestClient], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """A registered MT5 M5 development dataset and the H1 swing template made generator-ready through the existing
+    path. No cost profile yet."""
+    client = make_client()
+    actor = _rc._actor(client)
+    store = _rc.Store(tmp_path / "store")
+    dev = _icm(n=1500, end=datetime(2024, 3, 8, 20, 0, tzinfo=UTC))
+    with _db(client).session() as db:
+        manifest = datasets.build(dev, source="synthetic", provenance="test", timezone_rule="fixed_+02")
+        research_datasets.register(db, actor, manifest)
+    (store.root / "datasets" / manifest["sha256"]).write_bytes(dev)
+    monkeypatch.setattr(research_lab, "PAID_GENERATION_FROM_UI", True)
+    h1 = _h1_ready(client)
+    return {"client": client, "h1": h1, "m15": h1, "actor": actor, "store": store, "dev": manifest["sha256"],
+            "ev": importer.EvidenceStore(tmp_path / "evidence")}  # fmt: skip
+
+
+def _stage(w: dict[str, Any], content: dict[str, Any], key: str, scenarios: tuple[str, ...]) -> None:
+    doc = {**content, "format": research_costs.FORMAT}
+    sha = runner.sha256(runner.canonical(doc))
+    for scenario in scenarios:
+        raw = runner.build_costs_v2(doc, key=key, version=1, profile_sha256=sha, scenario=scenario,
+                                    timezone_rule="fixed_+02", contract=CONTRACT)  # fmt: skip
+        digest = runner.sha256(raw)
+        (w["store"].root / "costs" / digest).write_bytes(raw)
+        w["store"].data["costs"][digest] = {"profile": key, "scenario": scenario}
+
+
+def test_the_h1_template_holds_multi_session_inside_the_swing_bounds() -> None:
+    import yaml
+
+    from maq_api.factory import spec as spec_mod
+
+    root = Path(__file__).resolve().parents[3]
+    data = yaml.safe_load((root / "config" / "strategies" / H1_SWING_FILE).read_text(encoding="utf-8"))
+    spec = spec_mod.load(data)
+    assert spec.version_id() == H1_SWING_ID and spec.timeframe == "H1" and spec.exits.max_bars == 48
+    assert styles.max_bars_range("swing", "H1") == (24, 168) and styles.spec_problems("swing", data) == []
+    assert not [c for c in spec.conventions if c.status != "resolved"]  # no decision pending or invented
+    assert spec.filters is not None and spec.filters.weekend_close_buffer_minutes == 60  # entries only (C-16)
+    assert styles.ENGINE["gap_fills_at_open"] and styles.ENGINE["swap_financing"]
+
+
+def test_swing_becomes_available_only_with_template_dataset_and_financing(swing: dict[str, Any]) -> None:
+    w = swing
+    with _db(w["client"]).session() as db:
+        tpl = campaigns.ai_template(db, w["h1"])
+        assert tpl is not None and tpl["timeframe"] == "H1" and w["h1"] == H1_SWING_ID
+        research_costs.create(db, w["actor"], {k: v for k, v in PROFILE.items() if k != "format"})
+        before = next(p for p in styles.availability(db)["profiles"] if p["id"] == "swing")
+        research_costs.create(db, w["actor"], financed_profile())
+        after = next(p for p in styles.availability(db)["profiles"] if p["id"] == "swing")
+    # template and dataset are there; only the financing is missing
+    assert before["status"] == "unavailable" and before["timeframe_status"]["H1"]["available"]
+    assert {r["capability"] for r in before["reasons"]} == {"swap_financing", "swap_stress"}
+    assert after["status"] == "available" and after["reasons"] == [] and after["cost_profiles"] == ["cp-0002"]
+    h1 = after["timeframe_status"]["H1"]
+    assert h1["templates"] == [w["h1"]] and h1["exit_bounds"] == {"max_bars": [24, 168]}
+    assert {r["code"] for r in after["timeframe_status"]["H4"]["reasons"]} >= {"generator_timeframe"}
+    [limit] = after["limitations"]
+    assert limit["code"] == "swap_constant_current_specification" and limit["historical_rates"] == "unavailable"
+
+
+def test_a_swing_campaign_needs_the_financing_stress_and_generates_inside_the_bounds(swing: dict[str, Any]) -> None:
+    from .test_research_factory_integration import _ai, _body, _tick
+
+    w = swing
+    content = financed_profile()
+    with _db(w["client"]).session() as db:
+        research_costs.create(db, w["actor"], content)
+    _stage(w, content, "cp-0001", ("base", "combined_stress", "swap_stress"))
+    gen = {"model": MODEL, "templates": [w["h1"]], "style": "swing"}
+    with _db(w["client"]).session() as db:
+        with pytest.raises(cv.VersionError, match="swap_stress"):
+            campaigns.create(db, w["actor"], _body(w, generation=gen))  # combined_stress only
+        body = _body(w, generation=gen, limits=_limits(max_generated=3, initial_generated=3))
+        body["development"] = {**body["development"], "stress_scenarios": ["combined_stress", "swap_stress"]}
+        key = str(campaigns.create(db, w["actor"], body)["key"])
+        campaigns.act(db, w["actor"], key, "start")
+    inside = {**_variant(0), "exits": {**_variant(0)["exits"], "max_bars": 48}}
+    intraday = {**_variant(9), "exits": {**_variant(9)["exits"], "max_bars": 10}}  # 10 hours: not swing
+    _tick(w, key)
+    _ai(w, key, FakeModel(answer(inside, intraday)))
+    pre = _child_pre(w, key)
+    assert pre["template_version_id"] == w["h1"] and pre["exit_bounds"]["max_bars"] == [24, 168]
+    assert pre["style"]["id"] == "swing" and pre["style"]["evaluated_with"]["stress_scenarios"] == ["swap_stress"]
+    with _db(w["client"]).session() as db:
+        state = campaigns.latest(db, key)[1]
+        [entry] = state["generated"]
+        spec = campaigns._spec_of(db, entry["version"]) or {}
+        view = campaigns.summary(db, key, w["store"].index())
+    assert entry["style"] == "swing" and spec["timeframe"] == "H1" and spec["exits"]["max_bars"] == 48
+    assert view["style"]["unmet"] == [] and view["style"]["limitations"][0]["cost_profile"] == "cp-0001"
+    assert view["capability_view"]["cost_model"]["swap_application"] == "constant_current_specification"

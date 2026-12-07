@@ -34,6 +34,8 @@ V1_BASELINE = {
     "config/strategies/SF-XAU-M5-MOM-001.v0.3.yaml": "d1e9e84f349105d975f4ea3673a1a46ab2dd008f8ed0445f91f4d5c7bdfd5217",
     # H7 (2026-12-07): the M5 scalping research template (v0.3.1 with a 6-bar time limit)
     "config/strategies/SF-XAU-M5-MOM-001.v0.5.yaml": "d000408ce4ac194f3c7c0a7714949da1490fe3b2bf81f00939eec4a99962b30c",
+    # H7 (2026-12-07): the H1 swing research template (v0.4 with a 48-bar time limit)
+    "config/strategies/SF-XAU-H1-MOM-001.v0.5.yaml": "638d3b80bb19d129a12216a1ca6ca0530cdd153c29c3fee21126c26990af07a8",
 }  # fmt: skip
 VECTORS = "tests/fixtures/ea_protocol_vectors.json"
 VECTOR_SPEC_ID = "5340e645e332c8667ae9cfd4f80c00a7bc9cff702e0607435c09c80708223e70"

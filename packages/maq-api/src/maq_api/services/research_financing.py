@@ -27,7 +27,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Any, Final
 
 SPEC_FORMAT: Final = "techi-symbol-spec/1"
@@ -98,6 +98,28 @@ def read_header(lines: Iterable[bytes]) -> tuple[dict[str, str], bytes]:
         if sep and key.strip():
             out[key.strip()] = value.strip()
     return out, raw
+
+
+def unbuffered_lines(fd: int) -> Iterator[bytes]:
+    """The lines of file descriptor ``fd`` read ONE byte at a time (no read-ahead buffer), ending at the first byte of
+    the first line that is not a ``#`` header line: with ``read_header`` no byte of a bar row past its first is read
+    (the operator may pipe a whole export whose bars reach the protected window)."""
+    import os
+
+    line = b""
+    while True:
+        byte = os.read(fd, 1)
+        if not byte:
+            if line:
+                yield line
+            return
+        if not line and byte not in (b"#", b"\xef", b"\xbb", b"\xbf"):
+            yield byte  # the first byte of the first non-header line: read_header stops here
+            return
+        line += byte
+        if byte == b"\n":
+            yield line
+            line = b""
 
 
 def _number(name: str, value: Any) -> float:
@@ -307,7 +329,9 @@ def with_financing(
 ) -> dict[str, Any]:
     """A NEW profile content: ``profile`` (a registered ``techi-cost-profile/3`` content) with the financing block, its
     swap components and the ``swap_stress`` scenario. The source profile is never changed."""
-    out: dict[str, Any] = json.loads(json.dumps({k: v for k, v in profile.items() if k != "format"}))
+    out: dict[str, Any] = json.loads(
+        json.dumps({k: v for k, v in profile.items() if k != "format"})
+    )
     out["financing"] = json.loads(json.dumps(block))
     out["components"] = {**out.get("components", {}), **components(block)}
     out["scenarios"] = {**out.get("scenarios", {}), **json.loads(json.dumps(SWAP_STRESS))}

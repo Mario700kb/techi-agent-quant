@@ -968,7 +968,11 @@ code reads, add it to the schema too.
   unavailable, swap modes points/disabled only, Wednesday triple swap, same server). A modeled swap without it is
   refused by the cost register; `swap_cost_multiplier` (scenario `swap_stress`) stresses it in the staged costs/2
   (runner; profiles without financing keep their bytes). Swing needs `swap_stress`. Host command
-  `maq-api research-financing inspect|build-profile` (dry run; `--execute --approve-sha256`; a NEW profile key).
+  `maq-api research-financing inspect|build-profile` (dry run; `--execute --approve-sha256`; a NEW profile key;
+  stdin read unbuffered, never past the first byte after the `#` header). `SF-XAU-H1-MOM-001.v0.5.yaml` = the H1
+  swing template (v0.4 with 48 H1 bars; C-16 filters entries only, so positions are held across the daily break and
+  weekends: swap at every server midnight, C-10 gap fills at the reopening open; generator-ready via the existing path
+  incl. `factory market-research --timeframe H1`).
 - Hybrid: an optimization variant whose run failed technically is listed in the cycle's `technical` field and the
   cycle is judged on its evaluated variants (a technical failure never stalls stagnation or escalation).
 - H8 native chain: `research/native.py` (capability `techi-native-capability/1` via `candidates.mql5_parity`,
