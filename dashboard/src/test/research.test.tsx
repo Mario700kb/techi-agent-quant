@@ -955,3 +955,41 @@ it("derives the campaign phase from existing fields only", async () => {
   expect(campaignPhase({ ...(base as object), status: "paused" } as never)).toBeNull();
   expect(operatorActions({ ...(base as object), status: "draft", recoverable: 0 } as never, (s) => s).map((a) => a.id)).toEqual(["start"]);
 });
+
+const traceDossier = (lifecycle_trace: unknown) => ({
+  ...learning,
+  [`research/strategies/${"5".repeat(64)}`]: {
+    strategy_version: "5".repeat(64), lifecycle_state: "registered", promotion: "disabled", lessons: [], experiments: [], hypotheses: [], validations: {}, dsr: {},
+    generator_context: { preview: {}, firewall: {}, sent: false }, comparison: learning["research/learning"].comparison, lifecycle_trace,
+  },
+});
+
+it("the dossier shows the lifecycle trace: steps, next action, blockers and the native MT5 section without a native claim", async () => {
+  const ids = ["campaign", "origin", "development", "combined_stress", "robustness", "learning", "candidate", "qualification", "paper", "demo"];
+  const status = (id: string) => (id === "campaign" || id === "origin" || id === "development" ? "done" : id === "robustness" ? "failed" : id === "combined_stress" ? "unavailable" : "pending");
+  mockApi(scenarios.loaded, traceDossier({
+    format: "techi-lifecycle-trace/1", strategy_version: "5".repeat(64), current_step: "robustness",
+    steps: ids.map((id) => ({ id, status: status(id), detail: null })), by_step: {}, lifecycle_state: "registered",
+    next_required_action: "register a broker MT5 export", blocked_by: ["robustness: missing broker_bar_spread"],
+    native: { format: "techi-native-summary/1", version_id: "5".repeat(64), qualification: "none", native_execution_claimed: false,
+      capability: { status: "partial", gaps: [{ element: "filters.spread_gate", code: "no_mql5_equivalent", detail: "bar spread" }], reasons: [], mql5_parity_verified: false, native_package: null } },
+    read_only: true, promotes: false,
+  }));
+  renderApp("/strategies?tab=research");
+  const trace = await screen.findByTestId("lifecycle-trace");
+  expect(within(trace).getByText("Robustness: failed")).toBeInTheDocument();
+  expect(within(trace).getByText("Combined stress: unavailable")).toBeInTheDocument();
+  expect(within(trace).getByText(/register a broker MT5 export/)).toBeInTheDocument();
+  expect(within(trace).getByText(/Blocked by: robustness: missing broker_bar_spread/)).toBeInTheDocument();
+  fireEvent.click(within(trace).getByText(/Native MT5/));
+  expect(within(trace).getByText("no native run claimed")).toBeInTheDocument();
+  expect(within(trace).getByText(/filters.spread_gate: no_mql5_equivalent/)).toBeInTheDocument();
+});
+
+it("the dossier hides the lifecycle trace when the server returns null", async () => {
+  mockApi(scenarios.loaded, traceDossier(null));
+  renderApp("/strategies?tab=research");
+  expect(await screen.findByText("Strategy dossier (OD-19)")).toBeInTheDocument();
+  await screen.findByText("Lifecycle state");
+  expect(screen.queryByTestId("lifecycle-trace")).toBeNull();
+});

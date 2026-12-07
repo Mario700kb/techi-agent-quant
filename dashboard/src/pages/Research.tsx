@@ -11,7 +11,7 @@ import { useState, type ChangeEvent, type FormEvent } from "react";
 import { Navigate, useSearchParams } from "react-router";
 import { api, researchApi } from "../api/client";
 import { useRefresh } from "../api/hooks";
-import type { AgentEstimate, DiagnosticsGroup, HypothesisStatus, HypothesisView, Lesson, ResearchLearning, ResearchBacktestSpec, ResearchEvidenceSummary, ResearchInputCost, ResearchInputDataset, ResearchInputStrategy, ResearchPackage, ResearchStatuses } from "../api/types";
+import type { AgentEstimate, LifecycleTrace, DiagnosticsGroup, HypothesisStatus, HypothesisView, Lesson, ResearchLearning, ResearchBacktestSpec, ResearchEvidenceSummary, ResearchInputCost, ResearchInputDataset, ResearchInputStrategy, ResearchPackage, ResearchStatuses } from "../api/types";
 import { KpiRow, KpiTile, TechDetails } from "../components/kit";
 import { LineChart } from "../components/LineChart";
 import { FIELD, errorText, useReauth, useWindowOpen, type Ask } from "../components/reauth";
@@ -925,6 +925,36 @@ export function QualificationCard({ l }: { l: ResearchLearning }) {
   );
 }
 
+const TRACE_LABEL: Record<string, string> = { campaign: "Campaign", origin: "Origin", development: "Development screen", combined_stress: "Combined stress",
+  robustness: "Robustness", learning: "Learning", candidate: "Candidate", qualification: "Qualification", paper: "PAPER eligible", demo: "DEMO eligible" };
+const TRACE_TONE = { done: "ok", failed: "bad", pending: "neutral", unavailable: "warn" } as const;
+
+/** The server's read-only lifecycle trace of one version: steps, next required action, blockers, native MT5 summary. */
+export function LifecycleTraceView({ trace }: { trace: LifecycleTrace }) {
+  const t = useT();
+  const nat = trace.native;
+  return (
+    <div className="space-y-2 rounded border border-line p-2" data-testid="lifecycle-trace">
+      <div className="flex flex-wrap items-center gap-1">
+        <b>{t("Lifecycle trace")}</b>
+        {trace.steps.map((x) => <Badge key={x.id} tone={TRACE_TONE[x.status] ?? "neutral"} title={x.id === trace.current_step ? t("current step") : undefined}>{`${t(TRACE_LABEL[x.id] ?? x.id)}: ${t(x.status)}`}</Badge>)}
+      </div>
+      {trace.next_required_action && <p><b>{t("Next required action")}</b>: {trace.next_required_action}</p>}
+      {trace.blocked_by.length > 0 && <ul className="list-disc pl-4">{trace.blocked_by.map((b) => <li key={b}>{t("Blocked by")}: {b}</li>)}</ul>}
+      <p className="text-ink-3">{t("Read-only trace: eligibility only, never permission to trade; it promotes nothing.")}</p>
+      {nat && (
+        <TechDetails summary={`${t("Native MT5")} · ${t(nat.capability.status)}`}>
+          <p><Badge tone="warn">{t("no native run claimed")}</Badge> {t("MQL5 parity verified")}: {t(nat.capability.mql5_parity_verified ? "yes" : "no")}</p>
+          <ul className="mt-1 list-disc pl-4">
+            {nat.capability.gaps.map((g) => <li key={`${g.element}-${g.code}`}>{g.element}: {g.code}{g.detail ? ` (${g.detail})` : ""}</li>)}
+            {nat.capability.gaps.length === 0 && <li>{t("no capability gap")}</li>}
+          </ul>
+        </TechDetails>
+      )}
+    </div>
+  );
+}
+
 export function DossierCard({ strategies }: { strategies: string[] }) {
   const t = useT();
   const [version, setVersion] = useState("");
@@ -938,6 +968,7 @@ export function DossierCard({ strategies }: { strategies: string[] }) {
       {chosen && (
         <QueryView query={dossier}>{(d) => (
           <div className="mt-3 space-y-2 text-xs">
+            {d.lifecycle_trace && <LifecycleTraceView trace={d.lifecycle_trace} />}
             <KeyValue items={[
               [t("Lifecycle state"), d.lifecycle_state ?? t("not a registered factory version")],
               [t("Promotion"), t(d.promotion)],

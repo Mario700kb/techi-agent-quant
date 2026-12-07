@@ -2940,6 +2940,19 @@ export interface StrategyDossier {
   qualification?: QualificationView | null;
   generator_context: { preview: Record<string, unknown>; firewall: Record<string, unknown>; sent: false };
   comparison: ResearchLearning["comparison"];
+  /** read-only lifecycle trace (techi-lifecycle-trace/1); null or absent: not shown */
+  lifecycle_trace?: LifecycleTrace | null;
+}
+export interface NativeSummary {
+  format: string; version_id: string;
+  capability: { status: string; gaps: Array<{ element: string; code: string; detail: string }>; reasons: string[]; mql5_parity_verified: boolean; native_package: unknown };
+  plan?: unknown; comparison?: unknown; stages?: unknown; qualification: string; native_execution_claimed: boolean;
+}
+export interface LifecycleTrace {
+  format: string; strategy_version: string; current_step: string | null;
+  steps: Array<{ id: string; status: "done" | "failed" | "pending" | "unavailable"; detail: Record<string, unknown> | null }>;
+  by_step: Record<string, string>; lifecycle_state: string | null; next_required_action: string | null; blocked_by: string[];
+  native: NativeSummary | null; read_only: boolean; promotes: boolean;
 }
 
 // ------------------------------------------------------------------------------------------ A6 historical data
