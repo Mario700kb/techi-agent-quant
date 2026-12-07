@@ -4,6 +4,10 @@ Derived on read from EXISTING records only: research campaign documents (generat
 ranking), research evidence and ``research.qualification`` (via ``manager.research_results``), the factory lifecycle state
 and the native capability (``research.native``). It stores nothing, changes no state, promotes nothing and is not a
 lifecycle engine: missing data is ``unavailable``, never guessed. DEMO eligibility is a record; no lock is lifted.
+
+Workstream 3: every step also names its automation (``automatic`` / ``gate`` and the gate) from the ONE policy
+``research.lifecycle_policy`` (``techi-lifecycle-policy/1``), and ``next`` says whether the research orchestrator
+takes the next step by itself or which gate it waits for. Still read only.
 """
 
 from __future__ import annotations
@@ -20,7 +24,15 @@ DONE, FAILED, PENDING, UNAVAILABLE = "done", "failed", "pending", "unavailable"
 
 
 def _step(step_id: str, status: str, detail: Any = None, **extra: Any) -> dict[str, Any]:
-    return {"id": step_id, "status": status, "detail": detail, **extra}
+    from maq_api.research import lifecycle_policy
+
+    rule = lifecycle_policy.step(step_id)
+    return {"id": step_id, "status": status, "detail": detail, "automation": rule["automation"],
+            "gate": rule["gate"], **extra}  # fmt: skip
+
+
+def _next(kind: str, step: str | None, gate: str | None = None) -> dict[str, Any]:
+    return {"kind": kind, "step": step, "gate": gate}
 
 
 def _screen(status: str | None) -> str:
@@ -121,31 +133,64 @@ def trace(session: Session, version: str) -> dict[str, Any]:
 
     by_id = {s["id"]: s for s in steps}
     blocked: list[str] = []
+    # Workstream 3: who takes the next step (the orchestrator, an operator button without the opt-in, or a gate)
+    from maq_api.research import lifecycle_policy
+
+    auto = any(lifecycle_policy.automatic(r["content"]) for r in records)
+    live = any(r["content"].get("status") == "running" for r in records)
+    waiting = any(r["content"].get("status") in ("draft", "paused") for r in records)
+    by_hand = lifecycle_policy.AUTOMATIC if auto else "operator"
+
+    def _in_campaign(step_id: str, linked: str) -> dict[str, Any]:
+        if live:
+            return _next(lifecycle_policy.AUTOMATIC, step_id)
+        return _next(lifecycle_policy.GATE, "campaign", "operator_start") if waiting else _next(by_hand, linked)
+
     if not records:
         action, blocked = "operator: add the version to a draft research campaign", ["not in any research campaign"]
+        nxt = _next(lifecycle_policy.GATE, "campaign", "operator_start")
     elif dev_status is None:
         action, blocked = "wait: the development screen has no recorded result", ["development: unavailable"]
+        nxt = (_next(lifecycle_policy.AUTOMATIC, "development") if live
+               else _next(lifecycle_policy.GATE, "campaign", "operator_start"))  # fmt: skip
     elif dev_status in ("pending", "incomplete"):
         action, blocked = ("recover or complete the development runs (technical failures are recovered, never counted)",
                            [f"development: {dev_status}"])  # fmt: skip
+        nxt = _in_campaign("development", "recovery")
     elif dev_status == "fail":
         action, blocked = "none: failed the development screen; a new version is a new hypothesis", ["development: fail"]
+        nxt = _next("none", None)
     elif rob_status == "unavailable":
         cap = (missing or {}).get("capability")
         action, blocked = f"robustness dataset with {cap or 'the missing capability'}", [f"robustness unavailable: {cap}"]
+        nxt = _next(lifecycle_policy.GATE, "robustness_resumption", "dataset_admission")
     elif rob_status in (None, "pending", "incomplete"):
         action, blocked = "operator: start a draft robustness campaign", [f"robustness: {rob_status or 'not run'}"]
+        if auto:
+            action = "automatic: the research orchestrator runs or resumes the robustness stage"
+        nxt = _in_campaign("robustness", "robustness_resumption")
     elif rob_status == "fail":
         action, blocked = "none: failed robustness", ["robustness: fail"]
+        nxt = _next("none", None)
     elif not formal and state != "demo_eligible":
         action, blocked = ("formal qualification not run (G4 mandatory, sealed hold-out through factory/promotion)",
                            ["formal qualification not run"])  # fmt: skip
+        nxt = (_next(lifecycle_policy.GATE, "paper", "promotion_approval") if state == "holdout_validated"
+               else _next(lifecycle_policy.GATE, "qualification", "protected_validation"))  # fmt: skip
     else:
         action = "none: DEMO eligibility is a record; every lock stays"
+        nxt = (_next(lifecycle_policy.GATE, "demo", "promotion_approval") if state == "paper_completed"
+               else _next(lifecycle_policy.GATE, "paper", "trading_activation") if state != "demo_eligible"
+               else _next("none", "demo", "trading_activation"))  # fmt: skip
     current = next((s["id"] for s in steps if s["status"] != DONE), "demo")
     spec = (row.spec if row is not None else None) or None
     return {"format": FORMAT, "strategy_version": version, "current_step": current, "steps": steps,
             "by_step": {k: v["status"] for k, v in by_id.items()}, "lifecycle_state": state,
             "next_required_action": action, "blocked_by": blocked,
             "native": native.summary(spec, version_id=version) if spec else None,
+            "automation": {"policy": lifecycle_policy.FORMAT, "automatic": auto, "next": nxt,
+                           "campaigns": [{"key": r["key"], "status": r["content"].get("status"),
+                                          "automatic": lifecycle_policy.automatic(r["content"])} for r in records],
+                           "linked": [lifecycle_policy.step(s) for s in ("recovery", "robustness_resumption",
+                                                                          "continuation", "validation")]},
             "read_only": True, "promotes": False}  # fmt: skip

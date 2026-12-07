@@ -193,8 +193,10 @@ class WorkerStore:
 
 
 def lifecycle_tick(database: Database, store: Path) -> None:
-    """Advance every running campaign one idempotent step, then replay exploratory PAPER (no-op while unreleased)."""
-    from maq_api.research import campaigns
+    """Advance every running campaign one idempotent step and every finished campaign that opted in to the automatic
+    lifecycle (``lifecycle_policy.advance``: linked zero-AI recovery / robustness resumption, never a gate), then
+    replay exploratory PAPER (no-op while unreleased)."""
+    from maq_api.research import campaigns, lifecycle_policy
     from maq_api.services import config_versions as cv
     from research_engine import exploratory
 
@@ -204,11 +206,18 @@ def lifecycle_tick(database: Database, store: Path) -> None:
     for key in keys:
         with database.session() as session:
             _, content = campaigns.latest(session, key)
-            if content["status"] != "running":
+            auto = lifecycle_policy.automatic(content)
+            if content["status"] != "running" and not auto:
                 continue
-            step = campaigns.tick(session, key, store=access)
-        if step.submitted or step.events:
-            log(f"campaign {key}: submitted {step.submitted} {' '.join(step.events)}")
+            if content["status"] == "running":
+                step = campaigns.tick(session, key, store=access)
+                if step.submitted or step.events:
+                    log(f"campaign {key}: submitted {step.submitted} {' '.join(step.events)}")
+        if auto:  # techi-lifecycle-policy/1: the same process and store, its own transaction
+            with database.session() as session:
+                moved = lifecycle_policy.advance(session, key, store=access)
+            if moved:
+                log(f"campaign {key}: lifecycle {' '.join(moved)}")
     with database.session() as session:
         written = exploratory.tick(session, "research-worker", store)
     if written:

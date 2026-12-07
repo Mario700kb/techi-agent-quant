@@ -1,0 +1,353 @@
+"""Workstream 3: the automatic lifecycle (``techi-lifecycle-policy/1``) inside the existing research orchestrator.
+
+Synthetic data and mocked gates only; no paid call, no broker, no production write. The automation creates and
+starts only the zero-AI linked campaigns (recovery, robustness resumption on a compatible registered dataset) of a
+FINISHED, opted-in campaign; it never creates a continuation and never touches the hold-out, promotion, PAPER / DEMO
+or a lock. A campaign without the recorded opt-in behaves exactly as before."""
+
+from __future__ import annotations
+
+import ast
+import inspect
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+
+from maq_api.db.models import ResearchJob, StrategyLifecycleEvent
+from maq_api.factory import lifecycle
+from maq_api.research import campaigns, lifecycle_policy, lifecycle_trace
+from maq_api.services import config_versions as cv
+
+from .test_research_campaigns import _body, _ctx, _drive, _start, _state, _tick, _work, lab  # noqa: F401
+from .test_research_h9 import _ack, _all_pass, _register_substitute, _robustness_incompatible
+from .test_research_rc2_corrective import _work_failing
+
+NO_ROBUSTNESS = {"enabled": False, "dataset": None}
+
+
+def _advance(client: TestClient, lab: dict[str, Any], key: str) -> list[str]:  # noqa: F811
+    with _ctx(client).database.session() as db:
+        return lifecycle_policy.advance(db, key, store=lab["store"])
+
+
+def _finish_failing(client: TestClient, lab: dict[str, Any], key: str, bad: str) -> dict[str, Any]:  # noqa: F811
+    """Drive a campaign to its end with ``bad`` failing technically (a non-infrastructure engine error: no retry)."""
+    for _ in range(8):
+        _tick(client, lab, key)
+        _work_failing(client, lab, {bad})
+        if _state(client, key)["status"] in campaigns.TERMINAL:
+            break
+    state = _state(client, key)
+    assert state["status"] == "completed" and state["outcome"]["evaluation"] == "completed_with_technical_errors"
+    return state
+
+
+def _versions(client: TestClient, key: str) -> int:
+    with _ctx(client).database.session() as db:
+        return cv.latest_version(db, campaigns.KIND, key)
+
+
+def _keys(client: TestClient) -> list[str]:
+    with _ctx(client).database.session() as db:
+        return [str(d["key"]) for d in cv.documents(db, campaigns.KIND)]
+
+
+def _summary(client: TestClient, lab: dict[str, Any], key: str) -> dict[str, Any]:  # noqa: F811
+    with _ctx(client).database.session() as db:
+        return campaigns.summary(db, key, lab["store"].index())
+
+
+# ---------------------------------------------------------------------------- the policy
+def test_one_policy_classifies_every_step_and_keeps_the_protected_gates() -> None:
+    p = lifecycle_policy.policy()
+    assert p["format"] == lifecycle_policy.FORMAT == "techi-lifecycle-policy/1" and p["default_automatic"] is True
+    ids = [s["id"] for s in p["steps"]]
+    assert set(lifecycle_trace.STEPS) <= set(ids)  # the trace's ten steps + the linked records
+    assert {"recovery", "robustness_resumption", "continuation", "validation"} <= set(ids)
+    for s in p["steps"]:
+        assert s["automation"] in ("automatic", "gate")
+        assert (s["gate"] is None) == (s["automation"] == "automatic") and (s["gate"] is None or s["gate"] in p["gates"])
+    gate = {s["id"]: s["gate"] for s in p["steps"]}
+    assert gate["campaign"] == "operator_start" and gate["continuation"] == "operator_ai_budget"
+    assert gate["qualification"] == gate["validation"] == "protected_validation"
+    assert gate["paper"] == gate["demo"] == "promotion_approval"
+    assert lifecycle_policy.step("unknown")["automation"] == "gate"  # fail closed
+
+
+def test_the_automation_calls_no_gate_function() -> None:
+    """Static check: the module imports nothing from the factory, the brokers or the safety locks and calls no
+    continuation, hold-out, promotion, PAPER or AI function."""
+    tree = ast.parse(inspect.getsource(lifecycle_policy))
+    imported = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)} | {
+        a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}  # fmt: skip
+    assert imported <= {"__future__", "hashlib", "re", "collections.abc", "datetime", "typing", "sqlalchemy.orm",
+                        "maq_api.services", "maq_api.research"}  # fmt: skip
+    called = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
+    for forbidden in ("create_continuation", "continuation_body", "ai_step", "ai_loop", "paid_completion",
+                      "transition_version", "evaluate_holdout", "request_approval", "decide", "enroll", "act"):  # fmt: skip
+        assert forbidden not in called
+    assert called & {"recovery_body", "robustness_body", "create", "_write"} == {"recovery_body", "robustness_body",
+                                                                                  "create", "_write"}  # fmt: skip
+
+
+# ---------------------------------------------------------------------------- opt-in and the old behaviour
+def test_new_campaigns_record_the_default_and_an_explicit_choice(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    with _ctx(client).database.session() as db:
+        on = campaigns.create(db, lab["actor"], _body(lab))["content"]
+        off = campaigns.create(db, lab["actor"], _body(lab, lifecycle={"automatic": False}))["content"]
+    assert on["lifecycle"] == {"automatic": True, "policy": lifecycle_policy.FORMAT}
+    assert off["lifecycle"] == {"automatic": False, "policy": lifecycle_policy.FORMAT}
+    assert lifecycle_policy.automatic(on) and not lifecycle_policy.automatic(off)
+
+
+@pytest.mark.parametrize("forged", [
+    {"automatic": True, "inherited_from": "rc-0001"},  # only the server links a child
+    {"automatic": "yes"}, {"automatic": True, "skip_gates": True}, {"automatic": True, "policy": "other/9"},
+    {"policy": lifecycle_policy.FORMAT}, "on", ["automatic"],
+])  # fmt: skip
+def test_a_forged_lifecycle_field_is_refused(client: TestClient, lab: dict[str, Any], forged: Any) -> None:  # noqa: F811
+    with _ctx(client).database.session() as db, pytest.raises(cv.VersionError) as refused:
+        campaigns.create(db, lab["actor"], _body(lab, lifecycle=forged))
+    assert refused.value.code == "invalid_campaign" and refused.value.field == "lifecycle"
+
+
+def test_a_forged_field_in_a_later_version_is_refused_by_the_validation(client: TestClient,
+                                                                       lab: dict[str, Any]) -> None:  # noqa: F811  # fmt: skip
+    key = _start(client, lab)
+    with _ctx(client).database.session() as db:
+        version, content = campaigns.latest(db, key)
+        for bad in ({**content["lifecycle"], "promote": True}, {**content["lifecycle"], "inherited_from": "x"}):
+            with pytest.raises(cv.VersionError, match="lifecycle"):
+                campaigns._write(db, lab["actor"], key, {**content, "lifecycle": bad}, "forged", version)
+
+
+def test_without_the_recorded_field_nothing_is_ever_advanced(client: TestClient, lab: dict[str, Any],  # noqa: F811
+                                                             monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    """A campaign recorded before the policy (no ``lifecycle`` field, as rc-0021): exactly the earlier behaviour."""
+    with monkeypatch.context() as m:
+        m.setattr(lifecycle_policy, "recorded", lambda *a, **k: None)
+        key = _start(client, lab, robustness=NO_ROBUSTNESS)
+    assert "lifecycle" not in _state(client, key)
+    _finish_failing(client, lab, key, lab["versions"][1])
+    before, keys = _versions(client, key), _keys(client)
+    for _ in range(3):
+        assert _advance(client, lab, key) == []
+    assert _versions(client, key) == before and _keys(client) == keys  # not even an event
+    view = _summary(client, lab, key)
+    assert view["recoverable"] == 2 and view["recovered_by"] is None  # the operator button stays as before
+    lv = view["lifecycle_view"]
+    assert lv["automatic"] is False and lv["recorded"] is False and lv["next"]["kind"] == "operator"
+    assert lv["next"]["step"] == "recovery"
+
+
+def test_an_opted_out_campaign_and_its_manual_children_stay_manual(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    key = _start(client, lab, robustness=NO_ROBUSTNESS, lifecycle={"automatic": False})
+    _finish_failing(client, lab, key, lab["versions"][1])
+    assert _advance(client, lab, key) == []
+    index = lab["store"].index()
+    with _ctx(client).database.session() as db:
+        body = campaigns.recovery_body(db, key, index)
+        body["lifecycle"] = {"automatic": True, "policy": lifecycle_policy.FORMAT}  # never taken from a body
+        child = str(campaigns.create(db, lab["actor"], body, linked=True)["key"])
+    content = _state(client, child)
+    assert "lifecycle" not in content and content["status"] == "draft"  # the operator starts it, as before
+
+
+# ---------------------------------------------------------------------------- automatic recovery
+def test_recovery_is_created_and_started_once_and_bounded(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    bad = lab["versions"][1]
+    key = _start(client, lab, robustness=NO_ROBUSTNESS)
+    _finish_failing(client, lab, key, bad)
+    done = _advance(client, lab, key)
+    assert len(done) == 1 and done[0].startswith("recovery:rc-")
+    child = done[0].split(":", 1)[1]
+    parent = _state(client, key)
+    auto = [e for e in parent["events"] if e["event"] == lifecycle_policy.EVENT]
+    assert len(auto) == 1 and auto[0]["actor"] == "research-orchestrator" and auto[0]["created"] == child
+    assert auto[0]["policy"] == lifecycle_policy.FORMAT and auto[0]["authorized_by"] == lab["actor"]
+    assert parent["events"][-1]["event"] == lifecycle_policy.SETTLED and parent["events"][-1]["final"] is True
+    c = _state(client, child)
+    assert c["status"] == "running" and c["recovery"]["of"] == key and c["recovery"]["attempt"] == 2
+    assert c["lifecycle"] == {"automatic": True, "policy": lifecycle_policy.FORMAT, "inherited_from": key}
+    assert c["limits"]["max_ai_usd"] == 0.0 and c["limits"]["max_generated"] == 0 and c["generation"] is None
+    start = next(e for e in c["events"] if e["event"] == "start")
+    assert start["actor"] == "research-orchestrator" and start["automatic"] == "recovery" and start["of"] == key
+    # idempotent: repeated calls never create a second one
+    for _ in range(3):
+        assert _advance(client, lab, key) == []
+    view = _summary(client, lab, key)
+    assert view["recovered_by"] == child and view["lifecycle_view"]["automatic"] is True
+    # the child runs by the ordinary tick, fails again, and recovers once more (attempt 3) ...
+    _finish_failing(client, lab, child, bad)
+    second = _advance(client, lab, child)
+    assert len(second) == 1 and second[0].startswith("recovery:")
+    third = second[0].split(":", 1)[1]
+    assert _state(client, third)["recovery"]["attempt"] == 3
+    _finish_failing(client, lab, third, bad)
+    # ... and then stops: the cap is an operator gate, never a loop
+    keys = _keys(client)
+    assert _advance(client, lab, third) == ["settled"]
+    assert _keys(client) == keys and _advance(client, lab, third) == []
+    last = _state(client, third)["events"][-1]
+    assert last["event"] == lifecycle_policy.SETTLED
+    assert last["waiting"][0]["step"] == "recovery" and last["waiting"][0]["gate"] == "operator_recovery"
+    assert _summary(client, lab, third)["lifecycle_view"]["next"]["gate"] == "operator_recovery"
+    with _ctx(client).database.session() as db:
+        assert all(not (campaigns.latest(db, k)[1].get("ai")) for k in _keys(client))  # no AI request anywhere
+
+
+def test_a_conflict_rolls_back_the_child_and_the_next_call_retries(client: TestClient, lab: dict[str, Any],  # noqa: F811
+                                                                   monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    key = _start(client, lab, robustness=NO_ROBUSTNESS)
+    _finish_failing(client, lab, key, lab["versions"][1])
+    keys, before = _keys(client), _versions(client, key)
+    real = campaigns._write
+
+    def racing(session: Any, actor: str, k: str, content: dict[str, Any], note: str,
+               base_version: int | None = None) -> dict[str, Any]:  # fmt: skip
+        if k == key:
+            raise cv.VersionError(409, "version_conflict", "changed meanwhile")
+        return real(session, actor, k, content, note, base_version)
+
+    with monkeypatch.context() as m:
+        m.setattr(campaigns, "_write", racing)
+        assert _advance(client, lab, key) == ["conflict"]
+    assert _keys(client) == keys and _versions(client, key) == before  # the child was rolled back with the step
+    assert len(_advance(client, lab, key)) == 1 and len(_keys(client)) == len(keys) + 1
+    assert _advance(client, lab, key) == [] and len(_keys(client)) == len(keys) + 1
+
+
+def test_running_and_cancelled_campaigns_are_never_advanced(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    key = _start(client, lab, robustness=NO_ROBUSTNESS)
+    _tick(client, lab, key)
+    before = _versions(client, key)
+    assert _advance(client, lab, key) == [] and _versions(client, key) == before  # the tick owns a running campaign
+    with _ctx(client).database.session() as db:
+        campaigns.act(db, lab["actor"], key, "cancel")
+    assert _advance(client, lab, key) == []
+
+
+# ---------------------------------------------------------------------------- automatic robustness resumption
+def test_robustness_resumes_automatically_only_on_a_compatible_registered_dataset(
+        client: TestClient, lab: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: F811  # fmt: skip
+    _all_pass(monkeypatch)
+    _robustness_incompatible(monkeypatch, lab)
+    key = _start(client, lab, robustness=_ack(lab))
+    parent = _drive(client, lab, key)
+    assert parent["status"] == "completed"
+    keys = _keys(client)
+    assert _advance(client, lab, key) == ["settled"]  # no compatible dataset: waits, creates nothing
+    settled = _state(client, key)["events"][-1]
+    assert settled["final"] is False and settled["waiting"][0]["gate"] == "dataset_admission"
+    assert _advance(client, lab, key) == [] and _keys(client) == keys  # looked at again only when datasets change
+    lv = _summary(client, lab, key)["lifecycle_view"]
+    assert lv["next"] == {"kind": "gate", "step": "robustness_resumption", "gate": "dataset_admission",
+                          "detail": "no compatible registered dataset"}  # fmt: skip
+    substitute = _register_substitute(client, lab)
+    done = _advance(client, lab, key)
+    assert len(done) == 1 and done[0].startswith("robustness_resumption:")
+    child = done[0].split(":", 1)[1]
+    c = _state(client, child)
+    assert c["status"] == "running" and c["robustness"]["substitution"]["to"] == substitute
+    assert c["lifecycle"]["inherited_from"] == key and c["limits"]["max_ai_usd"] == 0.0
+    assert _advance(client, lab, key) == []
+    jobs_before = _count_jobs(client)
+    done_child = _drive(client, lab, child)
+    assert done_child["status"] == "completed" and _count_jobs(client) - jobs_before == 4  # robustness only
+    for v in done_child["outcome"]["evaluations"].values():
+        assert v["stages"]["robustness"]["status"] == "pass"
+    # the resumption's own robustness is never resumed again automatically (no chain of substitutions)
+    assert _advance(client, lab, child) == ["settled"] and _advance(client, lab, child) == []
+    assert _state(client, key)["outcome"] == parent["outcome"]  # the parent's record is never rewritten
+
+
+def _count_jobs(client: TestClient) -> int:
+    with _ctx(client).database.session() as db:
+        return int(db.scalar(select(func.count()).select_from(ResearchJob)) or 0)
+
+
+# ---------------------------------------------------------------------------- gates never touched
+def test_continuation_is_always_an_operator_gate() -> None:
+    content = {"status": "completed", "generation": {"templates": ["t"]}, "events": [],
+               "lifecycle": {"automatic": True, "policy": lifecycle_policy.FORMAT}}  # fmt: skip
+    view = lifecycle_policy.campaign_view(content, {"recoverable": 0, "recovered_by": None, "continued_by": None,
+                                                    "robustness_resumption": None})  # fmt: skip
+    assert view["next"] == {"kind": "gate", "step": "continuation", "gate": "operator_ai_budget",
+                            "detail": "Continue Research needs a new model and AI budget"}  # fmt: skip
+
+
+def test_promotion_holdout_paper_and_locks_are_never_touched(client: TestClient, lab: dict[str, Any],  # noqa: F811
+                                                            monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    from maq_api.factory import holdout, promotion
+
+    def boom(*a: Any, **k: Any) -> Any:
+        raise AssertionError("a gate function was called")
+
+    for module, names in ((campaigns, ("create_continuation", "continuation_body", "ai_step")),
+                          (lifecycle, ("transition_version",)),
+                          (promotion, ("request_approval", "decide")),
+                          (holdout, ("evaluate", "guard"))):  # fmt: skip
+        for name in names:
+            monkeypatch.setattr(module, name, boom)
+    _all_pass(monkeypatch)
+    key = _start(client, lab, robustness=NO_ROBUSTNESS)
+    _finish_failing(client, lab, key, lab["versions"][1])
+    states = {}
+    with _ctx(client).database.session() as db:
+        states = {v: lifecycle.lifecycle_state(v, db) for v in lab["versions"]}
+    for _ in range(3):
+        _advance(client, lab, key)
+    with _ctx(client).database.session() as db:
+        assert db.scalar(select(func.count()).select_from(StrategyLifecycleEvent)) == 0
+        assert {v: lifecycle.lifecycle_state(v, db) for v in lab["versions"]} == states
+    from maq_core import safety
+
+    assert safety.BROKER_WRITES_LOCKED is True
+
+
+# ---------------------------------------------------------------------------- the worker loop and the trace
+def test_the_worker_loop_advances_finished_campaigns_next_to_the_tick(client: TestClient, lab: dict[str, Any]) -> None:  # noqa: F811
+    from .test_research_launcher import ROOT, load
+
+    worker = load(ROOT / "deploy" / "research-worker" / "research_worker.py", "techi_research_worker_w3")
+    root: Path = lab["store"].root
+    key = _start(client, lab, robustness=NO_ROBUSTNESS)
+    bad = lab["versions"][1]
+    for _ in range(8):
+        (root / "index.json").write_text(json.dumps(lab["store"].index()))
+        worker.lifecycle_tick(_ctx(client).database, root)
+        _work_failing(client, lab, {bad})
+        if _state(client, key)["status"] in campaigns.TERMINAL:
+            break
+    assert _state(client, key)["status"] == "completed"
+    # the same pass that completed the campaign advanced it: the recovery was created and started
+    child = next(k for k in _keys(client) if k != key)
+    assert _state(client, child)["status"] == "running" and _state(client, child)["recovery"]["of"] == key
+    worker.lifecycle_tick(_ctx(client).database, root)  # repeated: nothing new; the child is ticked like any other
+    assert _keys(client) == [key, child]
+    with _ctx(client).database.session() as db:
+        queued = list(db.scalars(select(ResearchJob).where(ResearchJob.state == "queued")))
+    assert queued and all(j.spec.get("attempt") == 2 for j in queued)
+
+
+def test_the_trace_names_automation_gates_and_the_next_step(client: TestClient, lab: dict[str, Any],  # noqa: F811
+                                                            monkeypatch: pytest.MonkeyPatch) -> None:  # fmt: skip
+    _all_pass(monkeypatch)
+    key = _start(client, lab)
+    _drive(client, lab, key)
+    version = lab["versions"][0]
+    with _ctx(client).database.session() as db:
+        t = lifecycle_trace.trace(db, version)
+    by = {s["id"]: s for s in t["steps"]}
+    assert by["development"]["automation"] == "automatic" and by["development"]["gate"] is None
+    assert by["qualification"]["automation"] == "gate" and by["qualification"]["gate"] == "protected_validation"
+    assert by["paper"]["gate"] == "promotion_approval" and by["campaign"]["gate"] == "operator_start"
+    auto = t["automation"]
+    assert auto["policy"] == lifecycle_policy.FORMAT and auto["automatic"] is True
+    assert auto["next"] == {"kind": "gate", "step": "qualification", "gate": "protected_validation"}
+    assert {x["id"] for x in auto["linked"]} == {"recovery", "robustness_resumption", "continuation", "validation"}
+    assert t["read_only"] is True and t["promotes"] is False

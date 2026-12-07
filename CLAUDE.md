@@ -969,6 +969,25 @@ code reads, add it to the schema too.
   records (campaigns, evidence, lifecycle, qualification, native summary); exposed as `lifecycle_trace` in the
   strategy dossier. It never stores, promotes or lifts a lock; missing data = `unavailable`.
 
+### Workstream 3: automatic strategy lifecycle (2026-12-07, development; not deployed)
+- ONE declarative policy `research/lifecycle_policy.py` (`techi-lifecycle-policy/1`: `STEPS` automatic | gate, `GATES`)
+  used by the automation, the campaign summary (`lifecycle_view`) and the lifecycle trace (per-step `automation` /
+  `gate`, `automation.next`). Gates: operator_start, operator_ai_budget (continuation), dataset_admission,
+  operator_recovery, protected_validation (hold-out / V), promotion_approval, trading_activation. Never add a second
+  policy or engine.
+- Opt-in recorded at creation: `lifecycle: {automatic, policy}` (validated; default ON for new campaigns of the normal
+  create path, `DEFAULT_AUTOMATIC`; `{automatic: false}` opts out). ABSENT (every campaign recorded before, rc-0021
+  included) = the old behaviour, never advanced. Linked children (recovery / continuation / robustness resumption)
+  inherit the parent's opt-in in `create(linked=True)` (`inherited_from`); a body can never set it.
+- `lifecycle_policy.advance` runs in the worker's `lifecycle_tick` next to `tick` (same process and store) for FINISHED
+  opted-in campaigns only: creates AND starts the linked zero-AI recovery (`recovery_body`, at most
+  `MAX_AUTOMATIC_RECOVERIES` = 2 along a chain, then the operator_recovery gate) or, without recoverable failures, the
+  robustness resumption (`robustness_body`) only when `robustness_datasets` lists a compatible REGISTERED dataset
+  (re-checked only when the registered datasets change). Never a continuation, hold-out, promotion, PAPER / DEMO or
+  lock. One savepoint with `base_version` (a conflict rolls back the child; retried next pass); every transition is an
+  append-only event (`lifecycle_automatic` / `lifecycle_settled`, actor `research-orchestrator`, written by the
+  operator who opted in). Evidence-derived lifecycle states are untouched (research results never move them).
+
 ### Dashboard (Phase 1)
 - `packages/maq-api`: FastAPI + SQLAlchemy + Alembic, read-only (`uv run maq-api serve`); ingests
   `logs/cycles/*.json` and the paper state; never calls an AI provider.

@@ -105,7 +105,8 @@ MAX_RETRIES: Final = 2
 SHA = re.compile(r"^[0-9a-f]{64}$")
 SPEC_KEYS: Final = frozenset({"format", "name", "mode", "strategies", "roles", "generation", "development",
                               "robustness", "limits", "exploratory_paper", "seed", "note", "planner",
-                              "recovery", "continuation"})  # fmt: skip
+                              "recovery", "continuation",
+                              "lifecycle"})  # Workstream 3: the automatic lifecycle opt-in (lifecycle_policy)  # fmt: skip
 #: H9: the recorded dataset substitution of a robustness resumption (``robustness_body``)
 SUBSTITUTION_KEYS: Final = frozenset({"of", "from", "to", "reason", "versions", "dataset", "experiment", "note"})
 #: v03.10.2 (B): the operator's explicit development-only intent for a robustness stage that cannot run on its dataset
@@ -335,6 +336,11 @@ def _validate(content: dict[str, Any], session: Session) -> dict[str, Any]:
         raise _bad(
             "recovery: {of, attempt 2..20, failed: [spec sha256], experiment, note}", "recovery"
         )
+    from maq_api.research import lifecycle_policy
+
+    lifecycle_problem = lifecycle_policy.problem(content.get("lifecycle"))  # absent = the behaviour before W3
+    if lifecycle_problem:
+        raise _bad(lifecycle_problem, "lifecycle")
     if content.get("status") not in STATUSES:
         raise _bad(f"status: one of {', '.join(STATUSES)}", "status")
     return content
@@ -459,6 +465,13 @@ def create(session: Session, actor: str, body: Mapping[str, Any], *, linked: boo
             problem = styles.campaign_problem(session, spec)  # v03.10.2 (C): the style needs what it needs
             if problem:
                 raise _bad(problem, "generation")
+    from maq_api.research import lifecycle_policy
+
+    # Workstream 3: the automatic lifecycle opt-in (default for new campaigns; a linked campaign inherits its parent's)
+    lifecycle = lifecycle_policy.recorded(session, spec, linked=linked)
+    spec.pop("lifecycle", None)
+    if lifecycle is not None:
+        spec["lifecycle"] = lifecycle
     content = {"format": FORMAT, **spec, "roles": spec.get("roles") or {}, "generation": spec.get("generation"),
                "status": "draft", "events": [{"at": _iso(_now()), "event": "created"}], "generated": [],
                "iterations": [], "outcome": None, "experiment": None}  # fmt: skip
@@ -535,7 +548,8 @@ def listing(session: Session) -> list[dict[str, Any]]:
         out.append({"key": d["key"], "version": d["latest_version"], "name": c["name"], "mode": c["mode"],
                     "status": c["status"], "strategies": len(c["strategies"]) + len(c.get("generated") or []),
                     "outcome": (view or {}).get("result"), "evaluation": (view or {}).get("evaluation"),
-                    "recovery_of": (c.get("recovery") or {}).get("of"), "created_at": row.created_at})  # fmt: skip
+                    "recovery_of": (c.get("recovery") or {}).get("of"), "created_at": row.created_at,
+                    "lifecycle_automatic": (c.get("lifecycle") or {}).get("automatic") is True})  # fmt: skip
     return sorted(out, key=lambda r: str(r["key"]), reverse=True)
 
 
@@ -3970,7 +3984,7 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
         select(FactoryStrategyVersion).where(FactoryStrategyVersion.id.in_(strategies(content))))}  # fmt: skip
     evaluations = evaluate(session, content, planned, state)
     spent = ai_spent(session, key)
-    return {"key": key, "version": version, **{k: content.get(k) for k in SPEC_KEYS | STATE_KEYS if k != "outcome"},
+    view = {"key": key, "version": version, **{k: content.get(k) for k in SPEC_KEYS | STATE_KEYS if k != "outcome"},
             "names": {v: {"strategy_id": n[0], "version": n[1]} for v, n in names.items()},
             "progress": {"planned": len(executable(planned)), "by_state": counts, "problems": problems,
                          "unavailable": len(planned) - len(executable(planned))},  # H9
@@ -3994,6 +4008,10 @@ def summary(session: Session, key: str, index: Mapping[str, Any]) -> dict[str, A
             "capability_view": capability_view(session, content, index),  # v03.10.2 (B)
             "style": styles_view(session, content),  # v03.10.2 (C): None without a style
             "robustness_resumption": _resumption_view(session, key, content, evaluations)}  # fmt: skip
+    from maq_api.research import lifecycle_policy
+
+    view["lifecycle_view"] = lifecycle_policy.campaign_view(content, view)  # Workstream 3 (read only)
+    return view
 
 
 def styles_view(session: Session, content: Mapping[str, Any]) -> dict[str, Any] | None:

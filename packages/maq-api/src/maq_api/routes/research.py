@@ -521,6 +521,8 @@ class CampaignBody(Reauth):
     exploratory_paper: dict[str, Any]
     seed: int = Field(default=1, ge=0, le=2**31 - 1)
     note: str | None = Field(default=None, max_length=500)
+    # Workstream 3: {automatic: bool}; absent = the policy default (techi-lifecycle-policy/1), validated by the campaign
+    lifecycle: dict[str, Any] | None = None
 
 
 class CampaignAction(Reauth):
@@ -530,7 +532,7 @@ class CampaignAction(Reauth):
 
 @router.get("/research/campaigns")
 def campaigns_list(db: Db, ctx: Ctx, response: Response) -> Any:
-    from maq_api.research import campaigns, qualification, styles
+    from maq_api.research import campaigns, lifecycle_policy, qualification, styles
 
     response.headers["Cache-Control"] = "no-store"
     store = _ApiStore(ctx.settings.research_store_dir)
@@ -547,7 +549,8 @@ def campaigns_list(db: Db, ctx: Ctx, response: Response) -> Any:
                        "templates": templates},
         "limits_max": campaigns.HARD_LIMITS, "styles": styles.availability(db, templates=templates, index=store.index()),
         "trial_accounting": campaigns.trial_view(db), "exploratory_label": qualification.EXPLORATORY_LABEL,
-        "statuses": list(campaigns.STATUSES), "actions": list(campaigns.ACTIONS)})  # fmt: skip
+        "statuses": list(campaigns.STATUSES), "actions": list(campaigns.ACTIONS),
+        "lifecycle_policy": lifecycle_policy.policy()})  # fmt: skip
 
 
 @router.get("/research/styles")
